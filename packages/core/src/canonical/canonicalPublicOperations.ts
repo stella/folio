@@ -5352,6 +5352,26 @@ type BesideDeletions = {
   ) => readonly (BlockInsertion | TableInsertion)[];
 };
 
+/**
+ * Whether a table follows a run of paragraphs a direct batch deletes, read
+ * from each paragraph of the run (`tableOrOneBefore`), kept per admission
+ * pass: the pass's `BesideDeletions` is the key.
+ */
+const deletedRunFollowers = new WeakMap<
+  BesideDeletions,
+  Map<string, boolean>
+>();
+
+const deletedRunFollowersOf = (
+  besideDeletions: BesideDeletions,
+): Map<string, boolean> => {
+  const known = deletedRunFollowers.get(besideDeletions);
+  if (known !== undefined) return known;
+  const created = new Map<string, boolean>();
+  deletedRunFollowers.set(besideDeletions, created);
+  return created;
+};
+
 type DeletedRunBeforeOptions = {
   doc: PMNode;
   /** Where the content of the paragraph whose run this is starts. */
@@ -6110,35 +6130,41 @@ export class CanonicalPublicOperations {
     );
     const besideDeletionsOf = (
       standing: readonly FolioDocumentOperation[],
-    ): BesideDeletions => ({
-      deleted: deletedIds,
-      insertedBeside: new Set(
-        standing.flatMap((operation) =>
-          isBlockInsertion(operation) ? [operation.blockId] : [],
-        ),
-      ),
-      tables: {
-        after: tableAnchors(standing, "after"),
-        before: tableAnchors(standing, "before"),
-        deleted: new Set(
-          batch.operations.flatMap((operation) =>
-            operation.type === "deleteTable" ? [operation.blockId] : [],
+    ): BesideDeletions => {
+      // Indexed once a pass: every deletion of a long run asks beside it.
+      const placedBy = new Map<string, (BlockInsertion | TableInsertion)[]>();
+      for (const operation of standing) {
+        if (!placesBlock(operation)) continue;
+        const placed = placedBy.get(operation.blockId);
+        if (placed === undefined) placedBy.set(operation.blockId, [operation]);
+        else placed.push(operation);
+      }
+      return {
+        deleted: deletedIds,
+        insertedBeside: new Set(
+          standing.flatMap((operation) =>
+            isBlockInsertion(operation) ? [operation.blockId] : [],
           ),
         ),
-      },
-      paragraphsAfter: new Set(
-        standing.flatMap((operation) =>
-          operation.type === "insertAfterBlock" ? [operation.blockId] : [],
+        tables: {
+          after: tableAnchors(standing, "after"),
+          before: tableAnchors(standing, "before"),
+          deleted: new Set(
+            batch.operations.flatMap((operation) =>
+              operation.type === "deleteTable" ? [operation.blockId] : [],
+            ),
+          ),
+        },
+        paragraphsAfter: new Set(
+          standing.flatMap((operation) =>
+            operation.type === "insertAfterBlock" ? [operation.blockId] : [],
+          ),
         ),
-      ),
-      landedEarlier: landedBefore(standing, false),
-      blocksLandedEarlier: landedBefore(standing, true),
-      placedBeside: (blockId) =>
-        standing.filter(
-          (operation): operation is BlockInsertion | TableInsertion =>
-            placesBlock(operation) && operation.blockId === blockId,
-        ),
-    });
+        landedEarlier: landedBefore(standing, false),
+        blocksLandedEarlier: landedBefore(standing, true),
+        placedBeside: (blockId) => placedBy.get(blockId) ?? [],
+      };
+    };
     let besideDeletions = besideDeletionsOf(landing);
     const inputIndices = new Map(
       batch.operations.map(({ id }, index) => [id, index]),
@@ -8734,39 +8760,52 @@ export class CanonicalPublicOperations {
       // with nothing put before it, goes first (from the last paragraph
       // back): what then follows it borders this one.
       const tableOrOneBefore = (block: PMNode | null): boolean => {
-        const id = idOf(block);
-        if (block?.type.name === "table") return true;
-        if (typeof id !== "string") return false;
-        if (
-          tableLandsBeside({
-            blockId: id,
-            side: "before",
-            projection: projection.value,
-            noteReferences,
-            besideDeletions,
-          })
-        )
-          return true;
-        if (tracked || !besideDeletions.deleted.has(id)) return false;
-        const beside = besideDeletions.placedBeside(id);
-        if (beside.some((placed) => placementSide(placed) === "before"))
-          return false;
-        const firstAfter = beside.find(
-          (placed) => placementSide(placed) === "after",
-        );
-        if (firstAfter !== undefined) return placesTable(firstAfter);
-        const deleted = projection.value.paragraph(id);
-        if (deleted === undefined) return false;
-        let pos = deleted.start - 1 + deleted.node.nodeSize;
-        let beyond = state.doc.resolve(pos).nodeAfter;
-        while (
-          beyond !== null &&
-          (isBlockBoundaryNode(beyond) || tableWillBeRemoved(beyond))
-        ) {
-          pos += beyond.nodeSize;
-          beyond = state.doc.resolve(pos).nodeAfter;
+        // Each deleted paragraph walked through settles once a pass, so a
+        // run of deletions reads its follower once, not once per deletion.
+        const settled = deletedRunFollowersOf(besideDeletions);
+        const visited: string[] = [];
+        const settle = (result: boolean) => {
+          for (const id of visited) settled.set(id, result);
+          return result;
+        };
+        let current = block;
+        for (;;) {
+          if (current?.type.name === "table") return settle(true);
+          const id = idOf(current);
+          if (typeof id !== "string") return settle(false);
+          if (
+            tableLandsBeside({
+              blockId: id,
+              side: "before",
+              projection: projection.value,
+              noteReferences,
+              besideDeletions,
+            })
+          )
+            return settle(true);
+          if (tracked || !besideDeletions.deleted.has(id)) return settle(false);
+          const known = settled.get(id);
+          if (known !== undefined) return settle(known);
+          visited.push(id);
+          const beside = besideDeletions.placedBeside(id);
+          if (beside.some((placed) => placementSide(placed) === "before"))
+            return settle(false);
+          const firstAfter = beside.find(
+            (placed) => placementSide(placed) === "after",
+          );
+          if (firstAfter !== undefined) return settle(placesTable(firstAfter));
+          const deleted = projection.value.paragraph(id);
+          if (deleted === undefined) return settle(false);
+          let pos = deleted.start - 1 + deleted.node.nodeSize;
+          current = state.doc.resolve(pos).nodeAfter;
+          while (
+            current !== null &&
+            (isBlockBoundaryNode(current) || tableWillBeRemoved(current))
+          ) {
+            pos += current.nodeSize;
+            current = state.doc.resolve(pos).nodeAfter;
+          }
         }
-        return tableOrOneBefore(beyond);
       };
       const follower = followed ? "paragraph" : "block";
       return deletedParagraphPlacement({
