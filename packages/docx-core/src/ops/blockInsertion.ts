@@ -712,13 +712,16 @@ export const prepareTrackedParagraphInsertion = ({
 const followsFirstParagraphOwner = (
   blocks: readonly BlockContent[],
   index: number,
-): boolean =>
-  blocks
-    .slice(0, index)
-    .some(
-      (block) =>
-        block.type === "paragraph" && block.pPrMark?.survivor === "first",
-    );
+): boolean => {
+  for (let offset = index - 1; offset >= 0; offset -= 1) {
+    const block = blocks.at(offset);
+    if (block?.type !== "paragraph") continue;
+    if (block.pPrMark?.survivor === "first") return true;
+    if (block.pPrMark === undefined && block.reviewCarrier === undefined)
+      return false;
+  }
+  return false;
+};
 
 type InsertedMarkBeforeTableOptions = {
   blocks: readonly BlockContent[];
