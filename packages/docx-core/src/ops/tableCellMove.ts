@@ -19,6 +19,7 @@ import {
   type SdtProperties,
   type Table,
   type TableRow,
+  type TrackedRunChange,
 } from "../model/document";
 import {
   MAX_TABLE_PICTURE_ID,
@@ -45,9 +46,11 @@ import {
   withCapturedBookmarkAliases,
 } from "./capturedBookmarks";
 import { structurallyEqual } from "./equality";
+import { canonicalDeferredGroups } from "./identity";
 import {
   IDENTITY_SPACES,
   identityKeysIn,
+  type IdentitySlot,
   idKey,
   type PackageBookmark,
   type PackageBookmarkCensus,
@@ -57,6 +60,7 @@ import {
   paragraphIdsIn,
   slotKey,
 } from "./ids";
+import { withKeptCutHoldersRenamed } from "./keptCut";
 import {
   asParagraphContent,
   childNodes,
@@ -648,13 +652,40 @@ type MoveContentContext = {
   proofing: Set<ProofingKind>;
   pictures: Set<number>;
   priorRevisions?: number[];
+  ownedInlineIds: ReadonlySet<string> | undefined;
+  insideRevision?: true;
   collectBookmark?: (marker: BookmarkStart | BookmarkEnd) => boolean;
 };
 
-const nestedMoveContext = (context: MoveContentContext): MoveContentContext => {
-  if (context.priorRevisions === undefined) return context;
-  const { priorRevisions: _revisions, ...nested } = context;
-  return nested;
+const hasLocalInlineJoins = (
+  joins: TrackedRunChange["resolutionJoins"],
+  owned: ReadonlySet<string> | undefined,
+): boolean => {
+  if (joins === undefined) return true;
+  const {
+    before: _before,
+    after: _after,
+    remove: _remove,
+    acceptance: _acceptance,
+    plainSides: _plainSides,
+    retainedAfter,
+    retainedEnclosing,
+    deferredRemove,
+    ...scoped
+  } = joins;
+  return (
+    Object.keys(scoped).length === 0 &&
+    [...(retainedAfter ?? []), ...(retainedEnclosing ?? [])].every(
+      ({ source, target }) =>
+        [...source, ...target].every((slot) => owned?.has(slotKey(slot))),
+    ) &&
+    (deferredRemove?.every(({ blockers }) =>
+      blockers.every((id) =>
+        owned?.has(slotKey({ space: IDENTITY_SPACES.REVISION, id })),
+      ),
+    ) ??
+      true)
+  );
 };
 
 // Both sides of the move carry the inline content. Admit only records whose
@@ -680,13 +711,17 @@ const movableInlineContent = (
       case "deletion": {
         if (
           context.priorRevisions === undefined ||
-          item.resolutionJoins !== undefined
+          context.insideRevision === true ||
+          !hasLocalInlineJoins(item.resolutionJoins, context.ownedInlineIds)
         )
           return false;
         context.priorRevisions.push(item.info.id);
         // The nested table's native row owns the copy. Keep these older
         // top-level run records independently reviewable in both copies.
-        return movableInlineContent(item.content, nestedMoveContext(context));
+        return movableInlineContent(item.content, {
+          ...context,
+          insideRevision: true,
+        });
       }
       case "mathEquation":
         return movableMath(item, context.collectBookmark);
@@ -752,6 +787,10 @@ export const tableMoveSource = (
         ...nested,
         proofing,
         collectBookmark,
+        ownedInlineIds:
+          nested?.priorRevisions === undefined
+            ? undefined
+            : new Set(identityKeysIn(paragraph)),
       })) ||
     (nested?.proofing === undefined && proofing.size !== 0)
   )
@@ -1191,13 +1230,64 @@ const withNestedMoveIdentities = (
       ? record
       : { ...record, info: { ...record.info, id } };
   };
-  const rewriteMoveContent = (content: InlineNode): InlineNode => {
+  const rewriteJoinIdentity = (slot: IdentitySlot) => {
+    const aliases =
+      slot.space === IDENTITY_SPACES.REVISION ? ids.revisions : ids.controls;
+    return { ...slot, id: aliases.get(slot.id) ?? slot.id };
+  };
+  const revisionId = (id: number) => ids.revisions.get(id) ?? id;
+  const rewriteMoveContent = (node: InlineNode): InlineNode => {
+    const content = withKeptCutHoldersRenamed(node, revisionId);
     switch (content.type) {
       case "insertion":
       case "deletion":
       case "moveFrom":
-      case "moveTo":
-        return restamp(content);
+      case "moveTo": {
+        const stamped = restamp(content);
+        const joins = stamped.resolutionJoins;
+        if (joins === undefined) return stamped;
+        return {
+          ...stamped,
+          resolutionJoins: {
+            ...joins,
+            ...(joins.retainedAfter === undefined
+              ? {}
+              : {
+                  retainedAfter: joins.retainedAfter.map(
+                    ({ depth, source, target }) => ({
+                      depth,
+                      source: source.map(rewriteJoinIdentity),
+                      target: target.map(rewriteJoinIdentity),
+                    }),
+                  ),
+                }),
+            ...(joins.retainedEnclosing === undefined
+              ? {}
+              : {
+                  retainedEnclosing: joins.retainedEnclosing.map(
+                    ({ levels, source, target }) => ({
+                      levels,
+                      source: source.map(rewriteJoinIdentity),
+                      target: target.map(rewriteJoinIdentity),
+                    }),
+                  ),
+                }),
+            ...(joins.deferredRemove === undefined
+              ? {}
+              : {
+                  deferredRemove: canonicalDeferredGroups(
+                    joins.deferredRemove.map((group) =>
+                      Object.assign({}, group, {
+                        blockers: group.blockers.map(
+                          (id) => ids.revisions.get(id) ?? id,
+                        ),
+                      }),
+                    ),
+                  ),
+                }),
+          },
+        };
+      }
       case "run":
         return content.propertyChanges === undefined
           ? content
@@ -1259,7 +1349,6 @@ const withNestedMoveIdentities = (
   };
   const grid = table.formatting?.gridChange;
   const gridId = grid === undefined ? undefined : ids.revisions.get(grid.id);
-  const revisionId = (id: number) => ids.revisions.get(id) ?? id;
   const paragraphId = (id: string) => ids.paragraphs.get(idKey(id)) ?? id;
   const rewriteResources = (
     pairs: MoveResourcePairs,
