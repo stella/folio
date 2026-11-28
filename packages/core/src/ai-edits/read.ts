@@ -1259,3 +1259,32 @@ export const getCommentAnchorsFromDoc = (doc: PMNode): FolioCommentAnchor[] => {
     quote: bodyText.slice(start, end),
   }));
 };
+
+/** Range comments with covered editor content outside `blockId`. */
+export const rangeCommentIdsCoveredOutsideBlock = (
+  doc: PMNode,
+  blockId: string,
+): ReadonlySet<number> => {
+  const commentType = doc.type.schema.marks["comment"];
+  if (!commentType) return new Set();
+  const blockStarts = blockStartIdsFromDoc(doc);
+  const target = blockId.toUpperCase();
+  const outside = new Set<number>();
+  let currentBlockId: string | null = null;
+  doc.descendants((node, pos) => {
+    if (node.isTextblock) {
+      currentBlockId = blockStarts.get(pos) ?? null;
+      return true;
+    }
+    if (currentBlockId?.toUpperCase() === target) return undefined;
+    for (const mark of node.marks)
+      if (
+        mark.type === commentType &&
+        typeof mark.attrs["commentId"] === "number" &&
+        mark.attrs["point"] !== true
+      )
+        outside.add(mark.attrs["commentId"]);
+    return undefined;
+  });
+  return outside;
+};

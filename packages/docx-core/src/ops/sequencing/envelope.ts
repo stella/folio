@@ -566,6 +566,7 @@ const operationFields = {
     type: literal("deleteRange"),
     from: position,
     to: position,
+    deletesCommentAnchors: optional(array(natural)),
     join: optional(natural),
     expected: optional(slice),
     newIds,

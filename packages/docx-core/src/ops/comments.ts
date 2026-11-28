@@ -20,7 +20,12 @@ import {
   type PreservedCommentRangeMarker,
   preservedCommentRangeMarker,
 } from "../xml/preservedCommentRangeMarkers";
-import { replaceParagraphs, sameBlockList, storyParagraphs } from "./blocks";
+import {
+  blockListAt,
+  replaceParagraphs,
+  sameBlockList,
+  storyParagraphs,
+} from "./blocks";
 import {
   captureCommentBoundaries,
   restoreCommentBoundaries,
@@ -60,6 +65,7 @@ import { cloneModel } from "./modelClone";
 import { isRangeBoundary } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
 import { applyFormattingPatch } from "./patch";
+import { blockFollower } from "./rangeBoundaries";
 import {
   DOCUMENT_OP_REFUSAL_REASONS,
   DocumentOpRefusal,
@@ -606,6 +612,42 @@ export const sourceCommentAnchorsIn = (
     for (const { node } of storyCoverageNodes(storyBody(document, story)))
       visit(node);
   return anchors;
+};
+
+/** Range threads opened in `blockId` whose covered content continues elsewhere. */
+export const rangeCommentIdsOpenedInBlock = (
+  document: Document,
+  story: OpStory,
+  blockId: string,
+): number[] => {
+  const located = locateThroughTextBoxes(document, story, blockId);
+  if (located === undefined) return [];
+  const { location } = located;
+  const starts = new Set<number>();
+  const ends = new Set<number>();
+  for (const { node } of leafSpans(location.paragraph.content)) {
+    if (node.type === "commentRangeStart") starts.add(node.id);
+    if (node.type === "commentRangeEnd") ends.add(node.id);
+  }
+  const list = blockListAt(
+    storyBody(document, located.story).content,
+    location.list,
+  );
+  const follower = blockFollower(list, location.index);
+  if (follower.block?.type === "paragraph")
+    for (const { node } of leafSpans(follower.block.content)) {
+      if (node.type === "commentRangeEnd") {
+        ends.add(node.id);
+        continue;
+      }
+      if (
+        isEmptyRecord(node) ||
+        (isParagraphContent(node) && isRangeBoundary(node))
+      )
+        continue;
+      break;
+    }
+  return [...starts].filter((id) => !ends.has(id));
 };
 
 /** Source anchor presence also sees records inside atomic field results. */
