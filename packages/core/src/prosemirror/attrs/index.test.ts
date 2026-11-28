@@ -501,9 +501,11 @@ describe("ProseMirror attr readers", () => {
         date,
       },
     });
+    const rowType = schema.nodes.tableRow;
+    if (rowType === undefined) throw new TypeError("Expected a row node type.");
     const paths = (date: unknown) => {
       const result = readTableRowAttrs(
-        schema.nodes.tableRow.create({ _moveRangeMarkers: [marker(date)] }),
+        rowType.create({ _moveRangeMarkers: [marker(date)] }),
       );
       return result.ok ? [] : result.issues.map(({ path }) => path);
     };
