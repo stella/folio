@@ -7,7 +7,14 @@ import { parseSectionProperties } from "../../sectionParser";
 import { parseStylesPackage, type StyleMap } from "../../styleParser";
 import type { XmlElement } from "../../xmlParser";
 import { fieldBookmarkOf, keepsShiftReturnSpacing } from "./builders";
-import { defaultsBaseline, type Emphasis } from "./emphasis";
+import {
+  defaultsBaseline,
+  type Emphasis,
+  paragraphBaseline,
+  readDirectEmphasis,
+  withCharacterStyle,
+  withOverride,
+} from "./emphasis";
 import {
   createLabelCounter,
   type LabelCounter,
@@ -98,6 +105,44 @@ export type AnalyzedStory = {
   warnings: string[];
 };
 
+/**
+ * How much of a paragraph's text the reader sees in bold: its style's,
+ * its character styles' and what its runs state, over the document's
+ * defaults. Blanks do not count. Null for a paragraph without bold text.
+ */
+const boldShare = (
+  read: ParagraphRead,
+  style: Style | undefined,
+  styles: StyleMap,
+  defaults: Emphasis,
+): "all" | "some" | null => {
+  const baseline = paragraphBaseline(style, defaults);
+  let inBold = 0;
+  let notBold = 0;
+  for (const atom of read.atoms) {
+    if (atom.kind !== "text") {
+      continue;
+    }
+    const characters = atom.text.replace(/\s/gu, "").length;
+    const effective = withOverride(
+      withCharacterStyle(
+        baseline,
+        styles.get(wChildVal(atom.runProperties, "rStyle") ?? ""),
+      ),
+      readDirectEmphasis(atom.runProperties),
+    );
+    if (effective.b) {
+      inBold += characters;
+    } else {
+      notBold += characters;
+    }
+  }
+  if (inBold === 0) {
+    return null;
+  }
+  return notBold === 0 ? "all" : "some";
+};
+
 type StoryResources = {
   styles: StyleMap;
   defaultStyleId: string | null;
@@ -114,6 +159,8 @@ type StoryResources = {
   spacings?: ReadonlyMap<string, SpacingSides>;
   /** The space in front and behind the document's defaults give. */
   defaultSpacing?: SpacingSides;
+  /** The emphasis the document's defaults give every run. */
+  defaultEmphasis?: Emphasis;
 };
 
 /** A side of `w:spacing`: a measure in twentieths of a point, a side set
@@ -990,6 +1037,13 @@ export const analyzeStory = ({
       if (alignment !== null) {
         block.alignment = alignment;
       }
+      const bold =
+        resources.defaultEmphasis === undefined
+          ? null
+          : boldShare(read, style, resources.styles, resources.defaultEmphasis);
+      if (bold !== null) {
+        block.bold = bold;
+      }
       const { before, after } = read.spacing;
       if (before !== null || after !== null) {
         block.spacing = {
@@ -1408,6 +1462,7 @@ export const analyzeDocument = async (
           defaultIndent: statedDefaultIndent(stylesPath, stylesXml),
           spacings: spacings.styles,
           defaultSpacing: spacings.defaults,
+          defaultEmphasis,
         },
         keepsRevisions,
       });

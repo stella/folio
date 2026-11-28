@@ -330,6 +330,9 @@ const sourceItemIssue = (item: Json, where: string): string | null => {
   if (item["alignment"] !== undefined && !isAlignment(item["alignment"])) {
     return `${where} carries an unknown alignment.`;
   }
+  if (item["emphasis"] !== undefined && item["emphasis"] !== "source") {
+    return `${where} carries an unknown emphasis.`;
+  }
   const outlineLevel = item["outlineLevel"];
   if (
     outlineLevel !== undefined &&

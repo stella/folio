@@ -228,6 +228,13 @@ export type DocxBlock = {
    */
   alignment?: string;
   /**
+   * How much of the paragraph's text the reader sees in bold, by its style,
+   * its character styles and its runs: `all`, or `some` (a name set apart
+   * from the rest of its line). Absent when none is bold. Blanks do not
+   * count.
+   */
+  bold?: "all" | "some";
+  /**
    * The space the paragraph states for itself in front of and behind it
    * (`w:spacing`, `before` and `after`), in twentieths of a point. A side
    * it does not state is left out; absent when it states neither. What its
@@ -713,6 +720,17 @@ export type TemplatePlanSourceItem = {
    * `false` is the same as leaving it out.
    */
   keepNext?: boolean;
+  /**
+   * `"source"`: the paragraph's runs show the emphasis the source's text
+   * shows (bold, italic, underline, capitals, strike, raised or lowered),
+   * whatever the style they go to gives: what that style gives and the
+   * source did not show is switched off on the run. For a line whose words
+   * the source sets apart (a party's name in bold, the rest of its line
+   * plain). Left out, a run carries only what it states over its own
+   * paragraph's style. Not for a table, and not for a block that joins the
+   * paragraph before it.
+   */
+  emphasis?: "source";
   /**
    * The paragraph's own indent, over its style's and its list level's:
    * for a number written as text that hangs the way the list's would. Not

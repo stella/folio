@@ -601,6 +601,10 @@ export type ParagraphPiecesOptions = {
   origin: PieceOrigin;
   /** The fields of the story the paragraph belongs to. */
   fields: readonly StoryField[];
+  /** The emphasis the runs state theirs over: left out, the paragraph's
+   *  own style's (what a run adds to it travels); given, the style of the
+   *  paragraph it goes to (every run shows what the source shows). */
+  over?: Emphasis;
 };
 
 const HYPERLINK_FIELD = "HYPERLINK";
@@ -677,10 +681,11 @@ export const paragraphPieces = ({
   context: { styles, defaultStyleId, defaultEmphasis, keptColors },
   origin,
   fields,
+  over: target,
 }: ParagraphPiecesOptions): ExpectedPiece[] => {
   const style = styles.get(read.styleId ?? defaultStyleId ?? "");
   const baseline = paragraphBaseline(style, defaultEmphasis);
-  const over = statedOver(style, defaultEmphasis, baseline);
+  const over = target ?? statedOver(style, defaultEmphasis, baseline);
   return read.atoms.map((atom) => {
     // A HYPERLINK field is a link like any other once its result is kept.
     const fieldLink = atom.fields
@@ -1204,6 +1209,7 @@ type ParagraphRequest = {
   outlineLevel?: number | undefined;
   spacing?: TemplatePlanSpacing | undefined;
   endsSection?: TemplatePlanSection | undefined;
+  emphasis?: TemplatePlanSourceItem["emphasis"];
 };
 
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -1506,6 +1512,7 @@ export const resolvePlan = (
     outlineLevel,
     spacing,
     endsSection,
+    emphasis,
   }: ParagraphRequest): Result<ResolvedParagraph, TemplatePlanError> => {
     const first = parts.at(0);
     if (first === undefined) {
@@ -1516,6 +1523,14 @@ export const resolvePlan = (
     if (Result.isError(style)) {
       return style;
     }
+    // Runs that show the source's emphasis state it over the style they go to.
+    const over =
+      emphasis === "source"
+        ? paragraphBaseline(
+            template.styles.get(style.value ?? template.defaultStyleId ?? ""),
+            template.defaultEmphasis,
+          )
+        : undefined;
     const resolvedNumbering = resolveNumbering({
       numbering,
       styleId: style.value,
@@ -1633,6 +1648,7 @@ export const resolvePlan = (
         context: source,
         origin: "document",
         fields: source.story.state.fields,
+        ...(over === undefined ? {} : { over }),
       });
       const every =
         plan.comments === "keep"
@@ -1816,6 +1832,7 @@ export const resolvePlan = (
       item.alignment !== undefined ||
       item.spacing !== undefined ||
       item.endsSection !== undefined ||
+      item.emphasis !== undefined ||
       item.numbering !== undefined
     ) {
       return invalid(`Table ${id} takes a style and nested placements only.`);
@@ -2014,7 +2031,8 @@ export const resolvePlan = (
             next.tabStopsOnly !== undefined ||
             next.alignment !== undefined ||
             next.spacing !== undefined ||
-            next.endsSection !== undefined
+            next.endsSection !== undefined ||
+            next.emphasis !== undefined
           ) {
             return Result.err(
               refuse({
@@ -2051,6 +2069,7 @@ export const resolvePlan = (
           outlineLevel: item.outlineLevel,
           spacing: item.spacing,
           endsSection: item.endsSection,
+          emphasis: item.emphasis,
         });
         if (Result.isError(paragraph)) {
           return paragraph;
