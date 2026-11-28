@@ -9145,10 +9145,11 @@ export const planRevisionResolution = (
         document,
         story: op.story,
         moves: nativeMoves,
+        preceding: sharedRangeEdits,
       })
-    : [];
-  if (rangeEdits.length > 0 || sharedRangeEdits.length > 0) {
-    const settled = applyOps(document, [...sharedRangeEdits, ...rangeEdits]);
+    : sharedRangeEdits;
+  if (rangeEdits.length > 0) {
+    const settled = applyOps(document, rangeEdits);
     if (settled.isErr()) return Result.err(settled.error);
     const rest = planRevisionThroughCustomXml({
       ...options,
