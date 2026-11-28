@@ -60,6 +60,7 @@ import {
   paragraphIdsIn,
   slotKey,
 } from "./ids";
+import { withKeptCutHoldersRenamed } from "./keptCut";
 import {
   asParagraphContent,
   childNodes,
@@ -1234,7 +1235,9 @@ const withNestedMoveIdentities = (
       slot.space === IDENTITY_SPACES.REVISION ? ids.revisions : ids.controls;
     return { ...slot, id: aliases.get(slot.id) ?? slot.id };
   };
-  const rewriteMoveContent = (content: InlineNode): InlineNode => {
+  const revisionId = (id: number) => ids.revisions.get(id) ?? id;
+  const rewriteMoveContent = (node: InlineNode): InlineNode => {
+    const content = withKeptCutHoldersRenamed(node, revisionId);
     switch (content.type) {
       case "insertion":
       case "deletion":
@@ -1346,7 +1349,6 @@ const withNestedMoveIdentities = (
   };
   const grid = table.formatting?.gridChange;
   const gridId = grid === undefined ? undefined : ids.revisions.get(grid.id);
-  const revisionId = (id: number) => ids.revisions.get(id) ?? id;
   const paragraphId = (id: string) => ids.paragraphs.get(idKey(id)) ?? id;
   const rewriteResources = (
     pairs: MoveResourcePairs,

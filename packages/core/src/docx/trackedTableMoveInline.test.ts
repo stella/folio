@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { escapeXmlAttribute } from "@stll/docx-core";
 import {
   applyDocumentOp,
   applyDocumentOps,
@@ -19,6 +20,7 @@ import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operation
 import type { BlockContent, Document, Table } from "../types/document";
 import { RELATIONSHIP_TYPES } from "./relsParser";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
+import { serializeKeptCut } from "./reviewResolutionProvenance";
 import { createEmptyDocx } from "./rezip";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { serializeTable } from "./serializer/tableSerializer";
@@ -338,6 +340,61 @@ test("a moved table with only omitted rows uses its native insertion record as a
   const xml = assertSavedMove(original, merge);
   expect(xml.match(/<w:gridBefore w:val="2"/gu)).toHaveLength(2);
   expect(xml).toMatch(/<w:trPr><w:gridBefore w:val="2"\/><w:ins /u);
+});
+
+test("a moved nested table restores the holder of each kept bookmark copy", () => {
+  const keptFrom = "2026-11-26T00:00:00Z";
+  const before = serializeKeptCut({ keptFrom, holders: { after: 41 } });
+  const after = serializeKeptCut({ keptFrom, holders: { before: 41 } });
+  if (before === undefined || after === undefined)
+    throw new TypeError("Expected saved bookmark holders.");
+  const original = sourceWith({
+    content: plain,
+    wrap: (paragraph) =>
+      '<w:tbl><w:tr><w:tc><w:p w14:paraId="00000007">' +
+      `<w:bookmarkStart w:id="42" w:name="Kept" folio:keptCut="${escapeXmlAttribute(before)}"/>` +
+      '<w:ins w:id="41" w:author="Earlier"><w:r><w:t>Kept</w:t></w:r></w:ins>' +
+      `<w:bookmarkEnd w:id="42" folio:keptCut="${escapeXmlAttribute(after)}"/>` +
+      `</w:p></w:tc></w:tr></w:tbl>${paragraph}`,
+  });
+  const { merge } = allocateTrackedMerge(original);
+  const pending = applyDocumentOp(original, merge).unwrap().document;
+  const opened = readTable(
+    serializeTable(tableOf(pending), serializeParagraph),
+  );
+  const geometry = opened.formatting?.gridChange?.geometryChange;
+  const moved =
+    geometry?.type === "mergeCells" ? geometry.nestedMoves?.at(0) : undefined;
+  const copy = moved?.revisions?.find(([id]) => id === 41)?.at(1);
+  const copiedParagraph = moved?.paragraphs
+    .find(([id]) => id === "00000007")
+    ?.at(1);
+  if (copy === undefined || copiedParagraph === undefined)
+    throw new TypeError(
+      "Expected a copied bookmark and its earlier insertion.",
+    );
+  const paragraph = opened.rows
+    .flatMap(({ cells }) => cells.flatMap(({ content }) => content))
+    .flatMap((block) =>
+      block.type === "table"
+        ? block.rows.flatMap(({ cells }) =>
+            cells.flatMap(({ content }) => content),
+          )
+        : [],
+    )
+    .find(
+      (block) => block.type === "paragraph" && block.paraId === copiedParagraph,
+    );
+  expect(paragraph).toMatchObject({
+    content: [
+      {
+        type: "bookmarkStart",
+        keptCut: { keptFrom, holders: { after: copy } },
+      },
+      { type: "insertion", info: { id: copy } },
+      { type: "bookmarkEnd", keptCut: { keptFrom, holders: { before: copy } } },
+    ],
+  });
 });
 
 test("a moved nested table keeps the cell's imported content anchor", () => {
