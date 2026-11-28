@@ -50,12 +50,16 @@ type Relation = (typeof RELATIONS)[number];
 const FOLLOWERS = ["paragraph", "table", "nothing"] as const;
 type Follower = (typeof FOLLOWERS)[number];
 
+const TABLE_TAILS = ["plain", "wrapped-after-boundary"] as const;
+type TableTail = (typeof TABLE_TAILS)[number];
+
 type RangeSpec = { family: Family; from: number; to: number };
 
 type Case = {
   prefix: number;
   selected: number;
   follower: Follower;
+  tableTail: TableTail;
   ranges: readonly RangeSpec[];
 };
 
@@ -142,12 +146,23 @@ const documentOf = (sample: Case): Document => {
         ]
       : [],
   );
+  const tableTail: BlockContent[] =
+    sample.tableTail === "plain"
+      ? after
+      : [
+          {
+            type: "blockSdt",
+            properties: { sdtType: "group", id: 900 },
+            content: after,
+          },
+          { type: "bookmarkStart", id: 901, name: "_GoBack" },
+        ];
   return {
     package: {
       document: {
         content:
           sample.follower === "table"
-            ? [...before, table, ...after]
+            ? [...before, table, ...tableTail]
             : [...before, ...after],
         ...(comments.length === 0 ? {} : { comments }),
       },
@@ -160,6 +175,7 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
     prefix: fc.integer({ min: 0, max: 2 }),
     selected: fc.integer({ min: 1, max: 3 }),
     follower: fc.constantFrom(...FOLLOWERS),
+    tableTail: fc.constantFrom(...TABLE_TAILS),
   })
   .chain((shape) => {
     const last = paragraphCount({ ...shape, ranges: [] }) - 1;
@@ -180,6 +196,7 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
         prefix: shape.prefix,
         selected: shape.selected,
         follower: shape.follower,
+        tableTail: shape.tableTail,
         ranges,
       }));
   });
@@ -218,6 +235,8 @@ const boundariesIn = (blocks: readonly BlockContent[]): string[] =>
       return block.rows.flatMap((row) =>
         row.cells.flatMap((cell) => boundariesIn(cell.content)),
       );
+    if (block.type === "blockSdt" || block.type === "blockCustomXml")
+      return boundariesIn(block.content);
     return [];
   });
 
@@ -269,8 +288,11 @@ const checkCase = (sample: Case, exercised: Set<string>): void => {
   if (undo.isErr()) throw undo.error;
   expect(undo.value.document).toStrictEqual(tracked.value.document);
   const blocks = accepted.document.package.document.content;
-  // Nothing a deleted paragraph held stands between blocks.
-  expect(blocks.filter(isBlockBoundary)).toEqual([]);
+  // Nothing a deleted paragraph held starts standing between blocks; a
+  // boundary that already followed the story's wrapped terminator stays.
+  expect(blocks.filter(isBlockBoundary)).toEqual(
+    document.package.document.content.filter(isBlockBoundary),
+  );
   // A paragraph that took boundaries is one the edit reports.
   const before = boundaryCounts(
     tracked.value.document.package.document.content,
@@ -283,6 +305,11 @@ const checkCase = (sample: Case, exercised: Set<string>): void => {
     if (count > (before.get(paraId) ?? 0))
       expect(reported.has(paraId)).toBe(true);
   const direct = applyDocumentOp(document, { ...op, revision: undefined });
+  if (
+    sample.follower === "table" &&
+    sample.tableTail === "wrapped-after-boundary"
+  )
+    expect(direct.isOk()).toBe(true);
   if (direct.isOk()) {
     expect(accepted.document).toStrictEqual(direct.value.document);
   } else {
@@ -300,6 +327,8 @@ const checkCase = (sample: Case, exercised: Set<string>): void => {
     );
   }
   exercised.add(`${sample.follower}:${direct.isOk() ? "direct" : "kept"}`);
+  if (sample.follower === "table")
+    exercised.add(`table-tail:${sample.tableTail}`);
   for (const range of sample.ranges) {
     const relation = relationOf(range, sample);
     if (relation !== undefined) exercised.add(`${range.family}:${relation}`);
@@ -314,6 +343,7 @@ const COMMENT_CONTINUING_AFTER: Case = {
   prefix: 1,
   selected: 1,
   follower: "paragraph",
+  tableTail: "plain",
   ranges: [{ family: "comment", from: 1, to: 2 }],
 };
 
@@ -322,6 +352,7 @@ const BEFORE_TABLE: Case = {
   prefix: 1,
   selected: 1,
   follower: "table",
+  tableTail: "plain",
   ranges: [{ family: "bookmark", from: 1, to: 1 }],
 };
 
@@ -336,6 +367,7 @@ test("accepting a tracked deletion of whole paragraphs equals deleting them dire
     "paragraph:direct",
     "nothing:direct",
     "table:direct",
+    ...TABLE_TAILS.map((tail) => `table-tail:${tail}`),
     ...FAMILIES.flatMap((family) =>
       RELATIONS.map((relation) => `${family}:${relation}`),
     ),

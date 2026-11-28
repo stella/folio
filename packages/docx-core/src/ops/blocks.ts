@@ -1,4 +1,5 @@
 import { spliceItems } from "./listSplice";
+import { isBlockBoundary } from "./rangeBoundaries";
 
 const SectionViewErrorBase: TaggedErrorClass<"SectionViewError"> =
   TaggedError("SectionViewError");
@@ -235,11 +236,14 @@ export const survivingBlockListAnchor = (
   }
 };
 
-/** The paragraph terminator of a block list, through transparent block wrappers. */
+/**
+ * The paragraph terminator of a block list, through transparent block
+ * wrappers and past range boundaries standing after its content.
+ */
 export const blockListEndsInParagraph = (
   blocks: readonly BlockContent[],
 ): boolean => {
-  const last = blocks.at(-1);
+  const last = blocks.findLast((block) => !isBlockBoundary(block));
   if (last?.type === "blockSdt" || last?.type === "blockCustomXml")
     return blockListEndsInParagraph(last.content);
   return last?.type === "paragraph";
