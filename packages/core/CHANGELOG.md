@@ -1,5 +1,29 @@
 # @stll/folio-core
 
+## 0.86.2
+
+### Patch Changes
+
+- [#3843](https://github.com/stella/folio/pull/3843) [`6db0eec`](https://github.com/stella/folio/commit/6db0eecd2b0dadf8a73d70b11f4bc4346a1c5a92) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire comments whose opening anchor is owned by a whole-block replacement.
+
+- [#3836](https://github.com/stella/folio/pull/3836) [`69e2ad6`](https://github.com/stella/folio/commit/69e2ad6345f89c1241757f9d0d863c62de88d68c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve batch order for tables sharing a resolved paragraph gap.
+
+- [#3847](https://github.com/stella/folio/pull/3847) [`b494c77`](https://github.com/stella/folio/commit/b494c773c0e0583df418ef068a5107ebd669477e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Give links a Hyperlink style with the source link look when the template has none.
+
+- [#3845](https://github.com/stella/folio/pull/3845) [`b220a78`](https://github.com/stella/folio/commit/b220a78d2ed1d2ad57d5ea561efeee56b7caf91f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write Polish and Hungarian `ordinal` list labels as the number with a period.
+
+- [#3838](https://github.com/stella/folio/pull/3838) [`fad3bf6`](https://github.com/stella/folio/commit/fad3bf65ad8c1bf008b35f3271aedaaeea2b0a67) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarks spanning adjacent cells and their links reviewable through a tracked horizontal merge.
+
+- [#3840](https://github.com/stella/folio/pull/3840) [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an earlier native move independently reviewable when both halves lie within a horizontal cell merge.
+
+- [#3838](https://github.com/stella/folio/pull/3838) [`fad3bf6`](https://github.com/stella/folio/commit/fad3bf65ad8c1bf008b35f3271aedaaeea2b0a67) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Review horizontal cell merges containing standalone imports or empty controls through native cell insertion and deletion records.
+
+- [#3832](https://github.com/stella/folio/pull/3832) [`d278b49`](https://github.com/stella/folio/commit/d278b49ae0e4752443c1ceed2fa2571399d1a29d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep formatting within links and inline revisions within transparent wrappers and content controls independently reviewable when moving nested tables.
+
+- [#3832](https://github.com/stella/folio/pull/3832) [`d278b49`](https://github.com/stella/folio/commit/d278b49ae0e4752443c1ceed2fa2571399d1a29d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve plain-text, date, dropdown, and combo box content controls in tracked cell moves.
+- Updated dependencies [[`6db0eec`](https://github.com/stella/folio/commit/6db0eecd2b0dadf8a73d70b11f4bc4346a1c5a92), [`49dd0d7`](https://github.com/stella/folio/commit/49dd0d79485c89319121005aac4e87ab793311ab), [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8), [`fad3bf6`](https://github.com/stella/folio/commit/fad3bf65ad8c1bf008b35f3271aedaaeea2b0a67), [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8), [`fad3bf6`](https://github.com/stella/folio/commit/fad3bf65ad8c1bf008b35f3271aedaaeea2b0a67), [`d278b49`](https://github.com/stella/folio/commit/d278b49ae0e4752443c1ceed2fa2571399d1a29d), [`561582f`](https://github.com/stella/folio/commit/561582fa52e9b44d14b00a056bba9858a495c101), [`561582f`](https://github.com/stella/folio/commit/561582fa52e9b44d14b00a056bba9858a495c101), [`d278b49`](https://github.com/stella/folio/commit/d278b49ae0e4752443c1ceed2fa2571399d1a29d), [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8)]:
+  - @stll/docx-core@0.51.3
+
 ## 0.86.1
 
 ### Patch Changes
