@@ -89,15 +89,17 @@ export const replacementIdentitiesMatch = (
     }
     const originals = cellIdentities(source);
     const copied = cellIdentities([replacement]);
+    const copyIds = new Set(paragraphs.map(([, id]) => idKey(id)));
+    const copiedOwners = copied.paragraphs.filter((id) => copyIds.has(id));
     return (
       originals.paragraphs.length === paragraphs.length &&
-      copied.paragraphs.length === paragraphs.length &&
+      copiedOwners.length === paragraphs.length &&
       originals.controls.length === (controls?.length ?? 0) &&
       copied.controls.length === (controls?.length ?? 0) &&
       paragraphs.every(
         ([from, to], ordinal) =>
           originals.paragraphs.at(ordinal) === idKey(from) &&
-          copied.paragraphs.at(ordinal) === idKey(to),
+          copiedOwners.at(ordinal) === idKey(to),
       ) &&
       (controls?.every(
         ([from, to], ordinal) =>
@@ -138,12 +140,13 @@ export const replaceCellIdentities = ({
     content: cell.content.map((block) => {
       if (block.type === "paragraph" && block.paraId !== undefined) {
         const id = paragraphs.get(idKey(block.paraId));
-        return id === undefined
+        const content = rewriteInline?.(block.content) ?? block.content;
+        return id === undefined && content === block.content
           ? block
           : {
               ...block,
-              paraId: id,
-              content: rewriteInline?.(block.content) ?? block.content,
+              ...(id === undefined ? {} : { paraId: id }),
+              content,
             };
       }
       if (block.type === "blockSdt" && block.properties.id !== undefined) {

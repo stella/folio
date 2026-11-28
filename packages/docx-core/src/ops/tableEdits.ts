@@ -2522,6 +2522,7 @@ const cellReplacementSource = ({
         const source = tableMoveSource(block, { collectBookmark });
         if (
           source === undefined ||
+          block.markPropertyChange !== undefined ||
           source.controls.length > 0 ||
           source.pictures.size > 0
         )
