@@ -128,6 +128,7 @@ import {
   pendingMarkEditRefusal,
   pendingParagraphPropertiesRefusal,
 } from "../ai-edits/pendingJoin";
+import { rangeCommentIdsCoveredOutsideBlock } from "../ai-edits/read";
 import { addRetiredCommentReceipts } from "../ai-edits/retired-comment-receipts";
 import {
   collectNoteReferenceLabels,
@@ -3025,9 +3026,15 @@ const commentsRetiredBetween = (
 /** Range threads whose source range starts in one paragraph. */
 const rangeCommentsAnchoredInBlock = (
   document: Document,
+  doc: PMNode,
   story: OpStory,
   blockId: string,
-): number[] => rangeCommentIdsOpenedInBlock(document, story, blockId);
+): number[] => {
+  const coveredElsewhere = rangeCommentIdsCoveredOutsideBlock(doc, blockId);
+  return rangeCommentIdsOpenedInBlock(document, story, blockId).filter(
+    (id) => !coveredElsewhere.has(id),
+  );
+};
 
 /** The node after `$pos` past any block-level range boundaries, if any. */
 const nodePastBoundaries = ($pos: ResolvedPos): PMNode | null => {
@@ -9391,8 +9398,10 @@ export class CanonicalPublicOperations {
         );
       })();
       if (operation.type === "replaceBlock" && wholeSourceChange) {
+        const document = readModel(this.options.session.document);
         const ids = rangeCommentsAnchoredInBlock(
-          readModel(this.options.session.document),
+          document,
+          state.doc,
           story,
           operation.blockId,
         );

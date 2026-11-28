@@ -259,8 +259,10 @@ test("a whole-block replacement retires a range anchored on the replaced split h
                   story: "main",
                   blockId: BLOCK_ID,
                   startOffset: 0,
-                  endOffset: text.length,
-                  selectedTextHash: hashFolioAIBlockText(text),
+                  endOffset: splitOffset,
+                  selectedTextHash: hashFolioAIBlockText(
+                    text.slice(0, splitOffset),
+                  ),
                 },
                 comment: { text: "Note" },
               },
