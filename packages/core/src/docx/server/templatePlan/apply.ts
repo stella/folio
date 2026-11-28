@@ -52,6 +52,7 @@ import {
 } from "./emit";
 import { readHeaderFooterParts } from "./inspect";
 import { styleNumbering } from "./labels";
+import { linkStyleFor } from "./linkStyle";
 import { guarded, readPartText, relationshipsPathFor } from "./package";
 import {
   type CarriedSourceList,
@@ -1188,11 +1189,15 @@ const writeOutput = async ({
   // The output id of a source comment mark the output writes; set once
   // the comments the output carries are known.
   let commentIdOf: EmitShared["commentId"];
+  const linkStyle = linkStyleFor(template, source);
   const shared: EmitShared = {
     commentId: (mark) => commentIdOf?.(mark) ?? null,
     sourceFields: source.story.state.fields,
     linkAnchor: (name) => resolved.linkAnchors.get(name) ?? null,
-    styles: templateCharacterStyles(template),
+    styles: {
+      ...templateCharacterStyles(template),
+      hyperlink: linkStyle.styleId,
+    },
     hasStyle: (styleId) => template.styles.has(styleId),
     sourceRelationships: sourceResources.value.relationships,
     sourceMedia,
@@ -2327,6 +2332,38 @@ const writeOutput = async ({
       settings !== settingsXml.value
     ) {
       parts.set(settingsPath, settings);
+    }
+  }
+
+  // A link style the template lacks goes into the output's styles where a
+  // story writes it.
+  if (
+    linkStyle.definition !== null &&
+    linkStyle.styleId !== null &&
+    template.stylesPath !== null &&
+    template.stylesXml !== null
+  ) {
+    // The id is `Hyperlink` with digits: nothing in it to escape.
+    const reference = new RegExp(
+      String.raw`:rStyle [\w.-]+:val="${linkStyle.styleId}"`,
+      "u",
+    );
+    const used = [...parts.values()].some(
+      (xml) => typeof xml === "string" && reference.test(xml),
+    );
+    const written = parts.get(template.stylesPath);
+    const stylesXml =
+      typeof written === "string" ? written : template.stylesXml;
+    const root = readRawPart(template.stylesPath, stylesXml)?.root;
+    if (used && root !== undefined) {
+      const prefix = (root.name ?? "w:styles").split(":").at(0) ?? "w";
+      parts.set(
+        template.stylesPath,
+        appendToXmlRoot(stylesXml, {
+          rootName: root.name ?? "",
+          markup: linkStyle.definition(prefix),
+        }),
+      );
     }
   }
 

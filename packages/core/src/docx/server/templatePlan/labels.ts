@@ -200,14 +200,18 @@ const stripTrailingPeriods = (value: string): string =>
 
 /**
  * The `ordinal` format by the language of the paragraph mark, as the
- * reference consumer prints it: Czech and German write the number with a
- * period, French `1er` and `2e`, English `1st`. A language not listed here
- * has no entry: its ordinals are not known to be any of these.
+ * reference consumer prints it: Czech, German, Hungarian and Polish write
+ * the number with a period, French `1er` and `2e`, English `1st`. A language
+ * not listed here has no entry: its ordinals are not known to be any of
+ * these (Slovak, for one, prints the English `1st`).
  */
+const withPeriod = (value: number): string => `${String(value)}.`;
 const ORDINALS: Readonly<Record<string, (value: number) => string>> = {
-  cs: (value) => `${String(value)}.`,
-  de: (value) => `${String(value)}.`,
+  cs: withPeriod,
+  de: withPeriod,
   fr: (value) => (value === 1 ? "1er" : `${String(value)}e`),
+  hu: withPeriod,
+  pl: withPeriod,
 };
 
 const primaryLanguage = (language: string | null): string | null =>
