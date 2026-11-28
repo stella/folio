@@ -2007,6 +2007,36 @@ describe("ordinal labels by the paragraph's language", () => {
     expect((await labelsOf(await source(styles))).at(-1)).toBe("5.");
   });
 
+  test("Polish and Hungarian ordinals read N. and can be written as text", async () => {
+    const docx = await buildSourceWith({
+      body: [
+        item("Pierwszy", 2, 0, marked("pl-PL")),
+        item("Második", 2, 0, marked("hu-HU")),
+        item("Tretí", 2, 0, marked("sk-SK")),
+      ].join(""),
+      numbering: NUMBERING,
+    });
+    // Slovak prints the English suffix in the reference consumer: not known.
+    expect(await labelsOf(docx)).toEqual(["1.", "2.", "3rd"]);
+    const applied = unwrap(
+      await applyFor({
+        source: docx,
+        template,
+        items: (blocks) =>
+          blocks.map(({ id: blockId, hash }) => ({
+            kind: "source",
+            blockId,
+            hash,
+            numbering: null,
+            ...(blockId === "p2" ? {} : { labelAsText: true }),
+          })),
+      }),
+    );
+    expect(
+      applied.report.blocks.map(({ labelAsText }) => labelAsText ?? null),
+    ).toEqual(["1.", "2.", null]);
+  });
+
   test("such a label can be written as text, one in an unknown language cannot", async () => {
     const asText =
       (id: string) =>
