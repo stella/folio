@@ -1,5 +1,13 @@
 # @stll/folio-nuxt
 
+## 0.5.8
+
+### Patch Changes
+
+- [#3835](https://github.com/stella/folio/pull/3835) [`b45143e`](https://github.com/stella/folio/commit/b45143ebfa46916038377ae6a4b55fdd8d94f4d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List autoformat uses folio's own input-rule plugin, so `prosemirror-inputrules` is no longer a dependency or peer dependency. Its current releases import `prosemirror-model` without declaring it, which broke `bunx @stll/folio-cli` and other isolated installs.
+- Updated dependencies [[`b45143e`](https://github.com/stella/folio/commit/b45143ebfa46916038377ae6a4b55fdd8d94f4d7)]:
+  - @stll/folio-vue@0.38.2
+
 ## 0.5.7
 
 ### Patch Changes

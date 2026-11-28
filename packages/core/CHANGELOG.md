@@ -1,5 +1,27 @@
 # @stll/folio-core
 
+## 0.86.1
+
+### Patch Changes
+
+- [#3835](https://github.com/stella/folio/pull/3835) [`b45143e`](https://github.com/stella/folio/commit/b45143ebfa46916038377ae6a4b55fdd8d94f4d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List autoformat uses folio's own input-rule plugin, so `prosemirror-inputrules` is no longer a dependency or peer dependency. Its current releases import `prosemirror-model` without declaring it, which broke `bunx @stll/folio-cli` and other isolated installs.
+
+- [#3829](https://github.com/stella/folio/pull/3829) [`bd0a2aa`](https://github.com/stella/folio/commit/bd0a2aac6e3a81619721aa2cb2bfdd9b03692e95) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire the general tracked-change gap now that the remaining untrackable cases are table structure.
+
+- [#3823](https://github.com/stella/folio/pull/3823) [`f83e53f`](https://github.com/stella/folio/commit/f83e53f8817d15f94bf976050621a7bce4edd77d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep native bookmarks inside an equation when a tracked cell merge relocates its nested table.
+
+- [#3821](https://github.com/stella/folio/pull/3821) [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve independently reviewable native paragraph break insertions and deletions within a moved nested table cell.
+
+- [#3821](https://github.com/stella/folio/pull/3821) [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve proofing ranges spanning multiple rows when a tracked merge relocates their entire nested table.
+
+- [#3821](https://github.com/stella/folio/pull/3821) [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep positioned bookmarks inside their row and cell content control wrappers when moving nested tables.
+
+- [#3828](https://github.com/stella/folio/pull/3828) [`301d9dc`](https://github.com/stella/folio/commit/301d9dc80ad2704865854f52739bd803cc87abcc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve styled equations and self-contained imported content anchors in tracked table moves.
+
+- [#3823](https://github.com/stella/folio/pull/3823) [`f83e53f`](https://github.com/stella/folio/commit/f83e53f8817d15f94bf976050621a7bce4edd77d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve local paragraph and equation bookmarks and their links in tracked cell merges, including when their table is moved again.
+- Updated dependencies [[`761e95f`](https://github.com/stella/folio/commit/761e95fa9648e427b0d205e4f02d512521d64575), [`bd0a2aa`](https://github.com/stella/folio/commit/bd0a2aac6e3a81619721aa2cb2bfdd9b03692e95), [`f83e53f`](https://github.com/stella/folio/commit/f83e53f8817d15f94bf976050621a7bce4edd77d), [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313), [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313), [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313), [`301d9dc`](https://github.com/stella/folio/commit/301d9dc80ad2704865854f52739bd803cc87abcc), [`f83e53f`](https://github.com/stella/folio/commit/f83e53f8817d15f94bf976050621a7bce4edd77d), [`0e4fd1d`](https://github.com/stella/folio/commit/0e4fd1deac00fa52f6cc542f5a2675075ec67f4f)]:
+  - @stll/docx-core@0.51.2
+
 ## 0.86.0
 
 ### Minor Changes
