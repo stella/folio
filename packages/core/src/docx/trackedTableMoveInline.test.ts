@@ -397,6 +397,84 @@ test("a moved nested table restores the holder of each kept bookmark copy", () =
   });
 });
 
+test.each([
+  ["altChunk", '<w:altChunk r:id="rIdChunk"/>'],
+  [
+    "sdt",
+    '<w:sdt><w:sdtPr><w:id w:val="73"/></w:sdtPr><w:sdtContent/></w:sdt>',
+  ],
+  ["customXml", '<w:customXml w:element="emptyTag" w:uri="urn:example"/>'],
+] as const)(
+  "a horizontal merge reviews a standalone %s through native cell replacement",
+  (tag, payload) => {
+    const original = sourceWith({
+      content: "",
+      wrap: (paragraph) => payload + paragraph,
+    });
+    const { merge } = allocateTrackedMerge(original);
+    const xml = assertSavedMove(original, merge);
+    expect(xml.match(/<w:cellIns /gu)).toHaveLength(1);
+    expect(xml.match(/<w:cellDel /gu)).toHaveLength(2);
+    expect(xml.match(new RegExp(`<w:${tag}( |/|>)`, "gu"))).toHaveLength(2);
+    const table = readTable(xml);
+    const grid = table.formatting?.gridChange;
+    if (
+      grid?.geometryChange?.type !== "mergeCells" ||
+      grid.geometryChange.replacement === undefined
+    )
+      throw new TypeError("Expected native replacement provenance.");
+    const reopened: Document = {
+      package: {
+        document: {
+          content: [table, ...original.package.document.content.slice(1)],
+        },
+      },
+    };
+    for (const decision of Object.values(REVISION_DECISIONS)) {
+      const reviewed = applyDocumentOp(reopened, {
+        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+        story: OP_STORIES.MAIN,
+        revisionIds: [grid.geometryChange.replacement.insertion],
+        decision,
+      }).unwrap().document;
+      const saved = serializeTable(tableOf(reviewed), serializeParagraph);
+      expect(saved.match(new RegExp(`<w:${tag}( |/|>)`, "gu"))).toHaveLength(1);
+      expect(saved).not.toContain("<w:cellIns ");
+      expect(saved).not.toContain("<w:cellDel ");
+    }
+    const stale = structuredClone(reopened);
+    const staleGrid = tableOf(stale).formatting?.gridChange;
+    const geometry = staleGrid?.geometryChange;
+    if (
+      staleGrid === undefined ||
+      geometry?.type !== "mergeCells" ||
+      geometry.replacement === undefined
+    )
+      throw new TypeError("Expected native replacement provenance.");
+    const [first] = geometry.replacement.paragraphs;
+    if (first === undefined) throw new TypeError("Expected a moved paragraph.");
+    staleGrid.geometryChange = {
+      ...geometry,
+      replacement: {
+        ...geometry.replacement,
+        paragraphs: [
+          [first[0], "00000003"],
+          ...geometry.replacement.paragraphs.slice(1),
+        ],
+      },
+    };
+    const refused = applyDocumentOp(stale, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [staleGrid.id],
+      decision: REVISION_DECISIONS.ACCEPT,
+    });
+    expect(refused.isErr() && refused.error.reason).toBe(
+      DOCUMENT_OP_REFUSAL_REASONS.STALE,
+    );
+  },
+);
+
 test("a moved nested table keeps the cell's imported content anchor", () => {
   // ISO/IEC 29500-1 §17.17.2.1 permits the import anchor in CT_Tc.
   const chunk = '<w:altChunk r:id="rIdChunk"/>';

@@ -18,6 +18,7 @@ import {
 import { getTrackedChangeGroupsForIds } from "../ai-edits/read";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type {
+  BlockContent,
   Document,
   Paragraph,
   Run,
@@ -127,7 +128,7 @@ const parseSavedTable = (xml: string): Table => {
   const element = parseXmlDocument(
     xml.replace(
       "<w:tbl",
-      `<w:tbl xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"`,
+      `<w:tbl xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"`,
     ),
   );
   if (element === null) throw new TypeError("Expected well-formed table XML.");
@@ -1368,6 +1369,7 @@ test.each([
   "merge with moved words",
   "merge with bookmarked words",
   "merge with a nested move",
+  "merge with native cell replacement",
 ] as const)(
   "a moved nested table keeps its earlier grouped geometry actionable (%s)",
   (kind) => {
@@ -1426,6 +1428,14 @@ test.each([
                 : []),
               ...(kind === "merge with moved words"
                 ? [paragraph("00000008")]
+                : []),
+              ...(kind === "merge with native cell replacement"
+                ? [
+                    {
+                      type: "preservedBlock",
+                      xml: '<w:altChunk r:id="rIdChunk"/>',
+                    } satisfies BlockContent,
+                  ]
                 : []),
               survivor,
             ),
@@ -1516,6 +1526,9 @@ test.each([
       (kind === "deleteColumn" ? kind : "mergeCells")
     )
       throw new TypeError("Expected earlier grid geometry.");
+    if (kind === "merge with native cell replacement") {
+      expect(prior.geometryChange).toHaveProperty("replacement");
+    }
 
     const moved = suggest(earlier, merge);
     const reopened = reopen(moved);

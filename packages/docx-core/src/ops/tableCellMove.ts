@@ -68,6 +68,10 @@ import {
   rebuildNode,
 } from "./leaves";
 import { stampInfo } from "./review";
+import {
+  replacementIdentitiesMatch,
+  restoreReplacementCell,
+} from "./tableCellReplacement";
 import { reachesPastRemovedCell } from "./tableEditDependencies";
 import { rowHasCellsOrOmissions } from "./tableGrid";
 import {
@@ -325,7 +329,7 @@ const emptyElement = (xml: string) => {
 };
 
 /** The copied cell remains in the same part and uses the same import relationship. */
-const movableAltChunk = (xml: string): boolean => {
+export const movableAltChunk = (xml: string): boolean => {
   const parsed = emptyElement(xml);
   const relationship = parsed?.attributes.at(0);
   if (
@@ -1452,6 +1456,27 @@ const withNestedMoveIdentities = (
                 ...(geometry.emptyOwner === undefined
                   ? {}
                   : { emptyOwner: paragraphId(geometry.emptyOwner) }),
+                ...(geometry.replacement === undefined
+                  ? {}
+                  : {
+                      replacement: {
+                        insertion: revisionId(geometry.replacement.insertion),
+                        deletions:
+                          geometry.replacement.deletions.map(revisionId),
+                        paragraphs: geometry.replacement.paragraphs.map(
+                          ([from, to]) =>
+                            [paragraphId(from), paragraphId(to)] as const,
+                        ),
+                        ...(geometry.replacement.controls === undefined
+                          ? {}
+                          : {
+                              controls: rewriteResources(
+                                geometry.replacement.controls,
+                                ids.controls,
+                              ),
+                            }),
+                      },
+                    }),
               }),
         };
   return {
@@ -2016,6 +2041,17 @@ export const tableMoveOwnershipMatches = (
   table: Table,
   geometry: MergeGeometry,
 ): boolean => {
+  if (geometry.replacement !== undefined)
+    return (
+      geometry.moves === undefined &&
+      geometry.nestedMoves === undefined &&
+      geometry.emptyOwner === undefined &&
+      replacementIdentitiesMatch(
+        table,
+        geometry.replacement,
+        geometry.revisionIds,
+      )
+    );
   if (
     geometry.moves === undefined &&
     geometry.nestedMoves === undefined &&
@@ -2351,10 +2387,10 @@ export const resolveTableMoves = ({
   handoffs,
 }: ResolveTableMovesOptions): Table => {
   const geometry = table.formatting?.gridChange?.geometryChange;
-  if (
-    geometry?.type !== "mergeCells" ||
-    (geometry.moves === undefined && geometry.nestedMoves === undefined)
-  )
+  if (geometry?.type !== "mergeCells") return table;
+  if (geometry.replacement !== undefined)
+    return reject ? table : restoreReplacementCell(table, geometry.replacement);
+  if (geometry.moves === undefined && geometry.nestedMoves === undefined)
     return table;
   const destinations = new Map(
     (geometry.moves ?? []).map((move) => [idKey(move.destination), move]),
