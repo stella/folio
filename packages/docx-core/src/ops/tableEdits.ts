@@ -112,11 +112,11 @@ import {
   tableRowAnchor,
   type TableRowLocation,
 } from "./tableLocation";
-import { ownPendingTableInsertion } from "./tableOwnPending";
 import {
   nativeMovesInParagraph,
   pairedNativeCellMoves,
 } from "./tableNativeMoves";
+import { ownPendingTableInsertion } from "./tableOwnPending";
 import {
   CELL_GRID_FIELDS,
   CELL_SPAN_FIELDS,
