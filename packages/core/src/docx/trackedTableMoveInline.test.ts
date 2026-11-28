@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { escapeXmlAttribute } from "@stll/docx-core";
 import {
   applyDocumentOp,
+  applyDocumentOpEnvelope,
   applyDocumentOps,
   compileEditorIntent,
   createEditorIntentIdAllocator,
@@ -11,6 +12,7 @@ import {
   type DocumentOp,
   OP_STORIES,
   REVISION_DECISIONS,
+  toOpEnvelope,
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
@@ -710,6 +712,15 @@ test.each(["source", "destination"] as const)(
       adjacent: outsideMarkup,
     });
     const { merge } = allocateTrackedMerge(original);
+    const pending = applyDocumentOp(original, merge).unwrap();
+    let restored = pending.document;
+    for (const inverse of pending.inverse) {
+      restored = applyDocumentOpEnvelope(
+        restored,
+        JSON.parse(JSON.stringify(toOpEnvelope(inverse))),
+      ).unwrap().document;
+    }
+    expect(restored).toStrictEqual(original);
     const xml = assertSavedMove(original, merge);
     const opened = readTable(xml);
     const positions = opened.rows.at(0)?.moveRangeMarkers;

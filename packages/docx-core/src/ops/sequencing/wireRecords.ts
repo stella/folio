@@ -496,6 +496,7 @@ const tableRowFields = {
   preserved: boundedJson,
   preservedAttributes: boundedJson,
   bookmarks: boundedJson,
+  moveRangeMarkers: boundedJson,
   contentControls: boundedJson,
   carrierStack: boundedJson,
 } satisfies RecordFields<TableRow>;
