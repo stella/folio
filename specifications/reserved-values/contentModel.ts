@@ -853,6 +853,8 @@ export const TABLE_ROW_RESERVED = {
   // A position and a marker: the marker's own spellings are decided by
   // BOOKMARK_START_RESERVED and BOOKMARK_END_RESERVED.
   bookmarks: NO_RESERVED_VALUE,
+  // The move range markers own their value domains. This slot holds positions.
+  moveRangeMarkers: NO_RESERVED_VALUE,
   contentControls: NO_RESERVED_VALUE,
   carrierStack: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<TableRow>, ReservedValueDisposition>;
