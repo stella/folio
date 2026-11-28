@@ -693,6 +693,26 @@ test("a horizontal merge preserves an independent earlier move across its cells"
   }
 });
 
+test.each(["moveFrom", "moveTo"] as const)(
+  "row-level %s boundaries enclose a captured wrapper in the same gap after saving",
+  (kind) => {
+    const text = kind === "moveFrom" ? "delText" : "t";
+    const payload = `<w:${kind} w:id="21" w:author="Prior"><w:r><w:${text}>Payload</w:${text}></w:r></w:${kind}>`;
+    const opening = `<w:${kind}RangeStart w:id="20" w:name="Earlier" w:author="Prior"/>`;
+    const closing = `<w:${kind}RangeEnd w:id="20"/>`;
+    const table = readTable(
+      `<w:tbl><w:tr>${opening}${payload}${closing}<w:tc><w:p/></w:tc></w:tr></w:tbl>`,
+    );
+    const xml = serializeTable(table, serializeParagraph);
+    const start = xml.indexOf(`<w:${kind}RangeStart `);
+    const wrapper = xml.indexOf(`<w:${kind} `);
+    const end = xml.indexOf(`<w:${kind}RangeEnd `);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(start).toBeLessThan(wrapper);
+    expect(wrapper).toBeLessThan(end);
+  },
+);
+
 test.each(["source", "destination"] as const)(
   "a tracked merge preserves a native move whose %s sits in an unselected cell",
   (outside) => {

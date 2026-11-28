@@ -500,6 +500,7 @@ const tableRowFields = {
     array(
       object({
         index: natural,
+        sourceOrder: optional(natural),
         marker: kinded({
           moveFromRangeStart: inlineContentKinds.moveFromRangeStart,
           moveFromRangeEnd: inlineContentKinds.moveFromRangeEnd,

@@ -2061,15 +2061,17 @@ type RowChildrenWalk = {
   bookmarks: PositionedBookmarkMarker[];
   moveRangeMarkers: PositionedMoveRangeMarker[];
   preservedChildren: TablePreservedChild[];
+  sourceOrder: { next: number };
   customXmlIdentity: { next: number };
 };
 
 type PositionRowMoveRange = (child: XmlElement, walk: RowChildrenWalk) => void;
 const positionRowMoveRange =
   (type: PositionedMoveRangeMarker["marker"]["type"]): PositionRowMoveRange =>
-  (child, { row, moveRangeMarkers }) => {
+  (child, { row, moveRangeMarkers, sourceOrder }) => {
     moveRangeMarkers.push({
       index: row.cells.length,
+      sourceOrder: sourceOrder.next++,
       marker: parseNativeMoveRange(child, type),
     });
   };
@@ -2219,19 +2221,21 @@ export const ROW_CONTENT_HANDLERS: {
   // editor deletes.
   bookmarkStart: (
     child: XmlElement,
-    { row, bookmarks }: RowChildrenWalk,
+    { row, bookmarks, sourceOrder }: RowChildrenWalk,
   ): void => {
     bookmarks.push({
       index: row.cells.length,
+      sourceOrder: sourceOrder.next++,
       marker: parseBookmarkStart(child),
     });
   },
   bookmarkEnd: (
     child: XmlElement,
-    { row, bookmarks }: RowChildrenWalk,
+    { row, bookmarks, sourceOrder }: RowChildrenWalk,
   ): void => {
     bookmarks.push({
       index: row.cells.length,
+      sourceOrder: sourceOrder.next++,
       marker: parseBookmarkEnd(child),
     });
   },
@@ -2284,15 +2288,23 @@ const dispatchRowChildren = (
   element: XmlElement,
   walk: RowChildrenWalk,
 ): void => {
+  const orders: number[] = [];
   const captured = dispatchChildrenWithContext({
     element,
     container: "row-content",
-    capturePosition: () => walk.row.cells.length,
+    capturePosition: () => {
+      orders.push(walk.sourceOrder.next++);
+      return walk.row.cells.length;
+    },
     handlers: ROW_CONTENT_HANDLERS,
     context: walk,
   });
-  if (captured?.children) {
-    walk.preservedChildren.push(...captured.children);
+  for (const [index, child] of (captured?.children ?? []).entries()) {
+    const sourceOrder = orders.at(index);
+    walk.preservedChildren.push({
+      ...child,
+      ...(sourceOrder === undefined ? {} : { sourceOrder }),
+    });
   }
 };
 
@@ -2367,8 +2379,19 @@ export function parseTableRow(
     bookmarks,
     moveRangeMarkers,
     preservedChildren,
+    sourceOrder: { next: 0 },
     customXmlIdentity: { next: 0 },
   });
+  // A single list already preserves its own order. Store ordinals only when
+  // restoring move boundaries requires interleaving multiple lists.
+  if (
+    moveRangeMarkers.length === 0 ||
+    (bookmarks.length === 0 && preservedChildren.length === 0)
+  ) {
+    for (const child of preservedChildren) delete child.sourceOrder;
+    for (const bookmark of bookmarks) delete bookmark.sourceOrder;
+    for (const move of moveRangeMarkers) delete move.sourceOrder;
+  }
   if (preservedChildren.length > 0) {
     row.preserved = { children: preservedChildren };
   }

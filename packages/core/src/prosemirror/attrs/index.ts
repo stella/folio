@@ -4242,6 +4242,12 @@ const optionalTablePreservedMarkup = (
     if (!isRecord(child)) {
       continue;
     }
+    if (child["sourceOrder"] !== undefined)
+      validateNonNegativeSafeInteger(
+        child["sourceOrder"],
+        `${path}.children[${index}].sourceOrder`,
+        issues,
+      );
     optionalContentControls(
       child,
       `${path}.children[${index}].contentControls`,
@@ -4403,6 +4409,12 @@ const optionalPositionedRanges = ({
       `${entryPath}.index`,
       issues,
     );
+    if (entry["sourceOrder"] !== undefined)
+      validateNonNegativeSafeInteger(
+        entry["sourceOrder"],
+        `${entryPath}.sourceOrder`,
+        issues,
+      );
     optionalTableContentCarriers(
       entry,
       "carrierStack",

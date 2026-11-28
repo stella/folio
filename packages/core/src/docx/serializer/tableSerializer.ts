@@ -1259,9 +1259,8 @@ export function serializeTableCell(
  *
  * Both stand between the same two modelled children and both record where by
  * counting the ones before them, so one writer puts both back. Two entries
- * recorded at the same index keep their group's order, with the sink's first;
- * the source order between a capture and a bookmark sharing a slot is the one
- * thing an index cannot say, and it changes nothing a reader can see.
+ * recorded at the same index use their shared source order when available,
+ * so a move boundary can enclose captured markup in the same gap.
  */
 const positionedChildren = ({
   preserved,
@@ -1273,7 +1272,7 @@ const positionedChildren = ({
     return preserved;
   }
   const children = [...(preserved?.children ?? [])];
-  for (const { index, marker, contentControls, carrierStack } of [
+  for (const { index, sourceOrder, marker, contentControls, carrierStack } of [
     ...(bookmarks ?? []),
     ...(moveRangeMarkers ?? []),
   ]) {
@@ -1284,10 +1283,16 @@ const positionedChildren = ({
     children.push({
       index,
       xml,
+      ...(sourceOrder === undefined ? {} : { sourceOrder }),
       ...(contentControls === undefined ? {} : { contentControls }),
       ...(carrierStack === undefined ? {} : { carrierStack }),
     });
   }
+  children.sort(
+    (a, b) =>
+      (a.sourceOrder ?? Number.MAX_SAFE_INTEGER) -
+      (b.sourceOrder ?? Number.MAX_SAFE_INTEGER),
+  );
   return { children };
 };
 
