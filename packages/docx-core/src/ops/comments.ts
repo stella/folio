@@ -608,6 +608,24 @@ export const sourceCommentAnchorsIn = (
   return anchors;
 };
 
+/** Range threads whose opening marker is in `blockId` and closing marker is not. */
+export const rangeCommentIdsOpenedInBlock = (
+  document: Document,
+  story: OpStory,
+  blockId: string,
+): number[] => {
+  const paragraph = locateThroughTextBoxes(document, story, blockId)?.location
+    .paragraph;
+  if (paragraph === undefined) return [];
+  const starts = new Set<number>();
+  const ends = new Set<number>();
+  for (const { node } of leafSpans(paragraph.content)) {
+    if (node.type === "commentRangeStart") starts.add(node.id);
+    if (node.type === "commentRangeEnd") ends.add(node.id);
+  }
+  return [...starts].filter((id) => !ends.has(id));
+};
+
 /** Source anchor presence also sees records inside atomic field results. */
 const sourceCommentAnchorIds = (document: Document): Set<number> =>
   new Set(sourceCommentAnchorsIn(document).map(({ id }) => id));

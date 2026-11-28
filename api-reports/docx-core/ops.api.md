@@ -389,6 +389,7 @@ export type DeleteRangeOp = {
     type: typeof DOCUMENT_OP_TYPES.DELETE_RANGE;
     from: TextPosition;
     to: TextPosition;
+    deletesCommentAnchors?: readonly number[];
     join?: number;
     expected?: InlineSlice;
     newIds?: NewIds;
@@ -626,6 +627,7 @@ export type EditorIntent = HyperlinkEditorIntent | GenerateTOCIntent | {
     from: TextPosition;
     to: TextPosition;
     text: string;
+    retireCommentIds?: readonly number[];
     formattingSources?: readonly {
         end: number;
         at: TextPosition;
@@ -1276,6 +1278,7 @@ export type PlanTrackedDeletionOptions = {
     from: TextPosition;
     to: TextPosition;
     revision: RevisionStamp;
+    retireCommentIds?: readonly number[];
     newIds?: NewIds;
 };
 
@@ -1317,6 +1320,9 @@ export const preservedCommentRangeMarkersAt: (children: readonly PreservedChild[
 export const PROPERTY_REVIEW_POLICIES: Readonly<{
     readonly APPEND: "append";
 }>;
+
+// @public
+export const rangeCommentIdsOpenedInBlock: (document: Document_2, story: OpStory, blockId: string) => number[];
 
 // @public
 export const reconcileDocumentPartRelationships: (document: Document_2) => Document_2;

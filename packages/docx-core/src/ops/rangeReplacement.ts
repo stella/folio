@@ -275,7 +275,7 @@ const retiredAnchorsOutsideRange = (
                   blockId: paragraph.paraId ?? "",
                   ...after,
                 },
-                deletesCommentAnchors: ids,
+                deletesCommentAnchors: [node.id],
               } as const,
             ];
       }),

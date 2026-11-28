@@ -68,6 +68,7 @@ import {
   type ParagraphPropsPatch,
   paragraphsThroughTextBoxes,
   pendingSuggestionIdsIn,
+  rangeCommentIdsOpenedInBlock,
   type RecordedRevisionIds,
   revisionSpan,
   type RunPropsPatch,
@@ -127,7 +128,6 @@ import {
   pendingMarkEditRefusal,
   pendingParagraphPropertiesRefusal,
 } from "../ai-edits/pendingJoin";
-import { getCommentAnchorsFromDoc } from "../ai-edits/read";
 import { addRetiredCommentReceipts } from "../ai-edits/retired-comment-receipts";
 import {
   collectNoteReferenceLabels,
@@ -3025,21 +3025,9 @@ const commentsRetiredBetween = (
 /** Range threads whose source range starts in one paragraph. */
 const rangeCommentsAnchoredInBlock = (
   document: Document,
-  doc: PMNode,
+  story: OpStory,
   blockId: string,
-): number[] => {
-  const starts = new Set(
-    getCommentAnchorsFromDoc(doc).flatMap(({ blockId: anchor, commentId }) =>
-      anchor === blockId ? [commentId] : [],
-    ),
-  );
-  return (document.package.document.comments ?? []).flatMap(
-    ({ id, parentId, anchorKind }) =>
-      parentId === undefined && anchorKind !== "point" && starts.has(id)
-        ? [id]
-        : [],
-  );
-};
+): number[] => rangeCommentIdsOpenedInBlock(document, story, blockId);
 
 /** The node after `$pos` past any block-level range boundaries, if any. */
 const nodePastBoundaries = ($pos: ResolvedPos): PMNode | null => {
@@ -9393,15 +9381,19 @@ export class CanonicalPublicOperations {
       // them, so a plan always exists and reproduces the replacement.
       if (planned === null)
         return panic("Planned changes must reproduce the replacement.");
-      if (
-        operation.type === "replaceBlock" &&
-        planned.length === 1 &&
-        planned[0]?.start === 0 &&
-        planned[0].end === replacementSource.source.length
-      ) {
+      const wholeSourceChange = (() => {
+        if (planned.length !== 1) return false;
+        const onlyChange = planned.at(0);
+        if (onlyChange === undefined) return false;
+        const { start: changeStart, end: changeEnd } = onlyChange;
+        return (
+          changeStart === 0 && changeEnd === replacementSource.source.length
+        );
+      })();
+      if (operation.type === "replaceBlock" && wholeSourceChange) {
         const ids = rangeCommentsAnchoredInBlock(
           readModel(this.options.session.document),
-          state.doc,
+          story,
           operation.blockId,
         );
         if (ids.length > 0) retireCommentIds = ids;

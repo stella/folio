@@ -363,6 +363,7 @@ export {
   freshCommentId,
   isCommentExhausted,
   orphanRootCommentIds,
+  rangeCommentIdsOpenedInBlock,
   survivingComments,
   withoutCommentThreads,
   type CommentExhaustionInput,
