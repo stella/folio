@@ -142,7 +142,16 @@ export const withBelongingTableGeometry = (
         selected: ids,
         story: op.story,
       });
-      if (shared !== undefined) {
+      if (shared?.type === "stale")
+        return Result.err(
+          new DocumentOpRefusal({
+            opType: op.type,
+            reason: DOCUMENT_OP_REFUSAL_REASONS.STALE,
+            message:
+              "The tracked table merge no longer matches its shared native move range.",
+          }),
+        );
+      if (shared?.type === "ready") {
         for (const id of shared.ids) ids.add(id);
         sharedRangeEdits.push(...shared.edits);
       }

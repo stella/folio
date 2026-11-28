@@ -798,15 +798,17 @@ test.each(["source", "destination"] as const)(
         sharedMove: { ...shared, copyRevision: 9999 },
       },
     };
-    const refused = applyDocumentOp(open(stale), {
-      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-      story: OP_STORIES.MAIN,
-      decision: REVISION_DECISIONS.ACCEPT,
-      revisionIds: [grid.id],
-    });
-    expect(refused.isErr() && refused.error.reason).toBe(
-      DOCUMENT_OP_REFUSAL_REASONS.STALE,
-    );
+    for (const id of [grid.id, shared.authored.fromRevision]) {
+      const refused = applyDocumentOp(open(stale), {
+        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+        story: OP_STORIES.MAIN,
+        decision: REVISION_DECISIONS.ACCEPT,
+        revisionIds: [id],
+      });
+      expect(refused.isErr() && refused.error.reason).toBe(
+        DOCUMENT_OP_REFUSAL_REASONS.STALE,
+      );
+    }
   },
 );
 
@@ -822,6 +824,61 @@ test("a moved nested table keeps the cell's imported content anchor", () => {
   const { merge } = allocateTrackedMerge(original);
   const xml = assertSavedMove(original, merge);
   expect(xml.match(/<w:altChunk[^>]*r:id="rIdChunk"/gu)).toHaveLength(2);
+});
+
+test("the public reviewer keeps an outside move partner through a saved cell replacement", async () => {
+  const from =
+    '<w:moveFromRangeStart w:id="20" w:name="Earlier" w:author="Prior"/>' +
+    '<w:moveFrom w:id="21" w:author="Prior"><w:r><w:delText>Moved phrase</w:delText></w:r></w:moveFrom>' +
+    '<w:moveFromRangeEnd w:id="20"/>';
+  const to =
+    '<w:moveToRangeStart w:id="22" w:name="Earlier" w:author="Prior"/>' +
+    '<w:moveTo w:id="23" w:author="Prior"><w:r><w:t>Moved phrase</w:t></w:r></w:moveTo>' +
+    '<w:moveToRangeEnd w:id="22"/>';
+  const source = tableOf(sourceWith({ content: plain + from, adjacent: to }));
+  const seed = await ZipArchive.read(await createEmptyDocx());
+  seed.set(
+    "word/document.xml",
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w:body>' +
+      serializeTable(source, serializeParagraph) +
+      '<w:p w14:paraId="00000003"/></w:body></w:document>',
+  );
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    (await seed.generate({ compression: "store" })).buffer,
+    { session: "canonical" },
+  );
+  const result = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      operations: [
+        {
+          id: "merge-with-standing-move",
+          type: "mergeTableCells",
+          blockId: ownerId,
+          endBlockId: sourceId,
+        },
+      ],
+    },
+    { undefinedReferences: "refuse" },
+  );
+  expect(result.skipped).toEqual([]);
+  expect(result.applied).toHaveLength(1);
+  const pending = await FolioDocxReviewer.fromBuffer(
+    await reviewer.toBuffer(),
+    { session: "canonical" },
+  );
+  expect(pending.acceptChange(23)).toBe(true);
+  const reopened = await FolioDocxReviewer.fromBuffer(
+    await pending.toBuffer(),
+    { session: "canonical" },
+  );
+  reopened.rejectAll();
+  const archive = await ZipArchive.read(await reopened.toBuffer());
+  const xml = await archive.entry("word/document.xml")?.text();
+  expect(xml?.match(/<w:tc(?:\s|>)/gu)).toHaveLength(3);
+  expect(xml?.match(/Moved phrase/gu)).toHaveLength(1);
+  expect(xml).not.toMatch(/<w:move(?:From|To)(?:RangeStart|RangeEnd)?\b/u);
 });
 
 test("a moved nested table preserves drawing and rich-text control identities", () => {

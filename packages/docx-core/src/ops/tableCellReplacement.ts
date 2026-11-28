@@ -454,14 +454,17 @@ type SharedMoveReviewOptions = {
   story: OpStory;
 };
 
+type SharedMoveDecision =
+  | { type: "stale" }
+  | { type: "ready"; ids: readonly number[]; edits: DocumentOp[] };
+
 export const sharedReplacementDecision = ({
   table,
   record,
   group,
   selected,
   story,
-}: SharedMoveReviewOptions):
-  { ids: readonly number[]; edits: DocumentOp[] } | undefined => {
+}: SharedMoveReviewOptions): SharedMoveDecision | undefined => {
   const move = record.sharedMove;
   if (move === undefined) return undefined;
   const { range, revision, mateRange, mateRevision, copyRevision } =
@@ -478,10 +481,12 @@ export const sharedReplacementDecision = ({
           move,
           paragraphs: record.paragraphs,
         });
-  if (shared?.state !== "active") return undefined;
+  if (shared === undefined) return { type: "stale" };
+  if (shared.state === "settled") return undefined;
   const paragraph = shared.external.paragraph;
   const anchor = shared.from.paragraph.paraId;
-  if (anchor === undefined || paragraph.paraId === undefined) return undefined;
+  if (anchor === undefined || paragraph.paraId === undefined)
+    return { type: "stale" };
   const rows = table.rows.map((row, index) => {
     if (index !== shared.rowIndex) return row;
     const copy = { ...row };
@@ -504,6 +509,7 @@ export const sharedReplacementDecision = ({
     }
   });
   return {
+    type: "ready",
     ids,
     edits: [
       {
