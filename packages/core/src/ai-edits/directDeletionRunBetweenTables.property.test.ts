@@ -1,0 +1,331 @@
+/**
+ * A direct batch deleting a run of consecutive paragraphs and putting a table
+ * on each side of that run keeps the tables apart, as the same operations do
+ * one at a time: tables first, then the deletions from the last paragraph
+ * back. The run's first paragraph stays, emptied, between the tables; the
+ * others go. Each table is named either by the run's paragraph it borders or
+ * by the paragraph outside the run on that side, and the batch's input order
+ * is arbitrary (#3783 seed 1314252101).
+ */
+import { panic } from "better-result";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
+} from "../document-operations";
+import { createDocx } from "../docx/rezip";
+import { fromMarkdown } from "../markdown/fromMarkdown";
+import type { Paragraph } from "../types/document";
+import { FolioDocxReviewer } from "./headless";
+
+const TEXTS = [
+  "First words.",
+  "Second words.",
+  "Third words.",
+  "Fourth words.",
+  "Fifth words.",
+  "Closing words.",
+] as const;
+const IDS = [
+  "412DDC7F",
+  "3CEFFC83",
+  "31617F9A",
+  "5E88C024",
+  "6A0C1D2E",
+  "7B806329",
+] as const;
+
+const idOf = (index: number): string =>
+  IDS[index] ?? panic("Expected a paragraph id");
+
+const source = async (): Promise<ArrayBuffer> => {
+  const document = fromMarkdown(TEXTS.join("\n\n"));
+  for (const [index, block] of document.package.document.content.entries())
+    (block as Paragraph).paraId = idOf(index);
+  return createDocx(document);
+};
+
+type Case = {
+  /** The run's first paragraph. */
+  start: number;
+  length: number;
+  /** Whether the table before the run is named by the paragraph before it. */
+  beforeNamedOutside: boolean;
+  /** Whether the table after the run is named by the paragraph after it. */
+  afterNamedOutside: boolean;
+  /** A permutation of the batch's operations. */
+  order: readonly number[];
+};
+
+/** Runs that leave the closing paragraph, so a paragraph follows each. */
+const caseArbitrary: fc.Arbitrary<Case> = fc
+  .record({
+    start: fc.nat({ max: 3 }),
+    length: fc.integer({ min: 1, max: 3 }),
+    beforeNamedOutside: fc.boolean(),
+    afterNamedOutside: fc.boolean(),
+  })
+  .chain(
+    ({ start, length: drawnLength, beforeNamedOutside, afterNamedOutside }) => {
+      const length = Math.min(drawnLength, IDS.length - 1 - start);
+      return fc
+        .shuffledSubarray(
+          Array.from({ length: length + 2 }, (_, index) => index),
+          { minLength: length + 2, maxLength: length + 2 },
+        )
+        .map((order) => ({
+          start,
+          length,
+          beforeNamedOutside: beforeNamedOutside && start > 0,
+          afterNamedOutside,
+          order,
+        }));
+    },
+  );
+
+type Operations = {
+  tables: FolioDocumentOperation[];
+  deletions: FolioDocumentOperation[];
+};
+
+const operationsOf = ({
+  start,
+  length,
+  beforeNamedOutside,
+  afterNamedOutside,
+}: Case): Operations => {
+  const last = start + length - 1;
+  const table = (
+    id: string,
+    blockId: string,
+    position: "before" | "after",
+  ): FolioDocumentOperation => ({
+    id,
+    type: "insertTable",
+    blockId,
+    position,
+    rows: [[id, "Value"]],
+  });
+  return {
+    tables: [
+      beforeNamedOutside
+        ? table("table-before", idOf(start - 1), "after")
+        : table("table-before", idOf(start), "before"),
+      afterNamedOutside
+        ? table("table-after", idOf(last + 1), "before")
+        : table("table-after", idOf(last), "after"),
+    ],
+    deletions: Array.from({ length }, (_, offset) => ({
+      id: `delete-${String(start + offset)}`,
+      type: "deleteBlock",
+      blockId: idOf(start + offset),
+    })),
+  };
+};
+
+/** The saved body, the ids of paragraphs the operations add renumbered. */
+const savedBody = async (reviewer: FolioDocxReviewer): Promise<string> => {
+  const xml =
+    (await (
+      await ZipArchive.read(await reviewer.toBuffer())
+    )
+      .entry("word/document.xml")
+      ?.text()) ?? panic("Expected word/document.xml");
+  const added = new Map<string, number>();
+  return xml.replaceAll(/\bw14:paraId="(0000[0-9A-F]{4})"/gu, (_, id) => {
+    const key = String(id);
+    if (!added.has(key)) added.set(key, added.size);
+    return `w14:paraId="added-${String(added.get(key))}"`;
+  });
+};
+
+const run = async (batches: readonly (readonly FolioDocumentOperation[])[]) => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
+    author: "Reviewer",
+    session: "canonical",
+  });
+  const skipped: string[] = [];
+  for (const operations of batches) {
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations,
+      },
+      {},
+    );
+    skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
+  }
+  return {
+    skipped,
+    blocks: reviewer.getContent().map(({ id, text }) => ({ id, text })),
+    body: await savedBody(reviewer),
+  };
+};
+
+const checkCase = async (drawn: Case) => {
+  const { tables, deletions } = operationsOf(drawn);
+  const all = [...tables, ...deletions];
+  const batch = await run([
+    drawn.order.map((index) => all[index] ?? panic("Expected an operation")),
+  ]);
+  expect(batch.skipped).toEqual([]);
+  expect(batch.body).not.toMatch(/<\/w:tbl>\s*<w:tbl>/u);
+  const survivors = batch.blocks.filter(({ id }) =>
+    IDS.slice(drawn.start, drawn.start + drawn.length).includes(id),
+  );
+  expect(survivors).toEqual([{ id: idOf(drawn.start), text: "" }]);
+  const oneAtATime = await run([
+    ...tables.map((operation) => [operation]),
+    ...deletions.toReversed().map((operation) => [operation]),
+  ]);
+  expect(oneAtATime.skipped).toEqual([]);
+  expect(batch.body).toEqual(oneAtATime.body);
+};
+
+describe("a direct batch deleting a run of paragraphs between two tables it puts", () => {
+  test(
+    "keeps the tables apart, as its operations do one at a time",
+    async () => {
+      await assertProperty(fc.asyncProperty(caseArbitrary, checkCase), {
+        id: "a direct batch deleting a run of paragraphs between two tables keeps them apart",
+        numRuns: 40,
+        examples: [
+          // #3783 seed 1314252101: the run opens the story.
+          [
+            {
+              start: 0,
+              length: 2,
+              beforeNamedOutside: false,
+              afterNamedOutside: false,
+              order: [2, 3, 1, 0],
+            },
+          ],
+        ],
+      });
+    },
+    propertyTestTimeout(60_000),
+  );
+});
+
+/**
+ * Merges, deletions and tables put beside paragraphs, over distinct
+ * paragraphs or not, in any input order.
+ */
+const mixedBatchArbitrary: fc.Arbitrary<FolioDocumentOperation[]> = fc
+  .array(
+    fc.oneof(
+      fc.nat({ max: 4 }).map((block) => ({ type: "merge" as const, block })),
+      fc.nat({ max: 4 }).map((block) => ({ type: "delete" as const, block })),
+      fc.record({
+        type: fc.constant("table" as const),
+        block: fc.nat({ max: IDS.length - 1 }),
+        side: fc.constantFrom("before" as const, "after" as const),
+      }),
+    ),
+    { minLength: 2, maxLength: 5 },
+  )
+  .map((steps) =>
+    steps.map((step, index): FolioDocumentOperation => {
+      const id = `op-${String(index)}`;
+      const blockId = idOf(step.block);
+      switch (step.type) {
+        case "merge":
+          return { id, type: "mergeBlockWithNext", blockId, separator: " " };
+        case "delete":
+          return { id, type: "deleteBlock", blockId };
+        case "table":
+          return {
+            id,
+            type: "insertTable",
+            blockId,
+            position: step.side,
+            rows: [[id, "Value"]],
+          };
+        default: {
+          const unexpected: never = step;
+          return panic("Unexpected step", { step: unexpected });
+        }
+      }
+    }),
+  );
+
+const OVERLAPPING = "overlappingOperation";
+
+/**
+ * What a direct batch refuses because another of its operations claims the
+ * same place takes no part in how the rest resolve: the batch leaves what
+ * it leaves without those operations, refusing the rest alike (#3783 seeds
+ * -358363964, 1048286712).
+ */
+const checkRefusedTakeNoPart = async (
+  operations: readonly FolioDocumentOperation[],
+) => {
+  const batch = await run([operations]);
+  const overlapping = new Set(
+    batch.skipped.flatMap((skip) => {
+      const [id, reason] = skip.split(": ");
+      return reason === OVERLAPPING && id !== undefined ? [id] : [];
+    }),
+  );
+  if (overlapping.size === 0) return;
+  const without = await run([
+    operations.filter(({ id }) => !overlapping.has(id)),
+  ]);
+  expect(without.skipped).toEqual(
+    batch.skipped.filter((skip) => !overlapping.has(skip.split(": ")[0] ?? "")),
+  );
+  expect(without.body).toEqual(batch.body);
+};
+
+const table = (
+  id: string,
+  block: number,
+  position: "before" | "after",
+): FolioDocumentOperation => ({
+  id,
+  type: "insertTable",
+  blockId: idOf(block),
+  position,
+  rows: [[id, "Value"]],
+});
+
+describe("an operation a direct batch refuses as overlapping another", () => {
+  test(
+    "takes no part in how the batch's other operations resolve",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(mixedBatchArbitrary, checkRefusedTakeNoPart),
+        {
+          id: "an operation a direct batch refuses as overlapping takes no part in the rest",
+          numRuns: 60,
+          examples: [
+            // #3783 seed -358363964: a table after the merged paragraph.
+            [
+              [
+                {
+                  id: "op-0",
+                  type: "mergeBlockWithNext",
+                  blockId: idOf(0),
+                  separator: " ",
+                },
+                { id: "op-1", type: "deleteBlock", blockId: idOf(1) },
+                table("op-2", 0, "after"),
+                table("op-3", 1, "after"),
+              ],
+            ],
+          ],
+        },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+});

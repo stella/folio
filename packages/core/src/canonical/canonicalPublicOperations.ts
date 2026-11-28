@@ -5846,7 +5846,7 @@ export class CanonicalPublicOperations {
       headingLookups.set(definitions, lookup);
       return lookup;
     };
-    const mintList = createBatchListMinter(() => readModel(session.document));
+    let mintList = createBatchListMinter(() => readModel(session.document));
     const { diff } = wordDiffSessionFromOptions(options.wordDiff);
     let nextRevisionId = options.revisionStamp?.idSeed ?? 1;
     let batchLease = session.idLease;
@@ -6053,12 +6053,15 @@ export class CanonicalPublicOperations {
      * each gap is first landed in, kept once for the batch, not rebuilt from
      * every operation before each one.
      */
-    const landedBefore = (tables: boolean) => {
+    const landedBefore = (
+      standing: readonly FolioDocumentOperation[],
+      tables: boolean,
+    ) => {
       let first: Map<number, number> | undefined;
       return (operationId: string): ReadonlySet<number> => {
         if (first === undefined) {
           first = new Map();
-          for (const operation of landing)
+          for (const operation of standing)
             for (const gap of landingOf(operation, tables))
               if (!first.has(gap))
                 first.set(gap, placementIndex.get(operation.id) ?? 0);
@@ -6094,23 +6097,25 @@ export class CanonicalPublicOperations {
       );
     };
     // The landing ones, each named where it lands (`placements`).
-    const landing = placements.filter((_placed, index) => {
+    let landing = placements.filter((_placed, index) => {
       const named = batch.operations[index];
       return named !== undefined && landsAsRequested(named);
     });
     const placementIndex = new Map(
       placements.map(({ id }, index) => [id, index] as const),
     );
-    const besideDeletions: BesideDeletions = {
+    const besideDeletionsOf = (
+      standing: readonly FolioDocumentOperation[],
+    ): BesideDeletions => ({
       deleted: deletedIds,
       insertedBeside: new Set(
-        landing.flatMap((operation) =>
+        standing.flatMap((operation) =>
           isBlockInsertion(operation) ? [operation.blockId] : [],
         ),
       ),
       tables: {
-        after: tableAnchors(landing, "after"),
-        before: tableAnchors(landing, "before"),
+        after: tableAnchors(standing, "after"),
+        before: tableAnchors(standing, "before"),
         deleted: new Set(
           batch.operations.flatMap((operation) =>
             operation.type === "deleteTable" ? [operation.blockId] : [],
@@ -6118,18 +6123,19 @@ export class CanonicalPublicOperations {
         ),
       },
       paragraphsAfter: new Set(
-        landing.flatMap((operation) =>
+        standing.flatMap((operation) =>
           operation.type === "insertAfterBlock" ? [operation.blockId] : [],
         ),
       ),
-      landedEarlier: landedBefore(false),
-      blocksLandedEarlier: landedBefore(true),
+      landedEarlier: landedBefore(standing, false),
+      blocksLandedEarlier: landedBefore(standing, true),
       placedBeside: (blockId) =>
-        landing.filter(
+        standing.filter(
           (operation): operation is BlockInsertion | TableInsertion =>
             placesBlock(operation) && operation.blockId === blockId,
         ),
-    };
+    });
+    let besideDeletions = besideDeletionsOf(landing);
     const inputIndices = new Map(
       batch.operations.map(({ id }, index) => [id, index]),
     );
@@ -6207,153 +6213,195 @@ export class CanonicalPublicOperations {
     };
     /** Refused, but claiming the target their direct form would. */
     const claimedUnapplied: ReturnType<typeof planned>[] = [];
-    for (const operation of batch.operations) {
-      if (!state || projected.isErr() || session.isComposing) {
-        skip(operation.id, "documentNotEditable");
-        continue;
+    // An operation the batch refuses lands nowhere, whatever the reason: the
+    // deletions beside it read only the blocks that land. When one counted
+    // as landing is refused, the batch resolves again without it, keeping
+    // its refusal; the landing set only shrinks, so this ends.
+    const admissionStart = skipped.length;
+    const refusalsBefore = new Map(refusals);
+    const withdrawn = new Map<
+      string,
+      {
+        skip: FolioAIEditSkippedOperation;
+        refusal: CanonicalPublicOperationRefusal | undefined;
       }
-      if (
-        batch.mode === "suggested" &&
-        !CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type)
-      ) {
-        skip(operation.id, "unsupportedMode");
-        continue;
-      }
-      // The same reference check the legacy engine runs, in the same
-      // place: before the operation compiles.
-      const referenceSet = references();
-      // Kept references stand as they are spelled: a heading the document
-      // does not define stays undefined rather than gaining a definition.
-      const headings =
-        options.undefinedReferences === "keep"
-          ? referenceSet.definitions
-          : headingStyles(referenceSet.definitions, operation);
-      const undefinedReference = findUndefinedOperationReference({
-        operation,
-        numberingInstanceIds: referenceSet.numberingInstanceIds,
-        styles:
-          headings === undefined || headings === referenceSet.definitions
-            ? referenceSet.styles
-            : headingLookup(headings),
-        undefinedReferences: options.undefinedReferences,
-      });
-      if (undefinedReference !== undefined) {
-        skip(
-          operation.id,
-          undefinedReference.reason,
-          undefinedReference.message,
-        );
-        continue;
-      }
-      const compiled = this.resolve({
-        operation: addressed(operation),
-        options,
-        state,
-        story,
-        diff,
-        tracked: batch.mode !== "direct",
-        suggested: batch.mode === "suggested",
-        mintList,
-        besideDeletions,
-        batchComments,
-      });
-      if (compiled.isErr()) {
-        // An operation only the tracked vocabulary refuses still claims what
-        // it would edit directly, so whether a later operation of the batch
-        // overlaps it does not depend on the mode.
-        const direct =
-          compiled.error.refusedIn === "trackedMode"
-            ? this.resolve({
-                operation: addressed(operation),
-                options,
-                state,
-                story,
-                diff,
-                tracked: false,
-                suggested: false,
-                mintList,
-                besideDeletions,
-                batchComments,
-              })
-            : undefined;
-        if (direct?.isOk()) {
-          const candidate = planned(direct.value);
-          if (skipsRepeatedRemoval(candidate)) continue;
-          if (refusesExistingRevision(candidate)) continue;
-          if (skipsOverlap(candidate)) continue;
-          claims.add(operation.id, candidate.plan.claim);
-          claimedUnapplied.push(candidate);
+    >();
+    for (;;) {
+      for (const operation of batch.operations) {
+        const withdrawnSkip = withdrawn.get(operation.id);
+        if (withdrawnSkip !== undefined) {
+          skipped.push(withdrawnSkip.skip);
+          if (withdrawnSkip.refusal !== undefined)
+            refusals.set(operation.id, withdrawnSkip.refusal);
+          continue;
         }
-        refuseResolution(operation.id, compiled.error);
-        continue;
+        if (!state || projected.isErr() || session.isComposing) {
+          skip(operation.id, "documentNotEditable");
+          continue;
+        }
+        if (
+          batch.mode === "suggested" &&
+          !CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type)
+        ) {
+          skip(operation.id, "unsupportedMode");
+          continue;
+        }
+        // The same reference check the legacy engine runs, in the same
+        // place: before the operation compiles.
+        const referenceSet = references();
+        // Kept references stand as they are spelled: a heading the document
+        // does not define stays undefined rather than gaining a definition.
+        const headings =
+          options.undefinedReferences === "keep"
+            ? referenceSet.definitions
+            : headingStyles(referenceSet.definitions, operation);
+        const undefinedReference = findUndefinedOperationReference({
+          operation,
+          numberingInstanceIds: referenceSet.numberingInstanceIds,
+          styles:
+            headings === undefined || headings === referenceSet.definitions
+              ? referenceSet.styles
+              : headingLookup(headings),
+          undefinedReferences: options.undefinedReferences,
+        });
+        if (undefinedReference !== undefined) {
+          skip(
+            operation.id,
+            undefinedReference.reason,
+            undefinedReference.message,
+          );
+          continue;
+        }
+        const compiled = this.resolve({
+          operation: addressed(operation),
+          options,
+          state,
+          story,
+          diff,
+          tracked: batch.mode !== "direct",
+          suggested: batch.mode === "suggested",
+          mintList,
+          besideDeletions,
+          batchComments,
+        });
+        if (compiled.isErr()) {
+          // An operation only the tracked vocabulary refuses still claims what
+          // it would edit directly, so whether a later operation of the batch
+          // overlaps it does not depend on the mode.
+          const direct =
+            compiled.error.refusedIn === "trackedMode"
+              ? this.resolve({
+                  operation: addressed(operation),
+                  options,
+                  state,
+                  story,
+                  diff,
+                  tracked: false,
+                  suggested: false,
+                  mintList,
+                  besideDeletions,
+                  batchComments,
+                })
+              : undefined;
+          if (direct?.isOk()) {
+            const candidate = planned(direct.value);
+            if (skipsRepeatedRemoval(candidate)) continue;
+            if (refusesExistingRevision(candidate)) continue;
+            if (skipsOverlap(candidate)) continue;
+            claims.add(operation.id, candidate.plan.claim);
+            claimedUnapplied.push(candidate);
+          }
+          refuseResolution(operation.id, compiled.error);
+          continue;
+        }
+        const candidate = planned(compiled.value);
+        if (skipsRepeatedRemoval(candidate)) continue;
+        if (refusesExistingRevision(candidate)) continue;
+        if (skipsOverlap(candidate)) continue;
+        admit(candidate);
       }
-      const candidate = planned(compiled.value);
-      if (skipsRepeatedRemoval(candidate)) continue;
-      if (refusesExistingRevision(candidate)) continue;
-      if (skipsOverlap(candidate)) continue;
-      admit(candidate);
-    }
-    // An operation resolved beside a deleted paragraph that ends its run
-    // counts on its other half; where that half did not resolve, it resolves
-    // again on its own, against the operations that did.
-    for (const item of [...resolved]) {
-      if (item.besideDeletion !== true || !state) continue;
-      // As requested: resolved beside the deletion, an insertion before the
-      // paragraph may have been placed after it instead.
-      const operation = addressed(
-        batch.operations.find(({ id }) => id === item.operation.id) ??
-          panic("A resolved operation lost its request."),
+      // An operation resolved beside a deleted paragraph that ends its run
+      // counts on its other half; where that half did not resolve, it resolves
+      // again on its own, against the operations that did.
+      for (const item of [...resolved]) {
+        if (item.besideDeletion !== true || !state) continue;
+        // As requested: resolved beside the deletion, an insertion before the
+        // paragraph may have been placed after it instead.
+        const operation = addressed(
+          batch.operations.find(({ id }) => id === item.operation.id) ??
+            panic("A resolved operation lost its request."),
+        );
+        if (
+          operation.type !== "deleteBlock" &&
+          operation.type !== "insertAfterBlock" &&
+          operation.type !== "insertBeforeBlock" &&
+          operation.type !== "insertTable" &&
+          operation.type !== "insertSignatureTable"
+        )
+          continue;
+        const placedBeside = besideDeletions.placedBeside(operation.blockId);
+        const partnered = resolved.some(({ operation: other }) =>
+          operation.type === "deleteBlock"
+            ? (other.type === "insertAfterBlock" ||
+                other.type === "insertBeforeBlock") &&
+              // Named by it, or landing beside it named by a cell's paragraph.
+              (other.blockId === operation.blockId ||
+                placedBeside.some(({ id }) => id === other.id))
+            : // One moved past the deletion names the paragraph it deletes.
+              other.type === "deleteBlock" &&
+              "blockId" in item.operation &&
+              other.blockId === item.operation.blockId,
+        );
+        if (partnered) continue;
+        resolved.splice(resolved.indexOf(item), 1);
+        // Conditional resolution may retire an accepted claim; rebuild only at
+        // this boundary, so its old target cannot reject the independent retry.
+        claims = new BatchClaims();
+        for (const earlier of [...resolved, ...claimedUnapplied])
+          claims.add(earlier.operation.id, earlier.plan.claim);
+        const alone = this.resolve({
+          operation,
+          options,
+          state,
+          story,
+          diff,
+          tracked: batch.mode !== "direct",
+          suggested: batch.mode === "suggested",
+          mintList,
+          besideDeletions: NO_BESIDE_DELETIONS,
+          batchComments,
+        });
+        if (alone.isErr()) {
+          refuseResolution(operation.id, alone.error);
+          continue;
+        }
+        const candidate = planned(alone.value);
+        if (refusesExistingRevision(candidate)) continue;
+        if (skipsOverlap(candidate)) continue;
+        admit(candidate);
+      }
+      const refused = new Map(
+        skipped.slice(admissionStart).map((item) => [item.id, item] as const),
       );
-      if (
-        operation.type !== "deleteBlock" &&
-        operation.type !== "insertAfterBlock" &&
-        operation.type !== "insertBeforeBlock" &&
-        operation.type !== "insertTable" &&
-        operation.type !== "insertSignatureTable"
-      )
-        continue;
-      const partnered = resolved.some(({ operation: other }) =>
-        operation.type === "deleteBlock"
-          ? (other.type === "insertAfterBlock" ||
-              other.type === "insertBeforeBlock") &&
-            // Named by it, or landing beside it named by a cell's paragraph.
-            (other.blockId === operation.blockId ||
-              besideDeletions
-                .placedBeside(operation.blockId)
-                .some(({ id }) => id === other.id))
-          : // One moved past the deletion names the paragraph it deletes.
-            other.type === "deleteBlock" &&
-            "blockId" in item.operation &&
-            other.blockId === item.operation.blockId,
-      );
-      if (partnered) continue;
-      resolved.splice(resolved.indexOf(item), 1);
-      // Conditional resolution may retire an accepted claim; rebuild only at
-      // this boundary, so its old target cannot reject the independent retry.
+      const standing = landing.filter(({ id }) => !refused.has(id));
+      if (standing.length === landing.length) break;
+      for (const { id } of landing) {
+        const item = refused.get(id);
+        if (item !== undefined)
+          withdrawn.set(id, { skip: item, refusal: refusals.get(id) });
+      }
+      landing = standing;
+      besideDeletions = besideDeletionsOf(landing);
+      skipped.length = admissionStart;
+      refusals.clear();
+      for (const [id, refusal] of refusalsBefore) refusals.set(id, refusal);
+      resolved.length = 0;
+      claimedUnapplied.length = 0;
+      removedLines.clear();
       claims = new BatchClaims();
-      for (const earlier of [...resolved, ...claimedUnapplied])
-        claims.add(earlier.operation.id, earlier.plan.claim);
-      const alone = this.resolve({
-        operation,
-        options,
-        state,
-        story,
-        diff,
-        tracked: batch.mode !== "direct",
-        suggested: batch.mode === "suggested",
-        mintList,
-        besideDeletions: NO_BESIDE_DELETIONS,
-        batchComments,
-      });
-      if (alone.isErr()) {
-        refuseResolution(operation.id, alone.error);
-        continue;
-      }
-      const candidate = planned(alone.value);
-      if (refusesExistingRevision(candidate)) continue;
-      if (skipsOverlap(candidate)) continue;
-      admit(candidate);
+      mintList = createBatchListMinter(() => readModel(session.document));
     }
+
     // A move id names one relocation, a move only when it reaches exactly one
     // source and one destination, as the legacy engine pairs them; an
     // unpaired id records a plain insertion or deletion and is reported.
@@ -8628,19 +8676,40 @@ export class CanonicalPublicOperations {
       // A table the batch puts before the paragraph after borders it as one
       // standing there does. One put after the paragraph before lands after
       // the deletion, unless one is put before it too (`lastPutBetween`).
-      const tableOrOneBefore = (block: PMNode | null) => {
+      // Applied directly, a paragraph after it that the batch deletes too,
+      // with nothing put before it, goes first (from the last paragraph
+      // back): what then follows it borders this one.
+      const tableOrOneBefore = (block: PMNode | null): boolean => {
         const id = idOf(block);
-        return (
-          block?.type.name === "table" ||
-          (typeof id === "string" &&
-            tableLandsBeside({
-              blockId: id,
-              side: "before",
-              projection: projection.value,
-              noteReferences,
-              besideDeletions,
-            }))
+        if (block?.type.name === "table") return true;
+        if (typeof id !== "string") return false;
+        if (
+          tableLandsBeside({
+            blockId: id,
+            side: "before",
+            projection: projection.value,
+            noteReferences,
+            besideDeletions,
+          })
+        )
+          return true;
+        if (tracked || !besideDeletions.deleted.has(id)) return false;
+        const beside = besideDeletions.placedBeside(id);
+        if (beside.some((placed) => placementSide(placed) === "before"))
+          return false;
+        const firstAfter = beside.find(
+          (placed) => placementSide(placed) === "after",
         );
+        if (firstAfter !== undefined) return placesTable(firstAfter);
+        const deleted = projection.value.paragraph(id);
+        if (deleted === undefined) return false;
+        let pos = deleted.start - 1 + deleted.node.nodeSize;
+        let beyond = state.doc.resolve(pos).nodeAfter;
+        while (beyond !== null && isBlockBoundaryNode(beyond)) {
+          pos += beyond.nodeSize;
+          beyond = state.doc.resolve(pos).nodeAfter;
+        }
+        return tableOrOneBefore(beyond);
       };
       const follower = followed ? "paragraph" : "block";
       return deletedParagraphPlacement({
