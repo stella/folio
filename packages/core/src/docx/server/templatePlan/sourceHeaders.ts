@@ -39,6 +39,7 @@ import {
 import type { AnalyzedDocument } from "./blocks";
 import { EMBEDDED_RELATIONSHIP_TYPES, extensionOf } from "./embeddedParts";
 import type { RelationshipsEditor, SourceMedia } from "./emit";
+import { withoutPageNumbers } from "./headerPageNumbers";
 import { readPartText, relationshipsPathFor } from "./package";
 import type { ResolvedPlan } from "./plan";
 import { createStoryState, readParagraph, toggleOf, walkBlocks } from "./story";
@@ -72,6 +73,7 @@ const NO_LEFT_OUT = (): LeftOut => ({
   sharedParts: 0,
   unsupportedObjects: 0,
   laterSectionParts: 0,
+  pageNumbers: 0,
 });
 
 /** A source header or footer part, read. */
@@ -536,7 +538,70 @@ export const plannedHeaderWrites = async (
     (total, { source: part }) => total + part.unsupported,
     0,
   );
+  const numbered = await numberedKinds(template, base);
+  if (Result.isError(numbered)) {
+    return numbered;
+  }
+  // Pages the template numbers show the source's content without its own
+  // page number: one number a page.
+  const unnumbered = new Map<SourcePart, SourcePart>();
+  const unnumberedOf = (part: SourcePart): SourcePart => {
+    const known = unnumbered.get(part);
+    if (known !== undefined) {
+      return known;
+    }
+    const stripped = withoutPageNumbers(part.blocks);
+    const value =
+      stripped.removed === 0
+        ? part
+        : {
+            ...part,
+            blocks: stripped.blocks,
+            texts: partParagraphTexts(
+              cloneElement(part.root, { elements: stripped.blocks }),
+            ),
+          };
+    unnumbered.set(part, value);
+    return value;
+  };
+  for (const write of writes) {
+    if (!numbered.value.has(write.kind)) {
+      continue;
+    }
+    const part = unnumberedOf(write.source);
+    if (part !== write.source) {
+      leftOut.pageNumbers += 1;
+      write.source = part;
+    }
+  }
   return Result.ok({ writes, leftOut });
+};
+
+/**
+ * The kinds of pages the template's own header or footer numbers: those
+ * whose header or footer holds a PAGE field.
+ */
+const numberedKinds = async (
+  template: AnalyzedDocument,
+  base: XmlElement | null,
+): Promise<Result<Set<HeaderKind>, TemplatePlanError>> => {
+  const kinds = new Set<HeaderKind>();
+  for (const family of FAMILIES) {
+    const references = outputReferences(template.body, family, base);
+    for (const kind of HEADER_KINDS) {
+      const id = references.get(kind);
+      const path = id === undefined ? null : familyPathOf(template, family, id);
+      // oxlint-disable-next-line no-await-in-loop -- serialized reads keep the archive budget exact
+      const root = await partRootOf(template, path);
+      if (Result.isError(root)) {
+        return root;
+      }
+      if (root.value !== null && showsPageNumber(root.value)) {
+        kinds.add(kind);
+      }
+    }
+  }
+  return Result.ok(kinds);
 };
 
 /** Later output sections show no first page of their own. */
@@ -991,6 +1056,10 @@ export const verifyCarriedHeaders = async ({
   if (Result.isError(planned)) {
     return planned;
   }
+  const numbered = await numberedKinds(template, base);
+  if (Result.isError(numbered)) {
+    return numbered;
+  }
   const outputSections = sectionsOf(output.body);
   const kept: TemplatePlanSourceHeaders["kept"] = [];
   let pageNumbersTwice = 0;
@@ -1032,11 +1101,10 @@ export const verifyCarriedHeaders = async ({
       mismatched.push(`${write.kind} ${write.family}`);
       continue;
     }
-    // The template's part numbers its pages and so does the content it
-    // takes: those pages show two numbers.
+    // The template's header or footer numbers those pages and so does
+    // the content the part takes: they show two numbers.
     if (
-      templateRoot.value !== null &&
-      showsPageNumber(templateRoot.value) &&
+      numbered.value.has(write.kind) &&
       showsPageNumber(
         cloneElement(write.source.root, { elements: write.source.blocks }),
       )

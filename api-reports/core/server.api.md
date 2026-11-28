@@ -2548,6 +2548,7 @@ export type TemplatePlanSourceHeaders = {
         sharedParts: number;
         unsupportedObjects: number;
         laterSectionParts: number;
+        pageNumbers: number;
     };
     pageNumbersTwice: number;
 };
