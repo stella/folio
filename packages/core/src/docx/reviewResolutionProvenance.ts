@@ -998,7 +998,8 @@ const isCellReplacement = (value: unknown): value is CellReplacement =>
       pair.length === 2 &&
       pair.every((id) => typeof id === "string" && /^[\da-f]{8}$/iu.test(id)),
   ) &&
-  validIdentityHandoffs(value["controls"], validControlHandoff);
+  validIdentityHandoffs(value["controls"], validControlHandoff) &&
+  validBookmarkHandoffs(value["bookmarks"]);
 
 const isTableGeometryChange = (value: unknown): value is GeometryChange => {
   if (

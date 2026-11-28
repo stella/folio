@@ -475,6 +475,21 @@ test.each([
   },
 );
 
+test("a horizontal merge keeps a bookmark spanning the original cells", () => {
+  const original = sourceWith({
+    owner: '<w:bookmarkStart w:id="51" w:name="AcrossCells"/>' + plain,
+    content:
+      plain +
+      '<w:hyperlink w:anchor="AcrossCells"><w:r><w:t>See the span</w:t></w:r></w:hyperlink><w:bookmarkEnd w:id="51"/>',
+  });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  expect(xml).toContain('w:id="51" w:name="AcrossCells"');
+  expect(xml).toContain('w:id="1" w:name="FolioBookmark1"');
+  expect(xml).toContain('w:anchor="FolioBookmark1"');
+  expect(xml).toContain('<w:bookmarkEnd w:id="1"');
+});
+
 test("a moved nested table keeps the cell's imported content anchor", () => {
   // ISO/IEC 29500-1 §17.17.2.1 permits the import anchor in CT_Tc.
   const chunk = '<w:altChunk r:id="rIdChunk"/>';

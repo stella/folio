@@ -646,6 +646,7 @@ export type TableGeometryCellReplacement = {
   readonly deletions: readonly number[];
   readonly paragraphs: readonly (readonly [string, string])[];
   readonly controls?: readonly (readonly [number, number])[];
+  readonly bookmarks?: TableMoveBookmarkPairs;
 };
 
 /**

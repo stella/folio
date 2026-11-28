@@ -49,6 +49,8 @@ import {
   IDENTITY_SPACES,
   idKey,
   isParaId,
+  type PackageBookmark,
+  packageBookmarkCensus,
   packageIdentityKeyIndex,
   packageParagraphIds,
   paragraphIdsIn,
@@ -78,10 +80,12 @@ import {
   markTableMove,
   movableAltChunk,
   movableBlockControl,
+  movableBookmark,
   movableCustomXmlBlock,
   moveRangeAllocator,
   type NestedTableMoveSource,
   nestedTableMoveSource,
+  replacementBookmarkContent,
   tableBookmarkAllocator,
   type TableMoveSource,
   tableMoveSource,
@@ -2473,6 +2477,7 @@ type CellReplacementSource = {
   cells: readonly GridCell[];
   paragraphs: readonly string[];
   controls: readonly number[];
+  bookmarks: readonly PackageBookmark[];
 };
 
 const cellReplacementSource = ({
@@ -2496,6 +2501,11 @@ const cellReplacementSource = ({
     return undefined;
   const paragraphs: string[] = [];
   const controls: number[] = [];
+  let hasBookmarks = false;
+  const collectBookmark: typeof movableBookmark = (marker) => {
+    hasBookmarks = true;
+    return movableBookmark(marker);
+  };
   for (const { cell } of cells) {
     if (
       cell.carrierStack !== undefined ||
@@ -2509,7 +2519,7 @@ const cellReplacementSource = ({
       return undefined;
     for (const block of cell.content) {
       if (block.type === "paragraph") {
-        const source = tableMoveSource(block);
+        const source = tableMoveSource(block, { collectBookmark });
         if (
           source === undefined ||
           source.controls.length > 0 ||
@@ -2534,7 +2544,19 @@ const cellReplacementSource = ({
       }
     }
   }
-  return { cells, paragraphs, controls };
+  const census = hasBookmarks
+    ? packageBookmarkCensus({
+        document: { content: cells.flatMap(({ cell }) => cell.content) },
+      })
+    : undefined;
+  if (
+    census !== undefined &&
+    (census.ids.size !== census.pairs.length ||
+      new Set(census.pairs.map(({ name }) => name.toLowerCase())).size !==
+        census.pairs.length)
+  )
+    return undefined;
+  return { cells, paragraphs, controls, bookmarks: census?.pairs ?? [] };
 };
 
 type SuggestCellReplacementOptions = MergeOptions & {
@@ -2588,9 +2610,24 @@ const suggestCellReplacement = ({
   const merged = direct.value.rows.at(op.top)?.cells.at(first.index);
   if (merged === undefined)
     return mismatch(op, "The merge must retain one cell.");
+  const bookmarks: (readonly [PackageBookmark, PackageBookmark])[] = [];
+  if (source.bookmarks.length > 0) {
+    const take = tableBookmarkAllocator(document.package);
+    for (const bookmark of source.bookmarks) {
+      const temporary = take();
+      if (temporary === undefined)
+        return refuse({
+          op,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+          message: "The bookmark identity space is exhausted.",
+        });
+      bookmarks.push([bookmark, temporary]);
+    }
+  }
   const record = {
     insertion: insert.id,
     deletions: deletions.map(({ id }) => id),
+    ...(bookmarks.length === 0 ? {} : { bookmarks }),
     paragraphs: source.paragraphs.flatMap((id, index) => {
       const temporary = op.newBlockIds.at(index);
       return temporary === undefined ? [] : [[id, temporary] as const];
@@ -2618,6 +2655,7 @@ const suggestCellReplacement = ({
     cell: merged,
     record,
     restore: false,
+    rewriteInline: replacementBookmarkContent(record.bookmarks, false),
   });
   const cells = [...row.cells];
   for (const [index, entry] of source.cells.entries()) {

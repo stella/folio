@@ -1,6 +1,6 @@
-import type { Table, TableCell } from "../model/document";
+import type { ParagraphContent, Table, TableCell } from "../model/document";
 import type { TableGeometryCellReplacement } from "../model/formatting";
-import { idKey } from "./ids";
+import { bookmarkHandoffsMatch, idKey, packageBookmarkCensus } from "./ids";
 
 type CellIdentities = { paragraphs: string[]; controls: number[] };
 
@@ -25,7 +25,7 @@ export const replacementIdentitiesMatch = (
 ): boolean => {
   if (typeof record !== "object" || record === null || !Array.isArray(group))
     return false;
-  const { insertion, deletions, paragraphs, controls } = record;
+  const { insertion, deletions, paragraphs, controls, bookmarks } = record;
   const members = new Set(group);
   if (
     !members.has(insertion) ||
@@ -71,6 +71,22 @@ export const replacementIdentitiesMatch = (
       )
     )
       return false;
+    if (bookmarks !== undefined) {
+      const sourceCensus = packageBookmarkCensus({
+        document: { content: source.flatMap(({ content }) => content) },
+      });
+      const copyCensus = packageBookmarkCensus({
+        document: { content: replacement.content },
+      });
+      if (
+        !bookmarkHandoffsMatch({
+          originals: sourceCensus,
+          copies: copyCensus,
+          pairs: bookmarks,
+        })
+      )
+        return false;
+    }
     const originals = cellIdentities(source);
     const copied = cellIdentities([replacement]);
     return (
@@ -94,16 +110,20 @@ export const replacementIdentitiesMatch = (
   return false;
 };
 
+type RewriteInline = (content: ParagraphContent[]) => ParagraphContent[];
+
 type ReplaceCellIdentitiesOptions = {
   cell: TableCell;
   record: TableGeometryCellReplacement;
   restore: boolean;
+  rewriteInline?: RewriteInline | undefined;
 };
 
 export const replaceCellIdentities = ({
   cell,
   record,
   restore,
+  rewriteInline,
 }: ReplaceCellIdentitiesOptions): TableCell => {
   const paragraphs = new Map(
     record.paragraphs.map(([from, to]) =>
@@ -118,7 +138,13 @@ export const replaceCellIdentities = ({
     content: cell.content.map((block) => {
       if (block.type === "paragraph" && block.paraId !== undefined) {
         const id = paragraphs.get(idKey(block.paraId));
-        return id === undefined ? block : { ...block, paraId: id };
+        return id === undefined
+          ? block
+          : {
+              ...block,
+              paraId: id,
+              content: rewriteInline?.(block.content) ?? block.content,
+            };
       }
       if (block.type === "blockSdt" && block.properties.id !== undefined) {
         const id = controls.get(block.properties.id);
@@ -131,11 +157,18 @@ export const replaceCellIdentities = ({
   };
 };
 
+type RestoreReplacementCellOptions = {
+  table: Table;
+  record: TableGeometryCellReplacement;
+  rewriteInline?: RewriteInline | undefined;
+};
+
 /** The accepted cell is addressed by its former temporary paragraph identity. */
-export const restoreReplacementCell = (
-  table: Table,
-  record: TableGeometryCellReplacement,
-): Table => {
+export const restoreReplacementCell = ({
+  table,
+  record,
+  rewriteInline,
+}: RestoreReplacementCellOptions): Table => {
   const anchor = record.paragraphs.at(0)?.at(1);
   if (anchor === undefined) return table;
   const key = idKey(anchor);
@@ -147,7 +180,7 @@ export const restoreReplacementCell = (
           block.paraId !== undefined &&
           idKey(block.paraId) === key,
       )
-        ? replaceCellIdentities({ cell, record, restore: true })
+        ? replaceCellIdentities({ cell, record, restore: true, rewriteInline })
         : cell,
     );
     return cells.some((cell, index) => cell !== row.cells.at(index))
