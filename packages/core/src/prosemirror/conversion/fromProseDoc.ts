@@ -114,7 +114,6 @@ import type {
   ImageWrap,
   ImageWrapPolygon,
   PositionedBookmarkMarker,
-  PositionedMoveRangeMarker,
   PreservedAttribute,
   SectionProperties,
   ShapeFill,
@@ -1737,7 +1736,7 @@ const keepOneRecordCarriedByIdentity = (
   const keepFirst = (record: {
     preservedAttributes?: PreservedAttribute[];
     bookmarks?: PositionedBookmarkMarker[];
-    moveRangeMarkers?: PositionedMoveRangeMarker[];
+    moveRangeMarkers?: TableRow["moveRangeMarkers"];
     preserved?: PreservedMarkup;
   }): void => {
     if (!isAuthored(record.preservedAttributes)) {
