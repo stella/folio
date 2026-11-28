@@ -1,5 +1,31 @@
 # @stll/docx-core
 
+## 0.51.3
+
+### Patch Changes
+
+- [#3843](https://github.com/stella/folio/pull/3843) [`6db0eec`](https://github.com/stella/folio/commit/6db0eecd2b0dadf8a73d70b11f4bc4346a1c5a92) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire comments whose opening anchor is owned by a whole-block replacement.
+
+- [#3841](https://github.com/stella/folio/pull/3841) [`49dd0d7`](https://github.com/stella/folio/commit/49dd0d79485c89319121005aac4e87ab793311ab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Recognize trailing range boundaries past wrapped paragraph terminators during block deletion.
+
+- [#3840](https://github.com/stella/folio/pull/3840) [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep empty source cells reversible when a tracked merge replaces them beside imported cell content.
+
+- [#3838](https://github.com/stella/folio/pull/3838) [`fad3bf6`](https://github.com/stella/folio/commit/fad3bf65ad8c1bf008b35f3271aedaaeea2b0a67) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarks spanning adjacent cells and their links reviewable through a tracked horizontal merge.
+
+- [#3840](https://github.com/stella/folio/pull/3840) [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an earlier native move independently reviewable when both halves lie within a horizontal cell merge.
+
+- [#3838](https://github.com/stella/folio/pull/3838) [`fad3bf6`](https://github.com/stella/folio/commit/fad3bf65ad8c1bf008b35f3271aedaaeea2b0a67) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Review horizontal cell merges containing standalone imports or empty controls through native cell insertion and deletion records.
+
+- [#3832](https://github.com/stella/folio/pull/3832) [`d278b49`](https://github.com/stella/folio/commit/d278b49ae0e4752443c1ceed2fa2571399d1a29d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep formatting within links and inline revisions within transparent wrappers and content controls independently reviewable when moving nested tables.
+
+- [#3837](https://github.com/stella/folio/pull/3837) [`561582f`](https://github.com/stella/folio/commit/561582fa52e9b44d14b00a056bba9858a495c101) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paragraph-local inline review joins when a tracked merge moves a nested table.
+
+- [#3837](https://github.com/stella/folio/pull/3837) [`561582f`](https://github.com/stella/folio/commit/561582fa52e9b44d14b00a056bba9858a495c101) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve local review identity handoffs when a tracked merge moves a nested table.
+
+- [#3832](https://github.com/stella/folio/pull/3832) [`d278b49`](https://github.com/stella/folio/commit/d278b49ae0e4752443c1ceed2fa2571399d1a29d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve plain-text, date, dropdown, and combo box content controls in tracked cell moves.
+
+- [#3840](https://github.com/stella/folio/pull/3840) [`de8fa8d`](https://github.com/stella/folio/commit/de8fa8dce3e49368c5d7e13c2328b17bdf1897b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve complete proofing ranges that span cells in tracked horizontal merges.
+
 ## 0.51.2
 
 ### Patch Changes
