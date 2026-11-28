@@ -369,14 +369,21 @@ test.each([
   },
 );
 
-test("a new final paragraph does not take a table's review carrier yet", () => {
-  const refused = applyDocumentOp(
-    endingWith({ ...ANCHOR, reviewCarrier: REVIEW_CARRIERS.TERMINAL_TABLE }),
-    insertion(paragraph("00000002", "new")),
-  );
-  expect(refused.isErr() && refused.error.reason).toBe(
-    DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-  );
+test("a new final paragraph takes the break while the table's review carrier stays on its anchor", () => {
+  const original = endingWith({
+    ...ANCHOR,
+    reviewCarrier: REVIEW_CARRIERS.TERMINAL_TABLE,
+  });
+  const tracked = insertion(paragraph("00000002", "new"));
+  const { revision: _revision, newIds: _newIds, ...plain } = tracked;
+  const result = apply(original, tracked);
+  expect(undo(result)).toStrictEqual(original);
+  expect(
+    resolve(result.document, result.revisions, REVISION_DECISIONS.REJECT),
+  ).toStrictEqual(original);
+  expect(
+    resolve(result.document, result.revisions, REVISION_DECISIONS.ACCEPT),
+  ).toStrictEqual(apply(original, plain).document);
 });
 
 test.each([
