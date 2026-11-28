@@ -985,9 +985,14 @@ export type TemplatePlanSourceHeaders = {
     /** Parts a later section of the source shows that differ from those
      *  of the section the output merges it into. */
     laterSectionParts: number;
+    /** Headers and footers whose source content showed on pages the
+     *  template's own header or footer numbers: its page number is left
+     *  out, the rest kept. */
+    pageNumbers: number;
   };
-  /** Output headers and footers that show two page numbers: the template's
-   *  part numbers its pages and so does the source's content it took. */
+  /** Output headers and footers that still show two page numbers: the
+   *  template's header or footer numbers those pages and so does the
+   *  source's content they took. */
   pageNumbersTwice: number;
 };
 

@@ -106,15 +106,18 @@ describe("the source's headers and footers", () => {
       sharedParts: 0,
       unsupportedObjects: 0,
       laterSectionParts: 0,
+      // The template's header numbers the other pages: the source's page
+      // number is left out there, its draft line kept.
+      pageNumbers: 1,
     });
-    // The template's header numbers its pages and so does the source's.
-    expect(report?.pageNumbersTwice).toBe(1);
+    expect(report?.pageNumbersTwice).toBe(0);
     const other = (await readPart(applied.docx, "word/header1.xml")) ?? "";
     expect(other.indexOf("House letterhead")).toBeLessThan(
       other.indexOf("Draft for discussion"),
     );
-    // The page number stays a field; the bookmark is the source's own.
-    expect(other.match(/PAGE/gu)?.length).toBe(2);
+    // One page number, the template's; the bookmark is the source's own.
+    expect(other.match(/PAGE/gu)?.length).toBe(1);
+    expect(other).not.toContain(">Page <");
     expect(other).not.toContain("bookmarkStart");
     const first = report?.kept.find(({ kind }) => kind === "first")?.part;
     const firstXml = (await readPart(applied.docx, first ?? "")) ?? "";
@@ -132,6 +135,55 @@ describe("the source's headers and footers", () => {
     );
     const types = (await readPart(applied.docx, "[Content_Types].xml")) ?? "";
     expect(types).toContain(first ?? "?");
+  });
+
+  test("a page number the template's header shows already leaves the source footer's out, and the rest stays", async () => {
+    const source = await buildSourceWith({
+      body: p(
+        r("The parties agree as follows."),
+        '<w:sectPr><w:headerReference w:type="first" r:id="rId20"/><w:footerReference w:type="default" r:id="rId22"/><w:titlePg/></w:sectPr>',
+      ),
+      relationships: [
+        { id: "rId20", type: "header", target: "header2.xml" },
+        { id: "rId22", type: "footer", target: "footer2.xml" },
+      ],
+      parts: {
+        // The template shows no header on the first page: this one keeps
+        // its number.
+        "word/header2.xml": header(
+          p(`${r("Cover, sheet ")}${fieldRuns("PAGE", r("1"))}`),
+        ),
+        "word/footer2.xml": footer(
+          [
+            p(
+              `${r("Draft")}<w:r><w:tab/></w:r>${r("Page ")}${fieldRuns("PAGE \\* Arabic", r("2"))}${r(" of ")}${fieldRuns("NUMPAGES", r("7"))}`,
+            ),
+            p(`${r("Stand 03/2019 ")}${fieldRuns("PAGE", r("2"))}`),
+            `<w:tbl><w:tr><w:tc>${p(`${r("Stránka ")}${fieldRuns("PAGE", r("2"))}${r(" z ")}${fieldRuns("NUMPAGES", r("28"))}`)}</w:tc></w:tr></w:tbl>`,
+            `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Page Numbers (Bottom of Page)"/></w:docPartObj></w:sdtPr><w:sdtContent>${p('<w:fldSimple w:instr=" PAGE "><w:r><w:t>2</w:t></w:r></w:fldSimple>')}</w:sdtContent></w:sdt>`,
+          ].join(""),
+        ),
+      },
+    });
+    const applied = await applyFor({
+      source,
+      template: titledTemplate,
+      extra: { sourceHeaders: "keep" },
+    });
+    expect(issuesOf(applied)).toEqual([]);
+    const { docx, report } = unwrap(applied);
+    expect(report.sourceHeaders?.leftOut.pageNumbers).toBe(1);
+    expect(report.sourceHeaders?.pageNumbersTwice).toBe(0);
+    const carried = (await readPart(docx, "word/footer1.xml")) ?? "";
+    expect(carried).toContain("Draft");
+    expect(carried).toContain("Stand 03/2019 ");
+    expect(carried).not.toMatch(/PAGE|>Page <|>Stránka <| z |sdt/u);
+    // The cell keeps an empty paragraph.
+    expect(carried).toMatch(/<w:tc><w:p\b/u);
+    const first = report.sourceHeaders?.kept.find(
+      ({ kind }) => kind === "first",
+    )?.part;
+    expect((await readPart(docx, first ?? "")) ?? "").toContain("PAGE");
   });
 
   test("a first page the output does not set apart leaves the source's first-page header out, and says so", async () => {
