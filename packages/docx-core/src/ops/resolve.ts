@@ -463,6 +463,9 @@ const joinedKeepingFirst = (
     content,
     ...(paragraph.paraId === undefined ? {} : { paraId: paragraph.paraId }),
     ...(paragraph.textId === undefined ? {} : { textId: paragraph.textId }),
+    ...(paragraph.reviewCarrier === undefined
+      ? {}
+      : { reviewCarrier: paragraph.reviewCarrier }),
     ...(paragraph.preservedAttributes === undefined
       ? {}
       : { preservedAttributes: paragraph.preservedAttributes }),

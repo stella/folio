@@ -561,18 +561,11 @@ type FinalMarkTakeoverRefusal = {
  * Why a tracked insertion after a container's final paragraph cannot take
  * over that paragraph's mark, by the record it would move: a mark under
  * review or a pending property or mark run-property change, each refused by
- * its own reason. A review carrier's role does not move to another paragraph
- * yet.
+ * its own reason.
  */
 const finalMarkTakeoverRefusal = (
   paragraph: Paragraph,
 ): FinalMarkTakeoverRefusal => {
-  if (paragraph.reviewCarrier !== undefined)
-    return {
-      reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-      message:
-        "A tracked insertion cannot take over the mark of a paragraph that carries a table's review.",
-    };
   if (paragraph.pPrMark !== undefined)
     return {
       reason: pendingParagraphMarkReason(paragraph.pPrMark),
@@ -611,6 +604,7 @@ export const prepareTrackedParagraphInsertion = ({
     op.blocks.length !== 1 ||
     (op.at.type !== "after" && op.at.type !== "before") ||
     source.paraId === undefined ||
+    source.reviewCarrier !== undefined ||
     idKey(source.paraId) !== idKey(op.at.blockId) ||
     (document.package.footnotes?.length ?? 0) > 0 ||
     (document.package.endnotes?.length ?? 0) > 0
@@ -640,7 +634,6 @@ export const prepareTrackedParagraphInsertion = ({
   if (
     takesOverMark &&
     (source.pPrMark !== undefined ||
-      source.reviewCarrier !== undefined ||
       source.markPropertyChange !== undefined ||
       (source.propertyChanges?.length ?? 0) > 0)
   )
@@ -1091,14 +1084,15 @@ export const insertBlocks = ({
       }));
   // The last new paragraph takes the anchor's mark with its review records
   // (`trackedParagraphReplacement`), except onto the container's new final
-  // paragraph, which keeps no record a pending change moves to it.
+  // paragraph, which keeps no record a pending change moves to it. A table's
+  // review carrier belongs to the anchor paragraph, so taking its mark keeps
+  // the carrier on that paragraph.
   if (
     takesOverMark &&
-    (location.paragraph.reviewCarrier !== undefined ||
-      (following === undefined &&
-        (location.paragraph.pPrMark !== undefined ||
-          location.paragraph.markPropertyChange !== undefined ||
-          (location.paragraph.propertyChanges?.length ?? 0) > 0)))
+    following === undefined &&
+    (location.paragraph.pPrMark !== undefined ||
+      location.paragraph.markPropertyChange !== undefined ||
+      (location.paragraph.propertyChanges?.length ?? 0) > 0)
   ) {
     const { reason, message } = finalMarkTakeoverRefusal(location.paragraph);
     return refuse(reason, message);
