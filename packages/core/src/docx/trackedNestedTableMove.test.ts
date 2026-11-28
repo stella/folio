@@ -471,7 +471,7 @@ const projection = (table: Table): unknown =>
     })),
   );
 
-test.each(["plain", "hyperlink", "bidi", "control"] as const)(
+test.each(["plain", "hyperlink", "bidi", "control", "editor-cut"] as const)(
   "earlier inline, formatting and break revisions stay reviewable in a nested table move (%s)",
   (carrier) => {
     const stamp = (id: number) => ({
@@ -486,6 +486,7 @@ test.each(["plain", "hyperlink", "bidi", "control"] as const)(
     } satisfies Paragraph["content"][number];
     const carried = {
       plain: deletion,
+      "editor-cut": deletion,
       hyperlink: deletion,
       bidi: {
         type: "inlineWrapper",
@@ -530,15 +531,24 @@ test.each(["plain", "hyperlink", "bidi", "control"] as const)(
         },
       ],
       content: [
-        {
-          type: "insertion",
-          info: stamp(41),
-          content: [{ type: "run", content: [{ type: "text", text: "New " }] }],
-        },
+        ...(carrier === "editor-cut"
+          ? []
+          : [
+              {
+                type: "insertion",
+                info: stamp(41),
+                content: [
+                  { type: "run", content: [{ type: "text", text: "New " }] },
+                ],
+              } satisfies Paragraph["content"][number],
+            ]),
         carried[carrier],
         ...(carrier === "hyperlink"
           ? [{ type: "hyperlink" as const, anchor: "Target", children: runs }]
           : runs),
+        ...(carrier === "editor-cut"
+          ? paragraph("0000000A", "Tail words").content
+          : []),
       ],
     };
     const moved: Table = {
@@ -579,7 +589,39 @@ test.each(["plain", "hyperlink", "bidi", "control"] as const)(
     const withTable = (block: Table): Document => ({
       package: { document: { content: [block, paragraph("00000004")] } },
     });
-    const original = withTable(table);
+    const initial = withTable(table);
+    const original =
+      carrier === "editor-cut"
+        ? applyDocumentOp(initial, {
+            type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+            at: { story: OP_STORIES.MAIN, blockId: "00000003", offset: 18 },
+            slice: {
+              openStart: 0,
+              openEnd: 0,
+              content: [
+                { type: "run", content: [{ type: "text", text: "New " }] },
+              ],
+            },
+            seamPolicy: "merge-plain-runs",
+            revision: stamp(41),
+          }).unwrap().document
+        : initial;
+    if (carrier === "editor-cut") {
+      const block = tableOf(original).rows.at(0)?.cells.at(1)?.content.at(0);
+      const edited =
+        block?.type === "table"
+          ? block.rows.at(0)?.cells.at(0)?.content.at(0)
+          : undefined;
+      expect(
+        edited?.type === "paragraph" &&
+          edited.content.some(
+            (item) =>
+              item.type === "insertion" &&
+              item.info.id === 41 &&
+              item.resolutionJoins !== undefined,
+          ),
+      ).toBe(true);
+    }
     const operation = {
       type: DOCUMENT_OP_TYPES.MERGE_CELLS,
       story: OP_STORIES.MAIN,
@@ -618,7 +660,11 @@ test.each(["plain", "hyperlink", "bidi", "control"] as const)(
         : undefined;
     if (grid === undefined || aliases === undefined)
       throw new TypeError("Expected paired run revision handoffs.");
-    expect(aliases.map(([id]) => id)).toEqual([41, 42, 44, 43, 45, 46]);
+    expect(aliases.map(([id]) => id)).toEqual(
+      carrier === "editor-cut"
+        ? [42, 44, 41, 43, 45, 46]
+        : [41, 42, 44, 43, 45, 46],
+    );
     const projected = toProseDoc(reopened, { tableReviewGeometry: "physical" });
     for (const [authored, copied] of aliases)
       expect(

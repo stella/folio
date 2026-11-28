@@ -19,6 +19,7 @@ import {
   type SdtProperties,
   type Table,
   type TableRow,
+  type TrackedRunChange,
 } from "../model/document";
 import {
   MAX_TABLE_PICTURE_ID,
@@ -651,6 +652,21 @@ type MoveContentContext = {
   collectBookmark?: (marker: BookmarkStart | BookmarkEnd) => boolean;
 };
 
+const hasLocalInlineJoins = (
+  joins: TrackedRunChange["resolutionJoins"],
+): boolean => {
+  if (joins === undefined) return true;
+  const {
+    before: _before,
+    after: _after,
+    remove: _remove,
+    acceptance: _acceptance,
+    plainSides: _plainSides,
+    ...scoped
+  } = joins;
+  return Object.keys(scoped).length === 0;
+};
+
 const nestedMoveContext = (context: MoveContentContext): MoveContentContext => {
   if (context.priorRevisions === undefined) return context;
   const { priorRevisions: _revisions, ...nested } = context;
@@ -680,7 +696,7 @@ const movableInlineContent = (
       case "deletion": {
         if (
           context.priorRevisions === undefined ||
-          item.resolutionJoins !== undefined
+          !hasLocalInlineJoins(item.resolutionJoins)
         )
           return false;
         context.priorRevisions.push(item.info.id);
