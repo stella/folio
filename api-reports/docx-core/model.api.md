@@ -1424,6 +1424,11 @@ export type PositionedBookmarkMarker = WritableRecord & {
     carrierStack?: TableContentCarrier[];
 };
 
+// @public (undocumented)
+export type PositionedMoveRangeMarker = WritableRecord & Omit<PositionedBookmarkMarker, "marker"> & {
+    marker: MoveFromRangeStart | MoveFromRangeEnd | MoveToRangeStart | MoveToRangeEnd;
+};
+
 // @public
 export type PreservedAttribute = WritableRecord & {
     namespace?: string;
@@ -2172,6 +2177,7 @@ export type TableRow = WritableRecord & {
     preserved?: TablePreservedMarkup;
     preservedAttributes?: PreservedAttribute[];
     bookmarks?: PositionedBookmarkMarker[];
+    moveRangeMarkers?: PositionedMoveRangeMarker[];
     contentControls?: SdtProperties[];
     carrierStack?: TableContentCarrier[];
 };
