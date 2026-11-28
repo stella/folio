@@ -5934,31 +5934,35 @@ export class CanonicalPublicOperations {
     // that side. A batch reads what its blocks stand beside by it.
     // Only a batch that deletes a paragraph reads a cell's paragraph by its
     // table: what lands beside a paragraph it deletes decides how it goes.
-    const deletedIds = new Set(
+    let deletedIds: ReadonlySet<string> = new Set(
       batch.operations.flatMap((operation) =>
         operation.type === "deleteBlock" ? [operation.blockId] : [],
       ),
     );
-    const landed = new Map(
-      state && projected.isOk()
-        ? batch.operations.flatMap((operation) => {
-            if (!placesBlock(operation)) return [];
-            const landing = landingBeside({
-              operation,
-              projection: projected.value,
-              noteReferences: (batchNoteReferences ??=
-                collectNoteReferenceLabels(state.doc)),
-              deleted: deletedIds,
-            });
-            return landing === undefined
-              ? []
-              : [[operation.id, namedBeside(operation, landing)] as const];
-          })
-        : [],
-    );
-    const placements = batch.operations.map(
-      (operation) => landed.get(operation.id) ?? operation,
-    );
+    const landedBeside = (deleted: ReadonlySet<string>) =>
+      new Map(
+        state && projected.isOk()
+          ? batch.operations.flatMap((operation) => {
+              if (!placesBlock(operation)) return [];
+              const landing = landingBeside({
+                operation,
+                projection: projected.value,
+                noteReferences: (batchNoteReferences ??=
+                  collectNoteReferenceLabels(state.doc)),
+                deleted,
+              });
+              return landing === undefined
+                ? []
+                : [[operation.id, namedBeside(operation, landing)] as const];
+            })
+          : [],
+      );
+    let landed = landedBeside(deletedIds);
+    const placementsAsLanded = () =>
+      batch.operations.map(
+        (operation) => landed.get(operation.id) ?? operation,
+      );
+    let placements = placementsAsLanded();
     // A paragraph a cell's paragraph names, landing right beside one the
     // batch deletes that borders the table, is put beside that one, as the
     // deletion reads it.
@@ -6213,10 +6217,11 @@ export class CanonicalPublicOperations {
     };
     /** Refused, but claiming the target their direct form would. */
     const claimedUnapplied: ReturnType<typeof planned>[] = [];
-    // An operation the batch refuses lands nowhere, whatever the reason: the
-    // deletions beside it read only the blocks that land. When one counted
-    // as landing is refused, the batch resolves again without it, keeping
-    // its refusal; the landing set only shrinks, so this ends.
+    // An operation the batch refuses takes no part, whatever the reason: a
+    // refused placement lands nowhere and a refused deletion leaves its
+    // paragraph standing for the others. When one the batch counted on is
+    // refused, the batch resolves again without it, keeping its refusal;
+    // the landing and deleted sets only shrink, so this ends.
     const admissionStart = skipped.length;
     const refusalsBefore = new Map(refusals);
     const withdrawn = new Map<
@@ -6224,6 +6229,8 @@ export class CanonicalPublicOperations {
       {
         skip: FolioAIEditSkippedOperation;
         refusal: CanonicalPublicOperationRefusal | undefined;
+        /** Refused only tracked, it still claims its direct target. */
+        claimed: ReturnType<typeof planned> | undefined;
       }
     >();
     for (;;) {
@@ -6233,6 +6240,10 @@ export class CanonicalPublicOperations {
           skipped.push(withdrawnSkip.skip);
           if (withdrawnSkip.refusal !== undefined)
             refusals.set(operation.id, withdrawnSkip.refusal);
+          if (withdrawnSkip.claimed !== undefined) {
+            claims.add(operation.id, withdrawnSkip.claimed.plan.claim);
+            claimedUnapplied.push(withdrawnSkip.claimed);
+          }
           continue;
         }
         if (!state || projected.isErr() || session.isComposing) {
@@ -6384,13 +6395,56 @@ export class CanonicalPublicOperations {
         skipped.slice(admissionStart).map((item) => [item.id, item] as const),
       );
       const standing = landing.filter(({ id }) => !refused.has(id));
-      if (standing.length === landing.length) break;
-      for (const { id } of landing) {
-        const item = refused.get(id);
-        if (item !== undefined)
-          withdrawn.set(id, { skip: item, refusal: refusals.get(id) });
+      // A paragraph stays deleted while any deletion of it stands.
+      const deletedNow = deletedIds;
+      const keptParagraphs = new Set(
+        batch.operations.flatMap((operation) =>
+          operation.type === "deleteBlock" &&
+          refused.has(operation.id) &&
+          deletedNow.has(operation.blockId) &&
+          !batch.operations.some(
+            (other) =>
+              other.type === "deleteBlock" &&
+              other.blockId === operation.blockId &&
+              !refused.has(other.id),
+          )
+            ? [operation.blockId]
+            : [],
+        ),
+      );
+      if (standing.length === landing.length && keptParagraphs.size === 0)
+        break;
+      for (const operation of batch.operations) {
+        const item = refused.get(operation.id);
+        if (
+          item !== undefined &&
+          (landing.some(({ id }) => id === operation.id) ||
+            (operation.type === "deleteBlock" &&
+              keptParagraphs.has(operation.blockId)))
+        )
+          withdrawn.set(operation.id, {
+            skip: item,
+            refusal: refusals.get(operation.id),
+            claimed: claimedUnapplied.find(
+              (candidate) => candidate.operation.id === operation.id,
+            ),
+          });
       }
-      landing = standing;
+      if (keptParagraphs.size > 0) {
+        deletedIds = new Set(
+          [...deletedIds].filter((id) => !keptParagraphs.has(id)),
+        );
+        landed = landedBeside(deletedIds);
+        placements = placementsAsLanded();
+      }
+      landing = placements.filter((placed, index) => {
+        const named = batch.operations[index];
+        return (
+          named !== undefined &&
+          !withdrawn.has(placed.id) &&
+          landsAsRequested(named)
+        );
+      });
       besideDeletions = besideDeletionsOf(landing);
       skipped.length = admissionStart;
       refusals.clear();
@@ -8705,7 +8759,10 @@ export class CanonicalPublicOperations {
         if (deleted === undefined) return false;
         let pos = deleted.start - 1 + deleted.node.nodeSize;
         let beyond = state.doc.resolve(pos).nodeAfter;
-        while (beyond !== null && isBlockBoundaryNode(beyond)) {
+        while (
+          beyond !== null &&
+          (isBlockBoundaryNode(beyond) || tableWillBeRemoved(beyond))
+        ) {
           pos += beyond.nodeSize;
           beyond = state.doc.resolve(pos).nodeAfter;
         }

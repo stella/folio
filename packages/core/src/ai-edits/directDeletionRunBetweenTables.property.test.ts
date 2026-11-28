@@ -330,3 +330,93 @@ describe("an operation a direct batch refuses as overlapping another", () => {
     propertyTestTimeout(60_000),
   );
 });
+
+const merge = (id: string, block: number): FolioDocumentOperation => ({
+  id,
+  type: "mergeBlockWithNext",
+  blockId: idOf(block),
+  separator: " ",
+});
+
+const deletion = (id: string, block: number): FolioDocumentOperation => ({
+  id,
+  type: "deleteBlock",
+  blockId: idOf(block),
+});
+
+describe("a direct batch beside a deletion run", () => {
+  test("refuses a table put after a merged paragraph and resolves the rest without it", async () => {
+    const batch = await run([
+      [
+        merge("op-0", 0),
+        deletion("op-1", 1),
+        table("op-2", 0, "after"),
+        table("op-3", 1, "after"),
+      ],
+    ]);
+    expect(batch.skipped).toContain(`op-2: ${OVERLAPPING}`);
+    const without = await run([
+      [merge("op-0", 0), deletion("op-1", 1), table("op-3", 1, "after")],
+    ]);
+    expect(batch.body).toEqual(without.body);
+  });
+
+  test("removes the run whole when a table past it goes too", async () => {
+    // Tables after the first and the third paragraph, then one batch deleting
+    // the two paragraphs between them and the second table: a paragraph
+    // follows the run once the table goes.
+    const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: [table("left", 0, "after"), table("right", 2, "after")],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    const right =
+      reviewer.getContent().find(({ text }) => text === "right")?.id ??
+      panic("Expected the second table's cell");
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: [
+          deletion("delete-1", 1),
+          deletion("delete-2", 2),
+          { id: "delete-table", type: "deleteTable", blockId: right },
+        ],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    expect(result.skipped).toEqual([]);
+    const ids = reviewer.getContent().map(({ id }) => id);
+    expect(ids).not.toContain(idOf(1));
+    expect(ids).not.toContain(idOf(2));
+  });
+
+  test("removes a run's first paragraph whole when a later deletion of the run is refused", async () => {
+    const batch = await run([
+      [
+        table("left", 1, "before"),
+        deletion("delete-1", 1),
+        {
+          id: "delete-2",
+          type: "deleteBlock",
+          blockId: idOf(2),
+          precondition: { blockTextHash: "h0" },
+        },
+        table("right", 2, "after"),
+      ],
+    ]);
+    expect(batch.skipped.map((skip) => skip.split(": ")[0])).toEqual([
+      "delete-2",
+    ]);
+    expect(batch.blocks.map(({ id }) => id)).not.toContain(idOf(1));
+    expect(batch.blocks).toContainEqual({ id: idOf(2), text: TEXTS[2] });
+    expect(batch.body).not.toMatch(/<\/w:tbl>\s*<w:tbl>/u);
+  });
+});
