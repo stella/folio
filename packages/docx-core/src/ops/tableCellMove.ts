@@ -837,7 +837,9 @@ const completeBookmarks = ({ ids, pairs }: PackageBookmarkCensus): boolean =>
   ids.size === pairs.length &&
   new Set(pairs.map(({ name }) => name.toLowerCase())).size === pairs.length;
 
-export const movableBookmark = (marker: BookmarkStart | BookmarkEnd): boolean => {
+export const movableBookmark = (
+  marker: BookmarkStart | BookmarkEnd,
+): boolean => {
   const bookmarkId = marker.id;
   return (
     Number.isInteger(bookmarkId) &&
