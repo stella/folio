@@ -39,7 +39,11 @@ import {
   tableMoveOwnershipMatches,
   tableMoveRevisionIds,
 } from "./tableCellMove";
-import { activeReplacementMoves } from "./tableCellReplacement";
+import {
+  activeReplacementMoves,
+  repairSharedReplacementRange,
+  sharedReplacementDecision,
+} from "./tableCellReplacement";
 import { editRemovesRow, type TableGrid, tableGrid } from "./tableGrid";
 import {
   locateTableRow,
@@ -102,6 +106,7 @@ const tablesIn = (document: Document, story: OpStory): Table[] => {
 type TableReviewSelection = {
   op: ResolveRevisionOp;
   nativeMoves: readonly TableGeometryNativeMove[];
+  sharedRangeEdits: DocumentOp[];
 };
 
 /** A geometry decision removes or retains the cells and the grid together. */
@@ -110,6 +115,7 @@ export const withBelongingTableGeometry = (
   op: ResolveRevisionOp,
 ): Result<TableReviewSelection, DocumentOpRefusal> => {
   const ids = new Set(op.revisionIds);
+  const sharedRangeEdits: DocumentOp[] = [];
   const uniqueCount = ids.size;
   const tables = tablesIn(document, op.story);
   const nativeMoves = selectedNativeTableMoves(tables, ids);
@@ -125,6 +131,31 @@ export const withBelongingTableGeometry = (
   for (const table of tables) {
     const grid = table.formatting?.gridChange;
     const geometry = grid?.geometryChange;
+    if (
+      geometry?.type === "mergeCells" &&
+      geometry.replacement?.sharedMoves !== undefined
+    ) {
+      const shared = sharedReplacementDecision({
+        table,
+        record: geometry.replacement,
+        group: geometry.revisionIds,
+        selected: ids,
+        story: op.story,
+      });
+      if (shared?.type === "stale")
+        return Result.err(
+          new DocumentOpRefusal({
+            opType: op.type,
+            reason: DOCUMENT_OP_REFUSAL_REASONS.STALE,
+            message:
+              "The tracked table merge no longer matches its shared native move range.",
+          }),
+        );
+      if (shared?.type === "ready") {
+        for (const id of shared.ids) ids.add(id);
+        sharedRangeEdits.push(...shared.edits);
+      }
+    }
     if (
       geometry?.type === "mergeCells" &&
       geometry.replacement?.moves !== undefined
@@ -215,6 +246,7 @@ export const withBelongingTableGeometry = (
         ? op
         : { ...op, revisionIds: [...ids] },
     nativeMoves,
+    sharedRangeEdits,
   });
 };
 
@@ -1085,7 +1117,20 @@ const resolveCellChanges = ({
   });
 
   const propertiesResolved = properties(table);
-  const structureResolved = resolveStructure(propertiesResolved);
+  const selectedStructure = resolveStructure(propertiesResolved);
+  const geometry = table.formatting?.gridChange?.geometryChange;
+  const structureResolved =
+    compoundGrid &&
+    geometry?.type === "mergeCells" &&
+    geometry.replacement !== undefined
+      ? repairSharedReplacementRange({
+          before: table,
+          after: selectedStructure,
+          record: geometry.replacement,
+          group: geometry.revisionIds,
+          reject,
+        })
+      : selectedStructure;
 
   const removes = cellRemoval(ids, reject);
   const hasRemovedCells = table.rows.some((row) => row.cells.some(removes));

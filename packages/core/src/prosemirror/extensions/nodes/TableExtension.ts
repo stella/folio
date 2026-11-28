@@ -612,6 +612,7 @@ const tableRowSpec: NodeSpec = {
     tblPrExChange: { default: null },
     _preservedAttributes: { default: null },
     _bookmarks: { default: null },
+    _moveRangeMarkers: { default: undefined },
     contentControls: { default: null },
     carrierStack: { default: null },
     _preserved: { default: null },

@@ -3184,6 +3184,8 @@ function convertTableRow(
   if (row.bookmarks && row.bookmarks.length > 0) {
     attrsWithoutStructuralChange._bookmarks = row.bookmarks;
   }
+  if (row.moveRangeMarkers?.length)
+    attrsWithoutStructuralChange._moveRangeMarkers = row.moveRangeMarkers;
   // The row-level content controls this row sits inside. They ride the row so
   // that splitting or moving it keeps it inside its control; the save groups
   // consecutive rows that name the same one back into a single wrapper.

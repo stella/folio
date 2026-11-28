@@ -1,5 +1,8 @@
 import type { Document, ParagraphContent, Table } from "../model/document";
-import type { TableGeometryNativeMove } from "../model/formatting";
+import type {
+  TableGeometryNativeMove,
+  TableGeometrySharedMove,
+} from "../model/formatting";
 import { storyBody, storyParagraphs } from "./blocks";
 import { DOCUMENT_OP_TYPES, type DocumentOp, type OpStory } from "./types";
 
@@ -131,6 +134,54 @@ export const selectedNativeTableMoves = (
   );
 };
 
+export const sharedMoveIdentity = ({
+  authored,
+  copyRevision,
+  kind,
+}: TableGeometrySharedMove) =>
+  kind === "moveFrom"
+    ? ({
+        range: authored.fromRange,
+        revision: authored.fromRevision,
+        mateRange: authored.toRange,
+        mateRevision: authored.toRevision,
+        copyRevision,
+        startType: "moveFromRangeStart",
+        endType: "moveFromRangeEnd",
+      } as const)
+    : ({
+        range: authored.toRange,
+        revision: authored.toRevision,
+        mateRange: authored.fromRange,
+        mateRevision: authored.fromRevision,
+        copyRevision,
+        startType: "moveToRangeStart",
+        endType: "moveToRangeEnd",
+      } as const);
+
+/** The two payloads share one native range beside the row's cells. */
+export const splitSharedMoveRange = (
+  move: TableGeometrySharedMove,
+  side: "original" | "copy",
+) => {
+  const { startType, endType, range, revision, copyRevision } =
+    sharedMoveIdentity(move);
+  return (content: ParagraphContent[]): ParagraphContent[] =>
+    content
+      .filter(
+        (item) =>
+          (item.type !== startType && item.type !== endType) ||
+          item.id !== range,
+      )
+      .map((item) =>
+        side === "copy" && item.type === move.kind && item.info.id === revision
+          ? Object.assign({}, item, {
+              info: { ...item.info, id: copyRevision },
+            })
+          : item,
+      );
+};
+
 export const nativeMoveContent = (
   moves: readonly (readonly [
     TableGeometryNativeMove,
@@ -177,6 +228,7 @@ type NativeRangeReviewOptions = {
   document: Document;
   story: OpStory;
   moves: readonly TableGeometryNativeMove[];
+  preceding: readonly DocumentOp[];
 };
 
 /** Remove boundaries only beside the physical payload selected for review. */
@@ -184,11 +236,12 @@ export const settledNativeMoveRangeEdits = ({
   document,
   story,
   moves,
+  preceding,
 }: NativeRangeReviewOptions): DocumentOp[] => {
-  if (moves.length === 0) return [];
+  const edits = [...preceding];
+  if (moves.length === 0) return edits;
   const from = new Map(moves.map((move) => [move.fromRevision, move]));
   const to = new Map(moves.map((move) => [move.toRevision, move]));
-  const edits: DocumentOp[] = [];
   for (const { paragraph } of storyParagraphs(storyBody(document, story))) {
     if (paragraph.paraId === undefined) continue;
     const parsed = nativeMovesInParagraph(paragraph.content);
@@ -203,7 +256,7 @@ export const settledNativeMoveRangeEdits = ({
         retiring.add(`${half.kind}:${half.range}`);
     }
     if (retiring.size === 0) continue;
-    const content = paragraph.content.filter((node) => {
+    const keep = (node: ParagraphContent): boolean => {
       switch (node.type) {
         case "moveFromRangeStart":
         case "moveFromRangeEnd":
@@ -214,13 +267,29 @@ export const settledNativeMoveRangeEdits = ({
         default:
           return true;
       }
-    });
+    };
+    // Both filters were planned against the original paragraph. Keep one
+    // replacement so neither filter invalidates the other's expected content.
+    const priorIndex = edits.findLastIndex(
+      (edit) =>
+        edit.type === DOCUMENT_OP_TYPES.REPLACE_INLINE &&
+        edit.story === story &&
+        edit.blockId === paragraph.paraId,
+    );
+    const prior = edits[priorIndex];
+    if (
+      prior?.type === DOCUMENT_OP_TYPES.REPLACE_INLINE &&
+      prior.expected === paragraph.content
+    ) {
+      edits[priorIndex] = { ...prior, content: prior.content.filter(keep) };
+      continue;
+    }
     edits.push({
       type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
       story,
       blockId: paragraph.paraId,
       expected: paragraph.content,
-      content,
+      content: paragraph.content.filter(keep),
     });
   }
   return edits;

@@ -479,6 +479,7 @@ export type TableRow = WritableRecord & {
     preserved?: TablePreservedMarkup;
     preservedAttributes?: PreservedAttribute[];
     bookmarks?: PositionedBookmarkMarker[];
+    moveRangeMarkers?: PositionedMoveRangeMarker[];
     contentControls?: SdtProperties[];
     carrierStack?: TableContentCarrier[];
 };

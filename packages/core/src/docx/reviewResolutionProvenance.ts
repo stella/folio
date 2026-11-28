@@ -999,6 +999,30 @@ const validReplacementMoves = (value: unknown): boolean => {
   return true;
 };
 
+const validSharedMove = (value: unknown): boolean => {
+  if (value === undefined) return true;
+  if (
+    !record(value) ||
+    (value["kind"] !== "moveFrom" && value["kind"] !== "moveTo")
+  )
+    return false;
+  const authored = value["authored"];
+  const copyRevision = value["copyRevision"];
+  return (
+    record(authored) &&
+    isRevisionId(authored["fromRange"]) &&
+    isRevisionId(authored["toRange"]) &&
+    authored["fromRange"] !== authored["toRange"] &&
+    typeof authored["name"] === "string" &&
+    authored["name"].length > 0 &&
+    isRevisionId(authored["fromRevision"]) &&
+    isRevisionId(authored["toRevision"]) &&
+    isRevisionId(copyRevision) &&
+    new Set([authored["fromRevision"], authored["toRevision"], copyRevision])
+      .size === 3
+  );
+};
+
 const isCellReplacement = (value: unknown): value is CellReplacement =>
   record(value) &&
   isRevisionId(value["insertion"]) &&
@@ -1017,6 +1041,11 @@ const isCellReplacement = (value: unknown): value is CellReplacement =>
   ) &&
   validIdentityHandoffs(value["controls"], validControlHandoff) &&
   validBookmarkHandoffs(value["bookmarks"]) &&
+  (value["sharedMoves"] === undefined ||
+    (Array.isArray(value["sharedMoves"]) &&
+      value["sharedMoves"].length === 1 &&
+      value["sharedMoves"].every(validSharedMove) &&
+      value["moves"] === undefined)) &&
   validReplacementMoves(value["moves"]);
 
 const isTableGeometryChange = (value: unknown): value is GeometryChange => {

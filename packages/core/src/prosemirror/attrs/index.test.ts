@@ -490,6 +490,36 @@ describe("ProseMirror attr readers", () => {
     );
   });
 
+  test("rejects a row move range start whose date is not a string", () => {
+    const marker = (date: unknown) => ({
+      index: 0,
+      marker: {
+        type: "moveFromRangeStart",
+        id: 20,
+        name: "Earlier",
+        author: "Prior",
+        date,
+      },
+    });
+    const rowType = schema.nodes["tableRow"];
+    if (rowType === undefined) throw new TypeError("Expected a row node type.");
+    const paths = (date: unknown) => {
+      const result = readTableRowAttrs(
+        rowType.create({ _moveRangeMarkers: [marker(date)] }),
+      );
+      return result.ok ? [] : result.issues.map(({ path }) => path);
+    };
+
+    expect(paths(null)).toContain(
+      "tableRow.attrs._moveRangeMarkers[0].marker.date",
+    );
+    expect(paths(42)).toContain(
+      "tableRow.attrs._moveRangeMarkers[0].marker.date",
+    );
+    expect(paths("2026-11-28T00:00:00Z")).toEqual([]);
+    expect(paths(undefined)).toEqual([]);
+  });
+
   test("rejects malformed UTC metadata on structural table revisions", () => {
     const row = schema.nodes.tableRow.create({
       trIns: { revisionId: 7, author: "Reviewer", utcDate: 42 },

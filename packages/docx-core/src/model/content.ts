@@ -486,6 +486,8 @@ export type BookmarkEnd = WritableRecord & {
 export type PositionedBookmarkMarker = WritableRecord & {
   /** Modelled siblings (rows for a table, cells for a row) that preceded it. */
   index: number;
+  /** Source order shared with other positioned row children. */
+  sourceOrder?: number;
   marker: BookmarkStart | BookmarkEnd;
   /** Row- or cell-level controls whose content held this marker. */
   contentControls?: SdtProperties[];
@@ -493,6 +495,12 @@ export type PositionedBookmarkMarker = WritableRecord & {
   /** Original mixed order of transparent wrappers around this marker. */
   carrierStack?: TableContentCarrier[];
 };
+
+export type PositionedMoveRangeMarker = WritableRecord &
+  Omit<PositionedBookmarkMarker, "marker"> & {
+    marker:
+      MoveFromRangeStart | MoveFromRangeEnd | MoveToRangeStart | MoveToRangeEnd;
+  };
 
 // ============================================================================
 // FIELDS
@@ -1422,6 +1430,7 @@ export type TableCell = WritableRecord & {
 export type TablePreservedMarkup = WritableRecord & {
   children?: (PreservedChild &
     WritableRecord & {
+      sourceOrder?: number;
       contentControls?: SdtProperties[];
       carrierStack?: TableContentCarrier[];
     })[];
@@ -1498,6 +1507,8 @@ export type TableRow = WritableRecord & {
    * joining {@link TableRow.preserved}.
    */
   bookmarks?: PositionedBookmarkMarker[];
+  /** Native move boundaries beside the row's cells. */
+  moveRangeMarkers?: PositionedMoveRangeMarker[];
   /**
    * The row-level content controls (`CT_SdtRow`) this row sits inside,
    * outermost first.

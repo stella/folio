@@ -72,6 +72,8 @@ export const tableWithPhysicalColumns = (table: Table): Table => {
           children: relocate(row.preserved.children),
         };
       if (row.bookmarks !== undefined) next.bookmarks = relocate(row.bookmarks);
+      if (row.moveRangeMarkers !== undefined)
+        next.moveRangeMarkers = relocate(row.moveRangeMarkers);
     }
     rows.push(next);
   }

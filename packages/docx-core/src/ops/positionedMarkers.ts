@@ -10,6 +10,7 @@
  */
 import type {
   PositionedBookmarkMarker,
+  PositionedMoveRangeMarker,
   SdtProperties,
   Table,
   TableCell,
@@ -170,17 +171,50 @@ const relocatedIndex = (
   return sticksLeft ? left : right;
 };
 
+/** Starts and ends of one range share an id within their family. */
+const RANGE_FAMILIES = {
+  bookmarkStart: "bookmark",
+  bookmarkEnd: "bookmark",
+  moveFromRangeStart: "moveFrom",
+  moveFromRangeEnd: "moveFrom",
+  moveToRangeStart: "moveTo",
+  moveToRangeEnd: "moveTo",
+} as const satisfies Record<
+  (PositionedBookmarkMarker | PositionedMoveRangeMarker)["marker"]["type"],
+  string
+>;
+
 /** `markers`, indexed among the siblings `origins` describes. */
-const relocated = (
-  markers: PositionedBookmarkMarker[],
+const relocated = <
+  Marker extends PositionedBookmarkMarker | PositionedMoveRangeMarker,
+>(
+  markers: Marker[],
   destinations: GapDestinations,
-): PositionedBookmarkMarker[] => {
+): Marker[] => {
   let changed = false;
+  const isEnd = (marker: Marker["marker"]) =>
+    marker.type === "bookmarkEnd" ||
+    marker.type === "moveFromRangeEnd" ||
+    marker.type === "moveToRangeEnd";
+  const startFamily = (marker: Marker["marker"]) => RANGE_FAMILIES[marker.type];
+  // A range collapsed into one gap moves as one: its start sticks right and
+  // its end left, so a sibling inserted into that gap would split them in
+  // reverse order.
+  const rangeKey = (marker: Marker["marker"]) =>
+    `${startFamily(marker)}:${marker.id}`;
+  const starts = new Map<string, Marker>();
+  for (const positioned of markers)
+    if (!isEnd(positioned.marker))
+      starts.set(rangeKey(positioned.marker), positioned);
   const nextMarkers = markers.map((positioned) => {
+    const start = isEnd(positioned.marker)
+      ? starts.get(rangeKey(positioned.marker))
+      : undefined;
+    const collapsedInto = start?.index === positioned.index ? start : undefined;
     const next = relocatedIndex(
-      positioned,
+      collapsedInto ?? positioned,
       destinations,
-      positioned.marker.type === "bookmarkEnd",
+      collapsedInto === undefined && isEnd(positioned.marker),
     );
     if (next === positioned.index) return positioned;
     changed = true;
@@ -226,6 +260,83 @@ type RelocateTableMarkupOptions = {
   mergedOwner?: MergedTableOwner | undefined;
   freshCellRevisions?: ReadonlySet<number>;
 };
+
+type KeepAbsorbedMoveRangeOptions = {
+  source: TableRow;
+  owner: TableCell;
+  markers: PositionedMoveRangeMarker[];
+};
+
+/** An absorbed one-paragraph cell can hold its range inside the merged cell. */
+const keepAbsorbedMoveRanges = ({
+  source,
+  owner,
+  markers,
+}: KeepAbsorbedMoveRangeOptions) => {
+  const previous = source.moveRangeMarkers ?? [];
+  let content = owner.content;
+  const consumed = new Set<PositionedMoveRangeMarker>();
+  for (const [index, open] of previous.entries()) {
+    const start = open.marker;
+    if (
+      (start.type !== "moveFromRangeStart" &&
+        start.type !== "moveToRangeStart") ||
+      start.colFirst !== undefined ||
+      start.colLast !== undefined ||
+      start.displacedByCustomXml !== undefined ||
+      open.sourceOrder !== undefined ||
+      carriers(open).length > 0
+    )
+      continue;
+    const kind = start.type === "moveFromRangeStart" ? "moveFrom" : "moveTo";
+    const shiftedStart = markers[index];
+    const closingType =
+      kind === "moveFrom" ? "moveFromRangeEnd" : "moveToRangeEnd";
+    const closeIndex = previous.findIndex(
+      (item) =>
+        item.marker.type === closingType &&
+        item.marker.id === start.id &&
+        item.index === open.index + 1 &&
+        item.marker.displacedByCustomXml === undefined &&
+        item.sourceOrder === undefined &&
+        carriers(item).length === 0,
+    );
+    const shiftedEnd = markers[closeIndex];
+    if (
+      shiftedStart === undefined ||
+      shiftedEnd === undefined ||
+      shiftedStart.index !== shiftedEnd.index
+    )
+      continue;
+    const before = source.cells.at(open.index)?.content;
+    const payload = before?.at(0);
+    if (
+      before?.length !== 1 ||
+      payload?.type !== "paragraph" ||
+      payload.paraId === undefined ||
+      payload.content.filter((node) => node.type === kind).length !== 1
+    )
+      continue;
+    const retained = content.findIndex(
+      (block) => block.type === "paragraph" && block.paraId === payload.paraId,
+    );
+    const paragraph = content[retained];
+    if (paragraph?.type !== "paragraph") continue;
+    content = content.with(retained, {
+      ...paragraph,
+      content: [start, ...paragraph.content, shiftedEnd.marker],
+    });
+    consumed.add(shiftedStart);
+    consumed.add(shiftedEnd);
+  }
+  return consumed.size === 0
+    ? undefined
+    : {
+        owner: { ...owner, content },
+        markers: markers.filter((marker) => !consumed.has(marker)),
+      };
+};
+
 /** Keep bookmarks and captured XML in their gaps beside the surviving members. */
 export const relocatePositionedMarkers = (
   before: Table,
@@ -250,6 +361,7 @@ export const relocatePositionedMarkers = (
     if (
       source === undefined ||
       (row.bookmarks === undefined &&
+        row.moveRangeMarkers === undefined &&
         row.preserved === undefined &&
         !row.cells.some(
           (cell) =>
@@ -280,7 +392,7 @@ export const relocatePositionedMarkers = (
             ),
           )
         : undefined;
-    const cells = inheritCarriers({
+    let cells = inheritCarriers({
       siblings: row.cells,
       origins: cellOrigins,
       preserveCarriers: preservesContinuations,
@@ -298,19 +410,51 @@ export const relocatePositionedMarkers = (
       structurallyEqual(row.preserved, source.preserved)
         ? relocateCaptured(row.preserved, destinations)
         : row.preserved;
+    let moveRangeMarkers =
+      row.moveRangeMarkers !== undefined &&
+      structurallyEqual(row.moveRangeMarkers, source.moveRangeMarkers)
+        ? relocated(row.moveRangeMarkers, destinations)
+        : row.moveRangeMarkers;
+    if (
+      mergedOwner?.rowIndex === index &&
+      moveRangeMarkers !== undefined &&
+      moveRangeMarkers !== row.moveRangeMarkers
+    ) {
+      const owner = cells[mergedOwner.cellIndex];
+      const kept =
+        owner === undefined
+          ? undefined
+          : keepAbsorbedMoveRanges({
+              source,
+              owner,
+              markers: moveRangeMarkers,
+            });
+      if (kept !== undefined) {
+        cells = cells.with(mergedOwner.cellIndex, kept.owner);
+        moveRangeMarkers = kept.markers;
+      }
+    }
     if (
       preserved === row.preserved &&
+      moveRangeMarkers === row.moveRangeMarkers &&
       markers === row.bookmarks &&
       cells === row.cells
     )
       continue;
     rowsChanged = true;
-    rows[index] = {
+    const relocatedRow = {
       ...row,
       cells,
       ...(markers === undefined ? {} : { bookmarks: markers }),
+      ...(moveRangeMarkers === undefined ? {} : { moveRangeMarkers }),
       ...(preserved === undefined ? {} : { preserved }),
     };
+    if (
+      moveRangeMarkers !== row.moveRangeMarkers &&
+      moveRangeMarkers?.length === 0
+    )
+      delete relocatedRow.moveRangeMarkers;
+    rows[index] = relocatedRow;
   }
   const destinations = { origins: rowOrigins, siblings: rows };
   const tableMarkers =
@@ -338,6 +482,7 @@ export const relocatePositionedMarkers = (
 /** Whether the inverse needs the original row and cell gaps. */
 export const holdsPositionedRowMarkup = (row: TableRow): boolean =>
   row.bookmarks !== undefined ||
+  row.moveRangeMarkers !== undefined ||
   row.preserved?.children !== undefined ||
   row.contentControls !== undefined ||
   row.carrierStack !== undefined ||

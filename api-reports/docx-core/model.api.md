@@ -1419,9 +1419,15 @@ export type PositionalTab = WritableRecord & {
 // @public
 export type PositionedBookmarkMarker = WritableRecord & {
     index: number;
+    sourceOrder?: number;
     marker: BookmarkStart | BookmarkEnd;
     contentControls?: SdtProperties[];
     carrierStack?: TableContentCarrier[];
+};
+
+// @public (undocumented)
+export type PositionedMoveRangeMarker = WritableRecord & Omit<PositionedBookmarkMarker, "marker"> & {
+    marker: MoveFromRangeStart | MoveFromRangeEnd | MoveToRangeStart | MoveToRangeEnd;
 };
 
 // @public
@@ -2133,6 +2139,7 @@ export type TableMeasurement = WritableRecord & {
 // @public
 export type TablePreservedMarkup = WritableRecord & {
     children?: (PreservedChild & WritableRecord & {
+        sourceOrder?: number;
         contentControls?: SdtProperties[];
         carrierStack?: TableContentCarrier[];
     })[];
@@ -2172,6 +2179,7 @@ export type TableRow = WritableRecord & {
     preserved?: TablePreservedMarkup;
     preservedAttributes?: PreservedAttribute[];
     bookmarks?: PositionedBookmarkMarker[];
+    moveRangeMarkers?: PositionedMoveRangeMarker[];
     contentControls?: SdtProperties[];
     carrierStack?: TableContentCarrier[];
 };

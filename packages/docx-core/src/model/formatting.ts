@@ -640,11 +640,18 @@ type TableMoveBookmarkPairs = readonly (readonly [
   { readonly id: number; readonly name: string },
 ])[];
 
+export type TableGeometrySharedMove = {
+  readonly kind: "moveFrom" | "moveTo";
+  readonly authored: TableGeometryNativeMove;
+  readonly copyRevision: number;
+};
+
 /** Native cell marks and content identities for one replacement span. */
 export type TableGeometryCellReplacement = {
   readonly insertion: number;
   readonly deletions: readonly number[];
   readonly paragraphs: readonly (readonly [string, string])[];
+  readonly sharedMoves?: readonly TableGeometrySharedMove[];
   readonly controls?: readonly (readonly [number, number])[];
   readonly bookmarks?: TableMoveBookmarkPairs;
   readonly moves?: readonly (readonly [

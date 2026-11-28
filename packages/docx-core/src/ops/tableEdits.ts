@@ -25,6 +25,7 @@ import {
   MAX_TABLE_GEOMETRY_HISTORY_LENGTH,
   type TableGeometryNativeMove,
   type TableGeometryNestedMove,
+  type TableGeometrySharedMove,
   type TableGridChange,
 } from "../model/formatting";
 import {
@@ -115,6 +116,8 @@ import {
 import {
   nativeMovesInParagraph,
   pairedNativeCellMoves,
+  sharedMoveIdentity,
+  splitSharedMoveRange,
 } from "./tableNativeMoves";
 import { ownPendingTableInsertion } from "./tableOwnPending";
 import {
@@ -2486,6 +2489,7 @@ type CellReplacementSource = {
   controls: readonly number[];
   bookmarks: readonly PackageBookmark[];
   moves: readonly TableGeometryNativeMove[];
+  sharedMove?: Omit<TableGeometrySharedMove, "copyRevision">;
 };
 
 const cellReplacementSource = ({
@@ -2504,6 +2508,7 @@ const cellReplacementSource = ({
     cells.length < 2 ||
     row === undefined ||
     (row.bookmarks?.length ?? 0) > 0 ||
+    (row.moveRangeMarkers?.length ?? 0) > 0 ||
     (row.preserved?.children?.length ?? 0) > 0
   )
     return undefined;
@@ -2573,6 +2578,33 @@ const cellReplacementSource = ({
         census.pairs.length)
   )
     return undefined;
+  const inside = halves.length === 1 ? halves.at(0) : undefined;
+  if (inside !== undefined) {
+    const selectedCells = new Set(cells.map(({ cell }) => cell));
+    const mates = table.rows
+      .flatMap((candidateRow) =>
+        candidateRow.cells.flatMap((cell) =>
+          selectedCells.has(cell)
+            ? []
+            : cell.content.flatMap((block) =>
+                block.type === "paragraph"
+                  ? (nativeMovesInParagraph(block.content)?.halves ?? [])
+                  : [],
+              ),
+        ),
+      )
+      .filter(({ name }) => name === inside.name);
+    const matchingMove = pairedNativeCellMoves([inside, ...mates])?.at(0);
+    if (matchingMove === undefined) return undefined;
+    return {
+      cells,
+      paragraphs,
+      controls,
+      bookmarks: census?.pairs ?? [],
+      moves: [],
+      sharedMove: { kind: inside.kind, authored: matchingMove },
+    };
+  }
   const moves = pairedNativeCellMoves(halves);
   if (moves === undefined) return undefined;
   return { cells, paragraphs, controls, bookmarks: census?.pairs ?? [], moves };
@@ -2603,7 +2635,11 @@ const suggestCellReplacement = ({
   });
   if (controls.isErr()) return Result.err(controls.error);
   const stampCount = source.cells.length + 3;
-  const stamps = stampsFor(op, stampCount + 2 * source.moves.length);
+  const sharedStampCount = source.sharedMove === undefined ? 0 : 1;
+  const stamps = stampsFor(
+    op,
+    stampCount + 2 * source.moves.length + sharedStampCount,
+  );
   if (stamps.isErr()) return Result.err(stamps.error);
   const [insert, gridStamp, tableStamp, ...deletions] = stamps.value.slice(
     0,
@@ -2686,10 +2722,19 @@ const suggestCellReplacement = ({
           }),
         }),
   };
+  const sharedStamp = stamps.value.at(stampCount + 2 * source.moves.length);
+  const sharedMove =
+    source.sharedMove === undefined || sharedStamp === undefined
+      ? undefined
+      : { ...source.sharedMove, copyRevision: sharedStamp.id };
+  const replacement =
+    sharedMove === undefined
+      ? record
+      : { ...record, sharedMoves: [sharedMove] };
   const geometryChange = {
     type: "mergeCells",
     revisionIds: [insert.id, tableStamp.id, ...record.deletions],
-    replacement: record,
+    replacement,
   } satisfies TableGridChange["geometryChange"];
   if (JSON.stringify(geometryChange).length > MAX_TABLE_GEOMETRY_HISTORY_LENGTH)
     return mismatch(
@@ -2698,17 +2743,58 @@ const suggestCellReplacement = ({
     );
   const copied = replaceCellIdentities({
     cell: merged,
-    record,
+    record: replacement,
     restore: false,
     rewriteInline: replacementBookmarkContent(record.bookmarks, false),
   });
   const cells = [...row.cells];
+  const splitOriginal =
+    sharedMove === undefined
+      ? undefined
+      : splitSharedMoveRange(sharedMove, "original");
+  let moveRangeMarkers = row.moveRangeMarkers;
+  if (sharedMove !== undefined) {
+    const { range, startType, endType } = sharedMoveIdentity(sharedMove);
+    const content = merged.content.flatMap((block) =>
+      block.type === "paragraph" ? block.content : [],
+    );
+    const start = content.find(
+      (item) => item.type === startType && item.id === range,
+    );
+    const end = content.find(
+      (item) => item.type === endType && item.id === range,
+    );
+    if (
+      start?.type !== startType ||
+      end?.type !== endType ||
+      start.colFirst !== undefined ||
+      start.colLast !== undefined ||
+      start.displacedByCustomXml !== undefined ||
+      end.displacedByCustomXml !== undefined
+    )
+      return mismatch(op, "The shared move needs its native range boundaries.");
+    moveRangeMarkers = [
+      { index: first.index, marker: start },
+      { index: first.index + source.cells.length + 1, marker: end },
+    ];
+  }
   for (const [index, entry] of source.cells.entries()) {
     const stamp = deletions.at(index);
     if (stamp === undefined)
       return mismatch(op, "A replaced cell needs a deletion record.");
     cells[entry.index] = {
       ...entry.cell,
+      ...(splitOriginal === undefined
+        ? {}
+        : {
+            content: entry.cell.content.map((block) =>
+              block.type === "paragraph"
+                ? Object.assign({}, block, {
+                    content: splitOriginal(block.content),
+                  })
+                : block,
+            ),
+          }),
       structuralChange: { type: "tableCellDeletion", info: stampInfo(stamp) },
     };
   }
@@ -2717,7 +2803,11 @@ const suggestCellReplacement = ({
     structuralChange: { type: "tableCellInsertion", info: stampInfo(insert) },
   });
   const rows = [...table.rows];
-  rows[op.top] = { ...row, cells };
+  rows[op.top] = {
+    ...row,
+    cells,
+    ...(moveRangeMarkers === undefined ? {} : { moveRangeMarkers }),
+  };
   return Result.ok({
     ...table,
     rows,
@@ -3588,7 +3678,9 @@ export const tableEditCopyIdentityDemand = (
       ? none
       : {
           controls: replacement.controls.length,
-          revisions: 2 * replacement.moves.length,
+          revisions:
+            2 * replacement.moves.length +
+            (replacement.sharedMove === undefined ? 0 : 1),
         };
   }
   return {

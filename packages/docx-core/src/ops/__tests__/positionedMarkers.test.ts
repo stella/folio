@@ -100,6 +100,34 @@ test("a removed row leaves the markers beside it among the rows that remain", ()
 });
 
 test("an added row goes after an end and before a start standing where it goes", () => {
+  const document = betweenRows();
+  const table = tableIn(document);
+  const next = applied(
+    documentOf({
+      ...table,
+      bookmarks: [
+        { index: 0, marker: { type: "bookmarkStart", id: 1, name: "b1" } },
+        { index: 1, marker: { type: "bookmarkEnd", id: 1 } },
+        { index: 1, marker: { type: "bookmarkStart", id: 2, name: "b2" } },
+        { index: 3, marker: { type: "bookmarkEnd", id: 2 } },
+      ],
+    }),
+    {
+      type: DOCUMENT_OP_TYPES.INSERT_ROW,
+      ...row("10000001"),
+      at: 1,
+      row: { type: "tableRow", cells: [cell("10000004")] },
+    },
+  );
+  expect(indices(tableIn(next).bookmarks)).toEqual([
+    ["bookmarkStart", 0],
+    ["bookmarkEnd", 1],
+    ["bookmarkStart", 2],
+    ["bookmarkEnd", 4],
+  ]);
+});
+
+test("an added row keeps a range collapsed where it goes together", () => {
   const next = applied(betweenRows(), {
     type: DOCUMENT_OP_TYPES.INSERT_ROW,
     ...row("10000001"),
@@ -108,7 +136,7 @@ test("an added row goes after an end and before a start standing where it goes",
   });
   expect(indices(tableIn(next).bookmarks)).toEqual([
     ["bookmarkStart", 2],
-    ["bookmarkEnd", 1],
+    ["bookmarkEnd", 2],
     ["bookmarkStart", 4],
     ["bookmarkEnd", 4],
   ]);

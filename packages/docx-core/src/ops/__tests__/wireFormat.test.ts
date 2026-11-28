@@ -22,6 +22,7 @@ import { expect, test } from "bun:test";
 import type { Document, Paragraph } from "../../model/document";
 import { applyDocumentOpEnvelope } from "../apply";
 import { paragraphLogicalText } from "../offsets";
+import { tableRow } from "../sequencing/wireRecords";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -137,6 +138,67 @@ test("the pinned note restore and current producer inverse both decode, undo and
       expect(document).toStrictEqual(edit.document);
     }
   }
+});
+
+test("the wire table row validates positioned move boundaries", () => {
+  const row = { type: "tableRow", cells: [] };
+  const start = {
+    index: 0,
+    marker: {
+      type: "moveFromRangeStart",
+      id: 1,
+      name: "Move",
+      author: "Prior",
+    },
+  };
+  expect(tableRow(row)).toBe(true);
+  expect(tableRow({ ...row, moveRangeMarkers: [start] })).toBe(true);
+  for (const moveRangeMarkers of [{}, [null], [{ ...start, index: -1 }]]) {
+    expect(tableRow({ ...row, moveRangeMarkers })).toBe(false);
+  }
+});
+
+test("the wire table row validates the carriers on rows, cells and move boundaries", () => {
+  const start = {
+    index: 0,
+    marker: { type: "moveFromRangeStart", id: 1, name: "Move", author: "P" },
+  };
+  const wrapper = {
+    id: 3,
+    openingXml: "<w:customXml>",
+    closingXml: "</w:customXml>",
+  };
+  const valid = {
+    contentControls: [{ tag: "a" }],
+    carrierStack: [
+      { type: "customXml", wrapper },
+      { type: "sdt", properties: { tag: "b" } },
+    ],
+  };
+  const invalid = [
+    { contentControls: {} },
+    { contentControls: [null] },
+    { carrierStack: {} },
+    { carrierStack: [{ type: "customXml" }] },
+    { carrierStack: [{ type: "customXml", wrapper: { ...wrapper, id: "3" } }] },
+    { carrierStack: [{ type: "sdt", properties: [] }] },
+    { carrierStack: [{ type: "other", properties: {} }] },
+  ];
+  const rows = (carriers: object) => [
+    { type: "tableRow", cells: [], ...carriers },
+    {
+      type: "tableRow",
+      cells: [{ type: "tableCell", content: [], ...carriers }],
+    },
+    {
+      type: "tableRow",
+      cells: [],
+      moveRangeMarkers: [{ ...start, ...carriers }],
+    },
+  ];
+  for (const row of rows(valid)) expect(tableRow(row)).toBe(true);
+  for (const carriers of invalid)
+    for (const row of rows(carriers)) expect(tableRow(row)).toBe(false);
 });
 
 test("semantic table wire fixtures exercise geometry, ids, patches and tracked payloads", () => {

@@ -665,6 +665,7 @@ export type TableRowAttrs = {
     tblPrExChange?: import__stll_docx_core_model.TablePropertyExceptionChange[];
     _preservedAttributes?: import__stll_docx_core_model.PreservedAttribute[];
     _bookmarks?: import__stll_docx_core_model.PositionedBookmarkMarker[];
+    _moveRangeMarkers?: import__stll_docx_core_model.PositionedMoveRangeMarker[];
     contentControls?: import__stll_docx_core_model.SdtProperties[];
     carrierStack?: import__stll_docx_core_model.TableContentCarrier[];
     _preserved?: import__stll_docx_core_model.TablePreservedMarkup;
