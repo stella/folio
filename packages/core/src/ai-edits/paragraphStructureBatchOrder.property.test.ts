@@ -316,7 +316,7 @@ const BATCH_ONLY_REASONS = new Set(["overlappingOperation"]);
 type RankOptions = {
   /** The blocks as the batch finds them. */
   blocks: readonly string[];
-  /** The gap each table lands in alone, its number of `blocks` before it. */
+  /** The resolved gap each table lands in alone. */
   gaps: ReadonlyMap<Step, number>;
 };
 
@@ -325,8 +325,9 @@ type RankOptions = {
  * batch finds the blocks: a paragraph's own operation at its place; the
  * tables in one gap together, just after that gap's position so they run
  * before a paragraph removal at the same position. The position is the gap
- * the table actually takes alone; an empty pending deletion remains a block
- * until accepted and does not collapse the reference order early.
+ * the table actually takes alone. Paragraph operations keep an empty pending
+ * deletion's physical position; tables explicitly put on its opposite sides
+ * share one resolved gap.
  */
 const rankOf = (step: Step, { blocks, gaps }: RankOptions): number => {
   const placeOf = (block: number) => blocks.indexOf(IDS[block] ?? "");
@@ -365,6 +366,38 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         : alone.blocks.slice(0, landed).filter(({ id }) => blocks.includes(id))
             .length;
     gaps.set(step, gap);
+  }
+  // Once a pending whole-paragraph removal is accepted, a table after its
+  // predecessor and one before its follower share one gap. Keep every other
+  // table at the isolated physical gap measured above.
+  const removedBlocks = prior
+    .flatMap((step) => {
+      if (step.type === "delete") return [step.block];
+      if (step.type === "merge") return [step.block + 1];
+      return [];
+    })
+    .filter((block) =>
+      found.some(({ id, text }) => id === IDS[block] && text === ""),
+    );
+  for (const removed of removedBlocks) {
+    const beforeTables = steps.filter(
+      (step): step is Extract<Step, { type: "table" }> =>
+        step.type === "table" &&
+        step.side === "after" &&
+        step.block === removed - 1,
+    );
+    const afterTables = steps.filter(
+      (step): step is Extract<Step, { type: "table" }> =>
+        step.type === "table" &&
+        step.side === "before" &&
+        step.block === removed + 1,
+    );
+    if (beforeTables.length === 0 || afterTables.length === 0) continue;
+    const around = [...beforeTables, ...afterTables];
+    const resolvedGap = Math.min(
+      ...around.map((step) => gaps.get(step) ?? panic("Expected a table gap")),
+    );
+    for (const step of around) gaps.set(step, resolvedGap);
   }
   // Pending, the two sides of a paragraph accepting removes whole are one
   // place: with tables, the outcomes compare once accepted and once rejected.

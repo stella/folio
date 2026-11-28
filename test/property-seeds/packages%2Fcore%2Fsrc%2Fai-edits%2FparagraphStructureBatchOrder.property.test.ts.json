@@ -1,0 +1,10 @@
+{
+  "a batch of paragraph-structure operations equals its applied operations one at a time": [
+    {
+      "seed": 1546291847,
+      "path": "11:3:3:8",
+      "note": "Tables on opposite sides of a pending whole-paragraph deletion share one resolved gap and retain batch order.",
+      "date": "2026-11-28"
+    }
+  ]
+}
