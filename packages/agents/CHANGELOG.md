@@ -1,5 +1,13 @@
 # @stll/folio-agents
 
+## 0.17.17
+
+### Patch Changes
+
+- [#3835](https://github.com/stella/folio/pull/3835) [`b45143e`](https://github.com/stella/folio/commit/b45143ebfa46916038377ae6a4b55fdd8d94f4d7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List autoformat uses folio's own input-rule plugin, so `prosemirror-inputrules` is no longer a dependency or peer dependency. Its current releases import `prosemirror-model` without declaring it, which broke `bunx @stll/folio-cli` and other isolated installs.
+- Updated dependencies [[`b45143e`](https://github.com/stella/folio/commit/b45143ebfa46916038377ae6a4b55fdd8d94f4d7), [`bd0a2aa`](https://github.com/stella/folio/commit/bd0a2aac6e3a81619721aa2cb2bfdd9b03692e95), [`f83e53f`](https://github.com/stella/folio/commit/f83e53f8817d15f94bf976050621a7bce4edd77d), [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313), [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313), [`1b2d07e`](https://github.com/stella/folio/commit/1b2d07ef4c9a8b249edc5471f892a153b519e313), [`301d9dc`](https://github.com/stella/folio/commit/301d9dc80ad2704865854f52739bd803cc87abcc), [`f83e53f`](https://github.com/stella/folio/commit/f83e53f8817d15f94bf976050621a7bce4edd77d)]:
+  - @stll/folio-core@0.86.1
+
 ## 0.17.16
 
 ### Patch Changes
