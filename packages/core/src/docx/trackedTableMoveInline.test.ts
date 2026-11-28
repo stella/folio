@@ -77,18 +77,26 @@ const inlineContentOf = (table: Table) =>
 type SourceWithOptions = {
   content: string;
   owner?: string;
+  adjacent?: string;
   wrap?: (paragraph: string) => string;
 };
 const sourceWith = ({
   content,
   owner = plain,
+  adjacent,
   wrap = (paragraph) => paragraph,
 }: SourceWithOptions): Document => {
   const absorbed = wrap(`<w:p w14:paraId="${sourceId}">${content}</w:p>`);
   const table = readTable(
-    '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>' +
+    '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/>' +
+      (adjacent === undefined ? "" : '<w:gridCol w:w="1000"/>') +
+      "</w:tblGrid>" +
       `<w:tr><w:tc><w:p w14:paraId="${ownerId}">${owner}</w:p></w:tc>` +
-      `<w:tc>${absorbed}</w:tc></w:tr></w:tbl>`,
+      `<w:tc>${absorbed}</w:tc>` +
+      (adjacent === undefined
+        ? ""
+        : `<w:tc><w:p w14:paraId="0000000B">${adjacent}</w:p></w:tc>`) +
+      "</w:tr></w:tbl>",
   );
   return {
     package: {
@@ -682,6 +690,117 @@ test("a horizontal merge preserves an independent earlier move across its cells"
     }
   }
 });
+
+test.each(["source", "destination"] as const)(
+  "a tracked merge preserves a native move whose %s sits in an unselected cell",
+  (outside) => {
+    // One named range per side is required by ISO/IEC 29500-1 §17.13.5.24 and .28.
+    const from =
+      '<w:moveFromRangeStart w:id="20" w:name="Earlier" w:author="Prior"/>' +
+      '<w:moveFrom w:id="21" w:author="Prior"><w:r><w:delText>Moved phrase</w:delText></w:r></w:moveFrom>' +
+      '<w:moveFromRangeEnd w:id="20"/>';
+    const to =
+      '<w:moveToRangeStart w:id="22" w:name="Earlier" w:author="Prior"/>' +
+      '<w:moveTo w:id="23" w:author="Prior"><w:r><w:t>Moved phrase</w:t></w:r></w:moveTo>' +
+      '<w:moveToRangeEnd w:id="22"/>';
+    const outsideMarkup = outside === "source" ? from : to;
+    const insideMarkup = outside === "source" ? to : from;
+    const original = sourceWith({
+      content: plain + insideMarkup,
+      adjacent: outsideMarkup,
+    });
+    const { merge } = allocateTrackedMerge(original);
+    const xml = assertSavedMove(original, merge);
+    const opened = readTable(xml);
+    expect(opened.rows.at(0)?.cells.at(-1)?.content).toStrictEqual(
+      tableOf(original).rows.at(0)?.cells.at(-1)?.content,
+    );
+    expect(xml.match(/<w:moveFromRangeStart\b/gu)).toHaveLength(1);
+    expect(xml.match(/<w:moveToRangeStart\b/gu)).toHaveLength(1);
+    expect(xml.match(/<w:moveFromRangeEnd\b/gu)).toHaveLength(1);
+    expect(xml.match(/<w:moveToRangeEnd\b/gu)).toHaveLength(1);
+    const grid = opened.formatting?.gridChange;
+    const shared =
+      grid?.geometryChange?.type === "mergeCells"
+        ? grid.geometryChange.replacement?.sharedMove
+        : undefined;
+    if (grid === undefined || shared === undefined)
+      throw new TypeError("Expected a saved shared native move range.");
+    const open = (table: Table): Document => ({
+      package: {
+        document: {
+          content: [table, ...original.package.document.content.slice(1)],
+        },
+      },
+    });
+    const review = (
+      document: Document,
+      revisionIds: number[],
+      decision: "accept" | "reject",
+    ) =>
+      applyDocumentOp(document, {
+        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+        story: OP_STORIES.MAIN,
+        decision,
+        revisionIds,
+      }).unwrap().document;
+    const saved = (document: Document) =>
+      serializeTable(tableOf(document), serializeParagraph);
+    const outsideRevision = outside === "source" ? 21 : 23;
+    for (const inner of Object.values(REVISION_DECISIONS)) {
+      const innerId =
+        inner === REVISION_DECISIONS.ACCEPT
+          ? shared.copyRevision
+          : outsideRevision;
+      const reviewed = open(
+        readTable(saved(review(open(opened), [innerId], inner))),
+      );
+      for (const outer of Object.values(REVISION_DECISIONS)) {
+        const earlier = review(reviewed, [grid.id], outer);
+        const later = review(
+          review(open(opened), [grid.id], outer),
+          [21, 23],
+          inner,
+        );
+        expect(inlineContentOf(readTable(saved(earlier)))).toStrictEqual(
+          inlineContentOf(readTable(saved(later))),
+        );
+        expect(saved(earlier)).not.toMatch(
+          /<w:move(?:From|To)(?:RangeStart|RangeEnd)?\b/u,
+        );
+        if (inner === outer) {
+          const simultaneous = review(open(opened), [grid.id, innerId], outer);
+          expect(inlineContentOf(readTable(saved(simultaneous)))).toStrictEqual(
+            inlineContentOf(readTable(saved(earlier))),
+          );
+        }
+      }
+    }
+    const stale = structuredClone(opened);
+    const staleChange = stale.formatting?.gridChange;
+    if (
+      staleChange?.geometryChange?.type !== "mergeCells" ||
+      staleChange.geometryChange.replacement === undefined
+    )
+      throw new TypeError("Expected shared replacement geometry.");
+    staleChange.geometryChange = {
+      ...staleChange.geometryChange,
+      replacement: {
+        ...staleChange.geometryChange.replacement,
+        sharedMove: { ...shared, copyRevision: 9999 },
+      },
+    };
+    const refused = applyDocumentOp(open(stale), {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      decision: REVISION_DECISIONS.ACCEPT,
+      revisionIds: [grid.id],
+    });
+    expect(refused.isErr() && refused.error.reason).toBe(
+      DOCUMENT_OP_REFUSAL_REASONS.STALE,
+    );
+  },
+);
 
 test("a moved nested table keeps the cell's imported content anchor", () => {
   // ISO/IEC 29500-1 §17.17.2.1 permits the import anchor in CT_Tc.

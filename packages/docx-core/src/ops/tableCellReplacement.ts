@@ -1,15 +1,25 @@
-import type { ParagraphContent, Table, TableCell } from "../model/document";
+import type {
+  Paragraph,
+  ParagraphContent,
+  Table,
+  TableCell,
+} from "../model/document";
 import type {
   TableGeometryCellReplacement,
   TableGeometryNativeMove,
+  TableGeometrySharedMove,
 } from "../model/formatting";
 import { structurallyEqual } from "./equality";
 import { bookmarkHandoffsMatch, idKey, packageBookmarkCensus } from "./ids";
+import { itemBefore } from "./listItems";
 import {
   nativeMoveContent,
   nativeMovesInParagraph,
   pairedNativeCellMoves,
+  sharedMoveIdentity,
+  splitSharedMoveRange,
 } from "./tableNativeMoves";
+import { DOCUMENT_OP_TYPES, type DocumentOp, type OpStory } from "./types";
 
 type CellIdentities = { paragraphs: string[]; controls: number[] };
 
@@ -160,6 +170,129 @@ export const nativeMovesInCells = (cells: readonly TableCell[]) => {
   return pairedNativeCellMoves(halves);
 };
 
+type NativePosition = { paragraph: Paragraph; index: number };
+
+const movePositions = (
+  cells: readonly TableCell[],
+  revision: number,
+): NativePosition[] =>
+  cells.flatMap(({ content }) =>
+    content.flatMap((block) =>
+      block.type === "paragraph"
+        ? block.content.flatMap((node, index) =>
+            (node.type === "moveFrom" || node.type === "moveTo") &&
+            node.info.id === revision
+              ? [{ paragraph: block, index }]
+              : [],
+          )
+        : [],
+    ),
+  );
+
+type SharedMovementOptions = {
+  table: Table;
+  source: readonly TableCell[];
+  replacement: TableCell;
+  move: TableGeometrySharedMove;
+  paragraphs: TableGeometryCellReplacement["paragraphs"];
+};
+
+const readSharedMovement = ({
+  table,
+  source,
+  replacement,
+  move,
+  paragraphs,
+}: SharedMovementOptions) => {
+  const {
+    range,
+    revision,
+    mateRange,
+    mateRevision,
+    copyRevision,
+    startType,
+    endType,
+  } = sharedMoveIdentity(move);
+  const original = movePositions(source, revision);
+  const copy = movePositions([replacement], copyRevision);
+  const outside = table.rows.flatMap(({ cells }) =>
+    cells.filter((cell) => cell !== replacement && !source.includes(cell)),
+  );
+  const mate = movePositions(outside, mateRevision);
+  const boundaries = (cells: readonly TableCell[], id: number) =>
+    cells.flatMap(({ content }) =>
+      content.flatMap((block) =>
+        block.type === "paragraph"
+          ? block.content.filter(
+              (node) =>
+                (node.type === "moveFromRangeStart" ||
+                  node.type === "moveFromRangeEnd" ||
+                  node.type === "moveToRangeStart" ||
+                  node.type === "moveToRangeEnd") &&
+                node.id === id,
+            )
+          : [],
+      ),
+    );
+  const localBoundaries = boundaries([...source, replacement], range);
+  const externalBoundaries = boundaries(outside, mateRange);
+  if (original.length === 0 && copy.length === 0 && mate.length === 0)
+    return localBoundaries.length === 0 && externalBoundaries.length === 0
+      ? ({ state: "settled" } as const)
+      : undefined;
+  const from = original.at(0);
+  const to = copy.at(0);
+  const external = mate.at(0);
+  if (
+    original.length !== 1 ||
+    copy.length !== 1 ||
+    mate.length !== 1 ||
+    localBoundaries.length !== 2 ||
+    externalBoundaries.length !== 2 ||
+    from === undefined ||
+    to === undefined ||
+    external === undefined ||
+    from.paragraph.paraId === undefined ||
+    to.paragraph.paraId === undefined ||
+    external.paragraph.paraId === undefined
+  )
+    return undefined;
+  const fromId = idKey(from.paragraph.paraId);
+  const toId = idKey(to.paragraph.paraId);
+  if (
+    !paragraphs.some(
+      ([originalId, temporaryId]) =>
+        idKey(originalId) === fromId && idKey(temporaryId) === toId,
+    )
+  )
+    return undefined;
+  const start = itemBefore(to.paragraph.content, to.index);
+  const end = from.paragraph.content.at(from.index + 1);
+  const mateHalf = nativeMovesInParagraph(
+    external.paragraph.content,
+  )?.halves.find(
+    (half) =>
+      half.revision === mateRevision &&
+      half.range === mateRange &&
+      half.name === move.authored.name &&
+      half.kind !== move.kind,
+  );
+  if (
+    start?.type !== startType ||
+    start.id !== range ||
+    start.name !== move.authored.name ||
+    start.copyOriginAncestors !== undefined ||
+    end?.type !== endType ||
+    end.id !== range ||
+    end.copyOriginAncestors !== undefined ||
+    mateHalf === undefined ||
+    from.paragraph.content.at(from.index)?.type !== move.kind ||
+    to.paragraph.content.at(to.index)?.type !== move.kind
+  )
+    return undefined;
+  return { state: "active", from, to, external, start, end } as const;
+};
+
 const matchingMoves = ({
   source,
   replacement,
@@ -195,9 +328,81 @@ export const activeReplacementMoves = (
   group: readonly number[],
 ) => {
   const ownership = replacementOwnership(table, record, group);
+  if (ownership !== undefined && record.sharedMove !== undefined)
+    return readSharedMovement({
+      table,
+      ...ownership,
+      move: record.sharedMove,
+      paragraphs: record.paragraphs,
+    }) === undefined
+      ? undefined
+      : [];
   return ownership === undefined
     ? undefined
     : matchingMoves({ ...ownership, moves: record.moves });
+};
+
+/** Restore the paired start/end to the one surviving physical payload. */
+export const repairSharedReplacementRange = ({
+  before,
+  after,
+  record,
+  group,
+  reject,
+}: {
+  before: Table;
+  after: Table;
+  record: TableGeometryCellReplacement;
+  group: readonly number[];
+  reject: boolean;
+}): Table => {
+  const move = record.sharedMove;
+  if (move === undefined) return after;
+  const ownership = replacementOwnership(before, record, group);
+  const shared =
+    ownership === undefined
+      ? undefined
+      : readSharedMovement({
+          table: before,
+          ...ownership,
+          move,
+          paragraphs: record.paragraphs,
+        });
+  if (shared?.state !== "active") return after;
+  const { revision, copyRevision } = sharedMoveIdentity(move);
+  const survivor = reject ? shared.from : shared.to;
+  return {
+    ...after,
+    rows: after.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => ({
+        ...cell,
+        content: cell.content.map((block) => {
+          if (
+            block.type !== "paragraph" ||
+            block.paraId !== survivor.paragraph.paraId
+          )
+            return block;
+          return {
+            ...block,
+            content: block.content.flatMap((node) => {
+              if (
+                node.type !== move.kind ||
+                node.info.id !== (reject ? revision : copyRevision)
+              )
+                return [node];
+              return reject
+                ? [shared.start, node]
+                : [
+                    { ...node, info: { ...node.info, id: revision } },
+                    shared.end,
+                  ];
+            }),
+          };
+        }),
+      })),
+    })),
+  };
 };
 
 export const replacementIdentitiesMatch = (
@@ -205,6 +410,64 @@ export const replacementIdentitiesMatch = (
   record: TableGeometryCellReplacement,
   group: readonly number[],
 ): boolean => activeReplacementMoves(table, record, group) !== undefined;
+
+type SharedMoveReviewOptions = {
+  table: Table;
+  record: TableGeometryCellReplacement;
+  group: readonly number[];
+  selected: ReadonlySet<number>;
+  story: OpStory;
+};
+
+export const sharedReplacementDecision = ({
+  table,
+  record,
+  group,
+  selected,
+  story,
+}: SharedMoveReviewOptions):
+  { ids: readonly number[]; edits: DocumentOp[] } | undefined => {
+  const move = record.sharedMove;
+  if (move === undefined) return undefined;
+  const { range, revision, mateRange, mateRevision, copyRevision } =
+    sharedMoveIdentity(move);
+  const ids = [revision, copyRevision, mateRevision];
+  if (!ids.some((id) => selected.has(id))) return undefined;
+  const ownership = replacementOwnership(table, record, group);
+  const shared =
+    ownership === undefined
+      ? undefined
+      : readSharedMovement({
+          table,
+          ...ownership,
+          move,
+          paragraphs: record.paragraphs,
+        });
+  if (shared?.state !== "active") return undefined;
+  const edits: DocumentOp[] = [];
+  for (const { paragraph } of [shared.from, shared.to, shared.external]) {
+    if (paragraph.paraId === undefined) continue;
+    const content = paragraph.content.filter((node) => {
+      switch (node.type) {
+        case "moveFromRangeStart":
+        case "moveFromRangeEnd":
+        case "moveToRangeStart":
+        case "moveToRangeEnd":
+          return node.id !== range && node.id !== mateRange;
+        default:
+          return true;
+      }
+    });
+    edits.push({
+      type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
+      story,
+      blockId: paragraph.paraId,
+      expected: paragraph.content,
+      content,
+    });
+  }
+  return { ids, edits };
+};
 
 type RewriteInline = (content: ParagraphContent[]) => ParagraphContent[];
 
@@ -233,13 +496,18 @@ export const replaceCellIdentities = ({
     record.moves === undefined
       ? undefined
       : nativeMoveContent(record.moves, restore);
+  const split =
+    !restore && record.sharedMove !== undefined
+      ? splitSharedMoveRange(record.sharedMove, "copy")
+      : undefined;
   return {
     ...cell,
     content: cell.content.map((block) => {
       if (block.type === "paragraph" && block.paraId !== undefined) {
         const id = paragraphs.get(idKey(block.paraId));
         const rewritten = rewriteInline?.(block.content) ?? block.content;
-        const content = rewriteMove?.(rewritten) ?? rewritten;
+        const separated = split?.(rewritten) ?? rewritten;
+        const content = rewriteMove?.(separated) ?? separated;
         return id === undefined && content === block.content
           ? block
           : {

@@ -9115,28 +9115,7 @@ export const planRevisionResolution = (
     withBelongingPropertyChanges(document, options.op),
   );
   if (grouped.isErr()) return Result.err(grouped.error);
-  const { op, nativeMoves } = grouped.value;
-  const rangeEdits = Object.values(REVISION_DECISIONS).includes(op.decision)
-    ? settledNativeMoveRangeEdits({
-        document,
-        story: op.story,
-        moves: nativeMoves,
-      })
-    : [];
-  if (rangeEdits.length > 0) {
-    const settled = applyOps(document, rangeEdits);
-    if (settled.isErr()) return Result.err(settled.error);
-    const rest = planRevisionResolution({
-      ...options,
-      document: settled.value.document,
-      op,
-    });
-    if (rest.isErr()) return Result.err(rest.error);
-    return Result.ok({
-      edit: combineEdits(document, [settled.value, rest.value.edit]),
-      receiverEffects: rest.value.receiverEffects,
-    });
-  }
+  const { op, nativeMoves, sharedRangeEdits } = grouped.value;
   // A custom XML element's own tags settle first: what they wrap stays in
   // either case, so the records it holds resolve the same after them.
   const markup = Object.values(REVISION_DECISIONS).includes(op.decision)
@@ -9161,6 +9140,34 @@ export const planRevisionResolution = (
       receiverEffects: rest.value.receiverEffects,
     });
   }
+  const rangeEdits = Object.values(REVISION_DECISIONS).includes(op.decision)
+    ? settledNativeMoveRangeEdits({
+        document,
+        story: op.story,
+        moves: nativeMoves,
+      })
+    : [];
+  if (rangeEdits.length > 0 || sharedRangeEdits.length > 0) {
+    const settled = applyOps(document, [...sharedRangeEdits, ...rangeEdits]);
+    if (settled.isErr()) return Result.err(settled.error);
+    const rest = planRevisionThroughCustomXml({
+      ...options,
+      document: settled.value.document,
+      op,
+    });
+    if (rest.isErr()) return Result.err(rest.error);
+    return Result.ok({
+      edit: combineEdits(document, [settled.value, rest.value.edit]),
+      receiverEffects: rest.value.receiverEffects,
+    });
+  }
+  return planRevisionThroughCustomXml({ ...options, op });
+};
+
+const planRevisionThroughCustomXml = (
+  options: RevisionResolutionPlanOptions,
+): Result<RevisionResolutionPlan, DocumentOpRefusal> => {
+  const { document, applyOps, op } = options;
   // A resolution reaching into a custom XML element reads through its tags.
   const through = Object.values(REVISION_DECISIONS).includes(op.decision)
     ? customXmlReadThrough({

@@ -1,5 +1,8 @@
 import type { Document, ParagraphContent, Table } from "../model/document";
-import type { TableGeometryNativeMove } from "../model/formatting";
+import type {
+  TableGeometryNativeMove,
+  TableGeometrySharedMove,
+} from "../model/formatting";
 import { storyBody, storyParagraphs } from "./blocks";
 import { DOCUMENT_OP_TYPES, type DocumentOp, type OpStory } from "./types";
 
@@ -129,6 +132,51 @@ export const selectedNativeTableMoves = (
   return [...candidates.values()].flatMap(
     (halves) => pairedNativeCellMoves(halves) ?? [],
   );
+};
+
+export const sharedMoveIdentity = ({
+  authored,
+  copyRevision,
+  kind,
+}: TableGeometrySharedMove) =>
+  kind === "moveFrom"
+    ? ({
+        range: authored.fromRange,
+        revision: authored.fromRevision,
+        mateRange: authored.toRange,
+        mateRevision: authored.toRevision,
+        copyRevision,
+        startType: "moveFromRangeStart",
+        endType: "moveFromRangeEnd",
+      } as const)
+    : ({
+        range: authored.toRange,
+        revision: authored.toRevision,
+        mateRange: authored.fromRange,
+        mateRevision: authored.fromRevision,
+        copyRevision,
+        startType: "moveToRangeStart",
+        endType: "moveToRangeEnd",
+      } as const);
+
+/** The copy keeps the range start and the original keeps its end. */
+export const splitSharedMoveRange = (
+  move: TableGeometrySharedMove,
+  side: "original" | "copy",
+) => {
+  const { startType, endType, range, revision, copyRevision } =
+    sharedMoveIdentity(move);
+  const remove = side === "original" ? startType : endType;
+  return (content: ParagraphContent[]): ParagraphContent[] =>
+    content
+      .filter((item) => item.type !== remove || item.id !== range)
+      .map((item) =>
+        side === "copy" && item.type === move.kind && item.info.id === revision
+          ? Object.assign({}, item, {
+              info: { ...item.info, id: copyRevision },
+            })
+          : item,
+      );
 };
 
 export const nativeMoveContent = (
