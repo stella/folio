@@ -160,7 +160,7 @@ const run = async (batches: readonly (readonly FolioDocumentOperation[])[]) => {
         mode: "direct",
         operations,
       },
-      {},
+      { undefinedReferences: "refuse" },
     );
     skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
   }
@@ -179,9 +179,10 @@ const checkCase = async (drawn: Case) => {
   ]);
   expect(batch.skipped).toEqual([]);
   expect(batch.body).not.toMatch(/<\/w:tbl>\s*<w:tbl>/u);
-  const survivors = batch.blocks.filter(({ id }) =>
-    IDS.slice(drawn.start, drawn.start + drawn.length).includes(id),
+  const deleted = new Set<string>(
+    IDS.slice(drawn.start, drawn.start + drawn.length),
   );
+  const survivors = batch.blocks.filter(({ id }) => deleted.has(id));
   expect(survivors).toEqual([{ id: idOf(drawn.start), text: "" }]);
   const oneAtATime = await run([
     ...tables.map((operation) => [operation]),
