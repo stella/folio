@@ -1,13 +1,11 @@
-/**
- * Input rules: replace text the user has just typed when the text before the
- * caret matches a pattern (list markers turning into a list, for example).
- *
- * folio keeps its own small implementation so the editor needs no extra
- * ProseMirror package for it. The plugin state is the last conversion a rule
- * made; `undoInputRule` reverts it and puts the typed text back, which is what
- * Backspace does right after an autoformat. Other plugins may store a
- * conversion of their own through `tr.setMeta(plugin, conversion)`.
- */
+// Input rules: replace text the user has just typed when the text before the
+// caret matches a pattern (list markers turning into a list, for example).
+//
+// folio keeps its own small implementation so the editor needs no extra
+// ProseMirror package for it. The plugin state is the last conversion a rule
+// made; `undoInputRule` reverts it and puts the typed text back, which is what
+// Backspace does right after an autoformat. Other plugins may store a
+// conversion of their own through `tr.setMeta(plugin, conversion)`.
 import { type EditorState, Plugin, type Transaction } from "prosemirror-state";
 import type { Transform } from "prosemirror-transform";
 import type { EditorView } from "prosemirror-view";
@@ -17,17 +15,17 @@ const MAX_MATCH_LENGTH = 500;
 /** Placeholder for non-text inline content in the text a rule matches against. */
 const LEAF_TEXT = "￼";
 
-export type InputRuleHandler = (
+type InputRuleHandler = (
   state: EditorState,
   match: RegExpMatchArray,
   start: number,
   end: number,
 ) => Transaction | null;
 
-export type InputRuleOptions = {
-  /** Whether Backspace right after the rule fires reverts it (default true). */
+type InputRuleOptions = {
+  // Whether Backspace right after the rule fires reverts it (default true).
   undoable?: boolean;
-  /** Whether the rule fires inside code blocks: never (default), also, or only there. */
+  // Whether the rule fires inside code blocks: never (default), also, or only there.
   inCode?: boolean | "only";
 };
 
@@ -49,8 +47,8 @@ export class InputRule {
   }
 }
 
-/** The last conversion an input rule made, kept so it can be undone. */
-export type InputRuleConversion = {
+// The last conversion an input rule made, kept so it can be undone.
+type InputRuleConversion = {
   transform: Transform;
   from: number;
   to: number;
@@ -110,7 +108,7 @@ const applyRules = (
   return false;
 };
 
-/** A plugin that runs `rules` on typed text and remembers the last conversion. */
+// A plugin that runs `rules` on typed text and remembers the last conversion.
 export const inputRules = ({
   rules,
 }: {
@@ -152,10 +150,8 @@ export const inputRules = ({
   return plugin;
 };
 
-/**
- * Revert the last input-rule conversion and restore the text that was typed.
- * Applies only directly after a conversion; otherwise returns false.
- */
+// Revert the last input-rule conversion and restore the text that was typed.
+// Applies only directly after a conversion; otherwise returns false.
 export const undoInputRule = (
   state: EditorState,
   dispatch?: (tr: Transaction) => void,
