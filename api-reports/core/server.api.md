@@ -2552,6 +2552,7 @@ export type TemplatePlanSourceHeaders = {
         pageNumbers: number;
     };
     pageNumbersTwice: number;
+    pictureOverlaps: number;
 };
 
 // @public (undocumented)

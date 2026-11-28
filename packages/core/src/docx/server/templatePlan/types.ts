@@ -1012,6 +1012,10 @@ export type TemplatePlanSourceHeaders = {
    *  template's header or footer numbers those pages and so does the
    *  source's content they took. */
   pageNumbersTwice: number;
+  /** Headers where a picture of the source's content lies over a picture
+   *  of the template's own (a logo on the firm's logo), as far as the
+   *  pictures' places can be read from the markup: to check by eye. */
+  pictureOverlaps: number;
 };
 
 export type TemplatePlanEffectCount = {
