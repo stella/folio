@@ -61,6 +61,7 @@ import {
 } from "./emphasis";
 import { partFields, readHeaderFooterParts } from "./inspect";
 import { styleNumbering } from "./labels";
+import { linkStyleFor } from "./linkStyle";
 import { guarded, readPartText } from "./package";
 import {
   type ExpectedPiece,
@@ -727,7 +728,10 @@ export const reportTemplatePlanOutput = async ({
   const sourceResources = sourceResourcesRead.value;
   const outputResources = outputResourcesRead.value;
   const templateResources = templateResourcesRead.value;
-  const characterStyles = templateCharacterStyles(template);
+  const characterStyles = {
+    ...templateCharacterStyles(template),
+    hyperlink: linkStyleFor(template, source).styleId,
+  };
 
   // The style and the list the plan gives each paragraph. A slot keeps what
   // its template paragraph states; any other paragraph gets what the plan
