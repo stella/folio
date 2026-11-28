@@ -25,6 +25,7 @@ import {
   walkElements,
   wAttr,
   wChild,
+  wChildren,
   wName,
   type XmlSplice,
 } from "./xml";
@@ -292,6 +293,85 @@ export const setUpdateFieldsOnOpen = (
  */
 export const setTrackingOff = (settingsXml: string): string | null =>
   updateSettingsOnOffChild(settingsXml, "trackRevisions", undefined);
+
+/** The on/off hyphenation settings a document keeps of its source's. */
+const HYPHENATION_SETTINGS = ["autoHyphenation", "doNotHyphenateCaps"] as const;
+
+const onOffSetting = (
+  root: XmlElement | null,
+  name: string,
+): boolean | null => {
+  const setting = wChild(root, name);
+  return setting === null
+    ? null
+    : !SWITCHED_OFF.has(wAttr(setting, "val") ?? "1");
+};
+
+/**
+ * Whether a document's paragraphs take its automatic hyphenation: neither
+ * the paragraph defaults nor the default paragraph style suppress it (a
+ * document that switches hyphenation on and suppresses it there, as some
+ * converters write, hyphenates nothing).
+ */
+export const paragraphsHyphenate = (stylesXml: string | null): boolean => {
+  const root =
+    stylesXml === null ? null : readRawPart("word/styles.xml", stylesXml)?.root;
+  if (root === null || root === undefined) {
+    return true;
+  }
+  const defaults = wChild(
+    wChild(wChild(root, "docDefaults"), "pPrDefault"),
+    "pPr",
+  );
+  const normal = wChildren(root, "style").find(
+    (style) =>
+      wAttr(style, "type") === "paragraph" &&
+      !SWITCHED_OFF.has(wAttr(style, "default") ?? "0"),
+  );
+  const suppressed =
+    onOffSetting(wChild(normal ?? null, "pPr"), "suppressAutoHyphens") ??
+    onOffSetting(defaults, "suppressAutoHyphens");
+  return suppressed !== true;
+};
+
+/**
+ * `settingsXml` (the template's) with the source's automatic hyphenation:
+ * where the source hyphenates its paragraphs and the template states
+ * nothing of it, the output hyphenates too, with the source's word on
+ * capitals unless the template states its own. The template's hyphenation
+ * zone stays. The part unchanged where the source does not hyphenate; null
+ * when either part is not a settings part.
+ */
+export const withSourceHyphenation = (
+  settingsXml: string,
+  sourceSettingsXml: string,
+  sourceStylesXml: string | null,
+): string | null => {
+  const template = settingsRoot(settingsXml);
+  const source = settingsRoot(sourceSettingsXml);
+  if (template === null || source === null) {
+    return null;
+  }
+  const on = onOffSetting;
+  if (
+    on(source.root, "autoHyphenation") !== true ||
+    on(template.root, "autoHyphenation") !== null ||
+    !paragraphsHyphenate(sourceStylesXml)
+  ) {
+    return settingsXml;
+  }
+  let xml: string | null = settingsXml;
+  for (const name of HYPHENATION_SETTINGS) {
+    if (
+      xml !== null &&
+      on(source.root, name) === true &&
+      on(template.root, name) === null
+    ) {
+      xml = updateSettingsOnOffChild(xml, name, true);
+    }
+  }
+  return xml;
+};
 
 const SHIFT_RETURN = "doNotExpandShiftReturn";
 
