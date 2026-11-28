@@ -309,6 +309,7 @@ export type DocxBlock = {
     endsSection?: true;
     runsIn?: true;
     alignment?: string;
+    bold?: "all" | "some";
     spacing?: TemplatePlanSpacing;
     spacingInEffect?: {
         before?: number;
@@ -2566,6 +2567,7 @@ export type TemplatePlanSourceItem = {
     mergeNext?: TemplatePlanMerge;
     pageBreakBefore?: boolean;
     keepNext?: boolean;
+    emphasis?: "source";
     indent?: TemplatePlanIndent;
     tabStops?: TemplatePlanTabStop[];
     tabStopsOnly?: true;
