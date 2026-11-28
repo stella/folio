@@ -651,7 +651,7 @@ export type TableGeometryCellReplacement = {
   readonly insertion: number;
   readonly deletions: readonly number[];
   readonly paragraphs: readonly (readonly [string, string])[];
-  readonly sharedMove?: TableGeometrySharedMove;
+  readonly sharedMoves?: readonly TableGeometrySharedMove[];
   readonly controls?: readonly (readonly [number, number])[];
   readonly bookmarks?: TableMoveBookmarkPairs;
   readonly moves?: readonly (readonly [

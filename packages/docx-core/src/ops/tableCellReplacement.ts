@@ -352,15 +352,23 @@ export const activeReplacementMoves = (
   group: readonly number[],
 ) => {
   const ownership = replacementOwnership(table, record, group);
-  if (ownership !== undefined && record.sharedMove !== undefined)
+  if (record.sharedMoves !== undefined) {
+    const move = record.sharedMoves.at(0);
+    if (
+      ownership === undefined ||
+      record.sharedMoves.length !== 1 ||
+      move === undefined
+    )
+      return undefined;
     return readSharedMovement({
       table,
       ...ownership,
-      move: record.sharedMove,
+      move,
       paragraphs: record.paragraphs,
     }) === undefined
       ? undefined
       : [];
+  }
   return ownership === undefined
     ? undefined
     : matchingMoves({ ...ownership, moves: record.moves });
@@ -380,7 +388,7 @@ export const repairSharedReplacementRange = ({
   group: readonly number[];
   reject: boolean;
 }): Table => {
-  const move = record.sharedMove;
+  const move = record.sharedMoves?.at(0);
   if (move === undefined) return after;
   const ownership = replacementOwnership(before, record, group);
   const shared =
@@ -465,7 +473,7 @@ export const sharedReplacementDecision = ({
   selected,
   story,
 }: SharedMoveReviewOptions): SharedMoveDecision | undefined => {
-  const move = record.sharedMove;
+  const move = record.sharedMoves?.at(0);
   if (move === undefined) return undefined;
   const { range, revision, mateRange, mateRevision, copyRevision } =
     sharedMoveIdentity(move);
@@ -557,9 +565,10 @@ export const replaceCellIdentities = ({
     record.moves === undefined
       ? undefined
       : nativeMoveContent(record.moves, restore);
+  const move = record.sharedMoves?.at(0);
   const split =
-    !restore && record.sharedMove !== undefined
-      ? splitSharedMoveRange(record.sharedMove, "copy")
+    !restore && move !== undefined
+      ? splitSharedMoveRange(move, "copy")
       : undefined;
   return {
     ...cell,

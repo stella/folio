@@ -133,7 +133,7 @@ export const withBelongingTableGeometry = (
     const geometry = grid?.geometryChange;
     if (
       geometry?.type === "mergeCells" &&
-      geometry.replacement?.sharedMove !== undefined
+      geometry.replacement?.sharedMoves !== undefined
     ) {
       const shared = sharedReplacementDecision({
         table,

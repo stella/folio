@@ -1041,8 +1041,11 @@ const isCellReplacement = (value: unknown): value is CellReplacement =>
   ) &&
   validIdentityHandoffs(value["controls"], validControlHandoff) &&
   validBookmarkHandoffs(value["bookmarks"]) &&
-  validSharedMove(value["sharedMove"]) &&
-  (value["sharedMove"] === undefined || value["moves"] === undefined) &&
+  (value["sharedMoves"] === undefined ||
+    (Array.isArray(value["sharedMoves"]) &&
+      value["sharedMoves"].length === 1 &&
+      value["sharedMoves"].every(validSharedMove) &&
+      value["moves"] === undefined)) &&
   validReplacementMoves(value["moves"]);
 
 const isTableGeometryChange = (value: unknown): value is GeometryChange => {

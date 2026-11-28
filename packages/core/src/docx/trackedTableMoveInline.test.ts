@@ -730,7 +730,7 @@ test.each(["source", "destination"] as const)(
     const grid = opened.formatting?.gridChange;
     const shared =
       grid?.geometryChange?.type === "mergeCells"
-        ? grid.geometryChange.replacement?.sharedMove
+        ? grid.geometryChange.replacement?.sharedMoves?.at(0)
         : undefined;
     if (grid === undefined || shared === undefined)
       throw new TypeError("Expected a saved shared native move range.");
@@ -795,7 +795,7 @@ test.each(["source", "destination"] as const)(
       ...staleChange.geometryChange,
       replacement: {
         ...staleChange.geometryChange.replacement,
-        sharedMove: { ...shared, copyRevision: 9999 },
+        sharedMoves: [{ ...shared, copyRevision: 9999 }],
       },
     };
     for (const id of [grid.id, shared.authored.fromRevision]) {

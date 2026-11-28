@@ -2728,7 +2728,9 @@ const suggestCellReplacement = ({
       ? undefined
       : { ...source.sharedMove, copyRevision: sharedStamp.id };
   const replacement =
-    sharedMove === undefined ? record : { ...record, sharedMove };
+    sharedMove === undefined
+      ? record
+      : { ...record, sharedMoves: [sharedMove] };
   const geometryChange = {
     type: "mergeCells",
     revisionIds: [insert.id, tableStamp.id, ...record.deletions],
