@@ -117,8 +117,8 @@ const boldShare = (
   defaults: Emphasis,
 ): "all" | "some" | null => {
   const baseline = paragraphBaseline(style, defaults);
-  let bold = 0;
-  let plain = 0;
+  let inBold = 0;
+  let notBold = 0;
   for (const atom of read.atoms) {
     if (atom.kind !== "text") {
       continue;
@@ -132,15 +132,15 @@ const boldShare = (
       readDirectEmphasis(atom.runProperties),
     );
     if (effective.b) {
-      bold += characters;
+      inBold += characters;
     } else {
-      plain += characters;
+      notBold += characters;
     }
   }
-  if (bold === 0) {
+  if (inBold === 0) {
     return null;
   }
-  return plain === 0 ? "all" : "some";
+  return notBold === 0 ? "all" : "some";
 };
 
 type StoryResources = {
