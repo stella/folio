@@ -15,7 +15,7 @@ import type {
   TableCell,
   TableRow,
 } from "../../model/document";
-import { applyDocumentOp } from "../apply";
+import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import { tableEditParagraphDemand } from "../tableEdits";
 import { locateTableRow } from "../tableLocation";
@@ -167,6 +167,66 @@ const opFor = (name: OpName, table: Table, column?: number): TableEditOp => {
     }
   }
 };
+
+test.each(["bookmark", "move"] as const)(
+  "a %s range collapsed between two cells keeps its start before its end when a column is inserted there",
+  (kind) => {
+    const markers =
+      kind === "bookmark"
+        ? {
+            bookmarks: [
+              {
+                index: 1,
+                marker: { type: "bookmarkStart", id: 7, name: "Here" },
+              },
+              { index: 1, marker: { type: "bookmarkEnd", id: 7 } },
+            ],
+          }
+        : {
+            moveRangeMarkers: [
+              {
+                index: 1,
+                marker: {
+                  type: "moveFromRangeStart",
+                  id: 7,
+                  name: "Here",
+                  author: "Prior",
+                },
+              },
+              { index: 1, marker: { type: "moveFromRangeEnd", id: 7 } },
+            ],
+          };
+    const tableRows = rows();
+    const first = tableRows.at(0);
+    if (first === undefined) throw new TypeError("Expected a first row.");
+    const table = {
+      type: "table",
+      columnWidths: WIDTHS,
+      rows: tableRows.with(0, { ...first, ...markers }),
+    } satisfies Table;
+    const document = documentOf(table);
+    const applied = applyDocumentOp(
+      document,
+      opFor("insertColumn", table),
+    ).unwrap();
+    const edited = applied.document.package.document.content.at(0);
+    if (edited?.type !== "table") throw new TypeError("Expected the table.");
+    const editedFirst = edited.rows.at(0);
+    const positioned = [
+      ...(editedFirst?.bookmarks ?? []),
+      ...(editedFirst?.moveRangeMarkers ?? []),
+    ];
+    const start = positioned.find(({ marker }) =>
+      marker.type.endsWith("Start"),
+    );
+    const end = positioned.find(({ marker }) => marker.type.endsWith("End"));
+    expect(start).toBeDefined();
+    expect(end?.index).toBe(start?.index);
+    expect(
+      applyDocumentOps(applied.document, applied.inverse).unwrap().document,
+    ).toStrictEqual(document);
+  },
+);
 
 type Outcome =
   | {

@@ -171,6 +171,19 @@ const relocatedIndex = (
   return sticksLeft ? left : right;
 };
 
+/** Starts and ends of one range share an id within their family. */
+const RANGE_FAMILIES = {
+  bookmarkStart: "bookmark",
+  bookmarkEnd: "bookmark",
+  moveFromRangeStart: "moveFrom",
+  moveFromRangeEnd: "moveFrom",
+  moveToRangeStart: "moveTo",
+  moveToRangeEnd: "moveTo",
+} as const satisfies Record<
+  (PositionedBookmarkMarker | PositionedMoveRangeMarker)["marker"]["type"],
+  string
+>;
+
 /** `markers`, indexed among the siblings `origins` describes. */
 const relocated = <
   Marker extends PositionedBookmarkMarker | PositionedMoveRangeMarker,
@@ -179,13 +192,29 @@ const relocated = <
   destinations: GapDestinations,
 ): Marker[] => {
   let changed = false;
+  const isEnd = (marker: Marker["marker"]) =>
+    marker.type === "bookmarkEnd" ||
+    marker.type === "moveFromRangeEnd" ||
+    marker.type === "moveToRangeEnd";
+  const startFamily = (marker: Marker["marker"]) => RANGE_FAMILIES[marker.type];
+  // A range collapsed into one gap moves as one: its start sticks right and
+  // its end left, so a sibling inserted into that gap would split them in
+  // reverse order.
+  const rangeKey = (marker: Marker["marker"]) =>
+    `${startFamily(marker)}:${marker.id}`;
+  const starts = new Map<string, Marker>();
+  for (const positioned of markers)
+    if (!isEnd(positioned.marker))
+      starts.set(rangeKey(positioned.marker), positioned);
   const nextMarkers = markers.map((positioned) => {
+    const start = isEnd(positioned.marker)
+      ? starts.get(rangeKey(positioned.marker))
+      : undefined;
+    const collapsedInto = start?.index === positioned.index ? start : undefined;
     const next = relocatedIndex(
-      positioned,
+      collapsedInto ?? positioned,
       destinations,
-      positioned.marker.type === "bookmarkEnd" ||
-        positioned.marker.type === "moveFromRangeEnd" ||
-        positioned.marker.type === "moveToRangeEnd",
+      collapsedInto === undefined && isEnd(positioned.marker),
     );
     if (next === positioned.index) return positioned;
     changed = true;
