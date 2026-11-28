@@ -39,6 +39,7 @@ import {
   tableMoveOwnershipMatches,
   tableMoveRevisionIds,
 } from "./tableCellMove";
+import { activeReplacementMoves } from "./tableCellReplacement";
 import { editRemovesRow, type TableGrid, tableGrid } from "./tableGrid";
 import {
   locateTableRow,
@@ -112,9 +113,29 @@ export const withBelongingTableGeometry = (
   const uniqueCount = ids.size;
   const tables = tablesIn(document, op.story);
   const nativeMoves = selectedNativeTableMoves(tables, ids);
+  const addNative = (moves: readonly TableGeometryNativeMove[]) => {
+    const revisions = moves.flatMap(({ fromRevision, toRevision }) => [
+      fromRevision,
+      toRevision,
+    ]);
+    if (!revisions.some((id) => ids.has(id))) return;
+    for (const id of revisions) ids.add(id);
+    nativeMoves.push(...moves);
+  };
   for (const table of tables) {
     const grid = table.formatting?.gridChange;
     const geometry = grid?.geometryChange;
+    if (
+      geometry?.type === "mergeCells" &&
+      geometry.replacement?.moves !== undefined
+    ) {
+      const active = activeReplacementMoves(
+        table,
+        geometry.replacement,
+        geometry.revisionIds,
+      );
+      for (const pair of active ?? []) addNative(pair);
+    }
     if (
       geometry?.type === "mergeCells" &&
       Array.isArray(geometry.nestedMoves)
@@ -133,20 +154,8 @@ export const withBelongingTableGeometry = (
           table,
           move,
           handoffs: new Map(handoffs),
-        })) {
-          if (
-            !pair.some(
-              ({ fromRevision, toRevision }) =>
-                ids.has(fromRevision) || ids.has(toRevision),
-            )
-          )
-            continue;
-          for (const item of pair) {
-            ids.add(item.fromRevision);
-            ids.add(item.toRevision);
-            nativeMoves.push(item);
-          }
-        }
+        }))
+          addNative(pair);
       }
     }
   }

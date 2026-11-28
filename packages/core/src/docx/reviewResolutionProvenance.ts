@@ -982,6 +982,23 @@ const isNestedTableMove = (value: unknown): value is NestedTableMove => {
     validIdentityHandoffs(value["pictures"], validPictureHandoff)
   );
 };
+const validReplacementMoves = (value: unknown): boolean => {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || !validMoveRangeHandoffs(value)) return false;
+  const revisions = new Set<number>();
+  for (const pair of value) {
+    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    for (const move of pair) {
+      if (!record(move)) return false;
+      for (const id of [move["fromRevision"], move["toRevision"]]) {
+        if (!isRevisionId(id) || revisions.has(id)) return false;
+        revisions.add(id);
+      }
+    }
+  }
+  return true;
+};
+
 const isCellReplacement = (value: unknown): value is CellReplacement =>
   record(value) &&
   isRevisionId(value["insertion"]) &&
@@ -999,7 +1016,8 @@ const isCellReplacement = (value: unknown): value is CellReplacement =>
       pair.every((id) => typeof id === "string" && /^[\da-f]{8}$/iu.test(id)),
   ) &&
   validIdentityHandoffs(value["controls"], validControlHandoff) &&
-  validBookmarkHandoffs(value["bookmarks"]);
+  validBookmarkHandoffs(value["bookmarks"]) &&
+  validReplacementMoves(value["moves"]);
 
 const isTableGeometryChange = (value: unknown): value is GeometryChange => {
   if (
