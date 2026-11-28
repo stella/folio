@@ -604,7 +604,7 @@ const movableUnlockedControlId = (properties: SdtProperties) =>
 export const movableBlockControl = ({ properties }: BlockSdt): boolean =>
   movableUnlockedControlId(properties) !== undefined;
 
-type ProofingKind = "spelling" | "grammar";
+export type ProofingKind = "spelling" | "grammar";
 
 /** Proofing ranges pair by kind and order. Both endpoints must move together. */
 const recordProofingMarker = (

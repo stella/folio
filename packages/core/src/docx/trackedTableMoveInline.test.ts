@@ -570,6 +570,16 @@ test("native cell replacement preserves an earlier paragraph mark revision on re
   expect(serializeTable(tableOf(original), serializeParagraph)).toBe(before);
 });
 
+test("a horizontal merge keeps a proofing range spanning the original cells", () => {
+  const start = '<w:proofErr w:type="spellStart"/>';
+  const end = '<w:proofErr w:type="spellEnd"/>';
+  const original = sourceWith({ owner: start + plain, content: plain + end });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  expect(xml.split(start)).toHaveLength(3);
+  expect(xml.split(end)).toHaveLength(3);
+});
+
 test("a horizontal merge preserves an independent earlier move across its cells", () => {
   const from =
     '<w:moveFromRangeStart w:id="20" w:name="Earlier" w:author="Prior"/>' +

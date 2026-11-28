@@ -86,6 +86,7 @@ import {
   moveRangeAllocator,
   type NestedTableMoveSource,
   nestedTableMoveSource,
+  type ProofingKind,
   replacementBookmarkContent,
   tableBookmarkAllocator,
   type TableMoveSource,
@@ -2508,6 +2509,7 @@ const cellReplacementSource = ({
   const paragraphs: string[] = [];
   const halves = [];
   const controls: number[] = [];
+  const proofing = new Set<ProofingKind>();
   let hasBookmarks = false;
   const collectBookmark: typeof movableBookmark = (marker) => {
     hasBookmarks = true;
@@ -2530,7 +2532,7 @@ const cellReplacementSource = ({
         if (native === undefined) return undefined;
         const source = tableMoveSource(
           { ...block, content: native.content },
-          { collectBookmark },
+          { collectBookmark, proofing },
         );
         if (
           source === undefined ||
@@ -2558,6 +2560,7 @@ const cellReplacementSource = ({
       }
     }
   }
+  if (proofing.size !== 0) return undefined;
   const census = hasBookmarks
     ? packageBookmarkCensus({
         document: { content: cells.flatMap(({ cell }) => cell.content) },
