@@ -4455,8 +4455,15 @@ const optionalPositionedRanges = ({
     );
     if (start) {
       requiredString(marker, "name", `${entryPath}.marker.name`, issues);
-      if (kind === "move")
+      if (kind === "move") {
         requiredString(marker, "author", `${entryPath}.marker.author`, issues);
+        const date = marker["date"];
+        if (date !== undefined && typeof date !== "string")
+          issues.push({
+            path: `${entryPath}.marker.date`,
+            message: "Expected a string.",
+          });
+      }
     }
     const copyOriginAncestors = marker["copyOriginAncestors"];
     if (
