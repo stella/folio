@@ -1932,11 +1932,18 @@ test("a moved nested table keeps the formatting identity handed off by an earlie
     (node) => node.type === "deletion",
   );
   const copyIdentity = copyCut?.resolutionJoins?.retainedAfter?.at(0);
+  const copiedIds = (slots: typeof identity.source) =>
+    slots.map(({ id }) => {
+      const alias = aliases.get(id);
+      if (alias === undefined)
+        throw new TypeError("Expected a copied revision.");
+      return alias;
+    });
   expect(copyIdentity?.source.map(({ id }) => id)).toEqual(
-    identity.source.map(({ id }) => aliases.get(id)),
+    copiedIds(identity.source),
   );
   expect(copyIdentity?.target.map(({ id }) => id)).toEqual(
-    identity.target.map(({ id }) => aliases.get(id)),
+    copiedIds(identity.target),
   );
   const resolve = (
     document: Document,
