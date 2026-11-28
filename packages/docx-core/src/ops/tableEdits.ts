@@ -93,7 +93,10 @@ import {
   tableMoveSource,
   tablePictureIdAllocator,
 } from "./tableCellMove";
-import { replaceCellIdentities } from "./tableCellReplacement";
+import {
+  emptyMergeCellParagraph,
+  replaceCellIdentities,
+} from "./tableCellReplacement";
 import {
   reachesPastRemovedCell,
   strandsABookmark,
@@ -543,9 +546,7 @@ const withOmission = (
 
 /** A cell holding one paragraph with nothing in it. */
 const isEmptyCell = (cell: TableCell) =>
-  cell.content.length === 1 &&
-  cell.content[0]?.type === "paragraph" &&
-  cell.content[0].content.length === 0;
+  emptyMergeCellParagraph(cell) !== undefined;
 const hasReview = (table: Table) =>
   table.formatting?.gridChange !== undefined ||
   table.propertyChanges !== undefined ||
@@ -2522,8 +2523,7 @@ const cellReplacementSource = ({
       cell.propertyChanges !== undefined ||
       cell.structuralChange !== undefined ||
       cell.formatting?.vMerge !== undefined ||
-      cell.id !== undefined ||
-      isEmptyCell(cell)
+      cell.id !== undefined
     )
       return undefined;
     for (const block of cell.content) {
@@ -2541,7 +2541,7 @@ const cellReplacementSource = ({
           source.pictures.size > 0
         )
           return undefined;
-        paragraphs.push(source.id);
+        if (!isEmptyCell(cell)) paragraphs.push(source.id);
         halves.push(...native.halves);
       } else if (block.type === "blockSdt" && block.content.length === 0) {
         const id = block.properties.id;
@@ -2560,7 +2560,7 @@ const cellReplacementSource = ({
       }
     }
   }
-  if (proofing.size !== 0) return undefined;
+  if (paragraphs.length === 0 || proofing.size !== 0) return undefined;
   const census = hasBookmarks
     ? packageBookmarkCensus({
         document: { content: cells.flatMap(({ cell }) => cell.content) },

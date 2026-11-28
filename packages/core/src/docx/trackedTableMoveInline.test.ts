@@ -570,6 +570,23 @@ test("native cell replacement preserves an earlier paragraph mark revision on re
   expect(serializeTable(tableOf(original), serializeParagraph)).toBe(before);
 });
 
+test("a native replacement skips an empty owner paragraph when it is accepted", () => {
+  const original = sourceWith({
+    owner: "",
+    content: plain,
+    wrap: (paragraph) => '<w:altChunk r:id="rIdChunk"/>' + paragraph,
+  });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  const grid = readTable(xml).formatting?.gridChange;
+  expect(xml.match(/<w:cellDel /gu)).toHaveLength(2);
+  expect(
+    grid?.geometryChange?.type === "mergeCells"
+      ? grid.geometryChange.replacement?.paragraphs.map(([id]) => id)
+      : undefined,
+  ).toEqual([sourceId]);
+});
+
 test("a horizontal merge keeps a proofing range spanning the original cells", () => {
   const start = '<w:proofErr w:type="spellStart"/>';
   const end = '<w:proofErr w:type="spellEnd"/>';

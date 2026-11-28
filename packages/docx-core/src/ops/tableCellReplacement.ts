@@ -13,10 +13,33 @@ import {
 
 type CellIdentities = { paragraphs: string[]; controls: number[] };
 
-const cellIdentities = (cells: readonly TableCell[]): CellIdentities => {
+export const emptyMergeCellParagraph = (cell: TableCell) => {
+  const paragraph = cell.content.at(0);
+  return cell.content.length === 1 &&
+    paragraph?.type === "paragraph" &&
+    paragraph.content.length === 0
+    ? paragraph
+    : undefined;
+};
+
+const cellIdentities = (
+  cells: readonly TableCell[],
+  authored?: ReadonlySet<string>,
+): CellIdentities => {
   const paragraphs: string[] = [];
   const controls: number[] = [];
   for (const cell of cells) {
+    const empty =
+      authored === undefined ? undefined : emptyMergeCellParagraph(cell);
+    if (
+      empty !== undefined &&
+      empty.pPrMark === undefined &&
+      empty.propertyChanges === undefined &&
+      empty.sectionProperties === undefined &&
+      empty.reviewCarrier === undefined &&
+      (empty.paraId === undefined || !authored?.has(idKey(empty.paraId)))
+    )
+      continue;
     for (const block of cell.content) {
       if (block.type === "paragraph" && block.paraId !== undefined)
         paragraphs.push(idKey(block.paraId));
@@ -96,7 +119,10 @@ const replacementOwnership = (
       )
         return undefined;
     }
-    const originals = cellIdentities(source);
+    const originals = cellIdentities(
+      source,
+      new Set(paragraphs.map(([id]) => idKey(id))),
+    );
     const copied = cellIdentities([replacement]);
     const copyIds = new Set(paragraphs.map(([, id]) => idKey(id)));
     const copiedOwners = copied.paragraphs.filter((id) => copyIds.has(id));
