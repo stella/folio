@@ -15,6 +15,7 @@ import type {
   DisplacedByCustomXml,
   MarkupRangeMarker,
   MoveFromRangeStart,
+  PositionedMoveRangeMarker,
 } from "../types/document";
 import {
   parseCopyOriginAncestors,
@@ -111,6 +112,14 @@ export const parseMoveBookmarkMarker = (
   return marker;
 };
 
+export const parseNativeMoveRange = (
+  node: XmlElement,
+  type: PositionedMoveRangeMarker["marker"]["type"],
+): PositionedMoveRangeMarker["marker"] =>
+  type === "moveFromRangeStart" || type === "moveToRangeStart"
+    ? { type, ...parseMoveBookmarkMarker(node) }
+    : { type, ...parseMarkupRangeMarker(node), ...parseCopyOriginMarker(node) };
+
 /**
  * A move's range markers between blocks, as every block container reads them.
  * They are typed blocks, not captured bytes, so the passes that pair a start
@@ -134,39 +143,25 @@ export const BLOCK_MOVE_RANGE_MARKER_HANDLERS: BlockMoveRangeMarkerHandlers = {
     child: XmlElement,
     { modelled }: { modelled: BlockContent[] },
   ): void => {
-    modelled.push({
-      type: "moveFromRangeStart",
-      ...parseMoveBookmarkMarker(child),
-    });
+    modelled.push(parseNativeMoveRange(child, "moveFromRangeStart"));
   },
   moveFromRangeEnd: (
     child: XmlElement,
     { modelled }: { modelled: BlockContent[] },
   ): void => {
-    modelled.push({
-      type: "moveFromRangeEnd",
-      ...parseMarkupRangeMarker(child),
-      ...parseCopyOriginMarker(child),
-    });
+    modelled.push(parseNativeMoveRange(child, "moveFromRangeEnd"));
   },
   moveToRangeStart: (
     child: XmlElement,
     { modelled }: { modelled: BlockContent[] },
   ): void => {
-    modelled.push({
-      type: "moveToRangeStart",
-      ...parseMoveBookmarkMarker(child),
-    });
+    modelled.push(parseNativeMoveRange(child, "moveToRangeStart"));
   },
   moveToRangeEnd: (
     child: XmlElement,
     { modelled }: { modelled: BlockContent[] },
   ): void => {
-    modelled.push({
-      type: "moveToRangeEnd",
-      ...parseMarkupRangeMarker(child),
-      ...parseCopyOriginMarker(child),
-    });
+    modelled.push(parseNativeMoveRange(child, "moveToRangeEnd"));
   },
 };
 

@@ -712,6 +712,14 @@ test.each(["source", "destination"] as const)(
     const { merge } = allocateTrackedMerge(original);
     const xml = assertSavedMove(original, merge);
     const opened = readTable(xml);
+    const positions = opened.rows.at(0)?.moveRangeMarkers;
+    const sharedFamily = outside === "source" ? "moveTo" : "moveFrom";
+    expect(positions?.map(({ index, marker }) => [index, marker.type])).toEqual(
+      [
+        [0, `${sharedFamily}RangeStart`],
+        [3, `${sharedFamily}RangeEnd`],
+      ],
+    );
     expect(opened.rows.at(0)?.cells.at(-1)?.content).toStrictEqual(
       tableOf(original).rows.at(0)?.cells.at(-1)?.content,
     );

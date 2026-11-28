@@ -23,7 +23,6 @@ import type {
   ConditionalFormatStyle,
   FloatingTableProperties,
   Paragraph,
-  PositionedBookmarkMarker,
   SdtProperties,
   ShadingProperties,
   Table,
@@ -1256,7 +1255,7 @@ export function serializeTableCell(
 // ============================================================================
 
 /**
- * A container's verbatim sink and its bookmark markers, as one positioned list.
+ * A container's verbatim sink and its typed markers as one positioned list.
  *
  * Both stand between the same two modelled children and both record where by
  * counting the ones before them, so one writer puts both back. Two entries
@@ -1264,24 +1263,32 @@ export function serializeTableCell(
  * the source order between a capture and a bookmark sharing a slot is the one
  * thing an index cannot say, and it changes nothing a reader can see.
  */
-const positionedChildren = (
-  preserved: TablePreservedMarkup | undefined,
-  bookmarks: readonly PositionedBookmarkMarker[] | undefined,
-): TablePreservedMarkup | undefined => {
-  if (bookmarks === undefined || bookmarks.length === 0) {
+const positionedChildren = ({
+  preserved,
+  bookmarks,
+  moveRangeMarkers,
+}: Pick<TableRow, "preserved" | "bookmarks" | "moveRangeMarkers">):
+  TablePreservedMarkup | undefined => {
+  if ((bookmarks?.length ?? 0) === 0 && (moveRangeMarkers?.length ?? 0) === 0) {
     return preserved;
   }
-  return {
-    children: [
-      ...(preserved?.children ?? []),
-      ...bookmarks.map(({ index, marker, contentControls, carrierStack }) => ({
-        index,
-        xml: serializeBookmarkMarker(marker),
-        ...(contentControls === undefined ? {} : { contentControls }),
-        ...(carrierStack === undefined ? {} : { carrierStack }),
-      })),
-    ],
-  };
+  const children = [...(preserved?.children ?? [])];
+  for (const { index, marker, contentControls, carrierStack } of [
+    ...(bookmarks ?? []),
+    ...(moveRangeMarkers ?? []),
+  ]) {
+    const xml =
+      marker.type === "bookmarkStart" || marker.type === "bookmarkEnd"
+        ? serializeBookmarkMarker(marker)
+        : serializeMoveRangeMarker(marker);
+    children.push({
+      index,
+      xml,
+      ...(contentControls === undefined ? {} : { contentControls }),
+      ...(carrierStack === undefined ? {} : { carrierStack }),
+    });
+  }
+  return { children };
 };
 
 /**
@@ -1325,7 +1332,7 @@ export function serializeTableRow(
           carriers: carriersFor(cell),
           xml: serializeTableCell(cell, serializeParagraph),
         })),
-        positionedChildren(row.preserved, row.bookmarks),
+        positionedChildren(row),
         preservedChild,
       ),
       0,
@@ -1376,7 +1383,7 @@ export function serializeTable(
           carriers: carriersFor(row),
           xml: serializeTableRow(row, serializeParagraph),
         })),
-        positionedChildren(table.preserved, table.bookmarks),
+        positionedChildren(table),
         preservedChild,
       ),
       0,

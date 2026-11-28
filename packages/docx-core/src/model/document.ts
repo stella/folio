@@ -302,6 +302,7 @@ export type {
   BookmarkStart,
   BookmarkEnd,
   PositionedBookmarkMarker,
+  PositionedMoveRangeMarker,
   PreservedBlock,
   PreservedInline,
   TableCellBlock,

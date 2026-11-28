@@ -116,6 +116,7 @@ import {
 import {
   nativeMovesInParagraph,
   pairedNativeCellMoves,
+  sharedMoveIdentity,
   splitSharedMoveRange,
 } from "./tableNativeMoves";
 import { ownPendingTableInsertion } from "./tableOwnPending";
@@ -2507,6 +2508,7 @@ const cellReplacementSource = ({
     cells.length < 2 ||
     row === undefined ||
     (row.bookmarks?.length ?? 0) > 0 ||
+    (row.moveRangeMarkers?.length ?? 0) > 0 ||
     (row.preserved?.children?.length ?? 0) > 0
   )
     return undefined;
@@ -2748,6 +2750,32 @@ const suggestCellReplacement = ({
     sharedMove === undefined
       ? undefined
       : splitSharedMoveRange(sharedMove, "original");
+  let moveRangeMarkers = row.moveRangeMarkers;
+  if (sharedMove !== undefined) {
+    const { range, startType, endType } = sharedMoveIdentity(sharedMove);
+    const content = merged.content.flatMap((block) =>
+      block.type === "paragraph" ? block.content : [],
+    );
+    const start = content.find(
+      (item) => item.type === startType && item.id === range,
+    );
+    const end = content.find(
+      (item) => item.type === endType && item.id === range,
+    );
+    if (
+      start?.type !== startType ||
+      end?.type !== endType ||
+      start.colFirst !== undefined ||
+      start.colLast !== undefined ||
+      start.displacedByCustomXml !== undefined ||
+      end.displacedByCustomXml !== undefined
+    )
+      return mismatch(op, "The shared move needs its native range boundaries.");
+    moveRangeMarkers = [
+      { index: first.index, marker: start },
+      { index: first.index + source.cells.length + 1, marker: end },
+    ];
+  }
   for (const [index, entry] of source.cells.entries()) {
     const stamp = deletions.at(index);
     if (stamp === undefined)
@@ -2773,7 +2801,11 @@ const suggestCellReplacement = ({
     structuralChange: { type: "tableCellInsertion", info: stampInfo(insert) },
   });
   const rows = [...table.rows];
-  rows[op.top] = { ...row, cells };
+  rows[op.top] = {
+    ...row,
+    cells,
+    ...(moveRangeMarkers === undefined ? {} : { moveRangeMarkers }),
+  };
   return Result.ok({
     ...table,
     rows,

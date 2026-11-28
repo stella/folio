@@ -159,17 +159,20 @@ export const sharedMoveIdentity = ({
         endType: "moveToRangeEnd",
       } as const);
 
-/** The copy keeps the range start and the original keeps its end. */
+/** The two payloads share one native range beside the row's cells. */
 export const splitSharedMoveRange = (
   move: TableGeometrySharedMove,
   side: "original" | "copy",
 ) => {
   const { startType, endType, range, revision, copyRevision } =
     sharedMoveIdentity(move);
-  const remove = side === "original" ? startType : endType;
   return (content: ParagraphContent[]): ParagraphContent[] =>
     content
-      .filter((item) => item.type !== remove || item.id !== range)
+      .filter(
+        (item) =>
+          (item.type !== startType && item.type !== endType) ||
+          item.id !== range,
+      )
       .map((item) =>
         side === "copy" && item.type === move.kind && item.info.id === revision
           ? Object.assign({}, item, {

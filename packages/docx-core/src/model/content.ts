@@ -494,6 +494,12 @@ export type PositionedBookmarkMarker = WritableRecord & {
   carrierStack?: TableContentCarrier[];
 };
 
+export type PositionedMoveRangeMarker = WritableRecord &
+  Omit<PositionedBookmarkMarker, "marker"> & {
+    marker:
+      MoveFromRangeStart | MoveFromRangeEnd | MoveToRangeStart | MoveToRangeEnd;
+  };
+
 // ============================================================================
 // FIELDS
 // ============================================================================
@@ -1498,6 +1504,8 @@ export type TableRow = WritableRecord & {
    * joining {@link TableRow.preserved}.
    */
   bookmarks?: PositionedBookmarkMarker[];
+  /** Native move boundaries beside the row's cells. */
+  moveRangeMarkers?: PositionedMoveRangeMarker[];
   /**
    * The row-level content controls (`CT_SdtRow`) this row sits inside,
    * outermost first.

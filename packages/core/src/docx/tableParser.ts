@@ -13,6 +13,7 @@ import type {
   MediaFile,
   Paragraph,
   PositionedBookmarkMarker,
+  PositionedMoveRangeMarker,
   PreservedBlock,
   PreservedChild,
   RelationshipMap,
@@ -85,6 +86,7 @@ import { withCustomXmlMarkupRevisions } from "./customXmlMarkupRevisions";
 import {
   BLOCK_COMMENT_RANGE_MARKER_HANDLERS,
   BLOCK_MOVE_RANGE_MARKER_HANDLERS,
+  parseNativeMoveRange,
 } from "./markupRangeMarker";
 import type { NumberingMap } from "./numberingParser";
 import { parseParagraph } from "./paragraphParser";
@@ -2057,9 +2059,20 @@ type RowChildrenWalk = {
   options: TableScope;
   row: TableRow;
   bookmarks: PositionedBookmarkMarker[];
+  moveRangeMarkers: PositionedMoveRangeMarker[];
   preservedChildren: TablePreservedChild[];
   customXmlIdentity: { next: number };
 };
+
+type PositionRowMoveRange = (child: XmlElement, walk: RowChildrenWalk) => void;
+const positionRowMoveRange =
+  (type: PositionedMoveRangeMarker["marker"]["type"]): PositionRowMoveRange =>
+  (child, { row, moveRangeMarkers }) => {
+    moveRangeMarkers.push({
+      index: row.cells.length,
+      marker: parseNativeMoveRange(child, type),
+    });
+  };
 
 export const ROW_CONTENT_HANDLERS: {
   readonly commentRangeEnd: "capture";
@@ -2076,11 +2089,11 @@ export const ROW_CONTENT_HANDLERS: {
   readonly del: "capture";
   readonly ins: "capture";
   readonly moveFrom: "capture";
-  readonly moveFromRangeEnd: "capture";
-  readonly moveFromRangeStart: "capture";
+  readonly moveFromRangeEnd: PositionRowMoveRange;
+  readonly moveFromRangeStart: PositionRowMoveRange;
   readonly moveTo: "capture";
-  readonly moveToRangeEnd: "capture";
-  readonly moveToRangeStart: "capture";
+  readonly moveToRangeEnd: PositionRowMoveRange;
+  readonly moveToRangeStart: PositionRowMoveRange;
   readonly permEnd: "capture";
   readonly permStart: "capture";
   readonly proofErr: "capture";
@@ -2135,7 +2148,8 @@ export const ROW_CONTENT_HANDLERS: {
   },
 
   sdt: (child: XmlElement, walk: RowChildrenWalk): "capture" | undefined => {
-    const { options, row, bookmarks, preservedChildren } = walk;
+    const { options, row, bookmarks, moveRangeMarkers, preservedChildren } =
+      walk;
     const sdtContent = findWordprocessingChild(child, "sdtContent");
     if (!sdtContent) {
       return CAPTURE;
@@ -2143,6 +2157,7 @@ export const ROW_CONTENT_HANDLERS: {
     const firstWrapped = row.cells.length;
     const firstCaptured = preservedChildren.length;
     const firstBookmark = bookmarks.length;
+    const firstMoveRange = moveRangeMarkers.length;
     const sdtOptions = withContainerXmlns(options, child);
     dispatchRowChildren(sdtContent, {
       ...walk,
@@ -2152,6 +2167,7 @@ export const ROW_CONTENT_HANDLERS: {
     if (wrapped.length === 0) {
       preservedChildren.splice(firstCaptured);
       bookmarks.splice(firstBookmark);
+      moveRangeMarkers.splice(firstMoveRange);
       return CAPTURE;
     }
     recordContentControl(
@@ -2159,6 +2175,7 @@ export const ROW_CONTENT_HANDLERS: {
       [
         ...preservedChildren.slice(firstCaptured),
         ...bookmarks.slice(firstBookmark),
+        ...moveRangeMarkers.slice(firstMoveRange),
       ],
       child,
     );
@@ -2172,10 +2189,12 @@ export const ROW_CONTENT_HANDLERS: {
     const firstWrapped = walk.row.cells.length;
     const firstCaptured = walk.preservedChildren.length;
     const firstBookmark = walk.bookmarks.length;
+    const firstMoveRange = walk.moveRangeMarkers.length;
     dispatchRowChildren(child, walk);
     if (walk.row.cells.length === firstWrapped) {
       walk.preservedChildren.splice(firstCaptured);
       walk.bookmarks.splice(firstBookmark);
+      walk.moveRangeMarkers.splice(firstMoveRange);
       return CAPTURE;
     }
     const wrapper = createCustomXmlWrapper(child, walk.customXmlIdentity);
@@ -2185,6 +2204,10 @@ export const ROW_CONTENT_HANDLERS: {
       wrapper,
     );
     recordCustomXmlWrapper(walk.bookmarks.slice(firstBookmark), wrapper);
+    recordCustomXmlWrapper(
+      walk.moveRangeMarkers.slice(firstMoveRange),
+      wrapper,
+    );
     return undefined;
   },
 
@@ -2229,11 +2252,11 @@ export const ROW_CONTENT_HANDLERS: {
   del: CAPTURE,
   ins: CAPTURE,
   moveFrom: CAPTURE,
-  moveFromRangeEnd: CAPTURE,
-  moveFromRangeStart: CAPTURE,
+  moveFromRangeEnd: positionRowMoveRange("moveFromRangeEnd"),
+  moveFromRangeStart: positionRowMoveRange("moveFromRangeStart"),
   moveTo: CAPTURE,
-  moveToRangeEnd: CAPTURE,
-  moveToRangeStart: CAPTURE,
+  moveToRangeEnd: positionRowMoveRange("moveToRangeEnd"),
+  moveToRangeStart: positionRowMoveRange("moveToRangeStart"),
   permEnd: CAPTURE,
   permStart: CAPTURE,
   proofErr: CAPTURE,
@@ -2335,12 +2358,14 @@ export function parseTableRow(
 
   // Parse cells, threading the row's own xmlns down the in-scope set.
   const bookmarks: PositionedBookmarkMarker[] = [];
+  const moveRangeMarkers: PositionedMoveRangeMarker[] = [];
   const preservedChildren: TablePreservedChild[] = [];
   dispatchRowChildren(trElement, {
     resources: { styles, theme, numbering, rels, media },
     options: withContainerXmlns(options, trElement),
     row,
     bookmarks,
+    moveRangeMarkers,
     preservedChildren,
     customXmlIdentity: { next: 0 },
   });
@@ -2349,6 +2374,9 @@ export function parseTableRow(
   }
   if (bookmarks.length > 0) {
     row.bookmarks = bookmarks;
+  }
+  if (moveRangeMarkers.length > 0) {
+    row.moveRangeMarkers = moveRangeMarkers;
   }
 
   // `CT_Row`'s four `w:rsid*` attributes, and anything else the source put on

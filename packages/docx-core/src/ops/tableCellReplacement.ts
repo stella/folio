@@ -11,7 +11,6 @@ import type {
 } from "../model/formatting";
 import { structurallyEqual } from "./equality";
 import { bookmarkHandoffsMatch, idKey, packageBookmarkCensus } from "./ids";
-import { itemBefore } from "./listItems";
 import {
   nativeMoveContent,
   nativeMovesInParagraph,
@@ -219,6 +218,15 @@ const readSharedMovement = ({
     cells.filter((cell) => cell !== replacement && !source.includes(cell)),
   );
   const mate = movePositions(outside, mateRevision);
+  const rowIndex = table.rows.findIndex(({ cells }) =>
+    cells.includes(replacement),
+  );
+  if (rowIndex < 0) return undefined;
+  const row = table.rows.at(rowIndex);
+  if (row === undefined) return undefined;
+  const first = row.cells.indexOf(replacement);
+  const rowBoundaries =
+    row.moveRangeMarkers?.filter(({ marker }) => marker.id === range) ?? [];
   const boundaries = (cells: readonly TableCell[], id: number) =>
     cells.flatMap(({ content }) =>
       content.flatMap((block) =>
@@ -237,7 +245,9 @@ const readSharedMovement = ({
   const localBoundaries = boundaries([...source, replacement], range);
   const externalBoundaries = boundaries(outside, mateRange);
   if (original.length === 0 && copy.length === 0 && mate.length === 0)
-    return localBoundaries.length === 0 && externalBoundaries.length === 0
+    return rowBoundaries.length === 0 &&
+      localBoundaries.length === 0 &&
+      externalBoundaries.length === 0
       ? ({ state: "settled" } as const)
       : undefined;
   const from = original.at(0);
@@ -247,7 +257,8 @@ const readSharedMovement = ({
     original.length !== 1 ||
     copy.length !== 1 ||
     mate.length !== 1 ||
-    localBoundaries.length !== 2 ||
+    rowBoundaries.length !== 2 ||
+    localBoundaries.length !== 0 ||
     externalBoundaries.length !== 2 ||
     from === undefined ||
     to === undefined ||
@@ -266,8 +277,21 @@ const readSharedMovement = ({
     )
   )
     return undefined;
-  const start = itemBefore(to.paragraph.content, to.index);
-  const end = from.paragraph.content.at(from.index + 1);
+  const opening = rowBoundaries.find(({ index }) => index === first);
+  const closing = rowBoundaries.find(
+    ({ index }) => index === first + source.length + 1,
+  );
+  if (
+    opening === undefined ||
+    closing === undefined ||
+    opening.carrierStack !== undefined ||
+    closing.carrierStack !== undefined ||
+    opening.contentControls !== undefined ||
+    closing.contentControls !== undefined
+  )
+    return undefined;
+  const start = opening.marker;
+  const end = closing.marker;
   const mateHalf = nativeMovesInParagraph(
     external.paragraph.content,
   )?.halves.find(
@@ -290,7 +314,7 @@ const readSharedMovement = ({
     to.paragraph.content.at(to.index)?.type !== move.kind
   )
     return undefined;
-  return { state: "active", from, to, external, start, end } as const;
+  return { state: "active", from, to, external, start, end, rowIndex } as const;
 };
 
 const matchingMoves = ({
@@ -371,37 +395,48 @@ export const repairSharedReplacementRange = ({
   if (shared?.state !== "active") return after;
   const { revision, copyRevision } = sharedMoveIdentity(move);
   const survivor = reject ? shared.from : shared.to;
+  const range = shared.start.id;
   return {
     ...after,
-    rows: after.rows.map((row) => ({
-      ...row,
-      cells: row.cells.map((cell) => ({
-        ...cell,
-        content: cell.content.map((block) => {
-          if (
-            block.type !== "paragraph" ||
-            block.paraId !== survivor.paragraph.paraId
-          )
-            return block;
-          return {
-            ...block,
-            content: block.content.flatMap((node) => {
-              if (
-                node.type !== move.kind ||
-                node.info.id !== (reject ? revision : copyRevision)
-              )
-                return [node];
-              return reject
-                ? [shared.start, node]
-                : [
-                    { ...node, info: { ...node.info, id: revision } },
-                    shared.end,
-                  ];
-            }),
-          };
-        }),
-      })),
-    })),
+    rows: after.rows.map((row, index) => {
+      if (index !== shared.rowIndex) return row;
+      const retained = { ...row };
+      const markers = row.moveRangeMarkers?.filter(
+        ({ marker }) => marker.id !== range,
+      );
+      if (markers?.length) retained.moveRangeMarkers = markers;
+      else delete retained.moveRangeMarkers;
+      return {
+        ...retained,
+        cells: row.cells.map((cell) => ({
+          ...cell,
+          content: cell.content.map((block) => {
+            if (
+              block.type !== "paragraph" ||
+              block.paraId !== survivor.paragraph.paraId
+            )
+              return block;
+            return {
+              ...block,
+              content: block.content.flatMap((node) => {
+                if (
+                  node.type !== move.kind ||
+                  node.info.id !== (reject ? revision : copyRevision)
+                )
+                  return [node];
+                return [
+                  shared.start,
+                  reject
+                    ? node
+                    : { ...node, info: { ...node.info, id: revision } },
+                  shared.end,
+                ];
+              }),
+            };
+          }),
+        })),
+      };
+    }),
   };
 };
 
@@ -444,29 +479,49 @@ export const sharedReplacementDecision = ({
           paragraphs: record.paragraphs,
         });
   if (shared?.state !== "active") return undefined;
-  const edits: DocumentOp[] = [];
-  for (const { paragraph } of [shared.from, shared.to, shared.external]) {
-    if (paragraph.paraId === undefined) continue;
-    const content = paragraph.content.filter((node) => {
-      switch (node.type) {
-        case "moveFromRangeStart":
-        case "moveFromRangeEnd":
-        case "moveToRangeStart":
-        case "moveToRangeEnd":
-          return node.id !== range && node.id !== mateRange;
-        default:
-          return true;
-      }
-    });
-    edits.push({
-      type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
-      story,
-      blockId: paragraph.paraId,
-      expected: paragraph.content,
-      content,
-    });
-  }
-  return { ids, edits };
+  const paragraph = shared.external.paragraph;
+  const anchor = shared.from.paragraph.paraId;
+  if (anchor === undefined || paragraph.paraId === undefined) return undefined;
+  const rows = table.rows.map((row, index) => {
+    if (index !== shared.rowIndex) return row;
+    const copy = { ...row };
+    const markers = row.moveRangeMarkers?.filter(
+      ({ marker }) => marker.id !== range,
+    );
+    if (markers?.length) copy.moveRangeMarkers = markers;
+    else delete copy.moveRangeMarkers;
+    return copy;
+  });
+  const content = paragraph.content.filter((node) => {
+    switch (node.type) {
+      case "moveFromRangeStart":
+      case "moveFromRangeEnd":
+      case "moveToRangeStart":
+      case "moveToRangeEnd":
+        return node.id !== mateRange;
+      default:
+        return true;
+    }
+  });
+  return {
+    ids,
+    edits: [
+      {
+        type: DOCUMENT_OP_TYPES.SET_TABLE,
+        story,
+        blockId: anchor,
+        expected: table,
+        table: { ...table, rows },
+      },
+      {
+        type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
+        story,
+        blockId: paragraph.paraId,
+        expected: paragraph.content,
+        content,
+      },
+    ],
+  };
 };
 
 type RewriteInline = (content: ParagraphContent[]) => ParagraphContent[];

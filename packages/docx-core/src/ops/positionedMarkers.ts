@@ -10,6 +10,7 @@
  */
 import type {
   PositionedBookmarkMarker,
+  PositionedMoveRangeMarker,
   SdtProperties,
   Table,
   TableCell,
@@ -171,16 +172,20 @@ const relocatedIndex = (
 };
 
 /** `markers`, indexed among the siblings `origins` describes. */
-const relocated = (
-  markers: PositionedBookmarkMarker[],
+const relocated = <
+  Marker extends PositionedBookmarkMarker | PositionedMoveRangeMarker,
+>(
+  markers: Marker[],
   destinations: GapDestinations,
-): PositionedBookmarkMarker[] => {
+): Marker[] => {
   let changed = false;
   const nextMarkers = markers.map((positioned) => {
     const next = relocatedIndex(
       positioned,
       destinations,
-      positioned.marker.type === "bookmarkEnd",
+      positioned.marker.type === "bookmarkEnd" ||
+        positioned.marker.type === "moveFromRangeEnd" ||
+        positioned.marker.type === "moveToRangeEnd",
     );
     if (next === positioned.index) return positioned;
     changed = true;
@@ -250,6 +255,7 @@ export const relocatePositionedMarkers = (
     if (
       source === undefined ||
       (row.bookmarks === undefined &&
+        row.moveRangeMarkers === undefined &&
         row.preserved === undefined &&
         !row.cells.some(
           (cell) =>
@@ -298,8 +304,14 @@ export const relocatePositionedMarkers = (
       structurallyEqual(row.preserved, source.preserved)
         ? relocateCaptured(row.preserved, destinations)
         : row.preserved;
+    const moveRangeMarkers =
+      row.moveRangeMarkers !== undefined &&
+      structurallyEqual(row.moveRangeMarkers, source.moveRangeMarkers)
+        ? relocated(row.moveRangeMarkers, destinations)
+        : row.moveRangeMarkers;
     if (
       preserved === row.preserved &&
+      moveRangeMarkers === row.moveRangeMarkers &&
       markers === row.bookmarks &&
       cells === row.cells
     )
@@ -309,6 +321,7 @@ export const relocatePositionedMarkers = (
       ...row,
       cells,
       ...(markers === undefined ? {} : { bookmarks: markers }),
+      ...(moveRangeMarkers === undefined ? {} : { moveRangeMarkers }),
       ...(preserved === undefined ? {} : { preserved }),
     };
   }
@@ -338,6 +351,7 @@ export const relocatePositionedMarkers = (
 /** Whether the inverse needs the original row and cell gaps. */
 export const holdsPositionedRowMarkup = (row: TableRow): boolean =>
   row.bookmarks !== undefined ||
+  row.moveRangeMarkers !== undefined ||
   row.preserved?.children !== undefined ||
   row.contentControls !== undefined ||
   row.carrierStack !== undefined ||
