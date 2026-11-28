@@ -114,6 +114,7 @@ import type {
   ImageWrap,
   ImageWrapPolygon,
   PositionedBookmarkMarker,
+  PositionedMoveRangeMarker,
   PreservedAttribute,
   SectionProperties,
   ShapeFill,
@@ -1736,6 +1737,7 @@ const keepOneRecordCarriedByIdentity = (
   const keepFirst = (record: {
     preservedAttributes?: PreservedAttribute[];
     bookmarks?: PositionedBookmarkMarker[];
+    moveRangeMarkers?: PositionedMoveRangeMarker[];
     preserved?: PreservedMarkup;
   }): void => {
     if (!isAuthored(record.preservedAttributes)) {
@@ -1743,6 +1745,9 @@ const keepOneRecordCarriedByIdentity = (
     }
     if (!isAuthored(record.bookmarks)) {
       delete record.bookmarks;
+    }
+    if (!isAuthored(record.moveRangeMarkers)) {
+      delete record.moveRangeMarkers;
     }
     if (!isAuthored(record.preserved)) {
       delete record.preserved;
@@ -6827,6 +6832,8 @@ function convertPMTableRow(
   if (attrs._bookmarks && attrs._bookmarks.length > 0) {
     row.bookmarks = attrs._bookmarks;
   }
+  if (attrs._moveRangeMarkers?.length)
+    row.moveRangeMarkers = attrs._moveRangeMarkers;
   if (attrs.contentControls && attrs.contentControls.length > 0) {
     row.contentControls = attrs.contentControls;
   }

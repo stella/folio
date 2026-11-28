@@ -1048,7 +1048,12 @@ const readTableAttrsUncached = (
     "table.attrs._originalFormatting",
     issues,
   );
-  optionalPositionedBookmarks(attrs, "table.attrs._bookmarks", issues);
+  optionalPositionedRanges({
+    value: attrs["_bookmarks"],
+    path: "table.attrs._bookmarks",
+    kind: "bookmark",
+    issues,
+  });
   optionalTablePreservedMarkup(
     attrs,
     "_preserved",
@@ -1124,7 +1129,18 @@ const readTableRowAttrsUncached = (
     "tableRow.attrs._preservedAttributes",
     issues,
   );
-  optionalPositionedBookmarks(attrs, "tableRow.attrs._bookmarks", issues);
+  optionalPositionedRanges({
+    value: attrs["_bookmarks"],
+    path: "tableRow.attrs._bookmarks",
+    kind: "bookmark",
+    issues,
+  });
+  optionalPositionedRanges({
+    value: attrs["_moveRangeMarkers"],
+    path: "tableRow.attrs._moveRangeMarkers",
+    kind: "move",
+    issues,
+  });
   optionalContentControls(attrs, "tableRow.attrs.contentControls", issues);
   optionalTableContentCarriers(
     attrs,
@@ -4358,12 +4374,17 @@ const optionalPreservedMarkup = (
  * there. The marker itself is the same shape the boundary node carries, so it
  * is validated the same way: an id, and a name when it is a start.
  */
-const optionalPositionedBookmarks = (
-  attrs: Record<string, unknown>,
-  path: string,
-  issues: ProseMirrorAttrIssue[],
-): void => {
-  const value = attrs["_bookmarks"];
+const optionalPositionedRanges = ({
+  value,
+  path,
+  kind,
+  issues,
+}: {
+  value: unknown;
+  path: string;
+  kind: "bookmark" | "move";
+  issues: ProseMirrorAttrIssue[];
+}): void => {
   if (value === undefined || value === null) {
     return;
   }
@@ -4397,10 +4418,21 @@ const optionalPositionedBookmarks = (
       continue;
     }
     const type = marker["type"];
-    if (type !== "bookmarkStart" && type !== "bookmarkEnd") {
+    const start =
+      kind === "bookmark"
+        ? type === "bookmarkStart"
+        : type === "moveFromRangeStart" || type === "moveToRangeStart";
+    const end =
+      kind === "bookmark"
+        ? type === "bookmarkEnd"
+        : type === "moveFromRangeEnd" || type === "moveToRangeEnd";
+    if (!start && !end) {
       issues.push({
         path: `${entryPath}.marker.type`,
-        message: 'Expected "bookmarkStart" or "bookmarkEnd".',
+        message:
+          kind === "bookmark"
+            ? 'Expected "bookmarkStart" or "bookmarkEnd".'
+            : "Expected a move range start or end.",
       });
       continue;
     }
@@ -4409,8 +4441,10 @@ const optionalPositionedBookmarks = (
       `${entryPath}.marker.id`,
       issues,
     );
-    if (type === "bookmarkStart") {
+    if (start) {
       requiredString(marker, "name", `${entryPath}.marker.name`, issues);
+      if (kind === "move")
+        requiredString(marker, "author", `${entryPath}.marker.author`, issues);
     }
     const copyOriginAncestors = marker["copyOriginAncestors"];
     if (

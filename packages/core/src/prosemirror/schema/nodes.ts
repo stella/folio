@@ -35,6 +35,7 @@ import type {
   ParagraphPropertyChange,
   PositionalTab,
   PositionedBookmarkMarker,
+  PositionedMoveRangeMarker,
   PreservedAttribute,
   PreservedMarkup,
   PreviewDescriptor,
@@ -1280,6 +1281,8 @@ export type TableRowAttrs = {
    * first in document order keeps it.
    */
   _bookmarks?: PositionedBookmarkMarker[];
+  /** Native move boundaries between the row's cells. */
+  _moveRangeMarkers?: PositionedMoveRangeMarker[];
   /**
    * The row-level content controls (`CT_SdtRow`) this row sits inside,
    * outermost first.
