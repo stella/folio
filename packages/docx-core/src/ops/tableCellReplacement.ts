@@ -405,11 +405,20 @@ export const repairSharedReplacementRange = ({
   if (shared?.state !== "active") return after;
   const { revision, copyRevision } = sharedMoveIdentity(move);
   const survivor = reject ? shared.from : shared.to;
+  const survivorId = survivor.paragraph.paraId;
   const range = shared.start.id;
   return {
     ...after,
-    rows: after.rows.map((row, index) => {
-      if (index !== shared.rowIndex) return row;
+    rows: after.rows.map((row) => {
+      if (
+        !row.cells.some(({ content }) =>
+          content.some(
+            (block) =>
+              block.type === "paragraph" && block.paraId === survivorId,
+          ),
+        )
+      )
+        return row;
       const retained = { ...row };
       const markers = row.moveRangeMarkers?.filter(
         ({ marker }) => marker.id !== range,
@@ -421,10 +430,7 @@ export const repairSharedReplacementRange = ({
         cells: row.cells.map((cell) => ({
           ...cell,
           content: cell.content.map((block) => {
-            if (
-              block.type !== "paragraph" ||
-              block.paraId !== survivor.paragraph.paraId
-            )
+            if (block.type !== "paragraph" || block.paraId !== survivorId)
               return block;
             return {
               ...block,

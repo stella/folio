@@ -765,6 +765,37 @@ test.each(["source", "destination"] as const)(
       }).unwrap().document;
     const saved = (document: Document) =>
       serializeTable(tableOf(document), serializeParagraph);
+    const withEarlierRow: Table = {
+      ...opened,
+      rows: [
+        {
+          type: "tableRow",
+          cells: ["00000091", "00000092", "00000093"].map((paraId, index) => ({
+            type: "tableCell",
+            structuralChange: {
+              type: "tableCellDeletion",
+              info: { id: 97 + index, author: "Prior" },
+            },
+            content: [{ type: "paragraph", paraId, content: [] }],
+          })),
+        },
+        ...opened.rows,
+      ],
+    };
+    const withoutEarlierRow = tableOf(
+      review(
+        open(withEarlierRow),
+        [97, 98, 99, grid.id],
+        REVISION_DECISIONS.ACCEPT,
+      ),
+    );
+    expect(withoutEarlierRow.rows).toHaveLength(1);
+    expect(withoutEarlierRow.rows.at(0)?.moveRangeMarkers).toBeUndefined();
+    expect(withoutEarlierRow.rows.at(0)?.cells).toStrictEqual(
+      tableOf(
+        review(open(opened), [grid.id], REVISION_DECISIONS.ACCEPT),
+      ).rows.at(0)?.cells,
+    );
     const outsideRevision = outside === "source" ? 21 : 23;
     for (const inner of Object.values(REVISION_DECISIONS)) {
       const innerId =
