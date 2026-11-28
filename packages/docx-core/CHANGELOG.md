@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.4
+
+### Patch Changes
+
+- [#3842](https://github.com/stella/folio/pull/3842) [`f030d95`](https://github.com/stella/folio/commit/f030d950dbe859a7c1f7441ccb1e6d36c7ced82e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve a native move across a tracked horizontal merge when its matching range stays in an unselected cell.
+
 ## 0.51.3
 
 ### Patch Changes

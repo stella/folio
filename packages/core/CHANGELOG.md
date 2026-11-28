@@ -1,5 +1,19 @@
 # @stll/folio-core
 
+## 0.86.3
+
+### Patch Changes
+
+- [#3846](https://github.com/stella/folio/pull/3846) [`912a1b6`](https://github.com/stella/folio/commit/912a1b6b6dfa15da874992ce798f940e1a553e98) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Leave the source header or footer page number out where the template header or footer already numbers the same pages, and report it as `leftOut.pageNumbers`.
+
+- [#3849](https://github.com/stella/folio/pull/3849) [`29fe0c6`](https://github.com/stella/folio/commit/29fe0c60b3243c71c6d3559380f7d2c81bbe24e6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a plan item option `emphasis: "source"`: the paragraph runs show the emphasis the source text shows, over the style they go to. The block manifest reports `bold` (`all` or `some`) for paragraphs with bold text.
+
+- [#3848](https://github.com/stella/folio/pull/3848) [`1a91dda`](https://github.com/stella/folio/commit/1a91dda45805941e154322efd1706af66e925ce8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the source automatic hyphenation (and its setting for capitals) where the template states none and the source paragraphs hyphenate.
+
+- [#3842](https://github.com/stella/folio/pull/3842) [`f030d95`](https://github.com/stella/folio/commit/f030d950dbe859a7c1f7441ccb1e6d36c7ced82e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve a native move across a tracked horizontal merge when its matching range stays in an unselected cell.
+- Updated dependencies [[`f030d95`](https://github.com/stella/folio/commit/f030d950dbe859a7c1f7441ccb1e6d36c7ced82e)]:
+  - @stll/docx-core@0.51.4
+
 ## 0.86.2
 
 ### Patch Changes
