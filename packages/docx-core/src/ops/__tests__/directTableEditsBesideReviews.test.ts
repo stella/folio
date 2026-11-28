@@ -171,7 +171,7 @@ const opFor = (name: OpName, table: Table, column?: number): TableEditOp => {
 test.each(["bookmark", "move"] as const)(
   "a %s range collapsed between two cells keeps its start before its end when a column is inserted there",
   (kind) => {
-    const markers =
+    const markers: Pick<TableRow, "bookmarks" | "moveRangeMarkers"> =
       kind === "bookmark"
         ? {
             bookmarks: [
