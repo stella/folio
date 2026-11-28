@@ -466,6 +466,8 @@ type ReplacementDeletionSegmentsOptions = {
   spans: readonly LeafSpan[];
   from: Gap;
   to: Gap;
+  /** Comment anchors this replacement owns and removes with its text. */
+  retireCommentIds?: ReadonlySet<number>;
   mode:
     | {
         type: "editing";
@@ -488,6 +490,7 @@ export const replacementDeletionSegments = ({
   spans,
   from,
   to,
+  retireCommentIds,
   mode,
 }: ReplacementDeletionSegmentsOptions): Segment[] => {
   const keepsLoneEmptyContainers =
@@ -503,13 +506,22 @@ export const replacementDeletionSegments = ({
     const start = laterGap(span.before, from);
     const end = earlierGap(span.after, to);
     if (compareGaps(start, end) >= 0) continue;
-    if (isParagraphContent(span.node) && isRangeBoundary(span.node)) {
+    const retiresAnchor =
+      isCommentAnchor(span.node) &&
+      retireCommentIds?.has(span.node.id) === true;
+    if (
+      isParagraphContent(span.node) &&
+      isRangeBoundary(span.node) &&
+      !retiresAnchor
+    ) {
       open = undefined;
       region += 1;
       continue;
     }
-    let plan: LeafPlan = isCommentAnchor(span.node) ? "anchor" : "direct";
-    if (mode.type === "suggesting") plan = leafPlan(span, mode.owner);
+    let plan: LeafPlan =
+      isCommentAnchor(span.node) && !retiresAnchor ? "anchor" : "direct";
+    if (mode.type === "suggesting")
+      plan = retiresAnchor ? "tracked" : leafPlan(span, mode.owner);
     else if (span.ancestors.some(isRemovedRevisionNode)) plan = "untouched";
     if (plan === "anchor") {
       open = undefined;
@@ -601,6 +613,8 @@ export type PlanTrackedDeletionOptions = {
   from: TextPosition;
   to: TextPosition;
   revision: RevisionStamp;
+  /** Comment anchors this deletion records so accepting can exhaust them. */
+  retireCommentIds?: readonly number[];
   /** Ids for the stamps of the tracked deletions after the first, and for the records they cut. */
   newIds?: NewIds;
 };
@@ -679,7 +693,11 @@ const takesNewIds = (op: DocumentOp): boolean =>
 type PlannedParagraphJoin = Omit<
   JoinBlocksOp,
   "revision" | "newIds" | "survivor"
-> & { revision?: never; newIds?: never; survivor?: never };
+> & {
+  revision?: never;
+  newIds?: never;
+  survivor?: never;
+};
 type TrackedParagraphJoinKind = "tracked-mark" | "cancelled-added-mark";
 type TrackedParagraphJoinResult = Result<
   TrackedParagraphJoinKind,
@@ -1068,6 +1086,9 @@ export const appendTrackedDeletion = ({
       spans: leafSpans(content),
       from: fromGap,
       to: toGap,
+      ...(options.retireCommentIds === undefined
+        ? {}
+        : { retireCommentIds: new Set(options.retireCommentIds) }),
       mode: {
         type: "suggesting",
         owner: revision,
@@ -1095,6 +1116,9 @@ export const appendTrackedDeletion = ({
         type: DOCUMENT_OP_TYPES.DELETE_RANGE,
         from: positionOf(at, segment.from),
         to: positionOf(at, segment.to),
+        ...(options.retireCommentIds === undefined
+          ? {}
+          : { deletesCommentAnchors: options.retireCommentIds }),
       } satisfies DeleteRangeOp;
       const appended = plan.append(
         segment.plan === "tracked" ? { ...op, revision } : op,

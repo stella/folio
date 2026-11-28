@@ -432,6 +432,8 @@ export type EditorIntent =
       from: TextPosition;
       to: TextPosition;
       text: string;
+      /** Range-comment anchors the replacement owns and retires with its text. */
+      retireCommentIds?: readonly number[];
       /** Where each piece of the inserted text takes its authored formatting. */
       formattingSources?: readonly {
         /** Exclusive UTF-16 offset in `text`, with contiguous pieces. */
@@ -5875,6 +5877,9 @@ const compileInStory = (
               }),
           from,
           to,
+          ...(intent.retireCommentIds === undefined
+            ? {}
+            : { retireCommentIds: intent.retireCommentIds }),
           revision: text === "" ? struck : mode.revision,
           ...(text !== "" && struck !== mode.revision
             ? { deletionRevision: struck }
@@ -6024,6 +6029,9 @@ const compileInStory = (
             const segmentsKeeping = (keepsLoneEmptyContainers: boolean) =>
               replacementDeletionSegments({
                 spans: leafSpans(item.content),
+                ...(intent.retireCommentIds === undefined
+                  ? {}
+                  : { retireCommentIds: new Set(intent.retireCommentIds) }),
                 from: {
                   offset: start.offset,
                   zeroWidthBefore:
@@ -6051,6 +6059,9 @@ const compileInStory = (
                 ...allocationFields,
                 from: { story: from.story, blockId, ...segment.from },
                 to: { story: from.story, blockId, ...segment.to },
+                ...(intent.retireCommentIds === undefined
+                  ? {}
+                  : { deletesCommentAnchors: intent.retireCommentIds }),
               });
             }
           }

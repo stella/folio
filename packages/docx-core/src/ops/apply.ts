@@ -150,6 +150,7 @@ import {
   compareGaps,
   type Gap,
   type InlineNode,
+  isCommentAnchor,
   leafSpans,
   nestedRecords,
   recordsBetween,
@@ -1133,6 +1134,7 @@ const deleteRange = (
   // One end of a comment or move range the deletion covers, whose other end
   // stands outside it, stays where it is: the range shrinks to the
   // deletion's edge instead of losing an end.
+  const ownedCommentAnchors = new Set(op.deletesCommentAnchors);
   const keptBoundaries =
     join === 0
       ? keptDeletionBoundaries({
@@ -1140,7 +1142,10 @@ const deleteRange = (
           paragraph,
           from,
           to,
-        })
+        }).filter(
+          ({ node }) =>
+            !isCommentAnchor(node) || !ownedCommentAnchors.has(node.id),
+        )
       : [];
   let content = remaining;
   if (protectedMark !== undefined) {
@@ -1170,7 +1175,10 @@ const deleteRange = (
       return unchanged(document);
     }
   }
-  const removedComments = pairedCommentRanges(removed.content);
+  const removedComments = new Set([
+    ...pairedCommentRanges(removed.content),
+    ...ownedCommentAnchors,
+  ]);
   if (op.revision !== undefined) {
     const input = isolateKeptDeletionBoundaries(paragraph, keptBoundaries);
     const wrapped = wrappedContent(op, {

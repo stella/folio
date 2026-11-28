@@ -227,6 +227,104 @@ const run = async ({
   return { live, resolved, liveReopened, resolvedReopened };
 };
 
+test("a whole-block replacement retires a range anchored on the replaced split half", async () => {
+  const splitCases = fc
+    .array(fc.constantFrom(...VOCABULARY), { minLength: 2, maxLength: 4 })
+    .chain((words) =>
+      fc.record({
+        words: fc.constant(words),
+        splitAfter: fc.integer({ min: 0, max: words.length - 2 }),
+      }),
+    );
+  await assertProperty(
+    fc.asyncProperty(splitCases, async ({ words, splitAfter }) => {
+      const text = words.join(" ");
+      const spans = wordSpans(words);
+      const splitOffset =
+        (spans[splitAfter]?.end ?? panic("The split word must exist")) + 1;
+      const buffer = await sourceBuffer(text);
+      const replace = async (mode: Mode) => {
+        const reviewer = await open(buffer);
+        const comment = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "direct",
+            atomic: true,
+            operations: [
+              {
+                id: "comment",
+                type: "commentOnRange",
+                range: {
+                  type: "textRange",
+                  story: "main",
+                  blockId: BLOCK_ID,
+                  startOffset: 0,
+                  endOffset: text.length,
+                  selectedTextHash: hashFolioAIBlockText(text),
+                },
+                comment: { text: "Note" },
+              },
+            ],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        expect(comment.skipped).toEqual([]);
+        const split = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "direct",
+            atomic: true,
+            operations: [
+              {
+                id: "split",
+                type: "splitBlock",
+                blockId: BLOCK_ID,
+                offset: splitOffset,
+              },
+            ],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        expect(split.skipped).toEqual([]);
+        expect(reviewer.getComments().at(0)?.blockId).toBe(BLOCK_ID);
+        expect(
+          reviewer.toDocument().package.document.comments?.at(0)?.anchorKind,
+        ).toBe("range");
+        const before = commentsOf(reviewer);
+        const replaced = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            atomic: true,
+            operations: [
+              {
+                id: "replace",
+                type: "replaceBlock",
+                blockId: BLOCK_ID,
+                text: "ZXQ",
+              },
+            ],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        expect(replaced.skipped).toEqual([]);
+        return { reviewer, before };
+      };
+      expect(commentsOf((await replace("direct")).reviewer)).toEqual([]);
+      const accepted = await replace("tracked-changes");
+      expect(accepted.reviewer.acceptAll().skipped).toEqual([]);
+      expect(commentsOf(accepted.reviewer)).toEqual([]);
+      const rejected = await replace("tracked-changes");
+      expect(rejected.reviewer.rejectAll().skipped).toEqual([]);
+      expect(commentsOf(rejected.reviewer)).toEqual(rejected.before);
+    }),
+    {
+      id: "a whole-block replacement retires a range anchored on the replaced split half",
+      numRuns: 20,
+    },
+  );
+});
+
 test("a comment goes with its words whatever the batch and mode", async () => {
   await assertProperty(
     fc.asyncProperty(cases, async (input) => {

@@ -483,6 +483,8 @@ export type DeleteRangeOp = {
   type: typeof DOCUMENT_OP_TYPES.DELETE_RANGE;
   from: TextPosition;
   to: TextPosition;
+  /** Comment anchors this range owns even when their partners stand outside it. */
+  deletesCommentAnchors?: readonly number[];
   join?: number;
   expected?: InlineSlice;
   newIds?: NewIds;
