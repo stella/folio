@@ -49,6 +49,8 @@ import {
   IDENTITY_SPACES,
   idKey,
   isParaId,
+  type PackageBookmark,
+  packageBookmarkCensus,
   packageIdentityKeyIndex,
   packageParagraphIds,
   paragraphIdsIn,
@@ -76,16 +78,20 @@ import {
   markEmptyTableMove,
   markNestedTableMove,
   markTableMove,
+  movableAltChunk,
   movableBlockControl,
+  movableBookmark,
   movableCustomXmlBlock,
   moveRangeAllocator,
   type NestedTableMoveSource,
   nestedTableMoveSource,
+  replacementBookmarkContent,
   tableBookmarkAllocator,
   type TableMoveSource,
   tableMoveSource,
   tablePictureIdAllocator,
 } from "./tableCellMove";
+import { replaceCellIdentities } from "./tableCellReplacement";
 import {
   reachesPastRemovedCell,
   strandsABookmark,
@@ -2423,6 +2429,274 @@ const mergeMoveBlockControls = (
 const mergeMoveControlCount = (moves: readonly MergeMoveSource[]): number =>
   moves.reduce((count, move) => count + move.source.controls.length, 0);
 
+type FreshMergeControlIdsOptions = {
+  document: Document;
+  op: Extract<TableEditOp, { type: "mergeCells" }>;
+  controlCount: number;
+};
+
+const freshMergeControlIds = ({
+  document,
+  op,
+  controlCount,
+}: FreshMergeControlIdsOptions): Result<
+  readonly number[],
+  DocumentOpRefusal
+> => {
+  const controlIds = (op.newIds?.control ?? []).slice(0, controlCount);
+  if (controlIds.length !== controlCount)
+    return refuse({
+      op,
+      reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+      message: `This merge needs ${controlCount} temporary content-control ids.`,
+    });
+  if (controlIds.length > 0) {
+    const occupied = packageIdOccupancy(document.package).controls;
+    const seen = new Set<number>();
+    for (const id of controlIds) {
+      if (!Number.isInteger(id) || id < 0 || id > MAX_REVISION_ID)
+        return refuse({
+          op,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.INVALID_NEW_ID,
+          message:
+            "New content-control ids must be nonnegative 31-bit integers.",
+        });
+      if (seen.has(id) || occupied.has(id))
+        return refuse({
+          op,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.ID_COLLISION,
+          message: "A temporary content-control id is already in use.",
+        });
+      seen.add(id);
+    }
+  }
+  return Result.ok(controlIds);
+};
+
+type CellReplacementSource = {
+  cells: readonly GridCell[];
+  paragraphs: readonly string[];
+  controls: readonly number[];
+  bookmarks: readonly PackageBookmark[];
+};
+
+const cellReplacementSource = ({
+  table,
+  selected,
+}: {
+  table: Table;
+  selected: readonly GridCell[][];
+}): CellReplacementSource | undefined => {
+  const cells = selected.at(0);
+  const rowIndex = cells?.at(0)?.row;
+  const row = rowIndex === undefined ? undefined : table.rows.at(rowIndex);
+  if (
+    selected.length !== 1 ||
+    cells === undefined ||
+    cells.length < 2 ||
+    row === undefined ||
+    (row.bookmarks?.length ?? 0) > 0 ||
+    (row.preserved?.children?.length ?? 0) > 0
+  )
+    return undefined;
+  const paragraphs: string[] = [];
+  const controls: number[] = [];
+  let hasBookmarks = false;
+  const collectBookmark: typeof movableBookmark = (marker) => {
+    hasBookmarks = true;
+    return movableBookmark(marker);
+  };
+  for (const { cell } of cells) {
+    if (
+      cell.carrierStack !== undefined ||
+      cell.contentControls !== undefined ||
+      cell.propertyChanges !== undefined ||
+      cell.structuralChange !== undefined ||
+      cell.formatting?.vMerge !== undefined ||
+      cell.id !== undefined ||
+      isEmptyCell(cell)
+    )
+      return undefined;
+    for (const block of cell.content) {
+      if (block.type === "paragraph") {
+        const source = tableMoveSource(block, { collectBookmark });
+        if (
+          source === undefined ||
+          block.markPropertyChange !== undefined ||
+          source.controls.length > 0 ||
+          source.pictures.size > 0
+        )
+          return undefined;
+        paragraphs.push(source.id);
+      } else if (block.type === "blockSdt" && block.content.length === 0) {
+        const id = block.properties.id;
+        if (id === undefined || !movableBlockControl(block)) return undefined;
+        controls.push(id);
+      } else if (
+        block.type === "blockCustomXml" &&
+        block.content.length === 0
+      ) {
+        if (!movableCustomXmlBlock(block)) return undefined;
+      } else if (
+        block.type !== "preservedBlock" ||
+        !movableAltChunk(block.xml)
+      ) {
+        return undefined;
+      }
+    }
+  }
+  const census = hasBookmarks
+    ? packageBookmarkCensus({
+        document: { content: cells.flatMap(({ cell }) => cell.content) },
+      })
+    : undefined;
+  if (
+    census !== undefined &&
+    (census.ids.size !== census.pairs.length ||
+      new Set(census.pairs.map(({ name }) => name.toLowerCase())).size !==
+        census.pairs.length)
+  )
+    return undefined;
+  return { cells, paragraphs, controls, bookmarks: census?.pairs ?? [] };
+};
+
+type SuggestCellReplacementOptions = MergeOptions & {
+  source: CellReplacementSource;
+};
+
+const suggestCellReplacement = ({
+  document,
+  op,
+  table,
+  grid,
+  source,
+}: SuggestCellReplacementOptions): Result<Table, DocumentOpRefusal> => {
+  const paragraphs = freshCells({
+    document,
+    op,
+    count: source.paragraphs.length,
+    ids: op.newBlockIds,
+  });
+  if (paragraphs.isErr()) return Result.err(paragraphs.error);
+  const controls = freshMergeControlIds({
+    document,
+    op,
+    controlCount: source.controls.length,
+  });
+  if (controls.isErr()) return Result.err(controls.error);
+  const stamps = stampsFor(op, source.cells.length + 3);
+  if (stamps.isErr()) return Result.err(stamps.error);
+  const [insert, gridStamp, tableStamp, ...deletions] = stamps.value;
+  const row = table.rows.at(op.top);
+  const first = source.cells.at(0);
+  if (
+    row === undefined ||
+    first === undefined ||
+    insert === undefined ||
+    gridStamp === undefined ||
+    tableStamp === undefined
+  )
+    return mismatch(
+      op,
+      "A replacement merge needs an owner and native cell records.",
+    );
+  const { revision: _revision, ...directOp } = op;
+  const direct = merge({
+    document,
+    table,
+    grid,
+    op: { ...directOp, newBlockIds: [] },
+  });
+  if (direct.isErr()) return direct;
+  const merged = direct.value.rows.at(op.top)?.cells.at(first.index);
+  if (merged === undefined)
+    return mismatch(op, "The merge must retain one cell.");
+  const bookmarks: (readonly [PackageBookmark, PackageBookmark])[] = [];
+  if (source.bookmarks.length > 0) {
+    const take = tableBookmarkAllocator(document.package);
+    for (const bookmark of source.bookmarks) {
+      const temporary = take();
+      if (temporary === undefined)
+        return refuse({
+          op,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+          message: "The bookmark identity space is exhausted.",
+        });
+      bookmarks.push([bookmark, temporary]);
+    }
+  }
+  const record = {
+    insertion: insert.id,
+    deletions: deletions.map(({ id }) => id),
+    ...(bookmarks.length === 0 ? {} : { bookmarks }),
+    paragraphs: source.paragraphs.flatMap((id, index) => {
+      const temporary = op.newBlockIds.at(index);
+      return temporary === undefined ? [] : [[id, temporary] as const];
+    }),
+    ...(source.controls.length === 0
+      ? {}
+      : {
+          controls: source.controls.flatMap((id, index) => {
+            const temporary = controls.value.at(index);
+            return temporary === undefined ? [] : [[id, temporary] as const];
+          }),
+        }),
+  };
+  const geometryChange = {
+    type: "mergeCells",
+    revisionIds: [insert.id, tableStamp.id, ...record.deletions],
+    replacement: record,
+  } satisfies TableGridChange["geometryChange"];
+  if (JSON.stringify(geometryChange).length > MAX_TABLE_GEOMETRY_HISTORY_LENGTH)
+    return mismatch(
+      op,
+      "The combined merge review exceeds the saved history limit.",
+    );
+  const copied = replaceCellIdentities({
+    cell: merged,
+    record,
+    restore: false,
+    rewriteInline: replacementBookmarkContent(record.bookmarks, false),
+  });
+  const cells = [...row.cells];
+  for (const [index, entry] of source.cells.entries()) {
+    const stamp = deletions.at(index);
+    if (stamp === undefined)
+      return mismatch(op, "A replaced cell needs a deletion record.");
+    cells[entry.index] = {
+      ...entry.cell,
+      structuralChange: { type: "tableCellDeletion", info: stampInfo(stamp) },
+    };
+  }
+  cells.splice(first.index, 0, {
+    ...copied,
+    structuralChange: { type: "tableCellInsertion", info: stampInfo(insert) },
+  });
+  const rows = [...table.rows];
+  rows[op.top] = { ...row, cells };
+  return Result.ok({
+    ...table,
+    rows,
+    formatting: {
+      ...table.formatting,
+      gridChange: {
+        id: gridStamp.id,
+        columnWidths: gridWidthsBeforeEdit(table, grid.width),
+        geometryChange,
+      },
+    },
+    propertyChanges: [
+      {
+        type: "tablePropertyChange",
+        info: stampInfo(tableStamp),
+        ...(table.formatting === undefined
+          ? {}
+          : { previousFormatting: table.formatting }),
+      },
+    ],
+  });
+};
+
 type SuggestMergeOptions = MergeOptions & {
   selected: readonly GridCell[][];
   moves: readonly MergeMoveSource[];
@@ -2502,33 +2776,13 @@ const suggestMerge = ({
   if (stamps.isErr()) return Result.err(stamps.error);
   const blockControls = mergeMoveBlockControls(moves);
   const controlCount = blockControls.size + mergeMoveControlCount(moves);
-  const controlIds = (op.newIds?.control ?? []).slice(0, controlCount);
-  if (controlIds.length !== controlCount)
-    return refuse({
-      op,
-      reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
-      message: `This merge needs ${controlCount} temporary content-control ids.`,
-    });
-  if (controlIds.length > 0) {
-    const occupied = packageIdOccupancy(document.package).controls;
-    const seen = new Set<number>();
-    for (const id of controlIds) {
-      if (!Number.isInteger(id) || id < 0 || id > MAX_REVISION_ID)
-        return refuse({
-          op,
-          reason: DOCUMENT_OP_REFUSAL_REASONS.INVALID_NEW_ID,
-          message:
-            "New content-control ids must be nonnegative 31-bit integers.",
-        });
-      if (seen.has(id) || occupied.has(id))
-        return refuse({
-          op,
-          reason: DOCUMENT_OP_REFUSAL_REASONS.ID_COLLISION,
-          message: "A temporary content-control id is already in use.",
-        });
-      seen.add(id);
-    }
-  }
+  const controlsAllocated = freshMergeControlIds({
+    document,
+    op,
+    controlCount,
+  });
+  if (controlsAllocated.isErr()) return Result.err(controlsAllocated.error);
+  const controlIds = controlsAllocated.value;
   const [ownerStamp, gridStamp, tableStamp, ...rest] = stamps.value;
   const structuralStamps = rest.slice(0, structuralCount);
   const moveStamps = rest.slice(structuralCount);
@@ -2944,6 +3198,15 @@ const merge = ({
     const moves = mergeMoveSources(selected);
     if (moves !== undefined)
       return suggestMerge({ document, op, table, grid, selected, moves });
+    const replacement = cellReplacementSource({ table, selected });
+    if (replacement !== undefined)
+      return suggestCellReplacement({
+        document,
+        op,
+        table,
+        grid,
+        source: replacement,
+      });
   }
   if (op.revision !== undefined)
     return refuse({
@@ -3272,7 +3535,15 @@ export const tableEditCopyIdentityDemand = (
   const selection = mergeSelection({ table, grid: grid.value, op });
   if (selection.isErr() || selection.value.verticalOnly) return none;
   const moves = mergeMoveSources(selection.value.selected);
-  if (moves === undefined) return none;
+  if (moves === undefined) {
+    const replacement = cellReplacementSource({
+      table,
+      selected: selection.value.selected,
+    });
+    return replacement === undefined
+      ? none
+      : { controls: replacement.controls.length, revisions: 0 };
+  }
   return {
     controls: mergeMoveBlockControls(moves).size + mergeMoveControlCount(moves),
     revisions: moves.reduce(
@@ -3334,11 +3605,14 @@ export const tableEditParagraphDemand = (
       const selection = mergeSelection({ table, grid: grid.value, op });
       if (selection.isErr()) return Result.err(selection.error);
       if (selection.value.verticalOnly) return Result.ok(0);
-      const moves =
-        op.review === "suggesting"
-          ? (mergeMoveSources(selection.value.selected) ?? [])
-          : [];
-      return Result.ok(op.bottom - op.top - 1 + mergeMoveParagraphCount(moves));
+      const continuations = op.bottom - op.top - 1;
+      if (op.review !== "suggesting") return Result.ok(continuations);
+      const { selected } = selection.value;
+      const moves = mergeMoveSources(selected);
+      if (moves !== undefined)
+        return Result.ok(continuations + mergeMoveParagraphCount(moves));
+      const replacement = cellReplacementSource({ table, selected });
+      return Result.ok(continuations + (replacement?.paragraphs.length ?? 0));
     }
     case DOCUMENT_OP_TYPES.SPLIT_CELL: {
       const target = grid.value.rows[location.rowIndex]?.find(

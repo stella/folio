@@ -836,6 +836,9 @@ export const serializeParagraphPropertyChangeOwner = (
 
 const TABLE_GEOMETRY_CHANGE = "tableGeometryChange";
 type GeometryChange = NonNullable<TableGridChange["geometryChange"]>;
+type CellReplacement = NonNullable<
+  Extract<GeometryChange, { type: "mergeCells" }>["replacement"]
+>;
 type TableMove = NonNullable<
   Extract<GeometryChange, { type: "mergeCells" }>["moves"]
 >[number];
@@ -979,6 +982,25 @@ const isNestedTableMove = (value: unknown): value is NestedTableMove => {
     validIdentityHandoffs(value["pictures"], validPictureHandoff)
   );
 };
+const isCellReplacement = (value: unknown): value is CellReplacement =>
+  record(value) &&
+  isRevisionId(value["insertion"]) &&
+  Array.isArray(value["deletions"]) &&
+  value["deletions"].length >= 2 &&
+  value["deletions"].every(isRevisionId) &&
+  new Set(value["deletions"]).size === value["deletions"].length &&
+  !value["deletions"].includes(value["insertion"]) &&
+  Array.isArray(value["paragraphs"]) &&
+  value["paragraphs"].length > 0 &&
+  value["paragraphs"].every(
+    (pair) =>
+      Array.isArray(pair) &&
+      pair.length === 2 &&
+      pair.every((id) => typeof id === "string" && /^[\da-f]{8}$/iu.test(id)),
+  ) &&
+  validIdentityHandoffs(value["controls"], validControlHandoff) &&
+  validBookmarkHandoffs(value["bookmarks"]);
+
 const isTableGeometryChange = (value: unknown): value is GeometryChange => {
   if (
     !record(value) ||
@@ -988,7 +1010,10 @@ const isTableGeometryChange = (value: unknown): value is GeometryChange => {
         key !== "type" &&
         key !== "revisionIds" &&
         (value["type"] !== "mergeCells" ||
-          (key !== "moves" && key !== "nestedMoves" && key !== "emptyOwner")),
+          (key !== "moves" &&
+            key !== "nestedMoves" &&
+            key !== "emptyOwner" &&
+            key !== "replacement")),
     )
   )
     return false;
@@ -996,6 +1021,7 @@ const isTableGeometryChange = (value: unknown): value is GeometryChange => {
   const moves = value["moves"];
   const nestedMoves = value["nestedMoves"];
   const emptyOwner = value["emptyOwner"];
+  const replacement = value["replacement"];
   return (
     Array.isArray(ids) &&
     ids.length > 0 &&
@@ -1011,7 +1037,14 @@ const isTableGeometryChange = (value: unknown): value is GeometryChange => {
         nestedMoves.every(isNestedTableMove) &&
         JSON.stringify(value).length <= MAX_TABLE_GEOMETRY_HISTORY_LENGTH)) &&
     (emptyOwner === undefined ||
-      (value["type"] === "mergeCells" && typeof emptyOwner === "string"))
+      (value["type"] === "mergeCells" && typeof emptyOwner === "string")) &&
+    (replacement === undefined ||
+      (value["type"] === "mergeCells" &&
+        moves === undefined &&
+        nestedMoves === undefined &&
+        emptyOwner === undefined &&
+        isCellReplacement(replacement) &&
+        JSON.stringify(value).length <= MAX_TABLE_GEOMETRY_HISTORY_LENGTH))
   );
 };
 

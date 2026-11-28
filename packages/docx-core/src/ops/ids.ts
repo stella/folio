@@ -188,6 +188,31 @@ export const packageBookmarkCensus = (
   return { ids, names, pairs };
 };
 
+type MatchesBookmarkHandoffsOptions = {
+  originals: PackageBookmarkCensus;
+  copies: PackageBookmarkCensus;
+  pairs: readonly (readonly [PackageBookmark, PackageBookmark])[];
+};
+
+export const bookmarkHandoffsMatch = ({
+  originals,
+  copies,
+  pairs,
+}: MatchesBookmarkHandoffsOptions): boolean =>
+  originals.ids.size === pairs.length &&
+  copies.ids.size === pairs.length &&
+  new Set(pairs.map(([from]) => from.id)).size === pairs.length &&
+  new Set(pairs.map(([, to]) => to.id)).size === pairs.length &&
+  pairs.every(
+    ([from, to]) =>
+      from.id !== to.id &&
+      from.name.toLowerCase() !== to.name.toLowerCase() &&
+      originals.pairs.some(
+        ({ id, name }) => id === from.id && name === from.name,
+      ) &&
+      copies.pairs.some(({ id, name }) => id === to.id && name === to.name),
+  );
+
 /** Native move range pairs use their own ids and share one move name. */
 export const packageMoveRangeCensus = (
   pkg: DocxPackage,

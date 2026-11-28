@@ -640,6 +640,15 @@ type TableMoveBookmarkPairs = readonly (readonly [
   { readonly id: number; readonly name: string },
 ])[];
 
+/** Native cell marks and content identities for one replacement span. */
+export type TableGeometryCellReplacement = {
+  readonly insertion: number;
+  readonly deletions: readonly number[];
+  readonly paragraphs: readonly (readonly [string, string])[];
+  readonly controls?: readonly (readonly [number, number])[];
+  readonly bookmarks?: TableMoveBookmarkPairs;
+};
+
 /**
  * The grid a reviewer replaced, as `w:tblGridChange` records it.
  *
@@ -665,6 +674,7 @@ export type TableGridChange = WritableRecord & {
         readonly type: "mergeCells";
         readonly moves?: readonly TableGeometryMove[];
         readonly nestedMoves?: readonly TableGeometryNestedMove[];
+        readonly replacement?: TableGeometryCellReplacement;
         /** The original owner paragraph, discarded if empty when accepted. */
         readonly emptyOwner?: string;
       }

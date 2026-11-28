@@ -397,6 +397,179 @@ test("a moved nested table restores the holder of each kept bookmark copy", () =
   });
 });
 
+test.each([
+  ["altChunk", '<w:altChunk r:id="rIdChunk"/>'],
+  [
+    "sdt",
+    '<w:sdt><w:sdtPr><w:id w:val="73"/></w:sdtPr><w:sdtContent/></w:sdt>',
+  ],
+  ["customXml", '<w:customXml w:element="emptyTag" w:uri="urn:example"/>'],
+] as const)(
+  "a horizontal merge reviews a standalone %s through native cell replacement",
+  (tag, payload) => {
+    const original = sourceWith({
+      content: "",
+      wrap: (paragraph) => payload + paragraph,
+    });
+    const { merge } = allocateTrackedMerge(original);
+    const xml = assertSavedMove(original, merge);
+    expect(xml.match(/<w:cellIns /gu)).toHaveLength(1);
+    expect(xml.match(/<w:cellDel /gu)).toHaveLength(2);
+    expect(xml.match(new RegExp(`<w:${tag}( |/|>)`, "gu"))).toHaveLength(2);
+    const table = readTable(xml);
+    const grid = table.formatting?.gridChange;
+    if (
+      grid?.geometryChange?.type !== "mergeCells" ||
+      grid.geometryChange.replacement === undefined
+    )
+      throw new TypeError("Expected native replacement provenance.");
+    const reopened: Document = {
+      package: {
+        document: {
+          content: [table, ...original.package.document.content.slice(1)],
+        },
+      },
+    };
+    for (const decision of Object.values(REVISION_DECISIONS)) {
+      const reviewed = applyDocumentOp(reopened, {
+        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+        story: OP_STORIES.MAIN,
+        revisionIds: [grid.geometryChange.replacement.insertion],
+        decision,
+      }).unwrap().document;
+      const saved = serializeTable(tableOf(reviewed), serializeParagraph);
+      expect(saved.match(new RegExp(`<w:${tag}( |/|>)`, "gu"))).toHaveLength(1);
+      expect(saved).not.toContain("<w:cellIns ");
+      expect(saved).not.toContain("<w:cellDel ");
+    }
+    const stale = structuredClone(reopened);
+    const staleGrid = tableOf(stale).formatting?.gridChange;
+    const geometry = staleGrid?.geometryChange;
+    if (
+      staleGrid === undefined ||
+      geometry?.type !== "mergeCells" ||
+      geometry.replacement === undefined
+    )
+      throw new TypeError("Expected native replacement provenance.");
+    const [first] = geometry.replacement.paragraphs;
+    if (first === undefined) throw new TypeError("Expected a moved paragraph.");
+    staleGrid.geometryChange = {
+      ...geometry,
+      replacement: {
+        ...geometry.replacement,
+        paragraphs: [
+          [first[0], "00000003"],
+          ...geometry.replacement.paragraphs.slice(1),
+        ],
+      },
+    };
+    const refused = applyDocumentOp(stale, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [staleGrid.id],
+      decision: REVISION_DECISIONS.ACCEPT,
+    });
+    expect(refused.isErr() && refused.error.reason).toBe(
+      DOCUMENT_OP_REFUSAL_REASONS.STALE,
+    );
+  },
+);
+
+test("a horizontal merge keeps a bookmark spanning the original cells", () => {
+  const original = sourceWith({
+    owner: '<w:bookmarkStart w:id="51" w:name="AcrossCells"/>' + plain,
+    content:
+      plain +
+      '<w:hyperlink w:anchor="AcrossCells"><w:r><w:t>See the span</w:t></w:r></w:hyperlink><w:bookmarkEnd w:id="51"/>',
+  });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  expect(xml).toContain('w:id="51" w:name="AcrossCells"');
+  expect(xml).toContain('w:id="1" w:name="FolioBookmark1"');
+  expect(xml).toContain('w:anchor="FolioBookmark1"');
+  expect(xml).toContain('<w:bookmarkEnd w:id="1"');
+});
+
+test("a paragraph split in the inserted cell keeps its bookmarks after merge review", () => {
+  const original = sourceWith({
+    content:
+      '<w:bookmarkStart w:id="42" w:name="Kept"/>' +
+      '<w:r><w:t>BeforeAfter</w:t></w:r><w:bookmarkEnd w:id="42"/>',
+    wrap: (paragraph) => '<w:altChunk r:id="rIdChunk"/>' + paragraph,
+  });
+  const { merge } = allocateTrackedMerge(original);
+  const pending = applyDocumentOp(original, merge).unwrap().document;
+  const grid = tableOf(pending).formatting?.gridChange;
+  const copy =
+    grid?.geometryChange?.type === "mergeCells"
+      ? grid.geometryChange.replacement?.paragraphs
+          .find(([id]) => id === sourceId)
+          ?.at(1)
+      : undefined;
+  if (grid === undefined || copy === undefined)
+    throw new TypeError("Expected the copied paragraph.");
+  const split = applyDocumentOp(pending, {
+    type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+    at: { story: OP_STORIES.MAIN, blockId: copy, offset: 6 },
+    newBlockId: "000000F0",
+    newHalf: "second",
+  }).unwrap().document;
+  const reopened: Document = {
+    package: {
+      document: {
+        content: [
+          readTable(serializeTable(tableOf(split), serializeParagraph)),
+          ...original.package.document.content.slice(1),
+        ],
+      },
+    },
+  };
+  const review = (
+    decision: (typeof REVISION_DECISIONS)[keyof typeof REVISION_DECISIONS],
+  ) =>
+    applyDocumentOp(reopened, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [grid.id],
+      decision,
+    }).unwrap().document;
+  const accepted = serializeTable(
+    tableOf(review(REVISION_DECISIONS.ACCEPT)),
+    serializeParagraph,
+  );
+  expect(accepted).toMatch(/<w:bookmarkStart w:id="42" w:name="Kept"/u);
+  expect(accepted).toMatch(/<w:bookmarkEnd w:id="42"/u);
+  expect(accepted).toContain('w14:paraId="000000F0"');
+  expect(accepted).not.toContain("FolioBookmark");
+  expect(
+    inlineContentOf(tableOf(review(REVISION_DECISIONS.REJECT))),
+  ).toStrictEqual(inlineContentOf(tableOf(original)));
+});
+
+test("native cell replacement preserves an earlier paragraph mark revision on refusal", () => {
+  const original = sourceWith({
+    content:
+      '<w:pPr><w:rPr><w:b/><w:rPrChange w:id="41" w:author="Earlier"><w:rPr/></w:rPrChange></w:rPr></w:pPr>' +
+      plain,
+    wrap: (paragraph) => '<w:altChunk r:id="rIdChunk"/>' + paragraph,
+  });
+  const marked = tableOf(original)
+    .rows.at(0)
+    ?.cells.at(1)
+    ?.content.find((block) => block.type === "paragraph");
+  expect(marked?.markPropertyChange?.info.id).toBe(41);
+  const before = serializeTable(tableOf(original), serializeParagraph);
+  const result = applyDocumentOp(original, {
+    ...trackedMerge,
+    newBlockIds: ["00000010", "00000011"],
+    newIds: { revision: [101, 102, 103, 104, 105, 106] },
+  });
+  expect(result.isErr() && result.error.reason).toBe(
+    DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+  );
+  expect(serializeTable(tableOf(original), serializeParagraph)).toBe(before);
+});
+
 test("a moved nested table keeps the cell's imported content anchor", () => {
   // ISO/IEC 29500-1 §17.17.2.1 permits the import anchor in CT_Tc.
   const chunk = '<w:altChunk r:id="rIdChunk"/>';

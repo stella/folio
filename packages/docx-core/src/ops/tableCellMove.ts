@@ -48,6 +48,7 @@ import {
 import { structurallyEqual } from "./equality";
 import { canonicalDeferredGroups } from "./identity";
 import {
+  bookmarkHandoffsMatch,
   IDENTITY_SPACES,
   identityKeysIn,
   type IdentitySlot,
@@ -68,6 +69,10 @@ import {
   rebuildNode,
 } from "./leaves";
 import { stampInfo } from "./review";
+import {
+  replacementIdentitiesMatch,
+  restoreReplacementCell,
+} from "./tableCellReplacement";
 import { reachesPastRemovedCell } from "./tableEditDependencies";
 import { rowHasCellsOrOmissions } from "./tableGrid";
 import {
@@ -325,7 +330,7 @@ const emptyElement = (xml: string) => {
 };
 
 /** The copied cell remains in the same part and uses the same import relationship. */
-const movableAltChunk = (xml: string): boolean => {
+export const movableAltChunk = (xml: string): boolean => {
   const parsed = emptyElement(xml);
   const relationship = parsed?.attributes.at(0);
   if (
@@ -832,7 +837,9 @@ const completeBookmarks = ({ ids, pairs }: PackageBookmarkCensus): boolean =>
   ids.size === pairs.length &&
   new Set(pairs.map(({ name }) => name.toLowerCase())).size === pairs.length;
 
-const movableBookmark = (marker: BookmarkStart | BookmarkEnd): boolean => {
+export const movableBookmark = (
+  marker: BookmarkStart | BookmarkEnd,
+): boolean => {
   const bookmarkId = marker.id;
   return (
     Number.isInteger(bookmarkId) &&
@@ -1154,21 +1161,7 @@ const bookmarkOwnershipMatches = (
   const active = aliases.filter(
     ([from, to]) => originals.ids.has(from.id) || copies.ids.has(to.id),
   );
-  return (
-    originals.ids.size === active.length &&
-    copies.ids.size === active.length &&
-    new Set(active.map(([from]) => from.id)).size === active.length &&
-    new Set(active.map(([, to]) => to.id)).size === active.length &&
-    active.every(
-      ([from, to]) =>
-        from.id !== to.id &&
-        from.name.toLowerCase() !== to.name.toLowerCase() &&
-        originals.pairs.some(
-          ({ id, name }) => id === from.id && name === from.name,
-        ) &&
-        copies.pairs.some(({ id, name }) => id === to.id && name === to.name),
-    )
-  );
+  return bookmarkHandoffsMatch({ originals, copies, pairs: active });
 };
 
 type NestedMoveRanges = NonNullable<TableGeometryNestedMove["moveRanges"]>;
@@ -1452,6 +1445,38 @@ const withNestedMoveIdentities = (
                 ...(geometry.emptyOwner === undefined
                   ? {}
                   : { emptyOwner: paragraphId(geometry.emptyOwner) }),
+                ...(geometry.replacement === undefined
+                  ? {}
+                  : {
+                      replacement: {
+                        insertion: revisionId(geometry.replacement.insertion),
+                        deletions:
+                          geometry.replacement.deletions.map(revisionId),
+                        paragraphs: geometry.replacement.paragraphs.map(
+                          ([from, to]) =>
+                            [paragraphId(from), paragraphId(to)] as const,
+                        ),
+                        ...(geometry.replacement.bookmarks === undefined
+                          ? {}
+                          : {
+                              bookmarks: geometry.replacement.bookmarks.map(
+                                ([from, to]) =>
+                                  [
+                                    ids.bookmarks.get(from.id) ?? from,
+                                    ids.bookmarks.get(to.id) ?? to,
+                                  ] as const,
+                              ),
+                            }),
+                        ...(geometry.replacement.controls === undefined
+                          ? {}
+                          : {
+                              controls: rewriteResources(
+                                geometry.replacement.controls,
+                                ids.controls,
+                              ),
+                            }),
+                      },
+                    }),
               }),
         };
   return {
@@ -1723,6 +1748,24 @@ const withMoveIdentities = ({
   };
   return asParagraphContent(content.map(rewrite));
 };
+export const replacementBookmarkContent = (
+  pairs: MoveBookmarkPairs | undefined,
+  restore: boolean,
+) => {
+  if (pairs === undefined) return undefined;
+  const { bookmarks, bookmarkNames } = bookmarkAliases(pairs, restore);
+  const controls = new Map<number, number>();
+  const pictures = new Map<number, number>();
+  return (content: ParagraphContent[]) =>
+    withMoveIdentities({
+      content,
+      controls,
+      pictures,
+      bookmarkNames,
+      bookmarkIds: bookmarks,
+    });
+};
+
 export const tablePictureIdAllocator = (
   pkg: DocxPackage,
 ): (() => number | undefined) => {
@@ -2016,6 +2059,17 @@ export const tableMoveOwnershipMatches = (
   table: Table,
   geometry: MergeGeometry,
 ): boolean => {
+  if (geometry.replacement !== undefined)
+    return (
+      geometry.moves === undefined &&
+      geometry.nestedMoves === undefined &&
+      geometry.emptyOwner === undefined &&
+      replacementIdentitiesMatch(
+        table,
+        geometry.replacement,
+        geometry.revisionIds,
+      )
+    );
   if (
     geometry.moves === undefined &&
     geometry.nestedMoves === undefined &&
@@ -2351,10 +2405,19 @@ export const resolveTableMoves = ({
   handoffs,
 }: ResolveTableMovesOptions): Table => {
   const geometry = table.formatting?.gridChange?.geometryChange;
-  if (
-    geometry?.type !== "mergeCells" ||
-    (geometry.moves === undefined && geometry.nestedMoves === undefined)
-  )
+  if (geometry?.type !== "mergeCells") return table;
+  if (geometry.replacement !== undefined)
+    return reject
+      ? table
+      : restoreReplacementCell({
+          table,
+          record: geometry.replacement,
+          rewriteInline: replacementBookmarkContent(
+            geometry.replacement.bookmarks,
+            true,
+          ),
+        });
+  if (geometry.moves === undefined && geometry.nestedMoves === undefined)
     return table;
   const destinations = new Map(
     (geometry.moves ?? []).map((move) => [idKey(move.destination), move]),
