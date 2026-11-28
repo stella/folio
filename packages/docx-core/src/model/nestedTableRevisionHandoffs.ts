@@ -98,9 +98,10 @@ const revisionSlots = (table: Table): ReadonlyMap<number, string> => {
         item.type === "deletion" ||
         item.type === "moveFrom" ||
         item.type === "moveTo"
-      )
+      ) {
         slots.set(item.info.id, slot);
-      else if (item.type === "run") record(item.propertyChanges, slot);
+        visitInline(item.content, slot);
+      } else if (item.type === "run") record(item.propertyChanges, slot);
       else if (item.type === "hyperlink") visitInline(item.children, slot);
       else if (item.type === "inlineSdt" || item.type === "inlineWrapper")
         visitInline(item.content, slot);

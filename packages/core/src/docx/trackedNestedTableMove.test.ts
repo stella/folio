@@ -7,6 +7,7 @@ import {
   createEditorIntentIdAllocator,
   DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_TYPES,
+  type EditorIntent,
   normalizeForOps,
   OP_STORIES,
   REVISION_DECISIONS,
@@ -1802,6 +1803,173 @@ test("a moved nested table keeps an earlier native inline move independently rev
         expect(projection(tableOf(decided))).toStrictEqual(
           projection(tableOf(expected)),
         );
+    }
+  }
+});
+
+test("a moved nested table keeps the formatting identity handed off by an earlier cut", () => {
+  const marked: Paragraph = {
+    ...paragraph("00000003"),
+    content: [
+      {
+        type: "run",
+        content: [{ type: "text", text: "abc" }],
+        formatting: { italic: true },
+        propertyChanges: [
+          {
+            type: "runPropertyChange",
+            info: { id: 10, author: "Earlier" },
+            previousFormatting: { italic: false },
+            boundaryJoins: [],
+          },
+        ],
+      },
+    ],
+  };
+  const table: Table = {
+    type: "table",
+    columnWidths: [1000, 1400],
+    rows: [
+      {
+        type: "tableRow",
+        cells: [
+          cell(paragraph("00000001", "Owner")),
+          cell(
+            {
+              type: "table",
+              rows: [{ type: "tableRow", cells: [cell(marked)] }],
+            },
+            paragraph("00000002"),
+          ),
+        ],
+      },
+    ],
+  };
+  const open = (value: Table): Document => ({
+    package: { document: { content: [value, paragraph("00000004")] } },
+  });
+  const suggest = (document: Document, intent: EditorIntent) => {
+    const { revisionId, newIds } = createEditorIntentIdAllocator()(
+      document,
+      intent,
+    );
+    const { ops } = compileEditorIntent(document, {
+      intent,
+      mode: {
+        type: "suggesting",
+        revision: {
+          id: revisionId,
+          author: "Reviewer",
+          date: "2026-11-27T00:00:00Z",
+        },
+        newIds,
+      },
+    }).unwrap();
+    return applyDocumentOps(document, ops).unwrap().document;
+  };
+  const start = { story: OP_STORIES.MAIN, blockId: "00000003", offset: 0 };
+  const original = suggest(open(table), {
+    type: "replaceText",
+    from: start,
+    to: { ...start, offset: 1 },
+    text: "",
+  });
+  const markedParagraph = (document: Document, blockId = "00000003") =>
+    tableOf(document)
+      .rows.flatMap(({ cells }) =>
+        cells.flatMap(({ content }) =>
+          content.flatMap((block) =>
+            block.type === "table"
+              ? block.rows.flatMap((row) =>
+                  row.cells.flatMap((child) => child.content),
+                )
+              : [],
+          ),
+        ),
+      )
+      .filter((block) => block.type === "paragraph")
+      .find((block) => block.paraId === blockId);
+  const cut = markedParagraph(original)?.content.find(
+    (node) => node.type === "deletion",
+  );
+  const identity = cut?.resolutionJoins?.retainedAfter?.at(0);
+  if (cut === undefined || identity === undefined)
+    throw new TypeError(
+      "Expected the format identity on the cut source prefix.",
+    );
+  expect(identity.source).toEqual([{ space: "revision", id: 10 }]);
+  const operation = {
+    type: DOCUMENT_OP_TYPES.MERGE_CELLS,
+    story: OP_STORIES.MAIN,
+    blockId: "00000001",
+    top: 0,
+    bottom: 1,
+    left: 0,
+    right: 2,
+  } as const;
+  const reopen = (document: Document) =>
+    open(
+      parseSavedTable(serializeTable(tableOf(document), serializeParagraph)),
+    );
+  const pending = reopen(suggest(original, { type: "table", operation }));
+  const grid = tableOf(pending).formatting?.gridChange;
+  const geometry =
+    grid?.geometryChange?.type === "mergeCells"
+      ? grid.geometryChange.nestedMoves?.at(0)
+      : undefined;
+  const aliases = new Map(geometry?.revisions ?? []);
+  const copy = aliases.get(cut.info.id);
+  const copiedParagraphId = geometry?.paragraphs
+    .find(([id]) => id === "00000003")
+    ?.at(1);
+  if (
+    copy === undefined ||
+    grid === undefined ||
+    copiedParagraphId === undefined
+  )
+    throw new TypeError("Expected the copied earlier cut.");
+  const copyCut = markedParagraph(pending, copiedParagraphId)?.content.find(
+    (node) => node.type === "deletion",
+  );
+  const copyIdentity = copyCut?.resolutionJoins?.retainedAfter?.at(0);
+  expect(copyIdentity?.source.map(({ id }) => id)).toEqual(
+    identity.source.map(({ id }) => aliases.get(id)),
+  );
+  expect(copyIdentity?.target.map(({ id }) => id)).toEqual(
+    identity.target.map(({ id }) => aliases.get(id)),
+  );
+  const resolve = (
+    document: Document,
+    id: number,
+    decision: RevisionDecision,
+  ) =>
+    applyDocumentOp(document, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [id],
+      decision,
+    }).unwrap().document;
+  for (const inner of Object.values(REVISION_DECISIONS)) {
+    for (const outer of Object.values(REVISION_DECISIONS)) {
+      const early = resolve(
+        reopen(resolve(pending, copy, inner)),
+        grid.id,
+        outer,
+      );
+      const late = resolve(
+        reopen(resolve(pending, grid.id, outer)),
+        cut.info.id,
+        inner,
+      );
+      expect(projection(tableOf(early))).toStrictEqual(
+        projection(tableOf(late)),
+      );
+      if (inner === REVISION_DECISIONS.ACCEPT)
+        expect(markedParagraph(early)?.content.at(0)).toMatchObject({
+          type: "run",
+          content: [{ type: "text", text: "bc" }],
+          propertyChanges: [{ info: { id: 10 } }],
+        });
     }
   }
 });
