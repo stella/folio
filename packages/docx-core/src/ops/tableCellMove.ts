@@ -604,7 +604,7 @@ const movableUnlockedControlId = (properties: SdtProperties) =>
 export const movableBlockControl = ({ properties }: BlockSdt): boolean =>
   movableUnlockedControlId(properties) !== undefined;
 
-type ProofingKind = "spelling" | "grammar";
+export type ProofingKind = "spelling" | "grammar";
 
 /** Proofing ranges pair by kind and order. Both endpoints must move together. */
 const recordProofingMarker = (
@@ -1456,6 +1456,25 @@ const withNestedMoveIdentities = (
                           ([from, to]) =>
                             [paragraphId(from), paragraphId(to)] as const,
                         ),
+                        ...(geometry.replacement.moves === undefined
+                          ? {}
+                          : {
+                              moves: geometry.replacement.moves.map(
+                                ([from, to]) => {
+                                  const rewriteNativeMove = (
+                                    move: typeof from,
+                                  ) => ({
+                                    ...rewriteRanges(move),
+                                    fromRevision: revisionId(move.fromRevision),
+                                    toRevision: revisionId(move.toRevision),
+                                  });
+                                  return [
+                                    rewriteNativeMove(from),
+                                    rewriteNativeMove(to),
+                                  ] as const;
+                                },
+                              ),
+                            }),
                         ...(geometry.replacement.bookmarks === undefined
                           ? {}
                           : {

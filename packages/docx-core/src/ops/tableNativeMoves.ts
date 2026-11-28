@@ -131,6 +131,48 @@ export const selectedNativeTableMoves = (
   );
 };
 
+export const nativeMoveContent = (
+  moves: readonly (readonly [
+    TableGeometryNativeMove,
+    TableGeometryNativeMove,
+  ])[],
+  restore: boolean,
+) => {
+  const ranges = new Map<number, { id: number; name: string }>();
+  const revisions = new Map<number, number>();
+  for (const [original, copy] of moves) {
+    const [before, after] = restore ? [copy, original] : [original, copy];
+    ranges.set(before.fromRange, { id: after.fromRange, name: after.name });
+    ranges.set(before.toRange, { id: after.toRange, name: after.name });
+    revisions.set(before.fromRevision, after.fromRevision);
+    revisions.set(before.toRevision, after.toRevision);
+  }
+  return (content: ParagraphContent[]): ParagraphContent[] =>
+    content.map((item) => {
+      switch (item.type) {
+        case "moveFromRangeStart":
+        case "moveToRangeStart": {
+          const range = ranges.get(item.id);
+          return range === undefined ? item : { ...item, ...range };
+        }
+        case "moveFromRangeEnd":
+        case "moveToRangeEnd": {
+          const range = ranges.get(item.id);
+          return range === undefined ? item : { ...item, id: range.id };
+        }
+        case "moveFrom":
+        case "moveTo": {
+          const id = revisions.get(item.info.id);
+          return id === undefined
+            ? item
+            : { ...item, info: { ...item.info, id } };
+        }
+        default:
+          return item;
+      }
+    });
+};
+
 type NativeRangeReviewOptions = {
   document: Document;
   story: OpStory;

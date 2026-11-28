@@ -1,13 +1,45 @@
 import type { ParagraphContent, Table, TableCell } from "../model/document";
-import type { TableGeometryCellReplacement } from "../model/formatting";
+import type {
+  TableGeometryCellReplacement,
+  TableGeometryNativeMove,
+} from "../model/formatting";
+import { structurallyEqual } from "./equality";
 import { bookmarkHandoffsMatch, idKey, packageBookmarkCensus } from "./ids";
+import {
+  nativeMoveContent,
+  nativeMovesInParagraph,
+  pairedNativeCellMoves,
+} from "./tableNativeMoves";
 
 type CellIdentities = { paragraphs: string[]; controls: number[] };
 
-const cellIdentities = (cells: readonly TableCell[]): CellIdentities => {
+export const emptyMergeCellParagraph = (cell: TableCell) => {
+  const paragraph = cell.content.at(0);
+  return cell.content.length === 1 &&
+    paragraph?.type === "paragraph" &&
+    paragraph.content.length === 0
+    ? paragraph
+    : undefined;
+};
+
+const cellIdentities = (
+  cells: readonly TableCell[],
+  authored?: ReadonlySet<string>,
+): CellIdentities => {
   const paragraphs: string[] = [];
   const controls: number[] = [];
   for (const cell of cells) {
+    const empty =
+      authored === undefined ? undefined : emptyMergeCellParagraph(cell);
+    if (
+      empty !== undefined &&
+      empty.pPrMark === undefined &&
+      empty.propertyChanges === undefined &&
+      empty.sectionProperties === undefined &&
+      empty.reviewCarrier === undefined &&
+      (empty.paraId === undefined || !authored?.has(idKey(empty.paraId)))
+    )
+      continue;
     for (const block of cell.content) {
       if (block.type === "paragraph" && block.paraId !== undefined)
         paragraphs.push(idKey(block.paraId));
@@ -18,13 +50,13 @@ const cellIdentities = (cells: readonly TableCell[]): CellIdentities => {
   return { paragraphs, controls };
 };
 
-export const replacementIdentitiesMatch = (
+const replacementOwnership = (
   table: Table,
   record: TableGeometryCellReplacement,
   group: readonly number[],
-): boolean => {
+): { source: readonly TableCell[]; replacement: TableCell } | undefined => {
   if (typeof record !== "object" || record === null || !Array.isArray(group))
-    return false;
+    return undefined;
   const { insertion, deletions, paragraphs, controls, bookmarks } = record;
   const members = new Set(group);
   if (
@@ -46,14 +78,14 @@ export const replacementIdentitiesMatch = (
       (!Array.isArray(controls) ||
         controls.some((pair) => !Array.isArray(pair) || pair.length !== 2)))
   )
-    return false;
+    return undefined;
   members.delete(insertion);
   for (const deletion of deletions) members.delete(deletion);
   if (
     members.size !== 1 ||
     !table.propertyChanges?.some(({ info }) => members.has(info.id))
   )
-    return false;
+    return undefined;
   for (const row of table.rows) {
     const index = row.cells.findIndex(
       ({ structuralChange: change }) =>
@@ -70,7 +102,7 @@ export const replacementIdentitiesMatch = (
           change.info.id === deletions.at(offset),
       )
     )
-      return false;
+      return undefined;
     if (bookmarks !== undefined) {
       const sourceCensus = packageBookmarkCensus({
         document: { content: source.flatMap(({ content }) => content) },
@@ -85,13 +117,16 @@ export const replacementIdentitiesMatch = (
           pairs: bookmarks,
         })
       )
-        return false;
+        return undefined;
     }
-    const originals = cellIdentities(source);
+    const originals = cellIdentities(
+      source,
+      new Set(paragraphs.map(([id]) => idKey(id))),
+    );
     const copied = cellIdentities([replacement]);
     const copyIds = new Set(paragraphs.map(([, id]) => idKey(id)));
     const copiedOwners = copied.paragraphs.filter((id) => copyIds.has(id));
-    return (
+    const matches =
       originals.paragraphs.length === paragraphs.length &&
       copiedOwners.length === paragraphs.length &&
       originals.controls.length === (controls?.length ?? 0) &&
@@ -106,11 +141,70 @@ export const replacementIdentitiesMatch = (
           originals.controls.at(ordinal) === from &&
           copied.controls.at(ordinal) === to,
       ) ??
-        true)
-    );
+        true);
+    return matches ? { source, replacement } : undefined;
   }
-  return false;
+  return undefined;
 };
+
+export const nativeMovesInCells = (cells: readonly TableCell[]) => {
+  const halves = [];
+  for (const cell of cells) {
+    for (const block of cell.content) {
+      if (block.type !== "paragraph") continue;
+      const parsed = nativeMovesInParagraph(block.content);
+      if (parsed === undefined) return undefined;
+      halves.push(...parsed.halves);
+    }
+  }
+  return pairedNativeCellMoves(halves);
+};
+
+const matchingMoves = ({
+  source,
+  replacement,
+  moves,
+}: {
+  source: readonly TableCell[];
+  replacement: TableCell;
+  moves: TableGeometryCellReplacement["moves"];
+}):
+  | readonly (readonly [TableGeometryNativeMove, TableGeometryNativeMove])[]
+  | undefined => {
+  const originals = nativeMovesInCells(source);
+  const copies = nativeMovesInCells([replacement]);
+  if (originals === undefined || copies === undefined) return undefined;
+  const active: (readonly [
+    TableGeometryNativeMove,
+    TableGeometryNativeMove,
+  ])[] = [];
+  for (const pair of moves ?? []) {
+    const original = originals.some((move) => structurallyEqual(move, pair[0]));
+    const copy = copies.some((move) => structurallyEqual(move, pair[1]));
+    if (original !== copy) return undefined;
+    if (original) active.push(pair);
+  }
+  return originals.length === active.length && copies.length === active.length
+    ? active
+    : undefined;
+};
+
+export const activeReplacementMoves = (
+  table: Table,
+  record: TableGeometryCellReplacement,
+  group: readonly number[],
+) => {
+  const ownership = replacementOwnership(table, record, group);
+  return ownership === undefined
+    ? undefined
+    : matchingMoves({ ...ownership, moves: record.moves });
+};
+
+export const replacementIdentitiesMatch = (
+  table: Table,
+  record: TableGeometryCellReplacement,
+  group: readonly number[],
+): boolean => activeReplacementMoves(table, record, group) !== undefined;
 
 type RewriteInline = (content: ParagraphContent[]) => ParagraphContent[];
 
@@ -135,12 +229,17 @@ export const replaceCellIdentities = ({
   const controls = new Map(
     record.controls?.map(([from, to]) => (restore ? [to, from] : [from, to])),
   );
+  const rewriteMove =
+    record.moves === undefined
+      ? undefined
+      : nativeMoveContent(record.moves, restore);
   return {
     ...cell,
     content: cell.content.map((block) => {
       if (block.type === "paragraph" && block.paraId !== undefined) {
         const id = paragraphs.get(idKey(block.paraId));
-        const content = rewriteInline?.(block.content) ?? block.content;
+        const rewritten = rewriteInline?.(block.content) ?? block.content;
+        const content = rewriteMove?.(rewritten) ?? rewritten;
         return id === undefined && content === block.content
           ? block
           : {

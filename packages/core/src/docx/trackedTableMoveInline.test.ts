@@ -570,6 +570,119 @@ test("native cell replacement preserves an earlier paragraph mark revision on re
   expect(serializeTable(tableOf(original), serializeParagraph)).toBe(before);
 });
 
+test("a native replacement skips an empty owner paragraph when it is accepted", () => {
+  const original = sourceWith({
+    owner: "",
+    content: plain,
+    wrap: (paragraph) => '<w:altChunk r:id="rIdChunk"/>' + paragraph,
+  });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  const grid = readTable(xml).formatting?.gridChange;
+  expect(xml.match(/<w:cellDel /gu)).toHaveLength(2);
+  expect(
+    grid?.geometryChange?.type === "mergeCells"
+      ? grid.geometryChange.replacement?.paragraphs.map(([id]) => id)
+      : undefined,
+  ).toEqual([sourceId]);
+});
+
+test("a horizontal merge keeps a proofing range spanning the original cells", () => {
+  const start = '<w:proofErr w:type="spellStart"/>';
+  const end = '<w:proofErr w:type="spellEnd"/>';
+  const original = sourceWith({ owner: start + plain, content: plain + end });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  expect(xml.split(start)).toHaveLength(3);
+  expect(xml.split(end)).toHaveLength(3);
+});
+
+test("a horizontal merge preserves an independent earlier move across its cells", () => {
+  const from =
+    '<w:moveFromRangeStart w:id="20" w:name="Earlier" w:author="Prior"/>' +
+    '<w:moveFrom w:id="21" w:author="Prior"><w:r><w:delText>Prior source</w:delText></w:r></w:moveFrom>' +
+    '<w:moveFromRangeEnd w:id="20"/>';
+  const to =
+    '<w:moveToRangeStart w:id="22" w:name="Earlier" w:author="Prior"/>' +
+    '<w:moveTo w:id="23" w:author="Prior"><w:r><w:t>Prior destination</w:t></w:r></w:moveTo>' +
+    '<w:moveToRangeEnd w:id="22"/>';
+  const original = sourceWith({ owner: plain + from, content: to + plain });
+  const { merge } = allocateTrackedMerge(original);
+  const xml = assertSavedMove(original, merge);
+  const table = readTable(xml);
+  const grid = table.formatting?.gridChange;
+  const copies =
+    grid?.geometryChange?.type === "mergeCells"
+      ? grid.geometryChange.replacement?.moves?.at(0)
+      : undefined;
+  if (grid === undefined || copies === undefined)
+    throw new TypeError("Expected saved native range handoffs.");
+  const [authored, copy] = copies;
+  expect(authored).toEqual({
+    fromRange: 20,
+    toRange: 22,
+    fromRevision: 21,
+    toRevision: 23,
+    name: "Earlier",
+  });
+  expect(copy.name).not.toBe(authored.name);
+  expect(
+    new Set([
+      authored.fromRange,
+      authored.toRange,
+      copy.fromRange,
+      copy.toRange,
+    ]).size,
+  ).toBe(4);
+  const open = (value: Table): Document => ({
+    package: {
+      document: {
+        content: [value, ...original.package.document.content.slice(1)],
+      },
+    },
+  });
+  const reopened = open(table);
+  const review = (
+    document: Document,
+    revisionIds: number[],
+    decision: "accept" | "reject",
+  ) =>
+    applyDocumentOp(document, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds,
+      decision,
+    }).unwrap().document;
+  const saved = (document: Document) =>
+    serializeTable(tableOf(document), serializeParagraph);
+  for (const inner of Object.values(REVISION_DECISIONS)) {
+    for (const outer of Object.values(REVISION_DECISIONS)) {
+      const earlier = review(reopened, [copy.toRevision], inner);
+      const earlierGrid = tableOf(earlier).formatting?.gridChange?.id;
+      expect(earlierGrid).toBe(grid.id);
+      const earlierFirst = review(
+        open(readTable(saved(earlier))),
+        [grid.id],
+        outer,
+      );
+      const outerFirst = review(
+        review(reopened, [grid.id], outer),
+        [authored.fromRevision, authored.toRevision],
+        inner,
+      );
+      expect(inlineContentOf(readTable(saved(earlierFirst)))).toStrictEqual(
+        inlineContentOf(readTable(saved(outerFirst))),
+      );
+      expect(saved(earlierFirst).includes("Prior source")).toBe(
+        inner === REVISION_DECISIONS.REJECT,
+      );
+      expect(saved(earlierFirst).includes("Prior destination")).toBe(
+        inner === REVISION_DECISIONS.ACCEPT,
+      );
+    }
+  }
+});
+
 test("a moved nested table keeps the cell's imported content anchor", () => {
   // ISO/IEC 29500-1 §17.17.2.1 permits the import anchor in CT_Tc.
   const chunk = '<w:altChunk r:id="rIdChunk"/>';

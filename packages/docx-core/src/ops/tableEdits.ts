@@ -23,6 +23,7 @@ import {
 import { maxOf } from "../model/extremes";
 import {
   MAX_TABLE_GEOMETRY_HISTORY_LENGTH,
+  type TableGeometryNativeMove,
   type TableGeometryNestedMove,
   type TableGridChange,
 } from "../model/formatting";
@@ -85,13 +86,17 @@ import {
   moveRangeAllocator,
   type NestedTableMoveSource,
   nestedTableMoveSource,
+  type ProofingKind,
   replacementBookmarkContent,
   tableBookmarkAllocator,
   type TableMoveSource,
   tableMoveSource,
   tablePictureIdAllocator,
 } from "./tableCellMove";
-import { replaceCellIdentities } from "./tableCellReplacement";
+import {
+  emptyMergeCellParagraph,
+  replaceCellIdentities,
+} from "./tableCellReplacement";
 import {
   reachesPastRemovedCell,
   strandsABookmark,
@@ -107,6 +112,10 @@ import {
   tableRowAnchor,
   type TableRowLocation,
 } from "./tableLocation";
+import {
+  nativeMovesInParagraph,
+  pairedNativeCellMoves,
+} from "./tableNativeMoves";
 import { ownPendingTableInsertion } from "./tableOwnPending";
 import {
   CELL_GRID_FIELDS,
@@ -537,9 +546,7 @@ const withOmission = (
 
 /** A cell holding one paragraph with nothing in it. */
 const isEmptyCell = (cell: TableCell) =>
-  cell.content.length === 1 &&
-  cell.content[0]?.type === "paragraph" &&
-  cell.content[0].content.length === 0;
+  emptyMergeCellParagraph(cell) !== undefined;
 const hasReview = (table: Table) =>
   table.formatting?.gridChange !== undefined ||
   table.propertyChanges !== undefined ||
@@ -2478,6 +2485,7 @@ type CellReplacementSource = {
   paragraphs: readonly string[];
   controls: readonly number[];
   bookmarks: readonly PackageBookmark[];
+  moves: readonly TableGeometryNativeMove[];
 };
 
 const cellReplacementSource = ({
@@ -2500,7 +2508,9 @@ const cellReplacementSource = ({
   )
     return undefined;
   const paragraphs: string[] = [];
+  const halves = [];
   const controls: number[] = [];
+  const proofing = new Set<ProofingKind>();
   let hasBookmarks = false;
   const collectBookmark: typeof movableBookmark = (marker) => {
     hasBookmarks = true;
@@ -2513,13 +2523,17 @@ const cellReplacementSource = ({
       cell.propertyChanges !== undefined ||
       cell.structuralChange !== undefined ||
       cell.formatting?.vMerge !== undefined ||
-      cell.id !== undefined ||
-      isEmptyCell(cell)
+      cell.id !== undefined
     )
       return undefined;
     for (const block of cell.content) {
       if (block.type === "paragraph") {
-        const source = tableMoveSource(block, { collectBookmark });
+        const native = nativeMovesInParagraph(block.content);
+        if (native === undefined) return undefined;
+        const source = tableMoveSource(
+          { ...block, content: native.content },
+          { collectBookmark, proofing },
+        );
         if (
           source === undefined ||
           block.markPropertyChange !== undefined ||
@@ -2527,7 +2541,8 @@ const cellReplacementSource = ({
           source.pictures.size > 0
         )
           return undefined;
-        paragraphs.push(source.id);
+        if (!isEmptyCell(cell)) paragraphs.push(source.id);
+        halves.push(...native.halves);
       } else if (block.type === "blockSdt" && block.content.length === 0) {
         const id = block.properties.id;
         if (id === undefined || !movableBlockControl(block)) return undefined;
@@ -2545,6 +2560,7 @@ const cellReplacementSource = ({
       }
     }
   }
+  if (paragraphs.length === 0 || proofing.size !== 0) return undefined;
   const census = hasBookmarks
     ? packageBookmarkCensus({
         document: { content: cells.flatMap(({ cell }) => cell.content) },
@@ -2557,7 +2573,9 @@ const cellReplacementSource = ({
         census.pairs.length)
   )
     return undefined;
-  return { cells, paragraphs, controls, bookmarks: census?.pairs ?? [] };
+  const moves = pairedNativeCellMoves(halves);
+  if (moves === undefined) return undefined;
+  return { cells, paragraphs, controls, bookmarks: census?.pairs ?? [], moves };
 };
 
 type SuggestCellReplacementOptions = MergeOptions & {
@@ -2584,9 +2602,13 @@ const suggestCellReplacement = ({
     controlCount: source.controls.length,
   });
   if (controls.isErr()) return Result.err(controls.error);
-  const stamps = stampsFor(op, source.cells.length + 3);
+  const stampCount = source.cells.length + 3;
+  const stamps = stampsFor(op, stampCount + 2 * source.moves.length);
   if (stamps.isErr()) return Result.err(stamps.error);
-  const [insert, gridStamp, tableStamp, ...deletions] = stamps.value;
+  const [insert, gridStamp, tableStamp, ...deletions] = stamps.value.slice(
+    0,
+    stampCount,
+  );
   const row = table.rows.at(op.top);
   const first = source.cells.at(0);
   if (
@@ -2625,10 +2647,32 @@ const suggestCellReplacement = ({
       bookmarks.push([bookmark, temporary]);
     }
   }
+  const moves: (readonly [TableGeometryNativeMove, TableGeometryNativeMove])[] =
+    [];
+  if (source.moves.length > 0) {
+    const takeRange = moveRangeAllocator(document.package);
+    for (const [index, move] of source.moves.entries()) {
+      const ranges = takeRange();
+      const from = stamps.value.at(stampCount + 2 * index);
+      const to = stamps.value.at(stampCount + 2 * index + 1);
+      if (ranges === undefined || from === undefined || to === undefined)
+        return refuse({
+          op,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS,
+          message:
+            "An earlier move needs temporary native range and revision identities.",
+        });
+      moves.push([
+        move,
+        { ...ranges, fromRevision: from.id, toRevision: to.id },
+      ]);
+    }
+  }
   const record = {
     insertion: insert.id,
     deletions: deletions.map(({ id }) => id),
     ...(bookmarks.length === 0 ? {} : { bookmarks }),
+    ...(moves.length === 0 ? {} : { moves }),
     paragraphs: source.paragraphs.flatMap((id, index) => {
       const temporary = op.newBlockIds.at(index);
       return temporary === undefined ? [] : [[id, temporary] as const];
@@ -3542,7 +3586,10 @@ export const tableEditCopyIdentityDemand = (
     });
     return replacement === undefined
       ? none
-      : { controls: replacement.controls.length, revisions: 0 };
+      : {
+          controls: replacement.controls.length,
+          revisions: 2 * replacement.moves.length,
+        };
   }
   return {
     controls: mergeMoveBlockControls(moves).size + mergeMoveControlCount(moves),
