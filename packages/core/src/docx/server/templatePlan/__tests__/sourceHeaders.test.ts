@@ -186,6 +186,40 @@ describe("the source's headers and footers", () => {
     expect((await readPart(docx, first ?? "")) ?? "").toContain("PAGE");
   });
 
+  test("a floating picture of the source's header drawn over the template's logo is counted", async () => {
+    const WP =
+      "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+    // A logo the size of the template's, at the left margin of the header.
+    const inline = (cx: number, cy: number): string =>
+      `<w:r><w:drawing><wp:inline xmlns:wp="${WP}"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="31" name="Logo"/></wp:inline></w:drawing></w:r>`;
+    const floating = (align: "left" | "right"): string =>
+      `<w:r><w:drawing><wp:anchor xmlns:wp="${WP}" behindDoc="1" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="1" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="margin"><wp:align>${align}</wp:align></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>360000</wp:posOffset></wp:positionV><wp:extent cx="1600000" cy="880000"/><wp:wrapNone/><wp:docPr id="32" name="Source logo"/></wp:anchor></w:drawing></w:r>`;
+    const withLogo = await replacePart(
+      template,
+      "word/header1.xml",
+      header(p(inline(2_300_000, 250_000))),
+    );
+    const overlaps = async (align: "left" | "right"): Promise<number> => {
+      const source = await buildSourceWith({
+        body: p(
+          r("The parties agree as follows."),
+          '<w:sectPr><w:headerReference w:type="default" r:id="rId21"/></w:sectPr>',
+        ),
+        relationships: [{ id: "rId21", type: "header", target: "header3.xml" }],
+        parts: { "word/header3.xml": header(p(floating(align))) },
+      });
+      const applied = await applyFor({
+        source,
+        template: withLogo,
+        extra: { sourceHeaders: "keep" },
+      });
+      expect(issuesOf(applied)).toEqual([]);
+      return unwrap(applied).report.sourceHeaders?.pictureOverlaps ?? -1;
+    };
+    expect(await overlaps("left")).toBe(1);
+    expect(await overlaps("right")).toBe(0);
+  });
+
   test("a first page the output does not set apart leaves the source's first-page header out, and says so", async () => {
     const applied = unwrap(
       await applyFor({

@@ -39,6 +39,7 @@ import {
 import type { AnalyzedDocument } from "./blocks";
 import { EMBEDDED_RELATIONSHIP_TYPES, extensionOf } from "./embeddedParts";
 import type { RelationshipsEditor, SourceMedia } from "./emit";
+import { pageGeometryOf, picturesOverlap } from "./headerOverlap";
 import { withoutPageNumbers } from "./headerPageNumbers";
 import { readPartText, relationshipsPathFor } from "./package";
 import type { ResolvedPlan } from "./plan";
@@ -1063,6 +1064,7 @@ export const verifyCarriedHeaders = async ({
   const outputSections = sectionsOf(output.body);
   const kept: TemplatePlanSourceHeaders["kept"] = [];
   let pageNumbersTwice = 0;
+  let pictureOverlaps = 0;
   const mismatched: string[] = [];
   for (const write of planned.value.writes) {
     // Every output section names its headers itself: the first section's
@@ -1111,6 +1113,27 @@ export const verifyCarriedHeaders = async ({
     ) {
       pageNumbersTwice += 1;
     }
+    // A picture of the source's content drawn over one of the template's
+    // in the same header: the reader sees one logo on another.
+    const page = pageGeometryOf(
+      (outputSections.length === 0
+        ? null
+        : outputSections[write.section ?? 0]) ?? wChild(output.body, "sectPr"),
+    );
+    if (
+      write.family === "header" &&
+      templateRoot.value !== null &&
+      page !== null &&
+      picturesOverlap(
+        elementChildren(templateRoot.value).filter(
+          (child) => wName(child) !== "sectPr",
+        ),
+        write.source.blocks,
+        page,
+      )
+    ) {
+      pictureOverlaps += 1;
+    }
     kept.push({
       family: write.family,
       kind: write.kind,
@@ -1121,7 +1144,12 @@ export const verifyCarriedHeaders = async ({
     });
   }
   return Result.ok({
-    report: { kept, leftOut: planned.value.leftOut, pageNumbersTwice },
+    report: {
+      kept,
+      leftOut: planned.value.leftOut,
+      pageNumbersTwice,
+      pictureOverlaps,
+    },
     mismatched,
   });
 };
