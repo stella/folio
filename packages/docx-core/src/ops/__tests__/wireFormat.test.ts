@@ -22,6 +22,7 @@ import { expect, test } from "bun:test";
 import type { Document, Paragraph } from "../../model/document";
 import { applyDocumentOpEnvelope } from "../apply";
 import { paragraphLogicalText } from "../offsets";
+import { tableRow } from "../sequencing/wireRecords";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -136,6 +137,24 @@ test("the pinned note restore and current producer inverse both decode, undo and
           .document;
       expect(document).toStrictEqual(edit.document);
     }
+  }
+});
+
+test("the wire table row validates positioned move boundaries", () => {
+  const row = { type: "tableRow", cells: [] };
+  const start = {
+    index: 0,
+    marker: {
+      type: "moveFromRangeStart",
+      id: 1,
+      name: "Move",
+      author: "Prior",
+    },
+  };
+  expect(tableRow(row)).toBe(true);
+  expect(tableRow({ ...row, moveRangeMarkers: [start] })).toBe(true);
+  for (const moveRangeMarkers of [{}, [null], [{ ...start, index: -1 }]]) {
+    expect(tableRow({ ...row, moveRangeMarkers })).toBe(false);
   }
 });
 

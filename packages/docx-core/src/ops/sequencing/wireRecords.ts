@@ -496,7 +496,23 @@ const tableRowFields = {
   preserved: boundedJson,
   preservedAttributes: boundedJson,
   bookmarks: boundedJson,
-  moveRangeMarkers: boundedJson,
+  moveRangeMarkers: optional(
+    array(
+      object({
+        index: natural,
+        marker: kinded({
+          moveFromRangeStart: inlineContentKinds.moveFromRangeStart,
+          moveFromRangeEnd: inlineContentKinds.moveFromRangeEnd,
+          moveToRangeStart: inlineContentKinds.moveToRangeStart,
+          moveToRangeEnd: inlineContentKinds.moveToRangeEnd,
+        }),
+        contentControls: boundedJson,
+        carrierStack: boundedJson,
+      } satisfies RecordFields<
+        NonNullable<TableRow["moveRangeMarkers"]>[number]
+      >),
+    ),
+  ),
   contentControls: boundedJson,
   carrierStack: boundedJson,
 } satisfies RecordFields<TableRow>;

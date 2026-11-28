@@ -820,6 +820,26 @@ test.each(["source", "destination"] as const)(
         DOCUMENT_OP_REFUSAL_REASONS.STALE,
       );
     }
+    const columnBounded = structuredClone(opened);
+    const start = columnBounded.rows.at(0)?.moveRangeMarkers?.at(0)?.marker;
+    if (
+      start?.type !== "moveFromRangeStart" &&
+      start?.type !== "moveToRangeStart"
+    )
+      throw new TypeError(
+        "Expected the shared range start at its row boundary.",
+      );
+    start.colFirst = 0;
+    start.colLast = 1;
+    const refused = applyDocumentOp(open(columnBounded), {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      decision: REVISION_DECISIONS.ACCEPT,
+      revisionIds: [grid.id],
+    });
+    expect(refused.isErr() && refused.error.reason).toBe(
+      DOCUMENT_OP_REFUSAL_REASONS.STALE,
+    );
   },
 );
 

@@ -305,6 +305,8 @@ const readSharedMovement = ({
     start?.type !== startType ||
     start.id !== range ||
     start.name !== move.authored.name ||
+    start.colFirst !== undefined ||
+    start.colLast !== undefined ||
     start.copyOriginAncestors !== undefined ||
     end?.type !== endType ||
     end.id !== range ||
