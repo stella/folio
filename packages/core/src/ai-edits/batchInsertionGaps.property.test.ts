@@ -518,6 +518,30 @@ const examples: [Case][] = [
       insertions: [paragraph("after", 1), table("after", 1)],
     },
   ],
+  // An emptied paragraph before a table: tables put before that table from
+  // its cell and after the paragraph form one gap and keep batch order.
+  [
+    {
+      ...plain,
+      setup: "emptiedJoin",
+      target: 1,
+      tableAfter: 1,
+      insertions: [table("before", 3), table("after", 1)],
+    },
+  ],
+  [
+    {
+      ...plain,
+      setup: "emptiedJoin",
+      target: 1,
+      tableAfter: 1,
+      insertions: [
+        table("before", 3),
+        table("after", 1),
+        paragraph("after", 0),
+      ],
+    },
+  ],
   [
     {
       ...plain,

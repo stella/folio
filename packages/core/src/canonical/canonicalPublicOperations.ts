@@ -3417,13 +3417,33 @@ const canonicalInsertionGap = ({
     source.start - 1,
   );
   const blockSide = operation.type === "insertBeforeBlock" ? "before" : "after";
-  const gapOf = (at: number, side: "before" | "after") =>
-    side === "before"
-      ? gapStartAsTheBatchRuns(projection.doc, at, landedEarlier)
-      : insertionGap(projection.doc, at, side);
+  const gapOf = (at: number, side: "before" | "after") => {
+    if (side === "before")
+      return {
+        gap: gapStartAsTheBatchRuns(projection.doc, at, landedEarlier),
+      };
+    const physical = insertionGap(projection.doc, at, side);
+    const accepted = gapStartAsTheBatchRuns(
+      projection.doc,
+      physical,
+      undefined,
+    );
+    if (accepted === physical) return { gap: physical };
+    const asTheBatchRuns = gapStartAsTheBatchRuns(
+      projection.doc,
+      physical,
+      landedEarlier,
+    );
+    if (asTheBatchRuns > accepted) return { gap: asTheBatchRuns };
+    return { gap: physical, joinsGap: accepted };
+  };
   const requestedSide = isBlockInsertion(operation)
     ? blockSide
     : (operation.position ?? "after");
+  const requestedGap = gapOf(
+    sourceTable === null ? boundary : sourceTable[requestedSide],
+    sourceTable === null ? anchor.at.type : requestedSide,
+  );
   return {
     anchor,
     boundary,
@@ -3432,10 +3452,7 @@ const canonicalInsertionGap = ({
     // block, the gap stops where the placement does: at a paragraph an
     // earlier operation puts among the blocks accepting removes
     // (`gapStartAsTheBatchRuns`).
-    gap: gapOf(
-      sourceTable === null ? boundary : sourceTable[requestedSide],
-      sourceTable === null ? anchor.at.type : requestedSide,
-    ),
+    ...requestedGap,
   };
 };
 
@@ -7017,6 +7034,7 @@ export class CanonicalPublicOperations {
         ? orderOf(member) - batch.operations.length
         : orderOf(member);
     const gaps = new Map<number, AdmittedOperation[]>();
+    const sourceGapOf = new Map<AdmittedOperation, number>();
     for (const member of executionOrder) {
       if (!placesBlock(member.operation)) continue;
       const place = canonicalInsertionGap({
@@ -7027,9 +7045,20 @@ export class CanonicalPublicOperations {
       });
       if (place === undefined)
         panic("A resolved block insertion lost its placement.");
-      const members = gaps.get(place.gap) ?? [];
+      sourceGapOf.set(member, place.gap);
+      const { joinsGap } = place;
+      const joined = joinsGap === undefined ? undefined : gaps.get(joinsGap);
+      const gap =
+        joinsGap !== undefined &&
+        joined !== undefined &&
+        joined.every(
+          ({ operation }) => placesBlock(operation) && placesTable(operation),
+        )
+          ? joinsGap
+          : place.gap;
+      const members = gaps.get(gap) ?? [];
       members.push(member);
-      gaps.set(place.gap, members);
+      gaps.set(gap, members);
     }
     const indices = new Map(
       executionOrder.map((member, index) => [member, index] as const),
@@ -7303,12 +7332,20 @@ export class CanonicalPublicOperations {
           continue;
         }
         const anchor = replayAnchorOf(first.resolvedOperation);
-        const placed = partners.toSorted(
-          (left, right) =>
-            (placementOrderOf(left.resolvedOperation) -
-              placementOrderOf(right.resolvedOperation)) *
-            (anchor.at.type === "before" ? 1 : -1),
-        );
+        const placed = partners.toSorted((left, right) => {
+          const leftGap =
+            sourceGapOf.get(left.resolvedOperation) ??
+            panic("An insertion group lost its source gap.");
+          const rightGap =
+            sourceGapOf.get(right.resolvedOperation) ??
+            panic("An insertion group lost its source gap.");
+          return (
+            (leftGap - rightGap ||
+              placementOrderOf(left.resolvedOperation) -
+                placementOrderOf(right.resolvedOperation)) *
+            (anchor.at.type === "before" ? 1 : -1)
+          );
+        });
         for (const [index, partner] of placed.entries()) {
           scheduled.add(partner.resolvedOperation);
           ordered.push({
