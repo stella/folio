@@ -7,7 +7,7 @@ Nuxt integration for the folio Vue document editor.
 ```sh
 bun add @stll/folio-nuxt vue@^3.3.0 \
   prosemirror-commands@^1.7.1 prosemirror-dropcursor@^1.8.2 prosemirror-gapcursor@^1.4.1 prosemirror-history@^1.5.0 \
-  prosemirror-inputrules@^1.5.0 prosemirror-keymap@^1.2.3 prosemirror-model@^1.25.9 prosemirror-state@^1.4.4 \
+  prosemirror-keymap@^1.2.3 prosemirror-model@^1.25.9 prosemirror-state@^1.4.4 \
   prosemirror-tables@^1.8.5 prosemirror-transform@^1.12.0 prosemirror-view@^1.42.6 \
   y-protocols@^1.0.6 yjs@^13.6.31
 ```

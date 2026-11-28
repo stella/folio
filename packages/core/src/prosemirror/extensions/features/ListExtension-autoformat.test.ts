@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { undoInputRule } from "prosemirror-inputrules";
 import { EditorState, TextSelection } from "prosemirror-state";
 import type { Plugin, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { undoInputRule } from "../../inputRules";
 import { schema } from "../../schema";
 import { ListExtension } from "./ListExtension";
 

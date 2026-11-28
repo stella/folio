@@ -1,11 +1,4 @@
 import { panic } from "better-result";
-/**
- * List Extension — list commands + keymaps
- *
- * No schema contribution — lists use paragraph attrs (numPr).
- * Provides: toggle bullet/number, indent/outdent, enter/backspace handling.
- */
-import { InputRule, inputRules, undoInputRule } from "prosemirror-inputrules";
 import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
 import {
   type Command,
@@ -21,6 +14,13 @@ import {
 } from "../../../docx/numberingReference";
 import { expectParagraphAttrs } from "../../attrs";
 import { withCanonicalCommand } from "../../canonicalCommands";
+/**
+ * List Extension — list commands + keymaps
+ *
+ * No schema contribution — lists use paragraph attrs (numPr).
+ * Provides: toggle bullet/number, indent/outdent, enter/backspace handling.
+ */
+import { InputRule, inputRules, undoInputRule } from "../../inputRules";
 import {
   LIST_MARKER_PATTERN,
   listRequestsForMarker,

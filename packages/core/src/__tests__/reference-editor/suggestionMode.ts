@@ -18,7 +18,6 @@ import {
   selectNodeForward,
 } from "prosemirror-commands";
 import { isHistoryTransaction } from "prosemirror-history";
-import { undoInputRule } from "prosemirror-inputrules";
 import {
   type Fragment,
   type MarkType,
@@ -60,6 +59,7 @@ import { splitBlockClearBorders } from "../../prosemirror/extensions/features/Ba
 import { JOINED_RUNS_RESTYLED_META } from "../../prosemirror/extensions/features/JoinedRunStyleExtension";
 import { expandNoteReferenceDeletionRange } from "../../prosemirror/extensions/marks/noteReferenceDeletion";
 import { isInlineAnchor } from "../../prosemirror/extensions/nodes/inlineAnchorDom";
+import { undoInputRule } from "../../prosemirror/inputRules";
 import {
   carryParagraphProperties,
   paragraphLeftAfter,
