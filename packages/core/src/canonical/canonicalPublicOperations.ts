@@ -6455,11 +6455,18 @@ export class CanonicalPublicOperations {
         const placedBeside = besideDeletions.placedBeside(operation.blockId);
         const partnered = resolved.some(({ operation: other }) =>
           operation.type === "deleteBlock"
-            ? (other.type === "insertAfterBlock" ||
+            ? ((other.type === "insertAfterBlock" ||
                 other.type === "insertBeforeBlock") &&
-              // Named by it, or landing beside it named by a cell's paragraph.
-              (other.blockId === operation.blockId ||
-                placedBeside.some(({ id }) => id === other.id))
+                // Named by it, or landing beside it named by a cell's paragraph.
+                (other.blockId === operation.blockId ||
+                  placedBeside.some(({ id }) => id === other.id))) ||
+              // Or a table put after it, which it gains as its follower.
+              placedBeside.some(
+                (placed) =>
+                  placed.id === other.id &&
+                  placesTable(placed) &&
+                  placementSide(placed) === "after",
+              )
             : // One moved past the deletion names the paragraph it deletes.
               other.type === "deleteBlock" &&
               "blockId" in item.operation &&
@@ -9134,9 +9141,13 @@ export class CanonicalPublicOperations {
         refusal,
       });
     if (operation.type === "deleteBlock") {
+      // Applied directly, a table put after it lands first and brings the
+      // paragraph that closes its container, as a paragraph put after it
+      // follows it: the deletion then removes it, as one at a time.
       const gainsFollower =
         !followed &&
-        besideDeletions.insertedBeside.has(blockId) &&
+        (besideDeletions.insertedBeside.has(blockId) ||
+          (!tracked && besideDeletions.tables.after.has(blockId))) &&
         !keepsTablesApart;
       const before = blockBefore;
       const after = blockAfter;

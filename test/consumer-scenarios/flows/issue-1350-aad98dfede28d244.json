@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "title": "PINNED #1350, reported seeds 502573764 and 1056656959: deleting a text box's only paragraph while putting a table after it removes the paragraph directly, as accepting the tracked batch does",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "direct",
+  "seed": 1394129031,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 3700840604,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "1BF99289"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "1BF99289",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from reseed+insert+splice of 4c66fdca867f5ca4"
+}
