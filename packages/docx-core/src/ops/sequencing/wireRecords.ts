@@ -36,6 +36,8 @@ import type {
   Table,
   TableCell,
   TableCellFormatting,
+  TableContentCarrier,
+  TableCustomXmlWrapper,
   TableFormatting,
   TableRow,
   TableRowFormatting,
@@ -474,6 +476,24 @@ export const paragraphReviewFields: Validator = object({
   pPrMark: optional(paragraphMarkChange),
 });
 
+const tableCustomXmlWrapper: Validator = object({
+  id: natural,
+  openingXml: string,
+  closingXml: string,
+} satisfies RecordFields<TableCustomXmlWrapper>);
+
+/** Control properties stay bounded JSON; each entry is still one record. */
+const contentControlList: Validator = optional(array(isRecord));
+
+const carrierStack: Validator = optional(
+  array(
+    kinded({
+      customXml: { type: literal("customXml"), wrapper: tableCustomXmlWrapper },
+      sdt: { type: literal("sdt"), properties: isRecord },
+    } satisfies Kinds<TableContentCarrier>),
+  ),
+);
+
 const tableCellFields = {
   type: literal("tableCell"),
   id: optional(string),
@@ -481,8 +501,8 @@ const tableCellFields = {
   propertyChanges: boundedJson,
   structuralChange: boundedJson,
   content: blocks,
-  contentControls: boundedJson,
-  carrierStack: boundedJson,
+  contentControls: contentControlList,
+  carrierStack,
 } satisfies RecordFields<TableCell>;
 
 const tableRowFields = {
@@ -507,15 +527,15 @@ const tableRowFields = {
           moveToRangeStart: inlineContentKinds.moveToRangeStart,
           moveToRangeEnd: inlineContentKinds.moveToRangeEnd,
         }),
-        contentControls: boundedJson,
-        carrierStack: boundedJson,
+        contentControls: contentControlList,
+        carrierStack,
       } satisfies RecordFields<
         NonNullable<TableRow["moveRangeMarkers"]>[number]
       >),
     ),
   ),
-  contentControls: boundedJson,
-  carrierStack: boundedJson,
+  contentControls: contentControlList,
+  carrierStack,
 } satisfies RecordFields<TableRow>;
 
 export const tableRow: Validator = object(tableRowFields);
@@ -534,7 +554,7 @@ const tableFields = {
   rows: array(tableRow),
   preserved: boundedJson,
   bookmarks: boundedJson,
-  carrierStack: boundedJson,
+  carrierStack,
 } satisfies RecordFields<Table>;
 
 const blockContentKinds = {

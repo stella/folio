@@ -158,6 +158,49 @@ test("the wire table row validates positioned move boundaries", () => {
   }
 });
 
+test("the wire table row validates the carriers on rows, cells and move boundaries", () => {
+  const start = {
+    index: 0,
+    marker: { type: "moveFromRangeStart", id: 1, name: "Move", author: "P" },
+  };
+  const wrapper = {
+    id: 3,
+    openingXml: "<w:customXml>",
+    closingXml: "</w:customXml>",
+  };
+  const valid = {
+    contentControls: [{ tag: "a" }],
+    carrierStack: [
+      { type: "customXml", wrapper },
+      { type: "sdt", properties: { tag: "b" } },
+    ],
+  };
+  const invalid = [
+    { contentControls: {} },
+    { contentControls: [null] },
+    { carrierStack: {} },
+    { carrierStack: [{ type: "customXml" }] },
+    { carrierStack: [{ type: "customXml", wrapper: { ...wrapper, id: "3" } }] },
+    { carrierStack: [{ type: "sdt", properties: [] }] },
+    { carrierStack: [{ type: "other", properties: {} }] },
+  ];
+  const rows = (carriers: object) => [
+    { type: "tableRow", cells: [], ...carriers },
+    {
+      type: "tableRow",
+      cells: [{ type: "tableCell", content: [], ...carriers }],
+    },
+    {
+      type: "tableRow",
+      cells: [],
+      moveRangeMarkers: [{ ...start, ...carriers }],
+    },
+  ];
+  for (const row of rows(valid)) expect(tableRow(row)).toBe(true);
+  for (const carriers of invalid)
+    for (const row of rows(carriers)) expect(tableRow(row)).toBe(false);
+});
+
 test("semantic table wire fixtures exercise geometry, ids, patches and tracked payloads", () => {
   const columnTable: Document = {
     package: {
