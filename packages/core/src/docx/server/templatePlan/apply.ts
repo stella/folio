@@ -27,6 +27,7 @@ import {
   setTrackingOff,
   setUpdateFieldsOnOpen,
   withoutContained,
+  withSourceHyphenation,
 } from "./builders";
 import { removeInvisibleEffects } from "./effects";
 import {
@@ -2289,6 +2290,42 @@ const writeOutput = async ({
       );
     }
     if (settings !== settingsXml.value) {
+      parts.set(settingsPath, settings);
+    }
+  }
+
+  // A source that hyphenates keeps hyphenating where the template states
+  // nothing of it.
+  {
+    const settingsPath = pkg.partPath("settings");
+    const sourceSettings = await readPartText(
+      source.pkg,
+      source.pkg.partPath("settings"),
+    );
+    if (Result.isError(sourceSettings)) {
+      return sourceSettings;
+    }
+    const written = settingsPath === null ? undefined : parts.get(settingsPath);
+    const settingsXml =
+      typeof written === "string"
+        ? Result.ok(written)
+        : await readTemplateText(settingsPath);
+    if (Result.isError(settingsXml)) {
+      return settingsXml;
+    }
+    const settings =
+      settingsXml.value === null || sourceSettings.value === null
+        ? null
+        : withSourceHyphenation(
+            settingsXml.value,
+            sourceSettings.value,
+            source.stylesXml,
+          );
+    if (
+      settingsPath !== null &&
+      settings !== null &&
+      settings !== settingsXml.value
+    ) {
       parts.set(settingsPath, settings);
     }
   }
