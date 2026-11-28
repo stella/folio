@@ -894,6 +894,45 @@ test.each(["source", "destination"] as const)(
   },
 );
 
+test("a direct merge keeps row move boundaries beside the absorbed cell's payload", () => {
+  const original = sourceWith({
+    content:
+      '<w:moveFrom w:id="21" w:author="Prior"><w:r><w:delText>Moved</w:delText></w:r></w:moveFrom>',
+    adjacent:
+      '<w:moveToRangeStart w:id="22" w:name="Earlier" w:author="Prior"/>' +
+      '<w:moveTo w:id="23" w:author="Prior"><w:r><w:t>Moved</w:t></w:r></w:moveTo>' +
+      '<w:moveToRangeEnd w:id="22"/>',
+  });
+  const row = tableOf(original).rows.at(0);
+  if (row === undefined) throw new TypeError("Expected the row to merge.");
+  row.moveRangeMarkers = [
+    {
+      index: 1,
+      marker: {
+        type: "moveFromRangeStart",
+        id: 20,
+        name: "Earlier",
+        author: "Prior",
+      },
+    },
+    { index: 2, marker: { type: "moveFromRangeEnd", id: 20 } },
+  ];
+  const applied = applyDocumentOp(original, directMerge).unwrap();
+  const merged = applied.document;
+  const xml = serializeTable(tableOf(merged), serializeParagraph);
+  const owner = xml.indexOf("Owner");
+  const start = xml.indexOf("<w:moveFromRangeStart ");
+  const payload = xml.indexOf("<w:moveFrom ");
+  const end = xml.indexOf("<w:moveFromRangeEnd ");
+  expect(owner).toBeGreaterThanOrEqual(0);
+  expect(owner).toBeLessThan(start);
+  expect(start).toBeLessThan(payload);
+  expect(payload).toBeLessThan(end);
+  expect(
+    applyDocumentOps(merged, applied.inverse).unwrap().document,
+  ).toStrictEqual(original);
+});
+
 test("a moved nested table keeps the cell's imported content anchor", () => {
   // ISO/IEC 29500-1 §17.17.2.1 permits the import anchor in CT_Tc.
   const chunk = '<w:altChunk r:id="rIdChunk"/>';

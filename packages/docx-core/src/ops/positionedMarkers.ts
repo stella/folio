@@ -231,6 +231,83 @@ type RelocateTableMarkupOptions = {
   mergedOwner?: MergedTableOwner | undefined;
   freshCellRevisions?: ReadonlySet<number>;
 };
+
+type KeepAbsorbedMoveRangeOptions = {
+  source: TableRow;
+  owner: TableCell;
+  markers: PositionedMoveRangeMarker[];
+};
+
+/** An absorbed one-paragraph cell can hold its range inside the merged cell. */
+const keepAbsorbedMoveRanges = ({
+  source,
+  owner,
+  markers,
+}: KeepAbsorbedMoveRangeOptions) => {
+  const previous = source.moveRangeMarkers ?? [];
+  let content = owner.content;
+  const consumed = new Set<PositionedMoveRangeMarker>();
+  for (const [index, open] of previous.entries()) {
+    const start = open.marker;
+    if (
+      (start.type !== "moveFromRangeStart" &&
+        start.type !== "moveToRangeStart") ||
+      start.colFirst !== undefined ||
+      start.colLast !== undefined ||
+      start.displacedByCustomXml !== undefined ||
+      open.sourceOrder !== undefined ||
+      carriers(open).length > 0
+    )
+      continue;
+    const kind = start.type === "moveFromRangeStart" ? "moveFrom" : "moveTo";
+    const shiftedStart = markers[index];
+    const closingType =
+      kind === "moveFrom" ? "moveFromRangeEnd" : "moveToRangeEnd";
+    const closeIndex = previous.findIndex(
+      (item) =>
+        item.marker.type === closingType &&
+        item.marker.id === start.id &&
+        item.index === open.index + 1 &&
+        item.marker.displacedByCustomXml === undefined &&
+        item.sourceOrder === undefined &&
+        carriers(item).length === 0,
+    );
+    const shiftedEnd = markers[closeIndex];
+    if (
+      shiftedStart === undefined ||
+      shiftedEnd === undefined ||
+      shiftedStart.index !== shiftedEnd.index
+    )
+      continue;
+    const before = source.cells.at(open.index)?.content;
+    const payload = before?.at(0);
+    if (
+      before?.length !== 1 ||
+      payload?.type !== "paragraph" ||
+      payload.paraId === undefined ||
+      payload.content.filter((node) => node.type === kind).length !== 1
+    )
+      continue;
+    const retained = content.findIndex(
+      (block) => block.type === "paragraph" && block.paraId === payload.paraId,
+    );
+    const paragraph = content[retained];
+    if (paragraph?.type !== "paragraph") continue;
+    content = content.with(retained, {
+      ...paragraph,
+      content: [start, ...paragraph.content, shiftedEnd.marker],
+    });
+    consumed.add(shiftedStart);
+    consumed.add(shiftedEnd);
+  }
+  return consumed.size === 0
+    ? undefined
+    : {
+        owner: { ...owner, content },
+        markers: markers.filter((marker) => !consumed.has(marker)),
+      };
+};
+
 /** Keep bookmarks and captured XML in their gaps beside the surviving members. */
 export const relocatePositionedMarkers = (
   before: Table,
@@ -286,7 +363,7 @@ export const relocatePositionedMarkers = (
             ),
           )
         : undefined;
-    const cells = inheritCarriers({
+    let cells = inheritCarriers({
       siblings: row.cells,
       origins: cellOrigins,
       preserveCarriers: preservesContinuations,
@@ -304,11 +381,30 @@ export const relocatePositionedMarkers = (
       structurallyEqual(row.preserved, source.preserved)
         ? relocateCaptured(row.preserved, destinations)
         : row.preserved;
-    const moveRangeMarkers =
+    let moveRangeMarkers =
       row.moveRangeMarkers !== undefined &&
       structurallyEqual(row.moveRangeMarkers, source.moveRangeMarkers)
         ? relocated(row.moveRangeMarkers, destinations)
         : row.moveRangeMarkers;
+    if (
+      mergedOwner?.rowIndex === index &&
+      moveRangeMarkers !== undefined &&
+      moveRangeMarkers !== row.moveRangeMarkers
+    ) {
+      const owner = cells[mergedOwner.cellIndex];
+      const kept =
+        owner === undefined
+          ? undefined
+          : keepAbsorbedMoveRanges({
+              source,
+              owner,
+              markers: moveRangeMarkers,
+            });
+      if (kept !== undefined) {
+        cells = cells.with(mergedOwner.cellIndex, kept.owner);
+        moveRangeMarkers = kept.markers;
+      }
+    }
     if (
       preserved === row.preserved &&
       moveRangeMarkers === row.moveRangeMarkers &&
@@ -317,13 +413,19 @@ export const relocatePositionedMarkers = (
     )
       continue;
     rowsChanged = true;
-    rows[index] = {
+    const relocatedRow = {
       ...row,
       cells,
       ...(markers === undefined ? {} : { bookmarks: markers }),
       ...(moveRangeMarkers === undefined ? {} : { moveRangeMarkers }),
       ...(preserved === undefined ? {} : { preserved }),
     };
+    if (
+      moveRangeMarkers !== row.moveRangeMarkers &&
+      moveRangeMarkers?.length === 0
+    )
+      delete relocatedRow.moveRangeMarkers;
+    rows[index] = relocatedRow;
   }
   const destinations = { origins: rowOrigins, siblings: rows };
   const tableMarkers =
