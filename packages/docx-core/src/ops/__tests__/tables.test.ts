@@ -64,6 +64,50 @@ const refused = (document: Document, op: DocumentOp, reason: string) => {
 };
 
 describe("whole table operations", () => {
+  test.each(["reorder", "replace"] as const)(
+    "table editing leaves captured block carriers in place (%s)",
+    (change) => {
+      const customXml = (name: string, blockId: string) =>
+        ({
+          type: "blockCustomXml",
+          openingXml: `<w:customXml w:element="${name}">`,
+          closingXml: "</w:customXml>",
+          content: [paragraph(blockId)],
+        }) satisfies BlockContent;
+      const first = customXml("first", "00000011");
+      const second = customXml("second", "00000012");
+      const target = table();
+      const ending = paragraph("00000001");
+      const content = [target, first, second, ending];
+      const document = documentOf(content);
+      const carriers =
+        change === "reorder"
+          ? [second, first]
+          : [customXml("replacement", "00000011"), second];
+      refused(
+        document,
+        {
+          type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+          story: OP_STORIES.MAIN,
+          blockId: "00000001",
+          expected: content,
+          blocks: [target, ...carriers, ending],
+        },
+        DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
+      );
+      const deleted = applied(document, {
+        type: DOCUMENT_OP_TYPES.DELETE_TABLE,
+        story: OP_STORIES.MAIN,
+        blockId: "00000010",
+      });
+      expect(deleted.document.package.document.content).toStrictEqual([
+        first,
+        second,
+        ending,
+      ]);
+    },
+  );
+
   test("a table-only wrapper retains a paragraph for a crossing range reference", () => {
     const blockId = "00000010";
     const end = { type: "commentRangeEnd", id: 7 } as const;

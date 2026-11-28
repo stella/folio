@@ -232,9 +232,9 @@ const commitBlocks = ({
   if (!fixedKept) {
     return refuse({
       op,
-      reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+      reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
       message:
-        "A table structural inverse preserves surrounding block wrappers and markers.",
+        "A table structural inverse must preserve the surrounding captured carriers in order.",
     });
   }
   const beforeParagraphs = paragraphsIn(before);
