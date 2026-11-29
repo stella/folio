@@ -160,9 +160,9 @@ test("tracks retirement with two independently blocked joins", async () => {
   const blockedJoin = (id: number, paragraphId: string, nextId: string) =>
     `<w:p w14:paraId="${paragraphId}"><w:pPr><w:rPr><w:del w:id="${id}" w:author="Reviewer"/></w:rPr></w:pPr>${run("Clause.")}</w:p>` +
     `<w:bookmarkStart w:id="${id}" w:name="Range${id}"/>` +
-    // A table follows the boundary: no paragraph to join, so the join stays
-    // blocked.
-    `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:p w14:paraId="${nextId}">${run("Signature.")}</w:p></w:tc></w:tr></w:tbl>` +
+    // A table follows the boundary whose first cell opens with a content
+    // control: it cannot receive what runs in, so the join stays blocked.
+    `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:sdt><w:sdtPr><w:id w:val="${id + 100}"/></w:sdtPr><w:sdtContent><w:p w14:paraId="${nextId}">${run("Signature.")}</w:p></w:sdtContent></w:sdt><w:p/></w:tc></w:tr></w:tbl>` +
     `<w:bookmarkEnd w:id="${id}"/>`;
   const withJoins = source.replace(
     "<w:sectPr>",

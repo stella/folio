@@ -17,7 +17,6 @@ import { EditorState } from "prosemirror-state";
 
 import {
   applyDocumentOps,
-  DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_TYPES,
   OP_STORIES,
 } from "@stll/docx-core/ops";
@@ -409,8 +408,8 @@ const acrossARangeBoundary = async (): Promise<LongerJoin> => {
 
 /**
  * The clause, its break pending deletion, before a bookmark that starts
- * between it and a table: no paragraph to join follows, so accepting the
- * break is refused and the join stays blocked.
+ * between it and a table: accepting the break runs the clause into the
+ * table's first cell, and the bookmark starts there after it.
  */
 const beforeATableAcrossARangeBoundary = async (): Promise<LongerJoin> => {
   const run = (text: string) =>
@@ -434,7 +433,7 @@ const beforeATableAcrossARangeBoundary = async (): Promise<LongerJoin> => {
   };
 };
 
-test("verifies a tracked insertion beside an already blocked join", async () => {
+test("verifies a tracked insertion beside a join across a range boundary before a table", async () => {
   const { bytes, anchors } = await beforeATableAcrossARangeBoundary();
   const baseline = await FolioDocxReviewer.fromBuffer(bytes, {
     session: "canonical",
@@ -470,14 +469,23 @@ test("verifies a tracked insertion beside an already blocked join", async () => 
         decision: "accept",
       },
     ]);
-    expect(resolved.isErr() && resolved.error).toMatchObject({
-      reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-      message: `A range boundary stands between ${anchors.clause} and the next block.`,
-      blockedParagraphMarkRevisionId: 1,
+    expect(resolved.isOk()).toBe(true);
+    const copy = await FolioDocxReviewer.fromBuffer(await reviewer.toBuffer(), {
+      session: "canonical",
     });
-    expect(() => reviewer.acceptAll()).toThrow(
-      `A range boundary stands between ${anchors.clause} and the next block.`,
+    copy.acceptAll();
+    expect(copy.getChanges()).toEqual([]);
+    const xml = await (
+      await ZipArchive.read(await copy.toBuffer())
+    )
+      .entry("word/document.xml")
+      ?.text();
+    expect(xml?.indexOf(CLAUSE)).toBeLessThan(
+      xml?.indexOf('<w:bookmarkStart w:id="7"') ?? -1,
     );
+    const tableOffset = xml?.search(/<w:tbl(?=[\s>])/u) ?? -1;
+    expect(tableOffset).toBeGreaterThanOrEqual(0);
+    expect(tableOffset).toBeLessThan(xml?.indexOf(CLAUSE) ?? -1);
   }
   const insertedChange = edited
     .getChanges()

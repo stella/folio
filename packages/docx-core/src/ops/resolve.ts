@@ -33,6 +33,7 @@ import type {
   RunPropertyChange,
   SectionProperties,
   Table,
+  TableRow,
   TrackedRunContent,
 } from "../model/document";
 import { getSingularRunPropertyChange } from "../model/runPropertyReview";
@@ -223,6 +224,17 @@ const refusal = (
   reason: DocumentOpRefusal["reason"],
   message: string,
 ) => new DocumentOpRefusal({ message, reason, opType: op.type });
+
+/** Markup that serializes before the first row or cell, outside the paragraph. */
+const startsWithPositionedMarkup = (carrier: Table | TableRow): boolean => {
+  const starts = ({ index }: { index: number }) => index === 0;
+  return (
+    (carrier.bookmarks?.some(starts) ?? false) ||
+    (carrier.preserved?.children?.some(starts) ?? false) ||
+    (carrier.type === "tableRow" &&
+      (carrier.moveRangeMarkers?.some(starts) ?? false))
+  );
+};
 
 const runParagraphIntoTable = (
   paragraph: Paragraph,
@@ -8322,17 +8334,6 @@ const joinOps = (
     paragraph.content.length > 0 &&
     ranInto.has(idKey(runInReceiver.paraId ?? ""));
   const tableOutcome = continuesRunIn ? "run-in" : outcome.kind;
-  // Fail closed: content run into a table across range boundaries
-  // standing before it would move out of their ranges.
-  if (standing.length > 0 && tableOutcome === "run-in" && !followsBlock)
-    return Result.err(
-      new DocumentOpRefusal({
-        opType: op.type,
-        reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-        message: `A range boundary stands between ${paraId} and the next block.`,
-        blockedParagraphMarkRevisionId: revisionId,
-      }),
-    );
   if (
     (tableOutcome === "remove" || tableOutcome === "run-in") &&
     blocks.length > 1 &&
@@ -8453,18 +8454,45 @@ const joinOps = (
     } else {
       if (tableTarget === undefined)
         panic("An eligible table run-in has a validated receiver.");
-      const replacement = runParagraphIntoTable(paragraph, tableTarget);
+      // A table or row can hold a boundary before its first child. Moving
+      // standing boundaries into that child would reverse the source order.
+      if (
+        standing.length > 0 &&
+        tableTarget.tables.some((table) => {
+          const row = table.rows.at(0);
+          return (
+            startsWithPositionedMarkup(table) ||
+            (row !== undefined && startsWithPositionedMarkup(row))
+          );
+        })
+      ) {
+        return Result.err(
+          new DocumentOpRefusal({
+            opType: op.type,
+            reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+            message: `Resolving the mark of ${paraId} would reorder range boundaries before the first table paragraph.`,
+            blockedParagraphMarkRevisionId: revisionId,
+          }),
+        );
+      }
+      // Boundaries standing before the table go in with the content, at the
+      // seam: what stood after them stays after, inside the first cell.
+      const { receiver } = tableTarget;
+      const replacement = runParagraphIntoTable(paragraph, {
+        ...tableTarget,
+        receiver: { ...receiver, content: [...standing, ...receiver.content] },
+      });
       return paragraphMarkPlan(
         [
           replaceStructuralBlocks({
             expected: blocks,
             blocks: blocks.flatMap((block, index) => {
-              if (index === location.index) return [];
-              return index === location.index + 1 ? [replacement] : [block];
+              if (index >= location.index && index < followerIndex) return [];
+              return index === followerIndex ? [replacement] : [block];
             }),
           }),
         ],
-        [{ type: "table-run-in", receiver: tableTarget.receiver }],
+        [{ type: "table-run-in", receiver }],
       );
     }
   }

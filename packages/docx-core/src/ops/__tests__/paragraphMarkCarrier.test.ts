@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Document, Paragraph, Table } from "../../model/document";
-import { applyDocumentOp } from "../apply";
+import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { paragraphMarkOutcome } from "../blockDeletion";
 import { paragraphContentVerdict, paragraphHoldsContent } from "../offsets";
-import { DOCUMENT_OP_TYPES, OP_STORIES, REVISION_DECISIONS } from "../types";
+import {
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+  REVISION_DECISIONS,
+  type RevisionDecision,
+} from "../types";
 
 const resolveAccepted = (document: Document, revisionIds = [7]): Document => {
   const result = applyDocumentOp(document, {
@@ -731,7 +736,7 @@ test("deleting a bookmark-only paragraph directly before a table runs the bookma
   ]);
 });
 
-test("resolving a mark across a range boundary standing before a table is refused, the document unchanged", () => {
+test("a mark resolved across a range boundary standing before a table takes the boundary in at the seam", () => {
   const info = { id: 7, author: "Reviewer", date: "2026-10-19" };
   const paragraph: Paragraph = {
     type: "paragraph",
@@ -775,13 +780,120 @@ test("resolving a mark across a range boundary standing before a table is refuse
     },
   };
 
-  const result = applyDocumentOp(document, {
-    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-    story: OP_STORIES.MAIN,
-    revisionIds: [7],
-    decision: REVISION_DECISIONS.ACCEPT,
-  });
-  expect(result.isErr()).toBe(true);
-  expect(document.package.document.content[0]).toBe(paragraph);
-  expect(document.package.document.content[2]).toBe(ranged);
+  const resolve = (decision: RevisionDecision) =>
+    applyDocumentOp(document, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [7],
+      decision,
+    }).unwrap();
+  const accepted = resolve(REVISION_DECISIONS.ACCEPT);
+  const [first, second] = accepted.document.package.document.content;
+  expect(second).toBe(finalParagraph);
+  if (first?.type !== "table") throw new TypeError("Expected the table first.");
+  // The words ran in; the bookmark that started between them and the table
+  // now starts where the table's own words begin, so the range is unchanged.
+  expect(first.rows[0]?.cells[0]?.content).toEqual([
+    {
+      type: "paragraph",
+      paraId: "00000002",
+      content: [
+        { type: "run", content: [{ type: "text", text: "outside" }] },
+        { type: "bookmarkStart", id: 1, name: "kept" },
+        { type: "run", content: [{ type: "text", text: "inside" }] },
+        { type: "bookmarkEnd", id: 1 },
+      ],
+    },
+  ]);
+  expect(
+    applyDocumentOps(accepted.document, accepted.inverse).unwrap().document,
+  ).toStrictEqual(document);
+  const rejected = resolve(REVISION_DECISIONS.REJECT);
+  const kept = rejected.document.package.document.content;
+  const { pPrMark: _mark, ...unmarked } = paragraph;
+  expect(kept.at(0)).toEqual(unmarked);
+  expect(kept.slice(1)).toEqual(document.package.document.content.slice(1));
 });
+
+test.each(["table", "row", "nested table"] as const)(
+  "a mark cannot run across a standing boundary ahead of a leading %s marker",
+  (carrier) => {
+    const end = { index: 0, marker: { type: "bookmarkEnd", id: 1 } } as const;
+    const emptyCell = {
+      type: "tableCell",
+      content: [{ type: "paragraph", paraId: "00000002", content: [] }],
+    } satisfies Table["rows"][number]["cells"][number];
+    const inner: Table = {
+      type: "table",
+      rows: [{ type: "tableRow", cells: [emptyCell] }],
+      bookmarks: [end],
+    };
+    const ranged: Table =
+      carrier === "table"
+        ? inner
+        : {
+            ...table,
+            rows: [
+              {
+                ...table.rows[0],
+                ...(carrier === "row" ? { bookmarks: [end] } : {}),
+                cells: [
+                  {
+                    ...emptyCell,
+                    content:
+                      carrier === "row"
+                        ? emptyCell.content
+                        : [
+                            inner,
+                            {
+                              type: "paragraph",
+                              paraId: "00000004",
+                              content: [],
+                            },
+                          ],
+                  },
+                ],
+              },
+            ],
+          };
+    const document: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000001",
+              content: [
+                { type: "run", content: [{ type: "text", text: "outside" }] },
+              ],
+              pPrMark: {
+                kind: "del",
+                info: { id: 7, author: "Reviewer", date: "2026-10-19" },
+              },
+            },
+            { type: "bookmarkStart", id: 1, name: "kept" },
+            ranged,
+            { ...finalParagraph, content: [] },
+          ],
+        },
+      },
+    };
+    const operation = {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [7],
+      decision: REVISION_DECISIONS.ACCEPT,
+    } as const;
+    const accepted = applyDocumentOp(document, operation);
+    expect(accepted.isErr()).toBe(true);
+    if (accepted.isErr())
+      expect(accepted.error.blockedParagraphMarkRevisionId).toBe(7);
+    const rejected = applyDocumentOp(document, {
+      ...operation,
+      decision: REVISION_DECISIONS.REJECT,
+    }).unwrap();
+    expect(rejected.document.package.document.content.slice(1)).toEqual(
+      document.package.document.content.slice(1),
+    );
+  },
+);
