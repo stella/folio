@@ -1,0 +1,12 @@
+{
+  "list rendering reads the same live and reopened": [
+    {
+      "seed": 142,
+      "path": "0",
+      "digest": "8a509de9",
+      "counterexample": "[{\"target\":{\"story\":{\"type\":\"main\"},\"text\":\"Styled numbered\"},\"mode\":\"tracked-changes\",\"numbering\":{\"kind\":\"none\"}}]",
+      "note": "#1754: removing tracked numbering preserves style-sourced indentation after save and reopen.",
+      "date": "2026-11-29"
+    }
+  ]
+}
