@@ -1603,9 +1603,10 @@ export const startRelations = async ({
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       record(relation, "failed", what);
-      recordExample(LEDGER, relation, message);
+      const where = `flow seed ${String(seed)}, ${mode}`;
+      recordExample(LEDGER, relation, `${where}: ${message}`);
       if (enforcedHere(relation)) throw error;
-      console.warn(`report-only: ${message}`);
+      console.warn(`report-only (${where}): ${message}`);
     }
   };
 
