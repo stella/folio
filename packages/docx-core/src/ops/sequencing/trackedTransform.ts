@@ -23,6 +23,7 @@
  */
 import type { Document } from "../../model/document";
 import { leafSpans } from "../leaves";
+import { paragraphLength } from "../offsets";
 import { findStoryParagraph } from "../paragraphLocator";
 import { isTrackedWrapper } from "../review";
 import { isOwnRecord } from "../revisionOwner";
@@ -32,7 +33,11 @@ import {
   type DocumentOp,
   type TextPosition,
 } from "../types";
-import { isInlineInsertion, sameParagraph } from "./points";
+import {
+  compareGapsAtOffset,
+  isInlineInsertion,
+  sameParagraph,
+} from "./points";
 
 /**
  * A direct erasure can remove an earlier newly tracked fragment, shifting
@@ -267,6 +272,61 @@ const overlappingDeletions = (left: DocumentOp, right: DocumentOp): boolean =>
   left.from.offset < right.to.offset &&
   right.from.offset < left.to.offset;
 
+/** Formatting at the split gap can materialize an inline edge before the
+ * tracked paragraph mark records its cut. Formatting away from it cannot. */
+const formatsAtTrackedSplit = (
+  split: DocumentOp,
+  format: DocumentOp,
+): boolean =>
+  split.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
+  split.revision !== undefined &&
+  format.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS &&
+  format.revision === undefined &&
+  format.expected === undefined &&
+  format.joinStart === undefined &&
+  format.joinEnd === undefined &&
+  sameParagraph(split.at, format.from) &&
+  sameParagraph(split.at, format.to) &&
+  format.from.offset < format.to.offset &&
+  [format.from, format.to].some(
+    (edge) =>
+      edge.offset === split.at.offset &&
+      compareGapsAtOffset(split.at, edge) === 0,
+  );
+
+/** A direct join can move the edge of a tracked deletion into a paragraph. */
+const deletionAtDirectJoin = (
+  deletion: DocumentOp,
+  edges: readonly TextPosition[],
+  join: DocumentOp,
+  document: Document | undefined,
+): boolean => {
+  if (
+    document === undefined ||
+    deletion.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
+    deletion.revision === undefined ||
+    join.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
+    join.revision !== undefined ||
+    (join.depth ?? 0) !== 0 ||
+    !edges.some(
+      ({ blockId }) => blockId === join.blockId || blockId === join.nextBlockId,
+    )
+  )
+    return false;
+  const body = findStoryBody(document, join.story);
+  if (body === undefined) return false;
+  const first = findStoryParagraph(body, join.blockId)?.paragraph;
+  if (first === undefined) return false;
+  return reaches(edges, [
+    {
+      story: join.story,
+      blockId: join.blockId,
+      offset: paragraphLength(first),
+    },
+    { story: join.story, blockId: join.nextBlockId, offset: 0 },
+  ]);
+};
+
 /**
  * The kind of order-dependent tracked pair two concurrent operations form,
  * or undefined when they are outside this policy. Scoped source restorations
@@ -296,7 +356,14 @@ export const trackedOrderPair = (
   const overEdges = changeEdges(over, document);
   if (reachesEdge(opEdges, over) || reachesEdge(overEdges, op))
     return TRACKED_ORDER_PAIRS.DELETION_AT_TRACKED_EDGE;
-  if (reaches(opEdges, cutPoints(over)) || reaches(overEdges, cutPoints(op)))
+  if (
+    reaches(opEdges, cutPoints(over)) ||
+    reaches(overEdges, cutPoints(op)) ||
+    formatsAtTrackedSplit(op, over) ||
+    formatsAtTrackedSplit(over, op) ||
+    deletionAtDirectJoin(op, opEdges, over, document) ||
+    deletionAtDirectJoin(over, overEdges, op, document)
+  )
     return TRACKED_ORDER_PAIRS.CUT_AT_TRACKED_CHANGE;
   return undefined;
 };

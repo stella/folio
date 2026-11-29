@@ -194,6 +194,12 @@ edit that meets a change of its own kind, author and date already in the
 document extends that change, so a cut anywhere in the merged change is a
 cut at it.
 
+A direct format that starts or ends at a tracked paragraph split can
+materialize the gap before the new mark records its cut. Joining two
+paragraphs directly can also change a tracked deletion's cut when the
+deletion reaches the seam at the end of the first paragraph or the start of
+the second. In either case both edits remain supported.
+
 These pairs are accepted and rebased like any other pair (`trackedOrderPair`
 names their kinds). The authority's order decides the document, and every
 peer reaches it by replaying its pending batches over the sequenced ones. A

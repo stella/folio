@@ -1,6 +1,14 @@
 {
   "canonical sequencing convergence": [
     {
+      "seed": 661990812,
+      "path": "50:3:0:0:1:19:20:20:19:19:19:19:19:19:19:19:19:19:19:19:19:19:20:41:36:36:41:38:38:38:38:38:38:38:38:38:38:38:38:38:38",
+      "digest": "e0273451",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"split\",\"a\":57038,\"b\":0,\"suggest\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"format\",\"a\":26438,\"b\":27968,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"undo\",\"peer\":0}]]]",
+      "note": "#3514: a direct format endpoint and a tracked split can record different cuts in the two arrival orders.",
+      "date": "2026-11-29"
+    },
+    {
       "seed": 20261112,
       "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Fixed schedule of concurrent canonical edits across tables, lists, notes, resources and sections",

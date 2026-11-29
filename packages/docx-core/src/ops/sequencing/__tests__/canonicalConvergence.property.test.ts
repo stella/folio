@@ -1944,6 +1944,27 @@ const decisionOverInsertion: Scenario = [
   ],
 ];
 
+// Original #3514 schedule. Its generator path no longer reaches this case.
+const deletionAtJoin: Scenario = [
+  4,
+  [
+    edit(1, { kind: "join", a: 88_693, b: 0 }),
+    {
+      type: "edit",
+      peer: 0,
+      seed: { kind: "erase", a: 4153, b: 0, suggest: true },
+    },
+    { type: "deliver", seed: 0 },
+    { type: "deliver", seed: 0 },
+    { type: "submit", peer: 0 },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    { type: "submit", peer: 0 },
+    { type: "deliver", seed: 0 },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    edit(0, { kind: "type", a: 0, b: 0 }),
+  ],
+];
+
 const PINNED: readonly Scenario[] = [
   concurrentRows,
   commentOverErase,
@@ -1958,6 +1979,7 @@ const PINNED: readonly Scenario[] = [
   formatInsideErase,
   concurrentNotes,
   decisionOverInsertion,
+  deletionAtJoin,
 ];
 
 describe("canonical sequencing", () => {
@@ -2548,6 +2570,78 @@ describe("canonical sequencing", () => {
     expect(pending.resubmitted).toBe(2);
     expect(pending.trackedOrder.cutAtTrackedChange).toBeGreaterThan(0);
     expect(pending.trackedOrder.deletionAtTrackedEdge).toBeGreaterThan(0);
+  });
+
+  test("a format ending at a tracked split follows the authority's cut in either order", () => {
+    for (const first of [0, 1]) {
+      const submission: readonly Step[] = [
+        { type: "submit", peer: first },
+        { type: "submit", peer: 1 - first },
+        // Deliver the first broadcast to the other peer before its answer.
+        { type: "deliver", seed: 2 - first },
+      ];
+      const split = suggested(0, { kind: "split", a: 5, b: 0 });
+      const touching = simulate(2, [
+        split,
+        focused(1, { kind: "format", a: 2, b: 2 }),
+        ...submission,
+      ]);
+      expect(touching.enqueued).toHaveLength(2);
+      expect(touching.sequenced).toHaveLength(2);
+      expect(touching.rejected).toEqual([]);
+      expect(touching.dropped).toEqual([]);
+      expect(touching.diverged).toEqual([]);
+      expect(touching.trackedOrder.cutAtTrackedChange).toBeGreaterThan(0);
+      expect(Object.values(touching.replaced).some((count) => count > 0)).toBe(
+        true,
+      );
+      for (const document of touching.documents)
+        expect(equalForStaleness(document, touching.authority)).toBe(true);
+
+      const separate = simulate(2, [
+        split,
+        focused(1, { kind: "format", a: 1, b: 1 }),
+        ...submission,
+      ]);
+      expect(separate.sequenced).toHaveLength(2);
+      expect(separate.diverged).toEqual([]);
+      expect(separate.trackedOrder.cutAtTrackedChange).toBe(0);
+      expect(separate.proven).toBeGreaterThan(0);
+    }
+  });
+
+  test("a tracked deletion at a direct paragraph join follows the authority's cut", () => {
+    const submit: readonly Step[] = [
+      { type: "submit", peer: 0 },
+      { type: "submit", peer: 1 },
+      { type: "deliver", seed: 2 },
+    ];
+    const join = focused(0, { kind: "join", a: 0, b: 0 });
+    const touching = simulate(2, [
+      join,
+      suggestedErase(1, { a: 15, b: 0 }),
+      ...submit,
+    ]);
+    expect(touching.sequenced).toHaveLength(2);
+    expect(touching.rejected).toEqual([]);
+    expect(touching.dropped).toEqual([]);
+    expect(touching.diverged).toEqual([]);
+    expect(touching.trackedOrder.cutAtTrackedChange).toBeGreaterThan(0);
+    expect(Object.values(touching.replaced).some((count) => count > 0)).toBe(
+      true,
+    );
+    for (const document of touching.documents)
+      expect(equalForStaleness(document, touching.authority)).toBe(true);
+
+    const interior = simulate(2, [
+      join,
+      suggestedErase(1, { a: 7, b: 0 }),
+      ...submit,
+    ]);
+    expect(interior.sequenced).toHaveLength(2);
+    expect(interior.diverged).toEqual([]);
+    expect(interior.trackedOrder.cutAtTrackedChange).toBe(0);
+    expect(interior.proven).toBeGreaterThan(0);
   });
 
   test(
