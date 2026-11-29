@@ -143,20 +143,26 @@ describe("property areas", () => {
   });
 
   test("shards cover every selected file exactly once regardless of input order", () => {
-    const inventory = propertyFiles();
-    for (const total of [1, 2, 4, inventory.length + 1]) {
+    const fullInventory = propertyFiles();
+    const smallInventory = fullInventory.slice(0, 4);
+    const plans = [
+      ...[1, 2, 4].map((total) => ({ inventory: fullInventory, total })),
+      // Empty shards need more shards than files. A small inventory exercises
+      // that case without rebuilding a full assignment for every possible index.
+      { inventory: smallInventory, total: smallInventory.length + 1 },
+    ];
+    for (const { inventory, total } of plans) {
       const exercised: string[] = [];
+      const reversed = inventory.toReversed();
+      // The planner's weights: measured where recorded, else budgets.
+      const { timings } = propertyShardTimings(inventory, 1);
+      const weights = Object.values(timings);
+      const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+      const heaviest = Math.max(...weights);
       for (let index = 1; index <= total; index += 1) {
         const shard = { index, total };
         const files = shardPropertyFiles(inventory, shard);
-        expect(shardPropertyFiles(inventory.toReversed(), shard)).toEqual(
-          files,
-        );
-        // The planner's weights: measured where recorded, else budgets.
-        const { timings } = propertyShardTimings(inventory, 1);
-        const weights = Object.values(timings);
-        const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-        const heaviest = Math.max(...weights);
+        expect(shardPropertyFiles(reversed, shard)).toEqual(files);
         expect(
           files.reduce((sum, { file }) => sum + (timings[file] ?? 0), 0),
         ).toBeLessThanOrEqual(Math.ceil(totalWeight / total) + heaviest);
