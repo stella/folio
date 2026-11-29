@@ -1349,7 +1349,8 @@ const ROW_PROPERTIES = [
   "cantSplit",
   "tblHeader",
 ] as const;
-const CELL_SPAN_PROPERTIES = ["tcW", "gridSpan", "hMerge", "vMerge"] as const;
+const CELL_MERGE_PROPERTIES = ["gridSpan", "hMerge", "vMerge"] as const;
+const CELL_SPAN_PROPERTIES = ["tcW", ...CELL_MERGE_PROPERTIES] as const;
 /** What a cell's fill states by itself; a theme colour is the template's. */
 const SHADING_KEPT = ["val", "color", "fill"] as const;
 
@@ -1465,6 +1466,33 @@ export type TableEmit = {
   /** A table style of the template, or null to keep the source's own borders. */
   styleId: string | null;
   paragraphOf: (element: XmlElement) => RunsResult;
+  /** The width the plan lays the table out at, in twentieths of a point;
+   *  null keeps the source's. */
+  width?: number | null;
+};
+
+/** The source grid's columns, in twentieths of a point. */
+const gridWidthsOf = (table: XmlElement): number[] =>
+  wChildren(wChild(table, "tblGrid"), "gridCol").map(
+    (column) => Number(wAttr(column, "w")) || 0,
+  );
+
+/** A cell's width scaled by `factor` where it is stated in twentieths of
+ *  a point; a share or an automatic width stays as it is. */
+const scaledCellWidthXml = (
+  properties: XmlElement | null,
+  factor: number | null,
+  prefix: string,
+): string => {
+  const width = wChild(properties, "tcW");
+  if (width === null) {
+    return "";
+  }
+  const type = wAttr(width, "type") ?? "dxa";
+  const value = Number(wAttr(width, "w"));
+  return factor === null || type !== "dxa" || !Number.isFinite(value)
+    ? wSubtreeXml(width, prefix)
+    : `<${prefix}:tcW ${prefix}:w="${String(Math.round(value * factor))}" ${prefix}:type="dxa"/>`;
 };
 
 /**
@@ -1474,10 +1502,15 @@ export type TableEmit = {
  * cells with them: a header row, the colours of a legend.
  */
 export const tableXml = (
-  { table, styleId, paragraphOf }: TableEmit,
+  { table, styleId, paragraphOf, width = null }: TableEmit,
   context: EmitContext,
 ): RunsResult => {
   const { w } = context.prefixes;
+  // A width of the plan scales the source's columns and cells to it, so
+  // the table keeps its proportions and spans.
+  const grid = gridWidthsOf(table);
+  const gridWidth = grid.reduce((total, column) => total + column, 0);
+  const factor = width === null || gridWidth <= 0 ? null : width / gridWidth;
   const blocksXml = (container: XmlElement): RunsResult => {
     const out: string[] = [];
     for (const child of elementChildren(container)) {
@@ -1506,7 +1539,7 @@ export const tableXml = (
       const name = wName(child);
       if (name === "tc") {
         const cellProperties = wChild(child, "tcPr");
-        const kept = `${keptChildrenXml(cellProperties, CELL_SPAN_PROPERTIES, w)}${styleId === null ? `${keptChildrenXml(cellProperties, ["tcBorders"], w)}${cellShadingXml(cellProperties, w)}` : ""}${keptChildrenXml(cellProperties, ["vAlign"], w)}`;
+        const kept = `${scaledCellWidthXml(cellProperties, factor, w)}${keptChildrenXml(cellProperties, CELL_MERGE_PROPERTIES, w)}${styleId === null ? `${keptChildrenXml(cellProperties, ["tcBorders"], w)}${cellShadingXml(cellProperties, w)}` : ""}${keptChildrenXml(cellProperties, ["vAlign"], w)}`;
         const blocks = blocksXml(child);
         if (Result.isError(blocks)) {
           return blocks;
@@ -1576,10 +1609,23 @@ export const tableXml = (
     styleId === null
       ? ""
       : `<${w}:tblStyle ${w}:val="${escapeXmlAttribute(styleId)}"/>`;
-  const properties = `${style}${tableWidthXml(tableProperties, w)}${styleId === null ? keptChildrenXml(tableProperties, ["tblBorders"], w) : ""}${keptChildrenXml(tableProperties, TABLE_LAYOUT_PROPERTIES, w)}`;
+  const widthXml =
+    factor === null || width === null
+      ? tableWidthXml(tableProperties, w)
+      : `<${w}:tblW ${w}:w="${String(width)}" ${w}:type="dxa"/>`;
+  // A table laid out at the plan's width keeps it: its columns are fixed.
+  const layoutXml =
+    factor === null
+      ? keptChildrenXml(tableProperties, TABLE_LAYOUT_PROPERTIES, w)
+      : `<${w}:tblLayout ${w}:type="fixed"/>${keptChildrenXml(tableProperties, ["tblLook"], w)}`;
+  const properties = `${style}${widthXml}${styleId === null ? keptChildrenXml(tableProperties, ["tblBorders"], w) : ""}${layoutXml}`;
   // Columns only: a grid may also carry the record of a tracked change.
   const columns = wChildren(wChild(table, "tblGrid"), "gridCol")
-    .map((column) => wSubtreeXml(column, w))
+    .map((column, index) =>
+      factor === null
+        ? wSubtreeXml(column, w)
+        : `<${w}:gridCol ${w}:w="${String(Math.round((grid[index] ?? 0) * factor))}"/>`,
+    )
     .join("");
   const gridXml =
     columns === "" ? "" : `<${w}:tblGrid>${columns}</${w}:tblGrid>`;
