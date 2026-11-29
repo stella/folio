@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.9
+
+### Patch Changes
+
+- [#3868](https://github.com/stella/folio/pull/3868) [`d69e74f`](https://github.com/stella/folio/commit/d69e74f9c0b1396ed39300ff8e688582e48ef991) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked join reads the table it would run into past the paragraphs a pending deletion takes whole, so it is refused before a table under review as it is with none between.
+
 ## 0.51.8
 
 ### Patch Changes

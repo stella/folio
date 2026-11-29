@@ -1,5 +1,19 @@
 # @stll/folio-core
 
+## 0.88.1
+
+### Patch Changes
+
+- [#3850](https://github.com/stella/folio/pull/3850) [`b148584`](https://github.com/stella/folio/commit/b1485847cd4eac9c2147bdfe8c614ffb2cb84209) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A direct batch deleting a container's last paragraph while putting a table after it removes the paragraph, as the operations do one at a time and as accepting the tracked batch does.
+
+- [#3864](https://github.com/stella/folio/pull/3864) [`b041012`](https://github.com/stella/folio/commit/b04101211c53ffea23db6c9164cc2e762713c673) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a paragraph's style indentation out of its model formatting when an edit renumbers it, so removing numbering from a list-styled paragraph reads the same before and after save.
+
+- [#3877](https://github.com/stella/folio/pull/3877) [`df438a6`](https://github.com/stella/folio/commit/df438a6dca839b551c1bc94a18c4e8168b0f3c91) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A source table the plan gives no table style of the template keeps the look its own table style gives it: the template's table style of the same name where there is one, else a table style of its own with the source style's borders, cell margins, fills and the emphasis of its conditional rows, without its fonts or spacing.
+
+- [#3861](https://github.com/stella/folio/pull/3861) [`ace9d74`](https://github.com/stella/folio/commit/ace9d7439a5e1988060e24431ef8c57545aa2339) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table a batch puts after a paragraph it deletes, behind a paragraph the batch put there first, stays after that paragraph when the deleted one's join into the next is pending.
+- Updated dependencies [[`d69e74f`](https://github.com/stella/folio/commit/d69e74f9c0b1396ed39300ff8e688582e48ef991)]:
+  - @stll/docx-core@0.51.9
+
 ## 0.88.0
 
 ### Minor Changes
