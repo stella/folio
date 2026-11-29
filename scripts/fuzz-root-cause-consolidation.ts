@@ -175,6 +175,8 @@ export const renderRootCausePlan = (
   const causes = new Set(
     plan.parsed.flatMap(({ causes: held }) => [...held.keys()]),
   );
+  let merged = 0;
+  for (const { merge } of plan.merges) merged += merge.length;
   return [
     "# Fuzz issue consolidation preview (root-cause signatures)",
     "",
@@ -182,7 +184,7 @@ export const renderRootCausePlan = (
     "",
     `- Open fuzz issues: ${plan.open} (${plan.parsed.length} parsed, ${plan.unparsed.length} unparsed)`,
     `- Distinct root causes in them: ${causes.size}`,
-    `- Root causes held by more than one issue (merge candidates): ${plan.merges.length}, covering ${plan.merges.reduce((sum, { merge }) => sum + merge.length, 0)} issues that would merge into a lower one`,
+    `- Root causes held by more than one issue (merge candidates): ${plan.merges.length}, covering ${merged} issues that would merge into a lower one`,
     `- Issues holding more than one root cause (split candidates): ${plan.splits.length}`,
     "",
     "## Merge candidates",

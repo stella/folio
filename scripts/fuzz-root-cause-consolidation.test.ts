@@ -20,10 +20,10 @@ const context = {
   trigger: RUN_TRIGGER.scheduled,
 };
 
-const finding = (test: string, message: string, seed: number) => {
+const finding = (name: string, message: string, seed: number) => {
   const failure = new Error(message);
   const record = failureRecord(
-    failureMarker({ test, seed, repro: `replay ${seed}`, failure }),
+    failureMarker({ test: name, seed, repro: `replay ${seed}`, failure }),
     failure,
   );
   return { record, seeds: [seed], records: [record] };
@@ -78,7 +78,7 @@ describe("root-cause consolidation preview", () => {
         await issuesFiledFor([
           [finding("packages/core/src/a.property.test.ts::two", sameCause, 2)],
         ])
-      ).map((issue) => ({ ...issue, number: 2 })),
+      ).map((issue) => Object.assign(issue, { number: 2 })),
     ];
     // A third, hand-written issue holds two root causes under one legacy key.
     const held = (
