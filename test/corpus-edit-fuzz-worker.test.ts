@@ -18,15 +18,7 @@ import {
   withLiveMintedIds,
   withoutMintedIds,
 } from "./consumer-scenarios/support/oracle.ts";
-import {
-  cell,
-  insertedRun,
-  paragraph,
-  row,
-  table,
-  textParagraph,
-  wordPackage,
-} from "./consumer-scenarios/support/structure-fixtures.ts";
+import * as xml from "./consumer-scenarios/support/structure-fixtures.ts";
 import {
   assertSavedOutcome,
   compareSdk,
@@ -317,39 +309,43 @@ test("tracked corpus steps compare document rejections from saved and original b
 
 test("a rejection that keeps the text but flattens the table fails the raw structure check", async () => {
   const twoRows = (extra: string) =>
-    textParagraph("Before") +
-    table([
-      row({
+    xml.textParagraph("Before") +
+    xml.table([
+      xml.row({
         cells: [
-          cell({ paragraphs: [textParagraph("a")] }),
-          cell({ paragraphs: [textParagraph("b")] }),
+          xml.cell({ paragraphs: [xml.textParagraph("a")] }),
+          xml.cell({ paragraphs: [xml.textParagraph("b")] }),
         ],
       }),
-      row({
+      xml.row({
         cells: [
-          cell({ paragraphs: [textParagraph("c")] }),
-          cell({ paragraphs: [textParagraph("d")] }),
+          xml.cell({ paragraphs: [xml.textParagraph("c")] }),
+          xml.cell({ paragraphs: [xml.textParagraph("d")] }),
         ],
       }),
       extra,
     ]) +
-    textParagraph("After");
-  const original = await wordPackage({ body: twoRows("") });
-  const saved = await wordPackage({
+    xml.textParagraph("After");
+  const original = await xml.wordPackage({ body: twoRows("") });
+  const saved = await xml.wordPackage({
     body: twoRows(
-      row({
+      xml.row({
         tracked: "inserted",
         cells: [
-          cell({ paragraphs: [paragraph({ content: insertedRun("e") })] }),
-          cell({ paragraphs: [paragraph({ content: insertedRun("f") })] }),
+          xml.cell({
+            paragraphs: [xml.paragraph({ content: xml.insertedRun("e") })],
+          }),
+          xml.cell({
+            paragraphs: [xml.paragraph({ content: xml.insertedRun("f") })],
+          }),
         ],
       }),
     ),
   });
   assert.equal(await rejectedStructureProblems(original, saved, original), "");
-  const flattened = await wordPackage({
+  const flattened = await xml.wordPackage({
     body: ["Before", "a", "b", "c", "d", "After"]
-      .map((text) => textParagraph(text))
+      .map((text) => xml.textParagraph(text))
       .join(""),
   });
   assert.match(
