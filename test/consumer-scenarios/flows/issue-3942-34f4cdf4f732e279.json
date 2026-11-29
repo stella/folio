@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "title": "PINNED #3942, fingerprint 34f4cdf4f732e279: two inserted tables keep the deleted divider",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1,
+  "steps": [
+    {
+      "action": "add_comment",
+      "seed": 1876721535
+    },
+    {
+      "action": "core batch",
+      "seed": 1,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [["Term", "Value"]]
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [["Term", "Value"]]
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert of 16483c6e366bf05d"
+}

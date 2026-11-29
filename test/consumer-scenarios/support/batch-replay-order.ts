@@ -11,6 +11,7 @@ import {
   orderAddressingBeforeRemoval,
   orderBatchOperations,
 } from "@stll/docx-core/ops";
+import { getFolioDocumentOperationRemovedBlockIds } from "@stll/folio-core/server";
 
 import type { AppliedOperation, Mode } from "./operations.ts";
 import type { Row } from "./oracle.ts";
@@ -209,9 +210,10 @@ const placement = (
       return [index, 1, Math.max(0, text.indexOf(String(operation["find"])))];
     case "splitBlock":
       return [index, 1, Number(operation["offset"])];
+    case "insertTable":
+      return [insertsBefore(operation) ? index : index + 1, 0, 0];
     case "mergeBlockWithNext":
     case "insertAfterBlock":
-    case "insertTable":
       return [index + 1, 0, 0];
     case "setBlockParagraphProperties":
     case "insertBeforeBlock":
@@ -679,6 +681,102 @@ export const sequentialGroups = ({
           .map(blockIdOf)
       : [],
   );
+  // A paragraph left between two tables loses its words but keeps its mark.
+  // A bordering table placed by the batch has to land before that decision
+  // on replay, including one addressed from the neighboring paragraph.
+  const separators = new Map<string, string[]>();
+  if (mode !== "suggested" && deletionOf.size > 0) {
+    const byGap = new Map<number, AnyOperation[]>();
+    for (const operation of applied) {
+      if (!INSERTIONS.has(operation.type)) continue;
+      const [gap, inside] = place(operation);
+      if (inside !== 0) continue;
+      const at = byGap.get(gap) ?? [];
+      at.push(operation);
+      byGap.set(gap, at);
+    }
+    const deletedTables = new Set<number>();
+    const tableRemovals = applied.filter(
+      ({ type }) => type === "deleteTable" || type === "deleteTableRow",
+    );
+    if (tableRemovals.length > 0) {
+      const originalBlocks = preRows.map(({ id, table }) => ({
+        id,
+        ...(table !== undefined && { table: { ...table, paragraphIndex: 0 } }),
+      }));
+      const removedRowBlocks = new Set<string>();
+      const tablesWithRowRemovals = new Set<number>();
+      for (const operation of tableRemovals) {
+        const blockId = blockIdOf(operation);
+        const table = preRows.find(({ id }) => id === blockId)?.table;
+        if (table === undefined) continue;
+        const outer = table.outerTableIndex ?? table.tableIndex;
+        if (table.tableIndex !== outer) continue;
+        if (operation.type === "deleteTable") {
+          deletedTables.add(outer);
+          continue;
+        }
+        tablesWithRowRemovals.add(outer);
+        const removed = getFolioDocumentOperationRemovedBlockIds(
+          originalBlocks,
+          { id: operation.id, type: "deleteTableRow", blockId },
+        );
+        for (const id of removed) removedRowBlocks.add(id);
+      }
+      // A nested table does not determine whether its enclosing table survives.
+      for (const { id, table } of preRows) {
+        if (table === undefined || removedRowBlocks.has(id)) continue;
+        const outer = table.outerTableIndex ?? table.tableIndex;
+        if (table.tableIndex === outer) tablesWithRowRemovals.delete(outer);
+      }
+      for (const table of tablesWithRowRemovals) deletedTables.add(table);
+    }
+    const standingTable = (row: Row | undefined): boolean => {
+      const table = row?.table;
+      return (
+        table !== undefined &&
+        !deletedTables.has(table.outerTableIndex ?? table.tableIndex)
+      );
+    };
+    const preIds = new Set(preRows.map(({ id }) => id));
+    const liveById = new Map(liveRows.map((row) => [row.id, row] as const));
+    for (const [at, row] of preRows.entries()) {
+      if (row.table !== undefined || !deletionOf.has(row.id)) continue;
+      const left = byGap.get(at)?.at(-1);
+      const right = byGap.get(at + 1)?.at(0);
+      if (
+        mode === "tracked-changes" &&
+        left?.type === "insertTable" &&
+        !insertsBefore(left)
+      ) {
+        const anchor = blockIdOf(left);
+        const live = liveById.get(anchor);
+        // A pending blank before this paragraph can read as the same gap
+        // after acceptance. Its table is placed from that earlier anchor
+        // after the paragraph deletion, so it cannot keep this mark.
+        if (
+          goWhole.has(anchor) ||
+          (!preIds.has(anchor) && live?.text === "" && live.table === undefined)
+        )
+          continue;
+      }
+      if (
+        !(left === undefined
+          ? standingTable(preRows[at - 1])
+          : left.type === "insertTable") ||
+        !(right === undefined
+          ? standingTable(preRows[at + 1])
+          : right.type === "insertTable")
+      )
+        continue;
+      for (const insertion of [left, right]) {
+        if (insertion === undefined) continue;
+        const ids = separators.get(insertion.id) ?? [];
+        ids.push(row.id);
+        separators.set(insertion.id, ids);
+      }
+    }
+  }
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
     addresses: group.flatMap((operation) =>
       operation.type === "deleteBlock" ||
@@ -687,7 +785,7 @@ export const sequentialGroups = ({
       (operation.type === "insertBeforeBlock" &&
         directlyJoinedAway.has(blockIdOf(operation)))
         ? []
-        : [blockIdOf(operation)],
+        : [blockIdOf(operation), ...(separators.get(operation.id) ?? [])],
     ),
     removes: group.flatMap(removedBy),
   }));
