@@ -6069,6 +6069,7 @@ export class CanonicalPublicOperations {
       if (
         landing !== undefined &&
         placesTable(landing) &&
+        placesBlock(operation) &&
         placesTable(operation) &&
         placementSide(operation) === "before" &&
         deletedIds.has(operation.blockId) &&
