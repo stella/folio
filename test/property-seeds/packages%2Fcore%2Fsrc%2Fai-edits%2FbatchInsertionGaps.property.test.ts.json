@@ -17,6 +17,8 @@
     {
       "seed": -1182561213,
       "path": "21:0:9",
+      "digest": "8034c76c",
+      "counterexample": "[{\"paragraphs\":3,\"tableAfter\":undefined,\"setup\":\"trackedJoin\",\"target\":1,\"deletes\":1,\"insertions\":[{\"kind\":\"paragraph\",\"side\":\"after\",\"anchor\":1},{\"kind\":\"table\",\"side\":\"after\",\"anchor\":1}]}]",
       "note": "#3772: a paragraph then a table put after a paragraph the batch deletes, its join into the next pending: the table stays after the paragraph, not after the join.",
       "date": "2026-11-29"
     }
