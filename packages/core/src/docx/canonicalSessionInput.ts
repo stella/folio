@@ -9,6 +9,7 @@ import {
 import {
   documentStories,
   idKey,
+  keepSourceRevisionIds,
   packageParagraphIds,
   paragraphsThroughTextBoxes,
 } from "@stll/docx-core/ops";
@@ -99,6 +100,8 @@ export type CanonicalDocxSource = {
    * across versions of the document.
    */
   mintedParaIds: ReadonlySet<string>;
+  /** IDs of the physical revision records the package holds. */
+  revisionIds: ReadonlySet<number> | undefined;
 };
 
 /**
@@ -115,19 +118,23 @@ const normalizeCanonicalPackage = async (
   const texts = new Map(paragraphs.partTexts);
   const updates = new Map(paragraphs.updates);
   for (const [path, text] of updates) texts.set(path, text);
+  const apply = (rewritten: ReadonlyMap<string, string> | undefined): void => {
+    for (const [path, text] of rewritten ?? []) {
+      texts.set(path, text);
+      updates.set(path, text);
+    }
+  };
   // A signed package keeps its control and revision ids as it holds them.
-  if (!signed)
-    for (const pass of [uniqueControlIdUpdates, uniqueRevisionIdUpdates])
-      for (const [path, text] of pass(texts)?.updates ?? []) {
-        texts.set(path, text);
-        updates.set(path, text);
-      }
+  if (!signed) apply(uniqueControlIdUpdates(texts)?.updates);
+  const revisions = signed ? undefined : uniqueRevisionIdUpdates(texts);
+  apply(revisions?.updates);
   return {
     docx:
       updates.size === 0
         ? new Uint8Array(bytes)
         : await writePackageParts(bytes, updates),
     mintedParaIds: new Set(paragraphs.mintedParaIds),
+    revisionIds: revisions?.ids,
   };
 };
 
@@ -220,6 +227,7 @@ const openCanonical = async (
     {},
     sourceBody,
   );
+  keepSourceRevisionIds(document, prepared.value.revisionIds);
   await keepNormalizedSourceParts({ source: bytes.value, document });
   return Result.ok({ document, mintedParaIds: prepared.value.mintedParaIds });
 };

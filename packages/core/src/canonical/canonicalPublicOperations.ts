@@ -73,6 +73,7 @@ import {
   retainsBoundariesOnTableSideDeletion,
   revisionSpan,
   type RunPropsPatch,
+  sourceRevisionIds,
   SPLIT_HALVES,
   type TableInsertionPoint,
   type TextPosition,
@@ -6029,12 +6030,12 @@ export class CanonicalPublicOperations {
     let nextRevisionId = options.revisionStamp?.idSeed ?? 1;
     let batchLease = session.idLease;
     if (!session.isComposing && options.revisionStamp === undefined) {
-      // Past every revision id the package holds, records the projection
-      // does not show (a table's grid change, say) included.
-      const taken = new Set(
-        leasedIdCensus(readModel(session.document)).revision,
-      );
-      for (const currentStory of documentStories(readModel(session.document))) {
+      // The package's physical wrappers may be distinct ids that the
+      // parser coalesced into one logical change.
+      const document = readModel(session.document);
+      const taken = new Set(leasedIdCensus(document).revision);
+      for (const id of sourceRevisionIds(document) ?? []) taken.add(id);
+      for (const currentStory of documentStories(document)) {
         const currentProjection = session.projectStory(currentStory);
         if (currentProjection.isOk())
           forEachAnnotationIdInDoc(currentProjection.value.doc, (id) =>

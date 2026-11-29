@@ -128,6 +128,8 @@ export type PackageRevisionIdUpdates = {
   /** The rewritten text of each part that repeats an id, by path. */
   updates: Map<string, string>;
   reminted: number;
+  /** Every physical revision id claimed by the package. */
+  ids: ReadonlySet<number>;
 };
 
 /** The story parts of `paths`, the body first, then the rest in a fixed order. */
@@ -191,7 +193,7 @@ export const uniqueRevisionIdUpdates = (
     updates.set(path, patched);
     reminted += remintedInPart;
   }
-  return { updates, reminted };
+  return { updates, reminted, ids: taken };
 };
 
 export type EnsureUniqueRevisionIdsResult = {

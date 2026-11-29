@@ -35,5 +35,15 @@
       "note": "Deleting a paragraph whose only visible text is a nested simple field reports its cached result before and after headless save.",
       "date": "2026-11-28"
     }
+  ],
+  "tracked insertions beside split source revisions keep their ids when saved": [
+    {
+      "seed": 1532291359,
+      "path": "0",
+      "digest": "329565e6",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"paraId\":\"00000002\",\"content\":[{\"type\":\"insertion\",\"info\":{\"id\":1,\"author\":\"A\"},\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"mathEquation\",\"display\":\"inline\",\"ommlXml\":\"<m:oMath/>\"}]}]},{\"type\":\"paragraph\",\"paraId\":\"00000003\",\"content\":[]}]}}},{\"kind\":\"insertBeforeBlock\",\"block\":400348703,\"word\":0,\"text\":\"revised\"},\"tracked-changes\"]",
+      "note": "#3948: tracked insertion beside a coalesced revision spanning a run, an empty hyperlink and math",
+      "date": "2026-11-29"
+    }
   ]
 }
