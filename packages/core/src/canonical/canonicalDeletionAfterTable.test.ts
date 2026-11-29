@@ -302,9 +302,10 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
       const outer = document.package.document.content.find(
         ({ type }) => type === "table",
       );
-      const cell = outer?.rows.at(0)?.cells.at(0);
-      if (inner === undefined || cell === undefined)
+      if (inner?.type !== "table" || outer?.type !== "table")
         throw new Error("The fixture has no tables");
+      const cell = outer.rows.at(0)?.cells.at(0);
+      if (cell === undefined) throw new Error("The fixture has no outer cell");
       cell.content.unshift(inner);
     }
     const reviewer = await open(document);
