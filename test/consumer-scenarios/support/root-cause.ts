@@ -344,7 +344,8 @@ export const stableJson = (value: unknown): string =>
     if (typeof item === "object" && item !== null && !Array.isArray(item)) {
       return Object.fromEntries(
         Object.entries(item as Record<string, unknown>).toSorted(([a], [b]) =>
-          a.localeCompare(b, "en"),
+          // Code-unit order: a locale's collation could differ between machines.
+          a < b ? -1 : Number(a > b),
         ),
       );
     }
