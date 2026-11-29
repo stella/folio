@@ -499,8 +499,10 @@ const FILL_TEMPLATE_TOOL = {
     "(a signature block); the content replaces everything between. Content is `markdown` (headings, " +
     "paragraphs with bold and italic, lists, blockquotes, tables) or `blocks` ({type: heading|paragraph|" +
     "numberedParagraph|quote|bullet|numbered|table, text or runs [{text, bold?, italic?}], level?, style?, " +
-    "rows?}). `styles` maps h1-h6, paragraph, numberedParagraph (ordered items), list (bullets), quote and " +
-    "table to a template style id or {style?, numId?, level?}. `fields` fills {{name}} placeholders and " +
+    "rows?, widths? (relative column widths)}). `styles` maps h1-h6, paragraph, numberedParagraph (ordered " +
+    "items), list (bullets), quote, table and tableText (cell text; default: the table style's alignment, " +
+    "indents and spacing) to a template style id or {style?, numId?, level?}. Tables span the text width, " +
+    "with columns sized to their content or to differing Markdown delimiter dashes. `fields` fills {{name}} placeholders and " +
     "`replaceText` replaces exact text, in the body, headers, footers and notes. Without a destination, " +
     "reports what it would keep, remove and insert.",
   argsSchema: {

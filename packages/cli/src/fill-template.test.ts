@@ -23,6 +23,7 @@ import {
   packageTexts,
 } from "./__tests__/package-fixtures";
 import { runFolioCli } from "./cli";
+import { tableColumnWidths } from "./fill-template";
 import { runPackageRewrite } from "./package-rewrite";
 
 setDefaultTimeout(DISK_SYNC_TEST_TIMEOUT_MS);
@@ -255,6 +256,202 @@ describe("fill_template", () => {
       markdown: "x",
     });
     expect(outcome.isErr() && outcome.error.code).toBe("invalid_input");
+  });
+});
+
+/** A wide register: short label columns beside long prose columns. */
+const WIDE_TABLE = [
+  "## Register",
+  "",
+  "Body text before the table.",
+  "",
+  "| No | Date | Ref | Party | Description | Status | Amount | Notes | Code | Page | Type | Comment |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| 1 | 2024 | A-1 | Seller | The seller delivers the goods to the buyer's warehouse within thirty days of the order and bears the risk until delivery | Open | 100 | Payment falls due within fourteen days after the invoice reaches the buyer | X1 | 3 | Sale | The parties may extend the period by written agreement before it lapses |",
+  "| 2 | 2025 | B-2 | Buyer | The buyer inspects the goods on arrival and reports any defect in writing without undue delay | Closed | 250 | Defects found later are reported within the warranty period stated in the annex | Y2 | 7 | Lease | No further claims arise once the final instalment has been paid in full |",
+].join("\n");
+
+const tableXml = (document: string): string =>
+  /<w:tbl>.*<\/w:tbl>/su.exec(document)?.[0] ?? "";
+
+const gridWidths = (table: string): number[] =>
+  [...table.matchAll(/<w:gridCol w:w="(\d+)"\/>/gu)].map((match) =>
+    Number(match[1]),
+  );
+
+const LAYOUT_TEMPLATE = (pageSize: string): PackageFixture => ({
+  ...TEMPLATE,
+  sectPr:
+    `<w:sectPr>${pageSize}<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" ` +
+    `w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`,
+  styles:
+    (TEMPLATE.styles ?? "") +
+    paragraphStyle(
+      "BodyIndented",
+      '<w:pPr><w:ind w:left="1134"/><w:jc w:val="both"/></w:pPr>',
+    ) +
+    paragraphStyle("TableText") +
+    '<w:style w:type="table" w:styleId="Centred"><w:name w:val="Centred"/>' +
+    '<w:pPr><w:spacing w:after="0"/><w:jc w:val="center"/></w:pPr></w:style>',
+});
+
+const fillLayout = async (
+  template: PackageFixture,
+  args: Record<string, unknown>,
+): Promise<string> => {
+  const outcome = (
+    await runPackageRewrite("fillTemplate", await buildPackage(template), args)
+  ).unwrap();
+  const bytes = await outcome.bytes();
+  if (bytes === null) throw new Error("expected a document");
+  return (await packageTexts(bytes)).get("word/document.xml") ?? "";
+};
+
+describe("fill_template tables", () => {
+  test.each([
+    ["portrait", '<w:pgSz w:w="11906" w:h="16838"/>', 9026, false],
+    [
+      "landscape",
+      '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>',
+      13_958,
+      true,
+    ],
+  ] as const)(
+    "a %s table spans the text width with columns sized to their content",
+    async (_, pageSize, textWidth, wordsFit) => {
+      const document = await fillLayout(LAYOUT_TEMPLATE(pageSize), {
+        markdown: WIDE_TABLE,
+        styles: { ...STYLES, paragraph: "BodyIndented" },
+        keepFrom: "Signed:",
+      });
+      const table = tableXml(document);
+      expect(table).toContain('<w:tblW w:w="5000" w:type="pct"/>');
+      const widths = gridWidths(table);
+      expect(widths).toHaveLength(12);
+      expect(widths.reduce((sum, width) => sum + width, 0)).toBe(textWidth);
+      const [no, date, , , description, status, , notes, , , , comment] =
+        widths;
+      if (wordsFit) {
+        // Each label column fits its longest word; prose columns take the rest.
+        expect(no).toBeGreaterThanOrEqual(2 * 110 + 216);
+        expect(status).toBeGreaterThanOrEqual(6 * 110 + 216);
+        for (const prose of [description, notes, comment])
+          expect(prose).toBeGreaterThan(2 * (date ?? 0));
+      } else {
+        // Too many words for the page: every column gives up the same share.
+        expect(no).toBeLessThan(date ?? 0);
+        for (const prose of [description, notes, comment])
+          expect(prose).toBeGreaterThan(date ?? 0);
+      }
+      // Every cell states its column's width.
+      const cellWidths = [
+        ...table.matchAll(/<w:tcW w:w="(\d+)" w:type="dxa"\/>/gu),
+      ].map((match) => Number(match[1]));
+      expect(cellWidths).toEqual([...widths, ...widths, ...widths]);
+      // Cell text is left aligned without the body indent; body text keeps its style.
+      expect(table).not.toContain("BodyIndented");
+      expect(table.match(/<w:p[ >]/gu)).toHaveLength(36);
+      expect(
+        table.match(
+          /<w:pPr><w:ind w:left="0" w:right="0" w:firstLine="0"\/><w:jc w:val="left"\/><\/w:pPr>/gu,
+        ),
+      ).toHaveLength(36);
+      expect(document).toMatch(
+        /<w:pStyle w:val="BodyIndented"\/><\/w:pPr><w:r><w:t xml:space="preserve">Body text before/u,
+      );
+    },
+  );
+
+  test("delimiter dashes that differ give relative column widths", async () => {
+    const document = await fillLayout(
+      LAYOUT_TEMPLATE('<w:pgSz w:w="11906" w:h="16838"/>'),
+      {
+        markdown: [
+          "## Terms",
+          "",
+          "```",
+          "| not | a | table |",
+          "|-|--------|-|",
+          "```",
+          "",
+          "| Term | Meaning | Note |",
+          "|---|------------|---|",
+          "| A | B | C |",
+        ].join("\n"),
+        styles: STYLES,
+        keepFrom: "Signed:",
+      },
+    );
+    const [term, meaning, note] = gridWidths(tableXml(document));
+    expect((meaning ?? 0) / (term ?? 1)).toBeCloseTo(4, 1);
+    expect(note).toBe(term);
+  });
+
+  test("cell text takes the table text style, or else the table style's own look", async () => {
+    const template = LAYOUT_TEMPLATE('<w:pgSz w:w="11906" w:h="16838"/>');
+    const markdown = "## Terms\n\n| A | B |\n| --- | --- |\n| 1 | 2 |";
+    const mapped = tableXml(
+      await fillLayout(template, {
+        markdown,
+        styles: {
+          ...STYLES,
+          paragraph: "BodyIndented",
+          tableText: "TableText",
+        },
+        keepFrom: "Signed:",
+      }),
+    );
+    expect(
+      mapped.match(/<w:pPr><w:pStyle w:val="TableText"\/><\/w:pPr>/gu),
+    ).toHaveLength(4);
+    const own = tableXml(
+      await fillLayout(template, {
+        markdown,
+        styles: { ...STYLES, table: "Centred" },
+        keepFrom: "Signed:",
+      }),
+    );
+    expect(
+      own.match(
+        /<w:pPr><w:spacing w:after="0"\/><w:ind w:left="0" w:right="0" w:firstLine="0"\/><w:jc w:val="center"\/><\/w:pPr>/gu,
+      ),
+    ).toHaveLength(4);
+    const refused = await runPackageRewrite(
+      "fillTemplate",
+      await buildPackage(template),
+      { markdown, styles: { tableText: "Missing" } },
+    );
+    expect(refused.isErr() && refused.error.code).toBe("invalid_input");
+  });
+
+  test("a block list table takes stated relative widths", async () => {
+    const document = await fillLayout(
+      LAYOUT_TEMPLATE('<w:pgSz w:w="11906" w:h="16838"/>'),
+      {
+        blocks: [
+          { type: "heading", level: 2, text: "Terms" },
+          { type: "table", rows: [["a", "b"]], widths: [1, 3] },
+        ],
+        styles: STYLES,
+        keepFrom: "Signed:",
+      },
+    );
+    expect(gridWidths(tableXml(document))).toEqual([2256, 6770]);
+  });
+});
+
+describe("tableColumnWidths", () => {
+  test("columns too many for their words still sum to the width", () => {
+    const words = Array.from({ length: 20 }, () => "Unbreakable");
+    const widths = tableColumnWidths([words], 20, 9026, 110);
+    expect(widths.reduce((sum, width) => sum + width, 0)).toBe(9026);
+    expect(new Set(widths).size).toBeLessThanOrEqual(2);
+  });
+
+  test("a narrow table grows its columns in proportion", () => {
+    expect(tableColumnWidths([["ab", "abcd"]], 2, 1000, 10)).toEqual([
+      479, 521,
+    ]);
   });
 });
 
