@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import {
   DOCX_CONFORMANCE_CLASSES,
   headingOutlineLevel,
+  paragraphSpacingExplicit,
 } from "@stll/docx-core/model";
 
 import {
@@ -332,13 +333,15 @@ export const defaultHeadingStyle = (styleId: string): Style | undefined => {
   const outline = headingOutlineLevel(outlineLevel);
   if (template === undefined || outline === undefined)
     return panic("The default heading template is missing.");
+  const pPr = { ...template.pPr, outlineLevel: outline };
+  const spacingExplicit = paragraphSpacingExplicit(pPr);
   return {
     ...template,
     styleId,
     name: builtInHeadingStyleName(outlineLevel),
     pPr: {
-      ...template.pPr,
-      outlineLevel: outline,
+      ...pPr,
+      ...(spacingExplicit === undefined ? {} : { spacingExplicit }),
     },
   };
 };

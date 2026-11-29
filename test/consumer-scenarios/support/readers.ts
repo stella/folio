@@ -154,6 +154,15 @@ const inlineTokens = (token: Token) => {
   return token.tokens;
 };
 
+const hasInlineImage = (tokens: readonly Token[]): boolean =>
+  tokens.some(
+    (token) =>
+      token.type === "image" ||
+      ("tokens" in token &&
+        token.tokens !== undefined &&
+        hasInlineImage(token.tokens)),
+  );
+
 const inlineText = (tokens: readonly Token[]): string =>
   tokens
     .map((token) => {
@@ -444,10 +453,15 @@ export const markdownViews = (
       case "def":
         return;
       case "heading": {
+        const rendered = tokenText(token);
+        // An image has no block text, even when the heading preserves it.
+        if (
+          !isFolioAIContentBlock({ text: rendered }) &&
+          hasInlineImage(inlineTokens(token))
+        )
+          return;
         const expected = nextExpected();
-        views.push(
-          suffixView(tokenText(token), expected, "heading", token.depth),
-        );
+        views.push(suffixView(rendered, expected, "heading", token.depth));
         return;
       }
       case "paragraph": {
