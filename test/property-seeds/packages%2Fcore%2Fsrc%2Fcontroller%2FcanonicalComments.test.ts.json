@@ -3,6 +3,7 @@
     {
       "seed": 20261005,
       "path": "0:0:0:0:0",
+      "digest": "fb8635c7",
       "note": "Generated anchors must derive the canonical paragraph identity after package id normalization, rather than naming the pre-save fixture id. Canonical save integration also reproduced this seed: selective save must materialize the owned empty comments part after deleting the generated thread; model-only writer coverage missed baseline repack.",
       "date": "2026-10-05"
     }

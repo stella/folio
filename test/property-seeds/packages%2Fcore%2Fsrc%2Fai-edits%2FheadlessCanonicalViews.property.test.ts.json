@@ -3,150 +3,175 @@
     {
       "seed": -671094358,
       "path": "4:1:1:1:1:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
+      "digest": "3428d459",
       "note": "A footnote whose only reference is an inserted one inside a hyperlink: the original view no longer holds the note, which the legacy reviewer still reads.",
       "date": "2026-11-14"
     },
     {
       "seed": 1967522861,
       "path": "9:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "52b702c1",
       "note": "A footnote no reference reaches: both views keep it, as resolving the document does.",
       "date": "2026-11-14"
     },
     {
       "seed": -258767538,
       "path": "5:0:0:0:0:0:1:0:0:0:0:4:5:3:3:4:4:4:4:4:4:4:4:4:5:4:4:4:4:5:6:5:5:7:7:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6",
+      "digest": "ec33f5d4",
       "note": "Text a rejected inserted mark joins into a heading whose mark carries run properties keeps its own run formatting.",
       "date": "2026-11-15"
     },
     {
       "seed": -2119579498,
       "path": "12:0:0:0:0:0:0:0:0:0:4:2:3:3:3:3:3:3:4:4:4:4:4:4:5:4:4:4:6:6:6:6:6:6:6:6:6:6:6:4:6:4:4:4:9:6:13:6:6:6:6:6:6:6:6",
+      "digest": "dcda72a8",
       "note": "Rejecting the added mark of a paragraph before a content control, left holding only a bookmark, removes it and hands the bookmark on; the legacy reviewer keeps the paragraph.",
       "date": "2026-11-19"
     },
     {
       "seed": 627797610,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:2:1:1:1:1:3:2:2:2:2:2:2:2:2",
+      "digest": "411acb78",
       "note": "An inserted empty paragraph after a section break and before preserved altChunk keeps the kernel opaque-follower paragraph-mark outcome in both readers",
       "date": "2026-11-17"
     },
     {
       "seed": -223542520,
       "path": "15:0:0:1:0:0:0:1:0:1:0:0:0:0:0:0:0:0:0:0:3:3:3:4:3:3:3:3:3:9:7:7:8:7:7:7:7:7:7",
+      "digest": "7add575e",
       "note": "Accepting a moved paragraph containing a complex field refreshes the empty survivor body defaults without borrowing its mark-only font size",
       "date": "2026-11-17"
     },
     {
       "seed": -220431785,
       "path": "6:0:0:0:0:0:0:0:0:4:3:3:3:3:4:3:3:3:3:3:3:3:3:4:3:3:3:3:3:3:6:6:6:6:6:6:6:6",
+      "digest": "1e96a7ae",
       "note": "Rejecting empty added paragraphs inside an interior content control retains the logical-container paragraph owner",
       "date": "2026-11-17"
     },
     {
       "seed": 1002471682,
       "path": "69:0:0:0:0:1:0:0:0:0:0:0:4:3:3:3:3:3:3:3:3:3:3:3:2:8:2:11:2:2:4:4:4:4:4:4:4:4:4:4",
+      "digest": "f5c2931d",
       "note": "Rejecting the added mark of the only paragraph of its list, before that list's final table, is refused: no paragraph would remain to anchor the list.",
       "date": "2026-11-19"
     },
     {
       "seed": -1230500802,
       "path": "2:0:0:0:0:0:1:0:0:0:0:0:0:2:1:1:1:1:1:1:2:2:2:2:2:2:2:2:2:2:7:28:28:28:28:28:28:28:28:28",
+      "digest": "72b357e7",
       "note": "The same refusal where the only paragraph of the list follows a content control.",
       "date": "2026-11-19"
     },
     {
       "seed": 289121159,
       "path": "5:0:0:0:0:0:0:0:0:1:0:3:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
+      "digest": "5b0cefb9",
       "note": "Reviewer construction assigns distinct comment bindings to independently drawn point references. The original duplicate-reference source remains a separate native activation refusal regression.",
       "date": "2026-11-17"
     },
     {
       "seed": 1324516072,
       "path": "5:4:2:3:2:2:3:3:3:3:3:3:3:3:3:3:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
+      "digest": "3a060edc",
       "note": "Untracked zero-display opaque XML remains source content when a paragraph mark resolves before a content control; logical width zero does not permit dropping its payload.",
       "date": "2026-11-17"
     },
     {
       "seed": -71922170,
       "path": "17:0:0:0:0:0:1:0:0:0:0:4:2:2:4:5:4:5:5:5:5:5:5:5:6:5:5:5:5:8:7:7:7:7:7:7:11:9:7:7:15:7:7:7:7:7:7:7:7:7:10:10:10:10:10:10:10:10",
+      "digest": "550b48ff",
       "note": "Rejecting an added mark joins its words into the next added-mark paragraph, which keeps its identity before preserved altChunk.",
       "date": "2026-11-18"
     },
     {
       "seed": -1381006377,
       "path": "13:0:0:0:0:0:0:4:3:3:3:4:3:3:3:3:3:4:4:4:4:5:4:4:4:4:4:4:6:4:6:3:3:4:4:3:3:3:4:3:5:4:6:6:6:6:6:6:6:6:6",
+      "digest": "23410bda",
       "note": "Rejecting two added marks in a content control keeps the later paragraph with its own heading style; the legacy reviewer keeps the earlier one's properties.",
       "date": "2026-11-19"
     },
     {
       "seed": -969066507,
       "path": "14:0:0:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:2:4:4:4:4:4:5:4:4:4:4:7:7:7:8:7:7:7:7:7:7:7:7:8:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8",
+      "digest": "fca200d2",
       "note": "Rejecting two bare added marks in a group content control keeps the later paragraph, whose mark ends the control.",
       "date": "2026-11-18"
     },
     {
       "seed": 1229269063,
       "path": "2:0:0:0:0:0:0:0:3:2:2:2:3:2:2:2:3:4:4:4:4:4:5:4:4:4:4:4:4:4:4:4:5:4:4:4:4:4:4:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
+      "digest": "2c39074c",
       "note": "Rejecting two bare added marks in a group content control keeps the later paragraph, whose mark ends the control.",
       "date": "2026-11-18"
     },
     {
       "seed": 837699992,
       "path": "1:0:0:0:0:1:0:0:0:0:3:2:2:3:2:2:2:2:2:4:4:4:4:5:4:4:4:4:7:7:7:8:7:7:7:7:7:7:7:8:7:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:0:3:3:3:3:3",
+      "digest": "2a7649ba",
       "note": "Rejecting two bare added marks in a group content control keeps the later paragraph, whose mark ends the control.",
       "date": "2026-11-18"
     },
     {
       "seed": 419345023,
       "path": "22:0:0:0:0:0:3:2:2:2:2:2:2:6:5:6:7:8:7:8:8:8:8:8:8:8:9:8:8:8:8:8:10:10:10:11",
+      "digest": "8cb1e0b9",
       "note": "Accepting runs a moved-from paragraph through an empty moved-from one into the table after them, as when it stands right before the table; the legacy reviewer keeps it before the table.",
       "date": "2026-11-19"
     },
     {
       "seed": 419345023,
       "path": "22:0:0:0:0:0:3:2:2:2:2:2:2:6:5:6:7:8:7:8:8:8:8:8:8:8:9:8:8:8:8:8:10:10:10:23:11:10:10:10:13:14:13:13:14:13:14:13:13:13:13:13:9:10:10:10:9:10:9:9:9:12:11:11:11:11:11:11:11:11:11:11:11:11:9:0:7:7:7:7:7:7:7:7",
+      "digest": "ee97f1b5",
       "note": "Words a rejected added mark runs into a table cell keep their own formatting, not the receiving mark's run properties, which the legacy reviewer gives them.",
       "date": "2026-11-19"
     },
     {
       "seed": 1774066099,
       "path": "30:0:0:0:0:0:1:0:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:2:2:2:2:3:2:2:3:3:3:3:3:3:3:3:3:7:5:4:3:5:5:5:3:3:3:3:5:5:3:3:3:3:3",
+      "digest": "4138a5df",
       "note": "An empty paragraph whose rejected added mark ends a content control stays its last paragraph; the block before it keeps its place.",
       "date": "2026-11-19"
     },
     {
       "seed": 1642011166,
       "path": "23:2:1:1:1:2:2:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3",
+      "digest": "036e69ff",
       "note": "An equation in a bidirectional wrapper under an inserted link, before an unpaired bookmark end, stays in the editor: the wrapper owns the link pieces.",
       "date": "2026-11-19"
     },
     {
       "seed": 573832316,
       "path": "54:0:0:0:0:0:0:0:0:0:0:1:0:4:3:3:5:5:5:5:5:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
+      "digest": "68b6387a",
       "note": "An equation in a bidirectional wrapper under an inserted link in a group content control stays in the editor: the wrapper owns the link pieces.",
       "date": "2026-11-19"
     },
     {
       "seed": 285993257,
       "path": "11:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:2:4:4:4:4:4:4:4:4:4:4:2:4:2:2:3:2:2:3:5:2:5:3:2:2:4:2:3:3:2:2:2:2:2:2",
+      "digest": "fb9ffdd0",
       "note": "Accepting the deleted mark of a content control's last paragraph takes the empty paragraph after the control, which the legacy reviewer keeps.",
       "date": "2026-11-19"
     },
     {
       "seed": 1495513040,
       "path": "17:0:0:0:0:0:3:2:2:3:2:2:2:2:5:5:5:5:5:5:5:2:2:4:3:2:3:3:4:2:2:2:2:4:3:4:3:2:4:2:2:2:2:2:2",
+      "digest": "fb9ffdd0",
       "note": "Accepting the deleted mark of a content control's last paragraph takes the empty paragraph after the control, which the legacy reviewer keeps.",
       "date": "2026-11-19"
     },
     {
       "seed": 1918280224,
       "path": "20:0:0:0:0:0:0:1:1:1:1:1:2:1:1:1:5:4:4:5:5:5:5:5:5:5:5:6:5:5:5:5:5:6:5:6:7:7:7:7:7:7:7:7:7:7:8:7:7:7:7:7",
+      "digest": "1bef9949",
       "note": "Accepting the deleted mark of a content control's last paragraph takes the empty paragraph after the control, which the legacy reviewer keeps.",
       "date": "2026-11-19"
     },
     {
       "seed": 1918280224,
       "path": "20:0:0:0:0:0:0:1:1:1:1:1:2:1:1:1:5:4:4:5:5:5:5:5:5:5:5:6:5:5:5:5:5:6:5:6:7:7:7:7:7:7:7:7:7:7:8:7:7:7:7:7:7:7:9:13:6:9:6:6:6:13:6:8:8:8:9:8:8:10:10:8:9:8:10:10:8:9:12:9:9:8:8:8:8",
+      "digest": "ea863136",
       "note": "A content control's last paragraph holding only added content, whose rejected added mark it keeps, stays emptied as its last; the legacy reviewer drops it.",
       "date": "2026-11-19"
     }

@@ -3,26 +3,30 @@
     {
       "seed": 221877490,
       "path": "0:0:0:0:0:0:0",
+      "digest": "359045d5",
       "note": "Review fixtures must serialize their own section model rather than repack an unrelated source buffer",
       "date": "2026-09-30"
     },
     {
       "seed": 2035322458,
+      "path": "0:0:0:0:0",
+      "digest": "74a2a216",
       "note": "Retain recognized paragraph capture identity through generated operations, editor save and reopen.",
-      "date": "2026-10-03",
-      "path": "0:0:0:0:0"
+      "date": "2026-10-03"
     },
     {
       "seed": 783668033,
+      "path": "1:0:0:0:0:1",
+      "digest": "74a2a216",
       "note": "Retain recognized paragraph capture identity through generated operations, editor save and reopen.",
-      "date": "2026-10-03",
-      "path": "1:0:0:0:0:1"
+      "date": "2026-10-03"
     }
   ],
   "L8: deletion inside another insertion keeps both wrapper ids": [
     {
       "seed": -1245202278,
       "path": "0:0:0:0:0:0:0:0:0:0",
+      "digest": "359045d5",
       "note": "Review fixtures must serialize their own section model rather than repack an unrelated source buffer",
       "date": "2026-09-30"
     }
@@ -31,6 +35,7 @@
     {
       "seed": 998410889,
       "path": "0:0:0:0:0:0:0:0",
+      "digest": "359045d5",
       "note": "Review fixtures must serialize their own section model rather than repack an unrelated source buffer",
       "date": "2026-09-30"
     }

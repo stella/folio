@@ -2,6 +2,7 @@
   "generated table rows and following paragraphs preserve resolution laws": [
     {
       "seed": 1595037221,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "An inserted table before final added paragraphs must not discard their break revisions.",
       "date": "2026-09-30"
     }

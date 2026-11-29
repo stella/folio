@@ -46,6 +46,7 @@ import fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
+import { namedProperty } from "../../../../../test/property-symptoms";
 import {
   assertPinnedProperty,
   assertProperty,
@@ -2121,10 +2122,17 @@ describe("tracked operations and their resolution", () => {
           }
         },
       );
-    assertProperty(law(new Map()), {
-      numRuns: NUM_RUNS,
-      id: "L1: accepting a tracked operation's revisions gives the direct operation's result",
-    });
+    assertProperty(
+      namedProperty(
+        "review.accept-equals-direct",
+        "Accepting a tracked operation's revisions gives the direct result",
+        law(new Map()),
+      ),
+      {
+        numRuns: NUM_RUNS,
+        id: "L1: accepting a tracked operation's revisions gives the direct operation's result",
+      },
+    );
     const tally: Tally = new Map();
     checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
@@ -2163,10 +2171,17 @@ describe("tracked operations and their resolution", () => {
           });
         },
       );
-    assertProperty(law(new Map()), {
-      numRuns: NUM_RUNS,
-      id: "L2: rejecting a tracked operation's revisions gives the document back",
-    });
+    assertProperty(
+      namedProperty(
+        "review.reject-restores",
+        "Rejecting a tracked operation's revisions gives the document back",
+        law(new Map()),
+      ),
+      {
+        numRuns: NUM_RUNS,
+        id: "L2: rejecting a tracked operation's revisions gives the document back",
+      },
+    );
     const tally: Tally = new Map();
     checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
@@ -2175,10 +2190,17 @@ describe("tracked operations and their resolution", () => {
   });
 
   test("L3: resolving a run's revisions at once equals resolving each operation's in turn", () => {
-    assertProperty(atOnceLaw(new Map()), {
-      numRuns: NUM_RUNS / 5,
-      id: "L3: resolving a run's revisions at once equals resolving each operation's in turn",
-    });
+    assertProperty(
+      namedProperty(
+        "review.at-once-equals-in-turn",
+        "Resolving a run's revisions at once equals resolving each operation's in turn",
+        atOnceLaw(new Map()),
+      ),
+      {
+        numRuns: NUM_RUNS / 5,
+        id: "L3: resolving a run's revisions at once equals resolving each operation's in turn",
+      },
+    );
     const tally: Tally = new Map();
     checkCoverageSample(atOnceLaw(tally), RUN_COVERAGE_RUNS, {
       map: ([document, seeds], index) => [document, runInTurn(seeds, index)],
@@ -2187,10 +2209,17 @@ describe("tracked operations and their resolution", () => {
   });
 
   test("L3: rejecting a run's revisions at once equals rejecting each operation's in any order", () => {
-    assertProperty(rejectedInAnyOrderLaw(new Map()), {
-      numRuns: NUM_RUNS / 5,
-      id: "L3: rejecting a run's revisions at once equals rejecting each operation's in any order",
-    });
+    assertProperty(
+      namedProperty(
+        "review.reject-any-order",
+        "Rejecting a run's revisions at once equals rejecting each operation's in any order",
+        rejectedInAnyOrderLaw(new Map()),
+      ),
+      {
+        numRuns: NUM_RUNS / 5,
+        id: "L3: rejecting a run's revisions at once equals rejecting each operation's in any order",
+      },
+    );
     const tally: Tally = new Map();
     checkCoverageSample(rejectedInAnyOrderLaw(tally), RUN_COVERAGE_RUNS, {
       map: ([document, seeds, keys], index) => [
@@ -2519,10 +2548,17 @@ describe("tracked operations and their resolution", () => {
     // every rejected one's, or the other way round. Both give, under π′,
     // what resolving one operation's revisions at a time does, in an order
     // the keys draw, each with its own decision.
-    assertProperty(twoBatchesLaw(new Map()), {
-      numRuns: NUM_RUNS / 5,
-      id: "L3: a run's accepted and rejected revisions resolved as two batches, in either order, equal resolving each operation's in any order",
-    });
+    assertProperty(
+      namedProperty(
+        "review.two-batches",
+        "Accepted and rejected revisions resolved as two batches equal resolving each operation's",
+        twoBatchesLaw(new Map()),
+      ),
+      {
+        numRuns: NUM_RUNS / 5,
+        id: "L3: a run's accepted and rejected revisions resolved as two batches, in either order, equal resolving each operation's in any order",
+      },
+    );
     const tally: Tally = new Map();
     checkCoverageSample(twoBatchesLaw(tally), RUN_COVERAGE_RUNS, {
       // Decisions alternate, so every sampled run of two or more mixes them.

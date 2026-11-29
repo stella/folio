@@ -3,6 +3,7 @@
     {
       "seed": 381901026,
       "path": "0:1:1:1:1:1",
+      "digest": "c6950eda",
       "note": "Collapsed continuation chains transported shared revision metadata as an aliased hidden graph",
       "date": "2026-09-30"
     }

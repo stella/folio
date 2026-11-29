@@ -3,48 +3,55 @@
     {
       "seed": 403890120,
       "path": "0:0:0:0:0",
-      "date": "2026-10-03",
-      "note": "Table compiler identities and restoration agree with merged operation contracts."
+      "digest": "10b3944f",
+      "note": "Table compiler identities and restoration agree with merged operation contracts.",
+      "date": "2026-10-03"
     }
   ],
   "empty vertical merge tracking keeps cell identities and compiles in both modes": [
     {
       "seed": 1765147404,
       "path": "0:0:0:0:0:0",
-      "date": "2026-10-03",
-      "note": "Table compiler identities and restoration agree with merged operation contracts."
+      "digest": "10b3944f",
+      "note": "Table compiler identities and restoration agree with merged operation contracts.",
+      "date": "2026-10-03"
     }
   ],
   "generated tracked compiler sequences accept to direct edits and reject to the exact baseline": [
     {
       "seed": 1717926680,
       "path": "0:0:0:0:0:0:0:0",
-      "date": "2026-10-03",
-      "note": "Table compiler identities and restoration agree with merged operation contracts."
+      "digest": "13bfeb31",
+      "note": "Table compiler identities and restoration agree with merged operation contracts.",
+      "date": "2026-10-03"
     },
     {
       "seed": 1717926680,
       "path": "0:0:0:0:0:0:0:2",
-      "date": "2026-10-03",
-      "note": "Revision pool order is retained while receipt membership includes table-level records."
+      "digest": "66464831",
+      "note": "Revision pool order is retained while receipt membership includes table-level records.",
+      "date": "2026-10-03"
     },
     {
       "seed": 624074856,
       "path": "1:0:14:10:10",
-      "date": "2026-11-27",
-      "note": "Accepting a complete column deletion closes continuation-only rows as the direct edit does."
+      "digest": "7341ade6",
+      "note": "Accepting a complete column deletion closes continuation-only rows as the direct edit does.",
+      "date": "2026-11-27"
     }
   ],
   "merge and split have independent rectangle, content and topology effects": [
     {
       "seed": -95700572,
       "path": "0:0:0:0:0",
+      "digest": "10b3944f",
       "note": "Merge/split generator must distinguish refused vertical-group targets from successful horizontal owner splits",
       "date": "2026-10-02"
     },
     {
       "seed": 290360961,
       "path": "0:0:0:0:0:1",
+      "digest": "d6c9fef5",
       "note": "Merging cells that each hold one empty paragraph keeps the first cell's paragraph alone.",
       "date": "2026-11-14"
     }
@@ -53,6 +60,7 @@
     {
       "seed": 623598809,
       "path": "0:0:0",
+      "digest": "d8e53c58",
       "note": "Extend semantic allocation with lifetime reservations; the initial insert-column fixture omitted required width, then the reservation oracle exposed package-only allocation.",
       "date": "2026-10-04"
     }

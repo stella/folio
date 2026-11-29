@@ -3,6 +3,7 @@
     {
       "seed": 197,
       "path": "0:0:0:0:0:0:0:0:0",
+      "digest": "60925448",
       "note": "Independent editing and suggesting documents allocate numbering deterministically from their own reserved IDs",
       "date": "2026-10-01"
     }

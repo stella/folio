@@ -30,6 +30,7 @@ export const EXTENDED_CORPUS_INVARIANTS = {
   schemaValidity: "schema-validity",
   pipelineTotality: "pipeline-totality",
   kernelDifferential: "kernel-differential",
+  trackedStructure: "tracked-structure",
   performance: "performance",
 } as const;
 
@@ -56,6 +57,7 @@ export const CORPUS_INVARIANT_FAMILIES = {
   schemaValidity: "schema-validity",
   pipelineTotality: "pipeline-totality",
   kernelDifferential: "kernel-differential",
+  trackedStructure: "tracked-structure",
   performance: "performance",
 } as const;
 
@@ -100,6 +102,8 @@ export const CORPUS_FAMILY_GATING = {
   [CORPUS_INVARIANT_FAMILIES.schemaValidity]: "gating",
   [CORPUS_INVARIANT_FAMILIES.pipelineTotality]: "gating",
   [CORPUS_INVARIANT_FAMILIES.kernelDifferential]: "gating",
+  // Report-only until its first nightly-measured baseline, as editor-projection.
+  [CORPUS_INVARIANT_FAMILIES.trackedStructure]: "report-only",
   [CORPUS_INVARIANT_FAMILIES.performance]: "report-only",
 } as const satisfies Record<
   CorpusInvariantFamily,
@@ -135,6 +139,8 @@ export const EXTENDED_INVARIANT_FAMILY = {
     CORPUS_INVARIANT_FAMILIES.pipelineTotality,
   [EXTENDED_CORPUS_INVARIANTS.kernelDifferential]:
     CORPUS_INVARIANT_FAMILIES.kernelDifferential,
+  [EXTENDED_CORPUS_INVARIANTS.trackedStructure]:
+    CORPUS_INVARIANT_FAMILIES.trackedStructure,
   [EXTENDED_CORPUS_INVARIANTS.performance]:
     CORPUS_INVARIANT_FAMILIES.performance,
 } as const satisfies Record<ExtendedCorpusInvariant, CorpusInvariantFamily>;

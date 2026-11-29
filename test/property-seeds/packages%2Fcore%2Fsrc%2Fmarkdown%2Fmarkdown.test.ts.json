@@ -3,6 +3,7 @@
     {
       "seed": 717860451,
       "path": "0:0:0:0:0",
+      "digest": "c03954a7",
       "note": "Consumer flow #1520 leaves a whitespace-only heading after tracked merge resolution; heading fixtures previously covered only nonempty text.",
       "date": "2026-10-05"
     }

@@ -3,6 +3,7 @@
     {
       "seed": -220337333,
       "path": "0:0:0",
+      "digest": "c3a38231",
       "note": "Clipboard round trips must exercise the element reader with a complete DOM fixture and no plain-text fallback.",
       "date": "2026-10-14"
     }

@@ -3,32 +3,37 @@
     {
       "seed": -612255769,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI."
+      "digest": "23c625b0",
+      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": -967150161,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:1:1:0:0:0:0:0:0:0",
+      "digest": "205bac24",
       "note": "Empty modeled link targets must resolve from the foreign relationship, never the destination.",
       "date": "2026-10-03"
     },
     {
       "seed": -1153678734,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:0:0",
+      "digest": "7b541d25",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": -614412611,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:2:2:0:0",
-      "date": "2026-10-03",
-      "note": "Foreign hyperlink fixtures provide resolved source defaults and preserve spacing provenance."
+      "digest": "af6dc525",
+      "note": "Foreign hyperlink fixtures provide resolved source defaults and preserve spacing provenance.",
+      "date": "2026-10-03"
     }
   ],
   "generated Strict and Transitional image link caches rebind ids while preserving authored metadata": [
     {
       "seed": 1115663567,
       "path": "0:0",
+      "digest": "0fedb005",
       "note": "Retain clipboard projection and exact history coverage during story integration.",
       "date": "2026-10-03"
     }
@@ -37,24 +42,28 @@
     {
       "seed": 459031823,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:1:0:0:0:0:0:0:0:0:0:2:2:2:2:3:0:3:0:0:1:3:0:6:0:2:0:0:0:6:0:3:0:1:2:0:1:1:3:0:1:0:0:0:3:3:2:4:1:0:1:0:1:4:0:1:1:1:1:1:1:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard selection, source-story ownership and resource/review journal semantics observed in child CI."
+      "digest": "6da47f7c",
+      "note": "Retain exact clipboard selection, source-story ownership and resource/review journal semantics observed in child CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": 1577942130,
       "path": "0:0:0:0:0:0:0:1:1:1:1:1:0:0:0:0:2:3:1:0:0:0:0:0:0:0:1:2:1:3:0:3:3:3:3:3:5:5:5:5:5:2:1:1:0:0:2:1:0:2:2:0:0:0:1:3:1:1:2:0:2:0:0:1:4:0:0:0:4:1:1:1:1:0:1:1:3:3:3:0:0:0:0:1:1:3:2:2:2:2:14:4:3:5:1:4:1:24:8:3:3:3:3:3:3:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI."
+      "digest": "81234a8a",
+      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": 1837985119,
       "path": "1:14:27:27:27:27:27:27:27:27:28:28:28:28:28:28:28:28:28:28:29:29:29:29:29:28:32:33:36:36:36:36:68:71:70:70:106:55:82:40:51:46:47:46:47:46:47:46:47:46:47:46:47:46:47:46:47:46:46:61:47:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84:84",
+      "digest": "86fb0f01",
       "note": "A paste at a rebuilt paragraph leaves each source token to the paragraph it names.",
       "date": "2026-11-22"
     },
     {
       "seed": 1303804227,
       "path": "4:2:36:37:43:42:42:45:45:47:48:50:32:32:33:45:47:45:60:45:45:45:46:46:46:46:69:60:65:63:65:65:67:68:69:69:73:97:122:122:125:125:125:125:126:126:126:126:126:126:128:127:127:127:6:10:14:66:12:28:4:26:51:26:31:12:23:24:32:37:36:36:39:36:38:40:39:37:37:36:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94:94",
+      "digest": "df2c5af0",
       "note": "So does a longer history of pastes and moves.",
       "date": "2026-11-22"
     }
@@ -63,6 +72,7 @@
     {
       "seed": 1823472337,
       "path": "0:0:0:0:0",
+      "digest": "71fdf0f0",
       "note": "Retain clipboard projection and exact history coverage during story integration.",
       "date": "2026-10-03"
     }
@@ -71,12 +81,14 @@
     {
       "seed": 1371888650,
       "path": "0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "b32ba8d8",
       "note": "Retain clipboard projection and exact history coverage during story integration.",
       "date": "2026-10-03"
     },
     {
       "seed": -1284349434,
       "path": "0:0:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:1:2:2:2:2:2:0:0:0:1:0:0:2:0:1:0:2:1:1:1:1:4:0:1:0:0:1:0:6:1:15:1:1",
+      "digest": "3403ba09",
       "note": "Retain namespace-aware image links and canonical gaps at multi-unit note labels.",
       "date": "2026-10-03"
     }
@@ -85,14 +97,16 @@
     {
       "seed": -712579605,
       "path": "0:1:1:1:1:1:1:1:1",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard selection, source-story ownership and resource/review journal semantics observed in child CI."
+      "digest": "29e8ee8d",
+      "note": "Retain exact clipboard selection, source-story ownership and resource/review journal semantics observed in child CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": -799291990,
       "path": "2:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI."
+      "digest": "2bea5a96",
+      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI.",
+      "date": "2026-10-02"
     }
   ]
 }

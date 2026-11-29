@@ -17,6 +17,7 @@ import path from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyConfig,
@@ -811,32 +812,36 @@ describe("compareDocx", () => {
       async () => {
         // Seeds this property once failed on replay first (test/property-seeds/).
         await assertProperty(
-          fc.asyncProperty(editScriptArb(baseBlocks), async (script) => {
-            const scripted = await applyEditScript(base, script);
-            if (scripted.isErr()) {
-              throw scripted.error;
-            }
-            const { changes } = await compareOrThrow(
-              base,
-              scripted.value.buffer,
-            );
-            const budget = touchedBlockBudget({
-              applied: scripted.value.applied,
-              baseBlocks,
-              changes,
-            });
-            if (changes.length > budget) {
-              throw new Error(
-                budgetOverrunReport({
-                  fixture: name,
-                  script,
-                  applied: scripted.value.applied,
-                  budget,
-                  changes,
-                }),
+          namedProperty(
+            "compare.change-count-bounded",
+            "The change count never exceeds the blocks the script touched",
+            fc.asyncProperty(editScriptArb(baseBlocks), async (script) => {
+              const scripted = await applyEditScript(base, script);
+              if (scripted.isErr()) {
+                throw scripted.error;
+              }
+              const { changes } = await compareOrThrow(
+                base,
+                scripted.value.buffer,
               );
-            }
-          }),
+              const budget = touchedBlockBudget({
+                applied: scripted.value.applied,
+                baseBlocks,
+                changes,
+              });
+              if (changes.length > budget) {
+                throw new Error(
+                  budgetOverrunReport({
+                    fixture: name,
+                    script,
+                    applied: scripted.value.applied,
+                    budget,
+                    changes,
+                  }),
+                );
+              }
+            }),
+          ),
           {
             numRuns: 12,
             id: "the change count never exceeds the blocks the script touched (${name})",

@@ -3,8 +3,9 @@
     {
       "seed": 1870906312,
       "path": "8:0:0",
-      "date": "2026-10-04",
-      "note": "Absent paragraph-local fields must retain cleared attributes in cached list projections."
+      "digest": "64d4f519",
+      "note": "Absent paragraph-local fields must retain cleared attributes in cached list projections.",
+      "date": "2026-10-04"
     }
   ]
 }

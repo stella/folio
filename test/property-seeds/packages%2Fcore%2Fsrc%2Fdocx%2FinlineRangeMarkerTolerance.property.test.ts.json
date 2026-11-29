@@ -3,12 +3,14 @@
     {
       "seed": 1717209936,
       "path": "1:0:0:1",
+      "digest": "0150d9bd",
       "note": "Default model saves must normalize current modeled content rather than replaying the captured body source.",
       "date": "2026-10-04"
     },
     {
       "seed": -684148002,
       "path": "0:0:0:1",
+      "digest": "703c0484",
       "note": "Default model saves must normalize current modeled content rather than replaying the captured body source.",
       "date": "2026-10-04"
     }

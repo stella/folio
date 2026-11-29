@@ -3,6 +3,7 @@
     {
       "seed": 20261012,
       "path": "4:0:1:1",
+      "digest": "f1d4a4d7",
       "note": "Exact lifecycle inverses must preserve own-undefined final section properties.",
       "date": "2026-10-05"
     }
@@ -11,6 +12,7 @@
     {
       "seed": 20261013,
       "path": "0:0",
+      "digest": "fcfc3b18",
       "note": "Composition refusal must be checked before ending composition; model snapshots are read only after composition ends.",
       "date": "2026-10-05"
     }

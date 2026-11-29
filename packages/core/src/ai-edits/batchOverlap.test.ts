@@ -18,6 +18,7 @@ import type { EditorState } from "prosemirror-state";
 
 import { sequentialGroups } from "../../../../test/consumer-scenarios/support/batch-replay-order.ts";
 import type { Row } from "../../../../test/consumer-scenarios/support/oracle.ts";
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -1368,14 +1369,18 @@ describe("a random batch with overlapping, nested and duplicate targets", () => 
     "refuses each conflict and applies the rest as one at a time would",
     async () => {
       await assertProperty(
-        fc.asyncProperty(
-          fc.array(operationArbitrary, { minLength: 2, maxLength: 7 }),
-          fc.constantFrom(...MODES),
-          async (generated, mode) => {
-            expect(await batchAgainstOneAtATime({ generated, mode })).toEqual(
-              [],
-            );
-          },
+        namedProperty(
+          "batch.conflicts-refused-rest-sequential",
+          "A batch refuses each conflict and applies the rest as one at a time would",
+          fc.asyncProperty(
+            fc.array(operationArbitrary, { minLength: 2, maxLength: 7 }),
+            fc.constantFrom(...MODES),
+            async (generated, mode) => {
+              expect(await batchAgainstOneAtATime({ generated, mode })).toEqual(
+                [],
+              );
+            },
+          ),
         ),
         {
           numRuns: 150,

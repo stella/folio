@@ -39,6 +39,7 @@ import {
   stagingDrawArbitrary,
 } from "../../../../test/generators/reviewerOperationDraws";
 import { checkCoverageSample } from "../../../../test/property-coverage";
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -1099,10 +1100,17 @@ describe("a canonical reviewer's pending suggestions", () => {
   test(
     "generated suggestions save, restage, reject and accept as the laws say",
     async () => {
-      await assertProperty(generatedSuggestions(new Map()), {
-        id: "generated suggestions save, restage, reject and accept as the laws say",
-        numRuns: GENERATED_RUNS,
-      });
+      await assertProperty(
+        namedProperty(
+          "headless.suggestion-laws",
+          "Generated suggestions save, restage, reject and accept as the laws say",
+          generatedSuggestions(new Map()),
+        ),
+        {
+          id: "generated suggestions save, restage, reject and accept as the laws say",
+          numRuns: GENERATED_RUNS,
+        },
+      );
     },
     propertyTestTimeout(120_000),
   );
@@ -1111,7 +1119,11 @@ describe("a canonical reviewer's pending suggestions", () => {
     "suggestions beside pending joins save, restage, reject and accept as the laws say",
     async () => {
       await assertProperty(
-        generatedSuggestions(new Map(), pendingJoinDocumentArbitrary),
+        namedProperty(
+          "headless.suggestion-laws.pending-joins",
+          "Suggestions beside pending joins save, restage, reject and accept as the laws say",
+          generatedSuggestions(new Map(), pendingJoinDocumentArbitrary),
+        ),
         {
           id: "suggestions beside pending joins save, restage, reject and accept as the laws say",
           numRuns: PENDING_JOIN_RUNS,

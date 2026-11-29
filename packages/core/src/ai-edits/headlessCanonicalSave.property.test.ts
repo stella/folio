@@ -25,6 +25,7 @@ import {
   operationFor,
 } from "../../../../test/generators/reviewerOperationDraws";
 import { checkCoverageSample } from "../../../../test/property-coverage";
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -329,10 +330,17 @@ describe("a canonical reviewer's save gives back what it reads", () => {
   test(
     "generated documents save and reopen to the same reads",
     async () => {
-      await assertProperty(generatedSaves(new Map()), {
-        id: "generated documents save and reopen to the same reads",
-        numRuns: GENERATED_RUNS,
-      });
+      await assertProperty(
+        namedProperty(
+          "save.reopen-same-reads",
+          "Saved documents reopen to the same reads",
+          generatedSaves(new Map()),
+        ),
+        {
+          id: "generated documents save and reopen to the same reads",
+          numRuns: GENERATED_RUNS,
+        },
+      );
     },
     propertyTestTimeout(120_000),
   );

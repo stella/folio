@@ -3,6 +3,7 @@
     {
       "seed": 104053871,
       "path": "3:0:1:1:1:1:1",
+      "digest": "6b4d8944",
       "note": "A body that ends in a table: the edited session's model closes it with an empty paragraph whose id no paragraph held, and the save writes it.",
       "date": "2026-11-20"
     }

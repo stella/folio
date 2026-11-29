@@ -2,6 +2,7 @@
   "tracked property records and resolution preserve style numbering provenance": [
     {
       "seed": -18650713,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Style numbering provenance across tracked paragraph and list changes, resolution, and save/reopen.",
       "date": "2026-09-30"
     }
@@ -9,6 +10,7 @@
   "pending style-numbering counter streams equal resolved documents": [
     {
       "seed": 1636001,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Authored states and pending list or style transitions preserve both counter streams.",
       "date": "2026-10-11"
     }

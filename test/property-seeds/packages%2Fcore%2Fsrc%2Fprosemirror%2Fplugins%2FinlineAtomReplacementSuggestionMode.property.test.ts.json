@@ -3,12 +3,14 @@
     {
       "seed": 1726575177,
       "path": "2:1:1:1",
+      "digest": "40c6fa16",
       "note": "Rejecting typing over a structured tab field retains the structural result.",
       "date": "2026-10-08"
     },
     {
       "seed": 549392876,
       "path": "3:1:1:1",
+      "digest": "5b895a00",
       "note": "Rejecting a paste over a structured tab field retains the structural result.",
       "date": "2026-10-08"
     }

@@ -477,6 +477,34 @@ describe("Stella Legal Source — markdown bodies", () => {
     ]);
   });
 
+  test("a list or quote directly followed by a pipe table does not swallow it", () => {
+    const result = parseLegalSource(
+      [
+        '@doc title="Tables"',
+        "- deliver",
+        "| Item | Owner |",
+        "| --- | --- |",
+        "| Approval | Alpha |",
+        "> quoted",
+        "| Step | Due |",
+        "|:-|-:|",
+        "| Review | May |",
+      ].join("\n"),
+    );
+    expect(result.draft.blocks).toEqual([
+      { type: "list", ordered: false, items: ["deliver"] },
+      {
+        type: "table",
+        table: { headers: ["Item", "Owner"], rows: [["Approval", "Alpha"]] },
+      },
+      { type: "paragraph", paragraphs: ["quoted"] },
+      {
+        type: "table",
+        table: { headers: ["Step", "Due"], rows: [["Review", "May"]] },
+      },
+    ]);
+  });
+
   test("a directive line never merges into the paragraph above it", () => {
     const result = parseLegalSource(
       [

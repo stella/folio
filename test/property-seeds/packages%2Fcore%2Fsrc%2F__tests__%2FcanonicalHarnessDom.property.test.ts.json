@@ -3,6 +3,7 @@
     {
       "seed": 1335726685,
       "path": "0:0:0",
+      "digest": "97e03a08",
       "note": "Use production-shaped paraIds in lifecycle generator so activation exercises actual mounts.",
       "date": "2026-10-05"
     }

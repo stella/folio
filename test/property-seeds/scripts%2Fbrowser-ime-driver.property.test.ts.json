@@ -2,6 +2,7 @@
   "generated IME lifecycles deliver every update and terminate native composition": [
     {
       "seed": 11,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Replay the browser IME action seed against the shared lifecycle driver",
       "date": "2026-10-03"
     }

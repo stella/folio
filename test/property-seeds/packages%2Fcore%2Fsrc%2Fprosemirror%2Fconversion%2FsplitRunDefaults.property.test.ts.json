@@ -3,6 +3,7 @@
     {
       "seed": 20261009,
       "path": "0:0:0:1:1",
+      "digest": "0f170599",
       "note": "A split must carry direct contextual spacing, grid and spacing properties together with authored run defaults, including false and zero values.",
       "date": "2026-10-09"
     }
