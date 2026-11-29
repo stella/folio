@@ -50,8 +50,8 @@ import {
   CompareDocxOperationLimitError,
   CompareDocxRoundTripError,
   type CompareUnsupportedPart,
-  type CompareVerification,
 } from "./compare/types";
+import type { CompareVerification } from "./compare/verification";
 import {
   type FolioDocumentPrivacyOptions,
   type FolioDocumentPrivacyReport,
