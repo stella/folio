@@ -17,8 +17,9 @@ import { createDocx } from "../docx/rezip";
 import type { Document } from "../types/document";
 import { FolioDocxReviewer } from "./headless";
 
-// Rejecting the inserted mark of 00000002 would run its words into the table
-// across the bookmark standing before it, so Reject All refuses that mark.
+// Rejecting the inserted mark of 00000002 would run its words into the table,
+// whose first cell opens with a content control, so Reject All refuses that
+// mark.
 const document: Document = {
   package: {
     document: {
@@ -30,7 +31,6 @@ const document: Document = {
           content: [{ type: "run", content: [{ type: "text", text: "a" }] }],
           pPrMark: { kind: "ins", info: { id: 2, author: "A" } },
         },
-        { type: "bookmarkStart", id: 90, name: "_GoBack" },
         {
           type: "table",
           columnWidths: [2400, 2400],
@@ -41,6 +41,13 @@ const document: Document = {
                 {
                   type: "tableCell",
                   content: [
+                    {
+                      type: "blockSdt",
+                      properties: { sdtType: "richText", id: 90 },
+                      content: [
+                        { type: "paragraph", paraId: "00000004", content: [] },
+                      ],
+                    },
                     { type: "paragraph", paraId: "00000003", content: [] },
                   ],
                 },
@@ -74,7 +81,7 @@ const insertion: FolioDocumentOperation = {
 
 test("the standing blocker refuses Reject All before any edit", async () => {
   const reviewer = await open();
-  expect(() => reviewer.rejectAll()).toThrow(/range boundary/u);
+  expect(() => reviewer.rejectAll()).toThrow(/without a final paragraph/u);
 });
 
 for (const mode of ["tracked-changes", "suggested"] as const)
