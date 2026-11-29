@@ -3,6 +3,7 @@
     {
       "seed": 1182167535,
       "path": "0:0",
+      "digest": "dc4ff572",
       "note": "Drawing fixtures must satisfy the image model including wrap before testing bounded IDs",
       "date": "2026-10-01"
     }

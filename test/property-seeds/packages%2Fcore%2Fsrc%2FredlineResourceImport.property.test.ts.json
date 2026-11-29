@@ -3,6 +3,7 @@
     {
       "seed": 1636,
       "path": "0:0:0",
+      "digest": "112d0795",
       "note": "The insertion-skip ablation returned a partial redline instead of refusing the whole operation.",
       "date": "2026-10-10"
     }

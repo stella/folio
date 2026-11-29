@@ -2,11 +2,13 @@
   "mixed operations with causal pending queues": [
     {
       "seed": -806692638,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Dropped edits must emit one notice; direct sequencer rejection retains its reason",
       "date": "2026-10-02"
     },
     {
       "seed": 1208866377,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "A late rejection must not duplicate or overwrite an earlier local refusal notice",
       "date": "2026-10-02"
     }
@@ -14,11 +16,13 @@
   "reference sequencing convergence": [
     {
       "seed": 66996841,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Dropped edits must emit one notice; direct sequencer rejection retains its reason",
       "date": "2026-10-02"
     },
     {
       "seed": -1091892451,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "A late rejection must not duplicate or overwrite an earlier local refusal notice",
       "date": "2026-10-02"
     }

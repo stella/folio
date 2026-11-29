@@ -3,8 +3,9 @@
     {
       "seed": -1134360331,
       "path": "0:1",
-      "date": "2026-10-04",
-      "note": "Emphasis wrapping must retain complete note-reference syntax next to words and punctuation."
+      "digest": "2ae8ac48",
+      "note": "Emphasis wrapping must retain complete note-reference syntax next to words and punctuation.",
+      "date": "2026-10-04"
     }
   ]
 }

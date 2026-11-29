@@ -3,24 +3,28 @@
     {
       "seed": 1546291847,
       "path": "11:3:3:8",
+      "digest": "295bdd0c",
       "note": "Tables on opposite sides of a pending whole-paragraph deletion share one resolved gap and retain batch order.",
       "date": "2026-11-28"
     },
     {
       "seed": 1314252101,
       "path": "13:0:5",
+      "digest": "700ad7aa",
       "note": "Direct deletions of consecutive paragraphs between two tables keep the first paragraph as their separator.",
       "date": "2026-11-28"
     },
     {
       "seed": -358363964,
       "path": "10:0:0:0:4:4:4",
+      "digest": "19145c6e",
       "note": "A table refused as overlapping a merge does not count as landing beside the merged paragraph's deletion.",
       "date": "2026-11-28"
     },
     {
       "seed": 1048286712,
       "path": "79:0:0:1:0:0:3:2",
+      "digest": "aa0f9801",
       "note": "A table refused as overlapping a merge does not count as landing beside the deletion that follows it.",
       "date": "2026-11-28"
     }

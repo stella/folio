@@ -3,6 +3,7 @@
     {
       "seed": -1604782376,
       "path": "15:0:0:0",
+      "digest": "d0fdd7e0",
       "note": "Retracting the middle own insertion loses a surviving same-id occurrence after rejection and save/reopen without structural attribution.",
       "date": "2026-10-08"
     }
@@ -11,6 +12,7 @@
     {
       "seed": 1037721863,
       "path": "0:0:0:0:0:0:0:0",
+      "digest": "d47495cc",
       "note": "The direct conversion oracle must supply the parsed paragraph-property source document on both sides.",
       "date": "2026-10-08"
     }
@@ -19,24 +21,28 @@
     {
       "seed": 1137381818,
       "path": "0:3:1:6:7:14:2:5:5:5:9:7:3:4:3:4:5:4:6:8:6",
+      "digest": "aa608aba",
       "note": "Save normalizes duplicate revision element ids; compare author/date/type ownership instead of incidental save ids.",
       "date": "2026-10-08"
     },
     {
       "seed": -822915160,
       "path": "21:3:3:8:7:9:15:15:16:15:15:15:15:15:15",
+      "digest": "6c6b05fb",
       "note": "A whole-reference formatting edit after deletion, join, and reference paste must preserve bold through save and reopen.",
       "date": "2026-10-08"
     },
     {
       "seed": -296849852,
       "path": "48:2:0:5:6:15:17:19:22:21:18:22:22:23:23",
+      "digest": "47a9e882",
       "note": "A pasted whole note reference retains bold after split/join changes its paragraph context and through save/reopen.",
       "date": "2026-10-09"
     },
     {
       "seed": -846174343,
       "path": "13:1:1:5:8:11:16:17:17:17:17",
+      "digest": "22d2f0a0",
       "note": "A note reference pasted after deletion and an empty split retains authored bold through save and reopen.",
       "date": "2026-10-09"
     }
@@ -45,6 +51,7 @@
     {
       "seed": 20261009,
       "path": "8:0:2:2",
+      "digest": "aca9eebf",
       "note": "The source-baseline ablation loses bold and italic on a pasted reference after an empty split without paragraph-mark defaults.",
       "date": "2026-10-09"
     }

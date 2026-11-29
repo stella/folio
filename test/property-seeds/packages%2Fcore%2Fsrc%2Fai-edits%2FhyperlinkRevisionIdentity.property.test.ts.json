@@ -3,6 +3,7 @@
     {
       "seed": 1683012,
       "path": "0:0:0",
+      "digest": "868e47bd",
       "note": "A rejected partial hyperlink edit retains one matching source carrier after save and reopen.",
       "date": "2026-10-13"
     }

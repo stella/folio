@@ -3,6 +3,7 @@
     {
       "seed": -291231887,
       "path": "0:0:0:0:0:0:0:0",
+      "digest": "519d31fd",
       "note": "Inherited zero first-line offsets changed after tracked paste and reopen",
       "date": "2026-10-09"
     }
@@ -11,6 +12,7 @@
     {
       "seed": 1454241969,
       "path": "0:0:0:0:0:0:0",
+      "digest": "519d31fd",
       "note": "Reopened numbering-level indentation was reported as direct indentation",
       "date": "2026-10-09"
     }

@@ -3,18 +3,21 @@
     {
       "seed": 1612036858,
       "path": "0",
+      "digest": "7174c9be",
       "note": "Keep the source comment start before its tab; obsolete editor normalization moved the expected range.",
       "date": "2026-10-08"
     },
     {
       "seed": -1786877485,
       "path": "0",
+      "digest": "55c4b269",
       "note": "Full-test shard found the same obsolete comment-tab expectation.",
       "date": "2026-10-08"
     },
     {
       "seed": 701289676,
       "path": "0",
+      "digest": "6daf251f",
       "note": "Comment geometry merge-group replay retains the exact source comment start before its tab.",
       "date": "2026-10-08"
     }

@@ -3,12 +3,14 @@
     {
       "seed": 1683001,
       "path": "2:1:0:1",
+      "digest": "d8a60e72",
       "note": "Rejected deletion restores the original range without retaining its replacement point.",
       "date": "2026-10-13"
     },
     {
       "seed": 1683001,
       "path": "2:1:0:6:0:2",
+      "digest": "04cb9e58",
       "note": "Partial coverage remains unchanged when a saved replacement is rejected.",
       "date": "2026-10-13"
     }

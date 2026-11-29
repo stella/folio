@@ -3,12 +3,14 @@
     {
       "seed": 260926,
       "path": "42:0:0:2",
+      "digest": "eee782e8",
       "note": "adjacent replacement and removal after rejecting an inserted table row and paragraph",
       "date": "2026-09-28"
     },
     {
       "seed": 260926,
       "path": "60:4:3:3:3:3:3",
+      "digest": "18487e36",
       "note": "revision resolution map with an inserted first paragraph and table cell",
       "date": "2026-09-28"
     }
@@ -17,12 +19,14 @@
     {
       "seed": 16091615,
       "path": "0:0:0:0:0:0:0:0:0",
+      "digest": "1c58d9d3",
       "note": "restored unformatted historical run must not acquire paragraph-mark suppression or direct font size",
       "date": "2026-10-09"
     },
     {
       "seed": 16091615,
       "path": "0:0:0:1:0:0:0:0:0:0:0",
+      "digest": "6c037e8f",
       "note": "restored direct formatting retains absent complex-script mirror provenance",
       "date": "2026-10-09"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 1373260833,
       "path": "93:0",
+      "digest": "923d30af",
       "note": "A tracked deletion of an empty paragraph alone in its container records nothing, as its direct deletion changes nothing, and applies rather than being refused.",
       "date": "2026-11-20"
     }
@@ -11,6 +12,7 @@
     {
       "seed": 1360517356,
       "path": "51:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "146036ea",
       "note": "A sequence deleting an empty paragraph alone in its container records nothing for it, as its direct deletion changes nothing, and applies rather than being refused.",
       "date": "2026-11-20"
     }

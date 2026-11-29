@@ -2,19 +2,22 @@
   "a plain repack preserves the paragraph's text": [
     {
       "seed": 118802345,
+      "path": "2:1:1:1",
+      "digest": "c7f5fee7",
       "note": "VML lexical shape ids must not become DrawingML numeric ids",
-      "date": "2026-10-01",
-      "path": "2:1:1:1"
+      "date": "2026-10-01"
     },
     {
       "seed": 532880766,
       "path": "2:0",
+      "digest": "012ba2f8",
       "note": "Default model saves must normalize current modeled content rather than replaying the captured body source.",
       "date": "2026-10-04"
     },
     {
       "seed": 1716589647,
       "path": "8:4:3:2:2",
+      "digest": "bcaf9daa",
       "note": "Default model saves must normalize current modeled content rather than replaying the captured body source.",
       "date": "2026-10-04"
     }
@@ -22,19 +25,22 @@
   "the editor round trip preserves the paragraph's text": [
     {
       "seed": 958315626,
+      "path": "4:1:1:1",
+      "digest": "3806a2a5",
       "note": "VML lexical shape ids must not become DrawingML numeric ids",
-      "date": "2026-10-01",
-      "path": "4:1:1:1"
+      "date": "2026-10-01"
     },
     {
       "seed": 887033236,
       "path": "9:3:2",
+      "digest": "300d7906",
       "note": "Default model saves must normalize current modeled content rather than replaying the captured body source.",
       "date": "2026-10-04"
     },
     {
       "seed": -553123830,
       "path": "22:3:2:2",
+      "digest": "300d7906",
       "note": "Default model saves must normalize current modeled content rather than replaying the captured body source.",
       "date": "2026-10-04"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 2100908172,
       "path": "0:0:0:0:0",
+      "digest": "dc8edf96",
       "note": "PAGEREF is an atomic position but contributes field visible text to PM textContent; address projection must preserve both spaces.",
       "date": "2026-10-04"
     }
@@ -11,6 +12,7 @@
     {
       "seed": 2101518227,
       "path": "0:0",
+      "digest": "59822f28",
       "note": "A package-only census reused paragraph ids after undo. Thread the canonical lifetime identity reservation into semantic allocation.",
       "date": "2026-10-04"
     }

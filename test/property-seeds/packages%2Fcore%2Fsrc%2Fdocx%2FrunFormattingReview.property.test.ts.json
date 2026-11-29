@@ -3,6 +3,7 @@
     {
       "seed": 1404002,
       "path": "0:0:0",
+      "digest": "f81f491e",
       "note": "Overlapping formatting preserves the original properties through save and rejection.",
       "date": "2026-10-13"
     }
