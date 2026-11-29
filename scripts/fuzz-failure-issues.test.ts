@@ -475,6 +475,27 @@ test("a class filed before signatures were tracked turns quiet only on clean run
   expect(issue.body).toContain("Recurrences: 1");
 });
 
+test("a cancelled run is a valid result that files nothing", () => {
+  const result = expectExited(
+    runChild(
+      [
+        "bun",
+        "scripts/fuzz-failure-issues.ts",
+        "--dry-run",
+        "--lane",
+        "nightly-swarm-fuzz",
+        "--result",
+        "cancelled",
+        "--trigger",
+        "scheduled",
+      ],
+      { cwd: path.join(import.meta.dir, "..") },
+    ),
+  );
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout).not.toContain("===");
+});
+
 test("a run that failed without findings never counts as clean", async () => {
   const issues: Issue[] = [];
   const quiet = new Set<number>();

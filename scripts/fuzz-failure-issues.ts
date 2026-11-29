@@ -47,7 +47,17 @@ export const RUN_TRIGGER = {
 } as const;
 export type RunTrigger = (typeof RUN_TRIGGER)[keyof typeof RUN_TRIGGER];
 
-export const RUN_RESULT = { success: "success", failure: "failure" } as const;
+/**
+ * How the fuzz job ended. Only a successful run counts as clean for the
+ * classes it did not see; a cancelled one stopped before it checked
+ * everything, and a failed one without findings broke before it checked
+ * anything.
+ */
+export const RUN_RESULT = {
+  success: "success",
+  failure: "failure",
+  cancelled: "cancelled",
+} as const;
 type RunResult = (typeof RUN_RESULT)[keyof typeof RUN_RESULT];
 
 const LANE = /^[a-z0-9][a-z0-9-]*$/u;
@@ -1250,8 +1260,8 @@ const main = async (): Promise<void> => {
         }
       : githubClassIssueStore(),
     known: new Map(),
-    // A run that broke before checking anything says nothing about what it did not see.
-    countsClean: !broken,
+    // Only a run that finished says anything about what it did not see.
+    countsClean: options.result === RUN_RESULT.success,
   });
   for (const { fingerprint, issue } of filed) {
     console.log(`${fingerprint}: ${issue ?? "not filed"}`);

@@ -17,7 +17,7 @@ on:
         required: true
         type: string
       result:
-        description: The fuzz job's result, success or failure
+        description: The fuzz job's result, success, failure or cancelled; only success counts as a clean run
         required: true
         type: string
 
