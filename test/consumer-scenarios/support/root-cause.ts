@@ -83,6 +83,9 @@ const REFUSAL =
 const MATCHER = /expect\(received\)\.(?:not\.)?(\w+)\(/u;
 const MATCHER_CALL =
   /expect\(received\)\.(?:not\.)?\w+\([^)]*\)(?:\s*\/\/[^\n]*)?/u;
+// node:assert's deep equality, the other bare matcher property tests use.
+const NODE_ASSERTION =
+  /Expected values to be (strictly )?(?:loosely )?deep-equal/u;
 
 /** The first broken invariant a failure names. */
 export const invariantOf = (failure: unknown): string => {
@@ -101,6 +104,9 @@ export const invariantOf = (failure: unknown): string => {
   }
   const matcher = MATCHER.exec(text)?.[1];
   if (matcher !== undefined) return `unnamed:${matcher}`;
+  const assertion = NODE_ASSERTION.exec(text);
+  if (assertion !== null)
+    return `unnamed:${assertion[1] === undefined ? "deepEqual" : "deepStrictEqual"}`;
   const inner = deepest(failure);
   if (inner instanceof Error && inner.name !== "Error")
     return `throws:${inner.name}:${words(inner.message.split("\n")[0] ?? "", 60)}`;
