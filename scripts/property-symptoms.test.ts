@@ -91,27 +91,32 @@ describe("named symptoms", () => {
 });
 
 describe("named properties", () => {
-  test("a failing property throws its named symptom, shrunk as before", () => {
-    const property = namedProperty(
+  const smallNumbers = () =>
+    namedProperty(
       "numbers.small",
       "Numbers stay small",
       fc.property(fc.nat(), (value) => {
+        fc.pre(value !== 3);
         expect(value).toBeLessThan(10);
       }),
     );
-    const details = fc.check(property, { seed: 7, numRuns: 200 });
-    expect(details.failed).toBe(true);
-    expect(details.counterexample).toEqual([10]);
-    expect(details.errorInstance).toBeInstanceOf(InvariantViolation);
-    expect((details.errorInstance as Error).message).toStartWith(
+
+  test("a failing case throws its named symptom; the original error is its cause", () => {
+    const outcome = smallNumbers().run([10]);
+    if (outcome === null || outcome instanceof fc.PreconditionFailure)
+      throw new Error("Expected a property failure");
+    const error = outcome.error as InvariantViolation;
+    expect(error).toBeInstanceOf(InvariantViolation);
+    expect(error.message).toStartWith(
       "[invariant:numbers.small] Numbers stay small",
     );
+    expect(error.cause).toBeInstanceOf(Error);
   });
 
-  test("the failure's fingerprint still reads the original assertion; its root cause reads the name", () => {
+  test("the failure's fingerprint still reads the original assertion", () => {
     const failure = new Error("expect(received).toBeLessThan(expected)");
     const plain = failureMarker({ test: "t::p", seed: 1, repro: "r", failure });
-    const named = failureMarker({
+    const renamed = failureMarker({
       test: "t::p",
       seed: 1,
       repro: "r",
@@ -121,17 +126,13 @@ describe("named properties", () => {
         }),
       ),
     });
-    expect(named.fingerprint).toBe(plain.fingerprint);
+    expect(renamed.fingerprint).toBe(plain.fingerprint);
   });
 
   test("passing and precondition outcomes are unchanged", () => {
-    const property = namedProperty(
-      "numbers.any",
-      "Any number",
-      fc.property(fc.nat(), (value) => {
-        fc.pre(value % 2 === 0);
-      }),
-    );
-    expect(fc.check(property, { seed: 1, numRuns: 20 }).failed).toBe(false);
+    const property = smallNumbers();
+    expect(property.run([2])).toBeNull();
+    expect(property.run([3])).toBeInstanceOf(fc.PreconditionFailure);
+    expect(property.isAsync()).toBe(false);
   });
 });

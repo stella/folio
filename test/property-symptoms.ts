@@ -185,11 +185,21 @@ const named = (invariant: string, title: string, error: unknown): Error => {
  * `property` with every failure named as `invariant`'s symptom (see `named`);
  * pass and precondition outcomes, generation and shrinking are unchanged.
  */
-export const namedProperty = <Ts>(
+export function namedProperty<Ts>(
+  invariant: string,
+  title: string,
+  property: fc.IAsyncProperty<Ts>,
+): fc.IAsyncProperty<Ts>;
+export function namedProperty<Ts>(
+  invariant: string,
+  title: string,
+  property: fc.IProperty<Ts>,
+): fc.IProperty<Ts>;
+export function namedProperty<Ts>(
   invariant: string,
   title: string,
   property: fc.IRawProperty<Ts>,
-): fc.IRawProperty<Ts> => {
+): fc.IRawProperty<Ts> {
   checkedId(invariant);
   type Outcome = ReturnType<fc.IRawProperty<Ts>["run"]>;
   type Settled = Awaited<Outcome>;
@@ -210,7 +220,7 @@ export const namedProperty = <Ts>(
       ) as Outcome;
     },
   };
-};
+}
 
 /**
  * Run `body`, naming `invariant` on whatever it throws that is not already a
