@@ -218,17 +218,23 @@ const declaredOver = (
   return kinds;
 };
 
-// The batch's operations where they meet the tail batch that refuses them.
-const opsAtRefusal = (
+// The operations in the coordinate space where rebasing first refuses them.
+const refusalContext = (
   batch: DocumentBatch,
   tail: readonly SequencedBatch[],
-): readonly DocumentOp[] => {
-  const index = tail.findIndex((_, at) =>
-    transformBatch(batch, tail.slice(0, at + 1)).isErr(),
-  );
-  if (index <= 0) return batch.ops;
-  const moved = transformBatch(batch, tail.slice(0, index));
-  return moved.isOk() ? moved.value.ops : batch.ops;
+) => {
+  let local = batch.ops;
+  for (const [index, remote] of tail.entries()) {
+    const moved = transformBatch(batch, tail.slice(0, index + 1));
+    if (moved.isErr())
+      return { local, remote: remote.ops, revision: remote.revision };
+    local = moved.value.ops;
+  }
+  return {
+    local: batch.ops,
+    remote: tail.flatMap(({ ops }) => ops),
+    revision: undefined,
+  };
 };
 
 // Where two values first differ, for a failure message.
@@ -612,16 +618,6 @@ const restorePairs = ({
     })
     .map(([restoration, edit]) => `${restoration.type} and ${edit.type}`);
 
-const refusingOps = (
-  batch: DocumentBatch,
-  tail: readonly SequencedBatch[],
-): readonly DocumentOp[] => {
-  for (const [index, remote] of tail.entries())
-    if (transformBatch(batch, tail.slice(0, index + 1)).isErr())
-      return remote.ops;
-  return tail.flatMap(({ ops }) => ops);
-};
-
 const isTrackedDeletion = (op: DocumentOp): op is DeleteRangeOp =>
   op.type === DOCUMENT_OP_TYPES.DELETE_RANGE && op.revision !== undefined;
 
@@ -793,12 +789,16 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
           type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
           type === DOCUMENT_OP_TYPES.JOIN_INLINE,
       );
-      const refusing = refusingOps(batch, tail);
+      const { local, remote: refusing, revision } = refusalContext(batch, tail);
+      const atRefusal = restoredOps(local);
+      const remoteOps = restoredOps(refusing);
+      const refusalSource =
+        revision === undefined ? undefined : history.at(revision - 1);
       if (notBySpan(result.reason.message) && namesRestorePair(result.reason))
         outcome.restoreRefusals.push(
           ...restorePairs({
-            mine: restoredOps(opsAtRefusal(batch, tail)),
-            theirs: restoredOps(refusing),
+            mine: atRefusal,
+            theirs: remoteOps,
             reason: result.reason,
           }).map((pair) => `refused: ${pair}: ${result.reason.message}`),
         );
@@ -811,8 +811,6 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
       // ids refuses in both orders, outside the policy. The refusal names
       // operation types only: when an excluded operation or pair of a named
       // type is among them, it may be the one refused.
-      const atRefusal = restoredOps(opsAtRefusal(batch, tail));
-      const remoteOps = restoredOps(refusing);
       const named = (op: DocumentOp, other: DocumentOp): boolean =>
         (op.type === opType && other.type === overType) ||
         (op.type === overType && other.type === opType);
@@ -831,7 +829,11 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
         );
       for (const op of ambiguous ? [] : atRefusal)
         for (const other of remoteOps) {
-          const kind = trackedTransform.trackedOrderPair(op, other);
+          const kind = trackedTransform.trackedOrderPair(
+            op,
+            other,
+            refusalSource,
+          );
           if (
             kind !== undefined &&
             named(op, other) &&
@@ -2576,6 +2578,78 @@ describe("canonical sequencing", () => {
     expect(pending.resubmitted).toBe(2);
     expect(pending.trackedOrder.cutAtTrackedChange).toBeGreaterThan(0);
     expect(pending.trackedOrder.deletionAtTrackedEdge).toBeGreaterThan(0);
+  });
+
+  test("a format ending at a tracked split follows the authority's cut in either order", () => {
+    for (const first of [0, 1]) {
+      const submission: readonly Step[] = [
+        { type: "submit", peer: first },
+        { type: "submit", peer: 1 - first },
+        // Deliver the first broadcast to the other peer before its answer.
+        { type: "deliver", seed: 2 - first },
+      ];
+      const split = suggested(0, { kind: "split", a: 5, b: 0 });
+      const touching = simulate(2, [
+        split,
+        focused(1, { kind: "format", a: 2, b: 2 }),
+        ...submission,
+      ]);
+      expect(touching.enqueued).toHaveLength(2);
+      expect(touching.sequenced).toHaveLength(2);
+      expect(touching.rejected).toEqual([]);
+      expect(touching.dropped).toEqual([]);
+      expect(touching.diverged).toEqual([]);
+      expect(touching.trackedOrder.cutAtTrackedChange).toBeGreaterThan(0);
+      expect(Object.values(touching.replaced).some((count) => count > 0)).toBe(
+        true,
+      );
+      for (const document of touching.documents)
+        expect(equalForStaleness(document, touching.authority)).toBe(true);
+
+      const separate = simulate(2, [
+        split,
+        focused(1, { kind: "format", a: 1, b: 1 }),
+        ...submission,
+      ]);
+      expect(separate.sequenced).toHaveLength(2);
+      expect(separate.diverged).toEqual([]);
+      expect(separate.trackedOrder.cutAtTrackedChange).toBe(0);
+      expect(separate.proven).toBeGreaterThan(0);
+    }
+  });
+
+  test("a tracked deletion at a direct paragraph join follows the authority's cut", () => {
+    const submit: readonly Step[] = [
+      { type: "submit", peer: 0 },
+      { type: "submit", peer: 1 },
+      { type: "deliver", seed: 2 },
+    ];
+    const join = focused(0, { kind: "join", a: 0, b: 0 });
+    const touching = simulate(2, [
+      join,
+      suggestedErase(1, { a: 15, b: 0 }),
+      ...submit,
+    ]);
+    expect(touching.sequenced).toHaveLength(2);
+    expect(touching.rejected).toEqual([]);
+    expect(touching.dropped).toEqual([]);
+    expect(touching.diverged).toEqual([]);
+    expect(touching.trackedOrder.cutAtTrackedChange).toBeGreaterThan(0);
+    expect(Object.values(touching.replaced).some((count) => count > 0)).toBe(
+      true,
+    );
+    for (const document of touching.documents)
+      expect(equalForStaleness(document, touching.authority)).toBe(true);
+
+    const interior = simulate(2, [
+      join,
+      suggestedErase(1, { a: 7, b: 0 }),
+      ...submit,
+    ]);
+    expect(interior.sequenced).toHaveLength(2);
+    expect(interior.diverged).toEqual([]);
+    expect(interior.trackedOrder.cutAtTrackedChange).toBe(0);
+    expect(interior.proven).toBeGreaterThan(0);
   });
 
   test(
