@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 
-import { invariantOfFailure } from "./failure-invariants";
+import { invariantOfFailure } from "./failure-invariants.js";
 
 /**
  * A failure's root-cause signature: what broke, not where it was seen.

@@ -9,7 +9,7 @@ import {
   rootCauseOf,
   type RootCauseSignature,
   withSignature,
-} from "./root-cause";
+} from "./root-cause.js";
 
 export type FailureMarker = {
   fingerprint: string;
