@@ -2457,6 +2457,17 @@ const recordAt = (
   return record;
 };
 
+const sameKeptContainer = (
+  left: InlineNode | undefined,
+  right: InlineNode | undefined,
+): boolean =>
+  left !== undefined &&
+  right !== undefined &&
+  childNodes(left) !== undefined &&
+  !isTrackedWrapper(left) &&
+  !isTrackedWrapper(right) &&
+  sameOwnFields(left, right);
+
 /** Two tracked changes of one kind, author and date: pieces of one change. */
 const sameStamp = (left: TrackedWrapper, right: TrackedWrapper): boolean =>
   left.type === right.type &&
@@ -4369,6 +4380,8 @@ const resolveList = ({
       spanning: readonly TrackedWrapper[];
       /** Kept markers held inside the removed insertion's records at each edge. */
       inEdgeRecords?: Record<"first" | "last", number>;
+      /** Source containers of the removed insertion's edge records. */
+      edgeContainers?: Record<"first" | "last", InlineNode | undefined>;
       /**
        * The side whose record is a piece of the record the removed content
        * cut by its own join: it takes them across from any record.
@@ -4748,12 +4761,31 @@ const resolveList = ({
         // the record the piece continues.
         // A cut deferred by another edit can join the surrounding content.
         // It cannot give this removal's own boundaries solely to one side.
-        const namedPiece =
+        let namedPiece: SourceOwnerSide | undefined;
+        if (
           resolution.decision === REVISION_DECISIONS.REJECT &&
           joins !== undefined &&
           !resolution.deferredOnlyRemovals.has(joins)
-            ? oneSidedKeptPiece(joins)
-            : undefined;
+        ) {
+          namedPiece = oneSidedKeptPiece(joins);
+          if (namedPiece === undefined && joins.remove > 0 && kept.length > 0) {
+            // When both joins are recorded, a unique matching container that
+            // held a kept boundary identifies the surviving piece.
+            const matchingBefore =
+              recordJoin(joins, "before") > 0 &&
+              sameKeptContainer(
+                removalContent.at(0),
+                out[keptStart - 1]?.node,
+              ) &&
+              keptOf(removalContent.slice(0, 1)).length > 0;
+            const matchingAfter =
+              recordJoin(joins, "after") > 0 &&
+              sameKeptContainer(removalContent.at(-1), pending[index + 1]) &&
+              keptOf(removalContent.slice(-1)).length > 0;
+            if (matchingBefore !== matchingAfter)
+              namedPiece = matchingBefore ? "before" : "after";
+          }
+        }
         // A removal cut with records on both sides routes its kept boundaries
         // through that cut. A one-sided join added by resolving intervening
         // content names the payload-facing side; the original cut's other
@@ -4870,6 +4902,16 @@ const resolveList = ({
               spanning: trackedWithin(node.content),
               ...(isAddedRevision(node) && {
                 inEdgeRecords: keptInEdgeRecords(),
+                edgeContainers: {
+                  first:
+                    firstRecord === undefined
+                      ? undefined
+                      : removalContent[firstRecord],
+                  last:
+                    lastRecord === undefined
+                      ? undefined
+                      : removalContent[lastRecord],
+                },
               }),
               // Accepting content beside this removed piece can leave its
               // recorded container join on one side only. The other side's
@@ -6846,8 +6888,26 @@ const resolveList = ({
           out[index] = occurrenceOf(node, occurrence);
           handedOver.add(index);
         };
+        const matchesLeft =
+          leftEnd !== keptEnd &&
+          facingJoinAt(keptEnd, "after") > 0 &&
+          (kept?.inEdgeRecords?.first ?? 0) > 0 &&
+          sameKeptContainer(
+            kept?.edgeContainers?.first,
+            recordAt(out[keptEnd]?.node, "end"),
+          );
+        const matchesRight =
+          rightStart !== seam &&
+          facingJoinAt(seam, "before") > 0 &&
+          (kept?.inEdgeRecords?.last ?? 0) > 0 &&
+          sameKeptContainer(
+            kept?.edgeContainers?.last,
+            recordAt(out[seam]?.node, "start"),
+          );
+        const rightFirst = matchesRight && !matchesLeft;
+        if (rightFirst) facing(seam, "before");
         if (leftEnd !== keptEnd) facing(keptEnd, "after");
-        if (rightStart !== seam) facing(seam, "before");
+        if (rightStart !== seam && !rightFirst) facing(seam, "before");
       }
       // A piece the seam joins can still be held in a pending deletion or
       // move source at its edge: it stands only once that is rejected, and
