@@ -5429,22 +5429,29 @@ type BesideDeletions = {
 };
 
 /**
- * Whether a table follows a run of paragraphs a direct batch deletes, read
- * from each paragraph of the run (`tableOrOneBefore`), kept per admission
- * pass: the pass's `BesideDeletions` is the key.
+ * Whether a table follows a run of paragraphs that go whole, read from
+ * each paragraph of the run (`tableOrOneBefore`) in each admission mode.
  */
 const deletedRunFollowers = new WeakMap<
+  BesideDeletions,
+  Map<string, boolean>
+>();
+const trackedRunFollowers = new WeakMap<
   BesideDeletions,
   Map<string, boolean>
 >();
 
 const deletedRunFollowersOf = (
   besideDeletions: BesideDeletions,
+  tracked: boolean,
 ): Map<string, boolean> => {
-  const known = deletedRunFollowers.get(besideDeletions);
+  // Independent retries reuse their empty context across documents.
+  if (besideDeletions === NO_BESIDE_DELETIONS) return new Map();
+  const cache = tracked ? trackedRunFollowers : deletedRunFollowers;
+  const known = cache.get(besideDeletions);
   if (known !== undefined) return known;
   const created = new Map<string, boolean>();
-  deletedRunFollowers.set(besideDeletions, created);
+  cache.set(besideDeletions, created);
   return created;
 };
 
@@ -8851,7 +8858,7 @@ export class CanonicalPublicOperations {
       const tableOrOneBefore = (block: PMNode | null): boolean => {
         // Each deleted paragraph walked through settles once a pass, so a
         // run of deletions reads its follower once, not once per deletion.
-        const settled = deletedRunFollowersOf(besideDeletions);
+        const settled = deletedRunFollowersOf(besideDeletions, tracked);
         const visited: string[] = [];
         const settle = (result: boolean) => {
           for (const id of visited) settled.set(id, result);
@@ -8859,7 +8866,8 @@ export class CanonicalPublicOperations {
         };
         let current = block;
         for (;;) {
-          if (current?.type.name === "table") return settle(true);
+          if (current === null) return settle(false);
+          if (current.type.name === "table") return settle(true);
           const id = idOf(current);
           if (typeof id !== "string") return settle(false);
           if (
@@ -8872,7 +8880,11 @@ export class CanonicalPublicOperations {
             })
           )
             return settle(true);
-          if (tracked || !besideDeletions.deleted.has(id)) return settle(false);
+          const goesWhole = tracked
+            ? goesWholeOnAcceptance(current) &&
+              current.attrs["_sectionProperties"] == null
+            : besideDeletions.deleted.has(id);
+          if (!goesWhole) return settle(false);
           const known = settled.get(id);
           if (known !== undefined) return settle(known);
           visited.push(id);
