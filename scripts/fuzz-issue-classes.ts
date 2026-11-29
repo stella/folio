@@ -53,7 +53,7 @@ export class NewIssueCapError extends TaggedError("NewIssueCapError")<{
   message: string;
 }> {}
 
-type SeedRow = {
+export type SeedRow = {
   fingerprint: string;
   fixture?: string;
   flow: string;
@@ -67,7 +67,7 @@ type SeedRow = {
 };
 type LaneState = { lane: string; lastRun: string; cleanRuns: number };
 type SignatureState = { fingerprint: string; lanes: LaneState[] };
-type ClassState = {
+export type ClassState = {
   key: string;
   runs: string[];
   seeds: SeedRow[];
@@ -685,7 +685,7 @@ const rootCauseClass = (
 };
 
 /** Every issue's class state, read without knowing its key. */
-const stateOfIssue = (issue: Issue): ClassState | null => {
+export const stateOfIssue = (issue: Issue): ClassState | null => {
   const key = markedKey(issue);
   return key === undefined ? null : readClassState(issue.body, key);
 };

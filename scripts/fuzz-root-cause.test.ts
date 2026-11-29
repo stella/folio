@@ -61,6 +61,12 @@ describe("invariantOf", () => {
     );
   });
 
+  test("node's deep equality is a bare matcher too", () => {
+    expect(
+      invariantOf(new Error("Expected values to be strictly deep-equal:\n+ a")),
+    ).toBe("unnamed:deepStrictEqual");
+  });
+
   test("a bare matcher is unnamed, by matcher", () => {
     expect(invariantOf(new Error(BARE_DIFF))).toBe("unnamed:toEqual");
     expect(
