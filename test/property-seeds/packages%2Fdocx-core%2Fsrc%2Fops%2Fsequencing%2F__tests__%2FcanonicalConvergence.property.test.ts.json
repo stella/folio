@@ -1,6 +1,14 @@
 {
   "canonical sequencing convergence": [
     {
+      "seed": -891223324,
+      "path": "6:5:4:5:8:10:11:11:11:14:18:17:23:20:19:19:19:6:9:9:9:9:10:9:9:9:9:9:9:9:9:10:9:9:9:10:12:8:8:8:10:10:10:4:7:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9",
+      "digest": "07e70ac1",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":0,\"b\":0,\"suggest\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"insertParagraph\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"decide\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0}]]]",
+      "note": "#3923: keep a pending revision decision when a tracked replacement is in a different paragraph.",
+      "date": "2026-11-29"
+    },
+    {
       "seed": 1813389037,
       "path": "17:2:0:2:1:20:20:23:34:35:35:35:35:35:36:36:36:36:36:36:36:36:36:36:36:35:35:35:35:35:35:35:35:35:35:35:35",
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"join\",\"a\":88693,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":4153,\"b\":0,\"suggest\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
