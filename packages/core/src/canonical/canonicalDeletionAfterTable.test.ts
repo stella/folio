@@ -382,3 +382,51 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
     );
   },
 );
+
+test.each(["table", "rows"] as const)(
+  "direct deletion removes the divider when the right table is removed by %s",
+  async (removal) => {
+    const reviewer = await open(
+      fromMarkdown(
+        "Alpha.\n\nDivider.\n\n| Header |\n| --- |\n| Body |\n\nOmega.",
+      ),
+    );
+    const blocks = reviewer.snapshot().blocks;
+    const blockId = (text: string): string => {
+      const block = blocks.find((candidate) => candidate.text === text);
+      if (block === undefined) throw new Error(`Missing block ${text}`);
+      return block.id;
+    };
+    const header = blockId("Header");
+    const removals: FolioDocumentOperation[] =
+      removal === "table"
+        ? [{ id: "remove-right", type: "deleteTable", blockId: header }]
+        : [
+            { id: "remove-header", type: "deleteTableRow", blockId: header },
+            {
+              id: "remove-body",
+              type: "deleteTableRow",
+              blockId: blockId("Body"),
+            },
+          ];
+    const result = reviewer.applyDocumentOperations(
+      batch("direct", [
+        {
+          id: "insert-left",
+          type: "insertTable",
+          blockId: blockId("Alpha."),
+          rows: ROWS,
+        },
+        {
+          id: "remove-divider",
+          type: "deleteBlock",
+          blockId: blockId("Divider."),
+        },
+        ...removals,
+      ]),
+      { undefinedReferences: "refuse" },
+    );
+    expect(result.skipped).toEqual([]);
+    expect(shape(reviewer)).toEqual(["Alpha.", "[table]", "Omega."]);
+  },
+);

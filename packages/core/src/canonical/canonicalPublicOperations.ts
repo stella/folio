@@ -8460,7 +8460,7 @@ export class CanonicalPublicOperations {
         nodePastBoundaries(doc.resolve(end + 1))?.type.name === "table";
       if (
         after !== null &&
-        !followsInsertedTable &&
+        (!followsInsertedTable || precedesRemovedTable) &&
         (blockBefore === null ||
           ((!betweenTables || bordersRemovedTable) &&
             paragraph.node.attrs["_sectionProperties"] == null))
