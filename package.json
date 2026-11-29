@@ -219,10 +219,10 @@
     "postcss": "8.5.32",
     "postcss-selector-parser": "7.2.0",
     "prosemirror-model": "1.25.13",
-    "prosemirror-view": "1.42.9",
+    "prosemirror-view": "1.43.0",
     "seroval": "1.8.0",
     "shell-quote": "1.12.0",
-    "source-map-js": "1.2.2",
+    "source-map-js": "1.2.3",
     "tinypool": "2.2.0",
     "undici": "8.12.4",
     "valibot": "1.5.0"
