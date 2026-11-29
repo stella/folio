@@ -32,7 +32,13 @@ import type {
   TableGridChange,
 } from "../types/document";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
-import { getAttributeByNamespaceUri, type XmlElement } from "./xmlParser";
+import type { XmlSplice } from "./selectiveXmlPatch";
+import {
+  getAttributeByNamespaceUri,
+  getLocalName,
+  resolveAttributeNamespaceUri,
+  type XmlElement,
+} from "./xmlParser";
 
 const NAMESPACES: ReadonlySet<string> = new Set([
   FOLIO_REVIEW_HISTORY_NAMESPACE,
@@ -775,6 +781,120 @@ const isSplitPieceOf: ProvenanceShape = (value, version) => {
   return isSplitResolutionPiece({
     ...value,
     joins: readVersionOneJoins(value["joins"])?.joins,
+  });
+};
+
+type AttributeSpan = { start: number; end: number };
+type RevisionCutAttribute = AttributeSpan & {
+  split: boolean;
+  encoded: string;
+};
+
+export const revisionCutAttributes = (
+  element: XmlElement,
+  spans: ReadonlyMap<string, AttributeSpan>,
+): RevisionCutAttribute[] => {
+  const cuts: RevisionCutAttribute[] = [];
+  for (const [name, span] of spans) {
+    const attribute = getLocalName(name);
+    if (
+      (attribute !== "resolutionJoins" &&
+        attribute !== "splitResolutionJoins") ||
+      resolveAttributeNamespaceUri(element, name) !==
+        FOLIO_REVIEW_HISTORY_NAMESPACE
+    )
+      continue;
+    const encoded = element.attributes?.[name];
+    if (typeof encoded === "string")
+      cuts.push({
+        ...span,
+        split: attribute === "splitResolutionJoins",
+        encoded,
+      });
+  }
+  return cuts;
+};
+
+export type RevisionCutRecord = {
+  cuts: readonly RevisionCutAttribute[];
+  previousId: number;
+  revisionId: number;
+};
+
+/** The blockers share a cut even when removed wrappers carry opposite edges. */
+const cutKey = ({ depth, blockers }: DeferredRemoval): string =>
+  JSON.stringify([depth, blockers]);
+
+/** Keep deferred seams bound to their holders when a revision acquires a fresh id. */
+export const remintedDeferredCutEdits = (
+  revisions: readonly RevisionCutRecord[],
+): XmlSplice[] => {
+  if (
+    !revisions.some(({ previousId, revisionId }) => previousId !== revisionId)
+  )
+    return [];
+  const decodedCuts = revisions.flatMap(({ cuts, previousId, revisionId }) =>
+    cuts.flatMap((cut) => {
+      const decoded = decodeProvenance(
+        cut.encoded,
+        cut.split ? isSplitPieceOf : isStoredJoinsOf,
+      );
+      if (decoded.status !== "read" || !record(decoded.value)) return [];
+      const value = decoded.value;
+      const joins = cut.split ? value["joins"] : value;
+      if (!record(joins) || !deferredRemovals(joins["deferredRemove"]))
+        return [];
+      return [
+        {
+          cut,
+          value,
+          joins,
+          deferred: joins["deferredRemove"],
+          version: decoded.version,
+          previousId,
+          revisionId,
+        },
+      ];
+    }),
+  );
+  const holdersByCut = new Map<string, Map<number, Set<number>>>();
+  for (const { deferred, previousId, revisionId } of decodedCuts) {
+    for (const group of deferred) {
+      if (!group.blockers.includes(previousId)) continue;
+      const key = cutKey(group);
+      const holders = holdersByCut.get(key) ?? new Map<number, Set<number>>();
+      const ids = holders.get(previousId) ?? new Set<number>();
+      ids.add(revisionId);
+      holders.set(previousId, ids);
+      holdersByCut.set(key, holders);
+    }
+  }
+  return decodedCuts.flatMap(({ cut, value, joins, deferred, version }) => {
+    let changed = false;
+    const deferredRemove = deferred.map((group) => {
+      const holders = holdersByCut.get(cutKey(group));
+      const blockers = group.blockers.flatMap((id) => {
+        const ids = holders?.get(id);
+        if (ids === undefined || (ids.size === 1 && ids.has(id))) return [id];
+        changed = true;
+        return [...ids];
+      });
+      return { ...group, blockers };
+    });
+    if (!changed) return [];
+    const rebound = { ...joins, deferredRemove };
+    return [
+      {
+        start: cut.start,
+        end: cut.end,
+        newXml: escapeXmlAttribute(
+          JSON.stringify({
+            version,
+            value: cut.split ? { ...value, joins: rebound } : rebound,
+          }),
+        ),
+      },
+    ];
   });
 };
 

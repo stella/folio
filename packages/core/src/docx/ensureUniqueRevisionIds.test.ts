@@ -10,6 +10,11 @@ import {
   prepareCanonicalDocxInput,
 } from "./canonicalSessionInput";
 import { ensureUniqueRevisionIds } from "./ensureUniqueRevisionIds";
+import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
+import {
+  serializeResolutionJoins,
+  serializeSplitResolutionPiece,
+} from "./reviewResolutionProvenance";
 import { createEmptyDocx } from "./rezip";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -63,6 +68,35 @@ describe("unique revision ids", () => {
     for (const text of ["<w:t>a</w:t>", "<w:t>b</w:t>", "<w:delText>c"])
       expect(xml).toContain(text);
   });
+
+  test.each(["inline", "split piece"] as const)(
+    "a fresh revision ID follows its deferred cut on the %s record",
+    async (kind) => {
+      const provenance = (id: number) => {
+        const joins = {
+          before: 0,
+          after: 0,
+          remove: 0,
+          deferredRemove: [{ depth: 2, blockers: [id] }],
+        };
+        return kind === "inline"
+          ? serializeResolutionJoins(joins)
+          : serializeSplitResolutionPiece({ piece: 0, pieces: 1, joins });
+      };
+      const docx = await packageOf(
+        paragraph("10000001", deleted(13, "other")) +
+          paragraph(
+            "10000002",
+            `<w:ins xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}" w:id="13" ${AUTH}${provenance(13)}><w:r><w:t>kept</w:t></w:r></w:ins>`,
+          ),
+      );
+      const { docx: normalized, reminted } =
+        await ensureUniqueRevisionIds(docx);
+      expect(reminted).toBe(1);
+      expect(await revisionIds(normalized)).toEqual([13, 1]);
+      expect(await partOf(normalized)).toContain(provenance(1));
+    },
+  );
 
   test("a record repeated in another story part gets its own id", async () => {
     const docx = await packageOf(
