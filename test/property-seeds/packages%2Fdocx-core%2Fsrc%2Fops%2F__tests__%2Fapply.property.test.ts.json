@@ -394,6 +394,14 @@
       "digest": "8864388d",
       "note": "An empty wrapper between moved-away content and a link goes with the replaced text in a direct replacement as in the accepted suggestion: whether it goes depends on its region between range boundaries, not on where moved content splits the stretch.",
       "date": "2026-11-25"
+    },
+    {
+      "seed": 537198403,
+      "path": "64:0:0:0:0:0:0:0:0:0:0:4:2:6:5:5:6:6:6:6:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7:7:8:7:6:6:8:6:10:8:9:7:6:6:7:6:6:9:9:9:9:9:9:9:9:9",
+      "digest": "3d61183a",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[]}]}],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"}],\"sections\":[{\"properties\":{\"pageWidth\":11906},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[]}]}],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
+      "note": "An accepted tracked text replacement preserves a separately authored empty inline container with matching fields (#3919).",
+      "date": "2026-11-29"
     }
   ],
   "the same operation on equal documents gives equal results": [

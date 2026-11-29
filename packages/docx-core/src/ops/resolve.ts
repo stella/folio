@@ -1006,8 +1006,13 @@ const payloadJoinDepth = (
     rightEdge.type !== "run" &&
     sameOwnFields(leftEdge, rightEdge)
   ) {
-    leftEdge = childNodes(leftEdge)?.at(-1);
-    rightEdge = childNodes(rightEdge)?.at(0);
+    const nextLeft = childNodes(leftEdge)?.at(-1);
+    const nextRight = childNodes(rightEdge)?.at(0);
+    // An authored empty container can sit next to the piece the text joined.
+    // Its matching fields do not make it a continuation of that piece.
+    if (nextLeft === undefined || nextRight === undefined) break;
+    leftEdge = nextLeft;
+    rightEdge = nextRight;
     level += 1;
   }
   return leftEdge?.type === "run" &&
