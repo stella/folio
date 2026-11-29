@@ -1355,7 +1355,11 @@ describe("CI plan", () => {
     );
     expect(smoke.map((step) => step["env"])).toEqual([
       { FOLIO_SMOKE_VSCODE_VERSION: "1.86.0", FOLIO_SMOKE_MCP: "unavailable" },
-      { FOLIO_SMOKE_VSCODE_VERSION: "stable", FOLIO_SMOKE_MCP: "registered" },
+      {
+        FOLIO_SMOKE_VSCODE_VERSION:
+          "${{ steps.editor-version.outputs.stable }}",
+        FOLIO_SMOKE_MCP: "registered",
+      },
     ]);
     expect(
       steps.filter(

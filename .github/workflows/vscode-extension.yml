@@ -125,7 +125,8 @@ jobs:
       - name: Smoke test in current stable VS Code (MCP)
         working-directory: plugins/vscode
         env:
-          FOLIO_SMOKE_VSCODE_VERSION: stable
+          # An unresolved channel can fall back to the cached 1.86.0 editor.
+          FOLIO_SMOKE_VSCODE_VERSION: ${{ steps.editor-version.outputs.stable }}
           FOLIO_SMOKE_MCP: registered
         run: xvfb-run -a bun run test:smoke
 
