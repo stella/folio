@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "title": "PINNED #3927, fingerprint a97839be13653d38: an insertion after a text-box host follows its pending box paragraphs",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "suggested",
+  "seed": 1111007917,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2054973272,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "1BF99289",
+          "text": "Schedule"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 471595947,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "7B806329",
+          "text": "Buyer"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1111007917"
+}

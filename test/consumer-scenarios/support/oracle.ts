@@ -5112,6 +5112,26 @@ export const markInsertedIds = (
   return ids;
 };
 
+/** The live snapshot includes text-box paragraphs still pending as suggestions. */
+const liveTextBoxParagraphIds = (
+  reviewer: Reviewer,
+  story: Story,
+): Set<string> => {
+  const ids = new Set<string>();
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return ids;
+  sourceDocumentOf(snapshot).descendants((node) => {
+    if (node.type.name !== "textBox") return true;
+    node.descendants((child) => {
+      if (child.type.name !== "paragraph") return;
+      const { paraId } = expectParagraphAttrs(child);
+      if (typeof paraId === "string") ids.add(paraId);
+    });
+    return false;
+  });
+  return ids;
+};
+
 export const capture = async (
   editable: Reviewer,
   mode: Mode,
@@ -5148,6 +5168,10 @@ export const capture = async (
       liveComments,
       links: captureLinks(reviewer),
       ...context,
+      targets: {
+        ...context.targets,
+        inTextBox: liveTextBoxParagraphIds(reviewer, story),
+      },
     };
   }
   const bytes = await save(reviewer);
