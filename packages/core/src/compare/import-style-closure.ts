@@ -57,6 +57,9 @@ export const importStyleClosureWithNumbering = ({
         : remapFolioAIEditSnapshotStyleReferences({
             snapshot,
             styleIdMap: styleImport.styleIdMap,
+            ...(styleImport.clearedStyleIds !== undefined && {
+              clearedStyleIds: styleImport.clearedStyleIds,
+            }),
             defaultParagraphStyleId: styleImport.defaultParagraphStyleId,
             importedStyleResolver: createStyleResolver(styleImport.styles),
             reconcileAuthoredFormatting: true,

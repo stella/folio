@@ -460,6 +460,84 @@ test("compare_documents forwards cleared-reference warnings in its file receipt"
   });
 });
 
+describe("compare_documents across a table", () => {
+  type Row = readonly [string, string];
+  const tableOf = (rows: readonly Row[]) => ({
+    rows: rows.map((cells) => cells.map((text) => [{ text }])),
+  });
+  const BASE_ROWS: Row[] = Array.from({ length: 10 }, (_, index) => [
+    `Term ${index}`,
+    `Definition ${index}.`,
+  ]);
+  // Rows 3 and 6 removed, two rows added in their place, one cell edited:
+  // the row count stays the same.
+  const REVISED_ROWS: Row[] = BASE_ROWS.flatMap((row, index): Row[] => {
+    if (index === 3 || index === 6) return [];
+    const kept: Row = index === 4 ? [row[0], "Definition 4, amended."] : row;
+    return index === 1 || index === 7
+      ? [kept, [`Added term ${index}`, `Added definition ${index}.`]]
+      : [kept];
+  });
+  const document = (rows: readonly Row[]) => [
+    { text: "Definitions" },
+    tableOf(rows),
+    { text: "Closing paragraph." },
+  ];
+  const gridsOf = async (reviewer: FolioDocxReviewer) => {
+    const zip = await ZipArchive.read(await reviewer.toBuffer());
+    const xml = (await zip.entry("word/document.xml")?.text()) ?? "";
+    return (xml.match(/<w:tbl[ >][\s\S]*?<\/w:tbl>/g) ?? []).map((table) =>
+      (table.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) ?? []).map((row) =>
+        (row.match(/<w:tc[ >][\s\S]*?<\/w:tc>/g) ?? []).map((cell) =>
+          [...cell.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)]
+            .map(([, text]) => text)
+            .join(""),
+        ),
+      ),
+    );
+  };
+
+  test("writes added and removed rows as tracked rows that resolve to each version", async () => {
+    const source = await writeDocx(dir, "table-base.docx", document(BASE_ROWS));
+    const revisedPath = await writeDocx(
+      dir,
+      "table-revised.docx",
+      document(REVISED_ROWS),
+    );
+    const out = path.join(dir, "table-redline.docx");
+    const receipt = (
+      await write(
+        "compare_documents",
+        { revisedPath, revisedFileVersion: await versionOf(revisedPath) },
+        { source, ...toFile(out) },
+      )
+    ).unwrap();
+    expect(receipt["result"]).toMatchObject({
+      skipped: [],
+      verification: { status: "verified" },
+    });
+
+    const redline = await reopen(out);
+    const rowChanges = redline
+      .getChanges()
+      .filter(({ type }) => type === "rowInserted" || type === "rowDeleted")
+      .map(({ type }) => type)
+      .toSorted();
+    expect(rowChanges).toEqual([
+      "rowDeleted",
+      "rowDeleted",
+      "rowInserted",
+      "rowInserted",
+    ]);
+    const accepted = await reopen(out);
+    accepted.acceptAll();
+    expect(await gridsOf(accepted)).toEqual([REVISED_ROWS]);
+    const rejected = await reopen(out);
+    rejected.rejectAll();
+    expect(await gridsOf(rejected)).toEqual([BASE_ROWS]);
+  });
+});
+
 describe("destinations", () => {
   test("-o never touches the source", async () => {
     const out = path.join(dir, "out.docx");
