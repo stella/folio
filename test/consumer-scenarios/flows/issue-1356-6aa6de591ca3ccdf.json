@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "title": "PINNED #1356. Reject All compares authored list indentation after sequential tracked splits.",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 867468650,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 9574871,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "5E88C024",
+          "offset": 10
+        }
+      ]
+    },
+    {
+      "action": "reject all",
+      "seed": 171691783
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1371421926,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "7B806329",
+          "offset": 11
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "1BF99289",
+          "text": "Buyer written party."
+        }
+      ]
+    },
+    {
+      "action": "accept all",
+      "seed": 3579058621
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1115657138,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "1BF99289"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3515117424,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "@9",
+          "offset": 14
+        },
+        {
+          "type": "splitBlock",
+          "blockId": "7735D914",
+          "offset": 11
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "insertAfterBlock",
+    "replaceBlock",
+    "deleteBlock",
+    "splitBlock",
+    "deleteTableRow",
+    "insertTableColumn"
+  ],
+  "origin": "shrunk from insert+splice+unpin of f0b97d59ceac0294"
+}
