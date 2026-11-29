@@ -29,8 +29,9 @@ const BUDGETS = {
   // Preserve closed ends on rejoined inline controls (+124 B of eager ops per adapter).
   // Combined marker, range and replacement fixes (+1,036 B of eager ops per adapter).
   // Preserve closed ends through nested folds (+326 B of eager ops per adapter).
-  react: { minified: 3_910_970, gzip: 1_229_982, docxOps: 797_707 },
-  vue: { minified: 3_604_812, gzip: 1_125_850, docxOps: 797_655 },
+  // Keep pending decisions through independent edits (+1,290 B of eager ops per adapter).
+  react: { minified: 3_912_260, gzip: 1_230_319, docxOps: 798_997 },
+  vue: { minified: 3_606_102, gzip: 1_126_195, docxOps: 798_945 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
