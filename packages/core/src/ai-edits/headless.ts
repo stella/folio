@@ -616,7 +616,7 @@ type StoryInlineProvenanceResult =
       rangeCount: number;
       documentChanged: boolean;
     }
-  | { status: "unalignable" }
+  | { status: "unalignable"; detail?: string }
   | { status: "budget-exceeded" };
 
 type ModelInlineAtomOptions = Parameters<typeof matchInlineAtomsOnModel>[0];
@@ -1883,7 +1883,8 @@ export class FolioDocxReviewer {
           revisionStamp,
           author: this.author,
         });
-        if (written.status !== "matched") return { status: "unalignable" };
+        if (written.status !== "matched")
+          return { status: "unalignable", detail: written.detail };
         // The whole batch is one session commit; a refusal throws.
         if (written.operations.length > 0)
           this.commitOpsOnSession(written.operations);

@@ -1422,6 +1422,7 @@ export const applyComparison = (
           cause: "inline-formatting",
           story: pair.baseStory,
           detail:
+            provenance.detail ??
             "authored run properties could not be aligned to the revised content",
         });
         break;

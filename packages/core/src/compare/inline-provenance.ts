@@ -115,6 +115,10 @@ const hyperlinkIdentity = (node: PMNode): string => {
 const isInserted = (node: PMNode): boolean =>
   node.marks.some(({ type }) => type.name === "insertion");
 
+/** A tab or line break, which a link is written again over as its own run. */
+export const isLinkableControl = (node: PMNode): boolean =>
+  node.type.name === "tab" || node.type.name === "hardBreak";
+
 const carrierRepresentations = ({
   carrier,
   paragraph,
@@ -468,7 +472,13 @@ export const planInlineProvenance = ({
       hyperlinkIdentity(segment.target.node)
         ? "unchanged"
         : "replace";
-    if (hyperlinkChange === "replace" && !segment.live.node.isText)
+    // A link is written again over a stretch of text, or over a tab or a
+    // line break, each struck and written again as its own run.
+    if (
+      hyperlinkChange === "replace" &&
+      !segment.live.node.isText &&
+      !isLinkableControl(segment.live.node)
+    )
       return { status: "unalignable" };
     if (
       hyperlinkChange === "unchanged" &&
@@ -568,7 +578,12 @@ export const matchInlineProvenance = ({
             date: revisionStamp.date,
           })
           .addToSet(marks);
-        const text = state.doc.textBetween(change.live.from, change.live.to);
+        const rewritten = change.live.node.isText
+          ? state.schema.text(
+              state.doc.textBetween(change.live.from, change.live.to),
+              marks,
+            )
+          : change.live.node.type.create(change.live.node.attrs, null, marks);
         addTrackedDeletionMark({
           insertionPolicy: "preserve-pending",
           tr: transaction,
@@ -580,7 +595,7 @@ export const matchInlineProvenance = ({
             date: revisionStamp.date,
           }),
         });
-        transaction.insert(change.live.to, state.schema.text(text, marks));
+        transaction.insert(change.live.to, rewritten);
         changedTargetBlockIds.add(change.targetBlockId);
         continue;
       }
