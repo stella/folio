@@ -19,6 +19,7 @@ export const FAILURE_INVARIANTS = {
   undo: { title: "Undo restores the pre-batch document" },
   batchSequential: { title: "Batch and sequential edits are equivalent" },
   readerStability: { title: "Readers are stable after save and reopen" },
+  acceptSuggested: { title: "Accepted suggestions equal direct edits" },
 } as const;
 
 export type FailureInvariant = keyof typeof FAILURE_INVARIANTS;
@@ -31,6 +32,7 @@ export const RELATION_INVARIANTS = {
   undo: "undo",
   batchSequential: "batchSequential",
   readerStability: "readerStability",
+  acceptSuggested: "acceptSuggested",
 } as const satisfies Record<Relation, FailureInvariant>;
 
 const RULES: readonly { invariant: FailureInvariant; pattern: RegExp }[] = [

@@ -18,6 +18,11 @@
  *   (`finalAfterDeletedTable`).
  * - `rejectAll`: the tracked replay, and a `suggested` one, with every change
  *   rejected read as the fixture with every change rejected.
+ * - `acceptSuggested`: the `suggested` replay with every suggestion accepted
+ *   (adopted, saved and accepted) reads as the direct replay, under the same
+ *   terms as `directTracked`. The suggested replay must apply what tracked
+ *   applied and name blocks that read as they do directly; once it does not,
+ *   the relation stops for the flow.
  * - `saveIdempotent`: saving the reopened package gives the same package
  *   parts as the save it was opened from (`docProps/` is left out: it holds
  *   the save's own timestamps).
@@ -28,7 +33,11 @@
  *   at a time, with pre-batch anchors mapped through earlier operations, in
  *   the order `orderBatchOperations` gives. Insertions inherit paragraph
  *   properties current when their canonical execution group runs; their
- *   stable target identity still comes from the pre-state.
+ *   stable target identity still comes from the pre-state. Each batch is
+ *   classified first (`classifyBatch`): disjoint targets, or dependent ones
+ *   with the overlap named. Both are compared; a batch whose operations do
+ *   not re-resolve one at a time is skipped with its class and the unmet
+ *   precondition named.
  * - `readerStability`: after every save, the live reviewer and the reopened
  *   one give the same `getContent()`, bridge snapshot, `toMarkdown`,
  *   `getChanges()` and `getComments()`.
@@ -36,12 +45,20 @@
  * FOLIO_SCENARIO_RELATIONS picks the relations (`all` by default, `none`, or
  * a comma-separated list); FOLIO_SCENARIO_RELATIONS_DEPTH=full checks every
  * batch and every step, where the default samples the heavy relations
- * (`directTracked` / `rejectAll` at the flow's end, `batchSequential` on a
- * seeded share of batches). The flow's own random stream is never drawn
- * from, so a seed replays the same flow with relations on or off.
- * `relationSummary()` reports what ran, what was skipped and why, and how
- * many comparisons each tolerance (a difference an open finding causes,
- * keyed by its `FINDINGS` entry) let pass.
+ * (`directTracked` / `rejectAll` / `acceptSuggested` at the flow's end,
+ * `batchSequential` on a seeded share of batches). The flow's own random
+ * stream is never drawn from, so a seed replays the same flow with relations
+ * on or off. FOLIO_SCENARIO_RELATIONS_ENFORCE says which failures throw:
+ * unset, every relation but the reporting ones (`REPORTING_RELATIONS`);
+ * `all`; `none` (every failure is recorded and printed only); or a
+ * comma-separated list of reporting relations to enforce as well.
+ *
+ * Every eligible comparison lands in the relation ledger
+ * (support/relation-ledger.ts) as checked, tolerated (equal only through a
+ * stated tolerance), refused (an engine refusal ended it), skipped (a
+ * precondition was not met, named) or failed. `relationSummary()` prints
+ * it; the runner merges every process's ledger and writes it as JSON where
+ * FOLIO_SCENARIO_RELATIONS_OUT names.
  */
 
 import assert from "node:assert/strict";
@@ -81,7 +98,19 @@ import {
 } from "./oracle.ts";
 import { createParagraphIdentityRemapping } from "./paragraph-identity.ts";
 import { createRandom, type Random } from "./random.ts";
-import { type Relation, RELATIONS } from "./relation-contract.ts";
+import {
+  type Relation,
+  RELATIONS,
+  REPORTING_RELATIONS,
+} from "./relation-contract.ts";
+import {
+  formatRelationLedger,
+  type Outcome,
+  outcomeCount,
+  PROCESS_RELATION_LEDGER,
+  recordExample,
+  recordOutcome,
+} from "./relation-ledger.ts";
 import { assertReviewRoundTrip } from "./review-comparison.ts";
 import { blocksOfStory } from "./targets.ts";
 import { assertSavedPackageValid } from "./validity.ts";
@@ -120,44 +149,65 @@ const FULL = process.env["FOLIO_SCENARIO_RELATIONS_DEPTH"] === "full";
 /** The share of batches `batchSequential` checks when not `full`. */
 const SEQUENTIAL_SHARE = 0.35;
 
-// ---------------------------------------------------------------------------
-// The ledger
-// ---------------------------------------------------------------------------
+const parseEnforced = (value: string | undefined): ReadonlySet<Relation> => {
+  if (value === undefined || value === "")
+    return new Set(
+      RELATIONS.filter((relation) => !REPORTING_RELATIONS.has(relation)),
+    );
+  if (value === "all") return new Set(RELATIONS);
+  if (value === "none") return new Set();
+  const named = parseRelations(value);
+  return new Set(
+    RELATIONS.filter(
+      (relation) => !REPORTING_RELATIONS.has(relation) || named.has(relation),
+    ),
+  );
+};
 
-type Tally = { checked: number; skipped: Map<string, number> };
-const LEDGER = new Map<Relation, Tally>(
-  RELATIONS.map((relation) => [relation, { checked: 0, skipped: new Map() }]),
+/** Relations whose failures throw; the others are recorded and printed. */
+export const ENFORCED_RELATIONS = parseEnforced(
+  process.env["FOLIO_SCENARIO_RELATIONS_ENFORCE"],
 );
 
-const tally = (relation: Relation): Tally => LEDGER.get(relation) as Tally;
-/** Snapshot before a probe so earlier flows cannot satisfy its execution assertion. */
+// ---------------------------------------------------------------------------
+// The ledger (support/relation-ledger.ts)
+// ---------------------------------------------------------------------------
+
+const LEDGER = PROCESS_RELATION_LEDGER;
+for (const relation of RELATIONS) {
+  LEDGER.relations[relation].enabled = ENABLED_RELATIONS.has(relation);
+  LEDGER.relations[relation].enforced =
+    ENABLED_RELATIONS.has(relation) && ENFORCED_RELATIONS.has(relation);
+}
+
+/**
+ * How often `relation` compared (checked or tolerated). Snapshot before a
+ * probe so earlier flows cannot satisfy its execution assertion.
+ */
 export const relationCheckCount = (relation: Relation): number =>
-  tally(relation).checked;
-const checked = (relation: Relation): void => {
-  tally(relation).checked += 1;
-};
-const skipped = (relation: Relation, reason: string): void => {
-  const { skipped: reasons } = tally(relation);
-  reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  outcomeCount(LEDGER.relations[relation], "checked") +
+  outcomeCount(LEDGER.relations[relation], "tolerated");
+/** How often `relation` ended with `outcome`, over every reason. */
+export const relationOutcomeCount = (
+  relation: Relation,
+  outcome: Outcome,
+): number => outcomeCount(LEDGER.relations[relation], outcome);
+const record = (relation: Relation, outcome: Outcome, reason: string): void =>
+  recordOutcome(LEDGER, relation, outcome, reason);
+const checked = (relation: Relation, detail = "equal"): void =>
+  record(relation, "checked", detail);
+const skipped = (relation: Relation, precondition: string): void =>
+  record(relation, "skipped", precondition);
+const refused = (relation: Relation, what: string): void =>
+  record(relation, "refused", what);
+/** A pass that needed `tolerances`; with none, a plain pass. */
+const passed = (relation: Relation, tolerances: readonly string[]): void => {
+  if (tolerances.length === 0) checked(relation);
+  else record(relation, "tolerated", tolerances.join(" + "));
 };
 
-/** Which relations ran, how often, and what each skipped and why. */
-export const relationSummary = (): string =>
-  [
-    `metamorphic relations (${FULL ? "full" : "sampled"}):`,
-    ...RELATIONS.map((relation) => {
-      if (!ENABLED_RELATIONS.has(relation)) return `  ${relation}: off`;
-      const { checked: count, skipped: reasons } = tally(relation);
-      const why = [...reasons]
-        .map(([reason, times]) => `${reason} ×${times}`)
-        .join("; ");
-      return `  ${relation}: ${count} checked${why ? `; skipped: ${why}` : ""}`;
-    }),
-    "tolerated findings (comparisons each let pass that would have failed without it):",
-    ...[...ABSORBED].map(
-      ([{ finding, what }, absorbed]) => `  ${finding}: ${what}: ${absorbed}`,
-    ),
-  ].join("\n");
+/** The process's ledger as a table: eligible, then each outcome and its reasons. */
+export const relationSummary = (): string => formatRelationLedger(LEDGER);
 
 // ---------------------------------------------------------------------------
 // Views
@@ -340,34 +390,38 @@ type ToleranceName = {
 };
 type Tolerance<T> = { name: ToleranceName; apply: (value: T) => T };
 
-/** Every tolerance, with how many comparisons it let pass that would have failed without it. */
-const ABSORBED = new Map<ToleranceName, number>();
+/** A tolerance's name in the relation ledger. */
+const toleranceLabel = ({ finding, what }: ToleranceName): string =>
+  `${finding}: ${what}`;
 
 /**
- * Where `a` and `b` differ once `tolerances` are applied to both. A pair the
- * tolerances reconcile is counted against each tolerance it needed (every
- * one of them when no single one is needed on its own).
+ * Where `a` and `b` differ once `tolerances` are applied to both, and the
+ * tolerances a pair they reconcile needed (every one of them when no single
+ * one is needed on its own): the ledger counts that pass as tolerated.
  */
 const tolerantDifferences = <T>(
   a: T,
   b: T,
   tolerances: readonly Tolerance<T>[],
-): string[] => {
+): { found: string[]; needed: string[] } => {
   const through = (value: T, list: readonly Tolerance<T>[]): T => {
     let current = value;
     for (const tolerance of list) current = tolerance.apply(current);
     return current;
   };
   const found = differences(through(a, tolerances), through(b, tolerances));
-  if (found.length > 0 || differences(a, b).length === 0) return found;
+  if (found.length > 0 || differences(a, b).length === 0)
+    return { found, needed: [] };
   const needed = tolerances.filter((tolerance) => {
     const rest = tolerances.filter((other) => other !== tolerance);
     return differences(through(a, rest), through(b, rest)).length > 0;
   });
-  for (const { name } of needed.length > 0 ? needed : tolerances) {
-    ABSORBED.set(name, (ABSORBED.get(name) ?? 0) + 1);
-  }
-  return found;
+  return {
+    found,
+    needed: (needed.length > 0 ? needed : tolerances).map(({ name }) =>
+      toleranceLabel(name),
+    ),
+  };
 };
 
 type BlocksView = { blocks: readonly { text: string; table?: unknown }[] };
@@ -787,18 +841,147 @@ const statedListIds = (operation: AnyOperation): number[] => [
   ...propertiesListIds(operation["mergedParagraphProperties"]),
 ];
 
+/** Operations laid over a whole table: every cell of it is their target. */
+const TABLE_OPERATIONS: ReadonlySet<string> = new Set([
+  "insertTableRow",
+  "insertTableColumn",
+  "deleteTableRow",
+  "deleteTable",
+]);
+
+/**
+ * Operations that change which blocks stand where: what they do reaches the
+ * gap beside their block, so they meet an operation on a neighbour.
+ */
+const STRUCTURAL_OPERATIONS: ReadonlySet<string> = new Set([
+  "insertAfterBlock",
+  "insertBeforeBlock",
+  "insertTable",
+  "insertSignatureTable",
+  "deleteBlock",
+  "mergeBlockWithNext",
+  ...TABLE_OPERATIONS,
+]);
+
+/** The class `classifyBatch` gives: `disjoint`, or `dependent (<the overlap>)`. */
+export type BatchClass =
+  | "disjoint"
+  | "dependent (two operations name one block)"
+  | "dependent (two operations name one table)"
+  | "dependent (a merge pulls in another operation's block)"
+  | "dependent (a structural operation borders another operation's block)";
+
+/**
+ * How a batch's applied operations meet among `preRows` (the rows before the
+ * batch). Disjoint: each names its own blocks (a merge its block and the
+ * next one, a table operation every cell of its table), and none of them
+ * stands beside a block a structural operation (an insertion, deletion,
+ * merge or table edit) names. Otherwise dependent, with the first overlap
+ * found named. Both are compared one at a time; the class says what kind of
+ * batch a skip or a failure was.
+ */
+export const classifyBatch = (
+  applied: readonly AnyOperation[],
+  preRows: readonly Row[],
+): BatchClass => {
+  if (applied.length < 2) return "disjoint";
+  const index = new Map(preRows.map((row, at) => [row.id, at]));
+  const targets = applied.map((operation) => {
+    const own = blockIdOf(operation);
+    const at = index.get(own);
+    const named = new Set([own]);
+    let merged: string | undefined;
+    if (operation.type === "mergeBlockWithNext" && at !== undefined) {
+      merged = preRows[at + 1]?.id;
+      if (merged !== undefined) named.add(merged);
+    }
+    const tableIndex =
+      at === undefined ? undefined : preRows[at]?.table?.tableIndex;
+    const table =
+      TABLE_OPERATIONS.has(operation.type) && tableIndex !== undefined
+        ? tableIndex
+        : undefined;
+    if (table !== undefined) {
+      for (const row of preRows)
+        if (row.table?.tableIndex === table) named.add(row.id);
+    }
+    const reach = new Set(named);
+    if (STRUCTURAL_OPERATIONS.has(operation.type)) {
+      const positions = [...named].flatMap((id) => {
+        const position = index.get(id);
+        return position === undefined ? [] : [position];
+      });
+      for (const position of positions) {
+        for (const near of [position - 1, position + 1]) {
+          const id = preRows[near]?.id;
+          if (id !== undefined) reach.add(id);
+        }
+      }
+    }
+    return { named, reach, merged, table };
+  });
+  const meets = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+    [...a].some((id) => b.has(id));
+  let found: BatchClass = "disjoint";
+  const rank: Record<BatchClass, number> = {
+    disjoint: 0,
+    "dependent (a structural operation borders another operation's block)": 1,
+    "dependent (a merge pulls in another operation's block)": 2,
+    "dependent (two operations name one table)": 3,
+    "dependent (two operations name one block)": 4,
+  };
+  const note = (candidate: BatchClass) => {
+    if (rank[candidate] > rank[found]) found = candidate;
+  };
+  for (let i = 0; i < targets.length; i += 1) {
+    for (let j = i + 1; j < targets.length; j += 1) {
+      const a = targets[i];
+      const b = targets[j];
+      const first = applied[i];
+      const second = applied[j];
+      if (!a || !b || !first || !second) continue;
+      if (blockIdOf(first) === blockIdOf(second))
+        note("dependent (two operations name one block)");
+      else if (a.table !== undefined && a.table === b.table)
+        note("dependent (two operations name one table)");
+      else if (
+        (a.merged !== undefined && b.named.has(a.merged)) ||
+        (b.merged !== undefined && a.named.has(b.merged))
+      )
+        note("dependent (a merge pulls in another operation's block)");
+      else if (meets(a.named, b.named))
+        note("dependent (two operations name one table)");
+      else if (meets(a.reach, b.named) || meets(b.reach, a.named))
+        note(
+          "dependent (a structural operation borders another operation's block)",
+        );
+    }
+  }
+  return found;
+};
+
 // ---------------------------------------------------------------------------
 // Direct ≡ tracked, reject-all ≡ original: replays of a flow's batches
 // ---------------------------------------------------------------------------
 
 type TraceEntry = { story: Story; operations: AnyOperation[] };
 
+/**
+ * Why two replays stopped being comparable: an engine refusal (one mode
+ * refused what the other applied) or an unmet precondition (an operation
+ * names a block that reads otherwise in the two). `reason` is the ledger's
+ * key, `detail` the batch and operations.
+ */
+type Parted = { kind: "refused" | "skipped"; reason: string; detail: string };
+
 type Shadows = {
   direct: Reviewer;
   tracked: Reviewer;
   suggested: Reviewer | null;
   /** Where direct first refused what tracked applied; the two part there. */
-  parted: string | null;
+  parted: Parted | null;
+  /** Where the suggested replay first parted from the direct one. */
+  suggestedParted: Parted | null;
   /**
    * Comments (by text) one of whose ends a pending deletion still held in the
    * tracked replay when a later batch inserted content. Directly that end had
@@ -807,6 +990,8 @@ type Shadows = {
    * longer compares them.
    */
   heldComments: Set<string>;
+  /** The same for the suggested replay against the direct one (`acceptSuggested`). */
+  suggestedHeldComments: Set<string>;
   /** Every batch replayed that tracked applied something of, as sent. */
   trace: TraceEntry[];
 };
@@ -819,7 +1004,9 @@ const openShadows = async (
   tracked: await openReviewer(fixture),
   suggested: suggested ? await openReviewer(fixture) : null,
   parted: null,
+  suggestedParted: null,
   heldComments: new Set(),
+  suggestedHeldComments: new Set(),
   trace: [],
 });
 
@@ -938,12 +1125,24 @@ const replayInto = (
     shadows.parted === null ? targetsBefore(shadows.direct) : [];
   const trackedTargets =
     shadows.parted === null ? targetsBefore(shadows.tracked) : [];
+  const comparingSuggested =
+    shadows.suggested !== null &&
+    shadows.parted === null &&
+    shadows.suggestedParted === null;
+  const suggestedTargets =
+    comparingSuggested && shadows.suggested
+      ? targetsBefore(shadows.suggested)
+      : [];
   if (
     shadows.parted === null &&
     operations.some((operation) => BOUNDARY_INSERTIONS.has(operation.type))
   ) {
     for (const text of heldEndComments(shadows.direct, shadows.tracked))
       shadows.heldComments.add(text);
+    if (comparingSuggested && shadows.suggested) {
+      for (const text of heldEndComments(shadows.direct, shadows.suggested))
+        shadows.suggestedHeldComments.add(text);
+    }
   }
   const apply = (
     reviewer: Reviewer,
@@ -962,8 +1161,38 @@ const replayInto = (
         });
   };
   const tracked = apply(shadows.tracked, "tracked-changes", operations);
-  if (shadows.suggested) apply(shadows.suggested, "suggested", operations);
+  const suggested = shadows.suggested
+    ? apply(shadows.suggested, "suggested", operations)
+    : null;
   const applied = appliedIds(tracked);
+  if (comparingSuggested && suggested) {
+    // The suggested replay compares with the direct one only while it applies
+    // what tracked (and so direct) applied, to blocks that read the same.
+    const suggestedApplied = appliedIds(suggested);
+    const otherwise = operations.filter(
+      ({ id }) => applied.has(id) !== suggestedApplied.has(id),
+    );
+    const differing = operations.filter(
+      (operation, index) =>
+        suggestedApplied.has(operation.id) &&
+        directTargets[index] !== suggestedTargets[index],
+    );
+    if (otherwise.length > 0) {
+      shadows.suggestedParted = {
+        kind: "refused",
+        reason:
+          "the suggested and tracked replays applied different operations",
+        detail: `${context}: ${otherwise.map(({ id }) => `${id} ${applied.has(id) ? "applied tracked only" : "applied suggested only"}`).join(", ")}`,
+      };
+    } else if (differing.length > 0) {
+      shadows.suggestedParted = {
+        kind: "skipped",
+        reason:
+          "an operation names a block that reads otherwise suggested than directly",
+        detail: `${context}: ${differing.map(({ id }) => id).join(", ")}`,
+      };
+    }
+  }
   if (applied.size === 0) return false;
   shadows.trace.push(entry);
   if (shadows.parted === null) {
@@ -973,7 +1202,12 @@ const replayInto = (
         directTargets[index] !== trackedTargets[index],
     );
     if (differing.length > 0) {
-      shadows.parted = `${context}: ${differing.map(({ id }) => id).join(", ")} name blocks that read otherwise`;
+      shadows.parted = {
+        kind: "skipped",
+        reason:
+          "an operation names a block that reads otherwise tracked than directly",
+        detail: `${context}: ${differing.map(({ id }) => id).join(", ")} name blocks that read otherwise`,
+      };
       return true;
     }
     const direct = apply(
@@ -981,15 +1215,28 @@ const replayInto = (
       "direct",
       operations.filter((operation) => applied.has(operation.id)),
     );
-    const refused = direct.skipped.filter(({ id }) => applied.has(id));
-    if (refused.length > 0) {
-      shadows.parted = `${context}: ${refused.map(({ id, reason }) => `${id} ${reason}`).join(", ")}`;
+    const directRefused = direct.skipped.filter(({ id }) => applied.has(id));
+    if (directRefused.length > 0) {
+      shadows.parted = {
+        kind: "refused",
+        reason: `direct refused what tracked applied (${[...new Set(directRefused.map(({ reason }) => reason))].sort().join(", ")})`,
+        detail: `${context}: ${directRefused.map(({ id, reason }) => `${id} ${reason}`).join(", ")}`,
+      };
     }
   }
   return true;
 };
 
-type ShadowCheck = "directTracked" | "rejectTracked" | "rejectSuggested";
+type ShadowCheck =
+  "directTracked" | "rejectTracked" | "rejectSuggested" | "acceptSuggested";
+
+/** The relation each replay check counts against. */
+const RELATION_OF_CHECK = {
+  directTracked: "directTracked",
+  rejectTracked: "rejectAll",
+  rejectSuggested: "rejectAll",
+  acceptSuggested: "acceptSuggested",
+} as const satisfies Record<ShadowCheck, Relation>;
 
 /**
  * The id of the body's last paragraph when the block before it is a table
@@ -1028,74 +1275,161 @@ const finalAfterDeletedTable = (
   return last.paraId;
 };
 
+/** What a replay check found: where the replays differ and the tolerances a pass needed. */
+type ShadowOutcome =
+  { parted: Parted } | { problems: string[]; tolerated: string[] };
+
 /**
- * Where the replays break `check`; null when they cannot be compared (direct
- * refused what tracked applied). `rejectSuggested` rejects the suggestions
- * in place.
+ * `other` (a replay with its changes accepted) against the direct replay, in
+ * `story`: started lists named, `held` comments left out, and the one stated
+ * `finalAfterDeletedTable` difference allowed. A pass that needed either
+ * allowance is tolerated.
+ */
+const acceptedAgainstDirect = async ({
+  direct: directReviewer,
+  other: otherReviewer,
+  held,
+  story,
+}: {
+  direct: Reviewer;
+  other: Reviewer;
+  held: ReadonlySet<string>;
+  story: Story;
+}): Promise<{ found: string[]; tolerated: string[] }> => {
+  // A paragraph pending deletion keeps a list's id taken that a direct
+  // deletion frees, and a split half that outlives a join can be another
+  // block than directly, so neither side's ids or block ids line up.
+  // Which paragraphs share a list, and how it renders, is the outcome.
+  const acceptedState = async (reviewer: Reviewer) =>
+    resolvedState({
+      bytes: await save(reviewer),
+      resolution: "accept",
+      scope: { type: "document", story },
+    });
+  const view = (
+    state: Awaited<ReturnType<typeof resolvedState>>,
+    without: ReadonlySet<string>,
+  ) =>
+    withoutHeldComments(
+      settledView({
+        rows: nameStartedLists({
+          rows: state.rows,
+          preRows: [],
+          paragraphIdentities: createParagraphIdentityRemapping(),
+        }),
+        comments: state.comments,
+      }),
+      without,
+    );
+  const finalId = finalAfterDeletedTable(otherReviewer, story);
+  const direct = await acceptedState(directReviewer);
+  const other = await acceptedState(otherReviewer);
+  // The one difference `finalAfterDeletedTable` states: the other replay
+  // ends with that paragraph, empty, and holds one block more.
+  const extra = other.rows.at(-1);
+  const allowed =
+    finalId !== undefined &&
+    other.rows.length === direct.rows.length + 1 &&
+    extra !== undefined &&
+    extra.table === undefined &&
+    extra.text === "" &&
+    extra.id.toUpperCase() === finalId.toUpperCase();
+  const trimmed = allowed ? { ...other, rows: other.rows.slice(0, -1) } : other;
+  const found = differences(view(direct, held), view(trimmed, held));
+  if (found.length > 0) return { found, tolerated: [] };
+  const none = new Set<string>();
+  const needed = [
+    ...(allowed ? ["finalAfterDeletedTable"] : []),
+    ...(differences(view(direct, none), view(trimmed, none)).length > 0
+      ? ["heldComments"]
+      : []),
+  ];
+  return { found, tolerated: needed };
+};
+
+/** Accept every pending suggestion of `reviewer` in place; false when one is refused. */
+const acceptEverySuggestion = (reviewer: Reviewer): boolean => {
+  const tried = new Set<string>();
+  for (;;) {
+    const next = reviewer
+      .exportPendingSuggestions()
+      .find(({ suggestionId }) => !tried.has(suggestionId));
+    if (next === undefined) return true;
+    tried.add(next.suggestionId);
+    if (!reviewer.acceptSuggestion(next.suggestionId)) return false;
+  }
+};
+
+/**
+ * Where the replays break `check`, or why they cannot be compared (direct
+ * refused what tracked applied, or an operation names blocks that read
+ * otherwise). `rejectSuggested` rejects the suggestions in place;
+ * `acceptSuggested` accepts them on a fork.
  */
 const shadowProblems = async (
   shadows: Shadows,
   check: ShadowCheck,
   fixture: Uint8Array,
-): Promise<string[] | null> => {
-  if (check === "directTracked" && shadows.parted !== null) return null;
+): Promise<ShadowOutcome> => {
+  if (check === "directTracked" && shadows.parted !== null)
+    return { parted: shadows.parted };
+  if (check === "acceptSuggested") {
+    if (shadows.parted !== null)
+      return {
+        parted: {
+          ...shadows.parted,
+          reason: `the direct replay stopped: ${shadows.parted.reason}`,
+        },
+      };
+    if (shadows.suggestedParted !== null)
+      return { parted: shadows.suggestedParted };
+  }
   const suggested = shadows.suggested;
-  if (check === "rejectSuggested" && suggested === null) return [];
+  if (
+    (check === "rejectSuggested" || check === "acceptSuggested") &&
+    suggested === null
+  )
+    return { problems: [], tolerated: [] };
+  let accepted: Reviewer | null = null;
+  if (check === "acceptSuggested" && suggested) {
+    accepted = suggested.fork();
+    if (!acceptEverySuggestion(accepted))
+      return {
+        parted: {
+          kind: "refused",
+          reason: "a pending suggestion does not accept",
+          detail: "acceptSuggestion returned false",
+        },
+      };
+  }
   if (check === "rejectSuggested") suggested?.rejectAll();
   const stories = new Map(
     shadows.trace.map(({ story }) => [JSON.stringify(story), story]),
   );
   const problems: string[] = [];
+  const tolerated = new Set<string>();
   for (const [name, story] of stories) {
     let found: string[];
     switch (check) {
-      case "directTracked": {
-        // A paragraph pending deletion keeps a list's id taken that a direct
-        // deletion frees, and a split half that outlives a join can be another
-        // block than directly, so neither side's ids or block ids line up.
-        // Which paragraphs share a list, and how it renders, is the outcome.
-        const acceptedState = async (reviewer: Reviewer) =>
-          resolvedState({
-            bytes: await save(reviewer),
-            resolution: "accept",
-            scope: { type: "document", story },
-          });
-        const view = (state: Awaited<ReturnType<typeof resolvedState>>) =>
-          withoutHeldComments(
-            settledView({
-              rows: nameStartedLists({
-                rows: state.rows,
-                preRows: [],
-                paragraphIdentities: createParagraphIdentityRemapping(),
-              }),
-              comments: state.comments,
-            }),
-            shadows.heldComments,
-          );
-        const finalId = finalAfterDeletedTable(shadows.tracked, story);
-        const direct = await acceptedState(shadows.direct);
-        const tracked = await acceptedState(shadows.tracked);
-        // The one difference `finalAfterDeletedTable` states: the tracked
-        // replay ends with that paragraph, empty, and holds one block more.
-        const extra = tracked.rows.at(-1);
-        const allowed =
-          finalId !== undefined &&
-          tracked.rows.length === direct.rows.length + 1 &&
-          extra !== undefined &&
-          extra.table === undefined &&
-          extra.text === "" &&
-          extra.id.toUpperCase() === finalId.toUpperCase();
-        found = tolerantDifferences<BlocksView>(
-          view(direct),
-          view(
-            allowed ? { ...tracked, rows: tracked.rows.slice(0, -1) } : tracked,
-          ),
-          [],
-        );
+      case "directTracked":
+      case "acceptSuggested": {
+        const other = check === "directTracked" ? shadows.tracked : accepted;
+        if (!other) return { problems: [], tolerated: [] };
+        const outcome = await acceptedAgainstDirect({
+          direct: shadows.direct,
+          other,
+          held:
+            check === "directTracked"
+              ? shadows.heldComments
+              : shadows.suggestedHeldComments,
+          story,
+        });
+        found = outcome.found;
+        for (const tolerance of outcome.tolerated) tolerated.add(tolerance);
         break;
       }
-      case "rejectTracked":
-        found = tolerantDifferences<BlocksView>(
+      case "rejectTracked": {
+        const outcome = tolerantDifferences<BlocksView>(
           { blocks: (await resolvedView(fixture, "reject", story)).blocks },
           {
             blocks: (
@@ -1104,10 +1438,13 @@ const shadowProblems = async (
           },
           [],
         );
+        found = outcome.found;
+        for (const tolerance of outcome.needed) tolerated.add(tolerance);
         break;
-      case "rejectSuggested":
-        if (!suggested) return [];
-        found = tolerantDifferences<BlocksView>(
+      }
+      case "rejectSuggested": {
+        if (!suggested) return { problems: [], tolerated: [] };
+        const outcome = tolerantDifferences<BlocksView>(
           { blocks: (await resolvedView(fixture, "reject", story)).blocks },
           {
             blocks: (await resolvedView(await save(suggested), "accept", story))
@@ -1115,11 +1452,14 @@ const shadowProblems = async (
           },
           [],
         );
+        found = outcome.found;
+        for (const tolerance of outcome.needed) tolerated.add(tolerance);
         break;
+      }
     }
     problems.push(...found.map((difference) => `${name}: ${difference}`));
   }
-  return problems;
+  return { problems, tolerated: [...tolerated].sort() };
 };
 
 /** The fewest batches and operations of `trace` that still break `check`. */
@@ -1129,10 +1469,13 @@ const minimizeTrace = async (
   check: ShadowCheck,
 ): Promise<TraceEntry[]> => {
   const fails = async (candidate: readonly TraceEntry[]): Promise<boolean> => {
-    const shadows = await openShadows(fixture, check === "rejectSuggested");
+    const shadows = await openShadows(
+      fixture,
+      check === "rejectSuggested" || check === "acceptSuggested",
+    );
     for (const entry of candidate) replayInto(shadows, entry, "minimizing");
-    const problems = await shadowProblems(shadows, check, fixture);
-    return problems !== null && problems.length > 0;
+    const outcome = await shadowProblems(shadows, check, fixture);
+    return "problems" in outcome && outcome.problems.length > 0;
   };
   let current = [...trace];
   for (let index = current.length - 1; index >= 0; index -= 1) {
@@ -1196,13 +1539,22 @@ export const startRelations = async ({
   reviewer,
   mode,
   seed,
+  enforce,
 }: {
   fixture: Uint8Array;
   reviewer: Reviewer;
   mode: Mode;
   seed: number;
+  /** Throw every relation's failure (true) or none (false), whatever FOLIO_SCENARIO_RELATIONS_ENFORCE says. */
+  enforce?: boolean;
 }): Promise<FlowRelations> => {
   const on = (relation: Relation) => ENABLED_RELATIONS.has(relation);
+  const enforcedHere = (relation: Relation): boolean =>
+    enforce ?? ENFORCED_RELATIONS.has(relation);
+  for (const relation of RELATIONS) {
+    if (on(relation) && enforcedHere(relation))
+      LEDGER.relations[relation].enforced = true;
+  }
   // Its own stream: the flow's is never drawn from.
   const random: Random = createRandom(seed ^ 0x5eed_4e1a);
   const recorded: Recorded[] = [];
@@ -1237,38 +1589,63 @@ export const startRelations = async ({
   };
   instrument(reviewer);
 
-  // The replays of `directTracked` and `rejectAll`.
-  const shadows =
-    on("directTracked") || on("rejectAll")
-      ? await openShadows(fixture, on("rejectAll"))
-      : null;
-  const check = async (
+  /**
+   * Run one relation's comparison: a failure is recorded in the ledger, then
+   * thrown when the relation is enforced, else printed (report-only).
+   */
+  const guarded = async (
     relation: Relation,
-    which: ShadowCheck,
-    context: string,
     what: string,
-  ) => {
+    run: () => Promise<void> | void,
+  ): Promise<void> => {
+    try {
+      await run();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      record(relation, "failed", what);
+      const where = `flow seed ${String(seed)}, ${mode}`;
+      recordExample(LEDGER, relation, `${where}: ${message}`);
+      if (enforcedHere(relation)) throw error;
+      console.warn(`report-only (${where}): ${message}`);
+    }
+  };
+
+  // The replays of `directTracked`, `rejectAll` and `acceptSuggested`.
+  const shadows =
+    on("directTracked") || on("rejectAll") || on("acceptSuggested")
+      ? await openShadows(fixture, on("rejectAll") || on("acceptSuggested"))
+      : null;
+  const check = async (which: ShadowCheck, context: string, what: string) => {
     if (!shadows) return;
-    const problems = await shadowProblems(shadows, which, fixture);
-    if (problems === null) {
-      skipped(relation, "the direct and tracked replays parted");
+    const relation = RELATION_OF_CHECK[which];
+    if (shadows.trace.length === 0) {
+      skipped(relation, "no batch of the flow applied in the replays");
       return;
     }
-    if (problems.length === 0) {
-      checked(relation);
-      return;
-    }
-    const minimal = await minimizeTrace(fixture, shadows.trace, which);
-    throw new Error(
-      `${context}: [${relation}] ${what}:\n    ${problems.join("\n    ")}\n  minimal replay on the flow's fixture (one batch per line):\n    ${minimal.map((entry) => JSON.stringify(entry)).join("\n    ")}`,
-    );
+    await guarded(relation, which, async () => {
+      const outcome = await shadowProblems(shadows, which, fixture);
+      if ("parted" in outcome) {
+        record(relation, outcome.parted.kind, outcome.parted.reason);
+        return;
+      }
+      if (outcome.problems.length === 0) {
+        passed(relation, outcome.tolerated);
+        return;
+      }
+      // Minimising replays the trace many times: only for a failure that stops the flow.
+      const minimal = enforcedHere(relation)
+        ? await minimizeTrace(fixture, shadows.trace, which)
+        : shadows.trace;
+      throw new Error(
+        `${context}: [${relation}] ${what}:\n    ${outcome.problems.join("\n    ")}\n  ${enforcedHere(relation) ? "minimal replay" : "replay"} on the flow's fixture (one batch per line):\n    ${minimal.map((entry) => JSON.stringify(entry)).join("\n    ")}`,
+      );
+    });
   };
 
   const compareShadows = async (context: string): Promise<void> => {
-    if (!shadows || shadows.trace.length === 0) return;
+    if (!shadows) return;
     if (on("directTracked")) {
       await check(
-        "directTracked",
         "directTracked",
         context,
         "the flow's batches replayed tracked and accepted read otherwise than replayed direct (direct → tracked)",
@@ -1276,10 +1653,16 @@ export const startRelations = async ({
     }
     if (on("rejectAll")) {
       await check(
-        "rejectAll",
         "rejectTracked",
         context,
         "the flow's batches replayed tracked and rejected do not give the fixture back (fixture → rejected)",
+      );
+    }
+    if (on("acceptSuggested")) {
+      await check(
+        "acceptSuggested",
+        context,
+        "the flow's batches replayed as suggestions and accepted read otherwise than replayed direct (direct → suggested)",
       );
     }
   };
@@ -1307,6 +1690,8 @@ export const startRelations = async ({
   ) => {
     const sequential =
       on("batchSequential") && (FULL || random.chance(SEQUENTIAL_SHARE));
+    if (on("batchSequential") && !sequential)
+      skipped("batchSequential", "not sampled at the sampled depth");
     if (!on("undo") && !sequential) return;
     const batchMode = (batch.mode ?? "tracked-changes") as Mode;
     const copy = cloneReviewer(pre);
@@ -1348,12 +1733,12 @@ export const startRelations = async ({
         : null;
 
     if (on("undo")) {
-      if (again.undoHandle === null) {
-        skipped(
-          "undo",
-          applied.length === 0 ? "nothing applied" : "no undo handle",
-        );
-      } else {
+      await guarded("undo", "undo", () => {
+        if (again.undoHandle === null) {
+          if (applied.length === 0) skipped("undo", "nothing applied");
+          else refused("undo", "no undo handle");
+          return;
+        }
         const undone = copy.undoDocumentOperations(again.undoHandle);
         assert.equal(
           undone.status,
@@ -1366,7 +1751,7 @@ export const startRelations = async ({
           `${context}: [undo] undoing the batch (${types(applied)}) does not give the document before back (before → undone)`,
         );
         checked("undo");
-      }
+      });
     }
 
     if (!sequential) return;
@@ -1374,100 +1759,112 @@ export const startRelations = async ({
       skipped("batchSequential", "fewer than two operations applied");
       return;
     }
-    const oneByOne = cloneReviewer(pre);
-    const paragraphIdentities = createParagraphIdentityRemapping();
-    const listsBefore = definedListIds(pre);
-    const problems: string[] = [];
-    // A paragraph whose mark is pending deletion joins the next one once
-    // accepted; the batch places a block put after it after that one. A blank
-    // one goes whole, and its two sides are one gap.
-    const joinSources = markDeletedIds(pre);
-    for (const group of sequentialGroups({
-      applied,
-      preRows,
-      mode: batchMode,
-      joinsInto:
-        batchMode === "suggested"
-          ? new Map()
-          : pendingJoinTargets({
-              rows: preRows,
-              markDeleted: joinSources,
-              wordsDeleted: wordsDeletedIds(pre),
-            }),
-      goWhole: blanksGoingWhole(preRows, joinSources),
-      ...(batchMode === "suggested" && {
-        markInserted: markInsertedIds(pre, story),
-      }),
-    })) {
-      const snapshot =
-        story.type === "main"
-          ? oneByOne.snapshot()
-          : oneByOne.snapshotStory(story);
-      if (!snapshot)
-        throw new Error(
-          `${context}: the story disappeared before sequential replay`,
+    // What the contract promises this batch: one at a time, with pre-batch
+    // anchors mapped through earlier operations. A skip names the class and
+    // the precondition that did not hold.
+    const batchClass = classifyBatch(applied, preRows);
+    await guarded("batchSequential", "batchSequential", async () => {
+      const oneByOne = cloneReviewer(pre);
+      const paragraphIdentities = createParagraphIdentityRemapping();
+      const listsBefore = definedListIds(pre);
+      const problems: string[] = [];
+      // A paragraph whose mark is pending deletion joins the next one once
+      // accepted; the batch places a block put after it after that one. A blank
+      // one goes whole, and its two sides are one gap.
+      const joinSources = markDeletedIds(pre);
+      for (const group of sequentialGroups({
+        applied,
+        preRows,
+        mode: batchMode,
+        joinsInto:
+          batchMode === "suggested"
+            ? new Map()
+            : pendingJoinTargets({
+                rows: preRows,
+                markDeleted: joinSources,
+                wordsDeleted: wordsDeletedIds(pre),
+              }),
+        goWhole: blanksGoingWhole(preRows, joinSources),
+        ...(batchMode === "suggested" && {
+          markInserted: markInsertedIds(pre, story),
+        }),
+      })) {
+        const snapshot =
+          story.type === "main"
+            ? oneByOne.snapshot()
+            : oneByOne.snapshotStory(story);
+        if (!snapshot)
+          throw new Error(
+            `${context}: the story disappeared before sequential replay`,
+          );
+        const rows = snapshot.blocks as unknown as Row[];
+        const textHashOf = (blockId: string) =>
+          snapshot.anchors[blockId]?.textHash;
+        const restated = group.map((operation) =>
+          restate({
+            operation,
+            preRows,
+            rows,
+            textHashOf,
+            paragraphIdentities,
+          }),
         );
-      const rows = snapshot.blocks as unknown as Row[];
-      const textHashOf = (blockId: string) =>
-        snapshot.anchors[blockId]?.textHash;
-      const restated = group.map((operation) =>
-        restate({ operation, preRows, rows, textHashOf, paragraphIdentities }),
-      );
-      if (restated.some((operation) => operation === null)) {
-        skipped(
-          "batchSequential",
-          "an operation does not re-resolve one at a time",
+        if (restated.some((operation) => operation === null)) {
+          skipped(
+            "batchSequential",
+            `${batchClass}: an operation does not re-resolve one at a time`,
+          );
+          return;
+        }
+        // A list only paragraphs define goes with its last paragraph. The batch
+        // still names it after an earlier operation removed that paragraph (it
+        // resolves against the document as read), but no single operation can:
+        // the instance is gone by the time it is sent.
+        const listsNow = definedListIds(oneByOne);
+        if (
+          group.some((operation) =>
+            statedListIds(operation).some(
+              (numId) => listsBefore.has(numId) && !listsNow.has(numId),
+            ),
+          )
+        ) {
+          skipped(
+            "batchSequential",
+            `${batchClass}: an operation names a list an earlier operation left without paragraphs`,
+          );
+          return;
+        }
+        const alone = applyToCopy(
+          oneByOne,
+          batchOf(batch, batchMode, restated as AnyOperation[]),
         );
-        return;
+        paragraphIdentities.record({ applied: alone.applied, mode: batchMode });
+        for (const { id, reason } of alone.skipped) {
+          if (reason !== "noopOperation")
+            problems.push(`${id} refused one at a time: ${reason}`);
+        }
       }
-      // A list only paragraphs define goes with its last paragraph. The batch
-      // still names it after an earlier operation removed that paragraph (it
-      // resolves against the document as read), but no single operation can:
-      // the instance is gone by the time it is sent.
-      const listsNow = definedListIds(oneByOne);
-      if (
-        group.some((operation) =>
-          statedListIds(operation).some(
-            (numId) => listsBefore.has(numId) && !listsNow.has(numId),
+      const sequentialOutcome = await outcomeView({
+        reviewer: oneByOne,
+        mode: batchMode,
+        story,
+        preRows,
+        paragraphIdentities,
+      });
+      if (problems.length === 0) {
+        problems.push(
+          ...differences(batchOutcome, sequentialOutcome).map(
+            (d) => `batch → one at a time ${d}`,
           ),
-        )
-      ) {
-        skipped(
-          "batchSequential",
-          "an operation names a list an earlier operation left without paragraphs",
         );
-        return;
       }
-      const alone = applyToCopy(
-        oneByOne,
-        batchOf(batch, batchMode, restated as AnyOperation[]),
-      );
-      paragraphIdentities.record({ applied: alone.applied, mode: batchMode });
-      for (const { id, reason } of alone.skipped) {
-        if (reason !== "noopOperation")
-          problems.push(`${id} refused one at a time: ${reason}`);
+      if (problems.length > 0) {
+        throw new Error(
+          `${context}: [batchSequential] the batch (${batchMode}: ${types(applied)}) leaves otherwise than its operations one at a time:\n  ${problems.join("\n  ")}`,
+        );
       }
-    }
-    const sequentialOutcome = await outcomeView({
-      reviewer: oneByOne,
-      mode: batchMode,
-      story,
-      preRows,
-      paragraphIdentities,
+      checked("batchSequential", batchClass);
     });
-    if (problems.length === 0) {
-      problems.push(
-        ...differences(batchOutcome, sequentialOutcome).map(
-          (d) => `batch → one at a time ${d}`,
-        ),
-      );
-    }
-    if (problems.length > 0) {
-      throw new Error(
-        `${context}: [batchSequential] the batch (${batchMode}: ${types(applied)}) leaves otherwise than its operations one at a time:\n  ${problems.join("\n  ")}`,
-      );
-    }
-    checked("batchSequential");
   };
 
   const readerStability = async (
@@ -1509,8 +1906,9 @@ export const startRelations = async ({
     };
     const a = views(live, "left");
     const b = views(reopened, "right");
+    const needed = new Set<string>();
     for (const reader of Object.keys(a) as (keyof typeof a)[]) {
-      const found = tolerantDifferences(
+      const { found, needed: tolerated } = tolerantDifferences(
         a[reader],
         b[reader],
         tolerances[reader],
@@ -1520,8 +1918,9 @@ export const startRelations = async ({
           `${context}: [readerStability] ${reader} reads otherwise after the save than before it (before → after):\n    ${found.join("\n    ")}`,
         );
       }
+      for (const tolerance of tolerated) needed.add(tolerance);
     }
-    checked("readerStability");
+    passed("readerStability", [...needed].sort());
   };
 
   return {
@@ -1534,16 +1933,18 @@ export const startRelations = async ({
         await onCopies(entry, context);
       }
       if (on("saveIdempotent")) {
-        const difference = partDifference(
-          saved.bytes,
-          await save(saved.reopened),
-        );
-        assert.equal(
-          difference,
-          null,
-          `${context}: [saveIdempotent] saving the reopened package changes it: ${difference}`,
-        );
-        checked("saveIdempotent");
+        await guarded("saveIdempotent", "saveIdempotent", async () => {
+          const difference = partDifference(
+            saved.bytes,
+            await save(saved.reopened),
+          );
+          assert.equal(
+            difference,
+            null,
+            `${context}: [saveIdempotent] saving the reopened package changes it: ${difference}`,
+          );
+          checked("saveIdempotent");
+        });
       }
       if (on("readerStability")) {
         if (pending)
@@ -1551,15 +1952,20 @@ export const startRelations = async ({
             "readerStability",
             "pending suggestions stay out of the package",
           );
-        else await readerStability(live, saved.reopened, context);
+        else
+          await guarded("readerStability", "readerStability", () =>
+            readerStability(live, saved.reopened, context),
+          );
       }
     },
     finish: async () => {
       if (!shadows) return;
-      if (!FULL) await compareShadows("end of flow");
-      if (on("rejectAll") && shadows.suggested && shadows.trace.length > 0) {
+      // Full depth compared after every batch that applied; with none, the
+      // flow's end records why the replays had nothing to compare.
+      if (!FULL || shadows.trace.length === 0)
+        await compareShadows("end of flow");
+      if (on("rejectAll") && shadows.suggested) {
         await check(
-          "rejectAll",
           "rejectSuggested",
           "end of flow",
           "the flow's batches replayed as suggestions and rejected do not give the fixture back (fixture → rejected)",

@@ -6,5 +6,15 @@ export const RELATIONS = [
   "undo",
   "batchSequential",
   "readerStability",
+  "acceptSuggested",
 ] as const;
 export type Relation = (typeof RELATIONS)[number];
+
+/**
+ * Relations whose failures are recorded and printed rather than thrown unless
+ * FOLIO_SCENARIO_RELATIONS_ENFORCE names them (or is `all`): a new relation
+ * reports what it finds in the existing seeds before it gates them.
+ */
+export const REPORTING_RELATIONS: ReadonlySet<Relation> = new Set([
+  "acceptSuggested",
+]);

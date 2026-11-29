@@ -27,6 +27,10 @@ export const RELATION_MUTATIONS = {
     bug: "The reopened content reader returns corrupted text.",
     assertion: "[readerStability]",
   },
+  acceptSuggested: {
+    bug: "A suggested replacement writes a different payload than direct replacement.",
+    assertion: "[acceptSuggested]",
+  },
 } as const satisfies Record<Relation, Probe>;
 
 export const ORACLE_MUTATIONS = {
