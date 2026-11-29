@@ -27,6 +27,24 @@
       "digest": "aa0f9801",
       "note": "A table refused as overlapping a merge does not count as landing beside the deletion that follows it.",
       "date": "2026-11-28"
+    },
+    {
+      "seed": -1109640216,
+      "path": "13:3:2:2:2:6",
+      "note": "#3783: tables put before a paragraph the batch deletes and after the one before it border the same gap; the batch keeps them apart as one at a time does.",
+      "date": "2026-11-29"
+    },
+    {
+      "seed": -678248967,
+      "path": "33:2:2:4:2:4:3",
+      "note": "#3783: tables put before a paragraph the batch deletes and after the one before it border the same gap; the batch keeps them apart as one at a time does.",
+      "date": "2026-11-29"
+    },
+    {
+      "seed": 123835757,
+      "path": "172:2:3:3:2:3:5",
+      "note": "#3783: tables put before a paragraph the batch deletes and after the one before it border the same gap; the batch keeps them apart as one at a time does.",
+      "date": "2026-11-29"
     }
   ]
 }

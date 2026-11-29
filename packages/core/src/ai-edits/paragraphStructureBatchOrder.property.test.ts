@@ -380,17 +380,20 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
       found.some(({ id, text }) => id === IDS[block] && text === ""),
     );
   for (const removed of removedBlocks) {
+    // Each side is one boundary however a table names it: after the
+    // paragraph before the removal or before the removed one, before the
+    // paragraph after it or after the removed one.
     const beforeTables = steps.filter(
       (step): step is Extract<Step, { type: "table" }> =>
         step.type === "table" &&
-        step.side === "after" &&
-        step.block === removed - 1,
+        ((step.side === "after" && step.block === removed - 1) ||
+          (step.side === "before" && step.block === removed)),
     );
     const afterTables = steps.filter(
       (step): step is Extract<Step, { type: "table" }> =>
         step.type === "table" &&
-        step.side === "before" &&
-        step.block === removed + 1,
+        ((step.side === "before" && step.block === removed + 1) ||
+          (step.side === "after" && step.block === removed)),
     );
     if (beforeTables.length === 0 || afterTables.length === 0) continue;
     const around = [...beforeTables, ...afterTables];
