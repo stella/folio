@@ -424,6 +424,71 @@ describe("fill_template tables", () => {
     expect(refused.isErr() && refused.error.code).toBe("invalid_input");
   });
 
+  test("a header row turns on the table style's first row look", async () => {
+    const template = LAYOUT_TEMPLATE('<w:pgSz w:w="11906" w:h="16838"/>');
+    const headed = tableXml(
+      await fillLayout(template, {
+        markdown: "## Terms\n\n| A | B |\n| --- | --- |\n| 1 | 2 |",
+        styles: STYLES,
+        keepFrom: "Signed:",
+      }),
+    );
+    expect(headed).toMatch(
+      /<w:tblPr><w:tblStyle w:val="TableGrid"\/><w:tblW w:w="5000" w:type="pct"\/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"\/><\/w:tblPr>/u,
+    );
+    const plain = tableXml(
+      await fillLayout(template, {
+        blocks: [
+          { type: "heading", level: 2, text: "Terms" },
+          { type: "table", rows: [["a", "b"]] },
+        ],
+        keepFrom: "Signed:",
+      }),
+    );
+    // Unstyled tables keep their borders ahead of the look.
+    expect(plain).toMatch(
+      /<\/w:tblBorders><w:tblLook w:val="0400" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"\/><\/w:tblPr>/u,
+    );
+  });
+
+  test("a table matches the look of a kept template table, or else its style's", async () => {
+    const markdown = "## Terms\n\n| A | B |\n| --- | --- |\n| 1 | 2 |";
+    const base = LAYOUT_TEMPLATE('<w:pgSz w:w="11906" w:h="16838"/>');
+    const keptTable =
+      '<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblLook w:val="01E0"/></w:tblPr>' +
+      '<w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc>' +
+      p("40000001", "Kept") +
+      "</w:tc></w:tr></w:tbl>";
+    const kept = await fillLayout(
+      { ...base, body: `${base.body ?? ""}${keptTable}` },
+      { markdown, styles: STYLES, keepFrom: "Signed:" },
+    );
+    // The new table comes first; it takes the kept table's last row and
+    // column flags from the bitmask.
+    expect(tableXml(kept)).toContain(
+      '<w:tblLook w:val="01E0" w:firstRow="1" w:lastRow="1" w:firstColumn="1" w:lastColumn="1" w:noHBand="0" w:noVBand="0"/>',
+    );
+    const styled = await fillLayout(
+      {
+        ...base,
+        styles:
+          (base.styles ?? "") +
+          '<w:style w:type="table" w:styleId="Banded"><w:name w:val="Banded"/>' +
+          '<w:tblPr><w:tblLook w:firstColumn="1" w:noHBand="1"/></w:tblPr></w:style>' +
+          '<w:style w:type="table" w:styleId="BandedChild"><w:name w:val="BandedChild"/>' +
+          '<w:basedOn w:val="Banded"/></w:style>',
+      },
+      {
+        markdown,
+        styles: { ...STYLES, table: "BandedChild" },
+        keepFrom: "Signed:",
+      },
+    );
+    expect(tableXml(styled)).toContain(
+      '<w:tblLook w:val="02A0" w:firstRow="1" w:lastRow="0" w:firstColumn="1" w:lastColumn="0" w:noHBand="1" w:noVBand="0"/>',
+    );
+  });
+
   test("a block list table takes stated relative widths", async () => {
     const document = await fillLayout(
       LAYOUT_TEMPLATE('<w:pgSz w:w="11906" w:h="16838"/>'),

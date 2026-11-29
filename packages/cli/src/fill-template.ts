@@ -461,6 +461,96 @@ type TemplateFacts = {
   tableParagraphLooks: ReadonlyMap<string, readonly PropertyLook[]>;
   /** The default paragraph font size, in half-points. */
   fontHalfPoints: number;
+  /** Each table style's own `w:tblLook` flags, inherited ones included. */
+  tableStyleLooks: ReadonlyMap<string, TableLookFlags>;
+};
+
+/** The `w:tblLook` flags, in the order `CT_TblLook` declares them, with their `w:val` bits. */
+const TABLE_LOOK_BITS = {
+  firstRow: 0x00_20,
+  lastRow: 0x00_40,
+  firstColumn: 0x00_80,
+  lastColumn: 0x01_00,
+  noHBand: 0x02_00,
+  noVBand: 0x04_00,
+} as const;
+
+type TableLookFlags = Record<keyof typeof TABLE_LOOK_BITS, boolean>;
+
+const TABLE_LOOK_FLAGS = Object.keys(
+  TABLE_LOOK_BITS,
+) as (keyof TableLookFlags)[];
+
+/**
+ * A new table's look: header row formatting, banded rows, no first or last
+ * column or last row formatting.
+ */
+const DEFAULT_TABLE_LOOK: TableLookFlags = {
+  firstRow: true,
+  lastRow: false,
+  firstColumn: false,
+  lastColumn: false,
+  noHBand: false,
+  noVBand: true,
+};
+
+const isOn = (value: string): boolean =>
+  value !== "0" && value !== "false" && value !== "off";
+
+/**
+ * The flags a `w:tblLook` states: each explicit attribute, else its bit of
+ * `w:val`, else off.
+ */
+const tableLookFlags = (look: XmlElement): TableLookFlags => {
+  const val = wAttribute(look, "val");
+  const parsed = val === undefined ? 0 : Number.parseInt(val, 16);
+  const bits = Number.isNaN(parsed) ? 0 : parsed;
+  const flags = { ...DEFAULT_TABLE_LOOK };
+  for (const flag of TABLE_LOOK_FLAGS) {
+    const stated = wAttribute(look, flag);
+    flags[flag] =
+      stated === undefined
+        ? // oxlint-disable-next-line no-bitwise -- w:val is an OOXML bitmask
+          (bits & TABLE_LOOK_BITS[flag]) !== 0
+        : isOn(stated);
+  }
+  return flags;
+};
+
+const tableLookIn = (table: XmlElement): TableLookFlags | undefined => {
+  const properties = childElements(table).find((child) => isW(child, "tblPr"));
+  const look = childElements(properties ?? {}).find((child) =>
+    isW(child, "tblLook"),
+  );
+  return look === undefined ? undefined : tableLookFlags(look);
+};
+
+/** A table style's `w:tblLook`, from it or the style it is based on. */
+const tableStyleLook = (
+  byId: ReadonlyMap<string, XmlElement>,
+  id: string,
+): TableLookFlags | undefined => {
+  const seen = new Set<string>();
+  let current: string | undefined = id;
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    const style = byId.get(current);
+    if (style === undefined) return undefined;
+    const look = tableLookIn(style);
+    if (look !== undefined) return look;
+    const basedOn = childElements(style).find((child) => isW(child, "basedOn"));
+    current = basedOn === undefined ? undefined : wAttribute(basedOn, "val");
+  }
+  return undefined;
+};
+
+/** The table style a table names, if any. */
+const tableStyleOf = (table: XmlElement): string | undefined => {
+  const properties = childElements(table).find((child) => isW(child, "tblPr"));
+  const style = childElements(properties ?? {}).find((child) =>
+    isW(child, "tblStyle"),
+  );
+  return style === undefined ? undefined : wAttribute(style, "val");
 };
 
 /** The paragraph properties a table style gives its cells' text. */
@@ -565,6 +655,12 @@ const templateFacts = (
       fontSizeIn(defaultParagraph) ??
       fontSizeIn(docDefaults) ??
       DEFAULT_FONT_HALF_POINTS,
+    tableStyleLooks: new Map(
+      [...tableStyles].flatMap((id) => {
+        const look = tableStyleLook(byId, id);
+        return look === undefined ? [] : [[id, look] as const];
+      }),
+    ),
   };
 };
 
@@ -594,6 +690,24 @@ const paraIdOf = (element: XmlElement): string | undefined => {
   return id === undefined ? undefined : String(id).toUpperCase();
 };
 
+/** The look of the first kept body table of each table style ("" for none). */
+const keptTableLooks = (
+  children: readonly XmlElement[],
+  removedIndexes: ReadonlySet<number>,
+): Map<string, TableLookFlags> => {
+  const looks = new Map<string, TableLookFlags>();
+  for (const [index, child] of children.entries()) {
+    if (removedIndexes.has(index)) continue;
+    walkElements(child, (inner) => {
+      if (!isW(inner, "tbl")) return;
+      const key = tableStyleOf(inner) ?? "";
+      const look = tableLookIn(inner);
+      if (look !== undefined && !looks.has(key)) looks.set(key, look);
+    });
+  }
+  return looks;
+};
+
 // --- writing ---------------------------------------------------------------------
 
 type BlockBuilder = {
@@ -603,6 +717,8 @@ type BlockBuilder = {
   facts: TemplateFacts;
   styles: ReadonlyMap<Construct, ConstructStyle>;
   textWidth: number;
+  /** The look of the first kept template table of each table style ("" for none). */
+  keptTableLooks: ReadonlyMap<string, TableLookFlags>;
 };
 
 const runElement = (builder: BlockBuilder, run: InlineRun): XmlElement => {
@@ -778,6 +894,45 @@ export const tableColumnWidths = (
   return rounded;
 };
 
+/**
+ * The table's `w:tblLook`. Without one, each reader picks its own look:
+ * some apply none of the table style's conditional formatting, others turn
+ * on first row and first column formatting even for a table with no header
+ * row. The flags follow a kept template table of the same style, else the
+ * style's own look, else {@link DEFAULT_TABLE_LOOK}; first row formatting
+ * is on exactly when the table has a header row.
+ */
+const tableLookElement = (
+  builder: BlockBuilder,
+  properties: XmlElement,
+  style: string | undefined,
+  header: boolean,
+): XmlElement => {
+  const flags: TableLookFlags = {
+    ...(builder.keptTableLooks.get(style ?? "") ??
+      (style === undefined
+        ? undefined
+        : builder.facts.tableStyleLooks.get(style)) ??
+      DEFAULT_TABLE_LOOK),
+    firstRow: header,
+  };
+  const bits = TABLE_LOOK_FLAGS.reduce(
+    (sum, flag) => sum + (flags[flag] ? TABLE_LOOK_BITS[flag] : 0),
+    0,
+  );
+  // Strict WordprocessingML has no `w:val` bitmask; transitional states both,
+  // the bitmask for readers of the first edition and the flags for later ones.
+  const strict = builder.body.namespaceUri === STRICT_WORDPROCESSINGML;
+  return createWElement(properties, "tblLook", {
+    ...(strict
+      ? {}
+      : { val: bits.toString(16).toUpperCase().padStart(4, "0") }),
+    ...Object.fromEntries(
+      TABLE_LOOK_FLAGS.map((flag) => [flag, flags[flag] ? "1" : "0"]),
+    ),
+  });
+};
+
 const tableElement = (
   builder: BlockBuilder,
   block: Extract<ContentBlock, { type: "table" }>,
@@ -827,6 +982,7 @@ const tableElement = (
       : [createWElement(properties, "tblStyle", { val: style })]),
     createWElement(properties, "tblW", { w: "5000", type: "pct" }),
   ];
+  const tableLook = tableLookElement(builder, properties, style, block.header);
   if (style === undefined) {
     const borders = createWElement(properties, "tblBorders");
     borders.elements = [
@@ -846,6 +1002,7 @@ const tableElement = (
     );
     properties.elements.push(borders);
   }
+  properties.elements.push(tableLook);
   const grid = createWElement(table, "tblGrid");
   grid.elements = widths.map((width) =>
     createWElement(grid, "gridCol", { w: String(width) }),
@@ -1316,6 +1473,7 @@ export const fillTemplate = (
     facts,
     styles: styles.value,
     textWidth: textWidthOf(contentSection(children, anchor, removedIndexes)),
+    keptTableLooks: keptTableLooks(children, removedIndexes),
   };
   const inserted = blocks.value.map((block) =>
     blockElements(builder, block, warnings),
