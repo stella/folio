@@ -14,12 +14,23 @@ import {
 import { coreBatch } from "./consumer-scenarios/support/operations.ts";
 import {
   capture,
+  rowsOf,
   withLiveMintedIds,
   withoutMintedIds,
 } from "./consumer-scenarios/support/oracle.ts";
 import {
+  cell,
+  insertedRun,
+  paragraph,
+  row,
+  table,
+  textParagraph,
+  wordPackage,
+} from "./consumer-scenarios/support/structure-fixtures.ts";
+import {
   assertSavedOutcome,
   compareSdk,
+  rejectedStructureProblems,
   runSteps,
 } from "./corpus-edit-fuzz-worker.ts";
 
@@ -296,6 +307,81 @@ test("tracked corpus steps compare document rejections from saved and original b
         {
           mode: "tracked-changes",
           operation,
+        },
+      ],
+      null,
+    ),
+    [],
+  );
+});
+
+test("a rejection that keeps the text but flattens the table fails the raw structure check", async () => {
+  const twoRows = (extra: string) =>
+    textParagraph("Before") +
+    table([
+      row({
+        cells: [
+          cell({ paragraphs: [textParagraph("a")] }),
+          cell({ paragraphs: [textParagraph("b")] }),
+        ],
+      }),
+      row({
+        cells: [
+          cell({ paragraphs: [textParagraph("c")] }),
+          cell({ paragraphs: [textParagraph("d")] }),
+        ],
+      }),
+      extra,
+    ]) +
+    textParagraph("After");
+  const original = await wordPackage({ body: twoRows("") });
+  const saved = await wordPackage({
+    body: twoRows(
+      row({
+        tracked: "inserted",
+        cells: [
+          cell({ paragraphs: [paragraph({ content: insertedRun("e") })] }),
+          cell({ paragraphs: [paragraph({ content: insertedRun("f") })] }),
+        ],
+      }),
+    ),
+  });
+  assert.equal(await rejectedStructureProblems(original, saved, original), "");
+  const flattened = await wordPackage({
+    body: ["Before", "a", "b", "c", "d", "After"]
+      .map((text) => textParagraph(text))
+      .join(""),
+  });
+  assert.match(
+    await rejectedStructureProblems(original, saved, flattened),
+    /^rejected: main: blocks pTp ≠ p/u,
+  );
+});
+
+test("a tracked row insertion on a merged table rejects to the original structure", async () => {
+  const original = await mergedTableDocument();
+  const rows = rowsOf(await openReviewer(original));
+  const anchor = rows.find(({ table }) => table?.rowIndex === 0);
+  assert.ok(anchor?.table);
+  const cells = rows.filter(
+    ({ table }) =>
+      table?.tableIndex === anchor.table?.tableIndex && table?.rowIndex === 0,
+  ).length;
+  assert.deepEqual(
+    await runSteps(
+      original,
+      [
+        {
+          mode: "tracked-changes",
+          operation: {
+            type: "insertTableRow",
+            blockId: anchor.id,
+            position: "after",
+            cellTexts: Array.from(
+              { length: cells },
+              (_, index) => `Row cell ${index}`,
+            ),
+          },
         },
       ],
       null,

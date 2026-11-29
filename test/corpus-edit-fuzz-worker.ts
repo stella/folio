@@ -21,9 +21,15 @@ import {
   capture,
   type Pre,
   resolvedState,
+  type Row,
   rowsOf,
 } from "./consumer-scenarios/support/oracle.ts";
 import { createRandom } from "./consumer-scenarios/support/random.ts";
+import { signatureOfPackage } from "./consumer-scenarios/support/structure-package.ts";
+import {
+  describeMismatches,
+  diffStructure,
+} from "./consumer-scenarios/support/structure-signature.ts";
 import type {
   EditFailure,
   EditStep,
@@ -320,16 +326,33 @@ export const runSteps = async (
           scope,
         });
         if (
-          JSON.stringify(
-            rowsOf(await openReviewer(rejected.bytes)).map(({ text }) => text),
-          ) !== JSON.stringify(before.rows.map(({ text }) => text))
+          JSON.stringify(placed(rowsOf(await openReviewer(rejected.bytes)))) !==
+          JSON.stringify(placed(before.rows))
         ) {
           return stop(
             failure(
               "reject",
               operation.type,
-              "reject-all equals original text",
-              "rejected text differs",
+              "reject-all equals original text and table placement",
+              "rejected text or table placement differs",
+              steps.slice(0, index + 1),
+            ),
+          );
+        }
+        // The same law on raw XML, with no part of the resolver: both sides
+        // above went through it, so a shared misread would pass there.
+        const structural = await rejectedStructureProblems(
+          original,
+          saved,
+          rejected.bytes,
+        );
+        if (structural !== "") {
+          return stop(
+            failure(
+              "structure",
+              operation.type,
+              "rejecting every change restores the original structure (raw XML)",
+              structural,
               steps.slice(0, index + 1),
             ),
           );
@@ -364,6 +387,35 @@ export const runSteps = async (
   return found;
 };
 
+/** Each row's text and where it sits: body, or which table, row and cell. */
+const placed = (rows: readonly Row[]) =>
+  rows.map(({ text, table }) => ({ text, table: table ?? null }));
+
+/**
+ * What differs between the original's structure with every change rejected,
+ * read from its XML, and that of the edited package (read the same way) and
+ * of the package folio's reject-all wrote. Comments are left out: a comment
+ * operation adds one on purpose, and rejecting changes keeps it.
+ */
+export const rejectedStructureProblems = async (
+  original: Uint8Array,
+  saved: Uint8Array,
+  rejected: Uint8Array,
+): Promise<string> => {
+  const options = { comments: false };
+  const want = await signatureOfPackage(original, "reject", options);
+  const edited = diffStructure(
+    want,
+    await signatureOfPackage(saved, "reject", options),
+  );
+  if (edited.length > 0) return `edited: ${describeMismatches(edited)}`;
+  const resolved = diffStructure(
+    want,
+    await signatureOfPackage(rejected, "reject", options),
+  );
+  return resolved.length > 0 ? `rejected: ${describeMismatches(resolved)}` : "";
+};
+
 const failure = (
   kind: string,
   type: string,
@@ -378,6 +430,8 @@ const failure = (
     else category = "other";
   } else if (kind === "locality") {
     category = "parts";
+  } else if (kind === "structure") {
+    category = observed.startsWith("edited") ? "edited" : "rejected";
   }
   const digest = createHash("sha256").update(observed).digest("hex");
   return {
