@@ -220,7 +220,7 @@ const save = async (reviewer: Reviewer): Promise<Uint8Array> => {
 };
 
 /** What a reader sees of a block, ids aside: a new block's id is the allocator's choice. */
-const blockView = (
+export const blockView = (
   row: Row & { statedNumbering?: Record<string, unknown> },
 ) => {
   const table = row.table && {
@@ -253,12 +253,12 @@ const blockView = (
   };
 };
 
-type Comment = { text: string; anchor: string };
+export type Comment = { text: string; anchor: string };
 /** Comments by text and anchor; the order two comments on one range come in is not compared. */
-const commentView = (comments: readonly Comment[]): string[] =>
+export const commentView = (comments: readonly Comment[]): string[] =>
   comments.map(({ text, anchor }) => `${text} @ ${anchor}`).sort();
 
-const settledView = (state: {
+export const settledView = (state: {
   rows: readonly Row[];
   comments: readonly Comment[];
 }) => ({
@@ -383,12 +383,12 @@ const assertSame = (
  * failure fails, the entry comes out of `FINDINGS`, and the tolerance stops
  * compiling until it is deleted in the same change.
  */
-type ToleranceName = {
+export type ToleranceName = {
   finding: Finding;
   /** What the tolerance leaves out of the comparison. */
   what: string;
 };
-type Tolerance<T> = { name: ToleranceName; apply: (value: T) => T };
+export type Tolerance<T> = { name: ToleranceName; apply: (value: T) => T };
 
 /** A tolerance's name in the relation ledger. */
 const toleranceLabel = ({ finding, what }: ToleranceName): string =>
@@ -399,7 +399,7 @@ const toleranceLabel = ({ finding, what }: ToleranceName): string =>
  * tolerances a pair they reconcile needed (every one of them when no single
  * one is needed on its own): the ledger counts that pass as tolerated.
  */
-const tolerantDifferences = <T>(
+export const tolerantDifferences = <T>(
   a: T,
   b: T,
   tolerances: readonly Tolerance<T>[],
@@ -476,7 +476,7 @@ export const packageParts = (bytes: Uint8Array): Map<string, string> => {
 };
 
 /** Parts a save may legitimately change on every save: the timestamps in `docProps/`. */
-const VOLATILE_PART = /^docProps\//u;
+export const VOLATILE_PART = /^docProps\//u;
 
 /** Where two packages' parts differ, or null. */
 export const partDifference = (
@@ -711,12 +711,12 @@ const startedListName = (ordinal: number): number => -(ordinal + 1);
  * list, and how it renders, is the outcome. An id a block from before the
  * edits still states as it did then is the document's own and stays.
  */
-type NameStartedListsOptions = {
+export type NameStartedListsOptions = {
   rows: readonly Row[];
   preRows: readonly Row[];
   paragraphIdentities: ReturnType<typeof createParagraphIdentityRemapping>;
 };
-const nameStartedLists = ({
+export const nameStartedLists = ({
   rows,
   preRows,
   paragraphIdentities,
@@ -1096,7 +1096,7 @@ const heldEndComments = (direct: Reviewer, tracked: Reviewer): string[] => {
 };
 
 /** `view` without the comments `held` names, for a comparison that cannot judge them. */
-const withoutHeldComments = <View extends { comments: string[] }>(
+export const withoutHeldComments = <View extends { comments: string[] }>(
   view: View,
   held: ReadonlySet<string>,
 ): View => ({
@@ -1275,6 +1275,33 @@ const finalAfterDeletedTable = (
   return last.paraId;
 };
 
+/**
+ * The one difference `finalAfterDeletedTable` states: the other replay ends
+ * with that paragraph, empty, and holds one block more than the direct one.
+ * `otherRows` without it when exactly that holds (`allowed`), else as given.
+ */
+export const withoutStatedFinalParagraph = <
+  R extends { id: string; text: string; table?: unknown },
+>({
+  directRows,
+  otherRows,
+  finalId,
+}: {
+  directRows: readonly R[];
+  otherRows: readonly R[];
+  finalId: string | undefined;
+}): { rows: readonly R[]; allowed: boolean } => {
+  const extra = otherRows.at(-1);
+  const allowed =
+    finalId !== undefined &&
+    otherRows.length === directRows.length + 1 &&
+    extra !== undefined &&
+    extra.table === undefined &&
+    extra.text === "" &&
+    extra.id.toUpperCase() === finalId.toUpperCase();
+  return { rows: allowed ? otherRows.slice(0, -1) : otherRows, allowed };
+};
+
 /** What a replay check found: where the replays differ and the tolerances a pass needed. */
 type ShadowOutcome =
   { parted: Parted } | { problems: string[]; tolerated: string[] };
@@ -1324,17 +1351,12 @@ const acceptedAgainstDirect = async ({
   const finalId = finalAfterDeletedTable(otherReviewer, story);
   const direct = await acceptedState(directReviewer);
   const other = await acceptedState(otherReviewer);
-  // The one difference `finalAfterDeletedTable` states: the other replay
-  // ends with that paragraph, empty, and holds one block more.
-  const extra = other.rows.at(-1);
-  const allowed =
-    finalId !== undefined &&
-    other.rows.length === direct.rows.length + 1 &&
-    extra !== undefined &&
-    extra.table === undefined &&
-    extra.text === "" &&
-    extra.id.toUpperCase() === finalId.toUpperCase();
-  const trimmed = allowed ? { ...other, rows: other.rows.slice(0, -1) } : other;
+  const { rows, allowed } = withoutStatedFinalParagraph({
+    directRows: direct.rows,
+    otherRows: other.rows,
+    finalId,
+  });
+  const trimmed = allowed ? { ...other, rows: [...rows] } : other;
   const found = differences(view(direct, held), view(trimmed, held));
   if (found.length > 0) return { found, tolerated: [] };
   const none = new Set<string>();

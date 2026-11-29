@@ -1109,9 +1109,6 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
-      - name: Install python-docx (differential reference parser)
-        run: python3 -m pip install --break-system-packages python-docx
-
       - name: Build Open XML SDK differential projector
         run: dotnet build packages/core/scripts/differential/dotnet -c Release
 
