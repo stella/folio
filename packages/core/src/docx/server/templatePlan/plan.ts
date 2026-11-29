@@ -210,6 +210,8 @@ export type ResolvedItem =
       kind: "table";
       block: AnalyzedBlock;
       styleId: string | null;
+      /** The width the plan lays the table out at; null keeps the source's. */
+      width: number | null;
       /** The resolved paragraph of each nested `w:p`. */
       cells: Map<XmlElement, ResolvedParagraph>;
     }
@@ -1910,6 +1912,7 @@ export const resolvePlan = (
       kind: "table",
       block,
       styleId: item.styleId ?? null,
+      width: item.width ?? null,
       cells,
     });
   };
@@ -2023,6 +2026,7 @@ export const resolvePlan = (
             next.styleId !== undefined ||
             next.numbering !== undefined ||
             next.cellStyleId !== undefined ||
+            next.width !== undefined ||
             next.nested !== undefined ||
             next.pageBreakBefore !== undefined ||
             next.keepNext !== undefined ||

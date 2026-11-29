@@ -1538,7 +1538,25 @@ export class FolioDocxReviewer {
         };
       }
     }
-    const result = importReferencedStyleDefinitions({
+    // A style the source names without defining it renders as the default
+    // there. Kept, the reference would take the destination's definition of
+    // the same id, which says nothing about the source, so it is dropped.
+    const clearedStyleIds = new Set<string>();
+    for (const snapshot of snapshots) {
+      for (const styleId of collect(sourceDocumentOf(snapshot))) {
+        if (
+          classifyResourceReference({
+            kind: "style",
+            id: styleId,
+            sourceDefines: (id) => sourceStylesById.has(id),
+            destinationDefines: (id) => destinationStyleIds.has(id),
+          }) === "destinationCollision"
+        ) {
+          clearedStyleIds.add(styleId);
+        }
+      }
+    }
+    const imported = importReferencedStyleDefinitions({
       numberingReferenceMap: styleNumberingReferenceMap,
       sourceStyles: sourcePackage.styles,
       destinationStyles,
@@ -1548,6 +1566,10 @@ export class FolioDocxReviewer {
       reservedStyleIds: [...reservedStyleIds],
       materializeDefaultParagraphStyle,
     });
+    const result =
+      imported.status === "unalignable" || clearedStyleIds.size === 0
+        ? imported
+        : { ...imported, clearedStyleIds };
     if (result.status === "imported")
       this.stagePackageResourcesOnSession({ styles: result.styles });
     return result;

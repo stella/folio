@@ -510,7 +510,7 @@ for (const session of SESSIONS)
       );
     });
 
-    test("a relocated block redlines as delete + insert and still satisfies both invariants", async () => {
+    test("a relocated block redlines as a move and still satisfies both invariants", async () => {
       const base = await buildDocxBuffer([
         { text: "Governing law shall be Czech law.", paraId: "00000001" },
         { text: "Notices must be delivered in writing.", paraId: "00000002" },
@@ -521,13 +521,14 @@ for (const session of SESSIONS)
       ]);
 
       const result = await generateRedlineDocx(base, revised, { session });
-      expect(result.skipped).toEqual([]);
+      expect(result.verification).toEqual({ status: "verified" });
+      expect(result.changes.map(({ kind }) => kind)).toEqual(["move"]);
 
       const acceptView = await FolioDocxReviewer.fromBuffer(result.buffer, {
         session,
       });
-      // The relocated block is deleted where it stood and inserted again below.
-      // The deleted paragraph closed the body, so the break that went with it is
+      // The relocated block leaves where it stood and arrives again below.
+      // The paragraph it left closed the body, so the break that went with it is
       // the one before it: the preceding paragraph carries `w:pPr/w:rPr/w:del`.
       // Until that is accepted the emptied paragraph is still there, blank.
       expect(blockTexts(acceptView)).toEqual([
@@ -720,7 +721,7 @@ for (const session of SESSIONS)
       ).toBe("Revised original.");
     });
 
-    test("reports package parts that exist on only one side", async () => {
+    test("redlines a story that exists on only one side inside the package", async () => {
       const base = await buildStoryDocument({
         bodyText: "Body text.",
         headerText: "Removed header.",
@@ -732,17 +733,28 @@ for (const session of SESSIONS)
 
       const result = await generateRedlineDocx(base, revised, { session });
 
-      expect(result.unprocessedStories).toEqual([
-        {
-          baseStory: { type: "header", relationshipId: "rIdHeader" },
-          revisedStory: null,
-          reason: "missing-revised-story",
-        },
-        {
-          baseStory: null,
-          revisedStory: { type: "footer", relationshipId: "rIdFooter" },
-          reason: "missing-base-story",
-        },
+      expect(result.unprocessedStories).toEqual([]);
+      const output = await FolioDocxReviewer.fromBuffer(result.buffer, {
+        session,
+      });
+      const views = output.listStories().flatMap(({ handle }) =>
+        handle.type === "main"
+          ? []
+          : [
+              {
+                type: handle.type,
+                original: output
+                  .readReviewedStory({ story: handle, view: "original" })
+                  ?.snapshot.blocks.map(({ text }) => text),
+                final: output
+                  .readReviewedStory({ story: handle, view: "final" })
+                  ?.snapshot.blocks.map(({ text }) => text),
+              },
+            ],
+      );
+      expect(views).toEqual([
+        { type: "header", original: ["Removed header."], final: [""] },
+        { type: "footer", original: [""], final: ["Added footer."] },
       ]);
     });
 
@@ -1386,7 +1398,7 @@ for (const session of SESSIONS)
   });
 
 for (const session of SESSIONS)
-  test(`the current text-redline contract flattens new carriers and imports their paragraph styles once (${session})`, async () => {
+  test(`a new text box arrives as its paragraphs, keeps a table it holds, and imports its paragraph styles once (${session})`, async () => {
     for (const innerContent of ["paragraph", "tableCell"] as const) {
       const base = await createDocx(
         insertedTextBoxDocument({
@@ -1414,7 +1426,7 @@ for (const session of SESSIONS)
         { session },
       );
       // The canonical projection includes the paragraph that closes a
-      // text box ending in a table. The text redline flattens that shape too.
+      // text box ending in a table.
       const closesTextBox =
         session === "canonical" && innerContent === "tableCell";
       expect(accepted.snapshot().blocks.map(({ text }) => text)).toEqual([
@@ -1444,15 +1456,15 @@ for (const session of SESSIONS)
         styles.find(({ styleId }) => styleId === INSERTED_TEXT_BOX_STYLE)?.rPr
           ?.bold,
       ).toBe(false);
-      // Insertions currently carry text and paragraph properties, not container structure.
+      // The text box itself arrives as its paragraphs, but a table it held
+      // arrives as a table: a cell's text is never let out into the body.
       expect(
         accepted.toDocument().package.document.content.map(({ type }) => type),
-      ).toEqual([
-        "paragraph",
-        "paragraph",
-        "paragraph",
-        ...(closesTextBox ? ["paragraph"] : []),
-      ]);
+      ).toEqual(
+        closesTextBox
+          ? ["paragraph", "paragraph", "table", "paragraph"]
+          : ["paragraph", "paragraph", "paragraph"],
+      );
       const rejecting = await FolioDocxReviewer.fromBuffer(result.buffer, {
         session,
       });

@@ -591,9 +591,6 @@
     "TS2322": 1,
     "TS2353": 1
   },
-  "packages/core/src/compare/inserted-resource-snapshot.test.ts": {
-    "TS2769": 3
-  },
   "packages/core/src/compare/introducedNumbering.test.ts": {
     "TS2322": 13,
     "TS2769": 7
@@ -2302,7 +2299,7 @@
   },
   "packages/core/src/redline.test.ts": {
     "TS2322": 2,
-    "TS2769": 4,
+    "TS2769": 3,
     "TS6133": 1
   },
   "packages/core/src/render-dom/commentAnchorAttributes.test.ts": {
