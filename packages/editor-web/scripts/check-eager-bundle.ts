@@ -26,8 +26,10 @@ const BUDGETS = {
   // Preserve range-boundary order during table run-in (+161 B React, +106 B Vue).
   // Preserve marker placement during review (+369 B of eager ops per adapter on the queue tree).
   // Preserve source edges past released markers (+99 B of eager ops per adapter with split formatting).
-  react: { minified: 3_908_780, gzip: 1_229_269, docxOps: 796_221 },
-  vue: { minified: 3_602_647, gzip: 1_125_004, docxOps: 796_169 },
+  // Preserve closed ends on rejoined inline controls (+124 B of eager ops per adapter).
+  // Combined marker, range and replacement fixes (+1,036 B of eager ops per adapter).
+  react: { minified: 3_910_644, gzip: 1_229_849, docxOps: 797_381 },
+  vue: { minified: 3_604_486, gzip: 1_125_779, docxOps: 797_329 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
