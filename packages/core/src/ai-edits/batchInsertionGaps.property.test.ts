@@ -365,6 +365,18 @@ const plain = {
 } as const;
 
 const examples: [Case][] = [
+  // A paragraph then a table after one the batch deletes, its join into the
+  // next pending: the paragraph ends the join there, so the table stays
+  // after it, not after the join (#3772).
+  [
+    {
+      ...plain,
+      setup: "trackedJoin",
+      target: 1,
+      insertions: [paragraph("after", 1), table("after", 1)],
+      deletes: 1,
+    },
+  ],
   // Direct: a table put before the paragraph the batch deletes goes after
   // the one before it, so the deletion runs with a paragraph before it.
   [

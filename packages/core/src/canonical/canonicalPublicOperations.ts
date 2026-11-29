@@ -6069,7 +6069,8 @@ export class CanonicalPublicOperations {
       if (
         landing !== undefined &&
         placesTable(landing) &&
-        "blockId" in operation &&
+        placesTable(operation) &&
+        placementSide(operation) === "before" &&
         deletedIds.has(operation.blockId) &&
         landing.blockId !== operation.blockId
       )
