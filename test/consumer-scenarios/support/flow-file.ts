@@ -19,11 +19,17 @@ import {
   type FeatureCoverage,
   parseFeatureCoverage,
 } from "./feature-coverage.ts";
+import {
+  type FixtureSpec,
+  fixtureSpecDigest,
+  GRAMMAR_FIXTURE,
+  parseFixtureSpec,
+} from "./fixture-spec.ts";
 
 export const FLOW_KINDS = ["random", "collisions"] as const;
 export type FlowKind = (typeof FLOW_KINDS)[number];
 
-export const GENERATIONS = ["targeted", "legacy"] as const;
+export const GENERATIONS = ["targeted", "legacy", "grammar"] as const;
 /** How a flow draws its steps; see support/fuzz.ts. */
 export type Generation = (typeof GENERATIONS)[number];
 
@@ -54,9 +60,34 @@ export const TARGETED_ACTIONS = [
   "selective save",
 ] as const;
 
-export type Action = (typeof TARGETED_ACTIONS)[number];
+/**
+ * A grammar flow's steps (support/fixture-spec.ts draws its document): the
+ * targeted ones and partial review, which resolves the changes of one
+ * author, or a run of neighbouring changes, and leaves the rest pending.
+ */
+export const GRAMMAR_ACTIONS = [
+  ...TARGETED_ACTIONS,
+  "accept by author",
+  "reject by author",
+  "accept range",
+  "reject range",
+] as const;
 
-const ACTIONS: ReadonlySet<string> = new Set(TARGETED_ACTIONS);
+export type Action = (typeof GRAMMAR_ACTIONS)[number];
+
+const ACTIONS: ReadonlySet<string> = new Set(GRAMMAR_ACTIONS);
+
+/** The steps a flow of `generation` draws from, in draw order. */
+export const actionsOf = (generation: Generation): readonly Action[] => {
+  switch (generation) {
+    case "legacy":
+      return LEGACY_ACTIONS;
+    case "targeted":
+      return TARGETED_ACTIONS;
+    case "grammar":
+      return GRAMMAR_ACTIONS;
+  }
+};
 
 /** The steps that draw a batch of operations, which a step may pin. */
 export const BATCH_ACTIONS: ReadonlySet<Action> = new Set([
@@ -170,6 +201,13 @@ export type FlowFile = {
   origin?: string;
   /** For a checked-in flow: what it guards. */
   title?: string;
+  /**
+   * A grammar flow's document, by value (support/fixture-spec.ts), so a
+   * shrunk fixture replays without the seed that drew it.
+   */
+  fixtureSpec?: FixtureSpec;
+  /** `fixtureSpecDigest(fixtureSpec)`, checked on read. */
+  fixtureDigest?: string;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -339,6 +377,8 @@ export const parseFlowFile = (value: unknown): FlowFile => {
     title,
     swarm,
     weights,
+    fixtureSpec: rawSpec,
+    fixtureDigest,
   } = value;
   if (!(FLOW_KINDS as readonly unknown[]).includes(kind)) {
     throw new TypeError(`flow file: unknown kind ${JSON.stringify(kind)}`);
@@ -370,6 +410,24 @@ export const parseFlowFile = (value: unknown): FlowFile => {
       "flow file: swarm must be a nonempty list of distinct operation kinds",
     );
   }
+  if ((rawSpec !== undefined) !== (generation === "grammar")) {
+    throw new TypeError(
+      "flow file: a grammar flow, and only one, stores its fixtureSpec",
+    );
+  }
+  const fixtureSpec =
+    rawSpec === undefined ? undefined : parseFixtureSpec(rawSpec);
+  if (fixtureSpec !== undefined) {
+    if (fixture !== GRAMMAR_FIXTURE)
+      throw new TypeError(
+        `flow file: a fixtureSpec needs fixture ${GRAMMAR_FIXTURE}`,
+      );
+    const digest = fixtureSpecDigest(fixtureSpec);
+    if (fixtureDigest !== digest)
+      throw new TypeError(
+        `flow file: fixtureDigest ${JSON.stringify(fixtureDigest)} does not match its fixtureSpec (${digest})`,
+      );
+  }
   return {
     version: 1,
     kind: kind as FlowKind,
@@ -384,6 +442,9 @@ export const parseFlowFile = (value: unknown): FlowFile => {
       : { weights: parseFeatureCoverage(weights) }),
     ...(typeof origin === "string" ? { origin } : {}),
     ...(typeof title === "string" ? { title } : {}),
+    ...(fixtureSpec === undefined
+      ? {}
+      : { fixtureSpec, fixtureDigest: fixtureSpecDigest(fixtureSpec) }),
   };
 };
 
@@ -400,6 +461,9 @@ export const flowId = (flow: FlowFile): string =>
         flow.steps,
         ...(flow.swarm === undefined ? [] : [flow.swarm]),
         ...(flow.weights === undefined ? [] : [flow.weights]),
+        ...(flow.fixtureSpec === undefined
+          ? []
+          : [fixtureSpecDigest(flow.fixtureSpec)]),
       ]),
     )
     .digest("hex")

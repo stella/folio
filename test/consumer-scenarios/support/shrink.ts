@@ -1,12 +1,21 @@
 /**
  * Shrinking a flow file to a minimal one that still does what matters:
  * delta debugging over its steps, then over each batch step's operations,
- * then over the steps once more (a step with pinned operations often goes
- * where its drawn one could not). What matters is the caller's predicate:
- * failing with the same fingerprint, or reaching the same new states.
- * Imports nothing from folio.
+ * then (support/fixture-shrink.ts) over a grammar flow's fixture spec and
+ * the pinned operations' payloads, then over the steps once more (a step
+ * with pinned operations often goes where its drawn one could not). What
+ * matters is the caller's predicate: failing with the same fingerprint
+ * (which carries the first named symptom), or reaching the same new states.
+ * The result stores its fixture by value, with its digest. Imports nothing
+ * from folio.
  */
 
+import {
+  shrinkFixtureSpec,
+  shrinkPayloads,
+  type Spend,
+} from "./fixture-shrink.ts";
+import { type FixtureSpec, fixtureSpecDigest } from "./fixture-spec.ts";
 import {
   BATCH_ACTIONS,
   type FlowFile,
@@ -92,6 +101,67 @@ const shrinkOperations = async (
   return withOperations(operations);
 };
 
+const spendOf = (tracker: Tracker): Spend => ({
+  spent: () => spent(tracker),
+  count: () => {
+    tracker.attempts += 1;
+  },
+});
+
+/**
+ * `flow` on another fixture spec. Every step's outcome expectation goes: it
+ * stated what happened on the parent's document.
+ */
+const withFixtureSpec = (flow: FlowFile, spec: FixtureSpec): FlowFile => ({
+  ...flow,
+  steps: keepExpectationsOnParentHistory([], flow.steps),
+  fixtureSpec: spec,
+  fixtureDigest: fixtureSpecDigest(spec),
+});
+
+/** `flow`'s fixture spec, when it has one, cut to the least that still holds. */
+const shrinkFixture = async (
+  flow: FlowFile,
+  holds: (candidate: FlowFile) => Promise<boolean>,
+  tracker: Tracker,
+): Promise<FlowFile> => {
+  const spec = flow.fixtureSpec;
+  if (spec === undefined) return flow;
+  const shrunk = await shrinkFixtureSpec(
+    spec,
+    (candidate) => holds(withFixtureSpec(flow, candidate)),
+    spendOf(tracker),
+  );
+  return fixtureSpecDigest(shrunk) === fixtureSpecDigest(spec)
+    ? flow
+    : withFixtureSpec(flow, shrunk);
+};
+
+/** `flow` with step `index`'s pinned operations' payloads cut to the least that holds. */
+const shrinkStepPayloads = async (
+  flow: FlowFile,
+  index: number,
+  holds: (candidate: FlowFile) => Promise<boolean>,
+  tracker: Tracker,
+): Promise<FlowFile> => {
+  const step = flow.steps[index] as FlowStep;
+  if (step.operations === undefined || step.operations.length === 0)
+    return flow;
+  const withOperations = (operations: FlowStep["operations"]): FlowFile => {
+    const steps = [...flow.steps];
+    steps[index] = rebindStepOperations(step, operations);
+    return withSteps(flow, steps);
+  };
+  const operations = await shrinkPayloads(
+    step.operations,
+    (candidate) => holds(withOperations(candidate)),
+    spendOf(tracker),
+  );
+  return JSON.stringify(operations) === JSON.stringify(step.operations)
+    ? flow
+    : withOperations(operations);
+};
+
 /**
  * Shrink `flow`, for which `holds`. `materialize` replays a flow and returns it
  * with every batch step's operations pinned to what the step applied, which
@@ -145,7 +215,17 @@ export const shrinkFlow = async (
       ) {
         current = await shrinkOperations(current, index, holds, tracker);
       }
+      current = await shrinkFixture(current, holds, tracker);
+      for (
+        let index = 0;
+        index < current.steps.length && !spent(tracker);
+        index += 1
+      ) {
+        current = await shrinkStepPayloads(current, index, holds, tracker);
+      }
       current = await shrinkSteps(current);
+    } else {
+      current = await shrinkFixture(current, holds, tracker);
     }
   }
   return {

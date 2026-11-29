@@ -7,13 +7,12 @@
 
 import {
   type Action,
+  actionsOf as generationActions,
   type FlowFile,
   flowId,
   type FlowStep,
   keepExpectationsOnParentHistory,
-  LEGACY_ACTIONS,
   rebindStepOperations,
-  TARGETED_ACTIONS,
 } from "./flow-file.ts";
 import type { Random } from "./random.ts";
 
@@ -38,7 +37,7 @@ const newSeed = (random: Random): number =>
   Math.floor(random.next() * 2 ** 32) >>> 0;
 
 const actionsOf = (flow: FlowFile): readonly Action[] =>
-  flow.generation === "legacy" ? LEGACY_ACTIONS : TARGETED_ACTIONS;
+  generationActions(flow.generation);
 
 /** One mutation of `steps`, or null when it does not apply to them. */
 const mutateOnce = (
@@ -111,6 +110,7 @@ const mutateOnce = (
       // A donor on another fixture pins ids this one does not have: keep its steps, redraw.
       const sameDocument =
         donor.fixture === flow.fixture &&
+        donor.fixtureDigest === flow.fixtureDigest &&
         donor.kind === flow.kind &&
         JSON.stringify(donor.swarm) === JSON.stringify(flow.swarm);
       const tail = donor.steps
