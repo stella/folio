@@ -738,10 +738,28 @@ export const sequentialGroups = ({
         !deletedTables.has(table.outerTableIndex ?? table.tableIndex)
       );
     };
+    const preIds = new Set(preRows.map(({ id }) => id));
+    const liveById = new Map(liveRows.map((row) => [row.id, row] as const));
     for (const [at, row] of preRows.entries()) {
       if (row.table !== undefined || !deletionOf.has(row.id)) continue;
       const left = byGap.get(at)?.at(-1);
       const right = byGap.get(at + 1)?.at(0);
+      if (
+        mode === "tracked-changes" &&
+        left?.type === "insertTable" &&
+        !insertsBefore(left)
+      ) {
+        const anchor = blockIdOf(left);
+        const live = liveById.get(anchor);
+        // A pending blank before this paragraph can read as the same gap
+        // after acceptance. Its table is placed from that earlier anchor
+        // after the paragraph deletion, so it cannot keep this mark.
+        if (
+          goWhole.has(anchor) ||
+          (!preIds.has(anchor) && live?.text === "" && live.table === undefined)
+        )
+          continue;
+      }
       if (
         !(left === undefined
           ? standingTable(preRows[at - 1])
