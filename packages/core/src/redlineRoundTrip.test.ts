@@ -10,8 +10,11 @@
  * cells gain, several in one redline, each staying in its own row; a note
  * reference a cell's kept paragraph gains as the cell loses its last one;
  * paragraphs removed whole before a table, or before one the revision removes
- * too; and a section break on a paragraph that moves, splits or goes with the
- * table after it.
+ * too; a section break on a paragraph that moves, splits or goes with the
+ * table after it; a table of contents whose first or last entry, which holds
+ * the field's opening or closing character, the revision removes or adds
+ * beside, with linked page numbers that change; and a row whose definition
+ * the revision rewrites whole.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -456,5 +459,160 @@ describe("a redline of a long agreement resolves to each version", () => {
     } as const;
     const [base, revised] = cases[shape];
     await expectRoundTrip({ body: base }, { body: revised });
+  });
+
+  describe("a table of contents at the start of the document", () => {
+    const tab = "<w:r><w:tab/></w:r>";
+    const character = (type: string) =>
+      `<w:r><w:fldChar w:fldCharType="${type}"/></w:r>`;
+    const instruction = (text: string) =>
+      `<w:r><w:instrText xml:space="preserve">${text}</w:instrText></w:r>`;
+    type Entry = readonly [title: string, page: string, anchor: string];
+    const entry = ([title, page, anchor]: Entry) =>
+      `<w:hyperlink w:anchor="${anchor}" w:history="1">${run(title)}${tab}` +
+      `${character("begin")}${instruction(` PAGEREF ${anchor} \\h `)}` +
+      `${character("separate")}${run(page)}${character("end")}</w:hyperlink>`;
+    /** The field opens in the first entry and closes after the last. */
+    const contents = (entries: readonly Entry[], closing: "inline" | "own") =>
+      `<w:p>${run("CONTENTS")}</w:p>` +
+      entries
+        .map(
+          (item, index) =>
+            "<w:p>" +
+            (index === 0
+              ? character("begin") +
+                instruction(' TOC \\o "1-3" \\h ') +
+                character("separate")
+              : "") +
+            entry(item) +
+            (closing === "inline" && index === entries.length - 1
+              ? character("end")
+              : "") +
+            "</w:p>",
+        )
+        .join("") +
+      (closing === "own" ? `<w:p>${character("end")}</w:p>` : "") +
+      '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' +
+      `<w:p>${run("1. Definitions")}</w:p>`;
+    /**
+     * Each paragraph's field characters, tabs and text, in order, each with
+     * the link it sits in: adjacent links to one place read as one.
+     */
+    const fieldShape = (xml: string) =>
+      (xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) ?? []).map((paragraph) => {
+        let link = "-";
+        const tokens: string[] = [];
+        for (const match of paragraph.matchAll(
+          /<w:hyperlink w:anchor="([^"]*)"[^>]*>|<\/w:hyperlink>|w:fldCharType="(\w+)"|<w:(instrText)\b|<w:(tab)\/>|<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g,
+        )) {
+          const [whole, anchor, ...token] = match;
+          if (anchor !== undefined) link = anchor;
+          else if (whole === "</w:hyperlink>") link = "-";
+          else
+            tokens.push(`${link}:${token.find((part) => part !== undefined)}`);
+        }
+        return tokens.join(" ");
+      });
+    const expectFieldShapes = async (
+      result: { buffer: ArrayBuffer },
+      base: Package,
+      revised: Package,
+    ) => {
+      for (const [action, expected] of [
+        ["accept", revised],
+        ["reject", base],
+      ] as const)
+        expect(
+          fieldShape(
+            await partText(
+              await resolvedBuffer(result.buffer, action),
+              "word/document.xml",
+            ),
+          ),
+        ).toEqual(
+          fieldShape(
+            await partText(await build(expected), "word/document.xml"),
+          ),
+        );
+    };
+    const one: Entry = ["Article 1 Definitions", "2", "_Toc1"];
+    const two: Entry = ["Article 2 Loan", "4", "_Toc2"];
+    const three: Entry = ["Article 3 Security", "6", "_Toc3"];
+
+    test.each([
+      ["its first entry is removed", [one, two, three], [two, three]],
+      ["an entry is added before its first", [two, three], [one, two, three]],
+      ["its last entry is removed", [one, two, three], [one, two]],
+      ["an entry is added after its last", [one, two], [one, two, three]],
+      [
+        "an entry is added in the middle and later entries renumber",
+        [one, three],
+        [
+          one,
+          ["Article 2 Fees", "4", "_Toc9"],
+          ["Article 3 Security", "7", "_Toc3"],
+        ],
+      ],
+    ] as const)("%s", async (_, before, after) => {
+      for (const closing of ["inline", "own"] as const) {
+        const base = { body: contents(before, closing) };
+        const revised = { body: contents(after, closing) };
+        await expectFieldShapes(
+          await expectRoundTrip(base, revised),
+          base,
+          revised,
+        );
+      }
+    });
+
+    test("an entry's page number changes inside its link", async () => {
+      const base = { body: contents([one, two], "own") };
+      const revised = {
+        body: contents([["Article 1 Definitions", "3", "_Toc1"], two], "own"),
+      };
+      await expectFieldShapes(
+        await expectRoundTrip(base, revised),
+        base,
+        revised,
+      );
+    });
+  });
+
+  test("a last row whose every definition paragraph the revision rewrites", async () => {
+    const row = (term: string, paragraphs: readonly string[]) =>
+      "<w:tr>" +
+      cell(`<w:p>${run(term, true)}</w:p>`) +
+      cell(paragraphs.map((text) => `<w:p>${run(text)}</w:p>`).join("")) +
+      "</w:tr>";
+    // The term reads alike, so it pairs; no paragraph of the definition does.
+    await expectRoundTrip(
+      {
+        body: definitions([
+          row("Term 18", [
+            "means the date the amount falls due.",
+            "(a) the payment;",
+          ]),
+          row("Term 19", [
+            "means account payment means amount the payment in clause 19.",
+            "(a) lender security borrower the;",
+            "(b) facility account date interest.",
+          ]),
+        ]),
+      },
+      {
+        body: definitions([
+          row("Term 18", [
+            "means the date the amount falls due.",
+            "(a) the payment;",
+          ]),
+          row("Term 35", [
+            "means account service account charge date lender in clause 35.",
+            "(a) the service interest account;",
+            "(b) charge lender payment facility.",
+            "(c) facility the relevant relevant account;",
+          ]),
+        ]),
+      },
+    );
   });
 });
