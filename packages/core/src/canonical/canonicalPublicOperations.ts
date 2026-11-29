@@ -5332,6 +5332,8 @@ const mapColumnDeletionIntents = ({
 
 type ResolveCanonicalPublicOperationOptions = {
   operation: FolioDocumentOperation;
+  /** A table-side insertion's request before its placement was redirected. */
+  requestedInsertion?: BlockInsertion;
   /**
    * Where an insertion goes in place of beside the block it names: the
    * start of a list, which no block names (`restatedBesideEmptyControl`).
@@ -6386,8 +6388,15 @@ export class CanonicalPublicOperations {
           );
           continue;
         }
+        const placement = addressed(operation);
+        const target = {
+          operation: placement,
+          ...(placement !== operation && isBlockInsertion(operation)
+            ? { requestedInsertion: operation }
+            : {}),
+        };
         const compiled = this.resolve({
-          operation: addressed(operation),
+          ...target,
           options,
           state,
           story,
@@ -6405,7 +6414,7 @@ export class CanonicalPublicOperations {
           const direct =
             compiled.error.refusedIn === "trackedMode"
               ? this.resolve({
-                  operation: addressed(operation),
+                  ...target,
                   options,
                   state,
                   story,
@@ -6441,10 +6450,10 @@ export class CanonicalPublicOperations {
         if (item.besideDeletion !== true || !state) continue;
         // As requested: resolved beside the deletion, an insertion before the
         // paragraph may have been placed after it instead.
-        const operation = addressed(
+        const request =
           batch.operations.find(({ id }) => id === item.operation.id) ??
-            panic("A resolved operation lost its request."),
-        );
+          panic("A resolved operation lost its request.");
+        const operation = addressed(request);
         if (
           operation.type !== "deleteBlock" &&
           operation.type !== "insertAfterBlock" &&
@@ -6478,7 +6487,7 @@ export class CanonicalPublicOperations {
         for (const earlier of [...resolved, ...claimedUnapplied])
           claims.add(earlier.operation.id, earlier.plan.claim);
         const alone = this.resolve({
-          operation,
+          operation: isBlockInsertion(request) ? request : operation,
           options,
           state,
           story,
@@ -8601,6 +8610,7 @@ export class CanonicalPublicOperations {
 
   private resolveOperation({
     operation,
+    requestedInsertion,
     listStart,
     options,
     state,
@@ -9113,11 +9123,29 @@ export class CanonicalPublicOperations {
           PENDING_JOIN_INSERTION_REFUSAL.reason,
           PENDING_JOIN_INSERTION_REFUSAL.message,
         );
+      // The block beside the table determines where the insertion lands. Its
+      // properties still come from the table-side paragraph the caller named.
+      const named =
+        requestedInsertion === undefined
+          ? paragraph
+          : (projection.value.paragraph(requestedInsertion.blockId) ??
+            panic("A redirected insertion lost its source paragraph."));
+      const formattingSource =
+        requestedInsertion === undefined
+          ? placed.formattingSource
+          : (requestedInsertion.type === "insertAfterBlock"
+              ? placeAfter({ ...placing, paragraph: named })
+              : besidePendingJoin({
+                  ...placing,
+                  paragraph: named,
+                  side: "before",
+                })
+            ).formattingSource;
       const inserted = resolveBlockInsertion({
         operation: insertion,
         paragraph: placed.place,
-        named: paragraph,
-        formattingSource: placed.formattingSource,
+        named,
+        formattingSource,
         projection: projection.value,
         noteReferences,
         story,
