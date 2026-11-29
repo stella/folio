@@ -367,6 +367,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
             .length;
     gaps.set(step, gap);
   }
+  const physicalGaps = new Map(gaps);
   // Once a pending whole-paragraph removal is accepted, a table after its
   // predecessor and one before its follower share one gap. Keep every other
   // table at the isolated physical gap measured above.
@@ -379,26 +380,44 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     .filter((block) =>
       found.some(({ id, text }) => id === IDS[block] && text === ""),
     );
-  for (const removed of removedBlocks) {
+  const sharedGaps = removedBlocks.flatMap((removed) => {
+    // Each side is one boundary however a table names it: after the
+    // paragraph before the removal or before the removed one, before the
+    // paragraph after it or after the removed one.
     const beforeTables = steps.filter(
       (step): step is Extract<Step, { type: "table" }> =>
         step.type === "table" &&
-        step.side === "after" &&
-        step.block === removed - 1,
+        ((step.side === "after" && step.block === removed - 1) ||
+          (step.side === "before" && step.block === removed)),
     );
     const afterTables = steps.filter(
       (step): step is Extract<Step, { type: "table" }> =>
         step.type === "table" &&
-        step.side === "before" &&
-        step.block === removed + 1,
+        ((step.side === "before" && step.block === removed + 1) ||
+          (step.side === "after" && step.block === removed)),
     );
-    if (beforeTables.length === 0 || afterTables.length === 0) continue;
-    const around = [...beforeTables, ...afterTables];
-    const resolvedGap = Math.min(
-      ...around.map((step) => gaps.get(step) ?? panic("Expected a table gap")),
-    );
-    for (const step of around) gaps.set(step, resolvedGap);
-  }
+    return beforeTables.length === 0 || afterTables.length === 0
+      ? []
+      : [[...beforeTables, ...afterTables]];
+  });
+  // A table can border two removals. Propagate the minimum through every
+  // linked boundary, regardless of the order in which removals were recorded.
+  let changed: boolean;
+  do {
+    changed = false;
+    for (const around of sharedGaps) {
+      const resolvedGap = Math.min(
+        ...around.map(
+          (step) => gaps.get(step) ?? panic("Expected a table gap"),
+        ),
+      );
+      for (const step of around) {
+        if (gaps.get(step) === resolvedGap) continue;
+        gaps.set(step, resolvedGap);
+        changed = true;
+      }
+    }
+  } while (changed);
   // Pending, the two sides of a paragraph accepting removes whole are one
   // place: with tables, the outcomes compare once accepted and once rejected.
   const resolved = mode !== "direct" && gaps.size > 0;
@@ -419,12 +438,25 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     blocks,
     gaps,
   };
+  // A table standing inside a pending join keeps its two paragraphs apart.
+  const stopsJoinAfter = (block: number): boolean => {
+    const position = blocks.indexOf(IDS[block] ?? "");
+    return (
+      position >= 0 &&
+      steps.some(
+        (step, index) =>
+          physicalGaps.get(step) === position + 1 &&
+          batch.applied.includes(operations[index]?.id ?? ""),
+      )
+    );
+  };
   // Tracked, deleting a paragraph takes the words a pending join runs into
   // it, so the batch edits the paragraph whose mark the earlier merge or
   // deletion took before that deletion.
   const joinedInto = (step: Step) =>
     mode === "tracked-changes" &&
     step.type !== "table" &&
+    !stopsJoinAfter(step.block) &&
     prior.some(
       (earlier) =>
         (earlier.type === "merge" || earlier.type === "delete") &&
@@ -433,14 +465,38 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     steps.some(
       (other) => other.type === "delete" && other.block === step.block + 1,
     );
+  // The first paragraph of the pending join into `block`: tracked, deleting
+  // `block` removes the join from there, so the tables in the gap before
+  // that paragraph land ahead of the deletion, as they do beside the
+  // paragraph alone.
+  const joinOpening = (block: number): number =>
+    mode === "tracked-changes" &&
+    !stopsJoinAfter(block - 1) &&
+    prior.some(
+      (earlier) =>
+        (earlier.type === "merge" || earlier.type === "delete") &&
+        earlier.block === block - 1,
+    ) &&
+    !prior.some(
+      (earlier) => earlier.type === "split" && earlier.block === block - 1,
+    )
+      ? joinOpening(block - 1)
+      : block;
+  const rankOfStep = (step: Step): number => {
+    // Right before that deletion, after the tables put after it.
+    if (joinedInto(step))
+      return rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375;
+    if (step.type !== "delete") return rankOf(step, ranks);
+    const opening = joinOpening(step.block);
+    return opening === step.block
+      ? rankOf(step, ranks)
+      : rankOf({ ...step, block: opening }, ranks) + 0.125;
+  };
   const ranked = steps
     .map((step, index) => ({
       operation: operations[index] ?? panic("Expected an operation"),
       table: step.type === "table",
-      // Right before that deletion, after the tables put after it.
-      rank: joinedInto(step)
-        ? rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375
-        : rankOf(step, ranks),
+      rank: rankOfStep(step),
     }))
     .filter(({ operation }) => !batchOnly.has(operation.id))
     .toSorted((left, right) => right.rank - left.rank);
