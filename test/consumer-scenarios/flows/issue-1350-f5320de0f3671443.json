@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "title": "PINNED #1350. Text inserted before a deleted range opener stays outside the comment.",
   "kind": "random",
   "generation": "targeted",
   "fixture": "stories",

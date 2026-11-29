@@ -1784,10 +1784,6 @@ type LastPutBetweenOptions = {
    */
   endsContainer?: boolean;
   inputOrder: readonly FolioDocumentOperation[];
-  preservesRangeOrder: (
-    paragraph: ProjectedParagraph,
-    after: PMNode,
-  ) => boolean;
 };
 
 /**
@@ -1841,6 +1837,10 @@ type MovedPastDeletionOptions = {
   noteReferences: NoteReferenceLabels;
   besideDeletions: BesideDeletions;
   inputOrder: readonly FolioDocumentOperation[];
+  preservesRangeOrder: (
+    paragraph: ProjectedParagraph,
+    after: PMNode,
+  ) => boolean;
 };
 
 /**

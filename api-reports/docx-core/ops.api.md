@@ -1430,6 +1430,12 @@ export type RestoreStoryPartsOp = {
 };
 
 // @public
+export const retainsBoundariesOnTableSideDeletion: (input: {
+    paragraph: Paragraph;
+    blocks: readonly BlockContent[];
+}) => boolean;
+
+// @public
 export const reviewFieldsOf: (paragraph: ParagraphReviewFields) => ParagraphReviewFields;
 
 // @public
