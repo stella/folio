@@ -97,6 +97,44 @@ const deleted = async (
   return await reviewer.toBuffer();
 };
 
+test("insertions around a fully deleted pending insertion share one gap", async () => {
+  const saved = await deleted("canonical", false);
+  for (const mode of ["tracked-changes", "suggested"] as const) {
+    const reviewer = await FolioDocxReviewer.fromBuffer(saved, {
+      session: "canonical",
+    });
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: 1,
+        mode,
+        operations: [
+          {
+            id: "before",
+            type: "insertBeforeBlock",
+            blockId: "10000002",
+            text: "One",
+          },
+          {
+            id: "after",
+            type: "insertAfterBlock",
+            blockId: "10000000",
+            text: "Two",
+          },
+        ],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    expect(result.applied).toHaveLength(2);
+    expect(result.skipped).toEqual([]);
+    expect(texts(reviewer.toResolvedDocument("accept"))).toEqual([
+      "First",
+      "One",
+      "Two",
+      "Final",
+    ]);
+  }
+});
+
 for (const session of ["canonical"] as const) {
   for (const beforeTable of [false, true]) {
     const where = beforeTable ? "before a table" : "between paragraphs";

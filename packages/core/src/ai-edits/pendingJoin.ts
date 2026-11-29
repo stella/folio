@@ -13,30 +13,16 @@ import { expectParagraphAttrs } from "../prosemirror/attrs";
 import { paragraphJoinAfter } from "../prosemirror/commands/paragraphBookmarkJoin";
 import { isBlockBoundaryNode } from "../prosemirror/keptRangeBoundaries";
 import { paragraphLeftAfter } from "../prosemirror/paragraphPropertyCarry";
-import { paragraphGoes, runInCellPending } from "../prosemirror/tableRunIn";
+import {
+  isDeletedPPrMark,
+  markGoesWhenAccepted,
+  paragraphGoes,
+  runInCellPending,
+} from "../prosemirror/tableRunIn";
 import { isZeroWidthAnchor } from "../prosemirror/zeroWidthAnchors";
 import { buildCleanBlockText } from "./clean-text";
 import type { NoteReferenceLabels } from "./note-references";
 import type { FolioAIEditSkippedOperation } from "./types";
-
-/** A paragraph mark that is a pending deletion, or a relocation's source. */
-export const isDeletedPPrMark = (value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
-  "kind" in value &&
-  (value.kind === "del" || value.kind === "moveFrom");
-
-/**
- * A paragraph mark accepting removes: a deleted one, or an added one another
- * author deleted after (`deletion`), as docx-core's `markGoes` reads it.
- */
-export const markGoesWhenAccepted = (value: unknown): boolean =>
-  isDeletedPPrMark(value) ||
-  (typeof value === "object" &&
-    value !== null &&
-    "deletion" in value &&
-    value.deletion !== undefined &&
-    value.deletion !== null);
 
 /** A table row's or cell's revision record. */
 const hasRevisionMarker = (value: unknown): boolean =>

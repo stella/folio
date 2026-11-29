@@ -117,9 +117,7 @@ import {
 import {
   firstParagraphJoiningTable,
   insertionAfterPendingBreak,
-  isDeletedPPrMark,
   joinStopsAtTableAfter,
-  markGoesWhenAccepted,
   PENDING_BREAK_TABLE_REFUSAL,
   PENDING_JOIN_INSERTION_REFUSAL,
   type PendingJoinParagraphs,
@@ -220,7 +218,12 @@ import { forEachAnnotationIdInDoc } from "../prosemirror/plugins/revisionIds";
 import { surveyAcceptedReplacedAnnotations } from "../prosemirror/replacedAnnotations";
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import { insertedColumnWidth } from "../prosemirror/tableGridMutation";
-import { paragraphGoes, tableGoes } from "../prosemirror/tableRunIn";
+import {
+  isDeletedPPrMark,
+  markGoesWhenAccepted,
+  paragraphGoes,
+  tableGoes,
+} from "../prosemirror/tableRunIn";
 import { createStyleEngine, type StyleEngine } from "../style-engine";
 import {
   CANONICAL_CONDITION,

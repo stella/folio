@@ -233,12 +233,32 @@ export const runParagraphIntoTable = ({
   };
 };
 
+/** A paragraph mark that is a pending deletion, or a relocation's source. */
+export const isDeletedPPrMark = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  "kind" in value &&
+  (value.kind === "del" || value.kind === "moveFrom");
+
+/**
+ * A paragraph mark accepting removes: a deleted one, or an added one another
+ * author deleted after (`deletion`), as docx-core's `markGoes` reads it.
+ */
+export const markGoesWhenAccepted = (value: unknown): boolean =>
+  isDeletedPPrMark(value) ||
+  (typeof value === "object" &&
+    value !== null &&
+    "deletion" in value &&
+    value.deletion !== undefined &&
+    value.deletion !== null);
+
 /** Whether resolving every change in `mode` removes this paragraph's mark. */
 const markGoes = (paragraph: PMNode, mode: ResolutionMode): boolean => {
   const mark = expectParagraphAttrs(paragraph).pPrMark;
   if (!mark) return false;
-  const added = mark.kind === "ins" || mark.kind === "moveTo";
-  return added !== (mode === "accept");
+  return mode === "accept"
+    ? markGoesWhenAccepted(mark)
+    : mark.kind === "ins" || mark.kind === "moveTo";
 };
 
 /**
