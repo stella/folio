@@ -1194,9 +1194,6 @@
   "packages/core/src/docx/documentBlockReplay.property.test.ts": {
     "TS2412": 1
   },
-  "packages/core/src/docx/drawingAnchorRebuild.property.test.ts": {
-    "TS2345": 1
-  },
   "packages/core/src/docx/drawingIdNormalization.test.ts": {
     "TS2322": 2
   },
