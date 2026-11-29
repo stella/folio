@@ -1,6 +1,12 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import {
+  isRootCauseSignature,
+  rootCauseOf,
+  type RootCauseSignature,
+  withSignature,
+} from "../test/consumer-scenarios/support/root-cause";
+import {
   classOfTitle,
   type FailureClass,
   failureClass,
@@ -38,7 +44,8 @@ export type IssueStore = {
   edit: (number: number, body: string) => Promise<void>;
   /** Reopen with a comment saying why; a reopen is never silent. */
   reopen: (number: number, comment: string) => Promise<void>;
-  close?: (number: number) => Promise<void>;
+  /** Add (`present`) or remove a label; the reporter never closes an issue. */
+  label?: (number: number, name: string, present: boolean) => Promise<void>;
 };
 
 /** A run found more new classes than the reporter may open issues for. */
@@ -65,9 +72,18 @@ type ClassState = {
   runs: string[];
   seeds: SeedRow[];
   signatures: SignatureState[];
+  /** The root-cause signatures this issue tracks (support/root-cause.ts). */
+  causes: string[];
+  /** Fingerprint → root-cause signature: how old identities find their bucket. */
+  aliases: Record<string, string>;
+  /** The first root cause filed here, for the issue's text. */
+  cause?: RootCauseSignature;
+  /** How often the class came back after it was closed or went quiet. */
+  recurrences: number;
+  /** Every lane that saw it has run clean long enough; the label says so too. */
+  quiet: boolean;
 };
 const STATE_MARKER = "fuzz-class-state";
-const REOPEN_WINDOW_MS = 14 * 24 * 60 * 60 * 1_000;
 export const MAX_NEW_ISSUES = 5;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -142,10 +158,36 @@ const readClassState = (
     return null;
   const seeds: SeedRow[] = value["seeds"];
   const tracked = value["signatures"] as SignatureState[] | undefined;
+  const causes = value["causes"];
+  const aliases = value["aliases"];
+  const recurrences = value["recurrences"];
+  const signature = /^[0-9a-f]{16}$/u;
   return {
     key,
     runs: [...new Set(value["runs"])],
     seeds,
+    causes: Array.isArray(causes)
+      ? causes.filter(
+          (cause: unknown): cause is string =>
+            typeof cause === "string" && signature.test(cause),
+        )
+      : [],
+    aliases: isRecord(aliases)
+      ? Object.fromEntries(
+          Object.entries(aliases).filter(
+            (entry): entry is [string, string] =>
+              signature.test(entry[0]) &&
+              typeof entry[1] === "string" &&
+              signature.test(entry[1]),
+          ),
+        )
+      : {},
+    ...(isRootCauseSignature(value["cause"]) ? { cause: value["cause"] } : {}),
+    recurrences:
+      typeof recurrences === "number" && Number.isSafeInteger(recurrences)
+        ? Math.max(0, recurrences)
+        : 0,
+    quiet: value["quiet"] === true,
     // A class filed before signatures were tracked has only its seed rows.
     // Every one of their fingerprints becomes a signature without lanes, so
     // the class closes only once each has a lane that reproduced it.
@@ -258,6 +300,10 @@ type ClassGroup = {
   fingerprints: Set<string>;
   /** Every fingerprint an issue that predates class markers may know a row by. */
   identities: Set<string>;
+  /** Each fingerprint's root cause. */
+  causes: Map<string, RootCauseSignature>;
+  /** A closed issue of the class this failure had before root causes, to link. */
+  previous?: number;
 };
 
 /** The issue a class reports to, or the number of one it may only point at. */
@@ -340,11 +386,35 @@ const renderClassBody = ({
   const json = JSON.stringify(state)
     .replaceAll("<", "\\u003c")
     .replaceAll(">", "\\u003e");
+  const { cause } = state;
   return [
     `Class signature: \`${signature.key}\``,
     `Failure: ${signature.message}`,
     `Seen in ${state.runs.length} distinct runs; ${state.seeds.length} replay rows.`,
     ...(note === null ? [] : [note]),
+    ...(cause === undefined
+      ? []
+      : [
+          `Root cause: \`${cause.signature}\` — invariant \`${tableCell(cause.invariant)}\` in \`${tableCell(cause.subsystem)}\``,
+          ...(cause.ops === ""
+            ? []
+            : [`Operations: \`${tableCell(cause.ops)}\``]),
+          ...(cause.delta === ""
+            ? []
+            : [`Delta: \`${tableCell(cause.delta)}\``]),
+        ]),
+    ...(state.causes.length > 1
+      ? [
+          `Root causes tracked here: ${state.causes.map((c) => `\`${c}\``).join(", ")}`,
+        ]
+      : []),
+    `Recurrences: ${state.recurrences}`,
+    ...(state.quiet
+      ? [
+          `Quiet: every lane that saw it ran clean ${QUIET_AFTER_CLEAN_RUNS} scheduled times.`,
+        ]
+      : []),
+    "Closes only through a merged fix that pins the minimized counterexample by value with its digest and passes fresh seeds of its property.",
     "",
     "| Fingerprint | Fixture | Flow | Mode | Seed | Path | One-line repro | First seen run |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -493,15 +563,19 @@ const closureCovers = ({ issue, key, rows }: ClosureCoversOptions): boolean => {
 
 type RecurrenceOfOptions = {
   issue: Issue | undefined;
-  date: string;
   key: string;
   rows: readonly SeedRow[];
+  causes: readonly string[];
 };
+/**
+ * A fixed issue reopens only for a root cause it tracked; any other failure of
+ * its class opens a new bucket linked to it.
+ */
 const recurrenceOf = ({
   issue,
-  date,
   key,
   rows,
+  causes,
 }: RecurrenceOfOptions): Recurrence => {
   if (issue === undefined) return { type: "create", previous: null };
   if (issue.state === "open") return { type: "update", issue };
@@ -513,8 +587,8 @@ const recurrenceOf = ({
         ? { type: "covered", issue }
         : { type: "create", previous: issue };
     case "fixed": {
-      const age = Date.parse(date) - Date.parse(issue.closedAt ?? "");
-      return age >= 0 && age < REOPEN_WINDOW_MS
+      const tracked = readClassState(issue.body, key)?.causes ?? [];
+      return causes.some((cause) => tracked.includes(cause))
         ? { type: "reopen", issue }
         : { type: "create", previous: issue };
     }
@@ -548,19 +622,113 @@ type FileClassesOptions = {
   store: IssueStore;
   known: ReadonlyMap<string, string>;
   maxNewIssues?: number;
+  /**
+   * Whether this run may count as clean for the classes it did not see. A run
+   * that failed without producing findings broke before it checked anything,
+   * so it never does, whatever triggered it.
+   */
+  countsClean?: boolean;
 };
+
+/** The root cause a record files under; markers written before causes get one from their text. */
+export const causeOfRecord = (record: Finding["record"]): RootCauseSignature =>
+  record.marker.cause ??
+  withSignature(
+    rootCauseOf({
+      test: record.marker.test,
+      failure: new Error(
+        [record.marker.assertion, record.marker.diff ?? ""].join("\n"),
+      ),
+      ...(record.marker.flow === undefined ? {} : { flow: record.marker.flow }),
+    }),
+  );
+
+const rootCauseKey = (signature: string): string =>
+  JSON.stringify(["root-cause", signature]);
+
+const ROOT_TITLE_LIMIT = 200;
+
+/**
+ * The class a root cause opens when no issue tracks it yet: titled like the
+ * symptom class it had before, with the root-cause signature's first eight
+ * digits, since one symptom can now have several buckets.
+ */
+const rootCauseClass = (
+  cause: RootCauseSignature,
+  legacy: FailureClass,
+): FailureClass => {
+  const suffix = ` [${cause.signature.slice(0, 8)}]`;
+  const title =
+    legacy.title.length + suffix.length > ROOT_TITLE_LIMIT
+      ? `${legacy.title.slice(0, ROOT_TITLE_LIMIT - suffix.length - 1)}…`
+      : legacy.title;
+  return {
+    ...legacy,
+    key: rootCauseKey(cause.signature),
+    title: `${title}${suffix}`,
+  };
+};
+
+/** Every issue's class state, read without knowing its key. */
+const stateOfIssue = (issue: Issue): ClassState | null => {
+  const key = markedKey(issue);
+  return key === undefined ? null : readClassState(issue.body, key);
+};
+
+/** The issue that tracks `signature`, open first, else the latest closed one. */
+const issueOfCause = (
+  signature: string,
+  fingerprints: readonly string[],
+  issues: readonly Issue[],
+): Issue | undefined => {
+  const matching = issues.filter((issue) => {
+    const state = stateOfIssue(issue);
+    if (state === null) return false;
+    return (
+      state.causes.includes(signature) ||
+      fingerprints.some(
+        (fingerprint) => state.aliases[fingerprint] === signature,
+      )
+    );
+  });
+  return (
+    lowestNumbered(matching.filter(({ state }) => state === "open")) ??
+    latestClosed(matching)
+  );
+};
+
+export const QUIET_LABEL = {
+  name: "fuzz-quiet",
+  color: "c5def5",
+  description:
+    "No sighting in the clean scheduled runs it needs; stays open until a fix pins its counterexample",
+};
+export const QUIET_AFTER_CLEAN_RUNS = 7;
+
 export const fileClasses = async ({
   findings,
   context,
   store,
   known,
   maxNewIssues = MAX_NEW_ISSUES,
+  countsClean = true,
 }: FileClassesOptions): Promise<Filed[]> => {
   const run =
     context.runUrl ?? `${context.source}:${context.sha ?? context.date}`;
   const filed = new Map<string, Set<string>>();
   const groups = new Map<string, ClassGroup>();
   const issues = await store.list();
+  type Pending = {
+    fingerprint: string;
+    record: Finding["record"];
+    legacy: FailureClass;
+    cause: RootCauseSignature;
+    identities: string[];
+  };
+  const records: Pending[] = [];
+  // Every identity this run knows a symptom class by: one record known to a
+  // legacy issue takes its class's other records there too.
+  const legacyIdentities = new Map<string, Set<string>>();
   for (const finding of findings) {
     const fingerprint = finding.record.marker.fingerprint;
     const tracked =
@@ -571,45 +739,90 @@ export const fileClasses = async ({
       continue;
     }
     for (const record of finding.records) {
-      const signature = failureClass(
-        record.marker.test,
-        record.marker.assertion,
-      );
-      let group = groups.get(signature.key);
-      if (group === undefined) {
-        group = {
-          signature,
-          rows: [],
-          fingerprints: new Set(),
-          identities: new Set(),
-        };
-        groups.set(signature.key, group);
-      }
-      group.fingerprints.add(fingerprint);
-      group.identities.add(record.marker.fingerprint);
-      if (record.marker.primary !== undefined)
-        group.identities.add(record.marker.primary);
-      const replays =
-        record.replays.length > 0 ? record.replays : [record.marker.repro];
-      group.rows.push({
-        fingerprint: record.marker.fingerprint,
-        fixture: signature.fixture,
-        flow: record.marker.flow ?? signature.flow,
-        mode: signature.mode,
-        seed: record.marker.seed,
-        path: record.marker.path,
-        repro: replays.at(0) ?? record.marker.repro,
-        replays: [...replays],
-        evidence: [
-          record.error,
-          record.marker.diff ?? "",
-          record.flow === undefined
-            ? ""
-            : JSON.stringify(record.flow).slice(0, 600),
-        ].join("\n"),
-        firstSeenRun: run,
+      const legacy = failureClass(record.marker.test, record.marker.assertion);
+      const identities = [
+        record.marker.fingerprint,
+        ...(record.marker.primary === undefined ? [] : [record.marker.primary]),
+      ];
+      const known = legacyIdentities.get(legacy.key) ?? new Set<string>();
+      for (const identity of identities) known.add(identity);
+      legacyIdentities.set(legacy.key, known);
+      records.push({
+        fingerprint,
+        record,
+        legacy,
+        cause: causeOfRecord(record),
+        identities,
       });
     }
+  }
+  for (const { fingerprint, record, legacy, cause, identities } of records) {
+    // In order: an issue that tracks this root cause (or an alias of it);
+    // then an open issue of the class this failure had before root causes,
+    // which takes the cause as an alias; else a new bucket of its own.
+    const owner = issueOfCause(cause.signature, identities, issues);
+    let signature: FailureClass;
+    let previous: number | null = null;
+    if (owner !== undefined) {
+      signature = { ...legacy, key: markedKey(owner) ?? legacy.key };
+    } else {
+      const known = legacyIdentities.get(legacy.key) ?? new Set(identities);
+      const legacyIssue = classIssue(
+        {
+          signature: legacy,
+          rows: [],
+          fingerprints: known,
+          identities: known,
+          causes: new Map(),
+        },
+        issues,
+      );
+      if (typeof legacyIssue === "number") {
+        signature = legacy;
+      } else if (legacyIssue?.state === "open") {
+        signature = legacy;
+      } else {
+        signature = rootCauseClass(cause, legacy);
+        previous = legacyIssue?.number ?? null;
+      }
+    }
+    let group = groups.get(signature.key);
+    if (group === undefined) {
+      group = {
+        signature,
+        rows: [],
+        fingerprints: new Set(),
+        identities: new Set(),
+        causes: new Map(),
+        ...(previous === null ? {} : { previous }),
+      };
+      groups.set(signature.key, group);
+    }
+    group.fingerprints.add(fingerprint);
+    group.identities.add(record.marker.fingerprint);
+    if (record.marker.primary !== undefined)
+      group.identities.add(record.marker.primary);
+    group.causes.set(record.marker.fingerprint, cause);
+    const replays =
+      record.replays.length > 0 ? record.replays : [record.marker.repro];
+    group.rows.push({
+      fingerprint: record.marker.fingerprint,
+      fixture: legacy.fixture,
+      flow: record.marker.flow ?? legacy.flow,
+      mode: legacy.mode,
+      seed: record.marker.seed,
+      path: record.marker.path,
+      repro: replays.at(0) ?? record.marker.repro,
+      replays: [...replays],
+      evidence: [
+        record.error,
+        record.marker.diff ?? "",
+        record.flow === undefined
+          ? ""
+          : JSON.stringify(record.flow).slice(0, 600),
+      ].join("\n"),
+      firstSeenRun: run,
+    });
   }
   const file = (fingerprints: ReadonlySet<string>, issue: number): void => {
     for (const fingerprint of fingerprints) {
@@ -629,9 +842,9 @@ export const fileClasses = async ({
     }
     const recurrence = recurrenceOf({
       issue: previous,
-      date: context.date,
       key: signature.key,
       rows,
+      causes: [...new Set([...group.causes.values()].map((c) => c.signature))],
     });
     if (recurrence.type === "covered") {
       file(fingerprints, recurrence.issue.number);
@@ -645,17 +858,43 @@ export const fileClasses = async ({
       if (previousState === null) legacyReport = reused.body;
       else legacyReport = preservedBodyFields(reused.body).legacyReport;
     }
-    const state = previousState ?? {
+    const state: ClassState = previousState ?? {
       key: signature.key,
       runs: [],
       seeds: [],
       signatures: [],
+      causes: [],
+      aliases: {},
+      recurrences: 0,
+      quiet: false,
     };
     let changed = false;
     if (!state.runs.includes(run)) {
       state.runs.push(run);
       changed = true;
     }
+    for (const [fingerprint, cause] of group.causes) {
+      if (!state.causes.includes(cause.signature)) {
+        state.causes.push(cause.signature);
+        changed = true;
+      }
+      if (state.aliases[fingerprint] !== cause.signature) {
+        state.aliases[fingerprint] = cause.signature;
+        changed = true;
+      }
+      if (state.cause === undefined) {
+        state.cause = cause;
+        changed = true;
+      }
+    }
+    // Seen again after it went quiet, or reopened: it recurred.
+    const recurred = recurrence.type === "reopen" || state.quiet;
+    if (recurred) {
+      state.recurrences += 1;
+      changed = true;
+    }
+    const wasQuiet = state.quiet;
+    state.quiet = false;
     const identities = new Map(
       state.seeds.map((row) => [rowIdentity(row), row]),
     );
@@ -700,14 +939,13 @@ export const fileClasses = async ({
     const oldNote = preservedBodyFields(reused?.body ?? null).note;
     let note: string | null;
     switch (recurrence.type) {
-      case "create":
-        note =
-          recurrence.previous === null
-            ? null
-            : `Previous occurrence: #${recurrence.previous.number}.`;
+      case "create": {
+        const linked = recurrence.previous?.number ?? group.previous;
+        note = linked === undefined ? null : `Previous occurrence: #${linked}.`;
         break;
+      }
       case "update":
-        note = oldNote;
+        note = recurred ? `Regressed: this class recurred in ${run}.` : oldNote;
         break;
       case "reopen":
         note = `Regressed: this class recurred in ${run}.`;
@@ -754,6 +992,7 @@ export const fileClasses = async ({
       issue.body = body;
       await store.edit(issue.number, body);
     }
+    if (wasQuiet) await store.label?.(issue.number, QUIET_LABEL.name, false);
     file(fingerprints, issue.number);
   }
   // Existing issues are updated above whatever happens here. A run that would
@@ -770,7 +1009,9 @@ export const fileClasses = async ({
     const issue = await store.create(title, body);
     file(fingerprints, issue.number);
   }
-  if (context.trigger === "scheduled") {
+  // Clean runs never close an issue: a class that stops showing up is quiet,
+  // not fixed. It closes only through a fix that pins its counterexample.
+  if (context.trigger === "scheduled" && countsClean) {
     const activeKeys = new Set(groups.keys());
     for (const issue of issues) {
       if (issue.state !== "open") continue;
@@ -788,6 +1029,13 @@ export const fileClasses = async ({
         changed = true;
       }
       if (!changed) continue;
+      const quiet = state.signatures.every(
+        ({ lanes }) =>
+          lanes.length > 0 &&
+          lanes.every(({ cleanRuns }) => cleanRuns >= QUIET_AFTER_CLEAN_RUNS),
+      );
+      const turnsQuiet = quiet && !state.quiet;
+      state.quiet = quiet;
       const generated = failureClass(
         "Consumer flow",
         issue.title.replace(/^.*?: /u, ""),
@@ -803,11 +1051,7 @@ export const fileClasses = async ({
           ...preserved,
         }),
       );
-      const resolved = state.signatures.every(
-        ({ lanes }) =>
-          lanes.length > 0 && lanes.every(({ cleanRuns }) => cleanRuns >= 7),
-      );
-      if (resolved) await store.close?.(issue.number);
+      if (turnsQuiet) await store.label?.(issue.number, QUIET_LABEL.name, true);
     }
   }
   return [...filed].flatMap(([fingerprint, references]) =>

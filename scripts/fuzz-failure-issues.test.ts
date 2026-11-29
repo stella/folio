@@ -49,6 +49,7 @@ import {
   readFindings,
   renderSignatureIssue,
   requireFindings,
+  resolved,
   RUN_TRIGGER,
   shellWords,
   type SignatureIssueStore,
@@ -57,7 +58,12 @@ import {
   TITLE_FORMAT,
   TITLE_PREFIX,
 } from "./fuzz-failure-issues";
-import { fileClasses, type Issue, type IssueStore } from "./fuzz-issue-classes";
+import {
+  fileClasses,
+  type Issue,
+  type IssueStore,
+  QUIET_LABEL,
+} from "./fuzz-issue-classes";
 
 setDefaultTimeout(subprocessTestTimeout(2));
 
@@ -373,8 +379,9 @@ test("an absent class keeps its regression note and legacy report", async () => 
   expect(/^Failure: .*$/mu.exec(issue.body ?? "")?.at(0)).toBe(failure);
 });
 
-test("a class filed before signatures were tracked closes only on clean runs of a lane that reproduced it", async () => {
+test("a class filed before signatures were tracked turns quiet only on clean runs of a lane that reproduced it, and never closes", async () => {
   const issues: Issue[] = [];
+  const quiet = new Set<number>();
   const store = {
     list: async () => issues,
     create: async (title: string, body: string) => {
@@ -394,10 +401,10 @@ test("a class filed before signatures were tracked closes only on clean runs of 
       issue.body = body;
     },
     reopen: async () => {},
-    close: async (number: number) => {
-      const issue = issues.find((item) => item.number === number);
-      if (issue === undefined) throw new Error("missing issue");
-      issue.state = "closed";
+    label: async (number: number, name: string, present: boolean) => {
+      if (name !== QUIET_LABEL.name) throw new Error("unexpected label");
+      if (present) quiet.add(number);
+      else quiet.delete(number);
     },
   } satisfies IssueStore;
   await fileClasses({
@@ -430,7 +437,7 @@ test("a class filed before signatures were tracked closes only on clean runs of 
       known: new Map(),
     });
   }
-  expect(issue.state).toBe("open");
+  expect(quiet.has(1)).toBe(false);
 
   await fileClasses({
     findings: [flowFinding(1, "deleteBlock")],
@@ -446,18 +453,80 @@ test("a class filed before signatures were tracked closes only on clean runs of 
       known: new Map(),
     });
   }
-  expect(issue.state).toBe("open");
+  expect(quiet.has(1)).toBe(false);
   await fileClasses({
     findings: [],
     context: runContext(307, unrelated),
     store,
     known: new Map(),
   });
-  expect(issue.state).toBe("closed");
+  expect(quiet.has(1)).toBe(true);
+  expect(issue.state).toBe("open");
+  expect(issue.body).toContain("Quiet: every lane that saw it ran clean");
+
+  // Seen again: it recurred, and it is no longer quiet.
+  await fileClasses({
+    findings: [flowFinding(1, "deleteBlock")],
+    context: runContext(400, unrelated),
+    store,
+    known: new Map(),
+  });
+  expect(quiet.has(1)).toBe(false);
+  expect(issue.body).toContain("Recurrences: 1");
 });
 
-test("reproducing one fingerprint of a legacy class keeps its other fingerprints open", async () => {
+test("a run that failed without findings never counts as clean", async () => {
   const issues: Issue[] = [];
+  const quiet = new Set<number>();
+  const store = {
+    list: async () => issues,
+    create: async (title: string, body: string) => {
+      const issue = {
+        number: issues.length + 1,
+        title,
+        body,
+        state: "open",
+        closedAt: null,
+      } satisfies Issue;
+      issues.push(issue);
+      return issue;
+    },
+    edit: async (number: number, body: string) => {
+      const issue = issues.find((item) => item.number === number);
+      if (issue === undefined) throw new Error("missing issue");
+      issue.body = body;
+    },
+    reopen: async () => {},
+    label: async (number: number, _name: string, present: boolean) => {
+      if (present) quiet.add(number);
+    },
+  } satisfies IssueStore;
+  await fileClasses({
+    findings: [flowFinding(1, "deleteBlock")],
+    context,
+    store,
+    known: new Map(),
+  });
+  const before = issues.at(0)?.body;
+  for (let run = 500; run < 500 + AUTO_CLOSE_CLEAN_RUNS * 2; run += 1) {
+    await fileClasses({
+      findings: brokenRunFindings(context.lane, `${RUN}${run}`),
+      context: runContext(run),
+      store,
+      known: new Map(),
+      countsClean: false,
+    });
+  }
+  expect(issues.at(0)?.body).toBe(before);
+  expect(quiet.size).toBe(0);
+  // Each broken lane is one bucket of its own.
+  expect(issues).toHaveLength(2);
+  expect(issues.at(1)?.body).toContain("fuzz-lane/nightly-swarm-fuzz");
+});
+
+test("reproducing one fingerprint of a legacy class keeps it from turning quiet", async () => {
+  const issues: Issue[] = [];
+  const quiet = new Set<number>();
   const store = {
     list: async () => issues,
     create: async (title: string, body: string) => {
@@ -477,14 +546,15 @@ test("reproducing one fingerprint of a legacy class keeps its other fingerprints
       issue.body = body;
     },
     reopen: async () => {},
-    close: async (number: number) => {
-      const issue = issues.find((item) => item.number === number);
-      if (issue === undefined) throw new Error("missing issue");
-      issue.state = "closed";
+    label: async (number: number, name: string, present: boolean) => {
+      if (name !== QUIET_LABEL.name) throw new Error("unexpected label");
+      if (present) quiet.add(number);
+      else quiet.delete(number);
     },
   } satisfies IssueStore;
   const reproduced = flowFinding(1, "deleteBlock");
-  const historical = flowFinding(2, "insertAfterBlock");
+  // Another fixture: another fingerprint of the same root cause.
+  const historical = flowFinding(2, "deleteBlock", undefined, "lists");
   await fileClasses({
     findings: [reproduced, historical],
     context,
@@ -520,6 +590,7 @@ test("reproducing one fingerprint of a legacy class keeps its other fingerprints
       known: new Map(),
     });
   }
+  expect(quiet.has(1)).toBe(false);
   expect(issue.state).toBe("open");
 });
 
@@ -624,11 +695,12 @@ const flowFinding = (
   seed: number,
   flow: string,
   message = "step 3: no comment",
+  fixture = "comments",
 ) => {
   const failure = new Error(message);
   const record = failureRecord(
     failureMarker({
-      test: "consumer flow comments / suggested",
+      test: `consumer flow ${fixture} / suggested`,
       seed,
       repro: `FOLIO_SCENARIO_SEED=${seed} bun scripts/consumer-scenarios.ts`,
       failure,
@@ -927,7 +999,7 @@ test("a fixed signature closed without a closing commit keeps reopening", async 
   expect(stateOf(fake.issues.at(0)).seeds).toEqual([1, 9]);
 });
 
-test(`a signature closes after ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean scheduled runs`, async () => {
+test(`a signature counts ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean scheduled runs and still never closes`, async () => {
   const fake = fakeClient();
   await fileFindings({
     findings: [flowFinding(1, "a")],
@@ -961,10 +1033,19 @@ test(`a signature closes after ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean schedu
   expect(stateOf(fake.issues.at(0)).lanes.at(0)?.cleanRuns).toBe(0);
   for (let run = 1; run < AUTO_CLOSE_CLEAN_RUNS; run += 1)
     await clean(5000 + run);
+  expect((await clean(6000)).closed).toEqual([]);
+  expect(resolved(stateOf(fake.issues.at(0)))).toBe(true);
   expect(fake.closes).toEqual([]);
-  expect((await clean(6000)).closed).toEqual([1]);
-  expect(fake.closes).toEqual([{ number: 1, reason: "completed" }]);
-  expect(fake.issues.at(0)?.state).toBe("closed");
+  expect(fake.issues.at(0)?.state).toBe("open");
+  // A fix closes it; the same signature reopens it.
+  const fixed = fake.issues.at(0);
+  if (fixed === undefined) throw new Error("Missing issue");
+  fake.issues[0] = {
+    ...fixed,
+    state: "closed",
+    closedAt: "2026-10-20",
+    disposition: { type: "fixed" },
+  };
   await fileFindings({
     findings: [flowFinding(3, "c")],
     context: runContext(7000),
@@ -974,7 +1055,7 @@ test(`a signature closes after ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean schedu
   expect(fake.creates).toHaveLength(1);
 });
 
-test("a signature seen by several lanes closes only once every lane ran clean", async () => {
+test("a signature seen by several lanes is quiet only once every lane ran clean, and never closes", async () => {
   const fake = fakeClient();
   await fileFindings({
     findings: [flowFinding(1, "a")],
@@ -996,9 +1077,11 @@ test("a signature seen by several lanes closes only once every lane ran clean", 
   for (let run = 0; run < AUTO_CLOSE_CLEAN_RUNS; run += 1)
     await clean(1000 + run, "nightly-swarm-fuzz");
   expect(fake.closes).toEqual([]);
+  expect(resolved(stateOf(fake.issues.at(0)))).toBe(false);
   for (let run = 0; run < AUTO_CLOSE_CLEAN_RUNS; run += 1)
     await clean(2000 + run, other.lane);
-  expect(fake.closes).toEqual([{ number: 1, reason: "completed" }]);
+  expect(resolved(stateOf(fake.issues.at(0)))).toBe(true);
+  expect(fake.closes).toEqual([]);
 });
 
 test("only scheduled runs register a lane; a merge-group repro never blocks closing", async () => {

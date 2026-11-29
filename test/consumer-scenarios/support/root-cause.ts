@@ -102,7 +102,11 @@ export const invariantOf = (failure: unknown): string => {
   const inner = deepest(failure);
   if (inner instanceof Error && inner.name !== "Error")
     return `throws:${inner.name}:${words(inner.message.split("\n")[0] ?? "", 60)}`;
-  return `message:${words(messageOf(inner).split("\n")[0] ?? "")}`;
+  const first = (messageOf(inner).split("\n")[0] ?? "").replace(
+    /^step\s+-?\d+:\s*/u,
+    "",
+  );
+  return `message:${words(first)}`;
 };
 
 // A difference line of support/metamorphic.ts `differences` or of a named
@@ -274,7 +278,14 @@ export const opsSequence = (kinds: readonly string[]): string => {
   return folded.slice(0, MAX_OPS).join(" > ");
 };
 
-/** The root cause of a failure; `flow` is a consumer flow's `flowShape`. */
+/**
+ * The root cause of a failure; `flow` is a consumer flow's `flowShape`.
+ *
+ * A bare matcher with no delta and no operations says nothing about what
+ * broke, and merging every such failure of a module would hide defects. Its
+ * subsystem then keeps the property it came from (`module::property`): it is
+ * not a root cause until the property names its symptom.
+ */
 export const rootCauseOf = ({
   test,
   failure,
@@ -285,15 +296,25 @@ export const rootCauseOf = ({
   failure: unknown;
   flow?: string;
   counterexample?: unknown;
-}): RootCause => ({
-  ops:
+}): RootCause => {
+  const ops =
     flow !== undefined
       ? opsSequence(flow.split(" > "))
-      : opsSequence(operationKinds(counterexample)),
-  invariant: invariantOf(failure),
-  delta: typedDelta(failure),
-  subsystem: topEngineFrame(failure) ?? moduleOfTest(test) ?? "unknown",
-});
+      : opsSequence(operationKinds(counterexample));
+  const invariant = invariantOf(failure);
+  const delta = typedDelta(failure);
+  const owner = topEngineFrame(failure) ?? moduleOfTest(test) ?? "unknown";
+  const unstructured =
+    /^unnamed:/u.test(invariant) && delta === "" && ops === "";
+  const property = test.split("::").slice(1).join("::");
+  return {
+    ops,
+    invariant,
+    delta,
+    subsystem:
+      unstructured && property !== "" ? `${owner}::${property}` : owner,
+  };
+};
 
 export const rootCauseSignature = (cause: RootCause): string =>
   hash(
