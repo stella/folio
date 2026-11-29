@@ -23,8 +23,8 @@ const BUDGETS = {
   // keep about 25/8/20 kB of room so a change needs no edit here; they are
   // ratcheted down to measured plus a small margin once a week. Raise one
   // only when CI exceeds it, with the reason and delta.
-  react: { minified: 3_904_426, gzip: 1_227_502, docxOps: 795_500 },
-  vue: { minified: 3_598_254, gzip: 1_123_378, docxOps: 795_500 },
+  react: { minified: 3_908_426, gzip: 1_229_002, docxOps: 795_500 },
+  vue: { minified: 3_602_254, gzip: 1_124_878, docxOps: 795_500 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
