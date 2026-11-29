@@ -27,6 +27,7 @@ import {
   type TableRowTarget,
 } from "./table-targets";
 import {
+  tableCellShapeFrom,
   tableRowFromTemplate,
   type TableStructureRevision,
 } from "./table-template";
@@ -36,6 +37,11 @@ export type TableRowInsertion = {
   rowPosition: number;
   rowType: PMNode["type"];
   cells: readonly PMNode[];
+  /**
+   * The character formatting each cell's text takes, by cell: the first run
+   * of the neighbouring row's cell in that column, empty without one.
+   */
+  runMarks: readonly (readonly Mark[])[];
   rowspanUpdates: readonly number[];
   /**
    * The table's column count, which is not `cells.length`: a column can have
@@ -257,6 +263,7 @@ export const applyTableRowInsertion = ({
     : populateTableRow(
         insertion.rowType.create(rowAttrs, insertion.cells),
         cellTexts,
+        insertion.runMarks,
       );
   tr.insert(insertion.rowPosition, row);
   if (revision) {
@@ -754,6 +761,7 @@ const buildTableRowInsertion = ({
   rowIndex,
 }: BuildTableRowInsertionOptions): TableRowInsertion | null => {
   const cells: PMNode[] = [];
+  const runMarks: (readonly Mark[])[] = [];
   const rowspanUpdates: number[] = [];
   let referenceRow: number | null = rowIndex > 0 ? -1 : 0;
   if (rowIsHeader(map, table, rowIndex + referenceRow)) {
@@ -790,15 +798,27 @@ const buildTableRowInsertion = ({
       referenceRow === null
         ? undefined
         : map.map[index + referenceRow * map.width];
-    const cellType =
-      referencePosition === undefined
-        ? tableNodeTypes(table.type.schema).cell
-        : table.nodeAt(referencePosition)?.type;
-    const cell = cellType?.createAndFill();
+    const reference =
+      referencePosition === undefined ? null : table.nodeAt(referencePosition);
+    // The new cell looks like the one beside it: a cell from nothing shows in
+    // the document defaults, beside cells in the table's own widths, style
+    // and run formatting.
+    const shape =
+      reference === null || referencePosition === undefined
+        ? null
+        : tableCellShapeFrom({
+            neighbour: reference,
+            columnOffset: col - map.colCount(referencePosition),
+          });
+    const cell =
+      shape?.cell ??
+      reference?.type.createAndFill() ??
+      tableNodeTypes(table.type.schema).cell.createAndFill();
     if (!cell) {
       return null;
     }
     cells.push(cell);
+    runMarks.push(shape?.runMarks ?? []);
   }
   if (cells.length === 0) {
     return null;
@@ -812,6 +832,7 @@ const buildTableRowInsertion = ({
     rowPosition,
     rowType: tableNodeTypes(table.type.schema).row,
     cells,
+    runMarks,
     rowspanUpdates,
     columnCount: map.width,
   };
@@ -843,6 +864,7 @@ export const splitCellParagraphTexts = (text: string): string[] =>
 const populateTableRow = (
   row: PMNode,
   cellTexts: readonly string[] | undefined,
+  runMarks: readonly (readonly Mark[])[],
 ): PMNode => {
   if (cellTexts === undefined) {
     return row;
@@ -856,10 +878,11 @@ const populateTableRow = (
       return;
     }
     const attrs = stripBlockIdentityAttrs(paragraph.attrs);
+    const marks = runMarks[index] ?? [];
     const paragraphs = splitCellParagraphTexts(text).map((line) =>
       paragraph.type.create(
         attrs,
-        line.length > 0 ? row.type.schema.text(line) : null,
+        line.length > 0 ? row.type.schema.text(line, marks) : null,
       ),
     );
     cells.push(cell.type.create(cell.attrs, paragraphs));

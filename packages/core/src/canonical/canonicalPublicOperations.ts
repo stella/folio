@@ -221,6 +221,7 @@ import { surveyAcceptedReplacedAnnotations } from "../prosemirror/replacedAnnota
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import { insertedColumnWidth } from "../prosemirror/tableGridMutation";
 import { paragraphGoes, tableGoes } from "../prosemirror/tableRunIn";
+import { createStyleEngine, type StyleEngine } from "../style-engine";
 import {
   CANONICAL_CONDITION,
   CANONICAL_RULE,
@@ -4228,6 +4229,11 @@ type ResolveTableStructureOptions = {
   deleted: ReadonlySet<string>;
   /** The row a new row copies, when the batch hands one for this operation. */
   template: PMNode | undefined;
+  /**
+   * The document's styles, which a new row's runs are read against: a run
+   * formatting mark the paragraph's style already gives is not the run's own.
+   */
+  styles: () => StyleEngine;
 };
 
 /**
@@ -4249,6 +4255,7 @@ const resolveTableStructure = ({
   skipAlike,
   deleted,
   template,
+  styles,
 }: ResolveTableStructureOptions) => {
   const { doc } = projection;
   const blockFrom = paragraph.start - 1;
@@ -4567,7 +4574,9 @@ const resolveTableStructure = ({
       if (table === null || table.type.name !== "table")
         return refusal("unsupportedBlock", undefined, INTERNAL);
       const index = side === "before" ? row.rowIndex : row.rowIndex + 1;
-      const inserted = standaloneTableRowsFromProseMirror(table)[index];
+      const inserted = standaloneTableRowsFromProseMirror(table, styles())[
+        index
+      ];
       if (inserted === undefined)
         return refusal("unsupportedBlock", undefined, INTERNAL);
       const {
@@ -8917,6 +8926,10 @@ export class CanonicalPublicOperations {
         skipAlike,
         deleted: besideDeletions.deleted,
         template: options.tableTemplates?.get(operation.id),
+        styles: () =>
+          createStyleEngine(
+            readModel(this.options.session.document).package.styles,
+          ),
       });
     // The paragraph right after the gap a block put after `place` lands in;
     // named by a cell's paragraph, it lands beside the table instead: before
