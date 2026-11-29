@@ -226,11 +226,12 @@ describe("a tracked join past paragraphs a pending deletion takes whole", () => 
   // Accepting removes those paragraphs, so the join runs into what stands
   // after them: it is decided as if they were not there.
   test.each(SHAPES)("is decided as without them: %o", (shape) => {
-    const verdicts = GOING.map((going) => {
+    const verdict = (going: (typeof GOING)[number]) => {
       const joined = joinIn(runInDocument({ ...shape, going }));
       return joined.isErr() ? joined.error.reason : "applied";
-    });
-    expect(verdicts).toEqual(GOING.map(() => verdicts.at(0)));
+    };
+    const baseline = verdict(0);
+    expect(GOING.map(verdict)).toEqual(GOING.map(() => baseline));
   });
 
   test.each(RUN_IN_CASES)(
