@@ -258,6 +258,12 @@ export const detachFolioAIEditSnapshotExternalHyperlinks = (
 type RemapFolioAIEditSnapshotStyleReferencesOptions = {
   snapshot: FolioAIEditSnapshot;
   styleIdMap: ReadonlyMap<string, string>;
+  /**
+   * Styles the snapshot names but its own package never defines while the
+   * destination does. Each reference is dropped rather than kept, so it
+   * cannot take on the destination's unrelated definition.
+   */
+  clearedStyleIds?: ReadonlySet<string>;
   defaultParagraphStyleId: string | undefined;
   importedStyleResolver: RunStyleResolver | null;
   reconcileAuthoredFormatting?: boolean;
@@ -267,12 +273,14 @@ type RemapFolioAIEditSnapshotStyleReferencesOptions = {
 export const remapFolioAIEditSnapshotStyleReferences = ({
   snapshot,
   styleIdMap,
+  clearedStyleIds = new Set(),
   defaultParagraphStyleId,
   importedStyleResolver,
   reconcileAuthoredFormatting = false,
 }: RemapFolioAIEditSnapshotStyleReferencesOptions): FolioAIEditSnapshot => {
   if (
     defaultParagraphStyleId === undefined &&
+    clearedStyleIds.size === 0 &&
     (styleIdMap.size === 0 ||
       [...styleIdMap].every(([source, target]) => source === target))
   ) {
@@ -281,6 +289,14 @@ export const remapFolioAIEditSnapshotStyleReferences = ({
   const metadata = metadataOf(snapshot);
   const remapNode = (node: PMNode): PMNode => {
     const styleId = node.attrs["styleId"];
+    if (typeof styleId === "string" && clearedStyleIds.has(styleId)) {
+      return recreateProseNodeWithParagraphPropertySource(node, {
+        attrs: {
+          ...node.attrs,
+          styleId: node.isTextblock ? (defaultParagraphStyleId ?? null) : null,
+        },
+      });
+    }
     const remappedStyleId =
       typeof styleId === "string" ? styleIdMap.get(styleId) : undefined;
     if (remappedStyleId !== undefined) {
@@ -302,6 +318,10 @@ export const remapFolioAIEditSnapshotStyleReferences = ({
     for (const mark of node.marks) {
       if (mark.type.name !== "characterStyle") continue;
       const attrs = expectCharacterStyleMarkAttrs(mark);
+      if (clearedStyleIds.has(attrs.styleId)) {
+        marks = marks.filter((candidate) => candidate !== mark);
+        continue;
+      }
       const remapped = styleIdMap.get(attrs.styleId);
       if (remapped === undefined) continue;
       marks = marks.map((candidate) =>

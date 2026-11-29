@@ -4,6 +4,8 @@
 
 ```ts
 
+import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { ParagraphNumberingOverride } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
@@ -16,6 +18,7 @@ export type GenerateRedlineDocxOptions = {
     revisedView?: FolioResolvedReviewedView;
     privacy?: FolioDocumentPrivacyOptions;
     session?: HeadlessReviewerSession;
+    timestamp?: string;
 };
 
 // @public
@@ -32,6 +35,8 @@ export type GenerateRedlineDocxResult = {
     referenceWarnings: GenerateRedlineReferenceWarning[];
     unprocessedStories: GenerateRedlineUnprocessedStory[];
     privacyReport: FolioDocumentPrivacyReport;
+    changes: readonly CompareChange[];
+    verification: CompareVerification;
 };
 
 // @public
@@ -46,7 +51,7 @@ export type GenerateRedlineReferenceWarning = {
 export type GenerateRedlineUnprocessedStory = {
     baseStory: FolioDocumentStoryHandle | null;
     revisedStory: FolioDocumentStoryHandle | null;
-    reason: "missing-base-story" | "missing-revised-story";
+    reason: "missing-base-story" | "missing-revised-story" | "story-not-editable" | "unsupported-content";
 };
 
 // @public

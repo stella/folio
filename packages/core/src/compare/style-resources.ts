@@ -31,6 +31,8 @@ export type ImportReferencedStyleDefinitionsResult =
       styleIdMap: ReadonlyMap<string, string>;
       importedStyleIds: readonly string[];
       defaultParagraphStyleId?: string;
+      /** Referenced styles only the destination defines; their references are dropped. */
+      clearedStyleIds?: ReadonlySet<string>;
     }
   | { status: "unalignable"; detail: string };
 

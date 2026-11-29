@@ -446,8 +446,14 @@ const writeRedline = async ({
       }),
   });
   if (redline.isErr()) return Result.err(redline.error);
-  const { buffer, applied, skipped, unprocessedStories, referenceWarnings } =
-    redline.value;
+  const {
+    buffer,
+    applied,
+    skipped,
+    unprocessedStories,
+    referenceWarnings,
+    verification,
+  } = redline.value;
   return Result.ok({
     bytes: new Uint8Array(buffer),
     saveStrategy: "redline",
@@ -456,6 +462,9 @@ const writeRedline = async ({
       skipped,
       unprocessedStories,
       referenceWarnings,
+      // Whether accepting the redline gives the revised file and rejecting it
+      // the base, structure included; a failure names what did not hold.
+      verification,
     },
     receipts: [],
     inputs: {

@@ -49,7 +49,6 @@
   "packages/core/src/compare/content-gap-similarity.property.test.ts": 673,
   "packages/core/src/compare/content.test.ts": 47,
   "packages/core/src/compare/inline-provenance.test.ts": 1227,
-  "packages/core/src/compare/inserted-resource-snapshot.test.ts": 24,
   "packages/core/src/compare/noteReferences.test.ts": 3007,
   "packages/core/src/compare/numbering-space.property.test.ts": 2,
   "packages/core/src/compare/statedNumberingRoundTrip.property.test.ts": 1113,

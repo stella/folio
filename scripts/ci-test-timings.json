@@ -406,7 +406,6 @@
   "packages/core/src/compare/inline-atoms-model.property.test.ts": 4645,
   "packages/core/src/compare/inline-atoms.test.ts": 313,
   "packages/core/src/compare/inline-provenance.test.ts": 1982,
-  "packages/core/src/compare/inserted-resource-snapshot.test.ts": 28,
   "packages/core/src/compare/introducedNumbering.test.ts": 379,
   "packages/core/src/compare/nestedTableCellRuns.test.ts": 110,
   "packages/core/src/compare/noteReferences.test.ts": 5246,

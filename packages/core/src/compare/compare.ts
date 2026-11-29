@@ -59,6 +59,8 @@ import {
 } from "../ai-edits/table-template";
 import type {
   FolioAIBlock,
+  FolioAIEditAppliedOperation,
+  FolioAIEditSkippedOperation,
   FolioAIEditSkipReason,
   FolioAIEditSnapshot,
 } from "../ai-edits/types";
@@ -983,6 +985,10 @@ export type AppliedComparison = {
   compatibility: import("./types").CompareCompatibility;
   changes: readonly CompareChange[];
   verification: CompareVerification;
+  /** Every derived operation the applier wrote, story by story. */
+  applied: readonly FolioAIEditAppliedOperation[];
+  /** Derived operations the applier passed over without refusing the result. */
+  skipped: readonly FolioAIEditSkippedOperation[];
   /**
    * Whether the stage wrote into the base document at all. A comparison that
    * found nothing writes nothing, and the serialize stage then hands the
@@ -1085,6 +1091,8 @@ export const applyComparison = (
   const comparisonAccess = getFolioDocxComparisonAccess(reviewer);
   const changes: CompareChange[] = [...numberingChanges];
   const failures: CompareVerificationFailure[] = [];
+  const appliedOperations: FolioAIEditAppliedOperation[] = [];
+  const skippedOperations: FolioAIEditSkippedOperation[] = [];
   if (styleImportFailure !== undefined)
     failures.push({
       invariant: "accept-reproduces-target",
@@ -1181,33 +1189,34 @@ export const applyComparison = (
       // The revised document adds and removes note references, which the
       // applier otherwise refuses to let a text edit do.
       const operationRevisionStamp = { date: revisionStamp.date, idSeed };
-      const { skipped, nextRevisionId } = withComparisonNoteReferenceEdits(() =>
-        reviewer.applyDocumentOperationsToStory({
-          story: pair.baseStory,
-          snapshot: pair.baseSnapshot,
-          revisionStamp: operationRevisionStamp,
-          wordDiff,
-          batch: {
-            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-            mode: "tracked-changes",
-            operations: plan.operations,
-          },
-          tableTemplates: resolveTableTemplates(
-            targetTables,
-            plan.tableTemplates,
-          ),
-          // The comparison states every run's properties itself, from the target
-          // document, so a replacement must not clear the background first: the
-          // clear writes a run-property change that the provenance pass takes
-          // straight back, and the reader is left with a revision whose before
-          // and after are the same.
-          replacementBackground: "keep",
-          // The revised document's own references, carried as it holds them:
-          // one it never defines (a dangling `w:pStyle` is common in generated
-          // packages) is reproduced, not refused, or the paragraph would be lost.
-          undefinedReferences: "keep",
-        }),
-      );
+      const { applied, skipped, nextRevisionId } =
+        withComparisonNoteReferenceEdits(() =>
+          reviewer.applyDocumentOperationsToStory({
+            story: pair.baseStory,
+            snapshot: pair.baseSnapshot,
+            revisionStamp: operationRevisionStamp,
+            wordDiff,
+            batch: {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              mode: "tracked-changes",
+              operations: plan.operations,
+            },
+            tableTemplates: resolveTableTemplates(
+              targetTables,
+              plan.tableTemplates,
+            ),
+            // The comparison states every run's properties itself, from the target
+            // document, so a replacement must not clear the background first: the
+            // clear writes a run-property change that the provenance pass takes
+            // straight back, and the reader is left with a revision whose before
+            // and after are the same.
+            replacementBackground: "keep",
+            // The revised document's own references, carried as it holds them:
+            // one it never defines (a dangling `w:pStyle` is common in generated
+            // packages) is reproduced, not refused, or the paragraph would be lost.
+            undefinedReferences: "keep",
+          }),
+        );
       if (nextRevisionId === undefined) {
         // Only a host bridge that does not allocate ids itself omits this, and
         // the comparison drives the in-process applier.
@@ -1220,6 +1229,8 @@ export const applyComparison = (
       }
       idSeed = nextRevisionId;
       documentChanged = true;
+      appliedOperations.push(...applied);
+      skippedOperations.push(...skipped);
       const refused = skipped.filter(
         ({ reason }) => getCompareSkipDisposition(reason) === "fatal",
       );
@@ -1630,6 +1641,8 @@ export const applyComparison = (
   const firstFolioRequirement = [...folioRequirements].at(0);
   return Result.ok({
     changes,
+    applied: appliedOperations,
+    skipped: skippedOperations,
     verification:
       failures.length === 0
         ? { status: "verified" }
