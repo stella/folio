@@ -264,6 +264,59 @@ const sourceOwnerCases = CONTAINERS.flatMap((container) =>
     })),
   ),
 );
+
+test.each(SIDES)(
+  "a stable paragraph break separates a new %s insertion from an earlier first-paragraph owner",
+  (side) => {
+    const ownerId = 20;
+    const document = source([
+      {
+        ...paragraph("10000001", "Earlier"),
+        pPrMark: {
+          kind: "ins",
+          info: { id: ownerId, author: "Earlier" },
+          survivor: "first",
+        },
+      },
+      paragraph("10000002", "Standing break"),
+      table("10000011"),
+      paragraph("10000003", "Tail"),
+    ]);
+    const intent = {
+      type: "insertParagraphs",
+      story: OP_STORIES.MAIN,
+      at: { type: side, blockId: "10000011" },
+      paragraphs: [
+        { type: "paragraph", content: paragraph("00000000", "New").content },
+      ],
+    } as const satisfies EditorIntent;
+    const pending = applyDocumentOps(
+      document,
+      compile(document, intent, 100).ops,
+    ).unwrap();
+    exactUndoRedo(document, pending);
+    const review = (
+      before: Document,
+      revisionIds: readonly number[],
+      decision: (typeof REVISION_DECISIONS)[keyof typeof REVISION_DECISIONS],
+    ) =>
+      applyDocumentOp(before, {
+        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+        story: OP_STORIES.MAIN,
+        revisionIds,
+        decision,
+      }).unwrap().document;
+    for (const older of Object.values(REVISION_DECISIONS)) {
+      for (const newer of Object.values(REVISION_DECISIONS)) {
+        const first = review(pending.document, [ownerId], older);
+        const second = review(pending.document, pending.revisions, newer);
+        expect(review(first, pending.revisions, newer)).toStrictEqual(
+          review(second, [ownerId], older),
+        );
+      }
+    }
+  },
+);
 test.each(sourceOwnerCases)(
   "declared source-owner boundary $container/$side/$intervening refuses with exact direct undo",
   (entry) => {
