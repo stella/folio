@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.5
+
+### Patch Changes
+
+- [#3854](https://github.com/stella/folio/pull/3854) [`cfd97aa`](https://github.com/stella/folio/commit/cfd97aae8622d0f51744669fc5b88bed0bbb6308) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a tracked paragraph after a terminal table review carrier while preserving the carrier on its original paragraph.
+
 ## 0.51.4
 
 ### Patch Changes
