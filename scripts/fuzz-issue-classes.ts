@@ -744,9 +744,9 @@ export const fileClasses = async ({
         record.marker.fingerprint,
         ...(record.marker.primary === undefined ? [] : [record.marker.primary]),
       ];
-      const known = legacyIdentities.get(legacy.key) ?? new Set<string>();
-      for (const identity of identities) known.add(identity);
-      legacyIdentities.set(legacy.key, known);
+      const seen = legacyIdentities.get(legacy.key) ?? new Set<string>();
+      for (const identity of identities) seen.add(identity);
+      legacyIdentities.set(legacy.key, seen);
       records.push({
         fingerprint,
         record,
@@ -766,13 +766,14 @@ export const fileClasses = async ({
     if (owner !== undefined) {
       signature = { ...legacy, key: markedKey(owner) ?? legacy.key };
     } else {
-      const known = legacyIdentities.get(legacy.key) ?? new Set(identities);
+      const classIdentities =
+        legacyIdentities.get(legacy.key) ?? new Set(identities);
       const legacyIssue = classIssue(
         {
           signature: legacy,
           rows: [],
-          fingerprints: known,
-          identities: known,
+          fingerprints: classIdentities,
+          identities: classIdentities,
           causes: new Map(),
         },
         issues,
