@@ -151,6 +151,10 @@ const renderInline = (ctx: Context, item: Inline, row: RowRevision): string => {
         ? `<w:ins ${revisionAttributes(ctx, row.rev)}>${textRun(item.text, properties)}</w:ins>`
         : `<w:del ${revisionAttributes(ctx, row.rev)}>${deletedTextRun(item.text)}</w:del>`;
     }
+    case "proofing": {
+      const text = renderInline(ctx, { t: "text", text: item.text }, row);
+      return `<w:proofErr w:type="spellStart"/>${text}<w:proofErr w:type="spellEnd"/>`;
+    }
     case "ins":
       return item.deletedBy === undefined
         ? `<w:ins ${revisionAttributes(ctx, item.rev)}>${textRun(item.text)}</w:ins>`
