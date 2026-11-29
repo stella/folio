@@ -9,6 +9,7 @@ import type { Document, Paragraph } from "../../model/document";
 import { envelopes } from "../__tests__/wireFixtures";
 import { applyDocumentOps } from "../apply";
 import { equalForStaleness } from "../equality";
+import { takeParagraphIds } from "../idLease";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -339,9 +340,17 @@ describe("position transforms", () => {
                 }
               }
               const sequencer = createSequencer(document);
-              // The split's new identity lies in the actor's first lease block.
-              sequencer.grantIdLease("actor").unwrap();
-              expect(sequencer.submit(batch(split)).type).toBe("ack");
+              const lease = sequencer.grantIdLease("actor").unwrap();
+              const newBlockId = takeParagraphIds({
+                document,
+                count: 1,
+                reserved: undefined,
+                lease,
+              })?.at(0);
+              if (newBlockId === undefined)
+                throw new Error("The granted lease has no paragraph ID.");
+              const initial = sequencer.submit(batch({ ...split, newBlockId }));
+              if (initial.type === "reject") throw initial.reason;
               const before = sequencer.document;
               const submission = { ...batch(invalid), opId: "invalid-range" };
               const rejected = sequencer.submit(submission);
