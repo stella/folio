@@ -256,6 +256,96 @@ describe("class issue filing", () => {
     expect(fake.reopens).toEqual([]);
     expect(fake.created).toEqual([1, 2]);
     expect(fake.issues.at(0)?.state).toBe("closed");
+    // Linked to the fixed bucket of its symptom class, not reopening it.
+    expect(fake.issues.at(1)?.body).toContain("Previous occurrence: #1");
+  });
+
+  const namedFinding = (
+    name: string,
+    seed: number,
+    counterexample?: unknown,
+  ) => {
+    const failure = new Error("[invariant:x.law] A law\n.a: 1 → 2");
+    const marker = failureMarker({
+      test: name,
+      seed,
+      repro: `PROPERTY_TEST_SEED=${seed} bun test`,
+      failure,
+      ...(counterexample === undefined ? {} : { counterexample }),
+    });
+    const record = failureRecord(marker, failure);
+    return { record, seeds: [seed], records: [record] };
+  };
+
+  test("records of one root cause go to one issue, even when only one test has an open legacy issue", async () => {
+    const one = namedFinding("packages/core/src/a.property.test.ts::one", 1);
+    const two = namedFinding("packages/core/src/a.property.test.ts::two", 2);
+    expect(one.record.marker.cause?.signature).toBe(
+      two.record.marker.cause?.signature,
+    );
+    const key = failureClass(
+      one.record.marker.test,
+      one.record.marker.assertion,
+    ).key;
+    for (const order of [
+      [two, one],
+      [one, two],
+    ]) {
+      const fake = fakeStore([
+        {
+          number: 30,
+          title: "An open issue of test one's symptom class",
+          body: `<!-- fuzz-class: ${key} -->`,
+          state: "open",
+          closedAt: null,
+        },
+      ]);
+      const result = await report(fake, order);
+      expect(fake.created).toEqual([]);
+      expect(new Set(result.map(({ issue }) => issue))).toEqual(
+        new Set(["#30"]),
+      );
+    }
+  });
+
+  test("two root causes behind one fingerprint are both tracked", async () => {
+    const name = "packages/core/src/a.property.test.ts::one";
+    const first = namedFinding(name, 1, {
+      operations: [{ type: "insertText" }],
+    });
+    const second = namedFinding(name, 2, {
+      operations: [{ type: "deleteBlock" }],
+    });
+    expect(first.record.marker.fingerprint).toBe(
+      second.record.marker.fingerprint,
+    );
+    const key = failureClass(name, first.record.marker.assertion).key;
+    const fake = fakeStore([
+      {
+        number: 31,
+        title: "An open issue of this symptom class",
+        body: `<!-- fuzz-class: ${key} -->`,
+        state: "open",
+        closedAt: null,
+      },
+    ]);
+    await report(fake, [
+      {
+        record: first.record,
+        seeds: [1, 2],
+        records: [first.record, second.record],
+      },
+    ]);
+    const state = JSON.parse(
+      /<!-- fuzz-class-state (\{[^\n]*\}) -->/u.exec(bodyOf(fake, 31))?.[1] ??
+        "{}",
+    ) as { causes: string[] };
+    expect(state.causes.toSorted()).toEqual(
+      [
+        first.record.marker.cause?.signature,
+        second.record.marker.cause?.signature,
+      ].toSorted(),
+    );
   });
 
   for (const closedAt of ["2026-09-18T12:00:00Z", "2026-09-17T12:00:00Z"]) {

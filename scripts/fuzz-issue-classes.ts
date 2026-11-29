@@ -78,6 +78,8 @@ type ClassState = {
   aliases: Record<string, string>;
   /** The first root cause filed here, for the issue's text. */
   cause?: RootCauseSignature;
+  /** The symptom class a root-cause bucket was opened under. */
+  symptom?: string;
   /** How often the class came back after it was closed or went quiet. */
   recurrences: number;
   /** Every lane that saw it has run clean long enough; the label says so too. */
@@ -182,6 +184,9 @@ const readClassState = (
           ),
         )
       : {},
+    ...(typeof value["symptom"] === "string"
+      ? { symptom: value["symptom"] }
+      : {}),
     ...(isRootCauseSignature(value["cause"]) ? { cause: value["cause"] } : {}),
     recurrences:
       typeof recurrences === "number" && Number.isSafeInteger(recurrences)
@@ -300,10 +305,14 @@ type ClassGroup = {
   fingerprints: Set<string>;
   /** Every fingerprint an issue that predates class markers may know a row by. */
   identities: Set<string>;
-  /** Each fingerprint's root cause. */
+  /** Every distinct root cause of the group, by signature. */
   causes: Map<string, RootCauseSignature>;
+  /** Each fingerprint's root-cause signature (the last one seen, for lookup). */
+  aliases: Map<string, string>;
   /** A closed issue of the class this failure had before root causes, to link. */
   previous?: number;
+  /** The symptom class of a new root-cause bucket, to find its predecessors by. */
+  symptom?: string;
 };
 
 /** The issue a class reports to, or the number of one it may only point at. */
@@ -756,37 +765,95 @@ export const fileClasses = async ({
       });
     }
   }
-  for (const { fingerprint, record, legacy, cause, identities } of records) {
-    // In order: an issue that tracks this root cause (or an alias of it);
-    // then an open issue of the class this failure had before root causes,
-    // which takes the cause as an alias; else a new bucket of its own.
-    const owner = issueOfCause(cause.signature, identities, issues);
-    let signature: FailureClass;
-    let previous: number | null = null;
+  // One destination per root cause for the whole run: an issue that tracks
+  // it (or an alias of it); else an open issue of a symptom class any of its
+  // records had before root causes, which takes the cause as an alias; else
+  // a new bucket of its own, linked to the latest fixed issue of its class.
+  type Destination = {
+    signature: FailureClass;
+    previous: number | null;
+    symptom?: string;
+  };
+  const destinations = new Map<string, Destination>();
+  const byCause = new Map<string, Pending[]>();
+  for (const pending of records) {
+    const members = byCause.get(pending.cause.signature) ?? [];
+    members.push(pending);
+    byCause.set(pending.cause.signature, members);
+  }
+  const legacyGroup = (
+    legacy: FailureClass,
+    identities: Set<string>,
+  ): ClassGroup => ({
+    signature: legacy,
+    rows: [],
+    fingerprints: identities,
+    identities,
+    causes: new Map(),
+    aliases: new Map(),
+  });
+  for (const [cause, members] of byCause) {
+    const [first] = members;
+    if (first === undefined) continue;
+    const owner = issueOfCause(
+      cause,
+      members.flatMap(({ identities }) => identities),
+      issues,
+    );
     if (owner !== undefined) {
-      signature = { ...legacy, key: markedKey(owner) ?? legacy.key };
-    } else {
-      const classIdentities =
-        legacyIdentities.get(legacy.key) ?? new Set(identities);
-      const legacyIssue = classIssue(
-        {
-          signature: legacy,
-          rows: [],
-          fingerprints: classIdentities,
-          identities: classIdentities,
-          causes: new Map(),
+      destinations.set(cause, {
+        signature: {
+          ...first.legacy,
+          key: markedKey(owner) ?? first.legacy.key,
         },
+        previous: null,
+      });
+      continue;
+    }
+    let chosen: FailureClass | undefined;
+    let previous: number | null = null;
+    for (const { legacy, identities } of members) {
+      const legacyIssue = classIssue(
+        legacyGroup(
+          legacy,
+          legacyIdentities.get(legacy.key) ?? new Set(identities),
+        ),
         issues,
       );
-      if (typeof legacyIssue === "number") {
-        signature = legacy;
-      } else if (legacyIssue?.state === "open") {
-        signature = legacy;
-      } else {
-        signature = rootCauseClass(cause, legacy);
-        previous = legacyIssue?.number ?? null;
+      if (typeof legacyIssue === "number" || legacyIssue?.state === "open") {
+        chosen = legacy;
+        break;
       }
+      if (legacyIssue !== undefined && previous === null)
+        previous = legacyIssue.number;
     }
+    if (chosen !== undefined) {
+      destinations.set(cause, { signature: chosen, previous: null });
+      continue;
+    }
+    const symptoms = new Set(members.map(({ legacy }) => legacy.key));
+    // A fixed bucket of the same symptom class is linked, never reopened.
+    const predecessor = latestClosed(
+      issues.filter((issue) => {
+        const state = stateOfIssue(issue);
+        return (
+          issue.state === "closed" &&
+          state?.symptom !== undefined &&
+          symptoms.has(state.symptom)
+        );
+      }),
+    );
+    destinations.set(cause, {
+      signature: rootCauseClass(first.cause, first.legacy),
+      previous: previous ?? predecessor?.number ?? null,
+      symptom: first.legacy.key,
+    });
+  }
+  for (const { fingerprint, record, legacy, cause } of records) {
+    const destination = destinations.get(cause.signature);
+    if (destination === undefined)
+      return panic(`Root cause ${cause.signature} has no destination`);
+    const { signature, previous, symptom } = destination;
     let group = groups.get(signature.key);
     if (group === undefined) {
       group = {
@@ -795,7 +862,9 @@ export const fileClasses = async ({
         fingerprints: new Set(),
         identities: new Set(),
         causes: new Map(),
+        aliases: new Map(),
         ...(previous === null ? {} : { previous }),
+        ...(symptom === undefined ? {} : { symptom }),
       };
       groups.set(signature.key, group);
     }
@@ -803,7 +872,8 @@ export const fileClasses = async ({
     group.identities.add(record.marker.fingerprint);
     if (record.marker.primary !== undefined)
       group.identities.add(record.marker.primary);
-    group.causes.set(record.marker.fingerprint, cause);
+    group.causes.set(cause.signature, cause);
+    group.aliases.set(record.marker.fingerprint, cause.signature);
     const replays =
       record.replays.length > 0 ? record.replays : [record.marker.repro];
     group.rows.push({
@@ -845,7 +915,7 @@ export const fileClasses = async ({
       issue: previous,
       key: signature.key,
       rows,
-      causes: [...new Set([...group.causes.values()].map((c) => c.signature))],
+      causes: [...group.causes.keys()],
     });
     if (recurrence.type === "covered") {
       file(fingerprints, recurrence.issue.number);
@@ -874,19 +944,25 @@ export const fileClasses = async ({
       state.runs.push(run);
       changed = true;
     }
-    for (const [fingerprint, cause] of group.causes) {
-      if (!state.causes.includes(cause.signature)) {
-        state.causes.push(cause.signature);
-        changed = true;
-      }
-      if (state.aliases[fingerprint] !== cause.signature) {
-        state.aliases[fingerprint] = cause.signature;
+    for (const [signatureOfCause, cause] of group.causes) {
+      if (!state.causes.includes(signatureOfCause)) {
+        state.causes.push(signatureOfCause);
         changed = true;
       }
       if (state.cause === undefined) {
         state.cause = cause;
         changed = true;
       }
+    }
+    for (const [fingerprint, signatureOfCause] of group.aliases) {
+      if (state.aliases[fingerprint] !== signatureOfCause) {
+        state.aliases[fingerprint] = signatureOfCause;
+        changed = true;
+      }
+    }
+    if (group.symptom !== undefined && state.symptom === undefined) {
+      state.symptom = group.symptom;
+      changed = true;
     }
     // Seen again after it went quiet, or reopened: it recurred.
     const recurred = recurrence.type === "reopen" || state.quiet;

@@ -81,6 +81,8 @@ const words = (text: string, limit = 80): string =>
 const REFUSAL =
   /(?:Unregistered canonical refusal|refus\w*)[^:\n]*:\s*([A-Za-z][\w-]*)(?::\s*([^\n]*))?/u;
 const MATCHER = /expect\(received\)\.(?:not\.)?(\w+)\(/u;
+const MATCHER_CALL =
+  /expect\(received\)\.(?:not\.)?\w+\([^)]*\)(?:\s*\/\/[^\n]*)?/u;
 
 /** The first broken invariant a failure names. */
 export const invariantOf = (failure: unknown): string => {
@@ -306,7 +308,15 @@ export const rootCauseOf = ({
   const owner = topEngineFrame(failure) ?? moduleOfTest(test) ?? "unknown";
   const unstructured =
     /^unnamed:/u.test(invariant) && delta === "" && ops === "";
-  const property = test.split("::").slice(1).join("::");
+  // Without a property id (a consumer flow), the failure's own first line.
+  const property =
+    test.split("::").slice(1).join("::") ||
+    words(
+      (messagesOf(failure).at(-1) ?? "")
+        .split("\n")[0]
+        ?.replace(MATCHER_CALL, "")
+        .trim() ?? "",
+    );
   return {
     ops,
     invariant,
