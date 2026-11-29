@@ -202,9 +202,6 @@ const knownInputBoundary = (
       refusal.message,
     )?.[1];
   return (
-    /^A range boundary stands between [0-9A-Fa-f]{8} and the next block\.$/u.test(
-      refusal.message,
-    ) ||
     /^Resolving the mark of [0-9A-Fa-f]{8} would leave its container without a final paragraph\.$/u.test(
       refusal.message,
     ) ||
