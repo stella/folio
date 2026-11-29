@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "direct",
+  "seed": 1583329704,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 887552837,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 7,
+            "endOffset": 17,
+            "selectedTextHash": "hxdhei5"
+          },
+          "comment": {
+            "text": "Schedule schedule buyer agreement delivery payment delivery schedule."
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2399412665,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "412DDC7F",
+          "offset": 8
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 184199670,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "@1",
+          "find": "Agreement",
+          "replace": "revised",
+          "precondition": {
+            "blockTextHash": "hnqfstq"
+          }
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    }
+  ],
+  "weights": {
+    "version": 1,
+    "cells": {},
+    "operations": []
+  },
+  "origin": "shrunk from collisions flow seed 1583329704",
+  "title": "PINNED #3892. Direct edits retire a comment after consuming its range across a paragraph split."
+}

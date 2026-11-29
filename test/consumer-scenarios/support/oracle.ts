@@ -4206,6 +4206,55 @@ const joinedDeletionTakesComment = (
   return starts.length > 0 && starts.every((start) => start >= run.from);
 };
 
+/** A deleted opening and edits to surviving paragraphs can consume one range. */
+const deletedOpeningTakesComment = (model: Model, entry: Comment): boolean => {
+  if (
+    entry.blockId === null ||
+    entry.anchor === "" ||
+    !removedByBatch(model, entry.blockId)
+  )
+    return false;
+  const index = model.sourceRows.findIndex(({ id }) => id === entry.blockId);
+  const opening = model.sourceRows[index];
+  if (opening === undefined || model.inTextBox?.has(opening.id)) return false;
+  const parts = [];
+  let text = "";
+  for (const row of model.sourceRows.slice(index)) {
+    if (!sameParagraphContainer(opening, row) || model.inTextBox?.has(row.id))
+      break;
+    parts.push({ row, offset: text.length });
+    text += row.text;
+    if (text.length >= opening.text.length + entry.anchor.length - 1) break;
+  }
+  const starts = quotePlacements({
+    text,
+    quote: entry.anchor,
+    first: 0,
+    limit: opening.text.length,
+  });
+  return (
+    starts.length > 0 &&
+    starts.every((start) => {
+      const end = start + entry.anchor.length;
+      if (end <= opening.text.length) return false;
+      let editedSurvivor = false;
+      for (const { row, offset } of parts) {
+        const from = Math.max(0, start - offset);
+        const to = Math.min(row.text.length, end - offset);
+        if (from >= to || removedByBatch(model, row.id)) continue;
+        const survivor = model.rows.find(({ pre }) => pre?.id === row.id);
+        if (
+          survivor?.pre?.text !== row.text ||
+          !coveredRangeWasRemoved(model, survivor, from, to)
+        )
+          return false;
+        editedSurvivor = true;
+      }
+      return editedSurvivor;
+    })
+  );
+};
+
 /**
  * Decide whether the model removed the anchor, accounting for repeated text.
  * `acceptedAnchor` is the comment's quote in the accepted document: a live
@@ -4576,8 +4625,9 @@ export const compareComments = (
         ? "kept"
         : anchorDisposition(model, located, entry.anchor);
     const mustRetire =
-      mode === "tracked-changes" &&
-      joinedDeletionTakesComment(model, entry, live);
+      (mode === "tracked-changes" &&
+        joinedDeletionTakesComment(model, entry, live)) ||
+      (mode === "direct" && deletedOpeningTakesComment(model, located));
     if (mustRetire) disposition = "removed";
     // A suggested removal stays pending and rejectable, so its comments stay.
     if (
