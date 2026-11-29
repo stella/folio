@@ -113,7 +113,9 @@ export const isAddedRevision = (
   node.type === "insertion" || node.type === "moveTo";
 
 /** Tracked content on its way out: a deletion or the source of a move. */
-export const isRemovedRevisionNode = (node: InlineNode): boolean =>
+export const isRemovedRevisionNode = (
+  node: InlineNode,
+): node is Extract<TrackedWrapper, { type: "deletion" | "moveFrom" }> =>
   node.type === "deletion" || node.type === "moveFrom";
 
 /** The tracked-change metadata of every record a paragraph and its content carry. */

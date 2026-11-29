@@ -1742,7 +1742,7 @@ const settleDeferredRemovals = (
         !joinsAcross(id, group.depth) &&
         towardSeam(id, group) === undefined,
     );
-  for (const node of nodes) {
+  for (const [nodeIndex, node] of nodes.entries()) {
     let next = node;
     const removedGroups: DeferredRemovalGroup[] = [];
     if (
@@ -1778,8 +1778,30 @@ const settleDeferredRemovals = (
           if (
             group.edge !== undefined &&
             fates.every((fate) => fate === "accepted")
-          )
+          ) {
             removedGroups.push(group);
+            if (
+              group.blockers.length === 1 &&
+              group.blockers[0] === node.info.id
+            ) {
+              // The explicit join away from the deferred seam identifies
+              // the other surviving piece of this record when the holder goes.
+              const left = itemBefore(nodes, nodeIndex);
+              const right = nodes.at(nodeIndex + 1);
+              const edge = group.edge === "end" ? "before" : "after";
+              const joined = recordJoin(node.resolutionJoins, edge);
+              if (
+                joined > 0 &&
+                left !== undefined &&
+                right !== undefined &&
+                sameKeptContainer(left, right)
+              )
+                joins.remove = Math.max(
+                  joins.remove,
+                  Math.min(joined, group.depth, alikeDepth(left, right)),
+                );
+            }
+          }
           if (
             fates.every((fate) => fate === "accepted") ||
             retires(group, fates)
@@ -4530,10 +4552,57 @@ const resolveList = ({
     });
     folds.push(out.length);
   };
+  const boundaryInsertionJoins = (node: InlineNode | undefined) => {
+    if (
+      node === undefined ||
+      !isAddedRevision(node) ||
+      resolution.ids.has(node.info.id) ||
+      !node.content.every(isStandingBoundary)
+    )
+      return undefined;
+    const joins = node.resolutionJoins;
+    return joins !== undefined &&
+      joins.before === 0 &&
+      joins.after === 0 &&
+      joins.openSides === undefined &&
+      (joins.deferredRemove?.length ?? 0) === 0
+      ? joins
+      : undefined;
+  };
+  /** A pending boundary records its own cut inside pieces this rejection restores. */
+  const cutsRestoredRemoval = (
+    node: TrackedWrapper,
+    index: number,
+    side: SourceOwnerSide,
+  ): boolean => {
+    const step = side === "before" ? -1 : 1;
+    let at = index + step;
+    let cutWrapper = false;
+    for (let marker = pending[at]; marker !== undefined; marker = pending[at]) {
+      const joins = boundaryInsertionJoins(marker);
+      if (
+        joins === undefined ||
+        !isAddedRevision(marker) ||
+        (marker.info.date ?? "") <= (node.info.date ?? "")
+      )
+        break;
+      cutWrapper ||= joins.remove > 0;
+      at += step;
+    }
+    const other = pending[at];
+    return (
+      cutWrapper &&
+      other !== undefined &&
+      isRemovedRevisionNode(other) &&
+      resolution.ids.has(other.info.id) &&
+      sameStamp(node, other)
+    );
+  };
   /**
    * How deep the content of a change this resolution keeps joins what stands
-   * on `side` of it. The join two pieces of one insertion record toward each
-   * other, kept markers between them, counts the insertion's own wrapper
+   * on `side` of it. An internal cut in a restored removal cannot inherit the
+   * join recorded for the removal's outer edge. The join two pieces of one
+   * insertion record toward each other counts the insertion's own wrapper
    * first: accepting both takes that level away.
    */
   const keptJoinDepth = (
@@ -4542,7 +4611,9 @@ const resolveList = ({
     side: SourceOwnerSide,
   ): number => {
     const depth = node.resolutionJoins?.[side] ?? 0;
-    if (depth === 0 || !isAddedRevision(node)) return depth;
+    if (depth === 0) return depth;
+    if (isRemovedRevisionNode(node))
+      return cutsRestoredRemoval(node, index, side) ? 0 : depth;
     const step = side === "before" ? -1 : 1;
     let at = index + step;
     for (let kept = pending[at]; kept !== undefined; kept = pending[at]) {
@@ -4901,20 +4972,53 @@ const resolveList = ({
         );
         const firstRecord = records.at(0);
         const lastRecord = records.at(-1);
+        const keptEdgeRecord = (edge: "first" | "last"): number | undefined => {
+          const first = edge === "first";
+          const at = first ? firstRecord : lastRecord;
+          const holder = at === undefined ? undefined : removalContent.at(at);
+          if (
+            !isAddedRevision(node) ||
+            kept.length === 0 ||
+            holder === undefined ||
+            !isRemovedRevisionNode(holder) ||
+            (holder.info.date ?? "") <= (node.info.date ?? "") ||
+            keptOf([holder]).length > 0
+          )
+            return at;
+          const holderJoins = holder.resolutionJoins;
+          // A later deletion can hold the edge of the same source record,
+          // with its surviving boundaries in the adjoining fragment.
+          if (
+            holderJoins === undefined ||
+            recordJoin(holderJoins, first ? "after" : "before") === 0
+          )
+            return at;
+          const adjoining = records.at(first ? 1 : -2);
+          const source =
+            adjoining === undefined ? undefined : removalContent.at(adjoining);
+          return sameKeptContainer(
+            source,
+            recordAt(holder, first ? "end" : "start"),
+          )
+            ? adjoining
+            : at;
+        };
+        const keptFirst = keptEdgeRecord("first");
+        const keptLast = keptEdgeRecord("last");
         const keptInEdgeRecords = () => ({
           first:
-            firstRecord === undefined ||
-            keptOf(removalContent.slice(0, firstRecord)).length > 0
+            keptFirst === undefined ||
+            keptOf(removalContent.slice(0, keptFirst)).length > 0
               ? 0
               : keptBoundaryCount(
-                  keptOf(removalContent.slice(firstRecord, firstRecord + 1)),
+                  keptOf(removalContent.slice(keptFirst, keptFirst + 1)),
                 ),
           last:
-            lastRecord === undefined ||
-            keptOf(removalContent.slice(lastRecord + 1)).length > 0
+            keptLast === undefined ||
+            keptOf(removalContent.slice(keptLast + 1)).length > 0
               ? 0
               : keptBoundaryCount(
-                  keptOf(removalContent.slice(lastRecord, lastRecord + 1)),
+                  keptOf(removalContent.slice(keptLast, keptLast + 1)),
                 ),
         });
         const keptEdgeContainer = (
@@ -4939,11 +5043,11 @@ const resolveList = ({
         let inside = kept.length;
         const joinedTo = (side: SourceOwnerSide): boolean =>
           piece === side && (joins?.[side] ?? 0) > 0;
-        if (joinedTo("before") && firstRecord !== undefined)
-          inside = keptOf(removalContent.slice(0, firstRecord + 1)).length;
-        else if (joinedTo("after") && lastRecord !== undefined)
+        if (joinedTo("before") && keptFirst !== undefined)
+          inside = keptOf(removalContent.slice(0, keptFirst + 1)).length;
+        else if (joinedTo("after") && keptLast !== undefined)
           inside =
-            kept.length - keptOf(removalContent.slice(0, lastRecord)).length;
+            kept.length - keptOf(removalContent.slice(0, keptLast)).length;
         if (
           inside > 0 &&
           resolution.decision === REVISION_DECISIONS.REJECT &&
@@ -4990,8 +5094,8 @@ const resolveList = ({
               ...(isAddedRevision(node) && {
                 inEdgeRecords: keptInEdgeRecords(),
                 edgeContainers: {
-                  first: keptEdgeContainer(firstRecord, "start"),
-                  last: keptEdgeContainer(lastRecord, "end"),
+                  first: keptEdgeContainer(keptFirst, "start"),
+                  last: keptEdgeContainer(keptLast, "end"),
                 },
               }),
               // Accepting content beside this removed piece can leave its
@@ -5025,7 +5129,7 @@ const resolveList = ({
             kept: kept.length,
             inside,
             edge: removalContent[
-              (piece === "after" ? lastRecord : firstRecord) ?? -1
+              (piece === "after" ? keptLast : keptFirst) ?? -1
             ],
           });
         // Its one-sided piece can be a pending change, the join toward it a
@@ -5289,6 +5393,13 @@ const resolveList = ({
         if (isAddedRevision(node)) {
           placeNamedKeptAcross(index);
           namedKeptFacedAcross(index);
+          // Lifting the wrapper must close cuts whose source piece went with
+          // a removal resolved inside it.
+          closeCutsAtEmptiedPiece(
+            { first: node, last: node },
+            index,
+            "emptied",
+          );
         }
         folds.push(out.length);
         if ((node.resolutionJoins?.plainSides?.length ?? 0) > 0)
@@ -5557,7 +5668,7 @@ const resolveList = ({
         handEmptiedJoin(index);
       }
       folds.push(out.length);
-      if (!isTrackedWrapper(node))
+      if (!isTrackedWrapper(node) || isAddedRevision(node))
         closeCutsAtEmptiedPiece({ first: node, last: node }, index, "emptied");
       // Accepted new content beside it, as an edit made directly would be,
       // merges with the plain runs it now meets.
@@ -5646,17 +5757,47 @@ const resolveList = ({
   // An inner cut can meet the edge of a container while its other fragment
   // remains beyond a pending insertion. Preserve that exact seam on its
   // actual blocker; accepting the payload cancels it, rejecting restores it.
-  for (const [index, { node, owner }] of out.entries()) {
+  for (const [index, occurrence] of out.entries()) {
+    const { node, source } = occurrence;
     if (!isAddedRevision(node) || node.resolutionJoins === undefined) continue;
     if (node.resolutionJoins.remove === 0) continue;
-    const left = itemBefore(out, index)?.node;
-    const right = out.at(index + 1)?.node;
+    const before = itemBefore(out, index);
+    const after = out.at(index + 1);
+    const left = before?.node;
+    const right = after?.node;
     const depths = [
       index > 0 && left !== undefined
         ? resolution.cutEdges.get(left)?.last
         : undefined,
       right === undefined ? undefined : resolution.cutEdges.get(right)?.first,
     ];
+    if (depths.every((depth) => depth === undefined)) continue;
+    const ownCut = boundaryInsertionJoins(source);
+    if (
+      ownCut !== undefined &&
+      before?.source !== undefined &&
+      after?.source !== undefined
+    ) {
+      const far = edgeChain(after.source, "start");
+      const cutsRestored = edgeChain(before.source, "end").some(
+        (near, level) => {
+          const opposite = far.at(level);
+          return (
+            level < ownCut.remove &&
+            isRemovedRevisionNode(near) &&
+            opposite !== undefined &&
+            isRemovedRevisionNode(opposite) &&
+            resolution.decision === REVISION_DECISIONS.REJECT &&
+            resolution.ids.has(near.info.id) &&
+            resolution.ids.has(opposite.info.id) &&
+            sameStamp(near, opposite)
+          );
+        },
+      );
+      // A boundary between those fragments already carries its own cut.
+      // Their outer joins must not extend it through the original records.
+      if (cutsRestored) continue;
+    }
     const groups = [...(node.resolutionJoins.deferredRemove ?? [])];
     for (const depth of depths) {
       if (depth !== undefined) groups.push({ depth, blockers: [node.info.id] });
@@ -5668,7 +5809,7 @@ const resolveList = ({
         deferredRemove: canonicalDeferredGroups(groups),
       }),
     });
-    out[index] = { node: deferred, owner };
+    out[index] = { node: deferred, owner: occurrence.owner };
     changed = true;
   }
   if (!changed) {
@@ -6505,13 +6646,27 @@ const resolveList = ({
             kept.piece === side || isStandingBoundary(opposite)
               ? undefined
               : opposite;
-          const nearChain = lifted(
-            edgeChain(near, side === "before" ? "end" : "start"),
+          // A cut through two pieces of the same tracked change counts that
+          // wrapper. A held seam already counts from inside its holders.
+          const cutsWrapper =
+            kept.inEdgeRecords !== undefined &&
+            far !== undefined &&
+            isRemovedRevisionNode(near) &&
+            isRemovedRevisionNode(far) &&
+            sameStamp(near, far);
+          const sourceChain = edgeChain(
+            near,
+            side === "before" ? "end" : "start",
           );
-          const farChain =
+          const nearChain = cutsWrapper ? sourceChain : lifted(sourceChain);
+          const oppositeChain =
             far === undefined
               ? nearChain
-              : lifted(edgeChain(far, side === "before" ? "start" : "end"));
+              : edgeChain(far, side === "before" ? "start" : "end");
+          const farChain =
+            far === undefined || cutsWrapper
+              ? oppositeChain
+              : lifted(oppositeChain);
           return cutReach({
             before: side === "before" ? nearChain : farChain,
             after: side === "before" ? farChain : nearChain,
@@ -6563,11 +6718,11 @@ const resolveList = ({
           !sameOwnFields(before, after));
       const takes = (side: "before" | "after"): boolean =>
         !unjoined &&
-        !heldInRemoval(before) &&
-        !heldInRemoval(after) &&
+        !heldInRemoval(side === "before" ? before : after) &&
         !laterInsertion(side === "before" ? before : after) &&
         (kept.piece === side ||
-          !laterInsertion(side === "before" ? after : before));
+          (!heldInRemoval(side === "before" ? after : before) &&
+            !laterInsertion(side === "before" ? after : before)));
       const intoAfter =
         !takes("after") || after === undefined || afterDepth === undefined
           ? undefined
@@ -6601,6 +6756,42 @@ const resolveList = ({
         takeSeamsAmong(recorded, kept.count);
       } else {
         const depth = exactSeams.get(recorded) ?? kept.depth;
+        const piece = kept.piece;
+        const holderAt = piece === "after" ? seam : seam - kept.count - 1;
+        const heldOccurrence = out[holderAt];
+        const holder = heldOccurrence?.node;
+        const pieceDepth = piece === "after" ? afterDepth : beforeDepth;
+        // With its opposite edge gone, a pending piece of the source cut
+        // holds the marker until it is accepted. Its wrapper is not a
+        // container the accepted marker can go into.
+        if (
+          piece !== undefined &&
+          (piece === "after" ? kept.before : kept.after) === undefined &&
+          heldOccurrence !== undefined &&
+          holder !== undefined &&
+          isTrackedWrapper(holder) &&
+          isAddedRevision(holder) &&
+          holder.resolutionJoins !== undefined &&
+          !resolution.ids.has(holder.info.id) &&
+          keptFrom !== undefined &&
+          (holder.info.date ?? "") < keptFrom &&
+          pieceDepth !== undefined &&
+          pieceDepth > 1 &&
+          nameKeptPiece(
+            seam - kept.count,
+            seam,
+            keptCutHolders({ [piece]: holder.info.id }),
+          )
+        ) {
+          const side = piece === "after" ? "before" : "after";
+          const marked = withJoinClosed(
+            holder,
+            side,
+            Math.max(holder.resolutionJoins[side], pieceDepth - 1),
+          );
+          out[holderAt] = occurrenceOf(marked, heldOccurrence);
+          continue;
+        }
         // No piece takes them while a pending change stands at the seam:
         // each records the cut it stands in, to meet the pieces later.
         const pendingAt = (node: InlineNode | undefined): boolean =>
@@ -6614,15 +6805,15 @@ const resolveList = ({
         ].some(pendingAt);
         if (waiting && keptFrom !== undefined && depth > 0)
           for (let index = seam - kept.count; index < seam; index += 1) {
-            const occurrence = out[index];
-            if (occurrence === undefined) continue;
+            const standingOccurrence = out[index];
+            if (standingOccurrence === undefined) continue;
             const marked = withKeptCutsRecorded(
-              occurrence.node,
+              standingOccurrence.node,
               { keptFrom },
               resolution.relocated.nodes,
             );
-            if (marked === occurrence.node) continue;
-            out[index] = occurrenceOf(marked, occurrence);
+            if (marked === standingOccurrence.node) continue;
+            out[index] = occurrenceOf(marked, standingOccurrence);
             changed = true;
           }
         if (holdSeamOnKeptRemovals({ seam, count: kept.count, depth }))
@@ -6667,6 +6858,7 @@ const resolveList = ({
       (kept === undefined || standingKept > 0) &&
       !cutPieces
     ) {
+      const seamDepth = exactDepth;
       const blocking = (index: number): boolean => {
         const node = out[index]?.node;
         return (
@@ -6731,6 +6923,42 @@ const resolveList = ({
           ? node.content.at(edge === "end" ? -1 : 0)
           : node;
       };
+      // A pending removal can still hold one edge of a split insertion.
+      // Compare original pieces through that removal without counting it as
+      // a level of their cut.
+      const alikePastRemoval = (before: number, after: number): boolean => {
+        const leftPiece = out[before]?.node;
+        const rightPiece = out[after]?.node;
+        if (
+          leftPiece === undefined ||
+          rightPiece === undefined ||
+          !isTrackedWrapper(leftPiece) ||
+          !isTrackedWrapper(rightPiece) ||
+          !sameStamp(leftPiece, rightPiece) ||
+          !madeBefore(before) ||
+          !madeBefore(after)
+        )
+          return false;
+        const heldRecord = (index: number, edge: "start" | "end") => {
+          let record = recordOf(index, edge);
+          let skippedRemoval = false;
+          while (
+            record !== undefined &&
+            (record.type === "deletion" || record.type === "moveFrom") &&
+            !resolution.ids.has(record.info.id)
+          ) {
+            skippedRemoval = true;
+            record = record.content.at(edge === "end" ? -1 : 0);
+          }
+          return { record, skippedRemoval };
+        };
+        const leftEdge = heldRecord(before, "end");
+        const rightEdge = heldRecord(after, "start");
+        return (
+          (leftEdge.skippedRemoval || rightEdge.skippedRemoval) &&
+          alikeDepth(leftEdge.record, rightEdge.record) >= seamDepth - 1
+        );
+      };
       // Content between two pieces this resolution removes was made inside
       // the removed record, not put beside it: it takes the seam, and the
       // markers kept there, as a piece of that record.
@@ -6738,10 +6966,44 @@ const resolveList = ({
         [...addedRemovalSeams].some(
           (at) => at !== recorded && at >= from && at <= to,
         );
+      const metLeft = blocking(keptEnd) ? out[keptEnd]?.node : undefined;
+      const metRight = blocking(seam) ? out[seam]?.node : undefined;
+      const samePendingCut =
+        standingKept > 0 &&
+        metLeft !== undefined &&
+        metRight !== undefined &&
+        isTrackedWrapper(metLeft) &&
+        isTrackedWrapper(metRight) &&
+        sameStamp(metLeft, metRight);
+      const sharedDepth = samePendingCut
+        ? 1 + alikeDepth(recordOf(keptEnd, "end"), recordOf(seam, "start"))
+        : 0;
+      const fullyFitsSource = (side: SourceOwnerSide): boolean => {
+        const sourceEdge = side === "before" ? "last" : "first";
+        const receiver = side === "before" ? metRight : metLeft;
+        return (
+          (kept?.inEdgeRecords?.[sourceEdge] ?? 0) >= standingKept &&
+          sameKeptContainer(
+            kept?.edgeContainers?.[sourceEdge],
+            recordAt(receiver, side === "before" ? "start" : "end"),
+          )
+        );
+      };
+      // Formatting may change the runs on only one side of an original cut.
+      // If all the markers came from its container, hand over the join at
+      // the pieces' common depth, counting their pending wrapper first.
+      const sharedContainerCut =
+        sharedDepth > 1 &&
+        sharedDepth < exactDepth &&
+        madeBefore(keptEnd) &&
+        madeBefore(seam) &&
+        (fullyFitsSource("before") || fullyFitsSource("after"));
       const newBetween = pieceLeft < keptEnd || pieceRight > seam;
       const alikePieces =
         alikeDepth(recordOf(pieceLeft, "end"), recordOf(pieceRight, "start")) >=
-        exactDepth - 1;
+          exactDepth - 1 ||
+        sharedContainerCut ||
+        alikePastRemoval(pieceLeft, pieceRight);
       const piecesPending =
         (pieceLeft > leftEnd || pieceRight < rightStart) &&
         pieceLeft >= 0 &&
@@ -6773,16 +7035,11 @@ const resolveList = ({
       // between them, alike down to the seam, are those pieces whatever
       // stands beyond them: each takes the join toward the other, so
       // accepting them joins their content around the boundaries.
-      const metLeft = blocking(keptEnd) ? out[keptEnd]?.node : undefined;
-      const metRight = blocking(seam) ? out[seam]?.node : undefined;
       const metAcrossKept =
-        standingKept > 0 &&
-        metLeft !== undefined &&
-        metRight !== undefined &&
-        isTrackedWrapper(metLeft) &&
-        isTrackedWrapper(metRight) &&
-        sameStamp(metLeft, metRight) &&
-        alikeDepth(metLeft, metRight) >= exactDepth;
+        samePendingCut &&
+        (alikeDepth(metLeft, metRight) >= exactDepth ||
+          sharedContainerCut ||
+          alikePastRemoval(keptEnd, seam));
       const facingJoinAt = (index: number, side: "before" | "after") => {
         const node = out[index]?.node;
         return node !== undefined && isTrackedWrapper(node)
@@ -6876,7 +7133,6 @@ const resolveList = ({
           (depth === 1 || !node.content.every(isStandingBoundary))
         );
       };
-      const seamDepth = exactDepth;
       // An insertion made at the edge of the piece beyond it is part of it:
       // the seam waits on it, and its content takes the seam's join as deep
       // as it is joined to the piece, so accepting it joins the pieces as
@@ -6941,13 +7197,16 @@ const resolveList = ({
                 (occurrence.node.info.date ?? "") > removedFrom))
           )
             return;
+          const ordinaryDepth = takesLevel(index, seamDepth)
+            ? seamDepth - 1
+            : seamDepth;
+          const handoverDepth = sharedContainerCut
+            ? sharedDepth
+            : ordinaryDepth;
           const { node, takesKept } = handJoin({
             node: occurrence.node,
             side,
-            depth: Math.min(
-              takesLevel(index, seamDepth) ? seamDepth - 1 : seamDepth,
-              joinedEdge,
-            ),
+            depth: Math.min(handoverDepth, joinedEdge),
           });
           let tookKept = false;
           if (
@@ -6989,10 +7248,18 @@ const resolveList = ({
             )
           );
         };
-        const rightFirst = matchesSource("before") && !matchesSource("after");
-        if (rightFirst) facing(seam, "before");
+        // If one proven cut piece is entirely held for removal, its opposite
+        // can keep the boundaries through a later acceptance of that removal.
+        const leftHeld = metAcrossKept && pendingRemoval(metLeft);
+        const rightHeld = metAcrossKept && pendingRemoval(metRight);
+        const fitsRight = sharedContainerCut && fullyFitsSource("before");
+        const fitsLeft = sharedContainerCut && fullyFitsSource("after");
+        let rightFirst = matchesSource("before") && !matchesSource("after");
+        if (fitsRight !== fitsLeft) rightFirst = fitsRight;
+        if (leftHeld !== rightHeld) rightFirst = leftHeld;
+        if (rightFirst && rightStart !== seam) facing(seam, "before");
         if (leftEnd !== keptEnd) facing(keptEnd, "after");
-        if (rightStart !== seam && !rightFirst) facing(seam, "before");
+        if (!rightFirst && rightStart !== seam) facing(seam, "before");
       }
       // A piece the seam joins can still be held in a pending deletion or
       // move source at its edge: it stands only once that is rejected, and
@@ -7116,6 +7383,21 @@ const resolveList = ({
         deferredDepth = passedOn(deferredDepth, index, "before");
       for (let index = seam; index < rightStart; index += 1)
         deferredDepth = passedOn(deferredDepth, index, "after");
+      const leftChange =
+        leftHolder === undefined ? undefined : out[leftHolder]?.node;
+      const rightChange =
+        rightHolder === undefined ? undefined : out[rightHolder]?.node;
+      const cutsRemovalWrapper =
+        kept?.inEdgeRecords !== undefined &&
+        leftEnd === keptEnd &&
+        rightStart === seam &&
+        leftChange !== undefined &&
+        rightChange !== undefined &&
+        isRemovedRevisionNode(leftChange) &&
+        isRemovedRevisionNode(rightChange) &&
+        sameStamp(leftChange, rightChange);
+      // The held join starts inside the wrapper that the insertion cut.
+      if (cutsRemovalWrapper) deferredDepth -= 1;
       if (
         (leftEnd !== keptEnd ||
           rightStart !== seam ||
@@ -7204,9 +7486,16 @@ const resolveList = ({
           if (index === leftHolder) edge = { edge: "end" };
           if (index === rightHolder) edge = { edge: "start" };
           groups.push({ depth: deferredDepth, blockers, ...edge });
+          // Pieces of the cut removal copy its outer joins. Their internal
+          // edges meet at the held cut and take only that cut's depth.
+          const joins = { ...node.resolutionJoins };
+          if (cutsRemovalWrapper) {
+            if (edge.edge === "start") joins.before = 0;
+            if (edge.edge === "end") joins.after = 0;
+          }
           out[index] = occurrenceOf(
             Object.assign({}, node, {
-              resolutionJoins: Object.assign({}, node.resolutionJoins, {
+              resolutionJoins: Object.assign(joins, {
                 deferredRemove: canonicalDeferredGroups(groups),
               }),
             }),
