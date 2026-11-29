@@ -179,13 +179,41 @@ const declaredOver = (
   const kinds = new Set<trackedTransform.TrackedOrderPair>();
   for (const [index, remote] of tail.entries()) {
     const moved = transformBatch(batch, tail.slice(0, index));
-    if (moved.isErr()) break;
-    for (const kind of trackedOrderPairs(
-      moved.value.ops,
-      remote.ops,
-      history.at(remote.revision - 1),
-    ))
-      kinds.add(kind);
+    const source = history.at(remote.revision - 1);
+    if (moved.isErr() || source === undefined) break;
+    for (const [remoteIndex, remoteOp] of remote.ops.entries()) {
+      const remotePrefix = remote.ops.slice(0, remoteIndex);
+      const remoteState = applyBatch(source, remotePrefix);
+      if (remoteState.isErr()) break;
+      const local = transformBatch(moved.value, [
+        { ...remote, ops: remotePrefix, effects: remoteState.value.effects },
+      ]);
+      if (local.isErr()) break;
+      for (const [localIndex, localOp] of local.value.ops.entries()) {
+        const localPrefix = local.value.ops.slice(0, localIndex);
+        const localState = applyBatch(remoteState.value.document, localPrefix);
+        if (localState.isErr()) break;
+        const opposite = transformBatch(
+          { ...remote, ops: [remoteOp], baseRev: local.value.baseRev },
+          [
+            {
+              ...local.value,
+              ops: localPrefix,
+              revision: remote.revision + 1,
+              effects: localState.value.effects,
+            },
+          ],
+          { order: "before" },
+        );
+        if (opposite.isErr()) break;
+        for (const kind of trackedOrderPairs(
+          [localOp],
+          opposite.value.ops,
+          localState.value.document,
+        ))
+          kinds.add(kind);
+      }
+    }
   }
   return kinds;
 };

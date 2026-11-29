@@ -80,6 +80,14 @@
   ],
   "canonical sequencing tracked pairs": [
     {
+      "seed": -871106103,
+      "path": "13:5:4:3:4:4:4:4:8:9:10:10:10:20:20:22:21:24:24:24:39:35:35:42:38:38:33:33:33:33:33",
+      "digest": "5cbba6c4",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":5,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":7,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":23,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"replace\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"replace\",\"a\":20,\"b\":53873,\"suggest\":false,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"tab\",\"a\":17,\"b\":99999,\"suggest\":true,\"focus\":true}},{__proto__:null,\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"erase\",\"a\":3,\"b\":32155,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"erase\",\"a\":8,\"b\":48976,\"suggest\":true,\"focus\":true}},{__proto__:null,\"type\":\"edit\",\"peer\":0,\"seed\":{__proto__:null,\"kind\":\"format\",\"a\":23,\"b\":91930,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{__proto__:null,\"kind\":\"tab\",\"a\":4,\"b\":88650,\"suggest\":false,\"focus\":true}}]]]",
+      "note": "#3902: a tracked deletion meets a replacement join after mapping over the earlier operations in its batch.",
+      "date": "2026-11-29"
+    },
+    {
       "seed": 556988260,
       "path": "16:15:26:6:5:8:12:15:16:14:16:15:14:16:14:15:17:20:2:11:12:13:12:16:13:14:14:14:15:151:7:7:9:14:3:3:3:3:3:13:12:12:12:12:12:12:12:12:12:12:12:12:12:13:19:15:15:15:15:20:17:15:14:14:14:15:15:15",
       "digest": "6de06822",
