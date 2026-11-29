@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import type { Node as PMNode } from "prosemirror-model";
+import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import {
   type FolioDocumentStoryHandle,
@@ -43,7 +43,11 @@ import {
  *
  * @packageDocumentation
  */
-import { withComparisonNoteReferenceEdits } from "../ai-edits/note-references";
+import {
+  type NoteReferenceLabels,
+  noteReferenceOf,
+  withComparisonNoteReferenceEdits,
+} from "../ai-edits/note-references";
 import {
   alignedNoteReferenceLabels,
   detachFolioAIEditSnapshotExternalHyperlinks,
@@ -85,6 +89,7 @@ import { createContentComparisonWorkSession } from "./content";
 import { importStyleClosureWithNumbering } from "./import-style-closure";
 import { MISSING_NOTE_DETAIL, sameInlineAtoms } from "./inline-atoms";
 import { sameAuthoredInlineProvenance } from "./inline-provenance";
+import { alignNoteIdentities } from "./note-alignment";
 import {
   type CompareStoryPlan,
   type CompareTableTemplateRequest,
@@ -547,7 +552,9 @@ export const parseComparison = async (
     );
   }
 
-  const baseParse = await parseSide(base, {
+  // Notes pair by the notes they are, not by package-local ids a save renumbers.
+  const notesAligned = await alignNoteIdentities(base, target);
+  const baseParse = await parseSide(notesAligned.base, {
     side: "base",
     author: options.author,
     session: options.session,
@@ -555,7 +562,7 @@ export const parseComparison = async (
   if (baseParse.isErr()) {
     return Result.err(baseParse.error);
   }
-  const targetParse = await parseSide(target, {
+  const targetParse = await parseSide(notesAligned.target, {
     side: "target",
     author: options.author,
     session: options.session,
@@ -809,7 +816,7 @@ export const parseComparison = async (
     granularity: options.granularity ?? "word",
     revisionFormat,
     terminalTableCarrierStaged,
-    baseBuffer: base,
+    baseBuffer: notesAligned.base,
     baseCarriedRevisions: baseProjection.revisions.present,
     reviewer,
     targetReviewer,
@@ -1009,6 +1016,7 @@ export type AppliedComparison = {
 const resolveTableTemplates = (
   targetTables: ReadonlyMap<number, PMNode>,
   requests: readonly CompareTableTemplateRequest[],
+  noteReferenceLabels: NoteReferenceLabels,
 ): FolioTableTemplates => {
   const templates = new Map<string, PMNode>();
   for (const { operationId, targetTableIndex, targetRowIndex } of requests) {
@@ -1022,10 +1030,43 @@ const resolveTableTemplates = (
     }
     const row = table.maybeChild(targetRowIndex);
     if (row) {
-      templates.set(operationId, row);
+      templates.set(
+        operationId,
+        withNoteReferenceMarkers(row, noteReferenceLabels),
+      );
     }
   }
   return templates;
+};
+
+/**
+ * The row with each note reference read as the marker the plan writes for
+ * it (`[^2]`). A copied row cannot carry the other package's note reference,
+ * so the copy keeps the reference's text only; as a marker, that text is what
+ * the inline atom pass restores to a reference of the base's note, exactly as
+ * it does for a paragraph the comparison inserts. Left as the reference's own
+ * text, a digit, it read as body text and the note's reference was lost.
+ */
+const withNoteReferenceMarkers = (
+  node: PMNode,
+  labels: NoteReferenceLabels,
+): PMNode => {
+  if (node.isText) {
+    const reference = noteReferenceOf(node);
+    const marker = reference === null ? undefined : labels.labelOf(reference);
+    return marker === undefined
+      ? node
+      : node.type.schema.text(marker, node.marks);
+  }
+  if (node.isLeaf) return node;
+  let changed = false;
+  const children: PMNode[] = [];
+  node.forEach((child) => {
+    const next = withNoteReferenceMarkers(child, labels);
+    changed ||= next !== child;
+    children.push(next);
+  });
+  return changed ? node.copy(Fragment.fromArray(children)) : node;
 };
 
 /**
@@ -1204,6 +1245,7 @@ export const applyComparison = (
             tableTemplates: resolveTableTemplates(
               targetTables,
               plan.tableTemplates,
+              noteReferenceLabelsOf(pair),
             ),
             // The comparison states every run's properties itself, from the target
             // document, so a replacement must not clear the background first: the

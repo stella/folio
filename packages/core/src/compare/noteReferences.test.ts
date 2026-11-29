@@ -30,7 +30,6 @@ import type {
   RunContent,
 } from "../types/document";
 import { compareDocx } from "./compare";
-import { MISSING_NOTE_DETAIL } from "./inline-atoms";
 
 type Piece = string | { footnote: number } | { endnote: number };
 
@@ -171,7 +170,6 @@ const sessionHelpers = (session: HeadlessReviewerSession) => {
     return new Set(ids);
   };
   return {
-    OPTIONS,
     expectExactComparison,
     expectExactRedline,
     importedOccurrenceIds,
@@ -179,12 +177,8 @@ const sessionHelpers = (session: HeadlessReviewerSession) => {
 };
 
 describe.each(SESSIONS)("%s session", (session) => {
-  const {
-    OPTIONS,
-    expectExactComparison,
-    expectExactRedline,
-    importedOccurrenceIds,
-  } = sessionHelpers(session);
+  const { expectExactComparison, expectExactRedline, importedOccurrenceIds } =
+    sessionHelpers(session);
 
   describe("comparing documents whose note references move", () => {
     test("a moved paragraph carries its references", async () => {
@@ -321,13 +315,10 @@ describe.each(SESSIONS)("%s session", (session) => {
       ]);
     });
 
-    // The note part cannot yet take a note the base does not have (the save
-    // patches existing notes only), so the reference is refused by name rather
-    // than written as a reference to nothing, or as marker text that reads like
-    // one, even when an unverified redline is asked for.
-    test("a reference to a note only the revised document has is refused by name", async () => {
-      const base = await buildDocx(BASE);
-      const revised = await buildDocx(
+    // A note only the revised document has comes into the base package with
+    // the reference to it, so accepting reads the reference and its note.
+    test("a reference to a note only the revised document has brings the note", async () => {
+      await expectExactRedline(
         [
           BASE[0]!,
           BASE[1]!,
@@ -342,16 +333,6 @@ describe.each(SESSIONS)("%s session", (session) => {
         ],
         { footnotes: [...FOOTNOTE_IDS, 50], endnotes: ENDNOTE_IDS },
       );
-      for (const onUnverified of ["refuse", "emit"] as const) {
-        const compared = await compareDocx(base, revised, {
-          ...OPTIONS,
-          onUnverified,
-        });
-        if (compared.isOk())
-          throw new Error("the comparison wrote a reference to a missing note");
-        expect(compared.error._tag).toBe("CompareDocxRoundTripError");
-        expect(compared.error.message).toContain(MISSING_NOTE_DETAIL);
-      }
     });
   });
 });

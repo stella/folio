@@ -368,9 +368,11 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
           const textBoxes = textBoxBlocksOf(leaves);
           if (!standsAsItsTextBoxes(block, leaves)) {
             pending.push(read);
+            // Accepting a removed mark joins the next paragraph whether or
+            // not the mark ends a section: the break goes with the mark, and
+            // the joined paragraph ends the section the next mark ends.
             const joins =
               removesMark(block) &&
-              block.sectionProperties === undefined &&
               blockJoinedAfter(list, index)?.type === "paragraph";
             if (!joins) {
               chains.push(pending);

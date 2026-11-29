@@ -105,6 +105,14 @@ export const storyTablesOf = (
 export const sourceDocumentOf = (snapshot: FolioAIEditSnapshot): PMNode =>
   metadataOf(snapshot).sourceDocument;
 
+/**
+ * @internal The document that produced this snapshot, or `undefined` for a
+ * snapshot built by hand rather than read from one.
+ */
+export const recordedSourceDocumentOf = (
+  snapshot: FolioAIEditSnapshot,
+): PMNode | undefined => metadataBySnapshot.get(snapshot)?.sourceDocument;
+
 /** @internal Style context that produced the snapshot's authored run properties. */
 export const styleResolverOf = (
   snapshot: FolioAIEditSnapshot,
