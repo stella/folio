@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "title": "PINNED #1356. A tracked merge retains its separator before the following table.",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "tables",
