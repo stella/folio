@@ -44,6 +44,7 @@ import {
 } from "@stll/docx-core/ops";
 
 import { reviewerDocumentArbitrary } from "../../../../test/generators/reviewerDocumentArbitraries";
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -366,10 +367,15 @@ describe("a canonical reviewer's resolved views", () => {
     "generated documents read their resolved views as the review rules resolve them",
     async () => {
       await assertProperty(
-        fc.asyncProperty(reviewerDocumentArbitrary, async (document) => {
-          const buffer = await packaged(document);
-          if (buffer !== null) await viewLaws(buffer, "known-input-boundaries");
-        }),
+        namedProperty(
+          "views.resolved-as-review-rules",
+          "Resolved views read as the review rules resolve them",
+          fc.asyncProperty(reviewerDocumentArbitrary, async (document) => {
+            const buffer = await packaged(document);
+            if (buffer !== null)
+              await viewLaws(buffer, "known-input-boundaries");
+          }),
+        ),
         {
           id: "generated documents read their resolved views as the review rules resolve them",
           numRuns: 25,

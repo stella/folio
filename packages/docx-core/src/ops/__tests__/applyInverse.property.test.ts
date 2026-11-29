@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
+import { namedProperty } from "../../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -108,10 +109,17 @@ describe("document operations", () => {
         }
         expectRestores(applied.value, original);
       });
-    assertProperty(law(new Map()), {
-      numRuns: NUM_RUNS,
-      id: "an operation's inverse restores the document exactly",
-    });
+    assertProperty(
+      namedProperty(
+        "inverse.restores-exactly",
+        "An operation's inverse restores the document exactly",
+        law(new Map()),
+      ),
+      {
+        numRuns: NUM_RUNS,
+        id: "an operation's inverse restores the document exactly",
+      },
+    );
     const tally: Tally = new Map();
     checkCoverageSample(law(tally), COVERAGE_RUNS, {
       map: ([document, seed], index) => [document, inTurn(seed, index)],
@@ -173,10 +181,17 @@ describe("document operations", () => {
             expect(wireUndo.value.document).toStrictEqual(original);
           },
         );
-      assertProperty(law(new Map()), {
-        numRuns: NUM_RUNS,
-        id: "a sequence's inverses in reverse, and a batch's, restore the document exactly",
-      });
+      assertProperty(
+        namedProperty(
+          "inverse.sequence-and-batch-restore",
+          "A sequence's and a batch's inverses restore the document exactly",
+          law(new Map()),
+        ),
+        {
+          numRuns: NUM_RUNS,
+          id: "a sequence's inverses in reverse, and a batch's, restore the document exactly",
+        },
+      );
       const tally: Tally = new Map();
       checkCoverageSample(law(tally), SEQUENCE_COVERAGE_RUNS, {
         map: ([document, seeds], index) => [
