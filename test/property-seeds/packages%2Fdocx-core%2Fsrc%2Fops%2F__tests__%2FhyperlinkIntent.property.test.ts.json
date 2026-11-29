@@ -3,6 +3,7 @@
     {
       "seed": -631454281,
       "path": "0:0:0",
+      "digest": "631cfe76",
       "note": "Revision resolution fixture must use actual applied revisionIds, not an unsupported all target.",
       "date": "2026-10-04"
     }
@@ -11,6 +12,7 @@
     {
       "seed": -1172200651,
       "path": "0:0",
+      "digest": "e928c995",
       "note": "Paragraph identity fixture must stay in the valid signed OOXML hex range; retain case-insensitive endpoint and marker coverage.",
       "date": "2026-10-04"
     }

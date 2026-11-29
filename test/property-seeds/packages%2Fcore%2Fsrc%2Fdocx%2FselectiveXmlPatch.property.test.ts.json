@@ -3,6 +3,7 @@
     {
       "seed": -230152313,
       "path": "0:0:0",
+      "digest": "112d0795",
       "note": "a tracked-resolution attribute introduced a required root namespace binding",
       "date": "2026-10-03"
     }
@@ -11,6 +12,7 @@
     {
       "seed": -1844025400,
       "path": "0:0:0:0",
+      "digest": "38969103",
       "note": "overlapping host and text-box paragraph replacements used stale source offsets",
       "date": "2026-09-30"
     }
@@ -19,6 +21,7 @@
     {
       "seed": 29495201,
       "path": "1:0:0",
+      "digest": "2f1daadc",
       "note": "save/reopen across structural-route fallback; the selective-save contract permits null for package-wide refusals",
       "date": "2026-10-03"
     }

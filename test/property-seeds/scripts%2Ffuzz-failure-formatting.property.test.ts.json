@@ -3,6 +3,7 @@
     {
       "seed": -749827279,
       "path": "0:0:0",
+      "digest": "2cf9a606",
       "note": "Terminal styling cannot affect failure identities or comparison shapes",
       "date": "2026-10-03"
     }

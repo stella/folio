@@ -3,6 +3,7 @@
     {
       "seed": 1968720058,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "356b9c35",
       "note": "#1591 d8085a230841ee00: shared navigation fixture omitted required page margins before host save comparisons",
       "date": "2026-10-08"
     }

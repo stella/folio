@@ -3,6 +3,7 @@
     {
       "seed": 1758728747,
       "path": "1:2:2:10:9",
+      "digest": "9a8d99bd",
       "note": "A cell's deleted paragraph with paragraphs put before and after it and a table put before it: blocks put beside a cell's paragraph land beside its table, in both modes.",
       "date": "2026-11-26"
     }

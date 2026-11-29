@@ -3,6 +3,7 @@
     {
       "seed": 197,
       "path": "0:0",
+      "digest": "a8c78c73",
       "note": "Source logical offsets must not be compared with native child positions after zero-width bookmarks.",
       "date": "2026-10-08"
     }

@@ -3,6 +3,7 @@
     {
       "seed": -755367587,
       "path": "272:0:1:1:1:2:1:1:2:1:1:1:2:1:1:1:1:0:8:8:0:0:0:0:0:0:0:0:1:1:1:1:1:0:0:0:0:0:0:0:0:1:1:1:1:1:1:0:0:0:0:0:0:0:0:0:1:1:1:1:1:2:1:2:1:1:1:1:1:1:1:2:1:1:1:2:1:1:1:1:0:1",
+      "digest": "64c04018",
       "note": "Semantic grouping traces must handle caret gestures and refused deletions in empty paragraphs",
       "date": "2026-10-01"
     }

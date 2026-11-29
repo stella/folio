@@ -3,8 +3,9 @@
     {
       "seed": 20261019,
       "path": "0:0:0",
-      "date": "2026-10-05",
-      "note": "Restoring a section-mounted snapshot must retain differing content and source metadata instead of substituting the part resolved by its relationship id."
+      "digest": "468f7158",
+      "note": "Restoring a section-mounted snapshot must retain differing content and source metadata instead of substituting the part resolved by its relationship id.",
+      "date": "2026-10-05"
     }
   ]
 }

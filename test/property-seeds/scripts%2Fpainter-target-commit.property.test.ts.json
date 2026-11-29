@@ -2,11 +2,13 @@
   "paint commits re-resolve changing targets and return one consistent snapshot": [
     {
       "seed": 83,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Painter commit targets remain consistent across generated position changes",
       "date": "2026-10-03"
     },
     {
       "seed": 197,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Painter commit targets remain consistent across generated position changes",
       "date": "2026-10-03"
     }
@@ -15,6 +17,7 @@
     {
       "seed": -729794571,
       "path": "0:0:0:0:0",
+      "digest": "aa36cb0f",
       "note": "Stale painted coordinates remain numerically valid before current-document paint commits.",
       "date": "2026-10-08"
     }

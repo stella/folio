@@ -3,84 +3,98 @@
     {
       "seed": 1180871881,
       "path": "78:1:4:7",
+      "digest": "22c70f23",
       "note": "#3246: a tracked block comment over two comments on the same words keeps their references when checking Reject All",
       "date": "2026-11-21"
     },
     {
       "seed": 19,
       "path": "678:4:5:5",
+      "digest": "2d52f4fe",
       "note": "A direct split and merge preserve the promised survivor of a final deletion; only a paired insertion retargets that final mark (path at factor 10).",
       "date": "2026-11-16"
     },
     {
       "seed": -440111207,
       "path": "136:9:8:8",
+      "digest": "244a1224",
       "note": "#1128: formatting a last paragraph the batch deletes and inserts after",
       "date": "2026-09-27"
     },
     {
       "seed": 19,
       "path": "35",
+      "digest": "ddfbd6a9",
       "note": "#1128: oracle for a tracked merge into a run of deleted blocks",
       "date": "2026-09-27"
     },
     {
       "seed": 2057617557,
       "path": "308:1:4",
+      "digest": "a6cb8ecc",
       "note": "formatting a last paragraph the batch deletes and inserts before (path at factor 5)",
       "date": "2026-09-29"
     },
     {
       "seed": 1166263764,
       "path": "281:2:5:5:8:8:8",
+      "digest": "f07cdf4d",
       "note": "tracked insertion before, formatting and deletion of the last block",
       "date": "2026-09-29"
     },
     {
       "seed": 699625871,
       "path": "585:5:6:0:3",
+      "digest": "e289db3b",
       "note": "#1221: deleting the last block carries its predecessor's properties from before the batch set them",
       "date": "2026-09-29"
     },
     {
       "seed": 252563079,
       "path": "588:3",
+      "digest": "0081d4cf",
       "note": "A tracked merge must account for the final break retired by a later deletion (path at factor 5).",
       "date": "2026-09-30"
     },
     {
       "seed": 982145266,
       "path": "111:7",
+      "digest": "8ce7aecb",
       "note": "A tracked deletion of the paragraph before a deleted, reformatted last paragraph carries the predecessor's properties over the batch's formatting.",
       "date": "2026-10-04"
     },
     {
       "seed": 19,
       "path": "150:1:1:2:2:2",
+      "digest": "3ca9b4eb",
       "note": "#1550: a separate property edit on a paragraph mark deleted by a tracked merge is refused (path at factor 5).",
       "date": "2026-10-05"
     },
     {
       "seed": -509341181,
       "path": "86:5",
+      "digest": "651d8467",
       "note": "Tracked final-paragraph retirement orders deleted-paragraph properties before carrier properties.",
       "date": "2026-10-09"
     },
     {
       "seed": 2057617557,
       "path": "308:1:4:7:7",
+      "digest": "e31e2e07",
       "note": "A final-paragraph property edit survives retirement when the third operation annotates another block.",
       "date": "2026-10-09"
     },
     {
       "seed": 1536736470,
       "path": "125:12:13:13",
+      "digest": "fea43ed9",
       "note": "An insertion named after a property write on a paragraph a final deletion retires copies it as read.",
       "date": "2026-11-05"
     },
     {
       "seed": -264447896,
       "path": "11:13:14:14:12:12",
+      "digest": "95811b6a",
       "note": "A property write on a paragraph in a final run of deletions applies: the batch retires the final break only once it has finished.",
       "date": "2026-11-05"
     }
@@ -89,12 +103,14 @@
     {
       "seed": -1648233649,
       "path": "52:1:0:3:6:6:6:8:8:8",
+      "digest": "e6cb284b",
       "note": "#2158: a direct insertion before a block an earlier merge in the batch formed",
       "date": "2026-10-25"
     },
     {
       "seed": -887335125,
       "path": "103:5:4:5:6:6:6:6:6",
+      "digest": "5d80c77d",
       "note": "Insertions on either side of a block the batch deletes keep the order it names them.",
       "date": "2026-11-05"
     }

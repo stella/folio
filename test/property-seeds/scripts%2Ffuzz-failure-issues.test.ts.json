@@ -2,16 +2,19 @@
   "a signature issue body round-trips its state": [
     {
       "seed": -670382799,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Issue fields preserve Markdown-significant text across rendering and parsing",
       "date": "2026-10-20"
     },
     {
       "seed": 1769443812,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Issue fields preserve Markdown-significant text across rendering and parsing",
       "date": "2026-10-20"
     },
     {
       "seed": 861274338,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Issue fields preserve Markdown-significant text across rendering and parsing",
       "date": "2026-10-20"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 2609090,
       "path": "0:0",
+      "digest": "e7a1f7be",
       "note": "#1237: bulk paragraph joins must preserve the formatting owner marks rather than rebase their provenance",
       "date": "2026-09-29"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 2138928917,
       "path": "0:0:0",
+      "digest": "d5763879",
       "note": "A supplementary character crossing an archive string chunk must retain both surrogate code units.",
       "date": "2026-10-14"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 1404003,
       "path": "0:0",
+      "digest": "8ae3bfeb",
       "note": "Autoformat reads a numeric marker through pending deleted source text.",
       "date": "2026-10-13"
     }

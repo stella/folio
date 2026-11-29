@@ -3,12 +3,14 @@
     {
       "seed": -989506751,
       "path": "0:0:0:0:0:0:0:0",
+      "digest": "0826d485",
       "note": "tracked row and paragraph revisions use distinct ids",
       "date": "2026-09-30"
     },
     {
       "seed": 1627649410,
       "path": "0:0:0:0:0:0:0:0",
+      "digest": "0826d485",
       "note": "tracked row and paragraph revisions use distinct ids",
       "date": "2026-09-30"
     }
@@ -17,6 +19,7 @@
     {
       "seed": 1443550133,
       "path": "0:0:0:0:0:0:0",
+      "digest": "29b67384",
       "note": "a batch uses distinct row revision stamps",
       "date": "2026-09-30"
     }

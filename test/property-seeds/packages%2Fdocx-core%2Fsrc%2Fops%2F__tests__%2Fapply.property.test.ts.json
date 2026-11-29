@@ -3,74 +3,86 @@
     {
       "seed": -581656715,
       "path": "109:0:0:0:0:0:0:0:0:4:2:2:2:2:2:3:3:3:3:3:3:3:3:2:2:2:2:2:2:2:2:2:5:2:2:2:7:8:2:2:2:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:3:3:3:3:3:3:3:3:3:3",
-      "date": "2026-10-02",
-      "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies."
+      "digest": "5463475d",
+      "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1560478319,
       "path": "8:0:0:0:0:0:0:0:0:4:3:3:3:3:3:3:7:7:7:7:7:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:11:6:2:6:6:5:7:13:6:5:5:7:6:7:7:7:7:7:7:7:7:7:38:38:15:31:30:30:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57",
+      "digest": "dbefbb79",
       "note": "A removed final-reference note is an explicitly named touched story in the locality oracle.",
       "date": "2026-10-20"
     },
     {
       "seed": 1192358039,
       "path": "500:5:4:4:4:3:3:3:3:3:3:3:5:4:4:4:4:4:4:4:5:4:5:6:7:5:9:4:7:5:6:5:5:5:5:5:5:5:5:5:9:5:16:5:5:5:15:15:15:15:15:17:17:17:17:17:17:17:18:18:18:18:18:18:18:18:18:18:18:18:18",
-      "date": "2026-10-23",
-      "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched."
+      "digest": "2f7d633d",
+      "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched.",
+      "date": "2026-10-23"
     },
     {
       "seed": -844086877,
       "path": "7739:0:0:0:0:0:0:0:0:0:2:1:1:1:1:1:1:1:3:3:3:3:3:3:5:4:4:8:6:8:8:8:8:8:8:8:8:8:8:8:8:8:11:8:11:13:17:8:8:12:12:12:12:12:12:12:12:12:29:12:23:0:8:23:18:18:0:5:16:16:16:17:16:17:17:17:18:18:18:18:18:20:20:20:21:21:21:21:21:21:21:21:21:21:21:21",
-      "date": "2026-10-23",
-      "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched."
+      "digest": "b6462f60",
+      "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched.",
+      "date": "2026-10-23"
     },
     {
       "seed": -822854076,
       "path": "3475:0:0:0:0:0:0:4:3:3:3:3:3:3:3:3:3:3:3:3:3:3:5:1:1:1:1:1:1:1:1:4:6:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:9:7:9:9:9:9:9:9:9:9:20:13:23:23:23:23:23:24:24:24:24:24:24:25:25:25:25:25:25:25:25:25:25:25:25:25:25",
-      "date": "2026-10-23",
-      "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched."
+      "digest": "0930e0ff",
+      "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched.",
+      "date": "2026-10-23"
     },
     {
       "seed": 479996386,
       "path": "3326:0:0:0:0:0:0:4:3:3:3:3:3:3:3:4:4:4:4:4:4:4:4:4:4:14:10:4:16:16:19:18:17:19:17:17:18:17:17:17:18:17:17:17:17:17:17:17:17:17:18:17:18:17:17:17:18:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20",
-      "date": "2026-11-21",
-      "note": "A block-list rewrite keeps each range boundary's own record when an equal boundary stands beside it."
+      "digest": "bfe322e4",
+      "note": "A block-list rewrite keeps each range boundary's own record when an equal boundary stands beside it.",
+      "date": "2026-11-21"
     }
   ],
   "coalesced formatting keeps the first baseline and latest author": [
     {
       "seed": -1253336004,
       "path": "0:0:0",
+      "digest": "30e4da5b",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": -806702859,
       "path": "0:0",
+      "digest": "30e4da5b",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": -53818266,
       "path": "0:0:0:0",
+      "digest": "30e4da5b",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": 1071090964,
       "path": "0:0:0:0",
+      "digest": "30e4da5b",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": -1283850532,
       "path": "0:0:0",
+      "digest": "30e4da5b",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": -1284509449,
       "path": "0:0:0",
+      "digest": "30e4da5b",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     }
@@ -78,264 +90,308 @@
   "editor intent sequences preserve accepted editing, rejected baseline and exact journal undo": [
     {
       "seed": 1364722648,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Insertion at a visible gap after retained deleted content must inherit the next visible run when no prior visible run exists; Editor fixtures must omit absent section properties so JSON journal inverses preserve exact authored structure.; replay the retained seed without its obsolete path after the generator gained own-undefined fields; Cancelling an own inserted paragraph mark must retain a rejectable formatting change on its original trailing paragraph.; replay the retained seed without its obsolete path after the generator gained own-undefined fields; Insertion at a visible gap after retained deleted content must inherit the next visible run when no prior visible run exists; Editor fixtures must omit absent section properties so JSON journal inverses preserve exact authored structure.; replay the retained seed without its obsolete path after the generator gained own-undefined fields; Cancelling an own inserted paragraph mark must retain a rejectable formatting change on its original trailing paragraph.; replay the retained seed without its obsolete path after the generator gained own-undefined fields",
       "date": "2026-10-02"
     },
     {
       "seed": 1364722648,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:0:0:0:0:0:0",
+      "digest": "210fa2c2",
       "note": "Editor fixtures must omit absent section properties so JSON journal inverses preserve exact authored structure.",
       "date": "2026-10-02"
     },
     {
       "seed": 1364722648,
       "path": "5:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:2:0:1:4:4:2:7:7:0:4:0:5:36:34:35:33:34:35:34:35:34:33:34:33:36:36:37:36:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:5:5:5:8:8:8:9:9:9:9:9:10:10:10:10:10",
-      "date": "2026-10-02",
-      "note": "Cancelling an own inserted paragraph mark must retain a rejectable formatting change on its original trailing paragraph."
+      "digest": "3c318b3d",
+      "note": "Cancelling an own inserted paragraph mark must retain a rejectable formatting change on its original trailing paragraph.",
+      "date": "2026-10-02"
     },
     {
       "seed": 1364722648,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "3ceb6cf9",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": -1620071382,
       "path": "164:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:6:5:5:5:5:8:8:8:8:8:11:13:14:17:18:36:26:32:24:34:39:27:27:27:40:22:22:22:8:16:16:16:16:16:16:16:16:35:20:20:29:8:26:25:26:22:23:23:23:23:27:30:27:17:18:17:18:18:18:18:18:24:2:5:6:6:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:12:12:12:12:12:12:15:33:15:25:25:25:25:25:25:24:28:24:24:30:25:29:1:10:24:28:28:28:28:28:29:28:28:28:31:37:42:43:43:43:32:15:14:30:27:27:30:29:28:28:43:25:44:44:44:44:44:45:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44",
-      "date": "2026-10-13",
-      "note": "Generated revision provenance remains resolvable after mixed insert, join, formatting, and deletion sequences."
+      "digest": "f3a617ad",
+      "note": "Generated revision provenance remains resolvable after mixed insert, join, formatting, and deletion sequences.",
+      "date": "2026-10-13"
     },
     {
       "seed": -1364719620,
       "path": "222:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:5:4:4:4:4:4:7:24:7:7:11:7:7:11:11:11:11:9:9:9:9:9:9:10:25:10:10:12:10:10:18:18:18:33:19:19:23:37:27:19:30:28:26:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36",
-      "date": "2026-10-13",
-      "note": "Tracked run-property revision replacement preserves retained deletion source identity provenance."
+      "digest": "176b7c68",
+      "note": "Tracked run-property revision replacement preserves retained deletion source identity provenance.",
+      "date": "2026-10-13"
     }
   ],
   "generated editor intents agree in direct and accepted tracked mode across structural shapes": [
     {
       "seed": -1715428391,
       "path": "33:0:0:0:0:0:0:0:5:3:3:5:6:5:5:6:6:6:6:6:6:6:6:7:6:6:6:6:6:6:2:5:5:5:5:5:5:6:5:5:6:6:6:6:6:6:6:6",
+      "digest": "5c18668e",
       "note": "Direct and accepted structural intents retain authored empty paragraph properties and container boundaries.",
       "date": "2026-10-03"
     },
     {
       "seed": -1323931036,
       "path": "2:0:0:0:0:2:2:1:1:1:2:2:2:2:2:2:2:3:3:4:2:2:2:2:3:2:3:3:3:2:2:4:7:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2",
-      "date": "2026-10-02",
-      "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies."
+      "digest": "8db047a9",
+      "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1694683193,
       "path": "2:0:0:0:0:0:0:0:0:3:5:4:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:6:6:6:6:6:6:6:6",
-      "date": "2026-10-02",
-      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution."
+      "digest": "3054c138",
+      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": -365984484,
       "path": "0:0:0:0:0:0:0:0:1:3:3:5:4:5:5:5:5:6:5:6:6:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "date": "2026-10-02",
-      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution."
+      "digest": "89879400",
+      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": 891363918,
       "path": "1:0:0:0:0:0:0:0:0:2:1:1:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3",
-      "date": "2026-10-02",
-      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution."
+      "digest": "f49b16a6",
+      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": -184920088,
       "path": "26:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1",
-      "date": "2026-10-02",
-      "note": "Preserve exact identity provenance through tracked resolution and editor serialization."
+      "digest": "9c33a042",
+      "note": "Preserve exact identity provenance through tracked resolution and editor serialization.",
+      "date": "2026-10-02"
     },
     {
       "seed": 1478367656,
       "path": "0:0:0:0:0:0:0:4:6:4:5:7:7:7:7:7:7:7:7:7:7:7:7:10:6:7:6:7:6:8:7:8:7:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7",
-      "date": "2026-10-02",
-      "note": "Preserve exact prior review identities and marker affinity through generated structural editing and resolution."
+      "digest": "eee629e5",
+      "note": "Preserve exact prior review identities and marker affinity through generated structural editing and resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": 1547254410,
       "path": "19:0:0:0:0:0:0:0:0:0:5:4:4:4:6:5:7:7:7:7:7:7:7:7:7:7:7:7:7:8:7:7:7:7:7:7:7:7:7:7:7:8:6:9:6:7:6:6:7:6:6:8:7:6:6:6:8:6:6:8:8:8:8:8:8:8:8:8",
-      "date": "2026-10-02",
-      "note": "Preserve exact authored run boundaries and pending deletion identity provenance across structural editing and journal replay."
+      "digest": "f2caa443",
+      "note": "Preserve exact authored run boundaries and pending deletion identity provenance across structural editing and journal replay.",
+      "date": "2026-10-02"
     },
     {
       "seed": -103609242,
       "path": "0:0:0:0:0:0:0:0:2:1:1:3:3:3:3:4:5:6:5:5:6:6:6:6:6:6:6:6:6:6:6:6:6:6:10:6:6:9:8:8:6:6:7:8:7:6:6:6:7:7:7:7:7:7:7:7:7",
-      "date": "2026-10-02",
-      "note": "Preserve exact imported review identities and structural editing equivalence through generated direct and tracked resolution."
+      "digest": "488a5059",
+      "note": "Preserve exact imported review identities and structural editing equivalence through generated direct and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": 333199603,
       "path": "6:0:0:0:0:0:0:0:0:5:3:3:3:3:3:3:3:3:3:3:3:4:4:4:4:4:4:5:4:4:3:8:3:3:4:3:5:6:3:3:3:4:7:7:7:7:7:7:7:7:7",
-      "date": "2026-10-02",
-      "note": "Preserve exact imported review identities and structural editing equivalence through generated direct and tracked resolution."
+      "digest": "68fbe06c",
+      "note": "Preserve exact imported review identities and structural editing equivalence through generated direct and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": -889883140,
       "path": "63:0:0:0:0:0:0:3:3:4:5:4:4:5:5:5:5:5:5:5:5:5:5:7:6:6:7:7:7:8:7:7:8:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:11:11:11:11:11:11:11:12:12:12:12:12:12:12:12:10:10:10:10:10:10:10:10:10:10",
-      "date": "2026-11-22",
-      "note": "A tracked format over a run whose property change is pending keeps that change's baseline: accepting equals the direct format accepted, and rejecting gives the baseline back."
+      "digest": "f700b355",
+      "note": "A tracked format over a run whose property change is pending keeps that change's baseline: accepting equals the direct format accepted, and rejecting gives the baseline back.",
+      "date": "2026-11-22"
     },
     {
       "seed": -728782211,
       "path": "8:3:2:2:4:1:2:3:4:3:5:4:4:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "date": "2026-10-02",
-      "note": "Retain exact structural identity allocation and revision-resolution boundaries observed in parent and inherited child CI."
+      "digest": "c3be277f",
+      "note": "Retain exact structural identity allocation and revision-resolution boundaries observed in parent and inherited child CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": 1756038609,
       "path": "41:0:0:0:0:0:0:6:5:4:6:6:6:6:6:6:6:6:6:6:6:10:10:10:10:10:10:10:10:10",
-      "date": "2026-10-02",
-      "note": "Retain inherited resolution provenance validity and independent authored wrapper boundaries observed in shared CI."
+      "digest": "12e8fde2",
+      "note": "Retain inherited resolution provenance validity and independent authored wrapper boundaries observed in shared CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": 87430792,
       "path": "49:0:0:0:0:0:0:0:4:2:4:4:4:5:5:5:5:5:5:5:6:5:5:5:5:5:7:5:7:6:5:6:6:5:5:5:5:10:10:10:10:10:10:10:10:10",
-      "date": "2026-10-02",
-      "note": "Retain inherited exact structural editor-intent behavior observed in clipboard child CI."
+      "digest": "80e5ddfb",
+      "note": "Retain inherited exact structural editor-intent behavior observed in clipboard child CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1800721526,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Retain structural direct/accepted mode agreement through compound edits.",
       "date": "2026-10-03"
     },
     {
       "seed": 698052997,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Retain structural direct/accepted mode agreement through compound edits.",
       "date": "2026-10-03"
     },
     {
       "seed": -1323931036,
       "path": "2:0:0:0:0:2:2:1:1:1:2:2:2:2:2:2:2:3:3:4:2:2:2:2:3:2:3:3:3:2:2:4:7:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:0",
+      "digest": "52b702c1",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": -100044288,
       "path": "141:0:0:0:0:0:0:0:0:5:4:5:6:7:8:8:8:8:8:8:8:8:8:8:9:8:8:8:8:8:8:8:8:8:10:0:7:7:7:7:7:9:7:7:8:8:9:7:7:7:8:7:12:12:12:12:12:12:12:12",
+      "digest": "92dc1c31",
       "note": "Retain the generated structural intent comparison from CI.",
       "date": "2026-10-03"
     },
     {
       "seed": -1745318826,
       "path": "408:0:0:0:0:0:0:0:0:0:1:3:3:4:6:5:6:6:6:6:7:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7:7:11:7:7:7:6:12:7:8:8:6:8:6:6:8:8:8:8:8:8:8:8:8",
+      "digest": "f2fe8f97",
       "note": "Visible move-away content preserves editor join formatting selection.",
       "date": "2026-10-03"
     },
     {
       "seed": 98222590,
       "path": "31:0:0:0:0:0:0:0:0:8:6:6:6:6:7:7:7:7:7:7:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:11:10:10:9:9:9:10:9:12:12:11:11:13:13:13:13:13:13:13:13",
+      "digest": "c234e028",
       "note": "Direct and accepted tracked editor intents must agree for hyperlink marker seams around reviewed math atoms in table paragraphs.",
       "date": "2026-10-04"
     },
     {
       "seed": 1004,
       "path": "54:0:0:0:0:0:0:0:1:5:3:4:4:4:7:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:10:9:9:8:10:8:8:8:8:8:8:14:9:8:9:8:9:9:9:9:9:9:9:9:9",
-      "date": "2026-11-09",
-      "note": "A direct replacement over a range holding a range boundary inside a wrapper continues the wrapper the boundary stays in, as accepting the tracked replacement does."
+      "digest": "60641e2c",
+      "note": "A direct replacement over a range holding a range boundary inside a wrapper continues the wrapper the boundary stays in, as accepting the tracked replacement does.",
+      "date": "2026-11-09"
     },
     {
       "seed": -1779341018,
       "path": "8:0:0:0:0:4:3:3:3:3:3:3:3:4:4:4:4:4:4:4:5:3:4:4:4:4:4:4:4:4",
+      "digest": "675079aa",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": 890015111,
       "path": "39:1:2:3:3:3:3:4:5:6:5:6:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8",
+      "digest": "c5648a29",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -1421555387,
       "path": "54:0:0:0:0:0:0:0:0:0:0:0:0:0:4:5:5:5:5:7:2:4:4:4:4:4:4:4:4:4:4:4:3:4:3:3:5:7:3:4:3:4:4:4:3:3:3:3:4:4:4:4:4:4:4:4",
+      "digest": "5fc698b5",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": 911836647,
       "path": "80:0:0:0:0:0:0:0:0:3:2:2:2:2:3:2:3:7:6:7:6:8:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:11:9:9:9:9:9:9:9:9",
+      "digest": "0236a185",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -52467527,
       "path": "19:0:0:0:0:0:0:0:0:3:1:4:5:5:5:5:5:5:5:5:5:7:5:6:6:6:6:6:6:6:6:6",
+      "digest": "25df719e",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -1916229849,
       "path": "86:1:3:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2",
+      "digest": "f8650794",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -828462562,
       "path": "25:0:0:0:0:0:0:0:2:3:4:3:4:4:4:4:7:9:8:10:10:10:11:11:11:11:11:11:11:11:11:11:13:11:38:38:38:38:38:38:38:38:38",
+      "digest": "0ade3712",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": 1827977322,
       "path": "32:0:0:0:0:0:4:6:4:6:6:6:6:6:9:10:9:11:10:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11",
+      "digest": "ce66bea4",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -1055088661,
       "path": "12:0:0:0:0:0:0:0:0:4:2:2:3:6:5:5:5:5:5:5:5:5:5:5:5:5:7:4:4:4:5:5:4:5:4:4:4:4:4:5:8:5:4:5:5:5:5:5:5:5:5:5",
+      "digest": "f4f1d7ef",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -308193971,
       "path": "17:2:2:2:2:2:2:2:3:5:6:7:6:6:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7",
+      "digest": "c1c6bfb8",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -957367983,
       "path": "81:1:3:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2",
+      "digest": "b0a558db",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -2147098713,
       "path": "40:0:0:0:0:0:0:3:3:3:3:5:6:6:6:6:7:7:7:7:7:7:8:7:6:6:6:7:6:6:8:6:8:9:7:7:6:9:9:9:9:9:9:9:9",
-      "date": "2026-11-16",
-      "note": "Reject a tracked insertion by rejoining its recorded source-cut pieces when one piece holds only range boundaries."
+      "digest": "837dedd5",
+      "note": "Reject a tracked insertion by rejoining its recorded source-cut pieces when one piece holds only range boundaries.",
+      "date": "2026-11-16"
     },
     {
       "seed": -718597732,
       "path": "32:1:1:2:3:4:5:4:5:5:5:5:5:5:5:5:6:6:7:10:10:11:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12",
-      "date": "2026-11-19",
-      "note": "A record struck whole hands its id to no piece cut off an alike record after it."
+      "digest": "00c0620f",
+      "note": "A record struck whole hands its id to no piece cut off an alike record after it.",
+      "date": "2026-11-19"
     },
     {
       "seed": 1265561753,
       "path": "88:4:3:3:3:3:4:5:4:5:5:5:5:5:7:7:7:9:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7",
-      "date": "2026-11-19",
-      "note": "A direct replacement keeps an empty content control standing alone in the range, as the accepted suggestion does."
+      "digest": "fc1f5c22",
+      "note": "A direct replacement keeps an empty content control standing alone in the range, as the accepted suggestion does.",
+      "date": "2026-11-19"
     },
     {
       "seed": -569180152,
       "path": "43:0:0:0:0:0:0:0:4:2:6:6:5:6:6:6:6:7:7:7:7:7:7:7:7:7:6:34:34:34:34:34:34:34:34",
+      "digest": "89389729",
       "note": "Comment ends at a bidi wrapper end all close it: a direct replacement goes before them inside the one wrapper, as the accepted tracked one does, instead of between them in a second wrapper.",
       "date": "2026-11-20"
     },
     {
       "seed": -593183008,
       "path": "390:2:1:1:1:1:7:6:8:8:9:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8",
+      "digest": "fb994da8",
       "note": "A tracked replacement inside a pending insertion takes its ids operation by operation, each in document order.",
       "date": "2026-11-22"
     },
     {
       "seed": -303931408,
       "path": "71:0:0:0:0:0:0:7:5:5:5:8:8:9:8:9:9:9:9:9:11:11:11:11:14:13:14:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:16:16:16:16:15:15:15:15:18:16:15:16:16:15:17:15:17:17:17:17:17:17:17:17",
+      "digest": "8864388d",
       "note": "An empty wrapper between moved-away content and a link goes with the replaced text in a direct replacement as in the accepted suggestion: whether it goes depends on its region between range boundaries, not on where moved content splits the stretch.",
       "date": "2026-11-25"
     }
@@ -344,35 +400,41 @@
     {
       "seed": 667134277,
       "path": "12:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-02",
-      "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies."
+      "digest": "2000ac92",
+      "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies.",
+      "date": "2026-10-02"
     },
     {
       "seed": -2141154057,
       "path": "194:0:0:0:0:0:0:0:1:1:1:2:1:1:1:1:2:2:2:2:2:2:4:4:4:4:4:4:4:4:2:2:2:4:2:2:3:2:8:2:4:2:2:2:4:4:4:4:4:4:4:4:36:35:36:35:35:35:35:36:35:35:36:35:35:40:36:35:36:35:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37",
-      "date": "2026-10-02",
-      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution."
+      "digest": "c9644b2e",
+      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1733223019,
       "path": "114:0:0:1:0:0:0:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:11:11:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10",
-      "date": "2026-10-02",
-      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution."
+      "digest": "8bcf1392",
+      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1225712215,
       "path": "9:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:32:30:30:30:30:31:31:31:31:31:31:31:31",
-      "date": "2026-10-02",
-      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution."
+      "digest": "227775f3",
+      "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
+      "date": "2026-10-02"
     },
     {
       "seed": 234934348,
       "path": "14:0:0:0:0:0:0:1:3:3:2:4:4:4:4:4:4:4:4:4:4:4:4:5:5:4:31:31:31:31:31:31:31:31:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36",
+      "digest": "1417c5f7",
       "note": "Note lifecycle ownership must not depend on object sharing in an equal document.",
       "date": "2026-10-20"
     },
     {
       "seed": -1059443971,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "The inverse of a first reference to a loaded note must preserve that pre-existing note body.",
       "date": "2026-10-20"
     }
@@ -381,12 +443,14 @@
     {
       "seed": 728914360,
       "path": "49:2:3:3:4:4:4",
+      "digest": "fa1e098d",
       "note": "Revision allocation demand includes clipboard paragraphs and both closed edge boundaries",
       "date": "2026-10-02"
     },
     {
       "seed": 54534382,
       "path": "3:0:0:0:0",
+      "digest": "eb6af17f",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     }
@@ -395,62 +459,72 @@
     {
       "seed": 823980423,
       "path": "5:1:1:1:2:2:8:1:1:1:1:2:1:1:1:2:2:2:1:1:1:2:1:1:1:1:1:1:1:1:1:1:2:1:0:0:28:57:83:56:58:57:58:58:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:3:0:0:1:0:1:0:0:0:0:0:2:1:0:1:0:0:1:16:2:1:1:8:4:4:4:4:4:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "24004b10",
       "note": "Batch resolution order of inserted paragraph marks keeps pasted runs mergeable with their neighbours.",
       "date": "2026-10-25"
     },
     {
       "seed": -1470548670,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:3:0:0:0:0:0:0:0:0:0:0:1:1:0:0:0:0:0:0:1:0:2:1:1:1:1:1:1:1:2:1:2:1:1:1:2:1:1:1:1:1:1:1:1:1:1:2:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:2:1:2:2:0:8:2:3:1:1:1:1:1:1:1:3:1:4:1:1:2:1:1:1:1:1:1:3:2:3:3:3:3",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard selection, source-story ownership and resource/review journal semantics observed in child CI."
+      "digest": "498d6a85",
+      "note": "Retain exact clipboard selection, source-story ownership and resource/review journal semantics observed in child CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1910611915,
       "path": "0:0:0:0:0:0:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:0:0:0:0:0:3:0:0:0:0:0:0:0:0:2:0:0:0:0:1:0:1:1:2:0:0:1:1:1:1:1:2:0:0:0:0:0:0:0:0:0:0:1:0:0:0:2:0:0:0:2:0:0:0:0:0:0:2:1:3:2:1:2:1:2:2:2:2:7:1:1:1:1:2:1:4:4:2:2:2:2:2:3:2:2:2:2:2:3:2:2:2:4:2:2:3:3:4:4:4:4:4:5:1:0:0:0:0:0:0:0:0:1:0:0:0:0:0:0:0:0:0:0:3:0:0:0:2:0:3:1:0:0:0:1:1:6:0:1:8:0:1:0:0:0:0:1:1:1:1:1:1:1:2:0:1:0:1:1:0:0:0:0:0:0:0:1:0:5:1:0:1:1:1:0:1:0:1:0:0:0:1:1:0:0:0:0:0:2:0:0:1:2:1:1:1:1:1:1:4:0:3:3:0:0:0:0:0:12:11:11:11:11:11:11:11:11:13:11:11:11:11:11:11:11:11:11:11:11:12:11:11:11:11:11:11:12:12:12:12:12:12:12:12",
-      "date": "2026-10-02",
-      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI."
+      "digest": "3af9b8a5",
+      "note": "Retain exact clipboard source ownership, selection and journal behavior observed in leaf CI.",
+      "date": "2026-10-02"
     },
     {
       "seed": -1470548670,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:3:0:0:0:0:0:0:0:0:0:0:1:1:0:0:0:0:0:0:1:0:2:1:1:1:1:1:1:1:2:1:2:1:1:1:2:1:1:1:1:1:1:1:1:1:1:2:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:2:1:2:2:0:8:2:3:1:1:1:1:1:1:1:3:1:4:1:1:2:1:1:1:1:1:1:3:2:3:3:3:3:0:0:0:0:0:0",
+      "digest": "21163a5a",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": -1910611915,
       "path": "1:0:0:0:0:0:0:0:0:1:4:20:0:0:2:2:2:0:0:1:1:1:1:1:1:2:2:1:1:1:2:1:1:1:1:1:1:1:1:1:5:1:2:1:3:1:1:17:2:7:2:2:2:10:8:10:8:8:9:8:9:9:9:8:10:8:9:2:4:3:0:6:0:0:5:5:5:5:9:11:28:30:30:32:4:3:28:29:29:29:29:29:29:0:3:3:3:3:3:0:0:0:0:1:1:1:2:0:0:0:0:4:0:24:45:2:0:3:0:0:0:2:0:3:57:57:57:57:57:57:57",
+      "digest": "4aaea639",
       "note": "Restore closed clipboard tail properties on the actual surviving mark, including absent formatting.",
       "date": "2026-10-03"
     },
     {
       "seed": -1910611915,
       "path": "1:0:0:0:0:0:0:0:0:1:4:20:0:0:2:2:2:2:2:2:2:2:2:3:2:1:1:1:2:1:1:1:1:1:1:1:1:1:5:1:2:1:3:1:1:17:2:7:2:2:2:10:8:10:8:8:9:8:9:9:9:8:10:8:9:2:4:3:8:8:9:9:9:0:0:0:0:0:0:0:4:1:1:2:2:3:3:3:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-03",
-      "note": "Preserve exact clipboard seam behavior across closed/open edges and the surviving paragraph mark."
+      "digest": "a81c982f",
+      "note": "Preserve exact clipboard seam behavior across closed/open edges and the surviving paragraph mark.",
+      "date": "2026-10-03"
     },
     {
       "seed": -1470548670,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:3:0:0:0:0:0:0:0:0:0:0:1:1:0:0:0:0:0:0:1:0:2:1:1:1:1:1:1:1:2:1:2:1:1:1:2:1:1:1:1:1:1:1:1:1:1:2:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:0:0:2:1:2:2:0:8:2:3:1:1:1:1:1:1:1:3:1:4:1:1:2:1:1:1:1:1:1:3:2:3:3:3:3:0:1:1",
-      "date": "2026-10-03",
-      "note": "Preserve exact clipboard seam behavior across closed/open edges and the surviving paragraph mark."
+      "digest": "723f73b5",
+      "note": "Preserve exact clipboard seam behavior across closed/open edges and the surviving paragraph mark.",
+      "date": "2026-10-03"
     },
     {
       "seed": 150562937,
       "path": "2:1:0:2:1:2:1:4:2:1:5:2:1:1:1:3:1:8:7:5:5:5:6:5:5:5:7:12:5:5:9:9:9:8:10:8:9:9:9:9:9:8:8:8:14:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:4:4:5:5:3:24:13:4:0:2:1:2:3:1:4:4:4:4:5:1:1:1:2:19:1:1:1:9:6:6:6:6:6:6:6:6:6:6:6:0:0:0:1:2:3:2:4:1:3:3:3:3:0:0:0:0:0:0:0:0:0:0:0:0:0:0:9:24:20:22:20:20:20:20:20:22:20:25:22:22:23:23:22:22:22:0:0:0:3:0:6:0:0:0:1:1:1:2:3:2:3:4:10:3:3:2:3:3:3:25:0:0:0:5:6:0:1:2:2:2:2:2:2:2:2:2:3:2:2:2:2:2:2:2:2:2:2:2:3:2:2:2:2:2:2:3:3:0:1:3:4:4:5:0:1:6:0:0:3:1:7:2:2:1:5:1:1:2:3:2:2:3:3:1:6:5:5:5:5:6:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:30:1:1:2:3:3:7:7:8:8:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "date": "2026-10-03",
-      "note": "Preserve edited seams for the leading paragraph of a multi-paragraph open clipboard replacement."
+      "digest": "fc96fbf7",
+      "note": "Preserve edited seams for the leading paragraph of a multi-paragraph open clipboard replacement.",
+      "date": "2026-10-03"
     }
   ],
   "generated comment-anchor move sequences retain source anchors when suggesting and move them when editing": [
     {
       "seed": -1354577293,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "e8ecd41f",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": -933871918,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "e8ecd41f",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     }
@@ -459,12 +533,14 @@
     {
       "seed": -1300277500,
       "path": "0:0",
+      "digest": "9a4e8158",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": -253280134,
       "path": "9",
+      "digest": "9a4e8158",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     }
@@ -473,18 +549,21 @@
     {
       "seed": -125299695,
       "path": "0:0:0:0:1",
-      "date": "2026-10-13",
-      "note": "Pending formatting coalesces into the first baseline while inverse journals retain every edit-time record."
+      "digest": "3c2394c3",
+      "note": "Pending formatting coalesces into the first baseline while inverse journals retain every edit-time record.",
+      "date": "2026-10-13"
     },
     {
       "seed": 1885693896,
       "path": "0:0:0:0",
+      "digest": "a91c2090",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": 1458871499,
       "path": "0:0:0:0:0:0",
+      "digest": "a91c2090",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     }
@@ -493,6 +572,7 @@
     {
       "seed": 1340228780,
       "path": "876:0:0:0:0:0:0:4:5:5:5:12:18:19:21:22:22:22:22:27:26:26:26:26:28:8:1:2:2:2:2:2:2:2:2:2:2:2:2:2:4:3:28:28:28:28:28:28:28:28:29:35:47:48:52:47:50:47:47:47:47:48:47:49:52:47:48:48:48:48:48:48:48:49:49:49:49:49:49:49:49:49:49:49:49:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:21:21:21:21:21:21",
+      "digest": "59de1744",
       "note": "Inserting a comment reference that already stands leaves it out: a comment owns one point.",
       "date": "2026-11-22"
     }

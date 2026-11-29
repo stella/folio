@@ -3,42 +3,49 @@
     {
       "seed": 2119588464,
       "path": "7:0:0:0:0:0:0:0:0:0:0:31",
+      "digest": "f4dc5a91",
       "note": "Last-reference note cleanup must compose the existing comment inverse, including commentsExtended relationship ownership.",
       "date": "2026-11-17"
     },
     {
       "seed": 231829227,
       "path": "0",
+      "digest": "2552f9c3",
       "note": "Capture composition replay on the four-input package arbitrary; the same replay checks capture-handle ablation changes source bytes while public records stay equal.",
       "date": "2026-10-03"
     },
     {
       "seed": 1180649147,
       "path": "0",
+      "digest": "6989d7c8",
       "note": "Capture composition replay on the four-input package arbitrary; the same replay checks capture-handle ablation changes source bytes while public records stay equal.",
       "date": "2026-10-03"
     },
     {
       "seed": -1467770682,
       "path": "0",
+      "digest": "d9052f0c",
       "note": "Capture composition replay on the four-input package arbitrary; the same replay checks capture-handle ablation changes source bytes while public records stay equal.",
       "date": "2026-10-03"
     },
     {
       "seed": 371586926,
       "path": "10:0:0:0:0:0:0:2:2:7",
+      "digest": "3f09069d",
       "note": "Replay the generated container precondition that refused as stale after composing the accepted operation sequence.",
       "date": "2026-10-04"
     },
     {
       "seed": 231829227,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "876acd39",
       "note": "Default model saves must not consult canonical body replay captures.",
       "date": "2026-10-04"
     },
     {
       "seed": -172955385,
       "path": "2:0:0:0:0:0:0:0",
+      "digest": "867fe3ea",
       "note": "Whole-block deletion must retire an exhausted comment before its inverse is composed with later comment operations.",
       "date": "2026-10-22"
     }

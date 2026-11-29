@@ -3,6 +3,7 @@
     {
       "seed": 2392,
       "path": "0:0:1:0:0",
+      "digest": "be089c98",
       "note": "Native typing uses its current caret before asynchronous model selection observation.",
       "date": "2026-10-08"
     }

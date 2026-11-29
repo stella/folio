@@ -2,6 +2,7 @@
   "w:${container}": [
     {
       "seed": 1012818371,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Retain a prior editing and round-trip seed against the current producer; historical shrink paths depend on the earlier generator.",
       "date": "2026-10-03"
     }

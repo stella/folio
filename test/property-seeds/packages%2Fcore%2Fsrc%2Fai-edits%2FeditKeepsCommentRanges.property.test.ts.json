@@ -3,42 +3,49 @@
     {
       "seed": 169784696,
       "path": "16:0:0:0:0:0:1:5:5",
+      "digest": "2486dee5",
       "note": "A removed final linked paragraph transfers its id to surviving unlinked source content.",
       "date": "2026-11-16"
     },
     {
       "seed": 946194673,
       "path": "17:0:0:0:0:0:0:0:0",
+      "digest": "ec525e8b",
       "note": "#3007: a tracked deletion of a paragraph holding a note reference applies; Accept All removes the note with it.",
       "date": "2026-11-20"
     },
     {
       "seed": 857823135,
       "path": "23:4:3:3:3:3:3:3:3:3:5:5:5:6",
+      "digest": "b556ceed",
       "note": "A bookmark ending before a comment's end in the replaced block does not keep the comment a direct replacement of the block's words takes.",
       "date": "2026-11-21"
     },
     {
       "seed": 2095656944,
       "path": "33:1:0:5:5:5:5:5:5:5:5:5:5:10",
+      "digest": "87bf1fda",
       "note": "A standing note reference keeps a range when its paragraph's prose is replaced.",
       "date": "2026-11-22"
     },
     {
       "seed": 1869671687,
       "path": "28:2:2:2:2:6:6:6:6:5:5:5:5:5:5:5:5:5:6:6",
+      "digest": "4c79bb84",
       "note": "A reference between two comment endings does not keep the thread whose entire text was replaced.",
       "date": "2026-11-22"
     },
     {
       "seed": 1869671687,
       "path": "28:2:2:2:2:6:6:6:6:5:5:5:5:5:5:5:5:5:6:6:3",
+      "digest": "c2777687",
       "note": "Passing a reference between endings uses a physical gap that remains valid when both threads survive.",
       "date": "2026-11-22"
     },
     {
       "seed": -1794727206,
       "path": "30:1:1:3:3:3:3:3:7:7:7:7:7:7:9",
+      "digest": "1f2e4946",
       "note": "A thread whose entire text was replaced goes where a comment from an earlier paragraph ends first in the same paragraph.",
       "date": "2026-11-22"
     }

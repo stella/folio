@@ -3,12 +3,14 @@
     {
       "seed": -1318145371,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "867b5054",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     },
     {
       "seed": 1650860415,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "867b5054",
       "note": "Regression observed in cached upper-red property logs; retain this exact generated case.",
       "date": "2026-10-03"
     }
