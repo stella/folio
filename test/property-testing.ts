@@ -109,6 +109,9 @@ const FAST_CHECK_DEFAULT_NUM_RUNS = 100;
 /** Longest counterexample carried in the machine-readable failure line. */
 const MAX_REPORTED_COUNTEREXAMPLE = 4_000;
 
+/** Longest counterexample a suggested pin carries by value. */
+const MAX_PINNED_COUNTEREXAMPLE = 4_000;
+
 /** Longest failure detail a reported (not failing) finding prints. */
 const MAX_REPORTED_FAILURE = 4_000;
 
@@ -761,9 +764,25 @@ const replayReporter =
       counterexamplePath === null
         ? undefined
         : pinnedReplayPath(counterexamplePath, exploration.examples);
+    const byValue =
+      details.counterexample === null
+        ? undefined
+        : fc.stringify(details.counterexample);
     const entry = {
       seed: details.seed,
-      ...(pinPath === undefined || pinPath === null ? {} : { path: pinPath }),
+      ...(pinPath === undefined || pinPath === null
+        ? {}
+        : {
+            path: pinPath,
+            // The case the path reaches, by digest and, when short enough, by value.
+            ...(details.counterexample === null
+              ? {}
+              : { digest: counterexampleDigest(details.counterexample) }),
+            ...(byValue === undefined ||
+            byValue.length > MAX_PINNED_COUNTEREXAMPLE
+              ? {}
+              : { counterexample: byValue }),
+          }),
     };
     const lines = [fc.defaultReportMessage(details) ?? "Property failed", ""];
     if (details.interrupted) {

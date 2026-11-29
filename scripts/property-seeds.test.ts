@@ -378,7 +378,17 @@ test("nightly replay fixture", () => {
     };
     const first = failing();
     const pin = /Pin: add (\{.*?\}) \(with a note/.exec(first)?.[1];
-    const entry = JSON.parse(pin as string) as { seed: number; path: string };
+    const entry = JSON.parse(pin as string) as {
+      seed: number;
+      path: string;
+      digest: string;
+      counterexample: string;
+    };
+    // The suggested pin names its counterexample by digest and by value.
+    expect(entry.digest).toMatch(/^[0-9a-f]{8}$/u);
+    expect(entry.counterexample).toBe(
+      /Counterexample: (.*)/.exec(first)?.[1] as string,
+    );
     expect(entry.path).not.toBe(
       /PROPERTY_TEST_PATH='([\d:]+)'/.exec(first)?.[1] as string,
     );
