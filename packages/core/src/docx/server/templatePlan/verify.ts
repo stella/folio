@@ -105,6 +105,7 @@ import {
   toggleOf,
   walkBlocks,
 } from "./story";
+import { sourceTableStylesFor } from "./tableStyle";
 import type {
   ApplyTemplatePlanOptions,
   DocxSection,
@@ -683,6 +684,7 @@ export const reportTemplatePlanOutput = async ({
   }
   const out = analyzedOutput.value;
   const issues: TemplatePlanIssue[] = [];
+  const sourceTableStyles = sourceTableStylesFor(template, source);
   // A kept change is an insertion or a deletion inside a paragraph, as the
   // source has it: the output records no formatting change and none this
   // reading cannot tag.
@@ -1088,10 +1090,13 @@ export const reportTemplatePlanOutput = async ({
           wChild(block.element, "tblPr"),
           "tblStyle",
         );
-        if (tableStyle !== item.styleId) {
+        // Without a style of the plan the table keeps its own style's look.
+        const expected =
+          item.styleId ?? sourceTableStyles.styleFor(item.block.element);
+        if (tableStyle !== expected) {
           issues.push({
             code: "style-mismatch",
-            message: `Table ${item.block.block.id} has the style ${tableStyle ?? "(none)"}, the plan gives it ${item.styleId ?? "(none)"}.`,
+            message: `Table ${item.block.block.id} has the style ${tableStyle ?? "(none)"}, the plan gives it ${expected ?? "(none)"}.`,
             blockId: item.block.block.id,
           });
         }
