@@ -4848,6 +4848,25 @@ const resolveList = ({
                   keptOf(removalContent.slice(lastRecord, lastRecord + 1)),
                 ),
         });
+        const keptEdgeContainer = (
+          recordIndex: number | undefined,
+          edge: "start" | "end",
+        ): InlineNode | undefined => {
+          if (recordIndex === undefined) return undefined;
+          const atStart = edge === "start";
+          let record = removalContent[recordIndex];
+          while (isTrackedWrapper(record)) {
+            const child = record.content.at(atStart ? 0 : -1);
+            if (child === undefined) return undefined;
+            // A marker beside the edge record cannot follow that record.
+            const siblings = atStart
+              ? record.content.slice(1)
+              : record.content.slice(0, -1);
+            if (keptOf(siblings).length > 0) return undefined;
+            record = child;
+          }
+          return record;
+        };
         // A cut closed on the other side was made across the whole content,
         // which stood inside the record it cut.
         let inside = kept.length;
@@ -4904,14 +4923,8 @@ const resolveList = ({
               ...(isAddedRevision(node) && {
                 inEdgeRecords: keptInEdgeRecords(),
                 edgeContainers: {
-                  first:
-                    firstRecord === undefined
-                      ? undefined
-                      : removalContent[firstRecord],
-                  last:
-                    lastRecord === undefined
-                      ? undefined
-                      : removalContent[lastRecord],
+                  first: keptEdgeContainer(firstRecord, "start"),
+                  last: keptEdgeContainer(lastRecord, "end"),
                 },
               }),
               // Accepting content beside this removed piece can leave its
