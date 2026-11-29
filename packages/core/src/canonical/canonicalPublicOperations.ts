@@ -70,6 +70,7 @@ import {
   pendingSuggestionIdsIn,
   rangeCommentIdsOpenedInBlock,
   type RecordedRevisionIds,
+  retainsBoundariesOnTableSideDeletion,
   revisionSpan,
   type RunPropsPatch,
   SPLIT_HALVES,
@@ -1627,6 +1628,8 @@ type DeletedParagraphPlacementOptions = {
    * it land: a paragraph, another block, or nothing.
    */
   after: "paragraph" | "block" | "none";
+  /** Whether moving insertions after the source would cross a retained boundary. */
+  preservesRangeOrder: () => boolean;
 };
 
 /**
@@ -1645,8 +1648,8 @@ type DeletedParagraphPlacementOptions = {
  *   before it go after it instead, ahead of the ones put after it, so they
  *   land in the requested order. The deletion then removes it by identity
  *   with a paragraph after it, and that paragraph keeps its own properties.
- *   Tracked, the paragraph stays until accepted, so every block lands on its
- *   own side.
+ *   Tracked, or when the source keeps range boundaries before a table, each
+ *   block stays on its side so an insertion cannot cross those positions.
  * - `inPlace`: a paragraph or nothing follows it; every block lands where it
  *   was put.
  */
@@ -1661,6 +1664,7 @@ const deletedParagraphPlacement = ({
   tableBefore,
   tableAfter,
   after,
+  preservesRangeOrder,
 }: DeletedParagraphPlacementOptions): DeletedParagraphPlacement => {
   const before = beside.filter(
     (operation) => placementSide(operation) === "before",
@@ -1677,6 +1681,7 @@ const deletedParagraphPlacement = ({
   const firstParagraph = before.findIndex(
     (operation) => operation.type === "insertBeforeBlock",
   );
+  if (firstParagraph >= 0 && preservesRangeOrder()) return { type: "inPlace" };
   return {
     type: "placedAfter",
     operationIds: new Set(
@@ -1779,6 +1784,10 @@ type LastPutBetweenOptions = {
    */
   endsContainer?: boolean;
   inputOrder: readonly FolioDocumentOperation[];
+  preservesRangeOrder: (
+    paragraph: ProjectedParagraph,
+    after: PMNode,
+  ) => boolean;
 };
 
 /**
@@ -1848,6 +1857,7 @@ const movedPastDeletion = ({
   noteReferences,
   besideDeletions,
   inputOrder,
+  preservesRangeOrder,
 }: MovedPastDeletionOptions): ProjectedParagraph | undefined => {
   if (next === undefined || !besideDeletions.deleted.has(next.blockId))
     return undefined;
@@ -1881,6 +1891,7 @@ const movedPastDeletion = ({
       (typeof afterId === "string" &&
         tableLandsBeside({ blockId: afterId, side: "before", ...options })),
     after: followed ? "paragraph" : "block",
+    preservesRangeOrder: () => preservesRangeOrder(next, after),
   }).type === "placedAfter"
     ? next
     : undefined;
@@ -8769,6 +8780,20 @@ export class CanonicalPublicOperations {
     const blockAfter = state.doc.resolve(
       paragraph.start + paragraph.node.content.size + 1,
     ).nodeAfter;
+    const preservesRangeOrder = (
+      source: ProjectedParagraph,
+      after: PMNode | null,
+    ): boolean => {
+      if (tracked || after?.type.name !== "table") return false;
+      const located = locateParagraphThroughTextBoxes(
+        readModel(this.options.session.document),
+        story,
+        source.blockId,
+      );
+      return (
+        located !== undefined && retainsBoundariesOnTableSideDeletion(located)
+      );
+    };
     // Applied directly, a table the batch puts right after it leaves no
     // paragraph following it (`tableLandsAfter`).
     const followed =
@@ -8947,6 +8972,7 @@ export class CanonicalPublicOperations {
         tableBefore: before?.type.name === "table",
         tableAfter: tableOrOneBefore(after),
         after: blockAfter === null ? "none" : follower,
+        preservesRangeOrder: () => preservesRangeOrder(paragraph, blockAfter),
       });
     };
     const besideDeleted = besideDeletions.deleted.has(blockId)
@@ -9024,6 +9050,7 @@ export class CanonicalPublicOperations {
               noteReferences,
               besideDeletions,
               inputOrder: options.batch.operations,
+              preservesRangeOrder,
             });
       // Put before a paragraph the direct batch deletes behind a paragraph
       // put there, it goes after it with that paragraph.
@@ -9092,6 +9119,7 @@ export class CanonicalPublicOperations {
               noteReferences,
               besideDeletions,
               inputOrder: options.batch.operations,
+              preservesRangeOrder,
             });
       const besideDeletion =
         movedPast !== undefined ||
@@ -9111,7 +9139,7 @@ export class CanonicalPublicOperations {
       let insertion: BlockInsertion = operation;
       if (movedPast !== undefined)
         insertion = { ...operation, blockId: movedPast.blockId };
-      else if (besideDeletion && blockAfter !== null)
+      else if (besideDeletion && besideDeleted?.type === "placedAfter")
         insertion = { ...operation, type: "insertAfterBlock" };
       // A paragraph put after one whose break a pending join removes goes
       // where `insertionAfterPendingBreak` puts it, and one put before a
