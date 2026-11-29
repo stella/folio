@@ -1,5 +1,13 @@
 # @stll/docx-core
 
+## 0.51.7
+
+### Patch Changes
+
+- [#3852](https://github.com/stella/folio/pull/3852) [`a4d4bbe`](https://github.com/stella/folio/commit/a4d4bbeb7e7683f1ad036c639051cb544354192e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejoin a rejected split's halves before the source paragraph's own mark resolves, and join a seam between two pieces of a pending deletion as deep as its cut, so resolving at once matches resolving in turn.
+
+- [#3858](https://github.com/stella/folio/pull/3858) [`a7d3c2e`](https://github.com/stella/folio/commit/a7d3c2e006fcd1577294857b86261d491e243aea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow tracked table-side paragraphs when an unchanged paragraph break separates them from an earlier pending join.
+
 ## 0.51.6
 
 ### Patch Changes
