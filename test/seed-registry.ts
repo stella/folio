@@ -102,13 +102,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isPinnedSeed = (value: unknown): value is PinnedSeed => {
   if (!isRecord(value)) return false;
   const expected = value["expectedFailure"];
-  const path = value["path"];
-  const hasPath = typeof path === "string" && path !== "";
+  const pinPath = value["path"];
+  const hasPath = typeof pinPath === "string" && pinPath !== "";
   return (
     typeof value["seed"] === "number" &&
     typeof value["note"] === "string" &&
     typeof value["date"] === "string" &&
-    (path === undefined || typeof path === "string") &&
+    (pinPath === undefined || typeof pinPath === "string") &&
     // A digest names the case a path leads to; a pin without one has none.
     (value["digest"] === undefined ||
       (hasPath &&
