@@ -77,7 +77,9 @@ const prepared = async ({ count, start, table }: Case) => {
       id: `align-${String(index)}`,
       type: "setBlockParagraphProperties",
       blockId: idOf(index),
-      properties: { alignment: ALIGNMENTS[index % ALIGNMENTS.length] },
+      properties: {
+        alignment: ALIGNMENTS.at(index % ALIGNMENTS.length) ?? "left",
+      },
     }),
   );
   if (table)
@@ -92,10 +94,11 @@ const prepared = async ({ count, start, table }: Case) => {
 };
 
 const blocksOf = (reviewer: FolioDocxReviewer) =>
-  reviewer.getContent().map(({ id, text, directAlignment }) => ({
-    id,
-    text,
-    directAlignment,
+  reviewer.getContent().map((block) => ({
+    id: block.id,
+    text: block.text,
+    directAlignment:
+      "directAlignment" in block ? block.directAlignment : undefined,
   }));
 
 test(
