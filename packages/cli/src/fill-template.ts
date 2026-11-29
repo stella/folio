@@ -34,6 +34,7 @@ import {
   storyParts,
   walkElements,
   wAttribute,
+  WORDPROCESSINGML,
   type XmlElement,
 } from "./ooxml-package";
 import { paragraphText, replaceParagraphText } from "./paragraph-text";
@@ -51,6 +52,7 @@ export const CONTENT_CONSTRUCTS: readonly [
   "list",
   "quote",
   "table",
+  "tableText",
 ] = [
   "h1",
   "h2",
@@ -63,6 +65,7 @@ export const CONTENT_CONSTRUCTS: readonly [
   "list",
   "quote",
   "table",
+  "tableText",
 ] as const;
 
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
@@ -83,7 +86,13 @@ type ContentBlock =
       style?: string;
     }
   | { type: "list"; ordered: boolean; level: number; runs: InlineRun[] }
-  | { type: "table"; rows: InlineRun[][][]; header: boolean };
+  | {
+      type: "table";
+      rows: InlineRun[][][];
+      header: boolean;
+      /** Relative column widths, when the content states them. */
+      widths?: readonly number[];
+    };
 
 export type FillReport = {
   /** Body blocks kept from the template: before the content, and after it. */
@@ -99,8 +108,16 @@ export type FillReport = {
 
 const PARAGRAPH_PROPERTIES = SEQUENCE_CHILDREN["paragraph-properties"];
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
+const STRICT_WORDPROCESSINGML =
+  "http://purl.oclc.org/ooxml/wordprocessingml/main";
 /** Text width when the final section states no page size: A4 with 1 in margins. */
 const DEFAULT_TEXT_WIDTH = 9026;
+/** Font size, in half-points, when the template states none. */
+const DEFAULT_FONT_HALF_POINTS = 22;
+/** A cell's default left and right margins together, in twentieths of a point. */
+const CELL_PADDING = 216;
+/** Longer words break inside a cell rather than widen its column further. */
+const MAX_WORD_MEASURE = 24;
 const MAX_PARAGRAPH_ID = 0x7f_ff_ff_ff;
 const FIRST_PARAGRAPH_ID = 0x10_00_00_00;
 
@@ -245,10 +262,28 @@ const blocksFromList = (
         }
         parsedRows.push(cells);
       }
+      const widths = block["widths"];
+      if (
+        widths !== undefined &&
+        (!Array.isArray(widths) ||
+          widths.some(
+            (width) =>
+              typeof width !== "number" ||
+              !Number.isFinite(width) ||
+              width <= 0,
+          ))
+      ) {
+        return Result.err(
+          invalidInput(`${where}.widths must be positive relative widths.`),
+        );
+      }
       blocks.push({
         type: "table",
         rows: parsedRows,
         header: block["header"] === true,
+        ...(Array.isArray(widths) && {
+          widths: widths.filter((width) => typeof width === "number"),
+        }),
       });
       continue;
     }
@@ -327,13 +362,64 @@ const runsOfContent = (content: readonly ParagraphContent[]): InlineRun[] => {
 
 const HEADING_STYLE = /^Heading([1-6])$/u;
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/u;
+const DELIMITER_ROW = /^ {0,3}\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/u;
+
+/**
+ * The dash counts of each pipe table's delimiter row, in source order, for
+ * tables whose columns differ in dashes (relative widths, as in pandoc).
+ * Null for a table whose dashes are all equal.
+ */
+const delimiterWidths = (markdown: string): (number[] | null)[] => {
+  const tables: (number[] | null)[] = [];
+  let fence: string | null = null;
+  let previous = "";
+  for (const line of markdown.split(/\r?\n/u)) {
+    const opening = FENCE.exec(line)?.[1];
+    if (fence !== null) {
+      if (opening !== undefined && opening.startsWith(fence)) fence = null;
+      previous = "";
+      continue;
+    }
+    if (opening !== undefined) {
+      fence = opening.slice(0, 3);
+      previous = "";
+      continue;
+    }
+    if (DELIMITER_ROW.test(line) && previous.includes("|")) {
+      const dashes = line
+        .trim()
+        .replace(/^\|/u, "")
+        .replace(/\|$/u, "")
+        .split("|")
+        .map((cell) => cell.replaceAll(/[^-]/gu, "").length);
+      tables.push(dashes.every((count) => count === dashes[0]) ? null : dashes);
+    }
+    previous = line;
+  }
+  return tables;
+};
+
 /** The Markdown form of the content, through folio's own Markdown compiler. */
 const blocksFromMarkdown = (markdown: string): ContentBlock[] => {
+  const compiled = compileMarkdownToContent(markdown).content;
+  const tableCount = compiled.filter((block) => block.type === "table").length;
+  const declared = delimiterWidths(markdown);
+  // Delimiter rows pair with tables only when the counts agree.
+  const widthsFor = declared.length === tableCount ? declared : [];
+  let tableIndex = 0;
   const toBlock = (block: BlockContent): ContentBlock | null => {
     if (block.type === "table") {
+      const widths = widthsFor[tableIndex] ?? null;
+      tableIndex += 1;
+      const columns = maxOf(
+        block.rows.map((row) => row.cells.length),
+        0,
+      );
       return {
         type: "table",
         header: true,
+        ...(widths !== null && widths.length === columns && { widths }),
         rows: block.rows.map((row) =>
           row.cells.map((cell) =>
             cell.content.flatMap((inner) =>
@@ -359,7 +445,7 @@ const blocksFromMarkdown = (markdown: string): ContentBlock[] => {
     if (block.formatting?.styleId === "Quote") return { type: "quote", runs };
     return { type: "paragraph", runs };
   };
-  return compileMarkdownToContent(markdown).content.flatMap((block) => {
+  return compiled.flatMap((block) => {
     const converted = toBlock(block);
     return converted === null ? [] : [converted];
   });
@@ -371,6 +457,70 @@ type TemplateFacts = {
   paragraphStyles: ReadonlySet<string>;
   tableStyles: ReadonlySet<string>;
   numIds: ReadonlySet<number>;
+  /** Each table style's paragraph alignment, indents and spacing, inherited ones included. */
+  tableParagraphLooks: ReadonlyMap<string, readonly PropertyLook[]>;
+  /** The default paragraph font size, in half-points. */
+  fontHalfPoints: number;
+};
+
+/** The paragraph properties a table style gives its cells' text. */
+const TABLE_PARAGRAPH_LOOK = ["spacing", "ind", "jc"] as const;
+
+/** One WordprocessingML property element, by local names, to rebuild in another part. */
+type PropertyLook = {
+  name: (typeof TABLE_PARAGRAPH_LOOK)[number];
+  attributes: Record<string, string>;
+};
+
+const lookOf = (
+  name: PropertyLook["name"],
+  element: XmlElement,
+): PropertyLook => ({
+  name,
+  attributes: Object.fromEntries(
+    Object.entries(element.attributes ?? {}).flatMap(([attribute, value]) =>
+      WORDPROCESSINGML.has(attributeNamespace(element, attribute) ?? "")
+        ? [[localNameOf(attribute), String(value)]]
+        : [],
+    ),
+  ),
+});
+
+const tableParagraphLook = (
+  byId: ReadonlyMap<string, XmlElement>,
+  id: string,
+): PropertyLook[] => {
+  const found = new Map<PropertyLook["name"], PropertyLook>();
+  const seen = new Set<string>();
+  let current: string | undefined = id;
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    const style = byId.get(current);
+    if (style === undefined) break;
+    const properties = childElements(style).find((child) => isW(child, "pPr"));
+    for (const child of childElements(properties ?? {})) {
+      const name = TABLE_PARAGRAPH_LOOK.find((look) => isW(child, look));
+      if (name !== undefined && !found.has(name))
+        found.set(name, lookOf(name, child));
+    }
+    const basedOn = childElements(style).find((child) => isW(child, "basedOn"));
+    current = basedOn === undefined ? undefined : wAttribute(basedOn, "val");
+  }
+  return TABLE_PARAGRAPH_LOOK.flatMap((name) => {
+    const look = found.get(name);
+    return look === undefined ? [] : [look];
+  });
+};
+
+const fontSizeIn = (container: XmlElement | undefined): number | undefined => {
+  const runProperties = childElements(container ?? {}).find((child) =>
+    isW(child, "rPr"),
+  );
+  const size = childElements(runProperties ?? {}).find((child) =>
+    isW(child, "sz"),
+  );
+  const value = Number(wAttribute(size ?? {}, "val"));
+  return Number.isFinite(value) && value > 0 ? value : undefined;
 };
 
 const templateFacts = (
@@ -379,19 +529,43 @@ const templateFacts = (
 ): TemplateFacts => {
   const paragraphStyles = new Set<string>();
   const tableStyles = new Set<string>();
+  const byId = new Map<string, XmlElement>();
+  let defaultParagraph: XmlElement | undefined;
+  let docDefaults: XmlElement | undefined;
   for (const style of childElements(styles ?? {})) {
+    if (isW(style, "docDefaults")) {
+      docDefaults = childElements(style).find((child) =>
+        isW(child, "rPrDefault"),
+      );
+    }
     if (!isW(style, "style")) continue;
     const id = wAttribute(style, "styleId");
     if (id === undefined) continue;
+    byId.set(id, style);
     const type = wAttribute(style, "type");
-    if (type === "paragraph") paragraphStyles.add(id);
+    if (type === "paragraph") {
+      paragraphStyles.add(id);
+      const isDefault = wAttribute(style, "default");
+      if (isDefault === "1" || isDefault === "true") defaultParagraph = style;
+    }
     if (type === "table") tableStyles.add(id);
   }
   const numIds = new Set<number>();
   for (const instance of childElements(numbering ?? {})) {
     if (isW(instance, "num")) numIds.add(Number(wAttribute(instance, "numId")));
   }
-  return { paragraphStyles, tableStyles, numIds };
+  return {
+    paragraphStyles,
+    tableStyles,
+    numIds,
+    tableParagraphLooks: new Map(
+      [...tableStyles].map((id) => [id, tableParagraphLook(byId, id)]),
+    ),
+    fontHalfPoints:
+      fontSizeIn(defaultParagraph) ??
+      fontSizeIn(docDefaults) ??
+      DEFAULT_FONT_HALF_POINTS,
+  };
 };
 
 /** Where a top-level body block sits relative to the boundaries. */
@@ -465,12 +639,14 @@ const runElement = (builder: BlockBuilder, run: InlineRun): XmlElement => {
 type ParagraphOptions = {
   style?: string | undefined;
   numbering?: { numId: number; level: number } | undefined;
+  /** Direct paragraph properties, such as a table cell's alignment. */
+  look?: readonly PropertyLook[] | undefined;
   runs: readonly InlineRun[];
 };
 
 const paragraphElement = (
   builder: BlockBuilder,
-  { style, numbering, runs }: ParagraphOptions,
+  { style, numbering, look = [], runs }: ParagraphOptions,
 ): XmlElement => {
   const paragraph = createWElement(builder.body, "p");
   if (builder.w14Prefix !== undefined) {
@@ -479,7 +655,7 @@ const paragraphElement = (
     };
   }
   const children: XmlElement[] = [];
-  if (style !== undefined || numbering !== undefined) {
+  if (style !== undefined || numbering !== undefined || look.length > 0) {
     const properties = createWElement(paragraph, "pPr");
     properties.elements = [];
     if (style !== undefined) {
@@ -497,11 +673,109 @@ const paragraphElement = (
       ];
       insertChildInOrder(properties, numPr, PARAGRAPH_PROPERTIES);
     }
+    for (const { name, attributes } of look) {
+      insertChildInOrder(
+        properties,
+        createWElement(properties, name, attributes),
+        PARAGRAPH_PROPERTIES,
+      );
+    }
     children.push(properties);
   }
   for (const run of runs) children.push(runElement(builder, run));
   paragraph.elements = children;
   return paragraph;
+};
+
+const cellText = (runs: readonly InlineRun[]): string =>
+  runs.map(({ text }) => text).join("");
+
+const total = (values: readonly number[]): number =>
+  values.reduce((sum, value) => sum + value, 0);
+
+/** Shares of `available`, with every column held at least at its minimum. */
+const sharesAboveMinima = (
+  shares: readonly number[],
+  minima: readonly number[],
+  available: number,
+): number[] => {
+  const held = new Set<number>();
+  let widths: number[] = [];
+  for (let round = 0; round <= shares.length; round += 1) {
+    const room = available - total(minima.filter((_, i) => held.has(i)));
+    const free = total(shares.filter((_, i) => !held.has(i)));
+    widths = shares.map((share, i) =>
+      held.has(i) ? (minima[i] ?? 0) : (room * share) / free,
+    );
+    const below = widths.flatMap((width, i) =>
+      !held.has(i) && width < (minima[i] ?? 0) ? [i] : [],
+    );
+    if (below.length === 0) break;
+    for (const i of below) held.add(i);
+  }
+  return widths;
+};
+
+/** Capitals, digits and wide signs set about 1.4 times an average character. */
+const WIDE_CHARACTER = /[\p{Lu}\p{Nd}%&@#—]/u;
+
+/** A text's width in average characters. */
+const measure = (text: string): number => {
+  let width = 0;
+  for (const character of text)
+    width += WIDE_CHARACTER.test(character) ? 1.4 : 1;
+  return width;
+};
+
+/**
+ * Column widths, in twentieths of a point, that sum to `available`. Each
+ * column gets at least room for its longest word while the minima fit; the
+ * rest follows the stated relative widths, or else (as browsers lay out
+ * automatic tables) how much more room each column's longest line wants.
+ */
+export const tableColumnWidths = (
+  texts: readonly (readonly string[])[],
+  columns: number,
+  available: number,
+  charWidth: number,
+  relative?: readonly number[],
+): number[] => {
+  const minima: number[] = [];
+  const maxima: number[] = [];
+  for (let column = 0; column < columns; column += 1) {
+    let word = 1;
+    let line = 1;
+    for (const row of texts) {
+      const text = row[column] ?? "";
+      for (const piece of text.split("\n"))
+        line = Math.max(line, measure(piece));
+      for (const token of text.split(/\s+/u))
+        word = Math.max(word, Math.min(measure(token), MAX_WORD_MEASURE));
+    }
+    minima.push(word * charWidth + CELL_PADDING);
+    maxima.push(Math.max(line, word) * charWidth + CELL_PADDING);
+  }
+  const minimum = total(minima);
+  const maximum = total(maxima);
+  let widths: number[];
+  if (minimum >= available) {
+    widths = minima.map((width) => (available * width) / minimum);
+  } else if (relative?.length === columns) {
+    widths = sharesAboveMinima(relative, minima, available);
+  } else if (maximum <= available) {
+    widths = maxima.map((width) => (available * width) / maximum);
+  } else {
+    widths = minima.map(
+      (width, i) =>
+        width +
+        ((available - minimum) * ((maxima[i] ?? width) - width)) /
+          (maximum - minimum),
+    );
+  }
+  const rounded = widths.map((width) => Math.max(1, Math.floor(width)));
+  const widest = rounded.indexOf(maxOf(rounded));
+  rounded[widest] = (rounded[widest] ?? 0) + available - total(rounded);
+  return rounded;
 };
 
 const tableElement = (
@@ -513,14 +787,45 @@ const tableElement = (
     block.rows.map((row) => row.length),
     1,
   );
-  const width = Math.floor(builder.textWidth / columns);
   const style = builder.styles.get("table")?.style;
+  const widths = tableColumnWidths(
+    block.rows.map((row) => row.map(cellText)),
+    columns,
+    builder.textWidth,
+    // An average character is about half the font size wide.
+    builder.facts.fontHalfPoints * 5,
+    block.widths,
+  );
+  // Cell text takes the mapped table text style, or else the table style's
+  // own alignment, indents and spacing, never the body text's.
+  const textStyle = builder.styles.get("tableText");
+  const styleLook =
+    style === undefined
+      ? []
+      : (builder.facts.tableParagraphLooks.get(style) ?? []);
+  const strict = builder.body.namespaceUri === STRICT_WORDPROCESSINGML;
+  const look: PropertyLook[] =
+    textStyle === undefined
+      ? [
+          ...styleLook.filter(({ name }) => name === "spacing"),
+          styleLook.find(({ name }) => name === "ind") ?? {
+            name: "ind",
+            attributes: strict
+              ? { start: "0", end: "0", firstLine: "0" }
+              : { left: "0", right: "0", firstLine: "0" },
+          },
+          styleLook.find(({ name }) => name === "jc") ?? {
+            name: "jc",
+            attributes: { val: strict ? "start" : "left" },
+          },
+        ]
+      : [];
   const properties = createWElement(table, "tblPr");
   properties.elements = [
     ...(style === undefined
       ? []
       : [createWElement(properties, "tblStyle", { val: style })]),
-    createWElement(properties, "tblW", { w: "0", type: "auto" }),
+    createWElement(properties, "tblW", { w: "5000", type: "pct" }),
   ];
   if (style === undefined) {
     const borders = createWElement(properties, "tblBorders");
@@ -542,7 +847,7 @@ const tableElement = (
     properties.elements.push(borders);
   }
   const grid = createWElement(table, "tblGrid");
-  grid.elements = Array.from({ length: columns }, () =>
+  grid.elements = widths.map((width) =>
     createWElement(grid, "gridCol", { w: String(width) }),
   );
   const rows = block.rows.map((cells, index) => {
@@ -558,13 +863,21 @@ const tableElement = (
       const cellProperties = createWElement(cell, "tcPr");
       cellProperties.elements = [
         createWElement(cellProperties, "tcW", {
-          w: String(width),
+          w: String(widths[column] ?? 0),
           type: "dxa",
         }),
       ];
       cell.elements = [
         cellProperties,
-        paragraphElement(builder, { runs: cells[column] ?? [] }),
+        paragraphElement(builder, {
+          style: textStyle?.style,
+          numbering:
+            textStyle?.numId === undefined
+              ? undefined
+              : { numId: textStyle.numId, level: textStyle.level ?? 0 },
+          look,
+          runs: cells[column] ?? [],
+        }),
       ];
       row.elements.push(cell);
     }
@@ -693,9 +1006,30 @@ const checkReferences = (
   return Result.ok(undefined);
 };
 
-/** The width text may take in the final section, in twentieths of a point. */
-const textWidthOf = (body: XmlElement): number => {
-  const section = childElements(body).findLast((child) => isW(child, "sectPr"));
+/**
+ * The section properties of the section the content lands in: the first
+ * kept section break at or after the insertion point, else the final one.
+ */
+const contentSection = (
+  children: readonly XmlElement[],
+  anchor: number,
+  removed: ReadonlySet<number>,
+): XmlElement | undefined => {
+  for (const [index, child] of children.entries()) {
+    if (index < anchor || removed.has(index)) continue;
+    if (isW(child, "sectPr")) return child;
+    if (!isW(child, "p")) continue;
+    const properties = childElements(child).find((inner) => isW(inner, "pPr"));
+    const section = childElements(properties ?? {}).find((inner) =>
+      isW(inner, "sectPr"),
+    );
+    if (section !== undefined) return section;
+  }
+  return children.findLast((child) => isW(child, "sectPr"));
+};
+
+/** The width text may take in a section's columns, in twentieths of a point. */
+const textWidthOf = (section: XmlElement | undefined): number => {
   const size = childElements(section ?? {}).find((child) => isW(child, "pgSz"));
   const margins = childElements(section ?? {}).find((child) =>
     isW(child, "pgMar"),
@@ -710,7 +1044,25 @@ const textWidthOf = (body: XmlElement): number => {
     wAttribute(margins ?? {}, "right") ?? wAttribute(margins ?? {}, "end") ?? 0,
   );
   const width = page - left - right;
-  return Number.isFinite(width) && width > 0 ? width : DEFAULT_TEXT_WIDTH;
+  if (!Number.isFinite(width) || width <= 0) return DEFAULT_TEXT_WIDTH;
+  // Evenly set newspaper columns divide the width.
+  const columns = childElements(section ?? {}).find((child) =>
+    isW(child, "cols"),
+  );
+  const count = Number(wAttribute(columns ?? {}, "num") ?? 1);
+  const equal = wAttribute(columns ?? {}, "equalWidth");
+  if (
+    !Number.isInteger(count) ||
+    count < 2 ||
+    equal === "0" ||
+    equal === "false"
+  )
+    return width;
+  const space = Number(wAttribute(columns ?? {}, "space") ?? 720);
+  const column = Math.floor(
+    (width - (Number.isFinite(space) ? space : 720) * (count - 1)) / count,
+  );
+  return column > 0 ? column : width;
 };
 
 /** Fresh `w14:paraId` values, none of them already used in the package. */
@@ -945,6 +1297,12 @@ export const fillTemplate = (
     );
   }
 
+  // The content goes before the first block not kept in front, or before
+  // the final section properties when every block is kept.
+  const anchor =
+    frontEnd < blockIndexes.length
+      ? (blockIndexes[frontEnd] ?? children.length)
+      : (blockIndexes.at(-1) ?? -1) + 1;
   const stories = storyParts(pkg);
   if (stories.isErr()) return Result.err(stories.error);
   const builder: BlockBuilder = {
@@ -957,17 +1315,11 @@ export const fillTemplate = (
     nextParaId: paragraphIds(pkg, stories.value),
     facts,
     styles: styles.value,
-    textWidth: textWidthOf(body),
+    textWidth: textWidthOf(contentSection(children, anchor, removedIndexes)),
   };
   const inserted = blocks.value.map((block) =>
     blockElements(builder, block, warnings),
   );
-  // The content goes before the first block not kept in front, or before
-  // the final section properties when every block is kept.
-  const anchor =
-    frontEnd < blockIndexes.length
-      ? (blockIndexes[frontEnd] ?? children.length)
-      : (blockIndexes.at(-1) ?? -1) + 1;
   const rebuilt: XmlElement[] = [];
   for (const [index, child] of children.entries()) {
     if (index === anchor) rebuilt.push(...inserted);
