@@ -8899,12 +8899,14 @@ export class CanonicalPublicOperations {
       const follower = followed ? "paragraph" : "block";
       return deletedParagraphPlacement({
         beside: besideDeletions.placedBeside(blockId),
-        // A block put after the paragraph before whose break is pending
-        // stands inside the join, unless it stops the join (`joinStop`):
-        // then it stands right before this paragraph.
+        // A block placed at a pending join stops it and can stand right
+        // before this paragraph. An inserted break still belongs to the
+        // tracked split, so a table in that join does not make the split
+        // paragraph a permanent divider.
         lastBefore: lastPutBefore(
           after !== null &&
-            joinStop < 0 &&
+            (joinStop < 0 ||
+              isInsertedPPrMark(paragraph.node.attrs["pPrMark"])) &&
             before?.type.name === "paragraph" &&
             isDeletedPPrMark(before.attrs["pPrMark"]) &&
             paragraph.source.formatting === undefined
