@@ -12,6 +12,7 @@ import type {
   FailureRecord,
 } from "../test/consumer-scenarios/support/failure-fingerprints";
 import { failureMarker } from "../test/consumer-scenarios/support/failure-fingerprints";
+import { withSignature } from "../test/consumer-scenarios/support/root-cause";
 import {
   CONSUMER_SCENARIO_REPLAY_INPUTS,
   consumerScenarioReplay,
@@ -23,6 +24,7 @@ import {
   fileClasses,
   type Issue,
   type IssueStore,
+  QUIET_LABEL,
 } from "./fuzz-issue-classes";
 
 export const LABEL = {
@@ -34,6 +36,7 @@ export const LABEL = {
 export const TITLE_PREFIX = "Fuzz failure";
 export const TITLE_FORMAT = `${TITLE_PREFIX} [<signature>]: <test>: <failure>`;
 
+/** Clean scheduled runs in every lane after which a signature issue counts as quiet; it never closes on its own. */
 export const AUTO_CLOSE_CLEAN_RUNS = 7;
 export const MAX_LISTED_SEEDS = 100;
 
@@ -44,7 +47,17 @@ export const RUN_TRIGGER = {
 } as const;
 export type RunTrigger = (typeof RUN_TRIGGER)[keyof typeof RUN_TRIGGER];
 
-export const RUN_RESULT = { success: "success", failure: "failure" } as const;
+/**
+ * How the fuzz job ended. Only a successful run counts as clean for the
+ * classes it did not see; a cancelled one stopped before it checked
+ * everything, and a failed one without findings broke before it checked
+ * anything.
+ */
+export const RUN_RESULT = {
+  success: "success",
+  failure: "failure",
+  cancelled: "cancelled",
+} as const;
 type RunResult = (typeof RUN_RESULT)[keyof typeof RUN_RESULT];
 
 const LANE = /^[a-z0-9][a-z0-9-]*$/u;
@@ -431,7 +444,14 @@ const githubClassIssueStore = (): IssueStore => {
       await issues.reopen(number);
       await $`gh issue comment ${number} --body ${comment}`.quiet();
     },
-    close: (number) => issues.close(number, "completed"),
+    label: async (number, name, present) => {
+      if (present) {
+        await $`gh label create ${QUIET_LABEL.name} --color ${QUIET_LABEL.color} --description ${QUIET_LABEL.description} --force`.quiet();
+        await $`gh issue edit ${number} --add-label ${name}`.quiet();
+      } else {
+        await $`gh issue edit ${number} --remove-label ${name}`.quiet();
+      }
+    },
   };
 };
 
@@ -456,18 +476,28 @@ export const requireFindings = (findings: readonly Finding[]): void => {
 export const brokenRunFindings = (
   lane: string,
   runUrl: string | null,
-): Finding[] =>
-  collectFindings(
+): Finding[] => {
+  const marker = failureMarker({
+    test: `fuzz lane ${lane}`,
+    seed: 0,
+    repro: `gh run view --log-failed ${runUrl ?? "<the failed run>"}`,
+    failure: new Error("The run failed without checking anything"),
+  });
+  // Each lane's breakage is its own bucket: the lane is what broke.
+  const cause =
+    marker.cause === undefined
+      ? undefined
+      : withSignature({
+          ops: marker.cause.ops,
+          invariant: marker.cause.invariant,
+          delta: marker.cause.delta,
+          subsystem: `fuzz-lane/${lane}`,
+        });
+  return collectFindings(
     [],
-    [
-      failureMarker({
-        test: `fuzz lane ${lane}`,
-        seed: 0,
-        repro: `gh run view --log-failed ${runUrl ?? "<the failed run>"}`,
-        failure: new Error("The run failed without checking anything"),
-      }),
-    ],
+    [cause === undefined ? marker : { ...marker, cause }],
   );
+};
 
 // Bound free text so it cannot displace the complete replay from GitHub's body limit.
 const FIELD_LIMIT = 4_000;
@@ -739,7 +769,7 @@ export const renderSignatureIssue = (state: SignatureState): IssueContent => {
         `| ${lane} | ${inlineText(lastRun, 500)} | ${cleanRuns} |`,
     ),
     "",
-    `Closes after ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean scheduled runs in every lane.`,
+    `Counts as quiet after ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean scheduled runs in every lane; closes only through a fix that pins its counterexample.`,
     "",
   ];
   let repro = wholeRepro(state.repro);
@@ -1152,17 +1182,14 @@ export const fileFindings = async ({
     for (const fingerprint of finding.fingerprints)
       filed.push({ fingerprint, issue: `#${number}` });
   }
-  const closed: number[] = [];
+  // Clean runs are recorded, but never close an issue.
   for (const { issue, state } of tracked) {
     if (issue.state !== "open" || seen.has(state.signature.id)) continue;
     const next = recordCleanRun(state, context);
     if (next === state) continue;
     await store.edit(issue.number, renderSignatureIssue(next));
-    if (!resolved(next)) continue;
-    await store.close(issue.number, "completed");
-    closed.push(issue.number);
   }
-  return { filed, closed };
+  return { filed, closed: [] };
 };
 
 /** Discover selected logs without merging matrix artifacts with identical filenames. */
@@ -1229,10 +1256,12 @@ const main = async (): Promise<void> => {
           },
           edit: () => Promise.resolve(),
           reopen: () => Promise.resolve(),
-          close: () => Promise.resolve(),
+          label: () => Promise.resolve(),
         }
       : githubClassIssueStore(),
     known: new Map(),
+    // Only a run that finished says anything about what it did not see.
+    countsClean: options.result === RUN_RESULT.success,
   });
   for (const { fingerprint, issue } of filed) {
     console.log(`${fingerprint}: ${issue ?? "not filed"}`);

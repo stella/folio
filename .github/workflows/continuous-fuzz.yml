@@ -280,7 +280,7 @@ jobs:
           pattern: continuous-fuzz-*
           path: fuzz-results
 
-      - name: Open, update or close one issue per signature
+      - name: Open or update one issue per root cause
         run: >-
           bun scripts/fuzz-failure-issues.ts
           --log fuzz-results/continuous-fuzz-consumer/continuous-fuzz.log
@@ -290,7 +290,7 @@ jobs:
           --lane continuous-fuzz --result "${RESULT}" --trigger "${TRIGGER}"
           --source "continuous fuzz" --run-url "${RUN_URL}" --sha "${GITHUB_SHA}"
         env:
-          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
           TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
