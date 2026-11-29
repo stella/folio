@@ -1,7 +1,7 @@
 /**
  * A batch's operations each run against the paragraphs as the batch has
- * left them: a run deleted back to its container's start collapses right to
- * left onto its first paragraph; a property edit runs before the deletion
+ * left them: a run deleted back to its container's start collapses onto its
+ * final paragraph, whose mark remains; a property edit runs before the deletion
  * that takes its paragraph's break; and an edit of a paragraph an earlier
  * operation joined away edits the paragraph that now holds it.
  */
@@ -41,7 +41,7 @@ const apply = (
     { undefinedReferences: "refuse" },
   );
 
-test("a direct batch deleting every paragraph keeps the first, emptied, in any order", async () => {
+test("a direct batch deleting every paragraph keeps the last, emptied, in any order", async () => {
   for (const run of [
     [0, 1, 2],
     [2, 1, 0],
@@ -50,7 +50,7 @@ test("a direct batch deleting every paragraph keeps the first, emptied, in any o
     const reviewer = await open(["P0.", "P1.", "P2."]);
     expect(apply(reviewer, "direct", run.map(deletion)).skipped).toEqual([]);
     expect(reviewer.getContent().map(({ id, text }) => ({ id, text }))).toEqual(
-      [{ id: idOf(0), text: "" }],
+      [{ id: idOf(2), text: "" }],
     );
   }
 });
