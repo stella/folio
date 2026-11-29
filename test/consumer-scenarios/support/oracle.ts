@@ -4217,7 +4217,7 @@ const deletedOpeningTakesComment = (model: Model, entry: Comment): boolean => {
   const index = model.sourceRows.findIndex(({ id }) => id === entry.blockId);
   const opening = model.sourceRows[index];
   if (opening === undefined || model.inTextBox?.has(opening.id)) return false;
-  const parts = [];
+  const parts: { row: Row; offset: number }[] = [];
   let text = "";
   for (const row of model.sourceRows.slice(index)) {
     if (!sameParagraphContainer(opening, row) || model.inTextBox?.has(row.id))
@@ -4244,7 +4244,8 @@ const deletedOpeningTakesComment = (model: Model, entry: Comment): boolean => {
         if (from >= to || removedByBatch(model, row.id)) continue;
         const survivor = model.rows.find(({ pre }) => pre?.id === row.id);
         if (
-          survivor?.pre?.text !== row.text ||
+          survivor === undefined ||
+          survivor.pre?.text !== row.text ||
           !coveredRangeWasRemoved(model, survivor, from, to)
         )
           return false;
