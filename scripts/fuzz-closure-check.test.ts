@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { counterexampleDigest } from "../test/replay-command";
+import {
+  counterexampleDigest,
+  parseReplayCommand,
+} from "../test/replay-command";
 import {
   closedIssues,
   closureCommands,
+  closureTargets,
   digestOfStringified,
   evidenceFor,
   freshSeeds,
@@ -105,24 +109,92 @@ describe("closure evidence", () => {
 });
 
 describe("closure commands", () => {
-  test("each pinned file runs under fresh seeds from the head commit", () => {
-    const { evidence } = evidenceFor(3783, {
-      seeds: [
-        {
-          file: SEEDS,
-          before: null,
-          after: registry([pin(), pin({ seed: 12 })]),
-        },
-      ],
+  const head = "f".repeat(40);
+  const propertyEvidence = (properties: Record<string, unknown[]>) =>
+    evidenceFor(3783, {
+      seeds: [{ file: SEEDS, before: null, after: JSON.stringify(properties) }],
       flows: [],
+    }).evidence;
+  const source = `
+    import { describe, test as spec } from "bun:test";
+    import { assertProperty as check } from "../test/property-testing";
+    describe("suite", () => {
+      spec("author's result [v2]", () => {
+        check(property, { id: "a law" });
+        check(other, { id: "same test" });
+      });
+      spec("a different test", () => check(property, { id: "another law" }));
     });
-    const commands = closureCommands(evidence, "f".repeat(40), 3);
-    expect(commands).toHaveLength(3);
-    const seeds = freshSeeds("f".repeat(40), 3783, 3);
+  `;
+
+  test("run each enclosing test once per fresh seed, using the title rather than the registry ID", async () => {
+    const evidence = propertyEvidence({
+      "a law": [pin(), pin({ seed: 12 })],
+      "same test": [pin()],
+      "another law": [pin()],
+    });
+    const reads: string[] = [];
+    const targets = await closureTargets(evidence, (file) => {
+      reads.push(file);
+      return source;
+    });
+    expect(reads).toEqual(["packages/core/src/ai-edits/law.property.test.ts"]);
+    const commands = closureCommands(evidence, head, 3, targets);
+    const seeds = freshSeeds(head, 3783, 3);
     expect(new Set(seeds).size).toBe(3);
-    expect(commands[0]).toBe(
-      `cd packages/core && PROPERTY_TEST_SEED=${seeds[0]} bun test ./src/ai-edits/law.property.test.ts`,
+    expect(commands).toHaveLength(6);
+    expect(commands.map(parseReplayCommand)).toEqual(
+      [String.raw`author's result \[v2\]$`, "a different test$"].flatMap(
+        (pattern) =>
+          seeds.map((seed) => ({
+            dir: "packages/core",
+            file: "src/ai-edits/law.property.test.ts",
+            seed,
+            path: null,
+            factor: 1,
+            pattern,
+          })),
+      ),
     );
     expect(freshSeeds("e".repeat(40), 3783, 3)).not.toEqual(seeds);
+  });
+
+  test("a registered property without a provable test title keeps whole-file coverage", async () => {
+    const evidence = propertyEvidence({ "a law": [pin()], fallback: [pin()] });
+    const targets = await closureTargets(
+      evidence,
+      () =>
+        source +
+        `
+        function register(spec) {
+          spec("not a Bun binding", () => check(property, { id: "fallback" }));
+        }
+      `,
+    );
+    expect(targets.size).toBe(1);
+    const commands = closureCommands(evidence, head, 1, targets);
+    expect(commands).toEqual([
+      `cd packages/core && PROPERTY_TEST_SEED=${freshSeeds(head, 3783, 1).at(0)} bun test ./src/ai-edits/law.property.test.ts`,
+    ]);
+  });
+
+  test("a pin-only property keeps the file's generated fresh-seed runs", async () => {
+    const evidence = propertyEvidence({ "a law": [pin()] });
+    const targets = await closureTargets(evidence, () =>
+      source.replace(
+        "assertProperty as check",
+        "assertPinnedProperty as check",
+      ),
+    );
+    expect(targets.size).toBe(0);
+    expect(closureCommands(evidence, head, 1, targets)[0]).not.toContain("-t");
+  });
+
+  test("ambiguous driver bindings keep whole-file coverage", async () => {
+    const targets = await closureTargets(
+      propertyEvidence({ missing: [pin()], "a law": [pin()] }),
+      () => source.replace('id: "same test"', 'id: "a law"'),
+    );
+    expect(targets.size).toBe(0);
   });
 });

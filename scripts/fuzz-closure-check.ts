@@ -10,7 +10,7 @@
  *
  * - a pin it adds to test/property-seeds/ whose note names `#N` and that has a
  *   path, a `digest` and its `counterexample` by value (the digest must be the
- *   counterexample's), after which the pin's test file runs under `--fresh`
+ *   counterexample's), after which the pin's test runs under `--fresh`
  *   seeds derived from the head commit (each run replays the pin first); or
  * - a minimized consumer flow it adds under test/consumer-scenarios/flows/
  *   whose `title` names `#N`, which must replay; its digest is printed.
@@ -25,6 +25,7 @@ import path from "node:path";
 import { hash32 } from "../test/commit-seed";
 import { consumerScenarioReplay } from "../test/consumer-scenarios/support/replay-inputs";
 import type { PinnedSeed } from "../test/property-testing";
+import { formatReplayCommand } from "../test/replay-command";
 import { parseSeedTitles, testFileForSeedFile } from "../test/seed-registry";
 import { LABEL } from "./fuzz-failure-issues";
 
@@ -153,27 +154,95 @@ const packageOf = (testFile: string): { dir: string; file: string } => {
     : { dir: match[1] ?? "", file: match[2] ?? testFile };
 };
 
-/** The commands that prove a closure: fresh-seed runs of each pinned file, flow replays. */
+const propertyKey = ({ testFile, property }: PinEvidence): string =>
+  `${testFile}::${property}`;
+
+/** Read each pinned source once. An unrecognized test registration uses the whole file. */
+export const closureTargets = async (
+  evidence: readonly Evidence[],
+  readSource = (file: string) => readFileSync(path.join(ROOT, file), "utf8"),
+): Promise<ReadonlyMap<string, string>> => {
+  const pins = evidence.filter((item) => item.kind === "pin");
+  const targets = new Map<string, string>();
+  if (pins.length === 0) return targets;
+  const { closePropertyDriverAnalysis, propertyDriverAnalyses } =
+    await import("../test/property-driver-ids");
+  const { titlePattern } = await import("../test/property-testing");
+  const inputs = [...new Set(pins.map(({ testFile }) => testFile))].map(
+    (file) => ({
+      file,
+      text: readSource(file),
+    }),
+  );
+  try {
+    const analyses = await propertyDriverAnalyses(inputs);
+    const callsByFile = new Map(
+      inputs.map(({ file }, index) => [file, analyses.at(index)?.calls]),
+    );
+    for (const item of pins) {
+      const key = propertyKey(item);
+      const matches = callsByFile
+        .get(item.testFile)
+        ?.filter(
+          ({ id, argumentCount }) =>
+            id === item.property && argumentCount === 2,
+        );
+      const driver = matches?.length === 1 ? matches.at(0) : undefined;
+      // A fixed-seed companion relies on the file's generated properties to
+      // exercise the fresh seeds, as it does in an unfiltered file run.
+      if (driver?.driver !== "assertPinnedProperty" && driver?.testTitle)
+        targets.set(key, `${titlePattern(driver.testTitle)}$`);
+    }
+    return targets;
+  } finally {
+    await closePropertyDriverAnalysis();
+  }
+};
+
+const fileKey = ({ issue, testFile }: PinEvidence): string =>
+  `${issue}\0${testFile}`;
+
+/** The commands that prove a closure: fresh runs of pinned tests and flow replays. */
 export const closureCommands = (
   evidence: readonly Evidence[],
   head: string,
   fresh: number,
+  targets: ReadonlyMap<string, string>,
 ): string[] => {
   const commands: string[] = [];
-  const files = new Set<string>();
+  const planned = new Set<string>();
+  // One whole-file run already covers every property claimed in that file.
+  const wholeFiles = new Set(
+    evidence.flatMap((item) =>
+      item.kind === "pin" && !targets.has(propertyKey(item))
+        ? [fileKey(item)]
+        : [],
+    ),
+  );
   for (const item of evidence) {
     if (item.kind === "flow") {
       commands.push(consumerScenarioReplay({ inputs: { flow: item.file } }));
       continue;
     }
-    const key = `${item.issue}\0${item.testFile}`;
-    if (files.has(key)) continue;
-    files.add(key);
+    const key = fileKey(item);
+    const pattern = wholeFiles.has(key)
+      ? undefined
+      : targets.get(propertyKey(item));
+    const run = JSON.stringify([key, pattern]);
+    if (planned.has(run)) continue;
+    planned.add(run);
     const { dir, file } = packageOf(item.testFile);
-    for (const seed of freshSeeds(head, item.issue, fresh)) {
-      const cd = dir === "" ? "" : `cd ${dir} && `;
-      commands.push(`${cd}PROPERTY_TEST_SEED=${seed} bun test ./${file}`);
-    }
+    for (const seed of freshSeeds(head, item.issue, fresh))
+      commands.push(
+        formatReplayCommand({
+          dir,
+          file,
+          ...(pattern === undefined ? {} : { pattern }),
+          seed,
+          path: null,
+          factor: 1,
+        }),
+      );
   }
   return commands;
 };
@@ -281,7 +350,8 @@ const main = async (): Promise<void> => {
     process.exitCode = 1;
     return;
   }
-  const commands = closureCommands(evidence, pull.head, fresh);
+  const targets = await closureTargets(evidence);
+  const commands = closureCommands(evidence, pull.head, fresh, targets);
   if (args.includes("--plan-only")) {
     for (const command of commands) console.log(command);
     return;
