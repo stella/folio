@@ -11,6 +11,9 @@
  * conditional rows and columns) and nothing of its fonts or spacing, which
  * stay the template's. A source style that shows nothing gives no style.
  */
+import { borderStyleFrom, statesNoBorder } from "@stll/docx-core/model";
+
+import { parseShading } from "../../shadingParser";
 import type { XmlElement } from "../../xmlParser";
 import type { AnalyzedDocument } from "./blocks";
 import {
@@ -43,6 +46,8 @@ type Look = {
   cellShading: Attributes | null;
   emphasis: Map<string, Attributes>;
   color: Attributes | null;
+  /** A fill the look paints, read as the shading reader reads it. */
+  fills: boolean;
 };
 
 const emptyLook = (): Look => ({
@@ -53,7 +58,19 @@ const emptyLook = (): Look => ({
   cellShading: null,
   emphasis: new Map(),
   color: null,
+  fills: false,
 });
+
+/** Whether a shading element paints a fill of a stated colour. */
+const paintsFill = (shading: XmlElement | null): boolean => {
+  const fill = parseShading(shading)?.fill;
+  return (
+    fill !== undefined &&
+    fill.auto !== true &&
+    fill.rgb !== undefined &&
+    fill.rgb.toUpperCase() !== "FFFFFF"
+  );
+};
 
 const attributesOf = (
   element: XmlElement,
@@ -101,6 +118,8 @@ const readLook = (
   const cell = wChild(container, "tcPr");
   mergeSides(look.cellBorders, wChild(cell, "tcBorders"), BORDER_ATTRIBUTES);
   look.cellShading = shadingOf(cell) ?? look.cellShading;
+  look.fills ||=
+    paintsFill(wChild(table, "shd")) || paintsFill(wChild(cell, "shd"));
   // Fonts and sizes are the template's; a conditional row keeps what sets
   // it apart from the others.
   if (!conditional) {
@@ -122,26 +141,14 @@ const readLook = (
 
 const isVisibleBorder = (attributes: Attributes): boolean => {
   const value = attributes.find(([name]) => name === "val")?.[1];
-  return value !== undefined && value !== "nil" && value !== "none";
-};
-
-const isVisibleShading = (attributes: Attributes | null): boolean => {
-  const fill = attributes?.find(([name]) => name === "fill")?.[1];
-  const pattern = attributes?.find(([name]) => name === "val")?.[1];
-  return (
-    (fill !== undefined &&
-      fill !== "auto" &&
-      fill.toUpperCase() !== "FFFFFF") ||
-    (pattern !== undefined && pattern !== "clear" && pattern !== "nil")
-  );
+  return value !== undefined && !statesNoBorder(borderStyleFrom(value));
 };
 
 const showsSomething = (look: Look): boolean =>
   [...look.tableBorders.values(), ...look.cellBorders.values()].some(
     isVisibleBorder,
   ) ||
-  isVisibleShading(look.tableShading) ||
-  isVisibleShading(look.cellShading) ||
+  look.fills ||
   [...look.emphasis.values()].some(
     (attributes) =>
       !attributes.some(([, value]) => value === "0" || value === "false"),
