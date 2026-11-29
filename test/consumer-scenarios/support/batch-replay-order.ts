@@ -209,9 +209,10 @@ const placement = (
       return [index, 1, Math.max(0, text.indexOf(String(operation["find"])))];
     case "splitBlock":
       return [index, 1, Number(operation["offset"])];
+    case "insertTable":
+      return [insertsBefore(operation) ? index : index + 1, 0, 0];
     case "mergeBlockWithNext":
     case "insertAfterBlock":
-    case "insertTable":
       return [index + 1, 0, 0];
     case "setBlockParagraphProperties":
     case "insertBeforeBlock":
@@ -679,6 +680,63 @@ export const sequentialGroups = ({
           .map(blockIdOf)
       : [],
   );
+  // A paragraph left between two tables loses its words but keeps its mark.
+  // A bordering table placed by the batch has to land before that decision
+  // on replay, including one addressed from the neighboring paragraph.
+  const separators = new Map<string, string[]>();
+  if (mode !== "suggested" && deletionOf.size > 0) {
+    const byGap = new Map<number, AnyOperation[]>();
+    for (const operation of applied) {
+      if (!INSERTIONS.has(operation.type)) continue;
+      const [gap, inside] = place(operation);
+      if (inside !== 0) continue;
+      const at = byGap.get(gap) ?? [];
+      at.push(operation);
+      byGap.set(gap, at);
+    }
+    const editedTables = new Set(
+      applied.flatMap((operation) => {
+        if (
+          operation.type !== "deleteTable" &&
+          operation.type !== "deleteTableRow"
+        )
+          return [];
+        const table = preRows.find(
+          ({ id }) => id === blockIdOf(operation),
+        )?.table;
+        return table === undefined
+          ? []
+          : [table.outerTableIndex ?? table.tableIndex];
+      }),
+    );
+    const standingTable = (row: Row | undefined): boolean => {
+      const table = row?.table;
+      return (
+        table !== undefined &&
+        !editedTables.has(table.outerTableIndex ?? table.tableIndex)
+      );
+    };
+    for (const [at, row] of preRows.entries()) {
+      if (row.table !== undefined || !deletionOf.has(row.id)) continue;
+      const left = byGap.get(at)?.at(-1);
+      const right = byGap.get(at + 1)?.at(0);
+      if (
+        !(left === undefined
+          ? standingTable(preRows[at - 1])
+          : left.type === "insertTable") ||
+        !(right === undefined
+          ? standingTable(preRows[at + 1])
+          : right.type === "insertTable")
+      )
+        continue;
+      for (const insertion of [left, right]) {
+        if (insertion === undefined) continue;
+        const ids = separators.get(insertion.id) ?? [];
+        ids.push(row.id);
+        separators.set(insertion.id, ids);
+      }
+    }
+  }
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
     addresses: group.flatMap((operation) =>
       operation.type === "deleteBlock" ||
@@ -687,7 +745,7 @@ export const sequentialGroups = ({
       (operation.type === "insertBeforeBlock" &&
         directlyJoinedAway.has(blockIdOf(operation)))
         ? []
-        : [blockIdOf(operation)],
+        : [blockIdOf(operation), ...(separators.get(operation.id) ?? [])],
     ),
     removes: group.flatMap(removedBy),
   }));

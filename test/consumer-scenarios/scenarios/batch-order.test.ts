@@ -586,6 +586,60 @@ const compareWithReplay = async (
   assert.deepEqual(view(sequential), view(batched), mode);
 };
 
+for (const namedFrom of ["left", "right"] as const) {
+  test(`a table divider is deleted after both tables land from the ${namedFrom} anchors`, async () => {
+    const fixture = await packDocument(
+      fromMarkdown("Alpha.\n\nDivider.\n\nOmega."),
+    );
+    const reviewer = await openReviewer(fixture);
+    const rows = reviewer.getContent() as Row[];
+    const [left, divider, right] = rows;
+    assert.ok(left && divider && right);
+    const tables: FolioDocumentOperation[] = [
+      {
+        id: "left-table",
+        type: "insertTable",
+        blockId: namedFrom === "left" ? left.id : divider.id,
+        position: namedFrom === "left" ? "after" : "before",
+        rows: [["Left table."]],
+      },
+      {
+        id: "right-table",
+        type: "insertTable",
+        blockId: namedFrom === "left" ? divider.id : right.id,
+        position: namedFrom === "left" ? "after" : "before",
+        rows: [["Right table."]],
+      },
+    ];
+    const applied: FolioDocumentOperation[] = [
+      ...tables,
+      { id: "empty-divider", type: "deleteBlock", blockId: divider.id },
+    ];
+    const groups = sequentialGroups({
+      applied,
+      preRows: rows,
+      mode: "tracked-changes",
+    });
+    assert.equal(groups.flat().at(-1)?.id, "empty-divider");
+    for (const operations of groups) {
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "tracked-changes",
+          operations: operations as FolioDocumentOperation[],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      assert.deepEqual(result.skipped, []);
+    }
+    reviewer.acceptAll();
+    assert.deepEqual(
+      reviewer.getContent().map(({ text }) => text),
+      ["Alpha.", "Left table.", "", "Right table.", "Omega."],
+    );
+  });
+}
+
 test("a row deletion replays after an insertion anchored in that row", async () => {
   const fixture = await packDocument(
     fromMarkdown("Alpha.\n\n| Term | Value |\n| --- | --- |\n| A | B |"),
