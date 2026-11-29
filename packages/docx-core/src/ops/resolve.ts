@@ -7274,6 +7274,12 @@ const resolveList = ({
       if (first !== undefined) outerEdges.first = first;
       if (last !== undefined) outerEdges.last = last;
       resolution.cutEdges.set(merged, outerEdges);
+      // A neighbouring fold can still reach the rebuilt piece. Keep its
+      // outside boundaries closed even after joining its source fragments.
+      if (resolution.closedEmptied.before.has(left))
+        resolution.closedEmptied.before.add(merged);
+      if (resolution.closedEmptied.after.has(right))
+        resolution.closedEmptied.after.add(merged);
       const leftOwner = leftOccurrence?.owner;
       const rightOwner = rightOccurrence?.owner;
       if (leftOwner !== undefined && rightOwner !== undefined) {
