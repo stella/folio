@@ -342,8 +342,8 @@ describe("class issue filing", () => {
     ) as { causes: string[] };
     expect(state.causes.toSorted()).toEqual(
       [
-        first.record.marker.cause?.signature,
-        second.record.marker.cause?.signature,
+        first.record.marker.cause?.signature ?? "",
+        second.record.marker.cause?.signature ?? "",
       ].toSorted(),
     );
   });
