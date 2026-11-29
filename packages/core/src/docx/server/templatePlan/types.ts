@@ -783,6 +783,13 @@ export type TemplatePlanSourceItem = {
   endsSection?: TemplatePlanSection;
   /** Table only: the paragraph style of its cells. */
   cellStyleId?: string;
+  /**
+   * Table only: the width the table is laid out at, in twentieths of a
+   * point: the source's columns and the widths of its cells scaled to it,
+   * at a fixed layout, so a table set on a wider page fills it. Left out,
+   * the table keeps the source's widths.
+   */
+  width?: number;
   /** Table only: placement of single paragraphs inside it. */
   nested?: TemplatePlanNestedParagraph[];
 };

@@ -318,6 +318,16 @@ const sourceItemIssue = (item: Json, where: string): string | null => {
   if (item["indent"] !== undefined && !isIndent(item["indent"])) {
     return `${where} carries a malformed indent.`;
   }
+  if (
+    item["width"] !== undefined &&
+    !(
+      isCount(item["width"]) &&
+      item["width"] > 0 &&
+      item["width"] <= MAX_INDENT
+    )
+  ) {
+    return `${where} carries a malformed width.`;
+  }
   if (item["tabStops"] !== undefined && !isTabStops(item["tabStops"])) {
     return `${where} carries malformed tab stops.`;
   }

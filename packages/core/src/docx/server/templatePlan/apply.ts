@@ -1772,6 +1772,7 @@ const writeOutput = async ({
           {
             table: item.block.element,
             styleId: item.styleId,
+            width: item.width,
             paragraphOf: (element) => {
               const paragraph = item.cells.get(element);
               return paragraph === undefined
