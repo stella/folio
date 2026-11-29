@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.10
+
+### Patch Changes
+
+- [#3888](https://github.com/stella/folio/pull/3888) [`941c6e7`](https://github.com/stella/folio/commit/941c6e7fadd2b11ef0d9b3e45067a1570c70585d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarks at their source position when rejecting adjacent tracked insertions together.
+
 ## 0.51.9
 
 ### Patch Changes

@@ -1,5 +1,17 @@
 # @stll/folio-cli
 
+## 0.7.0
+
+### Minor Changes
+
+- [#3889](https://github.com/stella/folio/pull/3889) [`b1974bd`](https://github.com/stella/folio/commit/b1974bd1a6b13f3f9ff12c2f63e454ed87b4963b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `folio fill` tables span the text width of their section, with column widths sized to their content (each column fits its longest word; the rest follows the cell text) or to Markdown delimiter dashes that differ, or to a block's `widths`, and every cell states its width. Cell text takes the new `tableText` style mapping, or else the table style's own alignment, indents and spacing instead of the body text's.
+
+### Patch Changes
+
+- Updated dependencies [[`941c6e7`](https://github.com/stella/folio/commit/941c6e7fadd2b11ef0d9b3e45067a1570c70585d), [`56202ad`](https://github.com/stella/folio/commit/56202adbc3c4b99ccaacef465b101ca0bbb30e9a), [`068461f`](https://github.com/stella/folio/commit/068461fa9c3f1b4fa94ad4907502151dce2c0c54)]:
+  - @stll/docx-core@0.51.10
+  - @stll/folio-core@0.88.2
+
 ## 0.6.19
 
 ### Patch Changes
