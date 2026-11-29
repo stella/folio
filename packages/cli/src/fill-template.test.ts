@@ -23,7 +23,7 @@ import {
   packageTexts,
 } from "./__tests__/package-fixtures";
 import { runFolioCli } from "./cli";
-import { tableColumnWidths } from "./fill-template";
+import { type MeasuredFont, measureText } from "./cli-fonts";
 import { runPackageRewrite } from "./package-rewrite";
 
 setDefaultTimeout(DISK_SYNC_TEST_TIMEOUT_MS);
@@ -271,6 +271,14 @@ const WIDE_TABLE = [
   "| 2 | 2025 | B-2 | Buyer | The buyer inspects the goods on arrival and reports any defect in writing without undue delay | Closed | 250 | Defects found later are reported within the warranty period stated in the annex | Y2 | 7 | Lease | No further claims arise once the final instalment has been paid in full |",
 ].join("\n");
 
+/** The face cell text sets in when no style names one. */
+const TIMES: MeasuredFont = {
+  family: "Times New Roman",
+  halfPoints: 22,
+  bold: false,
+  italic: false,
+};
+
 const tableXml = (document: string): string =>
   /<w:tbl>.*<\/w:tbl>/su.exec(document)?.[0] ?? "";
 
@@ -333,8 +341,10 @@ describe("fill_template tables", () => {
         widths;
       if (wordsFit) {
         // Each label column fits its longest word; prose columns take the rest.
-        expect(no).toBeGreaterThanOrEqual(2 * 110 + 216);
-        expect(status).toBeGreaterThanOrEqual(6 * 110 + 216);
+        expect(no).toBeGreaterThanOrEqual(measureText("No", TIMES) + 216);
+        expect(status).toBeGreaterThanOrEqual(
+          measureText("Closed", TIMES) + 216,
+        );
         for (const prose of [description, notes, comment])
           expect(prose).toBeGreaterThan(2 * (date ?? 0));
       } else {
@@ -434,7 +444,7 @@ describe("fill_template tables", () => {
       }),
     );
     expect(headed).toMatch(
-      /<w:tblPr><w:tblStyle w:val="TableGrid"\/><w:tblW w:w="5000" w:type="pct"\/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"\/><\/w:tblPr>/u,
+      /<w:tblPr><w:tblStyle w:val="TableGrid"\/><w:tblW w:w="5000" w:type="pct"\/><w:tblLayout w:type="fixed"\/><w:tblLook w:val="0420" w:firstRow="1" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"\/><\/w:tblPr>/u,
     );
     const plain = tableXml(
       await fillLayout(template, {
@@ -447,7 +457,7 @@ describe("fill_template tables", () => {
     );
     // Unstyled tables keep their borders ahead of the look.
     expect(plain).toMatch(
-      /<\/w:tblBorders><w:tblLook w:val="0400" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"\/><\/w:tblPr>/u,
+      /<\/w:tblBorders><w:tblLayout w:type="fixed"\/><w:tblLook w:val="0400" w:firstRow="0" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="0" w:noVBand="1"\/><\/w:tblPr>/u,
     );
   });
 
@@ -505,18 +515,228 @@ describe("fill_template tables", () => {
   });
 });
 
-describe("tableColumnWidths", () => {
-  test("columns too many for their words still sum to the width", () => {
-    const words = Array.from({ length: 20 }, () => "Unbreakable");
-    const widths = tableColumnWidths([words], 20, 9026, 110);
-    expect(widths.reduce((sum, width) => sum + width, 0)).toBe(9026);
-    expect(new Set(widths).size).toBeLessThanOrEqual(2);
+/** A landscape template whose table style sets 8 pt Arial with a bold header row. */
+const REGISTER_TEMPLATE = (
+  pageSize: string,
+  tableStyleExtra = "",
+): PackageFixture => {
+  const base = LAYOUT_TEMPLATE(pageSize);
+  return {
+    ...base,
+    styles:
+      (base.styles ?? "") +
+      '<w:style w:type="table" w:styleId="Register"><w:name w:val="Register"/>' +
+      '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="16"/></w:rPr>' +
+      tableStyleExtra +
+      '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/><w:caps/></w:rPr></w:tblStylePr></w:style>',
+  };
+};
+
+const LANDSCAPE = '<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>';
+const PORTRAIT = '<w:pgSz w:w="11906" w:h="16838"/>';
+
+const ARIAL_8: MeasuredFont = {
+  family: "Arial",
+  halfPoints: 16,
+  bold: false,
+  italic: false,
+};
+
+type CellCheck = { word: string; width: number; room: number };
+
+/**
+ * Every word of a written table against its column: the column's grid width
+ * less the left and right cell margins the table states (the default 108 when it
+ * states none), with each word measured in `font`, bold where its run or the
+ * header row is bold, capitalised in the header row.
+ */
+const wordsAgainstColumns = (
+  table: string,
+  font: MeasuredFont,
+): CellCheck[] => {
+  const widths = gridWidths(table);
+  const margins = /<w:tblCellMar>(.*?)<\/w:tblCellMar>/su.exec(table)?.[1];
+  const side = (name: string) =>
+    Number(
+      new RegExp(`<w:${name} w:w="(\\d+)" w:type="dxa"/>`, "u").exec(
+        margins ?? "",
+      )?.[1] ?? 108,
+    );
+  const padding = side("left") + side("right");
+  const checks: CellCheck[] = [];
+  for (const [row, rowXml] of [
+    ...table.matchAll(/<w:tr>(.*?)<\/w:tr>/gsu),
+  ].entries()) {
+    const header = row === 0 && rowXml[1]?.includes("<w:tblHeader/>") === true;
+    for (const [column, cellXml] of [
+      ...(rowXml[1] ?? "").matchAll(/<w:tc>(.*?)<\/w:tc>/gsu),
+    ].entries()) {
+      for (const run of (cellXml[1] ?? "").matchAll(
+        /<w:r>(<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve">([^<]*)<\/w:t><\/w:r>/gsu,
+      )) {
+        const bold = header || (run[1]?.includes("<w:b/>") ?? false);
+        for (const word of (run[2] ?? "").split(/\s+/u)) {
+          if (word === "") continue;
+          const text = header ? word.toUpperCase() : word;
+          checks.push({
+            word,
+            width: measureText(text, { ...font, bold }),
+            room: (widths[column] ?? 0) - padding,
+          });
+        }
+      }
+    }
+  }
+  return checks;
+};
+
+const fillReport = async (
+  template: PackageFixture,
+  args: Record<string, unknown>,
+) => {
+  const outcome = (
+    await runPackageRewrite("fillTemplate", await buildPackage(template), args)
+  ).unwrap();
+  const bytes = await outcome.bytes();
+  if (bytes === null) throw new Error("expected a document");
+  return {
+    table: tableXml((await packageTexts(bytes)).get("word/document.xml") ?? ""),
+    // The template's old body takes a section break with it; only table warnings count here.
+    warnings: (outcome.report as { warnings: string[] }).warnings.filter(
+      (warning) => warning.startsWith("Table"),
+    ),
+  };
+};
+
+/** A twelve-column register: short label columns holding long words, bold capitals and Czech text. */
+const REGISTER = [
+  "## Register",
+  "",
+  "| Č. | Typ | Stav | Strana | Popis | Částka | Lhůta | Kód | Pozn. | Příloha | Druh | Komentář |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+  "| 1 | **AMENDMENT** | Vyjednatelná | Prodávající | Prodávající dodá zboží do skladu kupujícího do třiceti dnů | 1 250 000 | 14 | **NEPŘEVODITELNÝ** | Ano | Příloha č. 3 | Smlouva | Strany mohou lhůtu prodloužit písemnou dohodou |",
+  "| 2 | **ZMĚNA** | Nevyjednatelná | Kupující | Kupující zboží prohlédne a vady oznámí bez zbytečného odkladu | 980 000 | 30 | **SUPPLEMENTARY** | Ne | Příloha č. 12 | Dodatek | Po zaplacení poslední splátky nevznikají další nároky |",
+].join("\n");
+
+describe("fill_template table fit", () => {
+  test("every word fits its column, measured in the table style's font", async () => {
+    const { table, warnings } = await fillReport(REGISTER_TEMPLATE(LANDSCAPE), {
+      markdown: REGISTER,
+      styles: { ...STYLES, table: "Register" },
+      keepFrom: "Signed:",
+    });
+    const checks = wordsAgainstColumns(table, ARIAL_8);
+    expect(checks.length).toBeGreaterThan(60);
+    expect(checks.filter(({ width, room }) => width > room)).toEqual([]);
+    expect(warnings).toEqual([]);
+    // Fixed layout keeps the widths; the properties stay in schema order.
+    expect(table).toMatch(
+      /<w:tblPr><w:tblStyle w:val="Register"\/><w:tblW w:w="5000" w:type="pct"\/><w:tblLayout w:type="fixed"\/>(<w:tblCellMar>.*?<\/w:tblCellMar>)?<w:tblLook [^>]*\/><\/w:tblPr>/u,
+    );
+    // Short rows stay on one page; the header row keeps repeating.
+    expect(
+      table.match(/<w:trPr><w:cantSplit\/><w:tblHeader\/><\/w:trPr>/gu),
+    ).toHaveLength(1);
+    expect(table.match(/<w:trPr><w:cantSplit\/><\/w:trPr>/gu)).toHaveLength(2);
   });
 
-  test("a narrow table grows its columns in proportion", () => {
-    expect(tableColumnWidths([["ab", "abcd"]], 2, 1000, 10)).toEqual([
-      479, 521,
+  test("cell margins narrow before a word has to break", async () => {
+    // Eight such words need more than the portrait width with the default 108 twip
+    // margins, and less with 57 twip ones.
+    const word = measureText("Vyjednatelná", ARIAL_8);
+    expect(8 * (word + 216)).toBeGreaterThan(9026);
+    expect(8 * (word + 114)).toBeLessThan(9026);
+    const row = Array.from({ length: 8 }, () => "Vyjednatelná");
+    const { table, warnings } = await fillReport(REGISTER_TEMPLATE(PORTRAIT), {
+      blocks: [
+        { type: "heading", level: 2, text: "Register" },
+        { type: "table", rows: [row, row] },
+      ],
+      styles: { ...STYLES, table: "Register" },
+      keepFrom: "Signed:",
+    });
+    const margin = Number(
+      /<w:tblCellMar><w:left w:w="(\d+)" w:type="dxa"\/><w:right w:w="\1" w:type="dxa"\/><\/w:tblCellMar>/u.exec(
+        table,
+      )?.[1],
+    );
+    expect(margin).toBeGreaterThanOrEqual(57);
+    expect(margin).toBeLessThan(108);
+    expect(table).toMatch(
+      /<w:tblLayout w:type="fixed"\/><w:tblCellMar>.*?<\/w:tblCellMar><w:tblLook /u,
+    );
+    const checks = wordsAgainstColumns(table, ARIAL_8);
+    expect(checks.filter(({ width, room }) => width > room)).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  test("a table whose words cannot fit says so", async () => {
+    const words = Array.from({ length: 16 }, () => "Nepřevoditelnost");
+    const { table, warnings } = await fillReport(REGISTER_TEMPLATE(PORTRAIT), {
+      blocks: [
+        { type: "heading", level: 2, text: "Register" },
+        { type: "table", rows: [words, words] },
+      ],
+      styles: { ...STYLES, table: "Register" },
+      keepFrom: "Signed:",
+    });
+    expect(gridWidths(table).reduce((sum, width) => sum + width, 0)).toBe(9026);
+    expect(table).toContain('<w:left w:w="57" w:type="dxa"/>');
+    expect(warnings).toEqual([
+      expect.stringContaining(
+        "Table 1 has 16 columns whose longest words need more than the text width",
+      ),
     ]);
+  });
+
+  test("a table style's own cell margins are the ones measured against", async () => {
+    const { table } = await fillReport(
+      REGISTER_TEMPLATE(
+        LANDSCAPE,
+        '<w:tblPr><w:tblCellMar><w:left w:w="200" w:type="dxa"/><w:right w:w="200" w:type="dxa"/></w:tblCellMar></w:tblPr>',
+      ),
+      {
+        blocks: [
+          { type: "heading", level: 2, text: "Register" },
+          { type: "table", rows: [["Vyjednatelná", "a"]], widths: [1, 50] },
+        ],
+        styles: { ...STYLES, table: "Register" },
+        keepFrom: "Signed:",
+      },
+    );
+    const [label] = gridWidths(table);
+    expect(label).toBeGreaterThanOrEqual(
+      measureText("Vyjednatelná", ARIAL_8) + 400,
+    );
+    expect(table).not.toContain("<w:tblCellMar>");
+  });
+
+  test("a row taller than a third of the page may still break across pages", async () => {
+    const long = Array.from(
+      { length: 900 },
+      (_, i) => `slovo${String(i)}`,
+    ).join(" ");
+    const { table } = await fillReport(REGISTER_TEMPLATE(PORTRAIT), {
+      blocks: [
+        { type: "heading", level: 2, text: "Register" },
+        {
+          type: "table",
+          rows: [
+            ["Krátký", "řádek"],
+            ["Dlouhý", long],
+          ],
+          header: true,
+        },
+      ],
+      styles: { ...STYLES, table: "Register" },
+      keepFrom: "Signed:",
+    });
+    const rows = [...table.matchAll(/<w:tr>(.*?)<\/w:tr>/gsu)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain("<w:cantSplit/>");
+    expect(rows[1]).not.toContain("<w:cantSplit/>");
   });
 });
 

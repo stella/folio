@@ -53,6 +53,7 @@ type RelationshipName =
   | "endnotes"
   | "styles"
   | "numbering"
+  | "theme"
   | "settings"
   | "comments"
   | "extendedProperties"
@@ -71,6 +72,7 @@ export const RELATIONSHIP_TYPES: Readonly<Record<RelationshipName, string>> = {
   endnotes: `${TRANSITIONAL_RELATIONSHIP_PREFIX}endnotes`,
   styles: `${TRANSITIONAL_RELATIONSHIP_PREFIX}styles`,
   numbering: `${TRANSITIONAL_RELATIONSHIP_PREFIX}numbering`,
+  theme: `${TRANSITIONAL_RELATIONSHIP_PREFIX}theme`,
   settings: `${TRANSITIONAL_RELATIONSHIP_PREFIX}settings`,
   comments: `${TRANSITIONAL_RELATIONSHIP_PREFIX}comments`,
   extendedProperties: `${TRANSITIONAL_RELATIONSHIP_PREFIX}extended-properties`,
