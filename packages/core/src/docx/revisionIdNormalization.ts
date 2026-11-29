@@ -1,7 +1,7 @@
 // PARSE-WARNING-EXEMPT: renumbers revision save ids, which carry no authored
 // meaning and are regenerated on every save.
 
-import { TaggedError, type TaggedErrorClass } from "better-result";
+import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 
 import {
   rewriteStreamingXmlDecimalAttributes,
@@ -12,7 +12,13 @@ import {
   XmlResourceLimitError,
 } from "@stll/docx-core/xml/limits";
 
-import { parseParagraphMarkResolutionJoin } from "./reviewResolutionProvenance";
+import {
+  parseParagraphMarkResolutionJoin,
+  remintedDeferredCutEdits,
+  revisionCutAttributes,
+  type RevisionCutRecord,
+} from "./reviewResolutionProvenance";
+import { spliceXml, type XmlSplice } from "./selectiveXmlPatch";
 import {
   findAttributeByNamespaceUri,
   getLocalName,
@@ -324,29 +330,40 @@ export const normalizeRevisionIdsInXmlParts = (
       continue;
     }
     let ordinal = 0;
-    const rewritten = rewriteStreamingXmlDecimalAttributes(xml, (element) => {
-      const attribute = revisionAttribute(element);
-      if (!attribute) {
-        return null;
-      }
-      const preferred = takenOverMarks.has(attribute.id)
-        ? paragraphMarks.get(attribute.id)
-        : undefined;
-      const at = ordinal;
-      ordinal += 1;
-      if (
-        !seen.has(attribute.id) &&
-        (preferred === undefined ||
-          (preferred.path === path && preferred.ordinal === at))
-      ) {
-        claim(attribute.id);
-        return null;
-      }
-      const replacement = allocate();
-      claim(replacement);
-      return new Map([[attribute.name, String(replacement)]]);
-    });
-    if (rewritten.status === "unsupported") {
+    const edits: XmlSplice[] = [];
+    const revisions: RevisionCutRecord[] = [];
+    const scanned = scanStreamingXmlElements(
+      xml,
+      ({ element, attributeValueSpans }) => {
+        const attribute = revisionAttribute(element);
+        if (attribute === null) return;
+        const preferred = takenOverMarks.has(attribute.id)
+          ? paragraphMarks.get(attribute.id)
+          : undefined;
+        const at = ordinal;
+        ordinal += 1;
+        const keepsId =
+          !seen.has(attribute.id) &&
+          (preferred === undefined ||
+            (preferred.path === path && preferred.ordinal === at));
+        const revisionId = keepsId ? attribute.id : allocate();
+        claim(revisionId);
+        if (!keepsId) {
+          const span =
+            attributeValueSpans.get(attribute.name) ??
+            panic("A scanned revision id has its source attribute span.");
+          edits.push({ ...span, newXml: String(revisionId) });
+        }
+        const cuts = revisionCutAttributes(element, attributeValueSpans);
+        if (cuts.length > 0)
+          revisions.push({ cuts, previousId: attribute.id, revisionId });
+      },
+    );
+    const rewritten =
+      scanned.status === "scanned"
+        ? spliceXml(xml, [...edits, ...remintedDeferredCutEdits(revisions)])
+        : null;
+    if (rewritten === null) {
       throw new XmlResourceLimitError({
         message: `Revision-id normalization could not safely rewrite ${path}`,
         limit: "syntax",
@@ -354,7 +371,7 @@ export const normalizeRevisionIdsInXmlParts = (
         allowed: 0,
       });
     }
-    normalized.set(path, rewritten.value);
+    normalized.set(path, rewritten);
   }
   return normalized;
 };

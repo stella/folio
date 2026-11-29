@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
-import { serializeParagraphMarkResolutionJoin } from "./reviewResolutionProvenance";
+import {
+  serializeParagraphMarkResolutionJoin,
+  serializeResolutionJoins,
+} from "./reviewResolutionProvenance";
 import {
   normalizeRevisionIdsInXmlParts,
   REVISION_ELEMENT_NAMES,
@@ -54,6 +57,25 @@ test("normalizes every tracked revision element kind", () => {
   expect(ids).toHaveLength(REVISION_ELEMENT_NAMES.size);
   expect(new Set(ids).size).toBe(ids.length);
   expect(ids.at(0)).toBe("5");
+});
+
+test("reminted blockers keep pointing to each other across a deferred cut", () => {
+  const joins = (firstId: number) =>
+    serializeResolutionJoins({
+      before: 0,
+      after: 0,
+      remove: 0,
+      deferredRemove: [{ depth: 2, blockers: [firstId, 17] }],
+    });
+  const xml = `<w:document xmlns:w="${W}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"><w:del w:id="13"/><w:ins w:id="13"${joins(13)}/><w:ins w:id="17"${joins(13)}/></w:document>`;
+  const path = "word/document.xml";
+  const once = normalizeRevisionIdsInXmlParts(new Map([[path, xml]]));
+  expect(once.get(path)).toBe(
+    xml
+      .replace('<w:ins w:id="13"', '<w:ins w:id="0"')
+      .replaceAll(joins(13), joins(0)),
+  );
+  expect(normalizeRevisionIdsInXmlParts(once)).toEqual(once);
 });
 
 test("respects Strict namespaces and nested prefix rebinding", () => {

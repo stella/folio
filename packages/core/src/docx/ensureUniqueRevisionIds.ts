@@ -19,6 +19,11 @@
 import { scanStreamingXmlElements } from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  remintedDeferredCutEdits,
+  revisionCutAttributes,
+  type RevisionCutRecord,
+} from "./reviewResolutionProvenance";
 import { spliceXml } from "./selectiveXmlPatch";
 import {
   getLocalName,
@@ -64,6 +69,7 @@ type RevisionId = {
   end: number;
   value: number;
   inFallback: boolean;
+  cuts: RevisionCutRecord["cuts"];
 };
 
 /** Every revision record id a part carries, in document order. */
@@ -93,8 +99,15 @@ const revisionIdsIn = (xml: string): RevisionId[] | undefined => {
         )
           continue;
         const value = Number(element.attributes?.[name]);
-        if (Number.isInteger(value))
-          out.push({ start: span.start, end: span.end, value, inFallback });
+        if (!Number.isInteger(value)) continue;
+        out.push({
+          start: span.start,
+          end: span.end,
+          value,
+          inFallback,
+          cuts: revisionCutAttributes(element, attributeValueSpans),
+        });
+        break;
       }
     },
   );
@@ -159,20 +172,24 @@ export const uniqueRevisionIdUpdates = (
   let reminted = 0;
   for (const [path, found] of ids) {
     const edits: { start: number; end: number; newXml: string }[] = [];
-    for (const { start, end, value, inFallback } of found) {
+    const revisions: RevisionCutRecord[] = [];
+    for (const { start, end, value, inFallback, cuts } of found) {
       if (inFallback) continue;
-      if (!seen.has(value)) {
-        seen.add(value);
-        continue;
-      }
-      edits.push({ start, end, newXml: String(fresh()) });
+      const revisionId = seen.has(value) ? fresh() : value;
+      seen.add(value);
+      if (revisionId !== value)
+        edits.push({ start, end, newXml: String(revisionId) });
+      if (cuts.length > 0)
+        revisions.push({ cuts, previousId: value, revisionId });
     }
-    if (edits.length === 0) continue;
+    const remintedInPart = edits.length;
+    if (remintedInPart === 0) continue;
+    for (const edit of remintedDeferredCutEdits(revisions)) edits.push(edit);
     // SAFETY: every path in `ids` is a key of `partTexts`
     const patched = spliceXml(partTexts.get(path)!, edits);
     if (patched === null) continue;
     updates.set(path, patched);
-    reminted += edits.length;
+    reminted += remintedInPart;
   }
   return { updates, reminted };
 };
