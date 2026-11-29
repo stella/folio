@@ -48,6 +48,7 @@ import {
   LINE_BREAK_FIXTURE,
   lineBreakDocument,
   openReviewer,
+  pinFixtureParaIds,
   pinnedParaIdsOf,
   scenarioEngine,
   STORY_FIXTURES,
@@ -60,15 +61,21 @@ import {
   generatedSelection,
   parseFeatureCoverage,
 } from "./feature-coverage.ts";
+import { renderFixtureSpec } from "./fixture-render.ts";
+import {
+  drawFixtureSpec,
+  type FixtureSpec,
+  fixtureSpecDigest,
+  GRAMMAR_FIXTURE,
+} from "./fixture-spec.ts";
 import {
   type Action,
+  actionsOf,
   type ExpectedRefusal,
   type FlowFile,
   type FlowKind,
   type FlowStep,
   type Generation,
-  LEGACY_ACTIONS,
-  TARGETED_ACTIONS,
 } from "./flow-file.ts";
 import {
   assertReadersAgree,
@@ -86,6 +93,7 @@ import {
   COLLISIONS,
   coreBatch,
   GENERATORS,
+  GRAMMAR_GENERATORS,
   identifyOperation,
   MISTAKES,
   type Mode,
@@ -151,6 +159,10 @@ export type Flow = {
 };
 
 const MAIN: FolioDocumentStoryHandle = { type: "main" };
+
+/** The operation generators a flow of `generation` draws from. */
+const generatorsOf = (generation: Generation) =>
+  generation === "grammar" ? GRAMMAR_GENERATORS : GENERATORS;
 
 /** Read weights only for fresh seeded flows, never while replaying a recorded flow. */
 const processFeatureWeights = (): FeatureCoverage | undefined => {
@@ -296,6 +308,7 @@ const drawOperations = (
       flow.mode,
       flow.random,
       {
+        generators: generatorsOf(flow.generation),
         pick,
         operationHits: flow.operationHits,
         ...(flow.swarm === undefined ? {} : { types: flow.swarm }),
@@ -597,9 +610,7 @@ const step = async (flow: Flow, planned?: FlowStep): Promise<StepEffect> => {
   for (const block of blocksOf(flow)) flow.seenIds.add(block.id);
   let action: Action;
   if (planned === undefined) {
-    action = flow.random.pick(
-      flow.generation === "legacy" ? LEGACY_ACTIONS : TARGETED_ACTIONS,
-    );
+    action = flow.random.pick(actionsOf(flow.generation));
   } else {
     action = planned.action;
     flow.random = createRandom(planned.seed);
@@ -711,6 +722,45 @@ const step = async (flow: Flow, planned?: FlowStep): Promise<StepEffect> => {
       done(String(resolved));
       return RAN;
     }
+    case "accept by author":
+    case "reject by author": {
+      // One author's changes, the rest left pending.
+      const authors = [
+        ...new Set(flow.reviewer.getChanges().map((change) => change.author)),
+      ].sort();
+      if (authors.length === 0) {
+        record(flow, `${action} skipped`);
+        return SKIPPED;
+      }
+      const author = random.pick(authors);
+      const done = record(flow, `${action} ${JSON.stringify(author)}`);
+      done(
+        resolveEach(flow, action.startsWith("accept"), () =>
+          flow.reviewer.getChanges({ author }),
+        ),
+      );
+      return RAN;
+    }
+    case "accept range":
+    case "reject range": {
+      // A run of neighbouring changes, as a selection over several resolves them.
+      const changes = flow.reviewer.getChanges();
+      if (changes.length === 0) {
+        record(flow, `${action} skipped`);
+        return SKIPPED;
+      }
+      const start = random.int(changes.length);
+      const ids = new Set(
+        changes.slice(start, start + 2 + random.int(3)).map(({ id }) => id),
+      );
+      const done = record(flow, `${action} ${[...ids].join(",")}`);
+      done(
+        resolveEach(flow, action.startsWith("accept"), () =>
+          flow.reviewer.getChanges().filter(({ id }) => ids.has(id)),
+        ),
+      );
+      return RAN;
+    }
     case "accept all":
     case "reject all": {
       const done = record(flow, action);
@@ -779,6 +829,32 @@ const step = async (flow: Flow, planned?: FlowStep): Promise<StepEffect> => {
 };
 
 export const SECOND_REVIEWER = "Second Reviewer";
+
+/**
+ * Resolve, one at a time, the changes `pending` lists, reading it again after
+ * each (resolving one can fold or retire another); a change that stays
+ * pending is tried once. Says how many resolved and how many were held.
+ */
+const resolveEach = (
+  flow: Flow,
+  accept: boolean,
+  pending: () => ReturnType<Reviewer["getChanges"]>,
+): string => {
+  const tried = new Set<number>();
+  let resolved = 0;
+  for (;;) {
+    const change = pending().find(({ id }) => !tried.has(id));
+    if (change === undefined) break;
+    tried.add(change.id);
+    if (
+      accept
+        ? flow.reviewer.acceptChange(change)
+        : flow.reviewer.rejectChange(change)
+    )
+      resolved += 1;
+  }
+  return `resolved ${resolved} of ${tried.size}`;
+};
 
 /**
  * `"suggested"` edits stay out of the package until accepted, so while any
@@ -866,6 +942,13 @@ const flowFixtures = (
   kind: FlowKind,
   generation: Generation,
 ): Record<string, () => Promise<Uint8Array>> => {
+  if (generation === "grammar") {
+    // The document is drawn from the seed (support/fixture-spec.ts), not picked.
+    return {
+      [GRAMMAR_FIXTURE]: () =>
+        Promise.reject(new TypeError("a grammar fixture renders its spec")),
+    };
+  }
   if (generation === "legacy") {
     // Readers write a merged-cell table as HTML, which the reader comparison
     // does not parse; the collision scenarios cover that fixture.
@@ -996,15 +1079,27 @@ type Plan = {
   weights?: FeatureCoverage;
   /** Where the flow came from, for its flow file. */
   origin?: string;
+  /** A grammar flow's document. */
+  fixtureSpec?: FixtureSpec;
 };
 
-type LoadFixtureOptions = Pick<FlowFile, "fixture" | "kind" | "generation">;
+type LoadFixtureOptions = Pick<
+  FlowFile,
+  "fixture" | "kind" | "generation" | "fixtureSpec"
+>;
 
-const loadFixture = ({
+const loadFixture = async ({
   fixture,
   kind,
   generation,
+  fixtureSpec,
 }: LoadFixtureOptions): Promise<Uint8Array> => {
+  if (fixture === GRAMMAR_FIXTURE) {
+    if (fixtureSpec === undefined)
+      throw new TypeError("a grammar flow needs its fixtureSpec");
+    const { bytes, paraIds } = await renderFixtureSpec(fixtureSpec);
+    return pinFixtureParaIds(bytes, paraIds);
+  }
   if (fixture === LARGE_DOCUMENT_FIXTURE) return largeDocument();
   if (fixture === IMPORTED_MOVE_FIXTURE) return importedMoveDocument();
   if (fixture === LINE_BREAK_FIXTURE) return lineBreakDocument();
@@ -1013,7 +1108,7 @@ const loadFixture = ({
   if (load === undefined) {
     throw new TypeError(`${kind} flow (${generation}): no fixture ${fixture}`);
   }
-  return load();
+  return await load();
 };
 
 /**
@@ -1052,21 +1147,22 @@ export const unstableFixtureRefs = async (
 };
 
 const execute = async (plan: Plan, options: RunOptions): Promise<FlowRun> => {
-  registerFeatureOperations(Object.keys(GENERATORS));
-  const { seed, kind, generation, fixture, mode } = plan;
+  const { seed, kind, generation, fixture, mode, fixtureSpec } = plan;
+  const generators = generatorsOf(generation);
+  registerFeatureOperations(Object.keys(generators));
   if (
     plan.swarm !== undefined &&
     (plan.swarm.length === 0 ||
       new Set(plan.swarm).size !== plan.swarm.length ||
       plan.swarm.some(
-        (type) => !Object.hasOwn(GENERATORS, type) || !supports(type, mode),
+        (type) => !Object.hasOwn(generators, type) || !supports(type, mode),
       ))
   ) {
     throw new TypeError(
       "flow file: swarm contains an unknown or unsupported operation kind",
     );
   }
-  const bytes = await loadFixture({ fixture, kind, generation });
+  const bytes = await loadFixture({ fixture, kind, generation, fixtureSpec });
   // Saves are held to the validity of the package the flow opened.
   await setSourcePackage(bytes);
   const weights =
@@ -1103,6 +1199,9 @@ const execute = async (plan: Plan, options: RunOptions): Promise<FlowRun> => {
     ...(plan.swarm === undefined ? {} : { swarm: plan.swarm }),
     ...(weights === undefined ? {} : { weights }),
     ...(plan.origin === undefined ? {} : { origin: plan.origin }),
+    ...(fixtureSpec === undefined
+      ? {}
+      : { fixtureSpec, fixtureDigest: fixtureSpecDigest(fixtureSpec) }),
   });
   const signature = new Set<string>();
   let captured: Uint8Array | undefined;
@@ -1190,13 +1289,17 @@ export const runFlow = (
 ): Promise<FlowRun> => {
   const random = createRandom(seed);
   const drawnFixture = random.pick(Object.keys(flowFixtures(kind, generation)));
+  if (generation === "grammar" && explicitFixture !== undefined)
+    throw new TypeError("a grammar flow draws its own fixture");
   const fixture = explicitFixture ?? drawnFixture;
   const mode = random.pick(MODES);
   const enabled =
     swarm === "enabled"
       ? drawSwarm(
           seed,
-          Object.keys(GENERATORS).filter((type) => supports(type, mode)),
+          Object.keys(generatorsOf(generation)).filter((type) =>
+            supports(type, mode),
+          ),
         )
       : undefined;
   const weights = processFeatureWeights();
@@ -1211,6 +1314,9 @@ export const runFlow = (
       steps,
       ...(enabled === undefined ? {} : { swarm: enabled }),
       ...(weights === undefined ? {} : { weights }),
+      ...(generation === "grammar"
+        ? { fixtureSpec: drawFixtureSpec(seed) }
+        : {}),
       origin: `${kind} flow seed ${seed}`,
     },
     options,
@@ -1241,6 +1347,9 @@ export const runFlowFile = (
       ...(file.swarm === undefined ? {} : { swarm: file.swarm }),
       ...(file.weights === undefined ? {} : { weights: file.weights }),
       ...(file.origin === undefined ? {} : { origin: file.origin }),
+      ...(file.fixtureSpec === undefined
+        ? {}
+        : { fixtureSpec: file.fixtureSpec }),
     },
     options,
   );

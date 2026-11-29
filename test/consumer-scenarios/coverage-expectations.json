@@ -630,10 +630,6 @@
         "mode": "suggested"
       },
       "reason": "getChanges() lists body changes only and toDocument() carries no pending suggestion, so no public reader shows a header, footer or note block with a suggestion pending"
-    },
-    {
-      "cell": { "op": "deleteTableColumn" },
-      "reason": "no generator yet (support/operations.ts GENERATORS); the oracle and the operation contract know the type"
     }
   ],
   "notes": [

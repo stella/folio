@@ -73,6 +73,18 @@ export const pinnedParaIdsOf = (bytes: Uint8Array): ReadonlySet<string> => {
 };
 
 /**
+ * Record `ids` as the paraIds a fixture written directly as XML carries (one
+ * no model went into, as support/fixture-render.ts writes); returns `bytes`.
+ */
+export const pinFixtureParaIds = (
+  bytes: Uint8Array,
+  ids: Iterable<string>,
+): Uint8Array => {
+  PINNED_PARA_IDS.set(bytes, new Set(ids));
+  return bytes;
+};
+
+/**
  * A copy of `document` with every story paragraph given a `w14:paraId`
  * named by its story and its position there (depth first, so table cells
  * and text boxes count too), and the ids it carries. The reviewer's block

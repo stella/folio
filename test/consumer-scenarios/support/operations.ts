@@ -338,6 +338,74 @@ export const GENERATORS: Record<string, Generator> = {
   },
 };
 
+/** A table cell's place in its grid, as a block reports it. */
+type CellPlace = {
+  tableIndex: number;
+  rowIndex: number;
+  gridColumnIndex: number;
+  columnSpan: number;
+  rowSpan: number;
+};
+const placeOf = (block: Block): CellPlace | undefined =>
+  block.table as CellPlace | undefined;
+
+/**
+ * The table edits only grammar flows draw (support/fixture-spec.ts writes
+ * tables of random shape for them): merging a cell with its right or lower
+ * neighbour, splitting a merged cell and deleting a column. Kept apart from
+ * `GENERATORS`, whose keys are part of every pinned targeted seed.
+ */
+export const TABLE_GENERATORS: Record<string, Generator> = {
+  mergeTableCells: (blocks, random, pick = uniformPicker(random)) => {
+    const pairs = blocks.flatMap((block) => {
+      const at = placeOf(block);
+      if (at === undefined) return [];
+      const neighbours = blocks.filter((other) => {
+        const there = placeOf(other);
+        return (
+          there !== undefined &&
+          there.tableIndex === at.tableIndex &&
+          ((there.rowIndex === at.rowIndex &&
+            there.gridColumnIndex === at.gridColumnIndex + at.columnSpan) ||
+            (there.rowIndex === at.rowIndex + at.rowSpan &&
+              there.gridColumnIndex === at.gridColumnIndex))
+        );
+      });
+      return neighbours.length === 0 ? [] : [{ block, neighbours }];
+    });
+    if (pairs.length === 0) return null;
+    const anchor = pick.block(pairs.map(({ block }) => block));
+    const neighbours =
+      pairs.find(({ block }) => block === anchor)?.neighbours ?? [];
+    return {
+      type: "mergeTableCells",
+      blockId: anchor.id,
+      endBlockId: random.pick(neighbours).id,
+    };
+  },
+  splitTableCell: (blocks, random, pick = uniformPicker(random)) => {
+    const merged = blocks.filter((block) => {
+      const at = placeOf(block);
+      return at !== undefined && (at.columnSpan > 1 || at.rowSpan > 1);
+    });
+    return merged.length === 0
+      ? null
+      : { type: "splitTableCell", blockId: pick.block(merged).id };
+  },
+  deleteTableColumn: (blocks, random, pick = uniformPicker(random)) => {
+    const cells = blocks.filter(inTable);
+    return cells.length === 0
+      ? null
+      : { type: "deleteTableColumn", blockId: pick.block(cells).id };
+  },
+};
+
+/** What a grammar flow draws from: every generator, the table ones last. */
+export const GRAMMAR_GENERATORS: Record<string, Generator> = {
+  ...GENERATORS,
+  ...TABLE_GENERATORS,
+};
+
 /** Whether `suggest_changes` / a core batch accepts `type` in `mode`. */
 export const supports = (type: string, mode: Mode): boolean =>
   isFolioDocumentOperationModeSupported(type as never, mode);
@@ -345,6 +413,8 @@ export const supports = (type: string, mode: Mode): boolean =>
 /** A random well-formed operation `mode` supports, or null. */
 type RandomOperationOptions = {
   types?: readonly string[];
+  /** The generators to draw from; `GENERATORS` unless a grammar flow says otherwise. */
+  generators?: Readonly<Record<string, Generator>>;
   pick?: Picker | ((type: string) => Picker);
   operationHits?: Readonly<Record<string, number>>;
 };
@@ -354,7 +424,8 @@ export const randomOperation = (
   mode: Mode,
   random: Random,
   {
-    types = Object.keys(GENERATORS),
+    generators = GENERATORS,
+    types = Object.keys(generators),
     pick,
     operationHits,
   }: RandomOperationOptions = {},
@@ -366,7 +437,7 @@ export const randomOperation = (
           gapWeight(operationHits[candidate] ?? 0),
         )
       : random.pick(usable);
-    const generator = GENERATORS[type];
+    const generator = generators[type];
     const picker = typeof pick === "function" ? pick(type) : pick;
     const operation = generator?.(blocks, random, picker);
     if (operation) return operation;

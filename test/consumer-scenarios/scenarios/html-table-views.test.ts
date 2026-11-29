@@ -30,7 +30,7 @@ for (const text of [
   });
 }
 
-test("a table nested in a cell reads as its cells after the cell's text", () => {
+test("a table nested in a cell reads as its cells where it sits in the cell", () => {
   assert.deepEqual(
     htmlTableViews(
       "<table><tr><td>Outer<table><tr><td>Inner A</td><td>Inner B</td></tr></table></td><td>Next</td></tr></table>",
@@ -40,6 +40,19 @@ test("a table nested in a cell reads as its cells after the cell's text", () => 
       { text: "Inner A", kind: "paragraph" },
       { text: "Inner B", kind: "paragraph" },
       { text: "Next", kind: "paragraph" },
+    ],
+  );
+});
+
+test("a cell's text after a nested table reads after the nested table's cells", () => {
+  assert.deepEqual(
+    htmlTableViews(
+      "<table><tr><th>Before <br><table><tr><th>Inner</th></tr></table><br>After </th></tr></table>",
+    ),
+    [
+      { text: "Before", kind: "paragraph" },
+      { text: "Inner", kind: "paragraph" },
+      { text: "After", kind: "paragraph" },
     ],
   );
 });

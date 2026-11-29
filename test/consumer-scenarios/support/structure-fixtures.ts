@@ -29,11 +29,41 @@ export const escapeXml = (value: string): string =>
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 
+/** A part past the ones every package has, with its content type. */
+export type PackagePart = {
+  /** Its path in the package, e.g. `word/header1.xml`. */
+  name: string;
+  data: string | Uint8Array;
+  /** An `Override` content type; absent when a `Default` covers its extension. */
+  contentType?: string;
+};
+
+/** A relationship of `word/document.xml` past styles and footnotes. */
+export type PackageRelationship = {
+  id: string;
+  type: string;
+  target: string;
+  /** `TargetMode="External"`, as a hyperlink to a URL is. */
+  external?: boolean;
+};
+
 export type WordPackage = {
   /** The children of `w:body`, without the final `w:sectPr`. */
   body: string;
   /** The `w:footnote` elements past the two separators. */
   footnotes?: string;
+  /** The body's final `w:sectPr`; an A4 page when absent. */
+  sectPr?: string;
+  /** Namespace declarations added to the document's root element. */
+  namespaces?: string;
+  /** `w:style` elements past Normal, the table default and the note reference. */
+  styles?: string;
+  /** Further parts, each with its content type. */
+  parts?: readonly PackagePart[];
+  /** Further relationships of the document part. */
+  relationships?: readonly PackageRelationship[];
+  /** Further `Default` content types, by extension. */
+  defaults?: Readonly<Record<string, string>>;
 };
 
 const footnotesXml = (notes: string): string =>
@@ -42,13 +72,44 @@ const footnotesXml = (notes: string): string =>
   '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>' +
   `${notes}</w:footnotes>`;
 
-export const documentXml = (body: string): string =>
-  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NS}><w:body>${body}` +
-  '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
+const A4_SECTION =
+  '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>';
+
+export const documentXml = (
+  body: string,
+  { sectPr = A4_SECTION, namespaces = "" } = {},
+): string =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NS}${namespaces === "" ? "" : ` ${namespaces}`}><w:body>${body}` +
+  `${sectPr}</w:body></w:document>`;
+
+/** A story part's XML (`w:hdr`, `w:ftr`, `w:comments`) with the document's namespaces. */
+export const storyPartXml = (
+  root: string,
+  content: string,
+  namespaces = "",
+): string =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><${root} ${ROOT_NS}${namespaces === "" ? "" : ` ${namespaces}`}>${content}</${root}>`;
+
+/** The relationship type URI for `name` (`header`, `comments`, `image`, ...). */
+export const relationshipType = (name: string): string => `${REL}/${name}`;
+
+const relationshipXml = ({
+  id,
+  type,
+  target,
+  external,
+}: PackageRelationship): string =>
+  `<Relationship Id="${id}" Type="${type}" Target="${escapeXml(target).replaceAll('"', "&quot;")}"${external === true ? ' TargetMode="External"' : ""}/>`;
 
 export const wordPackage = async ({
   body,
   footnotes,
+  sectPr,
+  namespaces,
+  styles = "",
+  parts = [],
+  relationships = [],
+  defaults = {},
 }: WordPackage): Promise<Uint8Array> => {
   const zip = new ZipArchive();
   const notes = footnotes !== undefined;
@@ -58,11 +119,24 @@ export const wordPackage = async ({
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
+      Object.entries(defaults)
+        .map(
+          ([extension, type]) =>
+            `<Default Extension="${extension}" ContentType="${type}"/>`,
+        )
+        .join("") +
       '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
       '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
       (notes
         ? '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>'
         : "") +
+      parts
+        .filter((part) => part.contentType !== undefined)
+        .map(
+          (part) =>
+            `<Override PartName="/${part.name}" ContentType="${part.contentType}"/>`,
+        )
+        .join("") +
       "</Types>",
   );
   zip.set(
@@ -77,11 +151,24 @@ export const wordPackage = async ({
       (notes
         ? `<Relationship Id="rId2" Type="${REL}/footnotes" Target="footnotes.xml"/>`
         : "") +
+      relationships.map(relationshipXml).join("") +
       "</Relationships>",
   );
-  zip.set("word/styles.xml", STYLES_XML);
-  zip.set("word/document.xml", documentXml(body));
+  zip.set(
+    "word/styles.xml",
+    styles === ""
+      ? STYLES_XML
+      : STYLES_XML.replace("</w:styles>", `${styles}</w:styles>`),
+  );
+  zip.set(
+    "word/document.xml",
+    documentXml(body, {
+      ...(sectPr === undefined ? {} : { sectPr }),
+      ...(namespaces === undefined ? {} : { namespaces }),
+    }),
+  );
   if (notes) zip.set("word/footnotes.xml", footnotesXml(footnotes));
+  for (const part of parts) zip.set(part.name, part.data);
   return await zip.generate({ compression: "store" });
 };
 

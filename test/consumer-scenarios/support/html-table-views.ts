@@ -36,35 +36,42 @@ const decodeBuiltInEntities = (text: string): string =>
   });
 
 /**
- * A cell's own text. A table nested in the cell is read as the blocks it
- * holds, after the cell's text, into `nested`, as a reader lists them.
+ * A cell's blocks in document order, as a reader lists them: its text up to
+ * a nested table, that table's blocks, then its text after it. Text runs
+ * collect into `pending`; a nested table flushes them into `views` first.
  */
-const htmlCellText = (
+const htmlCellViews = (
   nodes: readonly XmlElement[],
-  nested: BlockView[],
-): string => {
-  const rendered: string[] = [];
+  views: BlockView[],
+  pending: string[],
+): void => {
   for (const node of nodes) {
     if (node.type === "text") {
-      rendered.push(decodeBuiltInEntities(String(node.text ?? "")));
+      pending.push(decodeBuiltInEntities(String(node.text ?? "")));
       continue;
     }
     const tag = node.name ?? "";
     if (tag === "img") continue;
     if (tag === "br") {
-      rendered.push("\n");
+      pending.push("\n");
       continue;
     }
     if (tag === "table") {
-      nested.push(...tableViews(node.elements ?? []));
+      flushCellText(views, pending);
+      views.push(...tableViews(node.elements ?? []));
       continue;
     }
     if (!HTML_CELL_INLINE_TAGS.has(tag)) {
       throw new Error(`Unsupported HTML table cell tag: ${tag}`);
     }
-    rendered.push(htmlCellText(node.elements ?? [], nested));
+    htmlCellViews(node.elements ?? [], views, pending);
   }
-  return rendered.join("");
+};
+
+const flushCellText = (views: BlockView[], pending: string[]): void => {
+  const text = pending.join("").trim();
+  pending.length = 0;
+  if (text.length > 0) views.push({ text, kind: "paragraph" });
 };
 
 /** The blocks a table's rows hold, cell by cell. */
@@ -83,10 +90,9 @@ const tableViews = (nodes: readonly XmlElement[]): BlockView[] => {
       continue;
     }
     if (tag === "th" || tag === "td") {
-      const nested: BlockView[] = [];
-      const text = htmlCellText(node.elements ?? [], nested).trim();
-      if (text.length > 0) views.push({ text, kind: "paragraph" });
-      views.push(...nested);
+      const pending: string[] = [];
+      htmlCellViews(node.elements ?? [], views, pending);
+      flushCellText(views, pending);
       continue;
     }
     throw new Error(`Unsupported HTML table tag: ${tag}`);
