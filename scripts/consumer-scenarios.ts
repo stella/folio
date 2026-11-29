@@ -43,7 +43,9 @@
 // continuous-fuzz.test.ts, which reads and grows the corpus in
 // FOLIO_SCENARIO_CORPUS_DIR and writes shrunk failures to
 // FOLIO_SCENARIO_FAILURES_DIR and minimized new-state flows to
-// FOLIO_SCENARIO_MINIMIZED_DIR (paths relative to where this runs).
+// FOLIO_SCENARIO_MINIMIZED_DIR (paths relative to where this runs);
+// FOLIO_SCENARIO_BRANCH_COVERAGE=1 adds engine block coverage to what admits
+// a flow to that corpus.
 // Exits non-zero on any failure, including missing required or hit unreachable coverage cells. Run via `bun run test:consumer-scenarios`.
 
 import { panic } from "better-result";
