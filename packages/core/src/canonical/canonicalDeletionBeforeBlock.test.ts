@@ -1,7 +1,7 @@
 /**
  * A direct deletion of a container's first paragraph, with range boundaries in
- * it and a block after it that offers no paragraph to run into: the boundaries
- * go to the first paragraph after the block, as accepting the tracked deletion
+ * it and a block after it that offers no paragraph to run into: the range
+ * boundaries stand in the source gap, as accepting the tracked deletion
  * leaves them.
  */
 import { expect, test } from "bun:test";
@@ -114,7 +114,18 @@ for (const [kind, words] of Object.entries({
       const direct = await opened(words, block);
       const before = body(direct);
       const { undoHandle } = remove(direct, "direct");
-      expect(body(direct)).toEqual(body(tracked));
+      const after = body(direct);
+      expect(after).toEqual(body(tracked));
+      expect(after.slice(0, 2)).toEqual(
+        words.filter(
+          (record) =>
+            record.type === "bookmarkStart" ||
+            record.type === "bookmarkEnd" ||
+            record.type === "commentRangeStart" ||
+            record.type === "commentRangeEnd",
+        ),
+      );
+      expect(after.at(2)?.type).toBe(block.type);
 
       if (undoHandle === null)
         throw new TypeError("A direct deletion can be undone.");

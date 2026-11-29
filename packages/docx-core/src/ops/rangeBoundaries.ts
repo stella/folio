@@ -17,12 +17,9 @@
  *
  * A paragraph that goes whole takes none of its boundaries with it
  * ({@link paragraphRemains}): its bookmarks, move ranges and comment anchors
- * go to the nearest paragraph that stays, as deleting the paragraph directly
- * leaves them. A paragraph after it joins them in at its start; with none,
- * the paragraph before it takes them at its end, and with none there either,
- * a table after it runs them into its first cell. No boundary is left
- * standing between blocks, where no edit could say which paragraph it
- * changed.
+ * normally go to a paragraph that stays. If that would move a block-level
+ * range boundary past an opaque block or a section break, it stands at
+ * the original gap.
  */
 
 import { panic } from "better-result";
@@ -549,9 +546,8 @@ export const insertsInvertedRange = ({
 /**
  * What a paragraph that goes whole leaves for the nearest paragraph that
  * stays: every bookmark, move range boundary and comment anchor it holds, at
- * any depth, in source order. They travel together, so every range keeps
- * its order, and a comment with both anchors there becomes a point there,
- * so the comment and its anchor survive the paragraph.
+ * any depth, in source order. A comment with both anchors there becomes a
+ * point there, so the comment and its anchor survive the paragraph.
  */
 export const paragraphRemains = (
   content: readonly InlineNode[],
@@ -574,15 +570,35 @@ type ParagraphBoundaryRemovalPlan =
       }[];
     };
 
+/** Whether an inline receiver would move the range out of its original block gap. */
+export const keepsParagraphBoundaryGap = ({
+  blocks,
+  gap,
+  receiverIndex,
+}: {
+  blocks: readonly BlockContent[];
+  /** The blocks before this index, if any, precede the removed paragraphs. */
+  gap: number;
+  receiverIndex: number;
+}): boolean => {
+  const receiver = blocks[receiverIndex];
+  if (receiver?.type !== "paragraph") return false;
+  return receiverIndex < gap
+    ? receiver.sectionProperties !== undefined
+    : blocks
+        .slice(gap, receiverIndex)
+        .some((block) => block.type !== "table" && !isBlockBoundary(block));
+};
+
 /**
  * `blocks` without the paragraph at `index`, which no paragraph follows to
  * join, and the nearest paragraph that stays holding what it leaves
  * ({@link paragraphRemains}): the one just before it, at its end, else the
- * first paragraph after it in the same list, at its start, past any table
- * or block between them. The boundaries then keep their order against the
- * text, which they never marked inside the paragraph that goes. Blocked
- * when it leaves anything and no other paragraph stands in the list: the
- * paragraph then stays.
+ * first paragraph after it in the same list, at its start. Range boundaries
+ * stay in the gap if moving them would cross a surviving opaque block or
+ * section break. Inline-only anchors still need a paragraph host.
+ * Blocked when no other paragraph stands in the list to receive the
+ * removed paragraph's boundaries.
  */
 export const planParagraphBoundaryRemoval = ({
   blocks,
@@ -595,31 +611,53 @@ export const planParagraphBoundaryRemoval = ({
   const remaining = [...blocks.slice(0, index), ...blocks.slice(index + 1)];
   if (carriers.length === 0)
     return { type: "removed", blocks: remaining, effects: [] };
-  const host = remaining[index - 1];
-  if (host?.type === "paragraph") {
-    remaining[index - 1] = {
-      ...host,
-      content: [...host.content, ...carriers],
-    };
-    return {
-      type: "removed",
-      blocks: remaining,
-      effects: [{ type: "retained-range-boundaries", receiver: host }],
-    };
-  }
-  const following = remaining.findIndex(
-    (block, position) => position >= index && block.type === "paragraph",
-  );
-  const receiver = remaining[following];
+  const previous = remaining[index - 1];
+  const precededByParagraph = previous?.type === "paragraph";
+  const receiverIndex = precededByParagraph
+    ? index - 1
+    : remaining.findIndex(
+        (block, position) => position >= index && block.type === "paragraph",
+      );
+  const receiver = remaining[receiverIndex];
   if (receiver?.type !== "paragraph") return { type: "blocked" };
-  remaining[following] = {
-    ...receiver,
-    content: [...carriers, ...receiver.content],
-  };
+  // Moving the boundaries into this paragraph would cross a surviving
+  // block or section boundary. The gap itself can hold the block markers.
+  const keepsGap = keepsParagraphBoundaryGap({
+    blocks: remaining,
+    gap: index,
+    receiverIndex,
+  });
+  const standing = keepsGap
+    ? carriers.filter(isBoundary).map((boundary) => {
+        if (!("keptCut" in boundary)) return boundary;
+        const { keptCut: _cut, ...marker } = boundary;
+        return marker;
+      })
+    : [];
+  const incoming = keepsGap
+    ? carriers.filter((carrier) => !isBoundary(carrier))
+    : carriers;
+  if (incoming.length > 0)
+    remaining[receiverIndex] = {
+      ...receiver,
+      content: precededByParagraph
+        ? [...receiver.content, ...incoming]
+        : [...incoming, ...receiver.content],
+    };
   return {
     type: "removed",
-    blocks: remaining,
-    effects: [{ type: "retained-range-boundaries", receiver }],
+    blocks:
+      standing.length === 0
+        ? remaining
+        : [
+            ...remaining.slice(0, index),
+            ...standing,
+            ...remaining.slice(index),
+          ],
+    effects:
+      incoming.length === 0
+        ? []
+        : [{ type: "retained-range-boundaries", receiver }],
   };
 };
 

@@ -13,6 +13,7 @@ import type {
 import {
   blockListAt,
   blockListEndsInParagraph,
+  ownBlockListAnchor,
   type ParagraphLocation,
   sameBlockList,
   storyBody,
@@ -49,8 +50,10 @@ import {
   blockFollower,
   isBlockBoundary,
   isBoundary,
+  keepsParagraphBoundaryGap,
   lastBlockPastBoundaries,
   paragraphRemains,
+  planParagraphBoundaryRemoval,
   withBoundariesOutsideDeletion,
 } from "./rangeBoundaries";
 import {
@@ -89,6 +92,7 @@ import {
   REVISION_DECISIONS,
   type RevisionStamp,
   SECTION_BOUNDARY_POLICIES,
+  type SetContainerBlocksOp,
   type SetSectionEndpointOp,
 } from "./types";
 
@@ -814,9 +818,9 @@ type DirectRemovalReceiverOptions = {
  * The paragraph that takes the boundaries of paragraphs a direct deletion
  * removes before a block, with its content once it holds them: the one
  * before them, at its end, else the block's first paragraph, at its start.
- * Past a block offering none, it is the first paragraph after it in the list,
- * as accepting their tracked deletion leaves them
- * ({@link planParagraphBoundaryRemoval}).
+ * Past a block offering none, it is the first paragraph after it in the list.
+ * A block-level range whose receiver would cross a surviving structure stays
+ * in the original gap, as accepting its tracked deletion leaves it.
  */
 const directRemovalReceiver = ({
   before,
@@ -1482,9 +1486,9 @@ export const deleteBlocks = ({
   if (outcome.kind === "keep" || outcome.kind === "remove")
     directBlocks = [survivor];
   const directOps: DocumentOp[] = [];
-  // Removed before a block, they go whole, as accepting their tracked
-  // deletion removes them: the boundaries they kept go to the end of the
-  // paragraph before them, else run into the block's first paragraph.
+  let directContainerReplacement: SetContainerBlocksOp | undefined;
+  // Removed before a block, they go whole. Their boundaries go to their
+  // paragraph receiver or stay in the original gap, as on acceptance.
   if (directBeforeBlock) {
     directBlocks = [];
     if (kept.length > 0) {
@@ -1498,20 +1502,56 @@ export const deleteBlocks = ({
           DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
           "Deletion requires a following paragraph or a container-final paragraph.",
         );
-      directOps.push({
-        type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
-        story: op.story,
-        expected: [received.receiver],
-        blocks: [{ ...received.receiver, content: received.content }],
-      });
-      directModified.push(received.receiver.paraId ?? "");
+      const receiverIndex = list.indexOf(received.receiver);
+      const pastRemoved = last.index + 1;
+      if (
+        keepsParagraphBoundaryGap({
+          blocks: list,
+          gap: pastRemoved,
+          receiverIndex,
+        }) &&
+        paragraphRemains(kept).some(isBoundary)
+      ) {
+        const blocks = [
+          ...list.slice(0, first.index),
+          { ...last.paragraph, content: kept },
+          ...list.slice(pastRemoved),
+        ];
+        const placed = planParagraphBoundaryRemoval({
+          blocks,
+          index: first.index,
+        });
+        if (placed.type === "blocked")
+          return panic("A removed paragraph lost its boundary receiver.");
+        const anchor = ownBlockListAnchor({
+          ...first,
+          paragraph: received.receiver,
+        });
+        directContainerReplacement = {
+          type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+          story: op.story,
+          blockId: anchor.blockId,
+          expected: list,
+          blocks: placed.blocks,
+        };
+        for (const { receiver } of placed.effects)
+          directModified.push(receiver.paraId ?? "");
+      } else {
+        directOps.push({
+          type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+          story: op.story,
+          expected: [received.receiver],
+          blocks: [{ ...received.receiver, content: received.content }],
+        });
+        directModified.push(received.receiver.paraId ?? "");
+      }
     }
   }
   // The paragraph that ends its container keeps its place, so deleting one
   // with no words and none before it to join changes nothing.
   const changesNothing = structurallyEqual(directBlocks, expected);
   if (changesNothing && op.revision === undefined) return unchanged(document);
-  directOps.push(replacement(directBlocks));
+  directOps.push(directContainerReplacement ?? replacement(directBlocks));
   // Before boundaries a join takes in, the direct deletion takes the breaks
   // first, on their own, as accepting the tracked one does.
   const { revision: _stamp, ...directOp } = op;

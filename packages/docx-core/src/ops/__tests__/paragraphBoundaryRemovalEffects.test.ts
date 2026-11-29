@@ -8,6 +8,7 @@ import {
 } from "../../../../../test/property-testing";
 import type {
   BlockContent,
+  BlockSdt,
   Document,
   Paragraph,
   ParagraphContent,
@@ -19,7 +20,7 @@ import { planParagraphBoundaryRemoval } from "../rangeBoundaries";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
-/** The property's run count: each case plans six small removals. */
+/** The property's run count: each case plans the complete fixture matrix. */
 const COVERAGE_RUNS = 30;
 
 const host = {
@@ -45,6 +46,15 @@ const table = {
     },
   ],
 } satisfies Table;
+const sectionEnd = {
+  ...host,
+  sectionProperties: { sectionStart: "nextPage" },
+} satisfies Paragraph;
+const control = {
+  type: "blockSdt",
+  properties: { sdtType: "richText" },
+  content: [cellParagraph],
+} satisfies BlockSdt;
 const finalParagraph = {
   type: "paragraph",
   paraId: "00000005",
@@ -83,6 +93,18 @@ const REMOVAL_CASES = {
     payload: "boundaries",
     expected: "following",
   },
+  "after-section": {
+    prefix: "section",
+    context: "before-table",
+    payload: "boundaries",
+    expected: "gap",
+  },
+  "before-control": {
+    prefix: "none",
+    context: "before-control",
+    payload: "boundaries",
+    expected: "gap",
+  },
   "blocked-table-predecessor": {
     prefix: "table",
     context: "terminal",
@@ -110,9 +132,19 @@ const retainedCarriersIn = (
 const PREFIXES = {
   host: [host],
   table: [table],
+  section: [sectionEnd],
   none: [],
 } satisfies Record<
   (typeof REMOVAL_CASES)[keyof typeof REMOVAL_CASES]["prefix"],
+  readonly BlockContent[]
+>;
+
+const SUFFIXES = {
+  "before-table": [table, finalParagraph],
+  "before-control": [control, finalParagraph],
+  terminal: [],
+} satisfies Record<
+  (typeof REMOVAL_CASES)[keyof typeof REMOVAL_CASES]["context"],
   readonly BlockContent[]
 >;
 
@@ -148,9 +180,7 @@ test("paragraph removal plans declare exactly the retained-boundary receiver acr
           const blocks: BlockContent[] = [
             ...prefix,
             retired,
-            ...(fixture.context === "before-table"
-              ? [table, finalParagraph]
-              : []),
+            ...SUFFIXES[fixture.context],
           ];
           const plan = planParagraphBoundaryRemoval({
             blocks,
@@ -166,6 +196,15 @@ test("paragraph removal plans declare exactly the retained-boundary receiver acr
           expect(
             retainedCarriersIn(plan.blocks, new Set<object>(payload)),
           ).toEqual(payload);
+          if (fixture.expected === "gap") {
+            expect(plan.effects).toEqual([]);
+            expect(plan.blocks).toEqual([
+              ...prefix,
+              ...payload,
+              ...blocks.slice(prefix.length + 1),
+            ]);
+            continue;
+          }
           expect(
             plan.blocks.filter(
               (block) =>
@@ -249,6 +288,29 @@ test("bookmark-only paragraph carriers go to the paragraph before it", () => {
       new Set<object>([bookmarkStart, bookmarkEnd]),
     ),
   ).toEqual([bookmarkStart, bookmarkEnd]);
+});
+
+test("a marker promoted to a block gap drops its inline cut metadata", () => {
+  const marker = {
+    type: "bookmarkStart",
+    id: 15,
+    name: "_Ref15",
+  } as const;
+  const retired = {
+    type: "paragraph",
+    paraId: "00000002",
+    content: [{ ...marker, keptCut: { keptFrom: "2026-11-25T00:00:00Z" } }],
+  } satisfies Paragraph;
+  expect(
+    planParagraphBoundaryRemoval({
+      blocks: [retired, control, finalParagraph],
+      index: 0,
+    }),
+  ).toEqual({
+    type: "removed",
+    blocks: [marker, control, finalParagraph],
+    effects: [],
+  });
 });
 
 test.each(["anchor-only", "tracked-material"] as const)(
