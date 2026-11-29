@@ -16,6 +16,7 @@ import type {
   ParagraphContent,
 } from "../../model/document";
 import { applyDocumentOp } from "../apply";
+import { mergeAtSeam } from "../resolve";
 import {
   DOCUMENT_OP_TYPES,
   OP_STORIES,
@@ -52,6 +53,35 @@ const embedded = (content: ParagraphContent[]): ParagraphContent => ({
   control: "embedding",
   content,
 });
+
+test.each(["before", "after"] as const)(
+  "a nested fold preserves the closed %s edge for the next fold",
+  (edge) => {
+    const outside = link([]);
+    const middle = link([]);
+    const filled = link([text("a")]);
+    const closed = { before: new WeakSet(), after: new WeakSet() };
+    closed[edge].add(middle);
+    const emptied = {
+      has: (node: unknown) => node === outside || node === middle,
+      closed,
+    };
+    const initial =
+      edge === "before"
+        ? mergeAtSeam(embedded([middle]), embedded([filled]), emptied)
+        : mergeAtSeam(embedded([filled]), embedded([middle]), emptied);
+    const joined = initial.at(0);
+    if (initial.length !== 1 || joined === undefined)
+      throw new Error("The open edge must fold");
+    const next =
+      edge === "before"
+        ? mergeAtSeam(embedded([outside]), joined, emptied)
+        : mergeAtSeam(joined, embedded([outside]), emptied);
+    expect(next).toEqual([
+      embedded(edge === "before" ? [outside, filled] : [filled, outside]),
+    ]);
+  },
+);
 
 const start = (id: number): ParagraphContent => ({
   type: "bookmarkStart",
