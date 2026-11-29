@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "title": "PINNED #3929, fingerprint 6d807e18a0e603d4: saving a fork after adopting a comment preserves its range",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "suggested",
+  "seed": 1250000426,
+  "steps": [
+    {
+      "action": "add_comment",
+      "seed": 1186059229
+    }
+  ],
+  "origin": "shrunk from random flow seed 1250000426"
+}

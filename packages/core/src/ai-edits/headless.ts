@@ -1795,10 +1795,8 @@ export class FolioDocxReviewer {
    * either leave the other as it is. The copy's undo history starts empty.
    */
   fork(): FolioDocxReviewer {
-    // A second session over the current document, as `toResolvedDocument`
-    // resolves on.
     const document = readModel(this.engine.session.document);
-    const created = createCanonicalSession(document, document.package.styles);
+    const created = this.engine.session.fork();
     if (created.isErr()) throw created.error;
     const copy = new FolioDocxReviewer({
       baseDocument: document,

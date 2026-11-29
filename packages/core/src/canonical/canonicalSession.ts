@@ -2227,6 +2227,8 @@ type CanonicalSessionSeedOptions = {
   styles: DeepReadonly<StyleDefinitions> | null | undefined;
   /** Stories the session reads in its own spelling, given back as read while unedited. */
   sourceRestores?: readonly CanonicalSourceRestore[];
+  /** A fork patches the same package and starts with the source's unsaved edits. */
+  saveSource?: CanonicalSession | undefined;
   caches: StoryProjectionCaches;
   idLease?: IdLease | undefined;
   newOpId?: (() => string) | undefined;
@@ -2376,18 +2378,18 @@ class CanonicalSession {
   private currentProjection: CanonicalProjection;
   private readonly sourceBlockIds: ReadonlySet<string>;
   private currentVersion = 0;
-  private saveTouched = new Set<string>();
+  private saveTouched: Set<string>;
   /** Every paragraph an edit touched since the session opened, undo and redo included. */
-  private readonly touchedSinceOpen = new Set<string>();
+  private readonly touchedSinceOpen: Set<string>;
   /** The document as the session opened it, which note parts are written against. */
   private readonly openedDocument: Document;
-  private saveStructure: CanonicalSaveSnapshot["structure"] = "stable";
+  private saveStructure: CanonicalSaveSnapshot["structure"];
   /**
    * The package a save wrote, parsed, once it is the baseline later saves
    * patch against: `saveTouched` and `saveStructure` then count from its
    * version. Holding only the latest releases every earlier one.
    */
-  private saveBaseline: CanonicalSaveBaseline | null = null;
+  private saveBaseline: CanonicalSaveBaseline | null;
   /** A save whose package is being read to become the baseline. */
   private pendingSaveBaseline: PendingSaveBaseline | null = null;
   private readonly allocateIntentIds = createEditorIntentIdAllocator();
@@ -2443,6 +2445,7 @@ class CanonicalSession {
     projection,
     styles,
     sourceRestores = [],
+    saveSource,
     caches,
     idLease,
     newOpId = () => crypto.randomUUID(),
@@ -2452,20 +2455,33 @@ class CanonicalSession {
       idLease === undefined
         ? undefined
         : new CanonicalIdLease(idLease, document);
-    this.sourceRestores = sourceRestores;
+    this.sourceRestores = saveSource?.sourceRestores ?? sourceRestores;
     this.caches = caches;
-    this.heldUnreferencedNotes = notesHeldWithoutReference(document);
-    this.referencedHeaderFootersAtOpen = referencedHeaderFooters(document);
-    this.openedDocument = document;
+    this.heldUnreferencedNotes =
+      saveSource?.heldUnreferencedNotes ?? notesHeldWithoutReference(document);
+    this.referencedHeaderFootersAtOpen =
+      saveSource?.referencedHeaderFootersAtOpen ??
+      referencedHeaderFooters(document);
+    this.openedDocument = saveSource?.openedDocument ?? document;
+    this.saveTouched = new Set(saveSource?.saveTouched);
+    this.touchedSinceOpen = new Set(saveSource?.touchedSinceOpen);
+    this.saveStructure = saveSource?.saveStructure ?? "stable";
+    this.saveBaseline = saveSource?.saveBaseline ?? null;
     this.currentDocument = document;
     this.currentProjection = projection;
     const blockIds = packageParagraphIds(document.package);
-    this.sourceBlockIds = new Set(blockIds);
+    this.sourceBlockIds = saveSource?.sourceBlockIds ?? new Set(blockIds);
     for (const blockId of blockIds)
       this.allocatedBlockIds.add(blockId.toUpperCase());
     this.advanceBlockId();
     this.styles = styles == null ? styles : structuredClone(styles);
     this.rememberSources(document.package.document.content);
+  }
+
+  /** Copy the live package and its save basis, with independent edit history. */
+  fork(): Result<CanonicalSession, CanonicalSessionError> {
+    const document = cloneDocumentWithParagraphPropertySources(this.document);
+    return seedCanonicalSession(document, document.package.styles, {}, this);
   }
 
   /** Render only the committed comment projection while provisional IME blocks document snapshots. */
@@ -4779,6 +4795,7 @@ const seedCanonicalSession = (
   owned: Document,
   styles: DeepReadonly<StyleDefinitions> | null | undefined,
   { idLease, newOpId }: CanonicalSessionOptions,
+  saveSource?: CanonicalSession,
 ): Result<CanonicalSession, CanonicalSessionError> => {
   const source = normalizeCanonicalSource(owned);
   const unsupported = unsupportedSeedReason(source.document);
@@ -4810,6 +4827,7 @@ const seedCanonicalSession = (
       projection: projected.value,
       styles,
       sourceRestores: canonicalSourceRestores(normalized, source.normalized),
+      saveSource,
       caches,
       idLease,
       newOpId,
