@@ -732,7 +732,7 @@ export const paragraphMarkResolutionJoinAttributes = (
     paragraphMarkSplitDateOptions(mark),
   ]) {
     const encoded = encodeAttribute(options);
-    if (encoded !== undefined)
+    if (typeof encoded === "string")
       attributes[`folio:${options.attribute}`] = encoded;
   }
   return attributes;
