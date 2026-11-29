@@ -732,7 +732,7 @@ export const paragraphMarkResolutionJoinAttributes = (
     paragraphMarkSplitDateOptions(mark),
   ]) {
     const encoded = encodeAttribute(options);
-    if (typeof encoded === "string")
+    if (encoded !== undefined)
       attributes[`folio:${options.attribute}`] = encoded;
   }
   return attributes;
@@ -805,7 +805,7 @@ export const revisionCutAttributes = (
     )
       continue;
     const encoded = element.attributes?.[name];
-    if (encoded !== undefined)
+    if (typeof encoded === "string")
       cuts.push({
         ...span,
         split: attribute === "splitResolutionJoins",
