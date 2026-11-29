@@ -1,5 +1,13 @@
 # @stll/folio-core
 
+## 0.86.4
+
+### Patch Changes
+
+- [#3851](https://github.com/stella/folio/pull/3851) [`baa1149`](https://github.com/stella/folio/commit/baa1149a008d80578da5968b5d4fce0462b9a7f2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report `sourceHeaders.pictureOverlaps`: kept headers where a floating picture of the source content lies over a picture of the template own header.
+- Updated dependencies [[`7770879`](https://github.com/stella/folio/commit/77708791a629072a73a752a9da5b390a42c8931c)]:
+  - @stll/docx-core@0.51.6
+
 ## 0.86.3
 
 ### Patch Changes

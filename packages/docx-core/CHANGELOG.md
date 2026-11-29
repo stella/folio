@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.6
+
+### Patch Changes
+
+- [#3856](https://github.com/stella/folio/pull/3856) [`7770879`](https://github.com/stella/folio/commit/77708791a629072a73a752a9da5b390a42c8931c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report a structure mismatch when a table inverse changes the order or content of surrounding captured carriers.
+
 ## 0.51.5
 
 ### Patch Changes
