@@ -5005,21 +5005,36 @@ const resolveList = ({
         };
         const keptFirst = keptEdgeRecord("first");
         const keptLast = keptEdgeRecord("last");
+        // A later removal may wrap a boundary beside the
+        // source record. Its wrapper does not put the boundary in that record.
+        const keptWithinEdgeRecord = (
+          at: number,
+          side: "start" | "end",
+        ): InlineNode[] => {
+          let record = removalContent.at(at);
+          while (
+            record !== undefined &&
+            isRemovedRevisionNode(record) &&
+            (record.info.date ?? "") > cut.keptFrom
+          ) {
+            const edge =
+              side === "start" ? record.content.at(0) : record.content.at(-1);
+            if (edge === undefined || childNodes(edge) === undefined) break;
+            record = edge;
+          }
+          return record === undefined ? [] : keptOf([record]);
+        };
         const keptInEdgeRecords = () => ({
           first:
             keptFirst === undefined ||
             keptOf(removalContent.slice(0, keptFirst)).length > 0
               ? 0
-              : keptBoundaryCount(
-                  keptOf(removalContent.slice(keptFirst, keptFirst + 1)),
-                ),
+              : keptBoundaryCount(keptWithinEdgeRecord(keptFirst, "start")),
           last:
             keptLast === undefined ||
             keptOf(removalContent.slice(keptLast + 1)).length > 0
               ? 0
-              : keptBoundaryCount(
-                  keptOf(removalContent.slice(keptLast, keptLast + 1)),
-                ),
+              : keptBoundaryCount(keptWithinEdgeRecord(keptLast, "end")),
         });
         const keptEdgeContainer = (
           recordIndex: number | undefined,
@@ -5044,10 +5059,13 @@ const resolveList = ({
         const joinedTo = (side: SourceOwnerSide): boolean =>
           piece === side && (joins?.[side] ?? 0) > 0;
         if (joinedTo("before") && keptFirst !== undefined)
-          inside = keptOf(removalContent.slice(0, keptFirst + 1)).length;
+          inside =
+            keptOf(removalContent.slice(0, keptFirst)).length +
+            keptWithinEdgeRecord(keptFirst, "start").length;
         else if (joinedTo("after") && keptLast !== undefined)
           inside =
-            kept.length - keptOf(removalContent.slice(0, keptLast)).length;
+            keptOf(removalContent.slice(keptLast + 1)).length +
+            keptWithinEdgeRecord(keptLast, "end").length;
         if (
           inside > 0 &&
           resolution.decision === REVISION_DECISIONS.REJECT &&
@@ -7511,16 +7529,22 @@ const resolveList = ({
         // Those outside the record a later insertion joined to the seam was
         // made in name both: the seam they wait on takes them, the
         // insertion's own join does not.
-        const facingAt = blockedBefore ? keptEnd : seam;
-        const facingSide = blockedBefore ? "before" : "after";
+        const beforeHoldsRemoval =
+          blockedSide === "both" && pendingRemoval(out[keptEnd]?.node);
+        const afterHoldsRemoval =
+          blockedSide === "both" && pendingRemoval(out[seam]?.node);
+        const facesBefore = blockedBefore && !beforeHoldsRemoval;
+        const facingAt = facesBefore ? keptEnd : seam;
+        const facingSide = facesBefore ? "before" : "after";
         const joined =
-          blockedSide !== "both" &&
-          facingJoinAt(facingAt, blockedBefore ? "after" : "before") > 0;
+          (blockedSide !== "both" ||
+            beforeHoldsRemoval !== afterHoldsRemoval) &&
+          facingJoinAt(facingAt, facesBefore ? "after" : "before") > 0;
         const inside = joined
           ? keptRecordsFacing(facingAt, facingSide)
           : standingKept;
-        const insideStart = blockedBefore ? first : seam - inside;
-        const insideEnd = blockedBefore ? first + inside : seam;
+        const insideStart = facesBefore ? first : seam - inside;
+        const insideEnd = facesBefore ? first + inside : seam;
         const holders = keptCutHolders({
           before: blockedBefore
             ? changeAtEdge(out[keptEnd]?.node, "end")
@@ -8058,20 +8082,65 @@ const deferSplitSeam = ({
     const rightHolder = keptCutHolders({
       before: changeAtEdge(rightHolderNode, "end"),
     });
+    const unrelatedBlockers =
+      leftSource !== undefined &&
+      rightSource !== undefined &&
+      !sameKeptContainer(
+        recordAt(leftSource, "end"),
+        recordAt(rightSource, "start"),
+      );
+    const heldAtSplit = ({
+      node,
+      holder,
+      holders,
+      facing,
+    }: {
+      node: InlineNode;
+      holder: InlineNode | undefined;
+      holders: KeptCutHolders;
+      facing: SourceOwnerSide;
+    }): InlineNode => {
+      // Unalike blockers hold the split seam, but a later insertion's own
+      // join cannot claim an earlier marker standing outside its record.
+      const sourceKeptFrom = keptCutFrom(node);
+      const waitsOutside =
+        unrelatedBlockers &&
+        holder !== undefined &&
+        isTrackedWrapper(holder) &&
+        isAddedRevision(holder) &&
+        (holder.resolutionJoins?.[facing] ?? 0) > 0 &&
+        sourceKeptFrom !== undefined &&
+        (holder.info.date ?? "") > sourceKeptFrom;
+      return withKeptCutHoldersRecorded(
+        node,
+        waitsOutside ? { ...holders, scope: "seam" } : holders,
+        known,
+      );
+    };
     const leftRow = left.slice(leftEnd + 1, leftBlockerEnd).toReversed();
     const rightRow = right.slice(rightBlockerStart, rightStart);
     const atLeft = (node: InlineNode, index: number): InlineNode => {
       if (index > leftEnd && index < leftBlockerEnd)
         return deferred(node, "after", leftRow);
       return index > keptFrom && leftHolder !== undefined
-        ? withKeptCutHoldersRecorded(node, leftHolder, known)
+        ? heldAtSplit({
+            node,
+            holder: leftHolderNode,
+            holders: leftHolder,
+            facing: "before",
+          })
         : node;
     };
     const atRight = (node: InlineNode, index: number): InlineNode => {
       if (index >= rightBlockerStart && index < rightStart)
         return deferred(node, "before", rightRow);
       return index < keptTo && rightHolder !== undefined
-        ? withKeptCutHoldersRecorded(node, rightHolder, known)
+        ? heldAtSplit({
+            node,
+            holder: rightHolderNode,
+            holders: rightHolder,
+            facing: "after",
+          })
         : node;
     };
     return { left: left.map(atLeft), right: right.map(atRight) };
