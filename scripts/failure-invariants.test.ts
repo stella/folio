@@ -17,6 +17,7 @@ test("every metamorphic relation has a stable failure invariant", () => {
 
 test("every oracle failure-producing comparison has an invariant", () => {
   expect(Object.keys(FAILURE_INVARIANTS).toSorted()).toEqual([
+    "acceptSuggested",
     "batchSequential",
     "blockPlacement",
     "commentAnchor",

@@ -77,31 +77,38 @@ const injectReviewerDefect = (oracle: OracleMutation): (() => void) => {
     );
     assert.equal(result.applied.length, 1, "injected drift must apply");
   };
+  /** Batches in `mode` write `payload` wherever they replace in a block. */
+  const corruptReplacements = (
+    mode: "tracked-changes" | "suggested",
+    payload: string,
+  ) => {
+    // A dynamic receiver is required because shadows and clones use the same prototype.
+    prototype.applyDocumentOperations = function (
+      this: Reviewer,
+      ...args: Parameters<Reviewer["applyDocumentOperations"]>
+    ) {
+      const [batch, options] = args;
+      if (batch.mode !== mode) return apply.call(this, batch, options);
+      return apply.call(
+        this,
+        {
+          ...batch,
+          operations: batch.operations.map((operation) =>
+            operation.type === "replaceInBlock"
+              ? Object.assign({}, operation, { replace: payload })
+              : operation,
+          ),
+        },
+        options,
+      );
+    };
+  };
   switch (oracle) {
     case "directTracked":
-      // A dynamic receiver is required because shadows and clones use the same prototype.
-      prototype.applyDocumentOperations = function (
-        this: Reviewer,
-        ...args: Parameters<Reviewer["applyDocumentOperations"]>
-      ) {
-        const [batch, options] = args;
-        if (batch.mode !== "tracked-changes")
-          return apply.call(this, batch, options);
-        return apply.call(
-          this,
-          {
-            ...batch,
-            operations: batch.operations.map((operation) =>
-              operation.type === "replaceInBlock"
-                ? Object.assign({}, operation, {
-                    replace: "Corrupted tracked text",
-                  })
-                : operation,
-            ),
-          },
-          options,
-        );
-      };
+      corruptReplacements("tracked-changes", "Corrupted tracked text");
+      break;
+    case "acceptSuggested":
+      corruptReplacements("suggested", "Corrupted suggested text");
       break;
     case "rejectAll":
       prototype.rejectAll = prototype.acceptAll;
@@ -238,11 +245,13 @@ for (const oracle of oracles) {
         }
         const checksBefore =
           relation === null ? 0 : relationCheckCount(relation);
+        // Reporting relations too: a probe proves the relation throws.
         const relations = await startRelations({
           fixture,
           reviewer,
           mode: "direct",
           seed: 7,
+          enforce: true,
         });
         const receipt = reviewer.applyDocumentOperations(batch, {
           undefinedReferences: "refuse",

@@ -16,6 +16,8 @@
 //   --coverage-out <file>  where to write the coverage ledger summary
 //                      (default: test-results/consumer-scenarios-coverage.json)
 //   --feature-coverage-out <file>  operation × feature × selection report
+//   --relations-out <file>  where to write the merged relation ledger
+//                      (also FOLIO_SCENARIO_RELATIONS_OUT; unset: printed only)
 //   [--] <files>       scenario files to run (default: all); Bun consumes a
 //                      leading `--`, so bare file names are accepted too
 //
@@ -32,7 +34,10 @@
 // the requested-outcome oracle could not model), FOLIO_SCENARIO_RELATIONS
 // (metamorphic relations checked in the fuzz flows: `all` by default, `none`,
 // or a comma-separated list) and FOLIO_SCENARIO_RELATIONS_DEPTH=full (check
-// the sampled relations on every batch; for sweeps), FOLIO_SCENARIO_SAVE_SAMPLE
+// the sampled relations on every batch; for sweeps), FOLIO_SCENARIO_RELATIONS_ENFORCE
+// (which relation failures throw: unset = all but the reporting ones, `all`,
+// `none`, or reporting relations to enforce too; support/metamorphic.ts),
+// FOLIO_SCENARIO_SAVE_SAMPLE
 // (save this many initial generated flows as replayable DOCX artifacts) and
 // FOLIO_SCENARIO_SAMPLE_DIR (artifact destination).
 // FOLIO_SCENARIO_FEATURE_WEIGHTS=<report.json> enables bounded, seeded
@@ -77,6 +82,10 @@ import {
   mergeFeatureCoverage,
   summarizeFeatureCoverage,
 } from "../test/consumer-scenarios/support/feature-coverage";
+import {
+  formatRelationLedger,
+  mergeRelationFiles,
+} from "../test/consumer-scenarios/support/relation-ledger";
 import { installCleanRoomDependencies } from "./clean-room-install";
 import {
   consumerScenarioInputs,
@@ -429,6 +438,22 @@ const reportCoverage = async (
   return failures.length === 0 ? null : failures.join("\n");
 };
 
+/**
+ * Merge the scenario processes' relation ledgers (support/relation-ledger.ts),
+ * print them, and write the merged JSON to `out` when one is named.
+ */
+const reportRelations = async (
+  coverageDir: string,
+  out: string | null,
+): Promise<void> => {
+  const merged = mergeRelationFiles(coverageDir);
+  console.log(`\n${formatRelationLedger(merged)}`);
+  if (out === null) return;
+  await mkdir(path.dirname(out), { recursive: true });
+  await writeFile(out, `${JSON.stringify(merged, null, 2)}\n`);
+  console.log(`→ relation ledger written to ${path.relative(repoRoot, out)}`);
+};
+
 const args = parseConsumerArgs(process.argv.slice(2), repoRoot);
 const scenarioInputs = consumerScenarioInputs(args, process.env);
 
@@ -589,6 +614,12 @@ try {
     if (run.exitCode !== 0) {
       failure = `✗ consumer-scenarios: scenarios failed (FOLIO_SCENARIO_SEED=${seed} reproduces the fuzz runs).`;
     }
+    const relationsOut =
+      args.relationsOut ??
+      (process.env["FOLIO_SCENARIO_RELATIONS_OUT"]
+        ? path.resolve(process.env["FOLIO_SCENARIO_RELATIONS_OUT"])
+        : null);
+    await reportRelations(coverageDir, relationsOut);
     const coverageFailure = await reportCoverage(
       coverageDir,
       args.coverageOut,

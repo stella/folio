@@ -22,6 +22,8 @@ export type ConsumerArgs = {
   only: string | null;
   coverageOut: string;
   featureCoverageOut: string;
+  /** Where the merged relation ledger is written (also FOLIO_SCENARIO_RELATIONS_OUT). */
+  relationsOut: string | null;
   files: string[];
   seed: string | null;
   steps: string | null;
@@ -63,6 +65,7 @@ export const parseConsumerArgs = (
       "test-results",
       "consumer-scenarios-features.json",
     ),
+    relationsOut: null,
     files: [],
     seed: null,
     steps: null,
@@ -96,6 +99,8 @@ export const parseConsumerArgs = (
     else if (arg === "--coverage-out") args.coverageOut = path.resolve(value());
     else if (arg === "--feature-coverage-out")
       args.featureCoverageOut = path.resolve(value());
+    else if (arg === "--relations-out")
+      args.relationsOut = path.resolve(value());
     else if (arg !== undefined) {
       const input = CONSUMER_SCENARIO_REPLAY_INPUTS.find(
         ({ flag }) => flag === arg || arg.startsWith(`${flag}=`),
