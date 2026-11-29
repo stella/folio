@@ -157,17 +157,11 @@ export const mutateFlow = (
     ].slice(-maxSteps);
     applied.push("insert");
   }
+  const { title: _title, ...parent } = flow;
   return {
     flow: {
-      version: 1,
-      kind: flow.kind,
-      generation: flow.generation,
-      fixture: flow.fixture,
-      mode: flow.mode,
-      seed: flow.seed,
+      ...parent,
       steps: keepExpectationsOnParentHistory(flow.steps, steps),
-      ...(flow.swarm === undefined ? {} : { swarm: flow.swarm }),
-      ...(flow.weights === undefined ? {} : { weights: flow.weights }),
       origin: `${applied.join("+")} of ${flowId(flow)}`,
     },
     mutations: applied,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { FolioDocxReviewer } from "../packages/core/src/ai-edits/headless";
 import { ZipArchive } from "../packages/docx-core/src/zip/archive";
@@ -28,7 +29,10 @@ import {
   parseFlowFile,
   TARGETED_ACTIONS,
 } from "../test/consumer-scenarios/support/flow-file";
+import { mutateFlow } from "../test/consumer-scenarios/support/flow-mutate";
+import { createRandom } from "../test/consumer-scenarios/support/random";
 import { shrinkFlow } from "../test/consumer-scenarios/support/shrink";
+import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 
 const open = (bytes: Uint8Array) =>
   FolioDocxReviewer.fromBuffer(
@@ -295,6 +299,43 @@ describe("grammar flow files", () => {
       }),
     ).not.toBe(flowId(grammarFlow));
   });
+
+  test(
+    "corpus mutations preserve the grammar fixture needed for replay",
+    () => {
+      const fixtureSpec = {
+        version: 1,
+        sections: [{ size: "A4", blocks: [{ k: "p", id: 1, content: [] }] }],
+        headers: [],
+        footers: [],
+        comments: [],
+        media: 0,
+      } satisfies FixtureSpec;
+      const parent = {
+        version: 1,
+        kind: "random",
+        generation: "grammar",
+        fixture: "grammar",
+        mode: "direct",
+        seed: 0,
+        steps: [{ action: "save and reopen", seed: 0 }],
+        fixtureSpec,
+        fixtureDigest: fixtureSpecDigest(fixtureSpec),
+      } satisfies FlowFile;
+      assertProperty(
+        fc.property(fc.constant(parent), fc.nat(), (flow, seed) => {
+          const mutant = mutateFlow(flow, createRandom(seed), {
+            donors: [flow],
+          });
+          const replay = parseFlowFile(mutant.flow);
+          expect(replay.fixtureSpec).toEqual(flow.fixtureSpec);
+          expect(replay.fixtureDigest).toBe(flow.fixtureDigest);
+        }),
+        { numRuns: 30, id: "grammar-mutants-preserve-fixture" },
+      );
+    },
+    propertyTestTimeout(2_000),
+  );
 
   test("shrinking a grammar flow cuts its fixture and stores it with its digest", async () => {
     const holds = (candidate: FlowFile) =>

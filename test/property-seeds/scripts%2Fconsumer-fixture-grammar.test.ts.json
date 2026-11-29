@@ -1,0 +1,12 @@
+{
+  "grammar-mutants-preserve-fixture": [
+    {
+      "seed": 1400354253,
+      "path": "0:0",
+      "digest": "eda65b70",
+      "counterexample": "[{\"version\":1,\"kind\":\"random\",\"generation\":\"grammar\",\"fixture\":\"grammar\",\"mode\":\"direct\",\"seed\":0,\"steps\":[{\"action\":\"save and reopen\",\"seed\":0}],\"fixtureSpec\":{\"version\":1,\"sections\":[{\"size\":\"A4\",\"blocks\":[{\"k\":\"p\",\"id\":1,\"content\":[]}]}],\"headers\":[],\"footers\":[],\"comments\":[],\"media\":0},\"fixtureDigest\":\"b1fefde5b5b2c363\"},0]",
+      "note": "Corpus mutation preserves its grammar fixture and digest (#3953).",
+      "date": "2026-11-30"
+    }
+  ]
+}
