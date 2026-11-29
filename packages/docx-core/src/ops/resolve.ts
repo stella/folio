@@ -4854,16 +4854,14 @@ const resolveList = ({
         ): InlineNode | undefined => {
           if (recordIndex === undefined) return undefined;
           const atStart = edge === "start";
-          let record = removalContent[recordIndex];
-          while (isTrackedWrapper(record)) {
-            const child = record.content.at(atStart ? 0 : -1);
-            if (child === undefined) return undefined;
+          let record = removalContent.at(recordIndex);
+          while (record !== undefined && isTrackedWrapper(record)) {
             // A marker beside the edge record cannot follow that record.
             const siblings = atStart
               ? record.content.slice(1)
               : record.content.slice(0, -1);
             if (keptOf(siblings).length > 0) return undefined;
-            record = child;
+            record = record.content.at(atStart ? 0 : -1);
           }
           return record;
         };
