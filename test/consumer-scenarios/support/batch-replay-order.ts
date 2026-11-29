@@ -11,6 +11,7 @@ import {
   orderAddressingBeforeRemoval,
   orderBatchOperations,
 } from "@stll/docx-core/ops";
+import { getFolioDocumentOperationRemovedBlockIds } from "@stll/folio-core/server";
 
 import type { AppliedOperation, Mode } from "./operations.ts";
 import type { Row } from "./oracle.ts";
@@ -694,26 +695,47 @@ export const sequentialGroups = ({
       at.push(operation);
       byGap.set(gap, at);
     }
-    const editedTables = new Set(
-      applied.flatMap((operation) => {
-        if (
-          operation.type !== "deleteTable" &&
-          operation.type !== "deleteTableRow"
-        )
-          return [];
-        const table = preRows.find(
-          ({ id }) => id === blockIdOf(operation),
-        )?.table;
-        return table === undefined
-          ? []
-          : [table.outerTableIndex ?? table.tableIndex];
-      }),
+    const deletedTables = new Set<number>();
+    const tableRemovals = applied.filter(
+      ({ type }) => type === "deleteTable" || type === "deleteTableRow",
     );
+    if (tableRemovals.length > 0) {
+      const originalBlocks = preRows.map(({ id, table }) => ({
+        id,
+        ...(table !== undefined && { table: { ...table, paragraphIndex: 0 } }),
+      }));
+      const removedRowBlocks = new Set<string>();
+      const tablesWithRowRemovals = new Set<number>();
+      for (const operation of tableRemovals) {
+        const blockId = blockIdOf(operation);
+        const table = preRows.find(({ id }) => id === blockId)?.table;
+        if (table === undefined) continue;
+        const outer = table.outerTableIndex ?? table.tableIndex;
+        if (table.tableIndex !== outer) continue;
+        if (operation.type === "deleteTable") {
+          deletedTables.add(outer);
+          continue;
+        }
+        tablesWithRowRemovals.add(outer);
+        const removed = getFolioDocumentOperationRemovedBlockIds(
+          originalBlocks,
+          { id: operation.id, type: "deleteTableRow", blockId },
+        );
+        for (const id of removed) removedRowBlocks.add(id);
+      }
+      // A nested table does not determine whether its enclosing table survives.
+      for (const { id, table } of preRows) {
+        if (table === undefined || removedRowBlocks.has(id)) continue;
+        const outer = table.outerTableIndex ?? table.tableIndex;
+        if (table.tableIndex === outer) tablesWithRowRemovals.delete(outer);
+      }
+      for (const table of tablesWithRowRemovals) deletedTables.add(table);
+    }
     const standingTable = (row: Row | undefined): boolean => {
       const table = row?.table;
       return (
         table !== undefined &&
-        !editedTables.has(table.outerTableIndex ?? table.tableIndex)
+        !deletedTables.has(table.outerTableIndex ?? table.tableIndex)
       );
     };
     for (const [at, row] of preRows.entries()) {

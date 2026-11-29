@@ -640,6 +640,73 @@ for (const namedFrom of ["left", "right"] as const) {
   });
 }
 
+for (const deleteAllRows of [false, true]) {
+  test(
+    deleteAllRows
+      ? "deleting every row removes the table divider dependency"
+      : "deleting one row leaves a standing table for the divider replay",
+    async () => {
+      const fixture = await packDocument(
+        fromMarkdown(
+          "Alpha.\n\nDivider.\n\n| Header |\n| --- |\n| Body |\n\nOmega.",
+        ),
+      );
+      const batch = await openReviewer(fixture);
+      const preRows = batch.getContent() as Row[];
+      const [alpha, divider, header, body] = preRows;
+      assert.ok(alpha && divider && header && body);
+      const applied: FolioDocumentOperation[] = [
+        {
+          id: "insert",
+          type: "insertTable",
+          blockId: alpha.id,
+          rows: [["Inserted"]],
+        },
+        { id: "empty-divider", type: "deleteBlock", blockId: divider.id },
+        ...[header, ...(deleteAllRows ? [body] : [])].map(
+          ({ id: blockId }) => ({
+            id: `remove-${blockId}`,
+            type: "deleteTableRow" as const,
+            blockId,
+          }),
+        ),
+      ];
+      const mode = "tracked-changes";
+      const groups = sequentialGroups({ applied, preRows, mode });
+      const ordered = groups.flat().map(({ id }) => id);
+      assert.equal(
+        ordered.indexOf("insert") < ordered.indexOf("empty-divider"),
+        !deleteAllRows,
+      );
+      if (deleteAllRows) return;
+      const apply = (
+        reviewer: Awaited<ReturnType<typeof openReviewer>>,
+        operations: FolioDocumentOperation[],
+      ) => {
+        const result = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            operations,
+          },
+          { undefinedReferences: "refuse" },
+        );
+        assert.deepEqual(result.skipped, []);
+      };
+      apply(batch, applied);
+      batch.acceptAll();
+      const sequential = await openReviewer(fixture);
+      for (const operations of groups)
+        apply(sequential, operations as FolioDocumentOperation[]);
+      sequential.acceptAll();
+      const paragraphText = ({ text }: { text: string }) => text;
+      const accepted = ["Alpha.", "Inserted", "", "Body", "Omega."];
+      assert.deepEqual(batch.getContent().map(paragraphText), accepted);
+      assert.deepEqual(sequential.getContent().map(paragraphText), accepted);
+    },
+  );
+}
+
 test("a row deletion replays after an insertion anchored in that row", async () => {
   const fixture = await packDocument(
     fromMarkdown("Alpha.\n\n| Term | Value |\n| --- | --- |\n| A | B |"),
