@@ -192,12 +192,12 @@ function listLevelIndentAttrPatch(
   stated: DirectParagraphIndentation | undefined,
   numPr: { numId: number; ilvl: number },
   numbering: NumberingMap | null | undefined,
-): ParagraphAttrsPatch {
+): DirectParagraphIndentation {
   const level = numbering?.getLevel(numPr.numId, numPr.ilvl);
   if (!level?.pPr) {
     return {};
   }
-  const patch: ParagraphAttrsPatch = {};
+  const patch: DirectParagraphIndentation = {};
   if (stated?.indentLeft === undefined && level.pPr.indentLeft !== undefined) {
     patch.indentLeft = level.pPr.indentLeft;
   }
@@ -263,20 +263,7 @@ function listIndentationLayers({
     Reflect.deleteProperty(level, "indentFirstLine");
     Reflect.deleteProperty(level, "hangingIndent");
   }
-  return {
-    style,
-    level: {
-      ...(typeof level.indentLeft === "number"
-        ? { indentLeft: level.indentLeft }
-        : {}),
-      ...(typeof level.indentFirstLine === "number"
-        ? { indentFirstLine: level.indentFirstLine }
-        : {}),
-      ...(typeof level.hangingIndent === "boolean"
-        ? { hangingIndent: level.hangingIndent }
-        : {}),
-    },
-  };
+  return { style, level };
 }
 
 /**
