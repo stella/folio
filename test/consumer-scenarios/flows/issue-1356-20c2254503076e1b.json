@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 1026399023,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 962457826,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3133842377,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F",
+          "separator": " "
+        },
+        {
+          "type": "insertTableRow",
+          "blockId": "4698C578",
+          "position": "after",
+          "cellTexts": ["Row cell 1", "Row cell 2"]
+        }
+      ]
+    }
+  ],
+  "origin": "Issue #1356: a tracked merge beside two removed paragraphs keeps its separator before the following table."
+}

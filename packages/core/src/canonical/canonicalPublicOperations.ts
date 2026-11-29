@@ -1014,10 +1014,17 @@ const orderCanonicalBatch = <
     if (precedingTableDeletion !== undefined)
       return following(precedingTableDeletion, 1);
     // A direct merge into a paragraph the batch deletes runs after that
-    // deletion, and after a deletion of the container's last paragraph that
-    // joins across it, so it joins what then follows.
+    // deletion so it joins what then follows. In tracked mode a source
+    // already pending whole removal likewise reads the next deletion first:
+    // the merge's separator is new content at the surviving join.
+    const mergeSource =
+      plan.claim.type === "merge" && deletionTakesJoinedWords(mode)
+        ? doc.nodeAt(plan.block)
+        : null;
     const deletion =
-      plan.claim.type === "merge" && plan.claim.joinsNow
+      plan.claim.type === "merge" &&
+      (plan.claim.joinsNow ||
+        (mergeSource !== null && goesWholeOnAcceptance(mergeSource)))
         ? deletionOf.get(plan.claim.next)
         : undefined;
     if (deletion !== undefined) return following(deletion, 2);
@@ -1124,16 +1131,18 @@ const orderCanonicalBatch = <
       carrier.type === "kept" &&
       plan.address.type === "content" &&
       plan.address.position < plan.block;
-    // Tracked, it takes the paragraphs a pending join runs into it too
-    // (`joinedWords`): an edit of them runs first, as one at a time.
+    // Tracked, it takes the surviving words a pending join runs into it too
+    // (`joinedWords`): an edit of those words runs first, as one at a time.
     const joined: number[] = [];
     if (
       deletionTakesJoinedWords(mode) &&
       !isDeletedPPrMark(paragraph.attrs["pPrMark"])
     )
       for (const { paragraph: previous } of before) {
-        if (!isDeletedPPrMark(doc.nodeAt(previous)?.attrs["pPrMark"])) break;
-        joined.push(previous);
+        const source = doc.nodeAt(previous);
+        if (source === null || !isDeletedPPrMark(source.attrs["pPrMark"]))
+          break;
+        if (!goesWholeOnAcceptance(source)) joined.push(previous);
       }
     return {
       addresses: [],
