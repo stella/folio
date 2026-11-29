@@ -1,0 +1,182 @@
+/**
+ * Story parts in and out of a package for the structure oracle, by the
+ * package's own relationships, with nothing of folio's reader.
+ */
+
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import {
+  describeMismatches,
+  diffStructure,
+  type StoryParts,
+  type StructureMismatch,
+  structureOf,
+  type StructureOptions,
+  type StructureView,
+} from "./structure-signature.ts";
+
+export type PackageStories = StoryParts & {
+  /** Part names, for writing stories back. */
+  paths: { document: string; footnotes?: string; endnotes?: string };
+};
+
+const REL_TYPE_SUFFIX = {
+  document: "/officeDocument",
+  footnotes: "/footnotes",
+  endnotes: "/endnotes",
+} as const;
+
+const relationships = (xml: string): { type: string; target: string }[] =>
+  [...xml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)].map((match) => {
+    const attrs = match[1] ?? "";
+    const value = (name: string) =>
+      new RegExp(`\\b${name}="([^"]*)"`).exec(attrs)?.[1] ?? "";
+    return { type: value("Type"), target: value("Target") };
+  });
+
+const resolvePart = (base: string, target: string): string => {
+  if (target.startsWith("/")) return target.slice(1);
+  const parts = base.split("/").slice(0, -1);
+  for (const segment of target.split("/")) {
+    if (segment === "..") parts.pop();
+    else if (segment !== ".") parts.push(segment);
+  }
+  return parts.join("/");
+};
+
+const relsOf = (part: string): string => {
+  const slash = part.lastIndexOf("/");
+  return `${part.slice(0, slash + 1)}_rels/${part.slice(slash + 1)}.rels`;
+};
+
+export const readStories = async (
+  bytes: Uint8Array,
+): Promise<PackageStories> => {
+  const zip = await ZipArchive.read(bytes);
+  const text = async (path: string) => {
+    const entry = zip.entry(path);
+    return entry === undefined ? undefined : await entry.text();
+  };
+  const root = await text("_rels/.rels");
+  const main = relationships(root ?? "").find(({ type }) =>
+    type.endsWith(REL_TYPE_SUFFIX.document),
+  );
+  const documentPath =
+    main === undefined ? "word/document.xml" : resolvePart("", main.target);
+  const document = await text(documentPath);
+  if (document === undefined)
+    throw new Error(`structure: no main part ${documentPath}`);
+  const documentRels = relationships((await text(relsOf(documentPath))) ?? "");
+  const storyPath = (kind: "footnotes" | "endnotes") => {
+    const found = documentRels.find(({ type }) =>
+      type.endsWith(REL_TYPE_SUFFIX[kind]),
+    );
+    return found === undefined
+      ? undefined
+      : resolvePart(documentPath, found.target);
+  };
+  const footnotesPath = storyPath("footnotes");
+  const endnotesPath = storyPath("endnotes");
+  return {
+    document,
+    footnotes:
+      footnotesPath === undefined
+        ? null
+        : ((await text(footnotesPath)) ?? null),
+    endnotes:
+      endnotesPath === undefined ? null : ((await text(endnotesPath)) ?? null),
+    paths: {
+      document: documentPath,
+      ...(footnotesPath === undefined ? {} : { footnotes: footnotesPath }),
+      ...(endnotesPath === undefined ? {} : { endnotes: endnotesPath }),
+    },
+  };
+};
+
+/** `bytes` with its story parts replaced; every other part as it was. */
+export const writeStories = async (
+  bytes: Uint8Array,
+  paths: PackageStories["paths"],
+  stories: { document: string; footnotes?: string | null },
+): Promise<Uint8Array> => {
+  const zip = await ZipArchive.read(bytes);
+  zip.set(paths.document, stories.document);
+  if (paths.footnotes !== undefined && typeof stories.footnotes === "string")
+    zip.set(paths.footnotes, stories.footnotes);
+  return await zip.generate();
+};
+
+export const signatureOfPackage = async (
+  bytes: Uint8Array,
+  view: StructureView,
+  options: StructureOptions = {},
+) => structureOf(await readStories(bytes), view, options);
+
+/** Whether the main story still carries tracked-change markup. */
+export const hasTrackedMarkup = (xml: string): boolean =>
+  /<(?:\w+:)?(?:ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge|trPrChange|tcPrChange)\b/.test(
+    xml,
+  );
+
+export type ResolutionCheck = {
+  /** Differences from the expected structure; empty when it matches. */
+  mismatches: StructureMismatch[];
+  /**
+   * The output still carries tracked markup (a change held by a locked
+   * content control, say). Its structure is still checked in `view`, where
+   * a change left pending reads as resolved.
+   */
+  pending: boolean;
+};
+
+/**
+ * Whether `output`, the result of resolving every change of `input` the
+ * `view` way, has the structure the raw input reads with in that view.
+ * With `expected` (an endpoint a mutator or a test wrote by hand), the
+ * structure that endpoint reads with in the view instead.
+ */
+export const checkResolution = async ({
+  input,
+  output,
+  view,
+  expected,
+  options,
+}: {
+  input: Uint8Array;
+  output: Uint8Array;
+  view: StructureView;
+  expected?: Uint8Array;
+  options?: StructureOptions;
+}): Promise<ResolutionCheck> => {
+  const want = await signatureOfPackage(expected ?? input, view, options);
+  const stories = await readStories(output);
+  return {
+    mismatches: diffStructure(want, structureOf(stories, view, options)),
+    pending: hasTrackedMarkup(stories.document),
+  };
+};
+
+/**
+ * A redline of `original` against `revised`: accepted it must have the
+ * revised document's structure, rejected the original's.
+ */
+export const checkRedline = async ({
+  original,
+  revised,
+  redline,
+}: {
+  original: Uint8Array;
+  revised: Uint8Array;
+  redline: Uint8Array;
+}): Promise<{ accept: StructureMismatch[]; reject: StructureMismatch[] }> => ({
+  accept: diffStructure(
+    await signatureOfPackage(revised, "accept"),
+    await signatureOfPackage(redline, "accept"),
+  ),
+  reject: diffStructure(
+    await signatureOfPackage(original, "accept"),
+    await signatureOfPackage(redline, "reject"),
+  ),
+});
+
+export { describeMismatches };
