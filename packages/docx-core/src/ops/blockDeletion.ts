@@ -171,6 +171,30 @@ const markPendingDeletion = ({ pPrMark }: Paragraph): boolean =>
 export const markGoes = (paragraph: Paragraph): boolean =>
   markPendingDeletion(paragraph) || paragraph.pPrMark?.deletion !== undefined;
 
+/**
+ * The index past the paragraphs from `index` on that accepting every change
+ * leaves nothing of: their marks go, they keep no content once accepted, and
+ * no section break ends among them. What runs on from before `index` reaches
+ * the block there.
+ */
+export const pastParagraphsGoingWhole = (
+  blocks: readonly BlockContent[],
+  index: number,
+): number => {
+  let past = index;
+  for (;;) {
+    const block = blocks[past];
+    if (
+      block?.type !== "paragraph" ||
+      !markGoes(block) ||
+      block.sectionProperties !== undefined ||
+      paragraphHoldsContentOnceAccepted(block)
+    )
+      return past;
+    past += 1;
+  }
+};
+
 /** How many anchors of each comment stand anywhere in `value`. */
 const commentAnchorCounts = (
   value: unknown,
