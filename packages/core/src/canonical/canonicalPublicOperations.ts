@@ -805,9 +805,6 @@ type CanonicalBatchOrderOptions<
  */
 const markOf = (block: number): number => -block - 1;
 
-/** Below every `contentRank`, so it runs first at its position. */
-const RUN_START_COLLAPSE_RANK = -1;
-
 /**
  * The paragraphs that go with the row or table a deletion naming the one at
  * `block` removes, those of its nested tables included.
@@ -841,6 +838,7 @@ const orderCanonicalBatch = <
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
   insertionAfterSplit: ReadonlyMap<T, string>;
+  collapsedRunStarts: ReadonlySet<T>;
 } => {
   const deletionOf = new Map<number, T>();
   const splitsOf = new Map<number, T[]>();
@@ -971,6 +969,18 @@ const orderCanonicalBatch = <
     }
     return first === undefined ? undefined : { first, carrier: "runStart" };
   };
+  /** The run's first paragraph a final deletion collapses into. */
+  const collapsedRunStart = (item: T): T => {
+    const run = deletedRunBeforeBlock(item.plan.block, false);
+    return run?.carrier === "runStart"
+      ? run.first
+      : panic("A run collapsing to its start lost its first deletion");
+  };
+  const collapsedRunStarts = new Set(
+    items.flatMap((item) =>
+      item.collapsesRunStart === true ? [collapsedRunStart(item)] : [],
+    ),
+  );
   const address = (item: T): BatchOrderAddress => {
     const { operation, plan } = item;
     if (plan.address.type !== "content") return plan.address;
@@ -1018,10 +1028,11 @@ const orderCanonicalBatch = <
       return following(run.first, 1);
     if (run?.carrier === "runStart" && item.retiresRunBreak === "runStart")
       return following(run.first, -1);
-    // A final deletion collapsing a run back to its start runs first at the
-    // paragraph before it, ahead of that paragraph's own deletion.
+    // So does a direct one collapsing a run back to its start, joining the
+    // run's first paragraph while that paragraph holds its words and gives
+    // the joined one its properties; that paragraph's deletion follows.
     if (item.collapsesRunStart === true)
-      return { ...planned, rank: RUN_START_COLLAPSE_RANK };
+      return following(collapsedRunStart(item), -1);
     const hasDeletedSplit = deletedSplits.has(plan.block);
     return {
       ...plan.address,
@@ -1134,6 +1145,7 @@ const orderCanonicalBatch = <
       removes: run.flatMap((item) => access(item).removes),
     })).flat(),
     insertionAfterSplit,
+    collapsedRunStarts,
   };
 };
 
@@ -1283,9 +1295,10 @@ type PreparedOperation = {
   /**
    * A direct deletion of a container's final paragraph whose batch deletes
    * every paragraph before it back to the container's start or another
-   * block (`finalBreakCarrier`'s `runStart`): it runs first there, while the
-   * paragraph before it stands, and joins into it, which keeps its identity
-   * and properties; that paragraph's own deletion follows.
+   * block (`finalBreakCarrier`'s `runStart`): it runs before the first one's
+   * deletion and joins into that paragraph, keeping its own identity and
+   * that paragraph's properties; the first one's deletion then clears the
+   * words the join brought.
    */
   collapsesRunStart?: true;
   /**
@@ -2681,18 +2694,10 @@ const deletionIntentsAsItRuns = (
   });
 };
 
-/**
- * A direct paragraph deletion as it runs in `document`: a paragraph the
- * batch's earlier operations left last in its container is deleted as a
- * final one is. It loses its words and joins the paragraph before it, which
- * keeps its identity and properties; with none before it, it only loses its
- * words, as the container keeps a paragraph.
- */
-const finalDeletionIntentsAsItRuns = (
-  document: Document,
-  story: OpStory,
+/** The paragraph a direct deletion's lone block deletion names. */
+const loneDeletedParagraph = (
   intents: readonly EditorIntent[],
-): readonly EditorIntent[] => {
+): string | undefined => {
   const [deletion, ...rest] = intents;
   if (
     deletion?.type !== "deleteParagraphs" ||
@@ -2700,13 +2705,19 @@ const finalDeletionIntentsAsItRuns = (
     rest.length > 0 ||
     deletion.blockIds.length !== 1
   )
-    return intents;
-  const blockId = deletion.blockIds.at(0);
-  if (blockId === undefined) return intents;
+    return undefined;
+  return deletion.blockIds.at(0);
+};
+
+/** Where a paragraph stands in `document`, and the edit clearing its words. */
+const paragraphClearedAsItRuns = (
+  document: Document,
+  story: OpStory,
+  blockId: string,
+) => {
   // A text box's paragraphs are named through the story drawing it.
   const here = locateParagraphThroughTextBoxes(document, story, blockId);
-  if (here === undefined || here.index !== here.blocks.length - 1)
-    return intents;
+  if (here === undefined) return undefined;
   const length = paragraphLength(here.paragraph);
   const cleared: EditorIntent[] =
     length === 0
@@ -2719,6 +2730,30 @@ const finalDeletionIntentsAsItRuns = (
             text: "",
           },
         ];
+  return { here, cleared };
+};
+
+/**
+ * A direct paragraph deletion as it runs in `document`: a paragraph the
+ * batch's earlier operations left last in its container is deleted as a
+ * final one is. It loses its words and joins the paragraph before it, which
+ * keeps its identity and properties; with none before it, it only loses its
+ * words, as the container keeps a paragraph.
+ */
+const finalDeletionIntentsAsItRuns = (
+  document: Document,
+  story: OpStory,
+  intents: readonly EditorIntent[],
+): readonly EditorIntent[] => {
+  const blockId = loneDeletedParagraph(intents);
+  if (blockId === undefined) return intents;
+  const located = paragraphClearedAsItRuns(document, story, blockId);
+  if (
+    located === undefined ||
+    located.here.index !== located.here.blocks.length - 1
+  )
+    return intents;
+  const { here, cleared } = located;
   const before = here.blocks[here.index - 1];
   if (before?.type !== "paragraph" || before.paraId === undefined)
     return cleared;
@@ -2732,6 +2767,38 @@ const finalDeletionIntentsAsItRuns = (
       survivor: SPLIT_HALVES.FIRST,
     },
   ];
+};
+
+type CollapsedRunStartIntentsAsItRunsOptions = {
+  document: Document;
+  story: OpStory;
+  deletionSurvivorOf: ReadonlyMap<string, string>;
+  intents: readonly EditorIntent[];
+};
+
+/**
+ * A direct deletion of the first paragraph of a run the batch deletes back
+ * to its container's start or another block, as it runs after the final
+ * deletion collapsing the run joined that paragraph into the final one
+ * (`collapsesRunStart`): its words, all the final paragraph then holds, go.
+ */
+const collapsedRunStartIntentsAsItRuns = ({
+  document,
+  story,
+  deletionSurvivorOf,
+  intents,
+}: CollapsedRunStartIntentsAsItRunsOptions): readonly EditorIntent[] => {
+  const blockId = loneDeletedParagraph(intents);
+  if (blockId === undefined) return intents;
+  const survivor = deletionSurvivorOf.get(idKey(blockId));
+  if (
+    survivor === undefined ||
+    locateParagraphThroughTextBoxes(document, story, blockId) !== undefined
+  )
+    return intents;
+  return (
+    paragraphClearedAsItRuns(document, story, survivor)?.cleared ?? intents
+  );
 };
 
 type FormattingIntentsAsItRunsOptions = {
@@ -6573,12 +6640,15 @@ export class CanonicalPublicOperations {
     }
     if (!state || projected.isErr() || session.isComposing)
       return result([], null);
-    const { ordered: executionOrder, insertionAfterSplit } =
-      orderCanonicalBatch({
-        items: resolved,
-        doc: projected.value.doc,
-        mode: batch.mode ?? "tracked-changes",
-      });
+    const {
+      ordered: executionOrder,
+      insertionAfterSplit,
+      collapsedRunStarts,
+    } = orderCanonicalBatch({
+      items: resolved,
+      doc: projected.value.doc,
+      mode: batch.mode ?? "tracked-changes",
+    });
     let document = readModel(session.document);
     // The batch's comments run before its edits, each adding a reference
     // unit; the document once they stand maps the edits' pre-batch positions.
@@ -6715,17 +6785,24 @@ export class CanonicalPublicOperations {
         mapIntentPositions(intent, shift),
       );
       const rebound =
-        resolvedOperation.joinsParagraphBefore === true
+        resolvedOperation.joinsParagraphBefore === true ||
+        resolvedOperation.collapsesRunStart === true
           ? deletionIntentsAsItRuns(sourceDocument, story, shifted)
           : shifted;
       const retired =
         resolvedOperation.retiresBreakBefore === true
           ? retiredBreakAsItRuns(sourceDocument, story, rebound)
           : rebound;
-      const deleting =
-        resolvedOperation.mayEndContainer === true
-          ? finalDeletionIntentsAsItRuns(sourceDocument, story, retired)
-          : retired;
+      let deleting = retired;
+      if (collapsedRunStarts.has(resolvedOperation))
+        deleting = collapsedRunStartIntentsAsItRuns({
+          document: sourceDocument,
+          story,
+          deletionSurvivorOf,
+          intents: retired,
+        });
+      else if (resolvedOperation.mayEndContainer === true)
+        deleting = finalDeletionIntentsAsItRuns(sourceDocument, story, retired);
       // A suggested operation's records are one suggestion: its own id, or the
       // one it names.
       const suggestionId =
@@ -8251,8 +8328,8 @@ export class CanonicalPublicOperations {
       // it keeps its identity (`directJoinSurvivor`), unless that mark ends a
       // section: it stays with its break, as accepting the tracked deletion
       // leaves it. Collapsing a run the batch deletes back to its start, it
-      // joins the run's paragraph before it, which keeps its identity and
-      // properties until its own deletion.
+      // joins the run's first paragraph, whose words that one's deletion
+      // then clears.
       const collapsesRunStart =
         previous !== undefined && deletedRun.type === "runStart";
       if (previous !== undefined)
@@ -8261,13 +8338,11 @@ export class CanonicalPublicOperations {
           story: projectionStory,
           blockId: previous.blockId,
           nextBlockId: paragraph.blockId,
-          survivor: collapsesRunStart
-            ? SPLIT_HALVES.FIRST
-            : directJoinSurvivor({
-                laterMarkRemains:
-                  after === null ||
-                  paragraph.node.attrs["_sectionProperties"] != null,
-              }),
+          survivor: directJoinSurvivor({
+            laterMarkRemains:
+              after === null ||
+              paragraph.node.attrs["_sectionProperties"] != null,
+          }),
         });
       if (intents.length === 0) return refusal("noopOperation");
       let joinOrder = {};
