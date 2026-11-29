@@ -4,13 +4,21 @@
  * seen, and shrink each new failure to a minimal flow file with a one-line
  * replay. A few flows that reach a new document structure or step outcome
  * are also shrunk to the fewest steps that still reach it, as candidates for
- * the checked-in corpus. Driven by scenarios/continuous-fuzz.test.ts.
+ * the checked-in corpus. With `branchCoverage`, the engine blocks a flow ran
+ * (support/branch-coverage.ts) join its signature, so a flow that runs a
+ * block no corpus flow ran is kept too. Driven by
+ * scenarios/continuous-fuzz.test.ts.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { admit, loadCorpus, prune } from "./corpus.ts";
+import {
+  type BranchCoverage,
+  isBlockElement,
+  startBranchCoverage,
+} from "./branch-coverage.ts";
+import { admit, type Corpus, loadCorpus, prune } from "./corpus.ts";
 import { scenarioEngine } from "./documents.ts";
 import {
   failureMarker,
@@ -165,9 +173,18 @@ export const recordFailure = async (
   });
 };
 
-/** Signature elements a checked-in flow is worth keeping for: not coverage cells alone. */
+/**
+ * Signature elements a checked-in flow is worth keeping for: not coverage
+ * cells or engine blocks alone.
+ */
 const notable = (elements: readonly string[]): string[] =>
-  elements.filter((element) => !element.startsWith("cell "));
+  elements.filter(
+    (element) => !element.startsWith("cell ") && !isBlockElement(element),
+  );
+
+/** How many engine blocks some corpus flow ran. */
+const knownBlocks = (corpus: Corpus): number =>
+  [...corpus.counts.keys()].filter(isBlockElement).length;
 
 export type MinimizeLimits = { dir: string; max: number; seconds: number };
 
@@ -223,7 +240,20 @@ export type LoopOptions = {
   shrink: ShrinkLimits | null;
   /** Where to write minimized flows that reach a new structure or outcome, and how many. */
   minimize: MinimizeLimits | null;
+  /** Admit flows that run engine blocks the corpus has not run. */
+  branchCoverage?: boolean;
   log?: (line: string) => void;
+};
+
+/** What engine branch coverage added to a run. */
+export type BranchCoverageResult = {
+  /** Engine blocks some corpus flow ran, at the start and at the end. */
+  knownAtStart: number;
+  known: number;
+  /** For each admitted flow: its id and how many of its blocks were new. */
+  admitted: { id: string; newBlocks: number }[];
+  /** Admitted flows whose only new elements were blocks. */
+  admittedForBlocksOnly: number;
 };
 
 export type LoopResult = {
@@ -236,6 +266,8 @@ export type LoopResult = {
   failures: { record: FailureRecord; count: number }[];
   /** Failures that reproduce a recorded finding, by finding: reported, not filed. */
   recordedFindings: Map<Finding, number>;
+  /** Null unless the run took branch coverage. */
+  branchCoverage: BranchCoverageResult | null;
 };
 
 /** Fuzz until the budget runs out; see the module comment. */
@@ -262,9 +294,20 @@ export const fuzzFor = async (options: LoopOptions): Promise<LoopResult> => {
     minimized: 0,
     failures: [],
     recordedFindings: new Map(),
+    branchCoverage: null,
   };
+  let coverage: BranchCoverage | null = null;
+  if (options.branchCoverage === true) {
+    coverage = await startBranchCoverage();
+    result.branchCoverage = {
+      knownAtStart: knownBlocks(corpus),
+      known: 0,
+      admitted: [],
+      admittedForBlocksOnly: 0,
+    };
+  }
   log(
-    `continuous fuzz: ${options.seconds}s from seed ${options.seed}, corpus of ${corpus.entries.length} flows`,
+    `continuous fuzz: ${options.seconds}s from seed ${options.seed}, corpus of ${corpus.entries.length} flows${result.branchCoverage === null ? "" : `, ${result.branchCoverage.knownAtStart} engine blocks known`}`,
   );
   for (let run = 0; Date.now() < deadline; run += 1) {
     const seed = options.seed + run;
@@ -272,6 +315,7 @@ export const fuzzFor = async (options: LoopOptions): Promise<LoopResult> => {
       corpus.entries.length > 0 && control.chance(options.mutateShare);
     let repro = "";
     let label = `run ${run}`;
+    await coverage?.reset();
     try {
       let running: Promise<FlowRun>;
       if (mutate) {
@@ -297,11 +341,27 @@ export const fuzzFor = async (options: LoopOptions): Promise<LoopResult> => {
         running = runFlow(seed, options.steps, kind, { signature: true });
       }
       const ran = await running;
+      const blocks = coverage === null ? [] : await coverage.take();
       // Against a cold corpus everything is new; only a warm one says what is.
       const warm = corpus.entries.length >= WARM_CORPUS;
-      const fresh = admit(corpus, ran.flow, ran.signature);
-      if (fresh.length > 0) result.admitted += 1;
-      log(`✓ ${label}${fresh.length > 0 ? `; new: ${fresh.length}` : ""}`);
+      const fresh = admit(corpus, ran.flow, [...ran.signature, ...blocks]);
+      let note = "";
+      if (fresh.length > 0) {
+        result.admitted += 1;
+        const newBlocks = fresh.filter(isBlockElement).length;
+        if (result.branchCoverage !== null) {
+          result.branchCoverage.admitted.push({
+            id: flowId(ran.flow),
+            newBlocks,
+          });
+          if (newBlocks === fresh.length)
+            result.branchCoverage.admittedForBlocksOnly += 1;
+          note = ` (${newBlocks} new engine blocks, ${knownBlocks(corpus)} known)`;
+        }
+      }
+      log(
+        `✓ ${label}${fresh.length > 0 ? `; new: ${fresh.length}${note}` : ""}`,
+      );
       const [target] = notable(fresh);
       if (
         options.minimize !== null &&
@@ -366,8 +426,12 @@ export const fuzzFor = async (options: LoopOptions): Promise<LoopResult> => {
     }
     result.completedCases += 1;
   }
+  // A throw above ends the test process, profiler and all.
+  await coverage?.stop();
   prune(corpus, options.corpusSize);
   result.corpus = corpus.entries.length;
+  if (result.branchCoverage !== null)
+    result.branchCoverage.known = knownBlocks(corpus);
   result.failures = [...failures.values()];
   return result;
 };

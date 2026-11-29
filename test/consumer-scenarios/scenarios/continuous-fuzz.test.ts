@@ -11,7 +11,10 @@
  * or step outcome are shrunk into it, as candidates for ../flows. A failure
  * whose fingerprint FOLIO_SCENARIO_KNOWN_FINGERPRINTS lists (the runner sets
  * it from test/known-failure-fingerprints.json) is recorded but does not
- * fail the test.
+ * fail the test. FOLIO_SCENARIO_BRANCH_COVERAGE=1 also admits flows that run
+ * a block of the engine's review resolution or operation application no
+ * corpus flow ran (support/branch-coverage.ts); the blocks are kept in the
+ * corpus entries' signatures.
  */
 
 import { test } from "node:test";
@@ -74,10 +77,18 @@ if (BUDGET === 0) {
         MINIMIZED_DIR === null
           ? null
           : { dir: MINIMIZED_DIR, max: 3, seconds: 60 },
+      branchCoverage: process.env["FOLIO_SCENARIO_BRANCH_COVERAGE"] === "1",
     });
     console.log(
       `continuous fuzz: ${result.flows} fresh flows, ${result.mutants} mutants, ${result.admitted} new to the corpus (now ${result.corpus}), ${result.minimized} minimized, ${result.failures.length} failing fingerprints`,
     );
+    const coverage = result.branchCoverage;
+    if (coverage !== null) {
+      const perFlow = coverage.admitted.map((flow) => flow.newBlocks);
+      console.log(
+        `branch coverage: ${coverage.known} engine blocks known (${coverage.knownAtStart} at the start); ${coverage.admitted.length} flows admitted, ${coverage.admittedForBlocksOnly} for new blocks alone; new blocks per admitted flow: ${perFlow.join(", ") || "none"}`,
+      );
+    }
     const summary = ({
       record,
       count,
