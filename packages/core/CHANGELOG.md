@@ -1,5 +1,19 @@
 # @stll/folio-core
 
+## 0.87.0
+
+### Minor Changes
+
+- [#3870](https://github.com/stella/folio/pull/3870) [`16170e9`](https://github.com/stella/folio/commit/16170e9011835fa6aba7b7e70708f00cf9b03191) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `generateRedlineDocx` runs on the structural comparison `compareDocx` uses, so a redline across a table keeps it a table: added and removed rows are tracked row insertions and deletions in place, a new table arrives as a table, and cell edits stay inside their cells. The result also lists the `changes` and reports `verification`, and `timestamp` sets the revision date. A story that exists on one side only is redlined inside the package, and `unprocessedStories` can now name a story that is not editable or holds unsupported content. `folio compare` reports the redline's `verification`.
+
+  A revised paragraph naming a style the revision never defines no longer takes the base's definition of the same id in `compareDocx` either.
+
+### Patch Changes
+
+- [#3878](https://github.com/stella/folio/pull/3878) [`12a3bb0`](https://github.com/stella/folio/commit/12a3bb0981f7506e371ac194ac614de44dca1da4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A source table whose preferred width is a share of the text above the whole is written at the whole text width, so it stays inside the template's margins.
+- Updated dependencies [[`ad0c5c9`](https://github.com/stella/folio/commit/ad0c5c9c1712b8944377c03698b3ac23c9421152)]:
+  - @stll/docx-core@0.51.8
+
 ## 0.86.5
 
 ### Patch Changes

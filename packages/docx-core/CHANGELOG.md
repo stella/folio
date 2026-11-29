@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.8
+
+### Patch Changes
+
+- [#3869](https://github.com/stella/folio/pull/3869) [`ad0c5c9`](https://github.com/stella/folio/commit/ad0c5c9c1712b8944377c03698b3ac23c9421152) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read a pipe table that directly follows a list item or a quote as a table rather than as continuation text of the item, in plain Markdown and in legal drafts. Code fences are left as written.
+
 ## 0.51.7
 
 ### Patch Changes

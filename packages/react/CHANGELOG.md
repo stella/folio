@@ -1,5 +1,12 @@
 # @stll/folio-react
 
+## 0.42.6
+
+### Patch Changes
+
+- Updated dependencies [[`16170e9`](https://github.com/stella/folio/commit/16170e9011835fa6aba7b7e70708f00cf9b03191), [`12a3bb0`](https://github.com/stella/folio/commit/12a3bb0981f7506e371ac194ac614de44dca1da4)]:
+  - @stll/folio-core@0.87.0
+
 ## 0.42.5
 
 ### Patch Changes
