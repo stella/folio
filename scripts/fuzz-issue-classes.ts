@@ -637,6 +637,12 @@ type FileClassesOptions = {
    * so it never does, whatever triggered it.
    */
   countsClean?: boolean;
+  /**
+   * Whether a root cause no issue tracks may join an open issue of its old
+   * symptom class. The nightly reporter does, so old issues keep their
+   * history; filing triage buckets does not: each bucket is its own issue.
+   */
+  adoptLegacy?: boolean;
 };
 
 /** The root cause a record files under; markers written before causes get one from their text. */
@@ -706,6 +712,20 @@ const issueOfCause = (
   );
 };
 
+/** Every root cause an issue tracks (or aliases), with the issue that tracks it. */
+export const causesTrackedBy = (
+  issues: readonly Issue[],
+): Map<string, number> => {
+  const tracked = new Map<string, number>();
+  for (const issue of issues) {
+    const state = stateOfIssue(issue);
+    if (state === null) continue;
+    for (const cause of [...state.causes, ...Object.values(state.aliases)])
+      if (!tracked.has(cause)) tracked.set(cause, issue.number);
+  }
+  return tracked;
+};
+
 export const QUIET_LABEL = {
   name: "fuzz-quiet",
   color: "c5def5",
@@ -721,6 +741,7 @@ export const fileClasses = async ({
   known,
   maxNewIssues = MAX_NEW_ISSUES,
   countsClean = true,
+  adoptLegacy = true,
 }: FileClassesOptions): Promise<Filed[]> => {
   const run =
     context.runUrl ?? `${context.source}:${context.sha ?? context.date}`;
@@ -807,6 +828,14 @@ export const fileClasses = async ({
           key: markedKey(owner) ?? first.legacy.key,
         },
         previous: null,
+      });
+      continue;
+    }
+    if (!adoptLegacy) {
+      destinations.set(cause, {
+        signature: rootCauseClass(first.cause, first.legacy),
+        previous: null,
+        symptom: first.legacy.key,
       });
       continue;
     }
@@ -906,7 +935,11 @@ export const fileClasses = async ({
     [];
   for (const group of groups.values()) {
     const { signature, rows, fingerprints } = group;
-    const previous = classIssue(group, issues);
+    const previous = adoptLegacy
+      ? classIssue(group, issues)
+      : lowestNumbered(
+          issues.filter((issue) => markedKey(issue) === signature.key),
+        );
     if (typeof previous === "number") {
       file(fingerprints, previous);
       continue;
