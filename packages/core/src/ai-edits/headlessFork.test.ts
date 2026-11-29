@@ -113,6 +113,59 @@ describe.each<HeadlessReviewerSession>(["canonical"])(
       expect(copy.exportPendingSuggestions()).toEqual(copied);
     });
 
+    test("saving a fork keeps paragraph edits made before the fork", async () => {
+      const original = await open(session);
+      expect(
+        replaceFirstWord(original, "direct", "Changed").applied,
+      ).toHaveLength(1);
+
+      const copy = original.fork();
+      const reopened = await FolioDocxReviewer.fromBuffer(
+        await copy.toBuffer(),
+        {
+          session,
+        },
+      );
+      expect(reopened.getContent()).toEqual(original.getContent());
+    });
+
+    test("saving an adopted comment on a fork keeps its range", async () => {
+      const original = await open(session);
+      const block = original.getContent().find(({ text }) => text.length > 0);
+      if (block === undefined) throw new Error("The fixture has no text.");
+      const result = original.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "suggested",
+          operations: [
+            {
+              id: "comment",
+              type: "commentOnBlock",
+              blockId: block.id,
+              comment: { text: "A comment" },
+            },
+          ],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      expect(result.applied).toHaveLength(1);
+
+      const copy = original.fork();
+      expect(copy.acceptSuggestion("comment")).toBe(true);
+      const reopened = await FolioDocxReviewer.fromBuffer(
+        await copy.toBuffer(),
+        {
+          session,
+        },
+      );
+      expect(reopened.getComments()).toContainEqual(
+        expect.objectContaining({
+          blockId: block.id,
+          anchoredText: block.text,
+        }),
+      );
+    });
+
     test("the copy's undo history starts empty; the original's stays", async () => {
       const original = await open(session);
       const before = reads(original);

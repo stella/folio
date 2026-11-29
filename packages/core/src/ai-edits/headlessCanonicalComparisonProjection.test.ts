@@ -35,14 +35,10 @@ type Observation = {
   batches: CanonicalCommittedBatch[];
   disposals: (() => number)[];
 };
-/** Observe real session construction and listeners; every original implementation still runs. */
+/** Observe real sessions and their forks; every original implementation still runs. */
 const observeSessions = () => {
   const sessions: Observation[] = [];
-  const create = canonical.createCanonicalSession;
-  spyOn(canonical, "createCanonicalSession").mockImplementation((...args) => {
-    const result = create(...args);
-    if (result.isErr()) return result;
-    const session = result.value;
+  const observe = (session: CanonicalSession): void => {
     const observation: Observation = { session, batches: [], disposals: [] };
     sessions.push(observation);
     const subscribe = session.onCommitted.bind(session);
@@ -55,6 +51,17 @@ const observeSessions = () => {
       observation.disposals.push(() => dispose.mock.calls.length);
       return dispose;
     });
+    const fork = session.fork.bind(session);
+    spyOn(session, "fork").mockImplementation(() => {
+      const result = fork();
+      if (result.isOk()) observe(result.value);
+      return result;
+    });
+  };
+  const create = canonical.createCanonicalSession;
+  spyOn(canonical, "createCanonicalSession").mockImplementation((...args) => {
+    const result = create(...args);
+    if (result.isOk()) observe(result.value);
     return result;
   });
   return sessions;
