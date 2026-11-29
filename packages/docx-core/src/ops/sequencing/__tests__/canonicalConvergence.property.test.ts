@@ -11,6 +11,7 @@ import { describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
+import { namedProperty } from "../../../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyConfig,
@@ -2481,11 +2482,18 @@ describe("canonical sequencing", () => {
   test(
     "concurrent canonical edits converge on the authority's bytes and commute where accepted",
     async () => {
-      await assertProperty(convergence(), {
-        numRuns: NUM_RUNS,
-        id: "canonical sequencing convergence",
-        examples: PINNED.map((scenario) => [scenario]),
-      });
+      await assertProperty(
+        namedProperty(
+          "sequencing.convergence",
+          "Sequenced edits converge",
+          convergence(),
+        ),
+        {
+          numRuns: NUM_RUNS,
+          id: "canonical sequencing convergence",
+          examples: PINNED.map((scenario) => [scenario]),
+        },
+      );
       // On a fixed sample, which starts with the pinned scenarios, the
       // schedules race: accepted batches are rebased over concurrent ones,
       // block-scoped, comment and tracked deletion ones among them, and the
@@ -2547,15 +2555,22 @@ describe("canonical sequencing", () => {
     async () => {
       // The bar: no declared tracked pair is refused (checked for every
       // scenario); other refusals stay typed.
-      await assertProperty(convergence(noCounts(), trackedScenarioArbitrary), {
-        numRuns: NUM_RUNS,
-        id: "canonical sequencing tracked pairs",
-        examples: [
-          [trackedPending],
-          [exactJoinBesideSuggestedReplace],
-          [replacementAmongRevisions],
-        ],
-      });
+      await assertProperty(
+        namedProperty(
+          "sequencing.tracked-pairs",
+          "Sequenced tracked pairs converge",
+          convergence(noCounts(), trackedScenarioArbitrary),
+        ),
+        {
+          numRuns: NUM_RUNS,
+          id: "canonical sequencing tracked pairs",
+          examples: [
+            [trackedPending],
+            [exactJoinBesideSuggestedReplace],
+            [replacementAmongRevisions],
+          ],
+        },
+      );
       const counts = noCounts();
       await checkCoverageSample(
         convergence(counts, trackedScenarioArbitrary),
@@ -2702,7 +2717,11 @@ describe("canonical sequencing", () => {
     "typing among formats, erases, comments and replies in one paragraph converges and commutes where accepted",
     async () => {
       await assertProperty(
-        convergence(noCounts(), sameParagraphScenarioArbitrary),
+        namedProperty(
+          "sequencing.same-paragraph-convergence",
+          "Sequenced edits in one paragraph converge",
+          convergence(noCounts(), sameParagraphScenarioArbitrary),
+        ),
         {
           numRuns: NUM_RUNS,
           id: "canonical sequencing same-paragraph convergence",

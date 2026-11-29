@@ -30,6 +30,7 @@ import {
   stagingDrawArbitrary,
 } from "../../../../test/generators/reviewerOperationDraws";
 import { checkCoverageSample } from "../../../../test/property-coverage";
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -372,10 +373,17 @@ describe("a canonical reviewer edits and resolves through its session", () => {
   test(
     "generated documents undo, reject and accept as the laws say",
     async () => {
-      await assertProperty(generatedEdits(new Map()), {
-        id: "generated documents undo, reject and accept as the laws say",
-        numRuns: GENERATED_RUNS,
-      });
+      await assertProperty(
+        namedProperty(
+          "headless.edit-laws",
+          "Generated edits undo, reject and accept as the laws say",
+          generatedEdits(new Map()),
+        ),
+        {
+          id: "generated documents undo, reject and accept as the laws say",
+          numRuns: GENERATED_RUNS,
+        },
+      );
     },
     propertyTestTimeout(120_000),
   );
