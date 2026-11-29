@@ -1995,8 +1995,20 @@ const placeAcceptedSeamKept = ({
   const namedFrom = (
     from: number,
     step: 1 | -1,
-    piece: KeptCutPiece,
+    piece: SourceOwnerSide,
   ): number => {
+    const adjacent = out[from - step];
+    const holder =
+      adjacent !== undefined && isTrackedWrapper(adjacent)
+        ? adjacent
+        : undefined;
+    const toward = step === 1 ? "after" : "before";
+    const depth = holder?.resolutionJoins?.[toward] ?? 0;
+    const claimsOwn =
+      holder !== undefined &&
+      holder.resolutionJoins?.plainSides?.includes(toward) === true &&
+      depth > 0 &&
+      depth < group.depth;
     let records = 0;
     for (let index = from; ; index += step) {
       const node = index < 0 ? undefined : out[index];
@@ -2005,6 +2017,14 @@ const placeAcceptedSeamKept = ({
         node === undefined ||
         !standsInKeptCut(node) ||
         (named !== piece && named !== "both")
+      )
+        return records;
+      // Leave a named marker to the shallower join in the accepted insertion.
+      // The surrounding seam would place it deeper than its recorded edge.
+      if (
+        claimsOwn &&
+        named === piece &&
+        keptCutHeldBy(node, { side: piece, id: holder.info.id })
       )
         return records;
       records += 1;
