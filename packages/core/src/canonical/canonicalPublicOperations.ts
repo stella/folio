@@ -6455,17 +6455,14 @@ export class CanonicalPublicOperations {
         const placedBeside = besideDeletions.placedBeside(operation.blockId);
         const partnered = resolved.some(({ operation: other }) =>
           operation.type === "deleteBlock"
-            ? ((other.type === "insertAfterBlock" ||
-                other.type === "insertBeforeBlock") &&
-                // Named by it, or landing beside it named by a cell's paragraph.
-                (other.blockId === operation.blockId ||
-                  placedBeside.some(({ id }) => id === other.id))) ||
-              // Or a table put after it, which it gains as its follower.
+            ? (isBlockInsertion(other) &&
+                other.blockId === operation.blockId) ||
+              // An insertion may be named by a cell's paragraph. A table
+              // partners with the deletion only when it becomes the follower.
               placedBeside.some(
                 (placed) =>
                   placed.id === other.id &&
-                  placesTable(placed) &&
-                  placementSide(placed) === "after",
+                  (!placesTable(placed) || placementSide(placed) === "after"),
               )
             : // One moved past the deletion names the paragraph it deletes.
               other.type === "deleteBlock" &&
