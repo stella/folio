@@ -154,6 +154,7 @@ import {
 import {
   blockFollower,
   isBlockBoundary,
+  isBoundary,
   isKeptBoundaryCarrier,
   lastBlockPastBoundaries,
   noRelocatedBoundaries,
@@ -1994,8 +1995,20 @@ const placeAcceptedSeamKept = ({
   const namedFrom = (
     from: number,
     step: 1 | -1,
-    piece: KeptCutPiece,
+    piece: SourceOwnerSide,
   ): number => {
+    const adjacent = out[from - step];
+    const holder =
+      adjacent !== undefined && isTrackedWrapper(adjacent)
+        ? adjacent
+        : undefined;
+    const toward = step === 1 ? "after" : "before";
+    const depth = holder?.resolutionJoins?.[toward] ?? 0;
+    const claimsOwn =
+      holder !== undefined &&
+      holder.resolutionJoins?.plainSides?.includes(toward) === true &&
+      depth > 0 &&
+      depth < group.depth;
     let records = 0;
     for (let index = from; ; index += step) {
       const node = index < 0 ? undefined : out[index];
@@ -2004,6 +2017,14 @@ const placeAcceptedSeamKept = ({
         node === undefined ||
         !standsInKeptCut(node) ||
         (named !== piece && named !== "both")
+      )
+        return records;
+      // Leave a named marker to the shallower join in the accepted insertion.
+      // The surrounding seam would place it deeper than its recorded edge.
+      if (
+        claimsOwn &&
+        named === piece &&
+        keptCutHeldBy(node, { side: piece, id: holder.info.id })
       )
         return records;
       records += 1;
@@ -7968,15 +7989,15 @@ const joinOps = (
     block: follower,
     standing,
   } = blockFollower(blocks, location.index);
-  // A rejected added paragraph left with nothing, opening a section, goes
-  // from before the range boundaries after it, which stand where they stood
-  // before it was added: the section break before them never moves content
-  // across them, and the next paragraph keeps its content as it was.
+  // A rejected added paragraph opening a section leaves its range markers
+  // at the section edge. The standing markers after it keep their order and
+  // the next paragraph keeps its own contents.
   if (
     added &&
     standing.length > 0 &&
     follower?.type === "paragraph" &&
-    paragraph.content.length === 0 &&
+    paragraph.content.every(isBoundary) &&
+    paragraph.content.every(({ keptCut }) => keptCut?.holders === undefined) &&
     paragraph.pPrMark?.survivor !== "first" &&
     opensSection(blocks, location.index, joinsBefore)
   )
@@ -7987,7 +8008,11 @@ const joinOps = (
           story,
           blockId: follower.paraId ?? paraId,
           expected: blocks,
-          blocks: blocks.toSpliced(location.index, 1),
+          blocks: blocks.toSpliced(
+            location.index,
+            1,
+            ...paragraph.content.map(({ keptCut: _cut, ...marker }) => marker),
+          ),
         },
       ],
       [{ type: "paragraph-join", receiver: follower }],
@@ -8078,7 +8103,7 @@ const joinOps = (
     const intoVacated =
       added &&
       vacated.has(nextId) &&
-      next.content.length === 0 &&
+      next.content.every(isKeptBoundaryCarrier) &&
       next.pPrMark === undefined &&
       next.sectionProperties === undefined &&
       paragraph.content.length > 0 &&
@@ -8569,7 +8594,8 @@ const joinOps = (
     });
   // Emptied here, it holds only what the paragraphs joining it bring.
   const holds =
-    held !== undefined || (leavesHolder && paragraph.content.length === 0);
+    held !== undefined ||
+    (leavesHolder && paragraph.content.every(isKeptBoundaryCarrier));
   // Ending a block content control, the paragraph joins the one after the
   // control: an empty one has nothing to bring in, and goes, once the other
   // joins have settled what follows the control.
@@ -10169,8 +10195,10 @@ const planSingleRecordResolution = (
     const { holdsInsertions } = planned.value;
     if (
       holdsInsertions !== undefined &&
-      findStoryParagraph(storyBody(current, op.story), holdsInsertions)
-        ?.paragraph.content.length === 0
+      findStoryParagraph(
+        storyBody(current, op.story),
+        holdsInsertions,
+      )?.paragraph.content.every(isKeptBoundaryCarrier)
     )
       vacated.add(idKey(holdsInsertions));
     receiverEffects.push(...planned.value.receiverEffects);

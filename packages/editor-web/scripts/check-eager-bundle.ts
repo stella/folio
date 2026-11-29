@@ -24,8 +24,9 @@ const BUDGETS = {
   // ratcheted down to measured plus a small margin once a week. Raise one
   // only when CI exceeds it, with the reason and delta.
   // Preserve range-boundary order during table run-in (+161 B React, +106 B Vue).
-  react: { minified: 3_908_426, gzip: 1_229_002, docxOps: 795_753 },
-  vue: { minified: 3_602_254, gzip: 1_124_878, docxOps: 795_701 },
+  // Preserve marker placement during review (+369 B of eager ops per adapter on the queue tree).
+  react: { minified: 3_908_681, gzip: 1_229_148, docxOps: 796_122 },
+  vue: { minified: 3_602_548, gzip: 1_124_984, docxOps: 796_070 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
