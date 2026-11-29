@@ -96,7 +96,6 @@ import {
 } from "../../ai-edits/note-references";
 import {
   holdsOnlyDeletedContent,
-  isDeletedPPrMark,
   isPendingDeletion,
   joinStopsAtTableAfter,
   PENDING_JOIN_INSERTION_REFUSAL,
@@ -333,7 +332,11 @@ import {
   listLevelIndentRemovalPatch,
 } from "../../prosemirror/styles/resolvedStyleAttrs";
 import type { RowsEmptiedInBatch } from "../../prosemirror/tableGridMutation";
-import { paragraphGoes, tableGoes } from "../../prosemirror/tableRunIn";
+import {
+  isDeletedPPrMark,
+  paragraphGoes,
+  tableGoes,
+} from "../../prosemirror/tableRunIn";
 import { isZeroWidthAnchor } from "../../prosemirror/zeroWidthAnchors";
 import { getFolioParaIdFromBlockId } from "../../types/block-id";
 import type {
