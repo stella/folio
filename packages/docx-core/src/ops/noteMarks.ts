@@ -18,12 +18,19 @@ import {
   sameStory,
   storyBody,
 } from "./stories";
-import type { NoteStory } from "./types";
+import type { NoteStory, OpStory } from "./types";
 
 export type NoteReferenceSpan = {
   node: Extract<InlineNode, { type: "footnoteRef" | "endnoteRef" }>;
   ancestors: readonly InlineNode[];
 };
+
+/** Whether a leaf is the story's source-owned automatic mark. */
+export const isAutomaticNoteMark = (
+  node: InlineNode,
+  story: OpStory,
+): boolean =>
+  node.type === "noteMarker" && story !== "main" && node.kind === story.kind;
 
 /** The automatic marks alone, in their source runs and run properties. */
 export const automaticNoteMarkRuns = (nodes: readonly InlineNode[]): Run[] =>

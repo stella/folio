@@ -102,6 +102,7 @@ import {
 import { itemBefore } from "./listItems";
 import { cloneModel } from "./modelClone";
 import {
+  isAutomaticNoteMark,
   noteReferenceKey,
   noteReferenceKind,
   noteReferenceSpans,
@@ -5650,12 +5651,14 @@ const compileInStory = (
           ({ before, after }) =>
             compareGaps(before, toGap) < 0 && compareGaps(fromGap, after) < 0,
         );
-        const marker = selected.find(({ node }) => node.type === "noteMarker");
+        const marker = selected.find(({ node }) =>
+          isAutomaticNoteMark(node, from.story),
+        );
         if (
           marker !== undefined &&
           selected.every(
             ({ node, ancestors }) =>
-              node.type === "noteMarker" ||
+              isAutomaticNoteMark(node, from.story) ||
               ancestors.some(isRemovedRevisionNode),
           )
         ) {
@@ -6028,6 +6031,7 @@ const compileInStory = (
                   };
             const segmentsKeeping = (keepsLoneEmptyContainers: boolean) =>
               replacementDeletionSegments({
+                story: from.story,
                 spans: leafSpans(item.content),
                 ...(intent.retireCommentIds === undefined
                   ? {}
@@ -7014,7 +7018,7 @@ const controlDeletionPatch = ({
  */
 const continuation = (
   items: readonly ParagraphContent[],
-  from: Pick<TextPosition, "offset" | "zeroWidthBefore">,
+  from: Pick<TextPosition, "story" | "offset" | "zeroWidthBefore">,
   to: Pick<TextPosition, "offset" | "zeroWidthBefore">,
   {
     inside = {},
@@ -7110,6 +7114,7 @@ const continuation = (
     struck || caret
       ? undefined
       : leavesKeptByDirectDeletion({
+          story: from.story,
           spans,
           from: start,
           to: end,

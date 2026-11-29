@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "title": "PINNED #3943: tracked endnote deletion crosses a comment beside its automatic marker",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 427432430,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1627162573,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 0,
+            "endOffset": 3,
+            "selectedTextHash": "h376r1e"
+          },
+          "comment": {
+            "text": "Agreement"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 355914933,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "581FD868"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "581FD868",
+          "text": "First"
+        }
+      ]
+    }
+  ]
+}
