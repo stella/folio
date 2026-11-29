@@ -483,7 +483,9 @@ test("verifies a tracked insertion beside a join across a range boundary before 
     expect(xml?.indexOf(CLAUSE)).toBeLessThan(
       xml?.indexOf('<w:bookmarkStart w:id="7"') ?? -1,
     );
-    expect(xml?.indexOf("<w:tbl>")).toBeLessThan(xml?.indexOf(CLAUSE) ?? -1);
+    const tableOffset = xml?.search(/<w:tbl(?=[\s>])/u) ?? -1;
+    expect(tableOffset).toBeGreaterThanOrEqual(0);
+    expect(tableOffset).toBeLessThan(xml?.indexOf(CLAUSE) ?? -1);
   }
   const insertedChange = edited
     .getChanges()
