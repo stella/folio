@@ -1,5 +1,16 @@
 # @stll/folio-cli
 
+## 0.7.2
+
+### Patch Changes
+
+- [#3925](https://github.com/stella/folio/pull/3925) [`a2d5a91`](https://github.com/stella/folio/commit/a2d5a91f0ca1a1007d50c1eaee42b1c9f1cda380) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comparison keeps paragraphs a table cell gains inside that cell, several cells in one redline included, so accepting puts each row's text back in its own row. The inline atom reading follows the joins accepting makes before tables, kept or removed, and past a note reference at a removed mark; bookmarks and comment ranges no longer block restoring a field beside them. A paragraph that ends a section keeps its break when it moves, and a split or merge that would add or remove a break on a kept mark is redlined as a rewrite and an insertion or removal. Deleting a section-ending paragraph together with the table after it removes the break, as deleting it before a paragraph does. `applyDocumentOperationsToStory` takes `cellInsertions`, naming paragraph insertions that stay in their anchor's cell.
+
+- [#3940](https://github.com/stella/folio/pull/3940) [`16c0448`](https://github.com/stella/folio/commit/16c0448ae90ff959af4908e82de6ed380817a117) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `folio fill` tables state their table look: first row formatting follows the header row, and the other flags follow a kept template table or the table style.
+- Updated dependencies [[`a2d5a91`](https://github.com/stella/folio/commit/a2d5a91f0ca1a1007d50c1eaee42b1c9f1cda380), [`19151a0`](https://github.com/stella/folio/commit/19151a05bc03275cbc3ebd051dfddb6267c0ad28), [`71a0ad8`](https://github.com/stella/folio/commit/71a0ad8fe6b086e8f497a2016bf642597713fb13), [`911ce6b`](https://github.com/stella/folio/commit/911ce6b5d4628a6cd87766666a0e314f5973463f), [`41187d8`](https://github.com/stella/folio/commit/41187d8223a84b13f665dad15fbeb65d84c2a6f0), [`11a3381`](https://github.com/stella/folio/commit/11a3381228f377ac4674789aeaba6f46be80ee2c), [`bc49c4b`](https://github.com/stella/folio/commit/bc49c4b016a7a496b31e570a1aa18c09efabe168), [`8ce7796`](https://github.com/stella/folio/commit/8ce7796568beaa0cc91624642b245c58a0a2848e), [`d4569dc`](https://github.com/stella/folio/commit/d4569dc11b78ea52fb51cee000e71da8784eaf63), [`5e6ea51`](https://github.com/stella/folio/commit/5e6ea51033b9c3450791e12c388bd144bd38d3c6), [`2d186b4`](https://github.com/stella/folio/commit/2d186b40ab6becfd2577f1f40ebd6c6dd63422df)]:
+  - @stll/folio-core@0.88.5
+  - @stll/docx-core@0.51.13
+
 ## 0.7.1
 
 ### Patch Changes

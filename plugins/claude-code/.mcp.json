@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@stll/folio-cli@0.7.1",
+        "@stll/folio-cli@0.7.2",
         "mcp",
         "--root",
         "${CLAUDE_PROJECT_DIR}"

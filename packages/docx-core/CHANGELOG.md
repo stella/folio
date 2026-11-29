@@ -1,5 +1,25 @@
 # @stll/docx-core
 
+## 0.51.13
+
+### Patch Changes
+
+- [#3903](https://github.com/stella/folio/pull/3903) [`19151a0`](https://github.com/stella/folio/commit/19151a05bc03275cbc3ebd051dfddb6267c0ad28) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the outer boundaries of rejoined content controls during revision resolution.
+
+- [#3926](https://github.com/stella/folio/pull/3926) [`71a0ad8`](https://github.com/stella/folio/commit/71a0ad8fe6b086e8f497a2016bf642597713fb13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep pending revision decisions across concurrent edits in other paragraphs.
+
+- [#3909](https://github.com/stella/folio/pull/3909) [`911ce6b`](https://github.com/stella/folio/commit/911ce6b5d4628a6cd87766666a0e314f5973463f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve kept bookmarks in their source inline containers across revision resolution orders.
+
+- [#3906](https://github.com/stella/folio/pull/3906) [`41187d8`](https://github.com/stella/folio/commit/41187d8223a84b13f665dad15fbeb65d84c2a6f0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a range marker at its source edge when several adjacent markers are released together.
+
+- [#3916](https://github.com/stella/folio/pull/3916) [`11a3381`](https://github.com/stella/folio/commit/11a3381228f377ac4674789aeaba6f46be80ee2c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve range marker order when a batch inserts before a paragraph it deletes beside a table.
+
+- [#3895](https://github.com/stella/folio/pull/3895) [`bc49c4b`](https://github.com/stella/folio/commit/bc49c4b016a7a496b31e570a1aa18c09efabe168) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Normalize explicit formatting on a split paragraph so undo restores the original model.
+
+- [#3921](https://github.com/stella/folio/pull/3921) [`8ce7796`](https://github.com/stella/folio/commit/8ce7796568beaa0cc91624642b245c58a0a2848e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve authored empty inline containers beside accepted tracked text replacements.
+
+- [#3913](https://github.com/stella/folio/pull/3913) [`5e6ea51`](https://github.com/stella/folio/commit/5e6ea51033b9c3450791e12c388bd144bd38d3c6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve bookmark placement when resolving nested revision cuts in different orders.
+
 ## 0.51.12
 
 ### Patch Changes
