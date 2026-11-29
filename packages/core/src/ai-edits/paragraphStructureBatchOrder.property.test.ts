@@ -367,6 +367,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
             .length;
     gaps.set(step, gap);
   }
+  const physicalGaps = new Map(gaps);
   // Once a pending whole-paragraph removal is accepted, a table after its
   // predecessor and one before its follower share one gap. Keep every other
   // table at the isolated physical gap measured above.
@@ -437,12 +438,25 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     blocks,
     gaps,
   };
+  // A table standing inside a pending join keeps its two paragraphs apart.
+  const stopsJoinAfter = (block: number): boolean => {
+    const position = blocks.indexOf(IDS[block] ?? "");
+    return (
+      position >= 0 &&
+      steps.some(
+        (step, index) =>
+          physicalGaps.get(step) === position + 1 &&
+          batch.applied.includes(operations[index]?.id ?? ""),
+      )
+    );
+  };
   // Tracked, deleting a paragraph takes the words a pending join runs into
   // it, so the batch edits the paragraph whose mark the earlier merge or
   // deletion took before that deletion.
   const joinedInto = (step: Step) =>
     mode === "tracked-changes" &&
     step.type !== "table" &&
+    !stopsJoinAfter(step.block) &&
     prior.some(
       (earlier) =>
         (earlier.type === "merge" || earlier.type === "delete") &&
@@ -457,6 +471,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   // paragraph alone.
   const joinOpening = (block: number): number =>
     mode === "tracked-changes" &&
+    !stopsJoinAfter(block - 1) &&
     prior.some(
       (earlier) =>
         (earlier.type === "merge" || earlier.type === "delete") &&
