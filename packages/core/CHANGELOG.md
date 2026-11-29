@@ -1,5 +1,19 @@
 # @stll/folio-core
 
+## 0.88.4
+
+### Patch Changes
+
+- [#3910](https://github.com/stella/folio/pull/3910) [`f1ac302`](https://github.com/stella/folio/commit/f1ac3028a922c1e8df38256059142f77d08056ba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `compareDocx` and `generateRedlineDocx` resolve to both versions of long agreements more often:
+
+  - A row the revision adds keeps a comment or a cell-level bookmark end it carries. Such a row was previously skipped and lost on accept.
+  - Footnotes and endnotes pair by the notes they are rather than by package ids, so a note added before others no longer shifts every later note onto its neighbour.
+  - A note only the revision has comes into the redline with the inserted reference to it, also from inside an added row.
+  - A section break that moves to a neighbouring paragraph, or is added to or removed from a paragraph that keeps its text, is recorded on the paragraphs it ends.
+
+- Updated dependencies [[`1105108`](https://github.com/stella/folio/commit/1105108c21ad387d96981edaeb19d706f0927cea), [`1105108`](https://github.com/stella/folio/commit/1105108c21ad387d96981edaeb19d706f0927cea), [`0f28bef`](https://github.com/stella/folio/commit/0f28bef9bc636f45b9cbe4559315c6e6c06e3dba)]:
+  - @stll/docx-core@0.51.12
+
 ## 0.88.3
 
 ### Patch Changes
