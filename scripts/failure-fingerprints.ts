@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import type { FailureMarker } from "../test/consumer-scenarios/support/failure-fingerprints";
+import { isRootCauseSignature } from "../test/consumer-scenarios/support/root-cause";
 
 type KnownFailure = {
   fingerprint: string;
@@ -88,6 +89,22 @@ export const extractFailureMarkers = (log: string): FailureMarker[] =>
           : {}),
         ...(value["exploration"] === true
           ? { exploration: true as const }
+          : {}),
+        // A cause whose signature does not hash its parts is dropped, not trusted.
+        ...(isRootCauseSignature(value["cause"])
+          ? {
+              cause: {
+                signature: value["cause"].signature,
+                ops: value["cause"].ops,
+                invariant: value["cause"].invariant,
+                delta: value["cause"].delta,
+                subsystem: value["cause"].subsystem,
+              },
+            }
+          : {}),
+        ...(typeof value["exact"] === "string" &&
+        /^[0-9a-f]{16}$/u.test(value["exact"])
+          ? { exact: value["exact"] }
           : {}),
       },
     ];

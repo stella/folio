@@ -714,6 +714,7 @@ const replayReporter =
           path: counterexamplePath,
           repro: replay,
           failure: details.errorInstance,
+          counterexample: details.counterexample,
         }),
         ...(reportOnly ? { exploration: true as const } : {}),
       };

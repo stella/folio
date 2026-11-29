@@ -4,6 +4,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
+import {
+  exactReproHash,
+  rootCauseOf,
+  type RootCauseSignature,
+  withSignature,
+} from "./root-cause.js";
+
 export type FailureMarker = {
   fingerprint: string;
   test: string;
@@ -26,6 +33,14 @@ export type FailureMarker = {
    * eject the group.
    */
   exploration?: true;
+  /**
+   * The root-cause signature (support/root-cause.ts): the bucket a failure
+   * files under, whichever test, fixture or mode saw it. `fingerprint` stays
+   * the per-test identity older issues know a failure by.
+   */
+  cause?: RootCauseSignature;
+  /** The exact case (test, seed, path, counterexample by value); never a bucket key. */
+  exact?: string;
 };
 
 export const shellQuote = (value: string): string =>
@@ -135,6 +150,7 @@ export const failureMarker = ({
   repro,
   failure,
   flow,
+  counterexample,
 }: {
   test: string;
   seed: number;
@@ -142,6 +158,8 @@ export const failureMarker = ({
   repro: string;
   failure: unknown;
   flow?: string;
+  /** The (shrunk) generated value, for the operation kinds of the root cause. */
+  counterexample?: unknown;
 }): FailureMarker => {
   const assertion = normalizeAssertion(failure);
   const diff = diffShape(failure);
@@ -158,6 +176,20 @@ export const failureMarker = ({
     assertion,
     ...(diff === "" ? {} : { diff }),
     ...(flow === undefined ? {} : { flow, primary }),
+    cause: withSignature(
+      rootCauseOf({
+        test,
+        failure,
+        ...(flow === undefined ? {} : { flow }),
+        ...(counterexample === undefined ? {} : { counterexample }),
+      }),
+    ),
+    exact: exactReproHash({
+      test,
+      seed,
+      path: path ?? null,
+      ...(counterexample === undefined ? {} : { counterexample }),
+    }),
   };
 };
 
