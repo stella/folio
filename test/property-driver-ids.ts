@@ -3,9 +3,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   type Identifier,
+  isArrowFunction,
   isCallExpression,
   isComputedPropertyName,
   isExportSpecifier,
+  isFunctionExpression,
   isIdentifier,
   isImportClause,
   isImportDeclaration,
@@ -221,6 +223,50 @@ const descendants = (root: Node): Node[] => {
   return nodes;
 };
 
+/** A directly registered test with a statically known Bun name. */
+const enclosingBunTest = (
+  node: Node,
+  testNames: ReadonlySet<string>,
+): { binding: Identifier; title: string } | undefined => {
+  for (let child = node; child.parent !== undefined; child = child.parent) {
+    const parent = child.parent;
+    if (
+      !(isArrowFunction(child) || isFunctionExpression(child)) ||
+      !isCallExpression(parent) ||
+      parent.arguments.at(1) !== child ||
+      !isIdentifier(parent.expression) ||
+      !testNames.has(parent.expression.text)
+    )
+      continue;
+    const title = parent.arguments.at(0);
+    if (
+      title !== undefined &&
+      (isStringLiteral(title) || isNoSubstitutionTemplateLiteral(title))
+    )
+      return { binding: parent.expression, title: title.text };
+    return undefined;
+  }
+  return undefined;
+};
+
+const bunTestImports = (source: SourceFile): Identifier[] =>
+  source.statements.flatMap((statement) => {
+    if (
+      !isImportDeclaration(statement) ||
+      !isStringLiteral(statement.moduleSpecifier) ||
+      statement.moduleSpecifier.text !== "bun:test" ||
+      statement.importClause?.namedBindings === undefined ||
+      !isNamedImports(statement.importClause.namedBindings)
+    )
+      return [];
+    return statement.importClause.namedBindings.elements.flatMap(
+      (specifier) => {
+        const imported = specifier.propertyName?.text ?? specifier.name.text;
+        return imported === "test" || imported === "it" ? [specifier.name] : [];
+      },
+    );
+  });
+
 /** Inspect imported assertion calls, including aliases, without matching source-string fixtures. */
 const callsFromSource = async ({
   source,
@@ -233,7 +279,10 @@ const callsFromSource = async ({
     id: string | undefined;
     line: number;
     argumentCount: number;
+    testTitle?: string;
   }[] = [];
+  const imports = bunTestImports(source);
+  const testNames = new Set(imports.map(({ text }) => text));
   const candidates = descendants(source).flatMap((node) => {
     if (!isCallExpression(node)) return [];
     const callee = node.expression;
@@ -246,19 +295,35 @@ const callsFromSource = async ({
       return [{ node, binding: callee.expression, member: callee.name.text }];
     return [];
   });
-  // One checker request for every candidate binding.
-  const symbols =
-    candidates.length === 0
-      ? []
-      : await checker.getSymbolAtLocation(
-          candidates.map(({ binding }) => binding),
-        );
-  for (const [candidate, { node, member }] of candidates.entries()) {
-    const symbol = symbols[candidate];
+  if (candidates.length === 0) return calls;
+  // Bind the potential owner as well as each driver to exclude shadowed test names.
+  const tests = new Map(
+    candidates.flatMap(({ node }) => {
+      const test = enclosingBunTest(node, testNames);
+      return test === undefined ? [] : [[node, test] as const];
+    }),
+  );
+  const bindings = [
+    ...imports,
+    ...candidates.map(({ binding }) => binding),
+    ...[...tests.values()].map(({ binding }) => binding),
+  ];
+  const symbols = await checker.getSymbolAtLocation(bindings);
+  const symbolId = new Map(
+    bindings.map((binding, index) => [binding, symbols[index]?.id]),
+  );
+  const testIds = new Set(
+    imports.flatMap((binding) => {
+      const id = symbolId.get(binding);
+      return id === undefined ? [] : [id];
+    }),
+  );
+  for (const { node, binding, member } of candidates) {
+    const symbol = symbolId.get(binding);
     let driver: string | undefined;
     if (member === undefined) {
-      driver = symbol ? importedSymbols.get(symbol.id) : undefined;
-    } else if (symbol && namespaceSymbols.has(symbol.id)) {
+      driver = symbol === undefined ? undefined : importedSymbols.get(symbol);
+    } else if (symbol !== undefined && namespaceSymbols.has(symbol)) {
       driver = member;
     }
     if (driver) {
@@ -292,8 +357,14 @@ const callsFromSource = async ({
             id = value.text;
         }
       }
+      const test = tests.get(node);
+      const testId =
+        test === undefined ? undefined : symbolId.get(test.binding);
       calls.push({
         driver,
+        ...(test !== undefined && testId !== undefined && testIds.has(testId)
+          ? { testTitle: test.title }
+          : {}),
         id,
         line:
           source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
