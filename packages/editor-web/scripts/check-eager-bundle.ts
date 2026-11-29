@@ -34,8 +34,9 @@ const BUDGETS = {
   // Keep comparison cell insertions in their cells (+520 B minified per adapter; +180 B React, +100 B Vue gzip).
   // Keep table dividers in tracked deletion runs (+16 B React gzip).
   // Preserve selective save state when forking (+362 B minified per adapter).
-  react: { minified: 3_913_199, gzip: 1_230_642, docxOps: 798_997 },
-  vue: { minified: 3_607_048, gzip: 1_126_454, docxOps: 798_945 },
+  // Preserve boundaries through nested review (+3,968 B React and +3,961 B Vue eager ops).
+  react: { minified: 3_917_167, gzip: 1_231_924, docxOps: 802_965 },
+  vue: { minified: 3_611_015, gzip: 1_127_768, docxOps: 802_906 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

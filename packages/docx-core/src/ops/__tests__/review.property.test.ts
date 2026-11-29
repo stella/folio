@@ -2381,13 +2381,13 @@ describe("tracked operations and their resolution", () => {
     expect(tally.get("checked") ?? 0).toBeGreaterThan(RUN_COVERAGE_RUNS / 2);
   });
 
-  test("L3: rejecting a boundary inserted inside a pending deletion, then the deletion, equals rejecting both at once", () => {
+  test("L3: rejecting a boundary and the pending deletion it cut gives one document", () => {
     // A tracked deletion over nested records, then a range boundary inserted
     // inside the deleted range: the insertion cuts the deletion, and the
     // records around it, into two pieces. Rejecting the insertion first
     // leaves its seam waiting on the deletion's pieces; rejecting them then
-    // joins only the records the cut went through, as rejecting both at once
-    // does, and keeps apart the records it fell between.
+    // joins only the records the cut went through. Rejecting the deletion
+    // first preserves the same seam for the pending boundary.
     const text = (value: string): Run => ({
       type: "run",
       content: [{ type: "text", text: value }],
@@ -2397,12 +2397,13 @@ describe("tracked operations and their resolution", () => {
         fc.record({
           inControl: fc.boolean(),
           wrapped: fc.boolean(),
+          withTail: fc.boolean(),
           pieces: fc.integer({ min: 1, max: 3 }),
           from: fc.nat(),
           to: fc.nat(),
           at: fc.nat(),
         }),
-        ({ inControl, wrapped, pieces, from, to, at }) => {
+        ({ inControl, wrapped, withTail, pieces, from, to, at }) => {
           const piece = (): Hyperlink["children"][number] =>
             wrapped
               ? {
@@ -2429,7 +2430,11 @@ describe("tracked operations and their resolution", () => {
           const paragraph: Paragraph = {
             type: "paragraph",
             paraId: "00000001",
-            content: [text("ab"), ...(inControl ? [control] : nested)],
+            content: [
+              text("ab"),
+              ...(inControl ? [control] : nested),
+              ...(withTail ? [text("gh")] : []),
+            ],
           };
           const document = normalizeForOps({
             package: { document: { content: [paragraph] } },
@@ -2493,22 +2498,81 @@ describe("tracked operations and their resolution", () => {
             perOp.flat(),
             REVISION_DECISIONS.REJECT,
           );
-          const insertionFirst = resolvedInTurn(
-            tracked,
-            perOp.toReversed(),
-            REVISION_DECISIONS.REJECT,
-          );
-          assertExactModel(
-            projectedWithCuts(atOnce),
-            projectedWithCuts(insertionFirst),
-          );
+          for (const order of [perOp, perOp.toReversed()]) {
+            const oneAtATime = resolvedInTurn(
+              tracked,
+              order,
+              REVISION_DECISIONS.REJECT,
+            );
+            assertExactModel(
+              projectedWithCuts(atOnce),
+              projectedWithCuts(oneAtATime),
+            );
+            expectSettled(oneAtATime);
+          }
           expectSettled(atOnce);
-          expectSettled(insertionFirst);
         },
       );
     assertProperty(law(new Map()), {
       numRuns: NUM_RUNS / 5,
-      id: "L3: rejecting a boundary inserted inside a pending deletion, then the deletion, equals rejecting both at once",
+      id: "L3: rejecting a boundary and the pending deletion it cut gives one document",
+      examples: [
+        [
+          {
+            inControl: true,
+            wrapped: false,
+            withTail: true,
+            pieces: 1,
+            from: 2,
+            to: 3,
+            at: 2,
+          },
+        ],
+        [
+          {
+            inControl: false,
+            wrapped: true,
+            withTail: false,
+            pieces: 3,
+            from: 0,
+            to: 6,
+            at: 4,
+          },
+        ],
+        [
+          {
+            inControl: true,
+            wrapped: false,
+            withTail: true,
+            pieces: 2,
+            from: 4,
+            to: 1,
+            at: 0,
+          },
+        ],
+        [
+          {
+            inControl: false,
+            wrapped: true,
+            withTail: true,
+            pieces: 3,
+            from: 5,
+            to: 2,
+            at: 0,
+          },
+        ],
+        [
+          {
+            inControl: true,
+            wrapped: true,
+            withTail: true,
+            pieces: 2,
+            from: 3,
+            to: 2,
+            at: 1,
+          },
+        ],
+      ],
     });
     const tally: Tally = new Map();
     checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
@@ -2583,6 +2647,88 @@ describe("tracked operations and their resolution", () => {
     assertPinnedProperty(twoBatchesLaw(new Map(), RESOLUTION_ORDERS.EVERY), {
       id: "L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document",
     });
+  });
+
+  test("L3: accepting a deletion through a bookmarked link rejoins the surviving link", () => {
+    const at = { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 };
+    const initial = normalizeForOps({
+      package: {
+        document: {
+          content: [{ type: "paragraph", paraId: at.blockId, content: [] }],
+        },
+      },
+    });
+    const link = {
+      type: "hyperlink",
+      rId: "rId9",
+      href: "https://example.org",
+      children: [
+        { type: "bookmarkStart", id: 1, name: "_Link" },
+        { type: "run", content: [{ type: "text", text: "a" }] },
+      ],
+    } satisfies Hyperlink;
+    const revisions = [1, 2, 303649].map((id, index) => ({
+      id,
+      author: "C",
+      date: `2026-03-04T05:00:0${index}Z`,
+    }));
+    const ops = [
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+        at,
+        slice: {
+          content: [
+            link,
+            { type: "preservedInline", xml: "<w:customXml/>", text: "c" },
+          ],
+          openStart: 0,
+          openEnd: 0,
+        },
+      },
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+        at: { ...at, offset: 1 },
+        text: "x",
+        runProps: {},
+      },
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: at,
+        to: { ...at, offset: 1 },
+      },
+    ] as const satisfies readonly DocumentOp[];
+    let tracked = initial;
+    for (const [index, op] of ops.entries()) {
+      const revision =
+        revisions.at(index) ?? panic("Each fixture operation has a revision.");
+      const result = applyDocumentOp(tracked, {
+        ...op,
+        revision,
+        newIds: { revision: [303648, 303649, 303650, 303651] },
+      });
+      if (result.isErr()) throw result.error;
+      tracked = result.value.document;
+    }
+    const groups = revisions.map((revision) => stampedIds(tracked, [revision]));
+    const atOnce = resolved(tracked, groups.flat(), REVISION_DECISIONS.ACCEPT);
+    expect(atOnce.package.document.content.at(0)?.type).toBe("paragraph");
+    const paragraph = paragraphById(atOnce, at.blockId);
+    expect(paragraph?.content.map(({ type }) => type)).toEqual([
+      "hyperlink",
+      "preservedInline",
+    ]);
+    for (const order of permutations(groups)) {
+      const oneAtATime = resolvedInTurn(
+        tracked,
+        order,
+        REVISION_DECISIONS.ACCEPT,
+      );
+      expectSettled(oneAtATime);
+      assertExactModel(
+        projectedWithCuts(atOnce),
+        projectedWithCuts(oneAtATime),
+      );
+    }
   });
 
   test("L3: a kept piece's join left on the piece fails the pinned two-batch seed", () => {

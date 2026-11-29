@@ -54,6 +54,7 @@ type Command =
   | { type: "local"; peer: number; kind: LocalKind; seed: number }
   | { type: "deliver"; seed: number }
   | { type: "repeat"; seed: number }
+  | { type: "drain"; headRev: number; rebasedPeer?: number }
   | { type: "kill" }
   | { type: "reload" }
   | { type: "join" };
@@ -270,6 +271,19 @@ const simulate = async ({
       slot?.tab.alive === true && slot.peer !== undefined ? [slot.peer] : [],
     );
 
+  const drain = async (): Promise<void> => {
+    await settle();
+    for (
+      let steps = 0;
+      browser.hops.length > 0 || joining.size > 0;
+      steps += 1
+    ) {
+      expect(steps).toBeLessThan(40_000);
+      browser.hops.shift()?.run();
+      await settle();
+    }
+  };
+
   const startCount = lateJoin ? peersCount - 1 : peersCount;
   for (let index = 0; index < startCount; index += 1) open(index, 0);
   await settle();
@@ -290,6 +304,23 @@ const simulate = async ({
         const hop =
           command.type === "deliver" ? hops.splice(index, 1)[0] : hops[index];
         hop?.run();
+        break;
+      }
+      case "drain": {
+        await drain();
+        const peers = live();
+        expect(peers).toHaveLength(peersCount);
+        for (const { collaboration } of peers) {
+          expect(collaboration.pending).toHaveLength(0);
+          expect(collaboration.headRev).toBe(command.headRev);
+        }
+        if (command.rebasedPeer !== undefined) {
+          const peer = peers.find(({ index }) => index === command.rebasedPeer);
+          expect(peer?.history.at(-1)).toMatchObject({
+            kind: "typing",
+            rebased: true,
+          });
+        }
         break;
       }
       case "kill": {
@@ -334,12 +365,7 @@ const simulate = async ({
   for (const [index, slot] of slots.entries())
     if (slot !== undefined && !slot.tab.alive)
       open(index, slot.incarnation + 1);
-  await settle();
-  for (let steps = 0; browser.hops.length > 0 || joining.size > 0; steps += 1) {
-    expect(steps).toBeLessThan(40_000);
-    browser.hops.shift()?.run();
-    await settle();
-  }
+  await drain();
 
   expect(errors).toEqual([]);
   const authority = restoreCanonicalRoomAuthority({
@@ -416,11 +442,11 @@ const LATE_JOIN_AFTER_HANDOFF: readonly Command[] = [
 
 /** Peer 1's typing is acknowledged, peer 2's edit reaches it, peer 1 undoes. */
 const UNDO_AFTER_REMOTE: readonly Command[] = [
-  ...JOINED,
+  { type: "drain", headRev: 0 },
   { type: "local", peer: 1, kind: "type", seed: 0 },
-  ...JOINED,
+  { type: "drain", headRev: 1 },
   { type: "local", peer: 2, kind: "type", seed: 0 },
-  ...JOINED,
+  { type: "drain", headRev: 2, rebasedPeer: 1 },
   { type: "local", peer: 1, kind: "undo", seed: 0 },
 ];
 
