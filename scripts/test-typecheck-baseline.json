@@ -2299,7 +2299,7 @@
   },
   "packages/core/src/redline.test.ts": {
     "TS2322": 2,
-    "TS2769": 4,
+    "TS2769": 3,
     "TS6133": 1
   },
   "packages/core/src/render-dom/commentAnchorAttributes.test.ts": {

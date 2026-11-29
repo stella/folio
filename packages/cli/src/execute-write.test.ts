@@ -461,7 +461,7 @@ test("compare_documents forwards cleared-reference warnings in its file receipt"
 });
 
 describe("compare_documents across a table", () => {
-  type Row = readonly [string, string];
+  type Row = [string, string];
   const tableOf = (rows: readonly Row[]) => ({
     rows: rows.map((cells) => cells.map((text) => [{ text }])),
   });
