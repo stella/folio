@@ -379,7 +379,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     .filter((block) =>
       found.some(({ id, text }) => id === IDS[block] && text === ""),
     );
-  for (const removed of removedBlocks) {
+  const sharedGaps = removedBlocks.flatMap((removed) => {
     // Each side is one boundary however a table names it: after the
     // paragraph before the removal or before the removed one, before the
     // paragraph after it or after the removed one.
@@ -395,13 +395,28 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         ((step.side === "before" && step.block === removed + 1) ||
           (step.side === "after" && step.block === removed)),
     );
-    if (beforeTables.length === 0 || afterTables.length === 0) continue;
-    const around = [...beforeTables, ...afterTables];
-    const resolvedGap = Math.min(
-      ...around.map((step) => gaps.get(step) ?? panic("Expected a table gap")),
-    );
-    for (const step of around) gaps.set(step, resolvedGap);
-  }
+    return beforeTables.length === 0 || afterTables.length === 0
+      ? []
+      : [[...beforeTables, ...afterTables]];
+  });
+  // A table can border two removals. Propagate the minimum through every
+  // linked boundary, regardless of the order in which removals were recorded.
+  let changed: boolean;
+  do {
+    changed = false;
+    for (const around of sharedGaps) {
+      const resolvedGap = Math.min(
+        ...around.map(
+          (step) => gaps.get(step) ?? panic("Expected a table gap"),
+        ),
+      );
+      for (const step of around) {
+        if (gaps.get(step) === resolvedGap) continue;
+        gaps.set(step, resolvedGap);
+        changed = true;
+      }
+    }
+  } while (changed);
   // Pending, the two sides of a paragraph accepting removes whole are one
   // place: with tables, the outcomes compare once accepted and once rejected.
   const resolved = mode !== "direct" && gaps.size > 0;
