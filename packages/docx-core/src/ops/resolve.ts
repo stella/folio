@@ -5891,6 +5891,10 @@ const resolveList = ({
       ...(holdsLeft ? [leftHolder.info.id] : []),
       ...(holdsRight ? [rightHolder.info.id] : []),
     ];
+    // A holder's join counts from inside it. Two pieces of one change are a
+    // level of the cut themselves, which unwrapping them takes away.
+    const heldDepth = holdsLeft && holdsRight ? depth - 2 : depth - 1;
+    if (heldDepth <= 0) return [left, right];
     const withGroup = (
       holder: Extract<InlineNode, { type: "deletion" | "moveFrom" }>,
       edge: "start" | "end",
@@ -5901,7 +5905,7 @@ const resolveList = ({
         resolutionJoins: Object.assign({}, joins, {
           deferredRemove: canonicalDeferredGroups([
             ...(joins.deferredRemove ?? []),
-            { depth: depth - 1, blockers, edge },
+            { depth: heldDepth, blockers, edge },
           ]),
         }),
       });
@@ -10061,17 +10065,41 @@ const planSingleRecordResolution = (
         : [[pPrMark.info.id, pPrMark.takenOverMark] as const],
     ),
   );
+  // So is a removed split's mark recording its cut, on the half right before
+  // the paragraph it was cut from: the split rejoins that paragraph before
+  // its own mark resolves, as rejecting the split first does. A next mark
+  // recording a cut of its own is a later split inside this one's cut.
+  const joinById = new Map(joins.map((join) => [idKey(join.paraId), join]));
+  const splitHalfBefore = new Map<JoinPlan, JoinPlan>();
+  for (const { paragraph, list, index } of paragraphs) {
+    const half = joinById.get(idKey(paragraph.paraId ?? ""));
+    if (
+      half === undefined ||
+      !half.added ||
+      half.depth === undefined ||
+      paragraph.pPrMark?.survivor === "first"
+    )
+      continue;
+    const source = blockListAt(body.content, list).at(index + 1);
+    const sourceJoin =
+      source?.type === "paragraph"
+        ? joinById.get(idKey(source.paraId ?? ""))
+        : undefined;
+    if (sourceJoin !== undefined && sourceJoin.depth === undefined)
+      splitHalfBefore.set(sourceJoin, half);
+  }
   const orderedJoins: JoinPlan[] = [];
   const ordered = new Set<JoinPlan>();
   const ordering = new Set<JoinPlan>();
   const orderJoin = (join: JoinPlan): void => {
     if (ordered.has(join)) return;
-    if (ordering.has(join))
-      panic("Paragraph-mark takeover chains are acyclic.");
+    if (ordering.has(join)) panic("Paragraph-mark join orders are acyclic.");
     ordering.add(join);
     for (const candidate of reversedJoins)
       if (takenOverMarkByRevision.get(candidate.revisionId) === join.revisionId)
         orderJoin(candidate);
+    const half = splitHalfBefore.get(join);
+    if (half !== undefined) orderJoin(half);
     ordering.delete(join);
     ordered.add(join);
     orderedJoins.push(join);

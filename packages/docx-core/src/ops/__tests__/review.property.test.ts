@@ -2202,6 +2202,290 @@ describe("tracked operations and their resolution", () => {
     expectEveryKindChecked(tally);
   });
 
+  test("L3: rejecting a split with every other change gives what rejecting them on the unsplit paragraph does", () => {
+    // A paragraph under another reviewer's pending property change and added
+    // mark, after a paragraph whose break was added and before an empty one
+    // whose break was added, a block it cannot join or a paragraph, split by
+    // a tracked edit. Rejecting the split's mark rejoins the paragraph it was
+    // cut from before that paragraph's own mark resolves, so its properties
+    // stand, also where rejecting the marks after it leaves the paragraphs
+    // there standing only for what joins them.
+    const leaf = fc.constantFrom<Run>(
+      { type: "run", content: [{ type: "text", text: "a" }] },
+      { type: "run", content: [{ type: "tab" }] },
+      { type: "run", content: [{ type: "renderedPageBreak" }] },
+    );
+    const law = (tally: Tally) =>
+      fc.property(
+        fc.record({
+          leading: fc.boolean(),
+          content: fc.array(leaf, { minLength: 1, maxLength: 3 }),
+          centered: fc.boolean(),
+          changed: fc.boolean(),
+          added: fc.boolean(),
+          emptyAfter: fc.boolean(),
+          closing: fc.constantFrom("control", "preserved", "paragraph"),
+          offset: fc.nat(),
+          newHalf: fc.constantFrom(SPLIT_HALVES.FIRST, SPLIT_HALVES.SECOND),
+        }),
+        ({
+          leading,
+          content,
+          centered,
+          changed,
+          added,
+          emptyAfter,
+          closing,
+          offset,
+          newHalf,
+        }) => {
+          const first: Paragraph = {
+            type: "paragraph",
+            paraId: "00000001",
+            content: leading
+              ? [{ type: "run", content: [{ type: "tab" }] }]
+              : [],
+          };
+          if (leading)
+            first.pPrMark = { kind: "ins", info: { id: 4, author: "A" } };
+          const paragraph: Paragraph = {
+            type: "paragraph",
+            paraId: "00000002",
+            content,
+          };
+          if (centered) paragraph.formatting = { alignment: "center" };
+          if (changed)
+            paragraph.propertyChanges = [
+              {
+                type: "paragraphPropertyChange",
+                info: { id: 1, author: "A" },
+                previousFormatting: { alignment: "end" },
+              },
+            ];
+          if (added)
+            paragraph.pPrMark = { kind: "ins", info: { id: 2, author: "A" } };
+          const after: Paragraph[] = emptyAfter
+            ? [
+                {
+                  type: "paragraph",
+                  paraId: "00000004",
+                  content: [],
+                  formatting: { alignment: "start" },
+                  pPrMark: { kind: "ins", info: { id: 5, author: "A" } },
+                },
+              ]
+            : [];
+          const last: Paragraph = {
+            type: "paragraph",
+            paraId: "00000003",
+            content: [],
+          };
+          const endings: Record<typeof closing, BlockContent[]> = {
+            control: [
+              {
+                type: "blockSdt",
+                properties: { sdtType: "group", id: 1 },
+                content: [last],
+              },
+            ],
+            preserved: [{ type: "preservedBlock", xml: "<w:altChunk/>" }, last],
+            paragraph: [last],
+          };
+          const ending = endings[closing];
+          const document = normalizeForOps({
+            package: {
+              document: { content: [first, paragraph, ...after, ...ending] },
+            },
+          });
+          const stamp: RevisionStamp = {
+            id: 3,
+            author: "C",
+            date: "2026-03-04T05:00:00Z",
+          };
+          const split = applyDocumentOp(document, {
+            type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+            at: {
+              story: OP_STORIES.MAIN,
+              blockId: "00000002",
+              offset: offset % (paragraphLength(paragraph) + 1),
+            },
+            newBlockId: "10000000",
+            newHalf,
+            newIds: { revision: [20_000, 20_001], control: [10_000] },
+            revision: stamp,
+          });
+          if (split.isErr()) {
+            count(tally, `refused ${split.error.reason}`);
+            return;
+          }
+          const tracked = split.value.document;
+          const expected = resolvedAll(document, REVISION_DECISIONS.REJECT);
+          const atOnce = resolvedAll(tracked, REVISION_DECISIONS.REJECT);
+          const splitFirst = resolvedAll(
+            resolved(
+              tracked,
+              stampedIds(tracked, [stamp]),
+              REVISION_DECISIONS.REJECT,
+            ),
+            REVISION_DECISIONS.REJECT,
+          );
+          if (
+            expected === undefined ||
+            atOnce === undefined ||
+            splitFirst === undefined
+          )
+            return;
+          count(tally, "checked");
+          assertExactModel(projected(atOnce, "π′"), projected(expected, "π′"));
+          assertExactModel(
+            projected(splitFirst, "π′"),
+            projected(expected, "π′"),
+          );
+        },
+      );
+    assertProperty(law(new Map()), {
+      numRuns: NUM_RUNS / 5,
+      id: "L3: rejecting a split with every other change gives what rejecting them on the unsplit paragraph does",
+    });
+    const tally: Tally = new Map();
+    checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
+    expect(tally.get("checked") ?? 0).toBeGreaterThan(RUN_COVERAGE_RUNS / 2);
+  });
+
+  test("L3: rejecting a boundary inserted inside a pending deletion, then the deletion, equals rejecting both at once", () => {
+    // A tracked deletion over nested records, then a range boundary inserted
+    // inside the deleted range: the insertion cuts the deletion, and the
+    // records around it, into two pieces. Rejecting the insertion first
+    // leaves its seam waiting on the deletion's pieces; rejecting them then
+    // joins only the records the cut went through, as rejecting both at once
+    // does, and keeps apart the records it fell between.
+    const text = (value: string): Run => ({
+      type: "run",
+      content: [{ type: "text", text: value }],
+    });
+    const law = (tally: Tally) =>
+      fc.property(
+        fc.record({
+          inControl: fc.boolean(),
+          wrapped: fc.boolean(),
+          pieces: fc.integer({ min: 1, max: 3 }),
+          from: fc.nat(),
+          to: fc.nat(),
+          at: fc.nat(),
+        }),
+        ({ inControl, wrapped, pieces, from, to, at }) => {
+          const piece = (): Hyperlink["children"][number] =>
+            wrapped
+              ? {
+                  type: "inlineWrapper",
+                  kind: "bidi",
+                  control: "embedding",
+                  content: [text("e")],
+                }
+              : text("e");
+          const nested: ParagraphContent[] = [
+            text("cd"),
+            {
+              type: "hyperlink",
+              rId: "rId9",
+              href: "https://example.org",
+              children: Array.from({ length: pieces }, piece),
+            },
+          ];
+          const control: InlineSdt = {
+            type: "inlineSdt",
+            properties: { sdtType: "richText", id: 1, tag: "clause" },
+            content: nested,
+          };
+          const paragraph: Paragraph = {
+            type: "paragraph",
+            paraId: "00000001",
+            content: [text("ab"), ...(inControl ? [control] : nested)],
+          };
+          const document = normalizeForOps({
+            package: { document: { content: [paragraph] } },
+          });
+          const length = paragraphLength(paragraph);
+          const start = from % length;
+          const end = start + 1 + (to % (length - start));
+          const deletion: RevisionStamp = {
+            id: 1,
+            author: "C",
+            date: "2026-03-04T05:00:00Z",
+          };
+          const insertion: RevisionStamp = {
+            id: 2,
+            author: "C",
+            date: "2026-03-04T05:00:01Z",
+          };
+          const deleted = applyDocumentOp(document, {
+            type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+            from: {
+              story: OP_STORIES.MAIN,
+              blockId: "00000001",
+              offset: start,
+            },
+            to: { story: OP_STORIES.MAIN, blockId: "00000001", offset: end },
+            newIds: { revision: [20_000, 20_001], control: [10_000] },
+            revision: deletion,
+          });
+          if (deleted.isErr()) {
+            count(tally, `refused ${deleted.error.reason}`);
+            return;
+          }
+          const inserted = applyDocumentOp(deleted.value.document, {
+            type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+            at: {
+              story: OP_STORIES.MAIN,
+              blockId: "00000001",
+              offset: start + 1 + (at % (end - start)),
+            },
+            slice: {
+              content: [{ type: "bookmarkEnd", id: 1 }],
+              openStart: 0,
+              openEnd: 0,
+            },
+            newIds: { revision: [20_010, 20_011], control: [10_010] },
+            revision: insertion,
+          });
+          if (inserted.isErr()) {
+            count(tally, `refused ${inserted.error.reason}`);
+            return;
+          }
+          const tracked = inserted.value.document;
+          const perOp = [deletion, insertion].map((stamp) =>
+            stampedIds(tracked, [stamp]),
+          );
+          if (perOp.some((ids) => ids.length === 0)) return;
+          // The insertion cut the deletion into pieces.
+          if ((perOp[0]?.length ?? 0) > 1) count(tally, "cut");
+          const atOnce = resolved(
+            tracked,
+            perOp.flat(),
+            REVISION_DECISIONS.REJECT,
+          );
+          const insertionFirst = resolvedInTurn(
+            tracked,
+            perOp.toReversed(),
+            REVISION_DECISIONS.REJECT,
+          );
+          assertExactModel(
+            projectedWithCuts(atOnce),
+            projectedWithCuts(insertionFirst),
+          );
+          expectSettled(atOnce);
+          expectSettled(insertionFirst);
+        },
+      );
+    assertProperty(law(new Map()), {
+      numRuns: NUM_RUNS / 5,
+      id: "L3: rejecting a boundary inserted inside a pending deletion, then the deletion, equals rejecting both at once",
+    });
+    const tally: Tally = new Map();
+    checkCoverageSample(law(tally), RUN_COVERAGE_RUNS);
+    expect(tally.get("cut") ?? 0).toBeGreaterThan(0);
+  });
+
   test("L3: a cut read through a change the same rejection removes fails the pinned seed", () => {
     // The test-only break: a cut's edge is read through a tracked change the
     // resolution removes instead of past it, so rejecting an insertion at a
