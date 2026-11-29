@@ -259,3 +259,60 @@ describe.each(Object.keys(FOLLOWERS) as Follower[])(
     });
   },
 );
+
+/**
+ * Removed with the table after it in one batch, the paragraph stands before
+ * the paragraph past that table, as in the body: its break goes with its mark,
+ * and the paragraph before keeps its own.
+ */
+describe.each(SESSIONS)(
+  "%s: a section-ending paragraph deleted with the table after it",
+  (session) => {
+    const deleteBoth = (
+      reviewer: FolioDocxReviewer,
+      mode: FolioAIEditApplyMode,
+    ) => {
+      const content = reviewer.getContent();
+      const idOf = (text: string) => {
+        const block = content.find((candidate) => candidate.text === text);
+        if (!block) throw new Error(`no block "${text}"`);
+        return block.id;
+      };
+      return reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [
+            { id: "delete", type: "deleteBlock", blockId: idOf(TEXT.ends) },
+            { id: "table", type: "deleteTable", blockId: idOf(TEXT.inside) },
+          ],
+        },
+        { undefinedReferences: "refuse" },
+      );
+    };
+
+    test("directly and tracked then accepted, the break goes", async () => {
+      const source = await fixture("table");
+      const [lead, , , after] = project(await open(source, session));
+      if (lead?.kind !== "paragraph" || after?.kind !== "paragraph")
+        throw new Error("fixture paragraphs missing");
+      const expected = [lead, after];
+
+      const direct = await open(source, session);
+      expect(deleteBoth(direct, "direct").skipped).toEqual([]);
+      expect(project(await reopen(direct, session))).toEqual(expected);
+
+      const tracked = await open(source, session);
+      expect(deleteBoth(tracked, "tracked-changes").skipped).toEqual([]);
+      const accepting = await reopen(tracked, session);
+      accepting.acceptAll();
+      expect(project(await reopen(accepting, session))).toEqual(expected);
+
+      const rejecting = await reopen(tracked, session);
+      rejecting.rejectAll();
+      expect(project(await reopen(rejecting, session))).toEqual(
+        project(await open(source, session)),
+      );
+    });
+  },
+);

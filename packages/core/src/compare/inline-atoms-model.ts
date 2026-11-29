@@ -306,6 +306,23 @@ const standsAsItsTextBoxes = (
   leaves.some(({ node }) => isShapeWithText(node)) &&
   leaves.every(({ node }) => isShapeWithText(node));
 
+/**
+ * Range boundaries: no revision records adding or removing one, so a
+ * paragraph accepting joins keeps the bookmarks and comment ranges of the
+ * one it took in, where the revision may hold none. They carry no content
+ * and say nothing about where an atom is restored.
+ */
+const RANGE_BOUNDARY_TYPES: ReadonlySet<string> = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+  "moveFromRangeStart",
+  "moveFromRangeEnd",
+  "moveToRangeStart",
+  "moveToRangeEnd",
+]);
+
 const removesMark = (paragraph: ReadonlyParagraph): boolean =>
   paragraph.pPrMark?.kind === "del" || paragraph.pPrMark?.kind === "moveFrom";
 
@@ -327,9 +344,51 @@ const BLOCK_ROLES = {
 } as const satisfies Record<BlockContent["type"], "content" | "boundary">;
 
 /**
+ * Whether accepting every change leaves anything of the paragraph's own
+ * content: what range boundaries and empty runs mark is no content.
+ */
+const holdsWordsOnAcceptance = ({ leaves }: StoryParagraph): boolean =>
+  leaves.some(
+    ({ node, removed }) =>
+      !removed && node.type !== "run" && !RANGE_BOUNDARY_TYPES.has(node.type),
+  );
+
+/**
+ * Whether the words of a paragraph whose removed mark stands before `table`
+ * run into its first cell: no first row or cell on the way down to that
+ * cell's paragraph is a change still pending.
+ */
+const runInCellReceives = (
+  table: DeepReadonly<BlockContent> | undefined,
+): boolean => {
+  let block = table;
+  while (block?.type === "table") {
+    const row = block.rows.at(0);
+    const cell = row?.cells.at(0);
+    if (
+      row === undefined ||
+      cell === undefined ||
+      row.structuralChange !== undefined ||
+      cell.structuralChange !== undefined
+    )
+      return false;
+    block = cell.content.find((entry) => BLOCK_ROLES[entry.type] === "content");
+  }
+  return block?.type === "paragraph";
+};
+
+/** Whether accepting every change removes the table whole: every row goes. */
+const tableGoesOnAcceptance = (block: DeepReadonly<BlockContent>): boolean =>
+  block.type === "table" &&
+  block.rows.length > 0 &&
+  block.rows.every((row) => row.structuralChange?.type === "tableRowDeletion");
+
+/**
  * The block after `index` that accepting a removed mark joins: range
  * boundaries standing between the two paragraphs go into the joined one, as
- * the resolution moves them there.
+ * the resolution moves them there, and a table the resolution removes whole
+ * is stepped over: the paragraph runs on into what follows it, as it would
+ * had the table never been there.
  */
 const blockJoinedAfter = (
   list: readonly DeepReadonly<BlockContent>[],
@@ -337,7 +396,12 @@ const blockJoinedAfter = (
 ): DeepReadonly<BlockContent> | undefined => {
   for (let at = index + 1; at < list.length; at += 1) {
     const block = list[at];
-    if (block && BLOCK_ROLES[block.type] === "content") return block;
+    if (
+      block &&
+      BLOCK_ROLES[block.type] === "content" &&
+      !tableGoesOnAcceptance(block)
+    )
+      return block;
   }
   return undefined;
 };
@@ -371,10 +435,21 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
             // Accepting a removed mark joins the next paragraph whether or
             // not the mark ends a section: the break goes with the mark, and
             // the joined paragraph ends the section the next mark ends.
-            const joins =
+            const next = blockJoinedAfter(list, index);
+            const joins = removesMark(block) && next?.type === "paragraph";
+            // Before a table accepting keeps, a removed mark leaves its
+            // paragraph as no block of its own: with no words left it goes,
+            // and its words run into the table's first cell while that cell
+            // is no pending change, as the resolution runs them.
+            const besideTable =
+              !joins &&
               removesMark(block) &&
-              blockJoinedAfter(list, index)?.type === "paragraph";
-            if (!joins) {
+              block.sectionProperties === undefined &&
+              next?.type === "table";
+            const holdsWords =
+              besideTable && pending.some(holdsWordsOnAcceptance);
+            if (besideTable && !holdsWords) pending = [];
+            else if (!joins && !(besideTable && runInCellReceives(next))) {
               chains.push(pending);
               pending = [];
             }
@@ -658,10 +733,12 @@ const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
 
 /**
  * The topology key of an inline atom the comparison does not restore, or
- * `null` for text and for what the editor holds as no atom at all.
+ * `null` for text, range boundaries and what the editor holds as no atom at
+ * all.
  */
 const unsupportedTopologyKeyOf = (leaf: ModelLeaf): string | null => {
   const { node, run } = leaf;
+  if (RANGE_BOUNDARY_TYPES.has(node.type)) return null;
   switch (node.type) {
     case "text":
     case "renderedPageBreak":
@@ -824,8 +901,11 @@ const pastCharacter = (
   const character = block.characters[index];
   const before = block.offsets[index];
   if (character === undefined || before === undefined) return undefined;
+  // Just past the character in its own paragraph: walking on over removed
+  // leaves would end the range past text accepting removes, or in the next
+  // paragraph of a chain a removed mark joins, which no range can span.
   return character.last
-    ? pastLeaf(block.chain, character.at)
+    ? pointAfter(character.at)
     : { ...before, offset: before.offset + 1, zeroWidthBefore: 0 };
 };
 

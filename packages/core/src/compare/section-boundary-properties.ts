@@ -307,7 +307,11 @@ const planSectionBoundaryUpdates = <Key>({
       return { status: "unalignable", detail: source.detail };
     const currentProperties = source.sectionProperties;
     const marker = source.pPrMark;
-    if (marker?.kind === "ins" && marker.info.id >= originalRevisionIdSeed) {
+    // A paragraph moved here carries a new mark as an inserted one does.
+    if (
+      (marker?.kind === "ins" || marker?.kind === "moveTo") &&
+      marker.info.id >= originalRevisionIdSeed
+    ) {
       if (currentProperties !== undefined) {
         return {
           status: "unalignable",

@@ -31,8 +31,9 @@ const BUDGETS = {
   // Preserve closed ends through nested folds (+326 B of eager ops per adapter).
   // Keep pending decisions through independent edits (+1,290 B of eager ops per adapter).
   // Preserve generated heading spacing metadata (+67 B minified per adapter).
-  react: { minified: 3_912_327, gzip: 1_230_326, docxOps: 798_997 },
-  vue: { minified: 3_606_169, gzip: 1_126_215, docxOps: 798_945 },
+  // Keep comparison cell insertions in their cells (+520 B minified per adapter; +180 B React, +100 B Vue gzip).
+  react: { minified: 3_912_847, gzip: 1_230_506, docxOps: 798_997 },
+  vue: { minified: 3_606_689, gzip: 1_126_315, docxOps: 798_945 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
