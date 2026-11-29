@@ -229,9 +229,11 @@ export const bucketRecords = (
   }
   return [...groups.entries()]
     .map(([signature, members]) => {
-      const smallest = members.reduce((best, record) =>
-        sizeOf(record) < sizeOf(best) ? record : best,
-      );
+      const [first, ...others] = members;
+      if (first === undefined) throw new Error("A bucket has no records");
+      let smallest = first;
+      for (const record of others)
+        if (sizeOf(record) < sizeOf(smallest)) smallest = record;
       const reproduced = Math.max(
         ...members.map(({ replays }) => replays.reproduced),
       );
@@ -295,6 +297,8 @@ export const renderTriageHtml = (
     ].join("");
   });
   const confirmed = buckets.filter(({ confirmed: yes }) => yes).length;
+  let cases = 0;
+  for (const { records } of buckets) cases += records.length;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -311,7 +315,7 @@ code { font-size: 12px; }
 </head>
 <body>
 <h1>Fuzz triage</h1>
-<p>${buckets.length} buckets, ${confirmed} confirmed, ${buckets.reduce((sum, { records }) => sum + records.length, 0)} distinct cases. Generated ${escapeHtml(generatedAt)}.</p>
+<p>${buckets.length} buckets, ${confirmed} confirmed, ${cases} distinct cases. Generated ${escapeHtml(generatedAt)}.</p>
 <table>
 <thead><tr><th>Signature</th><th>Status</th><th>Cases</th><th>Invariant</th><th>Subsystem</th><th>Operations</th><th>Delta</th><th>Evidence</th></tr></thead>
 <tbody>
