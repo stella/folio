@@ -114,7 +114,7 @@ type StoryPairOptions = {
   after: { version: StoryVersion; ids: readonly number[] };
   story: OpStory;
   decision: RevisionDecision;
-  /** The edited side's paragraphs read their properties as this states them. */
+  /** The source of authored paragraph properties for both rejection results. */
   restores?: Document;
 };
 
@@ -141,6 +141,7 @@ const resolveStoryPair = ({
       story,
       ids: beforeIds,
       decision,
+      ...(restores === undefined ? {} : { restores }),
     });
     const edited = resolveStory({
       version: after.version,

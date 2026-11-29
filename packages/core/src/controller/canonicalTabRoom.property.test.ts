@@ -414,10 +414,11 @@ const LATE_JOIN_AFTER_HANDOFF: readonly Command[] = [
   { type: "local", peer: 3, kind: "type", seed: 0 },
 ];
 
-/** Peer 1 types, peer 2's edit reaches it, peer 1 undoes. */
+/** Peer 1's typing is acknowledged, peer 2's edit reaches it, peer 1 undoes. */
 const UNDO_AFTER_REMOTE: readonly Command[] = [
   ...JOINED,
   { type: "local", peer: 1, kind: "type", seed: 0 },
+  ...JOINED,
   { type: "local", peer: 2, kind: "type", seed: 0 },
   ...JOINED,
   { type: "local", peer: 1, kind: "undo", seed: 0 },
