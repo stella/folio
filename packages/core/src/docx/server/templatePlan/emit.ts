@@ -215,6 +215,9 @@ export type EmitShared = {
   /** Whether the output defines a style of this id: a style reference in
    *  the text of a moved object (a text box) to one it lacks is left out. */
   hasStyle?: (styleId: string) => boolean;
+  /** The style a source table keeps its look with where the plan gives it
+   *  none of the template's; null writes it with none. */
+  sourceTableStyle?: (table: XmlElement) => string | null;
 };
 
 export type EmitContext = EmitShared & {
@@ -1447,7 +1450,8 @@ export type TableEmit = {
  * A source table rebuilt: its grid, spans and merges, with every cell
  * paragraph placed like a body paragraph. Without a template table style the
  * source's borders are kept so the grid stays visible, and the fill of its
- * cells with them: a header row, the colours of a legend.
+ * cells with them: a header row, the colours of a legend. The look its own
+ * table style gives it goes with it as a style (`sourceTableStyle`).
  */
 export const tableXml = (
   { table, styleId, paragraphOf }: TableEmit,
@@ -1548,10 +1552,13 @@ export const tableXml = (
   };
 
   const tableProperties = wChild(table, "tblPr");
+  // Without a style of the template the table keeps the look its own style
+  // gives it.
+  const shownStyle = styleId ?? context.sourceTableStyle?.(table) ?? null;
   const style =
-    styleId === null
+    shownStyle === null
       ? ""
-      : `<${w}:tblStyle ${w}:val="${escapeXmlAttribute(styleId)}"/>`;
+      : `<${w}:tblStyle ${w}:val="${escapeXmlAttribute(shownStyle)}"/>`;
   const properties = `${style}${keptChildrenXml(tableProperties, ["tblW"], w)}${styleId === null ? keptChildrenXml(tableProperties, ["tblBorders"], w) : ""}${keptChildrenXml(tableProperties, TABLE_LAYOUT_PROPERTIES, w)}`;
   // Columns only: a grid may also carry the record of a tracked change.
   const columns = wChildren(wChild(table, "tblGrid"), "gridCol")

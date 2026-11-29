@@ -89,6 +89,7 @@ import {
   outputSectionStarts,
   plannedHeaderWrites,
 } from "./sourceHeaders";
+import { sourceTableStylesFor } from "./tableStyle";
 import type {
   ApplyTemplatePlanArgs,
   ApplyTemplatePlanResult,
@@ -1190,6 +1191,7 @@ const writeOutput = async ({
   // the comments the output carries are known.
   let commentIdOf: EmitShared["commentId"];
   const linkStyle = linkStyleFor(template, source);
+  const sourceTableStyles = sourceTableStylesFor(template, source);
   const shared: EmitShared = {
     commentId: (mark) => commentIdOf?.(mark) ?? null,
     sourceFields: source.story.state.fields,
@@ -1199,6 +1201,7 @@ const writeOutput = async ({
       hyperlink: linkStyle.styleId,
     },
     hasStyle: (styleId) => template.styles.has(styleId),
+    sourceTableStyle: sourceTableStyles.styleFor,
     sourceRelationships: sourceResources.value.relationships,
     sourceMedia,
     resolveSourceTarget: sourceResources.value.resolveTarget,
@@ -2362,6 +2365,40 @@ const writeOutput = async ({
         appendToXmlRoot(stylesXml, {
           rootName: root.name ?? "",
           markup: linkStyle.definition(prefix),
+        }),
+      );
+    }
+  }
+
+  // The table styles that keep source tables' looks go into the output's
+  // styles where a table is written with one.
+  if (template.stylesPath !== null && template.stylesXml !== null) {
+    const used = new Set<string>();
+    for (const xml of parts.values()) {
+      if (typeof xml !== "string") {
+        continue;
+      }
+      for (const match of xml.matchAll(
+        /:tblStyle [\w.-]+:val="(?<id>[^"]+)"/gu,
+      )) {
+        const id = match.groups?.["id"];
+        if (id !== undefined) {
+          used.add(id);
+        }
+      }
+    }
+    const written = parts.get(template.stylesPath);
+    const stylesXml =
+      typeof written === "string" ? written : template.stylesXml;
+    const root = readRawPart(template.stylesPath, stylesXml)?.root;
+    const prefix = (root?.name ?? "w:styles").split(":").at(0) ?? "w";
+    const definitions = sourceTableStyles.definitions(prefix, used);
+    if (root !== undefined && definitions.length > 0) {
+      parts.set(
+        template.stylesPath,
+        appendToXmlRoot(stylesXml, {
+          rootName: root.name ?? "",
+          markup: definitions.join(""),
         }),
       );
     }
