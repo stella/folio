@@ -293,11 +293,13 @@ class Container {
   private fields: Field[] = [];
   private textBoxes = 0;
   private tables = 0;
+  readonly reader: Reader;
+  readonly path: string;
 
-  constructor(
-    readonly reader: Reader,
-    readonly path: string,
-  ) {}
+  constructor(reader: Reader, path: string) {
+    this.reader = reader;
+    this.path = path;
+  }
 
   /** Whether plain text being read now is a field's code, not its result. */
   private get inCode(): boolean {

@@ -250,10 +250,11 @@ class FootnoteSink {
   private readonly added: string[] = [];
   private readonly insertAt: number;
   private nextId: number;
-  constructor(
-    readonly xml: string,
-    readonly prefix: string,
-  ) {
+  readonly xml: string;
+  readonly prefix: string;
+  constructor(xml: string, prefix: string) {
+    this.xml = xml;
+    this.prefix = prefix;
     const root = parseXml(xml).kids.find((kid) => isW(kid, "footnotes"));
     if (root === undefined || selfClosing(xml, root))
       throw new Error("no footnotes part");
