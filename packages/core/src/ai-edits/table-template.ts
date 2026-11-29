@@ -30,13 +30,16 @@ import {
 import {
   cloneTableCellsWithParagraphPropertyCaptures,
   decodeTableCellParagraphSourcePayload,
+  proseParagraphAttrsWithoutPropertySource,
   recreateProseNodeWithDetachedParagraphPropertySource,
 } from "../docx/paragraphPropertySource";
 import {
   expectHyperlinkMarkAttrs,
   expectTableCellAttrs,
 } from "../prosemirror/attrs";
+import { RUN_FORMATTING_MARK_NAMES } from "../prosemirror/runFormattingMarkNames";
 import type { TrackedChangeProvenance } from "../prosemirror/schema/marks";
+import type { TableCellFormatting } from "../types/formatting";
 import { stripBlockIdentityAttrs } from "./block-identity";
 
 /** The node an operation should place, by the id of the operation placing it. */
@@ -395,4 +398,148 @@ export const tableRowFromTemplate = ({
     insertion: null,
     clampRowSpan: true,
   });
+};
+
+/**
+ * Cell attrs a new cell does not take from the one beside it: its identity,
+ * its revisions, the content controls and custom-XML wrappers around it (they
+ * name elements of their own), and its merges, which reach rows and columns
+ * the new cell is not part of.
+ */
+const NEIGHBOUR_ONLY_CELL_ATTRS = [
+  ...CLEARED_CELL_ATTRS,
+  "_docxCellId",
+  "_omittedGridSlot",
+  "contentControls",
+  "carrierStack",
+  "_preserveVMergeRestart",
+  "_docxVMergeContinuationCells",
+] as const;
+
+/** Width attrs of a cell, which describe its whole span. */
+const CELL_SPAN_WIDTH_ATTRS = ["width", "widthType", "_authoredWidth"] as const;
+
+/**
+ * The neighbour's `w:tcPr` as a new cell states it: without its merges, its
+ * conditional-format flags (they record where the neighbour sits in the
+ * table), the children no reader typed (a revision may be among them) and the
+ * verbatim source, which would write all of those back.
+ */
+const neighbourCellFormatting = (
+  formatting: TableCellFormatting | null | undefined,
+  spansColumns: boolean,
+): TableCellFormatting | null => {
+  if (formatting === null || formatting === undefined) {
+    return null;
+  }
+  const {
+    gridSpan: _gridSpan,
+    vMerge: _vMerge,
+    conditionalFormat: _conditionalFormat,
+    preserved: _preserved,
+    sourceXml: _sourceXml,
+    width,
+    ...rest
+  } = formatting;
+  return spansColumns || width === undefined ? rest : { ...rest, width };
+};
+
+/**
+ * Run marks a new run takes from its neighbour: its character formatting, not
+ * a revision, comment, link or note it belongs to. Hidden text stays out, so
+ * the new text is never invisible because the run beside it was.
+ */
+const neighbourRunMarks = (cell: PMNode): readonly Mark[] => {
+  let marks: readonly Mark[] = [];
+  let found = false;
+  cell.descendants((node) => {
+    if (found) return false;
+    if (!node.isText) return true;
+    found = true;
+    marks = node.marks.filter(
+      ({ type }) =>
+        RUN_FORMATTING_MARK_NAMES.has(type.name) && type.name !== "hidden",
+    );
+    return false;
+  });
+  return marks;
+};
+
+export type TableCellShape = {
+  /** An empty cell with the neighbour's cell and first-paragraph properties. */
+  cell: PMNode;
+  /** The character formatting of the neighbour's first run. */
+  runMarks: readonly Mark[];
+};
+
+type TableCellShapeOptions = {
+  /** The cell in the same column of the neighbouring row. */
+  neighbour: PMNode;
+  /**
+   * The grid column, counted from the neighbour's first, the new cell sits
+   * under. A neighbour spanning several columns gives each new cell its own.
+   */
+  columnOffset: number;
+};
+
+/**
+ * A new cell shaped like the one beside it, for an inserted row: the
+ * neighbour's `w:tcPr` (widths, borders, shading, margins, alignment),
+ * its first paragraph's properties (style, spacing, justification,
+ * numbering), and its first run's character formatting for the text that
+ * goes in.
+ *
+ * `null` when the neighbour is not a cell the new one can take a look from —
+ * an omitted grid slot — so the caller builds a plain cell instead.
+ */
+export const tableCellShapeFrom = ({
+  neighbour,
+  columnOffset,
+}: TableCellShapeOptions): TableCellShape | null => {
+  const role = neighbour.type.spec["tableRole"];
+  if (role !== "cell" && role !== "header_cell") {
+    return null;
+  }
+  const neighbourAttrs = expectTableCellAttrs(neighbour);
+  if (neighbourAttrs._omittedGridSlot) {
+    return null;
+  }
+  const spansColumns = neighbourAttrs.colspan > 1;
+  const dropped: ReadonlySet<string> = new Set<string>([
+    ...NEIGHBOUR_ONLY_CELL_ATTRS,
+    ...(spansColumns ? CELL_SPAN_WIDTH_ATTRS : []),
+  ]);
+  const attrs: Record<string, unknown> = Object.fromEntries(
+    Object.entries(neighbour.attrs).filter(([key]) => !dropped.has(key)),
+  );
+  const columnWidth = neighbourAttrs.colwidth?.[columnOffset];
+  attrs["colspan"] = 1;
+  attrs["rowspan"] = 1;
+  attrs["colwidth"] = columnWidth === undefined ? null : [columnWidth];
+  attrs["_originalFormatting"] = neighbourCellFormatting(
+    neighbourAttrs._originalFormatting,
+    spansColumns,
+  );
+
+  const firstParagraph = neighbour.firstChild;
+  const paragraph = firstParagraph?.isTextblock
+    ? firstParagraph.type.create(
+        proseParagraphAttrsWithoutPropertySource(
+          withoutAttrs(
+            stripBlockIdentityAttrs(firstParagraph.attrs),
+            CLEARED_PARAGRAPH_ATTRS,
+          ),
+        ),
+      )
+    : null;
+  const cell =
+    paragraph === null
+      ? neighbour.type.createAndFill(attrs)
+      : neighbour.type.createChecked(attrs, paragraph);
+  return cell === null
+    ? null
+    : {
+        cell,
+        runMarks: paragraph === null ? [] : neighbourRunMarks(neighbour),
+      };
 };
