@@ -814,3 +814,78 @@ test("a mark resolved across a range boundary standing before a table takes the 
   expect(kept.at(0)).toEqual(unmarked);
   expect(kept.slice(1)).toEqual(document.package.document.content.slice(1));
 });
+
+test.each(["table", "row", "nested table"] as const)(
+  "a mark cannot run across a standing boundary ahead of a leading %s marker",
+  (carrier) => {
+    const end = { index: 0, marker: { type: "bookmarkEnd", id: 1 } } as const;
+    const inner: Table = { ...table, bookmarks: [end] };
+    const ranged: Table =
+      carrier === "table"
+        ? inner
+        : {
+            ...table,
+            rows: [
+              {
+                ...table.rows[0],
+                ...(carrier === "row" ? { bookmarks: [end] } : {}),
+                cells: [
+                  {
+                    ...table.rows[0].cells[0],
+                    content:
+                      carrier === "row"
+                        ? table.rows[0].cells[0].content
+                        : [
+                            inner,
+                            {
+                              type: "paragraph",
+                              paraId: "00000004",
+                              content: [],
+                            },
+                          ],
+                  },
+                ],
+              },
+            ],
+          };
+    const document: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000001",
+              content: [
+                { type: "run", content: [{ type: "text", text: "outside" }] },
+              ],
+              pPrMark: {
+                kind: "del",
+                info: { id: 7, author: "Reviewer", date: "2026-10-19" },
+              },
+            },
+            { type: "bookmarkStart", id: 1, name: "kept" },
+            ranged,
+            finalParagraph,
+          ],
+        },
+      },
+    };
+    const operation = {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: [7],
+      decision: REVISION_DECISIONS.ACCEPT,
+    } as const;
+    const accepted = applyDocumentOp(document, operation);
+    expect(accepted.isErr()).toBe(true);
+    if (accepted.isErr())
+      expect(accepted.error.blockedParagraphMarkRevisionId).toBe(7);
+    const rejected = applyDocumentOp(document, {
+      ...operation,
+      decision: REVISION_DECISIONS.REJECT,
+    }).unwrap();
+    expect(rejected.document.package.document.content.slice(1)).toEqual(
+      document.package.document.content.slice(1),
+    );
+  },
+);

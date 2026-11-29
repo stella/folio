@@ -224,6 +224,20 @@ const refusal = (
   message: string,
 ) => new DocumentOpRefusal({ message, reason, opType: op.type });
 
+/** Markup that serializes before the first row or cell, outside the paragraph. */
+const startsWithPositionedMarkup = ({
+  bookmarks,
+  moveRangeMarkers,
+  preserved,
+}: Pick<Table, "bookmarks" | "moveRangeMarkers" | "preserved">): boolean => {
+  const starts = ({ index }: { index: number }) => index === 0;
+  return (
+    (bookmarks?.some(starts) ?? false) ||
+    (moveRangeMarkers?.some(starts) ?? false) ||
+    (preserved?.children?.some(starts) ?? false)
+  );
+};
+
 const runParagraphIntoTable = (
   paragraph: Paragraph,
   target: TableRunInTarget,
@@ -8442,6 +8456,27 @@ const joinOps = (
     } else {
       if (tableTarget === undefined)
         panic("An eligible table run-in has a validated receiver.");
+      // A table or row can hold a boundary before its first child. Moving
+      // standing boundaries into that child would reverse the source order.
+      if (
+        standing.length > 0 &&
+        tableTarget.tables.some((table) => {
+          const row = table.rows.at(0);
+          return (
+            startsWithPositionedMarkup(table) ||
+            (row !== undefined && startsWithPositionedMarkup(row))
+          );
+        })
+      ) {
+        return Result.err(
+          new DocumentOpRefusal({
+            opType: op.type,
+            reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+            message: `Resolving the mark of ${paraId} would reorder range boundaries before the first table paragraph.`,
+            blockedParagraphMarkRevisionId: revisionId,
+          }),
+        );
+      }
       // Boundaries standing before the table go in with the content, at the
       // seam: what stood after them stays after, inside the first cell.
       const { receiver } = tableTarget;
