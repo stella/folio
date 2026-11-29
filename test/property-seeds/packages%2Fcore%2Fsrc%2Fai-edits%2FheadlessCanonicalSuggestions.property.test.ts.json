@@ -3,180 +3,210 @@
     {
       "seed": -2094508757,
       "path": "44:0:0:0:0:0:0:0:0:6:3:5:5:5:5:5:4:5:4:4:4:4:6:7:6:6:9:8:12:10:10:11:11:11:11:11:11:11:11:11:8:8:8:14:15:15:17:15:14:14:16:14:15:16:22:14:15:14:14:14:14:14:14:20:16:14:16:14:16:16:14:21:21:21",
+      "digest": "c338accb",
       "note": "#2891: an accepted suggested removal of an empty paragraph that a numbered paragraph's pending join runs words into, before a preserved block, keeps that paragraph's list number, as the direct removal does.",
       "date": "2026-11-27"
     },
     {
       "seed": 11,
       "path": "259:0:0:0:0:0:0:0:4:2:4:5:5:5:5:6:5:5:5:5:7:7:8:7:7:7:9:9:9:9:9:9:9:12:12:12:12:12:12:12:21:12:12:12:12:19:22:22:21:23:23:23:24:23:21:22:21:23:21:21:21:21:21:21:24:48:48:48",
+      "digest": "bfc9de33",
       "note": "#2889: an accepted suggested removal of an empty paragraph that a numbered paragraph's pending join runs a note reference into, before a content control, keeps that paragraph's list number, as the direct removal does.",
       "date": "2026-11-27"
     },
     {
       "seed": 176064444,
       "path": "18:1:1:1:2:1:2:1:1:1:1:3:2:2:2:2:3:2:2:2:2:2:10:11:10:14:10:11:11:12:12:11:10:11:10:11:11:11:11:10:10:10:10:10:10:12:12:12",
+      "digest": "fc70c3f4",
       "note": "#2889: a paragraph suggested before one holding only a comment's range, after a bookmark between paragraphs and before an unsupported block, applies as the tracked one: rejecting both keeps that paragraph with its properties, as rejecting its own changes does.",
       "date": "2026-11-27"
     },
     {
       "seed": 145134423,
       "path": "6:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:1:1:1:1:1:1:1",
+      "digest": "491066fc",
       "note": "#2905: rejecting a paragraph inserted after a section break and before trailing boundaries removes it, so restaging reuses its id.",
       "date": "2026-11-25"
     },
     {
       "seed": -2030187668,
       "path": "10:0:0:0:0:0:0:1:3:3:3:3:4:3:3:3:3:4:4:4:4:4:4:4:4:4:5:6:4:5:4:4:4:4:11:4:5:4:6:4:4:5:6:5:6:5:5:9:5:5:5:5:6:5:5:7:5:5:6:6:6:5:5:5:5:5:5:5:5:5",
+      "digest": "d5a85b6f",
       "note": "#2889: a suggested removal of a paragraph holding only a comment's range and a bookmark's end, whose mark a pending deletion already took, records nothing and is refused.",
       "date": "2026-11-22"
     },
     {
       "seed": 1781268924,
       "path": "2:1:1:1:1:1:0:0:0:1:1:1:1:1:1:1:1:1:1:1:1:1",
+      "digest": "a0b4d8d3",
       "note": "#2889: a suggested removal of the only, empty paragraph of a body, before a bookmark, changes nothing and is a no-op.",
       "date": "2026-11-22"
     },
     {
       "seed": 1129960259,
       "path": "57:0:0:0:0:0:0:1:1:1:1:1:1:1:1:4:3:4:5:4:6:5:5:6:6:6:6:6:6:6:7:6:6:6:6:6:6:7:8:7:7:7:7:9:9:9:9:9:10:9:9:12:12:10:9:10:10:12:12:9:10:9:10:12:10:11:10:10:13:13:11:22:10:10:10:10:10:10:13:10:10:20:0:11:15",
+      "digest": "b6987c1e",
       "note": "#2891: a suggested removal of a last paragraph, after an empty one that a pending join runs words into, keeps that one's properties when accepted, as the direct edit does.",
       "date": "2026-11-22"
     },
     {
       "seed": -51161644,
       "path": "17:0:0:0:0:0:0:0:0:0:5:4:4:4:4:4:4:4:5:5:5:5:5:5:5:5:5:5:5:5:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:0:5:5:5:5:5:5:5:8:1:4:4:4:4:4:3:4:3:1:13:9:9:9",
+      "digest": "edf0454b",
       "note": "#2905: a paragraph suggested before a block content control ending the body goes whole when rejected, so the saved document is the original and the suggestion restages with the same id.",
       "date": "2026-11-22"
     },
     {
       "seed": -1447980752,
       "path": "12:0:0:0:0:0:0:0:3:2:2:2:3:2:2:2:2:4:1:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:7:5:10:24:24:24:24:24:24:24:24:24:1:23",
+      "digest": "9d989601",
       "note": "#2905: so does one before a preserved block, in a body that ends with a paragraph and a bookmark after it.",
       "date": "2026-11-22"
     },
     {
       "seed": -1095049717,
       "path": "4:0:0:0:0:0:0:0:0:2:1:1:1:1:1:2:1:1:3:3:3:3:3:3:3:3:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:14:5:5:5:5:5:18:7:8:7:7:7:8:9:7:8:12:7:7:8:8:9:8:8:7:7:7:7:7:7:7:0:2:4:4:4",
+      "digest": "f225d224",
       "note": "A paragraph suggested before a table, in a body that ends with a block content control, rejects back to the original, as the tracked insertion does.",
       "date": "2026-11-22"
     },
     {
       "seed": 498741639,
       "path": "6:0:0:0:0:0:1:0:0:0:0:2:3:3:3:3:4:3:3:3:3:3:4:4:4:4:4:4:4:4:7:4:29:5:4:4:4:4:4:4:4",
+      "digest": "4dc09803",
       "note": "Rejecting an added mark before a bookmark and a block content control resolves as with nothing between, so the tracked suggestion beside it applies.",
       "date": "2026-11-22"
     },
     {
       "seed": 1154322991,
       "path": "18:0:1:0:0:0:3:2:2:2:2:2:2:2:2:2:4:4:4:4:4:5:4:4:4:4:6:6:6:6:6:7:6:6:6:6:7:1:4:5:4:6:5:4:5:4:6:4:5:4:4:4:4:5:8:4:5:4:4:4:4:4:4:4",
+      "digest": "0788cae7",
       "note": "Rejecting the added mark of the last paragraph before a trailing bookmark keeps the paragraph, so the tracked suggestion beside it applies.",
       "date": "2026-11-22"
     },
     {
       "seed": 2048066208,
       "path": "107:0:0:0:0:0:0:0:2:2:2:2:2:2:2:3:2:2:2:2:3:2:2:4:2:4:2:4:3:3:3:3:4:2:2:3:4:3:11:8:15:3:3:3:3:3:3:3:3:3:3",
+      "digest": "aab91cbd",
       "note": "#2889: a suggested removal of a paragraph holding only an empty wrapper, whose mark a pending deletion already took, records nothing and is refused.",
       "date": "2026-11-21"
     },
     {
       "seed": -350012016,
       "path": "4:0:0:0:0:0:0:0:4:2:2:3:4:5:4:5:5:5:5:5:5:5:5:6:5:5:5:5:5:5:6:5:5:7:7:7:7:7:7:8:7:8:7:7:7:9:7:8:8:7:8:7:9:7:7:7:10:9:11:9:9:10:9:9:10:10:10:9:9:9:10:9:10:9:9:11:10:9:9:9:9:9:9:9:9:9",
+      "digest": "864929a1",
       "note": "A paragraph suggested after one whose pending join leaves a paragraph with no words of its own lands where the tracked insertion does, with the properties of the paragraph the join leaves.",
       "date": "2026-11-21"
     },
     {
       "seed": -230391034,
       "path": "28:0:0:0:0:0:0:0:0:2:1:1:1:2:1:1:7:2:1:1:3:2:2:1:1:4:1:1:3:2:1:4:32:3:3:3:3:3:3:3:3",
+      "digest": "ccc45220",
       "note": "A suggested removal of an empty paragraph whose mark a pending deletion already took records nothing, so it is refused rather than applied unseen.",
       "date": "2026-11-19"
     },
     {
       "seed": -359530084,
       "path": "26:0:1:0:0:0:0:2:3:2:2:2:2:2:4:3:5:4:6:5:5:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:7:9:9:9:9:9:9:9:9:10:11:11:9:9:12:9:9:9:12:9:11:12:12",
+      "digest": "a7fb3ef1",
       "note": "A suggested removal of a last paragraph whose properties carry another author's pending change is refused: folding into that change would reject it with the suggestion.",
       "date": "2026-11-18"
     },
     {
       "seed": 1719589120,
       "path": "26:0:0:0:0:1:0:0:0:0:0:3:2:2:2:3:2:2:2:5:4:6:7:6:7:7:7:7:7:7:8:7:7:7:10:9:11:10:12:11:12:12:12:12:12:12:12:12:12:12:12:13:13:13:13:13:13:13:13:13:13:13:15:18:13:14:14:13:13:13:15:14:15:13:14:14:14:13:13:13:13:17:13:12:12:18:10:15:15:15",
+      "digest": "7834d54c",
       "note": "A paragraph suggested before the paragraph a pending join runs into lands where the tracked insertion does, before the whole join, and accepting it leaves what the direct edit does.",
       "date": "2026-11-20"
     },
     {
       "seed": 2078440352,
       "path": "15:0:0:0:0:0:0:0:0:2:1:1:1:1:1:1:1:3:3:3:3:4:3:3:3:3:4:4:5:5:5:5:5:5:5:5:5:5:5:5:5:7:8:7:5:5:8:5:5:8:5:5:9:7:10:8:8:8:7:7:8:7:7:9:9:7:8:10:8:8:7:7:7:7:7:7:22:0:20:20",
+      "digest": "5e13a20d",
       "note": "A paragraph suggested after a table-cell paragraph, in a document with a pending join, goes beside the outermost table.",
       "date": "2026-11-18"
     },
     {
       "seed": -1350751227,
       "path": "17:1:0:4:2:3:3:3:3:3:3:3:4:3:3:3:3:5:4:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:6:6:6:6:6:6:6:7:8:7:13:6:6:7:6:6:6:6:12:6:6:6:6:6:6:10:5:5:4:4:4:4:4:5:5:9:4:6:4:5:5:5",
+      "digest": "c7e4d9fa",
       "note": "A paragraph suggested before a table cell's paragraph, where a pending join runs words into the table, goes before that join.",
       "date": "2026-11-19"
     },
     {
       "seed": 1276839691,
       "path": "23:0:0:0:0:0:0:4:3:3:3:3:4:3:3:3:3:3:3:3:3:3:3:4:3:3:3:3:6:5:7:6:8:7:8:8:8:8:8:8:8:8:9:8:8:8:9:9:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:13:11:10:10:10:10:13:8:9:9:11:14:8:10:13:15:15:15",
+      "digest": "d4bec904",
       "note": "A paragraph suggested before a table cell's paragraph, where a pending join runs words into the table, goes before that join.",
       "date": "2026-11-19"
     },
     {
       "seed": 2000724009,
       "path": "25:1:0:2:3:2:3:3:3:3:3:3:3:3:3:4:3:3:3:3:6:5:5:5:5:5:5:7:7:7:7:8:7:7:7:7:10:10:10:10:10:10:10:10:10:10:10:10:10:11:11:11:11:11:11:11:11:23:10:12:8:8:8:8:8:16:17:16:16:16:16:16:19:17:7:26:26:26",
+      "digest": "5c984cf7",
       "note": "A paragraph suggested before a table cell's paragraph, where a pending join runs words into the table, goes before that join.",
       "date": "2026-11-19"
     },
     {
       "seed": -2081665805,
       "path": "26:0:0:0:0:0:3:3:3:3:4:3:3:3:3:3:3:3:3:3:4:3:3:3:4:4:4:4:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:5:4:4:6:5:12:5:5:4:4:4:4:5:4:5:5:5:6:6:5:5:6:5:6:6:8:5:8:6:5:6:5:7:5:5:5:5:5:5:5",
+      "digest": "33a78ab6",
       "note": "A paragraph suggested after a cell paragraph whose mark is a pending insertion goes beside the outermost table.",
       "date": "2026-11-18"
     },
     {
       "seed": 1490241278,
       "path": "25:4:3:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:6:5:5:5:6:7:5:6:5:5:7:5:5:5:5:5:5:5:6",
+      "digest": "40a53235",
       "note": "A suggested removal of the last paragraph joins it with the one before when accepted: the same text, the later paragraph's id.",
       "date": "2026-11-15"
     },
     {
       "seed": -529709820,
       "path": "28:0:0:0:0:0:0:2:1:1:1:1:1:1:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:3:2:2:0:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:2:2",
+      "digest": "4003137d",
       "note": "A suggested paragraph inserted after the body paragraph before a terminal table retains the source mark so rejection restores the original container.",
       "date": "2026-11-16"
     },
     {
       "seed": -1462553972,
       "path": "2:0:0:0:0:0:1:0:0:0:0:2:2:2:2:2:2:2:2:2:2:2:4:2:3:2:2:2:2:2:2:3:31:31:31",
+      "digest": "7f10b1af",
       "note": "A suggested removal of a last paragraph holding only an empty hyperlink, after a pending join, records nothing, so it is refused rather than applied unseen.",
       "date": "2026-11-18"
     },
     {
       "seed": -2056337438,
       "path": "9:0:0:0:0:0:0:2:1:1:1:2:1:1:1:1:2:1:3:2:2:4:8:5:4:2:7:2:3:3:2:2:2:2:2:2:3:3",
+      "digest": "8bfb92d7",
       "note": "#2891: a paragraph suggested before one whose empty predecessor's break is pending removal lands before that predecessor, at the start of the gap, as a tracked insertion does.",
       "date": "2026-11-20"
     },
     {
       "seed": 1480153472,
       "path": "79:0:0:0:0:0:0:1:1:1:2:1:1:1:6:5:7:6:5:5:5:6:5:7:5:6:8:8:5:7:5:5:5:5:7:6:6:5:5:6:7:5:6:5:5:5:6:6:6:5:5:7:7:7",
+      "digest": "f2b62889",
       "note": "#2891: a paragraph suggested before one whose empty predecessor's break is pending removal lands before that predecessor, at the start of the gap, as a tracked insertion does.",
       "date": "2026-11-20"
     },
     {
       "seed": 670949523,
       "path": "43:0:0:0:0:1:0:0:2:1:1:1:1:1:1:1:2:2:2:2:2:2:2:2:2:3:4:2:2:2:2:2:2:8:2:2:0:1:2:1:1:2:2:2:1:2:1:1:1:1:1:1:1:2",
+      "digest": "c0e1bbc3",
       "note": "#2891: a paragraph suggested before one whose empty predecessor's break is pending removal lands before that predecessor, at the start of the gap, as a tracked insertion does.",
       "date": "2026-11-20"
     },
     {
       "seed": 1599998524,
       "path": "14:0:0:0:0:0:0:0:6:5:5:5:6:5:5:5:8:7:11:10:10:10:10:10:10:10:10:10:11:10:10:10:10:10:13:13:13:13:13:13:13:24:1:10:13:9:9:15:13:14:15:13:14:13:13:14:13:13:13:15:14:16:17:14:13:13:13:13:13:17:28:15:13:15:15:15",
+      "digest": "92996c82",
       "note": "#2891: an accepted suggested removal of an empty paragraph before an opaque block takes the joining paragraph before it, keeping the later id, where the direct deletion removes it whole: the same words under other ids.",
       "date": "2026-11-20"
     },
     {
       "seed": 1611009172,
       "path": "12:0:0:0:0:0:0:0:0:4:3:4:5:5:5:5:5:5:5:5:6:6:6:6:6:6:6:6:8:11:11:11:11:11:11:11:11:11:11:11",
+      "digest": "0c5cddc9",
       "note": "#2891: a direct removal of a commented paragraph before an unsupported block leaves the comment in the next paragraph, as the accepted suggestion does.",
       "date": "2026-11-22"
     }
@@ -184,21 +214,25 @@
   "suggestions beside pending joins save, restage, reject and accept as the laws say": [
     {
       "seed": 99,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#2891: a suggested removal of a numbered paragraph before a table, whose mark is another reviewer's pending insertion, is recorded beside that insertion, so accepting both removes the paragraph whole and renumbers the list as the direct removal does.",
       "date": "2026-11-27"
     },
     {
       "seed": 5150,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "An accepted suggested removal of an empty numbered paragraph after a block bookmark opening the body, before a preserved block, numbers the next list item as the direct removal does.",
       "date": "2026-11-27"
     },
     {
       "seed": 424242,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "An accepted suggested removal of an empty numbered paragraph after a block bookmark opening the body, before a table, numbers the next list item as the direct removal does.",
       "date": "2026-11-27"
     },
     {
       "seed": 31337,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "A paragraph suggested after one whose break was added, before a table in a body ending in a content control, applies as the tracked one: rejecting both runs that paragraph into the table, as rejecting its own change does.",
       "date": "2026-11-27"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 1391099934,
       "path": "0:0",
+      "digest": "1469b9e4",
       "note": "Parsed LISTNUM instructions and folded captures retain child-level advances after a level edit, including exact history and save/reopen.",
       "date": "2026-10-09"
     }
@@ -11,6 +12,7 @@
     {
       "seed": 1529073804,
       "path": "0:0:0",
+      "digest": "8dc8e44f",
       "note": "List slices must use the production list attrs and closed edges from numberPastedHtmlLists; package relationship creation is validated separately from authored body fidelity.",
       "date": "2026-10-05"
     }
@@ -19,18 +21,21 @@
     {
       "seed": 1529073804,
       "path": "0:0:0",
+      "digest": "b7df5993",
       "note": "List edit generator covers numbering removal, outdent, level change, split and both joins; exact history and save/reopen rendering must remain fixed points. The original pasted-list generator omitted edits after paste; replay also checks suggesting edits and rejection in a fresh canonical session.",
       "date": "2026-10-08"
     },
     {
       "seed": -1909311219,
       "path": "1:0:0:1",
+      "digest": "56d7f4a8",
       "note": "Style numbering cancellation must clear stale inherited-numbering provenance in the canonical model, matching the serialized direct override.",
       "date": "2026-10-08"
     },
     {
       "seed": 1529073804,
       "path": "0:0:0:0",
+      "digest": "32292abf",
       "note": "Numbering removal clears inherited indentation before save/reopen. Authored first-line offsets must not materialize an absent hanging flag; the expanded indentation profiles exposed this normalization mismatch.",
       "date": "2026-10-11"
     }
@@ -39,6 +44,7 @@
     {
       "seed": 1288634722,
       "path": "0:0:0",
+      "digest": "d77fa15c",
       "note": "Missing paragraph identities must not reach canonical normalization inverse generation.",
       "date": "2026-10-09"
     }

@@ -3,6 +3,7 @@
     {
       "seed": 932054966,
       "path": "0:0",
+      "digest": "76496b3d",
       "note": "Pin absent effective indentation across both node schemas; compare semantic absence while preserving authored zero and numeric values.",
       "date": "2026-10-09"
     }

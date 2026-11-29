@@ -3,6 +3,7 @@
     {
       "seed": -657275146,
       "path": "4:0",
+      "digest": "871e5429",
       "note": "Structural header edits retain exactly one watermark when its captured host changes",
       "date": "2026-10-03"
     }

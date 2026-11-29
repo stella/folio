@@ -3,6 +3,7 @@
     {
       "seed": 1893585205,
       "path": "0:0:0:0:0",
+      "digest": "63b913d3",
       "note": "Native cancellation consumes its deletion without committing provisional text or deleting the restored selection.",
       "date": "2026-10-08"
     }
@@ -11,12 +12,14 @@
     {
       "seed": 1553350806,
       "path": "2",
+      "digest": "2dd43456",
       "note": "Empty provisional composition and its late correction preserve one undo gesture.",
       "date": "2026-10-07"
     },
     {
       "seed": 1221974773,
       "path": "1:1",
+      "digest": "2dd43456",
       "note": "Empty provisional replacement keeps a late final within its gesture.",
       "date": "2026-10-07"
     }
@@ -25,6 +28,7 @@
     {
       "seed": -1233656905,
       "path": "0",
+      "digest": "5fc3d72a",
       "note": "A non-composing character deletion with missing native compositionend commits the proposal and keeps deletion as a separate gesture.",
       "date": "2026-10-08"
     }
@@ -33,6 +37,7 @@
     {
       "seed": -594463263,
       "path": "0:0",
+      "digest": "91fd8453",
       "note": "An empty native composition lifecycle must cancel without deleting the captured selection.",
       "date": "2026-10-09"
     }
@@ -41,6 +46,7 @@
     {
       "seed": 1725929815,
       "path": "0:0",
+      "digest": "f9fe59e5",
       "note": "Carrier-wide identity omission preserves the committed suffix; provisional state is inspected through the projection without taking a forbidden composition snapshot.",
       "date": "2026-10-09"
     }
@@ -49,6 +55,7 @@
     {
       "seed": 841257463,
       "path": "0",
+      "digest": "5fc3d72a",
       "note": "Saved document equality excludes independently generated package modification timestamps.",
       "date": "2026-10-09"
     }
@@ -57,6 +64,7 @@
     {
       "seed": 713252384,
       "path": "0",
+      "digest": "c18a4838",
       "note": "Measured word and line deletion after composition recovery is a separate undo gesture; missing ranges and cut remain explicit refusals.",
       "date": "2026-11-16"
     }

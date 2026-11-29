@@ -11,7 +11,7 @@ import {
 } from "./seed-registry";
 
 export { PROPERTY_SEEDS_FILE, seedFileFor } from "./seed-registry";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -108,6 +108,9 @@ const FAST_CHECK_DEFAULT_NUM_RUNS = 100;
 
 /** Longest counterexample carried in the machine-readable failure line. */
 const MAX_REPORTED_COUNTEREXAMPLE = 4_000;
+
+/** Longest counterexample a suggested pin carries by value. */
+const MAX_PINNED_COUNTEREXAMPLE = 4_000;
 
 /** Longest failure detail a reported (not failing) finding prints. */
 const MAX_REPORTED_FAILURE = 4_000;
@@ -323,10 +326,45 @@ export type KnownPropertyFailure<Ts> = ExpectedPropertyFailure & {
 export type PinnedSeed = {
   seed: number;
   path?: string;
+  /**
+   * The digest of the counterexample `path` leads to (`counterexampleDigest`).
+   * A replay that reaches another case fails as a stale pin: the generator
+   * changed, and the pin no longer checks what it was recorded for.
+   */
+  digest?: string;
+  /** The counterexample by value (`fc.stringify`), for a pin a fix recorded. */
+  counterexample?: string;
+  /** Why a pin without a path should be re-recorded or removed. */
+  removal?: string;
   note: string;
   date: string;
   expectedFailure?: ExpectedPropertyFailure;
 };
+
+/**
+ * `PROPERTY_PIN_DIGESTS=<file>` appends, for every pin with a path that
+ * replays, `{ key, seed, path, digest }` of the case it reached (one JSON line
+ * each), instead of checking the pin's digest; scripts/property-pin-digests.ts
+ * writes them into test/property-seeds/. `PROPERTY_PINS_ONLY=1` skips the
+ * generated passes, so a recording run replays pins alone.
+ */
+export const PIN_DIGESTS_ENV = "PROPERTY_PIN_DIGESTS";
+export const PINS_ONLY_ENV = "PROPERTY_PINS_ONLY";
+
+const pinDigestsFile = (): string | undefined => {
+  const file = process.env[PIN_DIGESTS_ENV];
+  return file === undefined || file === "" ? undefined : file;
+};
+const pinsOnly = (): boolean => process.env[PINS_ONLY_ENV] === "1";
+
+/** The digest a replay of `pinned` must reach, when it records one. */
+const pinnedDigest = (pinned: PinnedSeed | undefined): string | undefined =>
+  pinned?.path !== undefined &&
+  pinned.path !== "" &&
+  pinned.digest !== undefined &&
+  pinDigestsFile() === undefined
+    ? pinned.digest
+    : undefined;
 
 let pinnedSeeds: Record<string, readonly PinnedSeed[]> | undefined;
 
@@ -561,6 +599,21 @@ const shrinkBounded = <Ts>(
   return bounded;
 };
 
+/** A pin whose path no longer leads to the counterexample it was recorded for. */
+class StalePinError extends Error {
+  constructor(
+    registryFile: string,
+    pinned: PinnedSeed,
+    expected: string,
+    replayed: string,
+  ) {
+    super(
+      `Stale pin: seed ${String(pinned.seed)} path ${String(pinned.path)} in ${registryFile} leads to a case with digest ${replayed}, not the pinned counterexample's ${expected} (${pinned.note}). The generator changed since the pin was recorded, so it no longer replays its counterexample: re-record its path and digest, or remove it.`,
+    );
+    this.name = "StalePinError";
+  }
+}
+
 /** A replay whose path no longer leads to the recorded counterexample. */
 class StaleReplayError extends Error {
   constructor(expected: string, replayed: string) {
@@ -592,14 +645,51 @@ const namedCaseDigest = (
  */
 const staleReplay = <Ts>(
   details: fc.RunDetails<Ts>,
-): StaleReplayError | undefined => {
-  const expected = namedCaseDigest(details.seed, details.runConfiguration.path);
+  pinned: PinnedSeed | undefined,
+  registryFile: string,
+): Error | undefined => {
   const first = details.executionSummary.at(0);
+  const pin = pinnedDigest(pinned);
+  if (pinned !== undefined && pin !== undefined) {
+    if (first === undefined) return undefined;
+    const replayed = counterexampleDigest(first.value);
+    return replayed === pin
+      ? undefined
+      : new StalePinError(registryFile, pinned, pin, replayed);
+  }
+  const expected = namedCaseDigest(details.seed, details.runConfiguration.path);
   if (expected === undefined || first === undefined) return undefined;
   const replayed = counterexampleDigest(first.value);
   return replayed === expected
     ? undefined
     : new StaleReplayError(expected, replayed);
+};
+
+/** Record the digest of the case a pin with a path reached (`PROPERTY_PIN_DIGESTS`). */
+const recordPinDigest = <Ts>(
+  identity: PropertyIdentity,
+  pinned: PinnedSeed | undefined,
+  details: fc.RunDetails<Ts>,
+): void => {
+  const file = pinDigestsFile();
+  const first = details.executionSummary.at(0);
+  if (
+    file === undefined ||
+    pinned?.path === undefined ||
+    pinned.path === "" ||
+    identity.key === undefined ||
+    first === undefined
+  )
+    return;
+  appendFileSync(
+    file,
+    `${JSON.stringify({
+      key: identity.key,
+      seed: pinned.seed,
+      path: pinned.path,
+      digest: counterexampleDigest(first.value),
+    })}\n`,
+  );
 };
 
 /**
@@ -618,7 +708,8 @@ const replayReporter =
     const registryFile = identity.site
       ? seedFileFor(identity.site.file)
       : PROPERTY_SEEDS_FILE;
-    const stale = staleReplay(details);
+    recordPinDigest(identity, pinned, details);
+    const stale = staleReplay(details, pinned, registryFile);
     if (stale !== undefined) throw stale;
     const health = classifyFuzzRun(details);
     reportFuzzHealth(health);
@@ -673,9 +764,25 @@ const replayReporter =
       counterexamplePath === null
         ? undefined
         : pinnedReplayPath(counterexamplePath, exploration.examples);
+    const byValue =
+      details.counterexample === null
+        ? undefined
+        : fc.stringify(details.counterexample);
     const entry = {
       seed: details.seed,
-      ...(pinPath === undefined || pinPath === null ? {} : { path: pinPath }),
+      ...(pinPath === undefined || pinPath === null
+        ? {}
+        : {
+            path: pinPath,
+            // The case the path reaches, by digest and, when short enough, by value.
+            ...(details.counterexample === null
+              ? {}
+              : { digest: counterexampleDigest(details.counterexample) }),
+            ...(byValue === undefined ||
+            byValue.length > MAX_PINNED_COUNTEREXAMPLE
+              ? {}
+              : { counterexample: byValue }),
+          }),
     };
     const lines = [fc.defaultReportMessage(details) ?? "Property failed", ""];
     if (details.interrupted) {
@@ -714,6 +821,7 @@ const replayReporter =
           path: counterexamplePath,
           repro: replay,
           failure: details.errorInstance,
+          counterexample: details.counterexample,
         }),
         ...(reportOnly ? { exploration: true as const } : {}),
       };
@@ -871,8 +979,10 @@ const buildConfig = <Ts>(
     ...params,
     ...(seed === undefined ? {} : { seed }),
     ...(replayPath === undefined ? {} : { path: replayPath }),
-    // The stale-replay check reads the case the replay ran first.
-    ...(namedCaseDigest(seed, replayPath) === undefined
+    // The stale-replay and stale-pin checks read the case the replay ran first.
+    ...(namedCaseDigest(seed, replayPath) === undefined &&
+    pinnedDigest(pinned) === undefined &&
+    (pinDigestsFile() === undefined || pinned?.path === undefined)
       ? {}
       : { verbose: fc.VerbosityLevel.VeryVerbose }),
     ...(own
@@ -958,6 +1068,7 @@ export function assertProperty<Ts>(
   const replays = pinned.map((entry) =>
     buildConfig({ ...params, examples: [] }, identity, entry),
   );
+  if (pinsOnly()) return runConfiguredProperty(property, replays);
   const generated = configFor(params, identity, true);
   return runConfiguredProperty(property, [...replays, generated]);
 }
@@ -1040,6 +1151,7 @@ export function assertKnownProperty<Ts>(
   const replays = (namedCaseReplay() ? [] : pinnedFor(identity.key)).map(
     (entry) => buildConfig({ ...params, examples: [] }, identity, entry),
   );
+  if (pinsOnly()) return runConfiguredProperty(property, replays);
   if (property.isAsync()) {
     return (async () => {
       await runConfiguredProperty(property, replays);

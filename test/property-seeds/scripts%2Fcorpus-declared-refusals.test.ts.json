@@ -3,6 +3,7 @@
     {
       "seed": 859368167,
       "path": "0:1:0:0:1:2:2",
+      "digest": "f6b7d770",
       "note": "Interleaved shards must preserve deterministic file-cost ordering in the family census",
       "date": "2026-10-03"
     }

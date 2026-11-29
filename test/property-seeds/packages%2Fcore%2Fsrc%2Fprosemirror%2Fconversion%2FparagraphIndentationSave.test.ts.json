@@ -3,6 +3,7 @@
     {
       "seed": -2138602871,
       "path": "0:0",
+      "digest": "0dd10be3",
       "note": "numbering zero defaults became direct indentation after a style edit and reopen",
       "date": "2026-09-30"
     }

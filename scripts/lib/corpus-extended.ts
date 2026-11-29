@@ -33,6 +33,7 @@ import { runPipelineTotalityInvariant } from "./corpus-invariants/pipeline-total
 import { runReserializeInvariant } from "./corpus-invariants/reserialize";
 import { runSaveIdempotenceInvariant } from "./corpus-invariants/save-idempotence";
 import { runSchemaValidityInvariant } from "./corpus-invariants/schema-validity";
+import { runTrackedStructureInvariant } from "./corpus-invariants/tracked-structure";
 import {
   type CorpusProducer,
   PRODUCER_FAMILIES,
@@ -67,6 +68,7 @@ const INVARIANT_RUNNERS = {
   [EXTENDED_CORPUS_INVARIANTS.opInverse]: runOpInverseInvariant,
   [EXTENDED_CORPUS_INVARIANTS.opLocality]: runOpLocalityInvariant,
   [EXTENDED_CORPUS_INVARIANTS.pipelineTotality]: runPipelineTotalityInvariant,
+  [EXTENDED_CORPUS_INVARIANTS.trackedStructure]: runTrackedStructureInvariant,
 } as const satisfies Record<
   RunnableInvariant,
   (input: CorpusInvariantInput) => Promise<CorpusInvariantOutcome>
@@ -83,6 +85,7 @@ export const INVARIANT_ORDER = [
   EXTENDED_CORPUS_INVARIANTS.reserialize,
   EXTENDED_CORPUS_INVARIANTS.saveIdempotence,
   EXTENDED_CORPUS_INVARIANTS.editLocality,
+  EXTENDED_CORPUS_INVARIANTS.trackedStructure,
   EXTENDED_CORPUS_INVARIANTS.pipelineTotality,
 ] as const satisfies readonly RunnableInvariant[];
 

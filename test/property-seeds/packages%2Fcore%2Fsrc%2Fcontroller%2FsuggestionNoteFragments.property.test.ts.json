@@ -3,6 +3,7 @@
     {
       "seed": 308808408,
       "path": "0:2",
+      "digest": "b087ae47",
       "note": "Forward retraction after a deleted occurrence must map the caret to the targeted occurrence, not retain the incoming cursor.",
       "date": "2026-10-08"
     }

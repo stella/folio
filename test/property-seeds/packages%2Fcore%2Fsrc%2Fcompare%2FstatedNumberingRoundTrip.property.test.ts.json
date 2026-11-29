@@ -3,6 +3,7 @@
     {
       "seed": 1256362001,
       "path": "0",
+      "digest": "316330f8",
       "note": "Inherited style numbering must consume the numbering collision map before style import; ordering ablation loses the target reference.",
       "date": "2026-10-10"
     }

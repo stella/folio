@@ -3,12 +3,14 @@
     {
       "seed": 914656760,
       "path": "0:1:1",
+      "digest": "12c0a9e7",
       "note": "Use production-shaped runs inside generated hyperlink branches; test maximum surviving cut depth.",
       "date": "2026-10-03"
     },
     {
       "seed": 354032385,
       "path": "2:2",
+      "digest": "e13a25c9",
       "note": "Generate nested bidi wrappers over runs, preserving valid nested container shapes.",
       "date": "2026-10-03"
     }

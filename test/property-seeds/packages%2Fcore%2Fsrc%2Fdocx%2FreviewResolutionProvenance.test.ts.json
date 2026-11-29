@@ -3,20 +3,23 @@
     {
       "seed": 900663131,
       "path": "0:0:0:1:0",
-      "date": "2026-10-02",
-      "note": "Retain source-generated moveFrom paragraph-mark metadata inside hidden wrappers across namespace-bound private codec transport."
+      "digest": "9652a1cf",
+      "note": "Retain source-generated moveFrom paragraph-mark metadata inside hidden wrappers across namespace-bound private codec transport.",
+      "date": "2026-10-02"
     },
     {
       "seed": 2054899610,
       "path": "0:0:0:0:0:0:0:0:1:0:0",
-      "date": "2026-10-02",
-      "note": "Retain source-generated moveFrom paragraph-mark metadata inside hidden wrappers across namespace-bound private codec transport."
+      "digest": "4362e3ad",
+      "note": "Retain source-generated moveFrom paragraph-mark metadata inside hidden wrappers across namespace-bound private codec transport.",
+      "date": "2026-10-02"
     }
   ],
   "generated nested lifting splits provenance into pieces and reads it back": [
     {
       "seed": -1446296186,
       "path": "43:0:0:0:0:0:0",
+      "digest": "422242db",
       "note": "Nested moved hyperlinks must survive serializer/parser segmentation and preserve link identity.",
       "date": "2026-10-08"
     }

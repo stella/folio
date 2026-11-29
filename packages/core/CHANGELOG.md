@@ -1,5 +1,15 @@
 # @stll/folio-core
 
+## 0.86.5
+
+### Patch Changes
+
+- [#3844](https://github.com/stella/folio/pull/3844) [`850c9b6`](https://github.com/stella/folio/commit/850c9b6817750dcacf4dd71b2686518067173419) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Direct batches keep two tables apart when they delete consecutive paragraphs between them, and an operation refused as overlapping no longer changes how the batch resolves its other operations.
+
+- [#3863](https://github.com/stella/folio/pull/3863) [`fd45fc2`](https://github.com/stella/folio/commit/fd45fc2be9ac7e1424d45714322de343dc2a1a00) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A direct batch deleting a run of paragraphs back to its container's start or a table keeps the final paragraph's id, as accepting the same batch tracked does.
+- Updated dependencies [[`a4d4bbe`](https://github.com/stella/folio/commit/a4d4bbeb7e7683f1ad036c639051cb544354192e), [`a7d3c2e`](https://github.com/stella/folio/commit/a7d3c2e006fcd1577294857b86261d491e243aea)]:
+  - @stll/docx-core@0.51.7
+
 ## 0.86.4
 
 ### Patch Changes

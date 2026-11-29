@@ -71,7 +71,7 @@ const legalMarkdown = new Marked({
 
 /** GFM block tokens of a markdown document. */
 export const lexMarkdown = (source: string): Token[] =>
-  plainMarkdown.lexer(source);
+  plainMarkdown.lexer(separateBlockLines(source, { directives: false }).text);
 
 export const visitMarkdownTokens = (
   tokens: Token[],
@@ -86,33 +86,96 @@ export type LegalSourceLexResult = {
   originalLineOf: (line: number) => number;
 };
 
+// A GFM table's delimiter row: dash cells with optional alignment colons.
+const TABLE_DELIMITER_CELL_PATTERN = /^:?-+:?$/u;
+// An opening or closing code fence; its content is never prepared.
+const CODE_FENCE_PATTERN = /^ {0,3}(?<fence>`{3,}|~{3,})/u;
+// A line that ends a table's rows (as marked reads them): a quote, heading,
+// list item, fence, HTML block, or thematic break.
+const TABLE_INTERRUPT_PATTERN =
+  /^ {0,3}(?:>|#{1,6}(?:[ \t]|$)|[-*+](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3}|~{3}|<|(?:[-*_][ \t]*){3,}$)/u;
+
+/** The cells of a pipe-table row, with the outer pipes dropped. */
+const tableCells = (line: string): string[] => {
+  const inner = line
+    .trim()
+    .replace(/^\|/u, "")
+    .replace(/(?<!\\)\|$/u, "");
+  return inner.split(/(?<!\\)\|/u).map((cell) => cell.trim());
+};
+
+const isTableDelimiterRow = (line: string): boolean =>
+  line.includes("|") &&
+  tableCells(line).every((cell) => TABLE_DELIMITER_CELL_PATTERN.test(cell));
+
 /**
- * A directive line always starts a block. marked's paragraph tokenizer asks
- * block extensions where the next block starts, but its list and blockquote
- * tokenizers treat any following non-blank line as lazy continuation, so
- * `- item\n@clause Next` would swallow the directive. Inserting one blank
- * line before every directive that lacks one gives every tokenizer the same
- * boundary; the returned map keeps diagnostics on the author's line numbers.
+ * A pipe table starts on `lines[index]`: a header row at the left margin with
+ * a delimiter row of as many cells under it. An indented table belongs to the
+ * list item above it and is left alone.
  */
-const separateDirectiveLines = (
+const startsTable = (lines: readonly string[], index: number): boolean => {
+  const line = lines[index];
+  const next = lines[index + 1];
+  return (
+    line !== undefined &&
+    next !== undefined &&
+    /^[^ \t]/u.test(line) &&
+    line.includes("|") &&
+    !isTableDelimiterRow(line) &&
+    isTableDelimiterRow(next) &&
+    tableCells(line).length === tableCells(next).length
+  );
+};
+
+/**
+ * Some lines always start a block: a legal draft's directive and a pipe
+ * table. marked's paragraph tokenizer stops in front of them, but its list
+ * and blockquote tokenizers treat any following non-blank line as lazy
+ * continuation, so `- item\n@clause Next` would swallow the directive and
+ * `- item\n| a | b |\n| - | - |` would leave the table as literal pipes in
+ * the item's text. Inserting one blank line before every such line that
+ * lacks one gives every tokenizer the same boundary. Code fences and the rows
+ * of a table already open (up to a blank line or a line that starts another
+ * block) are left as written; the returned map keeps
+ * diagnostics on the author's line numbers.
+ */
+const separateBlockLines = (
   source: string,
+  { directives }: { directives: boolean },
 ): { text: string; originalLineOf: (line: number) => number } => {
   const lines = source.split("\n");
   const output: string[] = [];
   // insertedBefore[i]: blank lines added ahead of output line i (0-based).
   const insertedBefore: number[] = [];
   let inserted = 0;
+  let fence: string | null = null;
+  let inTable = false;
   for (const [index, line] of lines.entries()) {
+    const fenceMark = CODE_FENCE_PATTERN.exec(line)?.groups?.["fence"];
     const previous = output.at(-1);
+    const directive = directives && DIRECTIVE_LINE_START_PATTERN.test(line);
+    const table = !inTable && startsTable(lines, index);
     if (
+      fence === null &&
+      (line.trim() === "" || directive || TABLE_INTERRUPT_PATTERN.test(line))
+    )
+      inTable = false;
+    if (
+      fence === null &&
+      (directive || table) &&
       index > 0 &&
-      DIRECTIVE_LINE_START_PATTERN.test(line) &&
       previous !== undefined &&
       previous.trim() !== ""
     ) {
       output.push("");
       insertedBefore.push(inserted);
       inserted += 1;
+    }
+    if (fence === null && table) inTable = true;
+    if (fenceMark !== undefined) {
+      if (fence === null) fence = fenceMark;
+      else if (fenceMark[0] === fence[0] && fenceMark.length >= fence.length)
+        fence = null;
     }
     output.push(line);
     insertedBefore.push(inserted);
@@ -126,7 +189,7 @@ const separateDirectiveLines = (
 
 /** GFM block tokens of a legal draft, with `@directive` lines as {@link LegalDirectiveToken}s. */
 export const lexLegalSource = (source: string): LegalSourceLexResult => {
-  const prepared = separateDirectiveLines(source);
+  const prepared = separateBlockLines(source, { directives: true });
   return {
     tokens: legalMarkdown.lexer(prepared.text),
     originalLineOf: prepared.originalLineOf,

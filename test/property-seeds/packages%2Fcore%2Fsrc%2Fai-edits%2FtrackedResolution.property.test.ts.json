@@ -3,61 +3,72 @@
     {
       "seed": -1577470563,
       "path": "16:7:10:8:10:12:12:13:17:1:4:6:6:6:6:6:6:7",
+      "digest": "da4f12d9",
       "note": "Rejecting two inserted paragraphs before a table, with a real comment on the first, restores the original block sequence.",
       "date": "2026-10-24"
     },
     {
       "seed": -425480671,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#1189: moved from the test file's own seed list",
       "date": "2026-09-28"
     },
     {
       "seed": 541224950,
       "path": "158:6:2:3:3:7:9:9:18:18:18:20:20:20:11:2:3:2:2:2:12:11:11:11:11:11:16:19:19:19",
+      "digest": "1f4b3236",
       "note": "Rejection restores paragraph properties when an insertion displaces a pending deleted break.",
       "date": "2026-09-30"
     },
     {
       "seed": -662344421,
       "path": "38:4:4:2:3:3:3:12:12:2:2:11:19:19:26:26:26",
+      "digest": "3c92c9eb",
       "note": "Final paragraph retirement crosses a wholly deleted table to match direct deletion without an extra empty paragraph.",
       "date": "2026-09-30"
     },
     {
       "seed": 2055257210,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#1159: moved from the test file's own seed list",
       "date": "2026-09-28"
     },
     {
       "seed": -1401551044,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#1159: moved from the test file's own seed list",
       "date": "2026-09-28"
     },
     {
       "seed": -1401551044,
       "path": "414:2:3:9:9:9",
+      "digest": "24456070",
       "note": "#1190: a table before a pending deletion of the story's last paragraph",
       "date": "2026-09-28"
     },
     {
       "seed": -751467822,
       "path": "181:4:6:6:8:9:12:12:11:12",
+      "digest": "c35aec14",
       "note": "#1221: merging an inserted paragraph into one whose own break a pending merge already removed",
       "date": "2026-09-29"
     },
     {
       "seed": -304239210,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#1159: moved from the test file's own seed list",
       "date": "2026-09-28"
     },
     {
       "seed": 115449810,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#1165: moved from the test file's own seed list",
       "date": "2026-09-28"
     },
     {
       "seed": 386876854,
       "path": "10:5:3:3:6:5:5:15:16:18:5:17:17:17:19:19:19:24:24:17:20:20",
+      "digest": "eda4dece",
       "note": "merging a split half restyled as the heading into the paragraph after it carried the heading untracked; rejecting left the body paragraph a heading",
       "date": "2026-09-30"
     }

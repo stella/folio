@@ -2,6 +2,7 @@
   "the change count never exceeds the blocks the script touched (${name})": [
     {
       "seed": 1532356400,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#3748: a relocation that drops preserved highlight provenance is budgeted from its comparison, not the narrower preview-run projection. Found on upstream-complex-styles.docx; seed only because this property key covers every fixture.",
       "date": "2026-11-28"
     },
@@ -25,16 +26,19 @@
     },
     {
       "seed": -1791229527,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "A recreated relocation displaced a persisted exact anchor and split neighbouring edits into deletion/insertion changes. Found on upstream-complex-styles.docx; pinned by seed alone since the key covers every fixture.",
       "date": "2026-09-30"
     },
     {
       "seed": 752725439,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "A recreated relocation displaced a persisted exact anchor and split neighbouring edits into deletion/insertion changes. Found on upstream-complex-styles.docx; pinned by seed alone since the key covers every fixture.",
       "date": "2026-09-30"
     },
     {
       "seed": -202495219,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "#2865: deleting a tail and editing the preceding paragraph must not bind its persisted minted mark to the deleted wording. Seed only because this property key covers every fixture.",
       "date": "2026-11-17"
     }

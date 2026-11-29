@@ -2,6 +2,7 @@
   "deleting an imported $kind paragraph before $following": [
     {
       "seed": 10357178,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Deleting a pending relocation destination retracts its added paragraph break.",
       "date": "2026-10-14"
     }

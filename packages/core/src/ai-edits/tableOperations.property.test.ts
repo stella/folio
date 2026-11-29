@@ -26,6 +26,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { namedProperty } from "../../../../test/property-symptoms";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -718,7 +719,11 @@ describe.each(SESSIONS)("%s session", (session) => {
         // The seeds this property once failed on replay first, from
         // test/property-seeds/.
         await assertProperty(
-          fc.asyncProperty(documentArbitrary, batchArbitrary, checkCase),
+          namedProperty(
+            "table.keep-values-agree-reject",
+            "Table operations keep every value, agree across modes and readers, and reject cleanly",
+            fc.asyncProperty(documentArbitrary, batchArbitrary, checkCase),
+          ),
           {
             numRuns: 150,
             id: "keep every value, agree across modes and readers, and reject cleanly",

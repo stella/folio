@@ -21,6 +21,10 @@ export const OPEN_ISSUES = {} as const;
 export const FINDINGS = {
   MARKDOWN_DROPS_TEXT_BOX:
     "docxToMarkdown writes nothing of a text box's paragraphs, which getContent() and read_document list as blocks (support/readers.ts leaves them out of the Markdown comparison until fixed)",
+  COMPARE_REDLINE_LOSES_TABLE_ROWS:
+    "folio compare of two versions of a table whose revision removes some rows and adds others writes a redline that, accepted, is not the revised table: the redline keeps the original table's rows (or the whole table when the revision removed it), the added rows' cell text lands in body paragraphs and their cells stay empty (scripts/structure-oracle.test.ts)",
+  COMPARE_REDLINE_FLATTENS_INSERTED_INLINES:
+    "folio compare of a revision that inserts a paragraph holding a hyperlink, an inline content control or a field writes the inserted text as plain runs: accepted, the paragraph has the text but not the hyperlink, control or field (scripts/structure-oracle.test.ts)",
 } as const;
 
 export type OpenIssue = keyof typeof OPEN_ISSUES;
@@ -78,11 +82,17 @@ export const matchesFailureSymptom = (
 
 export const FINDING_SYMPTOMS: Record<Finding, FailureSymptom> = {
   MARKDOWN_DROPS_TEXT_BOX: /docxToMarkdown writes no text-box paragraph/u,
+  COMPARE_REDLINE_LOSES_TABLE_ROWS:
+    /redline accepted: .*(?:main: text|main: blocks [^;]*T|main\/t\d+\/r\d+\/c\d+: blocks|main\/t\d+: rows)/u,
+  COMPARE_REDLINE_FLATTENS_INSERTED_INLINES:
+    /redline accepted: main: text .*expected "[^"]*⟦(?:H|S|F:[A-Z]+)⟧/u,
 };
 
 /** The engines each finding reproduces on. */
 export const FINDING_ENGINES = {
   MARKDOWN_DROPS_TEXT_BOX: ["canonical"],
+  COMPARE_REDLINE_LOSES_TABLE_ROWS: ["canonical"],
+  COMPARE_REDLINE_FLATTENS_INSERTED_INLINES: ["canonical"],
 } as const satisfies Record<Finding, readonly ReviewerEngine[]>;
 
 const isFinding = (name: string): name is Finding =>

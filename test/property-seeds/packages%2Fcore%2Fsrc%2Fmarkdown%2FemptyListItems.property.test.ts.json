@@ -2,6 +2,7 @@
   "empty nested list paragraphs survive Markdown export and import": [
     {
       "seed": 889732909,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "An empty nested bullet after a nonempty parent must survive the Markdown round trip with its list depth and siblings intact.",
       "date": "2026-10-11"
     }
@@ -9,6 +10,7 @@
   "mixed native and custom list labels preserve Markdown block kinds": [
     {
       "seed": 2064273106,
+      "removal": "No counterexample path was recorded, so this pin replays its seed's whole run and has no case to digest: re-record it from a failing run (seed, path and digest) or remove it.",
       "note": "Mixed marker sequences preserve block kinds; escaped literal equals labels remain prose, not syntax.",
       "date": "2026-10-11"
     }
