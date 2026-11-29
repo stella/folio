@@ -810,6 +810,7 @@ test("a mark resolved across a range boundary standing before a table takes the 
   ).toStrictEqual(document);
   const rejected = resolve(REVISION_DECISIONS.REJECT);
   const kept = rejected.document.package.document.content;
-  expect(kept.at(0)).toEqual({ ...paragraph, pPrMark: undefined });
+  const { pPrMark: _mark, ...unmarked } = paragraph;
+  expect(kept.at(0)).toEqual(unmarked);
   expect(kept.slice(1)).toEqual(document.package.document.content.slice(1));
 });
