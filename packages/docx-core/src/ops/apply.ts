@@ -17,7 +17,9 @@ import { hasIllegalXmlCharacters } from "../serialize/xmlEscape";
 import {
   deleteBlocks,
   markBeforeTableResolves,
+  markGoes,
   paragraphTableRunInBoundary,
+  pastParagraphsGoingWhole,
 } from "./blockDeletion";
 import { insertBlocks } from "./blockInsertion";
 import {
@@ -2301,20 +2303,16 @@ const trackJoin = ({
   }
   // The second paragraph's own mark already goes, before a table that cannot
   // receive what runs in (its first row or cell is under review): accepting
-  // both would run the first paragraph's words into that table.
-  const trailingMark = trailing.pPrMark;
-  const trailingMarkGoes =
-    trailingMark?.kind === "del" ||
-    trailingMark?.kind === "moveFrom" ||
-    trailingMark?.deletion !== undefined;
+  // both would run the first paragraph's words into that table. Paragraphs
+  // accepting removes whole stand between them as if they were not there.
   const list = blockListAt(storyBody(document, op.story).content, at.list);
-  const afterTrailing = list[nextAt.index + 1];
+  const following = list[pastParagraphsGoingWhole(list, nextAt.index + 1)];
   const boundary =
-    afterTrailing?.type === "table"
-      ? paragraphTableRunInBoundary(trailing, afterTrailing)
+    following?.type === "table"
+      ? paragraphTableRunInBoundary(trailing, following)
       : undefined;
   if (
-    trailingMarkGoes &&
+    markGoes(trailing) &&
     boundary !== undefined &&
     !markBeforeTableResolves({ blocks: list, boundary })
   ) {
