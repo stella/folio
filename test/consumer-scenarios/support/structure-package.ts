@@ -8,6 +8,8 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import {
   describeMismatches,
   diffStructure,
+  isW,
+  parseXml,
   type StoryParts,
   type StructureMismatch,
   structureOf,
@@ -112,11 +114,36 @@ export const signatureOfPackage = async (
   options: StructureOptions = {},
 ) => structureOf(await readStories(bytes), view, options);
 
-/** Whether the main story still carries tracked-change markup. */
-export const hasTrackedMarkup = (xml: string): boolean =>
-  /<(?:\w+:)?(?:ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge|trPrChange|tcPrChange)\b/.test(
-    xml,
-  );
+const REVIEW_MARKUP = new Set([
+  "ins",
+  "del",
+  "moveFrom",
+  "moveTo",
+  "cellIns",
+  "cellDel",
+  "cellMerge",
+  "rPrChange",
+  "pPrChange",
+  "sectPrChange",
+  "tblPrChange",
+  "tblPrExChange",
+  "trPrChange",
+  "tcPrChange",
+  "customXmlInsRangeStart",
+  "customXmlDelRangeStart",
+  "customXmlMoveFromRangeStart",
+  "customXmlMoveToRangeStart",
+]);
+
+/** Whether a Word story carries a reviewable revision. */
+export const hasTrackedMarkup = (xml: string): boolean => {
+  const pending = [parseXml(xml)];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (isW(node, node.tag) && REVIEW_MARKUP.has(node.tag)) return true;
+    for (const child of node.kids) pending.push(child);
+  }
+  return false;
+};
 
 export type ResolutionCheck = {
   /** Differences from the expected structure; empty when it matches. */

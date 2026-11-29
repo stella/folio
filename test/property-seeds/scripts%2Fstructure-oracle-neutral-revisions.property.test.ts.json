@@ -1,0 +1,12 @@
+{
+  "neutral structure mutations still compare without an empty review write": [
+    {
+      "seed": 6,
+      "path": "0",
+      "digest": "cf27df0d",
+      "counterexample": "[2006]",
+      "note": "#3930, isolated-page-furniture with a structural mutation and no review markup",
+      "date": "2026-11-29"
+    }
+  ]
+}

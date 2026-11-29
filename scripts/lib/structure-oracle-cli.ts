@@ -29,6 +29,7 @@ import {
 import {
   describeMismatches,
   diffStructure,
+  type StoryParts,
   type StructureMismatch,
 } from "../../test/consumer-scenarios/support/structure-signature.ts";
 
@@ -150,6 +151,11 @@ const verdictOf = (
   mismatches: readonly StructureMismatch[],
 ): StructureVerdict => (mismatches.length === 0 ? "match" : "mismatch");
 
+const hasTrackedStoryMarkup = ({ document, footnotes, endnotes }: StoryParts) =>
+  [document, footnotes, endnotes].some(
+    (xml) => typeof xml === "string" && hasTrackedMarkup(xml),
+  );
+
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -225,8 +231,16 @@ export const checkMutatedDocument = async (
         ? { packages: { markup, accepted, rejected } }
         : {}),
     };
+  // Section breaks and drawings can be added to both endpoints without
+  // creating any tracked changes. There is nothing for either write to do.
+  const tracked =
+    transforms.some((action) => action !== "compare") &&
+    hasTrackedStoryMarkup({
+      ...mutated.markup,
+      endnotes: stories.endnotes ?? null,
+    });
   for (const action of ["accept", "reject"] as const) {
-    if (!transforms.includes(action)) continue;
+    if (!tracked || !transforms.includes(action)) continue;
     // oxlint-disable-next-line no-await-in-loop -- one CLI run at a time
     const output = await cliResolve(markup, action);
     if (output.kind === "refused") {
@@ -253,7 +267,7 @@ export const checkMutatedDocument = async (
   }
   // A redline of documents that already carry tracked changes has no
   // single expected endpoint: compare only clean sources.
-  if (transforms.includes("compare") && !hasTrackedMarkup(stories.document)) {
+  if (transforms.includes("compare") && !hasTrackedStoryMarkup(stories)) {
     const redline = await cliCompare(rejected, accepted);
     if (redline.kind === "refused")
       findings.push({
