@@ -553,67 +553,65 @@ const describeRedline = (
     .join(" || ");
 
 describe("compare through the CLI", () => {
-  test(
-    "the redline of a table with rows removed and added is the revised table accepted [expected failure: COMPARE_REDLINE_LOSES_TABLE_ROWS]",
-    () =>
-      settleExpectedFailure(
-        "COMPARE_REDLINE_LOSES_TABLE_ROWS",
-        "compare round trip over a revised table",
-        FINDING_SYMPTOMS.COMPARE_REDLINE_LOSES_TABLE_ROWS,
-        async () => {
-          const pair = revisedTablePair();
-          const original = await wordPackage({ body: pair.original });
-          const revised = await wordPackage({ body: pair.revised });
-          const check = await checkRedline({
-            original,
-            revised,
-            redline: await redlineOf(original, revised),
-          });
-          expect(describeRedline(check)).toBe("");
-        },
-      ),
-    60_000,
-  );
+  test("the redline of a table with rows removed and added is the revised table accepted", async () => {
+    const pair = revisedTablePair();
+    const original = await wordPackage({ body: pair.original });
+    const revised = await wordPackage({ body: pair.revised });
+    const check = await checkRedline({
+      original,
+      revised,
+      redline: await redlineOf(original, revised),
+    });
+    expect(describeRedline(check)).toBe("");
+  }, 60_000);
+
+  const insertedInlineRedline = async (inline: string): Promise<string> => {
+    const original = await wordPackage({
+      body: textParagraph("Alpha.") + textParagraph("Beta."),
+    });
+    const revised = await wordPackage({
+      body:
+        textParagraph("Alpha.") +
+        paragraph({ content: run("New ") + inline }) +
+        textParagraph("Beta."),
+    });
+    const check = await checkRedline({
+      original,
+      revised,
+      redline: await redlineOf(original, revised),
+    });
+    return describeRedline(check);
+  };
 
   for (const [name, inline] of [
     ["hyperlink", `<w:hyperlink w:anchor="_Top">${run("link")}</w:hyperlink>`],
-    [
-      "content control",
-      `<w:sdt><w:sdtPr><w:tag w:val="x"/></w:sdtPr><w:sdtContent>${run("control")}</w:sdtContent></w:sdt>`,
-    ],
     [
       "field",
       `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> DATE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("2026")}<w:r><w:fldChar w:fldCharType="end"/></w:r>`,
     ],
   ] as const) {
-    test(
-      `the redline of an inserted paragraph keeps its ${name} [expected failure: COMPARE_REDLINE_FLATTENS_INSERTED_INLINES]`,
-      () =>
-        settleExpectedFailure(
-          "COMPARE_REDLINE_FLATTENS_INSERTED_INLINES",
-          `compare round trip over an inserted paragraph with a ${name}`,
-          FINDING_SYMPTOMS.COMPARE_REDLINE_FLATTENS_INSERTED_INLINES,
-          async () => {
-            const original = await wordPackage({
-              body: textParagraph("Alpha.") + textParagraph("Beta."),
-            });
-            const revised = await wordPackage({
-              body:
-                textParagraph("Alpha.") +
-                paragraph({ content: run("New ") + inline }) +
-                textParagraph("Beta."),
-            });
-            const check = await checkRedline({
-              original,
-              revised,
-              redline: await redlineOf(original, revised),
-            });
-            expect(describeRedline(check)).toBe("");
-          },
-        ),
-      60_000,
-    );
+    test(`the redline of an inserted paragraph keeps its ${name}`, async () => {
+      expect(await insertedInlineRedline(inline)).toBe("");
+    }, 60_000);
   }
+
+  test(
+    "the redline of an inserted paragraph keeps its content control [expected failure: COMPARE_REDLINE_FLATTENS_INSERTED_INLINES]",
+    () =>
+      settleExpectedFailure(
+        "COMPARE_REDLINE_FLATTENS_INSERTED_INLINES",
+        "compare round trip over an inserted paragraph with a content control",
+        FINDING_SYMPTOMS.COMPARE_REDLINE_FLATTENS_INSERTED_INLINES,
+        async () => {
+          expect(
+            await insertedInlineRedline(
+              `<w:sdt><w:sdtPr><w:tag w:val="x"/></w:sdtPr><w:sdtContent>${run("control")}</w:sdtContent></w:sdt>`,
+            ),
+          ).toBe("");
+        },
+      ),
+    60_000,
+  );
 
   test("the redline of a paragraph edit round-trips both ways", async () => {
     const original = await wordPackage({
@@ -779,37 +777,27 @@ describe("editor-shaped mutations", () => {
     }, 60_000);
   }
 
-  test(
-    "the compare round trip over mutated tables finds the redline row defect [expected failure: COMPARE_REDLINE_LOSES_TABLE_ROWS]",
-    () =>
-      settleExpectedFailure(
-        "COMPARE_REDLINE_LOSES_TABLE_ROWS",
-        "compare round trip over mutated tables",
-        FINDING_SYMPTOMS.COMPARE_REDLINE_LOSES_TABLE_ROWS,
-        async () => {
-          const source = await mutationSource();
-          for (let seed = 0; seed < 6; seed += 1) {
-            // oxlint-disable-next-line no-await-in-loop -- one CLI run at a time
-            const result = await checkMutatedDocument(source, seed, {
-              tables: {
-                table: 1,
-                deleteRow: 0.3,
-                insertRow: 0.3,
-                allRowsRemoved: 0,
-              },
-              body: false,
-              transforms: ["compare"],
-            });
-            const broken = result.findings.find(
-              (finding) => finding.verdict === "mismatch",
-            );
-            if (broken !== undefined)
-              throw new Error(
-                `seed ${seed}: redline ${broken.transform === "compare-accept" ? "accepted" : "rejected"}: ${broken.detail}`,
-              );
-          }
+  test("the compare round trip over mutated tables reaches both endpoints", async () => {
+    const source = await mutationSource();
+    for (let seed = 0; seed < 6; seed += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one CLI run at a time
+      const result = await checkMutatedDocument(source, seed, {
+        tables: {
+          table: 1,
+          deleteRow: 0.3,
+          insertRow: 0.3,
+          allRowsRemoved: 0,
         },
-      ),
-    120_000,
-  );
+        body: false,
+        transforms: ["compare"],
+      });
+      const broken = result.findings.find(
+        (finding) => finding.verdict === "mismatch",
+      );
+      if (broken !== undefined)
+        throw new Error(
+          `seed ${seed}: redline ${broken.transform === "compare-accept" ? "accepted" : "rejected"}: ${broken.detail}`,
+        );
+    }
+  }, 120_000);
 });
