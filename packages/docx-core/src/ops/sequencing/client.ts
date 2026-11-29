@@ -198,7 +198,9 @@ export const createClient = (
       revision: headRev + 1,
       effects: entry.effects,
     };
-    const moved = transformBatch(entry.batch, leading);
+    const moved = transformBatch(entry.batch, leading, {
+      localEffects: entry.effects,
+    });
     if (moved.isErr()) return Result.err(moved.error);
     // A rebased batch that does not apply where it rebased is dropped like
     // one that does not rebase.
@@ -214,8 +216,13 @@ export const createClient = (
     let cursor = at;
     let carriedMine: SequencedBatch = mine;
     for (const lead of leading) {
-      const past = transformBatch(lead, [carriedMine], { order: "before" });
-      const next = transformBatch(carriedMine, [lead]);
+      const past = transformBatch(lead, [carriedMine], {
+        order: "before",
+        localEffects: lead.effects,
+      });
+      const next = transformBatch(carriedMine, [lead], {
+        localEffects: carriedMine.effects,
+      });
       const afterMine = inspectBatch(cursor, carriedMine.ops);
       const afterLead = inspectBatch(cursor, lead.ops);
       if (

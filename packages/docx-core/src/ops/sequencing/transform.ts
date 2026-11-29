@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { idKey } from "../ids";
 import { compareGaps, type Gap } from "../leaves";
 import {
   DOCUMENT_OP_TYPES,
@@ -38,7 +39,11 @@ import {
   zeroWidthSpanOverlap,
 } from "./trackedTransform";
 
-type TransformOptions = { order?: "before" | "after" };
+type TransformOptions = {
+  order?: "before" | "after";
+  /** Effects measured by the caller in the local batch's original document. */
+  localEffects?: SequencedBatch["effects"];
+};
 
 export const operationStory = (op: DocumentOp): OpStory | undefined => {
   switch (op.type) {
@@ -828,8 +833,93 @@ const decidedElsewhere = (
     story !== undefined &&
     sameStory(story, decision.story) &&
     addressed !== undefined &&
-    addressed.every((id) => !effect.blockIds.includes(id))
+    !paragraphsOverlap(addressed, effect.blockIds)
   );
+};
+
+const paragraphsOverlap = (
+  left: readonly string[],
+  right: readonly string[],
+): boolean =>
+  left.some((id) => right.some((other) => idKey(id) === idKey(other)));
+
+/** Whether the decision and an inline edit can cross each other unchanged. */
+const passesInlineDecision = (
+  decision: DocumentOp,
+  edit: DocumentOp,
+  effect: SequencedOpEffect | undefined,
+): boolean => {
+  if (
+    decision.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
+    effect?.type !== "touchedBlocks" ||
+    effect.blockIds.length === 0 ||
+    ("revision" in edit &&
+      edit.revision !== undefined &&
+      decision.revisionIds.includes(edit.revision.id)) ||
+    ("newIds" in edit &&
+      edit.newIds?.revision?.some((id) => decision.revisionIds.includes(id)))
+  )
+    return false;
+  switch (edit.type) {
+    case DOCUMENT_OP_TYPES.INSERT_CONTENT:
+      if (
+        !isInlineInsertion(edit) ||
+        heldRevisionIds(edit.slice.content).some((id) =>
+          decision.revisionIds.some((decided) => String(decided) === id),
+        )
+      )
+        return false;
+      break;
+    case DOCUMENT_OP_TYPES.INSERT_TEXT:
+    case DOCUMENT_OP_TYPES.DELETE_RANGE:
+    case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
+    case DOCUMENT_OP_TYPES.SPLIT_INLINE:
+    case DOCUMENT_OP_TYPES.JOIN_INLINE:
+    case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
+      break;
+    default:
+      return false;
+  }
+  return decidedElsewhere(decision, edit, effect);
+};
+
+type DecisionScopeAfterEdit = {
+  decision: DocumentOp;
+  edit: DocumentOp;
+  decisionScope: SequencedOpEffect | undefined;
+  editEffect: SequencedOpEffect | undefined;
+};
+
+/** Structural edits still run their ordinary transform, even with disjoint scope. */
+const retainedDecisionScope = ({
+  decision,
+  edit,
+  decisionScope,
+  editEffect,
+}: DecisionScopeAfterEdit): SequencedOpEffect | undefined => {
+  if (
+    decision.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
+    decisionScope?.type !== "touchedBlocks"
+  )
+    return undefined;
+  if (
+    edit.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS &&
+    editEffect?.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS &&
+    decidedElsewhere(decision, edit, decisionScope)
+  )
+    return decisionScope;
+  const story = operationStory(edit);
+  if (
+    editEffect?.type !== "touchedBlocks" ||
+    story === undefined ||
+    !sameStory(story, decision.story) ||
+    paragraphsOverlap(editEffect.blockIds, decisionScope.blockIds) ||
+    heldRevisionIds(edit).some((id) =>
+      decision.revisionIds.some((decided) => String(decided) === id),
+    )
+  )
+    return undefined;
+  return decisionScope;
 };
 
 /** Rebase an atomic batch over an ordered journal tail. */
@@ -854,26 +944,50 @@ export const transformBatch = (
       }),
     );
   }
-  let ops = [...batch.ops];
+  let ops = batch.ops.map((op, index) => ({
+    op,
+    decisionScope:
+      op.type === DOCUMENT_OP_TYPES.RESOLVE_REVISION
+        ? options.localEffects?.at(index)
+        : undefined,
+  }));
   const order = options.order ?? "after";
   for (const sequenced of over) {
     for (const [index, other] of sequenced.ops.entries()) {
-      const next: DocumentOp[] = [];
+      const next: typeof ops = [];
       let remote: readonly DocumentOp[] = [other];
       let remoteEffect = sequenced.effects?.at(index);
-      for (const [opIndex, op] of ops.entries()) {
-        let local: readonly DocumentOp[] = [op];
+      for (const [opIndex, entry] of ops.entries()) {
+        const { op, decisionScope } = entry;
+        let local = [entry];
         for (const remoteOp of remote) {
-          const mapped: DocumentOp[] = [];
-          for (const localOp of local) {
+          const mapped: typeof ops = [];
+          for (const candidate of local) {
+            if (
+              passesInlineDecision(
+                candidate.op,
+                remoteOp,
+                candidate.decisionScope,
+              )
+            ) {
+              mapped.push(candidate);
+              continue;
+            }
             const transformed = transformOp({
-              op: localOp,
+              op: candidate.op,
               over: remoteOp,
               effect: remoteEffect,
               order,
             });
             if (transformed.isErr()) return transformed;
-            mapped.push(...transformed.value);
+            const retained = retainedDecisionScope({
+              decision: candidate.op,
+              edit: remoteOp,
+              decisionScope: candidate.decisionScope,
+              editEffect: remoteEffect,
+            });
+            for (const transformedOp of transformed.value)
+              mapped.push({ op: transformedOp, decisionScope: retained });
           }
           local = mapped;
         }
@@ -889,14 +1003,16 @@ export const transformBatch = (
         // operation. Move the foreign operation into that coordinate space.
         const reciprocal: DocumentOp[] = [];
         for (const remoteOp of remote) {
-          const mapped = decidedElsewhere(remoteOp, op, remoteEffect)
-            ? Result.ok([remoteOp])
-            : transformOp({
-                op: remoteOp,
-                over: op,
-                effect: undefined,
-                order: order === "after" ? "before" : "after",
-              });
+          const mapped =
+            decidedElsewhere(remoteOp, op, remoteEffect) ||
+            passesInlineDecision(op, remoteOp, decisionScope)
+              ? Result.ok([remoteOp])
+              : transformOp({
+                  op: remoteOp,
+                  over: op,
+                  effect: undefined,
+                  order: order === "after" ? "before" : "after",
+                });
           if (mapped.isErr()) return mapped;
           reciprocal.push(...mapped.value);
           const story = operationStory(op);
@@ -953,7 +1069,7 @@ export const transformBatch = (
   }
   const last = over.at(-1);
   const captured: DocumentOp[] = [];
-  for (const op of ops) {
+  for (const { op } of ops) {
     const restored = restoreForTransform(op);
     if (restored.isErr()) return restored;
     captured.push(captureDocumentOp(restored.value));
