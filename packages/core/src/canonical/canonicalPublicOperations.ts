@@ -913,6 +913,12 @@ const orderCanonicalBatch = <
       plan.address.type !== "content"
     )
       continue;
+    // A gap after a redirected paragraph already runs before its interior
+    // split in document order. Only a before-anchor follows the split.
+    const insertion = item.intents.find(
+      (intent) => intent.type === "insertParagraphs",
+    );
+    if (insertion?.at.type !== "before") continue;
     const precedingSplit = splitsOf
       .get(plan.placedAgainst)
       ?.filter(

@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "direct",
+  "seed": 867469086,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2067199229,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "3CEFFC83",
+          "offset": 9
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 987775180,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 164115919,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "@2",
+          "offset": 15
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Payment supplier party payment."
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "formatRange",
+    "insertBeforeBlock",
+    "deleteBlock",
+    "splitBlock",
+    "setBlockParagraphProperties",
+    "deleteTableRow",
+    "deleteTable"
+  ],
+  "origin": "shrunk from random flow seed 867469086",
+  "title": "PINNED #1350. A batch insertion after a split stays in the same gap in direct and tracked mode."
+}
