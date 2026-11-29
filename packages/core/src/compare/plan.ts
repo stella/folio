@@ -66,6 +66,7 @@ import {
 import {
   alignFolioContentStructure,
   contentBlocksShareContainer,
+  contentBlocksShareRow,
   createFolioContentAlignmentWorkSession,
   type FolioContentAlignmentStep,
   type FolioContentAlignmentWorkSession,
@@ -669,6 +670,23 @@ const cellAnchorsOf = (
     if (step.type === "pair") return step.targetBlock;
     return undefined;
   };
+  // A row whose paragraphs elsewhere pair stands for the base row they pair
+  // with: a cell whose every paragraph the revision replaced has no pair of
+  // its own to name its base cell.
+  const pairedRows: { base: FolioAIBlock; target: FolioAIBlock }[] = [];
+  for (const step of steps)
+    if (step.type === "pair" && step.baseBlock.table && step.targetBlock.table)
+      pairedRows.push({ base: step.baseBlock, target: step.targetBlock });
+  const baseRowOf = (targetCell: FolioAIBlock): FolioAIBlock | undefined => {
+    const rows = new Set<FolioAIBlock>();
+    for (const { base, target } of pairedRows)
+      if (contentBlocksShareRow(target, targetCell)) {
+        if (![...rows].some((row) => contentBlocksShareRow(row, base)))
+          rows.add(base);
+      }
+    // A row the revision assembled from two base rows names neither.
+    return rows.size === 1 ? [...rows][0] : undefined;
+  };
   let index = 0;
   while (index < steps.length) {
     const opening = steps[index];
@@ -699,6 +717,20 @@ const cellAnchorsOf = (
       const step = steps[at];
       if (step?.type === "pair" && step.baseBlock.table)
         baseCell = step.baseBlock;
+    }
+    if (baseCell === undefined) {
+      const baseRow = baseRowOf(cell);
+      for (let at = first; at <= last && baseCell === undefined; at++) {
+        const step = steps[at];
+        if (
+          baseRow !== undefined &&
+          step?.type === "baseOnly" &&
+          step.block.table !== undefined &&
+          contentBlocksShareRow(step.block, baseRow) &&
+          step.block.table.cellIndex === cell.table.cellIndex
+        )
+          baseCell = step.block;
+      }
     }
     if (baseCell === undefined) continue;
     const pairedCell = baseCell;

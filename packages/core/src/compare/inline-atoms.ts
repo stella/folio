@@ -9,8 +9,10 @@ import {
   type NoteReferenceLabels,
 } from "../ai-edits/note-references";
 import { drawingXmlWithoutIdentity } from "../docx/drawingIdNormalization";
+import { expectPreservedXmlAttrs } from "../prosemirror/attrs";
 import { runFormattingInlineAtomResultText } from "../prosemirror/runFormattingInlineCarriers";
 import { canonicalJson } from "../utils/canonicalJson";
+import { fieldCharacterKey } from "./field-characters";
 import {
   type AlignableAtom,
   sameSupportedAtoms,
@@ -250,11 +252,45 @@ export const atomBlocksOf = (
     atomBlockOf(block, fieldResults, noteReferences),
   );
 
-/** Compare supported inline atom identity after accept or reject projection. */
+/** The field characters of each text block, with their clean-text offsets. */
+const fieldCharactersOf = (doc: PMNode): string => {
+  const blocks: { offset: number; key: string }[][] = [];
+  let found = false;
+  for (const block of textBlocksOf(doc)) {
+    const characters: { offset: number; key: string }[] = [];
+    let clean: ReturnType<typeof buildCleanBlockText> | undefined;
+    block.node.descendants((child, relativePosition) => {
+      if (child.type.name !== "preservedXml") return true;
+      const key = fieldCharacterKey(expectPreservedXmlAttrs(child).xml);
+      if (key === null) return false;
+      clean ??= buildCleanBlockText(block.node, block.from, {
+        fieldResults: "omitted",
+      });
+      characters.push({
+        offset: offsetAt({
+          offsets: clean.offsets,
+          position: block.from + 1 + relativePosition,
+        }),
+        key,
+      });
+      return false;
+    });
+    found ||= characters.length > 0;
+    blocks.push(characters);
+  }
+  return found ? canonicalJson(blocks) : "";
+};
+
+/**
+ * Compare supported inline atom identity after accept or reject projection,
+ * and the field characters of fields that span paragraphs.
+ */
 export const sameInlineAtoms = (
   leftDocument: PMNode,
   rightDocument: PMNode,
 ): boolean => {
+  if (fieldCharactersOf(leftDocument) !== fieldCharactersOf(rightDocument))
+    return false;
   if (!hasSupportedAtom(leftDocument) && !hasSupportedAtom(rightDocument))
     return true;
   const leftBlocks = atomBlocksOf(leftDocument, "omitted");

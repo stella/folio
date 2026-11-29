@@ -10,6 +10,8 @@
  * Nothing here edits a document: the batch applies as one commit, in order.
  */
 
+import type { Node as PMNode } from "prosemirror-model";
+
 import {
   applyDocumentOp,
   type DeleteRangeOp,
@@ -25,11 +27,18 @@ import {
 } from "@stll/docx-core/ops";
 
 import type { FolioRevisionStamp } from "../ai-edits/applyTypes";
-import type { Hyperlink, Run, TextFormatting } from "../types/document";
+import { expectHardBreakAttrs, expectTabAttrs } from "../prosemirror/attrs";
+import type {
+  Hyperlink,
+  Run,
+  RunContent,
+  TextFormatting,
+} from "../types/document";
 import { readModel, type ReadonlyDocument } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
 import {
   hyperlinkLinkOf,
+  isLinkableControl,
   type PlannedInlineProvenance,
 } from "./inline-provenance";
 
@@ -75,6 +84,22 @@ const characterGap = ({
   blockId,
   offset,
 }: TextPosition): TextPosition => ({ story, blockId, offset });
+
+/** The run content a tab or line break of the editor stands for. */
+const controlContentOf = (node: PMNode): RunContent => {
+  if (node.type.name === "tab") {
+    const { positional } = expectTabAttrs(node);
+    return { type: "tab", ...(positional ? { positional } : {}) };
+  }
+  const { sourceElement, breakType, clear } = expectHardBreakAttrs(node);
+  if (sourceElement === "cr") return { type: "break", sourceElement: "cr" };
+  return {
+    type: "break",
+    ...(sourceElement === undefined ? {} : { sourceElement }),
+    ...(breakType === undefined ? {} : { breakType }),
+    ...(clear === undefined ? {} : { clear }),
+  };
+};
 
 /** The link a stretch is written again inside, as the model holds a new one. */
 const linkOf = (
@@ -157,13 +182,15 @@ export const inlineProvenanceOperations = ({
         // The stretch is a slice of its text node: a node the comparison
         // inserted whole can hold words either side of the link.
         content: [
-          {
-            type: "text",
-            text: change.live.node.textContent.slice(
-              change.live.from - change.live.position,
-              change.live.to - change.live.position,
-            ),
-          },
+          isLinkableControl(change.live.node)
+            ? controlContentOf(change.live.node)
+            : {
+                type: "text",
+                text: change.live.node.textContent.slice(
+                  change.live.from - change.live.position,
+                  change.live.to - change.live.position,
+                ),
+              },
         ],
       };
       const link = hyperlinkLinkOf(change.target.node);

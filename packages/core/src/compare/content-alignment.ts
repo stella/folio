@@ -4028,3 +4028,14 @@ export const contentBlocksShareContainer = (
     left.table.cellIndex === right.table.cellIndex
   );
 };
+
+/** Whether two blocks of one document sit in the same table row. */
+export const contentBlocksShareRow = (
+  left: FolioContentBlockIdentity,
+  right: FolioContentBlockIdentity,
+): boolean =>
+  left.table !== undefined &&
+  right.table !== undefined &&
+  contentBlocksShareContainerPath(left, right) &&
+  left.table.tableIndex === right.table.tableIndex &&
+  left.table.rowIndex === right.table.rowIndex;

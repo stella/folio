@@ -76,8 +76,10 @@ in three nested passes, each over things that can stand in for one another:
    than an edit.
 3. **Cells** inside a paired row, by physical cell index. A paragraph a cell
    gains is inserted beside a paragraph of the paired cell and named in the
-   plan's `cellInsertions`, which the applier keeps inside that cell; any other
-   insertion a cell's paragraph names lands beside the outermost table.
+   plan's `cellInsertions`, which the applier keeps inside that cell; a cell
+   whose every paragraph the revision rewrites is found through a paired cell
+   of its row. Any other insertion a cell's paragraph names lands beside the
+   outermost table.
 
 Changed paragraphs go through `diffWordSegments` at apply time, so a redline
 marks only the divergent words. Formatting-only differences are emitted as

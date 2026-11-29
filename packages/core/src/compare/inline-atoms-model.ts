@@ -47,6 +47,7 @@ import type {
   BlockContent,
   ComplexField,
   DrawingContent,
+  Hyperlink,
   Paragraph,
   ParagraphContent,
   Run,
@@ -68,6 +69,7 @@ import {
   type NoteReferenceNumbering,
 } from "../utils/noteReferenceLabels";
 import { base64ToBytes } from "../utils/textEncoding";
+import { fieldCharacterKey } from "./field-characters";
 import {
   type AlignableAtom,
   type AtomActionDisposition,
@@ -151,6 +153,8 @@ type ModelLeaf = {
   width: LeafWidth;
   /** The run holding a run child. */
   run: ReadonlyRun | undefined;
+  /** The link holding the leaf, innermost. */
+  link: DeepReadonly<Hyperlink> | undefined;
   /** Inside a tracked deletion or move away: accepting removes it. */
   removed: boolean;
   /** The tracked insertion or move holding the leaf, innermost. */
@@ -216,16 +220,17 @@ const paragraphLeaves = (paragraph: ReadonlyParagraph): ModelLeaf[] => {
   const leaves: ModelLeaf[] = [];
   let position = 0;
   let zeroWidthSeen = 0;
-  type Holders = Pick<ModelLeaf, "run" | "removed" | "insertion">;
+  type Holders = Pick<ModelLeaf, "run" | "link" | "removed" | "insertion">;
   const walk = (
     items: readonly ReadonlyInline[],
-    { run, removed, insertion }: Holders,
+    { run, link, removed, insertion }: Holders,
   ): void => {
     for (const node of items) {
       const children = childNodesOf(node);
       if (children !== undefined && children.length > 0) {
         walk(children, {
           run: node.type === "run" ? node : run,
+          link: node.type === "hyperlink" ? node : link,
           removed:
             removed || node.type === "deletion" || node.type === "moveFrom",
           insertion:
@@ -246,6 +251,7 @@ const paragraphLeaves = (paragraph: ReadonlyParagraph): ModelLeaf[] => {
         node,
         width,
         run,
+        link,
         removed,
         insertion,
         before,
@@ -255,6 +261,7 @@ const paragraphLeaves = (paragraph: ReadonlyParagraph): ModelLeaf[] => {
   };
   walk(paragraph.content, {
     run: undefined,
+    link: undefined,
     removed: false,
     insertion: undefined,
   });
@@ -698,16 +705,42 @@ type SupportedAtomReading = {
   content: DeepReadonly<ParagraphContent>;
 };
 
+/**
+ * A field the revised story holds inside a link goes in inside a copy of that
+ * link, as a table of contents links each entry's page number: inserted
+ * beside the link, it would read as unlinked text the link no longer covers.
+ */
+const inLinkOf = (
+  link: DeepReadonly<Hyperlink> | undefined,
+  field: ReadonlyField,
+): DeepReadonly<ParagraphContent> => {
+  if (link === undefined || field.type !== "complexField") return field;
+  const { children: _children, ...attributes } = link;
+  return { ...attributes, children: [field] };
+};
+
 const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
-  const { node, run } = leaf;
+  const { node, run, link } = leaf;
   switch (node.type) {
+    case "preservedInline": {
+      if (node.text !== "" || node.foldedListNumber !== undefined) return null;
+      const key = fieldCharacterKey(node.xml);
+      return key === null ? null : { key, resultText: null, content: node };
+    }
+    case "preservedXml": {
+      if (node.text !== "") return null;
+      const key = fieldCharacterKey(node.xml);
+      return key === null
+        ? null
+        : { key, resultText: null, content: runWith(run, node) };
+    }
     case "simpleField":
     case "complexField":
       if (!isPlainField(node)) return null;
       return {
         key: canonicalJson({ type: "field", ...fieldFacts(node) }),
         resultText: fieldResultText(node),
-        content: node,
+        content: inLinkOf(link, node),
       };
     case "break": {
       if (node.breakType !== "page") return null;
@@ -1093,6 +1126,15 @@ const hasSupportedAtom = (reading: StoryReading): boolean =>
         return node.breakType === "page";
       case "drawing":
         return true;
+      case "preservedInline":
+      case "preservedXml":
+        return (
+          node.text === "" &&
+          !(
+            "foldedListNumber" in node && node.foldedListNumber !== undefined
+          ) &&
+          fieldCharacterKey(node.xml) !== null
+        );
       default:
         return false;
     }
@@ -1254,8 +1296,16 @@ const targetBlockIdOf = (
     ? block.survivor.paraId
     : undefined;
 
-/** One edit already in the batch, in its paragraph's offsets. */
-type AppliedEdit = { offset: number; deleted: number; inserted: number };
+/**
+ * One edit already in the batch, in its paragraph's offsets. A zero-width
+ * insertion counts the zero-width items it puts before what was at its gap.
+ */
+type AppliedEdit = {
+  offset: number;
+  deleted: number;
+  inserted: number;
+  zeroWidthBefore?: number;
+};
 
 /**
  * Where a point of the story as it stood lands after the batch's earlier
@@ -1269,6 +1319,16 @@ const mapPoint = (
 ): LivePoint => {
   let { offset, zeroWidthBefore } = point;
   for (const edit of edits.get(point.paraId) ?? []) {
+    if (edit.zeroWidthBefore !== undefined) {
+      // Past it with the review's affinity, as past inserted text.
+      if (
+        offset === edit.offset &&
+        (zeroWidthBefore > edit.zeroWidthBefore ||
+          (zeroWidthBefore === edit.zeroWidthBefore && assoc > 0))
+      )
+        zeroWidthBefore += 1;
+      continue;
+    }
     const end = edit.offset + edit.deleted;
     if (offset < edit.offset) continue;
     if (offset > end) {
@@ -1773,12 +1833,20 @@ const writeActions = ({
     const newIds = freshIds(op);
     if (refusal !== undefined) return false;
     if (!emit(newIds === undefined ? op : { ...op, newIds })) return false;
-    if (recordsEdit)
-      record(at, {
-        offset: at.offset,
-        deleted: 0,
-        inserted: offsetWidthOf(inserted),
-      });
+    if (recordsEdit) {
+      const width = offsetWidthOf(inserted);
+      record(
+        at,
+        width === 0
+          ? {
+              offset: at.offset,
+              deleted: 0,
+              inserted: 0,
+              zeroWidthBefore: at.zeroWidthBefore,
+            }
+          : { offset: at.offset, deleted: 0, inserted: width },
+      );
+    }
     return true;
   };
   /** Remove `[from, to)`: the comparison's own insertion goes, anything else is marked deleted. */
@@ -1901,7 +1969,15 @@ const writeActions = ({
       case "delete": {
         const from = mapPoint(edits, action.from, 1);
         const to = mapPoint(edits, action.to, -1);
-        if (from.paraId !== to.paraId || to.offset - from.offset !== 1)
+        // One unit, or one zero-width field character.
+        if (
+          from.paraId !== to.paraId ||
+          (to.offset - from.offset !== 1 &&
+            !(
+              to.offset === from.offset &&
+              to.zeroWidthBefore === from.zeroWidthBefore + 1
+            ))
+        )
           return { status: "unalignable" };
         written = remove(from, to, action.disposition);
         break;
