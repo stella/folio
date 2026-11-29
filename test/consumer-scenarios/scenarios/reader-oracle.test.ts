@@ -253,6 +253,22 @@ test("ignores opaque images and compares visible link text", () => {
     [{ text: "Text  visible text", kind: "paragraph" }],
   );
   assert.deepEqual(markdownViews("![diagram](./images/diagram.png)", []), []);
+  assert.deepEqual(
+    markdownViews("## ![diagram](./images/diagram.png)", []),
+    [],
+  );
+  const heading = {
+    text: "Diagram",
+    kind: "heading",
+    headingLevel: 2,
+  } as const;
+  assert.deepEqual(
+    markdownViews(
+      "## [![diagram](./images/diagram.png)](https://example.test)\n\n## Diagram",
+      [heading],
+    ),
+    [heading],
+  );
   assert.throws(
     () => markdownViews("Unexpected paragraph", []),
     /more text blocks/u,

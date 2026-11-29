@@ -61,8 +61,14 @@ for (const session of ["canonical"] as const) {
     );
     expect(findStyle(reopened, "Heading9")).toMatchObject({
       type: "paragraph",
-      pPr: { outlineLevel: { kind: "heading", level: 8 } },
+      pPr: {
+        outlineLevel: { kind: "heading", level: 8 },
+        spacingExplicit: { before: true, after: true },
+      },
     });
+    expect(findStyle(reviewer, "Heading9")?.pPr?.spacingExplicit).toEqual(
+      findStyle(reopened, "Heading9")?.pPr?.spacingExplicit,
+    );
     expect(
       reopened
         .toDocument()

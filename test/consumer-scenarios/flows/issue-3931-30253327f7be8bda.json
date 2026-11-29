@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "mode": "tracked-changes",
+  "seed": 1550000020,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3061859848,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "10000001",
+          "properties": {
+            "styleId": "Heading3"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "Minimized to a one-paragraph fixture with the same missing heading definition",
+  "title": "PINNED #3931, reported fingerprint 30253327f7be8bda: newly defined headings keep spacing through save before acceptance",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "blocks": [
+          {
+            "k": "p",
+            "id": 1,
+            "content": [
+              {
+                "t": "text",
+                "text": "A clause."
+              }
+            ]
+          }
+        ],
+        "size": "A4"
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "1c42907f56f683d9"
+}
