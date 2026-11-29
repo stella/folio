@@ -991,6 +991,30 @@ const orderCanonicalBatch = <
       item.collapsesRunStart === true ? [collapsedRunStart(item)] : [],
     ),
   );
+  // If a deletion is requested before a tracked merge from a source already
+  // pending whole removal, the separator belongs to the join after deletion.
+  const mergesAfterDeletion = new Map<T, T>();
+  const retainedMergeSources = new Map<T, number>();
+  if (deletionTakesJoinedWords(mode))
+    for (const item of items) {
+      const { operation, plan } = item;
+      if (
+        operation.type !== "mergeBlockWithNext" ||
+        (operation.separator ?? "") === "" ||
+        plan.claim.type !== "merge"
+      )
+        continue;
+      const deletion = deletionOf.get(plan.claim.next);
+      if (
+        deletion === undefined ||
+        deletion.plan.address.inputIndex >= plan.address.inputIndex
+      )
+        continue;
+      const source = doc.nodeAt(plan.block);
+      if (source === null || !goesWholeOnAcceptance(source)) continue;
+      mergesAfterDeletion.set(item, deletion);
+      retainedMergeSources.set(deletion, plan.block);
+    }
   const address = (item: T): BatchOrderAddress => {
     const { operation, plan } = item;
     if (plan.address.type !== "content") return plan.address;
@@ -1013,20 +1037,11 @@ const orderCanonicalBatch = <
     const precedingTableDeletion = precedingTableDeletionOf.get(item);
     if (precedingTableDeletion !== undefined)
       return following(precedingTableDeletion, 1);
-    // A direct merge into a paragraph the batch deletes runs after that
-    // deletion so it joins what then follows. In tracked mode a source
-    // already pending whole removal likewise reads the next deletion first:
-    // the merge's separator is new content at the surviving join.
-    const mergeSource =
-      plan.claim.type === "merge" && deletionTakesJoinedWords(mode)
-        ? doc.nodeAt(plan.block)
-        : null;
+    // A direct merge into a deleted paragraph joins what follows it.
     const deletion =
-      plan.claim.type === "merge" &&
-      (plan.claim.joinsNow ||
-        (mergeSource !== null && goesWholeOnAcceptance(mergeSource)))
+      plan.claim.type === "merge" && plan.claim.joinsNow
         ? deletionOf.get(plan.claim.next)
-        : undefined;
+        : mergesAfterDeletion.get(item);
     if (deletion !== undefined) return following(deletion, 2);
     const run =
       operation.type === "deleteBlock"
@@ -1131,18 +1146,17 @@ const orderCanonicalBatch = <
       carrier.type === "kept" &&
       plan.address.type === "content" &&
       plan.address.position < plan.block;
-    // Tracked, it takes the surviving words a pending join runs into it too
-    // (`joinedWords`): an edit of those words runs first, as one at a time.
+    // Tracked, it takes the paragraphs a pending join runs into it too
+    // (`joinedWords`). A merge explicitly scheduled after that deletion can
+    // still address its source, which is pending and has no remaining words.
     const joined: number[] = [];
     if (
       deletionTakesJoinedWords(mode) &&
       !isDeletedPPrMark(paragraph.attrs["pPrMark"])
     )
       for (const { paragraph: previous } of before) {
-        const source = doc.nodeAt(previous);
-        if (source === null || !isDeletedPPrMark(source.attrs["pPrMark"]))
-          break;
-        if (!goesWholeOnAcceptance(source)) joined.push(previous);
+        if (!isDeletedPPrMark(doc.nodeAt(previous)?.attrs["pPrMark"])) break;
+        if (previous !== retainedMergeSources.get(item)) joined.push(previous);
       }
     return {
       addresses: [],
