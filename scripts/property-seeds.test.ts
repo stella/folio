@@ -48,6 +48,7 @@ import {
   seedFileFor,
   titlePattern,
 } from "../test/property-testing";
+import { counterexampleDigest } from "../test/replay-command";
 import { scanTestTimeout } from "../test/scan-timeout";
 import {
   joinPinnedSeeds,
@@ -154,6 +155,8 @@ const ENV_KEYS = [
   // Pull request CI reports generated failures; these tests expect them to fail.
   "FOLIO_FUZZ_EXPLORATION",
   "FOLIO_FUZZ_EXPLORATION_DIR",
+  "PROPERTY_PIN_DIGESTS",
+  "PROPERTY_PINS_ONLY",
 ] as const;
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
@@ -583,6 +586,93 @@ describe("pinned regression seeds", () => {
   const entry = (seed: number) => ({ seed, note: "test", date: "2026-09-27" });
   afterEach(() => {
     overridePinnedSeedsForTesting(undefined);
+  });
+
+  describe("counterexample digests", () => {
+    const ID = "digested pin";
+    // A property's case is the tuple of its arguments.
+    const firstCase = (seed: number): number =>
+      fc.sample(fc.integer(), { seed, numRuns: 1 })[0] ?? 0;
+    const pin = (digest: string) => ({
+      ...entry(303),
+      path: "0",
+      digest,
+    });
+    const run = (seen: number[] = []) =>
+      assertProperty(
+        fc.property(fc.integer(), (value) => {
+          seen.push(value);
+        }),
+        { id: "digested pin", seed: 5, numRuns: 2 },
+      );
+
+    test("a pin whose path reaches its counterexample replays it", () => {
+      withEnv({});
+      overridePinnedSeedsForTesting({
+        [`${FILE}::${ID}`]: [pin(counterexampleDigest([firstCase(303)]))],
+      });
+      const seen: number[] = [];
+      run(seen);
+      expect(seen.at(0)).toBe(firstCase(303));
+    });
+
+    test("a pin whose path reaches another case fails as stale, even when it passes", () => {
+      withEnv({});
+      overridePinnedSeedsForTesting({ [`${FILE}::${ID}`]: [pin("00000000")] });
+      expect(() => run()).toThrow("Stale pin: seed 303 path 0");
+    });
+
+    test("a recording run writes the digest it reached instead of checking it", () => {
+      const dir = mkdtempSync(path.join(tmpdir(), "pin-digests-"));
+      const file = path.join(dir, "digests.jsonl");
+      try {
+        withEnv({ PROPERTY_PIN_DIGESTS: file, PROPERTY_PINS_ONLY: "1" });
+        overridePinnedSeedsForTesting({
+          [`${FILE}::${ID}`]: [pin("00000000"), entry(404)],
+        });
+        const seen: number[] = [];
+        run(seen);
+        // Pins only: the pin with a path, then the pathless pin's run, no generated pass.
+        expect(seen).toEqual([
+          firstCase(303),
+          ...fc.sample(fc.integer(), { seed: 404, numRuns: 2 }),
+        ]);
+        expect(
+          readFileSync(file, "utf8")
+            .trim()
+            .split("\n")
+            .map((line) => JSON.parse(line) as unknown),
+        ).toEqual([
+          {
+            key: `${FILE}::${ID}`,
+            seed: 303,
+            path: "0",
+            digest: counterexampleDigest([firstCase(303)]),
+          },
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    test("the registry refuses digests without a path and removal notes with one", () => {
+      const parse = (pins: unknown[]) => () =>
+        parseSeedTitles(JSON.stringify({ title: pins }), "pins.json");
+      const base = { seed: 1, note: "n", date: "2026-11-29" };
+      expect(
+        parse([{ ...base, path: "1:2", digest: "0a1b2c3d" }]),
+      ).not.toThrow();
+      expect(parse([{ ...base, digest: "0a1b2c3d" }])).toThrow();
+      expect(parse([{ ...base, path: "1", digest: "xyz" }])).toThrow();
+      expect(parse([{ ...base, removal: "no recorded path" }])).not.toThrow();
+      expect(parse([{ ...base, path: "1", removal: "no" }])).toThrow();
+      expect(
+        parse([
+          { ...base, path: "1", digest: "0a1b2c3d", counterexample: "[1]" },
+        ]),
+      ).not.toThrow();
+      expect(parse([{ ...base, path: "1", counterexample: "[1]" }])).toThrow();
+    });
   });
 
   describe("nested presentation", () => {
