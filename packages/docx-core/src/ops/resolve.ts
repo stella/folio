@@ -6337,7 +6337,18 @@ const resolveList = ({
           depth: kept.depth,
         });
         if (depth === undefined) return undefined;
-        const across = side === "before" ? afterOccurrence : beforeOccurrence;
+        const step = side === "before" ? 1 : -1;
+        let acrossAt = side === "before" ? seam : seam - kept.count - 1;
+        let across = out[acrossAt];
+        // Markers released by this resolution have no source edge of their
+        // own. A second seam still reads the source record beyond them.
+        while (
+          across?.source === undefined &&
+          isStandingBoundary(across?.node)
+        ) {
+          acrossAt += step;
+          across = out[acrossAt];
+        }
         // A tracked change this resolution lifts recorded its join from its
         // content: the cut's levels start inside it.
         const lifted = (chain: InlineNode[]): InlineNode[] => {
