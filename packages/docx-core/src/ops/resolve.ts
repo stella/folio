@@ -584,7 +584,7 @@ const removePropertyChanges = <Change extends PropertyChange>(
 type Emptied = {
   has: (node: InlineNode) => boolean;
   /** Emptied records that fold into nothing across that edge. */
-  closed?: Record<SourceOwnerSide, { has: (node: InlineNode) => boolean }>;
+  closed?: Record<SourceOwnerSide, Pick<WeakSet<InlineNode>, "has" | "add">>;
 };
 
 const NOTHING_EMPTIED: Emptied = { has: () => false };
@@ -788,6 +788,34 @@ const emptyPieceOf = ({
   );
 };
 
+const closedAtSeam = ({
+  left,
+  right,
+  closed,
+}: {
+  left: InlineNode;
+  right: InlineNode;
+  closed: Emptied["closed"];
+}): boolean =>
+  closed?.after.has(left) === true || closed?.before.has(right) === true;
+
+/** Keep the outside edges when a fold replaces the records that held them. */
+const withClosedOuterEdges = ({
+  left,
+  right,
+  merged,
+  closed,
+}: {
+  left: InlineNode;
+  right: InlineNode;
+  merged: InlineNode;
+  closed: Emptied["closed"];
+}): InlineNode => {
+  if (closed?.before.has(left)) closed.before.add(merged);
+  if (closed?.after.has(right)) closed.after.add(merged);
+  return merged;
+};
+
 /**
  * An emptied piece folded into its neighbour, which keeps the first one's ids;
  * `undefined` when neither is one. When both are, the first stays as it is,
@@ -799,14 +827,17 @@ const foldedPiece = (
   emptied: Emptied,
 ): InlineNode | undefined => {
   // An edge closed on either side of where they meet keeps both apart.
-  if (
-    emptied.closed?.after.has(left) === true ||
-    emptied.closed?.before.has(right) === true
-  )
-    return undefined;
-  if (emptyPieceOf({ empty: right, other: left, emptied })) return left;
+  const { closed } = emptied;
+  if (closedAtSeam({ left, right, closed })) return undefined;
+  if (emptyPieceOf({ empty: right, other: left, emptied }))
+    return withClosedOuterEdges({ left, right, merged: left, closed });
   if (emptyPieceOf({ empty: left, other: right, emptied }))
-    return rebuildNode(left, childNodes(right) ?? []);
+    return withClosedOuterEdges({
+      left,
+      right,
+      merged: rebuildNode(left, childNodes(right) ?? []),
+      closed,
+    });
   return undefined;
 };
 
@@ -821,6 +852,8 @@ const foldAtSeam = (
   right: InlineNode,
   emptied: Emptied,
 ): InlineNode[] => {
+  const { closed } = emptied;
+  if (closedAtSeam({ left, right, closed })) return [left, right];
   const folded = foldedPiece(left, right, emptied);
   if (folded !== undefined) return [folded];
   const leftChildren = childNodes(left);
@@ -840,11 +873,16 @@ const foldAtSeam = (
   const inner = foldAtSeam(last, first, emptied);
   if (inner.length !== 1) return [left, right];
   return [
-    rebuildNode(left, [
-      ...leftChildren.slice(0, -1),
-      ...inner,
-      ...rightChildren.slice(1),
-    ]),
+    withClosedOuterEdges({
+      left,
+      right,
+      merged: rebuildNode(left, [
+        ...leftChildren.slice(0, -1),
+        ...inner,
+        ...rightChildren.slice(1),
+      ]),
+      closed,
+    }),
   ];
 };
 
@@ -928,7 +966,17 @@ export const mergeAtSeam = (
     const rightChildren = childNodes(right);
     return leftChildren === undefined || rightChildren === undefined
       ? mergeAlike([left], [right])
-      : [rebuildNode(left, mergedAtSeam(leftChildren, rightChildren, emptied))];
+      : [
+          withClosedOuterEdges({
+            left,
+            right,
+            merged: rebuildNode(
+              left,
+              mergedAtSeam(leftChildren, rightChildren, emptied),
+            ),
+            closed: emptied.closed,
+          }),
+        ];
   }
   const folded = foldedPiece(left, right, emptied);
   return folded === undefined
@@ -2650,6 +2698,7 @@ const foldAtCut = ({
     if (farChildren.length === 0) pieces.add(far);
   }
   return foldAtSeam(left, right, {
+    ...emptied,
     has: (node) => emptied.has(node) || pieces.has(node),
   });
 };
@@ -7274,6 +7323,14 @@ const resolveList = ({
       if (first !== undefined) outerEdges.first = first;
       if (last !== undefined) outerEdges.last = last;
       resolution.cutEdges.set(merged, outerEdges);
+      // A neighbouring fold can still reach the rebuilt piece. Keep its
+      // outside boundaries closed even after joining its source fragments.
+      withClosedOuterEdges({
+        left,
+        right,
+        merged,
+        closed: resolution.closedEmptied,
+      });
       const leftOwner = leftOccurrence?.owner;
       const rightOwner = rightOccurrence?.owner;
       if (leftOwner !== undefined && rightOwner !== undefined) {

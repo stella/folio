@@ -28,8 +28,9 @@ const BUDGETS = {
   // Preserve source edges past released markers (+99 B of eager ops per adapter with split formatting).
   // Preserve closed ends on rejoined inline controls (+124 B of eager ops per adapter).
   // Combined marker, range and replacement fixes (+1,036 B of eager ops per adapter).
-  react: { minified: 3_910_644, gzip: 1_229_849, docxOps: 797_381 },
-  vue: { minified: 3_604_486, gzip: 1_125_779, docxOps: 797_329 },
+  // Preserve closed ends through nested folds (+326 B of eager ops per adapter).
+  react: { minified: 3_910_970, gzip: 1_229_982, docxOps: 797_707 },
+  vue: { minified: 3_604_812, gzip: 1_125_850, docxOps: 797_655 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
