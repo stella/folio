@@ -32,7 +32,8 @@ const BUDGETS = {
   // Keep pending decisions through independent edits (+1,290 B of eager ops per adapter).
   // Preserve generated heading spacing metadata (+67 B minified per adapter).
   // Keep comparison cell insertions in their cells (+520 B minified per adapter; +180 B React, +100 B Vue gzip).
-  react: { minified: 3_912_847, gzip: 1_230_506, docxOps: 798_997 },
+  // Keep table dividers in tracked deletion runs (+16 B React gzip).
+  react: { minified: 3_912_847, gzip: 1_230_536, docxOps: 798_997 },
   vue: { minified: 3_606_689, gzip: 1_126_315, docxOps: 798_945 },
 } as const satisfies Record<Adapter, Metrics>;
 

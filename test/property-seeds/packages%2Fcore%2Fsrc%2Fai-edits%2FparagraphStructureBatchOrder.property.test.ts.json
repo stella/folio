@@ -1,6 +1,14 @@
 {
   "a batch of paragraph-structure operations equals its applied operations one at a time": [
     {
+      "seed": 1388629661,
+      "path": "134:2:3:3:3",
+      "digest": "287e1d81",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[],\"steps\":[{\"type\":\"table\",\"block\":3,\"side\":\"before\"},{\"type\":\"table\",\"block\":0,\"side\":\"after\"},{\"type\":\"delete\",\"block\":2},{\"type\":\"delete\",\"block\":1}]}]",
+      "note": "#3944. Keep the first paragraph as the separator when two tracked deletions fall between tables inserted by the same batch.",
+      "date": "2026-11-29"
+    },
+    {
       "seed": 1546291847,
       "path": "11:3:3:8",
       "digest": "295bdd0c",
