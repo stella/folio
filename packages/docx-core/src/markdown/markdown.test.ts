@@ -194,6 +194,40 @@ describe("compileMarkdownToContent", () => {
     expect(warnings).toBeUndefined();
   });
 
+  test("a pipe table right under a list item or a quote is a table, not item text", () => {
+    for (const lead of ["- Item", "1. Item", "> Quoted"]) {
+      const { content } = compileMarkdownToContent(
+        `${lead}\n| A | B |\n| --- | --- |\n| X | Y |`,
+      );
+      expect(content.map((block) => block.type)).toEqual([
+        "paragraph",
+        "table",
+      ]);
+      const [leadParagraph, table] = content;
+      expect(
+        leadParagraph?.type === "paragraph"
+          ? paragraphText(leadParagraph)
+          : undefined,
+      ).not.toContain("|");
+      if (table?.type !== "table") throw new Error("expected a table block");
+      expect(table.rows).toHaveLength(2);
+    }
+  });
+
+  test("pipe lines inside a code fence or a table's own rows stay as written", () => {
+    const fenced = compileMarkdownToContent(
+      "- Item\n```\nx | y\n--|--\n```",
+    ).content;
+    expect(fenced.map((block) => block.type)).not.toContain("table");
+    const { content } = compileMarkdownToContent(
+      "| A | B |\n| --- | --- |\n| C | D |\n| - | - |\n| X | Y |",
+    );
+    expect(content.map((block) => block.type)).toEqual(["table"]);
+    const [table] = content;
+    if (table?.type !== "table") throw new Error("expected a table block");
+    expect(table.rows).toHaveLength(4);
+  });
+
   test("a table inside a list item becomes a following table block, with a warning", () => {
     // OOXML lists are numbered paragraphs, not containers: a table cannot
     // nest inside a list item, so it must survive as a sibling block instead
