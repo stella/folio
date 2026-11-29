@@ -652,57 +652,87 @@ const findRowAnchor = (
 };
 
 /**
- * A base paragraph of the cell a new cell paragraph joins, and the side it
- * goes on. The cell pass aligns one paired cell at a time, so the steps of a
- * cell stand together: the paired cell is the base cell of a pair in that
- * run, and the paragraph goes before the next base paragraph of it, or after
- * the last one before it. `null` when the run pairs nothing, as when every
- * paragraph of the cell was rewritten.
+ * For each new cell paragraph, by step index, a base paragraph of the cell it
+ * joins and the side it goes on. The cell pass aligns one paired cell at a
+ * time, so the steps of a cell stand together, removed base paragraphs among
+ * them: the paired cell is the base cell of a pair in that run, and the
+ * paragraph goes before the next base paragraph of it, or after the last one
+ * before it. A run that pairs nothing, as when every paragraph of the cell
+ * was rewritten, names no anchor. One pass over the steps.
  */
-const findCellAnchor = (
+const cellAnchorsOf = (
   steps: readonly CompareStep[],
-  stepIndex: number,
-  block: FolioAIBlock,
-): RowAnchor | null => {
-  if (!block.table) return null;
-  const inTargetCell = (step: CompareStep | undefined): boolean =>
-    (step?.type === "targetOnly" &&
-      contentBlocksShareContainer(step.block, block)) ||
-    (step?.type === "pair" &&
-      contentBlocksShareContainer(step.targetBlock, block)) ||
-    step?.type === "baseOnly";
-  let first = stepIndex;
-  while (first > 0 && inTargetCell(steps[first - 1])) first -= 1;
-  let last = stepIndex;
-  while (last < steps.length - 1 && inTargetCell(steps[last + 1])) last += 1;
-  let baseCell: FolioAIBlock | undefined;
-  for (let index = first; index <= last; index++) {
-    const step = steps[index];
-    if (step?.type === "pair" && step.baseBlock.table) {
-      baseCell = step.baseBlock;
-      break;
+): ReadonlyMap<number, RowAnchor> => {
+  const anchors = new Map<number, RowAnchor>();
+  const targetCellOf = (step: CompareStep): FolioAIBlock | undefined => {
+    if (step.type === "targetOnly") return step.block;
+    if (step.type === "pair") return step.targetBlock;
+    return undefined;
+  };
+  let index = 0;
+  while (index < steps.length) {
+    const opening = steps[index];
+    const cell = opening && targetCellOf(opening);
+    if (cell?.table === undefined) {
+      index += 1;
+      continue;
+    }
+    // Removed base paragraphs before and after the cell's own steps belong
+    // to the run on either side.
+    let first = index;
+    while (first > 0 && steps[first - 1]?.type === "baseOnly") first -= 1;
+    let last = index;
+    for (;;) {
+      const next = steps[last + 1];
+      if (next === undefined) break;
+      const nextCell = targetCellOf(next);
+      if (
+        next.type !== "baseOnly" &&
+        (nextCell === undefined || !contentBlocksShareContainer(nextCell, cell))
+      )
+        break;
+      last += 1;
+    }
+    index = last + 1;
+    let baseCell: FolioAIBlock | undefined;
+    for (let at = first; at <= last && baseCell === undefined; at++) {
+      const step = steps[at];
+      if (step?.type === "pair" && step.baseBlock.table)
+        baseCell = step.baseBlock;
+    }
+    if (baseCell === undefined) continue;
+    const pairedCell = baseCell;
+    const baseBlockIn = (
+      step: CompareStep | undefined,
+    ): FolioAIBlock | null => {
+      let candidate: FolioAIBlock | null = null;
+      if (step?.type === "pair") candidate = step.baseBlock;
+      else if (step?.type === "baseOnly") candidate = step.block;
+      return candidate !== null &&
+        contentBlocksShareContainer(candidate, pairedCell)
+        ? candidate
+        : null;
+    };
+    const isAddition = (step: CompareStep | undefined): boolean =>
+      step?.type === "targetOnly" &&
+      contentBlocksShareContainer(step.block, cell);
+    // The next base paragraph first, then the last one before.
+    let following: FolioAIBlock | null = null;
+    for (let at = last; at >= first; at--) {
+      const step = steps[at];
+      if (isAddition(step) && following !== null)
+        anchors.set(at, { blockId: following.id, position: "before" });
+      following = baseBlockIn(step) ?? following;
+    }
+    let preceding: FolioAIBlock | null = null;
+    for (let at = first; at <= last; at++) {
+      const step = steps[at];
+      if (isAddition(step) && !anchors.has(at) && preceding !== null)
+        anchors.set(at, { blockId: preceding.id, position: "after" });
+      preceding = baseBlockIn(step) ?? preceding;
     }
   }
-  if (baseCell === undefined) return null;
-  const baseBlockIn = (step: CompareStep | undefined): FolioAIBlock | null => {
-    let candidate: FolioAIBlock | null = null;
-    if (step?.type === "pair") candidate = step.baseBlock;
-    else if (step?.type === "baseOnly") candidate = step.block;
-    return candidate !== null &&
-      baseCell !== undefined &&
-      contentBlocksShareContainer(candidate, baseCell)
-      ? candidate
-      : null;
-  };
-  for (let index = stepIndex + 1; index <= last; index++) {
-    const next = baseBlockIn(steps[index]);
-    if (next) return { blockId: next.id, position: "before" };
-  }
-  for (let index = stepIndex - 1; index >= first; index--) {
-    const previous = baseBlockIn(steps[index]);
-    if (previous) return { blockId: previous.id, position: "after" };
-  }
-  return null;
+  return anchors;
 };
 
 /**
@@ -1238,6 +1268,7 @@ export const planStoryCompare = ({
   }
 
   const anchorIds = nextBaseBlockIdByStep(steps);
+  const cellAnchors = cellAnchorsOf(steps);
   const changes: CompareChange[] = [];
   const operations: FolioAIEditOperation[] = [];
   const verificationFailures: CompareVerificationFailure[] = [];
@@ -1604,7 +1635,7 @@ export const planStoryCompare = ({
         pushInsertOperation(
           step.block,
           anchorIds[stepIndex] ?? null,
-          findCellAnchor(steps, stepIndex, step.block),
+          cellAnchors.get(stepIndex) ?? null,
         );
         break;
       }

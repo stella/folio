@@ -446,7 +446,8 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
               removesMark(block) &&
               block.sectionProperties === undefined &&
               next?.type === "table";
-            const holdsWords = pending.some(holdsWordsOnAcceptance);
+            const holdsWords =
+              besideTable && pending.some(holdsWordsOnAcceptance);
             if (besideTable && !holdsWords) pending = [];
             else if (!joins && !(besideTable && runInCellReceives(next))) {
               chains.push(pending);

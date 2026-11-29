@@ -23,9 +23,22 @@ const paragraph = (text: string) =>
 const cell = (text: string) =>
   `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${paragraph(text)}</w:tc>`;
 
-const fixture = async (): Promise<ArrayBuffer> => {
+const DELETED = 'w:id="90" w:author="Reviewer" w:date="2026-01-01T00:00:00Z"';
+
+/** A one-row nested table whose row is a pending deletion. */
+const DELETED_NESTED_TABLE =
+  '<w:tbl><w:tblPr><w:tblW w:w="3000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>' +
+  `<w:tr><w:trPr><w:del ${DELETED}/></w:trPr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>` +
+  `<w:p><w:pPr><w:rPr><w:del ${DELETED}/></w:rPr></w:pPr><w:del ${DELETED}><w:r><w:delText>Nested</w:delText></w:r></w:del></w:p>` +
+  "</w:tc></w:tr></w:tbl>";
+
+const fixture = async (nested = false): Promise<ArrayBuffer> => {
   const rows = ["Zero", "One", "Two"]
-    .map((text) => `<w:tr>${cell(`Term ${text}`)}${cell(text)}</w:tr>`)
+    .map((text) =>
+      nested && text === "One"
+        ? `<w:tr>${cell(`Term ${text}`)}<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${DELETED_NESTED_TABLE}${paragraph(text)}</w:tc></w:tr>`
+        : `<w:tr>${cell(`Term ${text}`)}${cell(text)}</w:tr>`,
+    )
     .join("");
   const zip = new ZipArchive();
   zip.set(
@@ -119,4 +132,78 @@ describe.each(MODES)("cell insertions, %s", (mode) => {
       ]);
     },
   );
+});
+
+const idIn = (reviewer: FolioDocxReviewer, text: string): string => {
+  const block = reviewer
+    .snapshotStory({ type: "main" })
+    ?.blocks.find(
+      (candidate) => "text" in candidate && candidate.text === text,
+    );
+  if (!block) throw new Error(`no block "${text}"`);
+  return block.id;
+};
+
+test("insertions before a paragraph after a pending-deleted nested table stay in the cell", async () => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(await fixture(true));
+  const story = { type: "main" } as const;
+  const snapshot = reviewer.snapshotStory(story);
+  if (!snapshot) throw new Error("no main story");
+  const blockId = idIn(reviewer, "One");
+  const result = reviewer.applyDocumentOperationsToStory({
+    story,
+    snapshot,
+    batch: {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      operations: [
+        { id: "first", type: "insertBeforeBlock", blockId, text: "(a) First" },
+        {
+          id: "second",
+          type: "insertBeforeBlock",
+          blockId,
+          text: "(b) Second",
+        },
+      ],
+    },
+    cellInsertions: new Set(["first", "second"]),
+    undefinedReferences: "keep",
+  });
+  expect(result.skipped).toEqual([]);
+  reviewer.acceptAll();
+  expect(await rowsOf(reviewer)).toEqual([
+    [["Term Zero"], ["Zero"]],
+    [["Term One"], ["(a) First", "(b) Second", "One"]],
+    [["Term Two"], ["Two"]],
+  ]);
+});
+
+test("a suggested batch refuses an insertion named to stay in its cell", async () => {
+  // A suggestion's record keeps the operation and its anchor, not the cell
+  // placement, so a restaged suggestion could not keep it.
+  const reviewer = await FolioDocxReviewer.fromBuffer(await fixture());
+  const story = { type: "main" } as const;
+  const snapshot = reviewer.snapshotStory(story);
+  if (!snapshot) throw new Error("no main story");
+  const result = reviewer.applyDocumentOperationsToStory({
+    story,
+    snapshot,
+    batch: {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "suggested",
+      operations: [
+        {
+          id: "zero",
+          type: "insertAfterBlock",
+          blockId: idIn(reviewer, "Zero"),
+          text: "(a) Zero limb",
+        },
+      ],
+    },
+    cellInsertions: new Set(["zero"]),
+    undefinedReferences: "keep",
+  });
+  expect(result.skipped).toEqual([
+    expect.objectContaining({ id: "zero", reason: "unsupportedMode" }),
+  ]);
 });

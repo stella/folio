@@ -2025,7 +2025,14 @@ const blockInsertionPlace = (
   };
   if (table === null && side === "before") {
     const place = atGapStart(paragraph.start - 1, paragraph.start);
-    if (place !== undefined) return place;
+    // One that joins its anchor's cell is named by the anchor itself, never
+    // by a pending-deleted table before it, which the outermost table's side
+    // would stand in for.
+    if (
+      place !== undefined &&
+      !(staysInCell && place.at.type === "beforeTable")
+    )
+      return place;
   }
   if (table === null)
     return {
@@ -6432,7 +6439,10 @@ export class CanonicalPublicOperations {
         }
         if (
           batch.mode === "suggested" &&
-          !CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type)
+          (!CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type) ||
+            // A suggestion's record keeps the operation and its anchor, not
+            // the cell placement, so a restaged one would leave the cell.
+            options.cellInsertions?.has(operation.id) === true)
         ) {
           skip(operation.id, "unsupportedMode");
           continue;
