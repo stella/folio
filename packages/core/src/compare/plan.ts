@@ -39,6 +39,7 @@ import { folioAIBlockIdStability } from "../ai-edits/block-identity";
 import type { FolioDocumentStoryHandle } from "../ai-edits/headless";
 import {
   createFolioAITextRangeHandle,
+  recordedSourceDocumentOf,
   trailingBodyBlockId,
 } from "../ai-edits/snapshot";
 import type {
@@ -53,6 +54,7 @@ import type {
   FolioAIEditSnapshot,
   FolioAIParagraphBlock,
 } from "../ai-edits/types";
+import { expectParagraphAttrs } from "../prosemirror/attrs";
 import {
   changedFolioContentParagraphFormatting,
   createContentComparisonWorkSession,
@@ -262,6 +264,67 @@ const isEmptyParagraphNode = (
 };
 
 type TerminalCarrierPair = Extract<CompareStep, { type: "pair" }>;
+
+/** Whether a body paragraph's mark ends a section (`w:pPr/w:sectPr`). */
+const endsSection = (
+  block: FolioAIBlock,
+  snapshot: FolioAIEditSnapshot,
+): boolean => {
+  if (block.table !== undefined || (block.containerPath?.length ?? 0) > 0)
+    return false;
+  const anchor = snapshot.anchors[block.id];
+  if (anchor === undefined) return false;
+  const node = recordedSourceDocumentOf(snapshot)?.nodeAt(anchor.from);
+  return (
+    node?.type.name === "paragraph" &&
+    expectParagraphAttrs(node)._sectionProperties !== undefined
+  );
+};
+
+/**
+ * Pairs of paragraphs of which only one ends a section, taken apart into the
+ * base paragraph's removal and the target paragraph's insertion.
+ *
+ * A retained paragraph cannot gain or lose a section break: the break lives in
+ * its paragraph mark, and the only revision a mark takes is its own insertion
+ * or deletion (`w:sectPrChange` changes a break's properties, not whether it
+ * is there). A section break that moves by a paragraph, or one added or
+ * removed between two paragraphs that keep their text, paired the paragraphs
+ * as retained and left a redline whose accepted sections were not the
+ * revision's. Removed and inserted whole, each paragraph carries its mark,
+ * and with it the break, in the revision that says where it stands.
+ *
+ * Each half stands in a move bucket of its own: the two are the same text in
+ * the same place, not a relocation.
+ */
+const separateSectionEndpointChanges = (
+  steps: readonly CompareStep[],
+  baseSnapshot: FolioAIEditSnapshot,
+  targetSnapshot: FolioAIEditSnapshot,
+): CompareStep[] => {
+  let separated = 0;
+  return steps.flatMap((step): CompareStep[] => {
+    if (
+      step.type !== "pair" ||
+      endsSection(step.baseBlock, baseSnapshot) ===
+        endsSection(step.targetBlock, targetSnapshot)
+    )
+      return [step];
+    separated += 1;
+    return [
+      {
+        type: "baseOnly",
+        block: step.baseBlock,
+        moveScope: { bucket: -2 * separated, gap: 0 },
+      },
+      {
+        type: "targetOnly",
+        block: step.targetBlock,
+        moveScope: { bucket: -2 * separated - 1, gap: 0 },
+      },
+    ];
+  });
+};
 
 /** Align both stories, optionally holding the two last paragraphs out as a pair. */
 const alignedSteps = (
@@ -1047,12 +1110,16 @@ export const planStoryCompare = ({
     trailingBodyBlockId(baseSnapshot) === null
       ? "avoid"
       : wholeTableReplacement;
-  const steps = buildSteps({
+  const steps = separateSectionEndpointChanges(
+    buildSteps({
+      baseSnapshot,
+      targetSnapshot,
+      wholeTableReplacement: effectiveWholeTableReplacement,
+      workSession: workSession.alignment,
+    }),
     baseSnapshot,
     targetSnapshot,
-    wholeTableReplacement: effectiveWholeTableReplacement,
-    workSession: workSession.alignment,
-  });
+  );
   const contentSteps = steps.map(toContentAlignmentStep);
   const paragraphMarkPlans = detectFolioContentParagraphMarkPlans(contentSteps);
   // The step after each paragraph-mark plan is part of it, so neither the move

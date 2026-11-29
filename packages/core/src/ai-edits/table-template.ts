@@ -47,9 +47,12 @@ export type FolioTableTemplates = ReadonlyMap<string, PMNode>;
 
 /**
  * Nodes that name something the other package owns: a drawing's relationship,
- * an anchored frame's, a bookmark's id. They resolve to nothing once the table
- * has crossed, so they are dropped rather than copied into a dangling
- * reference.
+ * an anchored frame's, a bookmark's, comment's or move's id, inside a
+ * paragraph or standing between a cell's blocks. They resolve to nothing once
+ * the table has crossed, so they are dropped rather than copied into a
+ * dangling reference: a comment reference whose comment the receiving package
+ * lacks cannot be recorded as inserted, and a marker after a cell's last
+ * paragraph leaves the cell no final paragraph to carry the row's mark.
  */
 const PACKAGE_BOUND_NODE_NAMES: ReadonlySet<string> = new Set([
   "image",
@@ -57,6 +60,12 @@ const PACKAGE_BOUND_NODE_NAMES: ReadonlySet<string> = new Set([
   "textBoxAnchor",
   "shape",
   "bookmarkBoundary",
+  "blockBookmarkBoundary",
+  "commentReference",
+  "commentRangeBoundary",
+  "blockCommentRangeBoundary",
+  "moveRangeBoundary",
+  "blockMoveRangeBoundary",
 ]);
 
 /**
