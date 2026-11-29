@@ -1,5 +1,15 @@
 # @stll/docx-core
 
+## 0.51.12
+
+### Patch Changes
+
+- [#3904](https://github.com/stella/folio/pull/3904) [`1105108`](https://github.com/stella/folio/commit/1105108c21ad387d96981edaeb19d706f0927cea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve range positions and paragraph formatting when rejecting a marker-only insertion.
+
+- [#3904](https://github.com/stella/folio/pull/3904) [`1105108`](https://github.com/stella/folio/commit/1105108c21ad387d96981edaeb19d706f0927cea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a bookmark at its named inline edge when accepting the insertion that holds it.
+
+- [#3884](https://github.com/stella/folio/pull/3884) [`0f28bef`](https://github.com/stella/folio/commit/0f28bef9bc636f45b9cbe4559315c6e6c06e3dba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Recognize competing tracked and direct edits at paragraph splits and joins in sequencing convergence checks.
+
 ## 0.51.11
 
 ### Patch Changes
