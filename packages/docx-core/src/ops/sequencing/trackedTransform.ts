@@ -307,6 +307,8 @@ const deletionAtDirectJoin = (
     deletion.revision === undefined ||
     join.type !== DOCUMENT_OP_TYPES.JOIN_BLOCKS ||
     join.revision !== undefined ||
+    join.expectedRetired !== undefined ||
+    join.expectedSurvivor !== undefined ||
     (join.depth ?? 0) !== 0 ||
     !edges.some(
       ({ blockId }) => blockId === join.blockId || blockId === join.nextBlockId,

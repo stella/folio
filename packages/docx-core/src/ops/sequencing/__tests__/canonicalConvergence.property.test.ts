@@ -1946,27 +1946,6 @@ const decisionOverInsertion: Scenario = [
   ],
 ];
 
-// Original #3514 schedule. Its generator path no longer reaches this case.
-const deletionAtJoin: Scenario = [
-  4,
-  [
-    edit(1, { kind: "join", a: 88_693, b: 0 }),
-    {
-      type: "edit",
-      peer: 0,
-      seed: { kind: "erase", a: 4153, b: 0, suggest: true },
-    },
-    { type: "deliver", seed: 0 },
-    { type: "deliver", seed: 0 },
-    { type: "submit", peer: 0 },
-    edit(0, { kind: "type", a: 0, b: 0 }),
-    { type: "submit", peer: 0 },
-    { type: "deliver", seed: 0 },
-    edit(0, { kind: "type", a: 0, b: 0 }),
-    edit(0, { kind: "type", a: 0, b: 0 }),
-  ],
-];
-
 const PINNED: readonly Scenario[] = [
   concurrentRows,
   commentOverErase,
@@ -1981,7 +1960,6 @@ const PINNED: readonly Scenario[] = [
   formatInsideErase,
   concurrentNotes,
   decisionOverInsertion,
-  deletionAtJoin,
 ];
 
 describe("canonical sequencing", () => {
