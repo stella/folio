@@ -1,5 +1,15 @@
 # @stll/folio-core
 
+## 0.88.2
+
+### Patch Changes
+
+- [#3885](https://github.com/stella/folio/pull/3885) [`56202ad`](https://github.com/stella/folio/commit/56202adbc3c4b99ccaacef465b101ca0bbb30e9a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep deferred review cuts attached to their revisions when a DOCX revision ID is renumbered.
+
+- [#3867](https://github.com/stella/folio/pull/3867) [`068461f`](https://github.com/stella/folio/commit/068461fa9c3f1b4fa94ad4907502151dce2c0c54) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Tracked batches keep two tables apart when they delete a paragraph and put a table before it that lands after a paragraph a pending deletion takes whole.
+- Updated dependencies [[`941c6e7`](https://github.com/stella/folio/commit/941c6e7fadd2b11ef0d9b3e45067a1570c70585d)]:
+  - @stll/docx-core@0.51.10
+
 ## 0.88.1
 
 ### Patch Changes
