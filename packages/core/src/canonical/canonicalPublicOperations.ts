@@ -1555,12 +1555,15 @@ const isBlockInsertion = (
 
 type TableInsertion = TableInsertionOperation;
 
+const placesTable = (
+  operation: FolioDocumentOperation,
+): operation is TableInsertion =>
+  operation.type === "insertTable" || operation.type === "insertSignatureTable";
+
 const placesBlock = (
   operation: FolioDocumentOperation,
 ): operation is BlockInsertion | TableInsertion =>
-  isBlockInsertion(operation) ||
-  operation.type === "insertTable" ||
-  operation.type === "insertSignatureTable";
+  isBlockInsertion(operation) || placesTable(operation);
 
 /** The side of the block it names that an insertion puts its block on. */
 const placementSide = (
@@ -1580,9 +1583,6 @@ const placementSide = (
     }
   }
 };
-
-const placesTable = (operation: BlockInsertion | TableInsertion): boolean =>
-  operation.type === "insertTable" || operation.type === "insertSignatureTable";
 
 /**
  * Whether the block a batch puts on `side` of a block, of `placed` beside it
@@ -6069,7 +6069,8 @@ export class CanonicalPublicOperations {
       if (
         landing !== undefined &&
         placesTable(landing) &&
-        "blockId" in operation &&
+        placesTable(operation) &&
+        operation.position === "before" &&
         deletedIds.has(operation.blockId) &&
         landing.blockId !== operation.blockId
       )
