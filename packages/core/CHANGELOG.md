@@ -1,5 +1,21 @@
 # @stll/folio-core
 
+## 0.88.3
+
+### Patch Changes
+
+- [#3901](https://github.com/stella/folio/pull/3901) [`28375f9`](https://github.com/stella/folio/commit/28375f9b97a58d64f0d91ad3f6efd50a996c3373) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the formatting source of a table-side paragraph insertion when its placement shifts around a deletion.
+
+- [#3907](https://github.com/stella/folio/pull/3907) [`eba8f17`](https://github.com/stella/folio/commit/eba8f17dfeaed2ba4c2ad94118a4b7c1e5496c1b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a paragraph between tables when accepting nearby tracked deletions removes its neighbors.
+
+- [#3911](https://github.com/stella/folio/pull/3911) [`179054a`](https://github.com/stella/folio/commit/179054a1af18e27949d5d3b7b032e7332b41288c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve insertion order around a paragraph whose mark was inserted and then deleted in tracked changes.
+
+- [#3890](https://github.com/stella/folio/pull/3890) [`588db86`](https://github.com/stella/folio/commit/588db868915c8b7e1a1787ccf17faa66cc0c5598) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve authored list indentation on both sides of the Reject All fidelity check.
+
+- [#3899](https://github.com/stella/folio/pull/3899) [`c23d112`](https://github.com/stella/folio/commit/c23d112dcf18b85dedea8ba37a86eb4cd04e04e0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a block insertion in its intended gap when the same batch splits a neighboring paragraph.
+- Updated dependencies [[`ceb3737`](https://github.com/stella/folio/commit/ceb3737e654f3024ec3c591aa27cfd2cc25b6a8e)]:
+  - @stll/docx-core@0.51.11
+
 ## 0.88.2
 
 ### Patch Changes
