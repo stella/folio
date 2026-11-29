@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "title": "PINNED #1350. Text inserted before a deleted range opener stays outside the comment.",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "direct",
+  "seed": 1910325524,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 3990079825,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "46B80D85"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "46B80D85",
+          "text": "Goods supplier notice term invoice."
+        }
+      ]
+    }
+  ],
+  "origin": "Issue #1350: retain a comment start after a paragraph inserted before the deleted range opener."
+}

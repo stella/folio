@@ -46,6 +46,7 @@ import {
   isBlockBoundary,
   isBoundary,
   lastBlockPastBoundaries,
+  paragraphRemains,
   withBoundariesOutsideDeletion,
 } from "./rangeBoundaries";
 import {
@@ -828,6 +829,18 @@ const directRemovalReceiver = ({
     ? undefined
     : { receiver, content: [...kept, ...receiver.content] };
 };
+
+/** Whether a before-table deletion can stay on its source side to retain range positions. */
+export const retainsBoundariesOnTableSideDeletion = ({
+  paragraph,
+  blocks,
+}: {
+  paragraph: Paragraph;
+  blocks: readonly BlockContent[];
+}): boolean =>
+  paragraph.sectionProperties === undefined &&
+  blockListEndsInParagraph(blocks) &&
+  paragraphRemains(paragraph.content).length > 0;
 
 /**
  * The index of the paragraph whose break a tracked deletion of the paragraphs
