@@ -73,6 +73,35 @@ test("a comment moved onto another deleted paragraph is still an orphan", () => 
   );
 });
 
+test("deleting one part of a split range and editing the rest retires only exhausted comments", () => {
+  const first = row("first", "Service ");
+  const next = row("next", "Agreement term");
+  for (const [anchor, survives] of [
+    [" Agreement", false],
+    [" Agreement term", true],
+  ] as const) {
+    const model = modelOf([first, next]);
+    expectOperation(model, {
+      type: "replaceInBlock",
+      blockId: next.id,
+      find: "Agreement",
+      replace: "revised",
+    });
+    expectOperation(model, { type: "deleteBlock", blockId: first.id });
+    const before = { id: 1, text: "review", anchor, blockId: first.id };
+    const after = { ...before, blockId: next.id, anchor: " term" };
+    const rows = [row(next.id, "revised term")];
+    assert.deepEqual(
+      compareComments(model, [before], survives ? [after] : [], rows),
+      [],
+    );
+    assert.equal(
+      compareComments(model, [before], survives ? [] : [after], rows).length,
+      1,
+    );
+  }
+});
+
 test("migrated comment ranges require a surviving destination over generated ids", () => {
   for (let deleted = 0; deleted < 8; deleted += 1) {
     for (let destination = 0; destination < 8; destination += 1) {
