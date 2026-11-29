@@ -3517,70 +3517,59 @@ const resolveList = ({
     inside,
     edge,
   }: PlaceOneSidedKeptOptions): boolean => {
-    // A join held on its other side keeps them at the seam.
-    if (heldAcross(index, piece === "after" ? "before" : "after")) return false;
-    const standsInside = (record: InlineNode | undefined): boolean =>
-      record !== undefined &&
-      !isTrackedWrapper(record) &&
-      childNodes(record) !== undefined &&
-      (edge === undefined || sameOwnFields(edge, record));
-    const first = out.length - kept;
     const following = piece === "after";
+    // A join held on its other side keeps them at the seam.
+    if (heldAcross(index, following ? "before" : "after")) return false;
+    const first = out.length - kept;
+    const previous = following ? undefined : itemBefore(out, first);
+    const receiver = following ? pending.at(index + 1) : previous?.node;
+    if (
+      receiver === undefined ||
+      isTrackedWrapper(receiver) ||
+      childNodes(receiver) === undefined ||
+      (edge !== undefined && !sameOwnFields(edge, receiver))
+    )
+      return false;
+    const receiverEdge = following ? "start" : "end";
     const sourceChild =
       edge === undefined
         ? undefined
         : edgeChain(edge, following ? "end" : "start").at(depth);
-    const receiver = following
-      ? pending.at(index + 1)
-      : itemBefore(out, first)?.node;
-    if (
-      sourceChild !== undefined &&
-      childNodes(sourceChild) !== undefined &&
-      receiver !== undefined
-    ) {
-      const leaves = leafSpans([sourceChild]);
-      const receiverChild = edgeChain(receiver, following ? "start" : "end").at(
-        depth,
-      );
+    if (sourceChild !== undefined && childNodes(sourceChild) !== undefined) {
+      const receiverChild = edgeChain(receiver, receiverEdge).at(depth);
       // A join through the outer record does not give it markers held
       // together by an inner record that has no matching piece.
       if (
-        leaves.length === inside &&
-        leaves.every(({ node }) => isKeptBoundaryCarrier(node)) &&
-        (receiverChild === undefined ||
-          !sameOwnFields(sourceChild, receiverChild))
-      )
-        return false;
+        receiverChild === undefined ||
+        !sameOwnFields(sourceChild, receiverChild)
+      ) {
+        const leaves = leafSpans([sourceChild]);
+        if (
+          leaves.length === inside &&
+          leaves.every(({ node }) => isKeptBoundaryCarrier(node))
+        )
+          return false;
+      }
     }
+    const boundaryAt = following ? out.length - inside : first;
     const boundaries = out
-      .slice(
-        piece === "after" ? out.length - inside : first,
-        piece === "after" ? out.length : first + inside,
-      )
+      .slice(boundaryAt, boundaryAt + inside)
       .map(({ node }) =>
         withKeptCutPieceConsumed(node, resolution.relocated.nodes),
       );
-    if (piece === "after") {
-      const next = pending.at(index + 1);
-      if (next === undefined || !standsInside(next)) return false;
-      const placed = withBoundariesAtEdge(next, boundaries, depth, "start");
-      if (placed === undefined) return false;
-      pending[index + 1] = placed;
-      out.splice(out.length - inside, inside);
-      return true;
-    }
-    const previous = itemBefore(out, first);
-    if (previous === undefined || !standsInside(previous.node)) return false;
     const placed = withBoundariesAtEdge(
-      previous.node,
+      receiver,
       boundaries,
       depth,
-      "end",
+      receiverEdge,
     );
     if (placed === undefined) return false;
-    carryResolutionState(resolution, previous.node, placed);
-    out[first - 1] = occurrenceOf(placed, previous);
-    out.splice(first, inside);
+    if (previous === undefined) pending[index + 1] = placed;
+    else {
+      carryResolutionState(resolution, receiver, placed);
+      out[first - 1] = occurrenceOf(placed, previous);
+    }
+    out.splice(boundaryAt, inside);
     return true;
   };
   /**
