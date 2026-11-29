@@ -3244,8 +3244,9 @@ const resolveList = ({
    * resolution removes that record's pieces either side of it: the
    * boundaries the change keeps stand inside the record, and go with its
    * cut, or into the piece its one-sided join names (`side`), as rejecting
-   * the change first and the record after places them. `undefined` when no
-   * such record encloses it.
+   * the change first and the record after places them. A depth of zero
+   * means that the enclosing cut goes with its pieces in this resolution.
+   * `undefined` means no such record encloses the change.
    */
   const enclosingRecordCut = (
     node: TrackedWrapper,
@@ -3271,7 +3272,13 @@ const resolveList = ({
       before.resolutionJoins?.remove ?? 0,
       after.resolutionJoins?.remove ?? 0,
     );
-    if (depth > 0) return { depth };
+    if (depth > 0)
+      return {
+        depth: Math.min(
+          cutLevelsOnceResolved(before, index - 1),
+          cutLevelsOnceResolved(after, index + 1),
+        ),
+      };
     // A seam one of them still waits on takes what they keep instead.
     if (
       [before, node, after].some(
@@ -4806,9 +4813,10 @@ const resolveList = ({
           // deep as that join.
           const cutGoes =
             piece === undefined &&
-            enclosingCut === undefined &&
-            (madeInNewContent(node, index) ||
-              cutsEdgeOfRemovedInsertion(node, index)) &&
+            (enclosingCut?.depth === 0 ||
+              (enclosingCut === undefined &&
+                (madeInNewContent(node, index) ||
+                  cutsEdgeOfRemovedInsertion(node, index)))) &&
             cutLevelsOnceResolved(node, index) === 0;
           const depth = Math.max(
             node.resolutionJoins?.remove ?? 0,
