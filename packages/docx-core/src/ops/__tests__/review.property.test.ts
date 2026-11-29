@@ -2280,7 +2280,7 @@ describe("tracked operations and their resolution", () => {
             paraId: "00000003",
             content: [],
           };
-          const ending: BlockContent[] = {
+          const endings: Record<typeof closing, BlockContent[]> = {
             control: [
               {
                 type: "blockSdt",
@@ -2290,7 +2290,8 @@ describe("tracked operations and their resolution", () => {
             ],
             preserved: [{ type: "preservedBlock", xml: "<w:altChunk/>" }, last],
             paragraph: [last],
-          }[closing];
+          };
+          const ending = endings[closing];
           const document = normalizeForOps({
             package: {
               document: { content: [first, paragraph, ...after, ...ending] },
@@ -2373,7 +2374,7 @@ describe("tracked operations and their resolution", () => {
           at: fc.nat(),
         }),
         ({ inControl, wrapped, pieces, from, to, at }) => {
-          const piece = (): ParagraphContent =>
+          const piece = (): Hyperlink["children"][number] =>
             wrapped
               ? {
                   type: "inlineWrapper",
