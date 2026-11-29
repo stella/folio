@@ -5521,12 +5521,14 @@ type BesideDeletions = {
   insertedBeside: ReadonlySet<string>;
   /**
    * The blocks the batch puts a table after, those it puts one before, and
-   * the paragraphs naming the tables it deletes.
+   * the paragraphs naming the tables it deletes. Row deletions are keyed
+   * by the exact source table whose own rows they remove.
    */
   tables: {
     after: ReadonlySet<string>;
     before: ReadonlySet<string>;
     deleted: ReadonlySet<string>;
+    deletedRows: ReadonlyMap<PMNode, ReadonlySet<number>>;
   };
   /** The blocks the batch puts a paragraph after. */
   paragraphsAfter: ReadonlySet<string>;
@@ -5709,7 +5711,12 @@ const tableAnchors = (
 const NO_BESIDE_DELETIONS: BesideDeletions = {
   deleted: new Set(),
   insertedBeside: new Set(),
-  tables: { after: new Set(), before: new Set(), deleted: new Set() },
+  tables: {
+    after: new Set(),
+    before: new Set(),
+    deleted: new Set(),
+    deletedRows: new Map(),
+  },
   paragraphsAfter: new Set(),
   landedEarlier: () => new Set(),
   blocksLandedEarlier: () => new Set(),
@@ -6343,6 +6350,32 @@ export class CanonicalPublicOperations {
         if (placed === undefined) placedBy.set(operation.blockId, [operation]);
         else placed.push(operation);
       }
+      const deletedRows = new Map<PMNode, Set<number>>();
+      const addedRows = new Set<PMNode>();
+      if (projected.isOk())
+        for (const operation of standing) {
+          if (
+            operation.type !== "deleteTableRow" &&
+            operation.type !== "insertTableRow"
+          )
+            continue;
+          const anchor = projected.value.paragraph(operation.blockId);
+          if (anchor === undefined) continue;
+          const row = findEnclosingTableRow(
+            projected.value.doc,
+            anchor.start - 1,
+          );
+          if (row === null) continue;
+          if (operation.type === "insertTableRow") addedRows.add(row.table);
+          else {
+            const indices = deletedRows.get(row.table) ?? new Set<number>();
+            indices.add(row.rowIndex);
+            deletedRows.set(row.table, indices);
+          }
+        }
+      // A row the current admission pass inserts can keep the table. The
+      // pass removes refused operations from `standing` before replanning.
+      for (const table of addedRows) deletedRows.delete(table);
       return {
         deleted: deletedIds,
         insertedBeside: new Set(
@@ -6354,10 +6387,11 @@ export class CanonicalPublicOperations {
           after: tableAnchors(standing, "after"),
           before: tableAnchors(standing, "before"),
           deleted: new Set(
-            batch.operations.flatMap((operation) =>
+            standing.flatMap((operation) =>
               operation.type === "deleteTable" ? [operation.blockId] : [],
             ),
           ),
+          deletedRows,
         },
         paragraphsAfter: new Set(
           standing.flatMap((operation) =>
@@ -8968,14 +9002,24 @@ export class CanonicalPublicOperations {
       });
     // Find the tables that will actually border the deleted paragraph.
     // A run of removed tables can expose another table behind it.
-    const batchRemovesTable = (block: PMNode): boolean =>
-      besideDeletions.tables.deleted.size > 0 &&
-      tableParagraphIds(block).some((id) =>
-        besideDeletions.tables.deleted.has(id),
-      );
+    const batchRemovesTable = (block: PMNode): boolean => {
+      if (
+        besideDeletions.tables.deleted.size > 0 &&
+        tableParagraphIds(block).some((id) =>
+          besideDeletions.tables.deleted.has(id),
+        )
+      )
+        return true;
+      const rows = besideDeletions.tables.deletedRows.get(block);
+      if (rows === undefined) return false;
+      return tracked
+        ? tableGoes(block, { mode: "accept", deletedRows: rows })
+        : rows.size === block.childCount;
+    };
     const tableWillBeRemoved = (block: PMNode): boolean =>
       block.type.name === "table" &&
-      ((tracked && tableGoes(block, "accept")) || batchRemovesTable(block));
+      ((tracked && tableGoes(block, { mode: "accept" })) ||
+        batchRemovesTable(block));
     const resolveDeletedPlacement = () => {
       let beforePos = joinStart - 1;
       let afterPos = paragraph.start - 1 + paragraph.node.nodeSize;

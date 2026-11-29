@@ -31,7 +31,9 @@ export const joinEndsBeforeTable = (doc: PMNode, position: number): boolean => {
   const paragraph = doc.nodeAt(position);
   if (!paragraph || !paragraphGoes(paragraph, "accept")) return false;
   const after = doc.resolve(position + paragraph.nodeSize).nodeAfter;
-  return after !== null && isTable(after) && !tableGoes(after, "accept");
+  return (
+    after !== null && isTable(after) && !tableGoes(after, { mode: "accept" })
+  );
 };
 
 /**
@@ -95,7 +97,9 @@ export const pendingJoinEnd = (
         ? { kind: "paragraph", position: at }
         : null;
     }
-    return isTable(next) && at > $after.pos && !tableGoes(next, "accept")
+    return isTable(next) &&
+      at > $after.pos &&
+      !tableGoes(next, { mode: "accept" })
       ? { kind: "table", position: at }
       : null;
   }

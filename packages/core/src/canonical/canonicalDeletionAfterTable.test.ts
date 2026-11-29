@@ -10,6 +10,7 @@
 import { expect, test } from "bun:test";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
+import { hashFolioAIBlockContent } from "../ai-edits/snapshot";
 import { buildBodySequenceDocx } from "../compare/__fixtures__/body-sequence";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -284,6 +285,100 @@ test.each(
     );
     expect(reviewer.toDocument().package.document.content).toEqual(
       originalBody,
+    );
+  },
+);
+
+test.each(["all", "refused", "nested", "added", "existing review"] as const)(
+  "a divider uses the rows the batch actually removes (%s)",
+  async (scenario) => {
+    const document = fromMarkdown(
+      "Alpha.\n\nDivider.\n\n| Header |\n| --- |\n| Body |\n\nOmega.",
+    );
+    if (scenario === "nested") {
+      const inner = fromMarkdown(
+        "| Nested header |\n| --- |\n| Nested body |",
+      ).package.document.content.find(({ type }) => type === "table");
+      const outer = document.package.document.content.find(
+        ({ type }) => type === "table",
+      );
+      const cell = outer?.rows.at(0)?.cells.at(0);
+      if (inner === undefined || cell === undefined)
+        throw new Error("The fixture has no tables");
+      cell.content.unshift(inner);
+    }
+    const reviewer = await open(document);
+    const blocks = reviewer.snapshot().blocks;
+    const blockId = (text: string): string => {
+      const found = blocks.find((block) => block.text === text);
+      if (!found) throw new Error(`The fixture has no block "${text}"`);
+      return found.id;
+    };
+    const rowDeletes: FolioDocumentOperation[] = (
+      scenario === "nested"
+        ? ["Nested header", "Nested body"]
+        : ["Header", "Body"]
+    ).map((text, index) => {
+      const id = `delete-row-${index}`;
+      const type = "deleteTableRow";
+      const anchor = blockId(text);
+      if (scenario === "refused" && index === 0)
+        return {
+          id,
+          type,
+          blockId: anchor,
+          precondition: { blockTextHash: hashFolioAIBlockContent("Stale.") },
+        };
+      return { id, type, blockId: anchor };
+    });
+    if (scenario === "existing review")
+      expect(
+        reviewer.applyDocumentOperations(
+          batch("tracked-changes", rowDeletes.splice(0, 1)),
+          {
+            undefinedReferences: "refuse",
+          },
+        ).skipped,
+      ).toEqual([]);
+    const insertRows: FolioDocumentOperation[] =
+      scenario === "added"
+        ? [
+            {
+              id: "keep-row",
+              type: "insertTableRow",
+              blockId: blockId("Body"),
+              cellTexts: ["Replacement row"],
+            },
+          ]
+        : [];
+    const result = reviewer.applyDocumentOperations(
+      batch("tracked-changes", [
+        {
+          id: "insert-left",
+          type: "insertTable",
+          blockId: blockId("Alpha."),
+          rows: ROWS,
+        },
+        {
+          id: "delete-divider",
+          type: "deleteBlock",
+          blockId: blockId("Divider."),
+        },
+        ...rowDeletes,
+        ...insertRows,
+      ]),
+      { undefinedReferences: "refuse" },
+    );
+    expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
+      scenario === "refused"
+        ? [{ id: "delete-row-0", reason: "preconditionFailed" }]
+        : [],
+    );
+    reviewer.acceptAll();
+    expect(shape(reviewer)).toEqual(
+      scenario === "all" || scenario === "existing review"
+        ? ["Alpha.", "[table]", "Omega."]
+        : ["Alpha.", "[table]", "", "[table]", "Omega."],
     );
   },
 );
