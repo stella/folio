@@ -661,7 +661,8 @@ describe("document-terminal paragraph carrier", () => {
         text: "Notices travel to the address named above.",
       }),
     );
-    expect(cellInsertions).toContain(before?.id);
+    if (before === undefined) throw new Error("expected an insertion");
+    expect(cellInsertions).toContain(before.id);
     expect(operations).toContainEqual(
       expect.objectContaining({
         type: "replaceBlock",
