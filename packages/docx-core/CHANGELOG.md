@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.11
+
+### Patch Changes
+
+- [#3859](https://github.com/stella/folio/pull/3859) [`ceb3737`](https://github.com/stella/folio/commit/ceb3737e654f3024ec3c591aa27cfd2cc25b6a8e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve a paragraph mark whose words run into a table across range boundaries standing before it; the boundaries go into the first cell at the seam.
+
 ## 0.51.10
 
 ### Patch Changes
