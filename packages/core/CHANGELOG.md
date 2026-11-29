@@ -1,5 +1,15 @@
 # @stll/folio-core
 
+## 0.88.0
+
+### Minor Changes
+
+- [#3881](https://github.com/stella/folio/pull/3881) [`35a89bb`](https://github.com/stella/folio/commit/35a89bbb395835375006da4e13726ca89b412edb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A plan's table item can give the width the table is laid out at (`width`, in twentieths of a point): the source's grid columns and the cells' widths in twentieths of a point are scaled to it at a fixed layout, spans and shares kept, so a table set on a wider page fills it.
+
+### Patch Changes
+
+- [#3882](https://github.com/stella/folio/pull/3882) [`7f1182f`](https://github.com/stella/folio/commit/7f1182f10acaf43f5e03930c37aed7fbf6a0a456) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A row added with `insertTableRow` now takes each column's look from the row beside it: the cell properties (widths, borders, shading, alignment), the first paragraph's properties and the first run's character formatting. Run formatting a paragraph style already gives is no longer restated on the new runs.
+
 ## 0.87.0
 
 ### Minor Changes
