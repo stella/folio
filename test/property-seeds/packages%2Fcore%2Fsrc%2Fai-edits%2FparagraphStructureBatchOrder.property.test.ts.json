@@ -45,6 +45,12 @@
       "path": "172:2:3:3:2:3:5",
       "note": "#3783: tables put before a paragraph the batch deletes and after the one before it border the same gap; the batch keeps them apart as one at a time does.",
       "date": "2026-11-29"
+    },
+    {
+      "seed": -614033957,
+      "path": "22:4:4:4:4:7:7",
+      "note": "#3783: tracked, a table put before a deleted paragraph lands after a paragraph a pending deletion takes whole; the batch keeps it and the table after apart, as one at a time does.",
+      "date": "2026-11-29"
     }
   ]
 }

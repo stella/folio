@@ -8899,8 +8899,12 @@ export class CanonicalPublicOperations {
       const follower = followed ? "paragraph" : "block";
       return deletedParagraphPlacement({
         beside: besideDeletions.placedBeside(blockId),
+        // A block put after the paragraph before whose break is pending
+        // stands inside the join, unless it stops the join (`joinStop`):
+        // then it stands right before this paragraph.
         lastBefore: lastPutBefore(
           after !== null &&
+            joinStop < 0 &&
             before?.type.name === "paragraph" &&
             isDeletedPPrMark(before.attrs["pPrMark"]) &&
             paragraph.source.formatting === undefined
