@@ -38,6 +38,8 @@ export type FieldSpec = { instr: string; result: string };
 
 export type Inline =
   | { t: "text"; text: string; bold?: true; italic?: true }
+  /** A word between authored proofing-error markers. */
+  | { t: "proofing"; text: string }
   /** An insertion; `deletedBy` is another author's deletion of it, stacked inside. */
   | { t: "ins"; rev: Revision; text: string; deletedBy?: Revision }
   | { t: "del"; rev: Revision; text: string }
@@ -209,6 +211,7 @@ export const fixtureSpecFeatures = (spec: FixtureSpec): string[] => {
   const inline = (item: Inline): void => {
     switch (item.t) {
       case "text":
+      case "proofing":
       case "image":
         if (item.t === "image") found.add("image");
         return;

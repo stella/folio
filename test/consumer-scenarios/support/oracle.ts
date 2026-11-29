@@ -1031,6 +1031,8 @@ export type Model = {
   unmodelled: string[];
   /** Blocks that are paragraphs of a text box drawn in the block before them. */
   inTextBox?: ReadonlySet<string>;
+  /** The live paragraphs whose opaque inline content a row owns. */
+  capturedInline?: ReadonlySet<string>;
   /**
    * The story in the resolved pre-state. A removed one (a note whose
    * reference's deletion is pending) stays removed once accepted: nothing
@@ -3905,8 +3907,16 @@ const materialize = (model: Model): Expected[] => {
   };
   const emit = (row: ModelRow) => {
     for (const inserted of row.before) emit(inserted);
+    // A suggested row deletion leaves opaque inline paragraphs and a text
+    // box's own story visible. Accepting the row removes both.
+    const visiblePendingRow =
+      model.mode === "suggested" &&
+      row.rowDeleted === true &&
+      row.pre !== undefined &&
+      (model.capturedInline?.has(row.pre.id) === true ||
+        model.inTextBox?.has(row.pre.id) === true);
     const gone =
-      row.removed ||
+      (row.removed && !visiblePendingRow) ||
       row.inTextBoxOf?.removedWithTextBox === true ||
       (row.pendingDeletion === true && row.edits.length === 0);
     if (!gone) {
@@ -4855,6 +4865,7 @@ export type Pre = {
   step: StepKind;
   /** What each block of the story is, for the coverage ledger. */
   targets: FeatureIndex;
+  capturedInline?: ReadonlySet<string>;
 };
 
 export type CaptureOptions = { story?: Story; step?: StepKind };
@@ -5132,6 +5143,25 @@ const liveTextBoxParagraphIds = (
   return ids;
 };
 
+const capturedInlineParagraphs = (
+  reviewer: Reviewer,
+  story: Story,
+): Set<string> => {
+  const ids = new Set<string>();
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return ids;
+  sourceDocumentOf(snapshot).descendants((node) => {
+    if (node.type.name !== "paragraph") return true;
+    const { paraId } = expectParagraphAttrs(node);
+    if (typeof paraId !== "string") return false;
+    node.descendants((child) => {
+      if (child.type.name === "preservedXml") ids.add(paraId);
+    });
+    return false;
+  });
+  return ids;
+};
+
 export const capture = async (
   editable: Reviewer,
   mode: Mode,
@@ -5148,6 +5178,7 @@ export const capture = async (
       mode,
       resolutionScope,
       noteLifetime: { type: "not-observed" },
+      capturedInline: capturedInlineParagraphs(reviewer, story),
       live,
       rows,
       resolvedStory: "present",
@@ -5389,6 +5420,8 @@ export const assertRequestedOutcome = async (
     }
   }
   model.inTextBox = pre.targets.inTextBox;
+  if (pre.capturedInline !== undefined)
+    model.capturedInline = pre.capturedInline;
   model.tables.inTextBox = pre.targets.inTextBox;
   model.noteStoryByBlockId = new Map(
     [...pre.targets.noteStoryByBlockId].flatMap(([blockId, story]) =>

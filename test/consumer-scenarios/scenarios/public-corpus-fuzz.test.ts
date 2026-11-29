@@ -153,6 +153,26 @@ if (!ENABLED) {
     });
   });
 
+  test("pinned #3932 seed 1550000049: text boxes stay visible in a suggested row deletion", async () => {
+    await runFlowFile({
+      version: 1,
+      kind: "random",
+      generation: "targeted",
+      fixture:
+        "public-corpus:0108d86286c18600553c4b23d0bbe47d7e5737aca43d01eb24820c99d2cf1377",
+      mode: "suggested",
+      seed: 1550000049,
+      steps: [
+        {
+          action: "suggest_changes",
+          seed: 2749730192,
+          expectedApplied: 1,
+          operations: [{ type: "deleteTableRow", blockId: "63A8FDA9" }],
+        },
+      ],
+    });
+  });
+
   const READER_CASES = [
     {
       issue: 1366,

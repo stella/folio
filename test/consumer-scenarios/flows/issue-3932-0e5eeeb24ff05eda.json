@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "title": "PINNED #3932, fingerprint 0e5eeeb24ff05eda: a suggested row deletion leaves its captured inline paragraph visible",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "tbl",
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 1,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "First cell"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 2,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Second cell"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 3,
+                        "content": [
+                          {
+                            "t": "proofing",
+                            "text": "Captured proofing"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 4,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Plain cell"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 5,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Last left"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 6,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Last right"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "k": "p",
+            "id": 7,
+            "content": [
+              {
+                "t": "text",
+                "text": "Body after the table"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "fadabd45923fdc03",
+  "mode": "suggested",
+  "seed": 1550000034,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2366082995,
+      "expectedApplied": 1,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "10000003"
+        }
+      ]
+    }
+  ],
+  "origin": "Minimized by value from the public corpus replay for issue #3932."
+}
