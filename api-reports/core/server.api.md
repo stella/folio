@@ -2578,6 +2578,7 @@ export type TemplatePlanSourceItem = {
     spacing?: TemplatePlanSpacing;
     endsSection?: TemplatePlanSection;
     cellStyleId?: string;
+    width?: number;
     nested?: TemplatePlanNestedParagraph[];
 };
 
