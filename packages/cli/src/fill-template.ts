@@ -716,6 +716,17 @@ const sharesAboveMinima = (
   return widths;
 };
 
+/** Capitals, digits and wide signs set about 1.4 times an average character. */
+const WIDE_CHARACTER = /[\p{Lu}\p{Nd}%&@#—]/u;
+
+/** A text's width in average characters. */
+const measure = (text: string): number => {
+  let width = 0;
+  for (const character of text)
+    width += WIDE_CHARACTER.test(character) ? 1.4 : 1;
+  return width;
+};
+
 /**
  * Column widths, in twentieths of a point, that sum to `available`. Each
  * column gets at least room for its longest word while the minima fit; the
@@ -736,9 +747,10 @@ export const tableColumnWidths = (
     let line = 1;
     for (const row of texts) {
       const text = row[column] ?? "";
-      for (const piece of text.split("\n")) line = Math.max(line, piece.length);
+      for (const piece of text.split("\n"))
+        line = Math.max(line, measure(piece));
       for (const token of text.split(/\s+/u))
-        word = Math.max(word, Math.min(token.length, MAX_WORD_MEASURE));
+        word = Math.max(word, Math.min(measure(token), MAX_WORD_MEASURE));
     }
     minima.push(word * charWidth + CELL_PADDING);
     maxima.push(Math.max(line, word) * charWidth + CELL_PADDING);
