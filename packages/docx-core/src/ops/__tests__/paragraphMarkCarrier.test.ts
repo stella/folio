@@ -819,7 +819,15 @@ test.each(["table", "row", "nested table"] as const)(
   "a mark cannot run across a standing boundary ahead of a leading %s marker",
   (carrier) => {
     const end = { index: 0, marker: { type: "bookmarkEnd", id: 1 } } as const;
-    const inner: Table = { ...table, bookmarks: [end] };
+    const emptyCell = {
+      type: "tableCell",
+      content: [{ type: "paragraph", paraId: "00000002", content: [] }],
+    } satisfies Table["rows"][number]["cells"][number];
+    const inner: Table = {
+      type: "table",
+      rows: [{ type: "tableRow", cells: [emptyCell] }],
+      bookmarks: [end],
+    };
     const ranged: Table =
       carrier === "table"
         ? inner
@@ -831,10 +839,10 @@ test.each(["table", "row", "nested table"] as const)(
                 ...(carrier === "row" ? { bookmarks: [end] } : {}),
                 cells: [
                   {
-                    ...table.rows[0].cells[0],
+                    ...emptyCell,
                     content:
                       carrier === "row"
-                        ? table.rows[0].cells[0].content
+                        ? emptyCell.content
                         : [
                             inner,
                             {
@@ -865,7 +873,7 @@ test.each(["table", "row", "nested table"] as const)(
             },
             { type: "bookmarkStart", id: 1, name: "kept" },
             ranged,
-            finalParagraph,
+            { ...finalParagraph, content: [] },
           ],
         },
       },
