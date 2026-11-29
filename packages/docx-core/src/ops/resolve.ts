@@ -33,6 +33,7 @@ import type {
   RunPropertyChange,
   SectionProperties,
   Table,
+  TableRow,
   TrackedRunContent,
 } from "../model/document";
 import { getSingularRunPropertyChange } from "../model/runPropertyReview";
@@ -225,16 +226,13 @@ const refusal = (
 ) => new DocumentOpRefusal({ message, reason, opType: op.type });
 
 /** Markup that serializes before the first row or cell, outside the paragraph. */
-const startsWithPositionedMarkup = ({
-  bookmarks,
-  moveRangeMarkers,
-  preserved,
-}: Pick<Table, "bookmarks" | "moveRangeMarkers" | "preserved">): boolean => {
+const startsWithPositionedMarkup = (carrier: Table | TableRow): boolean => {
   const starts = ({ index }: { index: number }) => index === 0;
   return (
-    (bookmarks?.some(starts) ?? false) ||
-    (moveRangeMarkers?.some(starts) ?? false) ||
-    (preserved?.children?.some(starts) ?? false)
+    (carrier.bookmarks?.some(starts) ?? false) ||
+    (carrier.preserved?.children?.some(starts) ?? false) ||
+    (carrier.type === "tableRow" &&
+      (carrier.moveRangeMarkers?.some(starts) ?? false))
   );
 };
 
