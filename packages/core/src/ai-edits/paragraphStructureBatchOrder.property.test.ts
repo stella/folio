@@ -436,14 +436,37 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     steps.some(
       (other) => other.type === "delete" && other.block === step.block + 1,
     );
+  // The first paragraph of the pending join into `block`: tracked, deleting
+  // `block` removes the join from there, so the tables in the gap before
+  // that paragraph land ahead of the deletion, as they do beside the
+  // paragraph alone.
+  const joinOpening = (block: number): number =>
+    mode === "tracked-changes" &&
+    prior.some(
+      (earlier) =>
+        (earlier.type === "merge" || earlier.type === "delete") &&
+        earlier.block === block - 1,
+    ) &&
+    !prior.some(
+      (earlier) => earlier.type === "split" && earlier.block === block - 1,
+    )
+      ? joinOpening(block - 1)
+      : block;
+  const rankOfStep = (step: Step): number => {
+    // Right before that deletion, after the tables put after it.
+    if (joinedInto(step))
+      return rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375;
+    if (step.type !== "delete") return rankOf(step, ranks);
+    const opening = joinOpening(step.block);
+    return opening === step.block
+      ? rankOf(step, ranks)
+      : rankOf({ ...step, block: opening }, ranks) + 0.125;
+  };
   const ranked = steps
     .map((step, index) => ({
       operation: operations[index] ?? panic("Expected an operation"),
       table: step.type === "table",
-      // Right before that deletion, after the tables put after it.
-      rank: joinedInto(step)
-        ? rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375
-        : rankOf(step, ranks),
+      rank: rankOfStep(step),
     }))
     .filter(({ operation }) => !batchOnly.has(operation.id))
     .toSorted((left, right) => right.rank - left.rank);

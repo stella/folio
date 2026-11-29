@@ -51,6 +51,24 @@
       "path": "22:4:4:4:4:7:7",
       "note": "#3783: tracked, a table put before a deleted paragraph lands after a paragraph a pending deletion takes whole; the batch keeps it and the table after apart, as one at a time does.",
       "date": "2026-11-29"
+    },
+    {
+      "seed": -306267370,
+      "path": "21:2:3:2:2:2:2:2:4:3:5",
+      "note": "#3783: tracked, deleting the paragraph a pending merge runs into removes the join from its first paragraph; a table put before that one lands ahead of the deletion.",
+      "date": "2026-11-29"
+    },
+    {
+      "seed": -614033957,
+      "path": "22:4:4:4:4:5",
+      "note": "#3783: tracked, deleting the paragraph a pending deletion joins into removes the join from the deleted one; a table put before that one lands ahead of the deletion.",
+      "date": "2026-11-29"
+    },
+    {
+      "seed": 1270924576,
+      "path": "144:4:3",
+      "note": "#3783: tracked, a table put before the paragraph a pending merge runs into lands before the join and ahead of that paragraph's deletion.",
+      "date": "2026-11-29"
     }
   ]
 }
