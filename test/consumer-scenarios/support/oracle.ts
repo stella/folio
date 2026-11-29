@@ -3601,6 +3601,69 @@ const recordJoinedDeletion = ({
   }
 };
 
+type TableRemovalScope = (
+  anchor: TableLocation,
+  cell: TableLocation,
+) => boolean;
+
+/** The pre-state cells each table removal takes whole; null for other operations. */
+const TABLE_REMOVAL_SCOPES = {
+  deleteTable: () => true,
+  // A cell spanning later rows hands its content on to them.
+  deleteTableRow: (anchor, cell) =>
+    cell.rowIndex === anchor.rowIndex && cell.rowSpan === 1,
+  // A cell spanning other columns keeps its content in them.
+  deleteTableColumn: (anchor, cell) =>
+    cell.gridColumnIndex === anchor.gridColumnIndex && cell.columnSpan === 1,
+  replaceInBlock: null,
+  replaceRange: null,
+  formatRange: null,
+  commentOnRange: null,
+  commentOnBlock: null,
+  insertAfterBlock: null,
+  insertBeforeBlock: null,
+  replaceBlock: null,
+  deleteBlock: null,
+  splitBlock: null,
+  mergeBlockWithNext: null,
+  setBlockParagraphProperties: null,
+  insertTable: null,
+  insertSignatureTable: null,
+  insertTableRow: null,
+  insertTableColumn: null,
+  mergeTableCells: null,
+  splitTableCell: null,
+} as const satisfies Record<
+  FolioDocumentOperationType,
+  TableRemovalScope | null
+>;
+
+const isOperationType = (
+  type: string,
+): type is keyof typeof TABLE_REMOVAL_SCOPES =>
+  Object.hasOwn(TABLE_REMOVAL_SCOPES, type);
+
+/**
+ * Record the blocks a table removal takes, as a deletion records its block,
+ * before the text expectation runs: comment dispositions read them even when
+ * that expectation cannot model the table (merged cells elsewhere in it).
+ */
+const recordTableRemoval = (model: Model, operation: Operation): void => {
+  if (!isOperationType(operation.type)) return;
+  const takes = TABLE_REMOVAL_SCOPES[operation.type];
+  if (takes === null) return;
+  const anchor = model.rows.find((row) => row.pre?.id === operation["blockId"])
+    ?.pre?.table;
+  if (anchor === undefined) return;
+  for (const { pre } of model.rows) {
+    if (
+      pre?.table?.tableIndex === anchor.tableIndex &&
+      takes(anchor, pre.table)
+    )
+      model.deletedBlockIds.add(pre.id);
+  }
+};
+
 /** Apply one applied operation's expectation to `model`. */
 export const expectOperation = (model: Model, operation: Operation): void => {
   const footprint =
@@ -3621,6 +3684,7 @@ export const expectOperation = (model: Model, operation: Operation): void => {
   ) {
     model.deletedBlockIds.add(operation["blockId"]);
   }
+  recordTableRemoval(model, operation);
   if (
     operation.type === "replaceBlock" &&
     typeof operation["blockId"] === "string"

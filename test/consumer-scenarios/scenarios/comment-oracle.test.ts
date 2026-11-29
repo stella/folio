@@ -148,3 +148,58 @@ test("a joined comment reads under the last paragraph once the batch deletes it"
   assert.deepEqual(compare(false, joined.id), []);
   assert.match(compare(false, closing.id).join("\n"), /no comment/u);
 });
+
+test("a table removal retires the same comments whether or not the table holds merged cells", () => {
+  type CellOptions = { rowIndex: number; column: number; columnSpan?: number };
+  const cell = (id: string, location: CellOptions): Row => ({
+    ...row(id, id),
+    table: {
+      outerTableIndex: 0,
+      tableIndex: 0,
+      rowIndex: location.rowIndex,
+      cellIndex: location.column,
+      gridColumnIndex: location.column,
+      columnSpan: location.columnSpan ?? 1,
+      rowSpan: 1,
+    },
+  });
+  // The same 2x2 grid, alone or under a heading row spanning both columns:
+  // a removal that leaves the heading row alone takes the same cells.
+  const grid = (offset: number) =>
+    ["a", "b", "c", "d"].map((id, index) =>
+      cell(id, { rowIndex: offset + Math.floor(index / 2), column: index % 2 }),
+    );
+  const plain = grid(0);
+  const merged = [
+    cell("heading", { rowIndex: 0, column: 0, columnSpan: 2 }),
+    ...grid(1),
+  ];
+  type OutcomesOptions = {
+    rows: readonly Row[];
+    operation: { type: string; blockId: string };
+    mode: "direct" | "tracked-changes";
+  };
+  const outcomes = ({ rows, operation, mode }: OutcomesOptions) =>
+    plain.map(({ id }) => {
+      const model = modelOf(rows);
+      model.mode = mode;
+      expectOperation(model, operation);
+      const comment = { id: 1, text: "review", anchor: id, blockId: id };
+      return {
+        id,
+        gone: compareComments(model, [comment], [], [], [comment], mode),
+        kept: compareComments(model, [comment], [comment], [], [comment], mode),
+      };
+    });
+
+  for (const type of ["deleteTableRow", "deleteTableColumn", "deleteTable"])
+    for (const { id: blockId } of plain)
+      for (const mode of ["direct", "tracked-changes"] as const) {
+        const operation = { type, blockId };
+        assert.deepEqual(
+          outcomes({ rows: merged, operation, mode }),
+          outcomes({ rows: plain, operation, mode }),
+          JSON.stringify({ ...operation, mode }),
+        );
+      }
+});
