@@ -1,0 +1,43 @@
+name: Fuzz closure check
+
+# A pull request that closes a fuzz-failure issue must store the minimized
+# counterexample by value with its digest and pass fresh seeds of its
+# property (scripts/fuzz-closure-check.ts). Other pull requests pass at once.
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: fuzz-closure-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz-closure:
+    name: fuzz-closure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: stella/.github/actions/setup-bun-cached@c8ec2fc8e2f44673b32ea7b8d8d8992c1cc2aeda
+        with:
+          bun-version-file: "package.json"
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Check fuzz closure evidence
+        run: bun scripts/fuzz-closure-check.ts --pr "$PR_NUMBER" --fresh 10
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
