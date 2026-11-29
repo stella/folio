@@ -8966,9 +8966,9 @@ export class CanonicalPublicOperations {
       // A table the batch puts before the paragraph after borders it as one
       // standing there does. One put after the paragraph before lands after
       // the deletion, unless one is put before it too (`lastPutBetween`).
-      // Applied directly, a paragraph after it that the batch deletes too,
-      // with nothing put before it, goes first (from the last paragraph
-      // back): what then follows it borders this one.
+      // A paragraph the batch deletes whole with nothing put before it goes
+      // first (from the last paragraph back): what follows it then borders
+      // this one. A pending deletion can already take that paragraph whole.
       const tableOrOneBefore = (block: PMNode | null): boolean => {
         // Each deleted paragraph walked through settles once a pass, so a
         // run of deletions reads its follower once, not once per deletion.
@@ -8994,10 +8994,12 @@ export class CanonicalPublicOperations {
             })
           )
             return settle(true);
+          const deletedByBatch = besideDeletions.deleted.has(id);
           const goesWhole = tracked
-            ? goesWholeOnAcceptance(current) &&
-              current.attrs["_sectionProperties"] == null
-            : besideDeletions.deleted.has(id);
+            ? current.attrs["_sectionProperties"] == null &&
+              (goesWholeOnAcceptance(current) ||
+                (deletedByBatch && current.attrs["pPrMark"] == null))
+            : deletedByBatch;
           if (!goesWhole) return settle(false);
           const known = settled.get(id);
           if (known !== undefined) return settle(known);
