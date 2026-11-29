@@ -22,8 +22,7 @@ import {
   effectiveParagraphNumberingReference,
   paragraphNumberingSourcesFromBoundary,
 } from "../prosemirror/numberingAttr";
-import { paragraphIndentationFromFormatting } from "../prosemirror/paragraphIndentation";
-import { listIndentationProvenancePatch } from "../prosemirror/styles/resolvedStyleAttrs";
+import { listLevelModelIndentation } from "../prosemirror/styles/resolvedStyleAttrs";
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import type {
   BlockContent,
@@ -661,9 +660,9 @@ const normalizeBlock = (
       ? { ...cached }
       : definition;
   const authoredFormatting = paragraphFormattingWithAuthoredIndentation(next);
-  const authored = paragraphIndentationFromFormatting(authoredFormatting);
-  const inheritance = listIndentationProvenancePatch({
-    direct: authored,
+  // The model states what the level adds, as a reopen folds it; the style
+  // chain's indentation stays with the style.
+  const inherited = listLevelModelIndentation({
     styleFormatting: styles.resolveParagraphStyle(next.formatting?.styleId)
       .paragraphFormatting,
     numberingSource:
@@ -680,8 +679,7 @@ const normalizeBlock = (
   assignParagraphIndentationProjection({
     paragraph: next,
     authored: authoredFormatting,
-    inherited:
-      paragraphIndentationFromFormatting(inheritance._resolvedFormatting) ?? {},
+    inherited,
   });
   if (rendering === null) delete next.listRendering;
   else {

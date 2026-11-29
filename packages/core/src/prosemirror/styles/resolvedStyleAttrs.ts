@@ -215,22 +215,25 @@ function listLevelIndentAttrPatch(
   return patch;
 }
 
-type ListIndentationProvenanceOptions = {
-  direct: DirectParagraphIndentation | undefined;
+type ListIndentationLayersOptions = {
   styleFormatting: DeepReadonly<ParagraphFormatting> | undefined;
   numberingSource: "style" | "paragraph";
   numPr: { numId: number; ilvl: number } | undefined;
   numbering: NumberingMap | null | undefined;
 };
 
-/** Project effective indentation and both inheritance layers together. */
-export function listIndentationProvenancePatch({
-  direct,
+type ListIndentationLayers = {
+  style: DeepReadonly<ParagraphFormatting>;
+  level: DirectParagraphIndentation;
+};
+
+/** The style chain's indentation and what the numbering level adds over it. */
+function listIndentationLayers({
   styleFormatting,
   numberingSource,
   numPr,
   numbering,
-}: ListIndentationProvenanceOptions): ParagraphAttrsPatch {
+}: ListIndentationLayersOptions): ListIndentationLayers {
   const style = {
     ...styleResolvedParagraphFormatting(styleFormatting),
     ...(styleFormatting?.hangingIndent === undefined
@@ -260,18 +263,42 @@ export function listIndentationProvenancePatch({
     Reflect.deleteProperty(level, "indentFirstLine");
     Reflect.deleteProperty(level, "hangingIndent");
   }
-  const resolved = {
-    ...style,
-    ...(typeof level.indentLeft === "number"
-      ? { indentLeft: level.indentLeft }
-      : {}),
-    ...(typeof level.indentFirstLine === "number"
-      ? { indentFirstLine: level.indentFirstLine }
-      : {}),
-    ...(typeof level.hangingIndent === "boolean"
-      ? { hangingIndent: level.hangingIndent }
-      : {}),
+  return {
+    style,
+    level: {
+      ...(typeof level.indentLeft === "number"
+        ? { indentLeft: level.indentLeft }
+        : {}),
+      ...(typeof level.indentFirstLine === "number"
+        ? { indentFirstLine: level.indentFirstLine }
+        : {}),
+      ...(typeof level.hangingIndent === "boolean"
+        ? { hangingIndent: level.hangingIndent }
+        : {}),
+    },
   };
+}
+
+/**
+ * The indentation a numbering level folds into the paragraph's model
+ * formatting, as the load path reads it. The style chain's values stay with
+ * the style.
+ */
+export const listLevelModelIndentation = (
+  options: ListIndentationLayersOptions,
+): DirectParagraphIndentation => listIndentationLayers(options).level;
+
+type ListIndentationProvenanceOptions = ListIndentationLayersOptions & {
+  direct: DirectParagraphIndentation | undefined;
+};
+
+/** Project effective indentation and both inheritance layers together. */
+export function listIndentationProvenancePatch({
+  direct,
+  ...layers
+}: ListIndentationProvenanceOptions): ParagraphAttrsPatch {
+  const { style, level } = listIndentationLayers(layers);
+  const resolved = { ...style, ...level };
   return {
     ...paragraphIndentationAttrPatch({
       direct,
