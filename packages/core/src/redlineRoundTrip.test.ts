@@ -4,9 +4,14 @@
  * Each case is a shape that made a redline unverified, or lost content when
  * accepted: a row the revision adds carrying a comment, a bookmark end after
  * its cell's last paragraph, or a reference to a note the revision adds; notes
- * the revision renumbers by adding one before them; and a section break that
+ * the revision renumbers by adding one before them; a section break that
  * moves to a neighbouring paragraph, is added to or removed from a paragraph
- * that keeps its text, beside a field the comparison restores.
+ * that keeps its text, beside a field the comparison restores; paragraphs
+ * cells gain, several in one redline, each staying in its own row; a note
+ * reference a cell's kept paragraph gains as the cell loses its last one;
+ * paragraphs removed whole before a table, or before one the revision removes
+ * too; and a section break on a paragraph that moves, splits or goes with the
+ * table after it.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -333,4 +338,123 @@ describe("a redline of a long agreement resolves to each version", () => {
       await expectRoundTrip({ body: body(baseAt) }, { body: body(revisedAt) });
     },
   );
+
+  test("paragraphs cells gain stay in their own cells, rows added and removed around them", async () => {
+    const sub = (index: number, letter: string) =>
+      `<w:p>${run(`(${letter}) the limb ${letter} of item ${index};`)}</w:p>`;
+    const row = (index: number, second: string, first = `Term ${index}`) =>
+      "<w:tr>" +
+      cell(`<w:p>${run(first, true)}</w:p>`) +
+      cell(second) +
+      "</w:tr>";
+    const lead = (index: number) =>
+      `<w:p>${run(`means the matter described in item ${index}.`)}</w:p>`;
+    await expectRoundTrip(
+      {
+        body: definitions(
+          rowsWith((index) => [
+            row(index, lead(index) + (index === 8 ? sub(index, "a") : "")),
+          ]),
+        ),
+      },
+      {
+        body: definitions(
+          rowsWith((index) => {
+            if (index === 12) return [];
+            // A limb added at the end, at the start, between two, and in
+            // neighbouring rows that read alike.
+            let second = lead(index);
+            if (index === 3 || index === 4) second += sub(index, "a");
+            if (index === 8) second += sub(index, "b") + sub(index, "a");
+            if (index === 20) second = sub(index, "z") + second;
+            const added = index === 15 ? [row(100, lead(100), "New term")] : [];
+            return [row(index, second), ...added];
+          }),
+        ),
+      },
+    );
+  });
+
+  test("a note reference a cell's kept paragraph gains as the cell loses its last paragraph", async () => {
+    const cover = (first: string, second: string) =>
+      table([
+        "<w:tr>" +
+          cell(`<w:p>${run("Party One Ltd")}${first}</w:p>${second}`) +
+          cell(`<w:p>${run("as seller")}</w:p>`) +
+          "</w:tr>",
+      ]);
+    await expectRoundTrip(
+      {
+        body:
+          cover("", `<w:p>${run("Registered office")}</w:p>`) +
+          `<w:p>${run("Later.")}${noteReference(1)}</w:p>`,
+        notes: { 1: "Note A." },
+      },
+      {
+        body:
+          cover(noteReference(1), "") +
+          `<w:p>${run("Later.")}${noteReference(2)}</w:p>`,
+        notes: { 1: "Note added.", 2: "Note A." },
+      },
+    );
+  });
+
+  test.each([
+    ["the table after them goes too", true],
+    ["the table after them stays", false],
+  ] as const)(
+    "paragraphs removed whole before a table, where %s",
+    async (_, tableGoes) => {
+      const inner = table([
+        `<w:tr>${cell(`<w:p>${run("Cell one.")}</w:p>`)}${cell(`<w:p>${run("Cell two.")}</w:p>`)}</w:tr>`,
+      ]);
+      const opening = `<w:p>${FIELD}${run(" opens the clause.")}</w:p>`;
+      const removed =
+        `<w:p><w:bookmarkStart w:id="5" w:name="_Ref5"/>${run("Removed one.")}<w:bookmarkEnd w:id="5"/></w:p>` +
+        `<w:p>${run("Removed two.")}</w:p>`;
+      await expectRoundTrip(
+        { body: `<w:p>${run("Lead.")}</w:p>${removed}${inner}${opening}` },
+        {
+          body:
+            `<w:p>${run("Lead.")}</w:p>` +
+            (tableGoes ? "" : inner) +
+            opening.replace("opens", "now opens"),
+        },
+      );
+    },
+  );
+
+  test.each([
+    ["moves past the next paragraph", "move"],
+    ["is split, the break on its second half", "split"],
+    ["goes with the table after it", "table"],
+  ] as const)("a paragraph that ends a section %s", async (_, shape) => {
+    const ends = (text: string) =>
+      `<w:p><w:pPr>${SECTION}</w:pPr>${run(text)}</w:p>`;
+    const plain = (text: string) => `<w:p>${run(text)}</w:p>`;
+    const sentence =
+      "The seller shall deliver the shares on the completion date.";
+    const inner = table([
+      `<w:tr>${cell(plain("Cell one."))}${cell(plain("Cell two."))}</w:tr>`,
+    ]);
+    const cases = {
+      move: [
+        plain("Lead.") + ends(sentence) + plain("Next heading") + plain("End."),
+        plain("Lead.") + plain("Next heading") + ends(sentence) + plain("End."),
+      ],
+      split: [
+        plain("1.1 The term means the price warranty relevant to any notice.") +
+          plain("End."),
+        plain("1.1 The term means the price") +
+          ends("warranty relevant to any notice.") +
+          plain("End."),
+      ],
+      table: [
+        plain("Lead.") + ends("Heading") + inner + plain("End."),
+        plain("Lead.") + plain("End."),
+      ],
+    } as const;
+    const [base, revised] = cases[shape];
+    await expectRoundTrip({ body: base }, { body: revised });
+  });
 });

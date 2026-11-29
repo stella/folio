@@ -1948,6 +1948,8 @@ type ResolveBlockInsertionOptions = {
   ) => Result<never, CanonicalPublicOperationResolutionError>;
   /** `BesideDeletions.blocksLandedEarlier`, where a gap before it stops. */
   landedEarlier?: ReadonlySet<number>;
+  /** The insertion joins the anchor's table cell (`cellInsertions`). */
+  staysInCell?: boolean;
 };
 
 /**
@@ -1979,9 +1981,14 @@ const blockInsertionPlace = (
   projection: CanonicalProjection,
   noteReferences: NoteReferenceLabels,
   landedEarlier: ReadonlySet<number> | undefined,
+  staysInCell: boolean,
 ): { at: TableInsertionPoint; position: number } | undefined => {
   const side = operation.type === "insertAfterBlock" ? "after" : "before";
-  const table = findOutermostTableBoundary(projection.doc, paragraph.start - 1);
+  // An insertion that joins the anchor's cell stands beside the anchor, as
+  // one in the body does.
+  const table = staysInCell
+    ? null
+    : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   // Put before a paragraph or a table, a block lands before the blocks right
   // before it that accepting removes whole, at the start of its gap, as the
   // legacy engine puts it: accepted, both sides of those blocks are one
@@ -2361,6 +2368,8 @@ type LandingBesideOptions = {
    * the paragraph before that.
    */
   deleted: ReadonlySet<string>;
+  /** The insertion joins the anchor's table cell (`cellInsertions`). */
+  staysInCell: boolean;
 };
 
 const landingBeside = ({
@@ -2368,6 +2377,7 @@ const landingBeside = ({
   projection,
   noteReferences,
   deleted,
+  staysInCell,
 }: LandingBesideOptions): Landing | undefined => {
   const paragraph = projection.paragraph(operation.blockId);
   if (paragraph === undefined) return undefined;
@@ -2389,7 +2399,9 @@ const landingBeside = ({
     if (typeof previous === "string" && !deleted.has(previous))
       return { blockId: previous, side: "after" };
   }
-  const table = findOutermostTableBoundary(projection.doc, paragraph.start - 1);
+  const table = staysInCell
+    ? null
+    : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (table !== null) {
     if (deleted.size === 0) return undefined;
     // Before the table, before the blocks right before it that accepting
@@ -2443,6 +2455,7 @@ const resolveBlockInsertion = ({
   refusal,
   skipAlike,
   landedEarlier,
+  staysInCell,
 }: ResolveBlockInsertionOptions) => {
   const { text } = operation;
   const markdown =
@@ -2583,6 +2596,7 @@ const resolveBlockInsertion = ({
           projection,
           noteReferences,
           landedEarlier,
+          staysInCell === true,
         )
       : {
           at: { type: "containerStart", blockId: listStart.blockId } as const,
@@ -3469,6 +3483,8 @@ type InsertionGapOptions = {
   projection: CanonicalProjection;
   /** `BesidePendingJoinOptions.landedEarlier`, for the gap of a block put before. */
   landedEarlier?: ReadonlySet<number>;
+  /** The insertion joins the anchor's table cell (`cellInsertions`). */
+  staysInCell?: boolean;
 };
 
 /** The physical anchor and accepted source gap, before this batch inserts. */
@@ -3477,6 +3493,7 @@ const canonicalInsertionGap = ({
   operation,
   intents,
   projection,
+  staysInCell,
 }: InsertionGapOptions) => {
   const intent = intents.at(0);
   let anchor: InsertionAnchor;
@@ -3540,10 +3557,11 @@ const canonicalInsertionGap = ({
   if (!placesBlock(operation)) return undefined;
   const source = projection.paragraph(operation.blockId);
   if (source === undefined) panic("An insertion lost its source block.");
-  const sourceTable = findOutermostTableBoundary(
-    projection.doc,
-    source.start - 1,
-  );
+  // One that joins its anchor's cell has the anchor's own gap, in the cell.
+  const sourceTable =
+    staysInCell === true
+      ? null
+      : findOutermostTableBoundary(projection.doc, source.start - 1);
   const blockSide = operation.type === "insertBeforeBlock" ? "before" : "after";
   const gapOf = (at: number, side: "before" | "after") => {
     if (side === "before")
@@ -4826,6 +4844,11 @@ type ResolveBlockDeletionOptions = {
    */
   bordersRemovedTable: boolean;
   /**
+   * Whether the block right after it is a table the batch removes, so the
+   * paragraph after that table is the one it stands before once both go.
+   */
+  precedesRemovedTable: boolean;
+  /**
    * Whether the batch inserts a paragraph after the paragraph before this
    * one, which then stands between them when this deletion runs.
    */
@@ -6098,6 +6121,7 @@ export class CanonicalPublicOperations {
                 noteReferences: (batchNoteReferences ??=
                   collectNoteReferenceLabels(state.doc)),
                 deleted,
+                staysInCell: options.cellInsertions?.has(operation.id) === true,
               });
               return landing === undefined
                 ? []
@@ -6190,6 +6214,7 @@ export class CanonicalPublicOperations {
           : undefined;
       if (
         source !== undefined &&
+        options.cellInsertions?.has(operation.id) !== true &&
         findOutermostTableBoundary(projected.value.doc, source.start - 1) !==
           null
       )
@@ -7368,6 +7393,7 @@ export class CanonicalPublicOperations {
         intents: member.intents,
         projection: projected.value,
         landedEarlier: besideDeletions.blocksLandedEarlier(member.operation.id),
+        staysInCell: options.cellInsertions?.has(member.operation.id) === true,
       });
       if (place === undefined)
         panic("A resolved block insertion lost its placement.");
@@ -7465,6 +7491,7 @@ export class CanonicalPublicOperations {
           operation: first.operation,
           intents: first.intents,
           projection: projected.value,
+          staysInCell: options.cellInsertions?.has(first.operation.id) === true,
         }) ?? panic("An admitted insertion lost its source placement.");
       // Beside a table, by the paragraph on that side, unless the batch
       // removes that one first.
@@ -8099,6 +8126,7 @@ export class CanonicalPublicOperations {
     followsInsertedTable,
     precedesInsertedTable,
     bordersRemovedTable,
+    precedesRemovedTable,
     previousGainsFollower,
     tableBeforeGainsFollower,
     endsOnceAccepted,
@@ -8230,8 +8258,16 @@ export class CanonicalPublicOperations {
     // as the direct deletion's join leaves it: tracked, the deletion takes
     // its words and the mark of the paragraph before, which accepting joins
     // into it, as it does for a container's final paragraph.
+    // A table the batch removes is no block it stays before: past that
+    // table it stands before a paragraph, and goes with its break as it
+    // does there.
+    const endsSectionBeforeRemovedTable =
+      precedesRemovedTable &&
+      paragraph.node.attrs["_sectionProperties"] != null &&
+      operation.moveId === undefined;
     const keepsSectionBreakBeforeBlock =
       tracked &&
+      !endsSectionBeforeRemovedTable &&
       after !== null &&
       after.type.name !== "paragraph" &&
       paragraph.node.attrs["_sectionProperties"] != null &&
@@ -8259,6 +8295,7 @@ export class CanonicalPublicOperations {
       (next !== undefined ||
         gainsFollower ||
         deletesFinalJoin ||
+        endsSectionBeforeRemovedTable ||
         (tracked && (after !== null || operation.moveId !== undefined)))
     ) {
       const intents: EditorIntent[] = [
@@ -9022,12 +9059,14 @@ export class CanonicalPublicOperations {
             readModel(this.options.session.document).package.styles,
           ),
       });
+    const staysInCell = options.cellInsertions?.has(operation.id) === true;
     // The paragraph right after the gap a block put after `place` lands in;
     // named by a cell's paragraph, it lands beside the table instead: before
     // the paragraph the batch deletes there, if any (`landingBeside`).
     const nextAfterLanding = (place: ProjectedParagraph) =>
+      staysInCell ||
       findOutermostTableBoundary(projection.value.doc, paragraph.start - 1) ===
-      null
+        null
         ? projection.value.paragraphStartingAt(
             place.start - 1 + place.node.nodeSize,
           )
@@ -9231,6 +9270,7 @@ export class CanonicalPublicOperations {
         refusal,
         skipAlike,
         landedEarlier: besideDeletions.blocksLandedEarlier(operation.id),
+        staysInCell,
       });
       return besideDeletion && inserted.isOk()
         ? Result.ok({ ...inserted.value, besideDeletion: true as const })
@@ -9300,6 +9340,7 @@ export class CanonicalPublicOperations {
         bordersRemovedTable:
           (before !== null && tableWillBeRemoved(before)) ||
           (after !== null && tableWillBeRemoved(after)),
+        precedesRemovedTable: after !== null && tableWillBeRemoved(after),
         // The paragraph before it is another when the deletion runs: the
         // batch puts one after it, or deletes it first.
         previousGainsFollower:

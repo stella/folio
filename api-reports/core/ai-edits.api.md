@@ -638,6 +638,7 @@ export type FolioApplyDocumentOperationsToStoryOptions = FolioApplyDocumentOpera
     story: FolioEditableDocumentStoryHandle;
     batch: FolioDocumentOperationBatchInput;
     tableTemplates?: FolioTableTemplates;
+    cellInsertions?: ReadonlySet<string>;
     replacementBackground?: FolioReplacementBackground;
 };
 

@@ -326,6 +326,37 @@ const separateSectionEndpointChanges = (
   });
 };
 
+type ParagraphMarkPlans = ReturnType<
+  typeof detectFolioContentParagraphMarkPlans<FolioAIBlock>
+>;
+
+/**
+ * The paragraph-mark plans whose kept mark keeps its section endpoint. A split
+ * leaves the base paragraph's mark on its second half and a merge on the
+ * merged paragraph, and that mark cannot gain or lose a section break
+ * (`separateSectionEndpointChanges`); such a pair stays the steps it was, a
+ * rewritten paragraph and an inserted or removed one, each mark carrying the
+ * break the revision puts there.
+ */
+const withoutSectionEndpointChanges = (
+  plans: ParagraphMarkPlans,
+  baseSnapshot: FolioAIEditSnapshot,
+  targetSnapshot: FolioAIEditSnapshot,
+): ParagraphMarkPlans => {
+  const changesEndpoint = (
+    plan: ParagraphMarkPlans extends ReadonlyMap<number, infer Plan>
+      ? Plan
+      : never,
+  ): boolean =>
+    plan.type === "split"
+      ? endsSection(plan.baseBlock, baseSnapshot) !==
+        endsSection(plan.revisedBlocks[1], targetSnapshot)
+      : endsSection(plan.baseBlocks[1], baseSnapshot) !==
+        endsSection(plan.revisedBlock, targetSnapshot);
+  if (![...plans.values()].some(changesEndpoint)) return plans;
+  return new Map([...plans].filter(([, plan]) => !changesEndpoint(plan)));
+};
+
 /** Align both stories, optionally holding the two last paragraphs out as a pair. */
 const alignedSteps = (
   baseBlocks: readonly FolioAIBlock[],
@@ -616,6 +647,60 @@ const findRowAnchor = (
     if (block) {
       return { blockId: block.id, position: "before" };
     }
+  }
+  return null;
+};
+
+/**
+ * A base paragraph of the cell a new cell paragraph joins, and the side it
+ * goes on. The cell pass aligns one paired cell at a time, so the steps of a
+ * cell stand together: the paired cell is the base cell of a pair in that
+ * run, and the paragraph goes before the next base paragraph of it, or after
+ * the last one before it. `null` when the run pairs nothing, as when every
+ * paragraph of the cell was rewritten.
+ */
+const findCellAnchor = (
+  steps: readonly CompareStep[],
+  stepIndex: number,
+  block: FolioAIBlock,
+): RowAnchor | null => {
+  if (!block.table) return null;
+  const inTargetCell = (step: CompareStep | undefined): boolean =>
+    (step?.type === "targetOnly" &&
+      contentBlocksShareContainer(step.block, block)) ||
+    (step?.type === "pair" &&
+      contentBlocksShareContainer(step.targetBlock, block)) ||
+    step?.type === "baseOnly";
+  let first = stepIndex;
+  while (first > 0 && inTargetCell(steps[first - 1])) first -= 1;
+  let last = stepIndex;
+  while (last < steps.length - 1 && inTargetCell(steps[last + 1])) last += 1;
+  let baseCell: FolioAIBlock | undefined;
+  for (let index = first; index <= last; index++) {
+    const step = steps[index];
+    if (step?.type === "pair" && step.baseBlock.table) {
+      baseCell = step.baseBlock;
+      break;
+    }
+  }
+  if (baseCell === undefined) return null;
+  const baseBlockIn = (step: CompareStep | undefined): FolioAIBlock | null => {
+    let candidate: FolioAIBlock | null = null;
+    if (step?.type === "pair") candidate = step.baseBlock;
+    else if (step?.type === "baseOnly") candidate = step.block;
+    return candidate !== null &&
+      baseCell !== undefined &&
+      contentBlocksShareContainer(candidate, baseCell)
+      ? candidate
+      : null;
+  };
+  for (let index = stepIndex + 1; index <= last; index++) {
+    const next = baseBlockIn(steps[index]);
+    if (next) return { blockId: next.id, position: "before" };
+  }
+  for (let index = stepIndex - 1; index >= first; index--) {
+    const previous = baseBlockIn(steps[index]);
+    if (previous) return { blockId: previous.id, position: "after" };
   }
   return null;
 };
@@ -1029,6 +1114,12 @@ export type CompareStoryPlan = {
    */
   tableTemplates: CompareTableTemplateRequest[];
   /**
+   * Paragraph insertions, by operation id, that join the cell of the base
+   * paragraph they name rather than landing beside its table: a cell that
+   * gained a paragraph.
+   */
+  cellInsertions: string[];
+  /**
    * Base cells the alignment put opposite a target cell. Their tables, rows
    * and cells are the ones whose `w:tblPr` / `w:trPr` / `w:tcPr` the caller
    * matches: a table that stayed in place while its widths, shading or header
@@ -1121,7 +1212,11 @@ export const planStoryCompare = ({
     targetSnapshot,
   );
   const contentSteps = steps.map(toContentAlignmentStep);
-  const paragraphMarkPlans = detectFolioContentParagraphMarkPlans(contentSteps);
+  const paragraphMarkPlans = withoutSectionEndpointChanges(
+    detectFolioContentParagraphMarkPlans(contentSteps),
+    baseSnapshot,
+    targetSnapshot,
+  );
   // The step after each paragraph-mark plan is part of it, so neither the move
   // pass nor the main loop may claim it again.
   const consumedSteps = new Set(
@@ -1147,6 +1242,7 @@ export const planStoryCompare = ({
   const operations: FolioAIEditOperation[] = [];
   const verificationFailures: CompareVerificationFailure[] = [];
   const tableTemplates: CompareTableTemplateRequest[] = [];
+  const cellInsertions: string[] = [];
   /**
    * The anchor everything past the base document's content hangs from: its
    * last BODY-LEVEL paragraph, when it has one. Anchoring to the last block
@@ -1176,6 +1272,7 @@ export const planStoryCompare = ({
   const pushInsertOperation = (
     block: FolioAIBlock,
     anchorId: string | null,
+    cellAnchor: RowAnchor | null = null,
   ): void => {
     let paragraph: FolioAIParagraphBlock;
     switch (block.kind) {
@@ -1230,6 +1327,20 @@ export const planStoryCompare = ({
       ...(hardPageBreak !== undefined && { hardPageBreak }),
       ...paragraphProperties,
     };
+    if (cellAnchor !== null) {
+      const id = nextOperationId();
+      operations.push({
+        id,
+        type:
+          cellAnchor.position === "before"
+            ? "insertBeforeBlock"
+            : "insertAfterBlock",
+        blockId: cellAnchor.blockId,
+        ...shared,
+      });
+      cellInsertions.push(id);
+      return;
+    }
     if (anchorId !== null) {
       operations.push({
         id: nextOperationId(),
@@ -1490,7 +1601,11 @@ export const planStoryCompare = ({
                 text: step.block.text,
               },
         );
-        pushInsertOperation(step.block, anchorIds[stepIndex] ?? null);
+        pushInsertOperation(
+          step.block,
+          anchorIds[stepIndex] ?? null,
+          findCellAnchor(steps, stepIndex, step.block),
+        );
         break;
       }
       case "baseRow": {
@@ -1684,6 +1799,7 @@ export const planStoryCompare = ({
         operations: planned,
         verificationFailures,
         tableTemplates,
+        cellInsertions,
         tableGeometryPairings: tableGeometryPairingsOf(steps),
       };
 };

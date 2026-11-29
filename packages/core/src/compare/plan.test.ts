@@ -553,12 +553,12 @@ describe("document-terminal paragraph carrier", () => {
     );
   });
 
-  test("insertions placed in a cell's removed run land in the cell's carrier", () => {
-    // The target's first cell grew two paragraphs and its second cell is gone,
-    // so the additions anchor on the paragraph the removed cell ends with —
-    // the one whose mark cannot say it went. The last of them is written INTO
-    // that carrier and the rest go in front of it, which is what makes the
-    // mark count work out without deleting a mark the format keeps.
+  test("paragraphs a cell gains join that cell, not the next cell's removed run", () => {
+    // The target's first cell grew two paragraphs and its second cell is gone.
+    // The additions belong to the first cell: they go after its paragraph and
+    // are named as insertions that stay in the cell, so they land neither
+    // beside the table nor in the second cell, whose carrier only loses its
+    // words.
     const base = [
       gridCell("a0", "Alpha clause states the agreed position.", {
         rowIndex: 0,
@@ -581,32 +581,96 @@ describe("document-terminal paragraph carrier", () => {
         rowIndex: 0,
         cellIndex: 0,
         gridColumnIndex: 0,
+        paragraphIndex: 1,
       }),
       gridCell("tc", "Governing law is that of the named place.", {
         rowIndex: 0,
         cellIndex: 0,
         gridColumnIndex: 0,
+        paragraphIndex: 2,
       }),
     ];
 
-    const { operations } = planOf(base, target);
+    const { operations, cellInsertions } = planOf(base, target);
 
-    expect(operations).toContainEqual(
+    const insertions = operations.filter(
+      (operation) => operation.type === "insertAfterBlock",
+    );
+    expect(insertions).toEqual([
       expect.objectContaining({
-        type: "insertBeforeBlock",
-        blockId: "b0",
+        blockId: "a0",
+        text: "Notices travel to the address named above.",
+      }),
+      expect.objectContaining({
+        blockId: "a0",
+        text: "Governing law is that of the named place.",
+      }),
+    ]);
+    expect(cellInsertions).toEqual(insertions.map(({ id }) => id));
+    expect(operations).toContainEqual(
+      expect.objectContaining({ type: "deleteBlock", blockId: "b0" }),
+    );
+  });
+
+  test("insertions placed in a cell's removed run land in the cell's carrier", () => {
+    // The target's cell kept its first paragraph, lost its second and gained
+    // two. The additions anchor on the removed paragraph that ends the cell,
+    // whose mark cannot say it went: the last of them is written INTO that
+    // carrier and the rest go in front of it, staying in the cell.
+    const base = [
+      gridCell("a0", "Alpha clause states the agreed position.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+      }),
+      gridCell("a1", "Payment falls due within thirty days of invoice.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+        paragraphIndex: 1,
+      }),
+    ];
+    const target = [
+      gridCell("ta", "Alpha clause states the agreed position.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+      }),
+      gridCell("tb", "Notices travel to the address named above.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+        paragraphIndex: 1,
+      }),
+      gridCell("tc", "Governing law is that of the named place.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+        paragraphIndex: 2,
+      }),
+    ];
+
+    const { operations, cellInsertions } = planOf(base, target);
+
+    const before = operations.find(
+      (operation) => operation.type === "insertBeforeBlock",
+    );
+    expect(before).toEqual(
+      expect.objectContaining({
+        blockId: "a1",
         text: "Notices travel to the address named above.",
       }),
     );
+    expect(cellInsertions).toContain(before?.id);
     expect(operations).toContainEqual(
       expect.objectContaining({
         type: "replaceBlock",
-        blockId: "b0",
+        blockId: "a1",
         text: "Governing law is that of the named place.",
       }),
     );
     expect(operations).not.toContainEqual(
-      expect.objectContaining({ type: "deleteBlock", blockId: "b0" }),
+      expect.objectContaining({ type: "deleteBlock", blockId: "a1" }),
     );
   });
 
