@@ -1389,6 +1389,30 @@ const keptChildrenXml = (
     })
     .join("");
 
+/** A table's preferred width in fiftieths of a percent: all of the text's. */
+const WHOLE_WIDTH = 5000;
+
+/**
+ * A table's preferred width, no wider than the text: a share of it above
+ * the whole would run the table into the margin and off the page of a
+ * template whose margins are its own. A width in other units is kept.
+ */
+const tableWidthXml = (
+  properties: XmlElement | null,
+  prefix: string,
+): string => {
+  const width = wChild(properties, "tblW");
+  if (width === null) {
+    return "";
+  }
+  const share = Number(wAttr(width, "w"));
+  return wAttr(width, "type") === "pct" &&
+    Number.isFinite(share) &&
+    share > WHOLE_WIDTH
+    ? `<${prefix}:tblW ${prefix}:w="${String(WHOLE_WIDTH)}" ${prefix}:type="pct"/>`
+    : wSubtreeXml(width, prefix);
+};
+
 /** The attributes a kept row or mark revision is written with, read off the
  *  source's own record. */
 const markAttributesXml = (mark: XmlElement, context: EmitContext): string =>
@@ -1552,7 +1576,7 @@ export const tableXml = (
     styleId === null
       ? ""
       : `<${w}:tblStyle ${w}:val="${escapeXmlAttribute(styleId)}"/>`;
-  const properties = `${style}${keptChildrenXml(tableProperties, ["tblW"], w)}${styleId === null ? keptChildrenXml(tableProperties, ["tblBorders"], w) : ""}${keptChildrenXml(tableProperties, TABLE_LAYOUT_PROPERTIES, w)}`;
+  const properties = `${style}${tableWidthXml(tableProperties, w)}${styleId === null ? keptChildrenXml(tableProperties, ["tblBorders"], w) : ""}${keptChildrenXml(tableProperties, TABLE_LAYOUT_PROPERTIES, w)}`;
   // Columns only: a grid may also carry the record of a tracked change.
   const columns = wChildren(wChild(table, "tblGrid"), "gridCol")
     .map((column) => wSubtreeXml(column, w))
