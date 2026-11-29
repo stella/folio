@@ -10,7 +10,7 @@
  * header or of a note, then saves and reopens: every paragraph's numbering
  * and list rendering read the same in the live model and in the reopened one,
  * and so does the indentation a numbering level adds to the paragraph's
- * formatting.
+ * formatting, on paragraphs whose style indents or numbers them too.
  */
 
 import { describe, expect, mock, test } from "bun:test";
@@ -44,6 +44,8 @@ const paragraphXml = (text: string, properties = ""): string =>
 
 const numbered = (numId: number, ilvl: number): string =>
   `<w:numPr><w:ilvl w:val="${String(ilvl)}"/><w:numId w:val="${String(numId)}"/></w:numPr>`;
+
+const styled = (styleId: string): string => `<w:pStyle w:val="${styleId}"/>`;
 
 const cell = (content: string, properties = ""): string =>
   `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>${properties}</w:tcPr>${content}</w:tc>`;
@@ -86,6 +88,12 @@ const BODY =
   ]) +
   control(7, paragraphXml("Control plain")) +
   paragraphXml("Closing numbered", numbered(5, 0)) +
+  paragraphXml(
+    "Styled numbered",
+    `${styled("ListParagraph")}${numbered(5, 0)}`,
+  ) +
+  paragraphXml("Styled plain", styled("ListParagraph")) +
+  paragraphXml("Style numbered", styled("ListNumbered")) +
   `<w:p><w:r><w:t xml:space="preserve">Noted</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`;
 
 const HEADER =
@@ -121,6 +129,9 @@ const TARGETS = [
   { story: MAIN_STORY, text: "Nested numbered" },
   { story: MAIN_STORY, text: "Cell control numbered" },
   { story: MAIN_STORY, text: "Control plain" },
+  { story: MAIN_STORY, text: "Styled numbered" },
+  { story: MAIN_STORY, text: "Styled plain" },
+  { story: MAIN_STORY, text: "Style numbered" },
   { story: HEADER_STORY, text: "Header cell plain" },
   { story: HEADER_STORY, text: "Header numbered" },
   { story: NOTE_STORY, text: "Note plain" },
@@ -138,11 +149,22 @@ const NUMBERING =
   '<w:num w:numId="6"><w:abstractNumId w:val="6"/></w:num>' +
   "</w:numbering>";
 
+/**
+ * A list style that indents its paragraphs as far as the first level does,
+ * and one that numbers them itself and indents them on both sides.
+ */
+const STYLES =
+  `${HEAD}<w:styles xmlns:w="${W}">` +
+  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+  '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:left="720"/></w:pPr></w:style>' +
+  `<w:style w:type="paragraph" w:styleId="ListNumbered"><w:name w:val="List Numbered"/><w:basedOn w:val="Normal"/><w:pPr>${numbered(6, 0)}<w:ind w:left="1080" w:right="240"/></w:pPr></w:style>` +
+  "</w:styles>";
+
 const fixture = async (): Promise<ArrayBuffer> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
-    `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${MAIN}.document.main+xml"/><Override PartName="/word/numbering.xml" ContentType="${MAIN}.numbering+xml"/><Override PartName="/word/header1.xml" ContentType="${MAIN}.header+xml"/><Override PartName="/word/footnotes.xml" ContentType="${MAIN}.footnotes+xml"/></Types>`,
+    `${HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${MAIN}.document.main+xml"/><Override PartName="/word/numbering.xml" ContentType="${MAIN}.numbering+xml"/><Override PartName="/word/styles.xml" ContentType="${MAIN}.styles+xml"/><Override PartName="/word/header1.xml" ContentType="${MAIN}.header+xml"/><Override PartName="/word/footnotes.xml" ContentType="${MAIN}.footnotes+xml"/></Types>`,
   );
   zip.set(
     "_rels/.rels",
@@ -150,9 +172,10 @@ const fixture = async (): Promise<ArrayBuffer> => {
   );
   zip.set(
     "word/_rels/document.xml.rels",
-    `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdN" Type="${R}/numbering" Target="numbering.xml"/><Relationship Id="rIdH" Type="${R}/header" Target="header1.xml"/><Relationship Id="rIdF" Type="${R}/footnotes" Target="footnotes.xml"/></Relationships>`,
+    `${HEAD}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdN" Type="${R}/numbering" Target="numbering.xml"/><Relationship Id="rIdS" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rIdH" Type="${R}/header" Target="header1.xml"/><Relationship Id="rIdF" Type="${R}/footnotes" Target="footnotes.xml"/></Relationships>`,
   );
   zip.set("word/numbering.xml", NUMBERING);
+  zip.set("word/styles.xml", STYLES);
   zip.set(
     "word/header1.xml",
     `${HEAD}<w:hdr xmlns:w="${W}" xmlns:r="${R}">${HEADER}</w:hdr>`,
@@ -310,6 +333,13 @@ const CELL_REFERENCE: Draw = {
   numbering: { kind: "reference", numId: 5, ilvl: 0 },
 };
 
+/** Numbering removed from a list-styled paragraph the first level indents. */
+const STYLED_REMOVAL = (mode: Draw["mode"]): Draw => ({
+  target: { story: MAIN_STORY, text: "Styled numbered" },
+  mode,
+  numbering: { kind: "none" },
+});
+
 /** The marker of every numbered paragraph of `document`, by its text. */
 const markersOf = (document: Document): Record<string, string> => {
   const markers: Record<string, string> = {};
@@ -346,6 +376,8 @@ describe("a list's numbering", () => {
       "Nested numbered": "5.",
       "Cell control numbered": "6.",
       "Closing numbered": "7.",
+      "Styled numbered": "8.",
+      "Style numbered": "○",
       "Header numbered": "1.",
       "Header cell numbered": "2.",
       "Note numbered": "1.",
@@ -365,7 +397,11 @@ describe("numbering an operation sets", () => {
       await assertProperty(law(buffer, { applied: 0 }), {
         id: "list rendering reads the same live and reopened",
         numRuns: RUNS,
-        examples: [[CELL_REFERENCE]],
+        examples: [
+          [CELL_REFERENCE],
+          [STYLED_REMOVAL("direct")],
+          [STYLED_REMOVAL("tracked-changes")],
+        ],
       });
       // Most draws of a fixed sample reach the law: the reviewer applies them.
       const tally = { applied: 0 };
