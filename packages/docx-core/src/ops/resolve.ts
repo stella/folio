@@ -121,6 +121,7 @@ import {
   fieldResultOf,
   type InlineNode,
   isParagraphContent,
+  leafSpans,
   mergeAlike,
   mergeLists,
   ownRunPropertyChanges,
@@ -3524,6 +3525,33 @@ const resolveList = ({
       childNodes(record) !== undefined &&
       (edge === undefined || sameOwnFields(edge, record));
     const first = out.length - kept;
+    const following = piece === "after";
+    const sourceChild =
+      edge === undefined
+        ? undefined
+        : edgeChain(edge, following ? "end" : "start").at(depth);
+    const receiver = following
+      ? pending.at(index + 1)
+      : itemBefore(out, first)?.node;
+    if (
+      sourceChild !== undefined &&
+      childNodes(sourceChild) !== undefined &&
+      receiver !== undefined
+    ) {
+      const leaves = leafSpans([sourceChild]);
+      const receiverChild = edgeChain(receiver, following ? "start" : "end").at(
+        depth,
+      );
+      // A join through the outer record does not give it markers held
+      // together by an inner record that has no matching piece.
+      if (
+        leaves.length === inside &&
+        leaves.every(({ node }) => isKeptBoundaryCarrier(node)) &&
+        (receiverChild === undefined ||
+          !sameOwnFields(sourceChild, receiverChild))
+      )
+        return false;
+    }
     const boundaries = out
       .slice(
         piece === "after" ? out.length - inside : first,
@@ -5358,8 +5386,14 @@ const resolveList = ({
     if (cut !== undefined) changed = true;
     // Left without the record it was made inside, which one side's record
     // holds a piece of: that side takes what removing it later keeps.
+    // Acceptance that consumed the entire cut leaves bare markers without a
+    // source record. A surrounding join cannot supply one after the fact.
     const around =
-      cut === undefined || !isTrackedWrapper(node)
+      cut === undefined ||
+      !isTrackedWrapper(node) ||
+      (cut === 0 &&
+        resolution.decision === REVISION_DECISIONS.ACCEPT &&
+        node.content.every(isKeptBoundaryCarrier))
         ? undefined
         : enclosingRecordCut(node, index);
     const recut = (record: InlineNode): InlineNode =>
