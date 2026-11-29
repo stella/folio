@@ -22,6 +22,28 @@ import type { FolioDocxReviewer } from "@stll/folio-core/server";
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { maxOf } from "./extremes";
 import {
+  type CellFont,
+  cellFontOf,
+  type ColumnNeed,
+  DEFAULT_CELL_MARGIN,
+  fitTableColumns,
+  lineCount,
+  lineWidth,
+  longestUnbrokenWord,
+  measureCell,
+  type MeasuredLine,
+  MIN_CELL_MARGIN,
+  overRunLook,
+  type RunLook,
+  runLookIn,
+  styleRunLook,
+  type TableRegion,
+  tableRegionRunLook,
+  tableStyleCellMargin,
+  type ThemeFonts,
+  themeFontsOf,
+} from "./fill-table-fit";
+import {
   attributeNamespace,
   childElements,
   createWElement,
@@ -114,10 +136,12 @@ const STRICT_WORDPROCESSINGML =
 const DEFAULT_TEXT_WIDTH = 9026;
 /** Font size, in half-points, when the template states none. */
 const DEFAULT_FONT_HALF_POINTS = 22;
-/** A cell's default left and right margins together, in twentieths of a point. */
-const CELL_PADDING = 216;
-/** Longer words break inside a cell rather than widen its column further. */
-const MAX_WORD_MEASURE = 24;
+/** Text height when the final section states no page size: A4 with 1 in margins. */
+const DEFAULT_TEXT_HEIGHT = 13_958;
+/** A row this share of the page high or lower is kept on one page. */
+const UNSPLIT_ROW_SHARE = 1 / 3;
+/** Single line spacing as a multiple of the font size, as common faces set it. */
+const SINGLE_LINE = 1.15;
 const MAX_PARAGRAPH_ID = 0x7f_ff_ff_ff;
 const FIRST_PARAGRAPH_ID = 0x10_00_00_00;
 
@@ -461,6 +485,13 @@ type TemplateFacts = {
   tableParagraphLooks: ReadonlyMap<string, readonly PropertyLook[]>;
   /** The default paragraph font size, in half-points. */
   fontHalfPoints: number;
+  /** Every style by id, for the run looks cell text resolves through. */
+  stylesById: ReadonlyMap<string, XmlElement>;
+  /** What the document defaults state about run fonts. */
+  defaultRunLook: RunLook;
+  /** The default paragraph style, which unstyled cell paragraphs take. */
+  defaultParagraphStyle: string | undefined;
+  theme: ThemeFonts;
   /** Each table style's own `w:tblLook` flags, inherited ones included. */
   tableStyleLooks: ReadonlyMap<string, TableLookFlags>;
 };
@@ -616,6 +647,7 @@ const fontSizeIn = (container: XmlElement | undefined): number | undefined => {
 const templateFacts = (
   styles: XmlElement | null,
   numbering: XmlElement | null,
+  themePart: XmlElement | null,
 ): TemplateFacts => {
   const paragraphStyles = new Set<string>();
   const tableStyles = new Set<string>();
@@ -640,6 +672,7 @@ const templateFacts = (
     }
     if (type === "table") tableStyles.add(id);
   }
+  const theme = themeFontsOf(themePart);
   const numIds = new Set<number>();
   for (const instance of childElements(numbering ?? {})) {
     if (isW(instance, "num")) numIds.add(Number(wAttribute(instance, "numId")));
@@ -655,6 +688,16 @@ const templateFacts = (
       fontSizeIn(defaultParagraph) ??
       fontSizeIn(docDefaults) ??
       DEFAULT_FONT_HALF_POINTS,
+    stylesById: byId,
+    defaultRunLook: runLookIn(
+      childElements(docDefaults ?? {}).find((child) => isW(child, "rPr")),
+      theme,
+    ),
+    defaultParagraphStyle:
+      defaultParagraph === undefined
+        ? undefined
+        : wAttribute(defaultParagraph, "styleId"),
+    theme,
     tableStyleLooks: new Map(
       [...tableStyles].flatMap((id) => {
         const look = tableStyleLook(byId, id);
@@ -717,6 +760,10 @@ type BlockBuilder = {
   facts: TemplateFacts;
   styles: ReadonlyMap<Construct, ConstructStyle>;
   textWidth: number;
+  /** The height text may take on a page of the content's section. */
+  textHeight: number;
+  /** Tables written so far, to name a table in a warning. */
+  tables: number;
   /** The look of the first kept template table of each table style ("" for none). */
   keptTableLooks: ReadonlyMap<string, TableLookFlags>;
 };
@@ -803,97 +850,6 @@ const paragraphElement = (
   return paragraph;
 };
 
-const cellText = (runs: readonly InlineRun[]): string =>
-  runs.map(({ text }) => text).join("");
-
-const total = (values: readonly number[]): number =>
-  values.reduce((sum, value) => sum + value, 0);
-
-/** Shares of `available`, with every column held at least at its minimum. */
-const sharesAboveMinima = (
-  shares: readonly number[],
-  minima: readonly number[],
-  available: number,
-): number[] => {
-  const held = new Set<number>();
-  let widths: number[] = [];
-  for (let round = 0; round <= shares.length; round += 1) {
-    const room = available - total(minima.filter((_, i) => held.has(i)));
-    const free = total(shares.filter((_, i) => !held.has(i)));
-    widths = shares.map((share, i) =>
-      held.has(i) ? (minima[i] ?? 0) : (room * share) / free,
-    );
-    const below = widths.flatMap((width, i) =>
-      !held.has(i) && width < (minima[i] ?? 0) ? [i] : [],
-    );
-    if (below.length === 0) break;
-    for (const i of below) held.add(i);
-  }
-  return widths;
-};
-
-/** Capitals, digits and wide signs set about 1.4 times an average character. */
-const WIDE_CHARACTER = /[\p{Lu}\p{Nd}%&@#—]/u;
-
-/** A text's width in average characters. */
-const measure = (text: string): number => {
-  let width = 0;
-  for (const character of text)
-    width += WIDE_CHARACTER.test(character) ? 1.4 : 1;
-  return width;
-};
-
-/**
- * Column widths, in twentieths of a point, that sum to `available`. Each
- * column gets at least room for its longest word while the minima fit; the
- * rest follows the stated relative widths, or else (as browsers lay out
- * automatic tables) how much more room each column's longest line wants.
- */
-export const tableColumnWidths = (
-  texts: readonly (readonly string[])[],
-  columns: number,
-  available: number,
-  charWidth: number,
-  relative?: readonly number[],
-): number[] => {
-  const minima: number[] = [];
-  const maxima: number[] = [];
-  for (let column = 0; column < columns; column += 1) {
-    let word = 1;
-    let line = 1;
-    for (const row of texts) {
-      const text = row[column] ?? "";
-      for (const piece of text.split("\n"))
-        line = Math.max(line, measure(piece));
-      for (const token of text.split(/\s+/u))
-        word = Math.max(word, Math.min(measure(token), MAX_WORD_MEASURE));
-    }
-    minima.push(word * charWidth + CELL_PADDING);
-    maxima.push(Math.max(line, word) * charWidth + CELL_PADDING);
-  }
-  const minimum = total(minima);
-  const maximum = total(maxima);
-  let widths: number[];
-  if (minimum >= available) {
-    widths = minima.map((width) => (available * width) / minimum);
-  } else if (relative?.length === columns) {
-    widths = sharesAboveMinima(relative, minima, available);
-  } else if (maximum <= available) {
-    widths = maxima.map((width) => (available * width) / maximum);
-  } else {
-    widths = minima.map(
-      (width, i) =>
-        width +
-        ((available - minimum) * ((maxima[i] ?? width) - width)) /
-          (maximum - minimum),
-    );
-  }
-  const rounded = widths.map((width) => Math.max(1, Math.floor(width)));
-  const widest = rounded.indexOf(maxOf(rounded));
-  rounded[widest] = (rounded[widest] ?? 0) + available - total(rounded);
-  return rounded;
-};
-
 /**
  * The table's `w:tblLook`. Without one, each reader picks its own look:
  * some apply none of the table style's conditional formatting, others turn
@@ -902,20 +858,24 @@ export const tableColumnWidths = (
  * style's own look, else {@link DEFAULT_TABLE_LOOK}; first row formatting
  * is on exactly when the table has a header row.
  */
+const tableLookFlagsFor = (
+  builder: BlockBuilder,
+  style: string | undefined,
+  header: boolean,
+): TableLookFlags => ({
+  ...(builder.keptTableLooks.get(style ?? "") ??
+    (style === undefined
+      ? undefined
+      : builder.facts.tableStyleLooks.get(style)) ??
+    DEFAULT_TABLE_LOOK),
+  firstRow: header,
+});
+
 const tableLookElement = (
   builder: BlockBuilder,
   properties: XmlElement,
-  style: string | undefined,
-  header: boolean,
+  flags: TableLookFlags,
 ): XmlElement => {
-  const flags: TableLookFlags = {
-    ...(builder.keptTableLooks.get(style ?? "") ??
-      (style === undefined
-        ? undefined
-        : builder.facts.tableStyleLooks.get(style)) ??
-      DEFAULT_TABLE_LOOK),
-    firstRow: header,
-  };
   const bits = TABLE_LOOK_FLAGS.reduce(
     (sum, flag) => sum + (flags[flag] ? TABLE_LOOK_BITS[flag] : 0),
     0,
@@ -933,9 +893,83 @@ const tableLookElement = (
   });
 };
 
+/** The table regions whose conditional formats a cell falls in, in the order they apply. */
+const cellRegions = (
+  flags: TableLookFlags,
+  row: number,
+  rows: number,
+  column: number,
+  columns: number,
+): TableRegion[] => [
+  ...(flags.firstRow && row === 0 ? (["firstRow"] as const) : []),
+  ...(flags.lastRow && row === rows - 1 && rows > 1
+    ? (["lastRow"] as const)
+    : []),
+  ...(flags.firstColumn && column === 0 ? (["firstCol"] as const) : []),
+  ...(flags.lastColumn && column === columns - 1 && columns > 1
+    ? (["lastCol"] as const)
+    : []),
+];
+
+/**
+ * The font a cell's text sets in: the document defaults, then the table
+ * style and the conditional formats the cell falls in, then the cell
+ * paragraph's style (the mapped table text style, else the default one).
+ */
+const cellFontFor = (
+  builder: BlockBuilder,
+  style: string | undefined,
+  regions: readonly TableRegion[],
+): CellFont => {
+  const { facts } = builder;
+  const paragraphStyle =
+    builder.styles.get("tableText")?.style ?? facts.defaultParagraphStyle;
+  let look = overRunLook(
+    facts.defaultRunLook,
+    styleRunLook(facts.stylesById, style, facts.theme),
+  );
+  for (const region of regions)
+    look = overRunLook(
+      look,
+      tableRegionRunLook(facts.stylesById, style, region, facts.theme),
+    );
+  look = overRunLook(
+    look,
+    styleRunLook(facts.stylesById, paragraphStyle, facts.theme),
+  );
+  return cellFontOf(look, facts.fontHalfPoints);
+};
+
+/** One row's height estimate, in twentieths of a point. */
+const rowHeight = (
+  cells: readonly { lines: readonly MeasuredLine[]; font: CellFont }[],
+  widths: readonly number[],
+  margin: number,
+  spacing: PropertyLook | undefined,
+): number => {
+  const before = Number(spacing?.attributes["before"] ?? 0) || 0;
+  const after = Number(spacing?.attributes["after"] ?? 0) || 0;
+  const line = Number(spacing?.attributes["line"] ?? 240) || 240;
+  const rule = spacing?.attributes["lineRule"] ?? "auto";
+  return maxOf(
+    cells.map(({ lines, font }, column) => {
+      const single = font.halfPoints * 10 * SINGLE_LINE;
+      const height =
+        rule === "auto"
+          ? (single * line) / 240
+          : Math.max(line, rule === "exact" ? 0 : single);
+      const count = lineCount(lines, (widths[column] ?? 0) - 2 * margin);
+      return before + after + count * height;
+    }),
+    0,
+  );
+};
+
 const tableElement = (
   builder: BlockBuilder,
   block: Extract<ContentBlock, { type: "table" }>,
+  warnings: Set<string>,
+  ordinal: number,
 ): XmlElement => {
   const table = createWElement(builder.body, "tbl");
   const columns = maxOf(
@@ -943,14 +977,60 @@ const tableElement = (
     1,
   );
   const style = builder.styles.get("table")?.style;
-  const widths = tableColumnWidths(
-    block.rows.map((row) => row.map(cellText)),
-    columns,
-    builder.textWidth,
-    // An average character is about half the font size wide.
-    builder.facts.fontHalfPoints * 5,
-    block.widths,
+  const flags = tableLookFlagsFor(builder, style, block.header);
+  // Every cell's words, measured in the font its text sets in.
+  const measured = block.rows.map((cells, row) =>
+    Array.from({ length: columns }, (_, column) => {
+      const font = cellFontFor(
+        builder,
+        style,
+        cellRegions(flags, row, block.rows.length, column, columns),
+      );
+      return { font, ...measureCell(cells[column] ?? [], font) };
+    }),
   );
+  const broken = new Set<string>();
+  const needs: ColumnNeed[] = Array.from({ length: columns }, (_, column) => {
+    let word = 0;
+    let line = 0;
+    for (const row of measured) {
+      const cell = row[column];
+      if (cell === undefined) continue;
+      const cap = longestUnbrokenWord(cell.font);
+      for (const [index, width] of cell.lines
+        .flatMap(({ words }) => words)
+        .entries()) {
+        if (width > cap) broken.add(cell.texts[index] ?? "");
+        word = Math.max(word, Math.min(width, cap));
+      }
+      for (const measuredLine of cell.lines)
+        line = Math.max(line, lineWidth(measuredLine));
+    }
+    return { word, line };
+  });
+  const styleMargin =
+    style === undefined
+      ? undefined
+      : tableStyleCellMargin(builder.facts.stylesById, style);
+  const margin = styleMargin ?? DEFAULT_CELL_MARGIN;
+  const fit = fitTableColumns(needs, builder.textWidth, margin, block.widths);
+  const { widths } = fit;
+  const label = `Table ${String(ordinal)}`;
+  if (!fit.fits) {
+    warnings.add(
+      `${label} has ${String(columns)} columns whose longest words need more than the text width even with ${String(MIN_CELL_MARGIN)} twip cell margins; some words will break inside their cells.`,
+    );
+  }
+  if (broken.size > 0) {
+    warnings.add(
+      `${label}: ${[...broken]
+        .slice(0, 3)
+        .map((word) => JSON.stringify(word))
+        .join(
+          ", ",
+        )}${broken.size > 3 ? ` and ${String(broken.size - 3)} more` : ""} ${broken.size === 1 ? "is" : "are"} too long for a column and will break inside ${broken.size === 1 ? "its cell" : "their cells"}.`,
+    );
+  }
   // Cell text takes the mapped table text style, or else the table style's
   // own alignment, indents and spacing, never the body text's.
   const textStyle = builder.styles.get("tableText");
@@ -976,13 +1056,13 @@ const tableElement = (
         ]
       : [];
   const properties = createWElement(table, "tblPr");
-  properties.elements = [
-    ...(style === undefined
-      ? []
-      : [createWElement(properties, "tblStyle", { val: style })]),
-    createWElement(properties, "tblW", { w: "5000", type: "pct" }),
-  ];
-  const tableLook = tableLookElement(builder, properties, style, block.header);
+  properties.elements = [];
+  const tableProperties = SEQUENCE_CHILDREN["table-properties"];
+  const add = (element: XmlElement) =>
+    insertChildInOrder(properties, element, tableProperties);
+  if (style !== undefined)
+    add(createWElement(properties, "tblStyle", { val: style }));
+  add(createWElement(properties, "tblW", { w: "5000", type: "pct" }));
   if (style === undefined) {
     const borders = createWElement(properties, "tblBorders");
     borders.elements = [
@@ -1000,21 +1080,43 @@ const tableElement = (
         color: "auto",
       }),
     );
-    properties.elements.push(borders);
+    add(borders);
   }
-  properties.elements.push(tableLook);
+  // A fixed layout keeps the measured widths: an automatic one lets a reader
+  // re-fit the columns to their content and break the words again.
+  add(createWElement(properties, "tblLayout", { type: "fixed" }));
+  if (fit.margin !== margin) {
+    const margins = createWElement(properties, "tblCellMar");
+    margins.elements = (strict ? ["start", "end"] : ["left", "right"]).map(
+      (side) =>
+        createWElement(margins, side, { w: String(fit.margin), type: "dxa" }),
+    );
+    add(margins);
+  }
+  add(tableLookElement(builder, properties, flags));
   const grid = createWElement(table, "tblGrid");
   grid.elements = widths.map((width) =>
     createWElement(grid, "gridCol", { w: String(width) }),
   );
+  const spacing =
+    textStyle === undefined
+      ? styleLook.find(({ name }) => name === "spacing")
+      : undefined;
+  const unsplit = builder.textHeight * UNSPLIT_ROW_SHARE;
   const rows = block.rows.map((cells, index) => {
     const row = createWElement(table, "tr");
     row.elements = [];
-    if (index === 0 && block.header) {
-      const rowProperties = createWElement(row, "trPr");
-      rowProperties.elements = [createWElement(rowProperties, "tblHeader")];
-      row.elements.push(rowProperties);
-    }
+    const rowProperties = createWElement(row, "trPr");
+    rowProperties.elements = [];
+    // A short row moves to the next page whole rather than leave part of
+    // itself behind; a tall one may still break.
+    if (
+      rowHeight(measured[index] ?? [], widths, fit.margin, spacing) <= unsplit
+    )
+      rowProperties.elements.push(createWElement(rowProperties, "cantSplit"));
+    if (index === 0 && block.header)
+      rowProperties.elements.push(createWElement(rowProperties, "tblHeader"));
+    if (rowProperties.elements.length > 0) row.elements.push(rowProperties);
     for (let column = 0; column < columns; column += 1) {
       const cell = createWElement(row, "tc");
       const cellProperties = createWElement(cell, "tcPr");
@@ -1063,7 +1165,8 @@ const blockElements = (
 ): XmlElement => {
   switch (block.type) {
     case "table":
-      return tableElement(builder, block);
+      builder.tables += 1;
+      return tableElement(builder, block, warnings, builder.tables);
     case "heading": {
       const styled = resolvedStyle(
         builder,
@@ -1222,6 +1325,19 @@ const textWidthOf = (section: XmlElement | undefined): number => {
   return column > 0 ? column : width;
 };
 
+/** The height text may take on a section's pages, in twentieths of a point. */
+const textHeightOf = (section: XmlElement | undefined): number => {
+  const size = childElements(section ?? {}).find((child) => isW(child, "pgSz"));
+  const margins = childElements(section ?? {}).find((child) =>
+    isW(child, "pgMar"),
+  );
+  const page = Number(wAttribute(size ?? {}, "h"));
+  const top = Math.abs(Number(wAttribute(margins ?? {}, "top") ?? 0));
+  const bottom = Math.abs(Number(wAttribute(margins ?? {}, "bottom") ?? 0));
+  const height = page - top - bottom;
+  return Number.isFinite(height) && height > 0 ? height : DEFAULT_TEXT_HEIGHT;
+};
+
 /** Fresh `w14:paraId` values, none of them already used in the package. */
 const paragraphIds = (
   pkg: OoxmlPackage,
@@ -1374,6 +1490,7 @@ export const fillTemplate = (
   const facts = templateFacts(
     related(RELATIONSHIP_TYPES.styles),
     related(RELATIONSHIP_TYPES.numbering),
+    related(RELATIONSHIP_TYPES.theme),
   );
   const checked = checkReferences(blocks.value, styles.value, facts);
   if (checked.isErr()) return Result.err(checked.error);
@@ -1462,6 +1579,7 @@ export const fillTemplate = (
       : (blockIndexes.at(-1) ?? -1) + 1;
   const stories = storyParts(pkg);
   if (stories.isErr()) return Result.err(stories.error);
+  const section = contentSection(children, anchor, removedIndexes);
   const builder: BlockBuilder = {
     body,
     w14Prefix: Object.entries(document.value?.attributes ?? {})
@@ -1472,7 +1590,9 @@ export const fillTemplate = (
     nextParaId: paragraphIds(pkg, stories.value),
     facts,
     styles: styles.value,
-    textWidth: textWidthOf(contentSection(children, anchor, removedIndexes)),
+    textWidth: textWidthOf(section),
+    textHeight: textHeightOf(section),
+    tables: 0,
     keptTableLooks: keptTableLooks(children, removedIndexes),
   };
   const inserted = blocks.value.map((block) =>
@@ -1484,8 +1604,8 @@ export const fillTemplate = (
     if (!removedIndexes.has(index)) rebuilt.push(child);
   }
   if (anchor >= children.length) {
-    const section = rebuilt.findIndex((child) => isW(child, "sectPr"));
-    rebuilt.splice(section === -1 ? rebuilt.length : section, 0, ...inserted);
+    const final = rebuilt.findIndex((child) => isW(child, "sectPr"));
+    rebuilt.splice(final === -1 ? rebuilt.length : final, 0, ...inserted);
   }
   body.elements = rebuilt;
   pkg.touch(main.value);

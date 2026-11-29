@@ -18,26 +18,14 @@ import {
   buildDocxDisplayList,
   writeDisplayListPdf,
 } from "@stll/folio-core/export-pdf";
-import {
-  createFontsourceFaces,
-  type FontsourceFaces,
-} from "@stll/folio-core/fonts/fontsourceFaces";
-import { folioFontFiles } from "@stll/folio-fonts/node";
 
+import { cliFontFaces } from "./cli-fonts";
 import type { LoadedFile } from "./document";
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 
 export const RENDER_FORMATS = ["pdf", "png", "html"] as const;
 
 export type RenderFormat = (typeof RENDER_FORMATS)[number];
-
-let faces: FontsourceFaces | undefined;
-
-/** The CLI's bundled faces from `@stll/folio-fonts`, shared by every render in the process. */
-export const cliFontFaces = (): FontsourceFaces => {
-  faces ??= createFontsourceFaces(folioFontFiles);
-  return faces;
-};
 
 const renderError = (message: string): FolioCliError =>
   cliError({ code: FOLIO_CLI_ERROR_CODES.invalidDocument, message });
