@@ -41,6 +41,8 @@ export const compileLegalSourceToDocx = async (
 
 export { compileLegalSourceToDocument } from "./compile";
 export { parseLegalSource } from "./parser";
+export { signatureCellLines, signaturePartyKey } from "./signatures";
+export type { SignatureCellLine } from "./signatures";
 export { validateLegalDraft } from "./validate";
 export type {
   Autofix,
@@ -48,6 +50,8 @@ export type {
   LegalDraft,
   LegalDraftBlock,
   LegalDraftDiagnostic,
+  LegalSignatory,
+  LegalSignatureParty,
   LegalSourceCompileOptions,
   LegalSourceCompileResult,
   LegalSourceDocxCompileResult,

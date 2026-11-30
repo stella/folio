@@ -518,7 +518,7 @@ const OPERATION_CASES: readonly OperationCase[] = [
       id: "op",
       type: "insertSignatureTable",
       blockId: ids("Charlie end."),
-      parties: [{ name: "Party" }],
+      parties: [{ name: "Party", signatories: [] }],
     }),
     // The signature block's spacer and rule paragraphs are the template's to
     // decide; the story must show a second table led by the party's name.

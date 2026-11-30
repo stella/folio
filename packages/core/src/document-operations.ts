@@ -1,6 +1,6 @@
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
-import { sanitizeXmlCharacters } from "@stll/docx-core";
+import { sanitizeXmlCharacters, signaturePartyKey } from "@stll/docx-core";
 import {
   isNumberingReference,
   NUMBER_FORMATS,
@@ -32,6 +32,7 @@ import type {
   FolioAINewListReference,
   FolioAIParagraphIndentation,
   FolioAIParagraphSpacing,
+  FolioAISignatureParty,
   FolioAITextRangeHandle,
 } from "./ai-edits/types";
 import type { FolioUndefinedReferencePolicy } from "./ai-edits/undefinedReferences";
@@ -1462,32 +1463,64 @@ const isFolioDocumentOperationType = (
 ): value is FolioDocumentOperationType =>
   Object.hasOwn(FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE, value);
 
+/**
+ * One entry per party, with every person signing for it under
+ * `signatories`. A party named twice (by its comparable name) is rejected
+ * rather than rendered as two columns that read as two parties.
+ */
 const parseSignatureParties = (
   value: Record<string, unknown>,
   path: string,
-): { name: string; signatory?: string; title?: string }[] => {
+): FolioAISignatureParty[] => {
   const parties = value["parties"];
   if (!Array.isArray(parties)) {
     return invalidBatch(`${path}.parties`, "expected an array");
   }
+  const firstIndexByKey = new Map<string, number>();
   return parties.map((party, index) => {
     const partyPath = `${path}.parties[${index}]`;
     if (!isPlainObject(party)) {
       return invalidBatch(partyPath, "expected an object");
     }
-    assertAllowedKeys(party, partyPath, ["name", "signatory", "title"]);
-    const signatory = readOptionalString(party, "signatory", partyPath);
-    const title = readOptionalString(party, "title", partyPath);
-    const parsedParty: { name: string; signatory?: string; title?: string } = {
-      name: readString(party, "name", partyPath),
+    assertAllowedKeys(party, partyPath, ["name", "signatories"]);
+    const name = readString(party, "name", partyPath);
+    const key = signaturePartyKey(name);
+    const firstIndex = firstIndexByKey.get(key);
+    if (firstIndex !== undefined) {
+      return invalidBatch(
+        `${partyPath}.name`,
+        `repeats the party at parties[${firstIndex}]; list every signatory of one party in its signatories`,
+      );
+    }
+    firstIndexByKey.set(key, index);
+    const signatories = party["signatories"];
+    if (!Array.isArray(signatories)) {
+      return invalidBatch(`${partyPath}.signatories`, "expected an array");
+    }
+    return {
+      name,
+      signatories: signatories.map((signatory, signatoryIndex) => {
+        const signatoryPath = `${partyPath}.signatories[${signatoryIndex}]`;
+        if (!isPlainObject(signatory)) {
+          return invalidBatch(signatoryPath, "expected an object");
+        }
+        assertAllowedKeys(signatory, signatoryPath, ["name", "title"]);
+        const signatoryName = readOptionalString(
+          signatory,
+          "name",
+          signatoryPath,
+        );
+        const title = readOptionalString(signatory, "title", signatoryPath);
+        const parsed: FolioAISignatureParty["signatories"][number] = {};
+        if (signatoryName !== undefined) {
+          parsed.name = signatoryName;
+        }
+        if (title !== undefined) {
+          parsed.title = title;
+        }
+        return parsed;
+      }),
     };
-    if (signatory !== undefined) {
-      parsedParty.signatory = signatory;
-    }
-    if (title !== undefined) {
-      parsedParty.title = title;
-    }
-    return parsedParty;
   });
 };
 

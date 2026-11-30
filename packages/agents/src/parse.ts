@@ -445,10 +445,26 @@ const checkTextCaps = (
       if (!isPlainObject(party)) {
         continue;
       }
-      for (const field of ["name", "signatory", "title"] as const) {
-        const breach = charge(`parties[${partyIndex}].${field}`, party[field]);
-        if (breach !== undefined) {
-          return breach;
+      const nameBreach = charge(`parties[${partyIndex}].name`, party["name"]);
+      if (nameBreach !== undefined) {
+        return nameBreach;
+      }
+      const signatories = party["signatories"];
+      if (!Array.isArray(signatories)) {
+        continue;
+      }
+      for (const [signatoryIndex, signatory] of signatories.entries()) {
+        if (!isPlainObject(signatory)) {
+          continue;
+        }
+        for (const field of ["name", "title"] as const) {
+          const breach = charge(
+            `parties[${partyIndex}].signatories[${signatoryIndex}].${field}`,
+            signatory[field],
+          );
+          if (breach !== undefined) {
+            return breach;
+          }
         }
       }
     }

@@ -549,7 +549,12 @@ const CONTRACT_OPERATION_FIXTURES: Record<
     type: "insertSignatureTable",
     blockId: "0304003A",
     position: "before",
-    parties: [{ name: "Acme s.r.o.", signatory: "Jane Doe", title: "CEO" }],
+    parties: [
+      {
+        name: "Acme s.r.o.",
+        signatories: [{ name: "Jane Doe", title: "CEO" }],
+      },
+    ],
   },
   insertTableRow: {
     id: "op-insert-table-row",

@@ -1,3 +1,4 @@
+import { signaturePartyKey } from "./signatures";
 import type {
   LegalDraft,
   LegalDraftBlock,
@@ -109,6 +110,21 @@ export const validateLegalDraft = (
         message: "The signatures block must include at least one party.",
         severity: "warning",
       });
+    }
+
+    if (block.type === "signatures") {
+      const seen = new Set<string>();
+      for (const party of block.parties) {
+        const key = signaturePartyKey(party.name);
+        if (seen.has(key)) {
+          diagnostics.push({
+            code: "duplicate-signature-party",
+            message: `The signature party "${party.name}" appears twice; list its signatories under one party.`,
+            severity: "error",
+          });
+        }
+        seen.add(key);
+      }
     }
   }
 

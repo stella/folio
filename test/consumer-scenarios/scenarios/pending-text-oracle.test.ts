@@ -155,7 +155,7 @@ const cases = {
       id: "table",
       type: "insertSignatureTable",
       blockId,
-      parties: [{ name: "Party" }],
+      parties: [{ name: "Party", signatories: [] }],
     },
     expected: tableEffect,
   },

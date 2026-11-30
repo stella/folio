@@ -30,6 +30,8 @@ export {
   compileLegalSourceToDocument,
   compileLegalSourceToDocx,
   parseLegalSource,
+  signatureCellLines,
+  signaturePartyKey,
   validateLegalDraft,
 } from "./legal-source";
 export type {
@@ -38,10 +40,13 @@ export type {
   LegalDraft,
   LegalDraftBlock,
   LegalDraftDiagnostic,
+  LegalSignatory,
+  LegalSignatureParty,
   LegalSourceCompileOptions,
   LegalSourceCompileResult,
   LegalSourceDocxCompileResult,
   LegalSourceParseResult,
+  SignatureCellLine,
 } from "./legal-source";
 export { compileMarkdownToContent } from "./markdown/content";
 export type { MarkdownContent } from "./markdown/content";

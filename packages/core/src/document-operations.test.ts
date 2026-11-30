@@ -855,7 +855,7 @@ describe("document operation contract", () => {
         id: "signature",
         type: "insertSignatureTable",
         blockId: "paragraph-5",
-        parties: [{ name: "Party" }],
+        parties: [{ name: "Party", signatories: [] }],
       },
       {
         id: "row",
@@ -1129,7 +1129,12 @@ describe("document operation contract", () => {
           type: "insertSignatureTable",
           blockId: "a",
           position: "before",
-          parties: [{ name: "Party", signatory: "Signer", title: "Director" }],
+          parties: [
+            {
+              name: "Party",
+              signatories: [{ name: "Signer", title: "Director" }],
+            },
+          ],
           severity: "high",
           area: "Execution",
         },
@@ -1271,6 +1276,55 @@ describe("document operation contract", () => {
       },
       "$.operations[0].parties[0].name",
       "expected a string",
+    ],
+    [
+      {
+        version: 1,
+        operations: [
+          {
+            id: "1",
+            type: "insertSignatureTable",
+            blockId: "a",
+            parties: [
+              { name: "Party A", signatories: [{ name: "Signer One" }] },
+              { name: "Party B", signatories: [] },
+              { name: " PARTY  a ", signatories: [{ name: "Signer Two" }] },
+            ],
+          },
+        ],
+      },
+      "$.operations[0].parties[2].name",
+      "repeats the party at parties[0]; list every signatory of one party in its signatories",
+    ],
+    [
+      {
+        version: 1,
+        operations: [
+          {
+            id: "1",
+            type: "insertSignatureTable",
+            blockId: "a",
+            parties: [{ name: "Party A", signatory: "Signer One" }],
+          },
+        ],
+      },
+      "$.operations[0].parties[0].signatory",
+      "unexpected property",
+    ],
+    [
+      {
+        version: 1,
+        operations: [
+          {
+            id: "1",
+            type: "insertSignatureTable",
+            blockId: "a",
+            parties: [{ name: "Party A" }],
+          },
+        ],
+      },
+      "$.operations[0].parties[0].signatories",
+      "expected an array",
     ],
     [
       {

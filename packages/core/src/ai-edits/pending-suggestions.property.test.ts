@@ -122,7 +122,7 @@ describe("host-persisted pending suggestions", () => {
           id: "proposal-1",
           type: "insertSignatureTable" as const,
           blockId,
-          parties: [{ name: "Party" }],
+          parties: [{ name: "Party", signatories: [] }],
         }),
       };
       await fc.assert(

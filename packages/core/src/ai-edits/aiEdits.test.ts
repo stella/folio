@@ -1560,7 +1560,7 @@ describe("Folio AI edit operations", () => {
           id: "table",
           type: "insertSignatureTable",
           blockId: "seq-0001",
-          parties: [{ name: "Signer" }],
+          parties: [{ name: "Signer", signatories: [] }],
         },
         {
           id: "paragraph-before",
@@ -1747,7 +1747,10 @@ describe("Folio AI edit operations", () => {
           id: "signature",
           type: "insertSignatureTable",
           blockId,
-          parties: [{ name: "Buyer" }, { name: "Seller" }],
+          parties: [
+            { name: "Buyer", signatories: [] },
+            { name: "Seller", signatories: [] },
+          ],
           comment: { text: "Signature table comment." },
         }),
       },
@@ -3358,7 +3361,10 @@ describe("Folio AI edit operations", () => {
           id: "op-1",
           type: "insertSignatureTable",
           blockId: "seq-0001",
-          parties: [{ name: "Buyer" }, { name: "Seller" }],
+          parties: [
+            { name: "Buyer", signatories: [] },
+            { name: "Seller", signatories: [] },
+          ],
         },
       ],
     });
@@ -3405,7 +3411,10 @@ describe("Folio AI edit operations", () => {
           id: "op-1",
           type: "insertSignatureTable",
           blockId: "cell-3",
-          parties: [{ name: "Buyer" }, { name: "Seller" }],
+          parties: [
+            { name: "Buyer", signatories: [] },
+            { name: "Seller", signatories: [] },
+          ],
         },
       ],
       mode: "direct",

@@ -1348,8 +1348,14 @@ test("a signature table has one cell per party after save and reopen", async () 
         type: "insertSignatureTable",
         blockId: block.id,
         parties: [
-          { name: "Supplier", signatory: "A. Example" },
-          { name: "Buyer", title: "Director" },
+          {
+            name: "Supplier",
+            signatories: [
+              { name: "A. Example", title: "Director" },
+              { name: "B. Example" },
+            ],
+          },
+          { name: "Buyer", signatories: [{ title: "Director" }] },
         ],
       },
     ],

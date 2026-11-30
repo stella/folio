@@ -158,7 +158,7 @@ const insertionOf = (
         type: "insertSignatureTable",
         blockId: anchor.blockId,
         position,
-        parties: [{ name: `${label} signer` }],
+        parties: [{ name: `${label} signer`, signatories: [] }],
       };
   }
 };

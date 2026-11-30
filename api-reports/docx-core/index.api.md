@@ -226,6 +226,18 @@ export type LegalDraftDiagnostic = {
     line?: number;
 };
 
+// @public
+export type LegalSignatory = {
+    name?: string;
+    title?: string;
+};
+
+// @public
+export type LegalSignatureParty = {
+    name: string;
+    signatories: LegalSignatory[];
+};
+
 // @public (undocumented)
 export type LegalSourceCompileOptions = {
     titleFallback?: string;
@@ -410,6 +422,19 @@ export const serializeOnOffElement: (value: boolean | undefined, name: string) =
 
 // @public
 export const setDocumentBodyComments: (body: DocumentBody, comments: Comment_2[]) => void;
+
+// @public
+export type SignatureCellLine = {
+    text: string;
+    styleId: SignatureStyleId;
+    emphasis: "bold" | "italic" | "none";
+};
+
+// @public
+export const signatureCellLines: (party: LegalSignatureParty) => SignatureCellLine[];
+
+// @public
+export const signaturePartyKey: (name: string) => string;
 
 // @public
 export type Style = WritableRecord & {

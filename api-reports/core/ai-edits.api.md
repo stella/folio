@@ -7,6 +7,7 @@
 import { DeepReadonly } from '@stll/docx-core/model';
 import { EditorState } from 'prosemirror-state';
 import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { LegalSignatureParty } from '@stll/docx-core';
 import { Node as Node_2 } from 'prosemirror-model';
 import { OutlineLevel } from '@stll/docx-core/model';
 import { ParagraphAbsorption } from '@stll/docx-core/ops';
@@ -617,11 +618,7 @@ export type FolioAIParagraphBlock = FolioContentBlock<FolioContentParagraphKind>
 export type FolioAIParagraphSpacing = FolioContentParagraphSpacing;
 
 // @public
-export type FolioAISignatureParty = {
-    name: string;
-    signatory?: string;
-    title?: string;
-};
+export type FolioAISignatureParty = LegalSignatureParty;
 
 // @public
 export type FolioAITextRangeHandle = {
