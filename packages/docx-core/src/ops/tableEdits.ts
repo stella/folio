@@ -68,6 +68,7 @@ import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import { withTableRecordsResolved } from "./resolveTableRows";
 import {
   foldedParagraphPropertyChange,
+  paragraphPropertyChange,
   reviewFieldsOf,
   stampInfo,
   withReviewFields,
@@ -2288,15 +2289,7 @@ const reviewedMergeContent = ({
       )
         after[final] = {
           ...last,
-          propertyChanges: [
-            {
-              type: "paragraphPropertyChange",
-              info,
-              ...(survivor.formatting === undefined
-                ? {}
-                : { previousFormatting: survivor.formatting }),
-            },
-          ],
+          propertyChanges: [paragraphPropertyChange(info, survivor, undefined)],
         };
     } else {
       // Accepted, the last paragraph takes the words and properties of the

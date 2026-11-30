@@ -43,19 +43,46 @@ const withoutChangeHistory = (
   return result;
 };
 
+const NOT_SECTION_TOPOLOGY: ReadonlySet<string> = new Set([
+  "preservedBlock",
+  "blockBookmarkBoundary",
+  "blockCommentRangeBoundary",
+  "blockMoveRangeBoundary",
+]);
+
+const describeChild = (child: BoundaryChild | undefined): string => {
+  if (child === undefined) return "nothing";
+  return child.type === "paragraph" ? "a paragraph" : `a ${child.nodeType}`;
+};
+
+/** Where two top-level block sequences first differ in kind, by name. */
+const topologyDifference = (
+  current: readonly BoundaryChild[],
+  target: readonly BoundaryChild[],
+): string => {
+  const index = current.findIndex((child, at) => {
+    const other = target[at];
+    if (other === undefined || child.type !== other.type) return true;
+    return (
+      child.type === "other" &&
+      other.type === "other" &&
+      child.nodeType !== other.nodeType
+    );
+  });
+  const at = index === -1 ? current.length : index;
+  return `section boundary topology differs: ${String(current.length)} top-level blocks against ${String(target.length)}, first differing at top-level block ${String(at)} (${describeChild(current[at])} against ${describeChild(target[at])})`;
+};
+
 const boundaryChildrenOf = (document: PMNode): BoundaryChild[] | null => {
   const children: BoundaryChild[] = [];
   let hasChangeHistory = false;
   document.forEach((node, position) => {
     if (node.type.name !== "paragraph") {
-      // Neither an opaque block nor a block bookmark has a paragraph mark, so
-      // neither can carry a section endpoint. Their preservation is verified
-      // independently; they do not belong in this topology.
-      if (
-        node.type.name === "preservedBlock" ||
-        node.type.name === "blockBookmarkBoundary"
-      )
-        return;
+      // An opaque block and a block-level range boundary (bookmark, comment
+      // or move range) have no paragraph mark, so none can carry a section
+      // endpoint, and no revision moves a range boundary. Their preservation
+      // is verified independently; they do not belong in this topology.
+      if (NOT_SECTION_TOPOLOGY.has(node.type.name)) return;
       children.push({ type: "other", nodeType: node.type.name });
       return;
     }
@@ -105,7 +132,7 @@ export const compareSectionBoundaryProperties = ({
   if (currentChildren.length !== targetChildren.length) {
     return {
       status: "unalignable",
-      detail: "section boundary topology differs",
+      detail: topologyDifference(currentChildren, targetChildren),
     };
   }
 
@@ -115,14 +142,14 @@ export const compareSectionBoundaryProperties = ({
     if (!targetChild || currentChild.type !== targetChild.type) {
       return {
         status: "unalignable",
-        detail: "section boundary topology differs",
+        detail: topologyDifference(currentChildren, targetChildren),
       };
     }
     if (currentChild.type === "other" && targetChild.type === "other") {
       if (currentChild.nodeType !== targetChild.nodeType) {
         return {
           status: "unalignable",
-          detail: "section boundary topology differs",
+          detail: topologyDifference(currentChildren, targetChildren),
         };
       }
       continue;
@@ -130,7 +157,7 @@ export const compareSectionBoundaryProperties = ({
     if (currentChild.type !== "paragraph" || targetChild.type !== "paragraph") {
       return {
         status: "unalignable",
-        detail: "section boundary topology differs",
+        detail: topologyDifference(currentChildren, targetChildren),
       };
     }
     const currentParagraph = currentChild.paragraph;
@@ -138,7 +165,7 @@ export const compareSectionBoundaryProperties = ({
     if (currentParagraph.text !== targetParagraph.text) {
       return {
         status: "unalignable",
-        detail: "retained paragraph text differs",
+        detail: `retained paragraph text differs at top-level block ${String(index)} (${String(currentParagraph.text.length)} characters against ${String(targetParagraph.text.length)})`,
       };
     }
     const currentProperties = currentParagraph.sectionProperties;
@@ -147,7 +174,7 @@ export const compareSectionBoundaryProperties = ({
       if (currentProperties !== targetProperties) {
         return {
           status: "unalignable",
-          detail: "section endpoint presence differs",
+          detail: `section endpoint presence differs at top-level block ${String(index)} (${currentProperties === undefined ? "no section break" : "a section break"} against ${targetProperties === undefined ? "no section break" : "a section break"})`,
         };
       }
       continue;
@@ -270,7 +297,7 @@ const planSectionBoundaryUpdates = <Key>({
   if (reviewed.length !== targets.length) {
     return {
       status: "unalignable",
-      detail: "retained paragraph count differs",
+      detail: `retained paragraph count differs (${String(reviewed.length)} against ${String(targets.length)})`,
     };
   }
   const updates: BoundaryUpdate<Key>[] = [];
@@ -286,7 +313,7 @@ const planSectionBoundaryUpdates = <Key>({
       if (reviewedParagraph.sectionProperties !== undefined) {
         return {
           status: "unalignable",
-          detail: "section endpoint presence differs",
+          detail: `section endpoint presence differs at paragraph ${String(index)} (a section break against no section break)`,
         };
       }
       continue;

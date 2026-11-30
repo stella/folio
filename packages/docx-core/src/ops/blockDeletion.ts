@@ -40,6 +40,10 @@ import {
   paragraphHoldsContentOnceAccepted,
   paragraphLength,
 } from "./offsets";
+import {
+  getParagraphPropertySnapshot,
+  registerStatedParagraphFormatting,
+} from "./paragraphPropertySnapshot";
 import { pendingJoinsRunWordsInto } from "./pendingJoins";
 import {
   blockFollower,
@@ -423,6 +427,14 @@ const holdsCommentAnchorIn = (nodes: readonly InlineNode[]): boolean =>
     (node) =>
       isCommentAnchor(node) || holdsCommentAnchorIn(childNodes(node) ?? []),
   );
+
+/**
+ * The properties one paragraph hands another when a deletion takes its mark:
+ * what it states, as a reopened file reads it, never the indentation its
+ * style or list level projects onto it.
+ */
+const handedOverProperties = (paragraph: Paragraph) =>
+  paragraphPropertiesOf(getParagraphPropertySnapshot(paragraph));
 
 /** Only what a direct deletion leaves is read off its tracked form. */
 const DIRECT_DELETION_STAMP: RevisionStamp = {
@@ -1396,6 +1408,7 @@ export const deleteBlocks = ({
           ...sectionBoundaries,
         };
   const finalReview = reviewFieldsOf(last.paragraph);
+  let finalTakesProperties = false;
   const formattingSourceIndex =
     terminal && op.revision !== undefined
       ? terminalPropertySource(list, previousIndex)
@@ -1407,11 +1420,12 @@ export const deleteBlocks = ({
     givesProperties(list, formattingSourceIndex)
   ) {
     const formatting = withMarkFormatting(
-      paragraphPropertiesOf(formattingSource.formatting),
+      handedOverProperties(formattingSource),
       last.paragraph.formatting,
     );
     delete finalReview.formatting;
     if (formatting !== undefined) finalReview.formatting = formatting;
+    finalTakesProperties = true;
   }
   // Deleting a paragraph takes its content, never a position a user placed
   // in it: the boundaries its tracked deletion leaves outside stay, where the
@@ -1440,6 +1454,7 @@ export const deleteBlocks = ({
     { ...last.paragraph, content: [...(previous?.content ?? []), ...kept] },
     finalReview,
   );
+  if (finalTakesProperties) registerStatedParagraphFormatting(survivor);
   let follows: "paragraph" | "table" | "nothing" = "nothing";
   if (following?.type === "paragraph") follows = "paragraph";
   if (following?.type === "table") follows = "table";
@@ -1583,7 +1598,7 @@ export const deleteBlocks = ({
       trailing.push(...paragraphsIn(list.slice(last.index + 1)));
       propertySource = retired;
       endFormatting = withMarkFormatting(
-        paragraphPropertiesOf(retired.formatting),
+        handedOverProperties(retired),
         ending.formatting,
       );
     }
@@ -1609,7 +1624,7 @@ export const deleteBlocks = ({
     joinedWordsHolder?.type === "paragraph"
       ? {
           formatting: withMarkFormatting(
-            paragraphPropertiesOf(joinedWordsHolder.formatting),
+            handedOverProperties(joinedWordsHolder),
             last.paragraph.formatting,
           ),
         }
@@ -1744,7 +1759,10 @@ export const deleteBlocks = ({
     }
     if (
       restyle !== undefined &&
-      !sameParagraphProperties(next.formatting, restyle.formatting)
+      !sameParagraphProperties(
+        getParagraphPropertySnapshot(paragraph),
+        restyle.formatting,
+      )
     ) {
       const conflict = paragraphPropertyFoldConflict(paragraph, op.revision);
       if (conflict !== undefined)
@@ -1764,6 +1782,7 @@ export const deleteBlocks = ({
         }),
       ];
       next = withReviewFields(next, review);
+      registerStatedParagraphFormatting(next);
     }
     tracked.push(next);
   }

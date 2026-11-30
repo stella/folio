@@ -215,7 +215,7 @@ describe("classifyProjectionMismatch", () => {
       cause: "container",
       story: { type: "main" },
       detail:
-        "a block sits in a cell where it is expected in a body, at block 0/1 (1 blocks against 1)",
+        "a block sits in table 0 row 0 cell 0 where it is expected in the body, at block 0/1 (1 blocks against 1)",
     });
   });
 
@@ -290,7 +290,7 @@ describe("classifyProjectionMismatch", () => {
       cause: "container",
       story: { type: "main" },
       detail:
-        "a block sits in a cell where it is expected in a cell, at block 1/2 (2 blocks against 2)",
+        "a block sits in table 2 row 0 cell 0 where it is expected in table 2 row 0 cell 0 (outerTableIndex 0 against 1), at block 1/2 (2 blocks against 2)",
     });
   });
 
@@ -416,7 +416,7 @@ describe("classifyProjectionMismatch", () => {
       cause: "alignment",
       story: { type: "main" },
       detail:
-        "the direct paragraph alignment did not move at block 0/1 (1 blocks against 1)",
+        'the direct paragraph alignment did not move at block 0/1: got "left", expected "right" (1 blocks against 1)',
     });
   });
 
@@ -443,7 +443,7 @@ describe("classifyProjectionMismatch", () => {
       cause: "spacing",
       story: { type: "main" },
       detail:
-        "the direct paragraph spacing did not move at block 0/1 (1 blocks against 1)",
+        'the direct paragraph spacing did not move at block 0/1: got {"spaceAfter":0}, expected {"spaceAfter":240} (1 blocks against 1)',
     });
   });
 

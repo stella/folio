@@ -12,7 +12,10 @@ import { drawingXmlWithoutIdentity } from "../docx/drawingIdNormalization";
 import { expectPreservedXmlAttrs } from "../prosemirror/attrs";
 import { runFormattingInlineAtomResultText } from "../prosemirror/runFormattingInlineCarriers";
 import { canonicalJson } from "../utils/canonicalJson";
-import { fieldCharacterKey } from "./field-characters";
+import {
+  fieldCharacterKey,
+  isUnrevisableAnnotationXml,
+} from "./field-characters";
 import {
   type AlignableAtom,
   sameSupportedAtoms,
@@ -203,6 +206,11 @@ const atomBlockOf = (
       // The layout-only projection is derived from pageBreakRun. Its presence
       // cannot block reconciliation of the serializable carrier itself.
       if (child.type.name === "renderedPageBreak") return false;
+      if (
+        child.type.name === "preservedXml" &&
+        isUnrevisableAnnotationXml(expectPreservedXmlAttrs(child).xml)
+      )
+        return false;
       unsupportedTopology.push({
         offset,
         key: `${child.type.name}:${canonicalJson(documentFactAttrs(child))}`,

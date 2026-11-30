@@ -1055,12 +1055,44 @@ const withTrailingDeletionRules = ({
       continue;
     }
     const lastInsertIndex = run.insertIndexes.at(-1);
+    // The paragraph the carrier's mark now ends is the target's last one in
+    // this container, so the carrier is where its properties have to be.
+    const targetCarrier = targetLastByContainer.get(container);
+    let mergeCarriesProperties = false;
     if (lastInsertIndex === undefined) {
+      const carrierDeletion = plan[carrierDeletionIndex];
+      // A merge over a plain deletion hands the chain start's properties to
+      // the carrier after every change addressing either paragraph, and the
+      // chain start's own change is refused once its mark is pending
+      // deletion. The target's properties therefore go with the merge.
+      const mergedFormatting =
+        run.chainStart &&
+        targetCarrier &&
+        carrierDeletion?.type === "deleteBlock" &&
+        carrierDeletion.moveId === undefined
+          ? changedFolioContentParagraphFormatting(
+              run.chainStart,
+              targetCarrier,
+            )
+          : undefined;
+      if (run.chainStart && mergedFormatting) {
+        mergeCarriesProperties = true;
+        for (const [index, operation] of plan.entries())
+          if (
+            operation.type === "setBlockParagraphProperties" &&
+            operation.blockId === run.chainStart.id
+          )
+            dropped.add(index);
+      }
       if (run.chainStart) {
         appended.push({
           id: nextOperationId(),
           type: "mergeBlockWithNext",
           blockId: run.chainStart.id,
+          ...(mergedFormatting && {
+            mergedParagraphProperties:
+              toFolioAIBlockParagraphProperties(mergedFormatting),
+          }),
         });
       }
       if (isEmptyParagraphNode(carrier, baseSnapshot)) {
@@ -1128,10 +1160,8 @@ const withTrailingDeletionRules = ({
         };
       }
     }
-    // The paragraph the carrier's mark now ends is the target's last one in
-    // this container, so the carrier is where its properties have to be.
-    const targetCarrier = targetLastByContainer.get(container);
     const contentProperties =
+      !mergeCarriesProperties &&
       targetCarrier &&
       changedFolioContentParagraphFormatting(carrier, targetCarrier);
     if (contentProperties) {

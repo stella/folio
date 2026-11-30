@@ -69,7 +69,8 @@ describe("compareSectionBoundaryProperties", () => {
 
     expect(compareSectionBoundaryProperties({ current, target })).toEqual({
       status: "unalignable",
-      detail: "section endpoint presence differs",
+      detail:
+        "section endpoint presence differs at top-level block 1 (no section break against a section break)",
     });
   });
 
