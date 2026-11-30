@@ -37,8 +37,9 @@ const BUDGETS = {
   // Preserve boundaries through nested review (+3,968 B React and +3,961 B Vue eager ops).
   // Keep text beside field characters when parsing, hidden where an enclosing field code hides it (+1,060 B minified, +400 B gzip per adapter).
   // Carry paragraph sources inside content controls (+20 B React, +28 B Vue minified).
-  react: { minified: 3_918_247, gzip: 1_232_324, docxOps: 802_965 },
-  vue: { minified: 3_612_103, gzip: 1_128_168, docxOps: 802_906 },
+  // Keep vertical merges through row reviews (+1,051 B minified per adapter, +336 B React and +300 B Vue gzip, +912 B React and +913 B Vue eager ops).
+  react: { minified: 3_919_298, gzip: 1_232_660, docxOps: 803_877 },
+  vue: { minified: 3_613_154, gzip: 1_128_468, docxOps: 803_819 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
