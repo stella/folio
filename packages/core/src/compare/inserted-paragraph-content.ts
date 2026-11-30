@@ -28,7 +28,11 @@ import {
 
 import type { FolioRevisionStamp } from "../ai-edits/applyTypes";
 import type { FolioAIEditSnapshot } from "../ai-edits/types";
-import type { ParagraphContent } from "../types/document";
+import type {
+  ParagraphContent,
+  TextFormatting,
+  TrackedRunContent,
+} from "../types/document";
 import {
   type DeepReadonly,
   readModel,
@@ -132,18 +136,29 @@ const withoutRelationships = (
   return copy;
 };
 
+/** Content a tracked insertion can hold: anything but a revision of its own. */
+const isTrackedRunContent = (
+  item: ParagraphContent,
+): item is TrackedRunContent =>
+  item.type !== "insertion" &&
+  item.type !== "deletion" &&
+  item.type !== "moveFrom" &&
+  item.type !== "moveTo";
+
 /**
  * The revised paragraph's content as a copy writes it, or `null` when the
  * paragraph holds what a copy cannot carry.
  */
 const copiedContentOf = (
   paragraph: StoryParagraph,
-): ParagraphContent[] | null => {
-  const content: ParagraphContent[] = [];
+): TrackedRunContent[] | null => {
+  const content: TrackedRunContent[] = [];
   for (const item of paragraph.paragraph.content) {
     if (RANGE_BOUNDARY_TYPES.has(item.type)) continue;
     if (!isSelfContained(item, true)) return null;
-    content.push(withoutRelationships(item));
+    const copy = withoutRelationships(item);
+    if (!isTrackedRunContent(copy)) return null;
+    content.push(copy);
   }
   return content.length > 0 ? content : null;
 };
@@ -218,7 +233,7 @@ export const insertedParagraphContentOperations = ({
     paragraph: StoryParagraph;
     targetParagraph: StoryParagraph;
     /** `null` when the paragraph holds what a copy cannot carry. */
-    content: ParagraphContent[] | null;
+    content: TrackedRunContent[] | null;
   }[] = [];
   for (const [index, chain] of live.chains.entries()) {
     const targetChain = revised.chains[index];
@@ -277,7 +292,12 @@ export const insertedParagraphContentOperations = ({
         type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
         story,
         blockId,
-        patch: { runProperties: markProperties },
+        patch: {
+          runProperties:
+            markProperties === null
+              ? null
+              : writableCopy<TextFormatting>(markProperties),
+        },
       });
     if (content === null) continue;
     // The comparison's own text gives way to the revised content as one new
@@ -288,7 +308,7 @@ export const insertedParagraphContentOperations = ({
       type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
       story,
       blockId,
-      expected: writableCopy(paragraph.paragraph.content),
+      expected: writableCopy<ParagraphContent[]>(paragraph.paragraph.content),
       content: [
         {
           type: "insertion",
