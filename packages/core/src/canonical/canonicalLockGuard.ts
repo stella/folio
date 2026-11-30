@@ -49,8 +49,10 @@ const standingWithin = (
 
 /**
  * Whether a control kept by a change stands as it did: under the same
- * revisions, or newly under a pending removal, which is judged once taken.
- * Resolving a revision around it changes what its content is.
+ * revisions, newly under a pending removal, which is judged once taken, or
+ * no longer under a pending removal it stood under, which leaves it and its
+ * content as they were (an undo or a rejection of that removal). Resolving
+ * any other revision around it changes what its content is.
  */
 const standsAsBefore = (
   before: readonly StandingRevision[],
@@ -58,7 +60,13 @@ const standsAsBefore = (
 ): boolean => {
   const same = (left: StandingRevision, right: StandingRevision) =>
     left.kind === right.kind && left.id === right.id;
-  if (!before.every((revision) => now.some((held) => same(held, revision))))
+  if (
+    !before.every(
+      (revision) =>
+        now.some((held) => same(held, revision)) ||
+        PENDING_REMOVALS.has(revision.kind),
+    )
+  )
     return false;
   return now.every(
     (revision) =>
