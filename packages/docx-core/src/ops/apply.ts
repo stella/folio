@@ -2635,11 +2635,11 @@ const joinBlocks = (
   // the second's mark, so the second's pending property changes now record
   // those as the current ones, as a reopened file reads them. The split that
   // undoes the join gives the second its own changes back.
-  if (
+  const refreshesChanges =
     joined.propertyChanges !== undefined &&
     op.expectedSurvivor === undefined &&
-    paragraphLength(leading) > 0
-  )
+    paragraphLength(leading) > 0;
+  if (refreshesChanges && joined.propertyChanges !== undefined)
     joined.propertyChanges = changesRecordingAuthored(
       joined.propertyChanges,
       joined,
@@ -2724,6 +2724,22 @@ const joinBlocks = (
   if (committed.isErr()) {
     return Result.err(committed.error);
   }
+  // Kept first, the split that undoes the join gives the second back the
+  // joined paragraph's changes with its mark: the refreshed ones, so its own
+  // review fields are set back after it.
+  const retiredReviewRestoring = (): SetParagraphReviewOp[] => {
+    if (!refreshesChanges || survivorSide !== SPLIT_HALVES.FIRST) return [];
+    const resplit = applyOps(committed.value.document, [split]);
+    if (resplit.isErr()) return [];
+    const recreated = locate(resplit.value.document, op, op.story, retiredId);
+    if (recreated.isErr()) return [];
+    return reviewSetting(
+      op.story,
+      retiredId,
+      reviewFieldsOf(recreated.value.paragraph),
+      reviewFieldsOf(trailing),
+    );
+  };
   const joinedGap = {
     offset: length,
     zeroWidthBefore: zeroWidthLeavesAt(leading.content, length).length,
@@ -2758,6 +2774,7 @@ const joinBlocks = (
         splitReview,
         reviewFieldsOf(survivor),
       ),
+      ...retiredReviewRestoring(),
     ],
     touched: committed.value.touched,
   });
