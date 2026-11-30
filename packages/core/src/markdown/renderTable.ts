@@ -20,6 +20,7 @@ import {
   RELATIONSHIP_TYPES,
   resolveRelationshipIdOfType,
 } from "../docx/relsParser";
+import { calculateRowSpans } from "../docx/verticalMergeProjection";
 import type {
   BlockContent,
   DocxPackage,
@@ -55,7 +56,7 @@ export function renderTable(
     return diagnostics.join("\n");
   }
   const rendered = needsHtmlFallback(rows)
-    ? renderHtmlTable(ctx, pkg, rows, true)
+    ? renderHtmlTable(ctx, pkg, table, true)
     : renderGfmTable(ctx, pkg, rows, true);
   return [rendered, ...diagnostics].filter(Boolean).join("\n\n");
 }
@@ -228,85 +229,41 @@ function renderGfmCell(
 function renderHtmlTable(
   ctx: RenderContext,
   pkg: DocxPackage | undefined,
-  rows: TableRow[],
+  table: Table,
   firstRowIsHeader: boolean,
 ): string {
+  // The readers' own vertical-merge projection: a continuation joins its
+  // restart only where they hide it, so a cell they list keeps its text here.
+  const rowSpans = calculateRowSpans(table);
   const out: string[] = ["<table>"];
-  for (const [rowIdx, row] of rows.entries()) {
+  for (const [rowIdx, row] of table.rows.entries()) {
     const tag = firstRowIsHeader && rowIdx === 0 ? "th" : "td";
     out.push("  <tr>");
-    let gridCol = 0;
+    let gridCol = row.formatting?.gridBefore ?? 0;
     for (const cell of row.cells) {
       const colspan = cell.formatting?.gridSpan ?? 1;
-      if (cell.formatting?.vMerge !== "continue") {
-        const rowspan = countRowSpan(rows, rowIdx, gridCol, colspan);
-        const attrs: string[] = [];
-        if (colspan > 1) {
-          attrs.push(`colspan="${colspan}"`);
-        }
-        if (rowspan > 1) {
-          attrs.push(`rowspan="${rowspan}"`);
-        }
-        const attrStr = attrs.length ? ` ${attrs.join(" ")}` : "";
-        out.push(
-          `    <${tag}${attrStr}>${renderHtmlCell(ctx, pkg, cell)}</${tag}>`,
-        );
-      }
+      const span = rowSpans.get(`${rowIdx}-${gridCol}`);
       gridCol += colspan;
+      if (span?.skip === true) {
+        continue;
+      }
+      const rowspan = span?.rowSpan ?? 1;
+      const attrs: string[] = [];
+      if (colspan > 1) {
+        attrs.push(`colspan="${colspan}"`);
+      }
+      if (rowspan > 1) {
+        attrs.push(`rowspan="${rowspan}"`);
+      }
+      const attrStr = attrs.length ? ` ${attrs.join(" ")}` : "";
+      out.push(
+        `    <${tag}${attrStr}>${renderHtmlCell(ctx, pkg, cell)}</${tag}>`,
+      );
     }
     out.push("  </tr>");
   }
   out.push("</table>");
   return out.join("\n");
-}
-
-/**
- * Count how many rows beyond `rowIdx` have a `vMerge: "continue"` cell aligned
- * to the same grid column as the anchor. Cells are indexed by array position,
- * but vertical merges align on the visual grid column, so a horizontal merge
- * (`gridSpan > 1`) above shifts array indices — we walk by cumulative gridSpan.
- */
-function countRowSpan(
-  rows: TableRow[],
-  rowIdx: number,
-  gridCol: number,
-  colspan: number,
-): number {
-  let span = 1;
-  for (let r = rowIdx + 1; r < rows.length; r++) {
-    const row = rows[r];
-    if (!row) {
-      break;
-    }
-    const target = cellAtGridColumn(row, gridCol);
-    if (
-      target &&
-      target.formatting?.vMerge === "continue" &&
-      (target.formatting.gridSpan ?? 1) === colspan
-    ) {
-      span += 1;
-    } else {
-      break;
-    }
-  }
-  return span;
-}
-
-function cellAtGridColumn(
-  row: TableRow,
-  gridCol: number,
-): TableCell | undefined {
-  let col = 0;
-  for (const cell of row.cells) {
-    if (col === gridCol) {
-      return cell;
-    }
-    col += cell.formatting?.gridSpan ?? 1;
-    if (col > gridCol) {
-      return undefined;
-    }
-  }
-  return undefined;
 }
 
 function renderHtmlCell(
@@ -328,7 +285,7 @@ function renderHtmlCell(
         case "table": {
           // Nested tables inside an HTML cell stay HTML: GFM is not parsed inside
           // HTML blocks, so a pipe-table here would render as literal text.
-          const nested = renderHtmlTable(ctx, pkg, item.rows, true);
+          const nested = renderHtmlTable(ctx, pkg, item, true);
           if (nested) {
             parts.push(nested);
           }

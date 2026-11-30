@@ -23,6 +23,7 @@ import type {
   Paragraph,
   Run,
   StyleDefinitions,
+  TableCell,
   TextFormatting,
 } from "../types/document";
 import { escapeInline, inlineBreaksToHtml } from "./escape";
@@ -981,6 +982,60 @@ describe("toMarkdown — tables", () => {
       ],
     };
     expect(md([table])).toContain("E=mc^2");
+  });
+
+  describe("vertical merges follow the readers' projection", () => {
+    const cell = (
+      text: string | undefined,
+      vMerge?: "restart" | "continue",
+    ): TableCell => ({
+      type: "tableCell",
+      ...(vMerge === undefined ? {} : { formatting: { vMerge } }),
+      content: [para(text === undefined ? [] : [run(text)])],
+    });
+    const table = (rows: TableCell[][]): BlockContent => ({
+      type: "table",
+      rows: rows.map((cells) => ({ type: "tableRow", cells })),
+    });
+
+    test("a placeholder continuation joins its restart", () => {
+      expect(
+        md([
+          table([
+            [cell("A", "restart"), cell("B")],
+            [cell(undefined, "continue"), cell("C")],
+          ]),
+        ]),
+      ).toBe(
+        '<table>\n  <tr>\n    <th rowspan="2">A</th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td>C</td>\n  </tr>\n</table>',
+      );
+    });
+
+    test("a continuation with text keeps it in a cell of its own", () => {
+      expect(
+        md([
+          table([
+            [cell("A", "restart"), cell("B")],
+            [cell("term", "continue"), cell("C")],
+          ]),
+        ]),
+      ).toBe(
+        "<table>\n  <tr>\n    <th>A</th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td>term</td>\n    <td>C</td>\n  </tr>\n</table>",
+      );
+    });
+
+    test("a continuation with no restart above is a cell of its own", () => {
+      expect(
+        md([
+          table([
+            [cell(undefined), cell("B")],
+            [cell(undefined, "continue"), cell("C")],
+          ]),
+        ]),
+      ).toBe(
+        "<table>\n  <tr>\n    <th></th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td></td>\n    <td>C</td>\n  </tr>\n</table>",
+      );
+    });
   });
 });
 
