@@ -13,7 +13,10 @@ import type {
 import { maxOf } from "../model/extremes";
 import type { TableGeometryNativeMove } from "../model/formatting";
 import { activeNestedTableRevisionHandoffs } from "../model/nestedTableRevisionHandoffs";
-import { TABLE_CELL_VERTICAL_MERGES } from "../model/tableCellVerticalMerge";
+import {
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
+} from "../model/tableCellVerticalMerge";
 import {
   declaredUnmeasuredColumnCount,
   statedTableColumnWidths,
@@ -1040,6 +1043,62 @@ const endAdjacentMerges = ({
   };
 };
 
+/**
+ * `table` with the merges accepted records gave cells (`recorded`, each with
+ * the cell before) kept only where a grid shows them: a start a row below
+ * continues, a continuation of a merge above. Elsewhere the cell states no
+ * merge, as one the editor ends.
+ */
+const withRecordedMergesShown = (
+  table: Table,
+  recorded: ReadonlyMap<TableCell, TableCell>,
+): Table => {
+  if (recorded.size === 0) return table;
+  const spans = (row: TableRow | undefined) => {
+    const out = new Map<number, { end: number; cell: TableCell }>();
+    let at = row?.formatting?.gridBefore ?? 0;
+    for (const cell of row?.cells ?? []) {
+      const end = at + gridSpanInColumns(cell.formatting?.gridSpan);
+      out.set(at, { end, cell });
+      at = end;
+    }
+    return out;
+  };
+  const merged = (
+    entry: { end: number; cell: TableCell } | undefined,
+    end: number,
+    merges: readonly string[],
+  ) =>
+    entry !== undefined &&
+    entry.end === end &&
+    merges.includes(tableCellVerticalMerge(entry.cell.formatting?.vMerge));
+  let changed = false;
+  const rows = table.rows.map((row, rowIndex) => {
+    const above = spans(table.rows[rowIndex - 1]);
+    const below = spans(table.rows[rowIndex + 1]);
+    let at = row.formatting?.gridBefore ?? 0;
+    const cells = row.cells.map((cell) => {
+      const start = at;
+      at += gridSpanInColumns(cell.formatting?.gridSpan);
+      const before = recorded.get(cell);
+      if (before === undefined) return cell;
+      const shown =
+        tableCellVerticalMerge(cell.formatting?.vMerge) ===
+        TABLE_CELL_VERTICAL_MERGES.RESTART
+          ? merged(below.get(start), at, [TABLE_CELL_VERTICAL_MERGES.CONTINUE])
+          : merged(above.get(start), at, [
+              TABLE_CELL_VERTICAL_MERGES.RESTART,
+              TABLE_CELL_VERTICAL_MERGES.CONTINUE,
+            ]);
+      if (shown) return cell;
+      changed = true;
+      return before;
+    });
+    return { ...row, cells };
+  });
+  return changed ? { ...table, rows } : table;
+};
+
 type ResolveCellChangesOptions = {
   table: Table;
   moveHandoffs?: TableMoveHandoffs | undefined;
@@ -1070,8 +1129,10 @@ const resolveCellChanges = ({
       cells: row.cells.map((cell) => propertyCell({ cell, ids, reject })),
     })),
   });
+  // Cells an accepted record merges, each with the cell as it was before.
+  const recordedMerges = new Map<TableCell, TableCell>();
   // A row whose every cell goes, goes with them.
-  const resolveStructure = (source: Table): Table => ({
+  const resolveRows = (source: Table): Table => ({
     ...source,
     rows: source.rows.flatMap((row) => {
       if (mergeClosesRow(row, mergeRows)) return [];
@@ -1080,25 +1141,28 @@ const resolveCellChanges = ({
         if (change === undefined || !ids.has(change.info.id)) return [cell];
         if (change.type === "tableCellMerge") {
           const copy = { ...cell };
+          if (copy.structuralChange === change) delete copy.structuralChange;
           // Rejected, the cell takes the merge recorded before the change;
           // accepted, the revised merge it records when the cell states
           // none of its own.
-          const settles =
-            reject ||
-            (change.verticalMerge !== undefined &&
-              copy.formatting?.vMerge === undefined);
-          if (settles) {
-            const merge = reject
-              ? change.verticalMergeOriginal
-              : change.verticalMerge;
-            const formatting = { ...copy.formatting };
-            if (merge === undefined) delete formatting.vMerge;
-            else formatting.vMerge = merge === "rest" ? "restart" : "continue";
-            if (Object.keys(formatting).length === 0) delete copy.formatting;
-            else copy.formatting = formatting;
-          }
-          if (copy.structuralChange === change) delete copy.structuralChange;
-          return [copy];
+          const merge = reject
+            ? change.verticalMergeOriginal
+            : change.verticalMerge;
+          if (
+            !reject &&
+            (merge === undefined || copy.formatting?.vMerge !== undefined)
+          )
+            return [copy];
+          const formatting = { ...copy.formatting };
+          if (merge === undefined) delete formatting.vMerge;
+          else formatting.vMerge = merge === "rest" ? "restart" : "continue";
+          const { formatting: _formatting, ...plain } = copy;
+          const settled: TableCell =
+            Object.keys(formatting).length === 0
+              ? plain
+              : { ...plain, formatting };
+          if (!reject) recordedMerges.set(settled, copy);
+          return [settled];
         }
         if (
           change.type === "tableCellInsertion" ||
@@ -1122,6 +1186,8 @@ const resolveCellChanges = ({
         : [{ ...row, cells }];
     }),
   });
+  const resolveStructure = (source: Table): Table =>
+    withRecordedMergesShown(resolveRows(source), recordedMerges);
 
   const propertiesResolved = properties(table);
   const selectedStructure = resolveStructure(propertiesResolved);
