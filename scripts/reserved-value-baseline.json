@@ -13,7 +13,7 @@
   "packages/core/src/layout-engine/measure/measureBlocks.ts": 2,
   "packages/core/src/layout-painter/renderParagraph.ts": 1,
   "packages/core/src/layout-painter/renderTextBox.ts": 1,
-  "packages/core/src/markdown/renderTable.ts": 3,
+  "packages/core/src/markdown/renderTable.ts": 1,
   "packages/core/src/prosemirror/attrs/index.ts": 1,
   "packages/core/src/prosemirror/commands/formatPainter.ts": 2,
   "packages/core/src/prosemirror/conversion/fromProseDoc.ts": 1,
