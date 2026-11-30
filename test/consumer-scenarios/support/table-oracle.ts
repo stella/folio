@@ -529,6 +529,24 @@ export const applyTableOperation = (
         operation["position"] === "before"
           ? cell.column
           : cell.column + cell.columnSpan;
+      // A ragged row whose cells start after the boundary or end before it
+      // keeps its empty grid there: a row has no gap between its cells, so
+      // it takes no cell at the new column.
+      const reaches = (row: number) => {
+        const covering = table.cells.filter(
+          (candidate) =>
+            candidate.row <= row && candidate.row + candidate.rowSpan > row,
+        );
+        if (covering.length === 0) return false;
+        const start = Math.min(...covering.map(({ column }) => column));
+        const end = Math.max(
+          ...covering.map(({ column, columnSpan }) => column + columnSpan),
+        );
+        return start <= boundary && boundary <= end;
+      };
+      const reaching = new Set(
+        Array.from({ length: table.height }, (_, row) => row).filter(reaches),
+      );
       const crossing = table.cells.filter(
         (candidate) =>
           candidate.column < boundary &&
@@ -540,6 +558,7 @@ export const applyTableOperation = (
       }
       const free = Array.from({ length: table.height }, (_, row) => row).filter(
         (row) =>
+          reaching.has(row) &&
           !crossing.some(
             (candidate) =>
               candidate.row <= row && candidate.row + candidate.rowSpan > row,
