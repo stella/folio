@@ -321,6 +321,17 @@ const isNestedListSeparator = (
   return true;
 };
 
+/**
+ * An item with no words writes its marker alone on a line, so a nested list
+ * starts on the next one (`-\n  - Child`); marked reads that line end as a
+ * `space` token before the nested list.
+ */
+const isEmptyMarkerLine = (tokens: readonly Token[], index: number): boolean =>
+  index === 0 &&
+  tokens.at(0)?.type === "space" &&
+  tokens.at(0)?.raw === "\n" &&
+  tokens.at(1)?.type === "list";
+
 type MarkdownExpectedView = BlockView & {
   /** Source paragraphs occupying one Markdown table cell. */
   cellParagraphs?: BlockView[];
@@ -487,7 +498,11 @@ export const markdownViews = (
             });
           }
           for (const [index, child] of item.tokens.entries()) {
-            if (isNestedListSeparator(item.tokens, index)) continue;
+            if (
+              isNestedListSeparator(item.tokens, index) ||
+              isEmptyMarkerLine(item.tokens, index)
+            )
+              continue;
             if (child.type === "list") {
               walk(child);
               continue;
