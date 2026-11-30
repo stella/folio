@@ -43,8 +43,9 @@ const BUDGETS = {
   // Restore selections beside inline controls exactly (+706 B minified per adapter; +196 B React, +201 B Vue gzip).
   // Judge locks when an edit is made, not again on undo or redo (+42 B minified per adapter; +9 B Vue gzip).
   // Keep VML text boxes of every shape (+294 B React, +283 B Vue minified; +130 B React, +113 B Vue gzip).
-  react: { minified: 3_921_062, gzip: 1_233_313, docxOps: 803_877 },
-  vue: { minified: 3_614_908, gzip: 1_129_079, docxOps: 803_819 },
+  // Own suggested comments by the story they anchor in (+21 B React, +23 B Vue minified; +15 B React, +46 B Vue gzip; +21 B eager ops).
+  react: { minified: 3_921_083, gzip: 1_233_328, docxOps: 803_898 },
+  vue: { minified: 3_614_931, gzip: 1_129_125, docxOps: 803_840 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
