@@ -88,6 +88,12 @@ type IndexBase = {
   index: ParagraphIdIndex;
   /** Ids of the base's replaced blocks. */
   removed: ReadonlySet<string>;
+  /**
+   * The base's replaced blocks, from `start` up to `end`: an id the window
+   * still holds is in the new index's own slots, so the base's slot for any
+   * id there is gone, a paragraph a removed block drew (a text box's) too.
+   */
+  start: number;
   /** The base's blocks from here on stand `shift` blocks later. */
   end: number;
   shift: number;
@@ -119,7 +125,8 @@ export class ParagraphIdIndex {
     const base = this.base;
     if (base === undefined || base.removed.has(id)) return undefined;
     const slot = base.index.get(id);
-    if (slot === undefined || slot.block < base.end) return slot;
+    if (slot === undefined || slot.block < base.start) return slot;
+    if (slot.block < base.end) return undefined;
     return { block: slot.block + base.shift, paragraph: slot.paragraph };
   }
 
@@ -144,7 +151,7 @@ export class ParagraphIdIndex {
     if (this.depth + 1 >= MAX_INDEX_DEPTH) return ParagraphIdIndex.of(blocks);
     return new ParagraphIdIndex(
       slotsOf(window, start),
-      { index: this, removed, end, shift: start + window.length - end },
+      { index: this, removed, start, end, shift: start + window.length - end },
       this.depth + 1,
     );
   }
