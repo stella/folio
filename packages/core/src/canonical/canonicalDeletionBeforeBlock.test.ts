@@ -1,8 +1,7 @@
 /**
  * A direct deletion of a container's first paragraph, with range boundaries in
- * it and a block after it that offers no paragraph to run into: the range
- * boundaries stand in the source gap, as accepting the tracked deletion
- * leaves them.
+ * it and a block after it: the range boundaries stand in the source gap,
+ * as accepting the tracked deletion leaves them.
  */
 import { expect, test } from "bun:test";
 
@@ -35,6 +34,11 @@ const BOOKMARKED: Paragraph["content"] = [
 
 const BLOCKS: Record<string, BlockContent> = {
   "an unsupported block": { type: "preservedBlock", xml: "<w:altChunk/>" },
+  "a control opening with a paragraph": {
+    type: "blockSdt",
+    properties: { sdtType: "richText", id: 1, tag: "clause" },
+    content: [paragraph("00000003", [run("inside the control")])],
+  },
   "a control opening with a table": {
     type: "blockSdt",
     properties: { sdtType: "richText", id: 1, tag: "clause" },

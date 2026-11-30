@@ -52,6 +52,7 @@ import {
   isBoundary,
   keepsParagraphBoundaryGap,
   lastBlockPastBoundaries,
+  paragraphBoundaryReceiverIndex,
   paragraphRemains,
   planParagraphBoundaryRemoval,
   withBoundariesOutsideDeletion,
@@ -1492,19 +1493,15 @@ export const deleteBlocks = ({
   if (directBeforeBlock) {
     directBlocks = [];
     if (kept.length > 0) {
-      const received = directRemovalReceiver({
-        before: list[first.index - 1],
-        after: list.slice(followerIndex),
-        kept,
-      });
-      if (received === undefined)
-        return refuse(
-          DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-          "Deletion requires a following paragraph or a container-final paragraph.",
-        );
-      const receiverIndex = list.indexOf(received.receiver);
       const pastRemoved = last.index + 1;
+      const receiverIndex = paragraphBoundaryReceiverIndex({
+        blocks: list,
+        start: first.index,
+        end: pastRemoved,
+      });
+      const outerReceiver = list[receiverIndex];
       if (
+        outerReceiver?.type === "paragraph" &&
         keepsParagraphBoundaryGap({
           blocks: list,
           gap: pastRemoved,
@@ -1525,7 +1522,7 @@ export const deleteBlocks = ({
           return panic("A removed paragraph lost its boundary receiver.");
         const anchor = ownBlockListAnchor({
           ...first,
-          paragraph: received.receiver,
+          paragraph: outerReceiver,
         });
         directContainerReplacement = {
           type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
@@ -1537,6 +1534,16 @@ export const deleteBlocks = ({
         for (const { receiver } of placed.effects)
           directModified.push(receiver.paraId ?? "");
       } else {
+        const received = directRemovalReceiver({
+          before: list[first.index - 1],
+          after: list.slice(followerIndex),
+          kept,
+        });
+        if (received === undefined)
+          return refuse(
+            DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+            "Deletion requires a following paragraph or a container-final paragraph.",
+          );
         directOps.push({
           type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
           story: op.story,

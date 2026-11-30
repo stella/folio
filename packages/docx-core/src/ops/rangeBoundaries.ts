@@ -570,6 +570,22 @@ type ParagraphBoundaryRemovalPlan =
       }[];
     };
 
+/** The paragraph in the same block list that can receive inline-only anchors. */
+export const paragraphBoundaryReceiverIndex = ({
+  blocks,
+  start,
+  end,
+}: {
+  blocks: readonly BlockContent[];
+  start: number;
+  end: number;
+}): number =>
+  blocks[start - 1]?.type === "paragraph"
+    ? start - 1
+    : blocks.findIndex(
+        (block, position) => position >= end && block.type === "paragraph",
+      );
+
 /** Whether an inline receiver would move the range out of its original block gap. */
 export const keepsParagraphBoundaryGap = ({
   blocks,
@@ -611,13 +627,11 @@ export const planParagraphBoundaryRemoval = ({
   const remaining = [...blocks.slice(0, index), ...blocks.slice(index + 1)];
   if (carriers.length === 0)
     return { type: "removed", blocks: remaining, effects: [] };
-  const previous = remaining[index - 1];
-  const precededByParagraph = previous?.type === "paragraph";
-  const receiverIndex = precededByParagraph
-    ? index - 1
-    : remaining.findIndex(
-        (block, position) => position >= index && block.type === "paragraph",
-      );
+  const receiverIndex = paragraphBoundaryReceiverIndex({
+    blocks: remaining,
+    start: index,
+    end: index,
+  });
   const receiver = remaining[receiverIndex];
   if (receiver?.type !== "paragraph") return { type: "blocked" };
   // Moving the boundaries into this paragraph would cross a surviving
@@ -640,9 +654,10 @@ export const planParagraphBoundaryRemoval = ({
   if (incoming.length > 0)
     remaining[receiverIndex] = {
       ...receiver,
-      content: precededByParagraph
-        ? [...receiver.content, ...incoming]
-        : [...incoming, ...receiver.content],
+      content:
+        receiverIndex < index
+          ? [...receiver.content, ...incoming]
+          : [...incoming, ...receiver.content],
     };
   return {
     type: "removed",
