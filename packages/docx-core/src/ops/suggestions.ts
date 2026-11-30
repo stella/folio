@@ -6,6 +6,7 @@ import type {
   TrackedChangeInfo,
 } from "../model/document";
 import { applyDocumentOp } from "./apply";
+import { storyCommentAnchors } from "./comments";
 import type { DocumentOpRefusal } from "./refusal";
 import { documentStories, findStoryBody, storyBody } from "./stories";
 import type { OpStory, ParagraphAbsorption } from "./types";
@@ -148,6 +149,25 @@ export const suggestionRevisionInfos = (
     if (owner === suggestionId && !out.has(info.id)) out.set(info.id, info);
   });
   return [...out.values()];
+};
+
+/**
+ * The suggestions proposing a comment anchored in this story. A comment has
+ * no revision record, so its proposal belongs to the story its anchor is in.
+ */
+export const suggestedCommentOwnersInStory = (
+  document: Document,
+  story: OpStory,
+): Set<string> => {
+  const owners = new Set<string>();
+  if (findStoryBody(document, story) === undefined) return owners;
+  const anchored = new Set(
+    storyCommentAnchors(document, story).map(({ id }) => id),
+  );
+  for (const comment of document.package.document.comments ?? [])
+    if (comment.suggestionId !== undefined && anchored.has(comment.id))
+      owners.add(comment.suggestionId);
+  return owners;
 };
 
 /** The first proposal owning each physical revision ID in this story. */

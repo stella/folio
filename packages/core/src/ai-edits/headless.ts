@@ -29,6 +29,7 @@ import {
   sectionResolutionPatch,
   type SequencedBatch,
   type StoryParts,
+  suggestedCommentOwnersInStory,
   suggestionOwnersInStory,
   withoutPendingSuggestions,
 } from "@stll/docx-core/ops";
@@ -2395,6 +2396,12 @@ export class FolioDocxReviewer {
       this.baseDocument,
       canonicalOpStory(story),
     ).values())
+      ids.add(suggestionId);
+    // A proposed comment has no revision record; its anchor names its story.
+    for (const suggestionId of suggestedCommentOwnersInStory(
+      this.baseDocument,
+      canonicalOpStory(story),
+    ))
       ids.add(suggestionId);
     return ids;
   }

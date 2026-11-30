@@ -1763,6 +1763,9 @@ export const storyPartsOpOf: (input: StoryPartsOpOptions) => RestoreStoryPartsOp
 export const suggestedCommentIds: (document: Document_2, suggestionId?: string) => number[];
 
 // @public
+export const suggestedCommentOwnersInStory: (document: Document_2, story: OpStory) => Set<string>;
+
+// @public
 export const suggestionOwnersInStory: (document: Document_2, story: OpStory) => ReadonlyMap<number, string>;
 
 // @public
