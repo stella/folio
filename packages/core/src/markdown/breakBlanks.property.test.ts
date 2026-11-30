@@ -98,4 +98,62 @@ describe("blanks beside a line break", () => {
       { id: "blanks beside a line break survive Markdown", numRuns: 300 },
     );
   });
+
+  test("a paragraph's closing breaks write no text", async () => {
+    // CommonMark has no hard break at a block's end: a backslash there reads
+    // as text, which no reader of the paragraph shows.
+    await assertProperty(
+      fc.property(
+        fc.array(pieceArbitrary, { maxLength: 4 }),
+        fc.integer({ min: 1, max: 3 }),
+        (pieces, closing) => {
+          const source = documentOf(pieces);
+          const [written] = source.package.document.content;
+          if (written?.type !== "paragraph") throw new Error("no paragraph");
+          // The closing word gives way to the breaks that end the paragraph.
+          written.content = [
+            ...written.content.slice(0, -1),
+            ...Array.from({ length: closing }, () => runOf({ kind: "break" })),
+          ];
+          const markdown = toMarkdown(source, CLEAN);
+          const [paragraph] = fromMarkdown(markdown).package.document.content;
+          if (paragraph?.type !== "paragraph")
+            throw new Error(`no paragraph read from ${markdown}`);
+          // The blanks before them now end the paragraph, which no reader
+          // shows either.
+          expect(textOf(paragraph).trimEnd()).toBe(textOf(written).trimEnd());
+          expect(markdown).not.toMatch(/\\$/u);
+        },
+      ),
+      { id: "closing line breaks write no text", numRuns: 300 },
+    );
+  });
+
+  test("a paragraph of line breaks alone writes no block", () => {
+    const breaks: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              content: [runOf({ kind: "text", text: "Before", bold: false })],
+            },
+            { type: "paragraph", content: [runOf({ kind: "break" })] },
+            {
+              type: "paragraph",
+              content: [runOf({ kind: "break" }), runOf({ kind: "break" })],
+            },
+            {
+              type: "paragraph",
+              content: [runOf({ kind: "text", text: "Next", bold: false })],
+            },
+          ],
+        },
+      },
+    };
+    expect(toMarkdown(breaks, CLEAN).split(/\n[ \t]*\n\s*/u)).toEqual([
+      "Before",
+      "Next",
+    ]);
+  });
 });
