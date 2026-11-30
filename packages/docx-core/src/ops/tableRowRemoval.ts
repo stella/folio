@@ -4,9 +4,9 @@
  * does not take the merged cell with it: the merge starts in the next row
  * instead, with the removed cell's properties and content, so the merged
  * cell keeps its words. Every path that removes a row goes through
- * {@link rowsWithoutRow}, except a rejected insertion, which gives back the
- * rows the source had ({@link rowsWithoutInsertedRow}); every row insertion
- * goes through {@link rowsWithRow}.
+ * {@link rowsWithoutRow} (a rejected insertion inside a merge through
+ * {@link rowsWithoutInsertedRow}, which joins the merge again), and every row
+ * insertion through {@link rowsWithRow}.
  */
 import type {
   Paragraph,
@@ -266,11 +266,15 @@ const withRangeEndsKept = (
  * those it alone continues ended, and the ends of ranges reaching past it
  * kept.
  */
-export const rowsWithoutRow = (table: Table, rowIndex: number): TableRow[] => {
+export const rowsWithoutRow = (
+  table: Table,
+  rowIndex: number,
+  handOn = true,
+): TableRow[] => {
   const rows = [...table.rows];
   const ended = withMergesEnded(table, rowIndex);
   if (ended !== undefined) rows[rowIndex - 1] = ended;
-  const next = withMergesHandedOn(table, rowIndex);
+  const next = handOn ? withMergesHandedOn(table, rowIndex) : undefined;
   if (next === undefined) rows.splice(rowIndex, 1);
   else rows.splice(rowIndex, 2, next);
   const removed = table.rows[rowIndex];
@@ -278,6 +282,42 @@ export const rowsWithoutRow = (table: Table, rowIndex: number): TableRow[] => {
     ? rows
     : withRangeEndsKept(removed, rows, rowIndex);
 };
+
+/**
+ * Whether every merge row `rowIndex` starts that the next row continues
+ * joins a merge of the same span the row before states, as a row inserted
+ * inside a merge splits it: taking the row out joins the merge again.
+ */
+export const mergesRejoinAbove = (table: Table, rowIndex: number): boolean => {
+  const grid = tableGrid(table, DOCUMENT_OP_TYPES.DELETE_ROW);
+  if (grid.isErr()) return false;
+  const above = grid.value.rows[rowIndex - 1] ?? [];
+  return (grid.value.rows[rowIndex + 1] ?? []).every(
+    (slot) =>
+      slot.ownerRow !== rowIndex ||
+      above.some(
+        (entry) =>
+          entry.start === slot.start &&
+          entry.end === slot.end &&
+          tableCellVerticalMerge(entry.cell.formatting?.vMerge) !==
+            TABLE_CELL_VERTICAL_MERGES.NONE,
+      ),
+  );
+};
+
+/**
+ * The table's rows without row `rowIndex` as rejecting its insertion takes
+ * it out. Inserted inside a merge, it goes as written: the rows the source
+ * had keep the merges they state, so the merge it split joins again and
+ * nothing of the inserted row moves into a row that stays. Otherwise it
+ * goes as {@link rowsWithoutRow} takes a row out, handing on a merge it
+ * starts with the words of the rows that stay.
+ */
+export const rowsWithoutInsertedRow = (
+  table: Table,
+  rowIndex: number,
+): TableRow[] =>
+  rowsWithoutRow(table, rowIndex, !mergesRejoinAbove(table, rowIndex));
 
 const VERTICAL = TABLE_CELL_VERTICAL_MERGES;
 const spansOf = (row: TableRow | undefined) => {
@@ -304,60 +344,6 @@ export const withVerticalMerge = (
   if (Object.keys(formatting).length > 0) return { ...cell, formatting };
   const { formatting: _formatting, ...plain } = cell;
   return plain;
-};
-
-/**
- * The table's rows without row `rowIndex` as a rejected insertion takes it
- * out: the rows the source had keep the merges they state, so a merge the
- * inserted row split joins again, and nothing of the inserted row moves into
- * a row that stays. A continuation left with no merge of its span above
- * starts one when the row after continues it, and is a cell of its own
- * otherwise. Merges the row alone continued end, and the ends of ranges
- * reaching past it are kept, as {@link rowsWithoutRow} does.
- */
-export const rowsWithoutInsertedRow = (
-  table: Table,
-  rowIndex: number,
-): TableRow[] => {
-  const rows = [...table.rows];
-  const ended = withMergesEnded(table, rowIndex);
-  if (ended !== undefined) rows[rowIndex - 1] = ended;
-  rows.splice(rowIndex, 1);
-  const next = rows[rowIndex];
-  if (next !== undefined) {
-    const above = spansOf(rows[rowIndex - 1]);
-    const below = spansOf(rows[rowIndex + 1]);
-    const stated = (
-      entries: ReturnType<typeof spansOf>,
-      key: string,
-      merges: readonly string[],
-    ) =>
-      entries.some(
-        (entry) =>
-          entry.key === key &&
-          merges.includes(
-            tableCellVerticalMerge(entry.cell.formatting?.vMerge),
-          ),
-      );
-    let settled = false;
-    const cells = spansOf(next).map(({ cell, key }) => {
-      if (
-        tableCellVerticalMerge(cell.formatting?.vMerge) !== VERTICAL.CONTINUE ||
-        stated(above, key, [VERTICAL.RESTART, VERTICAL.CONTINUE])
-      )
-        return cell;
-      settled = true;
-      return withVerticalMerge(
-        cell,
-        stated(below, key, [VERTICAL.CONTINUE]) ? VERTICAL.RESTART : undefined,
-      );
-    });
-    if (settled) rows[rowIndex] = { ...next, cells };
-  }
-  const removed = table.rows[rowIndex];
-  return removed === undefined
-    ? rows
-    : withRangeEndsKept(removed, rows, rowIndex);
 };
 
 /**

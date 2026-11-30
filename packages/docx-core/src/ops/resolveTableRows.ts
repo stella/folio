@@ -54,6 +54,7 @@ import {
 import { selectedNativeTableMoves } from "./tableNativeMoves";
 import { CELL_GRID_FIELDS, restatedCell } from "./tablePropertyGeometry";
 import {
+  mergesRejoinAbove,
   removalOrphansAMerge,
   rowsWithoutInsertedRow,
   rowsWithoutRow,
@@ -1263,9 +1264,10 @@ const marksInRemovedStructure = (
       change.type === "tableRowDeletion" || change.type === "tableCellDeletion"
     );
   };
-  // A merged cell whose deleted row goes is handed on to the next row its
-  // merge continues in that stays (`rowsWithoutRow`), with its paragraphs;
-  // an inserted row a rejection takes out keeps none of its cells.
+  // A merged cell whose row goes is handed on to the next row its merge
+  // continues in that stays (`rowsWithoutRow`), with its paragraphs, unless
+  // the row was inserted inside a merge the rows around it join again
+  // (`rowsWithoutInsertedRow`).
   const handedOn = (table: Table): ReadonlySet<TableCell> => {
     const grid = tableGrid(table, DOCUMENT_OP_TYPES.SET_TABLE_ROWS);
     if (grid.isErr()) return new Set();
@@ -1273,7 +1275,11 @@ const marksInRemovedStructure = (
     for (const [rowIndex, slots] of grid.value.rows.entries()) {
       if (removes(table.rows[rowIndex]?.structuralChange)) continue;
       for (const slot of slots) {
-        if (slot.ownerRow === rowIndex) continue;
+        if (
+          slot.ownerRow === rowIndex ||
+          (reject && mergesRejoinAbove(table, slot.ownerRow))
+        )
+          continue;
         const owner = table.rows[slot.ownerRow]?.cells[slot.ownerIndex];
         if (owner !== undefined) kept.add(owner);
       }
@@ -1284,7 +1290,7 @@ const marksInRemovedStructure = (
   // holding it: each paragraph is settled once, whichever removal reaches it.
   const settled = new Map<string, DocumentOp>();
   for (const table of tablesIn(document, op.story)) {
-    const kept = reject ? new Set<TableCell>() : handedOn(table);
+    const kept = handedOn(table);
     const mergeRows = reject ? undefined : selectedMergeMembers(table, ids);
     for (const row of table.rows)
       for (const cell of row.cells) {
@@ -1426,10 +1432,10 @@ export const resolveTableRows = ({
             blockId,
           }).map(({ table }) => table);
     if (located.isErr()) return Result.err(located.error);
-    // An accepted deletion hands the merges its row starts to the next row,
-    // as removing it directly does, so a merged cell keeps its content. A
-    // rejected insertion goes as written: the rows the source had keep their
-    // merges, and nothing of the inserted row stays.
+    // A row the decision takes out hands the merges it starts to the next
+    // row, as removing it directly does, so a merged cell keeps its content;
+    // a rejected insertion inside a merge goes as written, so the merge it
+    // split joins again and nothing of the inserted row stays.
     const table = located.value;
     const rows = [...table.rows];
     let rowIndex = 0;

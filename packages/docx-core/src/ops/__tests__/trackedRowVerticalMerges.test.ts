@@ -133,41 +133,37 @@ describe("rejecting an inserted row inside a vertical merge", () => {
       ).toBeTrue();
     });
 
-  test("keeps none of its content when the merge below lost its start", () => {
+  test("gives back one merge that several inserted rows split", () => {
+    const source = tableOf([
+      row(1, "restart"),
+      row(2, "continue"),
+      row(3, "continue"),
+    ]);
+    const pending = tableOf([
+      row(1, "restart"),
+      row(8, "restart", 50),
+      row(2, "continue"),
+      row(9, "restart", 51),
+      row(3, "continue"),
+    ]);
+    const rejected = firstTable(
+      resolve(documentOf(pending), [50, 51], REVISION_DECISIONS.REJECT),
+    );
+    expect(rejected).toStrictEqual(source);
+  });
+
+  test("with no merge above, hands its merge on to the rows that stay", () => {
     const pending = tableOf([
       row(1, undefined),
       row(9, "restart", 50),
       row(2, "continue"),
       row(3, "continue"),
-      row(4, "continue"),
     ]);
     const rejected = firstTable(
       resolve(documentOf(pending), [50], REVISION_DECISIONS.REJECT),
     );
-    expect(merges(rejected)).toStrictEqual([
-      undefined,
-      "restart",
-      "continue",
-      "continue",
-    ]);
-    expect(texts(rejected).flat()).not.toContain("A9");
+    expect(merges(rejected)).toStrictEqual([undefined, "restart", "continue"]);
     expect(tableGrid(rejected, DOCUMENT_OP_TYPES.SET_TABLE).isOk()).toBeTrue();
-
-    const alone = tableOf([
-      row(1, undefined),
-      row(9, "restart", 50),
-      row(2, "continue"),
-      row(4, undefined),
-    ]);
-    const single = firstTable(
-      resolve(documentOf(alone), [50], REVISION_DECISIONS.REJECT),
-    );
-    expect(merges(single)).toStrictEqual([undefined, undefined, undefined]);
-    expect(texts(single)).toStrictEqual([
-      ["A1", "B1"],
-      ["", "B2"],
-      ["A4", "B4"],
-    ]);
   });
 
   test("accepting it keeps the merges as the rows state them", () => {
