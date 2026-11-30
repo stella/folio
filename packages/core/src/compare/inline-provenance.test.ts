@@ -18,7 +18,10 @@ import { schema } from "../prosemirror/schema";
 import type { Paragraph, TextFormatting } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 import { compareDocx } from "./compare";
-import { sameAuthoredInlineProvenance } from "./inline-provenance";
+import {
+  authoredInlineProvenanceDifference,
+  sameAuthoredInlineProvenance,
+} from "./inline-provenance";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -454,6 +457,26 @@ describe("sameAuthoredInlineProvenance", () => {
         snapshotOf(documentOf({ nestedBold: false })),
       ),
     ).toBe(false);
+  });
+
+  test("names the block, the stretch and the property that differ", () => {
+    const expected = snapshotOf(documentOf());
+    const nestedBlock = Object.values(expected.anchors).find(({ id }) =>
+      expected.blocks
+        .find((block) => block.id === id)
+        ?.text.startsWith("nested cell"),
+    );
+    expect(
+      authoredInlineProvenanceDifference(
+        snapshotOf(documentOf({ nestedBold: false })),
+        expected,
+      ),
+    ).toBe(
+      `block ${String(nestedBlock?.id)} at "nested cell bold": run properties bold: found {}, expected {"bold":true}`,
+    );
+    expect(
+      authoredInlineProvenanceDifference(expected, snapshotOf(documentOf())),
+    ).toBeUndefined();
   });
 
   test("reads each run against the paragraph that encloses it", () => {

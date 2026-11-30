@@ -53,7 +53,7 @@ export type MatchInlineProvenanceResult =
       changedTargetBlockIds: readonly string[];
       rangeCount: number;
     }
-  | { status: "unalignable" }
+  | { status: "unalignable"; detail?: string }
   | { status: "budget-exceeded" };
 
 type InlineCarrier = {
@@ -324,6 +324,32 @@ const sameCarrierShape = (
   );
 };
 
+/** Where two carrier streams stop lining up, named for a failure report. */
+type StreamMismatch = { mismatch: string };
+
+const isStreamMismatch = (
+  value: MatchedRepresentation[] | StreamMismatch,
+): value is StreamMismatch => "mismatch" in value;
+
+const carrierLabel = (carrier: InlineCarrier | undefined, offset: number) =>
+  carrier === undefined
+    ? "nothing"
+    : `${carrier.carrier.disposition} ${JSON.stringify(carrier.text.slice(offset, offset + 24))}`;
+
+const streamMismatch = ({
+  live,
+  target,
+  liveOffset,
+  targetOffset,
+}: {
+  live: InlineCarrier | undefined;
+  target: InlineCarrier | undefined;
+  liveOffset: number;
+  targetOffset: number;
+}): StreamMismatch => ({
+  mismatch: `block ${target?.targetBlockId ?? "(none)"} expects ${carrierLabel(target, targetOffset)} and finds ${carrierLabel(live, liveOffset)}`,
+});
+
 /**
  * Match whole formatting carriers while permitting only text runs to be cut at
  * UTF-16 boundaries. Non-text carriers are serialization atoms and therefore
@@ -335,12 +361,20 @@ const matchCarrierStreams = ({
 }: {
   live: readonly InlineCarrier[];
   target: readonly InlineCarrier[];
-}): MatchedRepresentation[] | null => {
+}): MatchedRepresentation[] | StreamMismatch => {
   const matched: MatchedRepresentation[] = [];
   let liveIndex = 0;
   let targetIndex = 0;
   let liveOffset = 0;
   let targetOffset = 0;
+  /** Where the streams stand now, named for the failure report. */
+  const mismatchHere = (): StreamMismatch =>
+    streamMismatch({
+      live: live.at(liveIndex),
+      target: target.at(targetIndex),
+      liveOffset,
+      targetOffset,
+    });
 
   while (liveIndex < live.length || targetIndex < target.length) {
     const liveCarrier = live.at(liveIndex);
@@ -350,7 +384,7 @@ const matchCarrierStreams = ({
       !targetCarrier ||
       targetCarrier.targetBlockId === undefined
     ) {
-      return null;
+      return mismatchHere();
     }
     const liveText = liveCarrier.text.slice(liveOffset);
     const targetText = targetCarrier.text.slice(targetOffset);
@@ -363,14 +397,14 @@ const matchCarrierStreams = ({
         targetOffset !== 0 ||
         !sameCarrierShape(liveCarrier, targetCarrier)
       ) {
-        return null;
+        return mismatchHere();
       }
       const liveRepresentations = carrierRepresentations(liveCarrier);
       const targetRepresentations = carrierRepresentations(targetCarrier);
       for (const [index, liveRepresentation] of liveRepresentations.entries()) {
         const targetRepresentation = targetRepresentations.at(index);
         if (!targetRepresentation) {
-          return null;
+          return mismatchHere();
         }
         matched.push({
           live: liveRepresentation,
@@ -388,12 +422,12 @@ const matchCarrierStreams = ({
       sharedLength === 0 ||
       liveText.slice(0, sharedLength) !== targetText.slice(0, sharedLength)
     ) {
-      return null;
+      return mismatchHere();
     }
     const liveRepresentation = carrierRepresentations(liveCarrier).at(0);
     const targetRepresentation = carrierRepresentations(targetCarrier).at(0);
     if (!liveRepresentation || !targetRepresentation) {
-      return null;
+      return mismatchHere();
     }
     matched.push({
       live: {
@@ -453,7 +487,7 @@ export type PlanInlineProvenanceOptions = Omit<
 
 export type PlanInlineProvenanceResult =
   | { status: "planned"; changes: readonly PlannedInlineProvenance[] }
-  | { status: "unalignable" }
+  | { status: "unalignable"; detail?: string }
   | { status: "budget-exceeded" };
 
 /**
@@ -479,14 +513,21 @@ export const planInlineProvenance = ({
     targetSnapshot,
   });
   if (!liveCarriers || !targetCarriers) {
-    return { status: "unalignable" };
+    return {
+      status: "unalignable",
+      detail:
+        "authored run properties could not be aligned: a revised run lies outside every revised block",
+    };
   }
   const matched = matchCarrierStreams({
     live: liveCarriers,
     target: targetCarriers,
   });
-  if (!matched) {
-    return { status: "unalignable" };
+  if (isStreamMismatch(matched)) {
+    return {
+      status: "unalignable",
+      detail: `authored run properties could not be aligned: ${matched.mismatch}`,
+    };
   }
 
   const propertyChangeType = state.schema.marks["runPropertyChange"];
@@ -691,48 +732,84 @@ export const matchInlineProvenance = ({
   };
 };
 
+/** The words of a matched stretch, or the kind of atom it is, for a report. */
+const stretchLabel = ({ node, from, to, position }: CarrierRepresentation) =>
+  node.isText
+    ? JSON.stringify(
+        (node.text ?? "").slice(from - position, to - position).slice(0, 24),
+      )
+    : node.type.name;
+
+const formattingDifference = (
+  found: TextFormatting,
+  expected: TextFormatting,
+): string => {
+  const keys = [
+    ...new Set([...Object.keys(found), ...Object.keys(expected)]),
+  ].filter(
+    (key) =>
+      canonicalJson(Reflect.get(found, key)) !==
+      canonicalJson(Reflect.get(expected, key)),
+  );
+  const values = (formatting: TextFormatting) =>
+    canonicalJson(
+      Object.fromEntries(
+        keys.map((key) => [key, Reflect.get(formatting, key)]),
+      ),
+    ).slice(0, 120);
+  return `${keys.join(", ")}: found ${values(found)}, expected ${values(expected)}`;
+};
+
+/**
+ * Where two snapshots' authored run provenance first differs: the block, the
+ * stretch and the property (run properties, link, or hyphen form), or
+ * `undefined` when it does not.
+ */
+export const authoredInlineProvenanceDifference = (
+  actualSnapshot: FolioAIEditSnapshot,
+  expectedSnapshot: FolioAIEditSnapshot,
+): string | undefined => {
+  const actualCarriers = collectCarriers({
+    doc: sourceDocumentOf(actualSnapshot),
+    targetSnapshot: actualSnapshot,
+  });
+  const expectedCarriers = collectCarriers({
+    doc: sourceDocumentOf(expectedSnapshot),
+    targetSnapshot: expectedSnapshot,
+  });
+  if (!actualCarriers || !expectedCarriers)
+    return "a run lies outside every block";
+  const matched = matchCarrierStreams({
+    live: actualCarriers,
+    target: expectedCarriers,
+  });
+  if (isStreamMismatch(matched)) return matched.mismatch;
+  const actualStyleResolver = styleResolverOf(actualSnapshot);
+  const expectedStyleResolver = styleResolverOf(expectedSnapshot);
+  for (const { live, target, targetBlockId } of matched) {
+    const at = `block ${targetBlockId} at ${stretchLabel(target)}`;
+    if (hyperlinkIdentity(live.node) !== hyperlinkIdentity(target.node))
+      return `${at}: link found ${hyperlinkIdentity(live.node)}, expected ${hyperlinkIdentity(target.node)}`;
+    if (hyphenElementDiffers(live.node, target.node))
+      return `${at}: hyphen written as ${hyphenElementOf(live.node) ? "an element" : "text"}, expected as ${hyphenElementOf(target.node) ? "an element" : "text"}`;
+    const found = authoredFormattingAt({
+      representation: live,
+      styleResolver: actualStyleResolver,
+    });
+    const expected = authoredFormattingAt({
+      representation: target,
+      styleResolver: expectedStyleResolver,
+    });
+    if (canonicalJson(found) !== canonicalJson(expected))
+      return `${at}: run properties ${formattingDifference(found, expected)}`;
+  }
+  return undefined;
+};
+
 /** Compare full authored run-property provenance in two snapshot source documents. */
 export const sameAuthoredInlineProvenance = (
   baseSnapshot: FolioAIEditSnapshot,
   targetSnapshot: FolioAIEditSnapshot,
-): boolean => {
-  const baseDocument = sourceDocumentOf(baseSnapshot);
-  const targetDocument = sourceDocumentOf(targetSnapshot);
-  const baseCarriers = collectCarriers({
-    doc: baseDocument,
-    targetSnapshot: baseSnapshot,
-  });
-  const targetCarriers = collectCarriers({
-    doc: targetDocument,
-    targetSnapshot,
-  });
-  if (!baseCarriers || !targetCarriers) {
-    return false;
-  }
-  const matched = matchCarrierStreams({
-    live: baseCarriers,
-    target: targetCarriers,
-  });
-  if (!matched) {
-    return false;
-  }
-  const baseStyleResolver = styleResolverOf(baseSnapshot);
-  const targetStyleResolver = styleResolverOf(targetSnapshot);
-  return matched.every(
-    ({ live, target }) =>
-      hyperlinkIdentity(live.node) === hyperlinkIdentity(target.node) &&
-      !hyphenElementDiffers(live.node, target.node) &&
-      canonicalJson(
-        authoredFormattingAt({
-          representation: live,
-          styleResolver: baseStyleResolver,
-        }),
-      ) ===
-        canonicalJson(
-          authoredFormattingAt({
-            representation: target,
-            styleResolver: targetStyleResolver,
-          }),
-        ),
-  );
-};
+): boolean =>
+  authoredInlineProvenanceDifference(baseSnapshot, targetSnapshot) ===
+  undefined;

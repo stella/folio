@@ -88,7 +88,7 @@ import { canonicalJson } from "../utils/canonicalJson";
 import { createContentComparisonWorkSession } from "./content";
 import { importStyleClosureWithNumbering } from "./import-style-closure";
 import { MISSING_NOTE_DETAIL, sameInlineAtoms } from "./inline-atoms";
-import { sameAuthoredInlineProvenance } from "./inline-provenance";
+import { authoredInlineProvenanceDifference } from "./inline-provenance";
 import { alignNoteIdentities } from "./note-alignment";
 import {
   type CompareStoryPlan,
@@ -1322,6 +1322,18 @@ export const applyComparison = (
         }
       }
     }
+    // Each paragraph the plan inserted whole takes the revised paragraph's
+    // own content, before the passes that align the rest of the story.
+    const insertedContent = comparisonAccess.writeInsertedParagraphContent({
+      story: pair.baseStory,
+      targetReviewer,
+      targetStory: pair.targetStory,
+      targetSnapshot: pair.targetSnapshot,
+      revisionStamp: { date: revisionStamp.date, idSeed },
+      originalRevisionIdSeed: revisionStamp.idSeed,
+    });
+    idSeed = insertedContent.nextRevisionId;
+    documentChanged ||= insertedContent.documentChanged;
     const atoms = comparisonAccess.matchInlineAtoms({
       story: pair.baseStory,
       targetReviewer,
@@ -1536,16 +1548,18 @@ export const applyComparison = (
         failures.push(formattingFailure);
       }
     }
-    if (
-      acceptedSnapshot &&
-      !sameAuthoredInlineProvenance(acceptedSnapshot, pair.targetSnapshot)
-    ) {
+    const acceptedProvenance = acceptedSnapshot
+      ? authoredInlineProvenanceDifference(
+          acceptedSnapshot,
+          pair.targetSnapshot,
+        )
+      : undefined;
+    if (acceptedProvenance !== undefined) {
       failures.push({
         invariant: "accept-reproduces-target",
         cause: "inline-formatting",
         story: pair.baseStory,
-        detail:
-          "accepted authored run properties differ from the revised document",
+        detail: `accepted authored run properties differ from the revised document: ${acceptedProvenance}`,
       });
     }
     if (
@@ -1609,16 +1623,15 @@ export const applyComparison = (
         failures.push(formattingFailure);
       }
     }
-    if (
-      rejectedSnapshot &&
-      !sameAuthoredInlineProvenance(rejectedSnapshot, rawBaseSnapshot)
-    ) {
+    const rejectedProvenance = rejectedSnapshot
+      ? authoredInlineProvenanceDifference(rejectedSnapshot, rawBaseSnapshot)
+      : undefined;
+    if (rejectedProvenance !== undefined) {
       failures.push({
         invariant: "reject-reproduces-base",
         cause: "inline-formatting",
         story: pair.baseStory,
-        detail:
-          "rejected authored run properties differ from the base document",
+        detail: `rejected authored run properties differ from the base document: ${rejectedProvenance}`,
       });
     }
     if (

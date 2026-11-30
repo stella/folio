@@ -88,7 +88,7 @@ import {
 } from "./inline-atom-alignment";
 
 /** One story of a document model. */
-type InlineAtomStory = {
+export type InlineAtomStory = {
   document: ReadonlyDocument;
   story: OpStory;
 };
@@ -272,7 +272,7 @@ const paragraphLeaves = (paragraph: ReadonlyParagraph): ModelLeaf[] => {
 };
 
 /** One paragraph of a story with its leaves. */
-type StoryParagraph = {
+export type StoryParagraph = {
   paragraph: ReadonlyParagraph;
   paraId: string;
   order: number;
@@ -322,7 +322,7 @@ const standsAsItsTextBoxes = (
  * one it took in, where the revision may hold none. They carry no content
  * and say nothing about where an atom is restored.
  */
-const RANGE_BOUNDARY_TYPES: ReadonlySet<string> = new Set([
+export const RANGE_BOUNDARY_TYPES: ReadonlySet<string> = new Set([
   "bookmarkStart",
   "bookmarkEnd",
   "commentRangeStart",
@@ -505,7 +505,10 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
   return { chains, paragraphs } satisfies StoryReading;
 };
 
-const readStoryOf = ({ document, story }: InlineAtomStory): StoryReading => {
+export const readStoryOf = ({
+  document,
+  story,
+}: InlineAtomStory): StoryReading => {
   const body = findStoryBody(readModel(document), story);
   return readStory(body?.content ?? []);
 };
@@ -700,6 +703,16 @@ const runWith = (
   content: [content],
 });
 
+/** A relationship reference inside verbatim markup (`r:id`, `r:embed`, ...). */
+export const RELATIONSHIP_ATTRIBUTE = /\br:[A-Za-z]+\s*=/u;
+
+/**
+ * Whether a verbatim run child showing no text can be written again as it is:
+ * it names no part of the package it came from.
+ */
+const isRestorablePreservedRun = (xml: string): boolean =>
+  !RELATIONSHIP_ATTRIBUTE.test(xml);
+
 /** An atom the comparison restores, or `null` for any other leaf. */
 type SupportedAtomReading = {
   key: string;
@@ -726,6 +739,19 @@ const inLinkOf = (
 const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
   const { node, run, link } = leaf;
   switch (node.type) {
+    case "text":
+      // Hidden text is no clean text, so the text a comparison writes never
+      // carries it: it goes in and out as a whole run, as a symbol does.
+      if (node.text === "" || run?.formatting?.hidden !== true) return null;
+      return {
+        key: canonicalJson({
+          type: "hiddenText",
+          text: node.text,
+          runFormatting: ownFormatting(run),
+        }),
+        resultText: null,
+        content: inLinkOf(link, runWith(run, node)),
+      };
     case "preservedInline": {
       if (node.text !== "" || node.foldedListNumber !== undefined) return null;
       const key = fieldCharacterKey(node.xml);
@@ -734,9 +760,21 @@ const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
     case "preservedXml": {
       if (node.text !== "") return null;
       const key = fieldCharacterKey(node.xml);
-      return key === null
-        ? null
-        : { key, resultText: null, content: runWith(run, node) };
+      if (key !== null)
+        return { key, resultText: null, content: runWith(run, node) };
+      // Other run content the editor reads as no text (a date or page
+      // number placeholder, an annotation mark) goes in again as itself,
+      // as a symbol does, unless it names a part of the revised package.
+      if (!isRestorablePreservedRun(node.xml)) return null;
+      return {
+        key: canonicalJson({
+          type: "preservedRun",
+          xml: node.xml,
+          runFormatting: ownFormatting(run),
+        }),
+        resultText: null,
+        content: inLinkOf(link, runWith(run, node)),
+      };
     }
     case "simpleField":
     case "complexField":
@@ -1140,8 +1178,10 @@ const hasNoteReference = (reading: StoryReading): boolean =>
 
 /** Whether a story holds an atom of a kind the comparison restores. */
 const hasSupportedAtom = (reading: StoryReading): boolean =>
-  allLeaves(reading).some(({ node }) => {
+  allLeaves(reading).some(({ node, run }) => {
     switch (node.type) {
+      case "text":
+        return node.text !== "" && run?.formatting?.hidden === true;
       case "simpleField":
       case "complexField":
         return isPlainField(node);
@@ -1151,13 +1191,16 @@ const hasSupportedAtom = (reading: StoryReading): boolean =>
       case "symbol":
         return true;
       case "preservedInline":
+        return (
+          node.text === "" &&
+          node.foldedListNumber === undefined &&
+          fieldCharacterKey(node.xml) !== null
+        );
       case "preservedXml":
         return (
           node.text === "" &&
-          !(
-            "foldedListNumber" in node && node.foldedListNumber !== undefined
-          ) &&
-          fieldCharacterKey(node.xml) !== null
+          (fieldCharacterKey(node.xml) !== null ||
+            isRestorablePreservedRun(node.xml))
         );
       default:
         return false;
@@ -1993,10 +2036,12 @@ const writeActions = ({
       case "delete": {
         const from = mapPoint(edits, action.from, 1);
         const to = mapPoint(edits, action.to, -1);
-        // One unit, or one zero-width field character.
+        // The atom's own units (one, or a hidden run's characters), or one
+        // zero-width field character.
+        const units = action.to.offset - action.from.offset;
         if (
           from.paraId !== to.paraId ||
-          (to.offset - from.offset !== 1 &&
+          ((units === 0 || to.offset - from.offset !== units) &&
             !(
               to.offset === from.offset &&
               to.zeroWidthBefore === from.zeroWidthBefore + 1
