@@ -1,20 +1,15 @@
+import type { Mark, Node as PMNode, Schema } from "prosemirror-model";
+
 /**
  * Table nodes an operation inserts: a plain grid of cell texts, or the
  * signature table `insertSignatureTable` places.
  */
-import type { Mark, Node as PMNode, Schema } from "prosemirror-model";
+import { signatureCellLines } from "@stll/docx-core";
 
 import { cleanTextInlineNodes } from "./clean-text";
 import { splitCellParagraphTexts } from "./table-row-column-mutations";
 import type { TableStructureRevision } from "./table-template";
 import type { FolioAISignatureParty } from "./types";
-
-/**
- * Length of the underscore signature rule. Mirrors the constant
- * in `docx-core/legal-source/compile.ts` so the on-screen signature
- * line matches what `create-document` produces.
- */
-const SIGNATURE_LINE = "_".repeat(28);
 
 type BuildTableNodeOptions = {
   schema: Schema;
@@ -94,10 +89,9 @@ type BuildSignatureTableNodeOptions = {
 };
 
 /**
- * Build a borderless PM table mirroring docx-core's
- * `signatureTable` helper: one row, one cell per party, each cell
- * containing party name (bold), two spacer paragraphs, a signature
- * rule, then optional signatory and italic title lines.
+ * Build a borderless PM table with the paragraphs of docx-core's
+ * `signatureCellLines`: one row, one cell per party, so the editor's
+ * signature table matches a compiled legal-source signature block.
  *
  * Returns `null` when the editor schema is missing one of the
  * required node types — callers should surface the op as a skip
@@ -114,55 +108,26 @@ export const buildSignatureTableNode = ({
   if (!paragraphType || !cellType || !rowType || !tableType) {
     return null;
   }
-  const boldType = schema.marks["bold"];
-  const italicType = schema.marks["italic"];
-
-  const buildParagraph = (
-    text: string,
-    options: {
-      styleId: string;
-      bold?: boolean;
-      italic?: boolean;
-    },
-  ): PMNode => {
-    const marks: Mark[] = [];
-    if (options.bold && boldType) {
-      marks.push(boldType.create());
-    }
-    if (options.italic && italicType) {
-      marks.push(italicType.create());
-    }
-    const content = text.length > 0 ? schema.text(text, marks) : null;
-    return paragraphType.create({ styleId: options.styleId }, content);
+  const emphasisMark = {
+    bold: schema.marks["bold"],
+    italic: schema.marks["italic"],
+    none: undefined,
   };
 
-  const buildCell = (party: FolioAISignatureParty): PMNode => {
-    const cellContent: PMNode[] = [
-      buildParagraph(party.name, { styleId: "SignatureParty", bold: true }),
-      buildParagraph("", { styleId: "SignatureSpacer" }),
-      buildParagraph("", { styleId: "SignatureSpacer" }),
-      buildParagraph(SIGNATURE_LINE, { styleId: "SignatureRule" }),
-    ];
-    if (party.signatory && party.signatory.length > 0) {
-      cellContent.push(
-        buildParagraph(party.signatory, { styleId: "SignatureField" }),
-      );
-    }
-    if (party.title && party.title.length > 0) {
-      cellContent.push(
-        buildParagraph(party.title, {
-          styleId: "SignatureField",
-          italic: true,
-        }),
-      );
-    }
-    // Cell attrs left to schema defaults — column widths and
-    // borders are decided by the table renderer; we just need the
-    // structural shape.
-    return cellType.create({}, cellContent);
-  };
-
-  const cells = parties.map(buildCell);
-  const row = rowType.create({}, cells);
-  return tableType.create({}, row);
+  // Cell attrs left to schema defaults: column widths and borders are
+  // decided by the table renderer; only the structural shape matters here.
+  const cells = parties.map((party) =>
+    cellType.create(
+      {},
+      signatureCellLines(party).map(({ text, styleId, emphasis }) => {
+        const mark = emphasisMark[emphasis];
+        const marks: Mark[] = mark ? [mark.create()] : [];
+        return paragraphType.create(
+          { styleId },
+          text.length > 0 ? schema.text(text, marks) : null,
+        );
+      }),
+    ),
+  );
+  return tableType.create({}, rowType.create({}, cells));
 };

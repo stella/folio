@@ -38,8 +38,9 @@ const BUDGETS = {
   // Keep text beside field characters when parsing, hidden where an enclosing field code hides it (+1,060 B minified, +400 B gzip per adapter).
   // Carry paragraph sources inside content controls (+20 B React, +28 B Vue minified).
   // Keep vertical merges through row reviews (+1,051 B minified per adapter, +336 B React and +300 B Vue gzip, +912 B React and +913 B Vue eager ops).
-  react: { minified: 3_919_298, gzip: 1_232_660, docxOps: 803_877 },
-  vue: { minified: 3_613_154, gzip: 1_128_468, docxOps: 803_819 },
+  // One signature column per party with its signatories, laid out by docx-core's shared `signatureCellLines` (+683 B React and +684 B Vue minified; +318 B React and +282 B Vue gzip).
+  react: { minified: 3_919_981, gzip: 1_232_978, docxOps: 803_877 },
+  vue: { minified: 3_613_838, gzip: 1_128_750, docxOps: 803_819 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

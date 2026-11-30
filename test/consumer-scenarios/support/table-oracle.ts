@@ -349,6 +349,29 @@ const merge = (model: TableModel, operation: Operation): void => {
   );
 };
 
+/**
+ * A signature cell's paragraph texts, restated from the contract: the party
+ * name once, then per signatory (one blank one when none is listed) the
+ * signing space, the rule, the name and the title.
+ */
+export const signatureCellTexts = ({
+  name,
+  signatories,
+}: {
+  name: string;
+  signatories: { name?: string; title?: string }[];
+}): string[] => {
+  const texts = [name];
+  const signingLines: { name?: string; title?: string }[] =
+    signatories.length > 0 ? signatories : [{}];
+  for (const signatory of signingLines) {
+    texts.push("", "", "_".repeat(28));
+    if (signatory.name) texts.push(signatory.name);
+    if (signatory.title) texts.push(signatory.title);
+  }
+  return texts;
+};
+
 const split = (model: TableModel, operation: Operation): void => {
   const { table, cell } = sourceOf(model, operation["blockId"]);
   if (cell.rowSpan === 1 && cell.columnSpan === 1)
@@ -390,22 +413,14 @@ export const applyTableOperation = (
     case "insertSignatureTable": {
       const parties = operation["parties"] as {
         name: string;
-        signatory?: string;
-        title?: string;
+        signatories: { name?: string; title?: string }[];
       }[];
       const cells = parties.map((party, column) => ({
         row: 0,
         column,
         columnSpan: 1,
         rowSpan: 1,
-        paragraphs: [
-          party.name,
-          "",
-          "",
-          "_".repeat(28),
-          ...(party.signatory ? [party.signatory] : []),
-          ...(party.title ? [party.title] : []),
-        ],
+        paragraphs: signatureCellTexts(party),
       }));
       if (cells.length === 0) unsupported("the signature table has no parties");
       const position = operation["position"] === "before" ? "before" : "after";

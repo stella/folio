@@ -53,7 +53,7 @@ const insertion = ({
         type: "insertSignatureTable",
         blockId,
         position: side,
-        parties: [{ name: `${label} signer` }],
+        parties: [{ name: `${label} signer`, signatories: [] }],
       };
     default: {
       const unreachable: never = kind;

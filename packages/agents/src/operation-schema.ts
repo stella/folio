@@ -1236,7 +1236,9 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         },
         parties: {
           type: "array",
-          description: "The signing parties, one table cell per party.",
+          description:
+            "The signing parties, one table cell per party. Name each party once and list " +
+            "everyone signing for it under its `signatories`.",
           items: {
             type: "object",
             properties: {
@@ -1244,16 +1246,28 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
                 type: "string",
                 description: "Party name (rendered bold).",
               },
-              signatory: {
-                type: "string",
-                description: "Name of the person signing.",
-              },
-              title: {
-                type: "string",
-                description: "Signatory title (rendered in italics).",
+              signatories: {
+                type: "array",
+                description:
+                  "The people signing for this party, one signing line each, in order. " +
+                  "Empty leaves one blank line to sign by hand.",
+                items: {
+                  type: "object",
+                  properties: {
+                    name: {
+                      type: "string",
+                      description: "Name of the person signing.",
+                    },
+                    title: {
+                      type: "string",
+                      description: "Their role or title (rendered in italics).",
+                    },
+                  },
+                  additionalProperties: false,
+                },
               },
             },
-            required: ["name"],
+            required: ["name", "signatories"],
             additionalProperties: false,
           },
         },

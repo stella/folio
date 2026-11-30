@@ -131,10 +131,12 @@ describe("Stella Legal Source", () => {
       parties: [
         {
           name: "Alpha Ltd",
-          signatory: "Jane Doe",
-          title: "Chief Executive Officer",
+          signatories: [{ name: "Jane Doe", title: "Chief Executive Officer" }],
         },
-        { name: "Beta s.r.o.", signatory: "Jan Novak", title: "Jednatel" },
+        {
+          name: "Beta s.r.o.",
+          signatories: [{ name: "Jan Novak", title: "Jednatel" }],
+        },
       ],
     });
   });

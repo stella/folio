@@ -26,10 +26,19 @@ export type LegalTable = {
   rows: string[][];
 };
 
+/** One person signing for a party; a signatory with neither field is a blank line for hand-fill. */
+export type LegalSignatory = {
+  name?: string;
+  title?: string;
+};
+
+/**
+ * A signing party: one signature column, however many people sign for it.
+ * An empty `signatories` list renders one blank signing line.
+ */
 export type LegalSignatureParty = {
   name: string;
-  signatory?: string;
-  title?: string;
+  signatories: LegalSignatory[];
 };
 
 /**

@@ -103,7 +103,7 @@ const OPERATION_TYPE_SUMMARIES = {
   commentOnBlock:
     "attach a comment to one block, optionally quoting text within it",
   insertSignatureTable:
-    "insert a side-by-side signature table for the given `parties`",
+    "insert a side-by-side signature table: one column per party in `parties`, with a signing line per signatory",
   insertTableRow: "insert a table row next to the row containing a cell block",
   deleteTableRow: "delete the table row containing a cell block",
   insertTableColumn:
@@ -239,21 +239,32 @@ const OPERATION_PROPERTY_SCHEMAS = {
   parties: {
     type: "array",
     description:
-      "For `insertSignatureTable`: the signing parties, one table cell per party.",
+      "For `insertSignatureTable`: the signing parties, one table cell per party. Name each party once and list everyone signing for it under its `signatories`.",
     items: {
       type: "object",
       properties: {
         name: { type: "string", description: "Party name (rendered bold)." },
-        signatory: {
-          type: "string",
-          description: "Name of the person signing.",
-        },
-        title: {
-          type: "string",
-          description: "Signatory title (rendered in italics).",
+        signatories: {
+          type: "array",
+          description:
+            "The people signing for this party, one signing line each, in order. Empty leaves one blank line to sign by hand.",
+          items: {
+            type: "object",
+            properties: {
+              name: {
+                type: "string",
+                description: "Name of the person signing.",
+              },
+              title: {
+                type: "string",
+                description: "Their role or title (rendered in italics).",
+              },
+            },
+            additionalProperties: false,
+          },
         },
       },
-      required: ["name"],
+      required: ["name", "signatories"],
       additionalProperties: false,
     },
   },
@@ -418,7 +429,7 @@ const describeResolvedCapabilities = (
   }
   if (hasAnyType(resolved, ["insertSignatureTable"])) {
     lines.push(
-      "Signature blocks: use insertSignatureTable with `parties`; never draw one out of paragraphs.",
+      "Signature blocks: use insertSignatureTable with `parties`, naming each party once and listing everyone who signs for it under its `signatories`; never draw one out of paragraphs.",
     );
   }
   if (!hasAnyType(resolved, ["formatRange"])) {

@@ -10,6 +10,7 @@ import { DOCX_CONFORMANCE_CLASSES } from '@stll/docx-core/model';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { LegalSignatureParty } from '@stll/docx-core';
 import { Node as Node_2 } from 'prosemirror-model';
 import { OP_STORIES } from '@stll/docx-core/ops';
 import { OpStory } from '@stll/docx-core/ops';
@@ -1222,11 +1223,7 @@ export type FolioAIParagraphBlock = FolioContentBlock<FolioContentParagraphKind>
 export type FolioAIParagraphSpacing = FolioContentParagraphSpacing;
 
 // @public
-export type FolioAISignatureParty = {
-    name: string;
-    signatory?: string;
-    title?: string;
-};
+export type FolioAISignatureParty = LegalSignatureParty;
 
 // @public
 export type FolioAnonymizationMatch = {

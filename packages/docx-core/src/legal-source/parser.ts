@@ -26,6 +26,11 @@ import {
   hasIllegalXmlCharacters,
   sanitizeXmlCharacters,
 } from "../serialize/xmlEscape";
+import {
+  comparableLegalText,
+  hasEqualSignatory,
+  signaturePartyKey,
+} from "./signatures";
 import type {
   Autofix,
   LegalDocumentKind,
@@ -310,7 +315,11 @@ const parseDirective = (
     case "@signatures":
       pushBlock(state, {
         type: "signatures",
-        parties: parseSignatureParties(takeRawLines(state), argument),
+        parties: parseSignatureParties({
+          lines: takeRawLines(state),
+          heading: argument,
+          fixes,
+        }),
       });
       return;
     case "@pagebreak":
@@ -789,7 +798,7 @@ const applyDocumentAutofixes = ({
   fixes: Autofix[];
 }): LegalSourceParseResult => {
   const blocks: LegalDraftBlock[] = [];
-  const normalizedTitle = normalizeTitle(draft.meta.title ?? "");
+  const normalizedTitle = comparableLegalText(draft.meta.title ?? "");
   let hasSeenSubstantiveBlock = false;
 
   for (const block of draft.blocks) {
@@ -798,7 +807,7 @@ const applyDocumentAutofixes = ({
       block.type === "clause" &&
       block.level === 1 &&
       normalizedTitle.length > 0 &&
-      normalizeTitle(block.heading) === normalizedTitle
+      comparableLegalText(block.heading) === normalizedTitle
     ) {
       fixes.push({
         code: "duplicate-title-clause-removed",
@@ -900,34 +909,35 @@ const SIGNATURE_KEY_ALIASES: Record<string, string> = {
 };
 const SIGNATURE_FIELD_KEYS = new Set(["party", "by", "name", "title", "date"]);
 
-const parseSignatureParties = (
-  lines: string[],
-  heading: string,
-): LegalSignatureParty[] => {
-  const parties: LegalSignatureParty[] = [];
-  let current: LegalSignatureParty | null = null;
+type ParseSignaturePartiesOptions = {
+  lines: string[];
+  heading: string;
+  fixes: Autofix[];
+};
 
-  const pushCurrent = () => {
-    if (!current?.name.trim()) {
-      current = null;
-      return;
-    }
-    parties.push({
-      name: current.name.trim(),
-      ...(current.signatory ? { signatory: current.signatory.trim() } : {}),
-      ...(current.title ? { title: current.title.trim() } : {}),
-    });
-    current = null;
+/**
+ * One party per signature column. Inside a party, `by:` / `name:` opens a
+ * new signatory once the current one has a name, and `title:` once it has
+ * a title, so a party signed by two people is written as two `by:` lines.
+ * A party named again (by its comparable name, anywhere in the block)
+ * merges into its first entry: two columns under one party name would read
+ * as two parties.
+ */
+const parseSignatureParties = ({
+  lines,
+  heading,
+  fixes,
+}: ParseSignaturePartiesOptions): LegalSignatureParty[] => {
+  const entries: LegalSignatureParty[] = [];
+  const startParty = (name: string): LegalSignatureParty => {
+    const party = { name: name.trim(), signatories: [] };
+    entries.push(party);
+    return party;
   };
 
-  const startParty = (name: string) => {
-    pushCurrent();
-    current = { name };
-  };
-
-  if (heading.trim()) {
-    startParty(heading.trim().replace(/^party:\s*/iu, ""));
-  }
+  let current = heading.trim()
+    ? startParty(heading.trim().replace(/^party:\s*/iu, ""))
+    : null;
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
@@ -937,42 +947,59 @@ const parseSignatureParties = (
 
     const separatorIndex = trimmed.indexOf(":");
     if (separatorIndex === -1) {
-      startParty(trimmed);
+      current = startParty(trimmed);
       continue;
     }
 
     const rawKey = trimmed.slice(0, separatorIndex).toLowerCase();
     const canonicalKey = SIGNATURE_KEY_ALIASES[rawKey];
     if (!canonicalKey || !SIGNATURE_FIELD_KEYS.has(canonicalKey)) {
-      startParty(trimmed);
+      current = startParty(trimmed);
       continue;
     }
 
     const value = trimmed.slice(separatorIndex + 1).trim();
     if (canonicalKey === "party") {
-      startParty(value);
+      current = startParty(value);
       continue;
     }
-    current ??= { name: "" };
-    if ((canonicalKey === "by" || canonicalKey === "name") && value) {
-      current.signatory = value;
+    // Fields before any party name belong to no column; `date:` has none.
+    if (!value || !current || canonicalKey === "date") {
+      continue;
     }
-    if (canonicalKey === "title" && value) {
-      current.title = value;
+    const { signatories } = current;
+    const field = canonicalKey === "title" ? "title" : "name";
+    const last = signatories.at(-1);
+    if (last && last[field] === undefined) {
+      last[field] = value;
+    } else {
+      signatories.push(field === "title" ? { title: value } : { name: value });
     }
   }
 
-  pushCurrent();
-
-  const seen = new Set<string>();
-  return parties.filter((party) => {
-    const key = `${party.name}\u0000${party.signatory ?? ""}\u0000${party.title ?? ""}`;
-    if (seen.has(key)) {
-      return false;
+  const parties = new Map<string, LegalSignatureParty>();
+  for (const entry of entries) {
+    if (!entry.name) {
+      continue;
     }
-    seen.add(key);
-    return true;
-  });
+    const key = signaturePartyKey(entry.name);
+    let party = parties.get(key);
+    if (party) {
+      fixes.push({
+        code: "signature-party-merged",
+        message: `Merged the repeated signature party "${entry.name}" into "${party.name}": one column per party.`,
+      });
+    } else {
+      party = { name: entry.name, signatories: [] };
+      parties.set(key, party);
+    }
+    for (const signatory of entry.signatories) {
+      if (!hasEqualSignatory(party.signatories, signatory)) {
+        party.signatories.push(signatory);
+      }
+    }
+  }
+  return [...parties.values()];
 };
 
 const ORDERED_LIST_MARKER_RE = /^(?:\d+(?:\.\d+)+|\d+[.)])\s+/u;
@@ -1021,13 +1048,6 @@ const stripManualNumbering = (
   }
   return stripped;
 };
-
-const normalizeTitle = (value: string): string =>
-  value
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
 
 const isLegalKind = (value: string | undefined): value is LegalDocumentKind =>
   value === "agreement" ||

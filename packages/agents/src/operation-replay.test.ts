@@ -107,7 +107,7 @@ const REPLAY_CASES = {
     operation: ({ third }) => ({
       blockId: third,
       position: "after",
-      parties: [{ name: "Acme" }],
+      parties: [{ name: "Acme", signatories: [] }],
     }),
   },
   insertTableRow: {

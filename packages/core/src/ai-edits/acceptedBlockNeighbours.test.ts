@@ -602,7 +602,7 @@ const signatureTable = (
   type: "insertSignatureTable",
   blockId,
   position,
-  parties: [{ name: "Signer" }],
+  parties: [{ name: "Signer", signatories: [] }],
 });
 
 /** Every block insertion after the paragraph before the removed blocks. */

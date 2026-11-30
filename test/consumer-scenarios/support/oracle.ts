@@ -57,6 +57,7 @@ import {
   compareTableGeometry,
   modelFromRows,
   removeTextBoxTables,
+  signatureCellTexts,
   sourceOperationFootprint,
   type TableModel,
   UnsupportedTableExpectation,
@@ -3462,15 +3463,9 @@ export const EXPECTATIONS = {
     const anchor = insertionAnchor(model, named, position);
     const parties = operation["parties"] as {
       name: string;
-      signatory?: string;
-      title?: string;
+      signatories: { name?: string; title?: string }[];
     }[];
-    const texts = parties.flatMap(({ name, signatory, title }) => {
-      const lines = [name, "", "", "_".repeat(28)];
-      if (signatory) lines.push(signatory);
-      if (title) lines.push(title);
-      return lines;
-    });
+    const texts = parties.flatMap(signatureCellTexts);
     // Like a block, a signature table anchored in a cell lands beside the
     // outermost table, so rows the batch adds to that table stay nearer it.
     pushBesideBlocks(

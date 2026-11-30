@@ -446,7 +446,12 @@ const materialize = (
         ],
       };
     case "insertSignatureTable":
-      return { id, type: spec.type, blockId, parties: [{ name: spec.text }] };
+      return {
+        id,
+        type: spec.type,
+        blockId,
+        parties: [{ name: spec.text, signatories: [] }],
+      };
     case "insertTableRow":
     case "insertTableColumn":
       return { id, type: spec.type, blockId, cellTexts: [spec.text] };

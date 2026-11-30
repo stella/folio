@@ -16,6 +16,8 @@ import {
   paragraphNumberingReference,
 } from "../model/paragraphNumbering";
 import { parseLegalSource } from "./parser";
+import { SIGNATURE_STYLE, signatureCellLines } from "./signatures";
+import type { SignatureCellLine } from "./signatures";
 import type {
   Autofix,
   CompiledLegalDocument,
@@ -25,6 +27,7 @@ import type {
   LegalNumberingProfile,
   LegalPageOrientation,
   LegalPageSize,
+  LegalSignatureParty,
   LegalSourceCompileOptions,
   LegalSourceCompileResult,
 } from "./types";
@@ -36,11 +39,6 @@ const BULLET_NUMBERING_ID = 2;
 const BULLET_ABSTRACT_NUMBERING_ID = 2;
 const CHECKLIST_NUMBERING_ID = 3;
 const CHECKLIST_ABSTRACT_NUMBERING_ID = 3;
-
-// Underscore sequence reads as the conventional signature rule in
-// Word and stays inside a half-page column without wrapping at body
-// font size.
-const SIGNATURE_LINE = "_".repeat(28);
 
 export const compileLegalSourceToDocument = (
   source: string,
@@ -289,40 +287,20 @@ const tableCell = (text: string, header: boolean): TableCell => ({
   content: [paragraph(text, "TableText", { bold: header })],
 });
 
-// Side-by-side signature block: one column per party. Borderless
-// so the columns read as distinct boxes without grid lines getting
-// in the way. No language-specific captions — the column carries
-// the bolded party name, a signing space, the `____` rule, and any
-// `by:` / `title:` values the AI supplied (raw, in whatever language
-// it wrote the document in).
-const signatureTable = (
-  parties: { name: string; signatory?: string; title?: string }[],
-): Table => {
-  const partyList =
-    parties.length > 0 ? parties : [{ name: "", signatory: "", title: "" }];
-  const empty = (): Paragraph => plainParagraph("", "SignatureSpacer");
-
-  const buildCell = (party: {
-    name: string;
-    signatory?: string;
-    title?: string;
-  }): TableCell => {
-    const cellContent: (Paragraph | Table)[] = [
-      plainParagraph(party.name, "SignatureParty", { bold: true }),
-      empty(),
-      empty(),
-      plainParagraph(SIGNATURE_LINE, "SignatureRule"),
-    ];
-    if (party.signatory) {
-      cellContent.push(plainParagraph(party.signatory, "SignatureField"));
-    }
-    if (party.title) {
-      cellContent.push(
-        plainParagraph(party.title, "SignatureField", { italic: true }),
-      );
-    }
-    return { type: "tableCell", content: cellContent };
-  };
+// Side-by-side signature block: one column per party, however many
+// people sign for it (see `signatureCellLines`). Borderless so the columns
+// read as distinct boxes without grid lines getting in the way. No
+// language-specific captions: the column carries the values the source
+// supplied, raw, in whatever language the document is written in.
+const signatureTable = (parties: LegalSignatureParty[]): Table => {
+  const partyList: LegalSignatureParty[] =
+    parties.length > 0 ? parties : [{ name: "", signatories: [] }];
+  const buildCell = (party: LegalSignatureParty): TableCell => ({
+    type: "tableCell",
+    content: signatureCellLines(party).map(({ text, styleId, emphasis }) =>
+      plainParagraph(text, styleId, SIGNATURE_RUN_OPTIONS[emphasis]),
+    ),
+  });
 
   return {
     type: "table",
@@ -339,6 +317,12 @@ const signatureTable = (
     rows: [{ type: "tableRow", cells: partyList.map(buildCell) }],
   };
 };
+
+const SIGNATURE_RUN_OPTIONS = {
+  bold: { bold: true },
+  italic: { italic: true },
+  none: {},
+} as const satisfies Record<SignatureCellLine["emphasis"], RunOptions>;
 
 const clauseStyle = (level: number): string => {
   if (level === 1) {
@@ -501,7 +485,7 @@ const createStyleDefinitions = (): StyleDefinitions => ({
     },
     // -- Signature block components -----------------------------------
     {
-      styleId: "SignatureParty",
+      styleId: SIGNATURE_STYLE.party,
       type: "paragraph",
       name: "Signature Party",
       basedOn: "Normal",
@@ -509,7 +493,7 @@ const createStyleDefinitions = (): StyleDefinitions => ({
       pPr: { spaceBefore: 120, spaceAfter: 80 },
     },
     {
-      styleId: "SignatureRule",
+      styleId: SIGNATURE_STYLE.rule,
       type: "paragraph",
       name: "Signature Rule",
       basedOn: "Normal",
@@ -518,7 +502,7 @@ const createStyleDefinitions = (): StyleDefinitions => ({
       pPr: { spaceBefore: 0, spaceAfter: 0 },
     },
     {
-      styleId: "SignatureField",
+      styleId: SIGNATURE_STYLE.field,
       type: "paragraph",
       name: "Signature Field",
       basedOn: "Normal",
@@ -526,7 +510,7 @@ const createStyleDefinitions = (): StyleDefinitions => ({
       pPr: { spaceAfter: 60 },
     },
     {
-      styleId: "SignatureSpacer",
+      styleId: SIGNATURE_STYLE.spacer,
       type: "paragraph",
       name: "Signature Spacer",
       basedOn: "Normal",

@@ -1,3 +1,5 @@
+import type { LegalSignatureParty } from "@stll/docx-core";
+
 import type {
   FolioContentBlock,
   FolioContentBlockIdentity,
@@ -254,16 +256,11 @@ export type FolioDocumentNavigationTarget =
   { type: "block"; story: "main"; blockId: string } | FolioAITextRangeHandle;
 
 /**
- * A party in an `insertSignatureTable` op. Mirrors the
- * `signatureTable` helper in `docx-core/legal-source/compile.ts`:
- * name is rendered bold; `signatory` and `title` are optional
- * lines under the signature rule (title in italics).
+ * A party in an `insertSignatureTable` op: one column, the party name in
+ * bold, then a signing line per signatory (an empty list leaves one blank
+ * line). The same model as a legal-source `@signatures` party.
  */
-export type FolioAISignatureParty = {
-  name: string;
-  signatory?: string;
-  title?: string;
-};
+export type FolioAISignatureParty = LegalSignatureParty;
 
 export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
   FolioAIEditReviewMeta & {
