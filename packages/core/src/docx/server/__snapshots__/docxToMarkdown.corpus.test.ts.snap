@@ -181,15 +181,7 @@ The parties confirm that no other consideration has been agreed.
 exports[`docxToMarkdown corpus snapshots extracts step3-header-footer-fields.docx 1`] = `
 "First page of the agreement.
 
-
-
-
-
 Second page, which takes the default header and footer.
-
-
-
-
 
 Third page, the same."
 `;

@@ -454,7 +454,7 @@ describe("toMarkdown — block structure", () => {
                     count +
                     {
                       line: 1,
-                      page: 2,
+                      page: 0,
                       column: 1,
                       tab: 0,
                       softHyphen: 0,
@@ -1036,6 +1036,51 @@ describe("toMarkdown — tables", () => {
         "<table>\n  <tr>\n    <th></th>\n    <th>B</th>\n  </tr>\n  <tr>\n    <td></td>\n    <td>C</td>\n  </tr>\n</table>",
       );
     });
+  });
+});
+
+describe("toMarkdown — a page break is no text", () => {
+  // Readers show no text for a page break, and Markdown has no pages: the
+  // block it sits in stays one block, with nothing written for it.
+  const pageBreak: Run = {
+    type: "run",
+    content: [{ type: "break", breakType: "page" }],
+  };
+
+  test("inside a paragraph", () => {
+    expect(md([para([run("Before"), pageBreak, run(" after")])])).toBe(
+      "Before after",
+    );
+  });
+
+  test("before a list item's text", () => {
+    expect(
+      md([
+        para([run("Item")], { listRendering: list(0, true, "•") }),
+        para([pageBreak, run("Next")], { listRendering: list(1, true, "o") }),
+      ]),
+    ).toBe("- Item\n  - Next");
+  });
+
+  test("in an HTML table cell", () => {
+    const table: BlockContent = {
+      type: "table",
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              formatting: { gridSpan: 2 },
+              content: [para([run("Before"), pageBreak, run(" after")])],
+            },
+          ],
+        },
+      ],
+    };
+    expect(md([table])).toBe(
+      '<table>\n  <tr>\n    <th colspan="2">Before after</th>\n  </tr>\n</table>',
+    );
   });
 });
 
