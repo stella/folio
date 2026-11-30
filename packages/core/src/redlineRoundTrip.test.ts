@@ -13,8 +13,10 @@
  * too; a section break on a paragraph that moves, splits or goes with the
  * table after it; a table of contents whose first or last entry, which holds
  * the field's opening or closing character, the revision removes or adds
- * beside, with linked page numbers that change; and a row whose definition
- * the revision rewrites whole.
+ * beside, with linked page numbers that change; a row whose definition
+ * the revision rewrites whole; hyphens and symbols written as their own
+ * elements in text the comparison inserts; notes the revision adds, kept in
+ * its order; and edits beside a page break inside a paragraph.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -614,5 +616,158 @@ describe("a redline of a long agreement resolves to each version", () => {
         ]),
       },
     );
+  });
+
+  describe("elements that read as one character", () => {
+    const hyphened = (before: string, element: string, after: string) =>
+      `<w:r><w:t xml:space="preserve">${before}</w:t><w:${element}/><w:t xml:space="preserve">${after}</w:t></w:r>`;
+    const elements = (xml: string, name: string): number =>
+      (xml.match(new RegExp(`<w:${name}\\b`, "g")) ?? []).length;
+    /** Each element and carrier count of the accepted package, against the revision's. */
+    const expectElements = async (
+      base: Package,
+      revised: Package,
+      names: readonly string[],
+    ) => {
+      const result = await expectRoundTrip(base, revised);
+      const accepted = await partText(
+        await resolvedBuffer(result.buffer, "accept"),
+        "word/document.xml",
+      );
+      const rejected = await partText(
+        await resolvedBuffer(result.buffer, "reject"),
+        "word/document.xml",
+      );
+      const target = await partText(await build(revised), "word/document.xml");
+      const source = await partText(await build(base), "word/document.xml");
+      for (const name of names) {
+        expect(elements(accepted, name)).toBe(elements(target, name));
+        expect(elements(rejected, name)).toBe(elements(source, name));
+      }
+      const carriers = (xml: string) =>
+        (textOf(xml).match(/[\u00AD\u2011]/gu) ?? []).length;
+      expect(carriers(accepted)).toBe(carriers(target));
+      expect(carriers(rejected)).toBe(carriers(source));
+    };
+
+    test("an inserted non-breaking or soft hyphen stays an element", async () => {
+      await expectElements(
+        { body: `<w:p>${run("Company ID 12-34 one.")}</w:p>` },
+        {
+          body:
+            `<w:p>${hyphened("Company ID 12", "noBreakHyphen", "34 one.")}</w:p>` +
+            `<w:p>${hyphened("A new para", "softHyphen", "graph.")}</w:p>`,
+        },
+        ["noBreakHyphen", "softHyphen"],
+      );
+    });
+
+    test("a kept hyphen the revision writes the other way round", async () => {
+      await expectElements(
+        {
+          body:
+            `<w:p>${run("Company ID 12\u201134 one.")}</w:p>` +
+            `<w:p>${hyphened("Other ID 56", "noBreakHyphen", "78 two.")}</w:p>`,
+        },
+        {
+          body:
+            `<w:p>${hyphened("Company ID 12", "noBreakHyphen", "34 one.")}</w:p>` +
+            `<w:p>${run("Other ID 56\u201178 two.")}</w:p>`,
+        },
+        ["noBreakHyphen"],
+      );
+    });
+
+    test("a symbol in an inserted paragraph or cell", async () => {
+      const symbol = '<w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r>';
+      await expectElements(
+        { body: definitions([definition(1)]) },
+        {
+          body:
+            definitions([definition(1, `${symbol}${run(" option")}`)]) +
+            `<w:p>${run("Tick ")}${symbol}${run(" here.")}</w:p>` +
+            `<w:p><w:hyperlink w:anchor="box">${run("See ")}${symbol}${run(" box")}</w:hyperlink></w:p>`,
+        },
+        ["sym"],
+      );
+    });
+  });
+
+  test("notes the revision adds keep its order in the notes part", async () => {
+    const withNotes = (labels: readonly number[]): Package => ({
+      body: labels
+        .map(
+          (label, index) =>
+            `<w:p>${run(`Clause ${label} says something.`)}${noteReference(index + 1)}</w:p>`,
+        )
+        .join(""),
+      notes: Object.fromEntries(
+        labels.map((label, index) => [index + 1, `Note on clause ${label}.`]),
+      ),
+    });
+    const base = withNotes([1, 2, 3, 4, 5]);
+    const revised = withNotes([7, 1, 2, 8, 3, 4, 5, 9]);
+    const result = await expectRoundTrip(base, revised);
+    const partOrder = async (buffer: ArrayBuffer) =>
+      [
+        ...(await partText(buffer, "word/footnotes.xml")).matchAll(
+          /<w:footnote (?:[^>]*\s)?w:id="(\d+)"[^>]*>([\s\S]*?)<\/w:footnote>/g,
+        ),
+      ].map(([, , xml]) => textOf(xml ?? "").trim());
+    expect(
+      await partOrder(await resolvedBuffer(result.buffer, "accept")),
+    ).toEqual(await partOrder(await build(revised)));
+    expect(
+      await partOrder(await resolvedBuffer(result.buffer, "reject")),
+    ).toEqual(await partOrder(await build(base)));
+  });
+
+  test("edits beside a page break inside a paragraph", async () => {
+    const pageBreak = '<w:r><w:br w:type="page"/></w:r>';
+    const paragraph = (...stretches: string[]) =>
+      `<w:p>${stretches.map((text) => run(text)).join(pageBreak)}</w:p>`;
+    await expectRoundTrip(
+      {
+        body:
+          paragraph("Alpha one ", "Beta") +
+          paragraph("Gamma ", "Delta one") +
+          paragraph("A one ", "B one ", "C one") +
+          definitions([
+            `<w:tr>${cell(paragraph("Term ", "1"))}${cell(paragraph("means one ", "thing."))}</w:tr>`,
+          ]),
+      },
+      {
+        body:
+          paragraph("Alpha two ", "Beta") +
+          paragraph("Gamma ", "Delta two") +
+          paragraph("A two ", "B one ", "C two") +
+          definitions([
+            `<w:tr>${cell(paragraph("Term ", "1"))}${cell(paragraph("means two ", "things."))}</w:tr>`,
+          ]),
+      },
+    );
+  });
+
+  test("text after a paragraph's closing page break is reported, not planned as a range", async () => {
+    const pageBreak = '<w:r><w:br w:type="page"/></w:r>';
+    const base = {
+      body: `<w:p>${run("a")}${pageBreak}${run("b")}${pageBreak}</w:p><w:p>${run("End.")}</w:p>`,
+    };
+    const revised = {
+      body: `<w:p>${run("a")}${pageBreak}${run("b")}${pageBreak}${run("c")}</w:p><w:p>${run("End.")}</w:p>`,
+    };
+    const baseBuffer = await build(base);
+    const result = await generateRedlineDocx(baseBuffer, await build(revised), {
+      timestamp: "2026-01-01T00:00:00Z",
+    });
+    expect(result.verification.status).toBe("unverified");
+    expect(
+      shapeOf(
+        await partText(
+          await resolvedBuffer(result.buffer, "reject"),
+          "word/document.xml",
+        ),
+      ),
+    ).toEqual(shapeOf(await partText(baseBuffer, "word/document.xml")));
   });
 });

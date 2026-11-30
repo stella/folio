@@ -1248,6 +1248,61 @@ export type PlanStoryCompareOptions = {
  * Plan one story's comparison, or `null` when it needs more operations than
  * `maxOperations`.
  */
+const pageBreaksOf = (block: FolioAIBlock) =>
+  ("structuralBoundaries" in block
+    ? (block.structuralBoundaries ?? [])
+    : []
+  ).filter((boundary) => boundary.type === "pageBreak");
+
+/**
+ * The replacements of a paragraph whose text runs on across a page break, one
+ * per stretch between its breaks, or `null` to replace it whole.
+ *
+ * A text range cannot span a page break (the break is structure, not text), so
+ * a replacement of the whole paragraph is refused and its edit lost. When both
+ * sides hold the same breaks in the same order, each stretch between them is
+ * replaced on its own and the breaks stay where they are. A range cannot be
+ * empty, so a paragraph where text appears in an empty stretch (between two
+ * breaks at one offset, or after a break that ends it) is replaced whole as
+ * before.
+ */
+const pageBreakStretchReplacements = (
+  base: FolioAIBlock,
+  target: FolioAIBlock,
+): { startOffset: number; endOffset: number; text: string }[] | null => {
+  const baseBreaks = pageBreaksOf(base);
+  const targetBreaks = pageBreaksOf(target);
+  if (
+    !baseBreaks.some(({ offset }) => offset > 0 && offset < base.text.length) ||
+    baseBreaks.length !== targetBreaks.length ||
+    baseBreaks.some(
+      (boundary, index) => boundary.clear !== targetBreaks[index]?.clear,
+    )
+  )
+    return null;
+  const cutsOf = (block: FolioAIBlock, breaks: typeof baseBreaks) => [
+    0,
+    ...breaks.map(({ offset }) => offset),
+    block.text.length,
+  ];
+  const baseCuts = cutsOf(base, baseBreaks);
+  const targetCuts = cutsOf(target, targetBreaks);
+  const stretches: { startOffset: number; endOffset: number; text: string }[] =
+    [];
+  for (let index = 0; index + 1 < baseCuts.length; index++) {
+    const startOffset = baseCuts[index] ?? 0;
+    const endOffset = baseCuts[index + 1] ?? 0;
+    const text = target.text.slice(
+      targetCuts[index] ?? 0,
+      targetCuts[index + 1] ?? 0,
+    );
+    if (base.text.slice(startOffset, endOffset) === text) continue;
+    if (startOffset === endOffset) return null;
+    stretches.push({ startOffset, endOffset, text });
+  }
+  return stretches.length > 0 ? stretches : null;
+};
+
 export const planStoryCompare = ({
   story,
   baseSnapshot,
@@ -1559,12 +1614,36 @@ export const planStoryCompare = ({
             before: baseBlock.text,
             after: targetBlock.text,
           });
-          operations.push({
-            id: nextOperationId(),
-            type: "replaceBlock",
-            blockId: baseBlock.id,
-            text: targetBlock.text,
-          });
+          const stretches = pageBreakStretchReplacements(
+            baseBlock,
+            targetBlock,
+          );
+          if (stretches === null) {
+            operations.push({
+              id: nextOperationId(),
+              type: "replaceBlock",
+              blockId: baseBlock.id,
+              text: targetBlock.text,
+            });
+            break;
+          }
+          for (const { startOffset, endOffset, text } of stretches) {
+            const range = createFolioAITextRangeHandle({
+              blockId: baseBlock.id,
+              text: baseBlock.text,
+              startOffset,
+              endOffset,
+            });
+            if (!range) {
+              panic("A stretch between page breaks could not be represented");
+            }
+            operations.push({
+              id: nextOperationId(),
+              type: "replaceRange",
+              range,
+              replace: text,
+            });
+          }
           break;
         }
         const formattingComparison = inlineFormattingSegments({

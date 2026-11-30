@@ -340,6 +340,64 @@ const copiedNoteOf = (
   return `${withId(start, id)}${note.xml.slice(start.length)}`;
 };
 
+/**
+ * The base part with each added note's copy where the revision has the note:
+ * in front of the base note the next kept note of the revision answers to, in
+ * reference order, or at the part's end when no kept note follows. A word
+ * processor writes notes in reference order, so appending every copy would
+ * leave the accepted part in an order the revision does not have.
+ */
+const withAddedNotes = ({
+  basePart,
+  kind,
+  added,
+  revisedInReferenceOrder,
+  paired,
+}: {
+  basePart: NotePart;
+  kind: NoteKind;
+  /** Each copy, by the revised note id it copies. */
+  added: ReadonlyMap<number, string>;
+  revisedInReferenceOrder: readonly ParsedNote[];
+  /** Revised note id to the base note id it answers to. */
+  paired: ReadonlyMap<number, number>;
+}): string | undefined => {
+  const close = basePart.xml.lastIndexOf(`</w:${kind}s>`);
+  if (close < 0) return undefined;
+  const offsetOfBaseNote = new Map<number, number>();
+  let searchFrom = 0;
+  for (const note of basePart.notes) {
+    const offset = basePart.xml.indexOf(note.xml, searchFrom);
+    if (offset < 0) return undefined;
+    offsetOfBaseNote.set(note.id, offset);
+    searchFrom = offset + note.xml.length;
+  }
+  const copiesAt = new Map<number, string[]>();
+  let waiting: string[] = [];
+  for (const note of revisedInReferenceOrder) {
+    const copy = added.get(note.id);
+    if (copy !== undefined) {
+      waiting.push(copy);
+      continue;
+    }
+    const baseId = paired.get(note.id);
+    const offset =
+      baseId === undefined ? undefined : offsetOfBaseNote.get(baseId);
+    if (offset === undefined || waiting.length === 0) continue;
+    copiesAt.set(offset, [...(copiesAt.get(offset) ?? []), ...waiting]);
+    waiting = [];
+  }
+  copiesAt.set(close, [...(copiesAt.get(close) ?? []), ...waiting]);
+  let xml = "";
+  let from = 0;
+  for (const offset of [...copiesAt.keys()].toSorted((a, b) => a - b)) {
+    xml +=
+      basePart.xml.slice(from, offset) + (copiesAt.get(offset) ?? []).join("");
+    from = offset;
+  }
+  return xml + basePart.xml.slice(from);
+};
+
 export type AlignedNotePackages = {
   base: ArrayBuffer;
   target: ArrayBuffer;
@@ -378,9 +436,14 @@ export const alignNoteIdentities = async (
       basePart.notes.length > MAX_ALIGNED_NOTES
     )
       continue;
+    const revisedInReferenceOrder = inReferenceOrder(
+      revisedPart.notes,
+      targetParts.mainXml,
+      kind,
+    );
     const paired = pairNotes(
       inReferenceOrder(basePart.notes, baseParts.mainXml, kind),
-      inReferenceOrder(revisedPart.notes, targetParts.mainXml, kind),
+      revisedInReferenceOrder,
     );
     // A new id is one neither package's notes or furniture use, and a paired
     // id must not land on the revision's own furniture, which keeps its ids.
@@ -393,7 +456,7 @@ export const alignNoteIdentities = async (
       continue;
     let nextId = maxOf(taken, 0) + 1;
     const ids = new Map<number, number>();
-    const added: string[] = [];
+    const added = new Map<number, string>();
     for (const note of revisedPart.notes) {
       const pairedId = paired.get(note.id);
       if (pairedId !== undefined) {
@@ -404,24 +467,27 @@ export const alignNoteIdentities = async (
       const copy = copiedNoteOf(note, id, basePart.xml);
       // A note that cannot be copied stays unpaired, and the comparison
       // reports it, under an id the base does not use.
-      if (copy !== undefined) added.push(copy);
+      if (copy !== undefined) added.set(note.id, copy);
       ids.set(note.id, id);
       nextId += 1;
     }
-    if ([...ids].every(([from, to]) => from === to) && added.length === 0)
+    if ([...ids].every(([from, to]) => from === to) && added.size === 0)
       continue;
     targetMain = renumber(targetMain, kind, "reference", ids);
     targetPartXml.set(
       revisedPart.path,
       renumber(revisedPart.xml, kind, "note", ids),
     );
-    if (added.length > 0) {
-      const close = basePart.xml.lastIndexOf(`</w:${kind}s>`);
-      if (close < 0) return unchanged;
-      basePartXml.set(
-        basePart.path,
-        `${basePart.xml.slice(0, close)}${added.join("")}${basePart.xml.slice(close)}`,
-      );
+    if (added.size > 0) {
+      const withCopies = withAddedNotes({
+        basePart,
+        kind,
+        added,
+        revisedInReferenceOrder,
+        paired,
+      });
+      if (withCopies === undefined) return unchanged;
+      basePartXml.set(basePart.path, withCopies);
     }
   }
   if (targetPartXml.size === 0 && basePartXml.size === 0) return unchanged;

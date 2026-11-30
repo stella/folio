@@ -88,6 +88,17 @@ reinsertion of identical text. The tracked inline properties are bold, italic,
 underline, strike, direct font family, half-point font size and RGB color;
 clearing a direct font property is tracked as well as setting one.
 
+The operations carry clean text, so what that text cannot hold is put back
+once they land: fields, pictures, page-break runs, symbols (`w:sym`) and note
+references are restored where the revised story has them, and a hyphen the
+revised story writes as `w:noBreakHyphen` or `w:softHyphen` is written as that
+element again rather than as its character inside `w:t` (and the other way
+round for a kept one). A text range cannot span a page break inside a
+paragraph, so such a paragraph is replaced one stretch between its breaks at a
+time when both sides hold the same breaks. A note only the revised document
+has is copied into the base's notes part in front of the note that follows it
+in reference order, so accepting leaves the part in the revised order.
+
 An LCS on its own maximises matched characters, which on a rewritten sentence
 means matching every stray "the" and comma it can reach and handing the reader
 a dozen struck-through fragments interleaved with a dozen inserted ones. Three
