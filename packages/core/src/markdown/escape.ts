@@ -68,6 +68,10 @@ export const protectBreakBlanks = (text: string): string =>
 
 const protectLineBlanks = (text: string): string => {
   const lines = text.split(TWO_SPACE_BREAK);
+  // Breaks with only blanks after them end the block: CommonMark has no hard
+  // break there (its backslash form would read as text), and they show no
+  // text, so they are not written.
+  while (lines.length > 1 && /^[ \t]*$/u.test(lines.at(-1) ?? "")) lines.pop();
   let out = "";
   lines.forEach((line, index) => {
     const last = index === lines.length - 1;
