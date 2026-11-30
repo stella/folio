@@ -1,5 +1,14 @@
 # @stll/folio-cli
 
+## 0.7.4
+
+### Patch Changes
+
+- [#3955](https://github.com/stella/folio/pull/3955) [`3d0e903`](https://github.com/stella/folio/commit/3d0e903e91cdb7310d92659d7d0a508d30bd3960) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comparison keeps a table of contents whole when the revision adds or removes its first or last entry: the field characters a field spanning paragraphs is stored as are restored where the revised document has them, in order, and accepting no longer leaves the field unopened or unclosed. A field restored inside a link, such as an entry's page number, stays inside that link, and a tab or line break whose link changes is relinked as text is. A table cell whose every paragraph the revision rewrites keeps the new paragraphs in that cell. Verification now compares field characters after accepting and rejecting, and a run formatting refusal reports its reason.
+- Updated dependencies [[`3d0e903`](https://github.com/stella/folio/commit/3d0e903e91cdb7310d92659d7d0a508d30bd3960), [`9be0db4`](https://github.com/stella/folio/commit/9be0db4384338864c770de1d27f3e02a962dd614)]:
+  - @stll/folio-core@0.88.7
+  - @stll/docx-core@0.51.14
+
 ## 0.7.3
 
 ### Patch Changes
