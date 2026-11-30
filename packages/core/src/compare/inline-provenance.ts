@@ -1,6 +1,8 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import type { EditorState, Transaction } from "prosemirror-state";
 
+import { sliceText } from "@stll/utf8-boundaries";
+
 import type { FolioRevisionStamp } from "../ai-edits/applyTypes";
 import { sourceDocumentOf, styleResolverOf } from "../ai-edits/snapshot";
 import type { FolioAIEditSnapshot } from "../ai-edits/types";
@@ -324,6 +326,10 @@ const sameCarrierShape = (
   );
 };
 
+/** How much of a stretch's words, and of its property values, a report quotes. */
+const LABEL_LENGTH = 24;
+const VALUES_LENGTH = 120;
+
 /** Where two carrier streams stop lining up, named for a failure report. */
 type StreamMismatch = { mismatch: string };
 
@@ -334,7 +340,14 @@ const isStreamMismatch = (
 const carrierLabel = (carrier: InlineCarrier | undefined, offset: number) =>
   carrier === undefined
     ? "nothing"
-    : `${carrier.carrier.disposition} ${JSON.stringify(carrier.text.slice(offset, offset + 24))}`;
+    : `${carrier.carrier.disposition} ${JSON.stringify(
+        sliceText({
+          text: carrier.text,
+          units: "codeUnits",
+          start: offset,
+          end: offset + LABEL_LENGTH,
+        }),
+      )}`;
 
 const streamMismatch = ({
   live,
@@ -736,7 +749,11 @@ export const matchInlineProvenance = ({
 const stretchLabel = ({ node, from, to, position }: CarrierRepresentation) =>
   node.isText
     ? JSON.stringify(
-        (node.text ?? "").slice(from - position, to - position).slice(0, 24),
+        sliceText({
+          text: (node.text ?? "").slice(from - position, to - position),
+          units: "codeUnits",
+          end: LABEL_LENGTH,
+        }),
       )
     : node.type.name;
 
@@ -752,11 +769,15 @@ const formattingDifference = (
       canonicalJson(Reflect.get(expected, key)),
   );
   const values = (formatting: TextFormatting) =>
-    canonicalJson(
-      Object.fromEntries(
-        keys.map((key) => [key, Reflect.get(formatting, key)]),
+    sliceText({
+      text: canonicalJson(
+        Object.fromEntries(
+          keys.map((key) => [key, Reflect.get(formatting, key)]),
+        ),
       ),
-    ).slice(0, 120);
+      units: "codeUnits",
+      end: VALUES_LENGTH,
+    });
   return `${keys.join(", ")}: found ${values(found)}, expected ${values(expected)}`;
 };
 
