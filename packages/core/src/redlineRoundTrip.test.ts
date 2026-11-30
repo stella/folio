@@ -685,7 +685,8 @@ describe("a redline of a long agreement resolves to each version", () => {
         {
           body:
             definitions([definition(1, `${symbol}${run(" option")}`)]) +
-            `<w:p>${run("Tick ")}${symbol}${run(" here.")}</w:p>`,
+            `<w:p>${run("Tick ")}${symbol}${run(" here.")}</w:p>` +
+            `<w:p><w:hyperlink w:anchor="box">${run("See ")}${symbol}${run(" box")}</w:hyperlink></w:p>`,
         },
         ["sym"],
       );
@@ -745,5 +746,28 @@ describe("a redline of a long agreement resolves to each version", () => {
           ]),
       },
     );
+  });
+
+  test("text after a paragraph's closing page break is reported, not planned as a range", async () => {
+    const pageBreak = '<w:r><w:br w:type="page"/></w:r>';
+    const base = {
+      body: `<w:p>${run("a")}${pageBreak}${run("b")}${pageBreak}</w:p><w:p>${run("End.")}</w:p>`,
+    };
+    const revised = {
+      body: `<w:p>${run("a")}${pageBreak}${run("b")}${pageBreak}${run("c")}</w:p><w:p>${run("End.")}</w:p>`,
+    };
+    const baseBuffer = await build(base);
+    const result = await generateRedlineDocx(baseBuffer, await build(revised), {
+      timestamp: "2026-01-01T00:00:00Z",
+    });
+    expect(result.verification.status).toBe("unverified");
+    expect(
+      shapeOf(
+        await partText(
+          await resolvedBuffer(result.buffer, "reject"),
+          "word/document.xml",
+        ),
+      ),
+    ).toEqual(shapeOf(await partText(baseBuffer, "word/document.xml")));
   });
 });

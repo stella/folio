@@ -1261,9 +1261,10 @@ const pageBreaksOf = (block: FolioAIBlock) =>
  * A text range cannot span a page break (the break is structure, not text), so
  * a replacement of the whole paragraph is refused and its edit lost. When both
  * sides hold the same breaks in the same order, each stretch between them is
- * replaced on its own and the breaks stay where they are. An empty stretch
- * between two breaks at one offset has no position of its own: text written
- * there would land after both, so such a paragraph is replaced whole as before.
+ * replaced on its own and the breaks stay where they are. A range cannot be
+ * empty, so a paragraph where text appears in an empty stretch (between two
+ * breaks at one offset, or after a break that ends it) is replaced whole as
+ * before.
  */
 const pageBreakStretchReplacements = (
   base: FolioAIBlock,
@@ -1296,7 +1297,7 @@ const pageBreakStretchReplacements = (
       targetCuts[index + 1] ?? 0,
     );
     if (base.text.slice(startOffset, endOffset) === text) continue;
-    if (startOffset === endOffset && index + 2 < baseCuts.length) return null;
+    if (startOffset === endOffset) return null;
     stretches.push({ startOffset, endOffset, text });
   }
   return stretches.length > 0 ? stretches : null;

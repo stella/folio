@@ -706,17 +706,18 @@ type SupportedAtomReading = {
 };
 
 /**
- * A field the revised story holds inside a link goes in inside a copy of that
- * link, as a table of contents links each entry's page number: inserted
- * beside the link, it would read as unlinked text the link no longer covers.
+ * A field or symbol the revised story holds inside a link goes in inside a
+ * copy of that link, as a table of contents links each entry's page number:
+ * inserted beside the link, it would read as unlinked text the link no longer
+ * covers.
  */
 const inLinkOf = (
   link: DeepReadonly<Hyperlink> | undefined,
-  field: ReadonlyField,
+  content: ReadonlyField | DeepReadonly<Run>,
 ): DeepReadonly<ParagraphContent> => {
-  if (link === undefined || field.type !== "complexField") return field;
+  if (link === undefined || content.type === "simpleField") return content;
   const { children: _children, ...attributes } = link;
-  return { ...attributes, children: [field] };
+  return { ...attributes, children: [content] };
 };
 
 const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
@@ -761,7 +762,7 @@ const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
           runFormatting: ownFormatting(run),
         }),
         resultText: null,
-        content: runWith(run, node),
+        content: inLinkOf(link, runWith(run, node)),
       };
     case "drawing": {
       const detached = detachedDrawing(node);
