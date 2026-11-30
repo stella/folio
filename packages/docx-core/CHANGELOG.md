@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.51.14
+
+### Patch Changes
+
+- [#3934](https://github.com/stella/folio/pull/3934) [`9be0db4`](https://github.com/stella/folio/commit/9be0db4384338864c770de1d27f3e02a962dd614) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep review boundaries with their surviving inline container when resolving nested tracked changes.
+
 ## 0.51.13
 
 ### Patch Changes
