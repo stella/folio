@@ -87,7 +87,7 @@
     },
     "packages/cli": {
       "name": "@stll/folio-cli",
-      "version": "0.7.2",
+      "version": "0.7.3",
       "bin": {
         "folio": "./src/bin.ts",
       },
@@ -127,7 +127,7 @@
     },
     "packages/core": {
       "name": "@stll/folio-core",
-      "version": "0.88.5",
+      "version": "0.88.6",
       "dependencies": {
         "@stll/docx-core": "workspace:^",
         "@stll/template-conditions": "^0.7.0",

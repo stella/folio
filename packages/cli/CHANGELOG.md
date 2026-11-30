@@ -1,5 +1,13 @@
 # @stll/folio-cli
 
+## 0.7.3
+
+### Patch Changes
+
+- [#3952](https://github.com/stella/folio/pull/3952) [`5ceed13`](https://github.com/stella/folio/commit/5ceed138882887ce741009e5bdb0a1b685e580bd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `folio fill` sizes table columns from each word's measured width in the cell's resolved font, narrows cell margins before a word would break, writes a fixed table layout, and keeps short rows on one page.
+- Updated dependencies [[`07eb09a`](https://github.com/stella/folio/commit/07eb09a069e092e6cc2c811dc7fb21c62ac97465), [`7e539e8`](https://github.com/stella/folio/commit/7e539e8e28dfb9cba76820e276cb1b90e2ed2b6b)]:
+  - @stll/folio-core@0.88.6
+
 ## 0.7.2
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @stll/folio-core
 
+## 0.88.6
+
+### Patch Changes
+
+- [#3938](https://github.com/stella/folio/pull/3938) [`07eb09a`](https://github.com/stella/folio/commit/07eb09a069e092e6cc2c811dc7fb21c62ac97465) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve unsaved paragraph changes and accepted comment ranges when saving a forked reviewer.
+
+- [#3947](https://github.com/stella/folio/pull/3947) [`7e539e8`](https://github.com/stella/folio/commit/7e539e8e28dfb9cba76820e276cb1b90e2ed2b6b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a separator between tables when the same tracked batch deletes the paragraphs between them.
+
 ## 0.88.5
 
 ### Patch Changes
