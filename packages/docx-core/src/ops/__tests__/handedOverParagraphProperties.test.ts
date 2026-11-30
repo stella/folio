@@ -6,19 +6,20 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type {
-  BlockContent,
-  Document,
-  Paragraph,
-  ParagraphFormatting,
+import {
+  type BlockContent,
+  type Document,
+  type Paragraph,
+  type ParagraphFormatting,
+  paragraphNumberingReference,
 } from "../../model/document";
 import { applyDocumentOp } from "../apply";
 import { registerParagraphPropertySnapshot } from "../paragraphPropertySnapshot";
-import { DOCUMENT_OP_TYPES, OP_STORIES } from "../types";
+import { type DeleteBlocksOp, DOCUMENT_OP_TYPES, OP_STORIES } from "../types";
 
 const STATED: ParagraphFormatting = {
   styleId: "Level2",
-  numPr: { kind: "reference", numId: 2, ilvl: 1 },
+  numPr: paragraphNumberingReference({ numId: 2, ilvl: 1 }),
   spaceAfter: 60,
 };
 /** What a reader projects: the list level's indentation over the stated properties. */
@@ -59,14 +60,13 @@ const cellParagraphs = (document: Document): Paragraph[] => {
     (block): block is Paragraph => block.type === "paragraph",
   );
 };
-const trackedDeletion = (blockIds: readonly string[]) =>
-  ({
-    type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-    story: OP_STORIES.MAIN,
-    blockIds,
-    revision: { id: 100, author: "Reviewer", date: "2026-02-03T04:05:06Z" },
-    newIds: { revision: Array.from({ length: 16 }, (_, index) => 101 + index) },
-  }) as const;
+const trackedDeletion = (blockIds: readonly string[]): DeleteBlocksOp => ({
+  type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+  story: OP_STORIES.MAIN,
+  blockIds,
+  revision: { id: 100, author: "Reviewer", date: "2026-02-03T04:05:06Z" },
+  newIds: { revision: Array.from({ length: 16 }, (_, index) => 101 + index) },
+});
 
 describe("paragraph properties a deletion hands on", () => {
   test("a cell's only list paragraph keeps its properties without a change record", () => {
@@ -83,7 +83,7 @@ describe("paragraph properties a deletion hands on", () => {
     const last = listParagraph("00000002", "Gone.");
     last.formatting = {
       styleId: "Level3",
-      numPr: { kind: "reference", numId: 2, ilvl: 2 },
+      numPr: paragraphNumberingReference({ numId: 2, ilvl: 2 }),
       spaceAfter: 60,
       indentLeft: 2552,
       indentFirstLine: -851,
@@ -93,7 +93,7 @@ describe("paragraph properties a deletion hands on", () => {
       paragraph: last,
       snapshot: {
         styleId: "Level3",
-        numPr: { kind: "reference", numId: 2, ilvl: 2 },
+        numPr: paragraphNumberingReference({ numId: 2, ilvl: 2 }),
         spaceAfter: 60,
       },
     });
@@ -105,7 +105,7 @@ describe("paragraph properties a deletion hands on", () => {
     expect(taker?.formatting).toEqual(STATED);
     expect(taker?.propertyChanges?.at(0)?.previousFormatting).toEqual({
       styleId: "Level3",
-      numPr: { kind: "reference", numId: 2, ilvl: 2 },
+      numPr: paragraphNumberingReference({ numId: 2, ilvl: 2 }),
       spaceAfter: 60,
     });
   });
