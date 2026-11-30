@@ -1,0 +1,12 @@
+{
+  "canonical property flows from rich documents keep projection, exact history and saved content": [
+    {
+      "seed": 636444727,
+      "path": "0:1:1:1:1:1:1:1",
+      "digest": "cabcbde0",
+      "counterexample": "[3,[{\"kind\":\"replace\",\"block\":0,\"other\":0,\"anchor\":0,\"head\":0,\"text\":\"a\"}]]",
+      "note": "edit and undo inside a block content control keep the paragraph source token",
+      "date": "2026-11-30"
+    }
+  ]
+}
