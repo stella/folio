@@ -51,6 +51,7 @@ for (const type of ["footnote", "endnote"] as const)
       ?.blocks.find(({ text }) => text.includes("words"))?.id;
     expect(blockId).toBeDefined();
     const applied = reviewer.applyDocumentOperationsToStory({
+      undefinedReferences: "refuse",
       story,
       batch: {
         version: 1,
