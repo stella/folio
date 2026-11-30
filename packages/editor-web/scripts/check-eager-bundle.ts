@@ -36,8 +36,9 @@ const BUDGETS = {
   // Preserve selective save state when forking (+362 B minified per adapter).
   // Preserve boundaries through nested review (+3,968 B React and +3,961 B Vue eager ops).
   // Keep text beside field characters when parsing, hidden where an enclosing field code hides it (+1,060 B minified, +400 B gzip per adapter).
-  react: { minified: 3_918_227, gzip: 1_232_324, docxOps: 802_965 },
-  vue: { minified: 3_612_075, gzip: 1_128_168, docxOps: 802_906 },
+  // Carry paragraph sources inside content controls (+20 B React, +28 B Vue minified).
+  react: { minified: 3_918_247, gzip: 1_232_324, docxOps: 802_965 },
+  vue: { minified: 3_612_103, gzip: 1_128_168, docxOps: 802_906 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
