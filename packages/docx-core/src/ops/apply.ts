@@ -2631,6 +2631,26 @@ const joinBlocks = (
   if (trailing.sectionProperties !== undefined) {
     joined.sectionProperties = trailing.sectionProperties;
   }
+  // Joined after words, the paragraph states the first's properties under
+  // the second's mark, so the second's pending property changes now record
+  // those as the current ones, as a reopened file reads them. Kept second,
+  // the split that undoes the join gives them back with the survivor's own
+  // review fields. Properties the second already stated need no refresh: its
+  // changes record them, and the snapshot transfer after the join keeps them.
+  // Kept first, the changes stay as they were: the split that undoes that
+  // join gives the second its changes from the joined paragraph, and the
+  // inverse restores one paragraph's review fields only.
+  if (
+    joined.propertyChanges !== undefined &&
+    survivorSide === SPLIT_HALVES.SECOND &&
+    op.expectedSurvivor === undefined &&
+    paragraphLength(leading) > 0 &&
+    !structurallyEqual(joined.formatting, trailing.formatting)
+  )
+    joined.propertyChanges = changesRecordingAuthored(
+      joined.propertyChanges,
+      joined,
+    );
   const length = paragraphLength(leading);
   const newHalf =
     survivorSide === SPLIT_HALVES.SECOND
