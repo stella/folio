@@ -119,7 +119,10 @@ describe("blanks beside a line break", () => {
           const [paragraph] = fromMarkdown(markdown).package.document.content;
           if (paragraph?.type !== "paragraph")
             throw new Error(`no paragraph read from ${markdown}`);
-          expect(textOf(paragraph)).toBe(textOf(written).trimEnd());
+          // The blanks before them now end the paragraph, which no reader
+          // shows either.
+          expect(textOf(paragraph).trimEnd()).toBe(textOf(written).trimEnd());
+          expect(markdown).not.toMatch(/\\$/u);
         },
       ),
       { id: "closing line breaks write no text", numRuns: 300 },
