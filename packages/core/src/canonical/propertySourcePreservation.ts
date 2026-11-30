@@ -35,6 +35,11 @@ const collectParagraphs = (blocks: readonly BlockContent[]): Paragraph[] => {
       paragraphs.push(block);
       continue;
     }
+    // Content controls and custom XML wrap paragraphs the edit reaches too.
+    if (block.type === "blockSdt" || block.type === "blockCustomXml") {
+      paragraphs.push(...collectParagraphs(block.content));
+      continue;
+    }
     if (block.type !== "table") continue;
     for (const row of block.rows) {
       for (const cell of row.cells)

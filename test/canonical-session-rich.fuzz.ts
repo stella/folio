@@ -9,7 +9,7 @@
  * Model-free laws after every edit: the published projection is the
  * session's document; a refused edit changes nothing; undo restores the
  * document, projection and selection exactly and redo restores the edit;
- * the saved package validates and reopens to the same projection.
+ * the session's saved package validates and reopens to the same projection.
  *
  * Opt-in while the family is new: FOLIO_FUZZ_RICH_START=1 runs it (a
  * campaign or a manual run); otherwise it is skipped.
@@ -24,13 +24,13 @@ import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "../packages/core/src/canonical/canonicalSession";
+import { serializeCanonicalSave } from "../packages/core/src/docx/canonicalSave";
 import {
   PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR,
   PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR,
   TABLE_CELL_PARAGRAPH_SOURCE_BINDING_ATTR,
 } from "../packages/core/src/docx/paragraphPropertySource";
 import { parseDocx } from "../packages/core/src/docx/parser";
-import { createDocx } from "../packages/core/src/docx/rezip";
 import { toProseDoc } from "../packages/core/src/prosemirror/conversion/toProseDoc";
 import { schema } from "../packages/core/src/prosemirror/schema";
 import { validateDocxPackage } from "../packages/docx-core/src/validate/docx";
@@ -210,7 +210,12 @@ run(
             expect(session.document).toEqual(after.document);
             expect(state.doc.toJSON()).toEqual(after.projection);
             expect(state.selection.toJSON()).toEqual(after.selection);
-            const saved = await createDocx(session.document);
+            // The session's own save: a direct edit across a section break
+            // removes that section, which a plain full repack of the model
+            // refuses by design ("use selective patching").
+            const { buffer: saved } = await serializeCanonicalSave({
+              snapshot: session.captureSaveSnapshot(),
+            });
             expect(await validateDocxPackage(saved)).toEqual({ valid: true });
             const reopened = await parseDocx(saved, {
               preloadFonts: false,
