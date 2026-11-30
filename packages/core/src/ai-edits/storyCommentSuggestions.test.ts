@@ -46,9 +46,9 @@ for (const type of ["footnote", "endnote"] as const)
       { author: "Reviewer" },
     );
     const story = { type, noteId: 1 } as const;
-    const note = reviewer.getNoteStory(story);
-    const first = note?.content.find((block) => block.type === "paragraph");
-    const blockId = first?.type === "paragraph" ? first.paraId : undefined;
+    const blockId = reviewer
+      .snapshotStory(story)
+      ?.blocks.find(({ text }) => text.includes("words"))?.id;
     expect(blockId).toBeDefined();
     const applied = reviewer.applyDocumentOperationsToStory({
       story,
