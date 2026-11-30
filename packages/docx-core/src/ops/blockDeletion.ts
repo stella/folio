@@ -1493,12 +1493,27 @@ export const deleteBlocks = ({
   if (directBeforeBlock) {
     directBlocks = [];
     if (kept.length > 0) {
-      const pastRemoved = last.index + 1;
-      const receiverIndex = paragraphBoundaryReceiverIndex({
-        blocks: list,
-        start: first.index,
-        end: pastRemoved,
+      const received = directRemovalReceiver({
+        before: list[first.index - 1],
+        after: list.slice(followerIndex),
+        kept,
       });
+      if (received === undefined)
+        return refuse(
+          DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+          "Deletion requires a following paragraph or a container-final paragraph.",
+        );
+      const pastRemoved = last.index + 1;
+      // A table can receive a range in its first cell. An opaque block cannot
+      // pull a range into its nested paragraph across the outer gap.
+      const receiverIndex =
+        following?.type === "table"
+          ? list.indexOf(received.receiver)
+          : paragraphBoundaryReceiverIndex({
+              blocks: list,
+              start: first.index,
+              end: pastRemoved,
+            });
       const outerReceiver = list[receiverIndex];
       if (
         outerReceiver?.type === "paragraph" &&
@@ -1534,16 +1549,6 @@ export const deleteBlocks = ({
         for (const { receiver } of placed.effects)
           directModified.push(receiver.paraId ?? "");
       } else {
-        const received = directRemovalReceiver({
-          before: list[first.index - 1],
-          after: list.slice(followerIndex),
-          kept,
-        });
-        if (received === undefined)
-          return refuse(
-            DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-            "Deletion requires a following paragraph or a container-final paragraph.",
-          );
         directOps.push({
           type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
           story: op.story,

@@ -32,46 +32,47 @@ const BOOKMARKED: Paragraph["content"] = [
   { type: "bookmarkEnd", id: 3 },
 ];
 
+const TABLE = {
+  type: "table",
+  rows: [
+    {
+      type: "tableRow",
+      cells: [
+        {
+          type: "tableCell",
+          content: [paragraph("00000004", [run("cell")])],
+        },
+      ],
+    },
+  ],
+} satisfies BlockContent;
+
+const UNLOCKED_CONTROL = {
+  type: "blockSdt",
+  properties: { sdtType: "richText", id: 1, tag: "clause" },
+  content: [paragraph("00000003", [run("inside the control")])],
+} satisfies BlockContent;
+
 const BLOCKS: Record<string, BlockContent> = {
   "an unsupported block": { type: "preservedBlock", xml: "<w:altChunk/>" },
-  "a control opening with a paragraph": {
-    type: "blockSdt",
-    properties: { sdtType: "richText", id: 1, tag: "clause" },
-    content: [paragraph("00000003", [run("inside the control")])],
-  },
+  "a control opening with a paragraph": UNLOCKED_CONTROL,
   "a control opening with a table": {
     type: "blockSdt",
     properties: { sdtType: "richText", id: 1, tag: "clause" },
-    content: [
-      {
-        type: "table",
-        rows: [
-          {
-            type: "tableRow",
-            cells: [
-              {
-                type: "tableCell",
-                content: [paragraph("00000004", [run("cell")])],
-              },
-            ],
-          },
-        ],
-      },
-      paragraph("00000005", [run("after the table")]),
-    ],
+    content: [TABLE, paragraph("00000005", [run("after the table")])],
   },
 };
 
 const opened = async (
   words: Paragraph["content"],
-  block: BlockContent,
+  ...blocks: BlockContent[]
 ): Promise<FolioDocxReviewer> => {
   const bytes = await createDocx({
     package: {
       document: {
         content: [
           paragraph("00000001", words),
-          block,
+          ...blocks,
           paragraph("00000002", [run("z")]),
         ],
         comments: [
@@ -136,3 +137,14 @@ for (const [kind, words] of Object.entries({
       direct.undoDocumentOperations(undoHandle);
       expect(body(direct)).toEqual(before);
     });
+
+test("a table receives the retained range before a later content control", async () => {
+  const tracked = await opened(BOOKMARKED, TABLE, UNLOCKED_CONTROL);
+  remove(tracked, "tracked-changes");
+  tracked.acceptAll();
+
+  const direct = await opened(BOOKMARKED, TABLE, UNLOCKED_CONTROL);
+  remove(direct, "direct");
+  expect(body(direct)).toEqual(body(tracked));
+  expect(body(direct).at(0)?.type).toBe("table");
+});
