@@ -41,8 +41,9 @@ const BUDGETS = {
   // One signature column per party with its signatories, laid out by docx-core's shared `signatureCellLines` (+683 B React and +684 B Vue minified; +318 B React and +282 B Vue gzip).
   // Drop text box slots of replaced blocks from the paragraph index (+39 B minified; +9 B React, +6 B Vue gzip).
   // Restore selections beside inline controls exactly (+706 B minified per adapter; +196 B React, +201 B Vue gzip).
-  react: { minified: 3_920_726, gzip: 1_233_183, docxOps: 803_877 },
-  vue: { minified: 3_614_583, gzip: 1_128_957, docxOps: 803_819 },
+  // Judge locks when an edit is made, not again on undo or redo (+42 B minified per adapter; +9 B Vue gzip).
+  react: { minified: 3_920_768, gzip: 1_233_183, docxOps: 803_877 },
+  vue: { minified: 3_614_625, gzip: 1_128_966, docxOps: 803_819 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

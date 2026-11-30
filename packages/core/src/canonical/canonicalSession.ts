@@ -4389,6 +4389,8 @@ class CanonicalSession {
       selection: group.preSelection,
       origin: "undo",
       history: "undo",
+      // Undo restores a document the session held; locks judged the edit.
+      admission: CANONICAL_ADMISSION.restage,
       ...(propertySourceDocument === undefined
         ? {}
         : { propertySourceDocument }),
@@ -4425,6 +4427,8 @@ class CanonicalSession {
       selection: undone.group.postSelection,
       origin: "redo",
       history: "redo",
+      // Redo applies again an edit the locks admitted on this document.
+      admission: CANONICAL_ADMISSION.restage,
       ...(propertySourceDocument === undefined
         ? {}
         : { propertySourceDocument }),
