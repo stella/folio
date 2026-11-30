@@ -365,8 +365,9 @@ function renderRunContent(
         break;
       case "break":
         if (item.breakType === "page") {
-          // Page break inside text; in unpaged output we emit a paragraph break.
-          out += "\n\n";
+          // Markdown has no pages, and a page break is no text to any reader
+          // of the paragraph: written as a break it would end the block (or
+          // add a line) the readers do not show.
         } else {
           // Soft break: markdown's two-space hard wrap.
           out += "  \n";

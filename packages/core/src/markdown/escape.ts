@@ -52,7 +52,7 @@ const BLANK_REFERENCES: Record<string, string> = { " ": "&#32;", "\t": "&#9;" };
 const blankReferences = (blanks: string): string =>
   blanks.replace(/[ \t]/gu, (blank) => BLANK_REFERENCES[blank] ?? blank);
 
-/** A page break inside a paragraph is written as a paragraph break. */
+/** A blank line in a paragraph's text, which ends a Markdown block. */
 const PARAGRAPH_BREAK = "\n\n";
 
 /**
@@ -148,7 +148,7 @@ export function escapeAltText(text: string): string {
  */
 export function escapeLeadingBlockMarker(text: string): string {
   // Escape at the start of every line (`m` flag), not just the paragraph: an
-  // inline break (soft break / page break) can put block syntax at the start of
+  // inline break (a line or column break) can put block syntax at the start of
   // a later line. Only horizontal whitespace `[ \t]` leads the marker so the
   // anchor doesn't cross the newline.
   return text

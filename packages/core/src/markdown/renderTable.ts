@@ -510,7 +510,8 @@ function renderHtmlRun(
         text += "\t";
         break;
       case "break":
-        text += "<br>";
+        // A page break is no text in the cell (see renderRunContent).
+        if (item.breakType !== "page") text += "<br>";
         break;
       case "symbol":
         text += escapeHtml(decodeOoxmlSymbolCharacter(item.char) ?? item.char);
