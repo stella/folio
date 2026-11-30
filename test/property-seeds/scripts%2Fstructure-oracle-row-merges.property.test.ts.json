@@ -1,0 +1,12 @@
+{
+  "rows inserted inside a vertical merge resolve to the merges the document states": [
+    {
+      "seed": -536040015,
+      "path": "1:0",
+      "digest": "3a8e82d4",
+      "counterexample": "[2000]",
+      "note": "#3956, a row inserted inside a vertical merge, rejected",
+      "date": "2026-11-30"
+    }
+  ]
+}
