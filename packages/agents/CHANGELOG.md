@@ -1,5 +1,16 @@
 # @stll/folio-agents
 
+## 0.18.0
+
+### Minor Changes
+
+- [#3976](https://github.com/stella/folio/pull/3976) [`ea7e159`](https://github.com/stella/folio/commit/ea7e159faf148b35449150e25fa22af4b76d3113) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A signing party lists everyone who signs for it: `LegalSignatureParty` and `FolioAISignatureParty` are `{ name, signatories: [{ name?, title? }] }`, replacing the single `signatory` and `title`, and the signature table renders one column per party with a signing line per signatory (an empty list leaves one blank line). In `@signatures`, a second `by:` / `name:` line (or `title:` line) inside a party opens the next signatory, and a party named again merges into its first column with a `signature-party-merged` fix. `insertSignatureTable` takes the same shape and rejects a party named twice. The compiler and the editor's signature-table operation now render from one `signatureCellLines` layout.
+
+### Patch Changes
+
+- Updated dependencies [[`1890877`](https://github.com/stella/folio/commit/18908778ef7ae345a16cd13dc8ce9ae859140b10), [`ec84f24`](https://github.com/stella/folio/commit/ec84f2486c9d643bab70a53c341862cc1db4ac97), [`f4506df`](https://github.com/stella/folio/commit/f4506df89ff5d2cb5d28d44c1b0f141b4087b30a), [`ea7e159`](https://github.com/stella/folio/commit/ea7e159faf148b35449150e25fa22af4b76d3113), [`7133e5d`](https://github.com/stella/folio/commit/7133e5dacc9d2a7b25287b55694cd39b62728247)]:
+  - @stll/folio-core@0.89.0
+
 ## 0.17.19
 
 ### Patch Changes

@@ -1,5 +1,23 @@
 # @stll/folio-core
 
+## 0.89.0
+
+### Minor Changes
+
+- [#3976](https://github.com/stella/folio/pull/3976) [`ea7e159`](https://github.com/stella/folio/commit/ea7e159faf148b35449150e25fa22af4b76d3113) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A signing party lists everyone who signs for it: `LegalSignatureParty` and `FolioAISignatureParty` are `{ name, signatories: [{ name?, title? }] }`, replacing the single `signatory` and `title`, and the signature table renders one column per party with a signing line per signatory (an empty list leaves one blank line). In `@signatures`, a second `by:` / `name:` line (or `title:` line) inside a party opens the next signatory, and a party named again merges into its first column with a `signature-party-merged` fix. `insertSignatureTable` takes the same shape and rejects a party named twice. The compiler and the editor's signature-table operation now render from one `signatureCellLines` layout.
+
+### Patch Changes
+
+- [#3990](https://github.com/stella/folio/pull/3990) [`1890877`](https://github.com/stella/folio/commit/18908778ef7ae345a16cd13dc8ce9ae859140b10) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Markdown export no longer writes a stray backslash for line breaks that end a paragraph: breaks with nothing but blanks after them are left out, so a paragraph of line breaks alone shows no text, as in the document readers.
+
+- [#3988](https://github.com/stella/folio/pull/3988) [`ec84f24`](https://github.com/stella/folio/commit/ec84f2486c9d643bab70a53c341862cc1db4ac97) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Markdown export writes nothing for a page break, as the document readers show no text for one: a page break inside a paragraph, list item, heading or HTML table cell no longer splits the block or adds a line.
+
+- [#3984](https://github.com/stella/folio/pull/3984) [`f4506df`](https://github.com/stella/folio/commit/f4506df89ff5d2cb5d28d44c1b0f141b4087b30a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Markdown export now resolves vertically merged table cells the way the document readers do: a continuation cell that holds text, or has no merge start above it, is written as a cell of its own instead of being folded into the cell above.
+
+- [#3977](https://github.com/stella/folio/pull/3977) [`7133e5d`](https://github.com/stella/folio/commit/7133e5dacc9d2a7b25287b55694cd39b62728247) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paragraph property sources for paragraphs inside content controls and custom XML wrappers through edits and undo.
+- Updated dependencies [[`b41059f`](https://github.com/stella/folio/commit/b41059f4f9aff55dcdbf27938eae4ec8ae447899), [`ea7e159`](https://github.com/stella/folio/commit/ea7e159faf148b35449150e25fa22af4b76d3113)]:
+  - @stll/docx-core@0.52.0
+
 ## 0.88.10
 
 ### Patch Changes
