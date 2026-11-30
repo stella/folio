@@ -60,6 +60,10 @@ import {
   planInlineProvenance,
 } from "../compare/inline-provenance";
 import { inlineProvenanceOperations } from "../compare/inline-provenance-model";
+import {
+  insertedParagraphContentOperations,
+  type TargetStyleReferences,
+} from "../compare/inserted-paragraph-content";
 import { stageSectionBoundaryOperations } from "../compare/section-boundary-properties";
 import {
   importReferencedStyleDefinitions,
@@ -632,6 +636,16 @@ type MatchStoryInlineAtomsOptions = Omit<
     targetStory: FolioEditableDocumentStoryHandle;
   };
 
+type WriteStoryInsertedParagraphContentOptions = Pick<
+  MatchStoryInlineAtomsOptions,
+  | "story"
+  | "targetReviewer"
+  | "targetStory"
+  | "targetSnapshot"
+  | "revisionStamp"
+  | "originalRevisionIdSeed"
+> & { styleReferences?: TargetStyleReferences };
+
 type StoryInlineAtomsResult =
   | {
       status: "matched";
@@ -749,6 +763,9 @@ type FolioDocxComparisonAccess = {
   matchInlineAtoms: (
     options: MatchStoryInlineAtomsOptions,
   ) => StoryInlineAtomsResult;
+  writeInsertedParagraphContent: (
+    options: WriteStoryInsertedParagraphContentOptions,
+  ) => { nextRevisionId: number; documentChanged: boolean };
   matchInlineProvenance: (
     options: MatchStoryInlineProvenanceOptions,
   ) => StoryInlineProvenanceResult;
@@ -1854,6 +1871,32 @@ export class FolioDocxReviewer {
           nextRevisionId: result.nextRevisionId,
           changedTargetBlockIds: result.changedTargetBlockIds,
           rangeCount: result.rangeCount,
+          documentChanged: result.operations.length > 0,
+        };
+      },
+      writeInsertedParagraphContent: ({
+        story,
+        targetReviewer,
+        targetStory,
+        targetSnapshot,
+        ...options
+      }) => {
+        const result = insertedParagraphContentOperations({
+          ...options,
+          document: this.engine.session.document,
+          story: canonicalOpStory(story),
+          target: {
+            document: targetReviewer.engine.session.document,
+            story: canonicalOpStory(targetStory),
+            snapshot: targetSnapshot,
+          },
+          author: this.author,
+        });
+        // The whole batch is one session commit; a refusal throws.
+        if (result.operations.length > 0)
+          this.commitOpsOnSession(result.operations);
+        return {
+          nextRevisionId: result.nextRevisionId,
           documentChanged: result.operations.length > 0,
         };
       },
