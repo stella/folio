@@ -1,5 +1,13 @@
 # @stll/folio-cli
 
+## 0.7.5
+
+### Patch Changes
+
+- [#3962](https://github.com/stella/folio/pull/3962) [`635e283`](https://github.com/stella/folio/commit/635e283f1ec6ecce5631c399ee0c5ae33971f838) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comparison keeps non-breaking and soft hyphens written as `w:noBreakHyphen` / `w:softHyphen` in text it inserts, instead of their characters, and rewrites a kept hyphen the revision writes the other way round; verification now tells the two apart. A symbol (`w:sym`) in an inserted or rewritten paragraph is restored rather than dropped. A note the revision adds sits in the notes part where the revision has it, so accepting keeps the revised note order. An edit in a paragraph that runs on across a page break is applied around the break instead of being skipped.
+- Updated dependencies [[`635e283`](https://github.com/stella/folio/commit/635e283f1ec6ecce5631c399ee0c5ae33971f838)]:
+  - @stll/folio-core@0.88.8
+
 ## 0.7.4
 
 ### Patch Changes
