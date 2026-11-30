@@ -28,8 +28,11 @@ export const restoreCanonicalSelection = ({
 }: RestoreCanonicalSelectionOptions): boolean => {
   switch (selection.type) {
     case "cell": {
-      const anchor = projection.positionAt(selection.anchor);
-      const head = projection.positionAt(selection.head);
+      const anchor = projection.positionAt(
+        selection.anchor,
+        selection.anchorSeam,
+      );
+      const head = projection.positionAt(selection.head, selection.headSeam);
       if (anchor.isErr() || head.isErr()) return false;
       const cellPosition = (position: number): number | undefined => {
         const resolved = transaction.doc.resolve(position);
@@ -48,8 +51,11 @@ export const restoreCanonicalSelection = ({
       return true;
     }
     case "inlineNode": {
-      const anchor = projection.positionAt(selection.anchor);
-      const head = projection.positionAt(selection.head);
+      const anchor = projection.positionAt(
+        selection.anchor,
+        selection.anchorSeam,
+      );
+      const head = projection.positionAt(selection.head, selection.headSeam);
       if (anchor.isErr() || head.isErr()) return false;
       const node = transaction.doc.nodeAt(anchor.value);
       if (
@@ -68,8 +74,11 @@ export const restoreCanonicalSelection = ({
       transaction.setSelection(new AllSelection(transaction.doc));
       return true;
     case "text": {
-      const anchor = projection.positionAt(selection.anchor);
-      const head = projection.positionAt(selection.head);
+      const anchor = projection.positionAt(
+        selection.anchor,
+        selection.anchorSeam,
+      );
+      const head = projection.positionAt(selection.head, selection.headSeam);
       if (anchor.isOk() && head.isOk()) {
         transaction.setSelection(
           TextSelection.create(transaction.doc, anchor.value, head.value),
