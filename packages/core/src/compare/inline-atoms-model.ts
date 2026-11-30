@@ -750,6 +750,19 @@ const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
         content: runWith(run, node),
       };
     }
+    case "symbol":
+      // The editor reads a `w:sym` as no text at all, so the text a
+      // comparison inserts never carries one.
+      return {
+        key: canonicalJson({
+          type: "symbol",
+          font: node.font,
+          char: node.char,
+          runFormatting: ownFormatting(run),
+        }),
+        resultText: null,
+        content: runWith(run, node),
+      };
     case "drawing": {
       const detached = detachedDrawing(node);
       if (detached === null) return null;
@@ -1125,6 +1138,7 @@ const hasSupportedAtom = (reading: StoryReading): boolean =>
       case "break":
         return node.breakType === "page";
       case "drawing":
+      case "symbol":
         return true;
       case "preservedInline":
       case "preservedXml":

@@ -6,7 +6,9 @@
  * positions; the projection's own addresses turn them into text positions.
  * A retained stretch records its new formatting as a tracked property change,
  * the comparison's own insertion takes it outright, and a stretch whose link
- * changes is struck and written again after itself with the revised link.
+ * changes is struck and written again after itself with the revised link, as
+ * is one whose hyphen the revision writes as an element instead of as text
+ * (or the other way round).
  * Nothing here edits a document: the batch applies as one commit, in order.
  */
 
@@ -28,6 +30,7 @@ import {
 
 import type { FolioRevisionStamp } from "../ai-edits/applyTypes";
 import { expectHardBreakAttrs, expectTabAttrs } from "../prosemirror/attrs";
+import { hyphenElementRunContent } from "../prosemirror/conversion/hyphenTextCarriers";
 import type {
   Hyperlink,
   Run,
@@ -38,6 +41,7 @@ import { readModel, type ReadonlyDocument } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
 import {
   hyperlinkLinkOf,
+  hyphenElementOf,
   isLinkableControl,
   type PlannedInlineProvenance,
 } from "./inline-provenance";
@@ -99,6 +103,34 @@ const controlContentOf = (node: PMNode): RunContent => {
     ...(breakType === undefined ? {} : { breakType }),
     ...(clear === undefined ? {} : { clear }),
   };
+};
+
+/**
+ * A stretch's text as run content: each hyphen carrier written as its element
+ * when the revised document holds it that way, as plain text otherwise.
+ */
+const textContentOf = (text: string, hyphenElements: boolean): RunContent[] =>
+  hyphenElements ? hyphenElementRunContent(text) : [{ type: "text", text }];
+
+/**
+ * What a stretch is written again as: the revised side's own content, so a
+ * hyphen element the comparison inserted as text comes back as the element,
+ * and one the revision wrote as text comes back as text.
+ */
+const revisedContentOf = (
+  target: PlannedInlineProvenance["target"],
+): RunContent[] => {
+  const { node } = target;
+  if (isLinkableControl(node)) return [controlContentOf(node)];
+  // The stretch is a slice of its text node: a node the comparison
+  // inserted whole can hold words either side of the link.
+  return textContentOf(
+    node.textContent.slice(
+      target.from - target.position,
+      target.to - target.position,
+    ),
+    hyphenElementOf(node) !== undefined,
+  );
 };
 
 /** The link a stretch is written again inside, as the model holds a new one. */
@@ -173,25 +205,13 @@ export const inlineProvenanceOperations = ({
     const from = characterGap(fromAddress);
     const to = characterGap(toAddress);
     let written: boolean;
-    if (change.hyperlinkChange === "replace") {
+    if (change.hyperlinkChange === "replace" || change.representationChange) {
       const run: Run = {
         type: "run",
         ...(Object.keys(change.formatting).length > 0
           ? { formatting: change.formatting }
           : {}),
-        // The stretch is a slice of its text node: a node the comparison
-        // inserted whole can hold words either side of the link.
-        content: [
-          isLinkableControl(change.live.node)
-            ? controlContentOf(change.live.node)
-            : {
-                type: "text",
-                text: change.live.node.textContent.slice(
-                  change.live.from - change.live.position,
-                  change.live.to - change.live.position,
-                ),
-              },
-        ],
+        content: revisedContentOf(change.target),
       };
       const link = hyperlinkLinkOf(change.target.node);
       const content = link === undefined ? run : linkOf(link, run);

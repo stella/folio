@@ -11,6 +11,7 @@ import {
   expectTableCellAttrs,
   expectTableRowAttrs,
 } from "../prosemirror/attrs";
+import { HYPHEN_ELEMENT_MARK_NAME } from "../prosemirror/conversion/hyphenTextCarriers";
 import { getDocumentStyleResolver } from "../prosemirror/plugins/documentStyleState";
 import {
   applyMarksToRunFormattingRepresentation,
@@ -82,6 +83,11 @@ export type PlannedInlineProvenance = MatchedRepresentation & {
   inserted: boolean;
   propertyChange: Mark | undefined;
   hyperlinkChange: "unchanged" | "replace";
+  /**
+   * Whether the stretch is written as `w:softHyphen` / `w:noBreakHyphen` on
+   * one side and as the same character inside `w:t` on the other.
+   */
+  representationChange: boolean;
 };
 
 const isDeleted = (carrier: RunFormattingCarrier): boolean =>
@@ -110,6 +116,34 @@ const hyperlinkIdentity = (node: PMNode): string => {
   if (!mark) return "null";
   const { href, tooltip } = expectHyperlinkMarkAttrs(mark);
   return canonicalJson({ href, tooltip });
+};
+
+export const hyphenElementOf = (node: PMNode): Mark | undefined =>
+  node.marks.find(({ type }) => type.name === HYPHEN_ELEMENT_MARK_NAME);
+
+/**
+ * Whether two aligned text stretches disagree on carrying a hyphen element.
+ * The character is the same either way, so only the mark says which one the
+ * package writes.
+ */
+const hyphenElementDiffers = (live: PMNode, target: PMNode): boolean =>
+  live.isText &&
+  (hyphenElementOf(live) === undefined) !==
+    (hyphenElementOf(target) === undefined);
+
+/** `marks` with the target stretch's hyphen element, or without one. */
+const withHyphenElementOf = (
+  target: PMNode,
+  marks: readonly Mark[],
+  schema: PMNode["type"]["schema"],
+): readonly Mark[] => {
+  const type = schema.marks[HYPHEN_ELEMENT_MARK_NAME];
+  if (!type) return marks;
+  const withoutElement = type.removeFromSet(marks);
+  const element = hyphenElementOf(target);
+  return element
+    ? type.create(element.attrs).addToSet(withoutElement)
+    : withoutElement;
 };
 
 const isInserted = (node: PMNode): boolean =>
@@ -472,6 +506,10 @@ export const planInlineProvenance = ({
       hyperlinkIdentity(segment.target.node)
         ? "unchanged"
         : "replace";
+    const representationChange = hyphenElementDiffers(
+      segment.live.node,
+      segment.target.node,
+    );
     // A link is written again over a stretch of text, or over a tab or a
     // line break, each struck and written again as its own run.
     if (
@@ -482,6 +520,7 @@ export const planInlineProvenance = ({
       return { status: "unalignable" };
     if (
       hyperlinkChange === "unchanged" &&
+      !representationChange &&
       canonicalJson(liveFormatting) === canonicalJson(targetFormatting)
     ) {
       continue;
@@ -513,6 +552,7 @@ export const planInlineProvenance = ({
       inserted: isInserted(segment.live.node),
       propertyChange,
       hyperlinkChange,
+      representationChange,
     });
   }
   if (planned.length > maxRanges) {
@@ -556,49 +596,57 @@ export const matchInlineProvenance = ({
       node: change.live.node,
       styleResolver: liveStyleResolver,
     });
-    let marks = formattingMarks;
+    let marks = change.representationChange
+      ? withHyphenElementOf(change.target.node, formattingMarks, state.schema)
+      : formattingMarks;
     if (change.hyperlinkChange === "replace") {
       const hyperlinkType = state.schema.marks["hyperlink"];
-      const insertionType = state.schema.marks["insertion"];
-      const deletionType = state.schema.marks["deletion"];
-      if (!hyperlinkType || !insertionType || !deletionType)
-        return { status: "unalignable" };
+      if (!hyperlinkType) return { status: "unalignable" };
       marks = hyperlinkType.removeFromSet(marks);
       const targetLink = hyperlinkOf(change.target.node);
       if (targetLink) {
         const { href, tooltip } = expectHyperlinkMarkAttrs(targetLink);
         marks = hyperlinkType.create({ href, tooltip }).addToSet(marks);
       }
-      if (!change.inserted) {
-        if (propertyChangeType) marks = propertyChangeType.removeFromSet(marks);
-        marks = insertionType
-          .create({
-            revisionId: nextRevisionId++,
-            author,
-            date: revisionStamp.date,
-          })
-          .addToSet(marks);
-        const rewritten = change.live.node.isText
-          ? state.schema.text(
-              state.doc.textBetween(change.live.from, change.live.to),
-              marks,
-            )
-          : change.live.node.type.create(change.live.node.attrs, null, marks);
-        addTrackedDeletionMark({
-          insertionPolicy: "preserve-pending",
-          tr: transaction,
-          from: change.live.from,
-          to: change.live.to,
-          mark: deletionType.create({
-            revisionId: nextRevisionId++,
-            author,
-            date: revisionStamp.date,
-          }),
-        });
-        transaction.insert(change.live.to, rewritten);
-        changedTargetBlockIds.add(change.targetBlockId);
-        continue;
-      }
+    }
+    // A link, or a hyphen written as an element rather than as text, is not a
+    // run property a revision can record, so retained text is struck and
+    // written again the way the revised document holds it.
+    if (
+      !change.inserted &&
+      (change.hyperlinkChange === "replace" || change.representationChange)
+    ) {
+      const insertionType = state.schema.marks["insertion"];
+      const deletionType = state.schema.marks["deletion"];
+      if (!insertionType || !deletionType) return { status: "unalignable" };
+      if (propertyChangeType) marks = propertyChangeType.removeFromSet(marks);
+      marks = insertionType
+        .create({
+          revisionId: nextRevisionId++,
+          author,
+          date: revisionStamp.date,
+        })
+        .addToSet(marks);
+      const rewritten = change.live.node.isText
+        ? state.schema.text(
+            state.doc.textBetween(change.live.from, change.live.to),
+            marks,
+          )
+        : change.live.node.type.create(change.live.node.attrs, null, marks);
+      addTrackedDeletionMark({
+        insertionPolicy: "preserve-pending",
+        tr: transaction,
+        from: change.live.from,
+        to: change.live.to,
+        mark: deletionType.create({
+          revisionId: nextRevisionId++,
+          author,
+          date: revisionStamp.date,
+        }),
+      });
+      transaction.insert(change.live.to, rewritten);
+      changedTargetBlockIds.add(change.targetBlockId);
+      continue;
     }
     if (!change.inserted && propertyChangeType) {
       if (change.propertyChange) {
@@ -673,6 +721,7 @@ export const sameAuthoredInlineProvenance = (
   return matched.every(
     ({ live, target }) =>
       hyperlinkIdentity(live.node) === hyperlinkIdentity(target.node) &&
+      !hyphenElementDiffers(live.node, target.node) &&
       canonicalJson(
         authoredFormattingAt({
           representation: live,
