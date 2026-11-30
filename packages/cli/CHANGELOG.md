@@ -1,5 +1,14 @@
 # @stll/folio-cli
 
+## 0.7.6
+
+### Patch Changes
+
+- [#3969](https://github.com/stella/folio/pull/3969) [`868b4f9`](https://github.com/stella/folio/commit/868b4f97742949aeeacf1351271baf89d8b21486) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text that shares a run with a field's own `begin`, `separate` or `end` character, as an editor writes text typed straight before or after a cross-reference, is now read as text before the field, result text or text after it, so comparison keeps it and verification sees it. A grammar mark beside a restored field no longer stops comparison restoring fields and hyphen elements. A paragraph that takes over or hands on another's mark records the properties that paragraph states, not the indentation its list level projects, so neither accepting nor rejecting adds a direct indentation. A cell's last paragraph that a comparison removes takes the revised properties of the paragraph before it. Verification no longer reports bookmarks and comment ranges the revision places differently as a container or section-structure difference, and its failure details name the values that differ.
+- Updated dependencies [[`868b4f9`](https://github.com/stella/folio/commit/868b4f97742949aeeacf1351271baf89d8b21486)]:
+  - @stll/folio-core@0.88.9
+  - @stll/docx-core@0.51.15
+
 ## 0.7.5
 
 ### Patch Changes
