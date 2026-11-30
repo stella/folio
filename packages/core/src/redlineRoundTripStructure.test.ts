@@ -248,6 +248,33 @@ describe("text sharing a run with a field character", () => {
     expect(textOf([after])).toBe('"text":") applies."');
   });
 
+  test("hides text beside an inner field that an enclosing field's code hides", async () => {
+    // The outer field's code holds a simple field, so the outer field is read
+    // as loose runs; the inner cross-reference still assembles.
+    const shown = async (innerEnd: string, after: string) => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        await build({
+          body: paragraph(
+            '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+              '<w:r><w:instrText xml:space="preserve"> IF </w:instrText></w:r>' +
+              '<w:fldSimple w:instr=" DOCPROPERTY Kind "><w:r><w:t>x</w:t></w:r></w:fldSimple>' +
+              '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+              '<w:r><w:instrText xml:space="preserve"> REF _Ref1 \\h </w:instrText></w:r>' +
+              `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("1.2")}` +
+              `<w:r><w:fldChar w:fldCharType="end"/>${innerEnd}</w:r>${after}` +
+              `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${run("Shown")}` +
+              '<w:r><w:fldChar w:fldCharType="end"/></w:r>',
+          ),
+        }),
+      );
+      // Without the paragraph id the reader prefixes each line with.
+      return reviewer.getContentAsText().replace(/^\[[0-9A-F]+\] /gm, "");
+    };
+    expect(await shown('<w:t xml:space="preserve"> = 1 </w:t>', "")).toBe(
+      await shown("", run(" = 1 ")),
+    );
+  });
+
   test("keeps text typed after a cross-reference in the run of its end", async () => {
     await expectRoundTrip(
       {
@@ -424,6 +451,34 @@ describe("list paragraphs whose indentation comes from their numbering", () => {
           listParagraph(3, `as in Part 1, ${ACCEPTANCE};`, 120),
         ]),
       },
+    );
+  });
+});
+
+describe("list paragraphs alone in their cell", () => {
+  const alone = (cells: readonly string[]) =>
+    '<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="6000"/></w:tblGrid>' +
+    cells
+      .map(
+        (cell, index) =>
+          `<w:tr><w:tc>${paragraph(run(`Term ${String(index)}`))}</w:tc><w:tc>${cell}</w:tc></w:tr>`,
+      )
+      .join("") +
+    "</w:tbl><w:p/>";
+  const emptyListParagraph = paragraph(
+    "",
+    '<w:pStyle w:val="Level2"/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="2"/></w:numPr><w:spacing w:after="60"/>',
+  );
+
+  test("keep their own properties when the revision empties them", async () => {
+    await expectRoundTrip(
+      {
+        body: alone([
+          listParagraph(2, GUARANTEE),
+          listParagraph(2, RECEIVABLES),
+        ]),
+      },
+      { body: alone([emptyListParagraph, listParagraph(2, RECEIVABLES)]) },
     );
   });
 });

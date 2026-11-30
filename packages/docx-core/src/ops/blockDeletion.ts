@@ -1573,6 +1573,9 @@ export const deleteBlocks = ({
   // paragraph does.
   const trailing: Paragraph[] = [];
   let endFormatting = survivor.formatting;
+  // Whether `endFormatting` is what a paragraph states, handed over, rather
+  // than the survivor's own effective formatting.
+  let endFormattingStated = finalTakesProperties;
   let propertySource = previous;
   let reviewed = affected;
   if (retiredIndex !== undefined && retired?.type === "paragraph") {
@@ -1601,6 +1604,7 @@ export const deleteBlocks = ({
         handedOverProperties(retired),
         ending.formatting,
       );
+      endFormattingStated = true;
     }
     reviewed = [
       retired,
@@ -1627,6 +1631,7 @@ export const deleteBlocks = ({
             handedOverProperties(joinedWordsHolder),
             last.paragraph.formatting,
           ),
+          stated: true,
         }
       : undefined;
   // The paragraphs whose own mark the tracked deletion records deleted.
@@ -1732,7 +1737,8 @@ export const deleteBlocks = ({
     // The paragraph ending the container takes the properties the direct
     // deletion leaves it, whatever pending record its mark keeps.
     let restyle = paragraph === last.paragraph ? holderRestyle : undefined;
-    if (paragraph === endsContainer) restyle = { formatting: endFormatting };
+    if (paragraph === endsContainer)
+      restyle = { formatting: endFormatting, stated: endFormattingStated };
     if (joinsNext.has(paragraph)) {
       restyle = undefined;
       const { pPrMark: _removed, ...unmarked } = next;
@@ -1759,8 +1765,12 @@ export const deleteBlocks = ({
     }
     if (
       restyle !== undefined &&
+      // Stated properties handed over compare with what the paragraph
+      // states; its own effective formatting with its effective formatting.
       !sameParagraphProperties(
-        getParagraphPropertySnapshot(paragraph),
+        restyle.stated
+          ? getParagraphPropertySnapshot(paragraph)
+          : next.formatting,
         restyle.formatting,
       )
     ) {
@@ -1782,7 +1792,7 @@ export const deleteBlocks = ({
         }),
       ];
       next = withReviewFields(next, review);
-      registerStatedParagraphFormatting(next);
+      if (restyle.stated) registerStatedParagraphFormatting(next);
     }
     tracked.push(next);
   }

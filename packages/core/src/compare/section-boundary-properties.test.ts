@@ -70,7 +70,7 @@ describe("compareSectionBoundaryProperties", () => {
     expect(compareSectionBoundaryProperties({ current, target })).toEqual({
       status: "unalignable",
       detail:
-        "section endpoint presence differs at top-level block 1 (no section break against a section break)",
+        "section endpoint presence differs at topology entry 1 (no section break against a section break)",
     });
   });
 

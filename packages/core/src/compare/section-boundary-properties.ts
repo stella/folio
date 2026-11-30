@@ -50,6 +50,10 @@ const NOT_SECTION_TOPOLOGY: ReadonlySet<string> = new Set([
   "blockMoveRangeBoundary",
 ]);
 
+/*
+ * Topology entries are the body's top-level blocks without range boundaries
+ * and opaque blocks, so an entry index counts only paragraphs and tables.
+ */
 const describeChild = (child: BoundaryChild | undefined): string => {
   if (child === undefined) return "nothing";
   return child.type === "paragraph" ? "a paragraph" : `a ${child.nodeType}`;
@@ -70,7 +74,7 @@ const topologyDifference = (
     );
   });
   const at = index === -1 ? current.length : index;
-  return `section boundary topology differs: ${String(current.length)} top-level blocks against ${String(target.length)}, first differing at top-level block ${String(at)} (${describeChild(current[at])} against ${describeChild(target[at])})`;
+  return `section boundary topology differs: ${String(current.length)} topology entries against ${String(target.length)}, first differing at entry ${String(at)} (${describeChild(current[at])} against ${describeChild(target[at])})`;
 };
 
 const boundaryChildrenOf = (document: PMNode): BoundaryChild[] | null => {
@@ -165,7 +169,7 @@ export const compareSectionBoundaryProperties = ({
     if (currentParagraph.text !== targetParagraph.text) {
       return {
         status: "unalignable",
-        detail: `retained paragraph text differs at top-level block ${String(index)} (${String(currentParagraph.text.length)} characters against ${String(targetParagraph.text.length)})`,
+        detail: `retained paragraph text differs at topology entry ${String(index)} (${String(currentParagraph.text.length)} characters against ${String(targetParagraph.text.length)})`,
       };
     }
     const currentProperties = currentParagraph.sectionProperties;
@@ -174,7 +178,7 @@ export const compareSectionBoundaryProperties = ({
       if (currentProperties !== targetProperties) {
         return {
           status: "unalignable",
-          detail: `section endpoint presence differs at top-level block ${String(index)} (${currentProperties === undefined ? "no section break" : "a section break"} against ${targetProperties === undefined ? "no section break" : "a section break"})`,
+          detail: `section endpoint presence differs at topology entry ${String(index)} (${currentProperties === undefined ? "no section break" : "a section break"} against ${targetProperties === undefined ? "no section break" : "a section break"})`,
         };
       }
       continue;

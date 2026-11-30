@@ -1690,6 +1690,38 @@ const hiddenRunCaptureOf = (
 });
 
 /**
+ * The part of a run before its field's own `begin` (`leading`) or after its
+ * own `end` (`trailing`), captured as {@link hiddenRunCaptureOf} captures a
+ * whole run: for a segment an enclosing field's still-open code region hides.
+ * Only the segment's own children are kept, never the field characters.
+ */
+const hiddenSegmentCaptureOf = (
+  runElement: XmlElement,
+  formatting: TextFormatting | undefined,
+  segment: "leading" | "trailing",
+): Run => {
+  const children: XmlElement[] = [];
+  let beforeBegin = true;
+  let afterEnd = false;
+  for (const child of getChildElements(runElement)) {
+    const name = getLocalName(child.name);
+    if (name === "rPr") continue;
+    if (name === "fldChar") {
+      const charType = getAttribute(child, "w", "fldCharType");
+      if (charType === "end") afterEnd = true;
+      else if (charType !== "separate") beforeBegin = false;
+      continue;
+    }
+    if (segment === "leading" ? beforeBegin : afterEnd) children.push(child);
+  }
+  return {
+    type: "run",
+    content: children.map((child) => preserveRunChild(child)),
+    ...(formatting && Object.keys(formatting).length > 0 ? { formatting } : {}),
+  };
+};
+
+/**
  * The container children a complex field's result may hold and still be
  * assembled into a `ComplexField`: its runs and the zero-width markers read
  * beside them. Any other child is inline content (a hyperlink, a simple field,
@@ -2071,7 +2103,16 @@ const PARAGRAPH_CONTENT_HANDLERS = {
         ? undefined
         : splitAroundFieldStructure(run, hasFieldBegin, scan.afterSeparator);
       if (split && split.leading.length > 0) {
-        contents.push({ ...run, content: split.leading });
+        // The levels open before this run's own `begin`: an enclosing field
+        // whose code region is still open hides what precedes the field.
+        const hiddenBefore = scan.codeDepthStack
+          .slice(0, scan.complexFieldBaseDepth - 1)
+          .some((pastSeparator) => !pastSeparator);
+        contents.push(
+          hiddenBefore
+            ? hiddenSegmentCaptureOf(runElement, run.formatting, "leading")
+            : { ...run, content: split.leading },
+        );
       }
       if (split && (split.leading.length > 0 || split.trailing.length > 0)) {
         scan.complexFieldSourceRuns = null;
@@ -2241,7 +2282,12 @@ const PARAGRAPH_CONTENT_HANDLERS = {
         }
         contents.push(complexField);
         if (split && split.trailing.length > 0) {
-          contents.push({ ...run, content: split.trailing });
+          // This field's own level is closed: what remains open encloses it.
+          contents.push(
+            isHiddenByOpenFieldCode(scan)
+              ? hiddenSegmentCaptureOf(runElement, run.formatting, "trailing")
+              : { ...run, content: split.trailing },
+          );
         }
         for (const id of commentReferenceIds) {
           contents.push({ type: "commentReference", id });
