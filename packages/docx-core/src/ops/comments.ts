@@ -599,7 +599,16 @@ const storyCoverageNodes = (
 /** Source occurrences, including atomic field results and reused record objects. */
 export const sourceCommentAnchorsIn = (
   document: Document,
-): readonly CommentAnchorCarrier[] => {
+): readonly CommentAnchorCarrier[] =>
+  documentStories(document).flatMap((story) =>
+    storyCommentAnchors(document, story),
+  );
+
+/** The comment anchors one story holds, text boxes drawn there included. */
+export const storyCommentAnchors = (
+  document: Document,
+  story: OpStory,
+): CommentAnchorCarrier[] => {
   const anchors: CommentAnchorCarrier[] = [];
   const visit = (node: InlineNode): void => {
     if (isCommentAnchor(node)) anchors.push(node);
@@ -608,9 +617,8 @@ export const sourceCommentAnchorsIn = (
       for (const entry of storyCoverageNodes(node.shape.textBody))
         visit(entry.node);
   };
-  for (const story of documentStories(document))
-    for (const { node } of storyCoverageNodes(storyBody(document, story)))
-      visit(node);
+  for (const { node } of storyCoverageNodes(storyBody(document, story)))
+    visit(node);
   return anchors;
 };
 

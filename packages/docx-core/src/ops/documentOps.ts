@@ -82,6 +82,7 @@ export { captureDocumentOp } from "./wire";
 export {
   pendingSuggestionIdsIn,
   suggestedCommentIds,
+  suggestedCommentOwnersInStory,
   suggestionOwnersInStory,
   suggestionRevisionInfos,
   withoutPendingSuggestions,
