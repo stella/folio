@@ -55,6 +55,7 @@ import { selectedNativeTableMoves } from "./tableNativeMoves";
 import { CELL_GRID_FIELDS, restatedCell } from "./tablePropertyGeometry";
 import {
   removalOrphansAMerge,
+  rowsWithoutInsertedRow,
   rowsWithoutRow,
   withVerticalMerge,
 } from "./tableRowRemoval";
@@ -1078,15 +1079,20 @@ const resolveCellChanges = ({
         if (change === undefined || !ids.has(change.info.id)) return [cell];
         if (change.type === "tableCellMerge") {
           const copy = { ...cell };
-          if (reject) {
+          // Rejected, the cell takes the merge recorded before the change;
+          // accepted, the revised merge it records when the cell states
+          // none of its own.
+          const settles =
+            reject ||
+            (change.verticalMerge !== undefined &&
+              copy.formatting?.vMerge === undefined);
+          if (settles) {
+            const merge = reject
+              ? change.verticalMergeOriginal
+              : change.verticalMerge;
             const formatting = { ...copy.formatting };
-            if (change.verticalMergeOriginal === undefined)
-              delete formatting.vMerge;
-            else
-              formatting.vMerge =
-                change.verticalMergeOriginal === "rest"
-                  ? "restart"
-                  : "continue";
+            if (merge === undefined) delete formatting.vMerge;
+            else formatting.vMerge = merge === "rest" ? "restart" : "continue";
             if (Object.keys(formatting).length === 0) delete copy.formatting;
             else copy.formatting = formatting;
           }
@@ -1257,8 +1263,9 @@ const marksInRemovedStructure = (
       change.type === "tableRowDeletion" || change.type === "tableCellDeletion"
     );
   };
-  // A merged cell whose row goes is handed on to the next row its merge
-  // continues in that stays (`rowsWithoutRow`), with its paragraphs.
+  // A merged cell whose deleted row goes is handed on to the next row its
+  // merge continues in that stays (`rowsWithoutRow`), with its paragraphs;
+  // an inserted row a rejection takes out keeps none of its cells.
   const handedOn = (table: Table): ReadonlySet<TableCell> => {
     const grid = tableGrid(table, DOCUMENT_OP_TYPES.SET_TABLE_ROWS);
     if (grid.isErr()) return new Set();
@@ -1277,7 +1284,7 @@ const marksInRemovedStructure = (
   // holding it: each paragraph is settled once, whichever removal reaches it.
   const settled = new Map<string, DocumentOp>();
   for (const table of tablesIn(document, op.story)) {
-    const kept = handedOn(table);
+    const kept = reject ? new Set<TableCell>() : handedOn(table);
     const mergeRows = reject ? undefined : selectedMergeMembers(table, ids);
     for (const row of table.rows)
       for (const cell of row.cells) {
@@ -1419,8 +1426,10 @@ export const resolveTableRows = ({
             blockId,
           }).map(({ table }) => table);
     if (located.isErr()) return Result.err(located.error);
-    // A row the decision takes out hands the merges it starts to the next
-    // row, as removing it directly does, so a merged cell keeps its content.
+    // An accepted deletion hands the merges its row starts to the next row,
+    // as removing it directly does, so a merged cell keeps its content. A
+    // rejected insertion goes as written: the rows the source had keep their
+    // merges, and nothing of the inserted row stays.
     const table = located.value;
     const rows = [...table.rows];
     let rowIndex = 0;
@@ -1438,7 +1447,9 @@ export const resolveTableRows = ({
       }
       const added = change.type === "tableRowInsertion";
       if (added !== (op.decision === REVISION_DECISIONS.ACCEPT)) {
-        const remaining = rowsWithoutRow({ ...table, rows }, rowIndex);
+        const remaining = added
+          ? rowsWithoutInsertedRow({ ...table, rows }, rowIndex)
+          : rowsWithoutRow({ ...table, rows }, rowIndex);
         rows.splice(0, rows.length, ...remaining);
         continue;
       }
