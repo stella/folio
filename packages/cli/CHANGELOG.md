@@ -1,5 +1,13 @@
 # @stll/folio-cli
 
+## 0.7.7
+
+### Patch Changes
+
+- [#3972](https://github.com/stella/folio/pull/3972) [`66fc273`](https://github.com/stella/folio/commit/66fc2737b547e51329cdc5f131f59626271a5b92) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Compare: a paragraph the revision adds whole keeps its own runs (run properties, hyphen elements, hidden text and other run content) and its mark's run properties; hidden text and empty run elements are restored beside rewritten words in kept paragraphs; run-property verification names the block, stretch and property that differ.
+- Updated dependencies [[`66fc273`](https://github.com/stella/folio/commit/66fc2737b547e51329cdc5f131f59626271a5b92)]:
+  - @stll/folio-core@0.88.10
+
 ## 0.7.6
 
 ### Patch Changes
