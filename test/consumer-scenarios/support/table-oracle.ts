@@ -615,20 +615,49 @@ const geometry = (table: Table) =>
     rowSpan: cell.rowSpan,
   }));
 
+/**
+ * A table as a document can hold it: every row has a cell (a prediction that
+ * leaves a row with none means the row is gone, and the rows after it move
+ * up) and the width is what its cells reach (a grid column no cell uses is
+ * invisible, and a writer may drop it).
+ */
+const holdable = (table: Table): Table => {
+  const rows = [
+    ...new Set(
+      table.cells.flatMap(({ row, rowSpan }) =>
+        Array.from({ length: rowSpan }, (_, offset) => row + offset),
+      ),
+    ),
+  ].toSorted((left, right) => left - right);
+  const rowAt = new Map(rows.map((row, index) => [row, index]));
+  const cells = table.cells.map((cell) => ({
+    ...cell,
+    row: rowAt.get(cell.row) ?? cell.row,
+  }));
+  return {
+    ...table,
+    cells,
+    height: rows.length,
+    width: Math.max(
+      0,
+      ...cells.map(({ column, columnSpan }) => column + columnSpan),
+    ),
+  };
+};
+
 /** Compare every physical cell; blanks count even though the text oracle hides them. */
 export const compareTableGeometry = (
   model: TableModel,
   actual: readonly Row[],
 ): string[] => {
-  const got = modelFromRows(actual).tables;
+  const got = modelFromRows(actual).tables.map(holdable);
+  const expected = model.tables.map(holdable);
   const problems: string[] = [];
-  if (got.length !== model.tables.length) {
-    problems.push(
-      `table count is ${got.length}, expected ${model.tables.length}`,
-    );
+  if (got.length !== expected.length) {
+    problems.push(`table count is ${got.length}, expected ${expected.length}`);
     return problems;
   }
-  model.tables.forEach((table, index) => {
+  expected.forEach((table, index) => {
     const actualTable = got[index];
     if (!actualTable) return;
     if (
