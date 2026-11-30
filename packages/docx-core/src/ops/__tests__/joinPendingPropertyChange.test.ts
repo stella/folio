@@ -1,10 +1,9 @@
 /**
  * A direct join keeps the first paragraph's properties and the second's
  * mark, with the second's pending property change. That change then records
- * the joined paragraph's properties as its current ones, as a direct edit of
- * the paragraph records them, so a saved and reopened file reads the same
- * change; one that now returns to its baseline is gone. Undo gives the
- * second paragraph its change back as it was.
+ * the joined paragraph's properties as its current ones, so a saved and
+ * reopened file reads the same change. Undo gives the second paragraph its
+ * change back as it was.
  */
 import { expect, test } from "bun:test";
 
@@ -50,7 +49,7 @@ const change = (
   ...(currentFormatting === undefined ? {} : { currentFormatting }),
 });
 
-test("a pending change back at its baseline after the join is gone", () => {
+test("a pending change records that the joined paragraph states no properties", () => {
   const paragraph = joined(
     documentWith(
       { type: "paragraph", paraId: "00000001", content: text("Lead ") },
@@ -64,7 +63,7 @@ test("a pending change back at its baseline after the join is gone", () => {
     ),
   );
   expect(paragraph.formatting).toBeUndefined();
-  expect(paragraph.propertyChanges).toBeUndefined();
+  expect(paragraph.propertyChanges).toEqual([change(undefined, undefined)]);
 });
 
 test("a pending change records the joined paragraph's properties", () => {

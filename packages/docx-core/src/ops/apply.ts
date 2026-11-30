@@ -2631,24 +2631,19 @@ const joinBlocks = (
   if (trailing.sectionProperties !== undefined) {
     joined.sectionProperties = trailing.sectionProperties;
   }
-  // The second's pending property changes now stand on the joined
-  // paragraph's properties: each records what it states, as a direct edit
-  // records them, and one that returns to its baseline is gone. The split
-  // that undoes the join gives the second its own changes back.
-  if (joined.propertyChanges !== undefined) {
-    const changes = changesRecordingAuthored(joined.propertyChanges, joined);
-    const change = changes.at(0);
-    if (
-      changes.length === 1 &&
-      change !== undefined &&
-      paragraphPropertyChangeReturnsToBaseline(
-        change,
-        authoredParagraphFormatting(joined),
-      )
-    )
-      delete joined.propertyChanges;
-    else joined.propertyChanges = changes;
-  }
+  // Joined after words, the paragraph states the first's properties under
+  // the second's mark, so the second's pending property changes now record
+  // those as the current ones, as a reopened file reads them. The split that
+  // undoes the join gives the second its own changes back.
+  if (
+    joined.propertyChanges !== undefined &&
+    op.expectedSurvivor === undefined &&
+    paragraphLength(leading) > 0
+  )
+    joined.propertyChanges = changesRecordingAuthored(
+      joined.propertyChanges,
+      joined,
+    );
   const length = paragraphLength(leading);
   const newHalf =
     survivorSide === SPLIT_HALVES.SECOND
