@@ -23,6 +23,14 @@
       "counterexample": "[1721208328,[{\"kind\":\"cross-block\",\"block\":71,\"other\":134,\"anchor\":0,\"head\":0,\"text\":\"a\"}]]",
       "note": "a direct edit across a section break saves through the session save",
       "date": "2026-11-30"
+    },
+    {
+      "seed": -1561320497,
+      "path": "3:2:4:2:5:5:6:6:6:6:6:5:5:5:5:5:5:5:5",
+      "digest": "be5f2894",
+      "counterexample": "[13,[{\"kind\":\"cross-block\",\"block\":0,\"other\":1,\"anchor\":0,\"head\":0,\"text\":\"a\"},{\"kind\":\"replace\",\"block\":0,\"other\":0,\"anchor\":0,\"head\":0,\"text\":\"a\"}]]",
+      "note": "a cross-paragraph edit keeps the kept paragraph's pending property change consistent through save",
+      "date": "2026-11-30"
     }
   ]
 }
