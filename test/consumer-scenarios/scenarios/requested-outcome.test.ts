@@ -636,6 +636,30 @@ describe("the requested-outcome oracle", () => {
     );
   });
 
+  test("adds no cell to a ragged row a new column lies beyond", () => {
+    const at = (rowIndex: number, cellIndex: number) => ({
+      ...location(cellIndex),
+      rowIndex,
+    });
+    const model = modelOf([
+      row("short", "Heading", { table: at(0, 0) }),
+      row("left", "Party", { table: at(1, 0) }),
+      row("right", "Role", { table: at(1, 1) }),
+    ]);
+    expectOperation(model, { type: "insertTableColumn", blockId: "right" });
+    // A row has no gap between its cells: the short row keeps its one cell
+    // and its empty grid grows; only the row reaching the column gains one.
+    assert.deepEqual(
+      compareTableGeometry(model.tables, [
+        row("short", "Heading", { table: at(0, 0) }),
+        row("left", "Party", { table: at(1, 0) }),
+        row("right", "Role", { table: at(1, 1) }),
+        row("added", "", { table: at(1, 2) }),
+      ]),
+      [],
+    );
+  });
+
   test("requires comments while any anchored character survives a text edit", () => {
     const text = "abcdef";
     for (let anchorStart = 0; anchorStart < text.length; anchorStart += 1) {
