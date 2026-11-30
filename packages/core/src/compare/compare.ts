@@ -89,6 +89,7 @@ import { createContentComparisonWorkSession } from "./content";
 import { importStyleClosureWithNumbering } from "./import-style-closure";
 import { MISSING_NOTE_DETAIL, sameInlineAtoms } from "./inline-atoms";
 import { authoredInlineProvenanceDifference } from "./inline-provenance";
+import type { TargetStyleReferences } from "./inserted-paragraph-content";
 import { alignNoteIdentities } from "./note-alignment";
 import {
   type CompareStoryPlan,
@@ -517,6 +518,8 @@ export type ParsedComparison = {
   >["numberingStage"];
   finalSectionComparison: FinalSectionComparison;
   styleImportFailure: string | undefined;
+  /** How the imported revision styles are named in the base package. */
+  targetStyleReferences: TargetStyleReferences | undefined;
   unsupported: readonly CompareUnsupportedPart[];
 };
 
@@ -831,6 +834,15 @@ export const parseComparison = async (
     finalSectionComparison,
     styleImportFailure:
       styleImport.status === "unalignable" ? styleImport.detail : undefined,
+    targetStyleReferences:
+      styleImport.status === "unalignable"
+        ? undefined
+        : {
+            styleIdMap: styleImport.styleIdMap,
+            ...(styleImport.clearedStyleIds !== undefined && {
+              clearedStyleIds: styleImport.clearedStyleIds,
+            }),
+          },
     unsupported,
   });
 };
@@ -1095,6 +1107,7 @@ export const applyComparison = (
     numberingStage,
     finalSectionComparison,
     styleImportFailure,
+    targetStyleReferences,
     pairs,
     unsupported,
   }: ParsedComparison,
@@ -1331,6 +1344,9 @@ export const applyComparison = (
       targetSnapshot: pair.targetSnapshot,
       revisionStamp: { date: revisionStamp.date, idSeed },
       originalRevisionIdSeed: revisionStamp.idSeed,
+      ...(targetStyleReferences !== undefined && {
+        styleReferences: targetStyleReferences,
+      }),
     });
     idSeed = insertedContent.nextRevisionId;
     documentChanged ||= insertedContent.documentChanged;

@@ -60,7 +60,10 @@ import {
   planInlineProvenance,
 } from "../compare/inline-provenance";
 import { inlineProvenanceOperations } from "../compare/inline-provenance-model";
-import { insertedParagraphContentOperations } from "../compare/inserted-paragraph-content";
+import {
+  insertedParagraphContentOperations,
+  type TargetStyleReferences,
+} from "../compare/inserted-paragraph-content";
 import { stageSectionBoundaryOperations } from "../compare/section-boundary-properties";
 import {
   importReferencedStyleDefinitions,
@@ -641,7 +644,7 @@ type WriteStoryInsertedParagraphContentOptions = Pick<
   | "targetSnapshot"
   | "revisionStamp"
   | "originalRevisionIdSeed"
->;
+> & { styleReferences?: TargetStyleReferences };
 
 type StoryInlineAtomsResult =
   | {

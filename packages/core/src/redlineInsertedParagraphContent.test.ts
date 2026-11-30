@@ -32,9 +32,13 @@ const NUMBERING =
     .join("") +
   '</w:abstractNum><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num>';
 
-type Package = { body: string; footnote?: string };
+type Package = { body: string; footnote?: string; styles?: string };
 
-const build = async ({ body, footnote }: Package): Promise<ArrayBuffer> => {
+const build = async ({
+  body,
+  footnote,
+  styles = "",
+}: Package): Promise<ArrayBuffer> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -68,7 +72,7 @@ const build = async ({ body, footnote }: Package): Promise<ArrayBuffer> => {
       '<w:style w:type="paragraph" w:styleId="Clause"><w:name w:val="Clause"/><w:pPr><w:spacing w:after="240"/></w:pPr>' +
       '<w:rPr><w:lang w:val="cs-CZ"/></w:rPr></w:style>' +
       '<w:style w:type="character" w:styleId="FootnoteReference"><w:name w:val="footnote reference"/>' +
-      '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style></w:styles>',
+      `<w:rPr><w:vertAlign w:val="superscript"/></w:rPr></w:style>${styles}</w:styles>`,
   );
   zip.set(
     "word/numbering.xml",
@@ -134,26 +138,28 @@ const partXml = async (buffer: ArrayBuffer, part: string): Promise<string> => {
  * Each paragraph as what a reader sees and the package stores: text, hidden text,
  * hyphen and run elements, and the run properties around them.
  */
+/** A run's start with its properties, a text, or a run element. */
 const STREAM_ITEM =
-  /<w:rPr>((?:(?!<\/w:rPr>)[\s\S])*?)<\/w:rPr>(?=<w:(?:t|noBreakHyphen|dayShort|lastRenderedPageBreak)\b)|<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:(noBreakHyphen|softHyphen|dayShort)\b[^>]*\/>/gu;
+  /<w:r(?=[\s>])[^>]*>(?:<w:rPr>((?:(?!<\/w:rPr>)[\s\S])*?)<\/w:rPr>)?|<w:t(?: [^>]*)?>([^<]*)<\/w:t>|<w:(noBreakHyphen|softHyphen|dayShort)\b[^>]*\/>/gu;
 
 const paragraphStream = (paragraphXml: string): string => {
   let shown = "";
   let current = "[]";
-  for (const [, properties, text, element] of paragraphXml
+  for (const [item, properties, text, element] of paragraphXml
     .replaceAll(/<w:delText[^>]*>[^<]*<\/w:delText>/gu, "")
     .matchAll(STREAM_ITEM)) {
-    if (properties === undefined) {
+    if (!item.startsWith("<w:r")) {
       shown += text ?? `{${String(element)}}`;
       continue;
     }
-    // Runs alike in properties read the same split or merged.
-    const stated = `[${properties.replaceAll(/<w:(?:ins|del)\b[^>]*\/>/gu, "")}]`;
+    // Each run states its own properties, none included; runs alike in
+    // properties read the same split or merged.
+    const stated = `[${(properties ?? "").replaceAll(/<w:(?:ins|del)\b[^>]*\/>/gu, "")}]`;
     if (stated === current) continue;
     current = stated;
     shown += stated;
   }
-  return shown;
+  return shown.replace(/(?:\[[^\]]*\])+$/u, "");
 };
 
 const paragraphStreams = (xml: string): string[] =>
@@ -239,6 +245,32 @@ describe("a paragraph the revision adds whole", () => {
     expect(trip.result.verification).toEqual({ status: "verified" });
     expect(trip.accepted).toEqual(trip.revised);
     expect(trip.rejected).toEqual(trip.base);
+  });
+
+  test("refers to its character style by the id the import gives it", async () => {
+    // Both packages define `Term`, differently: the revised one is imported
+    // under a new id, which the added runs must name.
+    const term = (properties: string) =>
+      `<w:style w:type="character" w:styleId="Term"><w:name w:val="Term"/><w:rPr>${properties}</w:rPr></w:style>`;
+    const termRun = (text: string) =>
+      run(text, '<w:rPr><w:rStyle w:val="Term"/></w:rPr>');
+    const kept = paragraph(termRun("Kept"));
+    const trip = await roundTrip(
+      { body: KEPT + kept, styles: term("<w:b/>") },
+      {
+        body: KEPT + paragraph(termRun("Defined ") + run("words.")) + kept,
+        styles: term("<w:i/>"),
+      },
+      "word/document.xml",
+    );
+    expect(trip.result.verification).toEqual({ status: "verified" });
+    const added =
+      /<w:p\b(?:(?!<\/w:p>)[\s\S])*Defined (?:(?!<\/w:p>)[\s\S])*<\/w:p>/u.exec(
+        trip.redline,
+      )?.[0];
+    const styleId = /<w:rStyle w:val="([^"]+)"\/>/u.exec(added ?? "")?.[1];
+    expect(styleId).toBeDefined();
+    expect(styleId).not.toBe("Term");
   });
 });
 

@@ -47,6 +47,16 @@ import {
   type StoryParagraph,
 } from "./inline-atoms-model";
 
+/**
+ * How the revision's styles are named once imported into the base package:
+ * a revised style whose id the base uses for another style takes a new one,
+ * and a cleared one is no longer referenced.
+ */
+export type TargetStyleReferences = {
+  styleIdMap: ReadonlyMap<string, string>;
+  clearedStyleIds?: ReadonlySet<string>;
+};
+
 type InsertedParagraphContentOptions = InlineAtomStory & {
   /** The revised story, accepted, and the snapshot the comparison planned against. */
   target: InlineAtomStory & { snapshot: FolioAIEditSnapshot };
@@ -54,6 +64,7 @@ type InsertedParagraphContentOptions = InlineAtomStory & {
   /** First id reserved for this comparison, before planned operations allocated ids. */
   originalRevisionIdSeed: number;
   author: string;
+  styleReferences?: TargetStyleReferences;
 };
 
 /**
@@ -136,6 +147,30 @@ const withoutRelationships = (
   return copy;
 };
 
+/**
+ * Name each character style the copy refers to as the base package names the
+ * imported style, or `false` when one of them is cleared on import: such a
+ * paragraph is left to the passes that read the rebound revision.
+ */
+const restyled = (
+  value: unknown,
+  references: TargetStyleReferences | undefined,
+): boolean => {
+  if (Array.isArray(value))
+    return value.every((item) => restyled(item, references));
+  if (typeof value !== "object" || value === null) return true;
+  const record = value as Record<string, unknown>;
+  if (record["type"] === "run") {
+    const formatting = record["formatting"] as TextFormatting | undefined;
+    const styleId = formatting?.styleId;
+    if (formatting !== undefined && styleId !== undefined) {
+      if (references?.clearedStyleIds?.has(styleId) === true) return false;
+      formatting.styleId = references?.styleIdMap.get(styleId) ?? styleId;
+    }
+  }
+  return Object.values(record).every((child) => restyled(child, references));
+};
+
 /** Content a tracked insertion can hold: anything but a revision of its own. */
 const isTrackedRunContent = (
   item: ParagraphContent,
@@ -151,13 +186,15 @@ const isTrackedRunContent = (
  */
 const copiedContentOf = (
   paragraph: StoryParagraph,
+  styleReferences: TargetStyleReferences | undefined,
 ): TrackedRunContent[] | null => {
   const content: TrackedRunContent[] = [];
   for (const item of paragraph.paragraph.content) {
     if (RANGE_BOUNDARY_TYPES.has(item.type)) continue;
     if (!isSelfContained(item, true)) return null;
     const copy = withoutRelationships(item);
-    if (!isTrackedRunContent(copy)) return null;
+    if (!isTrackedRunContent(copy) || !restyled(copy, styleReferences))
+      return null;
     content.push(copy);
   }
   return content.length > 0 ? content : null;
@@ -218,6 +255,7 @@ export const insertedParagraphContentOperations = ({
   revisionStamp,
   originalRevisionIdSeed,
   author,
+  styleReferences,
 }: InsertedParagraphContentOptions): InsertedParagraphContentResult => {
   const unchanged = {
     operations: [],
@@ -249,7 +287,7 @@ export const insertedParagraphContentOperations = ({
     copies.push({
       paragraph,
       targetParagraph,
-      content: copiedContentOf(targetParagraph),
+      content: copiedContentOf(targetParagraph, styleReferences),
     });
   }
   if (copies.length === 0) return unchanged;
@@ -281,10 +319,14 @@ export const insertedParagraphContentOperations = ({
     const blockId = paragraph.paraId;
     // The mark's own run properties, which the list number shows in: a mark
     // the comparison inserted is its own to state.
+    const revisedMark = targetParagraph.paragraph.formatting?.runProperties;
     const markProperties =
-      targetParagraph.paragraph.formatting?.runProperties ?? null;
+      revisedMark === undefined
+        ? null
+        : writableCopy<TextFormatting>(revisedMark);
     if (
       markInserted(paragraph, originalRevisionIdSeed) &&
+      restyled({ type: "run", formatting: markProperties }, styleReferences) &&
       canonicalJson(markProperties) !==
         canonicalJson(paragraph.paragraph.formatting?.runProperties ?? null)
     )
@@ -292,12 +334,7 @@ export const insertedParagraphContentOperations = ({
         type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
         story,
         blockId,
-        patch: {
-          runProperties:
-            markProperties === null
-              ? null
-              : writableCopy<TextFormatting>(markProperties),
-        },
+        patch: { runProperties: markProperties },
       });
     if (content === null) continue;
     // The comparison's own text gives way to the revised content as one new
