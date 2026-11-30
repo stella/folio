@@ -20,9 +20,7 @@ import {
   applyDocumentOp,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
-  type NewIds,
   type ReplaceInlineOp,
-  revisionIdDemand,
   type SetParagraphPropsOp,
 } from "@stll/docx-core/ops";
 
@@ -267,6 +265,9 @@ export const insertedParagraphContentOperations = ({
   // block; a story that does not is left to the passes that report it.
   if (live.chains.length !== revised.chains.length) return unchanged;
 
+  const targetBlocks = new Map(
+    target.snapshot.blocks.map((block) => [block.id, block] as const),
+  );
   const copies: {
     paragraph: StoryParagraph;
     targetParagraph: StoryParagraph;
@@ -280,9 +281,7 @@ export const insertedParagraphContentOperations = ({
       targetChain?.length === 1 ? targetChain[0] : undefined;
     if (paragraph === undefined || targetParagraph === undefined) continue;
     if (!contentInsertedWhole(paragraph, originalRevisionIdSeed)) continue;
-    const targetBlock = target.snapshot.blocks.find(
-      ({ id }) => id === targetParagraph.paraId,
-    );
+    const targetBlock = targetBlocks.get(targetParagraph.paraId);
     if (targetBlock?.text !== writtenText(paragraph)) continue;
     copies.push({
       paragraph,
@@ -295,25 +294,16 @@ export const insertedParagraphContentOperations = ({
   const operations: DocumentOp[] = [];
   let current = readModel(document);
   let nextRevisionId = revisionStamp.idSeed;
-  /** Apply one edit to the copy and keep it; a refused one is left out. */
+  /**
+   * Apply one edit to the copy and keep it; a refused one is left out. The
+   * edits carry no revision stamp and cut no tracked record in two, so they
+   * take no ids beyond the insertion one names.
+   */
   const emit = (op: ReplaceInlineOp | SetParagraphPropsOp): void => {
-    const demand = revisionIdDemand(current, op);
-    if (demand.isErr()) return;
-    const newIds: NewIds | undefined =
-      demand.value === 0
-        ? undefined
-        : {
-            revision: Array.from(
-              { length: demand.value },
-              (_, offset) => nextRevisionId + offset,
-            ),
-          };
-    const written = newIds === undefined ? op : { ...op, newIds };
-    const applied = applyDocumentOp(current, written);
+    const applied = applyDocumentOp(current, op);
     if (applied.isErr()) return;
     current = applied.value.document;
-    operations.push(written);
-    nextRevisionId += demand.value;
+    operations.push(op);
   };
   for (const { paragraph, targetParagraph, content } of copies) {
     const blockId = paragraph.paraId;
