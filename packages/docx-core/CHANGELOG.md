@@ -1,5 +1,15 @@
 # @stll/docx-core
 
+## 0.52.0
+
+### Minor Changes
+
+- [#3976](https://github.com/stella/folio/pull/3976) [`ea7e159`](https://github.com/stella/folio/commit/ea7e159faf148b35449150e25fa22af4b76d3113) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A signing party lists everyone who signs for it: `LegalSignatureParty` and `FolioAISignatureParty` are `{ name, signatories: [{ name?, title? }] }`, replacing the single `signatory` and `title`, and the signature table renders one column per party with a signing line per signatory (an empty list leaves one blank line). In `@signatures`, a second `by:` / `name:` line (or `title:` line) inside a party opens the next signatory, and a party named again merges into its first column with a `signature-party-merged` fix. `insertSignatureTable` takes the same shape and rejects a party named twice. The compiler and the editor's signature-table operation now render from one `signatureCellLines` layout.
+
+### Patch Changes
+
+- [#3989](https://github.com/stella/folio/pull/3989) [`b41059f`](https://github.com/stella/folio/commit/b41059f4f9aff55dcdbf27938eae4ec8ae447899) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejecting an inserted table row gives back the rows the document had: a vertical merge the inserted row lay in joins again, and none of the inserted row's content moves into a row that stays. Accepting a recorded cell merge (`w:cellMerge`) applies the vertical merge it records to a cell that states none.
+
 ## 0.51.15
 
 ### Patch Changes
