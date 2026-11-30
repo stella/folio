@@ -7,6 +7,22 @@
       "counterexample": "[3,[{\"kind\":\"replace\",\"block\":0,\"other\":0,\"anchor\":0,\"head\":0,\"text\":\"a\"}]]",
       "note": "edit and undo inside a block content control keep the paragraph source token",
       "date": "2026-11-30"
+    },
+    {
+      "seed": -1052516954,
+      "path": "0:1:0:1:1:0:1:7:7:7",
+      "digest": "96e45ab2",
+      "counterexample": "[2,[{\"kind\":\"replace\",\"block\":0,\"other\":0,\"anchor\":58,\"head\":0,\"text\":\"a\"}]]",
+      "note": "a selection ending just after an inline content control is restored there by undo",
+      "date": "2026-11-30"
+    },
+    {
+      "seed": 1239176266,
+      "path": "2:9:0:0:0:2:0:4:0:0:0:1:0:1:1:3:6:2:6:4:3:4:4:4:4:4",
+      "digest": "b33d7ece",
+      "counterexample": "[1721208328,[{\"kind\":\"cross-block\",\"block\":71,\"other\":134,\"anchor\":0,\"head\":0,\"text\":\"a\"}]]",
+      "note": "a direct edit across a section break saves through the session save",
+      "date": "2026-11-30"
     }
   ]
 }

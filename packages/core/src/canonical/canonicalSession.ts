@@ -459,6 +459,14 @@ export type CanonicalSelection = {
   type: "text" | "inlineNode" | "cell" | "all";
   anchor: TextPosition;
   head: TextPosition;
+  /**
+   * Which of the editor positions one text position stands for each edge
+   * took, counted in document order, when there are several: inside a
+   * container's end and just after it are one text position. Absent: the
+   * first.
+   */
+  anchorSeam?: number;
+  headSeam?: number;
 };
 export type CanonicalOrigin = "input" | "undo" | "redo" | "remote";
 /**
@@ -771,7 +779,10 @@ class CanonicalProjection {
       : this.addressAt(destination, edge);
   }
 
-  positionAt(address: TextPosition): Result<number, CanonicalSessionError> {
+  positionAt(
+    address: TextPosition,
+    seam = 0,
+  ): Result<number, CanonicalSessionError> {
     const slot = sameStory(address.story, this.story)
       ? this.index.get(address.blockId)
       : undefined;
@@ -800,8 +811,12 @@ class CanonicalProjection {
     const lastOrdinal = (gaps.at(-1) ?? panic("Missing canonical seam")).last;
     // No ordinal stated: after every zero-width leaf at the offset.
     const ordinal = address.zeroWidthBefore ?? lastOrdinal;
+    const seams = gaps.filter(
+      ({ zeroWidthBefore }) => zeroWidthBefore === ordinal,
+    );
     const gap =
-      gaps.find(({ zeroWidthBefore }) => zeroWidthBefore === ordinal) ??
+      seams.at(seam) ??
+      seams.at(0) ??
       gaps.find(({ first, last }) => first <= ordinal && ordinal <= last);
     if (!Number.isInteger(ordinal) || ordinal < 0 || ordinal > lastOrdinal)
       return refuse(
@@ -859,7 +874,37 @@ class CanonicalProjection {
     if (anchor.isErr()) return anchor;
     const head = this.addressAt(headPosition);
     if (head.isErr()) return head;
-    return Result.ok({ type, anchor: anchor.value, head: head.value });
+    const anchorSeam = this.seamOf(anchorPosition, anchor.value);
+    const headSeam = this.seamOf(headPosition, head.value);
+    return Result.ok({
+      type,
+      anchor: anchor.value,
+      head: head.value,
+      ...(anchorSeam > 0 ? { anchorSeam } : {}),
+      ...(headSeam > 0 ? { headSeam } : {}),
+    });
+  }
+
+  /**
+   * Which of the editor positions `address` stands for `position` is, in
+   * document order: more than one when a container boundary sits between
+   * them, as inside an inline control's end and just after it.
+   */
+  seamOf(position: number, address: TextPosition): number {
+    const normalized = canonicalContentPosition(this.doc, position);
+    const slot = this.slotAround(normalized);
+    if (slot === undefined) return 0;
+    const paragraph = this.addressOf(slot.block, slot.paragraph);
+    if (paragraph.isErr()) return 0;
+    const gaps = paragraph.value.gaps.at(address.offset) ?? [];
+    const ordinal = address.zeroWidthBefore ?? gaps.at(-1)?.last ?? 0;
+    const relative = normalized - paragraph.value.start;
+    return Math.max(
+      gaps
+        .filter(({ zeroWidthBefore }) => zeroWidthBefore === ordinal)
+        .findIndex((gap) => gap.position === relative),
+      0,
+    );
   }
 
   /** The first paragraph the projection addresses, in document order. */
@@ -1050,9 +1095,13 @@ const placeShownSelection = (
       anchor: projection.addressAt(anchor).unwrap(),
       head: projection.addressAt(head).unwrap(),
     };
+    const seams = {
+      anchorSeam: projection.seamOf(anchor, addressed.anchor),
+      headSeam: projection.seamOf(head, addressed.head),
+    };
     const placed = {
-      anchor: projection.positionAt(addressed.anchor),
-      head: projection.positionAt(addressed.head),
+      anchor: projection.positionAt(addressed.anchor, seams.anchorSeam),
+      head: projection.positionAt(addressed.head, seams.headSeam),
     };
     if (placed.anchor.isErr() || placed.head.isErr()) return undefined;
     if (
@@ -1066,7 +1115,12 @@ const placeShownSelection = (
           placed.head.value,
         ),
       );
-    return { type: "text", ...addressed };
+    return {
+      type: "text",
+      ...addressed,
+      ...(seams.anchorSeam > 0 ? { anchorSeam: seams.anchorSeam } : {}),
+      ...(seams.headSeam > 0 ? { headSeam: seams.headSeam } : {}),
+    };
   }
   const read = projection.selectionAt(transaction);
   return read.isOk() ? read.value : undefined;
