@@ -22,3 +22,16 @@ export const fieldCharacterKey = (xml: string): string | null => {
     xml: xml.replaceAll(/\sw:rsid\w*="[^"]*"/g, ""),
   });
 };
+
+/**
+ * Annotation markup written between runs — proofing marks, editing
+ * permission bounds, custom XML range bounds. No revision records adding or
+ * removing one, so like a bookmark it says nothing about where an atom is
+ * restored: a revised document's grammar mark beside a field is no structure
+ * a redline could reproduce.
+ */
+const UNREVISABLE_ANNOTATION_XML =
+  /^<(?:[\w.-]+:)?(?:proofErr|permStart|permEnd|customXml(?:Del|Ins|MoveFrom|MoveTo)Range(?:Start|End))[\s/>]/;
+
+export const isUnrevisableAnnotationXml = (xml: string): boolean =>
+  UNREVISABLE_ANNOTATION_XML.test(xml);

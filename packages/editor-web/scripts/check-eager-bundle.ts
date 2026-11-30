@@ -35,8 +35,9 @@ const BUDGETS = {
   // Keep table dividers in tracked deletion runs (+16 B React gzip).
   // Preserve selective save state when forking (+362 B minified per adapter).
   // Preserve boundaries through nested review (+3,968 B React and +3,961 B Vue eager ops).
-  react: { minified: 3_917_167, gzip: 1_231_924, docxOps: 802_965 },
-  vue: { minified: 3_611_015, gzip: 1_127_768, docxOps: 802_906 },
+  // Keep text beside field characters when parsing, hidden where an enclosing field code hides it (+1,060 B minified, +400 B gzip per adapter).
+  react: { minified: 3_918_227, gzip: 1_232_324, docxOps: 802_965 },
+  vue: { minified: 3_612_075, gzip: 1_128_168, docxOps: 802_906 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

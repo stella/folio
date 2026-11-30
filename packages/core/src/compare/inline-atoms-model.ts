@@ -69,7 +69,10 @@ import {
   type NoteReferenceNumbering,
 } from "../utils/noteReferenceLabels";
 import { base64ToBytes } from "../utils/textEncoding";
-import { fieldCharacterKey } from "./field-characters";
+import {
+  fieldCharacterKey,
+  isUnrevisableAnnotationXml,
+} from "./field-characters";
 import {
   type AlignableAtom,
   type AtomActionDisposition,
@@ -786,6 +789,12 @@ const supportedAtomOf = (leaf: ModelLeaf): SupportedAtomReading | null => {
 const unsupportedTopologyKeyOf = (leaf: ModelLeaf): string | null => {
   const { node, run } = leaf;
   if (RANGE_BOUNDARY_TYPES.has(node.type)) return null;
+  if (
+    node.type === "preservedInline" &&
+    node.text === "" &&
+    isUnrevisableAnnotationXml(node.xml)
+  )
+    return null;
   switch (node.type) {
     case "text":
     case "renderedPageBreak":

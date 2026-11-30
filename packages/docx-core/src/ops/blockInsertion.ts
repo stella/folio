@@ -55,6 +55,7 @@ import type { ApplyOps } from "./resolve";
 import {
   foldedParagraphPropertyChange,
   paragraphMarkPropertyChange,
+  paragraphPropertyChange,
   paragraphPropertyFoldConflict,
   sameMarkFormatting,
   sameParagraphProperties,
@@ -283,15 +284,11 @@ const takenOverPropertyChanges = ({
     )
   )
     return Result.ok(pending);
+  // The record holds what the anchor states, as a reopened file reads it,
+  // not the indentation its style or list level projects onto it.
   if (pending === undefined)
     return Result.ok([
-      {
-        type: "paragraphPropertyChange",
-        info: stampInfo(revision),
-        ...(source.formatting === undefined
-          ? {}
-          : { previousFormatting: source.formatting }),
-      },
+      paragraphPropertyChange(stampInfo(revision), source, undefined),
     ]);
   const conflict = paragraphPropertyFoldConflict(source, revision);
   if (conflict !== undefined)

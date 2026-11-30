@@ -1578,6 +1578,41 @@ const sourceMarkupOf = (item: ComplexField | Run): string | undefined => {
     : undefined;
 };
 
+/**
+ * The content of a run that holds a field's own structure, by where it sits
+ * relative to that structure: before the field's `begin`, inside its result
+ * (after `separate`, before `end`), or after its `end`. Content inside the
+ * code region is the field code, which the caller reads separately.
+ */
+const splitAroundFieldStructure = (
+  run: Run,
+  opensField: boolean,
+  afterSeparator: boolean,
+): {
+  leading: Run["content"];
+  result: Run["content"];
+  trailing: Run["content"];
+} => {
+  const leading: Run["content"] = [];
+  const result: Run["content"] = [];
+  const trailing: Run["content"] = [];
+  let region: "leading" | "code" | "result" | "trailing" = "code";
+  if (opensField) region = "leading";
+  else if (afterSeparator) region = "result";
+  for (const content of run.content) {
+    if (content.type === "fieldChar") {
+      if (content.charType === "begin") region = "code";
+      else if (content.charType === "separate") region = "result";
+      else region = "trailing";
+      continue;
+    }
+    if (region === "leading") leading.push(content);
+    else if (region === "result") result.push(content);
+    else if (region === "trailing") trailing.push(content);
+  }
+  return { leading, result, trailing };
+};
+
 /** The complex field a paragraph walk has open, if any. */
 type ComplexFieldScan = {
   inComplexField: boolean;
@@ -1653,6 +1688,38 @@ const hiddenRunCaptureOf = (
     .map((child) => preserveRunChild(child)),
   ...(formatting && Object.keys(formatting).length > 0 ? { formatting } : {}),
 });
+
+/**
+ * The part of a run before its field's own `begin` (`leading`) or after its
+ * own `end` (`trailing`), captured as {@link hiddenRunCaptureOf} captures a
+ * whole run: for a segment an enclosing field's still-open code region hides.
+ * Only the segment's own children are kept, never the field characters.
+ */
+const hiddenSegmentCaptureOf = (
+  runElement: XmlElement,
+  formatting: TextFormatting | undefined,
+  segment: "leading" | "trailing",
+): Run => {
+  const children: XmlElement[] = [];
+  let beforeBegin = true;
+  let afterEnd = false;
+  for (const child of getChildElements(runElement)) {
+    const name = getLocalName(child.name);
+    if (name === "rPr") continue;
+    if (name === "fldChar") {
+      const charType = getAttribute(child, "w", "fldCharType");
+      if (charType === "end") afterEnd = true;
+      else if (charType !== "separate") beforeBegin = false;
+      continue;
+    }
+    if (segment === "leading" ? beforeBegin : afterEnd) children.push(child);
+  }
+  return {
+    type: "run",
+    content: children.map((child) => preserveRunChild(child)),
+    ...(formatting && Object.keys(formatting).length > 0 ? { formatting } : {}),
+  };
+};
 
 /**
  * The container children a complex field's result may hold and still be
@@ -2026,6 +2093,30 @@ const PARAGRAPH_CONTENT_HANDLERS = {
     }
 
     if (scan.inComplexField) {
+      // A run may carry this field's own `begin`, `separate` or `end` beside
+      // authored content: text typed straight after a cross-reference is
+      // often written into the run holding its `end`, and text typed
+      // before one into the run holding its `begin`. The structure is the
+      // field's; the content around it is ordinary content before the field,
+      // result text, or ordinary content after the field.
+      const split = isNestedField
+        ? undefined
+        : splitAroundFieldStructure(run, hasFieldBegin, scan.afterSeparator);
+      if (split && split.leading.length > 0) {
+        // The levels open before this run's own `begin`: an enclosing field
+        // whose code region is still open hides what precedes the field.
+        const hiddenBefore = scan.codeDepthStack
+          .slice(0, scan.complexFieldBaseDepth - 1)
+          .some((pastSeparator) => !pastSeparator);
+        contents.push(
+          hiddenBefore
+            ? hiddenSegmentCaptureOf(runElement, run.formatting, "leading")
+            : { ...run, content: split.leading },
+        );
+      }
+      if (split && (split.leading.length > 0 || split.trailing.length > 0)) {
+        scan.complexFieldSourceRuns = null;
+      }
       scan.complexFieldOpenRuns.push(
         withLooseFieldMarkupPreserved(run, runElement),
       );
@@ -2033,8 +2124,8 @@ const PARAGRAPH_CONTENT_HANDLERS = {
       // field, so the run's markup would write it a second time.
       if (commentReferenceIds.length > 0 || trackedContext === "deletion") {
         scan.complexFieldSourceRuns = null;
-      } else {
-        scan.complexFieldSourceRuns?.push(runElement);
+      } else if (scan.complexFieldSourceRuns !== null) {
+        scan.complexFieldSourceRuns.push(runElement);
       }
       // A field nested in this one's result has its own instruction; only
       // this field's code (with any field nested inside the code) is this
@@ -2117,6 +2208,12 @@ const PARAGRAPH_CONTENT_HANDLERS = {
           // carries, not structure the editor models.
           resultRun = withLooseFieldMarkupPreserved(run, runElement);
         scan.complexFieldResultRuns.push(resultRun);
+      } else if (ownStructure && split && split.result.length > 0) {
+        scan.complexFieldResultRuns.push(
+          isHiddenByOpenFieldCode(scan)
+            ? hiddenRunCaptureOf(runElement, run.formatting)
+            : { ...run, content: split.result },
+        );
       }
 
       if (hasFieldEnd && !isNestedField) {
@@ -2184,6 +2281,14 @@ const PARAGRAPH_CONTENT_HANDLERS = {
           fieldSourceElements.set(complexField, scan.complexFieldSourceRuns);
         }
         contents.push(complexField);
+        if (split && split.trailing.length > 0) {
+          // This field's own level is closed: what remains open encloses it.
+          contents.push(
+            isHiddenByOpenFieldCode(scan)
+              ? hiddenSegmentCaptureOf(runElement, run.formatting, "trailing")
+              : { ...run, content: split.trailing },
+          );
+        }
         for (const id of commentReferenceIds) {
           contents.push({ type: "commentReference", id });
         }

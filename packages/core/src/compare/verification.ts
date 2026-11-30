@@ -32,6 +32,7 @@ import type {
 } from "../ai-edits/types";
 import { paragraphIndentationEqual } from "../prosemirror/paragraphIndentation";
 import { paragraphSpacingEqual } from "../prosemirror/paragraphSpacing";
+import { canonicalJson } from "../utils/canonicalJson";
 import { sameFolioContentOutlineLevel } from "./content";
 import { sameFolioContentStatedNumbering } from "./content-types";
 
@@ -312,6 +313,24 @@ const sameProjectedParagraphFormatting = (
   }
 };
 
+/** A paragraph's own value of one direct formatting fact, for a failure detail. */
+const directValueOf = (
+  block: ProjectedBlock,
+  read: (block: ProjectedParagraphBlock) => unknown,
+): string => {
+  if (block.kind === "diagnostic") return "none";
+  const value = read(block);
+  return value === undefined || value === null ? "none" : canonicalJson(value);
+};
+
+/** ` (got X, expected Y)` for one direct formatting fact of two blocks. */
+const directValues = (
+  left: ProjectedBlock,
+  right: ProjectedBlock,
+  read: (block: ProjectedParagraphBlock) => unknown,
+): string =>
+  `: got ${directValueOf(left, read)}, expected ${directValueOf(right, read)}`;
+
 const sameProjectedBlock = (
   left: ProjectedBlock,
   right: ProjectedBlock,
@@ -341,6 +360,62 @@ const sameProjectedBlock = (
 const containerKind = (
   container: ProjectedTableContainer | undefined,
 ): "body" | "cell" => (container ? "cell" : "body");
+
+const CONTAINER_COORDINATES = [
+  "outerTableIndex",
+  "tableIndex",
+  "rowIndex",
+  "cellIndex",
+  "gridColumnIndex",
+  "columnSpan",
+  "rowSpan",
+  "paragraphIndex",
+] as const satisfies readonly (keyof ProjectedTableContainer)[];
+
+const describeContainer = (
+  container: ProjectedTableContainer | undefined,
+): string =>
+  container
+    ? `table ${String(container.tableIndex)} row ${String(container.rowIndex)} cell ${String(container.cellIndex)}`
+    : "the body";
+
+/** The coordinates two cell placements differ in, each as got against expected. */
+const containerDifference = (
+  left: ProjectedTableContainer | undefined,
+  right: ProjectedTableContainer | undefined,
+): string => {
+  if (!left || !right) return "";
+  const differing = CONTAINER_COORDINATES.filter(
+    (key) => left[key] !== right[key],
+  ).map((key) => `${key} ${String(left[key])} against ${String(right[key])}`);
+  return differing.length === 0 ? "" : ` (${differing.join(", ")})`;
+};
+
+/**
+ * The same projection with each cell's blocks numbered by their place among
+ * the cell's projected blocks.
+ *
+ * A cell's raw block index also counts the block-level range boundaries
+ * (bookmarks, comment and move ranges) the cell holds beside its paragraphs.
+ * No revision adds, removes or moves one, so where the revised document has
+ * one the redline cannot follow, and the paragraphs themselves still sit
+ * where they should.
+ */
+const withCellParagraphOrdinals = (
+  entries: readonly ProjectedBlock[],
+): ProjectedBlock[] => {
+  const counts = new Map<string, number>();
+  return entries.map((entry) => {
+    const container = entry.table;
+    if (!container) return entry;
+    const cellKey = `${String(container.outerTableIndex)}:${String(container.tableIndex)}:${String(container.rowIndex)}:${String(container.cellIndex)}`;
+    const paragraphIndex = counts.get(cellKey) ?? 0;
+    counts.set(cellKey, paragraphIndex + 1);
+    return paragraphIndex === container.paragraphIndex
+      ? entry
+      : { ...entry, table: { ...container, paragraphIndex } };
+  });
+};
 
 const collapseWhitespace = (text: string): string =>
   text.replace(/\s+/gu, " ").trim();
@@ -498,9 +573,11 @@ export const classifyGeometryMismatch = ({
 export const classifyProjectionMismatch = ({
   invariant,
   story,
-  actual,
-  expected,
+  actual: actualBlocks,
+  expected: expectedBlocks,
 }: ClassifyOptions<ProjectedBlock>): CompareVerificationFailure | null => {
+  const actual = withCellParagraphOrdinals(actualBlocks);
+  const expected = withCellParagraphOrdinals(expectedBlocks);
   if (sameBlockProjection(actual, expected)) {
     return null;
   }
@@ -537,7 +614,7 @@ export const classifyProjectionMismatch = ({
   if (!sameContainer(left.table, right.table)) {
     return failure(
       "container",
-      `a block sits in a ${containerKind(left.table)} where it is expected in a ${containerKind(right.table)}, ${at} (${counts})`,
+      `a block sits in ${describeContainer(left.table)} where it is expected in ${describeContainer(right.table)}${containerDifference(left.table, right.table)}, ${at} (${counts})`,
     );
   }
   if (
@@ -564,7 +641,7 @@ export const classifyProjectionMismatch = ({
   ) {
     return failure(
       "style",
-      `the direct outline level did not move ${at} (${counts})`,
+      `the direct outline level did not move ${at}${directValues(left, right, (block) => block.directOutlineLevel)} (${counts})`,
     );
   }
   if (
@@ -609,7 +686,7 @@ export const classifyProjectionMismatch = ({
   ) {
     return failure(
       "alignment",
-      `the direct paragraph alignment did not move ${at} (${counts})`,
+      `the direct paragraph alignment did not move ${at}${directValues(left, right, (block) => block.directAlignment)} (${counts})`,
     );
   }
   if (
@@ -621,7 +698,7 @@ export const classifyProjectionMismatch = ({
   ) {
     return failure(
       "spacing",
-      `the direct paragraph spacing did not move ${at} (${counts})`,
+      `the direct paragraph spacing did not move ${at}${directValues(left, right, (block) => block.directSpacing)} (${counts})`,
     );
   }
   if (
@@ -633,7 +710,7 @@ export const classifyProjectionMismatch = ({
   ) {
     return failure(
       "indentation",
-      `the direct paragraph indentation did not move ${at} (${counts})`,
+      `the direct paragraph indentation did not move ${at}${directValues(left, right, (block) => block.directIndentation)} (${counts})`,
     );
   }
   if (collapseWhitespace(left.text) === collapseWhitespace(right.text)) {
