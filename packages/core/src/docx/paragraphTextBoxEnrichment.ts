@@ -37,16 +37,14 @@ import {
   scanRunForTextBoxDrawings,
 } from "./textBoxParser";
 import type { TableParserFn } from "./textBoxParser";
-import { isVmlPictParsedByRunParser } from "./vmlImageParser";
+import { isVmlPictParsedByRunParser, vmlTextBoxParts } from "./vmlImageParser";
 import {
   findChildByLocalName,
-  findChildByNamespaceUri,
   findDeep,
   findWordprocessingChild,
   getAttribute,
   getChildElements,
   getLocalName,
-  WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
 
@@ -788,16 +786,11 @@ const parseVmlTextBoxShape = (
     previews,
   }: VmlTextBoxShapeParsers,
 ): Shape | null => {
-  const shapeEl = findDeep(pictEl, "v", "shape");
-  const textBoxEl = shapeEl ? findDeep(shapeEl, "v", "textbox") : null;
-  const contentEl = findChildByNamespaceUri(
-    textBoxEl,
-    WORDPROCESSINGML_NAMESPACE_URIS,
-    "txbxContent",
-  );
-  if (!shapeEl || !textBoxEl || !contentEl) {
+  const parts = vmlTextBoxParts(pictEl);
+  if (!parts) {
     return null;
   }
+  const { shape: shapeEl, textBox: textBoxEl, content: contentEl } = parts;
 
   const style = parseVmlStyle(getAttribute(shapeEl, null, "style"));
   const textBoxStyle = parseVmlStyle(getAttribute(textBoxEl, null, "style"));

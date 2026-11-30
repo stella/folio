@@ -60,10 +60,12 @@ import {
   cloneWithXmlnsDeclarations,
   findAllDeep,
   findChild,
+  findChildByNamespaceUri,
   findDeep,
   getAttribute,
   getChildElements,
   getLocalName,
+  WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
 
@@ -264,13 +266,51 @@ const VML_DRAWABLE_SHAPES = [
   "image",
 ] as const;
 
+/** VML shapes a text box is drawn in. */
+const VML_TEXT_BOX_HOSTS = ["shape", "rect", "roundrect", "oval"] as const;
+
+export type VmlTextBoxParts = {
+  shape: XmlElement;
+  textBox: XmlElement;
+  content: XmlElement;
+};
+
+/**
+ * The text box a `w:pict` draws, when the text-box enrichment rebuilds it as
+ * an editable shape: a sized VML shape holding a `v:textbox` with its
+ * `w:txbxContent`. A text box without one of those is kept verbatim by the
+ * run parser instead, so the two owners never both or neither claim it.
+ */
+export const vmlTextBoxParts = (
+  pictElement: XmlElement,
+): VmlTextBoxParts | null => {
+  for (const host of VML_TEXT_BOX_HOSTS) {
+    const shape = findDeep(pictElement, "v", host);
+    const textBox = shape ? findDeep(shape, "v", "textbox") : null;
+    const content = findChildByNamespaceUri(
+      textBox,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      "txbxContent",
+    );
+    if (!shape || !textBox || !content) continue;
+    const style = parseVmlStyle(getAttribute(shape, null, "style"));
+    const width = vmlCssLengthToPx(style["width"]);
+    const height = vmlCssLengthToPx(style["height"]);
+    if (width === undefined || height === undefined) continue;
+    if (width <= 0 || height <= 0) continue;
+    return { shape, textBox, content };
+  }
+  return null;
+};
+
 /**
  * Whether a `w:pict` that resolved to no image must still be kept verbatim.
  *
  * VML has no serializer of its own, so an unresolved `w:pict` is only ever
- * preserved or lost. One owner is excluded: a `v:textbox` belongs to the
- * text-box enrichment pass, which rebuilds it as an editable shape, and
- * preserving it here as well would emit the same artwork twice.
+ * preserved or lost. One owner is excluded: a text box the text-box
+ * enrichment pass rebuilds as an editable shape ({@link vmlTextBoxParts}),
+ * which preserving here as well would emit twice. Any other text box is
+ * kept here, since nothing else would keep it.
  *
  * A watermark shape is not a second exclusion. Declining for one was a guess
  * about another module, and `watermarkParser` claims by a far narrower rule
@@ -284,7 +324,7 @@ const VML_DRAWABLE_SHAPES = [
  */
 export function shouldPreserveRawVmlPict(pictElement: XmlElement): boolean {
   if (findDeep(pictElement, "v", "textbox")) {
-    return false;
+    return vmlTextBoxParts(pictElement) === null;
   }
   return VML_DRAWABLE_SHAPES.some(
     (localName) => findDeep(pictElement, "v", localName) !== null,
