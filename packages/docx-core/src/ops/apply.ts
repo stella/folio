@@ -164,7 +164,11 @@ import {
 import { changedListBounds } from "./listSplice";
 import { cloneModel } from "./modelClone";
 import { replaceNoteParts } from "./noteLifecycle";
-import { noteContentWithAutomaticMark, removedNoteStories } from "./noteMarks";
+import {
+  isAutomaticNoteMark,
+  noteContentWithAutomaticMark,
+  removedNoteStories,
+} from "./noteMarks";
 import { applyNumberingSectionOp } from "./numberingSections";
 import { paragraphLength } from "./offsets";
 import { applyPackageResourcesOp } from "./packageResources";
@@ -1048,8 +1052,7 @@ const automaticNoteMarkBetween = (
     return undefined;
   return leafSpans(paragraph.content).find(
     ({ node, before, after }) =>
-      node.type === "noteMarker" &&
-      node.kind === story.kind &&
+      isAutomaticNoteMark(node, story) &&
       compareGaps(from, before) <= 0 &&
       compareGaps(after, to) <= 0,
   );

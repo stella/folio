@@ -38,6 +38,7 @@ import {
   leafSpans,
   zeroWidthLeavesAt,
 } from "./leaves";
+import { isAutomaticNoteMark } from "./noteMarks";
 import { isRangeBoundary, paragraphLength } from "./offsets";
 import {
   findStoryParagraph,
@@ -449,9 +450,9 @@ const earlierGap = (left: Gap, right: Gap): Gap =>
 
 /**
  * The stretches of a range to delete directly and with tracking, in document
- * order. A retained range or comment anchor ends a stretch; a tracked stretch runs across
- * deleted content, which it leaves alone, and one holding nothing else is
- * dropped.
+ * order. Retained boundaries and automatic note marks end a stretch. A tracked
+ * stretch runs across deleted content, which it leaves alone, and one holding
+ * nothing else is dropped.
  *
  * An empty container marks nothing on its own: a suggestion removes it only
  * with a tracked stretch that records something else. A direct edit that
@@ -463,6 +464,7 @@ const earlierGap = (left: Gap, right: Gap): Gap =>
  * keep the same containers.
  */
 type ReplacementDeletionSegmentsOptions = {
+  story: OpStory;
   spans: readonly LeafSpan[];
   from: Gap;
   to: Gap;
@@ -487,6 +489,7 @@ type ReplacementDeletionSegmentsOptions = {
 };
 
 export const replacementDeletionSegments = ({
+  story,
   spans,
   from,
   to,
@@ -510,9 +513,10 @@ export const replacementDeletionSegments = ({
       isCommentAnchor(span.node) &&
       retireCommentIds?.has(span.node.id) === true;
     if (
-      isParagraphContent(span.node) &&
-      isRangeBoundary(span.node) &&
-      !retiresAnchor
+      isAutomaticNoteMark(span.node, story) ||
+      (isParagraphContent(span.node) &&
+        isRangeBoundary(span.node) &&
+        !retiresAnchor)
     ) {
       open = undefined;
       region += 1;
@@ -581,6 +585,7 @@ export const replacementDeletionSegments = ({
  * its way out. Text replacing the range goes in after the last of them.
  */
 export const leavesKeptByDirectDeletion = ({
+  story,
   spans,
   from,
   to,
@@ -589,6 +594,7 @@ export const leavesKeptByDirectDeletion = ({
   keepsLoneEmptyContainers?: boolean;
 }): LeafSpan[] => {
   const segments = replacementDeletionSegments({
+    story,
     spans,
     from,
     to,
@@ -1083,6 +1089,7 @@ export const appendTrackedDeletion = ({
       zeroWidthBefore: end.zeroWidthBefore ?? 0,
     };
     const segments = replacementDeletionSegments({
+      story: from.story,
       spans: leafSpans(content),
       from: fromGap,
       to: toGap,
