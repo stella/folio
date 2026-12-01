@@ -55,6 +55,8 @@ const packagedCatalogUrl = (locale: TranslatedFolioLocale): URL => {
       return new URL("../../assets/i18n/hi.json", import.meta.url);
     case "hu":
       return new URL("../../assets/i18n/hu.json", import.meta.url);
+    case "it":
+      return new URL("../../assets/i18n/it.json", import.meta.url);
     case "lt":
       return new URL("../../assets/i18n/lt.json", import.meta.url);
     case "lv":

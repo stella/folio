@@ -10,6 +10,7 @@ export const FOLIO_LOCALES = [
   "he",
   "hi",
   "hu",
+  "it",
   "lt",
   "lv",
   "pl",

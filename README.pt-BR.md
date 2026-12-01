@@ -103,7 +103,7 @@ A barra de ferramentas chama `onSave` com os bytes atualizados do DOCX. Também
 - Comentários, notas de rodapé e alterações controladas que o Microsoft Word pode revisar, aceitar ou rejeitar
 - Ciclos de leitura e gravação de DOCX que preservam partes intactas do pacote e OOXML não suportado
 - Modos de edição, busca, configuração de página, estrutura do documento e callbacks de salvamento
-- Mensagens incluídas para 17 localidades, incluindo interfaces da direita para a esquerda
+- Mensagens incluídas para 18 localidades, incluindo interfaces da direita para a esquerda
 
 ## Escolha um pacote
 

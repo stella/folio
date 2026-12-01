@@ -106,7 +106,7 @@ a `DocxEditorRef` and call `await editorRef.current?.save()` yourself.
   accept, or reject
 - DOCX round trips that preserve untouched package parts and unsupported OOXML
 - Editing modes, find, page setup, document outline, and save hooks
-- Bundled messages for 17 locales, including right-to-left editor chrome
+- Bundled messages for 18 locales, including right-to-left editor chrome
 
 ## Choose a package
 
