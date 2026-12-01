@@ -1798,14 +1798,11 @@ export const startRelations = async ({
         applied,
         preRows,
         mode: batchMode,
-        joinsInto:
-          batchMode === "suggested"
-            ? new Map()
-            : pendingJoinTargets({
-                rows: preRows,
-                markDeleted: joinSources,
-                wordsDeleted: wordsDeletedIds(pre),
-              }),
+        joinsInto: pendingJoinTargets({
+          rows: preRows,
+          markDeleted: joinSources,
+          wordsDeleted: wordsDeletedIds(pre),
+        }),
         goWhole: blanksGoingWhole(preRows, joinSources),
         ...(batchMode === "suggested" && {
           markInserted: markInsertedIds(pre, story),

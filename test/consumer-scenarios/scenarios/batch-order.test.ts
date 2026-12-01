@@ -563,14 +563,11 @@ const compareWithReplay = async (
     applied: operations,
     preRows,
     mode,
-    joinsInto:
-      mode === "suggested"
-        ? new Map()
-        : pendingJoinTargets({
-            rows: preRows,
-            markDeleted: joinSources,
-            wordsDeleted: wordsDeletedIds(batched),
-          }),
+    joinsInto: pendingJoinTargets({
+      rows: preRows,
+      markDeleted: joinSources,
+      wordsDeleted: wordsDeletedIds(batched),
+    }),
     goWhole: blanksGoingWhole(preRows, joinSources),
   })) {
     const replayed = sequential.applyDocumentOperations(
@@ -869,8 +866,6 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
     blockId: final.id,
     text: "Replaced.",
   };
-  await compareWithReplay(fixture, "tracked-changes", [insert, replace]);
-  await compareWithReplay(fixture, "tracked-changes", [replace, insert]);
   // Put before the emptied paragraph, a block lands in the same gap.
   const before: FolioDocumentOperation = {
     id: "before",
@@ -878,13 +873,13 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
     blockId: final.id,
     text: "Before.",
   };
-  await compareWithReplay(fixture, "tracked-changes", [before, replace]);
-  await compareWithReplay(fixture, "tracked-changes", [replace, before]);
-  await compareWithReplay(fixture, "tracked-changes", [
-    insert,
-    before,
-    replace,
-  ]);
+  for (const mode of ["tracked-changes", "suggested"] as const) {
+    await compareWithReplay(fixture, mode, [insert, replace]);
+    await compareWithReplay(fixture, mode, [replace, insert]);
+    await compareWithReplay(fixture, mode, [before, replace]);
+    await compareWithReplay(fixture, mode, [replace, before]);
+    await compareWithReplay(fixture, mode, [insert, before, replace]);
+  }
 });
 
 const TABLE_BETWEEN =
