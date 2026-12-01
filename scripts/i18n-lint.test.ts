@@ -8,6 +8,7 @@ import {
   findDroppedExactSelectors,
   findDroppedPlurals,
   findForbiddenTerms,
+  findHostProductNames,
   findIcuError,
   findMissingPluralCategories,
   findPlaceholderMismatch,
@@ -747,5 +748,54 @@ describe("terminology search semantics", () => {
       ),
       propertyConfig({ seed: 27017, numRuns: 300 }),
     );
+  });
+});
+
+describe("findHostProductNames", () => {
+  test("flags the name in any case, including suffixed forms", () => {
+    expect(findHostProductNames("Refresh stella and sign in.", "en")).toEqual([
+      "stella",
+    ]);
+    expect(findHostProductNames("Frissítse a Stellát.", "hu")).toEqual([
+      "Stellát",
+    ]);
+    expect(findHostProductNames("stella'yı yenileyin.", "tr")).toEqual([
+      "stella",
+    ]);
+  });
+
+  test("bounds the name by Latin letters only", () => {
+    expect(findHostProductNames("请刷新stella并重新登录。", "zh-CN")).toEqual([
+      "stella",
+    ]);
+    expect(findHostProductNames("Constellation", "en")).toEqual([]);
+  });
+
+  test("flags the declensions listed for a locale, and only there", () => {
+    expect(
+      findHostProductNames("Stelle se nepodařilo nahrát checkpoint.", "cs"),
+    ).toEqual(["Stelle"]);
+    expect(findHostProductNames("Obnovte Stellu, nebo Stellou.", "cs")).toEqual(
+      ["Stellu", "Stellou"],
+    );
+    expect(findHostProductNames("Odśwież Stellę.", "pl")).toEqual(["Stellę"]);
+    expect(
+      findHostProductNames(
+        "Die Sitzung wurde an anderer Stelle übernommen.",
+        "de",
+      ),
+    ).toEqual([]);
+  });
+
+  test("ignores the name inside a URL", () => {
+    expect(
+      findHostProductNames(
+        "Report it at https://github.com/stella/folio/issues/new.",
+        "en",
+      ),
+    ).toEqual([]);
+    expect(
+      findHostProductNames("See https://example.com about stella.", "en"),
+    ).toEqual(["stella"]);
   });
 });

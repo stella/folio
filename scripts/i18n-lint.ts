@@ -17,6 +17,9 @@
  * Existing debt is grandfathered in i18n-lint-baseline.json so the gate
  * catches only NEW regressions. Burn the baseline down over time.
  *
+ * Two invariants are never grandfathered: the en source parses as ICU, and no
+ * string in any locale, en included, names a host product.
+ *
  * Usage: i18n-lint <langs-dir> [--write-baseline]
  *
  * --write-baseline  Regenerate i18n-lint-baseline.json from the current
@@ -688,6 +691,55 @@ export const findForbiddenTerms = (
   return hits;
 };
 
+// --- host product names ---
+
+// folio runs inside host applications, so no catalog string may name one
+// (#4034): "Refresh <product>" reads wrong in every other host. A name matches
+// case-insensitively at the start of a word, with any Latin letters after it,
+// so suffixed forms count (Estonian "stellat", Turkish "stella'yı"). Only Latin
+// letters bound the word: Chinese text sets Latin names without spaces.
+export const HOST_PRODUCT_NAMES = ["stella"];
+
+// Stems of declensions that change the name's last vowel, matched the same way.
+// Listed per locale because German "Stelle" is an ordinary word.
+export const HOST_PRODUCT_NAME_STEMS_BY_LOCALE: Record<string, string[]> = {
+  cs: ["stelle", "stelly", "stellu", "stello"],
+  sk: ["stelle", "stelly", "stellu", "stello"],
+  pl: ["stelli", "stellę", "stellą", "stello"],
+  hu: ["stellá"],
+};
+
+// A URL such as the repository address may contain a name without naming a
+// product to the reader.
+const URL_PATTERN = /[a-z][a-z\d+.-]*:\/\/\S+/giu;
+
+const hostProductNamePatternCache = new Map<string, RegExp>();
+const hostProductNamePattern = (locale: string): RegExp => {
+  const cached = hostProductNamePatternCache.get(locale);
+  if (cached) {
+    return cached;
+  }
+  const stems = [
+    ...HOST_PRODUCT_NAMES,
+    ...(HOST_PRODUCT_NAME_STEMS_BY_LOCALE[locale] ?? []),
+  ]
+    .map(escapeRegExp)
+    .join("|");
+  const pattern = new RegExp(
+    `(?<!\\p{Script=Latin})(?:${stems})\\p{Script=Latin}*`,
+    "giu",
+  );
+  hostProductNamePatternCache.set(locale, pattern);
+  return pattern;
+};
+
+/** Host product names (as written) in a catalog value, outside URLs. */
+export const findHostProductNames = (value: string, locale: string): string[] =>
+  Array.from(
+    value.replace(URL_PATTERN, " ").matchAll(hostProductNamePattern(locale)),
+    ([match]) => match,
+  );
+
 // --- baseline ---
 
 export type LintCategory = "placeholder" | "icu" | "plural" | "terminology";
@@ -860,6 +912,14 @@ if (import.meta.main) {
       const violations = findViolations(source, target, locale, rules);
 
       const reported: string[] = [];
+      if (!writeBaseline) {
+        for (const [key, value] of Object.entries(target)) {
+          const names = findHostProductNames(value, locale);
+          if (names.length > 0) {
+            reported.push(`  host product name: ${key} (${names.join(", ")})`);
+          }
+        }
+      }
       for (const category of CATEGORIES) {
         for (const key of violations[category]) {
           const entry = {
@@ -936,7 +996,7 @@ if (import.meta.main) {
       );
     } else if (hasIssues) {
       console.log(
-        "\nError: new i18n quality violations. Fix them, or grandfather with `i18n-lint <dir> --write-baseline`.",
+        "\nError: new i18n quality violations. Fix the reported catalog strings.",
       );
       process.exit(1);
     } else {

@@ -74,7 +74,7 @@ describe("findUntranslated", () => {
       zoomGroup: "Zoom",
       count: "{n}",
       ok: "OK",
-      brand: "stella",
+      brand: "DeepL",
     },
   };
 
@@ -85,7 +85,7 @@ describe("findUntranslated", () => {
         zoomGroup: "Priblíženie",
         count: "{n}",
         ok: "OK",
-        brand: "stella",
+        brand: "DeepL",
       },
     };
     expect(findUntranslated(en, target, "sk", emptyBaseline())).toEqual([
@@ -100,22 +100,22 @@ describe("findUntranslated", () => {
         zoomGroup: "Priblíženie",
         count: "{n}",
         ok: "OK",
-        brand: "stella",
+        brand: "DeepL",
       },
     };
     expect(findUntranslated(en, target, "sk", emptyBaseline())).toEqual([]);
   });
 
   test("respects ALLOWED_IDENTICAL and placeholder-only / brand values", () => {
-    // "OK", "{n}", and lowercase "stella" are identical to en but must not be
-    // flagged: OK/stella are in ALLOWED_IDENTICAL, {n} is placeholder-only.
+    // "OK", "{n}", and "DeepL" are identical to en but must not be flagged:
+    // OK/DeepL are in ALLOWED_IDENTICAL, {n} is placeholder-only.
     const target: NestedMessages = {
       folio: {
         insertTable: "Vložiť tabuľku",
         zoomGroup: "Priblíženie",
         count: "{n}",
         ok: "OK",
-        brand: "stella",
+        brand: "DeepL",
       },
     };
     expect(findUntranslated(en, target, "sk", emptyBaseline())).toEqual([]);
@@ -143,7 +143,7 @@ describe("findUntranslated", () => {
         zoomGroup: "Zoom",
         count: "{n}",
         ok: "OK",
-        brand: "stella",
+        brand: "DeepL",
       },
     };
     const baseline: CheckBaseline = {

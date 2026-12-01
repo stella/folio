@@ -156,7 +156,6 @@ const ALLOWED_IDENTICAL = new Set<string>([
   "UI",
   "S3",
   "DeepL",
-  "stella",
   "GitHub",
   "Google",
   "Microsoft",
