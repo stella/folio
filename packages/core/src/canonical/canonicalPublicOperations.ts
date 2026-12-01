@@ -9839,45 +9839,116 @@ export class CanonicalPublicOperations {
         end: start + change.end,
         text: change.text,
       }));
+      const textBoxAnchors: { from: number; to: number }[] = [];
+      paragraph.node.descendants((node, pos) => {
+        if (node.type.name === "textBoxAnchor") {
+          const anchorFrom = paragraph.start + pos;
+          textBoxAnchors.push({
+            from: anchorFrom,
+            to: anchorFrom + node.nodeSize,
+          });
+          return false;
+        }
+        return true;
+      });
+      const placePiece = (
+        change: { start: number; end: number; text: string },
+        bounds?: { minFrom?: number; maxTo?: number },
+      ) => {
+        const gap = resolveCleanTextRange({
+          cleanBlock: clean,
+          startOffset: change.start,
+          endOffset: change.end,
+        });
+        if (!gap) return undefined;
+        // Keep trailing references and struck text outside the replacement;
+        // a reference the change ends with goes with it whole.
+        const lastCharacter =
+          change.end > change.start &&
+          !endsWithNoteReference(clean, change.start, change.end)
+            ? clean.offsets[change.end - 1]
+            : undefined;
+        // A character an element reads as, such as a field's result, ends
+        // where the element does.
+        const lastHolder =
+          lastCharacter === undefined
+            ? null
+            : paragraph.node.nodeAt(lastCharacter - paragraph.start);
+        const afterLast =
+          lastCharacter === undefined
+            ? undefined
+            : lastCharacter +
+              (lastHolder === null || lastHolder.isText
+                ? 1
+                : lastHolder.nodeSize);
+        const pieceFrom =
+          bounds?.minFrom === undefined
+            ? gap.from
+            : Math.max(gap.from, bounds.minFrom);
+        const rawTo =
+          afterLast === undefined
+            ? gap.to
+            : Math.max(pieceFrom, Math.min(gap.to, afterLast));
+        const pieceTo =
+          bounds?.maxTo === undefined
+            ? rawTo
+            : Math.max(pieceFrom, Math.min(rawTo, bounds.maxTo));
+        return { ...change, from: pieceFrom, to: pieceTo };
+      };
       const placeChanges = (
         pieces: readonly { start: number; end: number; text: string }[],
       ) => {
         const placed = [];
         for (const change of pieces) {
-          const gap = resolveCleanTextRange({
-            cleanBlock: clean,
-            startOffset: change.start,
-            endOffset: change.end,
-          });
-          if (!gap) return undefined;
-          // Keep trailing references and struck text outside the replacement;
-          // a reference the change ends with goes with it whole.
-          const lastCharacter =
-            change.end > change.start &&
-            !endsWithNoteReference(clean, change.start, change.end)
-              ? clean.offsets[change.end - 1]
-              : undefined;
-          // A character an element reads as, such as a field's result, ends
-          // where the element does.
-          const lastHolder =
-            lastCharacter === undefined
-              ? null
-              : paragraph.node.nodeAt(lastCharacter - paragraph.start);
-          const afterLast =
-            lastCharacter === undefined
-              ? undefined
-              : lastCharacter +
-                (lastHolder === null || lastHolder.isText
-                  ? 1
-                  : lastHolder.nodeSize);
-          placed.push({
-            ...change,
-            from: gap.from,
-            to:
-              afterLast === undefined
-                ? gap.to
-                : Math.max(gap.from, Math.min(gap.to, afterLast)),
-          });
+          const whole = placePiece(change);
+          if (whole === undefined) return undefined;
+          const crossed =
+            whole.from < whole.to
+              ? textBoxAnchors.filter(
+                  (boxAnchor) =>
+                    boxAnchor.from < whole.to && boxAnchor.to > whole.from,
+                )
+              : [];
+          if (crossed.length === 0) {
+            placed.push(whole);
+            continue;
+          }
+          // Keep text-box anchors intact when a replacement spans across them
+          // (for example after merging a host paragraph with the next block).
+          let cursorStart = change.start;
+          let minFrom: number | undefined;
+          let remainingText = change.text;
+          for (const boxAnchor of crossed) {
+            let splitOffset = cursorStart;
+            while (
+              splitOffset < change.end &&
+              (clean.offsets[splitOffset] ?? whole.to) < boxAnchor.to
+            ) {
+              splitOffset += 1;
+            }
+            if (splitOffset > cursorStart) {
+              const before = placePiece(
+                { start: cursorStart, end: splitOffset, text: remainingText },
+                {
+                  ...(minFrom === undefined ? {} : { minFrom }),
+                  maxTo: boxAnchor.from,
+                },
+              );
+              if (before === undefined) return undefined;
+              placed.push(before);
+              remainingText = "";
+            }
+            cursorStart = splitOffset;
+            minFrom = boxAnchor.to;
+          }
+          if (cursorStart < change.end || remainingText.length > 0) {
+            const after = placePiece(
+              { start: cursorStart, end: change.end, text: remainingText },
+              minFrom === undefined ? undefined : { minFrom },
+            );
+            if (after === undefined) return undefined;
+            placed.push(after);
+          }
         }
         return placed;
       };
