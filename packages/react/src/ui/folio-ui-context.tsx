@@ -2,7 +2,12 @@ import { createContext, useContext } from "react";
 import type { JSX, ReactNode } from "react";
 
 import { DefaultButton } from "./defaults/button";
-import type { FolioButtonProps, FolioUIComponents } from "./folio-ui";
+import { DefaultOutlineRail } from "./defaults/outline-rail";
+import type {
+  FolioButtonProps,
+  FolioOutlineRailProps,
+  FolioUIComponents,
+} from "./folio-ui";
 
 export const FolioUIOverridesContext = createContext<
   Partial<FolioUIComponents> | undefined
@@ -33,5 +38,17 @@ export function FolioUIOverridesProvider({
 export function FolioButton(props: FolioButtonProps): JSX.Element {
   const overrides = useContext(FolioUIOverridesContext);
   const Resolved = overrides?.Button ?? DefaultButton;
+  return <Resolved {...props} />;
+}
+
+/**
+ * Lightweight OutlineRail wrapper that honors `FolioUIOverridesProvider`
+ * without pulling in `@base-ui/react` default primitives.
+ */
+export function FolioOutlineRail(
+  props: FolioOutlineRailProps,
+): JSX.Element | null {
+  const overrides = useContext(FolioUIOverridesContext);
+  const Resolved = overrides?.OutlineRail ?? DefaultOutlineRail;
   return <Resolved {...props} />;
 }

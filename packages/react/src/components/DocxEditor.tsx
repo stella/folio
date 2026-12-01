@@ -247,6 +247,7 @@ import type { FindMatch } from "./dialogs/findReplaceUtils";
 import { createDefaultFindOptions } from "./dialogs/findReplaceUtils";
 import type { ImagePropertiesData } from "./dialogs/ImagePropertiesDialog";
 import { useFindReplace as useFindReplaceState } from "./dialogs/useFindReplace";
+import { DocumentOutline } from "./DocumentOutline";
 import type {
   DocxEditorProps,
   DocxEditorRef,
@@ -333,12 +334,6 @@ const TextContextMenu = lazy(() =>
 const DocxEditorToolbar = lazy(() =>
   import("./DocxEditorToolbar").then((m) => ({
     default: m.DocxEditorToolbar,
-  })),
-);
-
-const DocumentOutline = lazy(() =>
-  import("./DocumentOutline").then((m) => ({
-    default: m.DocumentOutline,
   })),
 );
 
@@ -5173,28 +5168,26 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   >
                     {panelLayout.outline !== "none" &&
                       panelLayout.outline !== "drawer" && (
-                        <Suspense fallback={null}>
-                          <DocumentOutline
-                            headings={visibleOutlineHeadings}
-                            available={outlineHeadings.length > 1}
-                            outlineDepth={outlineDepth}
-                            onOutlineDepthChange={handleOutlineDepthChange}
-                            scrollContainerRef={scrollContainerRef}
-                            docSize={
-                              editorController?.getView()?.state.doc.content
-                                .size ?? 0
-                            }
-                            activeId={activeHeadingId}
-                            onJump={handleOutlineJump}
-                            surface={panelLayout.outline}
-                            width={panelLayout.outlineTrackWidth}
-                            expanded={panelOverlay === "outline"}
-                            onExpand={toggleOutlineOverlay}
-                            {...(panelLayout.outline === "expanded"
-                              ? { onClose: closePanelOverlay }
-                              : {})}
-                          />
-                        </Suspense>
+                        <DocumentOutline
+                          headings={visibleOutlineHeadings}
+                          available={outlineHeadings.length > 1}
+                          outlineDepth={outlineDepth}
+                          onOutlineDepthChange={handleOutlineDepthChange}
+                          scrollContainerRef={scrollContainerRef}
+                          docSize={
+                            editorController?.getView()?.state.doc.content
+                              .size ?? 0
+                          }
+                          activeId={activeHeadingId}
+                          onJump={handleOutlineJump}
+                          surface={panelLayout.outline}
+                          width={panelLayout.outlineTrackWidth}
+                          expanded={panelOverlay === "outline"}
+                          onExpand={toggleOutlineOverlay}
+                          {...(panelLayout.outline === "expanded"
+                            ? { onClose: closePanelOverlay }
+                            : {})}
+                        />
                       )}
                     {/* Editor container - this is the scroll container (toolbar is above, not inside) */}
                     <div

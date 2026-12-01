@@ -24,8 +24,8 @@ import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import type { HeadingInfo } from "@stll/folio-core/utils/headingCollector";
 import type { OutlineDepth } from "@stll/folio-core/utils/outlineDepth";
 
-import { useFolioUI } from "../ui/folio-ui";
 import type { OutlineItem } from "../ui/folio-ui";
+import { FolioOutlineRail } from "../ui/folio-ui-context";
 import { useDrawerFocus } from "./panelDrawer";
 
 /** Where the outline sits: a column, a tick rail, or an opened in-flow panel. */
@@ -75,7 +75,6 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   width: widthOverride,
 }) => {
   const t = useTranslations("folio");
-  const OutlineRail = useFolioUI().OutlineRail;
   const navRef = useRef<HTMLElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const returnFocusTarget = useCallback(() => expandButtonRef.current, []);
@@ -144,7 +143,7 @@ export const DocumentOutline: React.FC<DocumentOutlineProps> = ({
   const outlineLabel = t("editor.showDocumentOutline");
   const width = widthOverride ?? SURFACE_WIDTH[surface];
   const rail = (
-    <OutlineRail
+    <FolioOutlineRail
       activeId={activeId}
       ariaLabel={outlineLabel}
       items={items}
