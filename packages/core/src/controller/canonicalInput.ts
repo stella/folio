@@ -217,9 +217,17 @@ export const createCanonicalInputBoundary = (
   refuseNativeMutation: (view: EditorView, transaction?: Transaction) => void;
   commitNativeProposal: (view: EditorView, transaction: Transaction) => boolean;
 } => {
+  const composingBeforeInput = new WeakSet<Event>();
+  let stopObservingInput: (() => void) | undefined;
+  let nativeKeyView: EditorView | undefined;
   const composition = createCanonicalComposition({
     begin: () => options.beginComposition?.() ?? true,
-    end: () => options.endComposition?.(),
+    end: () => {
+      stopObservingInput?.();
+      stopObservingInput = undefined;
+      nativeKeyView = undefined;
+      options.endComposition?.();
+    },
     replace: options.replace,
     refuse: options.refuse,
     shown: () => options.compositionShown?.(),
@@ -540,7 +548,13 @@ export const createCanonicalInputBoundary = (
       keydown: (view: EditorView, event: KeyboardEvent): boolean => {
         // Mark native IME keys handled without preventing their browser default;
         // they must not fall through to PM or extension keyboard shortcuts.
-        if (event.isComposing || event.keyCode === 229) return true;
+        if (event.isComposing || event.keyCode === 229) {
+          // Key code 229 can be the only native IME signal once PM has already
+          // cleared its flag on a key whose isComposing is false.
+          if (composition.active) nativeKeyView = view;
+          return true;
+        }
+        nativeKeyView = undefined;
         if (composition.active) {
           if (event.key !== "Escape") return false;
           event.preventDefault();
@@ -572,10 +586,23 @@ export const createCanonicalInputBoundary = (
       compositionstart: (view: EditorView) => {
         beginGesture();
         composition.start(view);
+        // ProseMirror can clear its composing flag before forwarding the
+        // native final input. Read the flag before its bubble listener runs.
+        if (composition.active && stopObservingInput === undefined) {
+          const remember = (event: Event) => {
+            if (view.composing || nativeKeyView === view)
+              composingBeforeInput.add(event);
+          };
+          const { dom } = view;
+          dom.addEventListener("beforeinput", remember, true);
+          stopObservingInput = () =>
+            dom.removeEventListener("beforeinput", remember, true);
+        }
         placeCompositionCaret(view);
         return false;
       },
       compositionend: (view: EditorView, event: Event) => {
+        nativeKeyView = undefined;
         composition.ended(
           view,
           event instanceof CompositionEvent && typeof event.data === "string"
@@ -631,12 +658,14 @@ export const createCanonicalInputBoundary = (
         }
         // A new, non-composition event recovers an IME missing compositionend.
         if (composition.active) {
+          const nativeStillComposing =
+            composingBeforeInput.delete(event) || view.composing;
           // Chromium cancellation targets and selects the whole native proposal.
           // A normal character deletion with missing compositionend must instead
           // recover the proposal and apply the new deletion. Word, line and cut
           // events are separate gestures, not this native character cancellation.
           if (
-            view.composing &&
+            nativeStillComposing &&
             (event.inputType === "deleteContentBackward" ||
               event.inputType === "deleteContentForward")
           ) {
@@ -651,10 +680,9 @@ export const createCanonicalInputBoundary = (
           // A plain input after native compositionend belongs to typing,
           // even when its text equals the preceding composition payload.
           const nativeFinal =
-            view.composing &&
+            nativeStillComposing &&
             (event.inputType === "insertText" ||
               event.inputType === "insertReplacementText");
-          const nativeStillComposing = view.composing;
           if (nativeFinal)
             composition.authorizeNative(view, "explicitFinal", event.data);
           const recovered = composition.recover(view);
