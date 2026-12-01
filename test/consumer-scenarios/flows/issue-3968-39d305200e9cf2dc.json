@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "PINNED #3968, fingerprint 39d305200e9cf2dc: replaceBlock after mergeBlockWithNext preserves the host text box",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "direct",
+  "seed": 1221292561,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2285564010,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "7B806329"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3861365035,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "79D25458",
+          "text": "Warranty"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "replaceInBlock",
+    "insertAfterBlock",
+    "replaceBlock",
+    "splitBlock",
+    "mergeBlockWithNext"
+  ],
+  "origin": "shrunk from collisions flow seed 1221292561"
+}
