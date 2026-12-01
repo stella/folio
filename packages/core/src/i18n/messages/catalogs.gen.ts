@@ -7122,8 +7122,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       },
       "imageWrap": {
         "behindText": "Dietro il testo",
-        "floatLeft": "Testo a sinistra",
-        "floatRight": "Testo a destra",
+        "floatLeft": "Immagine a sinistra",
+        "floatRight": "Immagine a destra",
         "inFrontOfText": "Davanti al testo",
         "inline": "In linea con il testo",
         "menu": {
@@ -7292,7 +7292,7 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
           "verticalLR": "Verticale (dal basso in alto)",
           "verticalRL": "Verticale (dall’alto in basso)"
         },
-        "toggleHeaderRow": "Mostra/nascondi riga di intestazione",
+        "toggleHeaderRow": "Imposta o rimuovi l’intestazione di riga",
         "toggleNoWrap": "Attiva/disattiva nessun ritorno a capo",
         "top": "In alto",
         "verticalAlignment": "Allineamento verticale"
