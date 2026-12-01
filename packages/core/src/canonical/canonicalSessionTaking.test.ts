@@ -20,9 +20,11 @@ import { createDocx } from "../docx/rezip";
 import type { LayoutInstrumentation } from "../layout-engine/layoutInstrumentation";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { readModel } from "../types/documentModel";
+import { DEFAULT_CANONICAL_MUTATION_OPS } from "./canonicalMutationOps";
 import {
   createCanonicalSession,
   createCanonicalSessionTaking,
+  createDeferredCanonicalSessionTaking,
   publishCanonicalProjection,
 } from "./canonicalSession";
 
@@ -130,4 +132,21 @@ test("an editor's own open hands its document to the first session only", async 
   expect(takeOwnedDocument(owned)).toBe(true);
   expect(takeOwnedDocument(owned)).toBe(false);
   expect(takeOwnedDocument(await opened(false))).toBe(false);
+});
+
+test("a deferred session opens and projects without mutation ops and edits once attached", async () => {
+  const session = createDeferredCanonicalSessionTaking(
+    await opened(false),
+  ).unwrap();
+  expect(session.hasMutationOps()).toBe(false);
+  expect(session.projection.doc.textContent.length).toBeGreaterThan(0);
+
+  session.attachMutationOps(DEFAULT_CANONICAL_MUTATION_OPS);
+  expect(session.hasMutationOps()).toBe(true);
+  const state = EditorState.create({ doc: session.projection.doc });
+  const prepared = session
+    .prepareReplace(state, { from: 1, to: 1, text: "Hi " })
+    .unwrap();
+  publishCanonicalProjection({ session, state, commit: prepared }).unwrap();
+  expect(session.projection.doc.textContent.startsWith("Hi ")).toBe(true);
 });
