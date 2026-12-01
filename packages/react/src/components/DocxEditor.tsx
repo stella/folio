@@ -18,16 +18,7 @@ import type {
   RefObject,
 } from "react";
 
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  EyeIcon,
-  PenLineIcon,
-  SquarePenIcon,
-  StickyNoteIcon,
-  XIcon,
-} from "lucide-react";
+import { SquarePenIcon } from "lucide-react";
 /**
  * DocxEditor Component
  *
@@ -239,7 +230,7 @@ import type {
   DocumentChange,
   PagedEditorRef,
 } from "../paged-editor/PagedEditor";
-import { DEFAULT_COMPONENTS, FolioUIProvider } from "../ui/folio-ui";
+import { FolioUIOverridesProvider } from "../ui/folio-ui-context";
 import { containedHandler } from "../utils/contained-handler";
 import { resolveCommentCreationRange } from "./commentAnchors";
 import {
@@ -250,14 +241,12 @@ import {
   getFallbackCommentYPosition,
 } from "./commentsHelpers";
 import type { TrackedChangeEntry } from "./CommentsSidebar";
-import { ContentControlWidgetsOverlay } from "./ContentControlWidgetsOverlay";
 // Dialog hooks and utilities (static imports — lightweight, no UI)
 import { readFindSelectionSeed } from "./dialogs/findReplaceSelectionSeed";
 import type { FindMatch } from "./dialogs/findReplaceUtils";
 import { createDefaultFindOptions } from "./dialogs/findReplaceUtils";
 import type { ImagePropertiesData } from "./dialogs/ImagePropertiesDialog";
 import { useFindReplace as useFindReplaceState } from "./dialogs/useFindReplace";
-import { DocumentOutline } from "./DocumentOutline";
 import type {
   DocxEditorProps,
   DocxEditorRef,
@@ -270,7 +259,6 @@ import {
   ParseError,
 } from "./DocxEditorHelpers";
 import { ErrorBoundary, ErrorProvider } from "./ErrorBoundary";
-import { FormattingBar } from "./FormattingBar";
 import { useActiveHeading } from "./hooks/useActiveHeading";
 import { useContextMenu } from "./hooks/useContextMenu";
 import type { DocumentLoadState } from "./hooks/useDocumentLoader";
@@ -287,7 +275,7 @@ import { useZoomAndPageInfo } from "./hooks/useZoomAndPageInfo";
 import { InlineHeaderFooterEditor } from "./InlineHeaderFooterEditor";
 import type { InlineHeaderFooterEditorRef } from "./InlineHeaderFooterEditor";
 import { PanelScrim } from "./panelDrawer";
-import { type OutlineToggleState, PanelToggles } from "./PanelToggles";
+import type { OutlineToggleState } from "./PanelToggles";
 import {
   detectActiveTrackedChange,
   detectImageContext,
@@ -295,7 +283,6 @@ import {
 import { buildSelectionFormatting } from "./selectionFormattingBuilder";
 import type { TextContextAction, TextContextMenuItem } from "./TextContextMenu";
 import { toast } from "./toast";
-import { ToolbarButton, ToolbarSeparator } from "./Toolbar";
 import type { FormattingAction } from "./Toolbar";
 import {
   areSelectionFormattingEqual,
@@ -343,6 +330,24 @@ const TextContextMenu = lazy(() =>
   })),
 );
 
+const DocxEditorToolbar = lazy(() =>
+  import("./DocxEditorToolbar").then((m) => ({
+    default: m.DocxEditorToolbar,
+  })),
+);
+
+const DocumentOutline = lazy(() =>
+  import("./DocumentOutline").then((m) => ({
+    default: m.DocumentOutline,
+  })),
+);
+
+const ContentControlWidgetsOverlay = lazy(() =>
+  import("./ContentControlWidgetsOverlay").then((m) => ({
+    default: m.ContentControlWidgetsOverlay,
+  })),
+);
+
 // Dialog tree (lazy-loaded internally) lives in ./DocxEditorDialogs.
 
 // ============================================================================
@@ -359,9 +364,6 @@ const DISPLAY_MODE_LABEL_KEYS = {
   "no-markup": "markupView.noMarkup",
   original: "markupView.original",
 } as const satisfies Record<DisplayMode, string>;
-
-const preventMouseDownDefault = (event: React.MouseEvent) =>
-  event.preventDefault();
 
 function isDisplayMode(value: unknown): value is DisplayMode {
   return (
@@ -647,28 +649,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         );
       };
     }, [t]);
-
-    // DocxEditor renders FolioUIProvider itself, so it can't consume its own
-    // provider via useFolioUI() (that resolves to the default context). Resolve
-    // from the `components` prop directly, with the built-in default as fallback.
-    const Button = components?.Button ?? DEFAULT_COMPONENTS.Button;
-    const {
-      Root: Menu,
-      Trigger: MenuTrigger,
-      Popup: MenuPopup,
-      Item: MenuItem,
-      CheckboxItem: MenuCheckboxItem,
-      Group: MenuGroup,
-      GroupLabel: MenuGroupLabel,
-      Separator: MenuSeparator,
-    } = components?.Menu ?? DEFAULT_COMPONENTS.Menu;
-    const {
-      Root: StSelect,
-      Trigger: StSelectTrigger,
-      Value: StSelectValue,
-      Popup: StSelectPopup,
-      Item: StSelectItem,
-    } = components?.Select ?? DEFAULT_COMPONENTS.Select;
 
     // State
     const [state, setState] = useState<EditorState>({
@@ -4434,234 +4414,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       [],
     );
 
-    const toolbarPriorityExtra = useMemo(() => {
-      if (!showReviewControls) {
-        return null;
-      }
-      return (
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            onClick={toggleTrackChanges}
-            onMouseDown={preventMouseDownDefault}
-            disabled={readOnly}
-            aria-pressed={trackChangesOn}
-            aria-label={t("toggleTrackChanges")}
-            className={`h-8 min-w-[140px] justify-start gap-1.5 rounded-md px-2 text-xs text-[var(--doc-text-muted)] shadow-none disabled:text-[var(--doc-text-subtle)] disabled:opacity-[0.35] ${
-              trackChangesOn
-                ? "border-[var(--doc-primary)] bg-[var(--doc-primary-light)] text-[var(--doc-text)] shadow-[0_0_0_1px_var(--doc-primary)]"
-                : "border-transparent text-[var(--doc-text-muted)] hover:border-[var(--doc-border)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]"
-            }`}
-            size="xs"
-            title={t("toggleTrackChanges")}
-            variant="ghost"
-          >
-            <PenLineIcon className="size-3.5" />
-            <span className="truncate whitespace-nowrap">
-              {trackChangesOn ? t("trackingOn") : t("trackingOff")}
-            </span>
-          </Button>
-          <StSelect
-            value={displayMode}
-            onValueChange={handleDisplayModeChange}
-            items={displayModeItems}
-          >
-            <StSelectTrigger
-              size="sm"
-              className="h-8 min-h-0 w-[132px] min-w-0 shrink-0 border-transparent bg-transparent text-xs text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
-            >
-              <EyeIcon size={14} className="shrink-0" />
-              <StSelectValue />
-            </StSelectTrigger>
-            <StSelectPopup>
-              {displayModeItems.map((item) => (
-                <StSelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </StSelectItem>
-              ))}
-            </StSelectPopup>
-          </StSelect>
-        </div>
-      );
-    }, [
-      Button,
-      StSelect,
-      StSelectItem,
-      StSelectPopup,
-      StSelectTrigger,
-      StSelectValue,
-      displayMode,
-      displayModeItems,
-      handleDisplayModeChange,
-      readOnly,
-      showReviewControls,
-      t,
-      toggleTrackChanges,
-      trackChangesOn,
-    ]);
-
-    const toolbarInlineExtra = useMemo(
-      () => (
-        <>
-          <Menu>
-            <MenuTrigger
-              type="button"
-              disabled={comments.length === 0}
-              aria-label={t("comments.visibility")}
-              onMouseDown={preventMouseDownDefault}
-              className={`flex h-8 min-w-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors duration-100 disabled:cursor-not-allowed disabled:border-transparent disabled:text-[var(--doc-text-subtle)] disabled:opacity-[0.16] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)] ${
-                showCommentsSidebar && visibleCommentAuthorCount > 0
-                  ? "border-[var(--doc-primary)] bg-[var(--doc-primary-light)] text-[var(--doc-text)]"
-                  : "border-transparent text-[var(--doc-text-muted)] hover:border-[var(--doc-border)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]"
-              }`}
-            >
-              <StickyNoteIcon size={14} className="shrink-0" />
-              <span className="max-w-24 truncate">
-                {commentVisibilityLabel}
-              </span>
-            </MenuTrigger>
-            <MenuPopup align="start" className="min-w-52">
-              <MenuGroup>
-                <MenuGroupLabel>{t("comments.visibility")}</MenuGroupLabel>
-                <MenuCheckboxItem
-                  checked={allCommentAuthorsVisible}
-                  onCheckedChange={handleAllCommentAuthorsCheckedChange}
-                >
-                  {t("comments.showAll")}
-                </MenuCheckboxItem>
-                <MenuItem onClick={hideAllCommentAuthors}>
-                  {t("comments.hideAll")}
-                </MenuItem>
-              </MenuGroup>
-              {commentAuthors.length > 0 && (
-                <>
-                  <MenuSeparator />
-                  <MenuGroup>
-                    {commentAuthors.map((commentAuthor) => (
-                      <CommentAuthorVisibilityItem
-                        key={commentAuthor}
-                        author={commentAuthor}
-                        checked={
-                          showCommentsSidebar &&
-                          visibleCommentAuthorSet.has(commentAuthor)
-                        }
-                        label={
-                          commentAuthor === "Unknown"
-                            ? t("comments.unknownAuthor")
-                            : commentAuthor
-                        }
-                        MenuCheckboxItem={MenuCheckboxItem}
-                        onVisibilityChange={setCommentAuthorVisible}
-                      />
-                    ))}
-                  </MenuGroup>
-                </>
-              )}
-            </MenuPopup>
-          </Menu>
-          <ToolbarSeparator />
-          {state.activeTrackedChange && (
-            <span
-              className="flex items-center gap-1 px-2 text-xs text-[var(--doc-text-muted)]"
-              style={{ maxWidth: 260 }}
-            >
-              <span className="truncate">
-                <span className="font-medium text-[var(--doc-text)]">
-                  {state.activeTrackedChange.author}
-                </span>
-                {state.activeTrackedChange.date && (
-                  <>
-                    {" · "}
-                    {new Date(
-                      state.activeTrackedChange.date,
-                    ).toLocaleDateString()}
-                  </>
-                )}
-                {" · "}
-                {state.activeTrackedChange.type === "insertion"
-                  ? t("inserted")
-                  : t("deleted")}
-              </span>
-            </span>
-          )}
-          <ToolbarButton
-            onClick={handleAcceptActiveChange}
-            disabled={
-              readOnly ||
-              !state.activeTrackedChange ||
-              state.activeTrackedChange.heldByLock.accept
-            }
-            title={
-              state.activeTrackedChange?.heldByLock.accept
-                ? t("trackedChanges.heldByLock")
-                : t("acceptChange")
-            }
-            ariaLabel={t("acceptChange")}
-          >
-            <CheckIcon size={16} />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={handleRejectActiveChange}
-            disabled={
-              readOnly ||
-              !state.activeTrackedChange ||
-              state.activeTrackedChange.heldByLock.reject
-            }
-            title={
-              state.activeTrackedChange?.heldByLock.reject
-                ? t("trackedChanges.heldByLock")
-                : t("rejectChange")
-            }
-            ariaLabel={t("rejectChange")}
-          >
-            <XIcon size={16} />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={handlePreviousChange}
-            disabled={readOnly}
-            title={t("previousChange")}
-            ariaLabel={t("previousChange")}
-          >
-            <ChevronLeftIcon size={16} />
-          </ToolbarButton>
-          <ToolbarButton
-            onClick={handleNextChange}
-            disabled={readOnly}
-            title={t("nextChange")}
-            ariaLabel={t("nextChange")}
-          >
-            <ChevronRightIcon size={16} />
-          </ToolbarButton>
-        </>
-      ),
-      [
-        Menu,
-        MenuCheckboxItem,
-        MenuGroup,
-        MenuGroupLabel,
-        MenuItem,
-        MenuPopup,
-        MenuSeparator,
-        MenuTrigger,
-        allCommentAuthorsVisible,
-        commentAuthors,
-        commentVisibilityLabel,
-        comments.length,
-        handleAcceptActiveChange,
-        handleAllCommentAuthorsCheckedChange,
-        handleNextChange,
-        handlePreviousChange,
-        handleRejectActiveChange,
-        hideAllCommentAuthors,
-        readOnly,
-        setCommentAuthorVisible,
-        showCommentsSidebar,
-        state.activeTrackedChange,
-        t,
-        visibleCommentAuthorCount,
-        visibleCommentAuthorSet,
-      ],
-    );
-
     const handleEditorScroll = useCallback(
       (event: React.UIEvent<HTMLDivElement>) => {
         onScrollTopChange?.(event.currentTarget.scrollTop);
@@ -4918,24 +4670,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }
       return panelOverlay === "outline" ? "open" : "closed";
     })();
-    const panelToggles = useMemo(
-      () => (
-        <PanelToggles
-          outline={outlineToggle}
-          onToggleOutline={toggleOutlineOverlay}
-          commentsShown={commentsSurface !== null}
-          commentCount={openCommentThreadCount}
-          onToggleComments={toggleComments}
-        />
-      ),
-      [
-        commentsSurface,
-        openCommentThreadCount,
-        outlineToggle,
-        toggleComments,
-        toggleOutlineOverlay,
-      ],
-    );
 
     const commentsSidebarOverlay = useMemo(() => {
       if (commentsSurface === null) {
@@ -5270,7 +5004,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       (!preserveDocumentWhileLoading || !history.state)
     ) {
       return (
-        <FolioUIProvider components={components}>
+        <FolioUIOverridesProvider components={components}>
           <div
             className={`folio-root folio-editor folio-editor-loading ${className}`}
             style={containerStyle}
@@ -5278,14 +5012,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           >
             {loadingIndicator || <DefaultLoadingIndicator />}
           </div>
-        </FolioUIProvider>
+        </FolioUIOverridesProvider>
       );
     }
 
     // Render error state
     if (state.documentLoad.status === "error") {
       return (
-        <FolioUIProvider components={components}>
+        <FolioUIOverridesProvider components={components}>
           <div
             className={`folio-root folio-editor folio-editor-error ${className}`}
             style={containerStyle}
@@ -5293,14 +5027,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           >
             <ParseError message={state.documentLoad.message} />
           </div>
-        </FolioUIProvider>
+        </FolioUIOverridesProvider>
       );
     }
 
     // Render placeholder when no document
     if (!history.state) {
       return (
-        <FolioUIProvider components={components}>
+        <FolioUIOverridesProvider components={components}>
           <div
             className={`folio-root folio-editor folio-editor-empty ${className}`}
             style={containerStyle}
@@ -5308,12 +5042,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           >
             {placeholder || <DefaultPlaceholder />}
           </div>
-        </FolioUIProvider>
+        </FolioUIOverridesProvider>
       );
     }
 
     return (
-      <FolioUIProvider components={components}>
+      <FolioUIOverridesProvider components={components}>
         <ErrorProvider>
           <ErrorBoundary onError={handleEditorError}>
             <div
@@ -5349,53 +5083,81 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   {/* Hide toolbar only when readOnly prop is explicitly set (not from viewing mode) */}
                   {showToolbar && !readOnlyProp && (
                     <div className="z-50 flex flex-shrink-0 flex-col gap-0 bg-[var(--doc-page)]">
-                      <FormattingBar
-                        currentFormatting={state.selectionFormatting}
-                        onFormat={handleFormat}
-                        onUndo={undoActiveEditor}
-                        onRedo={redoActiveEditor}
-                        canUndo={activeHistoryAvailability.canUndo}
-                        canRedo={activeHistoryAvailability.canRedo}
-                        disabled={readOnly}
-                        theme={history.state.package.theme || theme || null}
-                        fontFamilies={fontFamilies}
-                        showZoomControl={showZoomControl}
-                        zoom={zoom}
-                        onZoomChange={setZoomWithViewportAnchor}
-                        rulerVisible={rulerVisible}
-                        onToggleRuler={toggleRuler}
-                        editorRef={editorContentRef}
-                        onRefocusEditor={focusActiveEditor}
-                        formatPainterActive={formatPainterMode !== "off"}
-                        onFormatPainter={handleFormatPainter}
-                        onImageWrapType={handleImageWrapType}
-                        onImageTransform={handleImageTransform}
-                        onOpenImageProperties={handleOpenImageProperties}
-                        onTableAction={handleTableAction}
-                        onInsertImage={onInsertImage}
-                        onInsertTable={onInsertTable}
-                        showTableInsert={showTableInsert}
-                        onInsertPageBreak={onInsertPageBreak}
-                        onInsertTOC={onInsertTOC}
-                        onInsertSymbol={handleOpenInsertSymbol}
-                        priorityExtra={toolbarPriorityExtra}
-                        inlineExtra={toolbarInlineExtra}
-                        panelToggles={panelToggles}
-                        {...(history.state.package.styles?.styles
-                          ? {
-                              documentStyles:
-                                history.state.package.styles.styles,
-                            }
-                          : {})}
-                        {...(state.pmImageContext
-                          ? { imageContext: state.pmImageContext }
-                          : {})}
-                        {...(state.pmTableContext
-                          ? { tableContext: state.pmTableContext }
-                          : {})}
-                      >
-                        {toolbarChildren}
-                      </FormattingBar>
+                      <Suspense fallback={null}>
+                        <DocxEditorToolbar
+                          currentFormatting={state.selectionFormatting}
+                          onFormat={handleFormat}
+                          onUndo={undoActiveEditor}
+                          onRedo={redoActiveEditor}
+                          canUndo={activeHistoryAvailability.canUndo}
+                          canRedo={activeHistoryAvailability.canRedo}
+                          disabled={readOnly}
+                          theme={history.state.package.theme || theme || null}
+                          fontFamilies={fontFamilies}
+                          showZoomControl={showZoomControl}
+                          zoom={zoom}
+                          onZoomChange={setZoomWithViewportAnchor}
+                          rulerVisible={rulerVisible}
+                          onToggleRuler={toggleRuler}
+                          editorRef={editorContentRef}
+                          onRefocusEditor={focusActiveEditor}
+                          formatPainterActive={formatPainterMode !== "off"}
+                          onFormatPainter={handleFormatPainter}
+                          onImageWrapType={handleImageWrapType}
+                          onImageTransform={handleImageTransform}
+                          onOpenImageProperties={handleOpenImageProperties}
+                          onTableAction={handleTableAction}
+                          onInsertImage={onInsertImage}
+                          onInsertTable={onInsertTable}
+                          showTableInsert={showTableInsert}
+                          onInsertPageBreak={onInsertPageBreak}
+                          onInsertTOC={onInsertTOC}
+                          onInsertSymbol={handleOpenInsertSymbol}
+                          outlineToggle={outlineToggle}
+                          onToggleOutline={toggleOutlineOverlay}
+                          commentsShown={commentsSurface !== null}
+                          commentCount={openCommentThreadCount}
+                          onToggleComments={toggleComments}
+                          showReviewControls={showReviewControls}
+                          readOnly={readOnly}
+                          trackChangesOn={trackChangesOn}
+                          toggleTrackChanges={toggleTrackChanges}
+                          displayMode={displayMode}
+                          displayModeItems={displayModeItems}
+                          handleDisplayModeChange={handleDisplayModeChange}
+                          commentsCount={comments.length}
+                          showCommentsSidebar={showCommentsSidebar}
+                          visibleCommentAuthorCount={visibleCommentAuthorCount}
+                          commentVisibilityLabel={commentVisibilityLabel}
+                          allCommentAuthorsVisible={allCommentAuthorsVisible}
+                          handleAllCommentAuthorsCheckedChange={
+                            handleAllCommentAuthorsCheckedChange
+                          }
+                          hideAllCommentAuthors={hideAllCommentAuthors}
+                          commentAuthors={commentAuthors}
+                          visibleCommentAuthorSet={visibleCommentAuthorSet}
+                          setCommentAuthorVisible={setCommentAuthorVisible}
+                          activeTrackedChange={state.activeTrackedChange}
+                          handleAcceptActiveChange={handleAcceptActiveChange}
+                          handleRejectActiveChange={handleRejectActiveChange}
+                          handlePreviousChange={handlePreviousChange}
+                          handleNextChange={handleNextChange}
+                          {...(history.state.package.styles?.styles
+                            ? {
+                                documentStyles:
+                                  history.state.package.styles.styles,
+                              }
+                            : {})}
+                          {...(state.pmImageContext
+                            ? { imageContext: state.pmImageContext }
+                            : {})}
+                          {...(state.pmTableContext
+                            ? { tableContext: state.pmTableContext }
+                            : {})}
+                        >
+                          {toolbarChildren}
+                        </DocxEditorToolbar>
+                      </Suspense>
                     </div>
                   )}
 
@@ -5411,26 +5173,28 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   >
                     {panelLayout.outline !== "none" &&
                       panelLayout.outline !== "drawer" && (
-                        <DocumentOutline
-                          headings={visibleOutlineHeadings}
-                          available={outlineHeadings.length > 1}
-                          outlineDepth={outlineDepth}
-                          onOutlineDepthChange={handleOutlineDepthChange}
-                          scrollContainerRef={scrollContainerRef}
-                          docSize={
-                            editorController?.getView()?.state.doc.content
-                              .size ?? 0
-                          }
-                          activeId={activeHeadingId}
-                          onJump={handleOutlineJump}
-                          surface={panelLayout.outline}
-                          width={panelLayout.outlineTrackWidth}
-                          expanded={panelOverlay === "outline"}
-                          onExpand={toggleOutlineOverlay}
-                          {...(panelLayout.outline === "expanded"
-                            ? { onClose: closePanelOverlay }
-                            : {})}
-                        />
+                        <Suspense fallback={null}>
+                          <DocumentOutline
+                            headings={visibleOutlineHeadings}
+                            available={outlineHeadings.length > 1}
+                            outlineDepth={outlineDepth}
+                            onOutlineDepthChange={handleOutlineDepthChange}
+                            scrollContainerRef={scrollContainerRef}
+                            docSize={
+                              editorController?.getView()?.state.doc.content
+                                .size ?? 0
+                            }
+                            activeId={activeHeadingId}
+                            onJump={handleOutlineJump}
+                            surface={panelLayout.outline}
+                            width={panelLayout.outlineTrackWidth}
+                            expanded={panelOverlay === "outline"}
+                            onExpand={toggleOutlineOverlay}
+                            {...(panelLayout.outline === "expanded"
+                              ? { onClose: closePanelOverlay }
+                              : {})}
+                          />
+                        </Suspense>
                       )}
                     {/* Editor container - this is the scroll container (toolbar is above, not inside) */}
                     <div
@@ -5879,10 +5643,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               )}
 
               {/* Dropdown / date pickers for content controls */}
-              <ContentControlWidgetsOverlay
-                getEventRoot={getContentControlEventRoot}
-                getEditorView={getBodyEditorView}
-              />
+              <Suspense fallback={null}>
+                <ContentControlWidgetsOverlay
+                  getEventRoot={getContentControlEventRoot}
+                  getEditorView={getBodyEditorView}
+                />
+              </Suspense>
 
               {/* Toast notifications */}
               {/* Toast notifications provided by host app */}
@@ -5909,7 +5675,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             </div>
           </ErrorBoundary>
         </ErrorProvider>
-      </FolioUIProvider>
+      </FolioUIOverridesProvider>
     );
   },
 );
@@ -5921,35 +5687,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 export const DocxEditor: ForwardRefExoticComponent<
   DocxEditorProps & RefAttributes<DocxEditorRef>
 > = DocxEditorComponent;
-
-type MenuCheckboxItemComponent = typeof DEFAULT_COMPONENTS.Menu.CheckboxItem;
-
-type CommentAuthorVisibilityItemProps = {
-  author: string;
-  checked: boolean;
-  label: string;
-  MenuCheckboxItem: MenuCheckboxItemComponent;
-  onVisibilityChange: (author: string, visible: boolean) => void;
-};
-
-function CommentAuthorVisibilityItem({
-  author,
-  checked,
-  label,
-  MenuCheckboxItem,
-  onVisibilityChange,
-}: CommentAuthorVisibilityItemProps) {
-  const handleCheckedChange = useCallback(
-    (visible: boolean) => onVisibilityChange(author, visible),
-    [author, onVisibilityChange],
-  );
-
-  return (
-    <MenuCheckboxItem checked={checked} onCheckedChange={handleCheckedChange}>
-      {label}
-    </MenuCheckboxItem>
-  );
-}
 
 // ============================================================================
 // EXPORTS
