@@ -645,10 +645,7 @@ import type { FontOption } from "../utils/fontOptions";
 import AnonymizationRectsOverlay from "./AnonymizationRectsOverlay.vue";
 import AutocompleteSuggestionOverlay from "./AutocompleteSuggestionOverlay.vue";
 import CommentMarginMarkers from "./CommentMarginMarkers.vue";
-import ContentControlWidgetsOverlay from "./ContentControlWidgetsOverlay.vue";
 import DecorationLayer from "./DecorationLayer.vue";
-import DocumentOutline from "./DocumentOutline.vue";
-import DocxEditorDialogs from "./DocxEditor/DocxEditorDialogs.vue";
 import DocxEditorMenuBar from "./DocxEditor/DocxEditorMenuBar.vue";
 import DocxEditorOverlays from "./DocxEditor/DocxEditorOverlays.vue";
 import type { DocxEditorProps, EditorMode } from "./DocxEditor/types";
@@ -658,11 +655,8 @@ import PageIndicator from "./PageIndicator.vue";
 import PassageHighlightOverlay from "./PassageHighlightOverlay.vue";
 import type { TrackedChangeEntry } from "./sidebar/sidebarUtils";
 import TemplateDirectivesOverlay from "./TemplateDirectivesOverlay.vue";
-import Toolbar from "./Toolbar.vue";
 import HyperlinkPopup from "./ui/HyperlinkPopup.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
-import TableToolbar from "./ui/TableToolbar.vue";
-import UnifiedSidebar from "./UnifiedSidebar.vue";
 
 const HorizontalRuler = defineAsyncComponent({
   loader: () => import("./ui/HorizontalRuler.vue"),
@@ -680,6 +674,22 @@ const VerticalRuler = defineAsyncComponent(
 );
 const ImageSelectionOverlay = defineAsyncComponent(
   () => import("./ImageSelectionOverlay.vue"),
+);
+const Toolbar = defineAsyncComponent(() => import("./Toolbar.vue"));
+const TableToolbar = defineAsyncComponent(
+  () => import("./ui/TableToolbar.vue"),
+);
+const DocumentOutline = defineAsyncComponent(
+  () => import("./DocumentOutline.vue"),
+);
+const ContentControlWidgetsOverlay = defineAsyncComponent(
+  () => import("./ContentControlWidgetsOverlay.vue"),
+);
+const UnifiedSidebar = defineAsyncComponent(
+  () => import("./UnifiedSidebar.vue"),
+);
+const DocxEditorDialogs = defineAsyncComponent(
+  () => import("./DocxEditor/DocxEditorDialogs.vue"),
 );
 
 const props = withDefaults(defineProps<DocxEditorProps>(), {
