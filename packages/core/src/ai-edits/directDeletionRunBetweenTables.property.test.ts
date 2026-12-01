@@ -419,4 +419,48 @@ describe("a direct batch beside a deletion run", () => {
     expect(batch.blocks).toContainEqual({ id: idOf(2), text: TEXTS[2] });
     expect(batch.body).not.toMatch(/<\/w:tbl>\s*<w:tbl>/u);
   });
+
+  test.each([
+    ["reverse", [TEXTS.length - 1, TEXTS.length - 2]],
+    ["forward", [TEXTS.length - 2, TEXTS.length - 1]],
+  ] as const)(
+    "tracked batch deleting a run ending in an added-mark paragraph before an inserted table keeps a divider (%s order)",
+    async (_, order) => {
+      const [first, second] = order;
+      const runMode = async (mode: "direct" | "tracked-changes") => {
+        const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
+          author: "AI",
+        });
+        const insertResult = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            atomic: true,
+            operations: [
+              table("t1", TEXTS.length - 3, "after"),
+              table("t2", TEXTS.length - 1, "after"),
+            ],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        expect(insertResult.skipped).toEqual([]);
+        const deleteResult = reviewer.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            atomic: false,
+            operations: [deletion("d1", first), deletion("d2", second)],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        expect(deleteResult.skipped).toEqual([]);
+        if (mode === "tracked-changes") reviewer.acceptAll();
+        return reviewer.getContent().map(({ text }) => text);
+      };
+
+      const direct = await runMode("direct");
+      const trackedAccepted = await runMode("tracked-changes");
+      expect(trackedAccepted).toEqual(direct);
+    },
+  );
 });

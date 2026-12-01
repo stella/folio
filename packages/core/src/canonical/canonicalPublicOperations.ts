@@ -3031,6 +3031,26 @@ type AddedMarkBeforeTableOptions = {
  * it is the same whether that table, or that insertion, came before the batch
  * or from it.
  */
+/**
+ * Whether a tracked deletion of `paragraph` (whose break is a pending
+ * addition) records a deletion beside that addition before `following`.
+ */
+const addedMarkDeletedBeforeTable = (
+  paragraph: BlockContent | undefined,
+  following: BlockContent | undefined,
+  author: string,
+): paragraph is Paragraph & { paraId: string } =>
+  paragraph?.type === "paragraph" &&
+  paragraph.paraId !== undefined &&
+  (paragraph.pPrMark?.kind === "ins" || paragraph.pPrMark?.kind === "moveTo") &&
+  paragraph.pPrMark.deletion === undefined &&
+  following?.type === "table" &&
+  following.rows.length > 0 &&
+  (paragraph.pPrMark.info.author !== author ||
+    following.rows.every(
+      (row) => row.structuralChange?.type === "tableRowInsertion",
+    ));
+
 const addedMarkBeforeTableAsItRuns = ({
   document,
   story,
@@ -3069,16 +3089,7 @@ const addedMarkBeforeTableAsItRuns = ({
       previous.pPrMark?.deletion !== undefined);
   if (
     previousJoins ||
-    paragraph?.type !== "paragraph" ||
-    paragraph.paraId === undefined ||
-    paragraph.pPrMark?.kind !== "ins" ||
-    paragraph.pPrMark.deletion !== undefined ||
-    following?.type !== "table" ||
-    following.rows.length === 0 ||
-    (paragraph.pPrMark.info.author === author &&
-      !following.rows.every(
-        (row) => row.structuralChange?.type === "tableRowInsertion",
-      ))
+    !addedMarkDeletedBeforeTable(paragraph, following, author)
   )
     return intents;
   return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
@@ -8995,10 +9006,36 @@ export class CanonicalPublicOperations {
           )
             return settle(true);
           const deletedByBatch = besideDeletions.deleted.has(id);
+          let addedMarkGoes = false;
+          if (
+            tracked &&
+            deletedByBatch &&
+            isInsertedPPrMark(current.attrs["pPrMark"])
+          ) {
+            const located = locateParagraphThroughTextBoxes(
+              readModel(this.options.session.document),
+              story,
+              id,
+            );
+            const blocks = located?.blocks ?? [];
+            const index = located?.index ?? -1;
+            const sourceParagraph = blocks[index];
+            const sourceFollowing = blocks[index + 1];
+            addedMarkGoes =
+              sourceFollowing?.type === "paragraph" ||
+              addedMarkDeletedBeforeTable(
+                sourceParagraph?.type === "paragraph"
+                  ? sourceParagraph
+                  : undefined,
+                sourceFollowing,
+                options.author ?? "AI",
+              );
+          }
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
-                (deletedByBatch && current.attrs["pPrMark"] == null))
+                (deletedByBatch &&
+                  (current.attrs["pPrMark"] == null || addedMarkGoes)))
             : deletedByBatch;
           if (!goesWhole) return settle(false);
           const known = settled.get(id);
