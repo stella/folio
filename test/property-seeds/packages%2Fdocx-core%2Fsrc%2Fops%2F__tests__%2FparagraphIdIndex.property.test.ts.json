@@ -1,0 +1,12 @@
+{
+  "paragraph id index follows edits soundly": [
+    {
+      "seed": -391283274,
+      "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
+      "digest": "9683af1c",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000001\"}],\"sections\":[{\"properties\":{\"pageWidth\":11906},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000001\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]},[{\"seed\":{\"kind\":0,\"block\":0,\"first\":0,\"second\":0,\"third\":0,\"zeroWidth\":undefined,\"depth\":1,\"text\":\"x\",\"formatting\":{},\"inherit\":false,\"runPatch\":{},\"paragraphPatch\":{},\"newParagraph\":undefined,\"content\":[],\"fresh\":268435456},\"tracked\":false,\"story\":0,\"branch\":null,\"repeat\":null,\"listed\":false}]]",
+      "note": "#3966: do not mutate indexed packages in place and fall back to a full census if a derived index count would go negative.",
+      "date": "2026-12-01"
+    }
+  ]
+}

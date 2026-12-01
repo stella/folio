@@ -260,24 +260,49 @@ describe("independent table forward oracles", () => {
       if (grid === undefined || group === undefined)
         throw new Error("Fixture geometry missing.");
       const foreignId = 200_000;
-      grid.geometryChange = {
-        ...group,
-        revisionIds: [...group.revisionIds, foreignId],
+      const updatedTracked: Table = {
+        ...tracked,
+        formatting: {
+          ...tracked.formatting,
+          gridChange: {
+            ...grid,
+            geometryChange: {
+              ...group,
+              revisionIds: [...group.revisionIds, foreignId],
+            },
+          },
+        },
       };
-      pending.package.document.content.splice(-1, 0, {
+      const foreignTable: Table = {
         type: "table",
         columnWidths: [2400],
         formatting: { gridChange: { id: foreignId, columnWidths: [1800] } },
         rows: [{ type: "tableRow", cells: [cell(30)] }],
-      });
+      };
+      const edited: Document = {
+        ...pending,
+        package: {
+          ...pending.package,
+          document: {
+            ...pending.package.document,
+            content: [
+              ...pending.package.document.content
+                .slice(0, -1)
+                .map((block) => (block === tracked ? updatedTracked : block)),
+              foreignTable,
+              ...pending.package.document.content.slice(-1),
+            ],
+          },
+        },
+      };
 
-      const resolved = applyDocumentOp(pending, {
+      const resolved = applyDocumentOp(edited, {
         type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
         story: OP_STORIES.MAIN,
         revisionIds: [foreignId],
         decision,
       }).unwrap().document;
-      expect(tableOf(resolved)).toStrictEqual(tracked);
+      expect(tableOf(resolved)).toStrictEqual(updatedTracked);
       const foreign = resolved.package.document.content.at(-2);
       if (foreign?.type !== "table") throw new Error("Fixture table missing.");
       expect(foreign.formatting?.gridChange).toBeUndefined();
@@ -1356,23 +1381,48 @@ describe("independent table forward oracles", () => {
     }
 
     const foreignId = 200_000;
-    grid.geometryChange = {
-      ...group,
-      moves: [{ ...move, destinationMark: foreignId }],
+    const updatedTracked: Table = {
+      ...tracked,
+      formatting: {
+        ...tracked.formatting,
+        gridChange: {
+          ...grid,
+          geometryChange: {
+            ...group,
+            moves: [{ ...move, destinationMark: foreignId }],
+          },
+        },
+      },
     };
-    pending.package.document.content.splice(-1, 0, {
+    const foreignTable: Table = {
       type: "table",
       columnWidths: [2400],
       formatting: { gridChange: { id: foreignId, columnWidths: [1800] } },
       rows: [{ type: "tableRow", cells: [cell(30)] }],
-    });
-    const resolved = applyDocumentOp(pending, {
+    };
+    const edited: Document = {
+      ...pending,
+      package: {
+        ...pending.package,
+        document: {
+          ...pending.package.document,
+          content: [
+            ...pending.package.document.content
+              .slice(0, -1)
+              .map((block) => (block === tracked ? updatedTracked : block)),
+            foreignTable,
+            ...pending.package.document.content.slice(-1),
+          ],
+        },
+      },
+    };
+    const resolved = applyDocumentOp(edited, {
       type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
       story: OP_STORIES.MAIN,
       revisionIds: [foreignId],
       decision: "accept",
     }).unwrap().document;
-    expect(tableOf(resolved)).toStrictEqual(tracked);
+    expect(tableOf(resolved)).toStrictEqual(updatedTracked);
     const foreign = resolved.package.document.content.at(-2);
     if (foreign?.type !== "table") throw new Error("Fixture table missing.");
     expect(foreign.formatting?.gridChange).toBeUndefined();

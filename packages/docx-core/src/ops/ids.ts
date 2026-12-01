@@ -920,6 +920,9 @@ const keyIndex = (
       }
       const was = countIn(base, key);
       const count = was + change;
+      // A negative count means the cached base package was mutated in place;
+      // fall back to a full census rather than propagating a stale delta.
+      if (count < 0) return undefined;
       repeated += Number(count > 1) - Number(was > 1);
       if (count === 0 && prefixes !== undefined) {
         for (const [sequence, candidate] of prefixes) {
