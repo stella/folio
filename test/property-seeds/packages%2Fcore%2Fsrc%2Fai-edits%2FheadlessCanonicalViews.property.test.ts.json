@@ -174,6 +174,14 @@
       "digest": "ea863136",
       "note": "A content control's last paragraph holding only added content, whose rejected added mark it keeps, stays emptied as its last; the legacy reviewer drops it.",
       "date": "2026-11-19"
+    },
+    {
+      "seed": 1286887341,
+      "path": "8:0:0:0:0:0:0:0:4:3:3:3:3:3:3:3:3:3:4:4:4:5:4:4:4:4:4:4:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
+      "digest": "901d193b",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"commentRangeStart\",\"id\":8},{\"type\":\"commentRangeEnd\",\"id\":8}],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000003\"}]},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000004\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"commentRangeStart\",\"id\":8},{\"type\":\"commentRangeEnd\",\"id\":8}],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000003\"}]},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000004\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]},{\"id\":8,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"00000005\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
+      "note": "#4042: removing a paragraph holding a paired comment range beside a section break must not leave commentRangeStart and commentRangeEnd standing together at the block-level gap",
+      "date": "2026-12-01"
     }
   ]
 }

@@ -648,6 +648,30 @@ export const planParagraphBoundaryRemoval = ({
         return marker;
       })
     : [];
+  // When a paragraph precedes the gap, a block-level commentRangeEnd attaches
+  // to it while a commentRangeStart waits for the next paragraph, inverting
+  // any paired comment range left standing together in the gap.
+  const hasParagraph = (items: readonly BlockContent[]): boolean =>
+    items.some((block) => {
+      switch (block.type) {
+        case "paragraph":
+          return true;
+        case "blockSdt":
+        case "blockCustomXml":
+          return hasParagraph(block.content);
+        case "table":
+          return block.rows.some((row) =>
+            row.cells.some((cell) => hasParagraph(cell.content)),
+          );
+        default:
+          return false;
+      }
+    });
+  if (
+    pairedCommentRanges(standing).size > 0 &&
+    hasParagraph(remaining.slice(0, index))
+  )
+    return { type: "blocked" };
   const incoming = keepsGap
     ? carriers.filter((carrier) => !isBoundary(carrier))
     : carriers;
