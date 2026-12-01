@@ -3991,6 +3991,37 @@ const resolveTableInsertion = ({
   const outer = findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (outer !== null) {
     if (stopsPendingJoin(outer[side])) return pendingJoinRefusal();
+    // Before a table, walk back over blocks accepting removes whole to the
+    // start of the accepted gap, as paragraph insertions before a table do.
+    if (side === "before") {
+      const start = gapStartAsTheBatchRuns(
+        projection.doc,
+        outer.before,
+        blocksLandedEarlier,
+      );
+      if (start < outer.before) {
+        if (stopsPendingJoin(start)) return pendingJoinRefusal();
+        if (followsDeletedBreak(start)) return pendingBreakRefusal();
+        const first = projection.doc.nodeAt(start);
+        if (first?.type.name === "table") {
+          const address = tableBlockAddress(projection, {
+            table: first,
+            tableStart: start + 1,
+          });
+          if (address !== undefined) return besideTable(address, start);
+        }
+        const startParagraph =
+          first?.type.name === "paragraph"
+            ? projection.paragraphStartingAt(start)
+            : undefined;
+        if (startParagraph !== undefined)
+          return inserted({
+            place: startParagraph,
+            side: "before",
+            paragraphAfter: "none",
+          });
+      }
+    }
     // Beside the outermost table, touching it, as the legacy engine puts
     // it: addressed by a paragraph of that table's own.
     const outerTable = projection.doc.nodeAt(outer.before);
