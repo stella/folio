@@ -563,6 +563,40 @@ describe("parseDocumentBody text box enrichment", () => {
     });
   });
 
+  test("preserves inline w:sdt elements whose w:sdtContent child is omitted", () => {
+    const body = parseDocumentBody(`${XML_DECLARATION}
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:sdt>
+        <w:sdtPr><w:id w:val="136"/></w:sdtPr>
+        <w:sdtContent>
+          <w:sdt>
+            <w:sdtPr><w:id w:val="137"/></w:sdtPr>
+          </w:sdt>
+        </w:sdtContent>
+      </w:sdt>
+    </w:p>
+  </w:body>
+</w:document>`);
+
+    const paragraph = body.content.at(0);
+    if (paragraph?.type !== "paragraph") {
+      throw new Error("Expected paragraph");
+    }
+    const outer = paragraph.content.at(0);
+    if (outer?.type !== "inlineSdt") {
+      throw new Error("Expected outer inlineSdt");
+    }
+    expect(outer.properties.id).toBe(136);
+    const inner = outer.content.at(0);
+    if (inner?.type !== "inlineSdt") {
+      throw new Error("Expected inner inlineSdt");
+    }
+    expect(inner.properties.id).toBe(137);
+    expect(inner.content).toEqual([]);
+  });
+
   // Regression: Word stores anchored wps:wsp text boxes inside an
   // <mc:AlternateContent> block — Choice Requires="wps" holds the modern
   // shape, Fallback holds a VML rendering. scanRunForTextBoxDrawings only

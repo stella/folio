@@ -2470,39 +2470,39 @@ const PARAGRAPH_CONTENT_HANDLERS = {
     const sdtPr = findWordprocessingChild(child, "sdtPr");
     const sdtEndPr = findWordprocessingChild(child, "sdtEndPr");
     const sdtContentEl = findWordprocessingChild(child, "sdtContent");
-    if (sdtContentEl) {
-      // Accumulate the `w:sdt` wrapper's own xmlns before recursing; a
-      // non-canonical prefix scoped on the `w:sdt` element (not just its
-      // `w:sdtContent`) must reach a captured VML `w:pict` inside the
-      // content control. The recursion merges `w:sdtContent`'s own xmlns on
-      // top of this.
-      const sdtInScopeXmlns = mergeXmlnsDeclarations(inScopeXmlns, child);
-      const sdtParsed = parseParagraphContents(
-        sdtContentEl,
-        styles,
-        theme,
-        null,
-        rels,
-        media,
-        previews,
-        trackedContext,
-        sdtInScopeXmlns,
-        inlineScope,
-      );
-      const properties = parseSdtProperties(sdtPr, sdtEndPr);
-      const captured = captureSdtSiblingMarkers(child);
-      if (captured.before.length > 0) {
-        properties.rawSdtChildrenBeforeContent = captured.before;
-      }
-      if (captured.after.length > 0) {
-        properties.rawSdtChildrenAfterContent = captured.after;
-      }
-      pushInlineSdtSegments({
-        contents,
-        properties,
-        parsedContent: sdtParsed,
-      });
+    // Accumulate the `w:sdt` wrapper's own xmlns before recursing; a
+    // non-canonical prefix scoped on the `w:sdt` element (not just its
+    // `w:sdtContent`) must reach a captured VML `w:pict` inside the
+    // content control. The recursion merges `w:sdtContent`'s own xmlns on
+    // top of this.
+    const sdtInScopeXmlns = mergeXmlnsDeclarations(inScopeXmlns, child);
+    const sdtParsed = sdtContentEl
+      ? parseParagraphContents(
+          sdtContentEl,
+          styles,
+          theme,
+          null,
+          rels,
+          media,
+          previews,
+          trackedContext,
+          sdtInScopeXmlns,
+          inlineScope,
+        )
+      : [];
+    const properties = parseSdtProperties(sdtPr, sdtEndPr);
+    const captured = captureSdtSiblingMarkers(child);
+    if (captured.before.length > 0) {
+      properties.rawSdtChildrenBeforeContent = captured.before;
     }
+    if (captured.after.length > 0) {
+      properties.rawSdtChildrenAfterContent = captured.after;
+    }
+    pushInlineSdtSegments({
+      contents,
+      properties,
+      parsedContent: sdtParsed,
+    });
   },
 
   ins: trackedParagraphRevision("insertion"),
