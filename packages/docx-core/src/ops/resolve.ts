@@ -4620,15 +4620,35 @@ const resolveList = ({
       if (!standsInKeptCut(kept)) break;
       at += step;
     }
+    let effective = depth;
+    let cursor = at;
+    while (effective > 0) {
+      const removed = pending[cursor];
+      if (
+        removed === undefined ||
+        !isTrackedWrapper(removed) ||
+        !resolution.ids.has(removed.info.id) ||
+        !removesContent(removed, resolution.decision) ||
+        removed.resolutionJoins === undefined
+      )
+        break;
+      const through = Math.max(
+        removed.resolutionJoins[side],
+        removed.resolutionJoins.remove,
+      );
+      effective = Math.min(effective, through);
+      cursor += step;
+    }
     const other = pending[at];
     const opposite = side === "before" ? "after" : "before";
-    return other !== undefined &&
+    return effective > 0 &&
+      other !== undefined &&
       isTrackedWrapper(other) &&
       resolution.ids.has(other.info.id) &&
       sameStamp(node, other) &&
       (other.resolutionJoins?.[opposite] ?? 0) > 0
-      ? depth - 1
-      : depth;
+      ? effective - 1
+      : effective;
   };
   let changed = false;
   const enclosing: EnclosingHandoff[] = [];
