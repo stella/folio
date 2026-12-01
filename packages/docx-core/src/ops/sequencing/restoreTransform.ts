@@ -28,6 +28,10 @@ import {
   leafSpans,
   spanningRecords,
 } from "../leaves";
+import {
+  DOCUMENT_OP_REFUSAL_REASONS,
+  type DocumentOpRefusalReason,
+} from "../refusal";
 import { identitySlots } from "../slots";
 import {
   type CommentAnchor,
@@ -430,11 +434,19 @@ const inMainStory = (edit: ParagraphEdit): ParagraphEdit => {
  * A paragraph's content after an edit, applied to that paragraph alone: the
  * edit reads nothing outside its paragraph, wherever the paragraph is.
  */
+type EditedContentResult =
+  | { readonly ok: true; readonly content: readonly ParagraphContent[] }
+  | {
+      readonly ok: false;
+      readonly reason: DocumentOpRefusalReason | undefined;
+      readonly message: string;
+    };
+
 const editedContent = (
   edit: ParagraphEdit,
   blockId: string,
   content: readonly ParagraphContent[],
-): readonly ParagraphContent[] | string => {
+): EditedContentResult => {
   const document: Document = {
     package: {
       document: {
@@ -445,12 +457,22 @@ const editedContent = (
     },
   };
   const applied = applyDocumentOps(document, [inMainStory(edit)]);
-  if (applied.isErr()) return applied.error.message;
-  return (
-    storyParagraphs(storyBody(applied.value.document, OP_STORIES.MAIN)).find(
-      ({ paragraph }) => paragraph.paraId === blockId,
-    )?.paragraph.content ?? "The edit removed the paragraph."
-  );
+  if (applied.isErr())
+    return {
+      ok: false,
+      reason: applied.error.reason,
+      message: applied.error.message,
+    };
+  const updated = storyParagraphs(
+    storyBody(applied.value.document, OP_STORIES.MAIN),
+  ).find(({ paragraph }) => paragraph.paraId === blockId)?.paragraph.content;
+  return updated === undefined
+    ? {
+        ok: false,
+        reason: undefined,
+        message: "The edit removed the paragraph.",
+      }
+    : { ok: true, content: updated };
 };
 
 const withRewrite = (
@@ -529,16 +551,24 @@ export const transformRestorePair = (
   const expected = editedContent(edit, blockId, rewrite.expected);
   const content = editedContent(moved, blockId, rewrite.content);
   for (const result of [expected, content])
-    if (typeof result === "string")
+    if (!result.ok) {
+      const needsNewIds =
+        result.reason === DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS;
       return Result.err(
         new BatchRejection({
-          reason: BATCH_REJECTION_REASONS.BLOCK_CONFLICT,
-          message: `A restored paragraph does not take a concurrent edit alone: ${result}`,
+          reason: needsNewIds
+            ? BATCH_REJECTION_REASONS.INVALID_OPERATION
+            : BATCH_REJECTION_REASONS.BLOCK_CONFLICT,
+          message: needsNewIds
+            ? result.message
+            : `A restored paragraph does not take a concurrent edit alone: ${result.message}`,
           opType: op.type,
           overType: over.type,
         }),
       );
-  if (typeof expected === "string" || typeof content === "string")
-    return undefined;
-  return Result.ok([withRewrite(op, rewrite, expected, content)]);
+    }
+  if (!expected.ok || !content.ok) return undefined;
+  return Result.ok([
+    withRewrite(op, rewrite, expected.content, content.content),
+  ]);
 };

@@ -13,7 +13,7 @@
       "path": "17:2:0:2:1:20:20:23:34:35:35:35:35:35:36:36:36:36:36:36:36:36:36:36:36:35:35:35:35:35:35:35:35:35:35:35:35",
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"join\",\"a\":88693,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":4153,\"b\":0,\"suggest\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
       "digest": "f480af3b",
-      "note": "#3514: a tracked deletion reaching a direct paragraph join records the authority’s cut.",
+      "note": "#3514: a tracked deletion reaching a direct paragraph join records the authority\u2019s cut.",
       "date": "2026-11-29"
     },
     {
@@ -159,6 +159,14 @@
       "digest": "75ec050f",
       "note": "A direct deletion reaching back from a direct insertion that cuts a tracked deletion refuses in either order: the record's remaining half takes either id",
       "date": "2026-11-21"
+    },
+    {
+      "seed": 656732801,
+      "path": "76:11:6:9:25:25:21:37:38:34:39:39:42:42:46:46:49:61:55:55:58:59:59:69:69:71:71:73:75:76:76:73:73:75:75:78:77:77:77:77:77:77:78:77:77:77:77:77:77:78:72:73:3:5:7:24:23:38:40:39:39:44:39:39:39:39:39:39:39:39:39:39:39:40:41:45:40:40:41:40:40:41:41:41:41:41:41:41:41:41:41:41:43:41:42:42:42:47:50:53:53",
+      "digest": "f99fee70",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":5,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":5,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":22,\"b\":84765,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":20,\"b\":85930,\"suggest\":true,\"focus\":true}},{\"type\":\"submit\",\"peer\":1},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":3,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"deliver\",\"seed\":40861},{\"type\":\"deliver\",\"seed\":19108},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":9,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":3,\"b\":52262,\"suggest\":true,\"focus\":true}}]]]",
+      "note": "#3997: rebasing a restoration over a concurrent edit that cuts an identified record without supplying new ids reports INVALID_OPERATION rather than a block conflict.",
+      "date": "2026-12-01"
     }
   ]
 }
