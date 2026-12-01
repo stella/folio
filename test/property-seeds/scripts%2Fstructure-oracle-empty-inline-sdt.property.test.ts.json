@@ -1,0 +1,12 @@
+{
+  "inline content controls without sdtContent survive tracked review transforms": [
+    {
+      "seed": 2001,
+      "path": "0",
+      "digest": "6f55aea8",
+      "counterexample": "[2001]",
+      "note": "#3958, inline content control without sdtContent preserved through accept and reject",
+      "date": "2026-12-01"
+    }
+  ]
+}

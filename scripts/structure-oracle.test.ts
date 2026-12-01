@@ -516,6 +516,39 @@ test("accepting a deleted paragraph keeps its bookmark after the preceding secti
   );
 });
 
+test("rejecting tracked changes preserves a nested inline sdt without sdtContent", async () => {
+  const nestedEmptySdt =
+    '<w:sdt><w:sdtPr><w:id w:val="136"/></w:sdtPr><w:sdtContent>' +
+    '<w:sdt><w:sdtPr><w:id w:val="137"/></w:sdtPr></w:sdt>' +
+    "</w:sdtContent></w:sdt>";
+  const markedCell = cell({
+    paragraphs: [
+      paragraph({
+        mark: "deleted",
+        content: nestedEmptySdt + deletedRun("x"),
+      }),
+    ],
+  });
+  const plainCell = cell({
+    paragraphs: [
+      paragraph({
+        content: nestedEmptySdt + run("x"),
+      }),
+    ],
+  });
+  const input = await wordPackage({
+    body: table([row({ cells: [markedCell] })], 1) + textParagraph("after"),
+  });
+  const expected = await wordPackage({
+    body: table([row({ cells: [plainCell] })], 1) + textParagraph("after"),
+  });
+  const output = await written(await cliResolve(input, "reject"));
+  expectSame(
+    await signatureOfPackage(expected, "reject"),
+    await signatureOfPackage(output, "reject"),
+  );
+});
+
 describe("accept and reject through the CLI keep the structure", () => {
   for (const action of ["accept", "reject"] as const) {
     test(`${action} --all matches the hand-written endpoint and the input read in that view`, async () => {
