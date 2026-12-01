@@ -45,8 +45,9 @@ const BUDGETS = {
   // Keep VML text boxes of every shape (+294 B React, +283 B Vue minified; +130 B React, +113 B Vue gzip).
   // Own suggested comments by the story they anchor in (+21 B React, +23 B Vue minified; +15 B React, +46 B Vue gzip; +21 B eager ops).
   // Record joined properties on pending property changes (+278 B React, +286 B Vue minified; +105 B React, +55 B Vue gzip; +204 B React, +205 B Vue eager ops).
-  react: { minified: 3_921_361, gzip: 1_233_433, docxOps: 804_102 },
-  vue: { minified: 3_615_217, gzip: 1_129_180, docxOps: 804_045 },
+  // Restore +25/+8/+20 kB landing headroom while the fuzz-fix wave lands (ratcheted weekly per #3825).
+  react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 824_102 },
+  vue: { minified: 3_640_217, gzip: 1_137_180, docxOps: 824_045 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
