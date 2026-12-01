@@ -10,6 +10,7 @@ import {
   copyDocumentParagraphPropertySourceContract,
   deriveParagraphPropertySource,
 } from "../docx/paragraphPropertySource";
+import { visitDocxParagraphs } from "../docx/paragraphTraversal";
 import type { BlockContent, Document, Paragraph } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { itemBefore } from "../utils/listItems";
@@ -30,22 +31,12 @@ export type PreservePropertySourcesOptions = {
 
 const collectParagraphs = (blocks: readonly BlockContent[]): Paragraph[] => {
   const paragraphs: Paragraph[] = [];
-  for (const block of blocks) {
-    if (block.type === "paragraph") {
-      paragraphs.push(block);
-      continue;
-    }
-    // Content controls and custom XML wrap paragraphs the edit reaches too.
-    if (block.type === "blockSdt" || block.type === "blockCustomXml") {
-      paragraphs.push(...collectParagraphs(block.content));
-      continue;
-    }
-    if (block.type !== "table") continue;
-    for (const row of block.rows) {
-      for (const cell of row.cells)
-        paragraphs.push(...collectParagraphs(cell.content));
-    }
-  }
+  visitDocxParagraphs(
+    { documentBody: { content: [...blocks] } },
+    (paragraph) => {
+      paragraphs.push(paragraph);
+    },
+  );
   return paragraphs;
 };
 

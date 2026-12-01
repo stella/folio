@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "title": "PINNED #3982, fingerprint d63b01f6c3693831: undoing deletion of a text-box list item preserves inherited indentation",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "direct",
+  "seed": 1394129031,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1322611534,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "1BF99289",
+          "text": "Supplier",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 663432300,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "7735D914",
+          "properties": {
+            "spacing": {
+              "spaceBefore": 120,
+              "spaceAfter": 120
+            }
+          }
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Period"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "@8"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "insertAfterBlock",
+    "insertBeforeBlock",
+    "deleteBlock",
+    "splitBlock",
+    "setBlockParagraphProperties",
+    "insertTable",
+    "deleteTable"
+  ],
+  "origin": "shrunk from insert+unpin of 088fff3e0d70d729"
+}
