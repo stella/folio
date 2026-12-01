@@ -1209,6 +1209,42 @@ export const writePackageParts = async (
 };
 
 /**
+ * Like {@link writePackageParts}, also returning the original uncompressed
+ * bytes of each updated part so the canonical opener can preserve them for
+ * save without re-reading and comparing both archives on open.
+ */
+export const writePackagePartsWithOriginals = async (
+  docx: Uint8Array | ArrayBuffer,
+  updates: ReadonlyMap<string, string>,
+): Promise<{
+  docx: Uint8Array;
+  originalParts: Map<string, Uint8Array<ArrayBuffer>>;
+  standardMainDocumentPath: boolean;
+}> => {
+  const zip = await ZipArchive.read(docx);
+  const standardMainDocumentPath = zip.entry("word/document.xml") !== undefined;
+  const originalParts = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const [partPath, content] of updates) {
+    const sourceEntry = zip.entry(partPath);
+    if (sourceEntry === undefined) {
+      throw createEnsureParaIdsError(
+        `Package part disappeared during normalization: ${partPath}`,
+      );
+    }
+    if (standardMainDocumentPath) {
+      // oxlint-disable-next-line no-await-in-loop -- one part at a time bounds peak bytes
+      originalParts.set(partPath, await sourceEntry.bytes());
+    }
+    zip.set(partPath, content, { modified: sourceEntry.modified });
+  }
+  return {
+    docx: await zip.generate({ level: 6 }),
+    originalParts,
+    standardMainDocumentPath,
+  };
+};
+
+/**
  * Backfill `w14:paraId` on every paragraph of a `.docx` buffer. See the
  * module doc for the exact contract. Throws {@link EnsureParaIdsError} when
  * the buffer is not a WordprocessingML package or a part is malformed.

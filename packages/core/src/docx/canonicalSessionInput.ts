@@ -25,7 +25,7 @@ import {
   isDigitallySignedPackage,
   planPackageParaIds,
   signedPackageMutationError,
-  writePackageParts,
+  writePackagePartsWithOriginals,
 } from "./ensureParaIds";
 import { uniqueControlIdUpdates } from "./ensureUniqueControlIds";
 import { uniqueRevisionIdUpdates } from "./ensureUniqueRevisionIds";
@@ -109,6 +109,11 @@ export type CanonicalDocxSource = {
  * ids, then content control ids, then revision ids, each pass reading the
  * texts the one before wrote. The package is written once, if at all.
  */
+const preparedOriginalParts = new WeakMap<
+  Uint8Array,
+  ReadonlyMap<string, Uint8Array<ArrayBuffer>>
+>();
+
 const normalizeCanonicalPackage = async (
   bytes: ArrayBuffer,
 ): Promise<CanonicalDocxSource> => {
@@ -128,11 +133,21 @@ const normalizeCanonicalPackage = async (
   if (!signed) apply(uniqueControlIdUpdates(texts)?.updates);
   const revisions = signed ? undefined : uniqueRevisionIdUpdates(texts);
   apply(revisions?.updates);
+  if (updates.size === 0) {
+    const docx = new Uint8Array(bytes);
+    preparedOriginalParts.set(docx, new Map());
+    return {
+      docx,
+      mintedParaIds: new Set(paragraphs.mintedParaIds),
+      revisionIds: revisions?.ids,
+    };
+  }
+  const written = await writePackagePartsWithOriginals(bytes, updates);
+  if (written.standardMainDocumentPath) {
+    preparedOriginalParts.set(written.docx, written.originalParts);
+  }
   return {
-    docx:
-      updates.size === 0
-        ? new Uint8Array(bytes)
-        : await writePackageParts(bytes, updates),
+    docx: written.docx,
     mintedParaIds: new Set(paragraphs.mintedParaIds),
     revisionIds: revisions?.ids,
   };
@@ -228,7 +243,22 @@ const openCanonical = async (
     sourceBody,
   );
   keepSourceRevisionIds(document, prepared.value.revisionIds);
-  await keepNormalizedSourceParts({ source: bytes.value, document });
+  const sameBuffer = (left: Uint8Array, right: Uint8Array): boolean => {
+    if (left.byteLength !== right.byteLength) return false;
+    for (let i = 0; i < left.byteLength; i += 1)
+      if (left[i] !== right[i]) return false;
+    return true;
+  };
+  const originalParts =
+    document.originalBuffer !== undefined &&
+    sameBuffer(new Uint8Array(document.originalBuffer), prepared.value.docx)
+      ? preparedOriginalParts.get(prepared.value.docx)
+      : undefined;
+  await keepNormalizedSourceParts({
+    source: bytes.value,
+    document,
+    ...(originalParts === undefined ? {} : { originalParts }),
+  });
   return Result.ok({ document, mintedParaIds: prepared.value.mintedParaIds });
 };
 
