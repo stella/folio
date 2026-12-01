@@ -214,6 +214,7 @@ const ALLOWED_IDENTICAL_BY_LOCALE = new Map<string, ReadonlySet<string>>([
     ]),
   ],
   ["hu", new Set(["Executive", "Legal", "Letter"])],
+  ["it", new Set(["Executive", "File", "Legal", "Letter", "Serif"])],
   ["lt", new Set(["Executive", "Legal", "Letter"])],
   ["lv", new Set(["Executive", "Legal", "Letter"])],
   ["pl", new Set(["Executive", "Format", "Legal", "Letter"])],

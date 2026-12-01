@@ -58,7 +58,7 @@ const folioOf = (locale: string): Map<string, string> =>
 const englishKeys = folioOf("en");
 
 describe("getFolioMessages", () => {
-  test("ships exactly the 17 documented locales", () => {
+  test("ships exactly the 18 documented locales", () => {
     expect([...FOLIO_LOCALES]).toEqual([
       "en",
       "de",
@@ -70,6 +70,7 @@ describe("getFolioMessages", () => {
       "he",
       "hi",
       "hu",
+      "it",
       "lt",
       "lv",
       "pl",
