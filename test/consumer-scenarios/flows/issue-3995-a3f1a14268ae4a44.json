@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "title": "PINNED #3995, fingerprint a3f1a14268ae4a44: replaceBlock on a pending join source retires comments whose live anchor includes deleted text",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1221936608,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2293784357,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A",
+          "separator": " "
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 838289426,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "31617F9A",
+          "find": "The",
+          "replace": "revised"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3613820594,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "31617F9A",
+          "text": "Term"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1221936608"
+}

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "title": "PINNED #4000, fingerprint 61b67859115c9f27: deleting a pending join destination retires footnote comments from its source",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 1816663295,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 552991955,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "04D9A0FF",
+            "startOffset": 24,
+            "endOffset": 28,
+            "selectedTextHash": "hykhlyz"
+          },
+          "comment": {
+            "text": "Warranty"
+          }
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 361168364,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "7735D914"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1433016113,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "7B806329"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1816663295"
+}
