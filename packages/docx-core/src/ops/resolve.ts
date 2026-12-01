@@ -8435,7 +8435,9 @@ const opensSection = (
       at < index &&
       !isBlockBoundary(block) &&
       !(
-        block.type === "paragraph" && joinsBefore.has(idKey(block.paraId ?? ""))
+        block.type === "paragraph" &&
+        block.sectionProperties === undefined &&
+        joinsBefore.has(idKey(block.paraId ?? ""))
       ),
   );
   return before?.type === "paragraph" && before.sectionProperties !== undefined;
