@@ -1645,4 +1645,52 @@ describe("deleting a paragraph before a range boundary standing between blocks",
     if (undo.isErr()) throw undo.error;
     expect(undo.value.document).toStrictEqual(document);
   });
+
+  test.each(["ins", "moveTo"] as const)(
+    "terminal deletion past a block boundary and another author's deleted %s mark matches direct on acceptance",
+    (addedKind) => {
+      const earlier = {
+        id: 5,
+        author: "Earlier",
+        date: "2026-01-01T00:00:00Z",
+      };
+      const document = documentOf([
+        paragraph("00000001", "Opening."),
+        bookmarked({ kind: addedKind, info: earlier }),
+        { type: "bookmarkEnd", id: 11 },
+        paragraph("00000004", "Closing."),
+      ]);
+
+      const directFirst = apply(document, directDeletion(["00000002"]));
+      const directSecond = apply(
+        directFirst.document,
+        directDeletion(["00000004"]),
+      );
+
+      const trackedFirst = apply(document, deletion(["00000002"]));
+      const trackedSecond = apply(trackedFirst.document, {
+        ...deletion(["00000004"]),
+        revision: { id: 200, author: "Reviewer", date: "2026-01-01T00:00:00Z" },
+      });
+      const undo = applyDocumentOps(
+        trackedSecond.document,
+        trackedSecond.inverse,
+      );
+      if (undo.isErr()) throw undo.error;
+      expect(undo.value.document).toStrictEqual(trackedFirst.document);
+
+      const trackedAccepted = resolveTracked(
+        trackedSecond.document,
+        [5, ...trackedFirst.revisions, ...trackedSecond.revisions],
+        REVISION_DECISIONS.ACCEPT,
+      );
+      const directAccepted = directSecond.document;
+      expect(
+        trackedAccepted.package.document.content.filter(
+          (block) => block.type === "paragraph",
+        ),
+      ).toHaveLength(1);
+      expect(trackedAccepted).toStrictEqual(directAccepted);
+    },
+  );
 });

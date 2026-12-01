@@ -867,9 +867,13 @@ const breakRetiredBefore = (
   let candidate = index - 1;
   for (;;) {
     const block = list[candidate];
+    if (block !== undefined && isBlockBoundary(block)) {
+      candidate -= 1;
+      continue;
+    }
     if (
       block?.type !== "paragraph" ||
-      !markPendingDeletion(block) ||
+      !markGoes(block) ||
       block.sectionProperties !== undefined ||
       paragraphHoldsContentOnceAccepted(block)
     )
@@ -917,7 +921,7 @@ const goesOnceAccepted = (blocks: readonly BlockContent[]): boolean =>
       block.type === "paragraph" &&
       block.sectionProperties === undefined &&
       !paragraphHoldsContentOnceAccepted(block) &&
-      (index === blocks.length - 1 || markPendingDeletion(block)),
+      (index === blocks.length - 1 || markGoes(block)),
   );
 
 const paragraphsIn = (blocks: readonly BlockContent[]): Paragraph[] =>
@@ -937,7 +941,7 @@ const givesProperties = (
   const paragraph = list[index];
   return (
     paragraph?.type === "paragraph" &&
-    !markPendingDeletion(paragraph) &&
+    !markGoes(paragraph) &&
     (paragraphLength(paragraph) > 0 || pendingJoinsRunWordsInto(list, index))
   );
 };
@@ -1353,12 +1357,21 @@ export const deleteBlocks = ({
   // mark, stand between the container's last paragraph and the break its
   // deletion retires: that is the break before them, as accepting them would
   // leave it.
-  const previousIndex =
-    terminal && op.revision !== undefined
-      ? breakRetiredBefore(list, first.index)
-      : first.index - 1;
+  let previousIndex = first.index - 1;
+  if (terminal) {
+    previousIndex =
+      op.revision !== undefined
+        ? breakRetiredBefore(list, first.index)
+        : list.findLastIndex(
+            (block, index) => index < first.index && !isBlockBoundary(block),
+          );
+  }
   const preceding = terminal ? list[previousIndex] : undefined;
   const previous = preceding?.type === "paragraph" ? preceding : undefined;
+  const standingBefore =
+    previous !== undefined && op.revision === undefined
+      ? list.slice(previousIndex + 1, first.index).filter(isBlockBoundary)
+      : [];
   const between = list
     .slice(previousIndex + 1, first.index)
     .filter((block): block is Paragraph => block.type === "paragraph");
@@ -1382,19 +1395,33 @@ export const deleteBlocks = ({
   const replacement = (
     blocks: readonly BlockContent[],
     replaced: readonly Paragraph[] = expected,
-  ): DocumentOp =>
-    following?.type === "paragraph" && standing.length > 0
+  ): DocumentOp => {
+    const firstReplaced = replaced.at(0);
+    const lastReplaced = replaced.at(-1);
+    const startIndex =
+      firstReplaced === undefined ? -1 : list.indexOf(firstReplaced);
+    const endIndex =
+      lastReplaced === undefined ? -1 : list.indexOf(lastReplaced);
+    const hasSpanBoundaries =
+      startIndex >= 0 &&
+      endIndex > startIndex &&
+      list.slice(startIndex + 1, endIndex).some(isBlockBoundary);
+    return (following?.type === "paragraph" && standing.length > 0) ||
+      hasSpanBoundaries
       ? {
           // Boundaries between blocks are no paragraphs a replacement
-          // addresses: the list is set whole, around the paragraph after.
+          // addresses: the list is set whole across the replaced span.
           type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
           story: op.story,
-          blockId: following.paraId ?? "",
+          blockId:
+            (following?.type === "paragraph"
+              ? following.paraId
+              : lastReplaced?.paraId) ?? "",
           expected: list,
           blocks: [
-            ...list.slice(0, list.indexOf(replaced.at(0) ?? following)),
+            ...list.slice(0, startIndex),
             ...blocks,
-            ...list.slice(followerIndex + 1),
+            ...list.slice(endIndex + 1),
           ],
         }
       : {
@@ -1407,6 +1434,7 @@ export const deleteBlocks = ({
           ),
           ...sectionBoundaries,
         };
+  };
   const finalReview = reviewFieldsOf(last.paragraph);
   let finalTakesProperties = false;
   const formattingSourceIndex =
@@ -1451,7 +1479,10 @@ export const deleteBlocks = ({
     );
   }
   const survivor = withReviewFields(
-    { ...last.paragraph, content: [...(previous?.content ?? []), ...kept] },
+    {
+      ...last.paragraph,
+      content: [...(previous?.content ?? []), ...standingBefore, ...kept],
+    },
     finalReview,
   );
   if (finalTakesProperties) registerStatedParagraphFormatting(survivor);
@@ -1561,7 +1592,7 @@ export const deleteBlocks = ({
   const retiredIndex =
     !terminal &&
     first.index > 0 &&
-    markPendingDeletion(last.paragraph) &&
+    markGoes(last.paragraph) &&
     goesOnceAccepted(
       list.slice(last.index + 1).filter((block) => !isBlockBoundary(block)),
     )
@@ -1884,11 +1915,18 @@ export const deleteBlocks = ({
                 propertyChanges: [{ ...change, resolvesWith: newOwner }],
               }
             : markedParagraph;
-        // The boundaries standing before the following paragraph stay
-        // between the blocks, or join it with a paragraph that joins it.
-        if (source === following && standing.length > 0) {
-          if (carried === undefined) blocks.push(...standing);
-          else carried.push(...standing);
+        // Boundaries standing between consecutive paragraphs in the span stay
+        // between them, or join into a paragraph that joins across them.
+        const previousSource = index > 0 ? original[index - 1] : undefined;
+        const gapBoundaries =
+          previousSource !== undefined && source !== undefined
+            ? list
+                .slice(list.indexOf(previousSource) + 1, list.indexOf(source))
+                .filter(isBlockBoundary)
+            : [];
+        if (gapBoundaries.length > 0) {
+          if (carried === undefined) blocks.push(...gapBoundaries);
+          else carried.push(...gapBoundaries);
         }
         if (source !== undefined && joinsNext.has(source)) {
           carried = [...(carried ?? []), ...paragraph.content];
