@@ -350,3 +350,51 @@ test.each(Object.values(MODES))(
     expect(reject(reject(tracked.document, text), [mark])).toEqual(document);
   },
 );
+
+test.each(Object.values(MODES))(
+  "rejecting an insertion after an added section break with pending property changes before a trailing bookmark restores the original",
+  (revision) => {
+    const document = withSections([
+      {
+        type: "paragraph",
+        paraId: "00000001",
+        content: [],
+        pPrMark: { kind: "del", info: { id: 1, author: "Prior" } },
+      },
+      {
+        type: "paragraph",
+        paraId: "00000002",
+        content: [],
+        propertyChanges: [
+          {
+            type: "paragraphPropertyChange",
+            info: { id: 2, author: "Prior" },
+            previousFormatting: { alignment: "end" },
+          },
+        ],
+        pPrMark: { kind: "ins", info: { id: 3, author: "Prior" } },
+        sectionProperties: { pageWidth: 11906 },
+      },
+      { type: "bookmarkStart", id: 90, name: "_GoBack" },
+    ]);
+    const tracked = apply(document, {
+      type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+      story: OP_STORIES.MAIN,
+      at: { type: "after", blockId: "00000002" },
+      blocks: [paragraph("00000003", "Revised.")],
+      revision,
+      newIds: { revision: [101] },
+    });
+    const originalRejected = resolve(
+      document,
+      [1, 2, 3],
+      REVISION_DECISIONS.REJECT,
+    );
+    const allRejected = resolve(
+      tracked.document,
+      [1, 2, 3, ...tracked.revisions],
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(allRejected).toEqual(originalRejected);
+  },
+);
