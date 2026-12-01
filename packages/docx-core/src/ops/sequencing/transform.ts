@@ -877,6 +877,14 @@ const passesInlineDecision = (
     case DOCUMENT_OP_TYPES.JOIN_INLINE:
     case DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS:
       break;
+    case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
+      if (
+        heldRevisionIds(edit.blocks).some((id) =>
+          decision.revisionIds.some((decided) => String(decided) === id),
+        )
+      )
+        return false;
+      break;
     default:
       return false;
   }
