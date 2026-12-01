@@ -5,7 +5,10 @@
 // tsdown's `unbundle: true` build keeps `.json` out of the build graph and emits
 // no malformed per-locale `dist/i18n/messages/<locale>.js` modules. The `*.json`
 // files remain the source of truth the i18n tooling reads.
-export const CATALOGS = {
+import type { FolioMessages } from "../messages";
+import type { FolioLocale } from "./locales";
+
+export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
   "en": {
     "folio": {
       "acceptChange": "Accept Change",
@@ -11362,4 +11365,4 @@ export const CATALOGS = {
       "zoomGroup": "缩放"
     }
   },
-} as const;
+};
