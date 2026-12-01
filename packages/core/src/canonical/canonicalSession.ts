@@ -26,13 +26,8 @@ import {
 } from "@stll/docx-core/model";
 import {
   type AppliedDocumentOp,
-  applyDocumentOp,
-  applyDocumentOps,
   type ClientDocumentChange,
-  combineEdits,
   combineRecordedRevisions,
-  compileEditorIntent,
-  createEditorIntentIdAllocator,
   DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -50,7 +45,6 @@ import {
   type InsertBlocksOp,
   type InsertContentOp,
   type InsertTextOp,
-  inverseMeetingDocument,
   isBlockBoundary,
   normalizeForOps,
   OP_STORIES,
@@ -161,7 +155,10 @@ import {
   projectCanonicalInline,
 } from "./canonicalInlineProjection";
 import { normalizeCanonicalListRendering } from "./canonicalListRendering";
-import { lockViolationBetween } from "./canonicalLockGuard";
+import {
+  type CanonicalMutationOps,
+  DEFAULT_CANONICAL_MUTATION_OPS,
+} from "./canonicalMutationOps";
 import {
   type BlockParagraph,
   type ParagraphAddress,
@@ -174,8 +171,6 @@ import {
   type StoryProjectionFacts,
 } from "./canonicalProjectionBlocks";
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
-import { rebaseHistorySteps, remoteSelection } from "./canonicalRemoteHistory";
-import { canonicalRevisionLocks } from "./canonicalRevisionLocks";
 import {
   type CanonicalSeedIssue,
   changedWindow,
@@ -2286,6 +2281,7 @@ type CanonicalSessionSeedOptions = {
   caches: StoryProjectionCaches;
   idLease?: IdLease | undefined;
   newOpId?: (() => string) | undefined;
+  mutationOps?: CanonicalMutationOps | null | undefined;
 };
 
 /** How a session is created. */
@@ -2303,6 +2299,7 @@ export type CanonicalSessionOptions = {
    * repeated id with its first outcome. Defaults to a random UUID.
    */
   newOpId?: () => string;
+  mutationOps?: CanonicalMutationOps | null | undefined;
 };
 
 type CanonicalReplaceTextInput = {
@@ -2446,7 +2443,39 @@ class CanonicalSession {
   private saveBaseline: CanonicalSaveBaseline | null;
   /** A save whose package is being read to become the baseline. */
   private pendingSaveBaseline: PendingSaveBaseline | null = null;
-  private readonly allocateIntentIds = createEditorIntentIdAllocator();
+  private mutationOps: CanonicalMutationOps | null;
+  private intentIdAllocator: ReturnType<
+    CanonicalMutationOps["createEditorIntentIdAllocator"]
+  > | null = null;
+
+  hasMutationOps(): boolean {
+    return this.mutationOps !== null;
+  }
+
+  attachMutationOps(ops: CanonicalMutationOps): void {
+    this.mutationOps = ops;
+  }
+
+  private requireMutationOps(): CanonicalMutationOps {
+    if (this.mutationOps === null) {
+      return panic(
+        "CanonicalSession mutation ops were used before they were attached.",
+      );
+    }
+    return this.mutationOps;
+  }
+
+  private allocateIntentIds(
+    ...args: Parameters<
+      ReturnType<CanonicalMutationOps["createEditorIntentIdAllocator"]>
+    >
+  ) {
+    if (this.intentIdAllocator === null) {
+      this.intentIdAllocator =
+        this.requireMutationOps().createEditorIntentIdAllocator();
+    }
+    return this.intentIdAllocator(...args);
+  }
   private mode: CanonicalSessionMode = { type: "editing" };
   private readonly allocatedBlockIds = new Set<string>();
   private nextBlockId = 1;
@@ -2503,8 +2532,10 @@ class CanonicalSession {
     caches,
     idLease,
     newOpId = () => crypto.randomUUID(),
+    mutationOps = null,
   }: CanonicalSessionSeedOptions) {
     this.newOpId = newOpId;
+    this.mutationOps = mutationOps;
     this.leased =
       idLease === undefined
         ? undefined
@@ -2535,7 +2566,12 @@ class CanonicalSession {
   /** Copy the live package and its save basis, with independent edit history. */
   fork(): Result<CanonicalSession, CanonicalSessionError> {
     const document = cloneDocumentWithParagraphPropertySources(this.document);
-    return seedCanonicalSession(document, document.package.styles, {}, this);
+    return seedCanonicalSession(
+      document,
+      document.package.styles,
+      { mutationOps: this.mutationOps },
+      this,
+    );
   }
 
   /** Render only the committed comment projection while provisional IME blocks document snapshots. */
@@ -3190,10 +3226,13 @@ class CanonicalSession {
             ),
           }),
     } as const satisfies EditorIntent;
-    const compiled = compileEditorIntent(this.currentDocument, {
-      intent,
-      mode: this.intentMode(this.currentDocument, intent),
-    });
+    const compiled = this.requireMutationOps().compileEditorIntent(
+      this.currentDocument,
+      {
+        intent,
+        mode: this.intentMode(this.currentDocument, intent),
+      },
+    );
     if (compiled.isErr()) {
       return compiled.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
         ? noChange(compiled.error.message)
@@ -3381,7 +3420,10 @@ class CanonicalSession {
     const ops: DocumentOp[] = [...resourceOps];
     const edits: AppliedDocumentOp[] = [];
     if (resourceOps.length > 0) {
-      const imported = applyDocumentOps(document, resourceOps);
+      const imported = this.requireMutationOps().applyDocumentOps(
+        document,
+        resourceOps,
+      );
       if (imported.isErr()) return refuseOp(imported.error);
       document = imported.value.document;
       edits.push(imported.value);
@@ -3394,14 +3436,16 @@ class CanonicalSession {
     );
     const rehoming = rehomer.resourcesOp();
     if (rehoming !== undefined) {
-      const rehomed = applyDocumentOps(document, [rehoming]);
+      const rehomed = this.requireMutationOps().applyDocumentOps(document, [
+        rehoming,
+      ]);
       if (rehomed.isErr()) return refuseOp(rehomed.error);
       document = rehomed.value.document;
       edits.push(rehomed.value);
       ops.push(rehoming);
     }
     for (const intent of placed) {
-      const compiled = compileEditorIntent(document, {
+      const compiled = this.requireMutationOps().compileEditorIntent(document, {
         intent,
         mode: this.intentMode(document, intent),
         firstBlockId: this.nextBlockId,
@@ -3410,7 +3454,10 @@ class CanonicalSession {
       // The compiler's own application of exactly these ops, when it made one.
       const applied =
         compiled.value.applied === undefined
-          ? applyDocumentOps(document, compiled.value.ops)
+          ? this.requireMutationOps().applyDocumentOps(
+              document,
+              compiled.value.ops,
+            )
           : Result.ok(compiled.value.applied);
       if (applied.isErr()) return intentRefusal(applied.error);
       document = applied.value.document;
@@ -3461,7 +3508,7 @@ class CanonicalSession {
       }
     }
     const stagedApplied = {
-      ...combineEdits(this.currentDocument, edits),
+      ...this.requireMutationOps().combineEdits(this.currentDocument, edits),
       ...combineRecordedRevisions(edits),
     };
     return this.prepareJournalledOps({
@@ -3531,28 +3578,30 @@ class CanonicalSession {
         // Own the operation that is both applied and journalled. Neither
         // caller changes nor a speculative attempt can rewrite that pairing.
         const op = structuredClone(input);
-        return applyDocumentOps(before, [op]).map((applied) => {
-          const {
-            document: next,
-            inverse,
-            touched,
-            revisions,
-            folded,
-          } = applied;
-          const view = Object.freeze({
-            document: next,
-            revisions: Object.freeze([...revisions]),
-            folded: Object.freeze([...folded]),
+        return this.requireMutationOps()
+          .applyDocumentOps(before, [op])
+          .map((applied) => {
+            const {
+              document: next,
+              inverse,
+              touched,
+              revisions,
+              folded,
+            } = applied;
+            const view = Object.freeze({
+              document: next,
+              revisions: Object.freeze([...revisions]),
+              folded: Object.freeze([...folded]),
+            });
+            verified.set(view, {
+              before,
+              document: next,
+              op,
+              effect: { inverse, touched },
+              recorded: { revisions, folded },
+            });
+            return view;
           });
-          verified.set(view, {
-            before,
-            document: next,
-            op,
-            effect: { inverse, touched },
-            recorded: { revisions, folded },
-          });
-          return view;
-        });
       },
       append: (view: VerifiedOperation): boolean => {
         const step = verified.get(view);
@@ -3575,7 +3624,7 @@ class CanonicalSession {
           );
         // The combiner reads only the last document, so the effects need no
         // intermediate versions.
-        const combined = combineEdits(
+        const combined = this.requireMutationOps().combineEdits(
           document,
           effects.map(({ inverse, touched }) => ({
             document,
@@ -3833,7 +3882,7 @@ class CanonicalSession {
     // hyperlink carries several ids, and resolving fewer leaves part pending.
     const changes = getTrackedChangeGroupsForIds(state.doc, revisionIds);
     // A change whose resolution breaks a lock stays pending; the rest resolve.
-    const locks = canonicalRevisionLocks({
+    const locks = this.requireMutationOps().canonicalRevisionLocks({
       document: this.currentDocument,
       story: OP_STORIES.MAIN,
       groups: changes,
@@ -3849,7 +3898,10 @@ class CanonicalSession {
       ...(resolved.length === 0 ? [] : resolve(resolved)),
     ];
     // Resolution can retire the selected paragraph; choose a valid result anchor before staging.
-    const applied = applyDocumentOps(this.currentDocument, ops);
+    const applied = this.requireMutationOps().applyDocumentOps(
+      this.currentDocument,
+      ops,
+    );
     if (applied.isErr()) return refuseOp(applied.error);
     const projected = project({
       document: applied.value.document,
@@ -4081,7 +4133,7 @@ class CanonicalSession {
           newIds: allocation.newIds,
         } as const;
         if (ops.length > 1) {
-          const applied = applyDocumentOp(
+          const applied = this.requireMutationOps().applyDocumentOp(
             cloneDocumentWithParagraphPropertySources(document),
             structuredClone(next),
           );
@@ -4169,7 +4221,10 @@ class CanonicalSession {
     stack: "undo" | "redo",
   ): Result<AppliedDocumentOp | undefined, CanonicalSessionError> {
     if (group.rebased !== true) return Result.ok(undefined);
-    const applied = applyDocumentOps(this.currentDocument, ops);
+    const applied = this.requireMutationOps().applyDocumentOps(
+      this.currentDocument,
+      ops,
+    );
     if (applied.isOk()) return Result.ok(applied.value);
     const dropped =
       stack === "undo"
@@ -4229,11 +4284,14 @@ class CanonicalSession {
     if (projected.isErr()) return projected;
     const checked = this.checkState(state, projected.value);
     if (checked.isErr()) return checked;
-    const applied = applyDocumentOps(this.currentDocument, change.batch.ops);
+    const applied = this.requireMutationOps().applyDocumentOps(
+      this.currentDocument,
+      change.batch.ops,
+    );
     if (applied.isErr()) return refuseOp(applied.error);
     const shown = projected.value.selectionAt(state);
     const before = shown.isOk() ? shown.value : this.currentSelection;
-    const selection = remoteSelection({
+    const selection = this.requireMutationOps().remoteSelection({
       selection: before,
       // A replacement that only re-cut records moves positions as its
       // rebased change does.
@@ -4253,7 +4311,7 @@ class CanonicalSession {
         : [
             [
               key,
-              remoteSelection({
+              this.requireMutationOps().remoteSelection({
                 selection: held,
                 over: change.batch,
                 previous: this.currentDocument,
@@ -4308,7 +4366,7 @@ class CanonicalSession {
         dropped: { undo: this.applied.length, redo: this.undone.length },
       };
     const groups = this.applied.toReversed();
-    const undo = rebaseHistorySteps({
+    const undo = this.requireMutationOps().rebaseHistorySteps({
       document: this.currentDocument,
       over: change.batch,
       fallback,
@@ -4333,7 +4391,7 @@ class CanonicalSession {
           ];
     });
     const undoneSteps = this.undone.toReversed();
-    const redo = rebaseHistorySteps({
+    const redo = this.requireMutationOps().rebaseHistorySteps({
       document: this.currentDocument,
       over: change.batch,
       fallback,
@@ -4471,7 +4529,7 @@ class CanonicalSession {
     if (checked.isErr()) return checked;
     const applied =
       stagedApplied === undefined
-        ? applyDocumentOps(this.currentDocument, ops)
+        ? this.requireMutationOps().applyDocumentOps(this.currentDocument, ops)
         : Result.ok(stagedApplied);
     if (applied.isErr()) return refuseOp(applied.error);
     if (applied.value.inverse.length === 0)
@@ -4480,7 +4538,10 @@ class CanonicalSession {
     const locked =
       admission === CANONICAL_ADMISSION.restage
         ? null
-        : lockViolationBetween(this.currentDocument, applied.value.document);
+        : this.requireMutationOps().lockViolationBetween(
+            this.currentDocument,
+            applied.value.document,
+          );
     if (locked !== null) return lockRefusal(locked);
     if (propertySourceDocument !== undefined)
       applied.value.document = preservePropertySources({
@@ -4495,7 +4556,7 @@ class CanonicalSession {
     applied.value.document = normalized.document;
     // Undo meets the normalized document: a restore of whole parts (notes
     // an edit removed with their references) expects what it meets there.
-    applied.value.inverse = inverseMeetingDocument(
+    applied.value.inverse = this.requireMutationOps().inverseMeetingDocument(
       normalized.document,
       normalized.inverse.concat(applied.value.inverse),
     );
@@ -4808,7 +4869,7 @@ export type { CanonicalProjection, CanonicalSession };
 /** Project one story, reusing what the caches kept when they are given. */
 export { project as projectCanonicalStory };
 
-export const createCanonicalSession = (
+export const createDeferredCanonicalSession = (
   document: ReadonlyDocument,
   styles?: DeepReadonly<StyleDefinitions> | null,
   options: CanonicalSessionOptions = {},
@@ -4826,7 +4887,7 @@ export const createCanonicalSession = (
  * a host may still hold and hand on, or transfer away, so the session keeps a
  * copy of them, with what the package registries keep for them.
  */
-export const createCanonicalSessionTaking = (
+export const createDeferredCanonicalSessionTaking = (
   document: ReadonlyDocument,
   styles?: DeepReadonly<StyleDefinitions> | null,
   options: CanonicalSessionOptions = {},
@@ -4852,7 +4913,7 @@ const withOwnPackageBytes = (document: Document): Document => {
 const seedCanonicalSession = (
   owned: Document,
   styles: DeepReadonly<StyleDefinitions> | null | undefined,
-  { idLease, newOpId }: CanonicalSessionOptions,
+  { idLease, newOpId, mutationOps }: CanonicalSessionOptions,
   saveSource?: CanonicalSession,
 ): Result<CanonicalSession, CanonicalSessionError> => {
   const source = normalizeCanonicalSource(owned);
@@ -4889,6 +4950,7 @@ const seedCanonicalSession = (
       caches,
       idLease,
       newOpId,
+      mutationOps,
     }),
   );
 };
@@ -5100,3 +5162,23 @@ export const measuredDeletionRange = (
     );
   return Result.ok({ from, to });
 };
+
+export const createCanonicalSession = (
+  document: ReadonlyDocument,
+  styles?: DeepReadonly<StyleDefinitions> | null,
+  options: CanonicalSessionOptions = {},
+): Result<CanonicalSession, CanonicalSessionError> =>
+  createDeferredCanonicalSession(document, styles, {
+    ...options,
+    mutationOps: options.mutationOps ?? DEFAULT_CANONICAL_MUTATION_OPS,
+  });
+
+export const createCanonicalSessionTaking = (
+  document: ReadonlyDocument,
+  styles?: DeepReadonly<StyleDefinitions> | null,
+  options: CanonicalSessionOptions = {},
+): Result<CanonicalSession, CanonicalSessionError> =>
+  createDeferredCanonicalSessionTaking(document, styles, {
+    ...options,
+    mutationOps: options.mutationOps ?? DEFAULT_CANONICAL_MUTATION_OPS,
+  });
