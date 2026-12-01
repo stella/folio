@@ -51,5 +51,15 @@
       "note": "a removed paragraph's bookmark moved to the paragraph before it, and the view's position map lost the long cell text after it",
       "date": "2026-11-27"
     }
+  ],
+  "host views match accept-all and reject-all with tracked numbering and comments": [
+    {
+      "seed": -860254589,
+      "path": "15:113:4:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:4",
+      "digest": "70a9f52d",
+      "counterexample": "[{\"document\":{\"paragraphs\":[{\"segments\":[{\"kind\":\"insertion\",\"text\":\"goods ten \"}],\"mark\":\"inserted\",\"justified\":true,\"alignmentChange\":true},{\"segments\":[{\"kind\":\"deletion\",\"text\":\"zboží Dodavatel writing writing notice of in \"},{\"kind\":\"format-change\",\"text\":\"in in of writing of ten confirmation within \"},{\"kind\":\"insertion\",\"text\":\"writing ten in zboží \"}],\"mark\":\"plain\",\"justified\":false,\"alignmentChange\":true},{__proto__:null,\"segments\":[{\"kind\":\"insertion\",\"text\":\"ten Supplier in Supplier deliver confirmation goods zboží writing within writing \"}],\"mark\":\"deleted\",\"justified\":false,\"alignmentChange\":false}],\"move\":null,\"table\":{\"before\":1,\"rows\":[{\"kind\":\"inserted\",\"cells\":[[{\"kind\":\"plain\",\"text\":\"the \"}],[{\"kind\":\"plain\",\"text\":\"the \"}]]},{\"kind\":\"plain\",\"cells\":[[{\"kind\":\"plain\",\"text\":\"the \"}],[{\"kind\":\"plain\",\"text\":\"the \"}]]}]}},\"mode\":\"editing\",\"initialView\":\"all-markup\",\"leadingFrame\":false,\"events\":[zoom(0.5)]},{\"numberingChange\":false,\"commented\":true}]",
+      "note": "#4035: rejecting an inserted paragraph whose ranged comment covered only its inserted text before a table with an inserted first row kept an empty host paragraph until the comment retired at the end",
+      "date": "2026-12-01"
+    }
   ]
 }
