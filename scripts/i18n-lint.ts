@@ -996,7 +996,7 @@ if (import.meta.main) {
       );
     } else if (hasIssues) {
       console.log(
-        "\nError: new i18n quality violations. Fix them, or grandfather with `i18n-lint <dir> --write-baseline`.",
+        "\nError: new i18n quality violations. Fix the reported catalog strings.",
       );
       process.exit(1);
     } else {
