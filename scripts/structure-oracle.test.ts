@@ -162,6 +162,43 @@ describe("structure signature", () => {
     ).toEqual(["flow", "table", "flow"]);
   });
 
+  test("an omitted table consumes neither paragraph boundaries nor anchor paths", () => {
+    const id = freshId();
+    const removed = table(
+      [
+        row({
+          tracked: "deleted",
+          cells: [cell({ paragraphs: [textParagraph("removed")] })],
+        }),
+      ],
+      1,
+    );
+    const visible = table(
+      [
+        row({
+          cells: [
+            cell({
+              paragraphs: [
+                paragraph({
+                  content:
+                    bookmarkStart("Stays", id) +
+                    run("Visible") +
+                    bookmarkEnd(id),
+                }),
+              ],
+            }),
+          ],
+        }),
+      ],
+      1,
+    );
+    const before = textParagraph("Before") + textParagraph("");
+    const after = textParagraph("") + textParagraph("After") + visible;
+    const expected = bodySignature(before + after, "accept");
+    expect(expected.anchors.get("B:Stays")?.start?.path).toBe("main/t0/r0/c0");
+    expectSame(expected, bodySignature(before + removed + after, "accept"));
+  });
+
   test("a continuation whose origin row goes starts the merge", () => {
     const merged = (originTracked: boolean) =>
       table([
@@ -428,6 +465,56 @@ const wordShapedMarkup = () => {
     textParagraph("After the table");
   return { body, footnotes: footnote(1, "A note in a cell.") };
 };
+
+test("accepting a deleted paragraph keeps its bookmark before a surviving content control", async () => {
+  const id = freshId();
+  const start = bookmarkStart("Covered", id);
+  const end = bookmarkEnd(id);
+  const control = `<w:sdt><w:sdtPr><w:tag w:val="covered"/></w:sdtPr><w:sdtContent>${textParagraph("Covered text")}</w:sdtContent></w:sdt>`;
+  const following = paragraph({ content: run("Following") + end });
+  const input = await wordPackage({
+    body:
+      paragraph({ mark: "deleted", content: start + deletedRun("Deleted") }) +
+      control +
+      following,
+  });
+  const expected = await wordPackage({ body: start + control + following });
+  const output = await written(await cliResolve(input, "accept"));
+  expectSame(
+    await signatureOfPackage(expected, "accept"),
+    await signatureOfPackage(output, "accept"),
+  );
+});
+
+test("accepting a deleted paragraph keeps its bookmark after the preceding section break", async () => {
+  const id = freshId();
+  const start = bookmarkStart("Covered", id);
+  const end = bookmarkEnd(id);
+  const section =
+    '<w:p><w:pPr><w:sectPr><w:type w:val="nextPage"/></w:sectPr></w:pPr>' +
+    run("Previous section") +
+    "</w:p>";
+  const covered = table(
+    [row({ cells: [cell({ paragraphs: [textParagraph("Covered")] })] })],
+    1,
+  );
+  const following = paragraph({ content: run("Following") + end });
+  const input = await wordPackage({
+    body:
+      section +
+      paragraph({ mark: "deleted", content: start + deletedRun("Deleted") }) +
+      covered +
+      following,
+  });
+  const expected = await wordPackage({
+    body: section + start + covered + following,
+  });
+  const output = await written(await cliResolve(input, "accept"));
+  expectSame(
+    await signatureOfPackage(expected, "accept"),
+    await signatureOfPackage(output, "accept"),
+  );
+});
 
 describe("accept and reject through the CLI keep the structure", () => {
   for (const action of ["accept", "reject"] as const) {

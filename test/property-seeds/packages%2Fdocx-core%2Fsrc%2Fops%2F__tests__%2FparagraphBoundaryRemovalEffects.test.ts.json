@@ -1,0 +1,12 @@
+{
+  "paragraph removal plans declare exactly the retained-boundary receiver across structural cases": [
+    {
+      "seed": 2003,
+      "path": "0",
+      "digest": "cf9f9fbd",
+      "counterexample": "[[{\"type\":\"commentRangeEnd\",\"id\":7},{\"type\":\"moveToRangeEnd\",\"id\":11},{\"type\":\"bookmarkEnd\",\"id\":9}],false]",
+      "note": "#3933, carriers stay in the original gap across a surviving opaque block or section break",
+      "date": "2026-11-29"
+    }
+  ]
+}

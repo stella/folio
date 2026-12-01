@@ -350,14 +350,14 @@ class Container {
   }
 
   pushTable(rows: RowSignature[]): void {
+    if (rows.length === 0) return;
     this.flush();
-    if (rows.length > 0) this.segments.push({ kind: "table", rows });
+    this.segments.push({ kind: "table", rows });
+    this.tables += 1;
   }
 
-  nextTablePath(): string {
-    const path = `${this.path}/t${this.tables}`;
-    this.tables += 1;
-    return path;
+  tablePath(): string {
+    return `${this.path}/t${this.tables}`;
   }
 
   nextTextBoxPath(): string {
@@ -370,15 +370,7 @@ class Container {
     const text = normalFlow(this.text);
     this.text = "";
     if (text === "") return;
-    const last = this.segments.at(-1);
-    // Only a table that lost every row separates two flows. The paragraph
-    // mark normalFlow took off the first one comes back between them; one
-    // that ends a section was never taken off.
-    if (last?.kind === "flow")
-      last.text = normalFlow(
-        last.text + (SECTION_END.test(last.text) ? "" : PARAGRAPH) + text,
-      );
-    else this.segments.push({ kind: "flow", text });
+    this.segments.push({ kind: "flow", text });
   }
 
   finish(): Segment[] {
@@ -386,9 +378,6 @@ class Container {
     return this.segments;
   }
 }
-
-/** A flow that ends on a section break, range marks after it aside. */
-const SECTION_END = /§(?:⟦(?:B|\/B|CR|\/CR):[^⟧]*⟧)*$/;
 
 const fieldKeyword = (instr: string): string =>
   (instr.trim().split(/\s+/)[0] ?? "").toUpperCase();
@@ -726,7 +715,7 @@ const collect = (
 const readTable = (container: Container, table: XmlNode): void => {
   const reader = container.reader;
   const view = reader.view;
-  const path = container.nextTablePath();
+  const path = container.tablePath();
   const rowNodes: XmlNode[] = [];
   const tableMarks: XmlNode[] = [];
   collect(table, "tr", view, rowNodes, tableMarks);
