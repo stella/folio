@@ -8165,7 +8165,7 @@ export class CanonicalPublicOperations {
       return refusal("noopOperation");
     const end = paragraph.start + paragraph.node.content.size;
     const after = doc.resolve(end + 1).nodeAfter;
-    const before = doc.resolve(paragraph.start - 1).nodeBefore;
+    const before = nodeBeforeBoundaries(doc.resolve(paragraph.start - 1));
     const neighbour = (node: PMNode | null) => {
       const id: unknown = node?.attrs["paraId"];
       return node?.type.name === "paragraph" && typeof id === "string"
@@ -8537,17 +8537,22 @@ export class CanonicalPublicOperations {
       let retiring = previous;
       for (;;) {
         if (
-          !isDeletedPPrMark(retiring.node.attrs["pPrMark"]) ||
+          !markGoesWhenAccepted(retiring.node.attrs["pPrMark"]) ||
           holdsStandingContent(retiring.node)
         )
           break;
-        const earlier = neighbour(doc.resolve(retiring.start - 1).nodeBefore);
+        const earlier = neighbour(
+          nodeBeforeBoundaries(doc.resolve(retiring.start - 1)),
+        );
         if (earlier === undefined) break;
         retiring = earlier;
       }
+      const boundariesBefore =
+        doc.resolve(paragraph.start - 1).nodeBefore !== before;
       // The block deletion retires that break and gives this paragraph the
-      // words' properties, which a text range over the joined marks cannot.
-      if (retiring !== previous)
+      // words' properties, which a text range over the joined marks cannot,
+      // and keeps any block-level boundaries standing before it intact.
+      if (retiring !== previous || boundariesBefore)
         return tracking({
           intents: [
             {
@@ -8906,7 +8911,7 @@ export class CanonicalPublicOperations {
       (opening === undefined
         ? undefined
         : projection.value.paragraph(opening)?.start) ?? paragraph.start;
-    const blockBefore = state.doc.resolve(joinStart - 1).nodeBefore;
+    const blockBefore = nodeBeforeBoundaries(state.doc.resolve(joinStart - 1));
     const previousId: unknown =
       blockBefore?.type.name === "paragraph"
         ? blockBefore.attrs["paraId"]

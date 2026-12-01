@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "title": "PINNED #3970, fingerprint 72047095a077d69e: deleting the container-final paragraph past a block boundary and deleted added mark matches direct and tracked",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "importedMoves",
+  "mode": "direct",
+  "seed": 10357178,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2849829543,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1614962653,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from unpin+splice+insert of 9948832129359b73"
+}
