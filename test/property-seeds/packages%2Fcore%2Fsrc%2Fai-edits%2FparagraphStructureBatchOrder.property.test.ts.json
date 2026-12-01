@@ -141,6 +141,14 @@
       "digest": "7cf8f426",
       "date": "2026-11-29",
       "note": "#3783. Historical paragraph-structure batch ordering counterexample."
+    },
+    {
+      "seed": -944384971,
+      "path": "213:3:3",
+      "digest": "b86a224a",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":1}],\"steps\":[{\"type\":\"delete\",\"block\":2},{\"type\":\"merge\",\"block\":1,\"properties\":undefined}]}]",
+      "note": "#3965: tracked, a merge requested after the deletion of its target from a source already pending whole removal runs after that deletion.",
+      "date": "2026-12-01"
     }
   ]
 }
