@@ -293,6 +293,7 @@ class Container {
   private fields: Field[] = [];
   private textBoxes = 0;
   private tables = 0;
+  private rangeMarks: { edge: "start" | "end"; key: string }[] = [];
   readonly reader: Reader;
   readonly path: string;
 
@@ -349,6 +350,33 @@ class Container {
     this.reader.anchors.set(key, entry);
   }
 
+  emitRangeMark(edge: "start" | "end", key: string, removed: boolean): void {
+    this.anchor(edge, key, removed);
+    if (removed) return;
+    this.emitMark(`${edge === "start" ? "" : "/"}${key}`);
+    this.rangeMarks.push({ edge, key });
+  }
+
+  reanchorRangeMark(edge: "start" | "end", key: string): void {
+    const entry = this.reader.anchors.get(key) ?? {};
+    entry[edge] = { path: this.path, offset: this.plain, removed: false };
+    this.reader.anchors.set(key, entry);
+    this.emitMark(`${edge === "start" ? "" : "/"}${key}`);
+    this.rangeMarks.push({ edge, key });
+  }
+
+  takeLeadingRangeMarks(): { edge: "start" | "end"; key: string }[] {
+    if (
+      this.rangeMarks.length === 0 ||
+      !RANGE_MARKS_ONLY.test(normalFlow(this.text))
+    )
+      return [];
+    const carried = this.rangeMarks;
+    this.text = "";
+    this.rangeMarks = [];
+    return carried;
+  }
+
   pushTable(rows: RowSignature[]): void {
     if (rows.length === 0) return;
     this.flush();
@@ -369,6 +397,7 @@ class Container {
   private flush(): void {
     const text = normalFlow(this.text);
     this.text = "";
+    this.rangeMarks = [];
     if (text === "") return;
     this.segments.push({ kind: "flow", text });
   }
@@ -378,6 +407,9 @@ class Container {
     return this.segments;
   }
 }
+
+/** A flow holding nothing except live range marks (no text, control, or section break). */
+const RANGE_MARKS_ONLY = /^(?:⟦(?:B|\/B|CR|\/CR):[^⟧]*⟧)+$/;
 
 const fieldKeyword = (instr: string): string =>
   (instr.trim().split(/\s+/)[0] ?? "").toUpperCase();
@@ -466,8 +498,7 @@ const rangeMark = (
     key = `CR:${ordinal}`;
   }
   const edge = startKind !== undefined ? "start" : "end";
-  container.anchor(edge, key, removed);
-  if (!removed) container.emitMark(`${edge === "start" ? "" : "/"}${key}`);
+  container.emitRangeMark(edge, key, removed);
 };
 
 const readRunChild = (container: Container, node: XmlNode): void => {
@@ -756,6 +787,9 @@ const readTable = (container: Container, table: XmlNode): void => {
         merge = CELL_MERGE_STATES.get(value ?? "") ?? "none";
       }
       const box = new Container(reader, `${rowPath}/c${cells.length}`);
+      if (rows.length === 0 && cells.length === 0)
+        for (const mark of container.takeLeadingRangeMarks())
+          box.reanchorRangeMark(mark.edge, mark.key);
       if (cells.length === 0)
         for (const mark of rowMarks) rangeMark(box, mark, true);
       readBlocks(box, cell);

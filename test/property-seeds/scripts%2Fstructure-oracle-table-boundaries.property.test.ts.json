@@ -1,0 +1,22 @@
+{
+  "range marks running into a following table match the oracle after accept and reject": [
+    {
+      "seed": 2005,
+      "path": "0",
+      "digest": "18d2979c",
+      "counterexample": "[2063]",
+      "note": "#3957, range marks running into a following table match accept and reject",
+      "date": "2026-12-01"
+    }
+  ],
+  "tables whose rows are all individually deleted match the oracle after accept and reject": [
+    {
+      "seed": 2007,
+      "path": "0",
+      "digest": "eab40f96",
+      "counterexample": "[2061]",
+      "note": "#3959, tables whose rows are all individually deleted are omitted in accepted output",
+      "date": "2026-12-01"
+    }
+  ]
+}

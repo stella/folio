@@ -642,7 +642,7 @@ const markUpTable = (
     });
     count(context, "deleteRow");
   }
-  if (removeAll) {
+  if (kept.length === 0) {
     // A table keeps at least one row: accepted, the table itself goes.
     const local = rowEdits.map((edit) => ({
       ...edit,
