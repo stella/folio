@@ -372,7 +372,7 @@ test("a table cell keeps its admitted identity when the group no longer needs it
 
 for (const mode of ["direct", "tracked-changes"] as const)
   for (const order of ["paragraph-first", "table-first"] as const)
-    test(`${mode} ${order}: a shared gap between pending tables preserves its physical source boundary`, async () => {
+    test(`${mode} ${order}: a shared gap across pending tables lands at the accepted gap start`, async () => {
       const source = fromMarkdown("Left.\n\nRight.");
       const tables = ["One", "Two"].map((name) => {
         const table = fromMarkdown(
@@ -462,9 +462,9 @@ for (const mode of ["direct", "tracked-changes"] as const)
           );
         const one = tableIndex("One"),
           two = tableIndex("Two");
-        expect(one).toBeGreaterThanOrEqual(0);
-        expect(two).toBe(one + 3);
-        expect(content.slice(one + 1, two).map(({ type }) => type)).toEqual(
+        expect(one).toBe(3);
+        expect(two).toBe(one + 1);
+        expect(content.slice(1, one).map(({ type }) => type)).toEqual(
           order === "paragraph-first"
             ? ["paragraph", "table"]
             : ["table", "paragraph"],
