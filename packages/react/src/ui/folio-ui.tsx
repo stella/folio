@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { useContext } from "react";
 import type {
   ComponentProps,
   ComponentType,
@@ -26,6 +26,10 @@ import { DefaultMenu } from "./defaults/menu";
 import { DefaultOutlineRail } from "./defaults/outline-rail";
 import { DefaultPopover } from "./defaults/popover";
 import { DefaultSelect } from "./defaults/select";
+import {
+  FolioUIOverridesContext,
+  FolioUIOverridesProvider,
+} from "./folio-ui-context";
 
 /**
  * Folio chrome (toolbars, dialogs, pickers, find/replace) renders UI primitives
@@ -392,8 +396,6 @@ export const DEFAULT_COMPONENTS: FolioUIComponents = {
   OutlineRail: DefaultOutlineRail,
 };
 
-const FolioUIContext = createContext<FolioUIComponents>(DEFAULT_COMPONENTS);
-
 /**
  * Merge a consumer's partial overrides over the built-in defaults: every key is
  * present (defaults fill the gaps), and each provided override wins. Pure, so
@@ -414,12 +416,14 @@ export function FolioUIProvider({
   components?: Partial<FolioUIComponents> | undefined;
   children: ReactNode;
 }): JSX.Element {
-  const value = resolveFolioComponents(components);
   return (
-    <FolioUIContext.Provider value={value}>{children}</FolioUIContext.Provider>
+    <FolioUIOverridesProvider components={components}>
+      {children}
+    </FolioUIOverridesProvider>
   );
 }
 
 export function useFolioUI(): FolioUIComponents {
-  return useContext(FolioUIContext);
+  const overrides = useContext(FolioUIOverridesContext);
+  return resolveFolioComponents(overrides);
 }

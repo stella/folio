@@ -30,7 +30,7 @@ import { ErrorManager } from "@stll/folio-core/managers/ErrorManager";
 import type { ErrorNotification } from "@stll/folio-core/managers/types";
 
 import { cn } from "../lib/utils";
-import { useFolioUI } from "../ui/folio-ui";
+import { FolioButton } from "../ui/folio-ui-context";
 
 /**
  * Error context value
@@ -372,7 +372,6 @@ function DefaultErrorFallback({
   onReset,
 }: DefaultErrorFallbackProps): React.ReactElement {
   const t = useTranslations("folio");
-  const { Button } = useFolioUI();
 
   return (
     <div className="bg-background m-5 flex min-h-[200px] flex-col items-center justify-center rounded-lg border p-10 text-center">
@@ -395,9 +394,9 @@ function DefaultErrorFallback({
           )}
         </pre>
       )}
-      <Button variant="default" onClick={onReset}>
+      <FolioButton variant="default" onClick={onReset}>
         {t("tryAgain")}
-      </Button>
+      </FolioButton>
     </div>
   );
 }
@@ -424,7 +423,6 @@ export function ParseErrorDisplay({
   onRetry,
   className = "",
 }: ParseErrorDisplayProps): React.ReactElement {
-  const { Button } = useFolioUI();
   const t = useTranslations("folio");
   return (
     <div
@@ -446,9 +444,9 @@ export function ParseErrorDisplay({
         </pre>
       )}
       {onRetry && (
-        <Button variant="default" size="sm" onClick={onRetry}>
+        <FolioButton variant="default" size="sm" onClick={onRetry}>
           {t("tryAgain")}
-        </Button>
+        </FolioButton>
       )}
     </div>
   );
