@@ -6503,12 +6503,16 @@ const resolveList = ({
     // lies beyond the edge, as when the removal that kept them stood there.
     // A removed piece of the cut, made before the change that kept them,
     // carries the seam only: the record it meets is no piece.
+    const edgeRecord = left ?? right;
+    const edgeChildren =
+      edgeRecord === undefined ? undefined : childNodes(edgeRecord.node);
     const edgePiece =
       kept !== undefined &&
       kept.piece === undefined &&
       removalSeams.has(recorded) &&
       (removalDates.get(recorded) ?? kept.from) >= kept.from &&
-      (left === undefined) !== (right === undefined);
+      (left === undefined) !== (right === undefined) &&
+      (edgeChildren === undefined || edgeChildren.length > 0);
     const pieceOnly =
       edgePiece ||
       (kept?.piece !== undefined &&
