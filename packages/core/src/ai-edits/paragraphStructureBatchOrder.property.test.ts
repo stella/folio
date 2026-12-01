@@ -482,7 +482,34 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     )
       ? joinOpening(block - 1)
       : block;
-  const rankOfStep = (step: Step): number => {
+  // Tracked, a merge requested after the deletion of its target from a source
+  // already pending whole removal runs after that deletion so its separator
+  // stays on the surviving join.
+  const deletionBeforeMerge = (
+    step: Step,
+    index: number,
+  ): number | undefined => {
+    if (
+      mode !== "tracked-changes" ||
+      step.type !== "merge" ||
+      !removedBlocks.includes(step.block)
+    )
+      return undefined;
+    const deletionIndex = steps.findIndex(
+      (other, otherIndex) =>
+        otherIndex < index &&
+        other.type === "delete" &&
+        other.block === step.block + 1,
+    );
+    return deletionIndex >= 0 ? deletionIndex : undefined;
+  };
+  const rankOfStep = (step: Step, index: number): number => {
+    const deletionIndex = deletionBeforeMerge(step, index);
+    if (deletionIndex !== undefined) {
+      const deletion =
+        steps[deletionIndex] ?? panic("Expected a deletion step");
+      return rankOfStep(deletion, deletionIndex) - 0.0625;
+    }
     // Right before that deletion, after the tables put after it.
     if (joinedInto(step))
       return rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375;
@@ -496,7 +523,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     .map((step, index) => ({
       operation: operations[index] ?? panic("Expected an operation"),
       table: step.type === "table",
-      rank: rankOfStep(step),
+      rank: rankOfStep(step, index),
     }))
     .filter(({ operation }) => !batchOnly.has(operation.id))
     .toSorted((left, right) => right.rank - left.rank);
