@@ -556,4 +556,58 @@ describe("whole table operations", () => {
       );
     }
   });
+
+  test("deleting a table keeps range boundaries before a following block-level end", () => {
+    const start = { type: "bookmarkStart", id: 2, name: "_GoBack" } as const;
+    const end = { type: "bookmarkEnd", id: 2 } as const;
+    const tableWithStart: Table = {
+      type: "table",
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              content: [
+                {
+                  type: "paragraph",
+                  paraId: "00000010",
+                  content: [
+                    start,
+                    { type: "run", content: [{ type: "text", text: "cell" }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const trailing = paragraph("00000020", "after");
+    const document = documentOf([tableWithStart, end, trailing]);
+    const deleted = applyDocumentOps(document, [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_TABLE,
+        story: OP_STORIES.MAIN,
+        blockId: "00000010",
+        expected: tableWithStart,
+      },
+    ]);
+    expect(deleted.isOk()).toBe(true);
+    if (deleted.isErr()) return;
+    expect(deleted.value.document.package.document.content).toEqual([
+      start,
+      end,
+      trailing,
+    ]);
+    const undone = applyDocumentOps(
+      deleted.value.document,
+      deleted.value.inverse,
+    );
+    expect(undone.isOk()).toBe(true);
+    if (undone.isErr()) return;
+    expect(undone.value.document.package.document.content).toEqual(
+      document.package.document.content,
+    );
+  });
 });

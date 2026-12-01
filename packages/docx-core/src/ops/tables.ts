@@ -740,6 +740,8 @@ export const applyTableOp = (
         );
         // The table's ends of ranges reaching past it stay where it was: at
         // the end of the paragraph before it, else at the start of the next.
+        // Boundaries that would cross an intervening block, range boundary, or
+        // section break stay in the table's gap so pairs cannot invert.
         const ends = rangeEndsReachingPast(location.table);
         const before = blocks[location.index - 1]?.type === "paragraph";
         const at = before
@@ -749,18 +751,27 @@ export const applyTableOp = (
                 index >= location.index && block.type === "paragraph",
             );
         const host = blocks[at];
-        if (ends.length > 0 && host?.type === "paragraph")
+        const keepsGap =
+          host?.type === "paragraph" &&
+          (before ? host.sectionProperties !== undefined : at > location.index);
+        const standing = keepsGap
+          ? ends.filter((end) => end.type !== "commentReference")
+          : [];
+        const inlineEnds = keepsGap
+          ? ends.filter((end) => end.type === "commentReference")
+          : ends;
+        if (inlineEnds.length > 0 && host?.type === "paragraph")
           blocks[at] = {
             ...host,
             content: before
-              ? [...host.content, ...ends]
-              : [...ends, ...host.content],
+              ? [...host.content, ...inlineEnds]
+              : [...inlineEnds, ...host.content],
           };
-        else if (ends.length > 0) {
-          const boundaries = ends.filter(
+        else if (inlineEnds.length > 0) {
+          const boundaries = inlineEnds.filter(
             (end) => end.type !== "commentReference",
           );
-          if (boundaries.length === ends.length)
+          if (boundaries.length === inlineEnds.length)
             blocks.splice(location.index, 0, ...boundaries);
           // A comment reference needs a paragraph, so reuse the removed
           // table's addressed paragraph when no sibling can host it.
@@ -768,9 +779,10 @@ export const applyTableOp = (
             blocks.splice(location.index, 0, {
               type: "paragraph",
               paraId: op.blockId,
-              content: ends,
+              content: inlineEnds,
             });
         }
+        if (standing.length > 0) blocks.splice(location.index, 0, ...standing);
       } else {
         // A row already suggested for deletion keeps its own suggestion; the
         // table's deletion marks every other row.
