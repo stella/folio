@@ -70,6 +70,7 @@ import {
   ID_LEASE_KINDS,
   type IdLease,
   type IdLeaseKind,
+  sourceRevisionIds,
   takeParagraphIds,
 } from "./idLease";
 import {
@@ -865,6 +866,7 @@ export const createEditorIntentIdAllocator = ({
     const commentIds = new Set(
       (document.package.document.comments ?? []).map(({ id }) => id),
     );
+    const sourceRevisions = sourceRevisionIds(document);
     const fresh = (
       occupied: typeof census.revisions,
       count: number,
@@ -878,13 +880,13 @@ export const createEditorIntentIdAllocator = ({
           lease === undefined && count > 0
             ? occupied.occupiedPrefixEnd(ID_KIND_LIMITS[kind])
             : 1,
-        // Drawn from a lease, a revision id also passes over the document's
-        // comment ids: a comment the same batch made may hold a leased one.
+        // A leased revision avoids comment ids and physical source wrappers
+        // the parser coalesced into one logical revision.
         taken: (id) =>
           occupied.has(id) ||
           (lease !== undefined &&
             kind === ID_LEASE_KINDS.REVISION &&
-            commentIds.has(id)),
+            (commentIds.has(id) || sourceRevisions?.has(id) === true)),
       });
     if (intent.type === "insertParagraphs") {
       // Each paragraph's mark and content wrappers, the anchor's mark, and
@@ -3143,6 +3145,8 @@ const identifyClipboardContent = ({
   });
   const remapped = new Map<string, number>();
   const nextInSpace = new Map<string, number>();
+  const sourceRevisions =
+    mode.idLease === undefined ? undefined : sourceRevisionIds(document);
   let nextBlock = firstBlockId ?? 1;
   const freshBlock = () => {
     const fresh = freshLeasedIds({
@@ -3175,6 +3179,8 @@ const identifyClipboardContent = ({
       space === "bookmark" ? markersInDestination().ids : assignedIds[space];
     const taken = (candidate: number) =>
       assigned.has(candidate) ||
+      (space === IDENTITY_SPACES.REVISION &&
+        sourceRevisions?.has(candidate) === true) ||
       (space !== "bookmark" &&
         (space === IDENTITY_SPACES.REVISION
           ? packageOccupancy().revisions

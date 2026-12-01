@@ -23,6 +23,27 @@ import {
 
 export { formatParaId } from "./ids";
 
+/** Physical wrappers the parser can coalesce into one logical revision. */
+const physicalRevisionIds = new WeakMap<ArrayBuffer, ReadonlySet<number>>();
+
+/** @internal Record the physical revision ids when a package is opened or copied. */
+export const keepSourceRevisionIds = (
+  document: Pick<Document, "originalBuffer">,
+  ids: ReadonlySet<number> | undefined,
+): void => {
+  const buffer = document.originalBuffer;
+  if (buffer !== undefined && ids !== undefined && ids.size > 0)
+    physicalRevisionIds.set(buffer, ids);
+};
+
+/** @internal Read the opened package's physical revision identities. */
+export const sourceRevisionIds = (
+  document: Pick<Document, "originalBuffer">,
+): ReadonlySet<number> | undefined => {
+  const buffer = document.originalBuffer;
+  return buffer === undefined ? undefined : physicalRevisionIds.get(buffer);
+};
+
 export const ID_LEASE_KINDS: Readonly<{
   readonly PARAGRAPH: "paragraph";
   readonly REVISION: "revision";

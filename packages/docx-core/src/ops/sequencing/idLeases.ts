@@ -11,6 +11,7 @@ import {
   type LeasedId,
   type LeasedIdCensus,
   leasedIdCensus,
+  sourceRevisionIds,
 } from "../idLease";
 
 /** How many ids one grant or renewal leases, per kind. */
@@ -177,6 +178,8 @@ export const createIdLeaseTable = (
   }
 
   let census: LeasedIdCensus = leasedIdCensus(document);
+  // Physical aliases occupy the annotation space. Only logical records are restorable.
+  const sourceRevisions = sourceRevisionIds(document);
   // Ids the room has held, by kind: a batch may restore them.
   const seen: Record<IdLeaseKind, Set<number>> = {
     paragraph: new Set(census.paragraph),
@@ -212,6 +215,9 @@ export const createIdLeaseTable = (
       if (SPACES[other] !== space) continue;
       for (const id of seen[other]) if (id >= cursors[space]) held.push(id);
     }
+    if (space === "annotation")
+      for (const id of sourceRevisions ?? [])
+        if (id >= cursors[space]) held.push(id);
     held.sort((left, right) => left - right);
     let start = cursors[space];
     for (const id of held) {

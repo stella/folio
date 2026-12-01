@@ -10,6 +10,7 @@
  * the text the session read is written as the package held it, and an
  * unedited save changes no part.
  */
+import { keepSourceRevisionIds, sourceRevisionIds } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import type { Document } from "../types/document";
@@ -88,7 +89,7 @@ export const keepNormalizedSourceParts = async ({
   if (parts.size > 0) normalizedSourceParts.set(read, parts);
 };
 
-/** Carry the kept parts to a copy of the document. */
+/** Carry the kept parts and their physical revision ids to a document copy. */
 export const copyNormalizedSourceParts = (
   target: Document,
   source: ReadonlyDocument,
@@ -96,6 +97,7 @@ export const copyNormalizedSourceParts = (
   if (!target.originalBuffer || !source.originalBuffer) return;
   const parts = normalizedSourceParts.get(source.originalBuffer);
   if (parts) normalizedSourceParts.set(target.originalBuffer, parts);
+  keepSourceRevisionIds(target, sourceRevisionIds(source));
 };
 
 /**

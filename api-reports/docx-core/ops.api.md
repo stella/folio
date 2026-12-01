@@ -1006,6 +1006,9 @@ export type JoinInlineOp = {
 // @public
 export const joinPropertyChangeLink: (input: JoinPropertyChangeLinkOptions) => SetParagraphReviewOp | undefined;
 
+// @internal
+export const keepSourceRevisionIds: (document: Pick<Document_2, "originalBuffer">, ids: ReadonlySet<number> | undefined) => void;
+
 // @public
 export type KeptCutPiece = "before" | "after" | "both";
 
@@ -1692,6 +1695,9 @@ export type SetTableRowsOp = {
 
 // @public (undocumented)
 export const shiftCopyOriginAncestors: (origins: CopyOriginAncestorList | undefined, insertedOrdinal: number) => CopyOriginAncestorList | undefined;
+
+// @internal
+export const sourceRevisionIds: (document: Pick<Document_2, "originalBuffer">) => ReadonlySet<number> | undefined;
 
 // @public
 export const SPLIT_HALVES: Readonly<{

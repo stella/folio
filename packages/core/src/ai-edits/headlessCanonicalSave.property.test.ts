@@ -16,6 +16,13 @@ import fc from "fast-check";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  createEditorIntentIdAllocator,
+  createSequencer,
+  idLeaseHolds,
+  leasedIdCensus,
+  OP_STORIES,
+} from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { reviewerDocumentArbitrary } from "../../../../test/generators/reviewerDocumentArbitraries";
@@ -296,6 +303,43 @@ const trackedFieldDeletionSaves = fc.asyncProperty(
   },
 );
 
+const splitRevisionSource = {
+  package: {
+    document: {
+      content: [
+        {
+          type: "paragraph",
+          paraId: "00000002",
+          content: [
+            {
+              type: "insertion",
+              info: { id: 1, author: "A" },
+              content: [
+                {
+                  type: "run",
+                  content: [{ type: "text", text: "a" }],
+                },
+                {
+                  type: "hyperlink",
+                  rId: "rId9",
+                  href: "https://example.org",
+                  children: [],
+                },
+                {
+                  type: "mathEquation",
+                  display: "inline",
+                  ommlXml: "<m:oMath/>",
+                },
+              ],
+            },
+          ],
+        },
+        { type: "paragraph", paraId: "00000003", content: [] },
+      ],
+    },
+  },
+} satisfies Document;
+
 const GENERATED_RUNS = 30;
 const COVERAGE_RUNS = 30;
 
@@ -344,6 +388,70 @@ describe("a canonical reviewer's save gives back what it reads", () => {
     },
     propertyTestTimeout(120_000),
   );
+
+  test(
+    "tracked insertions beside split source revisions keep their ids when saved",
+    async () => {
+      const draw = {
+        kind: "insertBeforeBlock",
+        block: 400348703,
+        word: 0,
+        text: "revised",
+      } as const satisfies OperationDraw;
+      await assertProperty(
+        namedProperty(
+          "save.reopen-same-reads",
+          "Saved documents reopen to the same reads",
+          fc.asyncProperty(
+            fc.constant(splitRevisionSource),
+            fc.constant(draw),
+            fc.constant("tracked-changes"),
+            async (document, operation, writeMode) => {
+              const buffer = await packaged(document);
+              expect(buffer).not.toBeNull();
+              if (buffer === null) return;
+              expect(await saveLaws(buffer, operation, writeMode)).toBe(
+                "saved",
+              );
+            },
+          ),
+        ),
+        {
+          id: "tracked insertions beside split source revisions keep their ids when saved",
+          numRuns: 1,
+        },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test("a room grant and a client lease both exclude physical source wrappers", async () => {
+    const buffer = await createDocx(structuredClone(splitRevisionSource));
+    const { document } = await FolioDocxReviewer.openRoomBase(buffer);
+    // The two continuation elements are not logical records the model reads.
+    expect([...leasedIdCensus(document).revision]).toEqual([1]);
+    const sequencer = createSequencer(document);
+    const grant = sequencer.grantIdLease("reviewer").unwrap();
+    expect(idLeaseHolds(grant, "revision", 2)).toBe(false);
+
+    const allocation = createEditorIntentIdAllocator()(
+      document,
+      {
+        type: "insertParagraphs",
+        story: OP_STORIES.MAIN,
+        at: { type: "before", blockId: "00000002" },
+        paragraphs: [{ type: "paragraph", content: [] }],
+      },
+      {
+        blocks: [
+          { kind: "paragraph", start: 50, end: 60 },
+          { kind: "revision", start: 2, end: 26 },
+        ],
+      },
+    );
+    expect(allocation.revisionId).toBe(3);
+    expect(allocation.newIds.revision).not.toContain(2);
+  });
 
   test(
     "tracked field deletions save and reopen across field kinds",
