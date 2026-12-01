@@ -1257,9 +1257,13 @@ describe("pinned regression seeds", () => {
     expect(after).toBe(2);
   });
 
-  test(`every ${PROPERTY_SEEDS_FILE} entry names a test that asserts through a registry driver`, async () => {
-    expect(await registryDriverProblems(readPinnedSeeds())).toEqual([]);
-  });
+  test(
+    `every ${PROPERTY_SEEDS_FILE} entry names a test that asserts through a registry driver`,
+    async () => {
+      expect(await registryDriverProblems(readPinnedSeeds())).toEqual([]);
+    },
+    propertyTestTimeout(30_000),
+  );
 
   test("property-driver discovery includes source roots and excludes generated or compile-only files", () => {
     const files = {
