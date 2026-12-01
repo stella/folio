@@ -10662,6 +10662,38 @@ const planSingleRecordResolution = (
   record(staged.value);
   record(rows.value);
   let current = rows.value.document;
+  const retireExhaustedComments = (): Result<void, DocumentOpRefusal> => {
+    const exhausted = newlyExhaustedCommentIds(document, current);
+    if (exhausted.length === 0) return Result.ok(undefined);
+    const beforeRetirement = current;
+    for (const id of exhausted) {
+      const retired = applyOps(current, [
+        { type: DOCUMENT_OP_TYPES.DELETE_COMMENT, id, scope: "thread" },
+      ]);
+      if (retired.isErr()) return Result.err(retired.error);
+      record(retired.value);
+      current = retired.value.document;
+    }
+    const emptiedLinks = linksEmptiedByRetirement({
+      before: beforeRetirement,
+      after: current,
+      story: op.story,
+      retired: new Set(exhausted),
+    });
+    if (emptiedLinks.length > 0) {
+      const removed = applyOps(current, emptiedLinks);
+      if (removed.isErr()) return Result.err(removed.error);
+      record(removed.value);
+      current = removed.value.document;
+    }
+    return Result.ok(undefined);
+  };
+  // Comments whose covered content was already removed by inline or table
+  // resolution retire before paragraph-mark joins inspect remaining anchors.
+  if (joins.length > 0) {
+    const retired = retireExhaustedComments();
+    if (retired.isErr()) return Result.err(retired.error);
+  }
   const ranInto = new Set<string>();
   // Marks normally resolve last to first. A keep-first mark that took over a
   // later mark is the exception: its join must happen first, as resolving it
@@ -10891,28 +10923,8 @@ const planSingleRecordResolution = (
       current = restored.value.document;
     }
   }
-  const exhausted = newlyExhaustedCommentIds(document, current);
-  const beforeRetirement = current;
-  for (const id of exhausted) {
-    const retired = applyOps(current, [
-      { type: DOCUMENT_OP_TYPES.DELETE_COMMENT, id, scope: "thread" },
-    ]);
-    if (retired.isErr()) return Result.err(retired.error);
-    record(retired.value);
-    current = retired.value.document;
-  }
-  const emptiedLinks = linksEmptiedByRetirement({
-    before: beforeRetirement,
-    after: current,
-    story: op.story,
-    retired: new Set(exhausted),
-  });
-  if (emptiedLinks.length > 0) {
-    const removed = applyOps(current, emptiedLinks);
-    if (removed.isErr()) return Result.err(removed.error);
-    record(removed.value);
-    current = removed.value.document;
-  }
+  const retired = retireExhaustedComments();
+  if (retired.isErr()) return Result.err(retired.error);
   const edit = combineEditEffects(current, effects);
   if (orphaned.length > 0) {
     const { absorbed } = edit.touched;
