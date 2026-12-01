@@ -13,7 +13,7 @@
       "path": "17:2:0:2:1:20:20:23:34:35:35:35:35:35:36:36:36:36:36:36:36:36:36:36:36:35:35:35:35:35:35:35:35:35:35:35:35",
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"join\",\"a\":88693,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":4153,\"b\":0,\"suggest\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
       "digest": "f480af3b",
-      "note": "#3514: a tracked deletion reaching a direct paragraph join records the authority\u2019s cut.",
+      "note": "#3514: a tracked deletion reaching a direct paragraph join records the authority’s cut.",
       "date": "2026-11-29"
     },
     {
@@ -70,6 +70,14 @@
       "digest": "b9cf8d55",
       "note": "A submitted package-resources batch that no longer rebases over a numbering change is withheld, not dropped: the authority sequences it once the change is undone, and it comes back as a foreign batch.",
       "date": "2026-11-20"
+    },
+    {
+      "seed": 2098867357,
+      "path": "19:9:7:8:8:14:14:14:14:17:20:19:17:20:21:7:12",
+      "digest": "c16f0c0e",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"decide\",\"a\":67071,\"b\":42319,\"suggest\":false}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":49762,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":7016},{\"type\":\"submit\",\"peer\":0},{__proto__:null,\"type\":\"undo\",\"peer\":0},{__proto__:null,\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"reply\",\"a\":45000,\"b\":66863,\"suggest\":true}},{__proto__:null,\"type\":\"deliver\",\"seed\":3196},{__proto__:null,\"type\":\"deliver\",\"seed\":97336},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"deleteNote\",\"a\":347,\"b\":16289,\"suggest\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"deleteRow\",\"a\":46175,\"b\":68907,\"suggest\":true}},{__proto__:null,\"type\":\"deliver\",\"seed\":324},{__proto__:null,\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":93333,\"b\":42453,\"suggest\":true}}]]]",
+      "note": "#3923: keep a pending revision decision across an independent tracked insertBlocks",
+      "date": "2026-12-01"
     }
   ],
   "canonical sequencing same-paragraph convergence": [
