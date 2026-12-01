@@ -513,6 +513,8 @@ test("accepting a deleted paragraph keeps its bookmark after the preceding secti
   expectSame(
     await signatureOfPackage(expected, "accept"),
     await signatureOfPackage(output, "accept"),
+  );
+});
 
 test("rejecting tracked changes preserves a nested inline sdt without sdtContent", async () => {
   const nestedEmptySdt =
