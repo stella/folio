@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "title": "PINNED #3998, fingerprint a69dc79d1946f969: deleting a pending join destination retires new comments on its source",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 805738618,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1749703973,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 670279924,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "commentOnBlock",
+          "blockId": "31617F9A",
+          "comment": {
+            "text": "Invoice"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 805738618"
+}

@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "title": "PINNED #3983, fingerprint f7b4caf9bf67fc46: deleteBlock on a pending join source retires comments anchored in its words",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 717860705,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 4221387969,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 8,
+            "endOffset": 17,
+            "selectedTextHash": "hnqfstq"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 366432752,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "add_comment",
+      "seed": 857767353
+    },
+    {
+      "action": "story batch",
+      "seed": 1993556299,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 4,
+            "endOffset": 9,
+            "selectedTextHash": "h3l1zda"
+          },
+          "formatting": {
+            "underline": true
+          }
+        },
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 7,
+            "endOffset": 15,
+            "selectedTextHash": "hhhr88m"
+          },
+          "formatting": {
+            "underline": true
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1233838235,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "reject one",
+      "seed": 3625662392
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2305685984,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "replaceRange",
+    "formatRange",
+    "insertBeforeBlock",
+    "deleteBlock",
+    "splitBlock",
+    "mergeBlockWithNext",
+    "insertTable",
+    "deleteTableRow",
+    "deleteTable"
+  ],
+  "origin": "shrunk from splice+reseed of a711ea4ee285ee5a"
+}

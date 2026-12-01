@@ -2586,6 +2586,20 @@ const coveredRangeFate = (
   return fate;
 };
 
+const commentBlockRemoved = (
+  model: Model,
+  blockId: unknown,
+  row: ModelRow,
+): boolean =>
+  row.removed ||
+  (typeof blockId === "string" &&
+    (model.deletedBlockIds.has(blockId) ||
+      [...model.pendingJoins.values()].some(
+        ({ sources, destination }) =>
+          model.deletedBlockIds.has(destination.id) &&
+          sources.some(({ id }) => id === blockId),
+      )));
+
 const coveredRangeWasRemoved = (
   model: Model,
   row: ModelRow,
@@ -3162,12 +3176,15 @@ export const EXPECTATIONS = {
         untouchedText(row) && !row.removed
           ? row.text.slice(start, end)
           : undefined,
-      () => coveredRangeWasRemoved(model, row, start, end),
+      () =>
+        commentBlockRemoved(model, range.blockId, row) ||
+        coveredRangeWasRemoved(model, row, start, end),
       () => coveredRangeIsAmbiguous(model, row, start, end),
     );
   },
   commentOnBlock: (model, operation) => {
-    const view = textTarget(model, operation["blockId"]);
+    const blockId = operation["blockId"];
+    const view = textTarget(model, blockId);
     const row = view.row;
     const quote = operation["quote"];
     const anchored = typeof quote === "string" ? quote : undefined;
@@ -3181,7 +3198,9 @@ export const EXPECTATIONS = {
         untouchedText(row) && !row.removed
           ? (anchored ?? view.text)
           : undefined,
-      () => localStart >= 0 && coveredRangeWasRemoved(model, row, start, end),
+      () =>
+        commentBlockRemoved(model, blockId, row) ||
+        (localStart >= 0 && coveredRangeWasRemoved(model, row, start, end)),
       () => localStart >= 0 && coveredRangeIsAmbiguous(model, row, start, end),
     );
   },
@@ -4316,18 +4335,24 @@ const anchorDisposition = (
   if (inJoin && replacement !== undefined && entry.anchor !== "") {
     const text = model.liveTextById.get(entry.blockId) ?? "";
     const whole = [{ start: 0, end: text.length, replace: replacement }];
-    const fates = quotePlacements({
-      text,
-      quote: entry.anchor,
-      first: 0,
-      limit: text.length,
-    }).map((start) =>
-      coveredRangeFate(
-        model.engine,
-        whole,
+    const quotes =
+      acceptedAnchor !== "" && acceptedAnchor !== entry.anchor
+        ? [entry.anchor, acceptedAnchor]
+        : [entry.anchor];
+    const fates = quotes.flatMap((quote) =>
+      quotePlacements({
         text,
-        start,
-        start + entry.anchor.length,
+        quote,
+        first: 0,
+        limit: text.length,
+      }).map((start) =>
+        coveredRangeFate(
+          model.engine,
+          whole,
+          text,
+          start,
+          start + quote.length,
+        ),
       ),
     );
     if (fates.length > 0 && fates.every((fate) => fate === "removed"))
@@ -4618,12 +4643,21 @@ export const compareComments = (
     );
     const removedSource =
       removedAt !== -1 && model.rows[removedAt + 1]?.pre?.id === entry.blockId;
+    const joinedSource =
+      live?.blockId !== null &&
+      live?.blockId !== undefined &&
+      [...model.pendingJoins.values()].some(
+        ({ sources, destination }) =>
+          destination.id === entry.blockId &&
+          sources.some(({ id }) => id === live.blockId),
+      );
     const located =
       live &&
       live.blockId !== entry.blockId &&
       ((source.type === "pending-join" &&
         source.row.pre?.id === entry.blockId) ||
-        removedSource)
+        removedSource ||
+        joinedSource)
         ? live
         : entry;
     let disposition =
@@ -5570,6 +5604,14 @@ export const assertRequestedOutcome = async (
       }
     })();
     const removedIds = [...removal];
+    if (pre.mode !== "direct" && operation.type === "deleteBlock") {
+      for (const { sources, destination } of model.pendingJoins.values()) {
+        if (destination.id !== blockId) continue;
+        for (const source of sources) {
+          if (!removedIds.includes(source.id)) removedIds.push(source.id);
+        }
+      }
+    }
     for (const story of retireNoteReferences(
       noteReferences,
       operation.type,
