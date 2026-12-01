@@ -1909,7 +1909,7 @@ const requestedStyleNumbering = (
 const currentLineage = (model: Model, row: ModelRow): ListLineage => {
   const { listLineage } = row;
   if (
-    listLineage.type !== "reference" ||
+    (listLineage.type !== "reference" && listLineage.type !== "none") ||
     listLineage.source !== "document" ||
     !model.numberingFacts ||
     !row.pre
@@ -1926,7 +1926,13 @@ const currentLineage = (model: Model, row: ModelRow): ListLineage => {
     numbering?.kind === "reference" &&
     numberingKind(model, numbering) === "listItem"
   ) {
-    return { ...listLineage, numId: numbering.numId };
+    return {
+      type: "reference",
+      numId: numbering.numId,
+      source: "document",
+      basis: listLineage.basis,
+      ...(listLineage.partial ? { partial: true as const } : {}),
+    };
   }
   return { type: "none", source: "document", basis: listLineage.basis };
 };

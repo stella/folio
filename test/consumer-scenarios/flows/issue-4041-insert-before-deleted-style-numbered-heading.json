@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "title": "PINNED #4041, reported seed 171442270: inserting before a pending-deletion paragraph styled as a numbered heading inherits its style numbering",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "tracked-changes",
+  "seed": 171442270,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2123314177,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3826997596,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 731760443,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Clause"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 171442270"
+}
