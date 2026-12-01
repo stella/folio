@@ -15,6 +15,7 @@ import {
   structureOf,
   type StructureOptions,
   type StructureView,
+  type XmlNode,
 } from "./structure-signature.ts";
 
 export type PackageStories = StoryParts & {
@@ -135,12 +136,35 @@ const REVIEW_MARKUP = new Set([
   "customXmlMoveToRangeStart",
 ]);
 
-/** Whether a Word story carries a reviewable revision. */
+/** A run that holds nothing but its properties: a change there changes nothing. */
+const isEmptyRun = (node: XmlNode): boolean =>
+  isW(node, "r") && node.kids.every((kid) => isW(kid, "rPr"));
+
+/**
+ * Block content (a table or a paragraph) inside an inline control of a
+ * paragraph: markup no schema admits, which a reader keeps whole and does not
+ * review.
+ */
+const isBlockInsideInlineControl = (node: XmlNode, parent: XmlNode): boolean =>
+  isW(parent, "p") &&
+  isW(node, "sdt") &&
+  node.kids.some(
+    (kid) =>
+      isW(kid, "sdtContent") &&
+      kid.kids.some((block) => isW(block, "tbl") || isW(block, "p")),
+  );
+
+/**
+ * Whether a story carries a reviewable revision: one in a run that holds
+ * something, outside block content an inline control wraps.
+ */
 export const hasTrackedMarkup = (xml: string): boolean => {
   const pending = [parseXml(xml)];
   for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
     if (isW(node, node.tag) && REVIEW_MARKUP.has(node.tag)) return true;
-    for (const child of node.kids) pending.push(child);
+    for (const child of node.kids)
+      if (!isEmptyRun(child) && !isBlockInsideInlineControl(child, node))
+        pending.push(child);
   }
   return false;
 };
