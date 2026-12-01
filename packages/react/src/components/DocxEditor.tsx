@@ -336,6 +336,12 @@ const DocxEditorToolbar = lazy(() =>
     default: m.DocxEditorToolbar,
   })),
 );
+const toolbarPlaceholder = (
+  <div
+    aria-hidden="true"
+    className="h-12 w-full border-b border-[var(--doc-border)] bg-[var(--doc-page)]"
+  />
+);
 
 const ContentControlWidgetsOverlay = lazy(() =>
   import("./ContentControlWidgetsOverlay").then((m) => ({
@@ -5078,7 +5084,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   {/* Hide toolbar only when readOnly prop is explicitly set (not from viewing mode) */}
                   {showToolbar && !readOnlyProp && (
                     <div className="z-50 flex flex-shrink-0 flex-col gap-0 bg-[var(--doc-page)]">
-                      <Suspense fallback={null}>
+                      <Suspense fallback={toolbarPlaceholder}>
                         <DocxEditorToolbar
                           currentFormatting={state.selectionFormatting}
                           onFormat={handleFormat}
