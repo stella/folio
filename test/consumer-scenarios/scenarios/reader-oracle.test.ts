@@ -53,6 +53,16 @@ test("loose list separators preserve empty and populated nested items", () => {
     () => markdownViews("- Parent\n\n\n  -", emptyNested),
     /Unsupported list item Markdown token: space/u,
   );
+  // An item with no words writes its marker alone; its child follows.
+  const emptyParent = [
+    { text: "", kind: "listItem", number: "(bullet)" },
+    { text: "Child", kind: "listItem", number: "(bullet)" },
+  ] as const;
+  assert.deepEqual(markdownViews("-\n  - Child", emptyParent), emptyParent);
+  assert.deepEqual(
+    markdownViews("- Parent\n\n  -\n    - Child", [parent, ...emptyParent]),
+    [parent, ...emptyParent],
+  );
 });
 
 test("Markdown HTML tables use the literal-text oracle", () => {
