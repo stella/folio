@@ -34,7 +34,7 @@ permissions:
   contents: read
   checks: write # Reports cla on the verified PR or merge-group SHA.
   issues: write # Maintains the signing prompt for unsigned contributors.
-  pull-requests: read # Resolves the pull requests of a triggering run.
+  pull-requests: write # Resolves pull requests and posts the signing prompt.
 
 jobs:
   cla:
