@@ -2052,7 +2052,7 @@ export class FolioDocxReviewer {
           expectedRevision,
           receivedRevision: batch.revision,
         });
-      this.commitOpsOnSession(batch.ops);
+      if (batch.ops.length > 0) this.commitOpsOnSession(batch.ops);
       this.roomRevision = batch.revision;
     }
   }

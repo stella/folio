@@ -6,6 +6,14 @@
       "digest": "499eb008",
       "note": "A tab types and undoes it; another tab receives the two presence states in the other order before its controller follows the room, and kept the one that came last instead of the later one.",
       "date": "2026-11-14"
+    },
+    {
+      "seed": -974516054,
+      "path": "0:9:4:3:5:5:5:5:6:5:5:6:6:5:6:5:6:6:5:5:5:5:5:5:5:5:5:5:6:12:11:11:12:14:11:5:6:5:6:5:7:5:5:5:5:5:5:7:5:5:5:5:5:6:5:6:6:5:6:5:5:5:5:6:5:5:5:6:5:5:5:5:35:35:38:38:38:40:7:10:10:15:51:50:50:36:133:16:16:16:16:16:16:16:16:16:21:24:24:14:15:14:22:28:31:30:30:16:14:16:14:15:14:15:14:18:14:17:20:14:16:14:15:22:14:14:18:17:30:20:24:22:31:22:22:27:33:33:21:21:21:17:17:11:11:17:15:15:15:15:14:14:14:14:23:23:23:23:23:23:24:23:23:23:23",
+      "digest": "6b7940ef",
+      "counterexample": "[3,true,[{\"type\":\"deliver\",\"seed\":854354},{\"type\":\"local\",\"peer\":0,\"kind\":\"deleteFiller\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":170043386},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":288777106},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"local\",\"peer\":1,\"kind\":\"deleteFiller\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0}]]",
+      "note": "#3964: concurrent identical deletions sequence an empty batch that room journal replay advances past without refusing",
+      "date": "2026-12-01"
     }
   ]
 }
