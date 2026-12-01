@@ -1,0 +1,12 @@
+{
+  "deleting a table keeps range boundaries before a following block-level end and inverts cleanly": [
+    {
+      "seed": 2003,
+      "path": "0",
+      "digest": "bb68b754",
+      "counterexample": "[941,\"\\\\Z#tGa\"]",
+      "note": "#3960, deleting a table keeps range boundaries before a following block-level bookmarkEnd",
+      "date": "2026-12-01"
+    }
+  ]
+}
