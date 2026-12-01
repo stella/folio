@@ -21,6 +21,30 @@ const isTable = (node: PMNode): boolean =>
 const goesWhole = (block: PMNode): boolean =>
   isTable(block) ? tableGoes(block, "accept") : paragraphGoes(block, "accept");
 
+/**
+ * Whether `paragraph` carries a comment range boundary or marked comment text.
+ * Before a table or another non-paragraph block, deleting such a paragraph
+ * directly leaves its comment boundary ahead of the block, so an insertion
+ * before that block must stay after the pending-deleted paragraph rather than
+ * jumping ahead of its boundary.
+ */
+const carriesCommentRange = (paragraph: PMNode): boolean => {
+  let carries = false;
+  paragraph.descendants((node) => {
+    if (carries) return false;
+    if (
+      node.type.name === "commentRangeBoundary" ||
+      node.type.name === "rangeAnchor" ||
+      node.marks.some((mark) => mark.type.name === "comment")
+    ) {
+      carries = true;
+      return false;
+    }
+    return true;
+  });
+  return carries;
+};
+
 /** The gap a block put on `side` of the block at `boundary` lands in. */
 export const insertionGap = (
   doc: PMNode,
@@ -48,10 +72,17 @@ export const insertionGap = (
       ? expectParagraphAttrs(reached).pPrMark?.kind
       : undefined;
   const joinReaches = reachedMark === "del" || reachedMark === "moveFrom";
+  const following = $boundary.nodeAfter;
+  const beforeNonParagraph =
+    following !== null && following.type.name !== "paragraph";
   let at = boundary;
   for (let index = $boundary.index(); index > first; index--) {
     const before = parent.child(index - 1);
-    if (joinReaches && !isTable(before)) return at;
+    if (
+      !isTable(before) &&
+      (joinReaches || (beforeNonParagraph && carriesCommentRange(before)))
+    )
+      return at;
     at -= before.nodeSize;
   }
   return at;
