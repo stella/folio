@@ -212,7 +212,7 @@
     "devalue": "6.0.3",
     "fast-uri": "3.1.9",
     "follow-redirects": "1.16.3",
-    "glob": "14.0.4",
+    "glob": "14.0.6",
     "minimatch": "11.0.5",
     "nanoid": "3.3.20",
     "postcss": "8.5.32",
