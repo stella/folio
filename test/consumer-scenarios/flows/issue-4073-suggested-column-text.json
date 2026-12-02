@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "title": "PINNED #4073: a suggested column deletion keeps the column text in the live view",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "mode": "suggested",
+  "seed": 1550000034,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 180413140,
+      "operations": [
+        {
+          "type": "deleteTableColumn",
+          "blockId": "10000004"
+        }
+      ],
+      "expectedApplied": 1
+    }
+  ],
+  "origin": "shrunk from reseed+reseed+reseed of c1358d3c51aa2c52",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "tbl",
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "blocks": []
+                  },
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 4,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Plain"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "18a9561c72107850"
+}
