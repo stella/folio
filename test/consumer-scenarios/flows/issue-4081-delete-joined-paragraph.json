@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 1339715958,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3420419519,
+      "operations": [{ "type": "mergeBlockWithNext", "blockId": "31617F9A" }],
+      "expectedApplied": 1
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 922371054,
+      "operations": [{ "type": "deleteBlock", "blockId": "483CD5EB" }],
+      "expectedApplied": 1
+    }
+  ],
+  "origin": "shrunk from splice+splice of 2e9de5b38f5b7c50",
+  "title": "PINNED #4081: a tracked deletion at a pending join destination addresses the joined words"
+}
