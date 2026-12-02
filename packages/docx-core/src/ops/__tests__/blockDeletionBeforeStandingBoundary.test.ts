@@ -80,7 +80,8 @@ for (const [name, standing] of Object.entries(standings))
       ]);
       const op = deletion(deleted);
       const tracked = apply(document, op);
-      const direct = apply(document, { ...op, revision: undefined });
+      const { revision: _stamp, ...directOp } = op;
+      const direct = apply(document, directOp);
       expect(shape(direct.document)).toEqual([
         ...opening.map(({ type }) => type),
         ...(deleted.length === 1 ? [["First"]] : []),
@@ -133,8 +134,8 @@ test("a retained comment host is modified and preceding deleted paragraphs are r
   document.package.document.comments = [
     { id: 23, author: "A", content: [paragraph("00000006", "Comment")] },
   ];
-  const op = deletion(["00000002", "00000003"]);
-  const direct = apply(document, { ...op, revision: undefined });
+  const { revision: _stamp, ...directOp } = deletion(["00000002", "00000003"]);
+  const direct = apply(document, directOp);
   expect(direct.touched).toMatchObject({
     modified: ["00000003"],
     removed: ["00000002"],
