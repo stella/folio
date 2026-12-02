@@ -300,14 +300,25 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
     skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
   }
   const blocks = reviewer.getContent().map(({ id, text }) => ({ id, text }));
+  const deletedMarks = new Set(
+    reviewer
+      .getChanges({ type: "paragraphMarkDeleted" })
+      .map(({ blockId }) => blockId),
+  );
   if (!resolved)
-    return { applied, skipped, blocks, body: await savedBody(reviewer) };
+    return {
+      applied,
+      skipped,
+      blocks,
+      deletedMarks,
+      body: await savedBody(reviewer),
+    };
   const accepted = await reopened(reviewer);
   accepted.acceptAll();
   const rejected = await reopened(reviewer);
   rejected.rejectAll();
   const bodies = [await savedBody(accepted), await savedBody(rejected)];
-  return { applied, skipped, blocks, body: bodies.join("\n") };
+  return { applied, skipped, blocks, deletedMarks, body: bodies.join("\n") };
 };
 
 /** Reasons only a batch has: two of its operations claim one place. */
@@ -347,7 +358,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   const before = prior.map((step, index) => [
     operationOf(step, `prior-${index}`),
   ]);
-  const found = (await run({ mode, batches: before })).blocks;
+  const { blocks: found, deletedMarks } = await run({ mode, batches: before });
   const blocks = found.map(({ id }) => id);
   // The gap a table lands in alone. The fixture's paragraphs all hold words:
   // an empty one is one a pending deletion takes whole, and its two sides are
@@ -439,24 +450,20 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     gaps,
   };
   // A table standing inside a pending join keeps its two paragraphs apart.
-  const stopsJoinAfter = (block: number): boolean => {
-    const position = blocks.indexOf(IDS[block] ?? "");
-    return (
-      position >= 0 &&
-      steps.some(
-        (step, index) =>
-          physicalGaps.get(step) === position + 1 &&
-          batch.applied.includes(operations[index]?.id ?? ""),
-      )
+  const stopsJoinAfter = (position: number): boolean =>
+    position >= 0 &&
+    steps.some(
+      (step, index) =>
+        physicalGaps.get(step) === position + 1 &&
+        batch.applied.includes(operations[index]?.id ?? ""),
     );
-  };
   // Tracked, deleting a paragraph takes the words a pending join runs into
   // it, so the batch edits the paragraph whose mark the earlier merge or
   // deletion took before that deletion.
   const joinedInto = (step: Step) =>
     mode === "tracked-changes" &&
     step.type !== "table" &&
-    !stopsJoinAfter(step.block) &&
+    !stopsJoinAfter(blocks.indexOf(IDS[step.block] ?? "")) &&
     prior.some(
       (earlier) =>
         (earlier.type === "merge" || earlier.type === "delete") &&
@@ -469,19 +476,18 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   // `block` removes the join from there, so the tables in the gap before
   // that paragraph land ahead of the deletion, as they do beside the
   // paragraph alone.
-  const joinOpening = (block: number): number =>
-    mode === "tracked-changes" &&
-    !stopsJoinAfter(block - 1) &&
-    prior.some(
-      (earlier) =>
-        (earlier.type === "merge" || earlier.type === "delete") &&
-        earlier.block === block - 1,
-    ) &&
-    !prior.some(
-      (earlier) => earlier.type === "split" && earlier.block === block - 1,
-    )
-      ? joinOpening(block - 1)
-      : block;
+  const joinOpening = (position: number): number => {
+    if (mode !== "tracked-changes") return position;
+    let opening = position;
+    while (opening > 0) {
+      const previous = opening - 1;
+      const id = blocks.at(previous);
+      if (id === undefined || !deletedMarks.has(id) || stopsJoinAfter(previous))
+        break;
+      opening = previous;
+    }
+    return opening;
+  };
   // Tracked, a merge requested after the deletion of its target from a source
   // already pending whole removal runs after that deletion so its separator
   // stays on the surviving join.
@@ -514,10 +520,9 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     if (joinedInto(step))
       return rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375;
     if (step.type !== "delete") return rankOf(step, ranks);
-    const opening = joinOpening(step.block);
-    return opening === step.block
-      ? rankOf(step, ranks)
-      : rankOf({ ...step, block: opening }, ranks) + 0.125;
+    const position = rankOf(step, ranks);
+    const opening = joinOpening(position);
+    return opening === position ? position : opening + 0.125;
   };
   const ranked = steps
     .map((step, index) => ({

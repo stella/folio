@@ -1643,6 +1643,8 @@ type DeletedParagraphPlacementOptions = {
    * there when the deletion runs (`lastPutBetween`).
    */
   lastBefore: BlockInsertion | TableInsertion | undefined;
+  /** The first block the batch puts in the gap after the paragraph. */
+  firstAfter: BlockInsertion | TableInsertion | undefined;
   /** Whether a table precedes the paragraph if nothing is put right before it. */
   tableBefore: boolean;
   /** Whether a table follows the paragraph if nothing is put right after it. */
@@ -1685,6 +1687,7 @@ type DeletedParagraphPlacement =
 const deletedParagraphPlacement = ({
   beside,
   lastBefore,
+  firstAfter,
   tableBefore,
   tableAfter,
   after,
@@ -1692,9 +1695,6 @@ const deletedParagraphPlacement = ({
 }: DeletedParagraphPlacementOptions): DeletedParagraphPlacement => {
   const before = beside.filter(
     (operation) => placementSide(operation) === "before",
-  );
-  const firstAfter = beside.find(
-    (operation) => placementSide(operation) === "after",
   );
   const precededByTable =
     lastBefore === undefined ? tableBefore : placesTable(lastBefore);
@@ -1909,6 +1909,7 @@ const movedPastDeletion = ({
       blockId: next.blockId,
       inputOrder,
     }),
+    firstAfter: besideDeletions.firstBetween(next.blockId, afterId),
     tableBefore: before?.type.name === "table",
     tableAfter:
       after.type.name === "table" ||
@@ -5540,6 +5541,11 @@ type BesideDeletions = {
    * stops its gap there, as it does one at a time (`gapStartAsTheBatchRuns`).
    */
   blocksLandedEarlier: (operationId: string) => ReadonlySet<number>;
+  /** The first insertion in the gap between adjacent blocks, in input order. */
+  firstBetween: (
+    before: string,
+    after: unknown,
+  ) => BlockInsertion | TableInsertion | undefined;
   /** The insertions that put a block beside `blockId`, in input order. */
   placedBeside: (
     blockId: string,
@@ -5713,6 +5719,7 @@ const NO_BESIDE_DELETIONS: BesideDeletions = {
   paragraphsAfter: new Set(),
   landedEarlier: () => new Set(),
   blocksLandedEarlier: () => new Set(),
+  firstBetween: () => undefined,
   placedBeside: () => [],
 };
 
@@ -6343,8 +6350,24 @@ export class CanonicalPublicOperations {
         if (placed === undefined) placedBy.set(operation.blockId, [operation]);
         else placed.push(operation);
       }
+      const firstOn = (blockId: unknown, side: "before" | "after") =>
+        typeof blockId === "string"
+          ? placedBy
+              .get(blockId)
+              ?.find((placed) => placementSide(placed) === side)
+          : undefined;
       return {
         deleted: deletedIds,
+        firstBetween: (before, after) => {
+          const left = firstOn(before, "after");
+          const right = firstOn(after, "before");
+          if (left === undefined || right === undefined) return left ?? right;
+          const leftIndex = placementIndex.get(left.id);
+          const rightIndex = placementIndex.get(right.id);
+          if (leftIndex === undefined || rightIndex === undefined)
+            panic("A gap insertion lost its input position.");
+          return leftIndex < rightIndex ? left : right;
+        },
         insertedBeside: new Set(
           standing.flatMap((operation) =>
             isBlockInsertion(operation) ? [operation.blockId] : [],
@@ -9115,6 +9138,7 @@ export class CanonicalPublicOperations {
             ? undefined
             : idOf(before),
         ),
+        firstAfter: besideDeletions.firstBetween(blockId, idOf(after)),
         tableBefore: before?.type.name === "table",
         tableAfter: tableOrOneBefore(after),
         after: blockAfter === null ? "none" : follower,

@@ -29,6 +29,14 @@
       "counterexample": "[{\"paragraphs\":4,\"tableAfter\":1,\"setup\":\"emptiedJoin\",\"target\":1,\"deletes\":undefined,\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"anchor\":4},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":4},{\"kind\":\"paragraph\",\"side\":\"after\",\"anchor\":0}]}]",
       "note": "#3973: a table put before a table walks back over whole-removed blocks to the start of its accepted gap, matching paragraph insertions before the same table.",
       "date": "2026-12-01"
+    },
+    {
+      "seed": 659655944,
+      "path": "232:0:6:6:7:8:7",
+      "digest": "886cdf95",
+      "counterexample": "[{\"paragraphs\":3,\"tableAfter\":undefined,\"setup\":\"none\",\"target\":0,\"deletes\":0,\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"anchor\":4},{\"kind\":\"paragraph\",\"side\":\"after\",\"anchor\":0},{\"kind\":\"table\",\"side\":\"before\",\"anchor\":0}]}]",
+      "note": "#4057: Delete a paragraph when a batch inserts tables and a paragraph beside its gap.",
+      "date": "2026-12-02"
     }
   ]
 }
