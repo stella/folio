@@ -218,22 +218,51 @@ const declaredOver = (
   return kinds;
 };
 
-// The operations in the coordinate space where rebasing first refuses them.
+// Keep the whole failing batch for coverage counts, but classify tracked
+// refusals against the first remote operation to make the transform fail.
 const refusalContext = (
   batch: DocumentBatch,
   tail: readonly SequencedBatch[],
 ) => {
   let local = batch.ops;
   for (const [index, remote] of tail.entries()) {
-    const moved = transformBatch(batch, tail.slice(0, index + 1));
-    if (moved.isErr())
-      return { local, remote: remote.ops, revision: remote.revision };
-    local = moved.value.ops;
+    const preceding = tail.slice(0, index);
+    const moved = transformBatch(batch, [...preceding, remote]);
+    if (moved.isOk()) {
+      local = moved.value.ops;
+      continue;
+    }
+    let atFailure = local;
+    for (const [remoteIndex, op] of remote.ops.entries()) {
+      const prefixLength = remoteIndex + 1;
+      const effects = remote.effects?.slice(0, prefixLength);
+      const prefix = transformBatch(batch, [
+        ...preceding,
+        {
+          ...remote,
+          ops: remote.ops.slice(0, prefixLength),
+          ...(effects === undefined ? {} : { effects }),
+        },
+      ]);
+      if (prefix.isErr())
+        return {
+          local,
+          remote: remote.ops,
+          tracked: {
+            local: atFailure,
+            op,
+            prefix: remote.ops.slice(0, remoteIndex),
+            revision: remote.revision,
+          },
+        };
+      atFailure = prefix.value.ops;
+    }
+    return { local, remote: remote.ops, tracked: undefined };
   }
   return {
     local: batch.ops,
     remote: tail.flatMap(({ ops }) => ops),
-    revision: undefined,
+    tracked: undefined,
   };
 };
 
@@ -789,11 +818,9 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
           type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
           type === DOCUMENT_OP_TYPES.JOIN_INLINE,
       );
-      const { local, remote: refusing, revision } = refusalContext(batch, tail);
+      const { local, remote: refusing, tracked } = refusalContext(batch, tail);
       const atRefusal = restoredOps(local);
       const remoteOps = restoredOps(refusing);
-      const refusalSource =
-        revision === undefined ? undefined : history.at(revision - 1);
       if (notBySpan(result.reason.message) && namesRestorePair(result.reason))
         outcome.restoreRefusals.push(
           ...restorePairs({
@@ -816,37 +843,40 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
         (op.type === overType && other.type === opType);
       const excluded = (op: DocumentOp): boolean =>
         holdsPreconditions(op) || cutsRecordsExactly(op);
-      const ambiguous =
-        [...atRefusal, ...remoteOps].some(
-          (op) => (op.type === opType || op.type === overType) && excluded(op),
-        ) ||
-        atRefusal.some((op) =>
-          remoteOps.some(
-            (other) =>
-              named(op, other) &&
-              trackedTransform.fragmentedDeletionOverlap(op, other),
-          ),
-        );
-      for (const op of ambiguous ? [] : atRefusal)
-        for (const other of remoteOps) {
+      if (tracked !== undefined) {
+        const trackedLocal = restoredOps(tracked.local);
+        const over = restoreDocumentOp(tracked.op).unwrap();
+        const source = history.at(tracked.revision - 1);
+        const refusalSource =
+          source === undefined
+            ? undefined
+            : applyBatch(source, tracked.prefix).unwrap().document;
+        const ambiguous =
+          [...trackedLocal, over].some(
+            (op) =>
+              (op.type === opType || op.type === overType) && excluded(op),
+          ) ||
+          trackedLocal.some(
+            (op) =>
+              named(op, over) &&
+              trackedTransform.fragmentedDeletionOverlap(op, over),
+          );
+        for (const op of ambiguous ? [] : trackedLocal) {
           const kind = trackedTransform.trackedOrderPair(
             op,
-            other,
+            over,
             refusalSource,
           );
           if (
             kind !== undefined &&
-            named(op, other) &&
-            !holdsPreconditions(op) &&
-            !holdsPreconditions(other) &&
-            !insertionAgainstDeletion(op, other) &&
-            !cutsRecordsExactly(op) &&
-            !cutsRecordsExactly(other)
+            named(op, over) &&
+            !insertionAgainstDeletion(op, over)
           )
             outcome.trackedRefusals.push(
               `${kind}: ${String(opType)} over ${String(overType)}: ${result.reason.message} (${describeOps(batch.ops)} over ${describeOps(refusing)})`,
             );
         }
+      }
       // An edit that cuts an identified record (a revision or a content
       // control) at the shared point, or joins its pieces again, would give
       // the record's second half the id of whichever applied first.
