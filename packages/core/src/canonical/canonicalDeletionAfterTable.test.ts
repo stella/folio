@@ -384,14 +384,27 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
   },
 );
 
-test.each(["table", "rows"] as const)(
-  "direct deletion removes the divider when the right table is removed by %s",
+test.each(["table", "rows", "locked row"] as const)(
+  "direct deletion keeps the divider only when the right table survives (%s)",
   async (removal) => {
-    const reviewer = await open(
-      fromMarkdown(
-        "Alpha.\n\nDivider.\n\n| Header |\n| --- |\n| Body |\n\nOmega.",
-      ),
+    const document = fromMarkdown(
+      "Alpha.\n\nDivider.\n\n| Header |\n| --- |\n| Body |\n\nOmega.",
     );
+    if (removal === "locked row") {
+      const table = document.package.document.content.find(
+        ({ type }) => type === "table",
+      );
+      const header = table?.rows.at(0)?.cells.at(0)?.content.at(0);
+      if (header?.type !== "paragraph") throw new Error("Missing header");
+      header.content = [
+        {
+          type: "inlineSdt",
+          properties: { sdtType: "richText", id: 7, lock: "sdtContentLocked" },
+          content: header.content.filter(({ type }) => type === "run"),
+        },
+      ];
+    }
+    const reviewer = await open(document);
     const blocks = reviewer.snapshot().blocks;
     const blockId = (text: string): string => {
       const block = blocks.find((candidate) => candidate.text === text);
@@ -427,7 +440,13 @@ test.each(["table", "rows"] as const)(
       ]),
       { undefinedReferences: "refuse" },
     );
-    expect(result.skipped).toEqual([]);
-    expect(shape(reviewer)).toEqual(["Alpha.", "[table]", "Omega."]);
+    expect(result.skipped.map(({ id }) => id)).toEqual(
+      removal === "locked row" ? ["remove-header"] : [],
+    );
+    expect(shape(reviewer)).toEqual(
+      removal === "locked row"
+        ? ["Alpha.", "[table]", "", "[table]", "Omega."]
+        : ["Alpha.", "[table]", "Omega."],
+    );
   },
 );

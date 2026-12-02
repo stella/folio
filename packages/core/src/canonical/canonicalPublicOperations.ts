@@ -7948,7 +7948,9 @@ export class CanonicalPublicOperations {
         ? []
         : batch.operations.flatMap((operation) =>
             (placesBlock(operation) && declinedAsRun.has(operation.id)) ||
-            (operation.type === "deleteTable" &&
+            ((operation.type === "deleteTable" ||
+              operation.type === "deleteTableRow" ||
+              operation.type === "insertTableRow") &&
               !appliedById.has(operation.id) &&
               besideDeletions.deleted.size > 0)
               ? [operation.id]
