@@ -906,3 +906,105 @@ test("every rejection order keeps a nested insertion's bookmark inside the rejoi
     }
   }
 });
+
+test("mixed reviews keep a bookmark at the hyperlink edge across a pending text insertion", () => {
+  const blockId = "00000001";
+  const text = (value: string): Run => ({
+    type: "run",
+    content: [{ type: "text", text: value }],
+  });
+  const link = {
+    type: "hyperlink",
+    rId: "rId9",
+    children: [text("abc")],
+  } satisfies Hyperlink;
+  const control = {
+    type: "inlineSdt",
+    properties: { sdtType: "richText", id: 1 },
+    content: [link],
+  } satisfies InlineSdt;
+  const source: Document = {
+    package: {
+      document: {
+        content: [{ type: "paragraph", paraId: blockId, content: [control] }],
+      },
+    },
+  };
+  const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
+  const marker = { type: "bookmarkEnd", id: 1 } as const;
+  const tracked = opsOn(source, [
+    (index) => ({
+      type: "insertContent",
+      at: at(1),
+      slice: { content: [marker], openStart: 0, openEnd: 0 },
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+    (index) => ({
+      type: "insertText",
+      at: at(1),
+      text: "x",
+      runProps: {},
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+    (index) => ({
+      type: "deleteRange",
+      from: at(0),
+      to: at(1),
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+  ]);
+  const bookmark = idsDated(tracked, date(0));
+  const insertion = idsDated(tracked, date(1));
+  const deletion = idsDated(tracked, date(2));
+  expect([bookmark, insertion, deletion].map((ids) => ids.length)).toEqual([
+    1, 1, 1,
+  ]);
+  for (const decision of [
+    REVISION_DECISIONS.ACCEPT,
+    REVISION_DECISIONS.REJECT,
+  ]) {
+    const expected = [
+      {
+        type: "paragraph",
+        paraId: blockId,
+        content: [
+          {
+            ...control,
+            properties: { ...control.properties, id: 800 },
+            content: [
+              {
+                ...link,
+                children: [
+                  marker,
+                  text(decision === REVISION_DECISIONS.ACCEPT ? "xbc" : "bc"),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ] satisfies BlockContent[];
+    const reviews = [
+      { ids: bookmark, decision: REVISION_DECISIONS.REJECT },
+      { ids: insertion, decision },
+      { ids: deletion, decision: REVISION_DECISIONS.ACCEPT },
+    ];
+    const batches = [REVISION_DECISIONS.ACCEPT, REVISION_DECISIONS.REJECT].map(
+      (batchDecision) => ({
+        ids: reviews
+          .filter((review) => review.decision === batchDecision)
+          .flatMap((review) => review.ids),
+        decision: batchDecision,
+      }),
+    );
+    for (const order of [...orders(reviews), ...orders(batches)]) {
+      let resolved = tracked;
+      for (const review of order)
+        resolved = resolve(resolved, review.ids, review.decision);
+      expect(body(resolved)).toEqual(expected);
+    }
+  }
+});

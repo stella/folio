@@ -161,6 +161,7 @@ import {
   noRelocatedBoundaries,
   pairedCommentRanges,
   paragraphRemains,
+  type PlaceBesideEdgeChange,
   planParagraphBoundaryRemoval,
   type RelocatedBoundaries,
   removedContentBoundaries,
@@ -1863,6 +1864,98 @@ const settleDeferredRemovals = (
   return changed ? out : nodes;
 };
 
+/** The depth at which an insertion at a container edge joins the source record inward from it. */
+const insertionAtJoinedEdge = (
+  children: readonly InlineNode[],
+  edge: "start" | "end",
+) => {
+  const start = edge === "start";
+  const change = start ? children.at(0) : children.at(-1);
+  if (
+    change === undefined ||
+    !isAddedRevision(change) ||
+    change.content.length !== 1
+  )
+    return undefined;
+  const joins = change.resolutionJoins;
+  const facing = start ? "before" : "after";
+  const across = start ? "after" : "before";
+  if (
+    joins === undefined ||
+    joins[facing] !== 0 ||
+    joins.acceptance !== undefined
+  )
+    return undefined;
+  const shared = start
+    ? alikeDepth(change.content[0], children.at(1))
+    : alikeDepth(children.at(-2), change.content[0]);
+  const depth = Math.min(recordJoin(joins, across), shared);
+  return depth === 0 ? undefined : ({ change, facing, depth } as const);
+};
+
+/**
+ * A one-sided cut reads the same source edge on both sides. A nested
+ * insertion rejected in this batch was never a shared level of that cut.
+ * Continue into the record its join meets, as rejecting it separately does.
+ */
+const pastJoinedEdgeInsertion = ({
+  chain,
+  edge,
+  depth,
+  ids,
+}: {
+  chain: InlineNode[];
+  edge: "start" | "end";
+  depth: number;
+  ids: ReadonlySet<number>;
+}) => {
+  for (const [level, node] of chain.entries()) {
+    if (!isAddedRevision(node) || !ids.has(node.info.id)) continue;
+    const parent = itemBefore(chain, level);
+    if (parent === undefined) continue;
+    const joined = insertionAtJoinedEdge(childNodes(parent) ?? [], edge);
+    if (joined?.change !== node) continue;
+    const past = edgeChainPastRemoved(chain, level, edge);
+    if (past !== undefined)
+      return { chain: past, depth: Math.min(depth, level + joined.depth) };
+  }
+  return { chain, depth };
+};
+
+/**
+ * A cut reaching inside a surviving container can meet an insertion at its
+ * edge. When the insertion joins the source record beyond it, both pieces
+ * can hold the markers. Name its closed outside edge so accepting it takes
+ * the markers into its content and rejecting it passes them to that record.
+ */
+const holdAtJoinedEdge =
+  (known: WeakMap<InlineNode, string>): PlaceBesideEdgeChange =>
+  ({ children, boundaries, depth, edge }) => {
+    const joined = insertionAtJoinedEdge(children, edge);
+    if (
+      joined === undefined ||
+      !boundaries.every(
+        (marker) =>
+          standsInKeptCut(marker) && keptCutPiece(marker) === undefined,
+      )
+    )
+      return undefined;
+    const { change, facing } = joined;
+    const holder = withJoinClosed(
+      change,
+      facing,
+      Math.min(depth, joined.depth),
+    );
+    const holders =
+      edge === "start" ? { after: change.info.id } : { before: change.info.id };
+    const markers = boundaries.map((marker) =>
+      withKeptCutHoldersRecorded(marker, holders, known),
+    );
+    return edge === "start"
+      ? [...markers, holder, ...children.slice(1)]
+      : [...children.slice(0, -1), holder, ...markers];
+  };
+
 /**
  * Kept markers at the edge of an accepted removal away from its seam, naming
  * its side as their cut's piece: the removal held that piece, and once its
@@ -1928,6 +2021,7 @@ const placeKeptAcrossRemovedPiece = ({
       .map((node) => withKeptCutPieceConsumed(node, known)),
     group.depth,
     atEnd ? "start" : "end",
+    holdAtJoinedEdge(known),
   );
   if (placed === undefined) return false;
   // Remove the markers first: they stand on the side away from the piece.
@@ -2001,6 +2095,7 @@ const placeKeptBesideRemovedPiece = ({
     standing.map((node) => withKeptCutPieceConsumed(node, known)),
     group.depth,
     atEnd ? "start" : "end",
+    holdAtJoinedEdge(known),
   );
   if (placed === undefined) return false;
   out.splice(Math.min(start, pieceAt), records + 1, placed);
@@ -6720,7 +6815,17 @@ const resolveList = ({
             near,
             side === "before" ? "end" : "start",
           );
-          const nearChain = cutsWrapper ? sourceChain : lifted(sourceChain);
+          const sourceEdge = cutsWrapper ? sourceChain : lifted(sourceChain);
+          const { chain: nearChain, depth: reachDepth } =
+            far === undefined &&
+            resolution.decision === REVISION_DECISIONS.REJECT
+              ? pastJoinedEdgeInsertion({
+                  chain: sourceEdge,
+                  edge: side === "before" ? "end" : "start",
+                  depth,
+                  ids: resolution.ids,
+                })
+              : { chain: sourceEdge, depth };
           const oppositeChain =
             far === undefined
               ? nearChain
@@ -6732,7 +6837,7 @@ const resolveList = ({
           return cutReach({
             before: side === "before" ? nearChain : farChain,
             after: side === "before" ? farChain : nearChain,
-            depth,
+            depth: reachDepth,
             spanning: far === undefined ? [] : kept.spanning,
             resolution,
           });
@@ -6805,6 +6910,7 @@ const resolveList = ({
               standing,
               Math.max(afterDepth, joinedDepth),
               "start",
+              holdAtJoinedEdge(resolution.relocated.nodes),
             );
       const intoBefore =
         !takes("before") ||
@@ -6812,7 +6918,13 @@ const resolveList = ({
         before === undefined ||
         beforeDepth === undefined
           ? undefined
-          : withBoundariesAtEdge(before, standing, beforeDepth, "end");
+          : withBoundariesAtEdge(
+              before,
+              standing,
+              beforeDepth,
+              "end",
+              holdAtJoinedEdge(resolution.relocated.nodes),
+            );
       if (intoAfter !== undefined && after !== undefined) {
         carryResolutionState(resolution, after, intoAfter);
         out.splice(

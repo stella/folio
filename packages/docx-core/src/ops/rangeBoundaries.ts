@@ -783,6 +783,13 @@ const HOLDS: Partial<
   inlineWrapper: () => true,
 };
 
+export type PlaceBesideEdgeChange = (options: {
+  children: readonly InlineNode[];
+  boundaries: readonly InlineNode[];
+  depth: number;
+  edge: "start" | "end";
+}) => InlineNode[] | undefined;
+
 /**
  * `node` with `boundaries` at its start or end, as deep as `depth` containers
  * in as the containers on the way can hold them: where removed content that
@@ -795,6 +802,7 @@ export const withBoundariesAtEdge = (
   boundaries: readonly InlineNode[],
   depth: number,
   edge: "start" | "end",
+  placeBesideChange?: PlaceBesideEdgeChange,
 ): InlineNode | undefined => {
   if (depth <= 0 || boundaries.length === 0) return undefined;
   const children = childNodes(node);
@@ -815,7 +823,13 @@ export const withBoundariesAtEdge = (
   const inner = edge === "start" ? children.at(0) : children.at(-1);
   const nested =
     depth > 1 && inner !== undefined
-      ? withBoundariesAtEdge(inner, boundaries, depth - 1, edge)
+      ? withBoundariesAtEdge(
+          inner,
+          boundaries,
+          depth - 1,
+          edge,
+          placeBesideChange,
+        )
       : undefined;
   if (nested !== undefined)
     return rebuildNode(
@@ -825,6 +839,15 @@ export const withBoundariesAtEdge = (
         : [...children.slice(0, -1), nested],
     );
   if (!boundaries.every(holdsKept)) return undefined;
+  if (depth > 1 && inner !== undefined && isTrackedWrapper(inner)) {
+    const placed = placeBesideChange?.({
+      children,
+      boundaries,
+      depth: depth - 1,
+      edge,
+    });
+    if (placed !== undefined) return rebuildNode(node, placed);
+  }
   return rebuildNode(
     node,
     edge === "start"
