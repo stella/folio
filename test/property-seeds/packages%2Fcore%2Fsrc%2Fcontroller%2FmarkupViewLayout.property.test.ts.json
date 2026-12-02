@@ -60,6 +60,14 @@
       "counterexample": "[{\"document\":{\"paragraphs\":[{\"segments\":[{\"kind\":\"insertion\",\"text\":\"goods ten \"}],\"mark\":\"inserted\",\"justified\":true,\"alignmentChange\":true},{\"segments\":[{\"kind\":\"deletion\",\"text\":\"zboží Dodavatel writing writing notice of in \"},{\"kind\":\"format-change\",\"text\":\"in in of writing of ten confirmation within \"},{\"kind\":\"insertion\",\"text\":\"writing ten in zboží \"}],\"mark\":\"plain\",\"justified\":false,\"alignmentChange\":true},{__proto__:null,\"segments\":[{\"kind\":\"insertion\",\"text\":\"ten Supplier in Supplier deliver confirmation goods zboží writing within writing \"}],\"mark\":\"deleted\",\"justified\":false,\"alignmentChange\":false}],\"move\":null,\"table\":{\"before\":1,\"rows\":[{\"kind\":\"inserted\",\"cells\":[[{\"kind\":\"plain\",\"text\":\"the \"}],[{\"kind\":\"plain\",\"text\":\"the \"}]]},{\"kind\":\"plain\",\"cells\":[[{\"kind\":\"plain\",\"text\":\"the \"}],[{\"kind\":\"plain\",\"text\":\"the \"}]]}]}},\"mode\":\"editing\",\"initialView\":\"all-markup\",\"leadingFrame\":false,\"events\":[zoom(0.5)]},{\"numberingChange\":false,\"commented\":true}]",
       "note": "#4035: rejecting an inserted paragraph whose ranged comment covered only its inserted text before a table with an inserted first row kept an empty host paragraph until the comment retired at the end",
       "date": "2026-12-01"
+    },
+    {
+      "seed": -1242356144,
+      "path": "5:150:2:2:2:2:2:2:2:2:2:2:3:2:3:3:3:3:3:4",
+      "digest": "99786bfb",
+      "counterexample": "[{\"document\":{\"paragraphs\":[{__proto__:null,\"segments\":[{\"kind\":\"deletion\",\"text\":\"kupujícího deliver days shall in Dodavatel confirmation in ten writing business within \"}],\"mark\":\"deleted\",\"justified\":false,\"alignmentChange\":false},{\"segments\":[{\"kind\":\"deletion\",\"text\":\"Dodavatel the deliver Dodavatel zboží confirmation \"},{__proto__:null,\"kind\":\"format-change\",\"text\":\"shall writing ten ten days days zboží goods of zboží Dodavatel notice \"},{\"kind\":\"plain\",\"text\":\"confirmation Supplier \"},{__proto__:null,\"kind\":\"insertion\",\"text\":\"within Dodavatel \"},{__proto__:null,\"kind\":\"plain\",\"text\":\"kupujícího Dodavatel kupujícího business kupujícího notice \"}],\"mark\":\"plain\",\"justified\":true,\"alignmentChange\":false}],\"move\":null,\"table\":{\"before\":1,\"rows\":[{\"kind\":\"inserted\",\"cells\":[[{\"kind\":\"plain\",\"text\":\"the \"}],[{\"kind\":\"plain\",\"text\":\"the \"}]]}]}},\"mode\":\"editing\",\"initialView\":\"all-markup\",\"leadingFrame\":false,\"events\":[textblockEdit({\"type\":\"delete\",\"at\":0,\"length\":1}),contentWidth(240)]},{\"numberingChange\":false,\"commented\":true}]",
+      "note": "#4035: after an editor transaction, accepting a deleted paragraph and its ranged comment before a table removes the exhausted host from the final view.",
+      "date": "2026-12-02"
     }
   ]
 }
