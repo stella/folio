@@ -49,6 +49,7 @@ import {
   freshCommentId,
   isCommentExhausted,
   linksEmptiedByRetirement,
+  openSplitCommentIds,
 } from "./comments";
 import {
   isCustomXmlProperties,
@@ -5960,6 +5961,7 @@ const compileInStory = (
         text.length > 0 &&
         (from.zeroWidthBefore ?? 0) > 0 &&
         replacementPreservesOutsideContent({ paragraph, from, to }) &&
+        openSplitCommentIds(paragraph).size === 0 &&
         !(document.package.document.comments ?? []).some(
           ({ parentId, anchorKind }) =>
             parentId === undefined && anchorKind !== "range",
@@ -6187,6 +6189,7 @@ const compileInStory = (
           after: afterDeletion,
           from,
           to,
+          ...(text === "" ? {} : { placesText: true }),
         });
         if (text === "") {
           const remaining = paragraphAt(afterDeletion, at);

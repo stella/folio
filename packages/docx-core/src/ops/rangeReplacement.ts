@@ -3,7 +3,10 @@ import { panic, Result } from "better-result";
 
 import type { Document, DocumentBody, Paragraph } from "../model/document";
 import { storyBody, storyParagraphs } from "./blocks";
-import { newlyExhaustedCommentIds } from "./comments";
+import {
+  gapBeforeExhaustedSplitComments,
+  newlyExhaustedCommentIds,
+} from "./comments";
 import { identityKeysIn, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
 import {
@@ -63,6 +66,7 @@ type RangeEndAfterDeletionOptions = {
   after: Document;
   from: TextPosition;
   to: TextPosition;
+  placesText?: true;
 };
 
 /**
@@ -101,6 +105,7 @@ export const rangeEndAfterDeletion = ({
   after,
   from,
   to,
+  placesText,
 }: RangeEndAfterDeletionOptions): TextPosition => {
   const runs = selectedParagraphRuns(before, from, to);
   if (runs.isErr())
@@ -161,6 +166,17 @@ export const rangeEndAfterDeletion = ({
     zeroWidthLeavesAt(source.content, end.offset).length - end.zeroWidthBefore;
   const zeroWidthBefore =
     zeroWidthLeavesAt(target.content, offset).length - following;
+  if (
+    placesText &&
+    idKey(from.blockId) === idKey(to.blockId) &&
+    from.offset === 0 &&
+    to.offset === sourceLength &&
+    sourceLength > 0
+  ) {
+    const opening = gapBeforeExhaustedSplitComments({ body, source, target });
+    if (opening !== undefined)
+      return { story: from.story, blockId: from.blockId, ...opening };
+  }
   const gap = { offset, zeroWidthBefore };
   return {
     story: from.story,
@@ -440,6 +456,10 @@ export const planTrackedReplacement = (
     after: plan.document(),
     from,
     to: options.to,
+    ...(replacement.paragraphs.length === 0 &&
+    replacement.tail.content.length > 0
+      ? { placesText: true }
+      : {}),
   });
   const sectionBreaks: SetSectionEndpointOp[] = [];
   for (const paragraph of replacement.paragraphs) {

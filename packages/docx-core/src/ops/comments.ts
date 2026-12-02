@@ -72,7 +72,7 @@ import {
   type DocumentOpRefusalReason,
 } from "./refusal";
 import type { ApplyOps } from "./resolve";
-import { isTrackedWrapper } from "./review";
+import { isRemovedRevisionNode, isTrackedWrapper } from "./review";
 import {
   contentOutsideTextBoxes,
   documentStories,
@@ -558,8 +558,8 @@ const boundaryNeighbours = (
 /** Every leaf of a story with its comment range markers between blocks, in order. */
 const storyCoverageNodes = (
   body: Pick<Document["package"]["document"], "content">,
-): { node: InlineNode }[] => {
-  const out: { node: InlineNode }[] = [];
+): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
+  const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
   const walk = (blocks: readonly BlockContent[]): void => {
     for (const block of blocks) {
       switch (block.type) {
@@ -622,6 +622,18 @@ export const storyCommentAnchors = (
   return anchors;
 };
 
+/** Opening markers with no matching end in the same paragraph. */
+export const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
+  const starts = new Set<number>();
+  const ends = new Set<number>();
+  for (const { node } of leafSpans(paragraph.content)) {
+    if (node.type === "commentRangeStart") starts.add(node.id);
+    if (node.type === "commentRangeEnd") ends.add(node.id);
+  }
+  for (const id of ends) starts.delete(id);
+  return starts;
+};
+
 /** Range threads opened in `blockId` whose covered content continues elsewhere. */
 export const rangeCommentIdsOpenedInBlock = (
   document: Document,
@@ -631,12 +643,7 @@ export const rangeCommentIdsOpenedInBlock = (
   const located = locateThroughTextBoxes(document, story, blockId);
   if (located === undefined) return [];
   const { location } = located;
-  const starts = new Set<number>();
-  const ends = new Set<number>();
-  for (const { node } of leafSpans(location.paragraph.content)) {
-    if (node.type === "commentRangeStart") starts.add(node.id);
-    if (node.type === "commentRangeEnd") ends.add(node.id);
-  }
+  const starts = openSplitCommentIds(location.paragraph);
   const list = blockListAt(
     storyBody(document, located.story).content,
     location.list,
@@ -645,7 +652,7 @@ export const rangeCommentIdsOpenedInBlock = (
   if (follower.block?.type === "paragraph")
     for (const { node } of leafSpans(follower.block.content)) {
       if (node.type === "commentRangeEnd") {
-        ends.add(node.id);
+        starts.delete(node.id);
         continue;
       }
       if (
@@ -655,7 +662,7 @@ export const rangeCommentIdsOpenedInBlock = (
         continue;
       break;
     }
-  return [...starts].filter((id) => !ends.has(id));
+  return [...starts];
 };
 
 /** Source anchor presence also sees records inside atomic field results. */
@@ -663,40 +670,77 @@ const sourceCommentAnchorIds = (document: Document): Set<number> =>
   new Set(sourceCommentAnchorsIn(document).map(({ id }) => id));
 
 /** Range coverage in source order; comment anchors and range boundaries are only carriers. */
+const coveredRangeIdsIn = (
+  leaves: readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[],
+  view: "source" | "unstruck",
+): Set<number> => {
+  const covered = new Set<number>();
+  const open = new Set<number>();
+  for (const { node, ancestors } of leaves) {
+    if (view === "unstruck" && ancestors?.some(isRemovedRevisionNode)) continue;
+    if (node.type === "commentRangeStart") {
+      open.add(node.id);
+      continue;
+    }
+    if (node.type === "commentRangeEnd") {
+      open.delete(node.id);
+      continue;
+    }
+    // Positions and empty records cover no content, even before normalization.
+    if (
+      isCommentAnchor(node) ||
+      isEmptyRecord(node) ||
+      (isParagraphContent(node) && isRangeBoundary(node))
+    )
+      continue;
+    for (const id of open) covered.add(id);
+  }
+  return covered;
+};
+
 const coveredCommentIds = (document: Document): Set<number> => {
   const covered = new Set<number>();
-  for (const story of documentStories(document)) {
+  for (const story of documentStories(document))
     for (const body of storyBodiesIncludingTextBoxes(
       storyBody(document, story),
       keptParagraphAnchorFacts,
-    )) {
-      const open = new Set<number>();
-      for (const { node } of storyCoverageNodes(body)) {
-        if (node.type === "commentRangeStart") {
-          open.add(node.id);
-          continue;
-        }
-        if (node.type === "commentRangeEnd") {
-          open.delete(node.id);
-          continue;
-        }
-        // A bookmark or other range boundary inside the range marks a position,
-        // not content: a range left holding only those covers nothing. An
-        // empty run or text node holds nothing either, and normalizing for
-        // operations removes it (see `contract.ts`): counting it would let a
-        // comment the source anchors over empty runs count as covering text
-        // on load and as exhausted once normalized, with no edit in between.
-        if (
-          isCommentAnchor(node) ||
-          isEmptyRecord(node) ||
-          (isParagraphContent(node) && isRangeBoundary(node))
-        )
-          continue;
-        for (const id of open) covered.add(id);
-      }
-    }
-  }
+    ))
+      for (const id of coveredRangeIdsIn(storyCoverageNodes(body), "source"))
+        covered.add(id);
   return covered;
+};
+
+/**
+ * A split range may still cover struck words in another paragraph. Keep its
+ * opening on the original words for rejection. If none of its words will
+ * survive acceptance, the replacement must stand before that opening.
+ */
+export const gapBeforeExhaustedSplitComments = ({
+  body,
+  source,
+  target,
+}: {
+  body: Pick<DocumentBody, "content">;
+  source: Paragraph;
+  target: Paragraph;
+}): Gap | undefined => {
+  const split = openSplitCommentIds(source);
+  if (split.size === 0) return undefined;
+  const openings = leafSpans(target.content).filter(
+    ({ node, ancestors }) =>
+      node.type === "commentRangeStart" &&
+      split.has(node.id) &&
+      !ancestors.some(isRemovedRevisionNode),
+  );
+  if (openings.length === 0) return undefined;
+  const survives = coveredRangeIdsIn(storyCoverageNodes(body), "unstruck");
+  const covered = coveredRangeIdsIn(leafSpans(source.content), "unstruck");
+  return openings.find(
+    ({ node }) =>
+      node.type === "commentRangeStart" &&
+      covered.has(node.id) &&
+      !survives.has(node.id),
+  )?.before;
 };
 
 export type CommentExhaustionInput =

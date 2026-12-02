@@ -74,31 +74,45 @@ test("a comment moved onto another deleted paragraph is still an orphan", () => 
 });
 
 test("deleting one part of a split range and editing the rest retires only exhausted comments", () => {
-  const first = row("first", "Service ");
-  const next = row("next", "Agreement term");
-  for (const [anchor, survives] of [
-    [" Agreement", false],
-    [" Agreement term", true],
-  ] as const) {
-    const model = modelOf([first, next]);
-    expectOperation(model, {
-      type: "replaceInBlock",
-      blockId: next.id,
-      find: "Agreement",
-      replace: "revised",
-    });
-    expectOperation(model, { type: "deleteBlock", blockId: first.id });
-    const before = { id: 1, text: "review", anchor, blockId: first.id };
-    const after = { ...before, blockId: next.id, anchor: " term" };
-    const rows = [row(next.id, "revised term")];
-    assert.deepEqual(
-      compareComments(model, [before], survives ? [after] : [], rows),
-      [],
-    );
-    assert.equal(
-      compareComments(model, [before], survives ? [] : [after], rows).length,
-      1,
-    );
+  for (const deletedSide of ["opening", "closing"] as const) {
+    const opening = deletedSide === "opening";
+    const deleted = row("deleted", opening ? "Service " : " Service");
+    const edited = row("edited", opening ? "Agreement term" : "term Agreement");
+    const beforeRows = opening ? [deleted, edited] : [edited, deleted];
+    for (const survives of [false, true]) {
+      const model = modelOf(beforeRows);
+      expectOperation(model, {
+        type: "replaceInBlock",
+        blockId: edited.id,
+        find: "Agreement",
+        replace: "revised",
+      });
+      expectOperation(model, { type: "deleteBlock", blockId: deleted.id });
+      const covered = survives ? edited.text : "Agreement";
+      const anchor = opening ? ` ${covered}` : `${covered} `;
+      const before = {
+        id: 1,
+        text: "review",
+        anchor,
+        blockId: opening ? deleted.id : edited.id,
+      };
+      const after = {
+        ...before,
+        blockId: edited.id,
+        anchor: opening ? " term" : "term ",
+      };
+      const rows = [
+        row(edited.id, edited.text.replace("Agreement", "revised")),
+      ];
+      assert.deepEqual(
+        compareComments(model, [before], survives ? [after] : [], rows),
+        [],
+      );
+      assert.equal(
+        compareComments(model, [before], survives ? [] : [after], rows).length,
+        1,
+      );
+    }
   }
 });
 

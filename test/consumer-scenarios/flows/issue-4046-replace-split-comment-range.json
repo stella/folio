@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "direct",
+  "seed": 1774924835,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2974654978,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "5E88C024",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 3478608254
+    },
+    {
+      "action": "story batch",
+      "seed": 879748077,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "5E88C024",
+          "text": "Schedule"
+        }
+      ]
+    }
+  ],
+  "title": "PINNED #4046: replacing the opening paragraph after a split retires its exhausted comment range"
+}

@@ -419,3 +419,85 @@ test("a comment goes with its words whatever the batch and mode", async () => {
     },
   );
 });
+
+test("replacing both halves of a split range keeps only the original words whose replacement is rejected", async () => {
+  const reviewer = await open(await sourceBuffer("The buyer pays."));
+  const operate = (
+    target: FolioDocxReviewer,
+    mode: Mode,
+    operation: FolioDocumentOperation,
+  ) => {
+    const result = target.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode,
+        atomic: true,
+        operations: [operation],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    expect(result.applied).toHaveLength(1);
+  };
+  operate(reviewer, "direct", {
+    id: "comment",
+    type: "commentOnRange",
+    range: {
+      type: "textRange",
+      story: "main",
+      blockId: BLOCK_ID,
+      startOffset: 0,
+      endOffset: 9,
+      selectedTextHash: hashFolioAIBlockText("The buyer"),
+    },
+    comment: { text: "Note" },
+  });
+  operate(reviewer, "direct", {
+    id: "split",
+    type: "splitBlock",
+    blockId: BLOCK_ID,
+    offset: 1,
+  });
+  const tail = reviewer.toDocument().package.document.content.at(1);
+  if (tail?.type !== "paragraph" || tail.paraId === undefined)
+    return panic("The split must produce an addressable second paragraph.");
+  const reopen = async (target: FolioDocxReviewer, author: string) =>
+    FolioDocxReviewer.fromBuffer(await target.toBuffer(), {
+      session: "canonical",
+      author,
+    });
+  const last = await reopen(reviewer, "Tail");
+  operate(last, "tracked-changes", {
+    id: "tail",
+    type: "replaceBlock",
+    blockId: tail.paraId,
+    text: "x",
+  });
+  const first = await reopen(last, "Head");
+  operate(first, "tracked-changes", {
+    id: "head",
+    type: "replaceBlock",
+    blockId: BLOCK_ID,
+    text: "Schedule",
+  });
+  for (const order of [
+    ["Head", "Tail"],
+    ["Tail", "Head"],
+  ])
+    for (const keepHead of [false, true])
+      for (const keepTail of [false, true]) {
+        const copy = await reopen(first, "Review");
+        for (const author of order) {
+          const reject = author === "Head" ? keepHead : keepTail;
+          for (const change of copy
+            .getChanges()
+            .filter((entry) => entry.author === author))
+            expect(
+              reject ? copy.rejectChange(change) : copy.acceptChange(change),
+            ).toBe(true);
+        }
+        const original = (keepHead ? "T" : "") + (keepTail ? "he buyer" : "");
+        expect(commentsOf(copy)).toEqual(
+          original === "" ? [] : [{ text: "Note", anchoredText: original }],
+        );
+      }
+});
