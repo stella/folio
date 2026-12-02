@@ -218,7 +218,7 @@ test(
   propertyTestTimeout(120_000),
 );
 
-test("export rebases the insertion a cancelled tracked paragraph anchored", async () => {
+const suggestionFixture = async () => {
   const reviewer = await FolioDocxReviewer.fromBuffer(await source());
   const apply = (
     mode: "suggested" | "tracked-changes",
@@ -235,7 +235,11 @@ test("export rebases the insertion a cancelled tracked paragraph anchored", asyn
     expect(result.applied).toHaveLength(1);
     expect(result.skipped).toEqual([]);
   };
+  return { reviewer, apply };
+};
 
+test("export rebases the insertion a cancelled tracked paragraph anchored", async () => {
+  const { reviewer, apply } = await suggestionFixture();
   apply("suggested", {
     id: "first",
     type: "insertAfterBlock",
@@ -285,4 +289,63 @@ test("export rebases the insertion a cancelled tracked paragraph anchored", asyn
   expect(reopened.getContent().map(({ text }) => text)).toEqual(
     reviewer.getContent().map(({ text }) => text),
   );
+});
+
+test("a pending split restages between the words that two tracked deletions join on save", async () => {
+  const { reviewer, apply } = await suggestionFixture();
+  apply("suggested", {
+    id: "outer",
+    type: "splitBlock",
+    blockId: "10000002",
+    offset: 2,
+  });
+  apply("tracked-changes", {
+    id: "tail",
+    type: "deleteBlock",
+    blockId: "00000001",
+  });
+  apply("suggested", {
+    id: "inner",
+    type: "splitBlock",
+    blockId: "10000002",
+    offset: 1,
+  });
+  apply("tracked-changes", {
+    id: "head",
+    type: "deleteBlock",
+    blockId: "10000002",
+  });
+  reviewer.acceptAll();
+  const records = reviewer.exportPendingSuggestions();
+  expect(
+    records.map(({ suggestionId, operation: proposal }) => ({
+      suggestionId,
+      operation: proposal,
+    })),
+  ).toEqual([
+    {
+      suggestionId: "outer",
+      operation: {
+        id: "outer",
+        type: "splitBlock",
+        blockId: "00000002",
+        offset: 1,
+      },
+    },
+  ]);
+  const reopened = await FolioDocxReviewer.fromBuffer(
+    await reviewer.toBuffer(),
+  );
+  expect(reopened.getContent().map(({ text }) => text)).toEqual([
+    "Opening clause.",
+    "iClosing clause.",
+  ]);
+  expect(reopened.loadPendingSuggestions(records)).toEqual([
+    { status: "restaged", suggestionId: "outer" },
+  ]);
+  expect(reopened.getContent().map(({ text }) => text)).toEqual([
+    "Opening clause.",
+    "i",
+    "Closing clause.",
+  ]);
 });

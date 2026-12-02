@@ -255,15 +255,11 @@ type ReanchoredRecordOptions = {
 };
 
 /**
- * `record` anchored to the paragraph that absorbed its own. The survivor
- * shows its members' text in document order (an absorption joins paragraphs
- * and keeps every word they show), so a text range moves by the length of the
- * members before the record's paragraph. A survivor showing other text is a
- * resolution this rule does not describe: that panics.
- *
- * `null` when nothing of the record's paragraph lives in a saved paragraph:
- * it showed no text (a paragraph removed whole), or the survivor is a
- * paragraph only a proposal adds. {@link placedRecord} then anchors it.
+ * Re-anchor by the joined members' lengths when the saved survivor shows
+ * their complete text. Absorptions describe the live document. Saving can
+ * also join a paragraph across a pending split or omit a proposal's words.
+ * If the saved text differs, let the post-resolution placement locate the
+ * proposal from its surviving revision marks instead.
  */
 const reanchoredRecord = ({
   record,
@@ -280,10 +276,6 @@ const reanchoredRecord = ({
   const survivor = finalSurvivor(survivors, paraId);
   let shift: number | null = null;
   let text = "";
-  // The members' text without the record's paragraph: what the survivor
-  // shows when the resolution took that paragraph's words, as rejecting the
-  // insertion or move that brought them does.
-  let others = "";
   for (const { id } of before?.blocks ?? []) {
     if (
       id !== survivor &&
@@ -291,25 +283,16 @@ const reanchoredRecord = ({
     )
       continue;
     if (id === paraId) shift = text.length;
-    const shown = before?.anchors[id]?.text ?? "";
-    text += shown;
-    if (id !== paraId) others += shown;
+    text += before?.anchors[id]?.text ?? "";
   }
   const anchor = after?.anchors[survivor];
-  if (!anchor) return null;
-  if (paraId !== survivor && anchor.text === others && others !== text)
+  if (
+    !anchor ||
+    shift === null ||
+    anchor.text !== text ||
+    (paraId !== survivor && !before?.anchors[paraId]?.text)
+  )
     return null;
-  // The survivor's own record moves by the text absorbed before it, when the
-  // survivor shows its members' text; it stays where it is when what joined
-  // it is a paragraph only a proposal adds.
-  if (paraId === survivor && (shift === null || anchor.text !== text))
-    return null;
-  if (paraId !== survivor && !before?.anchors[paraId]?.text) return null;
-  if (shift === null || anchor.text !== text)
-    return panic(
-      "A pending suggestion's paragraph was absorbed, but the survivor does not show its text",
-      { suggestionId, paraId, survivor },
-    );
   return {
     ...record,
     operation: operationOnBlock(record.operation, survivor, shift),
