@@ -1,4 +1,5 @@
 const CONSUMER_SCENARIO_EXECUTABLE = "bun scripts/consumer-scenarios.ts";
+export const FLOW_REPLAY_TEST = "replay FOLIO_SCENARIO_FLOW";
 
 type ReplayCommandOptions = {
   inputs?: Readonly<Record<string, string | null | undefined>>;
@@ -98,3 +99,15 @@ export const consumerScenarioReplay = ({
     ...flags.filter((flag) => flag !== ""),
     ...(files.length === 0 ? [] : ["--", ...files]),
   ].join(" ");
+
+type FlowReplayInputs = NonNullable<ReplayCommandOptions["inputs"]> & {
+  flow: string;
+};
+
+/** Reproduce the requested flow through its single packaged consumer test. */
+export const consumerFlowReplay = (inputs: FlowReplayInputs): string =>
+  consumerScenarioReplay({
+    inputs,
+    flags: [`--only '^${FLOW_REPLAY_TEST}'`],
+    files: ["flow-corpus.test.ts"],
+  });

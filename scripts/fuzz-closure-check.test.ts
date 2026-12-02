@@ -127,6 +127,20 @@ describe("closure commands", () => {
     });
   `;
 
+  test("flow evidence selects the requested replay in the packaged consumer", () => {
+    const file = "test/consumer-scenarios/flows/replay.json";
+    expect(
+      closureCommands(
+        [{ kind: "flow", issue: 3783, file, digest: "0123abcd" }],
+        head,
+        3,
+        new Map(),
+      ),
+    ).toEqual([
+      `bun scripts/consumer-scenarios.ts --flow '${file}' --only '^replay FOLIO_SCENARIO_FLOW' -- flow-corpus.test.ts`,
+    ]);
+  });
+
   test("run each enclosing test once per fresh seed, using the title rather than the registry ID", async () => {
     const evidence = propertyEvidence({
       "a law": [pin(), pin({ seed: 12 })],

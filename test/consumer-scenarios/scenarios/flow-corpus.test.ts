@@ -26,6 +26,7 @@ import {
   KNOWN_FAILING_CHECKED_IN_FLOWS,
   VACUOUS_CHECKED_IN_FLOWS,
 } from "../support/known-issues.ts";
+import { FLOW_REPLAY_TEST } from "../support/replay-inputs.ts";
 
 const FLOWS_DIR = fileURLToPath(new URL("../flows/", import.meta.url));
 
@@ -112,7 +113,7 @@ test("flow files retain explicit tool coverage and reject misplaced options", ()
 if (requested !== undefined && requested !== "") {
   const flow = parseFlowFile(JSON.parse(requested));
   test(
-    `replay FOLIO_SCENARIO_FLOW: ${flow.fixture} / ${flow.mode}, ${flow.steps.length} steps`,
+    `${FLOW_REPLAY_TEST}: ${flow.fixture} / ${flow.mode}, ${flow.steps.length} steps`,
     replay({ flow, repro: flowReplay(flow), source: { type: "requested" } }),
   );
 } else {
