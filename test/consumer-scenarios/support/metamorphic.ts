@@ -74,6 +74,7 @@ import {
 
 import {
   blanksGoingWhole,
+  PENDING_JOIN_SOURCES,
   pendingJoinTargets,
   sequentialGroups,
 } from "./batch-replay-order.ts";
@@ -1045,17 +1046,15 @@ const tableShape = (blocks: readonly Row[], block: Row | undefined): string => {
 };
 
 /**
- * What an operation names reads as in `reviewer`: its block, the next one a
+ * What an operation names in the live blocks: its block, the next one a
  * merge pulls in, and the row or column boundary a table operation names.
  * A newly assigned id can match a blank in different rows across replays;
  * the table shape and block text alone do not identify the insertion gap.
  */
 const targetText = (
-  reviewer: Reviewer,
-  story: Story,
+  blocks: readonly Row[],
   operation: AnyOperation,
 ): string => {
-  const blocks = rowsOf(reviewer, story);
   const index = blocks.findIndex((block) => block.id === blockIdOf(operation));
   if (index === -1) return "(absent)";
   const next =
@@ -1073,6 +1072,61 @@ const targetText = (
     tableTarget = `\u0000${address}\u0000${tableShape(blocks, block)}`;
   }
   return `${block?.text}${next}${tableTarget}`;
+};
+
+type ReplayTargetsOptions = {
+  reviewer: Reviewer;
+  story: Story;
+  operations: readonly AnyOperation[];
+  mode: Mode;
+};
+
+/** Tracked deletion at a surviving mark also takes the words joined into it. */
+const replayTargets = ({
+  reviewer,
+  story,
+  operations,
+  mode,
+}: ReplayTargetsOptions) => {
+  const rows = rowsOf(reviewer, story);
+  const targets = operations.map((operation) => targetText(rows, operation));
+  if (mode !== "tracked-changes") return targets;
+  const deletes = new Set(
+    operations.flatMap((operation) =>
+      operation.type === "deleteBlock" ? [blockIdOf(operation)] : [],
+    ),
+  );
+  if (deletes.size === 0) return targets;
+  const markDeleted = markDeletedIds(reviewer);
+  if (markDeleted.size === 0) return targets;
+  const joins = pendingJoinTargets({
+    rows,
+    markDeleted,
+    wordsDeleted: wordsDeletedIds(reviewer),
+  });
+  const joinedWords = new Map<string, string>();
+  const separatelyDeleted = new Set<string>();
+  for (const { id, text } of rows) {
+    const join = joins.get(id);
+    if (
+      join === undefined ||
+      join.source === PENDING_JOIN_SOURCES.GOES_WHOLE ||
+      !deletes.has(join.survivor)
+    )
+      continue;
+    if (deletes.has(id)) separatelyDeleted.add(join.survivor);
+    joinedWords.set(
+      join.survivor,
+      (joinedWords.get(join.survivor) ?? "") + text,
+    );
+  }
+  return targets.map((target, index) => {
+    const operation = operations[index];
+    if (operation?.type !== "deleteBlock") return target;
+    const id = blockIdOf(operation);
+    if (separatelyDeleted.has(id)) return target;
+    return (joinedWords.get(id) ?? "") + target;
+  });
 };
 
 /** Operations that put new content at a block boundary. */
@@ -1128,19 +1182,22 @@ const replayInto = (
   // An operation means the same in both documents only while what it names
   // reads the same in both: tracked, a merged paragraph reads apart from the
   // next one until the join is accepted, directly it has joined already.
-  const targetsBefore = (reviewer: Reviewer) =>
-    operations.map((operation) => targetText(reviewer, story, operation));
+  // Tracked deletions address the joined words as well.
+  const targetsBefore = (reviewer: Reviewer, mode: Mode) =>
+    replayTargets({ reviewer, story, operations, mode });
   const directTargets =
-    shadows.parted === null ? targetsBefore(shadows.direct) : [];
+    shadows.parted === null ? targetsBefore(shadows.direct, "direct") : [];
   const trackedTargets =
-    shadows.parted === null ? targetsBefore(shadows.tracked) : [];
+    shadows.parted === null
+      ? targetsBefore(shadows.tracked, "tracked-changes")
+      : [];
   const comparingSuggested =
     shadows.suggested !== null &&
     shadows.parted === null &&
     shadows.suggestedParted === null;
   const suggestedTargets =
     comparingSuggested && shadows.suggested
-      ? targetsBefore(shadows.suggested)
+      ? targetsBefore(shadows.suggested, "suggested")
       : [];
   if (
     shadows.parted === null &&
