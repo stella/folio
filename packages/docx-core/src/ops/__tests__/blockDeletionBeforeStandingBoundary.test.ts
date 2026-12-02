@@ -80,7 +80,8 @@ for (const [name, standing] of Object.entries(standings))
       ]);
       const op = deletion(deleted);
       const tracked = apply(document, op);
-      const direct = apply(document, { ...op, revision: undefined });
+      const { revision: _stamp, ...directOp } = op;
+      const direct = apply(document, directOp);
       expect(shape(direct.document)).toEqual([
         ...opening.map(({ type }) => type),
         ...(deleted.length === 1 ? [["First"]] : []),
@@ -108,3 +109,40 @@ for (const [name, standing] of Object.entries(standings))
         expect(undo.value.document).toStrictEqual(document);
       }
     });
+
+test("a retained comment host is modified and preceding deleted paragraphs are removed", () => {
+  const host = paragraph("00000003", "Removed");
+  host.content.push(
+    { type: "commentRangeStart", id: 23 },
+    { type: "commentRangeEnd", id: 23 },
+  );
+  const document = documentOf([
+    {
+      type: "blockSdt",
+      properties: { sdtType: "group", id: 20 },
+      content: [paragraph("00000001", "Before")],
+    },
+    paragraph("00000002", "First"),
+    host,
+    {
+      type: "blockSdt",
+      properties: { sdtType: "group", id: 22 },
+      content: [paragraph("00000004", "After")],
+    },
+    paragraph("00000005", "End"),
+  ]);
+  document.package.document.comments = [
+    { id: 23, author: "A", content: [paragraph("00000006", "Comment")] },
+  ];
+  const { revision: _stamp, ...directOp } = deletion(["00000002", "00000003"]);
+  const direct = apply(document, directOp);
+  expect(direct.touched).toMatchObject({
+    modified: ["00000003"],
+    removed: ["00000002"],
+  });
+  const retained = direct.document.package.document.content.at(1);
+  expect(retained).toStrictEqual({ ...host, content: host.content.slice(1) });
+  const undone = applyDocumentOps(direct.document, direct.inverse);
+  if (undone.isErr()) throw undone.error;
+  expect(undone.value.document).toStrictEqual(document);
+});

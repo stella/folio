@@ -1555,30 +1555,34 @@ export const deleteBlocks = ({
         }) &&
         paragraphRemains(kept).some(isBoundary)
       ) {
-        const blocks = [
-          ...list.slice(0, first.index),
-          { ...last.paragraph, content: kept },
-          ...list.slice(pastRemoved),
-        ];
+        const host = { ...last.paragraph, content: kept };
         const placed = planParagraphBoundaryRemoval({
-          blocks,
+          blocks: [
+            ...list.slice(0, first.index),
+            host,
+            ...list.slice(pastRemoved),
+          ],
           index: first.index,
         });
-        if (placed.type === "blocked")
-          return panic("A removed paragraph lost its boundary receiver.");
-        const anchor = ownBlockListAnchor({
-          ...first,
-          paragraph: outerReceiver,
-        });
-        directContainerReplacement = {
-          type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
-          story: op.story,
-          blockId: anchor.blockId,
-          expected: list,
-          blocks: placed.blocks,
-        };
-        for (const { receiver } of placed.effects)
-          directModified.push(receiver.paraId ?? "");
+        if (placed.type === "blocked") {
+          // A paired comment range must keep its paragraph when moving its
+          // anchors into this gap would reverse their order.
+          directBlocks = [host];
+        } else {
+          const anchor = ownBlockListAnchor({
+            ...first,
+            paragraph: outerReceiver,
+          });
+          directContainerReplacement = {
+            type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+            story: op.story,
+            blockId: anchor.blockId,
+            expected: list,
+            blocks: placed.blocks,
+          };
+          for (const { receiver } of placed.effects)
+            directModified.push(receiver.paraId ?? "");
+        }
       } else {
         directOps.push({
           type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
@@ -1622,6 +1626,7 @@ export const deleteBlocks = ({
     });
     if (retired.isErr())
       return refuse(retired.error.reason, retired.error.message);
+    const survivors = new Set(directBlocks.map(({ paraId }) => paraId));
     // Anchoring the inverse must not report an unchanged boundary as modified.
     return Result.ok({
       ...retired.value.edit,
@@ -1629,7 +1634,7 @@ export const deleteBlocks = ({
         modified: [...new Set([...retired.value.modified, ...directModified])],
         inserted: [],
         removed: affected
-          .filter((paragraph) => !terminal || paragraph !== last.paragraph)
+          .filter(({ paraId }) => !survivors.has(paraId))
           .map(({ paraId }) => paraId ?? ""),
       },
     });
