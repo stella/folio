@@ -394,7 +394,8 @@ test.each(["table", "rows", "locked row"] as const)(
       const table = document.package.document.content.find(
         ({ type }) => type === "table",
       );
-      const header = table?.rows.at(0)?.cells.at(0)?.content.at(0);
+      if (table?.type !== "table") throw new Error("Missing table");
+      const header = table.rows.at(0)?.cells.at(0)?.content.at(0);
       if (header?.type !== "paragraph") throw new Error("Missing header");
       header.content = [
         {
