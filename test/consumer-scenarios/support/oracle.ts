@@ -4236,12 +4236,16 @@ const joinedDeletionTakesComment = (
   return starts.length > 0 && starts.every((start) => start >= run.from);
 };
 
-/** A deleted opening and edits to surviving paragraphs can consume one range. */
-const deletedOpeningTakesComment = (model: Model, entry: Comment): boolean => {
+/** Deletion and edits on either side of a paragraph boundary can consume one range. */
+const deletionAndEditsTakeSplitComment = (
+  model: Model,
+  entry: Comment,
+): boolean => {
   if (
     entry.blockId === null ||
     entry.anchor === "" ||
-    !removedByBatch(model, entry.blockId)
+    (!removedByBatch(model, entry.blockId) &&
+      !model.rows.find(({ pre }) => pre?.id === entry.blockId)?.edits.length)
   )
     return false;
   const index = model.sourceRows.findIndex(({ id }) => id === entry.blockId);
@@ -4268,10 +4272,15 @@ const deletedOpeningTakesComment = (model: Model, entry: Comment): boolean => {
       const end = start + entry.anchor.length;
       if (end <= opening.text.length) return false;
       let editedSurvivor = false;
+      let deleted = false;
       for (const { row, offset } of parts) {
         const from = Math.max(0, start - offset);
         const to = Math.min(row.text.length, end - offset);
-        if (from >= to || removedByBatch(model, row.id)) continue;
+        if (from >= to) continue;
+        if (removedByBatch(model, row.id)) {
+          deleted = true;
+          continue;
+        }
         const survivor = model.rows.find(({ pre }) => pre?.id === row.id);
         if (
           survivor === undefined ||
@@ -4281,7 +4290,7 @@ const deletedOpeningTakesComment = (model: Model, entry: Comment): boolean => {
           return false;
         editedSurvivor = true;
       }
-      return editedSurvivor;
+      return deleted && editedSurvivor;
     })
   );
 };
@@ -4673,7 +4682,7 @@ export const compareComments = (
     const mustRetire =
       (mode === "tracked-changes" &&
         joinedDeletionTakesComment(model, entry, live)) ||
-      (mode === "direct" && deletedOpeningTakesComment(model, located));
+      (mode === "direct" && deletionAndEditsTakeSplitComment(model, located));
     if (mustRetire) disposition = "removed";
     // A suggested removal stays pending and rejectable, so its comments stay.
     if (
