@@ -1228,3 +1228,33 @@ test("a block after an empty paragraph joining the next replays ahead of a split
   ]))
     await compareWithReplay(fixture, "tracked-changes", ordered);
 });
+
+test("an insertion can retarget the pending join a later insertion reads", async () => {
+  const { fixture, joining, survivor } = await pendingJoinFixture({
+    markdown: "Alpha.\n\nJoined words.\n\nSigned.",
+    words: "rejected",
+  });
+  const first = (await openReviewer(fixture)).getContent().at(0);
+  assert.ok(first);
+  for (const operations of everyOrder([
+    {
+      id: "replace",
+      type: "replaceBlock",
+      blockId: first.id,
+      text: "Revised alpha.",
+    },
+    {
+      id: "before",
+      type: "insertBeforeBlock",
+      blockId: survivor.id,
+      text: "Before the joint clause.",
+    },
+    {
+      id: "after",
+      type: "insertAfterBlock",
+      blockId: joining.id,
+      text: "The new receiver.",
+    },
+  ]))
+    await compareWithReplay(fixture, "tracked-changes", operations);
+});

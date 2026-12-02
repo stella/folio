@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "title": "PINNED #4055: a block placed before a pending join keeps that address when another insertion retargets the join",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "unusedNumbering",
+  "mode": "tracked-changes",
+  "seed": 793941321,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3825237277,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83",
+          "mergedParagraphProperties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1106071006,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 8,
+            "endOffset": 17,
+            "selectedTextHash": "hnqfstq"
+          },
+          "replace": "updated"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Goods"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Term",
+          "styleId": "Heading2"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 793941321"
+}
