@@ -32,6 +32,14 @@
       "digest": "ca927aec",
       "note": "Deleting exactly the text of the sole inline control keeps the empty control.",
       "date": "2026-11-22"
+    },
+    {
+      "seed": 1076414932,
+      "path": "98:2:4:4:5:5:7:7:7:18:8:10:7:10:10:8:7:7:7:7:7:8:10:7:7:10:8:7:7:7:9:8:7:7:9:7:7:8",
+      "digest": "bb08e15c",
+      "counterexample": "[[{\"kind\":\"break\"},{\"kind\":\"field\",\"result\":\"3.6\"},{\"kind\":\"break\"},{\"kind\":\"bookmark\",\"text\":\"Seller \"}],{\"whole\":true,\"sliceStart\":0,\"sliceLength\":0,\"mutations\":[{\"at\":0,\"remove\":0,\"insert\":\"shall not \"},{\"at\":0.6818181818181819,\"remove\":0,\"insert\":\"‸\"}]},\"replaceInBlock\"]",
+      "note": "#4058: Preserve a field between repeated breaks when replacing surrounding text.",
+      "date": "2026-12-02"
     }
   ],
   "over generated paragraphs and edits, accepted and rejected": [

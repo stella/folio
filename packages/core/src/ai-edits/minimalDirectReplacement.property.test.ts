@@ -661,15 +661,18 @@ describe.each(SESSIONS)(
               expect(firstParagraph(reviewer).node.eq(before.node)).toBe(true);
               return;
             }
-            const changes = widenChangesToAtomicSpans(
+            const changes = cutAroundRepeatedSeparators(
               find,
-              planChangesAroundNoteReferences(
+              widenChangesToAtomicSpans(
                 find,
-                replace,
-                contract.spans,
-                planTextChanges,
-              ) ?? [],
-              fields,
+                planChangesAroundNoteReferences(
+                  find,
+                  replace,
+                  contract.spans,
+                  planTextChanges,
+                ) ?? [],
+                fields,
+              ),
             );
             expect(result.skipped).toEqual([]);
 
