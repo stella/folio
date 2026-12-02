@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "direct",
+  "seed": 1085149317,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2284879460,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "7B806329",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3285209712,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 17,
+            "endOffset": 25,
+            "selectedTextHash": "hpl2tj4"
+          },
+          "comment": {
+            "text": "Period"
+          }
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 17,
+            "endOffset": 25,
+            "selectedTextHash": "hpl2tj4"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2397609254,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTableColumn",
+          "blockId": "@10"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2645797742,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTableRow",
+          "blockId": "@12"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1085149317",
+  "title": "PINNED #4052: matching empty table cells can have different row addresses across review modes"
+}
