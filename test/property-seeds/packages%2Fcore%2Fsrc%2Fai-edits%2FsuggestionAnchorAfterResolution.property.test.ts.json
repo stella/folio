@@ -27,6 +27,14 @@
       "digest": "aed62666",
       "note": "A proposed comment on a paragraph whose words are all pending deletion covers no shown words, so it is refused rather than staged unseen",
       "date": "2026-11-25"
+    },
+    {
+      "seed": -1402774239,
+      "path": "251:4:3:3:5:7:7:7:7:7:9:9:9:9",
+      "digest": "a254c469",
+      "counterexample": "[[{\"mode\":\"suggested\",\"operation\":{\"type\":\"splitBlock\",\"blockId\":\"10000002\",\"offset\":2}},{\"mode\":\"tracked-changes\",\"operation\":{\"type\":\"deleteBlock\",\"blockId\":\"00000001\"}},{\"mode\":\"suggested\",\"operation\":{\"type\":\"splitBlock\",\"blockId\":\"10000002\",\"offset\":1}},{\"mode\":\"tracked-changes\",\"operation\":{\"type\":\"deleteBlock\",\"blockId\":\"10000002\"}},{\"mode\":\"tracked-changes\",\"operation\":{\"type\":\"replaceBlock\",\"blockId\":\"00000001\",\"text\":\"Payment due.\"}}],[{\"verdict\":\"accept\",\"target\":\"all\",\"pick\":0},{\"verdict\":\"accept\",\"target\":\"change\",\"pick\":0}]]",
+      "note": "#4074: accepting tracked deletions around proposed splits locates the remaining split in the saved paragraph.",
+      "date": "2026-12-02"
     }
   ]
 }
