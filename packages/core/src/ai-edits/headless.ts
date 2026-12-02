@@ -17,6 +17,7 @@ import {
   captureStoryParts,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
+  documentStories,
   freshCommentId,
   OP_STORIES,
   type OpStory,
@@ -28,6 +29,7 @@ import {
   resolveSectionChanges,
   sectionResolutionPatch,
   type SequencedBatch,
+  storyLacksClosingParagraph,
   type StoryParts,
   suggestedCommentOwnersInStory,
   suggestionOwnersInStory,
@@ -3500,7 +3502,29 @@ export class FolioDocxReviewer {
     const { document } = session;
     const held = this.resolvedSessionReaders.get(view)?.deref();
     if (held?.document === document) return held.reviewer;
-    const reviewer = this.resolvedSessionCopy(session, view);
+    let reviewer = this.resolvedSessionCopy(session, view);
+    const resolved = reviewer.baseDocument;
+    if (
+      documentStories(resolved).some((story) =>
+        storyLacksClosingParagraph(resolved, story),
+      )
+    ) {
+      // A rejected mark can expose a table before trailing opaque blocks.
+      // Read the closing paragraph this story would gain on reopening.
+      const closed = createCanonicalSession(resolved, resolved.package.styles);
+      if (closed.isErr()) throw closed.error;
+      reviewer = new FolioDocxReviewer({
+        baseDocument: readModel(closed.value.document),
+        originalBuffer: this.originalBuffer,
+        state: canonicalReviewerState(closed.value),
+        author: this.author,
+        engine: { type: "canonical", session: closed.value },
+        positionalParaIds: new Set([
+          ...this.positionalParaIds,
+          ...closed.value.sourceMintedParaIds,
+        ]),
+      });
+    }
     this.resolvedSessionReaders.set(view, new WeakRef({ document, reviewer }));
     return reviewer;
   }
