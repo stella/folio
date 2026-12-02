@@ -152,16 +152,11 @@ const placement = (
       ? [rows.at(0) ?? index, 0, 0]
       : [(rows.at(-1) ?? index) + 1, 0, 0];
   }
-  // A block put after a paragraph whose pending join runs into a later one
-  // lands after that one as the batch read it, and runs there: ahead of the
-  // edits inside the joined paragraphs. Into one with no words left, it
-  // lands before that one, still as the batch read it: it runs ahead of the
-  // edits inside it, which alone would give the join words to run into and
-  // put the block after it. A paragraph whose words are all pending deletion,
-  // with none running on through it, joins nothing into one that keeps
-  // words: a block put after it lands right after it, as one put after any
-  // paragraph does. An empty one reads as one paragraph with the one its join
-  // leaves, so the block lands after that one.
+  // A paragraph put after a joining paragraph that keeps words goes after
+  // the source when the survivor also keeps words; the new paragraph then
+  // receives the source's join. If only one of them keeps words, the new
+  // paragraph goes after the survivor. A table follows the whole joined
+  // paragraph when the survivor keeps words.
   const joined = joinsInto.get(blockIdOf(operation));
   const after =
     operation.type === "insertAfterBlock" ||
@@ -171,10 +166,15 @@ const placement = (
     !(joined.keepsWords && joined.source === PENDING_JOIN_SOURCES.GOES_WHOLE);
   if (after && joined !== undefined && joinsWords) {
     const survivor = preRows.findIndex((row) => row.id === joined.survivor);
-    if (survivor >= 0)
-      return joined.keepsWords
-        ? [survivor + 1, 0, 0]
-        : [survivor, 1, AFTER_EVERY_OFFSET];
+    if (survivor >= 0) {
+      if (operation.type === "insertAfterBlock") {
+        if ((text !== "") !== joined.keepsWords) return [survivor + 1, 0, 0];
+      } else {
+        return joined.keepsWords
+          ? [survivor + 1, 0, 0]
+          : [survivor, 1, AFTER_EVERY_OFFSET];
+      }
+    }
   }
   // A block put before that paragraph with no words left lands in the same
   // gap, and runs there too: alone after an edit gave it words, it would go
@@ -681,10 +681,49 @@ export const sequentialGroups = ({
           .map(blockIdOf)
       : [],
   );
+  // An insertion requested before one that retargets a pending join still
+  // reads the original join. Keep that dependency apart from reads of the
+  // paragraph's own identity, and replay later requests after retargeting.
+  const retargetedMarks = new Map<string, string>();
+  const firstRetarget = new Map<string, number>();
+  const markAddress = (id: string) => `paragraph-mark:${id}`;
+  for (const { operation, index } of indexed) {
+    if (operation.type !== "insertAfterBlock") continue;
+    const id = blockIdOf(operation);
+    const source = preRows.findIndex((row) => row.id === id);
+    if (
+      joinsInto.get(id)?.keepsWords !== true ||
+      !preRows[source]?.text ||
+      place(operation)[0] !== source + 1
+    )
+      continue;
+    const mark = markAddress(id);
+    retargetedMarks.set(operation.id, mark);
+    if (!firstRetarget.has(mark)) firstRetarget.set(mark, index);
+  }
+  const joinsReadBy = (operation: AnyOperation): string[] => {
+    if (!INSERTIONS.has(operation.type) || !insertsBefore(operation)) return [];
+    const named = preRows.findIndex(({ id }) => id === blockIdOf(operation));
+    const [gap, inside] = place(operation);
+    if (inside !== 0 || gap < 0 || gap >= named) return [];
+    const index = inputOrder.get(operation.id);
+    if (index === undefined)
+      throw new Error("An applied operation has no input position.");
+    return preRows.slice(gap, named).flatMap(({ id }) => {
+      const mark = markAddress(id);
+      const retarget = firstRetarget.get(mark);
+      return retarget !== undefined && index < retarget ? [mark] : [];
+    });
+  };
   // A paragraph left between two tables loses its words but keeps its mark.
   // A bordering table placed by the batch has to land before that decision
   // on replay, including one addressed from the neighboring paragraph.
-  const separators = new Map<string, string[]>();
+  const beforeParagraphDeletion = new Map<string, string[]>();
+  const requireBeforeDeletion = (operationId: string, blockId: string) => {
+    const blocks = beforeParagraphDeletion.get(operationId) ?? [];
+    blocks.push(blockId);
+    beforeParagraphDeletion.set(operationId, blocks);
+  };
   if (mode !== "suggested" && deletionOf.size > 0) {
     const byGap = new Map<number, AnyOperation[]>();
     for (const operation of applied) {
@@ -696,6 +735,7 @@ export const sequentialGroups = ({
       byGap.set(gap, at);
     }
     const deletedTables = new Set<number>();
+    const wholeTableRemovals = new Map<number, string>();
     const tableRemovals = applied.filter(
       ({ type }) => type === "deleteTable" || type === "deleteTableRow",
     );
@@ -714,6 +754,7 @@ export const sequentialGroups = ({
         if (table.tableIndex !== outer) continue;
         if (operation.type === "deleteTable") {
           deletedTables.add(outer);
+          wholeTableRemovals.set(outer, operation.id);
           continue;
         }
         tablesWithRowRemovals.add(outer);
@@ -744,6 +785,26 @@ export const sequentialGroups = ({
       if (row.table !== undefined || !deletionOf.has(row.id)) continue;
       const left = byGap.get(at)?.at(-1);
       const right = byGap.get(at + 1)?.at(0);
+      // The batch treats a table it removes as absent when deciding whether
+      // to keep a separator. Replay preceding removals first: a standalone
+      // paragraph deletion reads both tables as standing and keeps the mark.
+      const followsWithTable =
+        right === undefined
+          ? preRows[at + 1]?.table !== undefined
+          : right.type === "insertTable";
+      if (left === undefined && followsWithTable) {
+        let lastTable: number | undefined;
+        for (let index = at - 1; index >= 0; index -= 1) {
+          const table = preRows[index]?.table;
+          if (table === undefined) break;
+          const outer = table.outerTableIndex ?? table.tableIndex;
+          if (outer === lastTable) continue;
+          const removal = wholeTableRemovals.get(outer);
+          if (removal === undefined) break;
+          requireBeforeDeletion(removal, row.id);
+          lastTable = outer;
+        }
+      }
       if (
         mode === "tracked-changes" &&
         left?.type === "insertTable" &&
@@ -771,23 +832,31 @@ export const sequentialGroups = ({
         continue;
       for (const insertion of [left, right]) {
         if (insertion === undefined) continue;
-        const ids = separators.get(insertion.id) ?? [];
-        ids.push(row.id);
-        separators.set(insertion.id, ids);
+        requireBeforeDeletion(insertion.id, row.id);
       }
     }
   }
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
-    addresses: group.flatMap((operation) =>
-      operation.type === "deleteBlock" ||
-      operation.type === "deleteTableRow" ||
-      operation.type === "deleteTable" ||
-      (operation.type === "insertBeforeBlock" &&
-        directlyJoinedAway.has(blockIdOf(operation)))
-        ? []
-        : [blockIdOf(operation), ...(separators.get(operation.id) ?? [])],
-    ),
-    removes: group.flatMap(removedBy),
+    addresses: group.flatMap((operation) => {
+      const beforeDeletion = beforeParagraphDeletion.get(operation.id) ?? [];
+      if (
+        operation.type === "deleteBlock" ||
+        operation.type === "deleteTableRow" ||
+        operation.type === "deleteTable" ||
+        (operation.type === "insertBeforeBlock" &&
+          directlyJoinedAway.has(blockIdOf(operation)))
+      )
+        return beforeDeletion;
+      return [
+        blockIdOf(operation),
+        ...beforeDeletion,
+        ...joinsReadBy(operation),
+      ];
+    }),
+    removes: group.flatMap((operation) => {
+      const mark = retargetedMarks.get(operation.id);
+      return mark === undefined ? removedBy(operation) : [mark];
+    }),
   }));
   const annotations = orderBatchOperations(
     indexed.flatMap(({ operation, index }) => {

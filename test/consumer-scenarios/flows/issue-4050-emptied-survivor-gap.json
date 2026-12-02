@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "title": "PINNED #4050: insertions after either paragraph of a join into an emptied survivor share a gap",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1434858163,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 539681405,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 671149183,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Warranty"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Payment"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from dropOperation+splice of 35344b338fe71e30"
+}
