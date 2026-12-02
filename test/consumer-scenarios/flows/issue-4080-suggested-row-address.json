@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "direct",
+  "seed": 1085149317,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2284879460,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "7B806329",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 3285209712,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 17,
+            "endOffset": 25,
+            "selectedTextHash": "hpl2tj4"
+          },
+          "comment": {
+            "text": "Period"
+          }
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 17,
+            "endOffset": 25,
+            "selectedTextHash": "hpl2tj4"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2397609254,
+      "operations": [
+        {
+          "type": "insertTableColumn",
+          "blockId": "@10"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1990704676,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "@12"
+        }
+      ],
+      "expectedApplied": 1
+    }
+  ],
+  "origin": "shrunk from splice+unpin of 36ba444c420d4667",
+  "title": "PINNED #4080: matching empty table cells can name different rows for deletion across review modes"
+}
