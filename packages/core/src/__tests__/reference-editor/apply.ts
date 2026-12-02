@@ -3876,7 +3876,8 @@ const withJoinsEndingWhereTheyDid = ({
     const table = end.deleted ? null : tr.doc.nodeAt(end.pos);
     const tableRemoved =
       table === null ||
-      (table.type.spec["tableRole"] === "table" && tableGoes(table, "accept"));
+      (table.type.spec["tableRole"] === "table" &&
+        tableGoes(table, { mode: "accept" }));
     const stillStopped = pendingJoinEnd(tr.doc, source.pos)?.kind === "table";
     if (tableRemoved && !stillStopped) {
       tr.setNodeAttribute(source.pos, "pPrMark", null);

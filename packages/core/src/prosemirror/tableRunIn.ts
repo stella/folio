@@ -84,12 +84,21 @@ export const runInCellPending = (
 const rowGoes = (row: PMNode, mode: ResolutionMode): boolean =>
   row.attrs[mode === "accept" ? "trDel" : "trIns"] != null;
 
+type TableResolutionOptions = {
+  mode: ResolutionMode;
+  deletedRows?: ReadonlySet<number>;
+};
+
 /** Whether resolving every change in `mode` removes the whole table. */
-export const tableGoes = (table: PMNode, mode: ResolutionMode): boolean => {
+export const tableGoes = (
+  table: PMNode,
+  { mode, deletedRows }: TableResolutionOptions,
+): boolean => {
   if (table.type.spec["tableRole"] !== "table" || table.childCount === 0)
     return false;
   for (let index = 0; index < table.childCount; index++) {
-    if (!rowGoes(table.child(index), mode)) return false;
+    if (deletedRows?.has(index) !== true && !rowGoes(table.child(index), mode))
+      return false;
   }
   return true;
 };
@@ -366,7 +375,7 @@ export const paragraphBeforeRemovedBlock = ({
   ) {
     return false;
   }
-  if (tableGoes(next, mode)) return true;
+  if (tableGoes(next, { mode })) return true;
   if (paragraphGoes(paragraph, mode)) return false;
   let following = index + 1;
   while (following < parent.childCount) {

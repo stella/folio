@@ -1643,6 +1643,8 @@ type DeletedParagraphPlacementOptions = {
    * there when the deletion runs (`lastPutBetween`).
    */
   lastBefore: BlockInsertion | TableInsertion | undefined;
+  /** The first block the batch puts in the gap after the paragraph. */
+  firstAfter: BlockInsertion | TableInsertion | undefined;
   /** Whether a table precedes the paragraph if nothing is put right before it. */
   tableBefore: boolean;
   /** Whether a table follows the paragraph if nothing is put right after it. */
@@ -1685,6 +1687,7 @@ type DeletedParagraphPlacement =
 const deletedParagraphPlacement = ({
   beside,
   lastBefore,
+  firstAfter,
   tableBefore,
   tableAfter,
   after,
@@ -1692,9 +1695,6 @@ const deletedParagraphPlacement = ({
 }: DeletedParagraphPlacementOptions): DeletedParagraphPlacement => {
   const before = beside.filter(
     (operation) => placementSide(operation) === "before",
-  );
-  const firstAfter = beside.find(
-    (operation) => placementSide(operation) === "after",
   );
   const precededByTable =
     lastBefore === undefined ? tableBefore : placesTable(lastBefore);
@@ -1909,6 +1909,7 @@ const movedPastDeletion = ({
       blockId: next.blockId,
       inputOrder,
     }),
+    firstAfter: besideDeletions.firstBetween(next.blockId, afterId),
     tableBefore: before?.type.name === "table",
     tableAfter:
       after.type.name === "table" ||
@@ -5525,12 +5526,14 @@ type BesideDeletions = {
   insertedBeside: ReadonlySet<string>;
   /**
    * The blocks the batch puts a table after, those it puts one before, and
-   * the paragraphs naming the tables it deletes.
+   * the paragraphs naming the tables it deletes. Row deletions are keyed
+   * by the exact source table whose own rows they remove.
    */
   tables: {
     after: ReadonlySet<string>;
     before: ReadonlySet<string>;
     deleted: ReadonlySet<string>;
+    deletedRows: ReadonlyMap<PMNode, ReadonlySet<number>>;
   };
   /** The blocks the batch puts a paragraph after. */
   paragraphsAfter: ReadonlySet<string>;
@@ -5544,6 +5547,11 @@ type BesideDeletions = {
    * stops its gap there, as it does one at a time (`gapStartAsTheBatchRuns`).
    */
   blocksLandedEarlier: (operationId: string) => ReadonlySet<number>;
+  /** The first insertion in the gap between adjacent blocks, in input order. */
+  firstBetween: (
+    before: string,
+    after: unknown,
+  ) => BlockInsertion | TableInsertion | undefined;
   /** The insertions that put a block beside `blockId`, in input order. */
   placedBeside: (
     blockId: string,
@@ -5713,10 +5721,16 @@ const tableAnchors = (
 const NO_BESIDE_DELETIONS: BesideDeletions = {
   deleted: new Set(),
   insertedBeside: new Set(),
-  tables: { after: new Set(), before: new Set(), deleted: new Set() },
+  tables: {
+    after: new Set(),
+    before: new Set(),
+    deleted: new Set(),
+    deletedRows: new Map(),
+  },
   paragraphsAfter: new Set(),
   landedEarlier: () => new Set(),
   blocksLandedEarlier: () => new Set(),
+  firstBetween: () => undefined,
   placedBeside: () => [],
 };
 
@@ -6347,8 +6361,50 @@ export class CanonicalPublicOperations {
         if (placed === undefined) placedBy.set(operation.blockId, [operation]);
         else placed.push(operation);
       }
+      const deletedRows = new Map<PMNode, Set<number>>();
+      const addedRows = new Set<PMNode>();
+      if (projected.isOk())
+        for (const operation of standing) {
+          if (
+            operation.type !== "deleteTableRow" &&
+            operation.type !== "insertTableRow"
+          )
+            continue;
+          const anchor = projected.value.paragraph(operation.blockId);
+          if (anchor === undefined) continue;
+          const row = findEnclosingTableRow(
+            projected.value.doc,
+            anchor.start - 1,
+          );
+          if (row === null) continue;
+          if (operation.type === "insertTableRow") addedRows.add(row.table);
+          else {
+            const indices = deletedRows.get(row.table) ?? new Set<number>();
+            indices.add(row.rowIndex);
+            deletedRows.set(row.table, indices);
+          }
+        }
+      // A row the current admission pass inserts can keep the table. The
+      // pass removes refused operations from `standing` before replanning.
+      for (const table of addedRows) deletedRows.delete(table);
+      const firstOn = (blockId: unknown, side: "before" | "after") =>
+        typeof blockId === "string"
+          ? placedBy
+              .get(blockId)
+              ?.find((placed) => placementSide(placed) === side)
+          : undefined;
       return {
         deleted: deletedIds,
+        firstBetween: (before, after) => {
+          const left = firstOn(before, "after");
+          const right = firstOn(after, "before");
+          if (left === undefined || right === undefined) return left ?? right;
+          const leftIndex = placementIndex.get(left.id);
+          const rightIndex = placementIndex.get(right.id);
+          if (leftIndex === undefined || rightIndex === undefined)
+            panic("A gap insertion lost its input position.");
+          return leftIndex < rightIndex ? left : right;
+        },
         insertedBeside: new Set(
           standing.flatMap((operation) =>
             isBlockInsertion(operation) ? [operation.blockId] : [],
@@ -6358,10 +6414,11 @@ export class CanonicalPublicOperations {
           after: tableAnchors(standing, "after"),
           before: tableAnchors(standing, "before"),
           deleted: new Set(
-            batch.operations.flatMap((operation) =>
+            standing.flatMap((operation) =>
               operation.type === "deleteTable" ? [operation.blockId] : [],
             ),
           ),
+          deletedRows,
         },
         paragraphsAfter: new Set(
           standing.flatMap((operation) =>
@@ -7918,7 +7975,9 @@ export class CanonicalPublicOperations {
         ? []
         : batch.operations.flatMap((operation) =>
             (placesBlock(operation) && declinedAsRun.has(operation.id)) ||
-            (operation.type === "deleteTable" &&
+            ((operation.type === "deleteTable" ||
+              operation.type === "deleteTableRow" ||
+              operation.type === "insertTableRow") &&
               !appliedById.has(operation.id) &&
               besideDeletions.deleted.size > 0)
               ? [operation.id]
@@ -8430,7 +8489,7 @@ export class CanonicalPublicOperations {
         nodePastBoundaries(doc.resolve(end + 1))?.type.name === "table";
       if (
         after !== null &&
-        !followsInsertedTable &&
+        (!followsInsertedTable || precedesRemovedTable) &&
         (blockBefore === null ||
           ((!betweenTables || bordersRemovedTable) &&
             paragraph.node.attrs["_sectionProperties"] == null))
@@ -8972,14 +9031,24 @@ export class CanonicalPublicOperations {
       });
     // Find the tables that will actually border the deleted paragraph.
     // A run of removed tables can expose another table behind it.
-    const batchRemovesTable = (block: PMNode): boolean =>
-      besideDeletions.tables.deleted.size > 0 &&
-      tableParagraphIds(block).some((id) =>
-        besideDeletions.tables.deleted.has(id),
-      );
+    const batchRemovesTable = (block: PMNode): boolean => {
+      if (
+        besideDeletions.tables.deleted.size > 0 &&
+        tableParagraphIds(block).some((id) =>
+          besideDeletions.tables.deleted.has(id),
+        )
+      )
+        return true;
+      const rows = besideDeletions.tables.deletedRows.get(block);
+      if (rows === undefined) return false;
+      return tracked
+        ? tableGoes(block, { mode: "accept", deletedRows: rows })
+        : rows.size === block.childCount;
+    };
     const tableWillBeRemoved = (block: PMNode): boolean =>
       block.type.name === "table" &&
-      ((tracked && tableGoes(block, "accept")) || batchRemovesTable(block));
+      ((tracked && tableGoes(block, { mode: "accept" })) ||
+        batchRemovesTable(block));
     const resolveDeletedPlacement = () => {
       let beforePos = joinStart - 1;
       let afterPos = paragraph.start - 1 + paragraph.node.nodeSize;
@@ -9119,6 +9188,7 @@ export class CanonicalPublicOperations {
             ? undefined
             : idOf(before),
         ),
+        firstAfter: besideDeletions.firstBetween(blockId, idOf(after)),
         tableBefore: before?.type.name === "table",
         tableAfter: tableOrOneBefore(after),
         after: blockAfter === null ? "none" : follower,

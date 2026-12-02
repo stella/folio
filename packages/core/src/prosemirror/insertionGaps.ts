@@ -19,7 +19,9 @@ const isTable = (node: PMNode): boolean =>
 
 /** Whether accepting every change removes `block` whole. */
 const goesWhole = (block: PMNode): boolean =>
-  isTable(block) ? tableGoes(block, "accept") : paragraphGoes(block, "accept");
+  isTable(block)
+    ? tableGoes(block, { mode: "accept" })
+    : paragraphGoes(block, "accept");
 
 /**
  * Whether `paragraph` carries a comment range boundary or marked comment text.
