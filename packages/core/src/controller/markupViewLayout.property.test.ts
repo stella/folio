@@ -72,6 +72,7 @@ import {
   REVIEW_DISPLAY_MODES,
   reviewDisplayModeToDisplayMode,
 } from "../managers/reviewDisplayMode";
+import { createCommentRecordsPlugin } from "../prosemirror/commentRecords";
 import {
   projectMarkupView,
   visibleCaretPosition,
@@ -762,7 +763,9 @@ const runScenario = async (
         initialDoc: createHarnessDoc(document),
         leadingFrame,
         ext: { view: initialView },
-        plugins: createHarnessPlugins(document, mode),
+        plugins: createHarnessPlugins(document, mode, [
+          createCommentRecordsPlugin(document.package.document.comments ?? []),
+        ]),
         extraDeps: ({ ext }) => ({
           ...documentDeps,
           markupView: wiring === "as-input" ? ext.view : "all-markup",

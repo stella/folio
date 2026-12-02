@@ -12,6 +12,7 @@ import {
 
 import type { Document, StyleDefinitions } from "../types/document";
 import { writableCopy } from "../types/documentModel";
+import { commentRecordsOf } from "./commentRecords";
 import { proseDocToBlocks } from "./conversion/fromProseDoc";
 import {
   markupViewSources,
@@ -38,6 +39,7 @@ type CanonicalMarkupDocumentOptions = {
 
 const detachedModel = (state: EditorState): Document => {
   const numbering = getStatedDocumentNumbering(state);
+  const comments = commentRecordsOf(state);
   const resolver = getDocumentStyleResolver(state);
   const definitions =
     resolver === null ? undefined : styleResolverSource(resolver);
@@ -47,7 +49,10 @@ const detachedModel = (state: EditorState): Document => {
       : writableCopy<StyleDefinitions>(definitions);
   return {
     package: {
-      document: { content: proseDocToBlocks(state.doc, undefined, styles) },
+      document: {
+        content: proseDocToBlocks(state.doc, undefined, styles),
+        ...(comments === null ? {} : { comments: [...comments] }),
+      },
       ...(numbering === null ? {} : { numbering }),
       ...(styles === undefined ? {} : { styles }),
     },
