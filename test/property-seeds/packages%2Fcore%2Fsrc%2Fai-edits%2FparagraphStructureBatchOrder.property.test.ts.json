@@ -149,6 +149,14 @@
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":1}],\"steps\":[{\"type\":\"delete\",\"block\":2},{\"type\":\"merge\",\"block\":1,\"properties\":undefined}]}]",
       "note": "#3965: tracked, a merge requested after the deletion of its target from a source already pending whole removal runs after that deletion.",
       "date": "2026-12-01"
+    },
+    {
+      "seed": -95008253,
+      "path": "4:3:2:3:3:3:3:3",
+      "digest": "77ab6ce6",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"merge\",\"block\":0,\"properties\":undefined},{\"type\":\"split\",\"block\":0,\"first\":undefined,\"second\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":0,\"side\":\"before\"},{\"type\":\"delete\",\"block\":1},{\"type\":\"table\",\"block\":1,\"side\":\"after\"},{\"type\":\"table\",\"block\":1,\"side\":\"before\"}]}]",
+      "note": "#4059: Resolve a deletion between tables after separately merging and splitting a paragraph.",
+      "date": "2026-12-02"
     }
   ]
 }
