@@ -444,13 +444,27 @@ export const sequentialGroups = ({
   // sees it.
   const finalBeforeBlanks = new Set<string>();
   for (const [container, rows] of containers) {
-    const last = rows.at(-1);
-    if (!last || (container === "story" && last !== preRows.at(-1))) continue;
-    finalBlocks.add(last.id);
+    const final = rows.at(-1);
+    if (
+      final === undefined ||
+      (container === "story" && final !== preRows.at(-1))
+    )
+      continue;
+    finalBlocks.add(final.id);
     const beforeBlanks = rows.findLast(({ text }) => text.length > 0);
     if (mode === "suggested" && beforeBlanks) {
       finalBeforeBlanks.add(beforeBlanks.id);
     }
+    // The last paragraph with words can already join into the blank closing
+    // paragraph left by an earlier deletion. Replaying a deletion of that
+    // last text first would assign a property change to the preceding mark
+    // before its own deletion gets to run.
+    const closesPendingJoin =
+      mode === "suggested" &&
+      beforeBlanks !== undefined &&
+      !deletionOf.has(final.id) &&
+      joinsInto.get(beforeBlanks.id)?.survivor === final.id;
+    const last = closesPendingJoin ? beforeBlanks : final;
     const appended = applied.some(
       (operation) =>
         operation.type === "insertAfterBlock" &&
@@ -481,16 +495,17 @@ export const sequentialGroups = ({
     // after the earlier deletions in its run. Running it first gives the
     // final paragraph a property change belonging to that suggestion, which
     // the other suggestions cannot take back.
-    // A pending inserted mark immediately before the closing paragraph
-    // needs the original order: deleting it first leaves a pending mark
-    // that the independent closing suggestion cannot consume.
+    // Before the physical closing paragraph, a pending inserted mark needs
+    // the original order: deleting it first leaves a pending mark that the
+    // independent closing suggestion cannot consume. The earlier pending
+    // join into a blank closing paragraph already has its own receiver.
     const previous = candidates.at(0)?.paragraph;
     if (
       mode === "suggested" &&
       carrier.type === "kept" &&
       !placesInRun &&
       previous !== undefined &&
-      !markInserted.has(previous.id)
+      (closesPendingJoin || !markInserted.has(previous.id))
     ) {
       const carrierAt = candidates.findIndex(
         ({ paragraph }) => paragraph === carrier.paragraph,
