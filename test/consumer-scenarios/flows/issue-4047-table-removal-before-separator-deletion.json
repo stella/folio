@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 1774924697,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1575524801,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "1BF99289"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        }
+      ]
+    }
+  ],
+  "origin": "Minimized from collisions flow seed 1774924692",
+  "title": "PINNED #4047: A table removal precedes deletion of the paragraph separating two tables"
+}

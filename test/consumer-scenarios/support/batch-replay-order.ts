@@ -684,7 +684,12 @@ export const sequentialGroups = ({
   // A paragraph left between two tables loses its words but keeps its mark.
   // A bordering table placed by the batch has to land before that decision
   // on replay, including one addressed from the neighboring paragraph.
-  const separators = new Map<string, string[]>();
+  const beforeParagraphDeletion = new Map<string, string[]>();
+  const requireBeforeDeletion = (operationId: string, blockId: string) => {
+    const blocks = beforeParagraphDeletion.get(operationId) ?? [];
+    blocks.push(blockId);
+    beforeParagraphDeletion.set(operationId, blocks);
+  };
   if (mode !== "suggested" && deletionOf.size > 0) {
     const byGap = new Map<number, AnyOperation[]>();
     for (const operation of applied) {
@@ -696,6 +701,7 @@ export const sequentialGroups = ({
       byGap.set(gap, at);
     }
     const deletedTables = new Set<number>();
+    const wholeTableRemovals = new Map<number, string>();
     const tableRemovals = applied.filter(
       ({ type }) => type === "deleteTable" || type === "deleteTableRow",
     );
@@ -714,6 +720,7 @@ export const sequentialGroups = ({
         if (table.tableIndex !== outer) continue;
         if (operation.type === "deleteTable") {
           deletedTables.add(outer);
+          wholeTableRemovals.set(outer, operation.id);
           continue;
         }
         tablesWithRowRemovals.add(outer);
@@ -744,6 +751,26 @@ export const sequentialGroups = ({
       if (row.table !== undefined || !deletionOf.has(row.id)) continue;
       const left = byGap.get(at)?.at(-1);
       const right = byGap.get(at + 1)?.at(0);
+      // The batch treats a table it removes as absent when deciding whether
+      // to keep a separator. Replay preceding removals first: a standalone
+      // paragraph deletion reads both tables as standing and keeps the mark.
+      const followsWithTable =
+        right === undefined
+          ? preRows[at + 1]?.table !== undefined
+          : right.type === "insertTable";
+      if (left === undefined && followsWithTable) {
+        let lastTable: number | undefined;
+        for (let index = at - 1; index >= 0; index -= 1) {
+          const table = preRows[index]?.table;
+          if (table === undefined) break;
+          const outer = table.outerTableIndex ?? table.tableIndex;
+          if (outer === lastTable) continue;
+          const removal = wholeTableRemovals.get(outer);
+          if (removal === undefined) break;
+          requireBeforeDeletion(removal, row.id);
+          lastTable = outer;
+        }
+      }
       if (
         mode === "tracked-changes" &&
         left?.type === "insertTable" &&
@@ -771,22 +798,23 @@ export const sequentialGroups = ({
         continue;
       for (const insertion of [left, right]) {
         if (insertion === undefined) continue;
-        const ids = separators.get(insertion.id) ?? [];
-        ids.push(row.id);
-        separators.set(insertion.id, ids);
+        requireBeforeDeletion(insertion.id, row.id);
       }
     }
   }
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
-    addresses: group.flatMap((operation) =>
-      operation.type === "deleteBlock" ||
-      operation.type === "deleteTableRow" ||
-      operation.type === "deleteTable" ||
-      (operation.type === "insertBeforeBlock" &&
-        directlyJoinedAway.has(blockIdOf(operation)))
-        ? []
-        : [blockIdOf(operation), ...(separators.get(operation.id) ?? [])],
-    ),
+    addresses: group.flatMap((operation) => {
+      const beforeDeletion = beforeParagraphDeletion.get(operation.id) ?? [];
+      if (
+        operation.type === "deleteBlock" ||
+        operation.type === "deleteTableRow" ||
+        operation.type === "deleteTable" ||
+        (operation.type === "insertBeforeBlock" &&
+          directlyJoinedAway.has(blockIdOf(operation)))
+      )
+        return beforeDeletion;
+      return [blockIdOf(operation), ...beforeDeletion];
+    }),
     removes: group.flatMap(removedBy),
   }));
   const annotations = orderBatchOperations(
