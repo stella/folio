@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "suggested",
+  "seed": 559583003,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3271172973,
+      "expectedApplied": 1,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7735D914",
+          "text": "Buyer",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 736253993,
+      "expectedApplied": 1,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "7B806329"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3951797240,
+      "expectedApplied": 2,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "@5"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "7735D914"
+        }
+      ]
+    }
+  ],
+  "origin": "Minimized from random flow seed 559583002",
+  "title": "PINNED #4072: Delete the preceding inserted paragraph before a pending closing join"
+}
