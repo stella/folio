@@ -3475,12 +3475,17 @@ export const EXPECTATIONS = {
     const anchor = tableOf(tableRemovalTarget(model, operation["blockId"]));
     if (hasMergedCells(model, anchor.tableIndex))
       throw new Unmodelled("merged cells");
-    removeTableRows(
-      model,
-      tableRows(model, anchor.tableIndex).filter(
-        (row) => row.pre?.table?.gridColumnIndex === anchor.gridColumnIndex,
-      ),
+    const rows = tableRows(model, anchor.tableIndex);
+    const removed = rows.filter(
+      (row) => row.pre?.table?.gridColumnIndex === anchor.gridColumnIndex,
     );
+    // A suggested column deletion leaves its cells and text in the live
+    // table. Removing the only occupied column is instead a table removal,
+    // which uses row deletions and presents their live text as such.
+    if (removed.length === rows.length) {
+      for (const row of removed) row.rowDeleted = true;
+    } else if (model.mode === "suggested") return;
+    removeTableRows(model, removed);
   },
   insertSignatureTable: (model, operation) => {
     const position = operation["position"] === "before" ? "before" : "after";

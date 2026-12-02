@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { fromMarkdown } from "@stll/folio-core/markdown";
+import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "@stll/folio-core/server";
+
 import { sequentialGroups } from "../support/batch-replay-order.ts";
-import { FIXTURES, openReviewer } from "../support/documents.ts";
+import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
 import {
   coreBatch,
   GENERATORS,
@@ -680,4 +683,75 @@ describe("table operation source coordinates", () => {
       );
     }
   });
+});
+
+test("suggested column deletion keeps its cells live unless it takes the whole table", async () => {
+  for (const width of [1, 2, 3]) {
+    const line = (values: string[]) => `| ${values.join(" | ")} |`;
+    const fixture = await packDocument(
+      fromMarkdown(
+        [
+          "Opening.",
+          "",
+          line(Array.from({ length: width }, (_, index) => `Title ${index}`)),
+          line(Array.from({ length: width }, () => "---")),
+          line(Array.from({ length: width }, (_, index) => `Value ${index}`)),
+          "",
+          "Closing.",
+        ].join("\n"),
+      ),
+    );
+    for (let column = 0; column < width; column++) {
+      const reviewer = await openReviewer(fixture);
+      const pre = await capture(reviewer, "suggested");
+      const anchor = pre.rows.find(
+        ({ table }) => table?.gridColumnIndex === column,
+      );
+      assert.ok(anchor);
+      const operation = {
+        id: "delete-column",
+        type: "deleteTableColumn",
+        blockId: anchor.id,
+      } as const;
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "suggested",
+          operations: [operation],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      assert.equal(result.applied.length, 1);
+      const suggestion = result.applied.at(0)?.suggestionId;
+      assert.ok(suggestion);
+      await assertRequestedOutcome(
+        reviewer,
+        pre,
+        { applied: [operation] },
+        `column ${column} of ${width}`,
+      );
+      const readNonemptyTexts = (
+        document: Awaited<ReturnType<typeof openReviewer>>,
+      ) =>
+        document
+          .getContent()
+          .map(({ text }) => text)
+          .filter(Boolean);
+      const withoutColumn = pre.rows
+        .filter(({ table }) => table?.gridColumnIndex !== column)
+        .map(({ text }) => text);
+      const original = pre.rows.map(({ text }) => text);
+      assert.deepEqual(
+        readNonemptyTexts(reviewer),
+        width === 1 ? withoutColumn : original,
+      );
+      const accepted = reviewer.fork();
+      assert.equal(accepted.acceptSuggestion(suggestion), true);
+      assert.deepEqual(accepted.acceptAll().skipped, []);
+      assert.deepEqual(readNonemptyTexts(accepted), withoutColumn);
+      const rejected = reviewer.fork();
+      assert.equal(rejected.rejectSuggestion(suggestion), true);
+      assert.deepEqual(readNonemptyTexts(rejected), original);
+    }
+  }
 });
