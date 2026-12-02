@@ -81,16 +81,16 @@ export const addRetiredCommentReceipts = ({
       .map(({ id }) => id),
   );
   const byRevision = new Map<number, string>();
-  // A deletion folded into an adjacent pending deletion allocates no
-  // revision; the source ranges it deleted stand in for one.
-  const folded: string[] = [];
+  // A deletion that folds into an earlier one has no revision of its own,
+  // even when the same replacement records a new insertion. Its source
+  // ranges prove which original words it took.
+  const sourceRangeOwners: string[] = [];
   for (const { id, revisionIds = [] } of applied) {
     if (!deletions.has(id)) continue;
-    if (revisionIds.length === 0 && sourceRanges?.has(id) === true)
-      folded.push(id);
+    if (sourceRanges?.has(id) === true) sourceRangeOwners.push(id);
     for (const revisionId of revisionIds) byRevision.set(revisionId, id);
   }
-  if (byRevision.size === 0 && folded.length === 0) return;
+  if (byRevision.size === 0 && sourceRangeOwners.length === 0) return;
   const from = before.doc.content.findDiffStart(after.content);
   if (from === null) return;
   const changedEnd = before.doc.content.findDiffEnd(after.content);
@@ -177,7 +177,8 @@ export const addRetiredCommentReceipts = ({
     [...ranged].filter((commentId) => !coverage.has(commentId)),
   );
   for (const commentId of foldedComments)
-    for (const owner of folded) candidates.push({ commentId, owner });
+    for (const owner of sourceRangeOwners)
+      candidates.push({ commentId, owner });
   const possiblePoints = candidatesOf(points).filter(
     ({ commentId }) => !coverage.has(commentId),
   );

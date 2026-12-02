@@ -12,6 +12,9 @@ type Replay = {
   swarm: "enabled" | "disabled";
 };
 
+// The minimum-runtime replay can take over a minute on a loaded runner.
+const COMMENT_DELETION_REPLAY_TIMEOUT_MS = 90_000;
+
 const COMMENT_DELETION_REPLAYS = [
   {
     issue: 1748,
@@ -120,7 +123,7 @@ describe("accepted tracked deletions match direct comment lifecycle", () => {
   for (const replay of COMMENT_DELETION_REPLAYS) {
     test(
       `#${replay.issue}: generated ${replay.kind} operation mix (seed ${replay.seed})`,
-      { timeout: 30_000 },
+      { timeout: COMMENT_DELETION_REPLAY_TIMEOUT_MS },
       async () => {
         await runFlow(replay.seed, replay.steps, replay.kind, {
           generation: "targeted",

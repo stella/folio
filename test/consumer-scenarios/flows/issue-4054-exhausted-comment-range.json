@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 1795310231,
+  "steps": [
+    {
+      "action": "add_comment",
+      "seed": 2995040374
+    },
+    {
+      "action": "story batch",
+      "seed": 3939005729,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "31617F9A",
+          "find": "🚀",
+          "replace": ""
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "31617F9A",
+            "startOffset": 0,
+            "endOffset": 7,
+            "selectedTextHash": "hk7ezx1"
+          },
+          "replace": "updated"
+        }
+      ],
+      "expectedFidelityRefusal": "comment"
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1795310231",
+  "title": "PINNED #4054: a replacement after a pending deletion cannot take over an exhausted comment range"
+}
