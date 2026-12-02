@@ -38,34 +38,6 @@ const PERMANENT_IGNORES = ["GHSA-5p4m-2wfm-xmqj"];
 
 const EXPIRING_IGNORES: readonly ExpiringIgnore[] = [
   {
-    // 2026-10-03: braces <=3.0.3 exhausts the stack on deeply nested
-    // patterns. It reaches the tree only through development tooling
-    // (@tailwindcss/cli, nuxt and @nuxt/module-builder -> @parcel/watcher ->
-    // micromatch). No published package depends on it, and folio never
-    // expands untrusted patterns. No patched braces exists yet.
-    // 2026-11-04: re-checked; braces 3.0.3 is still the latest release.
-    advisory: "GHSA-vfj7-8cjw-p6xm",
-    packageName: "braces",
-    vulnerableThrough: "3.0.3",
-    requiredBy: { type: "direct", parent: "micromatch" },
-    expires: "2026-12-01",
-  },
-  {
-    // 2026-10-06: no patched sprintf-js is published. It arrives through
-    // @rushstack/ts-command-line's argparse ~1.0.9 pin.
-    // 2026-11-04: re-checked; sprintf-js 1.1.3 is still the latest release.
-    advisory: "GHSA-hp3w-g68c-fv3c",
-    packageName: "sprintf-js",
-    vulnerableThrough: "1.1.3",
-    requiredBy: {
-      type: "through",
-      parent: "@rushstack/ts-command-line",
-      dependency: "argparse",
-      range: "~1.0.9",
-    },
-    expires: "2026-12-01",
-  },
-  {
     // 2026-11-17: picomatch <=4.0.7 backtracks on single-branch repeated
     // extglobs. 4.0.7 is the latest release and no patched version exists.
     // It reaches the tree only through development and build tooling
