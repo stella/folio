@@ -1020,17 +1020,18 @@ const contractBatch = (
     operations,
   }) as unknown as Batch;
 
-/** Operations whose payload is laid over the rows or cells of the anchor's table. */
-const TABLE_INDEXED_OPERATIONS: ReadonlySet<string> = new Set([
-  "insertTableRow",
-  "insertTableColumn",
+/** The table axis that an operation addresses through a cell's block id. */
+const TABLE_OPERATION_AXES: ReadonlyMap<string, "row" | "column"> = new Map([
+  ["insertTableRow", "row"],
+  ["deleteTableRow", "row"],
+  ["insertTableColumn", "column"],
+  ["deleteTableColumn", "column"],
 ]);
 
 /**
- * The cells of `block`'s table as the reader lists them. A row or column
- * pending deletion still counts: by contract its cells take their place in
- * a row or column payload, so two replays whose tables list different cells
- * lay the same payload over different cells.
+ * The cells of `block`'s table as the reader lists them. Rows and columns
+ * pending deletion still count toward the cell layout that insertions and
+ * deletions address.
  */
 const tableShape = (blocks: readonly Row[], block: Row | undefined): string => {
   const tableIndex = block?.table?.tableIndex;
@@ -1047,8 +1048,8 @@ const tableShape = (blocks: readonly Row[], block: Row | undefined): string => {
 /**
  * What an operation names reads as in `reviewer`: its block, the next one a
  * merge pulls in, and the row or column boundary a table operation names.
- * A newly assigned id can match a blank in different rows across replays;
- * the table shape and block text alone do not identify the insertion gap.
+ * A newly assigned id can match a blank in different rows across replays.
+ * The table shape and block text alone leave those addresses ambiguous.
  */
 const targetText = (
   reviewer: Reviewer,
@@ -1064,10 +1065,11 @@ const targetText = (
       : "";
   const block = blocks[index];
   const table = block?.table;
+  const axis = TABLE_OPERATION_AXES.get(operation.type);
   let tableTarget = "";
-  if (table !== undefined && TABLE_INDEXED_OPERATIONS.has(operation.type)) {
+  if (table !== undefined && axis !== undefined) {
     const address =
-      operation.type === "insertTableRow"
+      axis === "row"
         ? table.rowIndex
         : `${table.gridColumnIndex}:${table.columnSpan}`;
     tableTarget = `\u0000${address}\u0000${tableShape(blocks, block)}`;
