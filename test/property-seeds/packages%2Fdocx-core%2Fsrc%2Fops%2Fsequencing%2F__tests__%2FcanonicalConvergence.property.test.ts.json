@@ -108,6 +108,14 @@
       "digest": "e5e5d205",
       "note": "A direct erase beside a deletion whose start names zero-width leaves moves by offset alone instead of refusing: the tracked-order policy names no pair the transform refuses.",
       "date": "2026-11-25"
+    },
+    {
+      "seed": -1186184416,
+      "path": "84:11:9:15:14:25:18:17:31:31:31:32:4:45:45:45:45:48:49:48:48:48:49:48:48:48:48:48:49:49:49:49:49:49:49:49:49:49:49",
+      "digest": "c28b309b",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"comment\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":1},{\"type\":\"deliver\",\"seed\":11499},{\"type\":\"deliver\",\"seed\":11125},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":0,\"b\":90239,\"suggest\":true,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"format\",\"a\":0,\"b\":325,\"suggest\":false,\"focus\":true}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false,\"focus\":true}}]]]",
+      "note": "#4083: Rebase a format beside a tracked replacement split at a comment boundary.",
+      "date": "2026-12-03"
     }
   ],
   "canonical sequencing tracked pairs": [
