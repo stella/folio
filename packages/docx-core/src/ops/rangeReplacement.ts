@@ -174,8 +174,8 @@ export const rangeEndAfterDeletion = ({
  * past the ends of comments the range reached, so the new words never extend
  * a comment whose end the range took, and past the ends of other ranges
  * standing before such a comment end, including references interleaved with
- * those ends. Text already pending deletion can stand between the gap and
- * a range end, including when a deletion just merged with an earlier one.
+ * those ends. A deletion that merged with an earlier one can span the gap.
+ * Pass its remaining text too, while keeping independent deletions in place.
  * A comment starting at the gap keeps the new words, as it does when
  * a tracked replacement is accepted. The new words continue the containers
  * the range's text stood in across the ends they pass (see `continuation`).
@@ -187,13 +187,21 @@ export const pastEndedComments = (
   const spans = leafSpans(content);
   const first = spans.findIndex(({ after }) => compareGaps(after, gap) > 0);
   if (first === -1) return gap;
+  const right = spans.at(first);
+  const left =
+    right !== undefined && compareGaps(right.before, gap) < 0
+      ? right
+      : itemBefore(spans, first);
+  const folded = right?.ancestors.find(
+    (node) => isRemovedRevisionNode(node) && left?.ancestors.includes(node),
+  );
   let passed = gap;
   for (let index = first; index < spans.length; index += 1) {
     const span = spans[index];
     if (span === undefined) break;
     const { node, ancestors } = span;
     if (node.type === "commentRangeEnd") passed = span.after;
-    else if (ancestors.some(isRemovedRevisionNode)) continue;
+    else if (folded !== undefined && ancestors.includes(folded)) continue;
     else if (!isParagraphContent(node)) break;
     else if (node.type !== "commentReference" && !isClosingMarker(node)) break;
   }

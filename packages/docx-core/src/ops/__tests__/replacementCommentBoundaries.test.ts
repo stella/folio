@@ -353,3 +353,72 @@ test("comments ending at a content control's end go with the words a replacement
   expect(resolved(REVISION_DECISIONS.ACCEPT)).toEqual(direct);
   expect(resolved(REVISION_DECISIONS.REJECT)).toEqual(document);
 });
+
+test("a replacement stays before independently deleted words in the same comment", () => {
+  const at = (offset: number) => ({
+    story: OP_STORIES.MAIN,
+    blockId: PARA_ID,
+    offset,
+  });
+  const edit = ({
+    document,
+    author,
+    from,
+    to,
+    text,
+  }: {
+    document: Document;
+    author: string;
+    from: number;
+    to: number;
+    text: string;
+  }) => {
+    const intent = {
+      type: "replaceText" as const,
+      from: at(from),
+      to: at(to),
+      text,
+    };
+    const { revisionId, newIds } = allocateEditorIntentIds(document, intent);
+    const compiled = compileEditorIntent(document, {
+      intent,
+      mode: {
+        type: "suggesting",
+        revision: { id: revisionId, author, date: DATE },
+        newIds,
+      },
+    }).unwrap();
+    return applyDocumentOps(document, compiled.ops).unwrap();
+  };
+  const deleted = edit({
+    document: commented(),
+    author: "A",
+    from: 18,
+    to: 21,
+    text: "",
+  });
+  const replacement = edit({
+    document: deleted.document,
+    author: "B",
+    from: 10,
+    to: 18,
+    text: "instead ",
+  });
+  const accepted = applyDocumentOps(replacement.document, [
+    {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: replacement.revisions,
+      decision: REVISION_DECISIONS.ACCEPT,
+    },
+  ]).unwrap().document;
+  const restored = applyDocumentOps(accepted, [
+    {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: deleted.revisions,
+      decision: REVISION_DECISIONS.REJECT,
+    },
+  ]).unwrap().document;
+  expect(shape(restored)).toBe("The goods [instead and] in order.");
+});
