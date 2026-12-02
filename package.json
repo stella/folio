@@ -223,6 +223,7 @@
     "seroval": "1.8.0",
     "shell-quote": "1.12.0",
     "source-map-js": "1.2.3",
+    "tar": "8.0.2",
     "terser": "5.51.4",
     "tinypool": "2.2.0",
     "undici": "8.12.4",
@@ -230,5 +231,8 @@
     "ws": "8.23.1"
   },
   "packageManager": "bun@1.4.4",
-  "trustedDependencies": []
+  "trustedDependencies": [],
+  "patchedDependencies": {
+    "@mapbox/node-pre-gyp@2.0.3": "patches/@mapbox%2Fnode-pre-gyp@2.0.3.patch"
+  }
 }

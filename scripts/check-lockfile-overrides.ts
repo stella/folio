@@ -52,6 +52,14 @@ const INTENTIONAL_BREAKS: IntentionalBreaks = {
         "minimatch 11.0.1 is the first release that fixes GHSA-g3hv-75wg-m249",
     },
   ],
+  tar: [
+    {
+      dependent: "@mapbox/node-pre-gyp",
+      range: "^7.4.0",
+      reason:
+        "The Bun patch ports node-pre-gyp 2.0.3 to tar 8. Remove both when node-pre-gyp ships tar 8 support.",
+    },
+  ],
 };
 
 const DEPENDENCY_FIELDS = [
