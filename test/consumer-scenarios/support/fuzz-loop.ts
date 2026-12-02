@@ -49,6 +49,7 @@ import {
 } from "./known-issues.ts";
 import { createRandom } from "./random.ts";
 import {
+  consumerFlowReplay,
   consumerScenarioReplay,
   consumerScenarioReplayInputs,
 } from "./replay-inputs.ts";
@@ -83,14 +84,10 @@ export const seedReplay = (
  * on the engine this run opened reviewers on.
  */
 export const flowReplay = (flow: FlowFile): string =>
-  consumerScenarioReplay({
-    inputs: {
-      ...relationInputs(),
-      engine: scenarioEngine(),
-      flow: compactFlow(flow),
-    },
-    flags: ["--only '^replay FOLIO_SCENARIO_FLOW'"],
-    files: ["flow-corpus.test.ts"],
+  consumerFlowReplay({
+    ...relationInputs(),
+    engine: scenarioEngine(),
+    flow: compactFlow(flow),
   });
 
 /** The test name a flow's failures are fingerprinted under (as in fuzz.test.ts). */

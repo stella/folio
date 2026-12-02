@@ -23,7 +23,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { hash32 } from "../test/commit-seed";
-import { consumerScenarioReplay } from "../test/consumer-scenarios/support/replay-inputs";
+import { consumerFlowReplay } from "../test/consumer-scenarios/support/replay-inputs";
 import type { PinnedSeed } from "../test/property-testing";
 import { formatReplayCommand } from "../test/replay-command";
 import { parseSeedTitles, testFileForSeedFile } from "../test/seed-registry";
@@ -221,7 +221,7 @@ export const closureCommands = (
   );
   for (const item of evidence) {
     if (item.kind === "flow") {
-      commands.push(consumerScenarioReplay({ inputs: { flow: item.file } }));
+      commands.push(consumerFlowReplay({ flow: item.file }));
       continue;
     }
     const key = fileKey(item);
