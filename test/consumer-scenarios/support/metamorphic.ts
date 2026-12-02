@@ -1046,7 +1046,9 @@ const tableShape = (blocks: readonly Row[], block: Row | undefined): string => {
 
 /**
  * What an operation names reads as in `reviewer`: its block, the next one a
- * merge pulls in, and the table a row or column payload is laid over.
+ * merge pulls in, and the row or column boundary a table operation names.
+ * A newly assigned id can match a blank in different rows across replays;
+ * the table shape and block text alone do not identify the insertion gap.
  */
 const targetText = (
   reviewer: Reviewer,
@@ -1060,10 +1062,17 @@ const targetText = (
     operation.type === "mergeBlockWithNext"
       ? `\u0000${blocks[index + 1]?.text}`
       : "";
-  const shape = TABLE_INDEXED_OPERATIONS.has(operation.type)
-    ? `\u0000${tableShape(blocks, blocks[index])}`
-    : "";
-  return `${blocks[index]?.text}${next}${shape}`;
+  const block = blocks[index];
+  const table = block?.table;
+  let tableTarget = "";
+  if (table !== undefined && TABLE_INDEXED_OPERATIONS.has(operation.type)) {
+    const address =
+      operation.type === "insertTableRow"
+        ? table.rowIndex
+        : `${table.gridColumnIndex}:${table.columnSpan}`;
+    tableTarget = `\u0000${address}\u0000${tableShape(blocks, block)}`;
+  }
+  return `${block?.text}${next}${tableTarget}`;
 };
 
 /** Operations that put new content at a block boundary. */
