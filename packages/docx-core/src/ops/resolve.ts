@@ -6785,17 +6785,18 @@ const resolveList = ({
         (kept.piece === side ||
           (!heldInRemoval(side === "before" ? after : before) &&
             !laterInsertion(side === "before" ? after : before)));
-      // Two pieces of a cut can reach the same surviving containers through
-      // different removed fragments. Place the markers as deep as either
-      // route reaches through containers the actual seam joins.
+      // When the right source occurrence was removed, its route to the
+      // surviving piece can stop at an outer cut. The left piece still
+      // locates the markers inside the containers the actual seam joins.
+      // A standing right source occurrence supplies its own exact edge.
       const joinedDepth =
-        beforeDepth === undefined || afterDepth === undefined
-          ? 0
-          : Math.min(
+        kept.after?.state.type === "removed" && beforeDepth !== undefined
+          ? Math.min(
               alikeDepth(before, after),
               exactSeams.get(recorded) ?? 0,
-              Math.max(beforeDepth, afterDepth),
-            );
+              beforeDepth,
+            )
+          : 0;
       const intoAfter =
         !takes("after") || after === undefined || afterDepth === undefined
           ? undefined
