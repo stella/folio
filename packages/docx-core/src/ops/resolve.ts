@@ -5798,9 +5798,28 @@ const resolveList = ({
   for (const [index, occurrence] of out.entries()) {
     const { node, source } = occurrence;
     if (!isAddedRevision(node) || node.resolutionJoins === undefined) continue;
-    if (node.resolutionJoins.remove === 0) continue;
-    const before = itemBefore(out, index);
-    const after = out.at(index + 1);
+    if (
+      node.resolutionJoins.remove === 0 &&
+      !node.resolutionJoins.deferredRemove?.some(
+        ({ blockers }) => blockers.length === 1 && blockers[0] === node.info.id,
+      )
+    )
+      continue;
+    // Markers waiting on this blocker still stand in the cut. The deeper
+    // edge can reach the blocker through them when its own cut was deferred.
+    const pastKept = (step: -1 | 1) => {
+      const side = step === -1 ? "after" : "before";
+      for (let at = index + step; at >= 0; at += step) {
+        const neighbor = out[at];
+        if (
+          neighbor === undefined ||
+          !keptCutHeldBy(neighbor.node, { side, id: node.info.id })
+        )
+          return neighbor;
+      }
+    };
+    const before = pastKept(-1);
+    const after = pastKept(1);
     const left = before?.node;
     const right = after?.node;
     const depths = [
@@ -6765,10 +6784,26 @@ const resolveList = ({
         (kept.piece === side ||
           (!heldInRemoval(side === "before" ? after : before) &&
             !laterInsertion(side === "before" ? after : before)));
+      // Two pieces of a cut can reach the same surviving containers through
+      // different removed fragments. Place the markers as deep as either
+      // route reaches through containers the actual seam joins.
+      const joinedDepth =
+        beforeDepth === undefined || afterDepth === undefined
+          ? 0
+          : Math.min(
+              alikeDepth(before, after),
+              exactSeams.get(recorded) ?? 0,
+              Math.max(beforeDepth, afterDepth),
+            );
       const intoAfter =
         !takes("after") || after === undefined || afterDepth === undefined
           ? undefined
-          : withBoundariesAtEdge(after, standing, afterDepth, "start");
+          : withBoundariesAtEdge(
+              after,
+              standing,
+              Math.max(afterDepth, joinedDepth),
+              "start",
+            );
       const intoBefore =
         !takes("before") ||
         intoAfter !== undefined ||

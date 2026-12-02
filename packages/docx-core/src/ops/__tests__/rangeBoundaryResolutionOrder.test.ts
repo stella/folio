@@ -9,6 +9,7 @@ import { expect, test } from "bun:test";
 import type {
   BlockContent,
   Document,
+  Hyperlink,
   InlineSdt,
   ParagraphContent,
   Run,
@@ -809,4 +810,99 @@ test("a control piece a rejection empties folds into its other piece, whichever 
     cases: 26,
     emptied: true,
   });
+});
+
+test("every rejection order keeps a nested insertion's bookmark inside the rejoined link", () => {
+  const blockId = "00000001";
+  const text = (value: string): Run => ({
+    type: "run",
+    content: [{ type: "text", text: value }],
+  });
+  const link = {
+    type: "hyperlink",
+    rId: "rId9",
+    children: [tab(), text("aaa")],
+  } satisfies Hyperlink;
+  const control = {
+    type: "inlineSdt",
+    properties: { sdtType: "richText", id: 1 },
+    content: [text("a"), link],
+  } satisfies InlineSdt;
+  const source: Document = {
+    package: {
+      document: {
+        content: [{ type: "paragraph", paraId: blockId, content: [control] }],
+      },
+    },
+  };
+  const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
+  const marker = { type: "bookmarkEnd", id: 1 } as const;
+  const tracked = opsOn(source, [
+    (index) => ({
+      type: "insertText",
+      at: at(4),
+      text: "xx",
+      runProps: {},
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+    (index) => ({
+      type: "insertContent",
+      at: at(6),
+      slice: {
+        openStart: 0,
+        openEnd: 0,
+        content: [
+          {
+            ...link,
+            children: [
+              {
+                type: "inlineWrapper",
+                kind: "bidi",
+                control: "embedding",
+                content: [marker, text("😀a")],
+              },
+            ],
+          },
+        ],
+      },
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+    (index) => ({
+      type: "insertText",
+      at: at(8),
+      text: "x",
+      runProps: {},
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+  ]);
+  const perOp = dated(tracked, 3);
+  expect(perOp.map((ids) => ids.length)).toEqual([1, 2, 1]);
+  const expected = [
+    {
+      type: "paragraph",
+      paraId: blockId,
+      content: [
+        {
+          ...control,
+          content: [
+            text("a"),
+            { ...link, children: [tab(), text("aa"), marker, text("a")] },
+          ],
+        },
+      ],
+    },
+  ];
+  expect(
+    body(resolve(tracked, perOp.flat(), REVISION_DECISIONS.REJECT)),
+  ).toEqual(expected);
+  for (const order of orders(perOp)) {
+    expect(body(rejectedInOrder(tracked, order))).toEqual(expected);
+    for (const split of [1, 2]) {
+      const batches = [order.slice(0, split).flat(), order.slice(split).flat()];
+      expect(body(rejectedInOrder(tracked, batches))).toEqual(expected);
+    }
+  }
 });
