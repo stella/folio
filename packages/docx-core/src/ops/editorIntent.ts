@@ -1153,13 +1153,18 @@ const paragraphGroupsIn = (
   const groups: EditorParagraphGroup[] = [];
   let pending: Paragraph[] = [];
   let previous: ReturnType<typeof storyParagraphs>[number] | undefined;
-  for (const location of storyParagraphs(storyBody(document, story))) {
+  const body = storyBody(document, story);
+  for (const location of storyParagraphs(body)) {
     const { paragraph } = location;
     if (
       pending.length > 0 &&
       previous &&
       (!sameBlockList(previous.list, location.list) ||
-        location.index !== previous.index + 1)
+        (location.index !== previous.index + 1 &&
+          blockFollower(
+            blockListAt(body.content, previous.list),
+            previous.index,
+          ).index !== location.index))
     ) {
       groups.push({
         blockId: previous.paragraph.paraId ?? "",

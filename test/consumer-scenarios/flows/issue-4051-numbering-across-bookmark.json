@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "title": "PINNED #4051: a bookmark boundary between joined paragraphs leaves numbering on the surviving mark",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "importedMoves",
+  "mode": "direct",
+  "seed": 10357178,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2849829543,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 1614962653,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3424517020,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "numbered"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice of aab9ec6840b26c7c"
+}

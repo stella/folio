@@ -5266,12 +5266,16 @@ const compilePublicIntents = ({
     if (intent.type !== "formatParagraph") continue;
     const joined = joinedInto.get(idKey(intent.at.blockId));
     if (joined === undefined) continue;
+    const properties = compiled.value.ops.find(
+      (op) => op.type === DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+    );
+    if (properties === undefined) continue;
     const link = joinPropertyChangeLink({
       before: source,
       after: document,
       story: intent.at.story,
       blockId: joined,
-      propertiesBlockId: intent.at.blockId,
+      propertiesBlockId: properties.blockId,
     });
     if (link === undefined) continue;
     const linked = applyDocumentOps(document, [link]);
