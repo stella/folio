@@ -331,4 +331,31 @@ describe("settled scoped lockfile", () => {
     widened.workspaces[""].devDependencies = { a: "2", b: "1" };
     expect(prunedLockChanges(before, widened)).toEqual(["changed workspaces"]);
   });
+
+  test("scoped settling only drops patches for pruned package versions", () => {
+    const original = {
+      ...before,
+      patchedDependencies: {
+        "fsevents@2.3.3": "patches/fsevents-new.patch",
+        "fsevents@2.3.2": "patches/fsevents-old.patch",
+      },
+    };
+    const after = lock({ fsevents: entry("fsevents@2.3.2") });
+    expect(
+      prunedLockChanges(original, {
+        ...after,
+        patchedDependencies: {
+          "fsevents@2.3.2": "patches/fsevents-old.patch",
+        },
+      }),
+    ).toEqual([]);
+    for (const patches of [
+      {},
+      { "fsevents@2.3.2": "patches/other.patch" },
+      original.patchedDependencies,
+    ])
+      expect(
+        prunedLockChanges(original, { ...after, patchedDependencies: patches }),
+      ).toEqual(["changed patchedDependencies"]);
+  });
 });

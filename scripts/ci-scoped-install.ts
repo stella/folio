@@ -77,6 +77,7 @@ type Manifest = {
 export type Lock = {
   workspaces: Record<string, Manifest>;
   packages: Record<string, [string, ...unknown[]]>;
+  patchedDependencies?: Record<string, string>;
 };
 
 /** Logical package bytes, counting shared files once and excluding workspace sources. */
@@ -111,10 +112,9 @@ export const installedPackageBytes = (repoRoot: string): number => {
 /**
  * Bun 1.4.4 drops lockfile packages a scoped install no longer reaches, so a
  * pruned lock is not frozen-clean by itself. Bun writes its own pruned lock
- * here, and it may only remove packages or re-hoist an already locked one (a
- * nested copy becoming the top-level entry): every entry it keeps must equal
- * an entry of the pruned lock, and any other changed field fails, so a scoped
- * install still resolves nothing new.
+ * here. It may remove unreachable packages and their patches, or re-hoist an
+ * already locked package. Every package and patch left must still match its
+ * original entry, and any other changed field fails.
  */
 const byKey = ([left]: [string, unknown], [right]: [string, unknown]) => {
   if (left === right) return 0;
@@ -137,10 +137,19 @@ export const prunedLockChanges = (before: Lock, after: Lock): string[] => {
   const resolved = Object.entries(after.packages)
     .filter(([, entry]) => !locked.has(canonical(entry)))
     .map(([name]) => `re-resolved ${name}`);
+  const retained = new Set(Object.values(after.packages).map(([id]) => id));
+  const patches = Object.fromEntries(
+    Object.entries(before.patchedDependencies ?? {}).filter(([id]) =>
+      retained.has(id),
+    ),
+  );
+  if (canonical(patches) !== canonical(after.patchedDependencies ?? {}))
+    resolved.push("changed patchedDependencies");
   const fields = [...new Set([...Object.keys(before), ...Object.keys(after)])]
     .filter(
       (key) =>
         key !== "packages" &&
+        key !== "patchedDependencies" &&
         canonical(Reflect.get(before, key)) !==
           canonical(Reflect.get(after, key)),
     )
