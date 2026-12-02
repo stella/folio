@@ -5817,6 +5817,7 @@ const resolveList = ({
         )
           return neighbor;
       }
+      return undefined;
     };
     const before = pastKept(-1);
     const after = pastKept(1);

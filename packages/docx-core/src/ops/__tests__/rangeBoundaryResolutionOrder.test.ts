@@ -894,7 +894,7 @@ test("every rejection order keeps a nested insertion's bookmark inside the rejoi
         },
       ],
     },
-  ];
+  ] satisfies BlockContent[];
   expect(
     body(resolve(tracked, perOp.flat(), REVISION_DECISIONS.REJECT)),
   ).toEqual(expected);
