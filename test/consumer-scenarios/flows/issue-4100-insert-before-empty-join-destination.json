@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 488562107,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1304645068,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "story batch",
+      "seed": 1304645069,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "add_comment",
+      "seed": 168856122
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 846224775,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "412DDC7F",
+            "startOffset": 0,
+            "endOffset": 5,
+            "selectedTextHash": "h3xf15e"
+          },
+          "replace": "updated"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Warranty"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Clause"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from swap+unpin+swap of c2cb17cc6b6bb156",
+  "title": "PINNED #4100: Insertions at an empty join destination run with its blank join source"
+}

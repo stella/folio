@@ -182,6 +182,17 @@ const placement = (
   const before =
     operation.type === "insertBeforeBlock" ||
     (operation.type === "insertTable" && operation["position"] === "before");
+  // A blank source that carries earlier joined words shares the placement
+  // immediately before its empty destination. Replaying only one first can
+  // retarget the join and change which block receives those words.
+  if (
+    before &&
+    joined?.source === PENDING_JOIN_SOURCES.RUNS_ON &&
+    !joined.keepsWords
+  ) {
+    const survivor = preRows.findIndex((row) => row.id === joined.survivor);
+    if (survivor >= 0) return [survivor, 1, AFTER_EVERY_OFFSET];
+  }
   if (
     before &&
     [...joinsInto.values()].some(
@@ -739,6 +750,15 @@ export const sequentialGroups = ({
     blocks.push(blockId);
     beforeParagraphDeletion.set(operationId, blocks);
   };
+  // The batch gives an explicitly deleted join source its own deletion.
+  // Delete its words first so the survivor's singleton cannot take them.
+  if (mode === "tracked-changes") {
+    for (const [source, { survivor }] of joinsInto) {
+      const deletion = deletionOf.get(source);
+      if (deletion !== undefined && deletionOf.has(survivor))
+        requireBeforeDeletion(deletion.id, survivor);
+    }
+  }
   if (mode !== "suggested" && deletionOf.size > 0) {
     const byGap = new Map<number, AnyOperation[]>();
     for (const operation of applied) {
