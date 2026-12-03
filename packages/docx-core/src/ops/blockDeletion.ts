@@ -1648,10 +1648,12 @@ export const deleteBlocks = ({
   // ends that container once accepted, as a range at its end does: its
   // deletion retires the break before it too, as it would had those
   // paragraphs' deletions been accepted first. A range opening its container
-  // has no break before it to retire.
+  // has no break before it to retire. A section-ending mark belongs to its
+  // own pending review and does not make this deletion terminal.
   const retiredIndex =
     !terminal &&
     first.index > 0 &&
+    last.paragraph.sectionProperties === undefined &&
     markGoes(last.paragraph) &&
     goesOnceAccepted(
       list.slice(last.index + 1).filter((block) => !isBlockBoundary(block)),

@@ -6,6 +6,8 @@
  */
 import { expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
@@ -84,3 +86,96 @@ test("accepting it joins the section into the one after its break", async () => 
     "Final section.",
   ]);
 });
+
+test.each(["tracked-changes", "suggested"] as const)(
+  "a %s deletion before a block bookmark keeps the preceding numbered paragraph",
+  async (mode) => {
+    const document = createEmptyDocument();
+    const previousId = "00000001";
+    const boundaryId = "00000002";
+    const lastId = "00000003";
+    const olderRevision = 1;
+    const noteId = 2;
+    const numbering = paragraphNumberingReference({ numId: 2, ilvl: 0 });
+    document.package.numbering = {
+      abstractNums: [
+        {
+          abstractNumId: 1,
+          levels: [{ ilvl: 0, numFmt: "decimal", lvlText: "%1." }],
+        },
+      ],
+      nums: [{ numId: 2, abstractNumId: 1 }],
+    };
+    document.package.footnotes = [
+      { type: "footnote", id: noteId, content: [paragraph("")] },
+    ];
+    document.package.document.content = [
+      {
+        ...paragraph("Numbered clause."),
+        paraId: previousId,
+        formatting: { numPr: numbering },
+      },
+      {
+        type: "paragraph",
+        paraId: boundaryId,
+        content: [
+          { type: "run", content: [{ type: "footnoteRef", id: noteId }] },
+        ],
+        pPrMark: {
+          kind: "del",
+          info: { id: olderRevision, author: "Earlier reviewer" },
+        },
+        sectionProperties: { pageWidth: 10_000 },
+      },
+      { type: "bookmarkStart", id: 12, name: "Appendix" },
+      { ...paragraph(""), paraId: lastId },
+      { type: "bookmarkEnd", id: 12 },
+    ];
+    const bytes = await createDocx(document);
+    const review = await open(bytes.slice(0));
+    const direct = await open(bytes.slice(0));
+    const body = (reviewer: FolioDocxReviewer) =>
+      reviewer.toDocument().package.document.content;
+    const original = body(review);
+    const remove = (
+      reviewer: FolioDocxReviewer,
+      editMode: typeof mode | "direct",
+    ) =>
+      reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: editMode,
+          operations: [
+            { id: "delete", type: "deleteBlock", blockId: boundaryId },
+          ],
+        },
+        { undefinedReferences: "refuse" },
+      );
+
+    const outcome = remove(review, mode);
+    expect(outcome.skipped).toEqual([]);
+    const applied = outcome.applied.at(0);
+    if (applied?.revisionId === undefined)
+      throw new Error("Expected a deletion revision");
+    const rejected = review.fork();
+    if (mode === "suggested") {
+      expect(rejected.rejectSuggestion("delete")).toBe(true);
+      expect(review.acceptSuggestion("delete")).toBe(true);
+    } else {
+      expect(rejected.rejectChange(applied.revisionId)).toBe(true);
+    }
+    expect(body(rejected)).toEqual(original);
+    expect(remove(direct, "direct").applied).toHaveLength(1);
+    expect(review.acceptAll().skipped).toEqual([]);
+    expect(direct.acceptAll().skipped).toEqual([]);
+    expect(body(review)).toEqual(body(direct));
+    expect(
+      body(review)
+        .filter((block) => block.type === "paragraph")
+        .map(({ paraId, formatting }) => [paraId, formatting?.numPr]),
+    ).toEqual([
+      [previousId, numbering],
+      [lastId, undefined],
+    ]);
+  },
+);
