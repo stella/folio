@@ -1,0 +1,12 @@
+{
+  "closed lists preserve both boundaries at a tracked deletion seam": [
+    {
+      "seed": 1796280129,
+      "path": "0",
+      "digest": "87584073",
+      "note": "Replay the closed nested-list paste after cross-paragraph deletion in #4095 and #4096.",
+      "date": "2026-12-03",
+      "counterexample": "[{\"shape\":\"plain-markdown\",\"actions\":[{\"kind\":\"selectionDrag\",\"target\":\"paragraphs\"},{\"kind\":\"delete\"},{\"kind\":\"pasteListHtml\",\"plain\":\"Alpha\\nNested\\nOmega\",\"html\":\"<ul><li>Alpha<ul><li>Nested</li></ul></li><li>Omega</li></ul>\"}]}]"
+    }
+  ]
+}
