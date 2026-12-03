@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 1736728976,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1857035070,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "1BF99289",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 3936789371
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2289470849,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "@9"
+        }
+      ]
+    }
+  ],
+  "weights": {
+    "version": 1,
+    "cells": {
+      "commentOnBlock | comment-anchor | paragraph-range": 160,
+      "commentOnBlock | comment-anchor | none": 11,
+      "commentOnBlock | numbered-list | paragraph-range": 42,
+      "commentOnBlock | multi-level-list | paragraph-range": 9,
+      "commentOnBlock | heading | paragraph-range": 71,
+      "commentOnBlock | endnote | paragraph-range": 7,
+      "commentOnBlock | plain-table | paragraph-range": 35,
+      "commentOnBlock | tracked-change | paragraph-range": 58,
+      "commentOnBlock | none | paragraph-range": 63,
+      "commentOnBlock | field | paragraph-range": 11,
+      "commentOnBlock | header-footer | paragraph-range": 10,
+      "commentOnBlock | footnote | paragraph-range": 12,
+      "commentOnBlock | bullet-list | paragraph-range": 36,
+      "commentOnBlock | section-break | paragraph-range": 3,
+      "commentOnBlock | note-reference | paragraph-range": 9
+    },
+    "operations": ["commentOnBlock"]
+  },
+  "origin": "shrunk from random flow seed 1736728976",
+  "title": "PINNED #4116: Retire a comment wholly covered by a withdrawn table"
+}

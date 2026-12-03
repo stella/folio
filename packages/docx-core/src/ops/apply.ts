@@ -1084,6 +1084,37 @@ const deletedAround = (
   return content;
 };
 
+type RetireExhaustedCommentsOptions = {
+  before: Document;
+  edit: Applied;
+  applyOps: ApplyOps;
+  selectedIds?: ReadonlySet<number>;
+};
+
+/** Keep the retirement, its inverse and its touched paragraphs with the edit. */
+const retireExhaustedComments = ({
+  before,
+  edit,
+  applyOps,
+  selectedIds,
+}: RetireExhaustedCommentsOptions): Applied => {
+  if (edit.isErr() || selectedIds?.size === 0) return edit;
+  const retire = newlyExhaustedCommentIds(before, edit.value.document).filter(
+    (id) => selectedIds === undefined || selectedIds.has(id),
+  );
+  if (retire.length === 0) return edit;
+  const comments = applyOps(
+    edit.value.document,
+    retire.map((id) => ({
+      type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
+      id,
+      scope: "thread",
+    })),
+  );
+  if (comments.isErr()) return comments;
+  return Result.ok(combineEdits(before, [edit.value, comments.value]));
+};
+
 const deleteRange = (
   document: Document,
   op: DeleteRangeOp,
@@ -1268,21 +1299,12 @@ const deleteRange = (
       return Result.ok([insertion]);
     },
   );
-  if (edit.isErr() || removedComments.size === 0) return edit;
-  const retire = newlyExhaustedCommentIds(document, edit.value.document).filter(
-    (id) => removedComments.has(id),
-  );
-  if (retire.length === 0) return edit;
-  const comments = applyOps(
-    edit.value.document,
-    retire.map((id) => ({
-      type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-      id,
-      scope: "thread",
-    })),
-  );
-  if (comments.isErr()) return comments;
-  return Result.ok(combineEdits(document, [edit.value, comments.value]));
+  return retireExhaustedComments({
+    before: document,
+    edit,
+    applyOps,
+    selectedIds: removedComments,
+  });
 };
 
 const splitInline = (document: Document, op: SplitInlineOp): Applied => {
@@ -3313,11 +3335,15 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
       // A wholly own inserted table goes outright. An own pending column goes
       // first, before the rest of the table is suggested for deletion.
       const pending = ownPendingTableInsertion(document, op);
-      if (pending === undefined) return applyTableOp(document, op);
-      if (pending.type === "wholeTable") {
+      if (op.revision === undefined || pending?.type === "wholeTable") {
         const { revision: _withdrawn, ...direct } = op;
-        return applyTableOp(document, direct);
+        return retireExhaustedComments({
+          before: document,
+          edit: applyTableOp(document, direct),
+          applyOps,
+        });
       }
+      if (pending === undefined) return applyTableOp(document, op);
       const { expected: _checked, ...rest } = op;
       return applyOps(document, [
         {
