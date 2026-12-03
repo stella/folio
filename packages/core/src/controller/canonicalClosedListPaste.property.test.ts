@@ -55,10 +55,10 @@ const traces = fc.oneof(
 const read = async (document: Document) => {
   const { bytes } = await saveCanonicalHarnessDocument(document);
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice().buffer);
-  return reviewer.snapshot().blocks.map(({ kind, text, listReference }) => ({
-    kind,
-    text,
-    level: listReference?.level,
+  return reviewer.snapshot().blocks.map((block) => ({
+    kind: block.kind,
+    text: block.text,
+    level: block.kind === "diagnostic" ? undefined : block.listReference?.level,
   }));
 };
 
@@ -111,7 +111,7 @@ test(
           ["paragraph", "I"],
           ["listItem", "Alpha"],
           ["listItem", "Nested"],
-          ["listItem", paste.plain.split("\n").at(-1)],
+          ["listItem", paste.plain.slice(paste.plain.lastIndexOf("\n") + 1)],
           ["paragraph", "rst item"],
           ["paragraph", "Tail paragraph."],
         ]);
