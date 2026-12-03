@@ -6863,9 +6863,21 @@ const resolveList = ({
       edgePiece ||
       (kept?.piece !== undefined &&
         (kept.piece === "after" ? right : left) !== undefined);
+    // A standing marker supplies no second piece of the cut. When the only
+    // other record is an empty container, it needs an explicitly named side
+    // to take these markers, just as an empty record at the list edge does.
+    const emptyBesideMarker = (
+      piece: SourceOccurrence | undefined,
+      other: SourceOccurrence | undefined,
+    ) =>
+      piece !== undefined &&
+      childNodes(piece.node)?.length === 0 &&
+      isStandingBoundary(other?.node);
     if (
       count === 0 ||
-      ((left === undefined || right === undefined) && !pieceOnly)
+      ((left === undefined || right === undefined) && !pieceOnly) ||
+      (kept?.piece === undefined &&
+        (emptyBesideMarker(left, right) || emptyBesideMarker(right, left)))
     )
       continue;
     // With no kept provenance on the seam, only boundaries between two
