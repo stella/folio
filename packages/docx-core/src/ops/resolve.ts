@@ -4390,10 +4390,11 @@ const resolveList = ({
           beyondAt += step;
           beyond = at(beyondAt);
         }
-        let receiver = beyond;
-        if (beyond !== undefined && isAddedRevision(beyond)) {
-          receiver = before ? beyond.content.at(0) : beyond.content.at(-1);
-        }
+        const facingEdge = before ? 0 : -1;
+        const receiver =
+          beyond !== undefined && isAddedRevision(beyond)
+            ? beyond.content.at(facingEdge)
+            : beyond;
         const depth = Math.min(joins[side], across, meetingDepth(receiver));
         if (depth === 0) return;
         const deferred = resolution.ids.has(other.info.id)
