@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 717860451,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2184879436,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3451607750,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "3CEFFC83",
+          "text": "Supplier clause invoice."
+        },
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 17,
+            "endOffset": 22,
+            "selectedTextHash": "h46twa5"
+          },
+          "comment": {
+            "text": "Agreement"
+          }
+        },
+        {
+          "type": "deleteTableRow",
+          "blockId": "31617F9A"
+        }
+      ],
+      "expectedApplied": 2
+    },
+    {
+      "action": "reject one",
+      "seed": 2564007292
+    },
+    {
+      "action": "story batch",
+      "seed": 1932171622,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 17,
+            "endOffset": 30,
+            "selectedTextHash": "h5mal67"
+          },
+          "comment": {
+            "text": "Period"
+          }
+        },
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 11,
+            "endOffset": 16,
+            "selectedTextHash": "h47ar1c"
+          },
+          "comment": {
+            "text": "Party"
+          }
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "commentOnRange",
+    "replaceBlock",
+    "mergeBlockWithNext",
+    "setBlockParagraphProperties",
+    "commentOnBlock",
+    "insertTableRow",
+    "deleteTableRow",
+    "deleteTable"
+  ],
+  "origin": "shrunk from splice+splice of 1a6d96b09116a5f9",
+  "title": "PINNED #4098: comment batch undo restores an insertion split at a deferred review seam"
+}

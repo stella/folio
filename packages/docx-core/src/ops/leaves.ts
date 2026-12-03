@@ -842,9 +842,14 @@ export const alikeDepth = (
 export const mergeAlike = (
   left: readonly InlineNode[],
   right: readonly InlineNode[],
+  onMerge?: MergeRule["onMerge"],
 ): InlineNode[] =>
-  mergeLists(left, right, alikeDepth(left.at(-1), right.at(0))) ??
-  panic("Records alike to a depth merge to that depth.");
+  mergeLists(
+    left,
+    right,
+    alikeDepth(left.at(-1), right.at(0)),
+    onMerge === undefined ? EXACT_MERGE : { mode: "exact", onMerge },
+  ) ?? panic("Records alike to a depth merge to that depth.");
 
 /** A leaf with the records holding it, outermost first, and its gaps. */
 export type LeafSpan = {
