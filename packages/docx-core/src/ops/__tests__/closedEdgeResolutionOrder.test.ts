@@ -375,8 +375,35 @@ const clause = (id: number, content: ParagraphContent[]): ParagraphContent => ({
   content,
 });
 
+const interruptedMarkerCut: ParagraphContent[] = [
+  {
+    type: "bookmarkEnd",
+    id: 1,
+    keptCut: { keptFrom: dateOf(1), holders: { after: 2 } },
+  },
+  {
+    type: "insertion",
+    info: { id: 2, author: "A", date: dateOf(2) },
+    content: [link([text("x")])],
+    resolutionJoins: { before: 1, after: 3, remove: 0, plainSides: ["before"] },
+  },
+  insertion(3, 3, [tab]),
+  link([text("a")]),
+];
+
 /** Seams and cuts that go on through pieces and insertions standing at them. */
 const cutShapes: Record<string, Shape> = {
+  "accepting an intervening insertion keeps a range marker before it": {
+    content: interruptedMarkerCut,
+    groups: [reject(2), accept(3)],
+    left: [end(1), tab, link([text("a")])],
+  },
+  "rejecting an intervening insertion returns a range marker to the joined link":
+    {
+      content: interruptedMarkerCut,
+      groups: [reject(2), reject(3)],
+      left: [link([end(1), text("a")])],
+    },
   "a cut past a removed change's pieces is read whole beside an edge insertion":
     {
       content: [
