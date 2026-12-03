@@ -13,7 +13,7 @@ import {
   type EditorIntent,
 } from "../../editorIntent";
 import { type IdLease, leasedIdCensus } from "../../idLease";
-import { paragraphLength } from "../../offsets";
+import { paragraphLength, paragraphLogicalText } from "../../offsets";
 import { revisionIdDemand } from "../../plan";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -434,6 +434,39 @@ test("fragment-risk refusal is symmetric for either transform tie order", () => 
   }
 });
 
+type CommutingDeletionsOptions = {
+  source: Document;
+  tracked: DocumentBatch;
+  direct: DocumentBatch;
+};
+
+const commutingDeletions = ({
+  source,
+  tracked,
+  direct,
+}: CommutingDeletionsOptions) => {
+  const order = ({
+    first,
+    second,
+  }: {
+    first: DocumentBatch;
+    second: DocumentBatch;
+  }) => {
+    const applied = applyBatch(source, wire(first.ops)).unwrap();
+    const sequenced = { ...first, revision: 1, effects: applied.effects };
+    const moved = transformBatch(wire(second), [wire(sequenced)]).unwrap();
+    const final = applyBatch(applied.document, moved.ops).unwrap();
+    expect(
+      applyBatch(final.document, wire(final.inverse)).unwrap().document,
+    ).toEqual(applied.document);
+    return final.document;
+  };
+  const trackedFirst = order({ first: tracked, second: direct });
+  const directFirst = order({ first: direct, second: tracked });
+  expect(trackedFirst).toEqual(directFirst);
+  return { trackedFirst, directFirst };
+};
+
 test("ordinary unfragmented interior deletion still commutes with exact identities", () => {
   const source = {
     package: {
@@ -472,23 +505,11 @@ test("ordinary unfragmented interior deletion still commutes with exact identiti
     panic("The compiler records the deletion.");
   expect(deletion.newIds?.revision ?? []).toEqual([]);
   const direct = directDelete({ from: 7, to: 9 });
-  const results = [];
-  for (const [first, second] of [
-    [tracked, direct],
-    [direct, tracked],
-  ]) {
-    if (first === undefined || second === undefined)
-      panic("Both batches are present.");
-    const applied = applyBatch(source, wire(first.ops)).unwrap();
-    const sequenced = { ...first, revision: 1, effects: applied.effects };
-    const moved = transformBatch(wire(second), [wire(sequenced)]).unwrap();
-    const final = applyBatch(applied.document, moved.ops).unwrap();
-    expect(
-      applyBatch(final.document, wire(final.inverse)).unwrap().document,
-    ).toEqual(applied.document);
-    results.push(final.document);
-  }
-  expect(results.at(0)).toEqual(results.at(1));
+  const { trackedFirst, directFirst } = commutingDeletions({
+    source,
+    tracked,
+    direct,
+  });
   for (const decision of Object.values(REVISION_DECISIONS)) {
     const review = [
       {
@@ -498,15 +519,105 @@ test("ordinary unfragmented interior deletion still commutes with exact identiti
         decision,
       },
     ] satisfies DocumentOp[];
-    const left = results.at(0);
-    const right = results.at(1);
-    if (left === undefined || right === undefined)
-      panic("Both accepted orders are present.");
-    expect(applyBatch(left, review).unwrap().document).toEqual(
-      applyBatch(right, review).unwrap().document,
+    expect(applyBatch(trackedFirst, review).unwrap().document).toEqual(
+      applyBatch(directFirst, review).unwrap().document,
     );
   }
 });
+
+test.each([
+  {
+    name: "preceding",
+    cut: 2,
+    from: 1,
+    to: 4,
+    marked: 1,
+    accept: "a",
+    reject: "abd",
+  },
+  {
+    name: "following",
+    cut: 1,
+    from: 0,
+    to: 3,
+    marked: 2,
+    accept: "d",
+    reject: "acd",
+  },
+])(
+  "an interior erase at the edge of a $name deletion keeps its review id across different run formatting",
+  ({ cut, from, to, marked, accept, reject }) => {
+    const pristine = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: BLOCK,
+              content: [
+                { type: "run", content: [{ type: "text", text: "abcd" }] },
+              ],
+            },
+          ],
+        },
+      },
+    } satisfies Document;
+    const stamp = { author: "author", date: "2026-01-02T03:04:05Z" };
+    const source = applyBatch(pristine, [
+      {
+        type: "deleteRange",
+        from: at(1),
+        to: at(3),
+        revision: { ...stamp, id: 1 },
+      },
+      {
+        type: "setRunProps",
+        from: at(marked),
+        to: at(marked + 1),
+        patch: { bold: true },
+      },
+    ]).unwrap().document;
+    const tracked = batch("tracked", [
+      {
+        type: "deleteRange",
+        from: at(from),
+        to: at(to),
+        revision: { ...stamp, id: 2 },
+      },
+    ]);
+    const direct = directDelete({ from: cut, to: cut + 1 });
+    const { trackedFirst: result } = commutingDeletions({
+      source,
+      tracked,
+      direct,
+    });
+    const paragraph = result.package.document.content[0];
+    if (paragraph?.type !== "paragraph")
+      panic("The fixture has one paragraph.");
+    const deletions = paragraph.content.filter(
+      (node) => node.type === "deletion",
+    );
+    expect(deletions.map((node) => node.info.id)).toEqual([1]);
+    expect(
+      deletions[0]?.content.map(
+        (node) => node.type === "run" && node.formatting?.bold === true,
+      ),
+    ).toEqual(marked === 1 ? [true, false] : [false, true]);
+    for (const decision of Object.values(REVISION_DECISIONS)) {
+      const reviewed = applyBatch(result, [
+        { type: "resolveRevision", story: "main", decision, revisionIds: [1] },
+      ]).unwrap();
+      const survivor = reviewed.document.package.document.content.at(0);
+      if (survivor?.type !== "paragraph")
+        panic("Review preserves the paragraph.");
+      const expected = decision === REVISION_DECISIONS.ACCEPT ? accept : reject;
+      expect(paragraphLogicalText(survivor)).toBe(expected);
+      expect(
+        applyBatch(reviewed.document, reviewed.inverse).unwrap().document,
+      ).toEqual(result);
+    }
+  },
+);
 
 test("fragment pools do not refuse disjoint or touching erasures", () => {
   const scenario = fixture({

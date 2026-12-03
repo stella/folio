@@ -120,6 +120,14 @@
   ],
   "canonical sequencing tracked pairs": [
     {
+      "seed": 1937370905,
+      "path": "77:3:10:21:23:23:45:45:56:54:57:62:62:63:62:62:62:62:62:63:63:64:64:71:72:72:72:72:72:72:72:72:72:72:72:72:63:71:71:71:71:71",
+      "digest": "42231679",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":22,\"b\":40135,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"format\",\"a\":3,\"b\":91139,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":22,\"b\":28250,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"undo\",\"peer\":1},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"erase\",\"a\":23,\"b\":0,\"suggest\":false,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":true,\"focus\":true}}]]]",
+      "note": "#3902: an interior direct erase exposes differently formatted runs when a tracked deletion extends an existing same-stamp record.",
+      "date": "2026-12-03"
+    },
+    {
       "seed": -871106103,
       "path": "13:5:4:3:4:4:4:4:8:9:10:10:10:20:20:22:21:24:24:24:39:35:35:42:38:38:33:33:33:33:33",
       "digest": "5cbba6c4",
