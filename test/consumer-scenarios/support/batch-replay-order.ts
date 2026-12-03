@@ -739,6 +739,15 @@ export const sequentialGroups = ({
     blocks.push(blockId);
     beforeParagraphDeletion.set(operationId, blocks);
   };
+  // The batch gives an explicitly deleted join source its own deletion.
+  // Delete its words first so the survivor's singleton cannot take them.
+  if (mode === "tracked-changes") {
+    for (const [source, { survivor }] of joinsInto) {
+      const deletion = deletionOf.get(source);
+      if (deletion !== undefined && deletionOf.has(survivor))
+        requireBeforeDeletion(deletion.id, survivor);
+    }
+  }
   if (mode !== "suggested" && deletionOf.size > 0) {
     const byGap = new Map<number, AnyOperation[]>();
     for (const operation of applied) {
