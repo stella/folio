@@ -3071,7 +3071,8 @@ const gapOf = (
   row: ModelRow,
   position: "before" | "after",
 ): { gap: ModelRow[]; bordering: ModelRow } => {
-  if (position === "after") return { gap: row.after, bordering: row };
+  if (position === "after" && !goesWhole(row))
+    return { gap: row.after, bordering: row };
   let at = row;
   for (let index = model.rows.indexOf(row) - 1; ; index--) {
     const previous = model.rows[index];

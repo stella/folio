@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "unusedNumbering",
+  "mode": "tracked-changes",
+  "seed": 855140594,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3183083383,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1727588452,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "412DDC7F",
+          "text": "Clause"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Period"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 855140594",
+  "title": "PINNED #4101: insertions across a pending opening deletion share one gap"
+}
