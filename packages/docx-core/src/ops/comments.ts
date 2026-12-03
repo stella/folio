@@ -34,6 +34,7 @@ import {
 import { contractViolation } from "./contract";
 import type { DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
+import { canonicalDeferredGroups } from "./identity";
 import { freshLeasedIds, ID_LEASE_KINDS, type IdLease } from "./idLease";
 import {
   IDENTITY_SPACES,
@@ -72,7 +73,11 @@ import {
   type DocumentOpRefusalReason,
 } from "./refusal";
 import type { ApplyOps } from "./resolve";
-import { isRemovedRevisionNode, isTrackedWrapper } from "./review";
+import {
+  isAddedRevision,
+  isRemovedRevisionNode,
+  isTrackedWrapper,
+} from "./review";
 import {
   contentOutsideTextBoxes,
   documentStories,
@@ -1244,36 +1249,69 @@ type NormalizeAnchorCutsOptions = {
   content: readonly InlineNode[];
   ids: ReadonlySet<number>;
   seams: ReadonlySet<number>;
-  start?: number;
 };
 const normalizedWithoutAnchors = ({
   content,
   ids,
   seams,
-  start = 0,
 }: NormalizeAnchorCutsOptions): InlineNode[] => {
-  let normalized: InlineNode[] = [];
-  let position = start;
-  for (const node of withoutAnchors(content, ids)) {
+  const retired = new Map<number, number>();
+  const recordMerge = (left: InlineNode, right: InlineNode): void => {
+    if (
+      isAddedRevision(left) &&
+      isAddedRevision(right) &&
+      left.info.id !== right.info.id
+    )
+      retired.set(right.info.id, left.info.id);
+  };
+  const normalize = (
+    nodes: readonly InlineNode[],
+    start: number,
+  ): InlineNode[] => {
+    let normalized: InlineNode[] = [];
+    let position = start;
+    for (const node of withoutAnchors(nodes, ids)) {
+      const children = childNodes(node);
+      const normalizedNode =
+        children === undefined
+          ? node
+          : rebuildNode(node, normalize(children, position));
+      if (seams.has(position))
+        normalized = mergeAlike(normalized, [normalizedNode], recordMerge);
+      else normalized.push(normalizedNode);
+      position += leafSpans([normalizedNode]).at(-1)?.after.offset ?? 0;
+    }
+    return withSeamsAcrossInsertions({ normalized, seams, start });
+  };
+  const normalized = normalize(content, 0);
+  if (retired.size === 0) return normalized;
+  // Deferred seams refer to both fragments after an anchor splits an
+  // insertion. Rejoining those fragments folds their blocker ids together.
+  for (const [id, survivor] of [...retired].reverse())
+    retired.set(id, retired.get(survivor) ?? survivor);
+  const rebind = (node: InlineNode): InlineNode => {
     const children = childNodes(node);
-    const normalizedNode =
-      children === undefined
-        ? node
-        : rebuildNode(
-            node,
-            normalizedWithoutAnchors({
-              content: children,
-              ids,
-              seams,
-              start: position,
-            }),
-          );
-    if (seams.has(position))
-      normalized = mergeAlike(normalized, [normalizedNode]);
-    else normalized.push(normalizedNode);
-    position += leafSpans([normalizedNode]).at(-1)?.after.offset ?? 0;
-  }
-  return withSeamsAcrossInsertions({ normalized, seams, start });
+    const current =
+      children === undefined ? node : rebuildNode(node, children.map(rebind));
+    if (
+      !isTrackedWrapper(current) ||
+      current.resolutionJoins?.deferredRemove === undefined
+    )
+      return current;
+    const deferredRemove = canonicalDeferredGroups(
+      current.resolutionJoins.deferredRemove.map((group) => ({
+        ...group,
+        blockers: [
+          ...new Set(group.blockers.map((id) => retired.get(id) ?? id)),
+        ],
+      })),
+    );
+    return {
+      ...current,
+      resolutionJoins: { ...current.resolutionJoins, deferredRemove },
+    };
+  };
+  return normalized.map(rebind);
 };
 
 type SeamsAcrossInsertionsOptions = {
