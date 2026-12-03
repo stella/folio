@@ -95,7 +95,7 @@ type NumberingFacts = {
   styles: Map<string, Numbering>;
   direct: Map<string, Numbering>;
   /** The original formatting of paragraphs with pending property changes. */
-  original: Map<string, Numbering>;
+  original?: ReadonlyMap<string, Numbering>;
   markerLevels: Map<number, Set<number>>;
 };
 
@@ -173,6 +173,7 @@ const liveNumberingFacts = (
   const facts = numberingFactsFromDocument(reviewer.toDocument());
   const snapshot = reviewer.snapshotStory(story);
   if (!snapshot) return facts;
+  const originalNumbering = new Map<string, Numbering>();
   sourceDocumentOf(snapshot).descendants((node) => {
     if (node.type.name !== "paragraph") return;
     const { paraId, _propertyChanges } = expectParagraphAttrs(node);
@@ -182,8 +183,11 @@ const liveNumberingFacts = (
     const style =
       typeof original?.styleId === "string"
         ? facts.styles.get(original.styleId)
-        : original?.numPrFromStyle;
-    facts.original.set(paraId, numberingOver(style, original?.numPr));
+        : (original?.numPrFromStyle ?? undefined);
+    originalNumbering.set(
+      paraId,
+      numberingOver(style, original?.numPr ?? undefined),
+    );
   });
   const { anchors, blocks } = snapshot;
   // A story reads the lists it started itself; no other story defines them.
@@ -201,7 +205,7 @@ const liveNumberingFacts = (
         : block.statedNumbering,
     );
   }
-  return facts;
+  return { ...facts, original: originalNumbering };
 };
 
 type MarkerLevel = {
@@ -389,7 +393,7 @@ const numberingFactsFromDocument = (
       ),
     );
   }
-  return { styles, direct, original: new Map(), markerLevels };
+  return { styles, direct, markerLevels };
 };
 
 export const numberingFactsOf = async (
@@ -1794,10 +1798,10 @@ const isContainerCarrier = (model: Model, row: ModelRow): boolean => {
  */
 const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
   const pre = closing.pre;
-  const facts = model.numberingFacts;
+  const original = model.numberingFacts?.original;
   if (
     pre === undefined ||
-    facts === undefined ||
+    original === undefined ||
     !isContainerCarrier(model, closing)
   )
     return;
@@ -1811,9 +1815,9 @@ const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
     )
       return;
     if (carrier.removed || carrier.pendingDeletion) continue;
-    if (!facts.original.has(before.id) || model.markInsertedIds.has(before.id))
+    if (!original.has(before.id) || model.markInsertedIds.has(before.id))
       return;
-    const numbering = facts.original.get(before.id);
+    const numbering = original.get(before.id);
     const marker = shownReference(model, numbering);
     if (carrier.fields.kind !== "heading")
       carrier.fields.kind = marker === undefined ? "paragraph" : "listItem";
