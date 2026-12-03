@@ -47,6 +47,7 @@ import {
   ownRunPropertyChanges,
   partitionNode,
   rebuildNode,
+  sameOwnFields,
   spanningRecords,
   startCursor,
 } from "./leaves";
@@ -786,9 +787,17 @@ const mergedCutDeletions = (
   const last = left.content.at(-1);
   const first = right.content.at(0);
   let depth = 0;
-  if (plainCutJoins(leftJoins) && plainCutJoins(rightJoins))
-    depth = Math.max(leftJoins.after, rightJoins.before);
-  else if (
+  if (plainCutJoins(leftJoins) && plainCutJoins(rightJoins)) {
+    // An intervening edit can bring differently formatted runs to the cut.
+    // They survive rejection as two runs inside the same deletion.
+    const distinctRuns =
+      last?.type === "run" &&
+      first?.type === "run" &&
+      (last.propertyChanges?.length ?? 0) === 0 &&
+      (first.propertyChanges?.length ?? 0) === 0 &&
+      !sameOwnFields(last, first);
+    if (!distinctRuns) depth = Math.max(leftJoins.after, rightJoins.before);
+  } else if (
     last?.type === "run" &&
     first?.type === "run" &&
     runsMergeable(last, first)
