@@ -182,6 +182,17 @@ const placement = (
   const before =
     operation.type === "insertBeforeBlock" ||
     (operation.type === "insertTable" && operation["position"] === "before");
+  // A blank source that carries earlier joined words shares the placement
+  // immediately before its empty destination. Replaying only one first can
+  // retarget the join and change which block receives those words.
+  if (
+    before &&
+    joined?.source === PENDING_JOIN_SOURCES.RUNS_ON &&
+    !joined.keepsWords
+  ) {
+    const survivor = preRows.findIndex((row) => row.id === joined.survivor);
+    if (survivor >= 0) return [survivor, 1, AFTER_EVERY_OFFSET];
+  }
   if (
     before &&
     [...joinsInto.values()].some(
