@@ -2163,7 +2163,27 @@ export const BROWSER_DELETED_TABLE_SEED_431 = {
   trace: BrowserInputTrace;
 };
 
+const BROWSER_CLOSED_LIST_AFTER_DELETION = {
+  seed: 1796280129,
+  path: "10",
+  fingerprint: "b7e0b6b3e0eb1236",
+  trace: {
+    shape: "plain-markdown",
+    actions: [
+      { kind: "selectionDrag", target: "paragraphs" },
+      { kind: "delete" },
+      { kind: "pasteListHtml", ...BROWSER_PASTE_PAYLOADS.pasteListHtml },
+    ],
+  },
+} satisfies {
+  seed: number;
+  path: string;
+  fingerprint: string;
+  trace: BrowserInputTrace;
+};
+
 export const BROWSER_INPUT_REGRESSIONS = [
+  BROWSER_CLOSED_LIST_AFTER_DELETION,
   BROWSER_DELETED_TABLE_SEED_431,
   ...BROWSER_INVISIBLE_MARKER_TRACES,
   ...BROWSER_MODIFIED_BACKSPACE_TRACES,

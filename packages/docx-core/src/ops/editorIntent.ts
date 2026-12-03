@@ -4479,28 +4479,53 @@ const compileInStory = (
         });
       }
       const endpoint = paragraphAt(document, intent.to);
-      const destinationFormatting = splitParagraphFields(
+      const groups = editorParagraphGroupsThroughTextBoxes(
         document,
-        intent.from,
-      ).formatting;
-      const endpointFormatting = splitParagraphFields(
-        document,
-        intent.to,
-      ).formatting;
+        intent.from.story,
+      );
+      const groupAt = ({ blockId }: TextPosition) =>
+        groups.find(({ paragraphs }) =>
+          paragraphs.some(
+            ({ paraId }) => idKey(paraId ?? "") === idKey(blockId),
+          ),
+        )?.paragraphs ?? [];
+      const fromGroup = groupAt(intent.from);
+      const toGroup =
+        intent.from.blockId === intent.to.blockId
+          ? fromGroup
+          : groupAt(intent.to);
+      const destinationFormatting = fromGroup.at(-1)?.formatting;
+      const endpointFormatting = toGroup.at(-1)?.formatting;
       // Markers and content pending removal keep no paragraph of their own:
       // accepted, a suggested paste leaves the paragraphs the direct one does.
       const keeps = (
         paragraph: Paragraph | undefined,
-        from: number,
-        to: number,
-      ): boolean =>
-        paragraph !== undefined && holdsContentWithin({ paragraph, from, to });
+        side: "prefix" | "suffix",
+      ): boolean => {
+        if (paragraph === undefined) return false;
+        const prefix = side === "prefix";
+        const at = prefix ? intent.from : intent.to;
+        if (
+          holdsContentWithin({
+            paragraph,
+            from: prefix ? 0 : at.offset,
+            to: prefix ? at.offset : paragraphLength(paragraph),
+          })
+        )
+          return true;
+        // A struck mark joins physical paragraphs. A closed paste still
+        // needs a break beside text in another piece of that same paragraph.
+        const parts = prefix ? fromGroup : toGroup;
+        const index = parts.findIndex(
+          ({ paraId }) => idKey(paraId ?? "") === idKey(at.blockId),
+        );
+        if (index < 0) return false;
+        const beside = prefix ? parts.slice(0, index) : parts.slice(index + 1);
+        return beside.some(paragraphHoldsContentOnceAccepted);
+      };
       const prefixBoundary =
-        intent.openStart === 0 && keeps(destination, 0, intent.from.offset);
-      const suffixBoundary =
-        intent.openEnd === 0 &&
-        endpoint !== undefined &&
-        keeps(endpoint, intent.to.offset, paragraphLength(endpoint));
+        intent.openStart === 0 && keeps(destination, "prefix");
+      const suffixBoundary = intent.openEnd === 0 && keeps(endpoint, "suffix");
       const normalized = [
         ...(prefixBoundary
           ? [
