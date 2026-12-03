@@ -14,6 +14,44 @@ const row = (id: string, text: string): Row => ({
   kind: "paragraph",
 });
 
+test("a new comment on a fully replaced range retires in the final suggestion view", () => {
+  const source = row("581FD868", "schedule");
+  const model = modelOf([source]);
+  model.mode = "suggested";
+  expectOperation(model, {
+    type: "commentOnBlock",
+    blockId: source.id,
+    quote: source.text,
+    comment: { text: "Review" },
+  });
+  expectOperation(model, {
+    type: "replaceInBlock",
+    blockId: source.id,
+    find: source.text,
+    replace: "updated",
+  });
+  const live = {
+    id: 1,
+    text: "Review",
+    anchor: source.text,
+    blockId: source.id,
+  };
+  const after = [row(source.id, "updated")];
+  for (const finalAnchor of [undefined, "updated", null]) {
+    const comment = finalAnchor === undefined ? live : { ...live, finalAnchor };
+    const problems = compareComments(
+      model,
+      [],
+      [comment],
+      after,
+      [],
+      "suggested",
+    );
+    if (finalAnchor === null) assert.deepEqual(problems, []);
+    else assert.match(problems.join("\n"), /removed comment/u);
+  }
+});
+
 test("a comment range moved onto a surviving paragraph remains anchored", () => {
   const old = row("old", "Anchor");
   const next = row("next", "survives");
