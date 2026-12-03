@@ -3071,14 +3071,15 @@ const gapOf = (
   row: ModelRow,
   position: "before" | "after",
 ): { gap: ModelRow[]; bordering: ModelRow } => {
-  if (position === "after" && !goesWhole(row))
-    return { gap: row.after, bordering: row };
+  if (position === "after") return { gap: row.after, bordering: row };
   let at = row;
   for (let index = model.rows.indexOf(row) - 1; ; index--) {
     const previous = model.rows[index];
     if (!previous || previous.pendingJoin)
       return { gap: at.before, bordering: at };
-    if (!goesWhole(previous))
+    // A block already inserted after a disappearing row still stands in
+    // the gap. A later insertion before the follower goes after that block.
+    if (previous.after.length > 0 || !goesWhole(previous))
       return { gap: previous.after, bordering: previous };
     at = previous;
   }
