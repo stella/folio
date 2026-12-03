@@ -1804,9 +1804,23 @@ const settleDeferredRemovals = (
                 );
             }
           }
+          // A surviving deletion piece still holds the markers at its edge
+          // when another piece is accepted first.
+          const holdsRemainingPiece =
+            group.edge !== undefined &&
+            isRemovedRevisionNode(node) &&
+            fateOf(node.info.id) === "pending" &&
+            group.blockers.every((id) =>
+              nodes.some(
+                (other) =>
+                  isRemovedRevisionNode(other) &&
+                  other.info.id === id &&
+                  sameStamp(node, other),
+              ),
+            );
           if (
             fates.every((fate) => fate === "accepted") ||
-            retires(group, fates)
+            (!holdsRemainingPiece && retires(group, fates))
           )
             continue;
           const remaining = group.blockers.filter(
@@ -1870,8 +1884,42 @@ const settleDeferredRemovals = (
       children === undefined
         ? children
         : settleDeferredRemovals(children, options);
-    if (children !== undefined && settled !== children)
-      next = rebuildNode(next, settled ?? []);
+    if (
+      settled !== undefined &&
+      children !== undefined &&
+      settled !== children
+    ) {
+      // A cut inside two pieces of a pending deletion can return markers
+      // between them. Once acceptance removes all the enclosing record's
+      // source content, those markers stand outside it, just as when the
+      // deletion is accepted before the markers are returned.
+      const emptiesPiece = (child: InlineNode): boolean =>
+        isRemovedRevisionNode(child) &&
+        fateOf(child.info.id) === "accepted" &&
+        child.resolutionJoins?.holdsControlText !== true &&
+        child.resolutionJoins?.deferredRemove?.some(
+          ({ edge, blockers }) =>
+            edge !== undefined &&
+            blockers.every((id) => fateOf(id) === "accepted"),
+        ) === true;
+      if (
+        !isTrackedWrapper(next) &&
+        children.some(emptiesPiece) &&
+        children.some(standsInKeptCut) &&
+        children.every((child) => standsInKeptCut(child) || emptiesPiece(child))
+      ) {
+        out.push(
+          rebuildNode(
+            next,
+            settled.filter((child) => !standsInKeptCut(child)),
+          ),
+          ...settled.filter(standsInKeptCut),
+        );
+        changed = true;
+        continue;
+      }
+      next = rebuildNode(next, settled);
+    }
     changed ||= next !== node;
     out.push(next);
     for (const group of removedGroups)
