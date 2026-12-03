@@ -969,7 +969,7 @@ test("tracked deletion before a table under review empties the paragraph, one be
 
 const resolveTracked = (
   document: Document,
-  revisionIds: number[],
+  revisionIds: readonly number[],
   decision: RevisionDecision,
 ) =>
   apply(document, {
