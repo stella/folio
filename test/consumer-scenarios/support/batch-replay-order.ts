@@ -794,11 +794,23 @@ export const sequentialGroups = ({
         !deletedTables.has(table.outerTableIndex ?? table.tableIndex)
       );
     };
-    const preIds = new Set(preRows.map(({ id }) => id));
-    const liveById = new Map(liveRows.map((row) => [row.id, row] as const));
     for (const [at, row] of preRows.entries()) {
       if (row.table !== undefined || !deletionOf.has(row.id)) continue;
-      const left = byGap.get(at)?.at(-1);
+      // A tracked deletion takes the words joined into its paragraph. The
+      // bordering block may stand before the first source, or at an insertion
+      // that interrupts the join. Walk left to the first of those boundaries.
+      let opening = at;
+      let left = byGap.get(opening)?.at(-1);
+      while (mode === "tracked-changes" && left === undefined && opening > 0) {
+        const previous = preRows[opening - 1];
+        if (
+          previous === undefined ||
+          joinsInto.get(previous.id)?.survivor !== row.id
+        )
+          break;
+        opening -= 1;
+        left = byGap.get(opening)?.at(-1);
+      }
       const right = byGap.get(at + 1)?.at(0);
       // The batch treats a table it removes as absent when deciding whether
       // to keep a separator. Replay preceding removals first: a standalone
@@ -809,7 +821,7 @@ export const sequentialGroups = ({
           : right.type === "insertTable";
       if (left === undefined && followsWithTable) {
         let lastTable: number | undefined;
-        for (let index = at - 1; index >= 0; index -= 1) {
+        for (let index = opening - 1; index >= 0; index -= 1) {
           const table = preRows[index]?.table;
           if (table === undefined) break;
           const outer = table.outerTableIndex ?? table.tableIndex;
@@ -821,24 +833,8 @@ export const sequentialGroups = ({
         }
       }
       if (
-        mode === "tracked-changes" &&
-        left?.type === "insertTable" &&
-        !insertsBefore(left)
-      ) {
-        const anchor = blockIdOf(left);
-        const live = liveById.get(anchor);
-        // A pending blank before this paragraph can read as the same gap
-        // after acceptance. Its table is placed from that earlier anchor
-        // after the paragraph deletion, so it cannot keep this mark.
-        if (
-          goWhole.has(anchor) ||
-          (!preIds.has(anchor) && live?.text === "" && live.table === undefined)
-        )
-          continue;
-      }
-      if (
         !(left === undefined
-          ? standingTable(preRows[at - 1])
+          ? standingTable(preRows[opening - 1])
           : left.type === "insertTable") ||
         !(right === undefined
           ? standingTable(preRows[at + 1])
