@@ -1872,7 +1872,7 @@ export const startRelations = async ({
           wordsDeleted: wordsDeletedIds(pre),
         }),
         goWhole: blanksGoingWhole(preRows, joinSources),
-        ...(batchMode === "suggested" && {
+        ...(batchMode !== "direct" && {
           markInserted: markInsertedIds(pre, story),
         }),
       })) {

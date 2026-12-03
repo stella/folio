@@ -811,6 +811,16 @@ export const sequentialGroups = ({
         opening -= 1;
         left = byGap.get(opening)?.at(-1);
       }
+      // A table put after a pending join source cannot preserve the
+      // divider when its mark still belongs to the tracked split.
+      if (
+        mode === "tracked-changes" &&
+        markInserted.has(row.id) &&
+        left?.type === "insertTable" &&
+        !insertsBefore(left) &&
+        joinsInto.get(blockIdOf(left))?.survivor === row.id
+      )
+        continue;
       const right = byGap.get(at + 1)?.at(0);
       // The batch treats a table it removes as absent when deciding whether
       // to keep a separator. Replay preceding removals first: a standalone
