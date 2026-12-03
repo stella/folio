@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "suggested",
+  "seed": 559583003,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3285209712,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 17,
+            "endOffset": 25,
+            "selectedTextHash": "hpl2tj4"
+          },
+          "comment": {
+            "text": "Period"
+          }
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "581FD868",
+            "startOffset": 17,
+            "endOffset": 25,
+            "selectedTextHash": "hpl2tj4"
+          },
+          "replace": "updated"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+splice of 404542a9626571a3",
+  "title": "PINNED #4088: a suggested replacement retires its exhausted endnote comment on acceptance"
+}

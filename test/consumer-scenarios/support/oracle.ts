@@ -870,7 +870,8 @@ type Comment = {
   anchor: string;
   blockId: string | null;
 };
-type ComparedComment = Comment & { finalAnchor?: string };
+/** A null final anchor records that the resolved story retired the comment. */
+type ComparedComment = Comment & { finalAnchor?: string | null };
 
 const commentsOf = (reviewer: Reviewer): Comment[] =>
   reviewer.getComments().map((comment) => ({
@@ -4769,13 +4770,15 @@ export const compareComments = (
       remaining.splice(index, 1);
     }
   }
-  // A new comment the model removed must not survive among the unclaimed ones.
+  // A comment can still own the pending deletion's source words in the live
+  // view. It must retire when the final view removes those words.
   for (const comment of model.comments) {
     if (!comment.removed?.()) continue;
     const anchor = comment.anchor?.();
     const stale = remaining.find(
       (candidate) =>
         !beforeIds.has(candidate.id) &&
+        candidate.finalAnchor !== null &&
         candidate.text === comment.text &&
         (anchor === undefined || candidate.anchor === anchor),
     );
@@ -4835,17 +4838,18 @@ const withFinalNewCommentQuotes = ({
   if (model.comments.length === 0) return after;
   const beforeIds = new Set(before.map(({ id }) => id));
   const added = after.filter(({ id }) => !beforeIds.has(id));
-  const mayHoldDeletedText = model.comments.some((comment) => {
+  const needsFinalQuotes = model.comments.some((comment) => {
     const anchor = comment.anchor?.();
-    if (anchor === undefined || comment.removed?.() || comment.ambiguous?.())
-      return false;
+    if (comment.removed?.())
+      return added.some((candidate) => candidate.text === comment.text);
+    if (anchor === undefined || comment.ambiguous?.()) return false;
     return added.some(
       (candidate) =>
         candidate.text === comment.text &&
         hasInterleavedText(candidate.anchor, anchor),
     );
   });
-  if (!mayHoldDeletedText) return after;
+  if (!needsFinalQuotes) return after;
   // A save drops staged suggestions. Resolve a live fork so the clean view
   // checks the same anchored comment, including when it crosses a suggestion.
   const final = reviewer.fork();
@@ -4855,8 +4859,7 @@ const withFinalNewCommentQuotes = ({
   );
   return after.map((comment) => {
     if (beforeIds.has(comment.id)) return comment;
-    const finalAnchor = quotes.get(comment.id);
-    return finalAnchor === undefined ? comment : { ...comment, finalAnchor };
+    return { ...comment, finalAnchor: quotes.get(comment.id) ?? null };
   });
 };
 
