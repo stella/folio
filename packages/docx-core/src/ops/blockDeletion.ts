@@ -127,6 +127,9 @@ export const deletedContent = (
   // deleting the paragraph directly does; rejecting keeps it.
   const wrapped = wrapTracked({
     items: paragraph.content,
+    // The block deletion places boundaries and accounts for content using
+    // its own revision id. A prior operation keeps its independent record.
+    adjacentRecords: "separate",
     from: { offset: 0, zeroWidthBefore: 0 },
     to: {
       offset: paragraphLength(paragraph),

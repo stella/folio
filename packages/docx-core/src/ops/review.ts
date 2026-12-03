@@ -719,6 +719,7 @@ type Entry = {
 };
 
 type WrapState = {
+  adjacentRecords: "merge" | "separate";
   acceptance: NonNullable<TrackedWrapper["resolutionJoins"]>["acceptance"];
   gaps: readonly [Gap, Gap];
   resolutionJoin: number | undefined;
@@ -1101,8 +1102,9 @@ const groupCovered = (
     }
   }
   if (!flush()) return undefined;
-  for (const index of wrapperAt.toReversed())
-    mergeWithStampedNeighbour(out, index, state);
+  if (state.adjacentRecords === "merge")
+    for (const index of wrapperAt.toReversed())
+      mergeWithStampedNeighbour(out, index, state);
   return out;
 };
 
@@ -1245,6 +1247,8 @@ const wrapList = (
 
 export type WrapOptions = {
   acceptance?: NonNullable<TrackedWrapper["resolutionJoins"]>["acceptance"];
+  /** Whether each recorded span retains its own id beside a matching stamp. */
+  adjacentRecords?: WrapState["adjacentRecords"];
   items: readonly ParagraphContent[];
   from: Gap;
   to: Gap;
@@ -1292,6 +1296,7 @@ export type WrapOutcome =
  * deleted, or an insertion sits inside a wrapper carrying the same stamp.
  */
 export const wrapTracked = ({
+  adjacentRecords = "merge",
   items,
   from,
   to,
@@ -1307,6 +1312,7 @@ export const wrapTracked = ({
   keptBoundaries,
 }: WrapOptions): WrapOutcome => {
   const state: WrapState = {
+    adjacentRecords,
     gaps: [from, to],
     resolutionJoin,
     startJoin,

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 296173851,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1744092482,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "79D25458",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3319893507,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "@10"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 296173851",
+  "title": "PINNED #4102: a tracked batch removes both halves of a pending final split"
+}
