@@ -1813,6 +1813,35 @@ const settleDeferredRemovals = (
             (_, index) => fates[index] === "pending",
           );
           if (remaining.length === 0) {
+            // An unjoined insertion held these markers while it stood in front
+            // of their source. Its self-blocked cut opens both sides only
+            // when it is removed, with its marker-facing side still closed
+            // to ordinary records.
+            const closed =
+              joins.plainSides?.length === 1 ? joins.plainSides[0] : undefined;
+            const marker =
+              closed === "before"
+                ? itemBefore(nodes, nodeIndex)
+                : nodes[nodeIndex + 1];
+            if (
+              isAddedRevision(node) &&
+              group.edge === undefined &&
+              group.blockers.length === 1 &&
+              group.blockers[0] === node.info.id &&
+              joins.before === 0 &&
+              joins.after === 0 &&
+              joins.remove === 0 &&
+              closed !== undefined &&
+              marker !== undefined &&
+              keptCutHeldBy(marker, {
+                side: closed === "before" ? "after" : "before",
+                id: node.info.id,
+              })
+            ) {
+              joins.before = group.depth;
+              joins.after = group.depth;
+              continue;
+            }
             if (group.edge === "start")
               joins.before = Math.max(joins.before, group.depth);
             else if (group.edge === "end")
@@ -4319,33 +4348,81 @@ const resolveList = ({
       if (
         other === undefined ||
         !isAddedRevision(other) ||
-        resolution.ids.has(other.info.id) ||
         marker === undefined ||
         other.resolutionJoins === undefined
       )
         return;
       const when = other.info.date ?? "";
       const keptFrom = keptCutFrom(marker);
-      if (
-        keptFrom === undefined ||
-        when <= keptFrom ||
-        when >= (node.info.date ?? "")
-      )
-        return;
-      const facing = recordJoin(other.resolutionJoins, side);
-      const shared = before
-        ? alikeDepth(node.content.at(-1), other.content.at(0))
-        : alikeDepth(other.content.at(-1), node.content.at(0));
-      const depth = Math.min(joins[side], facing, shared);
-      if (depth <= 0) return;
+      if (keptFrom === undefined || when <= keptFrom) return;
+      const far = before ? "after" : "before";
+      const across = recordJoin(joins, far);
+      const nextJoin = other.resolutionJoins;
+      const holderDate = node.info.date ?? "";
+      const meetingDepth = (receiver: InlineNode | undefined) =>
+        before
+          ? alikeDepth(node.content.at(-1), receiver)
+          : alikeDepth(receiver, node.content.at(0));
+      let handed: InlineNode;
+      if (when > holderDate) {
+        // A later insertion joined to nothing interrupts the source cut. Its
+        // acceptance leaves the markers where they stand. Removing it lets
+        // its two sides meet again, as far as the surviving record matches.
+        if (
+          across === 0 ||
+          nextJoin.before !== 0 ||
+          nextJoin.after !== 0 ||
+          nextJoin.remove !== 0 ||
+          nextJoin.deferredRemove !== undefined
+        )
+          return;
+        const step = before ? 1 : -1;
+        const at = (offset: number) =>
+          before ? pending[offset] : out[offset]?.node;
+        let beyondAt = before ? index + 2 : out.length - 2;
+        let beyond = at(beyondAt);
+        while (
+          beyond !== undefined &&
+          isTrackedWrapper(beyond) &&
+          resolution.ids.has(beyond.info.id) &&
+          removesContent(beyond, resolution.decision)
+        ) {
+          beyondAt += step;
+          beyond = at(beyondAt);
+        }
+        let receiver = beyond;
+        if (beyond !== undefined && isAddedRevision(beyond)) {
+          receiver = before ? beyond.content.at(0) : beyond.content.at(-1);
+        }
+        const depth = Math.min(joins[side], across, meetingDepth(receiver));
+        if (depth === 0) return;
+        const deferred = resolution.ids.has(other.info.id)
+          ? { before: depth, after: depth }
+          : { deferredRemove: [{ depth, blockers: [other.info.id] }] };
+        handed = Object.assign({}, other, {
+          resolutionJoins: { ...nextJoin, plainSides: [side], ...deferred },
+        });
+      } else {
+        if (when === holderDate || resolution.ids.has(other.info.id)) return;
+        const facing = recordJoin(nextJoin, side);
+        const shared = meetingDepth(
+          before ? other.content.at(0) : other.content.at(-1),
+        );
+        const depth = Math.min(
+          joins[side],
+          Math.max(facing, across),
+          shared === 0 ? across : shared,
+        );
+        if (depth === 0) return;
+        handed = withJoinClosed(other, side, depth);
+      }
       handKeptBeside({ index, side, from: node.info.id, to: other.info.id });
-      const closed = withJoinClosed(other, side, depth);
-      if (before) pending[index + 1] = closed;
+      if (before) pending[index + 1] = handed;
       else {
         const previous = out.at(-1);
         if (previous !== undefined) {
-          carryResolutionState(resolution, other, closed);
-          out[out.length - 1] = occurrenceOf(closed, previous);
+          carryResolutionState(resolution, other, handed);
+          out[out.length - 1] = occurrenceOf(handed, previous);
         }
       }
       placed[side] = true;
