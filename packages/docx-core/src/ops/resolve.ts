@@ -1657,29 +1657,26 @@ const settleDeferredRemovals = (
   /** Accepted removals that held a piece of a seam: see placeKeptBesideRemovedPiece. */
   const removedPieces: { holder: InlineNode; group: DeferredRemovalGroup }[] =
     [];
-  /**
-   * Whether the insertion `id` joins what it stands between `depth` levels
-   * deep on both sides: accepted, it continues the record the seam cut
-   * instead of keeping its pieces apart.
-   */
-  let joinedAcross: Map<number, number> | undefined;
+  // Several deferred groups can name the same sibling list.
+  let revisions:
+    Map<number, { node: TrackedWrapper; index: number }> | undefined;
+  const siblingRevision = (id: number) => {
+    if (revisions === undefined) {
+      revisions = new Map();
+      for (const [index, node] of nodes.entries())
+        if (isTrackedWrapper(node))
+          revisions.set(node.info.id, { node, index });
+    }
+    return revisions.get(id);
+  };
+  /** Whether accepting the insertion continues both sides of the source cut. */
   const joinsAcross = (id: number, depth: number): boolean => {
-    joinedAcross ??= new Map(
-      nodes.flatMap((node) =>
-        isAddedRevision(node) && node.resolutionJoins !== undefined
-          ? [
-              [
-                node.info.id,
-                Math.min(
-                  node.resolutionJoins.before,
-                  node.resolutionJoins.after,
-                ),
-              ],
-            ]
-          : [],
-      ),
-    );
-    return (joinedAcross.get(id) ?? 0) >= depth;
+    const node = siblingRevision(id)?.node;
+    const joins =
+      node !== undefined && isAddedRevision(node)
+        ? node.resolutionJoins
+        : undefined;
+    return Math.min(joins?.before ?? 0, joins?.after ?? 0) >= depth;
   };
   /**
    * The insertions standing between the insertion `id` and the seam it waits
@@ -1691,10 +1688,8 @@ const settleDeferredRemovals = (
     id: number,
     { blockers, depth }: DeferredRemovalGroup,
   ): { facing: SourceOwnerSide; between: TrackedWrapper[] } | undefined => {
-    const at = nodes.findIndex(
-      (node) => isTrackedWrapper(node) && node.info.id === id,
-    );
-    if (at === -1) return undefined;
+    const at = siblingRevision(id)?.index;
+    if (at === undefined) return undefined;
     for (const facing of ["before", "after"] as const) {
       const step = facing === "before" ? -1 : 1;
       const between: TrackedWrapper[] = [];
@@ -1810,14 +1805,10 @@ const settleDeferredRemovals = (
             group.edge !== undefined &&
             isRemovedRevisionNode(node) &&
             fateOf(node.info.id) === "pending" &&
-            group.blockers.every((id) =>
-              nodes.some(
-                (other) =>
-                  isRemovedRevisionNode(other) &&
-                  other.info.id === id &&
-                  sameStamp(node, other),
-              ),
-            );
+            group.blockers.every((id) => {
+              const other = siblingRevision(id)?.node;
+              return other !== undefined && sameStamp(node, other);
+            });
           if (
             fates.every((fate) => fate === "accepted") ||
             (!holdsRemainingPiece && retires(group, fates))
