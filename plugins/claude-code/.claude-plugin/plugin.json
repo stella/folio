@@ -1,7 +1,7 @@
 {
   "name": "folio",
   "displayName": "folio",
-  "version": "0.7.8",
+  "version": "0.7.9",
   "description": "Read, comment on, and redline .docx files with tracked changes through the folio MCP server.",
   "author": {
     "name": "STLL",

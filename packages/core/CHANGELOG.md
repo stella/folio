@@ -1,5 +1,71 @@
 # @stll/folio-core
 
+## 0.90.0
+
+### Minor Changes
+
+- [#4037](https://github.com/stella/folio/pull/4037) [`d8c0e0d`](https://github.com/stella/folio/commit/d8c0e0dd109efad773b5c82d201eb82d1e0699b3) Thanks [@andreadorizza](https://github.com/andreadorizza)! - Ship Italian (`it`) as an editor UI locale: `FOLIO_LOCALES` includes it, and its catalog loads like every other translated locale (`@stll/folio-core/i18n/messages/it`, with the matching `@stll/folio-react` and `@stll/folio-vue` entries).
+
+### Patch Changes
+
+- [#4026](https://github.com/stella/folio/pull/4026) [`68cb150`](https://github.com/stella/folio/commit/68cb15043d8694d6afc2c66993c7a024d3e9e39a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Split `CanonicalMutationOps` out of `CanonicalSession` open/projection (`canonicalSessionCore`) so browser hosts can defer the ~680 kB document-operations mutation engine until first interaction.
+
+- [#3978](https://github.com/stella/folio/pull/3978) [`5df3fd5`](https://github.com/stella/folio/commit/5df3fd59f8d4eeb4c76afe932b0ea04b6f6cf5d0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Restore a selection that ends inside or just after an inline content control at the same place after undo and redo.
+
+- [#4115](https://github.com/stella/folio/pull/4115) [`785c5de`](https://github.com/stella/folio/commit/785c5dee84dbf1f95bd9d788a657674eb96ce26a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the preceding paragraph and its numbering when accepting a deletion on a section-ending paragraph followed by a bookmark.
+
+- [#4064](https://github.com/stella/folio/pull/4064) [`2ae222c`](https://github.com/stella/folio/commit/2ae222c720a6c9c40719f27701b02e043cbea4e7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place tracked replacement text outside comment ranges that end beyond pending deletions, and record retirement when a replacement consumes the remaining anchor.
+
+- [#4033](https://github.com/stella/folio/pull/4033) [`b4287d4`](https://github.com/stella/folio/commit/b4287d458ed46069522a417a29656f079a393f59) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Avoid re-reading both DOCX archives and computing SHA-256 digests during `openCanonicalDocx` by carrying original bytes of rewritten parts from normalization and computing save digests lazily on save.
+
+- [#3949](https://github.com/stella/folio/pull/3949) [`57ae33d`](https://github.com/stella/folio/commit/57ae33dd4b3c4b546bebeae693b9f413bab711f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the separator paragraph when mixed batch insertions place tables on both sides of a deletion.
+
+- [#4060](https://github.com/stella/folio/pull/4060) [`5257bd0`](https://github.com/stella/folio/commit/5257bd037bcf16c8d2df134301eec5a5ad77010c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check field preservation around repeated line breaks in direct replacements.
+
+- [#4005](https://github.com/stella/folio/pull/4005) [`fd26157`](https://github.com/stella/folio/commit/fd26157c47b68ace68e2e0ab6f752413ae40a4eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow `FolioDocxReviewer.applyRoomJournal` to advance past empty sequenced batches.
+
+- [#4038](https://github.com/stella/folio/pull/4038) [`348245b`](https://github.com/stella/folio/commit/348245b156e4d9dd08572a537f51898babe90994) Thanks [@andreadorizza](https://github.com/andreadorizza)! - Word the DOCX safety-check, edit sign-in and checkpoint-upload messages without naming a host product, in every locale.
+
+- [#4018](https://github.com/stella/folio/pull/4018) [`2b56c6a`](https://github.com/stella/folio/commit/2b56c6aa35eadda331328fd64a1617e210966609) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep insertions before a table or non-paragraph block after a pending-deleted paragraph that carries a comment range boundary so accepted tracked edits match direct edits.
+
+- [#4079](https://github.com/stella/folio/pull/4079) [`342ee37`](https://github.com/stella/folio/commit/342ee378dee8c4379b9d24a44dd5c5f890f79c4f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the editor's current comment records when projecting review views after text edits so exhausted comment ranges release their paragraphs.
+
+- [#3949](https://github.com/stella/folio/pull/3949) [`57ae33d`](https://github.com/stella/folio/commit/57ae33dd4b3c4b546bebeae693b9f413bab711f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep table dividers aligned with the rows a batch removes.
+
+- [#4014](https://github.com/stella/folio/pull/4014) [`eb3bd23`](https://github.com/stella/folio/commit/eb3bd23e89102a7ff2744cce687e417352e00811) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Account for deleted paragraphs whose pending added mark is removed before an inserted table when keeping a divider between two tables.
+
+- [#4075](https://github.com/stella/folio/pull/4075) [`501abf7`](https://github.com/stella/folio/commit/501abf74879c84f78b718e9293477294482cbeb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve pending suggestion positions when tracked deletions and proposed splits join different paragraphs in the saved document.
+
+- [#3993](https://github.com/stella/folio/pull/3993) [`b82a973`](https://github.com/stella/folio/commit/b82a973b3c5729120ee9bbdeb12acda8587e2493) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Undo and redo an edit around a locked content control without judging the locks again.
+
+- [#4068](https://github.com/stella/folio/pull/4068) [`f8cc39c`](https://github.com/stella/folio/commit/f8cc39c6e6a9fbd5796f736516cc9b7556269eaa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep merged paragraph properties on the surviving mark across standalone range boundaries and resolve them with the join.
+
+- [#4021](https://github.com/stella/folio/pull/4021) [`c41dd6b`](https://github.com/stella/folio/commit/c41dd6b45149a42ffb52c9f126de019e01353f5b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve inline content controls whose `w:sdtContent` child is omitted.
+
+- [#4011](https://github.com/stella/folio/pull/4011) [`3d7e966`](https://github.com/stella/folio/commit/3d7e96627e4769ed92ec33026191480abba54a19) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve text-box anchors when a canonical text replacement spans across them.
+
+- [#4012](https://github.com/stella/folio/pull/4012) [`b2f645b`](https://github.com/stella/folio/commit/b2f645b8ba5bfd782a6458fc5651cc3638765fec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve paragraph property sources and indentation projections for text-box paragraphs across canonical edits and undo.
+
+- [#3992](https://github.com/stella/folio/pull/3992) [`c209767`](https://github.com/stella/folio/commit/c209767457ae402691c78b83e467e952eded9ef1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Undo a deletion of blocks that draw text boxes without failing on the text boxes' paragraphs.
+
+- [#3804](https://github.com/stella/folio/pull/3804) [`a7fadc6`](https://github.com/stella/folio/commit/a7fadc6f4b218fbffbe0179432ab3a471906f20c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Preserve the native composition state when processing an IME final or cancellation.
+
+- [#3951](https://github.com/stella/folio/pull/3951) [`7cf7c4f`](https://github.com/stella/folio/commit/7cf7c4fca81845b9bdb6b23747c4adb676a085ac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep revision identities stable when saving edits beside split tracked changes.
+
+- [#4063](https://github.com/stella/folio/pull/4063) [`ada22e4`](https://github.com/stella/folio/commit/ada22e4c03d68fcbc20bac767a8403326b90224e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep reviewed views consistent with reopened stories when resolution exposes a final table.
+
+- [#3986](https://github.com/stella/folio/pull/3986) [`a5b92f9`](https://github.com/stella/folio/commit/a5b92f998ab339234984b30f104c22ee68bdd9b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Treat a comment suggested in a footnote or endnote as a pending suggestion of that story, so it can be exported, accepted and saved.
+
+- [#4008](https://github.com/stella/folio/pull/4008) [`dd6d4e6`](https://github.com/stella/folio/commit/dd6d4e6a454e90689b8c776c5ea0f5b8704fade4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a table inserted before a table at the start of its accepted gap, ahead of preceding blocks removed whole on acceptance.
+
+- [#4009](https://github.com/stella/folio/pull/4009) [`22616db`](https://github.com/stella/folio/commit/22616db4a4016b3cac70a8b9bf0457a720c555ea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip block-level range boundaries and deleted added paragraph marks when resolving a container-final paragraph deletion.
+
+- [#4036](https://github.com/stella/folio/pull/4036) [`89c53f6`](https://github.com/stella/folio/commit/89c53f693e03b9661d57fcf7104107400c3fe24a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Annotate generated `CATALOGS` as `Readonly<Record<FolioLocale, FolioMessages>>` instead of `as const` to avoid inferring thousands of literal types across all 18 locales.
+
+- [#3981](https://github.com/stella/folio/pull/3981) [`1c6f81e`](https://github.com/stella/folio/commit/1c6f81e300659a769f9463c5e256832f1a6ea397) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep VML text boxes drawn in rectangles, rounded rectangles and ovals, or without a stated size, through a full save.
+- Updated dependencies [[`46aecad`](https://github.com/stella/folio/commit/46aecad09acdc92b9b27d8b043fe388cf779eea7), [`7059ead`](https://github.com/stella/folio/commit/7059ead2885276135e17958596f9c0796104e601), [`785c5de`](https://github.com/stella/folio/commit/785c5dee84dbf1f95bd9d788a657674eb96ce26a), [`a412673`](https://github.com/stella/folio/commit/a4126731d507133a2db949355888373ed96baa30), [`e4e0d80`](https://github.com/stella/folio/commit/e4e0d80155e267c4324464f05ad9c8083bf4e7b4), [`2ae222c`](https://github.com/stella/folio/commit/2ae222c720a6c9c40719f27701b02e043cbea4e7), [`f5b442e`](https://github.com/stella/folio/commit/f5b442e086c66fdc0e3e21c68672d99722900f29), [`edfa7ce`](https://github.com/stella/folio/commit/edfa7cefe4bae52fcc1cc776a49e304c7b32d2a2), [`536022b`](https://github.com/stella/folio/commit/536022b20186e691ec631a41639cfe7ef89c32cc), [`b36d3b3`](https://github.com/stella/folio/commit/b36d3b36fb2c4030a83d5c50c12b0930fba71487), [`a662ee8`](https://github.com/stella/folio/commit/a662ee8dd2b9fb63c3c8fea11219deddd2d991e0), [`36b156e`](https://github.com/stella/folio/commit/36b156ea5efc2dd38fab562435f8083f307ae281), [`033ae7b`](https://github.com/stella/folio/commit/033ae7b08f2b939b71d28578c26380acbf70b061), [`9627d4c`](https://github.com/stella/folio/commit/9627d4c1f441fbe8147a1f993a42ff2e867c49f6), [`d3bf77e`](https://github.com/stella/folio/commit/d3bf77e0f520a1a7a56d481a4eb1ae007d78ec25), [`6d26996`](https://github.com/stella/folio/commit/6d26996c711c5fdb19b32fac63ff604d3fb8361b), [`f8cc39c`](https://github.com/stella/folio/commit/f8cc39c6e6a9fbd5796f736516cc9b7556269eaa), [`6c492a3`](https://github.com/stella/folio/commit/6c492a3ff4284111bed1d7ff371ddd19cb431819), [`6a0f306`](https://github.com/stella/folio/commit/6a0f30666dca0f9021d3ea112b58b3046c029b73), [`6b59dc2`](https://github.com/stella/folio/commit/6b59dc2b9139aa653263325a2c61728fa66a500c), [`0506a88`](https://github.com/stella/folio/commit/0506a88b1619507063c5b3aa2635d7383716c722), [`411b7f2`](https://github.com/stella/folio/commit/411b7f24448a48f554c9e93c8e2625b341ed1911), [`5064b3f`](https://github.com/stella/folio/commit/5064b3f3862b0b2b7c8c80fef92dc77b296a477c), [`7cf7c4f`](https://github.com/stella/folio/commit/7cf7c4fca81845b9bdb6b23747c4adb676a085ac), [`a32b591`](https://github.com/stella/folio/commit/a32b591dffb05c2e56f4e9173ff3ab68eed2aa1c), [`568c9f5`](https://github.com/stella/folio/commit/568c9f5bc7ff2e924b5e54386ce0d6afaf210fdc), [`b38e782`](https://github.com/stella/folio/commit/b38e78240d7e7d4292733f87a3880d30fc263785), [`67a313a`](https://github.com/stella/folio/commit/67a313a770806ae5f68c59382ed2135d514a0259), [`a5b92f9`](https://github.com/stella/folio/commit/a5b92f998ab339234984b30f104c22ee68bdd9b2), [`22616db`](https://github.com/stella/folio/commit/22616db4a4016b3cac70a8b9bf0457a720c555ea)]:
+  - @stll/docx-core@0.52.1
+
 ## 0.89.0
 
 ### Minor Changes
