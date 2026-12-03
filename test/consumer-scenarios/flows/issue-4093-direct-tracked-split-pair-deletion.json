@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "direct",
+  "seed": 585640459,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3737242509,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "483CD5EB",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3609360115,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "@5"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 585640459",
+  "title": "PINNED #4093: tracked acceptance removes both final split halves as direct deletion does"
+}

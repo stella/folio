@@ -73,6 +73,50 @@ const assertLaws = (document: Document, op: DeleteBlocksOp) => {
   return { tracked, direct };
 };
 
+test.each(["prefix", "suffix"] as const)(
+  "whole-paragraph deletion retains an independent matching-stamp %s deletion",
+  (side) => {
+    const keep = paragraph("00000001", "Keep this paragraph.");
+    const target = paragraph("00000002", "Remove these words.");
+    const op = deletion(["00000002"]);
+    if (op.revision === undefined)
+      throw new Error("Expected a revised deletion");
+    const oldId = 50;
+    const old: ParagraphContent = {
+      type: "deletion",
+      info: { ...op.revision, id: oldId },
+      content: [{ type: "run", content: [{ type: "text", text: "Earlier." }] }],
+    };
+    const before = documentOf([
+      keep,
+      {
+        ...target,
+        content:
+          side === "prefix"
+            ? [old, ...target.content]
+            : [...target.content, old],
+      },
+    ]);
+    const tracked = apply(before, op);
+    expect(tracked.revisions).not.toContain(oldId);
+    expect(
+      resolveTracked(
+        tracked.document,
+        tracked.revisions,
+        REVISION_DECISIONS.REJECT,
+      ),
+    ).toStrictEqual(before);
+    const direct = apply(before, directDeletion(["00000002"]));
+    expect(
+      resolveTracked(
+        tracked.document,
+        [oldId, ...tracked.revisions],
+        REVISION_DECISIONS.ACCEPT,
+      ),
+    ).toStrictEqual(direct.document);
+  },
+);
+
 test("terminal deletions inherit the preceding paragraph's properties across a deleted table", () => {
   const document = documentOf([
     cell([paragraph("00000010", "kept table")]),
@@ -925,7 +969,7 @@ test("tracked deletion before a table under review empties the paragraph, one be
 
 const resolveTracked = (
   document: Document,
-  revisionIds: number[],
+  revisionIds: readonly number[],
   decision: RevisionDecision,
 ) =>
   apply(document, {
