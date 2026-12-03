@@ -6849,7 +6849,13 @@ const resolveList = ({
     // lies beyond the edge, as when the removal that kept them stood there.
     // A removed piece of the cut, made before the change that kept them,
     // carries the seam only: the record it meets is no piece.
-    const edgeRecord = left ?? right;
+    // A standing marker beyond this cut is not an opposite source piece.
+    // The remaining record must qualify on its own, just as at a list edge.
+    const leftPieceAtEdge = isStandingBoundary(left?.node) ? undefined : left;
+    const rightPieceAtEdge = isStandingBoundary(right?.node)
+      ? undefined
+      : right;
+    const edgeRecord = leftPieceAtEdge ?? rightPieceAtEdge;
     const edgeChildren =
       edgeRecord === undefined ? undefined : childNodes(edgeRecord.node);
     const edgePiece =
@@ -6857,7 +6863,7 @@ const resolveList = ({
       kept.piece === undefined &&
       removalSeams.has(recorded) &&
       (removalDates.get(recorded) ?? kept.from) >= kept.from &&
-      (left === undefined) !== (right === undefined) &&
+      (leftPieceAtEdge === undefined) !== (rightPieceAtEdge === undefined) &&
       (edgeChildren === undefined || edgeChildren.length > 0);
     const pieceOnly =
       edgePiece ||
@@ -6865,7 +6871,8 @@ const resolveList = ({
         (kept.piece === "after" ? right : left) !== undefined);
     if (
       count === 0 ||
-      ((left === undefined || right === undefined) && !pieceOnly)
+      ((leftPieceAtEdge === undefined || rightPieceAtEdge === undefined) &&
+        !pieceOnly)
     )
       continue;
     // With no kept provenance on the seam, only boundaries between two
