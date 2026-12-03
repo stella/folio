@@ -8259,7 +8259,8 @@ export class CanonicalPublicOperations {
     if (tracked && goesWholeOnAcceptance(paragraph.node))
       return refusal("noopOperation");
     const end = paragraph.start + paragraph.node.content.size;
-    const after = doc.resolve(end + 1).nodeAfter;
+    const afterPosition = doc.resolve(end + 1);
+    const after = afterPosition.nodeAfter;
     const before = nodeBeforeBoundaries(doc.resolve(paragraph.start - 1));
     const neighbour = (node: PMNode | null) => {
       const id: unknown = node?.attrs["paraId"];
@@ -8269,7 +8270,8 @@ export class CanonicalPublicOperations {
     };
     // Block-level range boundaries hold nothing: the paragraph past them is
     // the one after it, whose mark the block deletion joins it to.
-    const next = neighbour(nodePastBoundaries(doc.resolve(end + 1)));
+    const following = nodePastBoundaries(afterPosition);
+    const next = neighbour(following);
     // A table before it, standing or put there by the batch, leaves it no
     // paragraph before it to end the list in its place.
     const previous = followsInsertedTable ? undefined : neighbour(before);
@@ -8384,8 +8386,8 @@ export class CanonicalPublicOperations {
     const keepsSectionBreakBeforeBlock =
       tracked &&
       !endsSectionBeforeRemovedTable &&
-      after !== null &&
-      after.type.name !== "paragraph" &&
+      following !== null &&
+      following.type.name !== "paragraph" &&
       paragraph.node.attrs["_sectionProperties"] != null &&
       previous !== undefined &&
       previous.node.attrs["_sectionProperties"] == null &&
