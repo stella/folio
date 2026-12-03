@@ -3136,7 +3136,9 @@ const gapOf = (
     const previous = model.rows[index];
     if (!previous || previous.pendingJoin)
       return { gap: at.before, bordering: at };
-    if (!goesWhole(previous))
+    // A block already inserted after a disappearing row still stands in
+    // the gap. A later insertion before the follower goes after that block.
+    if (previous.after.length > 0 || !goesWhole(previous))
       return { gap: previous.after, bordering: previous };
     at = previous;
   }
