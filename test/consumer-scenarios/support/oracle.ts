@@ -94,6 +94,8 @@ type Numbering =
 type NumberingFacts = {
   styles: Map<string, Numbering>;
   direct: Map<string, Numbering>;
+  /** The original formatting of paragraphs with pending property changes. */
+  original: Map<string, Numbering>;
   markerLevels: Map<number, Set<number>>;
 };
 
@@ -171,6 +173,18 @@ const liveNumberingFacts = (
   const facts = numberingFactsFromDocument(reviewer.toDocument());
   const snapshot = reviewer.snapshotStory(story);
   if (!snapshot) return facts;
+  sourceDocumentOf(snapshot).descendants((node) => {
+    if (node.type.name !== "paragraph") return;
+    const { paraId, _propertyChanges } = expectParagraphAttrs(node);
+    const change = _propertyChanges?.at(0);
+    if (typeof paraId !== "string" || change === undefined) return;
+    const original = change.previousFormatting;
+    const style =
+      typeof original?.styleId === "string"
+        ? facts.styles.get(original.styleId)
+        : original?.numPrFromStyle;
+    facts.original.set(paraId, numberingOver(style, original?.numPr));
+  });
   const { anchors, blocks } = snapshot;
   // A story reads the lists it started itself; no other story defines them.
   const definitions = reviewer.readNumberingDefinitions(story);
@@ -375,7 +389,7 @@ const numberingFactsFromDocument = (
       ),
     );
   }
-  return { styles, direct, markerLevels };
+  return { styles, direct, original: new Map(), markerLevels };
 };
 
 export const numberingFactsOf = async (
@@ -1771,6 +1785,46 @@ const isContainerCarrier = (model: Model, row: ModelRow): boolean => {
       (candidate.outsidePreState === true && candidate.removed) ||
       !followsInContainer(pre, candidate.pre),
   );
+};
+
+/**
+ * Deleting a container's closing paragraph retires the preceding mark.
+ * That paragraph still shows its words, but its list marker is now read
+ * from the original formatting, before any pending property change.
+ */
+const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
+  const pre = closing.pre;
+  const facts = model.numberingFacts;
+  if (
+    pre === undefined ||
+    facts === undefined ||
+    !isContainerCarrier(model, closing)
+  )
+    return;
+  for (let at = model.rows.indexOf(closing) - 1; at >= 0; at -= 1) {
+    const carrier = model.rows[at];
+    const before = carrier?.pre;
+    if (
+      carrier === undefined ||
+      before === undefined ||
+      !sameParagraphContainer(before, pre)
+    )
+      return;
+    if (carrier.removed || carrier.pendingDeletion) continue;
+    if (!facts.original.has(before.id) || model.markInsertedIds.has(before.id))
+      return;
+    const numbering = facts.original.get(before.id);
+    const marker = shownReference(model, numbering);
+    if (carrier.fields.kind !== "heading")
+      carrier.fields.kind = marker === undefined ? "paragraph" : "listItem";
+    carrier.fields.listLevel = marker?.level;
+    carrier.listLineage = listLineageOf(
+      marker === undefined ? { kind: "none" } : numbering,
+      "operation",
+      "direct",
+    );
+    return;
+  }
 };
 
 const tableOf = (row: ModelRow): TableLocation => {
@@ -3242,7 +3296,10 @@ export const EXPECTATIONS = {
     row.removed = true;
     // The text boxes drawn in the paragraph go with it once the deletion
     // resolves; the suggested live view still lists their paragraphs.
-    if (model.mode === "suggested") return;
+    if (model.mode === "suggested") {
+      restoreClosingCarrierList(model, row);
+      return;
+    }
     const boxedRows = textBoxRowsOf(model, row);
     for (const boxed of boxedRows) {
       boxed.removed = true;
@@ -5433,6 +5490,7 @@ export const assertRequestedOutcome = async (
       (operation) =>
         operation.type === "insertAfterBlock" ||
         operation.type === "insertBeforeBlock" ||
+        (pre.mode === "suggested" && operation.type === "deleteBlock") ||
         "styleId" in operation ||
         "numbering" in operation ||
         [

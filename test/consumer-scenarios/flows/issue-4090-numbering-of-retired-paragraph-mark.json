@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1263159332,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1631653914,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3624707913,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from dropOperation+splice of 947c6538fc71d697",
+  "title": "PINNED #4090: A retired paragraph mark displays its original numbering"
+}
