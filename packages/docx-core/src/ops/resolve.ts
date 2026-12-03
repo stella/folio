@@ -6849,13 +6849,7 @@ const resolveList = ({
     // lies beyond the edge, as when the removal that kept them stood there.
     // A removed piece of the cut, made before the change that kept them,
     // carries the seam only: the record it meets is no piece.
-    // A standing marker beyond this cut is not an opposite source piece.
-    // The remaining record must qualify on its own, just as at a list edge.
-    const leftPieceAtEdge = isStandingBoundary(left?.node) ? undefined : left;
-    const rightPieceAtEdge = isStandingBoundary(right?.node)
-      ? undefined
-      : right;
-    const edgeRecord = leftPieceAtEdge ?? rightPieceAtEdge;
+    const edgeRecord = left ?? right;
     const edgeChildren =
       edgeRecord === undefined ? undefined : childNodes(edgeRecord.node);
     const edgePiece =
@@ -6863,16 +6857,27 @@ const resolveList = ({
       kept.piece === undefined &&
       removalSeams.has(recorded) &&
       (removalDates.get(recorded) ?? kept.from) >= kept.from &&
-      (leftPieceAtEdge === undefined) !== (rightPieceAtEdge === undefined) &&
+      (left === undefined) !== (right === undefined) &&
       (edgeChildren === undefined || edgeChildren.length > 0);
     const pieceOnly =
       edgePiece ||
       (kept?.piece !== undefined &&
         (kept.piece === "after" ? right : left) !== undefined);
+    // A standing marker supplies no second piece of the cut. When the only
+    // other record is an empty container, it needs an explicitly named side
+    // to take these markers, just as an empty record at the list edge does.
+    const emptyBesideMarker = (
+      piece: SourceOccurrence | undefined,
+      other: SourceOccurrence | undefined,
+    ) =>
+      piece !== undefined &&
+      childNodes(piece.node)?.length === 0 &&
+      isStandingBoundary(other?.node);
     if (
       count === 0 ||
-      ((leftPieceAtEdge === undefined || rightPieceAtEdge === undefined) &&
-        !pieceOnly)
+      ((left === undefined || right === undefined) && !pieceOnly) ||
+      (kept?.piece === undefined &&
+        (emptyBesideMarker(left, right) || emptyBesideMarker(right, left)))
     )
       continue;
     // With no kept provenance on the seam, only boundaries between two
