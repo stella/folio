@@ -120,6 +120,7 @@ import {
   fieldHeldChangeIds,
   fieldResultOf,
   type InlineNode,
+  isEmptyContainer,
   isParagraphContent,
   leafSpans,
   mergeAlike,
@@ -1864,6 +1865,54 @@ const settleDeferredRemovals = (
   return changed ? out : nodes;
 };
 
+/**
+ * A join through an outer record does not take boundaries held together
+ * by an inner record with no matching piece on the receiving side.
+ */
+const heldOutsideJoin = ({
+  source,
+  receiver,
+  edge,
+  depth,
+  count,
+}: {
+  source: InlineNode | undefined;
+  receiver: InlineNode | undefined;
+  edge: "start" | "end";
+  depth: number;
+  count: number;
+}): boolean => {
+  if (source === undefined || receiver === undefined || count === 0)
+    return false;
+  const leaves = leafSpans([source]);
+  const markers = leaves.filter(({ node }) => isKeptBoundaryCarrier(node));
+  if (markers.length < count) return false;
+  const kept =
+    edge === "start" ? markers.slice(-count) : markers.slice(0, count);
+  const first = kept.at(0);
+  if (first === undefined) return false;
+  const across = edgeChain(receiver, edge);
+  // Resolving an intervening insertion can reunite an authored text run with
+  // this record before the markers are placed. Read their own ancestors: a
+  // text run at the facing edge need not be the record that held them.
+  for (let level = 1; level <= depth; level += 1) {
+    const owner = first.ancestors.at(level);
+    if (
+      owner === undefined ||
+      !kept.every((marker) => marker.ancestors.at(level) === owner)
+    )
+      break;
+    const facing = across.at(level);
+    if (facing !== undefined && sameOwnFields(owner, facing)) continue;
+    if (
+      leaves.filter((leaf) => leaf.ancestors.at(level) === owner).length ===
+      count
+    )
+      return true;
+  }
+  return false;
+};
+
 /** The depth at which an insertion at a container edge joins the source record inward from it. */
 const insertionAtJoinedEdge = (
   children: readonly InlineNode[],
@@ -1936,7 +1985,9 @@ const holdAtJoinedEdge =
       joined === undefined ||
       !boundaries.every(
         (marker) =>
-          standsInKeptCut(marker) && keptCutPiece(marker) === undefined,
+          standsInKeptCut(marker) &&
+          keptCutPiece(marker) === undefined &&
+          (keptCutFrom(marker) ?? "") < (joined.change.info.date ?? ""),
       )
     )
       return undefined;
@@ -2530,6 +2581,37 @@ type SourceOccurrence = {
   source?: InlineNode;
   /** Content of an added revision this resolution accepts: new, not source. */
   payload?: true;
+};
+
+/**
+ * A deep join recorded on the text cannot identify an authored empty
+ * container across it. A resolved insertion that held an empty piece can
+ * still identify it by its own facing join.
+ */
+const emptyBesideAcceptedContent = (
+  empty: SourceOccurrence | undefined,
+  payload: SourceOccurrence | undefined,
+  facing: SourceOwnerSide,
+  resolution: Resolution,
+): boolean => {
+  if (
+    empty === undefined ||
+    !isEmptyContainer(empty.node) ||
+    resolution.emptied.has(empty.node)
+  )
+    return false;
+  const piece = empty.source;
+  if (
+    piece !== undefined &&
+    isTrackedWrapper(piece) &&
+    (piece.resolutionJoins?.[facing] ?? 0) > 0
+  )
+    return false;
+  const added = payload?.source;
+  if (added === undefined || !isAddedRevision(added)) return false;
+  const content =
+    facing === "after" ? added.content.at(0) : added.content.at(-1);
+  return content !== undefined && !isEmptyContainer(content);
 };
 
 /** `node` in the place of `occurrence`, from the same source. */
@@ -3710,26 +3792,16 @@ const resolveList = ({
     )
       return false;
     const receiverEdge = following ? "start" : "end";
-    const sourceChild =
-      edge === undefined
-        ? undefined
-        : edgeChain(edge, following ? "end" : "start").at(depth);
-    if (sourceChild !== undefined && childNodes(sourceChild) !== undefined) {
-      const receiverChild = edgeChain(receiver, receiverEdge).at(depth);
-      // A join through the outer record does not give it markers held
-      // together by an inner record that has no matching piece.
-      if (
-        receiverChild === undefined ||
-        !sameOwnFields(sourceChild, receiverChild)
-      ) {
-        const leaves = leafSpans([sourceChild]);
-        if (
-          leaves.length === inside &&
-          leaves.every(({ node }) => isKeptBoundaryCarrier(node))
-        )
-          return false;
-      }
-    }
+    if (
+      heldOutsideJoin({
+        source: edge,
+        receiver,
+        edge: receiverEdge,
+        depth,
+        count: inside,
+      })
+    )
+      return false;
     const boundaryAt = following ? out.length - inside : first;
     const boundaries = out
       .slice(boundaryAt, boundaryAt + inside)
@@ -3799,6 +3871,7 @@ const resolveList = ({
     kept,
     standing,
     inEdgeRecords,
+    removedEdgeRecords,
     boundariesOnly,
     cuts,
   }: {
@@ -3816,6 +3889,7 @@ const resolveList = ({
      * content its record at that edge held.
      */
     inEdgeRecords: Record<"first" | "last", number>;
+    removedEdgeRecords: Record<"first" | "last", InlineNode | undefined>;
     /** Whether the removed content held nothing but boundaries. */
     boundariesOnly: boolean;
     /** Whether the removed content cut the record it was made in. */
@@ -3875,10 +3949,21 @@ const resolveList = ({
       // Made inside the content's record at that edge, it takes the
       // boundaries kept from inside it, unless another insertion made inside
       // that record faces them too: they stand between the two then.
+      const sourceEdge = side === "before" ? "last" : "first";
+      const receiver =
+        side === "before" ? node.content.at(0) : node.content.at(-1);
       const count =
-        acrossJoin.depth > 1
+        acrossJoin.depth > 1 ||
+        (join > 1 &&
+          heldOutsideJoin({
+            source: removedEdgeRecords[sourceEdge],
+            receiver,
+            edge: side === "before" ? "start" : "end",
+            depth: join - 1,
+            count: inEdgeRecords[sourceEdge],
+          }))
           ? 0
-          : inEdgeRecords[side === "before" ? "last" : "first"];
+          : inEdgeRecords[sourceEdge];
       if (cuts && count === 0) return undefined;
       return { join, kept: { from: kept.from, count }, made: "later" };
     };
@@ -4223,6 +4308,50 @@ const resolveList = ({
       markers.map((marker) =>
         withKeptCutPieceConsumed(marker, resolution.relocated.nodes),
       );
+    // A surviving insertion across the removed holder can own the join
+    // toward it. Accepting that insertion first would hand the join to the
+    // holder, so its kept markers would go across into the accepted record.
+    const handAcross = (side: SourceOwnerSide): void => {
+      if (!namesSide(index, side)) return;
+      const before = side === "before";
+      const other = before ? pending[index + 1] : out.at(-1)?.node;
+      const marker = before ? out.at(-1)?.node : pending[index + 1];
+      if (
+        other === undefined ||
+        !isAddedRevision(other) ||
+        resolution.ids.has(other.info.id) ||
+        marker === undefined ||
+        other.resolutionJoins === undefined
+      )
+        return;
+      const when = other.info.date ?? "";
+      const keptFrom = keptCutFrom(marker);
+      if (
+        keptFrom === undefined ||
+        when <= keptFrom ||
+        when >= (node.info.date ?? "")
+      )
+        return;
+      const facing = recordJoin(other.resolutionJoins, side);
+      const shared = before
+        ? alikeDepth(node.content.at(-1), other.content.at(0))
+        : alikeDepth(other.content.at(-1), node.content.at(0));
+      const depth = Math.min(joins[side], facing, shared);
+      if (depth <= 0) return;
+      handKeptBeside({ index, side, from: node.info.id, to: other.info.id });
+      const closed = withJoinClosed(other, side, depth);
+      if (before) pending[index + 1] = closed;
+      else {
+        const previous = out.at(-1);
+        if (previous !== undefined) {
+          carryResolutionState(resolution, other, closed);
+          out[out.length - 1] = occurrenceOf(closed, previous);
+        }
+      }
+      placed[side] = true;
+    };
+    handAcross("before");
+    handAcross("after");
     if (namesSide(index, "before") && recordJoin(joins, "after") > 0) {
       const record = pending[index + 1];
       let start = out.length;
@@ -5313,6 +5442,10 @@ const resolveList = ({
             },
             standing: kept.length,
             inEdgeRecords: keptInEdgeRecords(),
+            removedEdgeRecords: {
+              first: removalContent[keptFirst ?? -1],
+              last: removalContent[keptLast ?? -1],
+            },
             boundariesOnly: records.length === 0,
             cuts: joins.remove > 0,
           });
@@ -6910,7 +7043,9 @@ const resolveList = ({
               standing,
               Math.max(afterDepth, joinedDepth),
               "start",
-              holdAtJoinedEdge(resolution.relocated.nodes),
+              before === undefined
+                ? holdAtJoinedEdge(resolution.relocated.nodes)
+                : undefined,
             );
       const intoBefore =
         !takes("before") ||
@@ -6923,7 +7058,9 @@ const resolveList = ({
               standing,
               beforeDepth,
               "end",
-              holdAtJoinedEdge(resolution.relocated.nodes),
+              after === undefined
+                ? holdAtJoinedEdge(resolution.relocated.nodes)
+                : undefined,
             );
       if (intoAfter !== undefined && after !== undefined) {
         carryResolutionState(resolution, after, intoAfter);
@@ -7551,7 +7688,11 @@ const resolveList = ({
           beyondRight !== undefined &&
           !isTrackedWrapper(beyondLeft) &&
           !isTrackedWrapper(beyondRight) &&
-          sameOwnFields(beyondLeft, beyondRight));
+          sameOwnFields(beyondLeft, beyondRight) &&
+          // An unrelated empty container matches the outer fields only. It
+          // supplies no piece of a deeper join on the far side of the blocker.
+          (exactDepth === 1 ||
+            (!isEmptyContainer(beyondLeft) && !isEmptyContainer(beyondRight))));
       // A piece of the record a kept revision or a removed insertion cut
       // passes the seam on beyond it as deep as it is itself joined there, its
       // own wrapper gone, as content made inside it keeps its join once the
@@ -7743,6 +7884,26 @@ const resolveList = ({
     // neighbour only as far as they are alike, as a direct replacement does.
     const besidePayload =
       leftOccurrence?.payload === true || rightOccurrence?.payload === true;
+    if (
+      exactDepth !== undefined &&
+      exactDepth > 1 &&
+      besidePayload &&
+      keptJoinSeams.has(recorded) &&
+      !removalSeams.has(recorded) &&
+      (emptyBesideAcceptedContent(
+        leftOccurrence,
+        rightOccurrence,
+        "after",
+        resolution,
+      ) ||
+        emptyBesideAcceptedContent(
+          rightOccurrence,
+          leftOccurrence,
+          "before",
+          resolution,
+        ))
+    )
+      continue;
     if (
       exactDepth !== undefined &&
       payloadJoinSeams.has(recorded) &&

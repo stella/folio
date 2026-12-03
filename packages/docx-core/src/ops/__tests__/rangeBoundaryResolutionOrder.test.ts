@@ -1008,3 +1008,73 @@ test("mixed reviews keep a bookmark at the hyperlink edge across a pending text 
     }
   }
 });
+
+test("mixed reviews keep a marker outside a hyperlink when its inner wrapper has no surviving piece", () => {
+  const blockId = "00000001";
+  const source: Document = {
+    package: {
+      document: {
+        content: [{ type: "paragraph", paraId: blockId, content: [] }],
+      },
+    },
+  };
+  const marker = { type: "commentRangeEnd", id: 1 } as const;
+  const text = (value: string): Run => ({
+    type: "run",
+    content: [{ type: "text", text: value }],
+  });
+  const link = {
+    type: "hyperlink",
+    rId: "rId9",
+    children: [
+      {
+        type: "inlineWrapper",
+        kind: "bidi",
+        control: "embedding",
+        content: [marker],
+      },
+      text("a"),
+    ],
+  } satisfies Hyperlink;
+  const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
+  const insertText =
+    (offset: number) =>
+    (index: number): DocumentOp => ({
+      type: "insertText",
+      at: at(offset),
+      text: "x",
+      runProps: {},
+      revision: revision(index),
+      newIds: NEW_IDS,
+    });
+  const tracked = opsOn(source, [
+    (index) => ({
+      type: "insertContent",
+      at: at(0),
+      slice: { content: [link], openStart: 0, openEnd: 0 },
+      revision: revision(index),
+      newIds: NEW_IDS,
+    }),
+    insertText(0),
+    insertText(1),
+  ]);
+  const perOp = dated(tracked, 3);
+  expect(perOp.map((ids) => ids.length)).toEqual([2, 1, 1]);
+  const reviews = perOp.map((ids, index) => ({
+    ids,
+    decision:
+      index === 0 ? REVISION_DECISIONS.REJECT : REVISION_DECISIONS.ACCEPT,
+  }));
+  for (const order of orders(reviews)) {
+    let resolved = tracked;
+    for (const review of order)
+      resolved = resolve(resolved, review.ids, review.decision);
+    expect(body(resolved)).toEqual([
+      {
+        type: "paragraph",
+        paraId: blockId,
+        content: [marker, { ...link, children: [text("xx")] }],
+      },
+    ]);
+  }
+});
