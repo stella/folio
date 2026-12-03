@@ -1,5 +1,69 @@
 # @stll/docx-core
 
+## 0.52.1
+
+### Patch Changes
+
+- [#4044](https://github.com/stella/folio/pull/4044) [`46aecad`](https://github.com/stella/folio/commit/46aecad09acdc92b9b27d8b043fe388cf779eea7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paragraphs hosting paired comment range boundaries when removing them would leave the pair standing at a block-level gap.
+
+- [#4107](https://github.com/stella/folio/pull/4107) [`7059ead`](https://github.com/stella/folio/commit/7059ead2885276135e17958596f9c0796104e601) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the position of a bookmark between an empty hyperlink and another bookmark when rejecting tracked edits.
+
+- [#4115](https://github.com/stella/folio/pull/4115) [`785c5de`](https://github.com/stella/folio/commit/785c5dee84dbf1f95bd9d788a657674eb96ce26a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the preceding paragraph and its numbering when accepting a deletion on a section-ending paragraph followed by a bookmark.
+
+- [#4109](https://github.com/stella/folio/pull/4109) [`a412673`](https://github.com/stella/folio/commit/a4126731d507133a2db949355888373ed96baa30) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve independent tracked deletions when removing paragraphs beside existing deletions with matching review metadata.
+
+- [#4086](https://github.com/stella/folio/pull/4086) [`e4e0d80`](https://github.com/stella/folio/commit/e4e0d80155e267c4324464f05ad9c8083bf4e7b4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check tracked formatting refusals against the specific replacement fragment.
+
+- [#4064](https://github.com/stella/folio/pull/4064) [`2ae222c`](https://github.com/stella/folio/commit/2ae222c720a6c9c40719f27701b02e043cbea4e7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place tracked replacement text outside comment ranges that end beyond pending deletions, and record retirement when a replacement consumes the remaining anchor.
+
+- [#4111](https://github.com/stella/folio/pull/4111) [`f5b442e`](https://github.com/stella/folio/commit/f5b442e086c66fdc0e3e21c68672d99722900f29) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep closed paste boundaries beside text joined by a pending paragraph-break deletion.
+
+- [#4032](https://github.com/stella/folio/pull/4032) [`edfa7ce`](https://github.com/stella/folio/commit/edfa7cefe4bae52fcc1cc776a49e304c7b32d2a2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow pending revision decisions to pass independent tracked `insertBlocks` operations in `transformBatch`.
+
+- [#4030](https://github.com/stella/folio/pull/4030) [`536022b`](https://github.com/stella/folio/commit/536022b20186e691ec631a41639cfe7ef89c32cc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Do not treat a deferred-only removal seam at a paragraph edge as a cut piece of an adjacent inline wrapper when folding kept boundaries during revision resolution.
+
+- [#4118](https://github.com/stella/folio/pull/4118) [`b36d3b3`](https://github.com/stella/folio/commit/b36d3b36fb2c4030a83d5c50c12b0930fba71487) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an extended tracked deletion under its original revision ID when a concurrent edit exposes differently formatted runs.
+
+- [#3979](https://github.com/stella/folio/pull/3979) [`a662ee8`](https://github.com/stella/folio/commit/a662ee8dd2b9fb63c3c8fea11219deddd2d991e0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a pending paragraph property change consistent with the joined paragraph after a direct join.
+
+- [#3946](https://github.com/stella/folio/pull/3946) [`36b156e`](https://github.com/stella/folio/commit/36b156ea5efc2dd38fab562435f8083f307ae281) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve automatic note marks when edits remove surrounding text across comment boundaries.
+
+- [#4071](https://github.com/stella/folio/pull/4071) [`033ae7b`](https://github.com/stella/folio/commit/033ae7b08f2b939b71d28578c26380acbf70b061) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep whole-paragraph replacement text outside split comments whose original words are all pending deletion.
+
+- [#4087](https://github.com/stella/folio/pull/4087) [`9627d4c`](https://github.com/stella/folio/commit/9627d4c1f441fbe8147a1f993a42ff2e867c49f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve range marker positions at hyperlink boundaries when accepting and rejecting nested tracked edits in different orders.
+
+- [#4031](https://github.com/stella/folio/pull/4031) [`d3bf77e`](https://github.com/stella/folio/commit/d3bf77e0f520a1a7a56d481a4eb1ae007d78ec25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Cap an accepted insertion's join depth across contiguous removed tracked wrappers so it does not merge unrelated adjacent containers.
+
+- [#4065](https://github.com/stella/folio/pull/4065) [`6d26996`](https://github.com/stella/folio/commit/6d26996c711c5fdb19b32fac63ff604d3fb8361b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the hyperlink containing a bookmark when nested tracked insertions are rejected together or separately.
+
+- [#4068](https://github.com/stella/folio/pull/4068) [`f8cc39c`](https://github.com/stella/folio/commit/f8cc39c6e6a9fbd5796f736516cc9b7556269eaa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep merged paragraph properties on the surviving mark across standalone range boundaries and resolve them with the join.
+
+- [#4029](https://github.com/stella/folio/pull/4029) [`6c492a3`](https://github.com/stella/folio/commit/6c492a3ff4284111bed1d7ff371ddd19cb431819) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep section-ending paragraphs visible when checking whether a following inserted paragraph opens a section during batch rejection.
+
+- [#4015](https://github.com/stella/folio/pull/4015) [`6a0f306`](https://github.com/stella/folio/commit/6a0f30666dca0f9021d3ea112b58b3046c029b73) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Fall back to a full census in package key indexes when a derived count would go negative.
+
+- [#4022](https://github.com/stella/folio/pull/4022) [`6b59dc2`](https://github.com/stella/folio/commit/6b59dc2b9139aa653263325a2c61728fa66a500c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep range boundaries retained from a deleted table in the table gap when moving them to a surviving paragraph would cross an intervening block, range boundary, or section break.
+
+- [#3939](https://github.com/stella/folio/pull/3939) [`0506a88`](https://github.com/stella/folio/commit/0506a88b1619507063c5b3aa2635d7383716c722) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep review range boundaries in their original gap across surviving blocks and section breaks.
+
+- [#4117](https://github.com/stella/folio/pull/4117) [`411b7f2`](https://github.com/stella/folio/commit/411b7f24448a48f554c9e93c8e2625b341ed1911) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire comment threads whose entire anchor goes with a removed table and restore them on undo.
+
+- [#4108](https://github.com/stella/folio/pull/4108) [`5064b3f`](https://github.com/stella/folio/commit/5064b3f3862b0b2b7c8c80fef92dc77b296a477c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve deferred review seams when comment edits rejoin tracked insertion fragments.
+
+- [#3951](https://github.com/stella/folio/pull/3951) [`7cf7c4f`](https://github.com/stella/folio/commit/7cf7c4fca81845b9bdb6b23747c4adb676a085ac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reserve physical revision identities when leasing and applying collaborative edits.
+
+- [#4010](https://github.com/stella/folio/pull/4010) [`a32b591`](https://github.com/stella/folio/commit/a32b591dffb05c2e56f4e9173ff3ab68eed2aa1c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report `INVALID_OPERATION` when rebasing a paragraph restoration over a concurrent edit that needs new ids to cut an identified record.
+
+- [#4061](https://github.com/stella/folio/pull/4061) [`568c9f5`](https://github.com/stella/folio/commit/568c9f5bc7ff2e924b5e54386ce0d6afaf210fdc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paired comment anchors in their paragraph when deleting across a block gap would reverse their order.
+
+- [#4040](https://github.com/stella/folio/pull/4040) [`b38e782`](https://github.com/stella/folio/commit/b38e78240d7e7d4292733f87a3880d30fc263785) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire comments exhausted by inline or table resolution before paragraph-mark joins inspect remaining anchors.
+
+- [#4113](https://github.com/stella/folio/pull/4113) [`67a313a`](https://github.com/stella/folio/commit/67a313a770806ae5f68c59382ed2135d514a0259) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve range marker placement when reviewing split deletions inside inline content controls.
+
+- [#3986](https://github.com/stella/folio/pull/3986) [`a5b92f9`](https://github.com/stella/folio/commit/a5b92f998ab339234984b30f104c22ee68bdd9b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Treat a comment suggested in a footnote or endnote as a pending suggestion of that story, so it can be exported, accepted and saved.
+
+- [#4009](https://github.com/stella/folio/pull/4009) [`22616db`](https://github.com/stella/folio/commit/22616db4a4016b3cac70a8b9bf0457a720c555ea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip block-level range boundaries and deleted added paragraph marks when resolving a container-final paragraph deletion.
+
 ## 0.52.0
 
 ### Minor Changes
