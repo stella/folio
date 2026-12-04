@@ -6869,7 +6869,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             {tableInsertButton && (
               <button
                 type="button"
-                onMouseDown={handleTableInsertClick}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={handleTableInsertClick}
                 onMouseEnter={clearTableInsertTimer}
                 onMouseLeave={() => setTableInsertButton(null)}
                 style={{

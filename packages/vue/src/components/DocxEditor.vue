@@ -433,7 +433,8 @@
                   ? 'Insert row'
                   : 'Insert column'
               "
-              @mousedown="handleTableInsertClick"
+              @mousedown.prevent.stop
+              @click="handleTableInsertClick"
             >
               +
             </button>
@@ -491,7 +492,8 @@
               }"
               aria-label="Add comment"
               title="Add comment"
-              @mousedown.prevent.stop="handleStartAddComment"
+              @mousedown.prevent.stop
+              @click.stop="handleStartAddComment"
             >
               <MaterialSymbol name="add_comment" :size="18" />
             </button>

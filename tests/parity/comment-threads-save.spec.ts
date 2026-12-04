@@ -181,7 +181,7 @@ for (const session of SESSIONS) {
         .dblclick();
       await page
         .getByRole("button", { name: "Add comment" })
-        .dispatchEvent("mousedown");
+        .dispatchEvent("click");
       const field = page.getByPlaceholder(/^Add a comment/u);
       await field.fill("Brand new note");
       if (adapter.name === "react") await field.press("Enter");
