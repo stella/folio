@@ -674,6 +674,7 @@ export const sequentialGroups = ({
           (operation.type === "insertTable" &&
             operation["position"] !== "before")),
     );
+  const joinedWordsAddress = (id: string) => `joined-words:${id}`;
   // A tracked deletion takes the words running into its paragraph. A merge
   // that addressed those words runs first, unless requested after the deletion
   // from its blank immediate predecessor with a separator for the later join.
@@ -697,7 +698,7 @@ export const sequentialGroups = ({
             typeof candidate["separator"] === "string" &&
             candidate["separator"] !== "",
         );
-      return mergeAfterDeletion ? [] : [source];
+      return mergeAfterDeletion ? [] : [joinedWordsAddress(source)];
     });
   };
   const removedBy = (operation: AnyOperation): string[] => {
@@ -916,6 +917,9 @@ export const sequentialGroups = ({
         return beforeDeletion;
       return [
         blockIdOf(operation),
+        ...(operation.type === "mergeBlockWithNext"
+          ? [joinedWordsAddress(blockIdOf(operation))]
+          : []),
         ...beforeDeletion,
         ...joinsReadBy(operation),
       ];
