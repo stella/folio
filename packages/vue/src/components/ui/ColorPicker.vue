@@ -210,16 +210,19 @@ import type { ColorValue, Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import {
   generateThemeTintShadeMatrix,
-  resolveColor,
   resolveColorToHex,
-  resolveHighlightColor,
   type ThemeMatrixCell,
 } from "@stll/folio-core/utils/colorResolver";
 
 import { useTranslation } from "../../i18n";
+import {
+  COLOR_PICKER_ICON,
+  type ColorPickerMode,
+  colorSwatch,
+  isLightColor,
+  swatchCss,
+} from "./colorSwatch";
 import MaterialSymbol from "./MaterialSymbol.vue";
-
-export type ColorPickerMode = "text" | "highlight" | "border";
 
 const props = withDefaults(
   defineProps<{
@@ -266,34 +269,11 @@ const STANDARD_COLORS: Array<{ nameKey: string; hex: string }> = [
 // ── Color resolution helpers (mirror ColorPicker.tsx) ───────────────────────
 
 function resolveCurrentColor(value: ColorValue | string | undefined): string {
-  if (!value) {
-    return props.mode === "text" || props.mode === "border"
-      ? "#000000"
-      : "transparent";
-  }
-  if (typeof value === "string") {
-    if (props.mode === "highlight") {
-      const resolved = resolveHighlightColor(value);
-      if (resolved) return resolved;
-      if (value === "none") return "transparent";
-      return value.startsWith("#") ? value : `#${value}`;
-    }
-    return value.startsWith("#") ? value : `#${value}`;
-  }
-  return resolveColor(value, props.theme);
+  return swatchCss(colorSwatch(props.mode, value, props.theme));
 }
 
 function isValidHex(hex: string): boolean {
   return /^[0-9A-Fa-f]{6}$/.test(hex.replace(/^#/, ""));
-}
-
-function isLightColor(hex: string): boolean {
-  const h = hex.replace(/^#/, "");
-  if (h.length !== 6) return false;
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return (r * 299 + g * 587 + b * 114) / 1000 > 230;
 }
 
 function isSelectedCell(
@@ -318,12 +298,6 @@ function defaultTitleForMode(mode: ColorPickerMode): string {
   if (mode === "text") return t("fontColor");
   if (mode === "highlight") return t("formattingBar.highlightColor");
   return t("table.borderColor");
-}
-
-function defaultIconForMode(mode: ColorPickerMode): string {
-  if (mode === "text") return "format_color_text";
-  if (mode === "highlight") return "ink_highlighter";
-  return "border_color";
 }
 
 // ── Reactive state ──────────────────────────────────────────────────────────
@@ -354,7 +328,7 @@ const swatchColor = computed(() => resolveCurrentColor(pickedColor.value));
 const defaultTitle = computed(() => defaultTitleForMode(props.mode));
 
 const resolvedIcon = computed(
-  () => props.icon ?? defaultIconForMode(props.mode),
+  () => props.icon ?? COLOR_PICKER_ICON[props.mode],
 );
 
 // Keep the custom-hex input in sync with the current value.

@@ -27,6 +27,8 @@ const { provideFolioUI } = await import("../ui/folio-ui");
 const { default: Toolbar } = await import("./Toolbar.vue");
 const { default: FormattingBar } = await import("./FormattingBar.vue");
 const { default: TableToolbar } = await import("./ui/TableToolbar.vue");
+const { default: ReadOnlyColorPicker } =
+  await import("./ReadOnlyColorPicker.vue");
 
 // Every reason the core contract knows (its key map is total over the union).
 const isReason = (value: string): value is EditorReadOnlyReason =>
@@ -271,14 +273,14 @@ const EXPECTED_GATED: Record<Rail, readonly string[]> = {
   toolbar: [
     "Undo",
     "Bold",
-    "Font color",
+    "Font color Automatic",
     "Bullet List",
     "Toggle Track Changes",
     "Image Properties",
     "Borders",
     "Table options",
   ],
-  "formatting-bar": ["Undo", "Bold", "Font color", "Bullet List"],
+  "formatting-bar": ["Undo", "Bold", "Font color Automatic", "Bullet List"],
 };
 
 /** The rail's edit controls: every enabled control that is not a non-edit one. */
@@ -396,6 +398,10 @@ test("read-only stand-ins name their current value", async () => {
       "Font size 11",
       "Alignment Align Left",
       "Line spacing Single",
+      "Font color Automatic",
+      "Highlight color No color",
+      "Border color Automatic",
+      "Cell fill color No color",
     ]),
   );
   const bold =
@@ -747,5 +753,78 @@ test("toolbar: a host popover that opens itself shows no panel while read-only",
       attempts: recorder.editAttempts,
       panel: root.querySelector(".host-popover__panel") !== null,
     }).toEqual({ name, attempts: 1, panel: false });
+  }
+});
+
+test("read-only color stand-ins show and name the current color", async () => {
+  const gate = { description: "Read only", onEditAttempt: () => {} };
+  const cases = [
+    {
+      props: { mode: "text", label: "Font color", value: { rgb: "c00000" } },
+      name: "Font color #C00000",
+      swatch: "#C00000",
+    },
+    {
+      props: { mode: "text", label: "Font color", value: { auto: true } },
+      name: "Font color Automatic",
+      swatch: "#000000",
+    },
+    {
+      props: { mode: "text", label: "Font color" },
+      name: "Font color Automatic",
+      swatch: "#000000",
+    },
+    {
+      props: { mode: "highlight", label: "Highlight color", value: "yellow" },
+      name: "Highlight color #FFFF00",
+      swatch: "#FFFF00",
+    },
+    {
+      props: { mode: "border", label: "Border color", value: "0070C0" },
+      name: "Border color #0070C0",
+      swatch: "#0070C0",
+    },
+    // An empty fill and a white one look and read differently.
+    {
+      props: { mode: "highlight", label: "Cell fill color" },
+      name: "Cell fill color No color",
+      swatch: "transparent",
+    },
+    {
+      props: { mode: "highlight", label: "Cell fill color", value: "FFFFFF" },
+      name: "Cell fill color #FFFFFF",
+      swatch: "#FFFFFF",
+    },
+  ] as const;
+  for (const { props, name, swatch } of cases) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const app = createApp({
+      render: () => h(ReadOnlyColorPicker, { gate, ...props }),
+    });
+    app.mount(container);
+    unmounts.push(() => {
+      app.unmount();
+      container.remove();
+    });
+    const control =
+      container.querySelector<HTMLElement>("button") ??
+      panic(`Expected the ${name} stand-in`);
+    const bar =
+      control.querySelector<HTMLElement>(".folio-read-only-color__swatch") ??
+      panic(`Expected the ${name} swatch`);
+    const expected = document.createElement("span");
+    expected.style.background = swatch;
+    expect({
+      name: control.getAttribute("aria-label"),
+      gated: control.getAttribute("aria-disabled"),
+      swatch: bar.style.background,
+      none: bar.classList.contains("is-none"),
+    }).toEqual({
+      name,
+      gated: "true",
+      swatch: expected.style.background,
+      none: swatch === "transparent",
+    });
   }
 });

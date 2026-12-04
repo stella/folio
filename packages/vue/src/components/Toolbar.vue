@@ -288,9 +288,14 @@
          matrix). A host may inject its own ColorPicker, so while read-only a
          stand-in replaces it rather than asking it to gate itself. -->
     <KeepFocusAcrossSwap :swapped="gate !== null">
-      <ReadOnlyPicker v-if="gate" :gate="gate" :label="t('fontColor')">
-        <MaterialSymbol name="format_color_text" />
-      </ReadOnlyPicker>
+      <ReadOnlyColorPicker
+        v-if="gate"
+        :gate="gate"
+        mode="text"
+        :label="t('fontColor')"
+        :value="ctx.textFormatting.color"
+        :theme="theme ?? null"
+      />
       <ColorPicker
         v-else
         mode="text"
@@ -302,13 +307,13 @@
 
     <!-- 8. Highlight — Word-style split button + advanced picker -->
     <KeepFocusAcrossSwap :swapped="gate !== null">
-      <ReadOnlyPicker
+      <ReadOnlyColorPicker
         v-if="gate"
         :gate="gate"
+        mode="highlight"
         :label="t('formattingBar.highlightColor')"
-      >
-        <MaterialSymbol name="ink_highlighter" />
-      </ReadOnlyPicker>
+        :value="ctx.textFormatting.highlight"
+      />
       <ColorPicker
         v-else
         mode="highlight"
@@ -635,6 +640,7 @@ import {
 import type { EditorMode } from "./DocxEditor/types";
 import EditingModeDropdown from "./EditingModeDropdown.vue";
 import KeepFocusAcrossSwap from "./KeepFocusAcrossSwap.vue";
+import ReadOnlyColorPicker from "./ReadOnlyColorPicker.vue";
 import ReadOnlyPicker from "./ReadOnlyPicker.vue";
 import ReviewControls from "./ReviewControls.vue";
 import {

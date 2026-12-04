@@ -23,7 +23,7 @@
       <TableBorderColorPicker
         :theme="theme ?? null"
         :read-only-gate="gate"
-        v-bind="borderColorValueBind"
+        :value="currentBorderColorHex"
         @change="onBorderColor"
       />
     </KeepFocusAcrossSwap>
@@ -32,6 +32,7 @@
       <TableCellFillPicker
         :theme="theme ?? null"
         :read-only-gate="gate"
+        :value="tableCtx?.cellBackgroundColor"
         @change="onCellFill"
       />
     </KeepFocusAcrossSwap>
@@ -153,14 +154,6 @@ const currentBorderColorHex = computed<string | undefined>(() => {
   }
   return undefined;
 });
-
-// Omit `value` entirely (not `undefined`) under exactOptionalPropertyTypes so
-// an absent border color drops the key rather than passing an explicit undefined.
-const borderColorValueBind = computed<{ value?: string }>(() =>
-  currentBorderColorHex.value !== undefined
-    ? { value: currentBorderColorHex.value }
-    : {},
-);
 
 const canMerge = computed(() => !!tableCtx.value?.hasMultiCellSelection);
 const rowCount = computed(() => tableCtx.value?.rowCount ?? 0);

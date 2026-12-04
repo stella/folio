@@ -128,11 +128,13 @@
     <template v-if="showTextColorPicker">
       <span class="docx-formatting-bar__divider" role="separator" />
       <KeepFocusAcrossSwap :swapped="gate !== null">
-        <!-- A host may inject its own ColorPicker, so the stand-in replaces
-             it rather than asking it to gate itself. -->
-        <ReadOnlyPicker v-if="gate" :gate="gate" :label="t('fontColor')">
-          <MaterialSymbol name="format_color_text" :size="18" />
-        </ReadOnlyPicker>
+        <ReadOnlyColorPicker
+          v-if="gate"
+          :gate="gate"
+          mode="text"
+          :label="t('fontColor')"
+          :value="textColorHex"
+        />
         <ColorPicker
           v-else
           mode="text"
@@ -180,7 +182,7 @@ import { useTranslation } from "../i18n";
 import { useFolioUI } from "../ui/folio-ui";
 import { createDefaultListState } from "../utils/listState";
 import KeepFocusAcrossSwap from "./KeepFocusAcrossSwap.vue";
-import ReadOnlyPicker from "./ReadOnlyPicker.vue";
+import ReadOnlyColorPicker from "./ReadOnlyColorPicker.vue";
 import ToolbarEditButton from "./ToolbarEditButton.vue";
 import { reportGatedShortcut, useReadOnlyGate } from "./toolbarReadOnly";
 import AlignmentButtons from "./ui/AlignmentButtons.vue";

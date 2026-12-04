@@ -5,13 +5,14 @@
   string the table toolbar expects (empty string = clear fill).
 -->
 <template>
-  <ReadOnlyPicker
+  <ReadOnlyColorPicker
     v-if="readOnlyGate"
     :gate="readOnlyGate"
+    mode="highlight"
     :label="t('table.cellFillColor')"
-  >
-    <MaterialSymbol name="format_color_fill" :size="18" />
-  </ReadOnlyPicker>
+    :value="value"
+    icon="format_color_fill"
+  />
   <ColorPicker
     v-else
     mode="highlight"
@@ -29,17 +30,16 @@ import type { ColorValue, Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 
 import { useTranslation } from "../../i18n";
-import ReadOnlyPicker from "../ReadOnlyPicker.vue";
+import ReadOnlyColorPicker from "../ReadOnlyColorPicker.vue";
 import type { ReadOnlyGate } from "../toolbarReadOnly";
 import ColorPicker from "./ColorPicker.vue";
-import MaterialSymbol from "./MaterialSymbol.vue";
 
 defineProps<{
   /** While set, a read-only stand-in replaces the picker. */
   readOnlyGate?: ReadOnlyGate | null;
   theme?: DeepReadonly<Theme> | null;
-  /** Current fill color (RGB hex without #). */
-  value?: string;
+  /** Current fill color (RGB hex without #); absent is no fill. */
+  value?: string | undefined;
 }>();
 
 const emit = defineEmits<{
