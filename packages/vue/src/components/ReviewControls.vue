@@ -21,10 +21,9 @@
       type="button"
       class="review-controls__toggle"
       :class="{ 'review-controls__toggle--on': trackChangesOn }"
-      :aria-disabled="readOnly ? 'true' : undefined"
+      v-bind="gatedButtonAttrs(gate, t('toggleTrackChanges'))"
       :aria-pressed="trackChangesOn"
       :aria-label="t('toggleTrackChanges')"
-      :title="toggleTitle"
       @mousedown.prevent
       @click.prevent="onToggleTrackChanges($event)"
     >
@@ -82,10 +81,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
-import {
-  DISPLAY_MODES,
-  READ_ONLY_REASON_MESSAGE_KEY,
-} from "@stll/folio-core/managers/EditorModeManager";
+import { DISPLAY_MODES } from "@stll/folio-core/managers/EditorModeManager";
 import type {
   DisplayMode,
   ToolbarReadOnly,
@@ -93,6 +89,11 @@ import type {
 
 import { useTranslation } from "../i18n";
 import { useFolioUI } from "../ui/folio-ui";
+import {
+  gatedButtonAttrs,
+  reportGatedPress,
+  useReadOnlyGate,
+} from "./toolbarReadOnly";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
 
 const { t } = useTranslation();
@@ -117,17 +118,11 @@ const emit = defineEmits<{
 
 const isOpen = ref(false);
 
-// While read-only the tooltip keeps the control's name and adds the reason.
-const toggleTitle = computed(() =>
-  props.readOnly
-    ? `${t("toggleTrackChanges")}\n${t(READ_ONLY_REASON_MESSAGE_KEY[props.readOnly.reason])}`
-    : t("toggleTrackChanges"),
-);
+const gate = useReadOnlyGate(() => props.readOnly);
 
 function onToggleTrackChanges(event: MouseEvent): void {
-  if (props.readOnly) {
-    // One press is one attempt: a double-click's second click is not.
-    if (event.detail <= 1) props.readOnly.onEditAttempt();
+  if (gate.value) {
+    reportGatedPress(gate.value, event);
     return;
   }
   emit("toggle-track-changes");

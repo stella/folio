@@ -6,6 +6,7 @@
  * must live in `.ts` files.
  */
 
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import type { ColorValue, Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 
@@ -58,8 +59,13 @@ export type SelectionFormatting = {
 export type FormattingBarProps = {
   /** Current formatting of the selection (drives active states). */
   currentFormatting?: SelectionFormatting;
-  /** Whether the bar is disabled. */
-  disabled?: boolean;
+  /**
+   * Why the document cannot be edited, and whom to tell when an edit control
+   * is used anyway. Edit controls stay focusable and describe the reason;
+   * activating one calls `onEditAttempt` instead of emitting. Omitted or
+   * `null`: editable.
+   */
+  readOnly?: ToolbarReadOnly | null;
   /** Whether undo is available. */
   canUndo?: boolean;
   /** Whether redo is available. */

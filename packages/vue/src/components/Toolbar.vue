@@ -14,26 +14,34 @@
   `ImageTransformDropdown`, built on `IconGridDropdown`) render when a
   NodeSelection lands on an image; they drive the `image-wrap-type` /
   `image-transform` emits the host routes into `useImageActions`.
+
+  While `readOnly` is set, edit controls stay focusable and explain why
+  (`aria-disabled`, tooltip with the reason); activating one, or pressing an
+  editing shortcut on the rail, calls `readOnly.onEditAttempt` instead of
+  acting. Pickers show their value with no menu to open. Zoom, panels, the
+  review display mode and the editing-mode dropdown stay usable.
 -->
 <template>
-  <div class="basic-toolbar" v-if="view">
+  <div class="basic-toolbar" v-if="view" @keydown="onKeyDown">
     <!-- 1. Undo / Redo -->
-    <button
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('undoShortcut')"
       :aria-label="t('undo')"
       :disabled="!canUndo"
-      @mousedown.prevent="undo"
+      @activate="undo"
     >
       <MaterialSymbol name="undo" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('redoShortcut')"
       :aria-label="t('redo')"
       :disabled="!canRedo"
-      @mousedown.prevent="redo"
+      @activate="redo"
     >
       <MaterialSymbol name="redo" />
-    </button>
+    </ToolbarEditButton>
 
     <span class="divider" />
 
@@ -90,16 +98,22 @@
 
     <!-- 3. Style Picker -->
     <div class="toolbar-dropdown" ref="styleDropdownRef">
-      <button
+      <ToolbarEditButton
         class="toolbar-dropdown__trigger style-trigger"
-        @mousedown.prevent="toggleDropdown('style')"
-        :aria-expanded="openDropdown === 'style'"
-        aria-haspopup="listbox"
+        :gate="gate"
+        v-bind="
+          pickerTriggerAttrs(
+            'style',
+            t('styles.selectAriaLabel'),
+            currentStyleLabel,
+          )
+        "
         :title="t('styles.selectAriaLabel')"
+        @activate="toggleDropdown('style')"
       >
         {{ currentStyleLabel }}
         <MaterialSymbol class="chevron" name="arrow_drop_down" :size="16" />
-      </button>
+      </ToolbarEditButton>
       <div
         v-if="openDropdown === 'style'"
         :style="dropdownMenuStyle"
@@ -125,16 +139,22 @@
 
     <!-- 4. Font Family Picker -->
     <div class="toolbar-dropdown" ref="fontDropdownRef">
-      <button
+      <ToolbarEditButton
         class="toolbar-dropdown__trigger font-trigger"
-        @mousedown.prevent="toggleDropdown('font')"
-        :aria-expanded="openDropdown === 'font'"
-        aria-haspopup="listbox"
+        :gate="gate"
+        v-bind="
+          pickerTriggerAttrs(
+            'font',
+            t('font.selectAriaLabel'),
+            currentFontFamily,
+          )
+        "
         :title="t('font.selectAriaLabel')"
+        @activate="toggleDropdown('font')"
       >
         {{ currentFontFamily }}
         <MaterialSymbol class="chevron" name="arrow_drop_down" :size="16" />
-      </button>
+      </ToolbarEditButton>
       <div
         v-if="openDropdown === 'font'"
         :style="dropdownMenuStyle"
@@ -163,35 +183,50 @@
 
     <!-- 5. Font Size: −, value, + -->
     <div class="toolbar-dropdown font-size-group" ref="sizeDropdownRef">
-      <button
+      <ToolbarEditButton
         class="size-btn"
-        @mousedown.prevent="decreaseFontSize"
+        :gate="gate"
         :title="t('decreaseFontSize')"
+        :aria-label="t('decreaseFontSize')"
+        @activate="decreaseFontSize"
       >
         −
-      </button>
-      <input
-        class="size-trigger size-input"
-        type="text"
-        :value="currentFontSize"
-        :title="t('fontSize')"
-        @mousedown.stop
-        @focus="onSizeFocus"
-        :aria-expanded="openDropdown === 'size'"
-        aria-haspopup="listbox"
-        @input="onSizeInput"
-        @keydown.up.prevent.stop="increaseFontSize()"
-        @keydown.down.prevent.stop="decreaseFontSize()"
-        @keydown.enter.prevent="commitFontSize($event)"
-        @blur="commitFontSize($event)"
-      />
-      <button
+      </ToolbarEditButton>
+      <KeepFocusAcrossSwap :swapped="gate !== null">
+        <ReadOnlyPicker
+          v-if="gate"
+          class="size-trigger"
+          :gate="gate"
+          :label="t('fontSize')"
+          :value="String(currentFontSize)"
+        />
+        <input
+          v-else
+          class="size-trigger size-input"
+          type="text"
+          :value="currentFontSize"
+          :title="t('fontSize')"
+          :aria-label="t('fontSize')"
+          @mousedown.stop
+          @focus="onSizeFocus"
+          :aria-expanded="openDropdown === 'size'"
+          aria-haspopup="listbox"
+          @input="onSizeInput"
+          @keydown.up.prevent.stop="increaseFontSize()"
+          @keydown.down.prevent.stop="decreaseFontSize()"
+          @keydown.enter.prevent="commitFontSize($event)"
+          @blur="commitFontSize($event)"
+        />
+      </KeepFocusAcrossSwap>
+      <ToolbarEditButton
         class="size-btn"
-        @mousedown.prevent="increaseFontSize"
+        :gate="gate"
         :title="t('increaseFontSize')"
+        :aria-label="t('increaseFontSize')"
+        @activate="increaseFontSize"
       >
         +
-      </button>
+      </ToolbarEditButton>
       <div
         v-if="openDropdown === 'size'"
         :style="dropdownMenuStyle"
@@ -212,96 +247,127 @@
     <span class="divider" />
 
     <!-- 6. Bold / Italic / Underline / Strike -->
-    <button
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('boldShortcut')"
       :aria-label="t('bold')"
       :class="{ active: ctx.textFormatting.bold }"
-      @mousedown.prevent="execCommand('toggleBold')"
+      @activate="execCommand('toggleBold')"
     >
       <MaterialSymbol name="format_bold" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('italicShortcut')"
       :aria-label="t('italic')"
       :class="{ active: ctx.textFormatting.italic }"
-      @mousedown.prevent="execCommand('toggleItalic')"
+      @activate="execCommand('toggleItalic')"
     >
       <MaterialSymbol name="format_italic" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('underlineShortcut')"
       :aria-label="t('underline')"
       :class="{ active: !!ctx.textFormatting.underline }"
-      @mousedown.prevent="execCommand('toggleUnderline')"
+      @activate="execCommand('toggleUnderline')"
     >
       <MaterialSymbol name="format_underlined" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('formattingBar.strikethrough')"
       :aria-label="t('formattingBar.strikethrough')"
       :class="{ active: ctx.textFormatting.strike }"
-      @mousedown.prevent="execCommand('toggleStrike')"
+      @activate="execCommand('toggleStrike')"
     >
       <MaterialSymbol name="strikethrough_s" />
-    </button>
+    </ToolbarEditButton>
 
-    <!-- 7. Text color — Word-style split button + advanced picker (theme matrix) -->
-    <ColorPicker
-      mode="text"
-      :value="currentTextColorHex"
-      :theme="theme ?? null"
-      @change="onTextColor"
-    />
+    <!-- 7. Text color — Word-style split button + advanced picker (theme
+         matrix). A host may inject its own ColorPicker, so while read-only a
+         stand-in replaces it rather than asking it to gate itself. -->
+    <KeepFocusAcrossSwap :swapped="gate !== null">
+      <ReadOnlyPicker v-if="gate" :gate="gate" :label="t('fontColor')">
+        <MaterialSymbol name="format_color_text" />
+      </ReadOnlyPicker>
+      <ColorPicker
+        v-else
+        mode="text"
+        :value="currentTextColorHex"
+        :theme="theme ?? null"
+        @change="onTextColor"
+      />
+    </KeepFocusAcrossSwap>
 
     <!-- 8. Highlight — Word-style split button + advanced picker -->
-    <ColorPicker
-      mode="highlight"
-      :value="currentHighlightHex"
-      :theme="theme ?? null"
-      @change="onHighlight"
-    />
+    <KeepFocusAcrossSwap :swapped="gate !== null">
+      <ReadOnlyPicker
+        v-if="gate"
+        :gate="gate"
+        :label="t('formattingBar.highlightColor')"
+      >
+        <MaterialSymbol name="ink_highlighter" />
+      </ReadOnlyPicker>
+      <ColorPicker
+        v-else
+        mode="highlight"
+        :value="currentHighlightHex"
+        :theme="theme ?? null"
+        @change="onHighlight"
+      />
+    </KeepFocusAcrossSwap>
 
     <!-- 9. Link -->
-    <button
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('formattingBar.insertLinkShortcut')"
       :aria-label="t('formattingBar.insertLink')"
-      @mousedown.prevent="$emit('insert-link')"
+      @activate="$emit('insert-link')"
     >
       <MaterialSymbol name="link" />
-    </button>
+    </ToolbarEditButton>
 
     <!-- 10. Superscript / Subscript -->
-    <button
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('formattingBar.superscriptShortcut')"
       :aria-label="t('formattingBar.superscript')"
       :class="{ active: ctx.textFormatting.vertAlign === 'superscript' }"
-      @mousedown.prevent="execCommand('toggleSuperscript')"
+      @activate="execCommand('toggleSuperscript')"
     >
       <MaterialSymbol name="superscript" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('formattingBar.subscriptShortcut')"
       :aria-label="t('formattingBar.subscript')"
       :class="{ active: ctx.textFormatting.vertAlign === 'subscript' }"
-      @mousedown.prevent="execCommand('toggleSubscript')"
+      @activate="execCommand('toggleSubscript')"
     >
       <MaterialSymbol name="subscript" />
-    </button>
+    </ToolbarEditButton>
 
     <span class="divider" />
 
     <!-- 11. Alignment dropdown (current align icon + chevron) -->
     <div class="toolbar-dropdown" ref="alignDropdownRef">
-      <button
+      <ToolbarEditButton
         class="toolbar-dropdown__trigger align-trigger"
-        @mousedown.prevent="toggleDropdown('align')"
-        :aria-expanded="openDropdown === 'align'"
-        aria-haspopup="listbox"
+        :gate="gate"
+        v-bind="
+          pickerTriggerAttrs(
+            'align',
+            t('alignmentGroup'),
+            currentAlignmentLabel,
+          )
+        "
         :title="t('alignmentGroup')"
+        @activate="toggleDropdown('align')"
       >
         <MaterialSymbol :name="alignIconName" />
         <MaterialSymbol class="chevron" name="arrow_drop_down" :size="16" />
-      </button>
+      </ToolbarEditButton>
       <!-- Horizontal icon strip matching React's AlignmentButtons (icon-only,
            blue active state), not a vertical labeled menu. -->
       <div
@@ -357,50 +423,60 @@
     </div>
 
     <!-- 12. Lists + Indent -->
-    <button
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('bulletList')"
       :aria-label="t('bulletList')"
       :class="{ active: ctx.listState.type === 'bullet' }"
-      @mousedown.prevent="execCommand('toggleBulletList')"
+      @activate="execCommand('toggleBulletList')"
     >
       <MaterialSymbol name="format_list_bulleted" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('numberedList')"
       :aria-label="t('numberedList')"
       :class="{ active: ctx.listState.type === 'numbered' }"
-      @mousedown.prevent="execCommand('toggleNumberedList')"
+      @activate="execCommand('toggleNumberedList')"
     >
       <MaterialSymbol name="format_list_numbered" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('decreaseIndent')"
       :aria-label="t('decreaseIndent')"
       :disabled="!canOutdent"
-      @mousedown.prevent="execCommand('outdent')"
+      @activate="execCommand('outdent')"
     >
       <MaterialSymbol name="format_indent_decrease" />
-    </button>
-    <button
+    </ToolbarEditButton>
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('increaseIndent')"
       :aria-label="t('increaseIndent')"
-      @mousedown.prevent="execCommand('indent')"
+      @activate="execCommand('indent')"
     >
       <MaterialSymbol name="format_indent_increase" />
-    </button>
+    </ToolbarEditButton>
 
     <!-- 13. Line Spacing -->
     <div class="toolbar-dropdown" ref="spacingDropdownRef">
-      <button
+      <ToolbarEditButton
         class="toolbar-dropdown__trigger"
-        @mousedown.prevent="toggleDropdown('spacing')"
-        :aria-expanded="openDropdown === 'spacing'"
-        aria-haspopup="listbox"
+        :gate="gate"
+        v-bind="
+          pickerTriggerAttrs(
+            'spacing',
+            t('lineSpacing.label'),
+            currentLineSpacingLabel,
+          )
+        "
         :title="t('lineSpacing.label')"
+        @activate="toggleDropdown('spacing')"
       >
         <MaterialSymbol name="format_line_spacing" />
         <MaterialSymbol class="chevron" name="arrow_drop_down" :size="16" />
-      </button>
+      </ToolbarEditButton>
       <div
         v-if="openDropdown === 'spacing'"
         :style="dropdownMenuStyle"
@@ -413,19 +489,20 @@
           :class="{ active: isCurrentLineSpacing(sp.value) }"
           @mousedown.prevent="setLineSpacing(sp.value)"
         >
-          {{ sp.labelKey ? t(sp.labelKey) : sp.label }}
+          {{ lineSpacingLabel(sp) }}
         </button>
       </div>
     </div>
 
     <!-- 14. Clear Formatting -->
-    <button
+    <ToolbarEditButton
+      :gate="gate"
       :title="t('formattingBar.clearFormatting')"
       :aria-label="t('formattingBar.clearFormatting')"
-      @mousedown.prevent="handleClearFormatting"
+      @activate="handleClearFormatting"
     >
       <MaterialSymbol name="format_clear" />
-    </button>
+    </ToolbarEditButton>
 
     <span class="divider" />
 
@@ -471,25 +548,29 @@
       <span class="divider" />
       <ImageWrapDropdown
         :image-context="imageContext"
+        :read-only-gate="gate"
         @change="(wrapType: string) => $emit('image-wrap-type', wrapType)"
       />
       <ImageTransformDropdown
+        :read-only-gate="gate"
         @transform="
           (action: ImageTransformAction) => $emit('image-transform', action)
         "
       />
-      <button
+      <ToolbarEditButton
+        :gate="gate"
         :title="t('formattingBar.imagePropertiesShortcut')"
         :aria-label="t('formattingBar.imageProperties')"
-        @mousedown.prevent="$emit('image-properties')"
+        @activate="$emit('image-properties')"
       >
         <MaterialSymbol name="tune" />
-      </button>
+      </ToolbarEditButton>
     </template>
 
     <!-- 16. Table context buttons — visible only when cursor is in a
          table. Hosted via a named slot so the buttons render inline
-         inside this pill instead of a separate row. -->
+         inside this pill instead of a separate row; the host passes the
+         same `readOnly` to them. -->
     <slot name="table-context" />
 
     <!-- 17. Review controls — track-changes toggle + markup display-mode
@@ -525,7 +606,7 @@
 import { redoDepth, undoDepth } from "prosemirror-history";
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 import type {
   DisplayMode,
@@ -553,14 +634,19 @@ import {
 } from "../utils/fontOptions";
 import type { EditorMode } from "./DocxEditor/types";
 import EditingModeDropdown from "./EditingModeDropdown.vue";
+import KeepFocusAcrossSwap from "./KeepFocusAcrossSwap.vue";
+import ReadOnlyPicker from "./ReadOnlyPicker.vue";
 import ReviewControls from "./ReviewControls.vue";
 import {
   DEFAULT_ZOOM_PERCENT,
   defaultFonts,
   fontSizePresets,
   lineSpacingOptions,
+  type LineSpacingPreset,
   ZOOM_PRESETS,
 } from "./Toolbar/presets";
+import ToolbarEditButton from "./ToolbarEditButton.vue";
+import { reportGatedShortcut, useReadOnlyGate } from "./toolbarReadOnly";
 import ImageTransformDropdown from "./ui/ImageTransformDropdown.vue";
 import ImageWrapDropdown from "./ui/ImageWrapDropdown.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
@@ -618,8 +704,8 @@ const props = withDefaults(
     trackChangesOn?: boolean;
     /** Current markup display mode — drives the display-mode selector's label. */
     displayMode?: DisplayMode;
-    /** Why the document is read-only, and whom to tell when the track-changes
-      toggle is used anyway; `null` while editable. */
+    /** Why the document is read-only, and whom to tell when an edit control
+      is used anyway; `null` while editable. */
     readOnly?: ToolbarReadOnly | null;
     /** Whether the comments sidebar is currently open — drives the
       active state on the comments toolbar button. */
@@ -663,6 +749,7 @@ const props = withDefaults(
 );
 
 const { t } = useTranslation();
+const gate = useReadOnlyGate(() => props.readOnly);
 
 const emit = defineEmits<{
   (e: "find-replace"): void;
@@ -722,6 +809,39 @@ const {
   spacing: spacingDropdownRef,
 });
 
+// Zoom stays usable while read-only; an edit menu open when editing stops
+// closes, since its trigger no longer opens it.
+watch(gate, (next) => {
+  if (next !== null && openDropdown.value !== "zoom") openDropdown.value = null;
+});
+
+type EditPicker = "style" | "font" | "align" | "spacing";
+
+type PickerTriggerAttrs =
+  | { "aria-label": string }
+  | { "aria-haspopup": "listbox"; "aria-expanded": boolean };
+
+/**
+ * A picker trigger's menu semantics while editable; while read-only it opens
+ * nothing, so it drops them and its name carries the current value instead.
+ */
+function pickerTriggerAttrs(
+  picker: EditPicker,
+  label: string,
+  value: string | undefined,
+): PickerTriggerAttrs {
+  if (gate.value === null)
+    return {
+      "aria-haspopup": "listbox",
+      "aria-expanded": openDropdown.value === picker,
+    };
+  return { "aria-label": value === undefined ? label : `${label} ${value}` };
+}
+
+function onKeyDown(event: KeyboardEvent): void {
+  if (gate.value !== null) reportGatedShortcut(gate.value, event);
+}
+
 // =========================================================================
 // Selection context (reactive via stateTick)
 // =========================================================================
@@ -767,6 +887,22 @@ const currentFontSize = computed(() => {
 
 const currentAlignment = computed(() => {
   return ctx.value.paragraphFormatting.alignment || "left";
+});
+
+const ALIGNMENT_LABEL_KEY = {
+  left: "alignLeft",
+  center: "alignCenter",
+  right: "alignRight",
+  both: "justify",
+} as const satisfies Record<"left" | "center" | "right" | "both", string>;
+
+const currentAlignmentLabel = computed(() => {
+  const alignment = currentAlignment.value;
+  return t(
+    alignment === "center" || alignment === "right" || alignment === "both"
+      ? ALIGNMENT_LABEL_KEY[alignment]
+      : ALIGNMENT_LABEL_KEY.left,
+  );
 });
 
 const alignIconName = computed(() => {
@@ -968,6 +1104,18 @@ function setLineSpacing(value: number) {
   execCommand("setLineSpacing", value);
 }
 
+function lineSpacingLabel(preset: LineSpacingPreset): string {
+  return preset.labelKey ? t(preset.labelKey) : preset.label;
+}
+
+// `undefined` when the paragraph's spacing matches no preset.
+const currentLineSpacingLabel = computed(() => {
+  const current = lineSpacingOptions.find((preset) =>
+    isCurrentLineSpacing(preset.value),
+  );
+  return current === undefined ? undefined : lineSpacingLabel(current);
+});
+
 function isCurrentLineSpacing(twips: number): boolean {
   const current = ctx.value.paragraphFormatting.lineSpacing;
   if (!current) return twips === 240; // default is single
@@ -1028,18 +1176,19 @@ function isCurrentLineSpacing(twips: number): boolean {
     background-color 0.15s ease,
     color 0.15s ease;
 }
-.basic-toolbar button:hover:not(:disabled) {
+.basic-toolbar button:hover:not(:disabled):not([aria-disabled="true"]) {
   background: hsl(var(--muted));
   color: hsl(var(--foreground));
 }
-.basic-toolbar button:active:not(:disabled) {
+.basic-toolbar button:active:not(:disabled):not([aria-disabled="true"]) {
   background: hsl(var(--muted));
 }
 .basic-toolbar button:focus-visible {
   outline: 2px solid var(--doc-primary);
   outline-offset: 2px;
 }
-.basic-toolbar button:disabled {
+.basic-toolbar button:disabled,
+.basic-toolbar button[aria-disabled="true"] {
   opacity: 0.3;
   cursor: not-allowed;
 }

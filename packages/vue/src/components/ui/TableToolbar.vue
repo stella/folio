@@ -11,20 +11,32 @@
   `TableGridPicker` / `tableStylePresets`) and routes their emits into the PM
   commands registered by `TableExtension`. The routers stay surfaced via
   `defineExpose` for host-driven use. `TableBorderPreset` / `TableAction` are
-  declared locally to mirror the child emit contracts.
+  declared locally to mirror the child emit contracts. While `readOnly` is
+  set every picker stays focusable and reports the attempt instead of
+  opening.
 -->
 <template>
   <template v-if="isInTable">
     <span class="divider" />
-    <TableBorderPicker @change="onBorderPreset" />
-    <TableBorderColorPicker
-      :theme="theme ?? null"
-      v-bind="borderColorValueBind"
-      @change="onBorderColor"
-    />
-    <TableBorderWidthPicker @change="onBorderWidth" />
-    <TableCellFillPicker :theme="theme ?? null" @change="onCellFill" />
+    <TableBorderPicker :read-only-gate="gate" @change="onBorderPreset" />
+    <KeepFocusAcrossSwap :swapped="gate !== null">
+      <TableBorderColorPicker
+        :theme="theme ?? null"
+        :read-only-gate="gate"
+        v-bind="borderColorValueBind"
+        @change="onBorderColor"
+      />
+    </KeepFocusAcrossSwap>
+    <TableBorderWidthPicker :read-only-gate="gate" @change="onBorderWidth" />
+    <KeepFocusAcrossSwap :swapped="gate !== null">
+      <TableCellFillPicker
+        :theme="theme ?? null"
+        :read-only-gate="gate"
+        @change="onCellFill"
+      />
+    </KeepFocusAcrossSwap>
     <TableMoreDropdown
+      :read-only-gate="gate"
       :can-split="canSplit"
       :can-merge="canMerge"
       :row-count="rowCount"
@@ -43,11 +55,14 @@ import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { computed, watch } from "vue";
 
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import { getTableContext } from "@stll/folio-core/prosemirror/extensions/nodes/TableExtension";
 import type { Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 
+import KeepFocusAcrossSwap from "../KeepFocusAcrossSwap.vue";
+import { useReadOnlyGate } from "../toolbarReadOnly";
 import TableBorderColorPicker from "./TableBorderColorPicker.vue";
 import TableBorderPicker from "./TableBorderPicker.vue";
 import TableBorderWidthPicker from "./TableBorderWidthPicker.vue";
@@ -86,7 +101,12 @@ const props = defineProps<{
   stateTick: number;
   /** Document theme — fed through to the border/fill color pickers. */
   theme?: DeepReadonly<Theme> | null;
+  /** Why the document is read-only, and whom to tell when a table control
+    is used anyway; `null` while editable. */
+  readOnly?: ToolbarReadOnly | null;
 }>();
+
+const gate = useReadOnlyGate(() => props.readOnly);
 
 const emit = defineEmits<{
   (event: "open-table-properties"): void;

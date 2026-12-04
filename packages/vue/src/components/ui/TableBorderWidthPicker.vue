@@ -2,6 +2,8 @@
   Vue port of packages/react/src/components/ui/TableBorderWidthPicker.tsx —
   toolbar button + small list panel for border thickness in eighths
   of a point. Close behaviour via shared Popover.
+  While `readOnlyGate` is set the trigger stays focusable and reports the
+  attempt instead of opening the panel.
 -->
 <template>
   <Popover
@@ -13,9 +15,11 @@
       <button
         type="button"
         class="docx-tbwidth__btn"
-        :disabled="disabled"
-        title="Border width"
-        @click.prevent="toggle"
+        v-bind="gatedButtonAttrs(readOnlyGate, 'Border width')"
+        :aria-haspopup="readOnlyGate ? undefined : 'true'"
+        @click.prevent="
+          readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
+        "
       >
         <MaterialSymbol name="line_weight" :size="20" />
       </button>
@@ -41,16 +45,24 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import {
+  gatedButtonAttrs,
+  type ReadOnlyGate,
+  reportGatedPress,
+} from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
 // Resolve Popover from the FolioUI injection provider so a host override
 // takes effect here too (previously a static import).
 const { Popover } = useFolioUI();
 
-defineProps<{ disabled?: boolean }>();
+const props = withDefaults(
+  defineProps<{ readOnlyGate?: ReadOnlyGate | null }>(),
+  { readOnlyGate: null },
+);
 
 const emit = defineEmits<{
   // OOXML w:sz value: eighths of a point.
@@ -58,6 +70,12 @@ const emit = defineEmits<{
 }>();
 
 const isOpen = ref(false);
+watch(
+  () => props.readOnlyGate,
+  (gate) => {
+    if (gate) isOpen.value = false;
+  },
+);
 
 const WIDTHS = [
   { label: "0.5pt", eighths: 4, previewPx: 1 },
@@ -89,8 +107,12 @@ function pick(eighths: number) {
   color: var(--doc-text-muted);
   cursor: pointer;
 }
-.docx-tbwidth__btn:hover:not(:disabled) {
+.docx-tbwidth__btn:hover:not([aria-disabled="true"]) {
   background: var(--doc-bg-hover);
+}
+.docx-tbwidth__btn[aria-disabled="true"] {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 .docx-tbwidth__panel {
   padding: 4px 0;

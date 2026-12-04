@@ -2,16 +2,24 @@
   Vue port of packages/react/src/components/ui/StylePicker.tsx —
   paragraph style picker (Normal / Title / Subtitle / Heading 1-3 / etc).
   Same default styles + same font-size/weight preview. Native
-  <select> rather than radix-vue.
+  <select> rather than radix-vue. While `readOnlyGate` is set it renders a
+  stand-in showing the current style, with nothing to open.
 -->
 <template>
+  <ReadOnlyPicker
+    v-if="readOnlyGate"
+    :gate="readOnlyGate"
+    :label="t('styles.selectAriaLabel')"
+    :value="currentName"
+    :class="className"
+  />
   <Select
+    v-else
     class="docx-style-picker"
     :value="value ?? 'Normal'"
     :items="selectItems"
-    :disabled="disabled"
     :class="className"
-    aria-label="Paragraph style"
+    :aria-label="t('styles.selectAriaLabel')"
     @change="onSelectChange"
   />
 </template>
@@ -19,8 +27,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
 import type { FolioSelectItem } from "../../ui/folio-ui";
+import ReadOnlyPicker from "../ReadOnlyPicker.vue";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 import type { StyleOption } from "./StylePicker.types";
 
 // Resolve Select from the FolioUI injection provider so a host override
@@ -31,11 +42,14 @@ const props = withDefaults(
   defineProps<{
     value?: string;
     styles?: StyleOption[];
-    disabled?: boolean;
+    /** While set, the picker is a read-only stand-in (see ReadOnlyPicker). */
+    readOnlyGate?: ReadOnlyGate | null;
     className?: string;
   }>(),
-  { disabled: false },
+  { readOnlyGate: null },
 );
+
+const { t } = useTranslation();
 
 const emit = defineEmits<{
   (e: "change", styleId: string): void;
@@ -56,6 +70,13 @@ const selectItems = computed<FolioSelectItem[]>(() =>
   resolvedStyles.value.map((s) => ({ value: s.styleId, label: s.name })),
 );
 
+const currentName = computed(() => {
+  const current = props.value ?? "Normal";
+  return (
+    resolvedStyles.value.find((s) => s.styleId === current)?.name ?? current
+  );
+});
+
 function onSelectChange(value: string) {
   emit("change", value);
 }
@@ -71,9 +92,5 @@ function onSelectChange(value: string) {
   padding: 0 6px;
   background: var(--doc-surface);
   cursor: pointer;
-}
-.docx-style-picker:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 </style>

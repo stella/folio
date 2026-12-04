@@ -11,9 +11,10 @@
       :class="{
         'docx-list-btns__btn--active': listState?.type === 'bullet',
       }"
-      :disabled="disabled"
-      title="Bullet list"
-      @click.prevent="$emit('bullet-list')"
+      v-bind="gatedButtonAttrs(readOnlyGate, t('bulletList'))"
+      :aria-label="t('bulletList')"
+      :aria-pressed="listState?.type === 'bullet'"
+      @click.prevent="press($event, 'bullet-list')"
     >
       <MaterialSymbol name="format_list_bulleted" :size="20" />
     </button>
@@ -23,28 +24,37 @@
       :class="{
         'docx-list-btns__btn--active': listState?.type === 'numbered',
       }"
-      :disabled="disabled"
-      title="Numbered list"
-      @click.prevent="$emit('numbered-list')"
+      v-bind="gatedButtonAttrs(readOnlyGate, t('numberedList'))"
+      :aria-label="t('numberedList')"
+      :aria-pressed="listState?.type === 'numbered'"
+      @click.prevent="press($event, 'numbered-list')"
     >
       <MaterialSymbol name="format_list_numbered" :size="20" />
     </button>
     <template v-if="showIndentButtons">
+      <!-- With nothing to outdent the control stays natively disabled,
+           editable or not. -->
       <button
         type="button"
         class="docx-list-btns__btn"
-        :disabled="disabled || !canOutdent"
-        title="Decrease indent"
-        @click.prevent="$emit('outdent')"
+        :disabled="!canOutdent"
+        v-bind="
+          gatedButtonAttrs(
+            canOutdent ? readOnlyGate : null,
+            t('decreaseIndent'),
+          )
+        "
+        :aria-label="t('decreaseIndent')"
+        @click.prevent="press($event, 'outdent')"
       >
         <MaterialSymbol name="format_indent_decrease" :size="20" />
       </button>
       <button
         type="button"
         class="docx-list-btns__btn"
-        :disabled="disabled"
-        title="Increase indent"
-        @click.prevent="$emit('indent')"
+        v-bind="gatedButtonAttrs(readOnlyGate, t('increaseIndent'))"
+        :aria-label="t('increaseIndent')"
+        @click.prevent="press($event, 'indent')"
       >
         <MaterialSymbol name="format_indent_increase" :size="20" />
       </button>
@@ -61,25 +71,59 @@ export { createDefaultListState } from "../../utils/listState";
 </script>
 
 <script setup lang="ts">
+import { useTranslation } from "../../i18n";
 import type { ListState } from "../../utils/listState";
+import {
+  gatedButtonAttrs,
+  type ReadOnlyGate,
+  reportGatedPress,
+} from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     listState?: ListState;
-    disabled?: boolean;
+    /** While set, each button reports the attempt instead of emitting. */
+    readOnlyGate?: ReadOnlyGate | null;
     showIndentButtons?: boolean;
     canOutdent?: boolean;
   }>(),
-  { disabled: false, showIndentButtons: true, canOutdent: true },
+  { readOnlyGate: null, showIndentButtons: true, canOutdent: true },
 );
 
-defineEmits<{
+const emit = defineEmits<{
   (e: "bullet-list"): void;
   (e: "numbered-list"): void;
   (e: "indent"): void;
   (e: "outdent"): void;
 }>();
+
+const { t } = useTranslation();
+
+type ListAction = "bullet-list" | "numbered-list" | "indent" | "outdent";
+
+function press(event: MouseEvent, action: ListAction): void {
+  if (props.readOnlyGate) {
+    reportGatedPress(props.readOnlyGate, event);
+    return;
+  }
+  switch (action) {
+    case "bullet-list":
+      emit("bullet-list");
+      return;
+    case "numbered-list":
+      emit("numbered-list");
+      return;
+    case "indent":
+      emit("indent");
+      return;
+    case "outdent":
+      emit("outdent");
+      return;
+    default:
+      action satisfies never;
+  }
+}
 </script>
 
 <style scoped>
@@ -99,7 +143,7 @@ defineEmits<{
   color: var(--doc-text-muted);
   cursor: pointer;
 }
-.docx-list-btns__btn:hover:not(:disabled) {
+.docx-list-btns__btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--doc-bg-hover);
   color: var(--doc-text);
 }
@@ -118,7 +162,8 @@ defineEmits<{
   background: var(--doc-primary-light);
   color: var(--doc-primary);
 }
-.docx-list-btns__btn:disabled {
+.docx-list-btns__btn:disabled,
+.docx-list-btns__btn[aria-disabled="true"] {
   opacity: 0.3;
   cursor: not-allowed;
 }

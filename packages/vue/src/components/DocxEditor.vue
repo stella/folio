@@ -103,6 +103,7 @@
             :get-commands="getCommands"
             :state-tick="stateTick"
             :theme="theme ?? null"
+            :read-only="toolbarReadOnly"
             @open-table-properties="showTableProperties = true"
           />
         </template>

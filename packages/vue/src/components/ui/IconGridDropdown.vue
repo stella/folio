@@ -3,6 +3,8 @@
   generic icon-row dropdown used by image toolbar controls. Same
   trigger + chevron + active-highlight; close behaviour goes
   through the shared Popover (Escape + scroll handled centrally).
+  While `readOnlyGate` is set the trigger stays focusable and reports the
+  attempt instead of opening the panel.
 -->
 <template>
   <Popover
@@ -15,12 +17,13 @@
         type="button"
         class="docx-icon-grid__btn"
         :class="{ 'docx-icon-grid__btn--open': isOpen }"
-        :disabled="disabled"
+        v-bind="gatedButtonAttrs(readOnlyGate, tooltipContent)"
         :aria-label="ariaLabel ?? tooltipContent"
-        :title="tooltipContent"
-        :aria-expanded="isOpen"
-        aria-haspopup="true"
-        @click.prevent="toggle"
+        :aria-expanded="readOnlyGate ? undefined : isOpen"
+        :aria-haspopup="readOnlyGate ? undefined : 'true'"
+        @click.prevent="
+          readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
+        "
       >
         <MaterialSymbol :name="triggerIcon" :size="20" />
         <MaterialSymbol name="arrow_drop_down" :size="14" />
@@ -45,9 +48,14 @@
 </template>
 
 <script setup lang="ts" generic="T extends string">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import {
+  gatedButtonAttrs,
+  type ReadOnlyGate,
+  reportGatedPress,
+} from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
 export type IconGridOption<V extends string = string> = {
@@ -56,14 +64,17 @@ export type IconGridOption<V extends string = string> = {
   iconName: string;
 };
 
-defineProps<{
-  options: IconGridOption<T>[];
-  activeValue?: T | null;
-  triggerIcon: string;
-  tooltipContent: string;
-  disabled?: boolean;
-  ariaLabel?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    options: IconGridOption<T>[];
+    activeValue?: T | null;
+    triggerIcon: string;
+    tooltipContent: string;
+    readOnlyGate?: ReadOnlyGate | null;
+    ariaLabel?: string;
+  }>(),
+  { readOnlyGate: null },
+);
 
 const emit = defineEmits<{
   (e: "select", value: T): void;
@@ -74,6 +85,12 @@ const emit = defineEmits<{
 const { Popover } = useFolioUI();
 
 const isOpen = ref(false);
+watch(
+  () => props.readOnlyGate,
+  (gate) => {
+    if (gate) isOpen.value = false;
+  },
+);
 
 function select(value: T) {
   emit("select", value);
@@ -94,14 +111,14 @@ function select(value: T) {
   color: var(--doc-text-muted);
   cursor: pointer;
 }
-.docx-icon-grid__btn:hover:not(:disabled) {
+.docx-icon-grid__btn:hover:not([aria-disabled="true"]) {
   background: var(--doc-bg-hover);
   color: var(--doc-text);
 }
 .docx-icon-grid__btn--open {
   background: var(--doc-bg-hover);
 }
-.docx-icon-grid__btn:disabled {
+.docx-icon-grid__btn[aria-disabled="true"] {
   opacity: 0.3;
   cursor: not-allowed;
 }

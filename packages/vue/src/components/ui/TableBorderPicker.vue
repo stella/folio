@@ -2,6 +2,8 @@
   Vue port of packages/react/src/components/ui/TableBorderPicker.tsx —
   toolbar button + grid panel for which sides get a border. Close
   behaviour via shared Popover.
+  While `readOnlyGate` is set the trigger stays focusable and reports the
+  attempt instead of opening the panel.
 -->
 <template>
   <Popover
@@ -13,9 +15,11 @@
       <button
         type="button"
         class="docx-tbp__btn"
-        :disabled="disabled"
-        title="Borders"
-        @click.prevent="toggle"
+        v-bind="gatedButtonAttrs(readOnlyGate, 'Borders')"
+        :aria-haspopup="readOnlyGate ? undefined : 'true'"
+        @click.prevent="
+          readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
+        "
       >
         <MaterialSymbol name="border_all" :size="20" />
       </button>
@@ -38,9 +42,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, watch } from "vue";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import {
+  gatedButtonAttrs,
+  type ReadOnlyGate,
+  reportGatedPress,
+} from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
 // Resolve Popover from the FolioUI injection provider so a host override
@@ -59,13 +68,22 @@ export type TableBorderPreset =
   | "insideH"
   | "insideV";
 
-defineProps<{ disabled?: boolean }>();
+const props = withDefaults(
+  defineProps<{ readOnlyGate?: ReadOnlyGate | null }>(),
+  { readOnlyGate: null },
+);
 
 const emit = defineEmits<{
   (e: "change", preset: TableBorderPreset): void;
 }>();
 
 const isOpen = ref(false);
+watch(
+  () => props.readOnlyGate,
+  (gate) => {
+    if (gate) isOpen.value = false;
+  },
+);
 
 const OPTIONS: { value: TableBorderPreset; icon: string; label: string }[] = [
   { value: "all", icon: "border_all", label: "All borders" },
@@ -99,8 +117,12 @@ function pick(preset: TableBorderPreset) {
   color: var(--doc-text-muted);
   cursor: pointer;
 }
-.docx-tbp__btn:hover:not(:disabled) {
+.docx-tbp__btn:hover:not([aria-disabled="true"]) {
   background: var(--doc-bg-hover);
+}
+.docx-tbp__btn[aria-disabled="true"] {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 .docx-tbp__panel {
   display: grid;

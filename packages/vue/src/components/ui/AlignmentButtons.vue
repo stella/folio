@@ -2,10 +2,21 @@
   Vue port of packages/react/src/components/ui/AlignmentButtons.tsx —
   single trigger that shows the active alignment icon + chevron;
   click opens a popover with Left / Center / Right / Justify
-  buttons. Close behaviour via shared Popover.
+  buttons. Close behaviour via shared Popover. While `readOnlyGate` is set it
+  renders a stand-in showing the current alignment, with nothing to open.
 -->
 <template>
+  <ReadOnlyPicker
+    v-if="readOnlyGate"
+    :gate="readOnlyGate"
+    :label="t('alignmentGroup')"
+    :value="currentLabel"
+    data-testid="toolbar-alignment"
+  >
+    <MaterialSymbol :name="currentIcon" :size="20" />
+  </ReadOnlyPicker>
   <Popover
+    v-else
     :open="isOpen"
     @update:open="(v: boolean) => (isOpen = v)"
     @close="isOpen = false"
@@ -15,8 +26,9 @@
         type="button"
         class="docx-align__btn"
         :class="{ 'docx-align__btn--open': isOpen }"
-        :disabled="disabled"
-        :title="`Alignment: ${currentLabel}`"
+        data-testid="toolbar-alignment"
+        :title="`${t('alignmentGroup')}: ${currentLabel}`"
+        :aria-label="`${t('alignmentGroup')} ${currentLabel}`"
         :aria-expanded="isOpen"
         aria-haspopup="true"
         @click.prevent="toggle"
@@ -33,7 +45,8 @@
           type="button"
           class="docx-align__option"
           :class="{ 'docx-align__option--active': value === o.value }"
-          :title="`${o.label} (${o.shortcut})`"
+          :title="`${t(o.labelKey)} (${t(o.shortcutKey)})`"
+          :aria-label="t(o.labelKey)"
           @click.prevent="select(o.value)"
         >
           <MaterialSymbol :name="o.icon" :size="20" />
@@ -46,7 +59,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
+import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import ReadOnlyPicker from "../ReadOnlyPicker.vue";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 import type { ParagraphAlignment } from "./AlignmentButtons.types";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
@@ -57,10 +73,13 @@ const { Popover } = useFolioUI();
 const props = withDefaults(
   defineProps<{
     value?: ParagraphAlignment;
-    disabled?: boolean;
+    /** While set, the picker is a read-only stand-in (see ReadOnlyPicker). */
+    readOnlyGate?: ReadOnlyGate | null;
   }>(),
-  { value: "left", disabled: false },
+  { value: "left", readOnlyGate: null },
 );
+
+const { t } = useTranslation();
 
 const emit = defineEmits<{
   (e: "change", alignment: ParagraphAlignment): void;
@@ -68,45 +87,45 @@ const emit = defineEmits<{
 
 const isOpen = ref(false);
 
-const OPTIONS: {
-  value: ParagraphAlignment;
-  label: string;
-  icon: string;
-  shortcut: string;
-}[] = [
+// Catalog keys match Toolbar.vue's alignment strip and React's
+// AlignmentButtons.
+const OPTIONS = [
   {
     value: "left",
-    label: "Align left",
+    labelKey: "alignLeft",
     icon: "format_align_left",
-    shortcut: "Ctrl+L",
+    shortcutKey: "alignment.alignLeftShortcut",
   },
   {
     value: "center",
-    label: "Center",
+    labelKey: "alignCenter",
     icon: "format_align_center",
-    shortcut: "Ctrl+E",
+    shortcutKey: "alignment.centerShortcut",
   },
   {
     value: "right",
-    label: "Align right",
+    labelKey: "alignRight",
     icon: "format_align_right",
-    shortcut: "Ctrl+R",
+    shortcutKey: "alignment.alignRightShortcut",
   },
   {
     value: "both",
-    label: "Justify",
+    labelKey: "justify",
     icon: "format_align_justify",
-    shortcut: "Ctrl+J",
+    shortcutKey: "alignment.justifyShortcut",
   },
-];
+] as const satisfies readonly {
+  value: ParagraphAlignment;
+  labelKey: string;
+  icon: string;
+  shortcutKey: string;
+}[];
 
-const currentIcon = computed(
-  () =>
-    OPTIONS.find((o) => o.value === props.value)?.icon ?? "format_align_left",
+const currentOption = computed(
+  () => OPTIONS.find((o) => o.value === props.value) ?? OPTIONS[0],
 );
-const currentLabel = computed(
-  () => OPTIONS.find((o) => o.value === props.value)?.label ?? "Left",
-);
+const currentIcon = computed(() => currentOption.value.icon);
+const currentLabel = computed(() => t(currentOption.value.labelKey));
 
 function select(v: ParagraphAlignment) {
   emit("change", v);
@@ -127,16 +146,12 @@ function select(v: ParagraphAlignment) {
   color: var(--doc-text-muted);
   cursor: pointer;
 }
-.docx-align__btn:hover:not(:disabled) {
+.docx-align__btn:hover {
   background: var(--doc-bg-hover);
   color: var(--doc-text);
 }
 .docx-align__btn--open {
   background: var(--doc-bg-hover);
-}
-.docx-align__btn:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
 }
 .docx-align__panel {
   display: flex;
