@@ -1,32 +1,14 @@
-import { compileScript, parse } from "@vue/compiler-sfc";
 import { panic } from "better-result";
-import { plugin } from "bun";
 import { afterAll, expect, test } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../../test/harnessDom";
+import { registerVueSfcLoader } from "../../../test/vueSfcLoader";
 
 const releaseDom = acquireHarnessDom();
 afterAll(releaseDom);
 
 // Exercise the actual SFC templates and event bindings, without a browser build.
-plugin({
-  name: "ruler-sfc-test",
-  setup(build) {
-    build.onLoad(
-      { filter: /\/(Horizontal|Vertical)Ruler\.vue$/ },
-      async ({ path }) => {
-        const { descriptor } = parse(await Bun.file(path).text(), {
-          filename: path,
-        });
-        const compiled = compileScript(descriptor, {
-          id: path,
-          inlineTemplate: true,
-        });
-        return { contents: compiled.content, loader: "ts" };
-      },
-    );
-  },
-});
+registerVueSfcLoader();
 
 const { createApp, defineComponent, h, nextTick, reactive } =
   await import("vue");
