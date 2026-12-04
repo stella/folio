@@ -36,8 +36,8 @@ defineProps<{
   /** While set, a read-only stand-in replaces the picker. */
   readOnlyGate?: ReadOnlyGate | null;
   theme?: DeepReadonly<Theme> | null;
-  /** Current border color (RGB hex without #). */
-  value?: string | undefined;
+  /** Current border color, resolved against `theme`. */
+  value?: DeepReadonly<ColorValue> | undefined;
 }>();
 
 const emit = defineEmits<{

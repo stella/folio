@@ -777,6 +777,32 @@ test("read-only color stand-ins show and name the current color", async () => {
       name: "Font color Automatic",
       swatch: "#000000",
     },
+    // A theme color resolves through the document theme, not its fallback rgb.
+    {
+      props: {
+        mode: "text",
+        label: "Font color",
+        value: { themeColor: "accent1", rgb: "111111" },
+        theme: { colorScheme: { accent1: "123456" } },
+      },
+      name: "Font color #123456",
+      swatch: "#123456",
+    },
+    {
+      props: { mode: "text", label: "Font color", value: { rgb: "auto" } },
+      name: "Font color Automatic",
+      swatch: "#000000",
+    },
+    {
+      props: { mode: "border", label: "Border color", value: "auto" },
+      name: "Border color Automatic",
+      swatch: "#000000",
+    },
+    {
+      props: { mode: "highlight", label: "Cell fill color", value: "auto" },
+      name: "Cell fill color No color",
+      swatch: "transparent",
+    },
     {
       props: { mode: "highlight", label: "Highlight color", value: "yellow" },
       name: "Highlight color #FFFF00",

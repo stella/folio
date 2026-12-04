@@ -23,7 +23,7 @@
       <TableBorderColorPicker
         :theme="theme ?? null"
         :read-only-gate="gate"
-        :value="currentBorderColorHex"
+        :value="tableCtx?.cellBorderColor"
         @change="onBorderColor"
       />
     </KeepFocusAcrossSwap>
@@ -143,16 +143,6 @@ const canSplit = computed(() => {
     }
   }
   return false;
-});
-
-// Current cell border color (RGB hex, no #) for the color picker's active
-// swatch. Only the literal-rgb ColorValue shape resolves without theme lookup.
-const currentBorderColorHex = computed<string | undefined>(() => {
-  const c = tableCtx.value?.cellBorderColor;
-  if (c && typeof c === "object" && "rgb" in c && typeof c.rgb === "string") {
-    return c.rgb;
-  }
-  return undefined;
 });
 
 const canMerge = computed(() => !!tableCtx.value?.hasMultiCellSelection);

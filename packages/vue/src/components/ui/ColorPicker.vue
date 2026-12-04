@@ -229,7 +229,7 @@ const props = withDefaults(
     mode: ColorPickerMode;
     // `| undefined` so callers may pass a possibly-absent selected color under
     // exactOptionalPropertyTypes (e.g. the toolbar's `currentTextColorHex`).
-    value?: ColorValue | string | undefined;
+    value?: DeepReadonly<ColorValue> | string | undefined;
     theme?: DeepReadonly<Theme> | null;
     disabled?: boolean;
     className?: string;
@@ -268,7 +268,9 @@ const STANDARD_COLORS: Array<{ nameKey: string; hex: string }> = [
 
 // ── Color resolution helpers (mirror ColorPicker.tsx) ───────────────────────
 
-function resolveCurrentColor(value: ColorValue | string | undefined): string {
+function resolveCurrentColor(
+  value: DeepReadonly<ColorValue> | string | undefined,
+): string {
   return swatchCss(colorSwatch(props.mode, value, props.theme));
 }
 
@@ -277,7 +279,7 @@ function isValidHex(hex: string): boolean {
 }
 
 function isSelectedCell(
-  value: ColorValue | string | undefined,
+  value: DeepReadonly<ColorValue> | string | undefined,
   cellHex: string,
 ): boolean {
   if (!value) return false;

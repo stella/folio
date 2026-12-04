@@ -15,8 +15,7 @@ export const COLOR_PICKER_ICON = {
 
 /**
  * What a color picker's swatch shows for a value: a color, or the mode's empty
- * state. Text and borders without a color are automatic (drawn black);
- * a highlight or fill without one is none.
+ * state (automatic text and borders are drawn black).
  */
 export type ColorSwatch =
   { type: "automatic" } | { type: "none" } | { type: "color"; css: string };
@@ -29,13 +28,21 @@ const hexSwatch = (hex: string): ColorSwatch => ({
   css: (hex.startsWith("#") ? hex : `#${hex}`).toUpperCase(),
 });
 
+/** No color given: text and borders are automatic, a highlight or fill none. */
+const emptySwatch = (mode: ColorPickerMode): ColorSwatch =>
+  mode === "highlight" ? NONE : AUTOMATIC;
+
+// OOXML writes automatic as `auto`, and core's resolver reads an `rgb` of
+// `auto` without a theme color as automatic too.
+const AUTO = "auto";
+
 export function colorSwatch(
   mode: ColorPickerMode,
   value: DeepReadonly<ColorValue> | string | undefined,
   theme: DeepReadonly<Theme> | null | undefined,
 ): ColorSwatch {
-  if (value === undefined || value === "") {
-    return mode === "highlight" ? NONE : AUTOMATIC;
+  if (value === undefined || value === "" || value === AUTO) {
+    return emptySwatch(mode);
   }
   if (typeof value === "string") {
     if (mode !== "highlight") return hexSwatch(value);
@@ -44,7 +51,13 @@ export function colorSwatch(
     const named = resolveHighlightColor(value);
     return hexSwatch(named === "" ? value : named);
   }
-  if (value.auto === true) return AUTOMATIC;
+  if (
+    value.auto === true ||
+    (value.themeColor === undefined &&
+      (value.rgb === undefined || value.rgb === AUTO))
+  ) {
+    return emptySwatch(mode);
+  }
   return hexSwatch(resolveColor(value, theme));
 }
 
