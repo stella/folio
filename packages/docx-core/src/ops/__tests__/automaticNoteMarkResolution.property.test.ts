@@ -124,6 +124,25 @@ const decisions = ["accept", "reject"] as const;
 const wrapperTypes = ["insertion", "deletion", "moveFrom", "moveTo"] as const;
 
 for (const kind of kinds) {
+  test(`${kind}: deleting the paragraph that holds an automatic mark preserves its source run`, () => {
+    const story = { kind, id: 2 };
+    const source = markerRun(kind);
+    const document = documentOf(story, [source]);
+    const result = applied(document, [
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story,
+        blockIds: [NOTE_ID],
+      },
+    ]);
+    expect(storyBody(result.document, story).content).toEqual([
+      paragraph(FOLLOWER_ID, [
+        { ...source, content: [{ type: "noteMarker", kind }] },
+        { type: "run", content: [{ type: "text", text: "Follower." }] },
+      ]),
+    ]);
+  });
+
   test(`${kind}: accepting a deleted first paragraph keeps only its source automatic mark and undoes exactly`, () => {
     const story = { kind, id: 2 };
     const source = markerRun(kind);

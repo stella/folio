@@ -34,6 +34,7 @@ import {
   rebuildNode,
 } from "./leaves";
 import { asMoveHalf } from "./moves";
+import { automaticNoteMarkRuns } from "./noteMarks";
 import {
   isRangeBoundary,
   type ParagraphContentVerdict,
@@ -87,6 +88,7 @@ import {
   type DeleteBlocksOp,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
+  type NoteStory,
   OP_STORIES,
   type OpStory,
   type ParagraphAbsorption,
@@ -97,20 +99,25 @@ import {
   type SetSectionEndpointOp,
 } from "./types";
 
+type DeletedContentOptions = {
+  paragraph: Paragraph;
+  stamp: RevisionStamp;
+  rangedComments: ReadonlySet<number>;
+  noteKind?: NoteStory["kind"] | undefined;
+};
+
 /**
- * One paragraph's content as its tracked deletion leaves it: every leaf
- * wrapped in a deletion stamped `stamp`, split around the range boundaries
- * directly in it ({@link withBoundariesOutsideDeletion}), with the boundaries
- * that stand outside, the bare comment anchors the deletion leaves standing
- * among them, in document order. Deleting directly keeps exactly those, so
- * accepting the tracked deletion and deleting directly leave the same
- * document.
+ * One paragraph's content as its tracked deletion leaves it, split around
+ * the range boundaries that stand outside. Direct deletion keeps those
+ * boundaries, bare comment anchors and source-owned automatic note marks in
+ * document order, as accepting the tracked deletion does.
  */
-export const deletedContent = (
-  paragraph: Paragraph,
-  stamp: RevisionStamp,
-  rangedComments: ReadonlySet<number>,
-):
+export const deletedContent = ({
+  paragraph,
+  stamp,
+  rangedComments,
+  noteKind,
+}: DeletedContentOptions):
   | {
       kind: "deleted";
       content: ParagraphContent[];
@@ -144,7 +151,12 @@ export const deletedContent = (
   if (wrapped.kind === "unchanged")
     return {
       kind: "unchanged",
-      standing: standingIn(paragraph.content, new Set(), () => false),
+      standing: standingIn({
+        nodes: paragraph.content,
+        split: new Set(),
+        created: () => false,
+        noteKind,
+      }),
     };
   const created = (node: InlineNode) =>
     node.type === "deletion" && node.info.id === stamp.id;
@@ -152,7 +164,12 @@ export const deletedContent = (
     wrapped.content,
     created,
   );
-  const stands = standingIn(nodes, new Set(standing), created);
+  const stands = standingIn({
+    nodes,
+    split: new Set(standing),
+    created,
+    noteKind,
+  });
   // What the deletion records is judged once the boundaries left it: a
   // paragraph holding nothing else gets no record.
   const records = nodesWhere(nodes, created);
@@ -403,23 +420,46 @@ export const rangeEndIdsIn = (
   return ids;
 };
 
-/**
- * The boundaries of `nodes` a deletion of their paragraph leaves standing,
- * in document order: those split out of its records (`split`) and the bare
- * comment range anchors it never took in. What a deletion stamped by the same
- * revision (`created`) or an earlier one holds goes with it. An anchor a
- * hyperlink, content control or transparent wrapper holds stands in what is
- * left of that container, as accepting the deletion leaves it there.
- */
-const standingIn = (
+type StandingDeletionOptions = {
+  nodes: readonly InlineNode[];
+  split: ReadonlySet<InlineNode>;
+  created: (node: InlineNode) => boolean;
+  noteKind: NoteStory["kind"] | undefined;
+};
+
+const ownedNoteMarks = (
   nodes: readonly InlineNode[],
-  split: ReadonlySet<InlineNode>,
-  created: (node: InlineNode) => boolean,
-): InlineNode[] =>
+  kind: NoteStory["kind"] | undefined,
+) =>
+  kind === undefined
+    ? []
+    : automaticNoteMarkRuns(nodes).filter(({ content }) =>
+        content.some(
+          (node) => node.type === "noteMarker" && node.kind === kind,
+        ),
+      );
+
+/**
+ * Keep the split boundaries, bare comment anchors and owned note marks in
+ * source order. From a deletion wrapper, only the note's automatic mark
+ * survives. A container holding a standing comment anchor keeps its shape.
+ */
+const standingIn = ({
+  nodes,
+  split,
+  created,
+  noteKind,
+}: StandingDeletionOptions): InlineNode[] =>
   nodes.flatMap((node): InlineNode[] => {
     if (split.has(node) || isCommentAnchor(node)) return [node];
-    if (created(node) || isRemovedRevisionNode(node)) return [];
-    const inner = standingIn(childNodes(node) ?? [], split, created);
+    if (node.type === "run" || created(node) || isRemovedRevisionNode(node))
+      return ownedNoteMarks([node], noteKind);
+    const inner = standingIn({
+      nodes: childNodes(node) ?? [],
+      split,
+      created,
+      noteKind,
+    });
     return inner.length > 0 &&
       (node.type === "hyperlink" ||
         node.type === "inlineSdt" ||
@@ -1467,12 +1507,18 @@ export const deleteBlocks = ({
   // in it: the boundaries its tracked deletion leaves outside stay, where the
   // deleted paragraphs joined what follows.
   const kept: ParagraphContent[] = [];
+  const noteKind =
+    op.story !== OP_STORIES.MAIN &&
+    (op.story.kind === "footnote" || op.story.kind === "endnote")
+      ? op.story.kind
+      : undefined;
   for (const paragraph of selected) {
-    const form = deletedContent(
+    const form = deletedContent({
       paragraph,
-      op.revision ?? DIRECT_DELETION_STAMP,
+      stamp: op.revision ?? DIRECT_DELETION_STAMP,
       rangedComments,
-    );
+      noteKind,
+    });
     if (form.kind === "refused" && op.revision !== undefined)
       return refuse(
         form.reason,
@@ -1482,7 +1528,9 @@ export const deleteBlocks = ({
     // boundaries standing in the paragraph itself stay.
     kept.push(
       ...(form.kind === "refused"
-        ? paragraph.content.filter(isRangeBoundary)
+        ? paragraph.content.flatMap((node): ParagraphContent[] =>
+            isRangeBoundary(node) ? [node] : ownedNoteMarks([node], noteKind),
+          )
         : asParagraphContent(form.standing)),
     );
   }
@@ -1805,7 +1853,11 @@ export const deleteBlocks = ({
   for (const paragraph of reviewed) {
     let next = paragraph;
     if (selectedSet.has(paragraph)) {
-      const form = deletedContent(paragraph, op.revision, rangedComments);
+      const form = deletedContent({
+        paragraph,
+        stamp: op.revision,
+        rangedComments,
+      });
       if (form.kind === "refused")
         return refuse(
           form.reason,
