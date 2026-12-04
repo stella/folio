@@ -226,6 +226,7 @@ import {
   paragraphGoes,
   tableGoes,
 } from "../prosemirror/tableRunIn";
+import { paragraphContentOf } from "../prosemirror/zeroWidthAnchors";
 import { createStyleEngine, type StyleEngine } from "../style-engine";
 import {
   CANONICAL_CONDITION,
@@ -2207,21 +2208,6 @@ type BesidePendingJoinOptions = {
   landedEarlier?: ReadonlySet<number>;
 };
 
-/** Whether `paragraph` holds anything no pending deletion takes. */
-const holdsStandingContent = (paragraph: PMNode): boolean => {
-  let standing = false;
-  paragraph.descendants((node) => {
-    if (standing) return false;
-    if (
-      node.isInline &&
-      !node.marks.some(({ type }) => type.name === "deletion")
-    )
-      standing = true;
-    return !standing;
-  });
-  return standing;
-};
-
 /** `formatting` with no numbering of its own or from its style. */
 const withoutNumbering = ({
   numPr: _numPr,
@@ -2287,7 +2273,7 @@ const joinedBefore = (doc: PMNode, paragraphPos: number): string[] => {
 const goesWholeOnAcceptance = (paragraph: PMNode): boolean =>
   paragraph.type.name === "paragraph" &&
   isDeletedPPrMark(paragraph.attrs["pPrMark"]) &&
-  !holdsStandingContent(paragraph);
+  !paragraphContentOf(paragraph, "accepted");
 
 /**
  * Whether the blocks after `position` in its container are paragraphs that
@@ -2303,7 +2289,7 @@ const followersGoOnAcceptance = (doc: PMNode, position: number): boolean => {
     if (
       block.type.name !== "paragraph" ||
       block.attrs["_sectionProperties"] != null ||
-      holdsStandingContent(block) ||
+      paragraphContentOf(block, "accepted") ||
       (index < parent.childCount - 1 && !goesWholeOnAcceptance(block))
     )
       return false;
@@ -8635,7 +8621,7 @@ export class CanonicalPublicOperations {
       for (;;) {
         if (
           !markGoesWhenAccepted(retiring.node.attrs["pPrMark"]) ||
-          holdsStandingContent(retiring.node)
+          paragraphContentOf(retiring.node, "accepted")
         )
           break;
         const earlier = neighbour(
