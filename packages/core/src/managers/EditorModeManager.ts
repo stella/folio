@@ -34,7 +34,11 @@ export type EditorReadOnlyReason =
   "host-read-only" | "viewing-mode" | "review-display-mode";
 
 /** Catalog key (under `folio`) explaining each reason on a refused control. */
-export const READ_ONLY_REASON_MESSAGE_KEY = {
+export const READ_ONLY_REASON_MESSAGE_KEY: {
+  readonly "host-read-only": "readOnlyReason.hostReadOnly";
+  readonly "viewing-mode": "readOnlyReason.viewingMode";
+  readonly "review-display-mode": "readOnlyReason.reviewDisplayMode";
+} = {
   "host-read-only": "readOnlyReason.hostReadOnly",
   "viewing-mode": "readOnlyReason.viewingMode",
   "review-display-mode": "readOnlyReason.reviewDisplayMode",
