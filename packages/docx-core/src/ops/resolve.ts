@@ -11146,19 +11146,28 @@ const planSingleRecordResolution = (
   // in a separate operation does. The absorbed paragraph then retargets the
   // later join to the survivor carrying its mark and review fields.
   const reversedJoins = joins.toReversed();
-  const takenOverMarkByRevision = new Map(
+  const joinById = new Map(joins.map((join) => [idKey(join.paraId), join]));
+  const joinByRevision = new Map(joins.map((join) => [join.revisionId, join]));
+  const prerequisites = new Map<number, JoinPlan[]>();
+  const before = (join: JoinPlan, later: number) => {
+    const earlier = prerequisites.get(later);
+    if (earlier === undefined) prerequisites.set(later, [join]);
+    else earlier.push(join);
+  };
+  const takenOver = new Map(
     paragraphs.flatMap(({ paragraph: { pPrMark } }) =>
       pPrMark?.takenOverMark === undefined
         ? []
         : [[pPrMark.info.id, pPrMark.takenOverMark] as const],
     ),
   );
-  // So is a removed split's mark recording its cut, on the half right before
-  // the paragraph it was cut from: the split rejoins that paragraph before
-  // its own mark resolves, as rejecting the split first does. A next mark
-  // recording a cut of its own is a later split inside this one's cut.
-  const joinById = new Map(joins.map((join) => [idKey(join.paraId), join]));
-  const splitHalfBefore = new Map<JoinPlan, JoinPlan>();
+  for (const join of reversedJoins) {
+    const target = takenOver.get(join.revisionId);
+    if (target !== undefined) before(join, target);
+  }
+  // Rejoin a split half before resolving its source paragraph's original
+  // mark. A later keep-first split can have moved that mark to another
+  // paragraph. Its takeover joins first, then the half, then the source mark.
   for (const { paragraph, list, index } of paragraphs) {
     const half = joinById.get(idKey(paragraph.paraId ?? ""));
     if (
@@ -11169,12 +11178,14 @@ const planSingleRecordResolution = (
     )
       continue;
     const source = blockListAt(body.content, list).at(index + 1);
-    const sourceJoin =
-      source?.type === "paragraph"
-        ? joinById.get(idKey(source.paraId ?? ""))
-        : undefined;
-    if (sourceJoin !== undefined && sourceJoin.depth === undefined)
-      splitHalfBefore.set(sourceJoin, half);
+    if (source?.type !== "paragraph") continue;
+    const sourceJoin = joinById.get(idKey(source.paraId ?? ""));
+    if (sourceJoin === undefined) continue;
+    const target = takenOver.get(sourceJoin.revisionId);
+    const original =
+      target === undefined ? sourceJoin : joinByRevision.get(target);
+    if (original !== undefined && original.depth === undefined)
+      before(half, original.revisionId);
   }
   const orderedJoins: JoinPlan[] = [];
   const ordered = new Set<JoinPlan>();
@@ -11183,11 +11194,8 @@ const planSingleRecordResolution = (
     if (ordered.has(join)) return;
     if (ordering.has(join)) panic("Paragraph-mark join orders are acyclic.");
     ordering.add(join);
-    for (const candidate of reversedJoins)
-      if (takenOverMarkByRevision.get(candidate.revisionId) === join.revisionId)
-        orderJoin(candidate);
-    const half = splitHalfBefore.get(join);
-    if (half !== undefined) orderJoin(half);
+    for (const earlier of prerequisites.get(join.revisionId) ?? [])
+      orderJoin(earlier);
     ordering.delete(join);
     ordered.add(join);
     orderedJoins.push(join);
