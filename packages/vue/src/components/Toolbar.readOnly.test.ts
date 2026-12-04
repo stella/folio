@@ -861,6 +861,12 @@ test("read-only color stand-ins show and name the current color", async () => {
   }
 });
 
+// Pickers that keep their own open state across a read-only spell.
+const GATED_POPUPS: Record<Rail, readonly string[]> = {
+  toolbar: ["Borders", "Table options"],
+  "formatting-bar": ["Alignment Align Left"],
+};
+
 for (const rail of RAILS) {
   test(`${rail}: an edit popup open when editing stops stays closed when editing resumes`, async () => {
     const { root: probe } = await mountRail({ rail, reason: null });
@@ -887,7 +893,7 @@ for (const rail of RAILS) {
       }
       for (const unmount of unmounts.splice(0)) unmount();
     }
-    expect(opened.length).toBeGreaterThan(0);
+    expect(opened).toEqual(expect.arrayContaining(GATED_POPUPS[rail]));
   });
 }
 
