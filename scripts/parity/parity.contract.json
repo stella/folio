@@ -215,5 +215,21 @@
       "undo"
     ],
     "deferredInVue": {}
+  },
+  "formattingBar": {
+    "comment": "Vue `FormattingBarProps` (packages/vue/src/components/FormattingBar.types.ts) against React `FormattingBarProps` & `ToolbarProps`. Vue's bar is the minimal subset, so React-only props are expected; every Vue prop must be `paired` and exist in React under the same name, so a Vue-only prop (such as a leftover `disabled` beside `readOnly`) fails the gate. Behaviour of the shared props, including the `readOnly` contract, is asserted by each adapter's read-only toolbar tests.",
+    "paired": [
+      "currentFormatting",
+      "readOnly",
+      "canUndo",
+      "canRedo",
+      "className",
+      "showStylePicker",
+      "showTextColorPicker",
+      "showAlignmentButtons",
+      "showListButtons",
+      "documentStyles",
+      "theme"
+    ]
   }
 }
