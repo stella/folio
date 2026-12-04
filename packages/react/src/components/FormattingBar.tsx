@@ -55,6 +55,7 @@ import {
   ToolbarSeparator,
 } from "./toolbarPrimitives";
 import type { FormattingAction, ToolbarProps } from "./toolbarPrimitives";
+import { useReadOnlyGate } from "./toolbarReadOnly";
 import { AlignmentButtons } from "./ui/AlignmentButtons";
 import { FontPicker } from "./ui/FontPicker";
 import { FontSizePicker } from "./ui/FontSizePicker";
@@ -115,7 +116,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     onRedo,
     canUndo = false,
     canRedo = false,
-    disabled = false,
+    readOnly,
     className,
     style,
     enableShortcuts = true,
@@ -157,6 +158,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   const { Root: Menu, Trigger: MenuTrigger, Popup: MenuPopup } = folioUI.Menu;
   const ColorPicker = folioUI.ColorPicker;
   const t = useTranslations("folio");
+  const readOnlyGate = useReadOnlyGate(readOnly);
   const barRef = useRef<HTMLDivElement>(null);
   // `scrollRef` is the horizontally-scrollable region holding the primary
   // controls (and the secondary group when it fits inline); `primaryRef`
@@ -188,13 +190,17 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   const [secondaryFits, setShowSecondaryInline] = useState(true);
   const showSecondaryInline = inline || secondaryFits;
 
+  // Every formatting path, shortcuts included, ends here: while read-only it
+  // reports the attempt instead. Controls never reach it then (they are gated).
   const handleFormat = useCallback(
     (action: FormattingAction) => {
-      if (!disabled && onFormat) {
-        onFormat(action);
+      if (readOnlyGate) {
+        readOnlyGate.onEditAttempt();
+        return;
       }
+      onFormat?.(action);
     },
-    [disabled, onFormat],
+    [readOnlyGate, onFormat],
   );
   const handleBold = useCallback(() => handleFormat("bold"), [handleFormat]);
   const handleItalic = useCallback(
@@ -207,16 +213,16 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   );
 
   const handleUndo = useCallback(() => {
-    if (!disabled && canUndo && onUndo) {
+    if (canUndo && onUndo) {
       onUndo();
     }
-  }, [disabled, canUndo, onUndo]);
+  }, [canUndo, onUndo]);
 
   const handleRedo = useCallback(() => {
-    if (!disabled && canRedo && onRedo) {
+    if (canRedo && onRedo) {
       onRedo();
     }
-  }, [disabled, canRedo, onRedo]);
+  }, [canRedo, onRedo]);
 
   // Format painter: a single click arms a one-shot paint, a double-click arms
   // the sticky (keep-on) mode. A real double-click also fires `click` first, so
@@ -234,7 +240,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   );
 
   const handleFormatPainterClick = useCallback(() => {
-    if (disabled || !onFormatPainter) {
+    if (!onFormatPainter) {
       return;
     }
     if (painterClickTimer.current) {
@@ -244,10 +250,10 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       painterClickTimer.current = null;
       onFormatPainter(false);
     }, 300);
-  }, [disabled, onFormatPainter]);
+  }, [onFormatPainter]);
 
   const handleFormatPainterDoubleClick = useCallback(() => {
-    if (disabled || !onFormatPainter) {
+    if (!onFormatPainter) {
       return;
     }
     if (painterClickTimer.current) {
@@ -255,7 +261,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       painterClickTimer.current = null;
     }
     onFormatPainter(true);
-  }, [disabled, onFormatPainter]);
+  }, [onFormatPainter]);
 
   // FormattingBar is a guarded React Compiler bailout, so this memo remains
   // load-bearing: it keeps a stable list reference across renders (undefined
@@ -267,127 +273,105 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
 
   const handleFontFamilyChange = useCallback(
     (fontFamily: string) => {
-      if (!disabled && onFormat) {
-        onFormat({ type: "fontFamily", value: fontFamily });
-        requestAnimationFrame(() => onRefocusEditor?.());
-      }
+      handleFormat({ type: "fontFamily", value: fontFamily });
+      requestAnimationFrame(() => onRefocusEditor?.());
     },
-    [disabled, onFormat, onRefocusEditor],
+    [handleFormat, onRefocusEditor],
   );
 
   const handleFontSizeChange = useCallback(
     (sizePt: number) => {
-      if (!disabled && onFormat) {
-        onFormat({ type: "fontSize", value: sizePt });
-        requestAnimationFrame(() => onRefocusEditor?.());
-      }
+      handleFormat({ type: "fontSize", value: sizePt });
+      requestAnimationFrame(() => onRefocusEditor?.());
     },
-    [disabled, onFormat, onRefocusEditor],
+    [handleFormat, onRefocusEditor],
   );
 
   const handleTextColorSelect = useCallback(
     (hex: string) => {
-      if (!disabled && onFormat) {
-        onFormat({ type: "textColor", value: { rgb: hex } });
-        requestAnimationFrame(() => onRefocusEditor?.());
-      }
+      handleFormat({ type: "textColor", value: { rgb: hex } });
+      requestAnimationFrame(() => onRefocusEditor?.());
     },
-    [disabled, onFormat, onRefocusEditor],
+    [handleFormat, onRefocusEditor],
   );
 
   const handleTextColorClear = useCallback(() => {
-    if (!disabled && onFormat) {
-      onFormat({ type: "textColor", value: { auto: true } });
-      requestAnimationFrame(() => onRefocusEditor?.());
-    }
-  }, [disabled, onFormat, onRefocusEditor]);
+    handleFormat({ type: "textColor", value: { auto: true } });
+    requestAnimationFrame(() => onRefocusEditor?.());
+  }, [handleFormat, onRefocusEditor]);
 
   const handleAlignmentChange = useCallback(
     (alignment: ParagraphAlignment) => {
-      if (!disabled && onFormat) {
-        onFormat({ type: "alignment", value: alignment });
-      }
+      handleFormat({ type: "alignment", value: alignment });
     },
-    [disabled, onFormat],
+    [handleFormat],
   );
 
   const handleToggleDirection = useCallback(() => {
-    if (!disabled && onFormat) {
-      onFormat({ type: "toggleDirection" });
-    }
-  }, [disabled, onFormat]);
+    handleFormat({ type: "toggleDirection" });
+  }, [handleFormat]);
 
   const handleBulletList = useCallback(() => {
-    if (!disabled && onFormat) {
-      onFormat("bulletList");
-    }
-  }, [disabled, onFormat]);
+    handleFormat("bulletList");
+  }, [handleFormat]);
 
   const handleNumberedList = useCallback(() => {
-    if (!disabled && onFormat) {
-      onFormat("numberedList");
-    }
-  }, [disabled, onFormat]);
+    handleFormat("numberedList");
+  }, [handleFormat]);
 
   const handleIndent = useCallback(() => {
-    if (!disabled && onFormat) {
-      onFormat("indent");
-    }
-  }, [disabled, onFormat]);
+    handleFormat("indent");
+  }, [handleFormat]);
 
   const handleOutdent = useCallback(() => {
-    if (!disabled && onFormat) {
-      onFormat("outdent");
-    }
-  }, [disabled, onFormat]);
+    handleFormat("outdent");
+  }, [handleFormat]);
 
   const handleStyleChange = useCallback(
     (styleId: string) => {
-      if (!disabled && onFormat) {
-        onFormat({ type: "applyStyle", value: styleId });
-        requestAnimationFrame(() => onRefocusEditor?.());
-      }
+      handleFormat({ type: "applyStyle", value: styleId });
+      requestAnimationFrame(() => onRefocusEditor?.());
     },
-    [disabled, onFormat, onRefocusEditor],
+    [handleFormat, onRefocusEditor],
   );
 
   // After an insert, return focus to the editor so the caret lands in the new
   // content. Mouse clicks refocus via the bar's mouse-up handler, but keyboard
   // activation (Tab + Enter/Space) does not, so each insert refocuses itself.
   const handleInsertImage = useCallback(() => {
-    if (!disabled && onInsertImage) {
+    if (onInsertImage) {
       onInsertImage();
       requestAnimationFrame(() => onRefocusEditor?.());
     }
-  }, [disabled, onInsertImage, onRefocusEditor]);
+  }, [onInsertImage, onRefocusEditor]);
 
   const handleInsertTable = useCallback(() => {
-    if (!disabled && onInsertTable) {
+    if (onInsertTable) {
       onInsertTable(DEFAULT_TABLE_ROWS, DEFAULT_TABLE_COLUMNS);
       requestAnimationFrame(() => onRefocusEditor?.());
     }
-  }, [disabled, onInsertTable, onRefocusEditor]);
+  }, [onInsertTable, onRefocusEditor]);
 
   const handleInsertPageBreak = useCallback(() => {
-    if (!disabled && onInsertPageBreak) {
+    if (onInsertPageBreak) {
       onInsertPageBreak();
       requestAnimationFrame(() => onRefocusEditor?.());
     }
-  }, [disabled, onInsertPageBreak, onRefocusEditor]);
+  }, [onInsertPageBreak, onRefocusEditor]);
 
   const handleInsertTOC = useCallback(() => {
-    if (!disabled && onInsertTOC) {
+    if (onInsertTOC) {
       onInsertTOC();
       requestAnimationFrame(() => onRefocusEditor?.());
     }
-  }, [disabled, onInsertTOC, onRefocusEditor]);
+  }, [onInsertTOC, onRefocusEditor]);
 
   const handleInsertSymbol = useCallback(() => {
-    if (!disabled && onInsertSymbol) {
+    if (onInsertSymbol) {
       onInsertSymbol();
       requestAnimationFrame(() => onRefocusEditor?.());
     }
-  }, [disabled, onInsertSymbol, onRefocusEditor]);
+  }, [onInsertSymbol, onRefocusEditor]);
 
   const showTableButton = showTableInsert && Boolean(onInsertTable);
   const hasInsertControls =
@@ -597,11 +581,12 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     }
     return `#${currentFormatting.color}`;
   })();
-  // The picker renders this button as its own popover trigger.
+  // The picker renders this button as its own popover trigger; while read-only
+  // it stands alone, with no popover to open.
   const fontColorTrigger = useMemo(
     () => (
       <ToolbarButton
-        disabled={disabled}
+        readOnlyGate={readOnlyGate}
         title={fontColorLabel}
         ariaLabel={fontColorLabel}
       >
@@ -615,7 +600,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
         <ChevronDownIcon size={10} />
       </ToolbarButton>
     ),
-    [disabled, fontColorLabel, fontColorSwatch],
+    [fontColorLabel, fontColorSwatch, readOnlyGate],
   );
 
   const moreFormattingLabel = t("moreFormatting");
@@ -639,7 +624,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             value={currentFormatting.fontFamily || "Arial"}
             onChange={handleFontFamilyChange}
             fonts={fontPickerOptions}
-            disabled={disabled}
+            readOnlyGate={readOnlyGate}
             width={108}
             placeholder="Arial"
           />
@@ -652,11 +637,12 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 : undefined
             }
             onChange={handleFontSizeChange}
-            disabled={disabled}
+            readOnlyGate={readOnlyGate}
             ariaLabel={t("fontSize")}
           />
         )}
-        {showTextColorPicker && (
+        {showTextColorPicker && readOnlyGate && fontColorTrigger}
+        {showTextColorPicker && !readOnlyGate && (
           <ColorPicker
             presets={DOCUMENT_COLOR_PRESETS}
             columns={8}
@@ -673,12 +659,12 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
           <AlignmentButtons
             value={currentFormatting.alignment || "left"}
             onChange={handleAlignmentChange}
-            disabled={disabled}
+            readOnlyGate={readOnlyGate}
           />
           <ToolbarButton
             onClick={handleToggleDirection}
             active={currentFormatting.bidi}
-            disabled={disabled}
+            readOnlyGate={readOnlyGate}
             title={t("textDirection")}
             ariaLabel={t("textDirection")}
           >
@@ -695,7 +681,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             onNumberedList={handleNumberedList}
             onIndent={handleIndent}
             onOutdent={handleOutdent}
-            disabled={disabled}
+            readOnlyGate={readOnlyGate}
             showIndentButtons={true}
             compact
             hasIndent={(currentFormatting.indentLeft ?? 0) > 0}
@@ -737,18 +723,20 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
           {/* Undo / Redo */}
           <ToolbarGroup className="gap-0" label={t("historyGroup")}>
             <ToolbarButton
-              className="h-8 w-7 rounded-e-none disabled:opacity-[0.35]"
+              className="h-8 w-7 rounded-e-none disabled:opacity-[0.35] aria-disabled:opacity-[0.35]"
               onClick={handleUndo}
-              disabled={disabled || !canUndo}
+              disabled={!canUndo}
+              readOnlyGate={readOnlyGate}
               title={t("undoShortcut")}
               ariaLabel={t("undo")}
             >
               <Undo2Icon size={ICON_SIZE} />
             </ToolbarButton>
             <ToolbarButton
-              className="h-8 w-7 rounded-s-none disabled:opacity-[0.35]"
+              className="h-8 w-7 rounded-s-none disabled:opacity-[0.35] aria-disabled:opacity-[0.35]"
               onClick={handleRedo}
-              disabled={disabled || !canRedo}
+              disabled={!canRedo}
+              readOnlyGate={readOnlyGate}
               title={t("redoShortcut")}
               ariaLabel={t("redo")}
             >
@@ -766,7 +754,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 onChange={handleStyleChange}
                 styles={documentStyles}
                 theme={theme}
-                disabled={disabled}
+                readOnlyGate={readOnlyGate}
                 displayLabel={stylePickerLabel}
                 displayLabelStyle={stylePickerLabelStyle}
                 className="shrink-0"
@@ -788,7 +776,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             <ToolbarButton
               onClick={handleBold}
               active={currentFormatting.bold}
-              disabled={disabled}
+              readOnlyGate={readOnlyGate}
               title={t("boldShortcut")}
               ariaLabel={t("bold")}
             >
@@ -797,7 +785,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             <ToolbarButton
               onClick={handleItalic}
               active={currentFormatting.italic}
-              disabled={disabled}
+              readOnlyGate={readOnlyGate}
               title={t("italicShortcut")}
               ariaLabel={t("italic")}
             >
@@ -806,7 +794,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             <ToolbarButton
               onClick={handleUnderline}
               active={currentFormatting.underline}
-              disabled={disabled}
+              readOnlyGate={readOnlyGate}
               title={t("underlineShortcut")}
               ariaLabel={t("underline")}
             >
@@ -817,7 +805,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 onClick={handleFormatPainterClick}
                 onDoubleClick={handleFormatPainterDoubleClick}
                 active={formatPainterActive}
-                disabled={disabled}
+                readOnlyGate={readOnlyGate}
                 title={t("formatPainterShortcut")}
                 ariaLabel={t("formatPainter")}
                 testId="toolbar-format-painter"
@@ -836,7 +824,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 {onInsertImage && (
                   <ToolbarButton
                     onClick={handleInsertImage}
-                    disabled={disabled}
+                    readOnlyGate={readOnlyGate}
                     title={t("insertImage")}
                     ariaLabel={t("insertImage")}
                   >
@@ -846,7 +834,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 {showTableButton && (
                   <ToolbarButton
                     onClick={handleInsertTable}
-                    disabled={disabled}
+                    readOnlyGate={readOnlyGate}
                     title={t("insertTable")}
                     ariaLabel={t("insertTable")}
                     testId="toolbar-insert-table"
@@ -857,7 +845,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 {onInsertPageBreak && (
                   <ToolbarButton
                     onClick={handleInsertPageBreak}
-                    disabled={disabled}
+                    readOnlyGate={readOnlyGate}
                     title={t("insertPageBreak")}
                     ariaLabel={t("insertPageBreak")}
                   >
@@ -867,7 +855,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 {onInsertTOC && (
                   <ToolbarButton
                     onClick={handleInsertTOC}
-                    disabled={disabled}
+                    readOnlyGate={readOnlyGate}
                     title={t("insertTableOfContents")}
                     ariaLabel={t("insertTableOfContents")}
                   >
@@ -877,7 +865,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
                 {onInsertSymbol && (
                   <ToolbarButton
                     onClick={handleInsertSymbol}
-                    disabled={disabled}
+                    readOnlyGate={readOnlyGate}
                     title={t("dialogs.insertSymbol.title")}
                     ariaLabel={t("dialogs.insertSymbol.title")}
                   >
@@ -945,12 +933,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
           zoom !== undefined &&
           onZoomChange !== undefined && (
             <ToolbarGroup label={t("zoomGroup")}>
-              <ZoomControl
-                value={zoom}
-                onChange={onZoomChange}
-                disabled={disabled}
-                compact
-              />
+              <ZoomControl value={zoom} onChange={onZoomChange} compact />
             </ToolbarGroup>
           )}
         {children}

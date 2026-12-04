@@ -8,6 +8,9 @@
 import React from "react";
 import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 
+import { ChevronDownIcon } from "lucide-react";
+
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import type {
   ColorValue,
   ParagraphAlignment,
@@ -18,6 +21,11 @@ import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import type { TableAction } from "@stll/folio-core/utils/tableOperations";
 
 import { cn } from "../lib/utils";
+import {
+  INERT_CONTROL_CLASS,
+  readOnlyButtonProps,
+  type ReadOnlyGate,
+} from "./toolbarReadOnly";
 import type { FontOption } from "./ui/FontPicker";
 import type { ListState } from "./ui/ListButtons";
 import { Tooltip } from "./ui/Tooltip";
@@ -107,8 +115,13 @@ export type ToolbarProps = {
   canUndo?: boolean | undefined;
   /** Whether redo is available */
   canRedo?: boolean | undefined;
-  /** Whether the toolbar is disabled */
-  disabled?: boolean | undefined;
+  /**
+   * Why the document cannot be edited, and whom to tell when an edit control
+   * is used anyway. Edit controls stay focusable and describe the reason;
+   * activating one calls `onEditAttempt` instead of its action. Omitted or
+   * `null`: editable.
+   */
+  readOnly?: ToolbarReadOnly | null | undefined;
   /** Additional CSS class name */
   className?: string | undefined;
   /** Additional inline styles */
@@ -248,6 +261,12 @@ export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
   active?: boolean | undefined;
   /** Whether the button is disabled */
   disabled?: boolean | undefined;
+  /**
+   * The read-only gate of an edit control. Ignored while `disabled`: a control
+   * with nothing to act on stays natively disabled, since editing would not
+   * make it usable either.
+   */
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   /** Button title/tooltip */
   title?: string | undefined;
   /** Click handler */
@@ -290,6 +309,7 @@ export type ToolbarGroupProps = {
 export function ToolbarButton({
   active = false,
   disabled = false,
+  readOnlyGate,
   title,
   onClick,
   onDoubleClick,
@@ -312,6 +332,10 @@ export function ToolbarButton({
     onMouseDown?.(e);
   };
 
+  const gate = disabled ? null : (readOnlyGate ?? null);
+  const gated = gate === null ? null : readOnlyButtonProps(gate);
+  const tooltip = gated?.title ?? title;
+
   const button = (
     <button
       {...passThrough}
@@ -323,14 +347,14 @@ export function ToolbarButton({
         "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
         active &&
           "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
-        disabled &&
-          "cursor-not-allowed text-[var(--doc-text-subtle)] opacity-[0.16] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)]",
+        (disabled || gated !== null) && INERT_CONTROL_CLASS,
         className,
       )}
       onMouseDown={handleMouseDown}
-      onClick={disabled ? undefined : onClick}
-      onDoubleClick={disabled ? undefined : onDoubleClick}
+      onClick={gated?.onClick ?? (disabled ? undefined : onClick)}
+      onDoubleClick={disabled || gated ? undefined : onDoubleClick}
       disabled={disabled}
+      aria-disabled={gated?.["aria-disabled"]}
       aria-pressed={active}
       aria-label={ariaLabel || title}
       data-testid={resolvedTestId}
@@ -339,11 +363,56 @@ export function ToolbarButton({
     </button>
   );
 
-  if (title) {
-    return <Tooltip content={title}>{button}</Tooltip>;
+  if (tooltip) {
+    return <Tooltip content={tooltip}>{button}</Tooltip>;
   }
 
   return button;
+}
+
+type ReadOnlyPickerProps = {
+  gate: ReadOnlyGate;
+  ariaLabel: string;
+  /** The picker's current value, shown where its trigger would be. */
+  children: ReactNode;
+  width?: CSSProperties["width"] | undefined;
+  labelStyle?: CSSProperties | undefined;
+  className?: string | undefined;
+  testId?: string | undefined;
+};
+
+/**
+ * A dropdown picker while read-only: its trigger's place and current value,
+ * but no popup to open. The design-system select/popover a picker renders
+ * otherwise only takes native `disabled`, which would make it unreachable.
+ */
+export function ReadOnlyPicker({
+  gate,
+  ariaLabel,
+  children,
+  width,
+  labelStyle,
+  className,
+  testId,
+}: ReadOnlyPickerProps): React.JSX.Element {
+  const style = React.useMemo(
+    () => (width === undefined ? undefined : { width }),
+    [width],
+  );
+  return (
+    <ToolbarButton
+      readOnlyGate={gate}
+      ariaLabel={ariaLabel}
+      testId={testId}
+      className={cn("gap-0.5", width !== undefined && "px-2", className)}
+      style={style}
+    >
+      <span className="min-w-0 truncate text-sm" style={labelStyle}>
+        {children}
+      </span>
+      <ChevronDownIcon size={12} className="shrink-0" />
+    </ToolbarButton>
+  );
 }
 
 function toToolbarTestId(

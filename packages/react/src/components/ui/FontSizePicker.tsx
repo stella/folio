@@ -6,6 +6,8 @@
 import { type JSX, useCallback, useMemo } from "react";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import { ReadOnlyPicker } from "../toolbarPrimitives";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 
 // ============================================================================
 // TYPES
@@ -18,7 +20,7 @@ export type FontSizePickerProps = {
   onChange?: ((sizePt: number) => void) | undefined;
   /** Override the default size list. Values in points. */
   sizes?: number[] | undefined;
-  disabled?: boolean | undefined;
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   /**
    * Text shown only while no size is selected. Keep this short (or empty):
    * the trigger is narrow and a long localized word truncates to a
@@ -26,7 +28,7 @@ export type FontSizePickerProps = {
    */
   placeholder?: string | undefined;
   /** Accessible name for the trigger (does not affect the visible label). */
-  ariaLabel?: string | undefined;
+  ariaLabel: string;
   width?: number | string | undefined;
 };
 
@@ -48,7 +50,7 @@ export function FontSizePicker({
   value,
   onChange,
   sizes,
-  disabled = false,
+  readOnlyGate,
   placeholder = "",
   ariaLabel,
   width = 56,
@@ -83,12 +85,21 @@ export function FontSizePicker({
     [width],
   );
 
+  if (readOnlyGate) {
+    return (
+      <ReadOnlyPicker
+        gate={readOnlyGate}
+        ariaLabel={ariaLabel}
+        width={triggerStyle.width}
+        className="tabular-nums"
+      >
+        {selectedLabel ?? placeholder}
+      </ReadOnlyPicker>
+    );
+  }
+
   return (
-    <Select
-      value={selectedLabel}
-      onValueChange={handleValueChange}
-      disabled={disabled}
-    >
+    <Select value={selectedLabel} onValueChange={handleValueChange}>
       <SelectTrigger
         aria-label={ariaLabel}
         size="sm"

@@ -71,6 +71,7 @@ export type FolioButtonProps = Pick<
   | "type"
   | "title"
   | "aria-label"
+  | "aria-disabled"
   | "aria-pressed"
   | "children"
 > & {
@@ -209,7 +210,7 @@ export type FolioMenu = {
 export type FolioPopoverRootProps = { children?: ReactNode };
 export type FolioPopoverTriggerProps = Pick<
   PopoverPrimitive.Trigger.Props,
-  "disabled" | "render"
+  "disabled" | "render" | "aria-label"
 > & {
   className?: string;
   children?: ReactNode;

@@ -497,6 +497,11 @@
     "pasteUnformatted": "Ohne Formatierung einfügen",
     "previousChange": "Vorherige Änderung",
     "printRedirect": "Zum Drucken laden Sie das Dokument herunter und öffnen Sie es in Ihrer Textverarbeitung.",
+    "readOnlyReason": {
+      "hostReadOnly": "Dieses Dokument ist schreibgeschützt",
+      "reviewDisplayMode": "Wechseln Sie zum Bearbeiten zur Ansicht Das gesamte Markup",
+      "viewingMode": "Beginnen Sie mit dem Bearbeiten, um diese Funktion zu verwenden"
+    },
     "redo": "Wiederholen",
     "redoShortcut": "Wiederholen (Strg+Y)",
     "rejectChange": "Änderung ablehnen",

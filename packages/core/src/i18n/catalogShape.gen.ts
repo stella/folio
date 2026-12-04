@@ -502,6 +502,11 @@ export const CATALOG_SHAPE: CatalogShape = {
     "pasteUnformatted": 0,
     "previousChange": 0,
     "printRedirect": 0,
+    "readOnlyReason": {
+      "hostReadOnly": 0,
+      "reviewDisplayMode": 0,
+      "viewingMode": 0
+    },
     "redo": 0,
     "redoShortcut": 0,
     "rejectChange": 0,

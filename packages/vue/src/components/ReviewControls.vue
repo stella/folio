@@ -4,7 +4,8 @@
 
     1. Track-changes toggle — a pill button flipping the editor between
        `editing` and `suggesting`. Active (suggesting) state gets the primary
-       accent; disabled while read-only. Label mirrors React's
+       accent; while read-only it stays focusable, explains why, and reports
+       the attempt instead of toggling. Label mirrors React's
        `trackingOn` / `trackingOff` catalog strings.
     2. Markup display-mode selector — an eye-icon dropdown choosing how tracked
        changes render (All Markup / Simple / No Markup / Original). Emits the
@@ -20,12 +21,12 @@
       type="button"
       class="review-controls__toggle"
       :class="{ 'review-controls__toggle--on': trackChangesOn }"
-      :disabled="readOnly"
+      :aria-disabled="readOnly ? 'true' : undefined"
       :aria-pressed="trackChangesOn"
       :aria-label="t('toggleTrackChanges')"
-      :title="t('toggleTrackChanges')"
+      :title="toggleTitle"
       @mousedown.prevent
-      @click.prevent="$emit('toggle-track-changes')"
+      @click.prevent="onToggleTrackChanges"
     >
       <MaterialSymbol name="edit_note" :size="18" />
       <span class="review-controls__toggle-label">{{
@@ -81,8 +82,14 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
-import { DISPLAY_MODES } from "@stll/folio-core/managers/EditorModeManager";
-import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
+import {
+  DISPLAY_MODES,
+  READ_ONLY_REASON_MESSAGE_KEY,
+} from "@stll/folio-core/managers/EditorModeManager";
+import type {
+  DisplayMode,
+  ToolbarReadOnly,
+} from "@stll/folio-core/managers/EditorModeManager";
 
 import { useTranslation } from "../i18n";
 import { useFolioUI } from "../ui/folio-ui";
@@ -98,9 +105,9 @@ const props = withDefaults(
   defineProps<{
     trackChangesOn: boolean;
     displayMode: DisplayMode;
-    readOnly?: boolean;
+    readOnly?: ToolbarReadOnly | null;
   }>(),
-  { readOnly: false },
+  { readOnly: null },
 );
 
 const emit = defineEmits<{
@@ -109,6 +116,20 @@ const emit = defineEmits<{
 }>();
 
 const isOpen = ref(false);
+
+const toggleTitle = computed(() =>
+  props.readOnly
+    ? t(READ_ONLY_REASON_MESSAGE_KEY[props.readOnly.reason])
+    : t("toggleTrackChanges"),
+);
+
+function onToggleTrackChanges(): void {
+  if (props.readOnly) {
+    props.readOnly.onEditAttempt();
+    return;
+  }
+  emit("toggle-track-changes");
+}
 
 // Catalog keys mirror React's `DISPLAY_MODE_LABELS` (markupView.* namespace).
 const DISPLAY_MODE_LABEL_KEYS: Record<DisplayMode, string> = {
@@ -154,7 +175,7 @@ function select(mode: DisplayMode): void {
   color: var(--doc-text-muted);
   white-space: nowrap;
 }
-.review-controls__toggle:hover:not(:disabled) {
+.review-controls__toggle:hover:not([aria-disabled="true"]) {
   border-color: var(--doc-border);
   background: var(--doc-bg-hover);
   color: var(--doc-text);
@@ -165,9 +186,9 @@ function select(mode: DisplayMode): void {
   color: var(--doc-text);
   box-shadow: 0 0 0 1px var(--doc-primary);
 }
-.review-controls__toggle:disabled {
+.review-controls__toggle[aria-disabled="true"] {
   opacity: 0.35;
-  cursor: default;
+  cursor: not-allowed;
   color: var(--doc-text-subtle);
 }
 .review-controls__toggle-label {

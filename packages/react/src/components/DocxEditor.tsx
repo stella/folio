@@ -1839,6 +1839,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const notifyReadonlyEditAttempt = useCallback(() => {
       if (readOnlyReason) onReadonlyEditAttempt?.(readOnlyReason);
     }, [readOnlyReason, onReadonlyEditAttempt]);
+    const toolbarReadOnly = useMemo(
+      () =>
+        readOnlyReason === null
+          ? null
+          : {
+              reason: readOnlyReason,
+              onEditAttempt: notifyReadonlyEditAttempt,
+            },
+      [readOnlyReason, notifyReadonlyEditAttempt],
+    );
 
     // Find/Replace handlers
     const {
@@ -5092,7 +5102,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           onRedo={redoActiveEditor}
                           canUndo={activeHistoryAvailability.canUndo}
                           canRedo={activeHistoryAvailability.canRedo}
-                          disabled={readOnly}
                           theme={history.state.package.theme || theme || null}
                           fontFamilies={fontFamilies}
                           showZoomControl={showZoomControl}
@@ -5120,7 +5129,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                           commentCount={openCommentThreadCount}
                           onToggleComments={toggleComments}
                           showReviewControls={showReviewControls}
-                          readOnly={readOnly}
+                          readOnly={toolbarReadOnly}
                           trackChangesOn={trackChangesOn}
                           toggleTrackChanges={toggleTrackChanges}
                           displayMode={displayMode}

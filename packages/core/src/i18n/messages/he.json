@@ -497,6 +497,11 @@
     "pasteUnformatted": "הדבק ללא עיצוב",
     "previousChange": "השינוי הקודם",
     "printRedirect": "כדי להדפיס, הורד את המסמך ופתח אותו במעבד התמלילים שלך.",
+    "readOnlyReason": {
+      "hostReadOnly": "מסמך זה מיועד לקריאה בלבד",
+      "reviewDisplayMode": "עברו לתצוגת כל הסימונים כדי לערוך",
+      "viewingMode": "התחילו לערוך כדי להשתמש בזה"
+    },
     "redo": "בצע שוב",
     "redoShortcut": "בצע שוב (Ctrl+Y)",
     "rejectChange": "דחה שינוי",

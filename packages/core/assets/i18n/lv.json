@@ -497,6 +497,11 @@
     "pasteUnformatted": "Ielīmēt bez formatējuma",
     "previousChange": "Iepriekšējā izmaiņa",
     "printRedirect": "Lai drukātu, lejupielādējiet dokumentu un atveriet to savā tekstapstrādes programmā.",
+    "readOnlyReason": {
+      "hostReadOnly": "Šis dokuments ir tikai lasāms",
+      "reviewDisplayMode": "Lai rediģētu, pārslēdzieties uz skatu Visas atzīmes",
+      "viewingMode": "Lai to izmantotu, sāciet rediģēt"
+    },
     "redo": "Atcelt atsaukšanu",
     "redoShortcut": "Atcelt atsaukšanu (Ctrl+Y)",
     "rejectChange": "Noraidīt izmaiņu",

@@ -5,7 +5,11 @@
 
 import { type JSX, useCallback, useMemo } from "react";
 
+import { useTranslations } from "use-intl";
+
 import { useFolioUI } from "../../ui/folio-ui";
+import { ReadOnlyPicker } from "../toolbarPrimitives";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 
 // ============================================================================
 // TYPES
@@ -21,7 +25,7 @@ export type FontPickerProps = {
   value?: string;
   onChange?: (fontFamily: string) => void;
   fonts?: FontOption[] | undefined;
-  disabled?: boolean;
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   className?: string;
   placeholder?: string;
   width?: number | string;
@@ -102,10 +106,11 @@ export function FontPicker({
   value,
   onChange,
   fonts,
-  disabled = false,
+  readOnlyGate,
   placeholder = "Font",
   width = 100,
 }: FontPickerProps): JSX.Element {
+  const t = useTranslations("folio");
   const {
     Root: Select,
     Trigger: SelectTrigger,
@@ -131,13 +136,24 @@ export function FontPicker({
     [width],
   );
 
+  const displayName = value ? toDisplayName(value, fontOptions) : undefined;
+
+  if (readOnlyGate) {
+    return (
+      <ReadOnlyPicker
+        gate={readOnlyGate}
+        ariaLabel={t("font.selectAriaLabel")}
+        width={triggerStyle.width}
+      >
+        {displayName ?? placeholder}
+      </ReadOnlyPicker>
+    );
+  }
+
   return (
-    <Select
-      value={value ? toDisplayName(value, fontOptions) : undefined}
-      onValueChange={handleValueChange}
-      disabled={disabled}
-    >
+    <Select value={displayName} onValueChange={handleValueChange}>
       <SelectTrigger
+        aria-label={t("font.selectAriaLabel")}
         size="sm"
         className="min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)]"
         style={triggerStyle}

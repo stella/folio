@@ -497,6 +497,11 @@
     "pasteUnformatted": "Incolla senza formattazione",
     "previousChange": "Modifica precedente",
     "printRedirect": "Per stampare, scarica il documento e aprilo nel tuo elaboratore di testi.",
+    "readOnlyReason": {
+      "hostReadOnly": "Questo documento è di sola lettura",
+      "reviewDisplayMode": "Passa alla visualizzazione Tutte le revisioni per modificare",
+      "viewingMode": "Inizia a modificare per usare questa funzione"
+    },
     "redo": "Ripristina",
     "redoShortcut": "Ripristina (Ctrl+Y)",
     "rejectChange": "Rifiuta modifica",

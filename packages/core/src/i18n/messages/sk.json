@@ -497,6 +497,11 @@
     "pasteUnformatted": "Prilepiť bez formátovania",
     "previousChange": "Predchádzajúca zmena",
     "printRedirect": "Pre tlač stiahnite dokument a otvorte ho vo svojom textovom editore.",
+    "readOnlyReason": {
+      "hostReadOnly": "Tento dokument je len na čítanie",
+      "reviewDisplayMode": "Na úpravy prepnite na zobrazenie Všetky revízie",
+      "viewingMode": "Ak chcete túto funkciu použiť, začnite upravovať"
+    },
     "redo": "Zopakovať",
     "redoShortcut": "Zopakovať (Ctrl+Y)",
     "rejectChange": "Odmietnuť zmenu",

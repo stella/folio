@@ -497,6 +497,11 @@
     "pasteUnformatted": "Wklej bez formatowania",
     "previousChange": "Poprzednia zmiana",
     "printRedirect": "Aby wydrukować, pobierz dokument i otwórz go w edytorze tekstu.",
+    "readOnlyReason": {
+      "hostReadOnly": "Ten dokument jest tylko do odczytu",
+      "reviewDisplayMode": "Aby edytować, przełącz na widok Cała adiustacja",
+      "viewingMode": "Rozpocznij edytowanie, aby użyć tej funkcji"
+    },
     "redo": "Wykonaj ponownie",
     "redoShortcut": "Wykonaj ponownie (Ctrl+Y)",
     "rejectChange": "Odrzuć zmianę",

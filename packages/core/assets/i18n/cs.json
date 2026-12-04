@@ -497,6 +497,11 @@
     "pasteUnformatted": "Vložit bez formátování",
     "previousChange": "Předchozí změna",
     "printRedirect": "Pro tisk stáhněte dokument a otevřete jej v textovém editoru.",
+    "readOnlyReason": {
+      "hostReadOnly": "Tento dokument je jen pro čtení",
+      "reviewDisplayMode": "Pro úpravy přepněte na zobrazení Všechny revize",
+      "viewingMode": "Chcete-li tuto funkci použít, začněte upravovat"
+    },
     "redo": "Znovu",
     "redoShortcut": "Znovu (Ctrl+Y)",
     "rejectChange": "Odmítnout změnu",

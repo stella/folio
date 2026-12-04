@@ -497,6 +497,11 @@
     "pasteUnformatted": "Colar sem formatar",
     "previousChange": "Alteração anterior",
     "printRedirect": "Para imprimir, baixe o documento e abra-o no seu processador de texto.",
+    "readOnlyReason": {
+      "hostReadOnly": "Este documento é somente leitura",
+      "reviewDisplayMode": "Mude para a exibição Toda Marcação para editar",
+      "viewingMode": "Comece a editar para usar este recurso"
+    },
     "redo": "Refazer",
     "redoShortcut": "Refazer (Ctrl+Y)",
     "rejectChange": "Rejeitar alteração",

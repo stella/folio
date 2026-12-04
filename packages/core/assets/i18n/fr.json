@@ -497,6 +497,11 @@
     "pasteUnformatted": "Coller sans mise en forme",
     "previousChange": "Modification précédente",
     "printRedirect": "Pour imprimer, téléchargez le document et ouvrez-le dans votre traitement de texte.",
+    "readOnlyReason": {
+      "hostReadOnly": "Ce document est en lecture seule",
+      "reviewDisplayMode": "Passez à l’affichage Toutes les marques pour modifier",
+      "viewingMode": "Commencez à modifier pour utiliser cette fonction"
+    },
     "redo": "Rétablir",
     "redoShortcut": "Rétablir (Ctrl+Y)",
     "rejectChange": "Rejeter la modification",

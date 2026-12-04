@@ -12,12 +12,15 @@ import {
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
+
 import { type DEFAULT_COMPONENTS, useFolioUI } from "../ui/folio-ui";
 import type { EditorState } from "./DocxEditor.props";
 import { FormattingBar, type FormattingBarProps } from "./FormattingBar";
 import type { DisplayMode } from "./hooks/useEditorMode";
 import { type OutlineToggleState, PanelToggles } from "./PanelToggles";
 import { ToolbarButton, ToolbarSeparator } from "./Toolbar";
+import { readOnlyButtonProps, useReadOnlyGate } from "./toolbarReadOnly";
 
 const preventMouseDownDefault = (event: MouseEvent) => event.preventDefault();
 
@@ -55,7 +58,7 @@ export type DocxEditorToolbarProps = Omit<
   "priorityExtra" | "inlineExtra" | "panelToggles"
 > & {
   showReviewControls: boolean;
-  readOnly: boolean;
+  readOnly: ToolbarReadOnly | null;
   trackChangesOn: boolean;
   toggleTrackChanges: () => void;
   displayMode: DisplayMode;
@@ -116,6 +119,7 @@ export function DocxEditorToolbar({
   ...formattingBarProps
 }: DocxEditorToolbarProps) {
   const t = useTranslations("folio");
+  const readOnlyGate = useReadOnlyGate(readOnly);
   const {
     Button,
     Menu: {
@@ -144,18 +148,21 @@ export function DocxEditorToolbar({
     return (
       <div className="flex shrink-0 items-center gap-1">
         <Button
-          onClick={toggleTrackChanges}
           onMouseDown={preventMouseDownDefault}
-          disabled={readOnly}
           aria-pressed={trackChangesOn}
           aria-label={t("toggleTrackChanges")}
-          className={`h-8 min-w-[140px] justify-start gap-1.5 rounded-md px-2 text-xs text-[var(--doc-text-muted)] shadow-none disabled:text-[var(--doc-text-subtle)] disabled:opacity-[0.35] ${
+          {...(readOnlyGate
+            ? readOnlyButtonProps(readOnlyGate)
+            : {
+                onClick: toggleTrackChanges,
+                title: t("toggleTrackChanges"),
+              })}
+          className={`h-8 min-w-[140px] justify-start gap-1.5 rounded-md px-2 text-xs text-[var(--doc-text-muted)] shadow-none aria-disabled:cursor-not-allowed aria-disabled:text-[var(--doc-text-subtle)] aria-disabled:opacity-[0.35] ${
             trackChangesOn
               ? "border-[var(--doc-primary)] bg-[var(--doc-primary-light)] text-[var(--doc-text)] shadow-[0_0_0_1px_var(--doc-primary)]"
               : "border-transparent text-[var(--doc-text-muted)] hover:border-[var(--doc-border)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]"
           }`}
           size="xs"
-          title={t("toggleTrackChanges")}
           variant="ghost"
         >
           <PenLineIcon className="size-3.5" />
@@ -195,7 +202,7 @@ export function DocxEditorToolbar({
     displayMode,
     displayModeItems,
     handleDisplayModeChange,
-    readOnly,
+    readOnlyGate,
     showReviewControls,
     t,
     toggleTrackChanges,
@@ -285,10 +292,9 @@ export function DocxEditorToolbar({
         <ToolbarButton
           onClick={handleAcceptActiveChange}
           disabled={
-            readOnly ||
-            !activeTrackedChange ||
-            activeTrackedChange.heldByLock.accept
+            !activeTrackedChange || activeTrackedChange.heldByLock.accept
           }
+          readOnlyGate={readOnlyGate}
           title={
             activeTrackedChange?.heldByLock.accept
               ? t("trackedChanges.heldByLock")
@@ -301,10 +307,9 @@ export function DocxEditorToolbar({
         <ToolbarButton
           onClick={handleRejectActiveChange}
           disabled={
-            readOnly ||
-            !activeTrackedChange ||
-            activeTrackedChange.heldByLock.reject
+            !activeTrackedChange || activeTrackedChange.heldByLock.reject
           }
+          readOnlyGate={readOnlyGate}
           title={
             activeTrackedChange?.heldByLock.reject
               ? t("trackedChanges.heldByLock")
@@ -316,7 +321,7 @@ export function DocxEditorToolbar({
         </ToolbarButton>
         <ToolbarButton
           onClick={handlePreviousChange}
-          disabled={readOnly}
+          readOnlyGate={readOnlyGate}
           title={t("previousChange")}
           ariaLabel={t("previousChange")}
         >
@@ -324,7 +329,7 @@ export function DocxEditorToolbar({
         </ToolbarButton>
         <ToolbarButton
           onClick={handleNextChange}
-          disabled={readOnly}
+          readOnlyGate={readOnlyGate}
           title={t("nextChange")}
           ariaLabel={t("nextChange")}
         >
@@ -352,7 +357,7 @@ export function DocxEditorToolbar({
       handlePreviousChange,
       handleRejectActiveChange,
       hideAllCommentAuthors,
-      readOnly,
+      readOnlyGate,
       setCommentAuthorVisible,
       showCommentsSidebar,
       t,
@@ -383,6 +388,7 @@ export function DocxEditorToolbar({
   return (
     <FormattingBar
       {...formattingBarProps}
+      readOnly={readOnly}
       priorityExtra={priorityExtra}
       inlineExtra={inlineExtra}
       panelToggles={panelToggles}

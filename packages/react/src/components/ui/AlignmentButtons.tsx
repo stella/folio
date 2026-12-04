@@ -14,16 +14,19 @@ import {
   AlignRightIcon,
   ChevronDownIcon,
 } from "lucide-react";
+import { useTranslations } from "use-intl";
 
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
 
 import { cn } from "../../lib/utils";
 import { useFolioUI } from "../../ui/folio-ui";
+import { ReadOnlyPicker } from "../toolbarPrimitives";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 
 export type AlignmentButtonsProps = {
   value?: ParagraphAlignment;
   onChange?: (alignment: ParagraphAlignment) => void;
-  disabled?: boolean;
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   className?: string;
   style?: CSSProperties;
 };
@@ -62,8 +65,9 @@ const OPTIONS = [
 export function AlignmentButtons({
   value = "left",
   onChange,
-  disabled = false,
+  readOnlyGate,
 }: AlignmentButtonsProps): JSX.Element {
+  const t = useTranslations("folio");
   const {
     Root: Popover,
     Trigger: PopoverTrigger,
@@ -76,17 +80,27 @@ export function AlignmentButtons({
   }
   const current = OPTIONS.find((o) => o.value === value) ?? defaultOption;
 
+  if (readOnlyGate) {
+    return (
+      <ReadOnlyPicker
+        gate={readOnlyGate}
+        ariaLabel={t("alignmentGroup")}
+        testId="toolbar-alignment"
+      >
+        <current.Icon size={ICON_SIZE} />
+      </ReadOnlyPicker>
+    );
+  }
+
   return (
     <Popover>
       <PopoverTrigger
         className={cn(
           "flex h-8 w-8 items-center justify-center rounded-md transition-colors",
           "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
-          disabled &&
-            "cursor-not-allowed text-[var(--doc-text-subtle)] opacity-[0.16] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)]",
         )}
+        aria-label={t("alignmentGroup")}
         data-testid="toolbar-alignment"
-        disabled={disabled}
       >
         <current.Icon size={ICON_SIZE} />
         <ChevronDownIcon size={12} className="-ms-0.5" />

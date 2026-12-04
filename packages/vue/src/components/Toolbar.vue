@@ -527,7 +527,10 @@ import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { computed, ref } from "vue";
 
-import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
+import type {
+  DisplayMode,
+  ToolbarReadOnly,
+} from "@stll/folio-core/managers/EditorModeManager";
 import { listStateLevel, NO_LIST_STATE } from "@stll/folio-core/prosemirror";
 import { clearFormatting } from "@stll/folio-core/prosemirror/commands/formatting";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
@@ -615,8 +618,9 @@ const props = withDefaults(
     trackChangesOn?: boolean;
     /** Current markup display mode — drives the display-mode selector's label. */
     displayMode?: DisplayMode;
-    /** Whether the editor is read-only — disables the track-changes toggle. */
-    readOnly?: boolean;
+    /** Why the document is read-only, and whom to tell when the track-changes
+      toggle is used anyway; `null` while editable. */
+    readOnly?: ToolbarReadOnly | null;
     /** Whether the comments sidebar is currently open — drives the
       active state on the comments toolbar button. */
     commentsSidebarOpen?: boolean;
@@ -653,7 +657,7 @@ const props = withDefaults(
     showReviewControls: false,
     trackChangesOn: false,
     displayMode: "all-markup",
-    readOnly: false,
+    readOnly: null,
     commentCount: 0,
   },
 );
