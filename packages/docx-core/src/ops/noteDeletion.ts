@@ -52,7 +52,7 @@ const deletedNoteContent = (
   const before: Paragraph[] = [];
   const after: Paragraph[] = [];
   for (const { paragraph } of storyParagraphs(body)) {
-    const form = deletedContent(paragraph, stamp, rangedComments);
+    const form = deletedContent({ paragraph, stamp, rangedComments });
     if (form.kind === "refused")
       return refuseNoteDeletion(
         form.reason,
