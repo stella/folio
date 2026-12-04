@@ -198,6 +198,7 @@ import { TiffDecoder } from '@stll/folio-core/tiff-decoding';
 import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
+import { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
 import { Transaction } from 'prosemirror-state';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { Watermark } from '@stll/folio-core/watermark';
