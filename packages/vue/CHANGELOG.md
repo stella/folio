@@ -1,5 +1,16 @@
 # @stll/folio-vue
 
+## 0.40.0
+
+### Minor Changes
+
+- [#4140](https://github.com/stella/folio/pull/4140) [`1a34897`](https://github.com/stella/folio/commit/1a34897ee82a6daf4781f35637d3beca61048014) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Toolbar edit controls stay reachable while the document is read-only: they are `aria-disabled` instead of natively disabled, stay focusable, describe the read-only reason, and report activation through `onReadonlyEditAttempt` instead of acting; dropdown pickers open no popup. `FormattingBar` replaces `disabled` with `readOnly: { reason, onEditAttempt } | null` (`ToolbarReadOnly` from `@stll/folio-core/managers/EditorModeManager`). Injected `Button` components must forward `aria-disabled`, and injected `Popover.Trigger` components `aria-label`. Vue's `Toolbar` and `ReviewControls` change `readOnly` from `boolean` to `ToolbarReadOnly | null` (`DocxEditor` passes the reason and `onReadonlyEditAttempt`), and the Vue track-changes toggle follows the same contract. Zoom stays usable while read-only, and formatting shortcuts pressed while read-only report the attempt too.
+
+### Patch Changes
+
+- Updated dependencies [[`291edf8`](https://github.com/stella/folio/commit/291edf84842c8474f4633cd465f0fe07414d297c), [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26), [`c65d7e3`](https://github.com/stella/folio/commit/c65d7e3a2cfaa78b03e11b3283bd456769ff2e54), [`1a34897`](https://github.com/stella/folio/commit/1a34897ee82a6daf4781f35637d3beca61048014)]:
+  - @stll/folio-core@0.91.0
+
 ## 0.39.0
 
 ### Minor Changes

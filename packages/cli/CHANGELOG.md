@@ -1,5 +1,14 @@
 # @stll/folio-cli
 
+## 0.7.10
+
+### Patch Changes
+
+- Updated dependencies [[`291edf8`](https://github.com/stella/folio/commit/291edf84842c8474f4633cd465f0fe07414d297c), [`df2d100`](https://github.com/stella/folio/commit/df2d10007f49e0d15487cc693e3d688de05cab0e), [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26), [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26), [`c65d7e3`](https://github.com/stella/folio/commit/c65d7e3a2cfaa78b03e11b3283bd456769ff2e54), [`8aac0b2`](https://github.com/stella/folio/commit/8aac0b291f322c943944f3bcc639cab788dd54a2), [`bc78982`](https://github.com/stella/folio/commit/bc78982c1a4e17a28e5dc304229d97a1e1245678), [`5448eb4`](https://github.com/stella/folio/commit/5448eb49166069e31f9c01a77e59dca36f449d1b), [`1a34897`](https://github.com/stella/folio/commit/1a34897ee82a6daf4781f35637d3beca61048014)]:
+  - @stll/folio-core@0.91.0
+  - @stll/docx-core@0.52.2
+  - @stll/folio-agents@0.18.2
+
 ## 0.7.9
 
 ### Patch Changes
