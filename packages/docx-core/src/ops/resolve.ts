@@ -7856,7 +7856,15 @@ const resolveList = ({
         rightChange !== undefined &&
         isRemovedRevisionNode(leftChange) &&
         isRemovedRevisionNode(rightChange) &&
-        sameStamp(leftChange, rightChange);
+        sameStamp(leftChange, rightChange) &&
+        // A deletion that also wraps the kept markers was made across this
+        // insertion. It holds the two cut pieces without supplying a level.
+        !out
+          .slice(first, seam)
+          .some(
+            ({ node }) =>
+              isRemovedRevisionNode(node) && sameStamp(leftChange, node),
+          );
       // The held join starts inside the wrapper that the insertion cut.
       if (cutsRemovalWrapper) deferredDepth -= 1;
       if (
@@ -9800,19 +9808,11 @@ const acceptedClosedBoundary = ({
 };
 
 /**
- * The depth at which a rejection removes the record standing at a
- * paragraph's edge, where a split's cut left a piece. An insertion standing
- * inside the seam itself (one that cut records of its own) is passed over:
- * removing it exposes the seam rather than the piece. `undefined` when the
- * edge keeps a record down to its leaves.
+ * How many levels of a split's cut disappear when both pieces of one
+ * tracked change resolve. Unwrapping the change retires its own level;
+ * removing it retires every level of the cut inside it too.
  */
-/**
- * How many of the `depth` levels a split cut, read down the records at its
- * seam, are pieces of one tracked change on both sides that this resolution
- * unwraps, keeping their content: an accepted insertion or move destination,
- * a rejected deletion or move source.
- */
-const unwrappedCutLevels = ({
+const retiredCutLevels = ({
   left,
   right,
   depth,
@@ -9826,10 +9826,8 @@ const unwrappedCutLevels = ({
   /** The date of the split whose cut this reads, when it has one. */
   splitDate: string | undefined;
 }): number => {
-  const unwraps = (node: InlineNode): node is TrackedWrapper =>
-    isTrackedWrapper(node) &&
-    resolution.ids.has(node.info.id) &&
-    !removesContent(node, resolution.decision);
+  const selected = (node: InlineNode): node is TrackedWrapper =>
+    isTrackedWrapper(node) && resolution.ids.has(node.info.id);
   // Content this resolution removes that was inserted after the split, or
   // into the seam itself, is no piece the split left (see
   // {@link removedClosedBoundary}).
@@ -9852,8 +9850,11 @@ const unwrappedCutLevels = ({
   let after = edgeOf(right, "first");
   for (let level = 0; level < depth; level += 1) {
     if (before === undefined || after === undefined) break;
-    if (unwraps(before) && unwraps(after) && sameStamp(before, after))
+    if (selected(before) && selected(after) && sameStamp(before, after)) {
+      if (removesContent(before, resolution.decision))
+        return levels + depth - level;
       levels += 1;
+    }
     before = edgeOf(childNodes(before), "last");
     after = edgeOf(childNodes(after), "first");
   }
@@ -9888,7 +9889,7 @@ const closedSplitCutSides = ({
 }): readonly InlineNode[] => {
   // Content this resolution removes that was inserted after the split, or
   // into the seam itself, is no piece the split left (as in
-  // {@link unwrappedCutLevels}).
+  // {@link retiredCutLevels}).
   const insideSeam = (node: InlineNode): boolean =>
     isTrackedWrapper(node) &&
     isAddedRevision(node) &&
@@ -9949,6 +9950,13 @@ const closedSplitCutSides = ({
   return close(nodes, facing, 0);
 };
 
+/**
+ * The depth at which a rejection removes the record standing at a
+ * paragraph's edge, where a split's cut left a piece. An insertion standing
+ * inside the seam itself (one that cut records of its own) is passed over:
+ * removing it exposes the seam rather than the piece. `undefined` when the
+ * edge keeps a record down to its leaves.
+ */
 const removedClosedBoundary = ({
   nodes,
   edge,
@@ -10845,11 +10853,10 @@ const planSingleRecordResolution = (
           })
         : undefined;
     const { leadingCut, chainCut } = cutsFollowing(list, location.index + 1);
-    // A level of the cut held by pieces of one tracked change this
-    // resolution unwraps is a level no more: their content meets uncut.
-    const unwrappedWithin = (levels: number): number =>
+    // Rejoining the split reaches only the levels its source pieces still hold.
+    const retiredWithin = (levels: number): number =>
       next?.type === "paragraph"
-        ? unwrappedCutLevels({
+        ? retiredCutLevels({
             left: paragraph.content,
             right: next.content,
             depth: levels,
@@ -10858,7 +10865,7 @@ const planSingleRecordResolution = (
           })
         : 0;
     let depth = Math.max(
-      mark.resolutionJoin - unwrappedWithin(mark.resolutionJoin),
+      mark.resolutionJoin - retiredWithin(mark.resolutionJoin),
       resolvedCutEdges.get(idKey(paragraph.paraId ?? ""))?.last ?? 0,
       leadingCut,
     );
@@ -10885,8 +10892,8 @@ const planSingleRecordResolution = (
     if (removedTrailing !== undefined && removedLeading !== undefined)
       depth = Math.min(
         depth,
-        removedTrailing - unwrappedWithin(removedTrailing),
-        removedLeading - unwrappedWithin(removedLeading),
+        removedTrailing - retiredWithin(removedTrailing),
+        removedLeading - retiredWithin(removedLeading),
       );
     // A piece an accepted removal takes whole leaves the cut to no record.
     // The levels above it are counted as the cut's are: those this resolution
@@ -10906,7 +10913,7 @@ const planSingleRecordResolution = (
         : undefined,
     ])
       if (taken !== undefined)
-        depth = Math.min(depth, taken - unwrappedWithin(taken));
+        depth = Math.min(depth, taken - retiredWithin(taken));
     // The pieces the chain carries the cut to stand beyond the emptied
     // paragraph, so its removed edge does not end that cut.
     if (chainCut > depth) depth = Math.min(chainCut, trailing ?? chainCut);
