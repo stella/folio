@@ -187,49 +187,58 @@ const resolvedText = (
   }
 };
 
-/** Whether a paragraph's mark is pending deletion or a move away. */
-const joinsNext = ({ pPrMark }: Paragraph): boolean =>
-  pPrMark?.kind === "del" || pPrMark?.kind === "moveFrom";
+/** A paragraph mark pending deletion or a move away. */
+const joiningMark = ({ pPrMark }: Paragraph) =>
+  pPrMark?.kind === "del" || pPrMark?.kind === "moveFrom" ? pPrMark : undefined;
 
 /**
- * Whether the paragraph `blockId` ends a pending join, its own mark staying.
+ * The marks of a pending join ending at `blockId` within its block list.
  * The joined paragraph carries its id, so a tracked deletion of it takes the
  * words the join runs into it too, as deleting it directly after the join
  * does. At the end of its container only a deleted mark before it joins into
  * it: a move's words stay under the move's review. One ending a section
  * before a block that is no paragraph loses its own words only.
  */
-const endsPendingJoin = (
+const pendingJoinMarks = (
   content: readonly BlockContent[],
   blockId: string,
-): boolean =>
-  content.some((block, index) => {
+): number[] =>
+  content.flatMap((block, index) => {
     switch (block.type) {
       case "paragraph": {
         const before = content[index - 1];
         const after = content[index + 1];
-        return (
-          block.paraId === blockId &&
-          !joinsNext(block) &&
-          block.pPrMark?.deletion === undefined &&
-          before?.type === "paragraph" &&
-          joinsNext(before) &&
+        if (
+          block.paraId !== blockId ||
+          joiningMark(block) !== undefined ||
+          block.pPrMark?.deletion !== undefined ||
+          before?.type !== "paragraph" ||
           (after === undefined
-            ? before.pPrMark?.kind === "del"
-            : after.type === "paragraph" ||
-              block.sectionProperties === undefined ||
-              before.sectionProperties !== undefined)
-        );
+            ? before.pPrMark?.kind !== "del"
+            : after.type !== "paragraph" &&
+              block.sectionProperties !== undefined &&
+              before.sectionProperties === undefined)
+        )
+          return [];
+        const marks: number[] = [];
+        for (let cursor = index - 1; cursor >= 0; cursor--) {
+          const previous = content[cursor];
+          if (previous?.type !== "paragraph") break;
+          const mark = joiningMark(previous);
+          if (mark === undefined) break;
+          marks.push(mark.info.id);
+        }
+        return marks;
       }
       case "table":
-        return block.rows.some(({ cells }) =>
-          cells.some((cell) => endsPendingJoin(cell.content, blockId)),
+        return block.rows.flatMap(({ cells }) =>
+          cells.flatMap((cell) => pendingJoinMarks(cell.content, blockId)),
         );
       case "blockSdt":
       case "blockCustomXml":
-        return endsPendingJoin(block.content, blockId);
+        return pendingJoinMarks(block.content, blockId);
       default:
-        return false;
+        return [];
     }
   });
 
@@ -300,14 +309,16 @@ const editLaws = async (
   if (applyOrRefuse(accepted, operation, "tracked-changes", refusals) === null)
     return "refusedOperation";
   const direct = await open(buffer);
-  const takesJoin =
-    operation.type === "deleteBlock" &&
-    endsPendingJoin(
+  if (operation.type === "deleteBlock") {
+    // Resolve only the join that defines the deletion's local target. Other
+    // reviews can later bring unrelated text into its container.
+    const marks = pendingJoinMarks(
       direct.toDocument().package.document.content,
       operation.blockId,
     );
-  if (takesJoin && resolvedText(direct, "accept", refusals) === null)
-    return "resolutionRefused";
+    for (const id of marks)
+      if (!direct.acceptChange(id)) return "resolutionRefused";
+  }
   if (applyOrRefuse(direct, operation, "direct", refusals) === null)
     return "refusedOperation";
   const acceptedText = resolvedText(accepted, "accept", refusals);
