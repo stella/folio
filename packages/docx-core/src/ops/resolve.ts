@@ -5216,6 +5216,11 @@ const resolveList = ({
           isAddedRevision(node)
             ? rejectCopyOriginAncestorsInNodes(node.content, 1)
             : node.content;
+        const ownedCommentRanges =
+          resolution.decision === REVISION_DECISIONS.REJECT &&
+          resolution.pairedComments.size > 0
+            ? pairedCommentRanges(removalContent)
+            : NO_COMMENT_RANGES;
         const keptOf = (removed: readonly InlineNode[]) =>
           removedContentBoundaries({
             nodes: removed,
@@ -5226,6 +5231,7 @@ const resolveList = ({
               node.type === "deletion" && node.resolutionJoins !== undefined
                 ? NO_COMMENT_RANGES
                 : resolution.pairedComments,
+            ownedCommentRanges,
             relocated: resolution.relocated,
             revisionDate: node.info.date ?? "",
             leavesPending: (revisionId) => !resolution.ids.has(revisionId),
