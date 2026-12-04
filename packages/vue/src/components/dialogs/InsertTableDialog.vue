@@ -39,7 +39,8 @@
                 hoverRow = r;
                 hoverCol = c;
               "
-              @mousedown.prevent="pickFromGrid(r, c)"
+              @mousedown.prevent
+              @click="pickFromGrid(r, c)"
             ></div>
           </div>
         </div>
@@ -120,13 +121,14 @@
         />
       </div>
       <div class="dialog__footer">
-        <button class="dialog__btn" @mousedown.prevent="close">
+        <button class="dialog__btn" @mousedown.prevent @click="close">
           {{ t("common.cancel") }}
         </button>
         <button
           class="dialog__btn dialog__btn--primary"
           :disabled="!canInsert"
-          @mousedown.prevent="insert()"
+          @mousedown.prevent
+          @click="insert()"
         >
           {{ t("dialogs.insertTable.insertButton") }}
         </button>

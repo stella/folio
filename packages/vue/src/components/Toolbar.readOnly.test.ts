@@ -13,6 +13,7 @@ import {
 import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { keyboardPress, mouse, pointerPress } from "../../test/controlPress";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
 import type { FolioUIComponents } from "../ui/folio-ui";
 
@@ -297,20 +298,6 @@ const editControls = (root: HTMLElement, rail: Rail): HTMLElement[] =>
 const POPUP_SELECTOR =
   ".toolbar-dropdown__menu, .docx-popover__panel, .docx-color-picker__panel";
 
-const pointer = (type: string) =>
-  new PointerEvent(type, { bubbles: true, button: 0, pointerType: "mouse" });
-const mouse = (type: string, detail = 1) =>
-  new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail });
-
-const activate = async (control: HTMLElement) => {
-  control.dispatchEvent(pointer("pointerdown"));
-  control.dispatchEvent(mouse("mousedown"));
-  control.dispatchEvent(pointer("pointerup"));
-  control.dispatchEvent(mouse("mouseup"));
-  control.dispatchEvent(mouse("click"));
-  await nextTick();
-};
-
 const RAILS = ["toolbar", "formatting-bar"] as const satisfies readonly Rail[];
 
 test("each read-only reason has its own description", () => {
@@ -372,7 +359,7 @@ for (const rail of RAILS) {
         });
 
         recorder.editAttempts = 0;
-        await activate(control);
+        await pointerPress(control);
         // A double-click's second click is the same press.
         control.dispatchEvent(mouse("click", 2));
         await nextTick();
@@ -543,20 +530,8 @@ for (const rail of RAILS) {
   });
 }
 
-// Enter and Space on a native button dispatch a click without a pointer
-// (`detail` 0) on the focused control; assistive technology's click is the
-// same.
-const keyboardPress = async (control: HTMLElement) => {
-  control.focus();
-  await nextTick();
-  control.dispatchEvent(
-    new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }),
-  );
-  await nextTick();
-};
-
 const PRESSES = [
-  ["pointer", activate],
+  ["pointer", pointerPress],
   ["keyboard", keyboardPress],
 ] as const;
 
@@ -753,7 +728,7 @@ test("toolbar: a host popover that opens itself shows no panel while read-only",
   for (const trigger of triggers) {
     const name = controlName(trigger);
     recorder.editAttempts = 0;
-    await activate(trigger);
+    await pointerPress(trigger);
     expect({
       name,
       attempts: recorder.editAttempts,
@@ -879,7 +854,7 @@ for (const rail of RAILS) {
       const control =
         editControls(root, rail)[index] ?? panic(`Expected control ${index}`);
       const name = controlName(control);
-      if (control.tagName === "BUTTON") await activate(control);
+      if (control.tagName === "BUTTON") await pointerPress(control);
       if (document.querySelector(POPUP_SELECTOR) !== null) {
         opened.push(name);
         await setReason("viewing-mode");

@@ -45,14 +45,16 @@
           variant="ghost"
           size="icon-xs"
           :title="t('findReplace.previous')"
-          @mousedown.prevent="findPrevious"
+          @mousedown.prevent
+          @click="findPrevious"
           >▲</FolioButton
         >
         <FolioButton
           variant="ghost"
           size="icon-xs"
           :title="t('findReplace.next')"
-          @mousedown.prevent="findNext"
+          @mousedown.prevent
+          @click="findNext"
           >▼</FolioButton
         >
       </div>
@@ -90,7 +92,8 @@
           variant="ghost"
           size="xs"
           :class="{ active: replaceMode }"
-          @mousedown.prevent="replaceMode = !replaceMode"
+          @mousedown.prevent
+          @click="replaceMode = !replaceMode"
           :title="t('dialogs.findReplace.toggleReplace')"
         >
           ↔ {{ t("dialogs.findReplace.replaceButton") }}
@@ -116,7 +119,8 @@
           :disabled="!canReplaceCurrent"
           data-testid="replace-current"
           :title="t('findReplace.replaceCurrent')"
-          @mousedown.prevent="handleReplace"
+          @mousedown.prevent
+          @click="handleReplace"
         >
           {{ t("dialogs.findReplace.replaceButton") }}
         </FolioButton>
@@ -125,7 +129,8 @@
           size="xs"
           data-testid="replace-all"
           :title="t('findReplace.replaceAll')"
-          @mousedown.prevent="handleReplaceAll"
+          @mousedown.prevent
+          @click="handleReplaceAll"
         >
           {{ t("findReplace.replaceAll") }}
         </FolioButton>

@@ -31,7 +31,8 @@
             :key="cat.name"
             class="symbol-tab"
             :class="{ active: activeCategory === cat.name }"
-            @mousedown.prevent="activeCategory = cat.name"
+            @mousedown.prevent
+            @click="activeCategory = cat.name"
           >
             {{ t(cat.nameKey) }}
           </button>
@@ -95,7 +96,8 @@
           </button>
           <button
             class="dialog__btn dialog__btn--primary"
-            @mousedown.prevent="insertSymbol(selectedSymbol)"
+            @mousedown.prevent
+            @click="insertSymbol(selectedSymbol)"
             :disabled="!selectedSymbol"
           >
             {{ t("common.insert") }}

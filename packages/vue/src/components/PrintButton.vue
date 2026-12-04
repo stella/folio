@@ -3,7 +3,8 @@
     class="print-btn"
     :disabled="disabled"
     :title="label"
-    @mousedown.prevent="handlePrint"
+    @mousedown.prevent
+    @click="handlePrint"
   >
     {{ compact ? "" : label }}
     <span v-if="compact" class="print-btn__icon">&#x1F5A8;</span>
