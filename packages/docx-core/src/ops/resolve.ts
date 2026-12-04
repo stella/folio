@@ -3421,7 +3421,9 @@ const resolveList = ({
       removesContent(node, resolution.decision) &&
       joins?.before === 0 &&
       joins.after === 0;
-    const goes = (candidate: InlineNode | undefined): boolean =>
+    const goes = (
+      candidate: InlineNode | undefined,
+    ): candidate is TrackedWrapper =>
       reachesPast &&
       candidate !== undefined &&
       isTrackedWrapper(candidate) &&
@@ -3447,13 +3449,16 @@ const resolveList = ({
       afterIndex += 1;
     let before = beforeIndex >= 0 ? pending.at(beforeIndex) : undefined;
     let after = pending.at(afterIndex);
-    // Every piece on one side goes with this resolution: no record of the
-    // level it cut is left there to join. An insertion made after the change
-    // is no piece of its cut: going with it, it leaves the cut reaching the
-    // list's edge, and the record beyond it, as rejecting it first does.
-    const goBefore = pending.slice(beforeIndex + 1, index).some(goes);
-    const goAfter = pending.slice(index + 1, afterIndex).some(goes);
-    const piecesGo = goBefore || goAfter;
+    // Removing another piece of this change leaves its own recorded cut
+    // intact. Only other removed changes can take a source level with them.
+    const piecesGo = pending
+      .slice(beforeIndex + 1, afterIndex)
+      .some(
+        (candidate) =>
+          candidate !== node && goes(candidate) && !sameStamp(candidate, node),
+      );
+    // When every piece on one side goes too, the cut ends there. A later
+    // insertion leaves it reaching the list's edge.
     const pieceGoes = (from: number, to: number): boolean =>
       pending
         .slice(from, to)
