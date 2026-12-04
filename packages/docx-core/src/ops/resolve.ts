@@ -7861,7 +7861,15 @@ const resolveList = ({
         rightChange !== undefined &&
         isRemovedRevisionNode(leftChange) &&
         isRemovedRevisionNode(rightChange) &&
-        sameStamp(leftChange, rightChange);
+        sameStamp(leftChange, rightChange) &&
+        // A deletion that also wraps the kept markers was made across this
+        // insertion. It holds the two cut pieces without supplying a level.
+        !out
+          .slice(first, seam)
+          .some(
+            ({ node }) =>
+              isRemovedRevisionNode(node) && sameStamp(leftChange, node),
+          );
       // The held join starts inside the wrapper that the insertion cut.
       if (cutsRemovalWrapper) deferredDepth -= 1;
       if (
@@ -9805,19 +9813,11 @@ const acceptedClosedBoundary = ({
 };
 
 /**
- * The depth at which a rejection removes the record standing at a
- * paragraph's edge, where a split's cut left a piece. An insertion standing
- * inside the seam itself (one that cut records of its own) is passed over:
- * removing it exposes the seam rather than the piece. `undefined` when the
- * edge keeps a record down to its leaves.
+ * How many levels of a split's cut disappear when both pieces of one
+ * tracked change resolve. Unwrapping the change retires its own level;
+ * removing it retires every level of the cut inside it too.
  */
-/**
- * How many of the `depth` levels a split cut, read down the records at its
- * seam, are pieces of one tracked change on both sides that this resolution
- * unwraps, keeping their content: an accepted insertion or move destination,
- * a rejected deletion or move source.
- */
-const unwrappedCutLevels = ({
+const retiredCutLevels = ({
   left,
   right,
   depth,
@@ -9831,10 +9831,8 @@ const unwrappedCutLevels = ({
   /** The date of the split whose cut this reads, when it has one. */
   splitDate: string | undefined;
 }): number => {
-  const unwraps = (node: InlineNode): node is TrackedWrapper =>
-    isTrackedWrapper(node) &&
-    resolution.ids.has(node.info.id) &&
-    !removesContent(node, resolution.decision);
+  const selected = (node: InlineNode): node is TrackedWrapper =>
+    isTrackedWrapper(node) && resolution.ids.has(node.info.id);
   // Content this resolution removes that was inserted after the split, or
   // into the seam itself, is no piece the split left (see
   // {@link removedClosedBoundary}).
@@ -9857,8 +9855,11 @@ const unwrappedCutLevels = ({
   let after = edgeOf(right, "first");
   for (let level = 0; level < depth; level += 1) {
     if (before === undefined || after === undefined) break;
-    if (unwraps(before) && unwraps(after) && sameStamp(before, after))
+    if (selected(before) && selected(after) && sameStamp(before, after)) {
+      if (removesContent(before, resolution.decision))
+        return levels + depth - level;
       levels += 1;
+    }
     before = edgeOf(childNodes(before), "last");
     after = edgeOf(childNodes(after), "first");
   }
@@ -9893,7 +9894,7 @@ const closedSplitCutSides = ({
 }): readonly InlineNode[] => {
   // Content this resolution removes that was inserted after the split, or
   // into the seam itself, is no piece the split left (as in
-  // {@link unwrappedCutLevels}).
+  // {@link retiredCutLevels}).
   const insideSeam = (node: InlineNode): boolean =>
     isTrackedWrapper(node) &&
     isAddedRevision(node) &&
@@ -9954,6 +9955,13 @@ const closedSplitCutSides = ({
   return close(nodes, facing, 0);
 };
 
+/**
+ * The depth at which a rejection removes the record standing at a
+ * paragraph's edge, where a split's cut left a piece. An insertion standing
+ * inside the seam itself (one that cut records of its own) is passed over:
+ * removing it exposes the seam rather than the piece. `undefined` when the
+ * edge keeps a record down to its leaves.
+ */
 const removedClosedBoundary = ({
   nodes,
   edge,
@@ -10850,11 +10858,10 @@ const planSingleRecordResolution = (
           })
         : undefined;
     const { leadingCut, chainCut } = cutsFollowing(list, location.index + 1);
-    // A level of the cut held by pieces of one tracked change this
-    // resolution unwraps is a level no more: their content meets uncut.
-    const unwrappedWithin = (levels: number): number =>
+    // Rejoining the split reaches only the levels its source pieces still hold.
+    const retiredWithin = (levels: number): number =>
       next?.type === "paragraph"
-        ? unwrappedCutLevels({
+        ? retiredCutLevels({
             left: paragraph.content,
             right: next.content,
             depth: levels,
@@ -10863,7 +10870,7 @@ const planSingleRecordResolution = (
           })
         : 0;
     let depth = Math.max(
-      mark.resolutionJoin - unwrappedWithin(mark.resolutionJoin),
+      mark.resolutionJoin - retiredWithin(mark.resolutionJoin),
       resolvedCutEdges.get(idKey(paragraph.paraId ?? ""))?.last ?? 0,
       leadingCut,
     );
@@ -10890,8 +10897,8 @@ const planSingleRecordResolution = (
     if (removedTrailing !== undefined && removedLeading !== undefined)
       depth = Math.min(
         depth,
-        removedTrailing - unwrappedWithin(removedTrailing),
-        removedLeading - unwrappedWithin(removedLeading),
+        removedTrailing - retiredWithin(removedTrailing),
+        removedLeading - retiredWithin(removedLeading),
       );
     // A piece an accepted removal takes whole leaves the cut to no record.
     // The levels above it are counted as the cut's are: those this resolution
@@ -10911,7 +10918,7 @@ const planSingleRecordResolution = (
         : undefined,
     ])
       if (taken !== undefined)
-        depth = Math.min(depth, taken - unwrappedWithin(taken));
+        depth = Math.min(depth, taken - retiredWithin(taken));
     // The pieces the chain carries the cut to stand beyond the emptied
     // paragraph, so its removed edge does not end that cut.
     if (chainCut > depth) depth = Math.min(chainCut, trailing ?? chainCut);
@@ -11144,19 +11151,28 @@ const planSingleRecordResolution = (
   // in a separate operation does. The absorbed paragraph then retargets the
   // later join to the survivor carrying its mark and review fields.
   const reversedJoins = joins.toReversed();
-  const takenOverMarkByRevision = new Map(
+  const joinById = new Map(joins.map((join) => [idKey(join.paraId), join]));
+  const joinByRevision = new Map(joins.map((join) => [join.revisionId, join]));
+  const prerequisites = new Map<number, JoinPlan[]>();
+  const before = (join: JoinPlan, later: number) => {
+    const earlier = prerequisites.get(later);
+    if (earlier === undefined) prerequisites.set(later, [join]);
+    else earlier.push(join);
+  };
+  const takenOver = new Map(
     paragraphs.flatMap(({ paragraph: { pPrMark } }) =>
       pPrMark?.takenOverMark === undefined
         ? []
         : [[pPrMark.info.id, pPrMark.takenOverMark] as const],
     ),
   );
-  // So is a removed split's mark recording its cut, on the half right before
-  // the paragraph it was cut from: the split rejoins that paragraph before
-  // its own mark resolves, as rejecting the split first does. A next mark
-  // recording a cut of its own is a later split inside this one's cut.
-  const joinById = new Map(joins.map((join) => [idKey(join.paraId), join]));
-  const splitHalfBefore = new Map<JoinPlan, JoinPlan>();
+  for (const join of reversedJoins) {
+    const target = takenOver.get(join.revisionId);
+    if (target !== undefined) before(join, target);
+  }
+  // Rejoin a split half before resolving its source paragraph's original
+  // mark. A later keep-first split can have moved that mark to another
+  // paragraph. Its takeover joins first, then the half, then the source mark.
   for (const { paragraph, list, index } of paragraphs) {
     const half = joinById.get(idKey(paragraph.paraId ?? ""));
     if (
@@ -11167,12 +11183,14 @@ const planSingleRecordResolution = (
     )
       continue;
     const source = blockListAt(body.content, list).at(index + 1);
-    const sourceJoin =
-      source?.type === "paragraph"
-        ? joinById.get(idKey(source.paraId ?? ""))
-        : undefined;
-    if (sourceJoin !== undefined && sourceJoin.depth === undefined)
-      splitHalfBefore.set(sourceJoin, half);
+    if (source?.type !== "paragraph") continue;
+    const sourceJoin = joinById.get(idKey(source.paraId ?? ""));
+    if (sourceJoin === undefined) continue;
+    const target = takenOver.get(sourceJoin.revisionId);
+    const original =
+      target === undefined ? sourceJoin : joinByRevision.get(target);
+    if (original !== undefined && original.depth === undefined)
+      before(half, original.revisionId);
   }
   const orderedJoins: JoinPlan[] = [];
   const ordered = new Set<JoinPlan>();
@@ -11181,11 +11199,8 @@ const planSingleRecordResolution = (
     if (ordered.has(join)) return;
     if (ordering.has(join)) panic("Paragraph-mark join orders are acyclic.");
     ordering.add(join);
-    for (const candidate of reversedJoins)
-      if (takenOverMarkByRevision.get(candidate.revisionId) === join.revisionId)
-        orderJoin(candidate);
-    const half = splitHalfBefore.get(join);
-    if (half !== undefined) orderJoin(half);
+    for (const earlier of prerequisites.get(join.revisionId) ?? [])
+      orderJoin(earlier);
     ordering.delete(join);
     ordered.add(join);
     orderedJoins.push(join);
