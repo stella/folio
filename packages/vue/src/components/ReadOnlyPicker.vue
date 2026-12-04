@@ -9,8 +9,7 @@
   <button
     type="button"
     class="folio-read-only-picker"
-    aria-disabled="true"
-    :title="gatedTitle(gate, label)"
+    v-bind="gatedButtonAttrs(gate, label)"
     :aria-label="value === undefined ? label : `${label} ${value}`"
     @mousedown.prevent
     @click="reportGatedPress(gate, $event)"
@@ -24,7 +23,7 @@
 
 <script setup lang="ts">
 import {
-  gatedTitle,
+  gatedButtonAttrs,
   type ReadOnlyGate,
   reportGatedPress,
 } from "./toolbarReadOnly";

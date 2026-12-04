@@ -4,7 +4,8 @@
   to `<body>` right when a host unlocks editing from that control. Mirrors
   React's `KeepFocusAcrossSwap`. The pre-flush watcher runs after the new
   `swapped` prop lands and before this subtree re-renders, so it still sees
-  where focus was.
+  where focus was. The move is a restore, so a control that opens a popup on
+  focus stays closed.
 -->
 <template>
   <span ref="scopeRef" class="folio-keep-focus-across-swap"><slot /></span>
@@ -12,6 +13,8 @@
 
 <script setup lang="ts">
 import { ref, watch } from "vue";
+
+import { restoreFocus } from "./toolbarReadOnly";
 
 const props = defineProps<{
   /** Flips when the subtree swaps one control for another in the same place. */
@@ -36,7 +39,9 @@ watch(
   () => {
     if (!hadFocus) return;
     hadFocus = false;
-    scopeRef.value?.querySelector<HTMLElement>(FOCUSABLE_CONTROL)?.focus();
+    const control =
+      scopeRef.value?.querySelector<HTMLElement>(FOCUSABLE_CONTROL);
+    if (control) restoreFocus(control);
   },
   { flush: "post" },
 );

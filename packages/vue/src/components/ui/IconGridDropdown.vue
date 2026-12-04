@@ -48,13 +48,12 @@
 </template>
 
 <script setup lang="ts" generic="T extends string">
-import { ref, watch } from "vue";
-
 import { useFolioUI } from "../../ui/folio-ui";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,
   reportGatedPress,
+  useGatedOpen,
 } from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
@@ -84,13 +83,7 @@ const emit = defineEmits<{
 // takes effect here too (previously a static import).
 const { Popover } = useFolioUI();
 
-const isOpen = ref(false);
-watch(
-  () => props.readOnlyGate,
-  (gate) => {
-    if (gate) isOpen.value = false;
-  },
-);
+const isOpen = useGatedOpen(() => props.readOnlyGate);
 
 function select(value: T) {
   emit("select", value);

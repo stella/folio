@@ -429,6 +429,7 @@ import {
   gatedButtonAttrs,
   type ReadOnlyGate,
   reportGatedPress,
+  useGatedOpen,
 } from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
@@ -496,7 +497,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useTranslation();
-const isOpen = ref(false);
+const isOpen = useGatedOpen(() => props.readOnlyGate);
 
 // Expandable sub-rows + their working values. Independent (matching
 // React's TableOptionsDropdown); reset when the dropdown closes so the
@@ -507,13 +508,6 @@ const dirOpen = ref(false);
 const marginValues = reactive({ top: 0, bottom: 0, left: 108, right: 108 });
 const heightValue = ref(0);
 const heightRule = ref<HeightRule>("atLeast");
-
-watch(
-  () => props.readOnlyGate,
-  (gate) => {
-    if (gate) isOpen.value = false;
-  },
-);
 
 watch(isOpen, (open) => {
   if (!open) {

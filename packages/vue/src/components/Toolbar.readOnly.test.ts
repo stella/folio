@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
+import type { VNode } from "vue";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import {
@@ -13,13 +14,16 @@ import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
+import type { FolioUIComponents } from "../ui/folio-ui";
 
 const releaseDom = acquireHarnessDom();
 afterAll(releaseDom);
 
 registerVueSfcLoader();
 
-const { createApp, h, nextTick, shallowRef } = await import("vue");
+const { createApp, defineComponent, h, nextTick, shallowRef } =
+  await import("vue");
+const { provideFolioUI } = await import("../ui/folio-ui");
 const { default: Toolbar } = await import("./Toolbar.vue");
 const { default: FormattingBar } = await import("./FormattingBar.vue");
 const { default: TableToolbar } = await import("./ui/TableToolbar.vue");
@@ -101,11 +105,17 @@ type MountOptions = {
   reason: EditorReadOnlyReason | null;
   /** The host unlocks editing on the first refused edit, as a viewer would. */
   unlockOnAttempt?: boolean;
+  canUndo?: boolean;
+  /** Host content in the toolbar's `toolbar-extra` slot. */
+  hostContent?: () => VNode;
+  /** Host primitives injected as `DocxEditor`'s `components` would. */
+  components?: Partial<FolioUIComponents>;
 };
 
 type Mounted = {
   root: HTMLElement;
   recorder: Recorder;
+  setReason: (next: EditorReadOnlyReason | null) => Promise<void>;
 };
 
 const unmounts: (() => void)[] = [];
@@ -117,6 +127,9 @@ const mountRail = async ({
   rail,
   reason,
   unlockOnAttempt = false,
+  canUndo = true,
+  hostContent,
+  components,
 }: MountOptions): Promise<Mounted> => {
   const recorder: Recorder = { actions: [], editAttempts: 0 };
   const record = (name: string) => () => {
@@ -136,6 +149,9 @@ const mountRail = async ({
   const view = rail === "toolbar" ? newEditorView(recorder) : null;
   const getCommands = () => recordingCommands(recorder);
   const app = createApp({
+    setup: () => {
+      if (components !== undefined) provideFolioUI(components);
+    },
     render: () =>
       rail === "toolbar"
         ? h(
@@ -144,7 +160,7 @@ const mountRail = async ({
               view,
               getCommands,
               stateTick: 0,
-              canUndo: true,
+              canUndo,
               canRedo: true,
               onUndo: record("undo"),
               onRedo: record("redo"),
@@ -175,11 +191,14 @@ const mountRail = async ({
                   stateTick: 0,
                   readOnly: readOnly(),
                 }),
+              ...(hostContent === undefined
+                ? {}
+                : { "toolbar-extra": hostContent }),
             },
           )
         : h(FormattingBar, {
             readOnly: readOnly(),
-            canUndo: true,
+            canUndo,
             canRedo: true,
             currentFormatting: { indentLeft: 720 },
             onFormat: record("format"),
@@ -189,6 +208,11 @@ const mountRail = async ({
   });
   app.mount(container);
   await nextTick();
+  // Vue drops an event at a listener attached in the same millisecond a
+  // listener nearer the target first saw it (its guard against events
+  // reaching listeners attached mid-dispatch). A synthetic key on a gated
+  // control right after mounting would hit that, so let the clock move.
+  await new Promise((resolve) => setTimeout(resolve, 2));
   unmounts.push(() => {
     app.unmount();
     view?.destroy();
@@ -199,7 +223,12 @@ const mountRail = async ({
     container.querySelector<HTMLElement>(
       rail === "toolbar" ? ".basic-toolbar" : '[role="toolbar"]',
     ) ?? panic(`Expected the ${rail} to mount`);
-  return { root, recorder };
+  const setReason = async (next: EditorReadOnlyReason | null) => {
+    currentReason.value = next;
+    await nextTick();
+    await nextTick();
+  };
+  return { root, recorder, setReason };
 };
 
 const gatedControls = (root: HTMLElement): HTMLElement[] => [
@@ -252,6 +281,14 @@ const EXPECTED_GATED: Record<Rail, readonly string[]> = {
   "formatting-bar": ["Undo", "Bold", "Font color", "Bullet List"],
 };
 
+/** The rail's edit controls: every enabled control that is not a non-edit one. */
+const editControls = (root: HTMLElement, rail: Rail): HTMLElement[] =>
+  allControls(root).filter(
+    (control) =>
+      !control.hasAttribute("disabled") &&
+      !NON_EDIT_CONTROLS[rail].includes(controlName(control)),
+  );
+
 const POPUP_SELECTOR =
   ".toolbar-dropdown__menu, .docx-popover__panel, .docx-color-picker__panel";
 
@@ -272,7 +309,6 @@ const activate = async (control: HTMLElement) => {
 const RAILS = ["toolbar", "formatting-bar"] as const satisfies readonly Rail[];
 
 test("each read-only reason has its own description", () => {
-  expect(REASONS.length).toBe(3);
   expect(new Set(REASON_DESCRIPTION.values()).size).toBe(REASONS.length);
 });
 
@@ -421,7 +457,45 @@ for (const rail of RAILS) {
           focused instanceof HTMLElement &&
           focused !== control &&
           scope.contains(focused);
-      expect({ name, kept }).toEqual({ name, kept: true });
+      // Focus returns without a user gesture, so nothing opens on it.
+      expect({
+        name,
+        kept,
+        popupOpened: document.querySelector(POPUP_SELECTOR) !== null,
+      }).toEqual({ name, kept: true, popupOpened: false });
+    }
+  });
+}
+
+for (const rail of RAILS) {
+  test(`${rail}: locking from an editable control keeps keyboard focus on that control`, async () => {
+    const { root: probe } = await mountRail({ rail, reason: null });
+    const count = editControls(probe, rail).length;
+    expect(count).toBeGreaterThan(0);
+
+    for (let index = 0; index < count; index++) {
+      const { root, setReason } = await mountRail({ rail, reason: null });
+      const control =
+        editControls(root, rail)[index] ?? panic(`Expected control ${index}`);
+      const name = controlName(control);
+      const scope = control.closest(".folio-keep-focus-across-swap");
+      control.focus();
+      await nextTick();
+      await setReason("viewing-mode");
+      const focused = document.activeElement;
+      const kept = control.isConnected
+        ? focused === control
+        : scope !== null &&
+          focused instanceof HTMLElement &&
+          focused !== control &&
+          scope.contains(focused);
+      expect({
+        name,
+        kept,
+        gated: focused?.getAttribute("aria-disabled") ?? null,
+        popupOpened: document.querySelector(POPUP_SELECTOR) !== null,
+      }).toEqual({ name, kept: true, gated: "true", popupOpened: false });
+      for (const unmount of unmounts.splice(0)) unmount();
     }
   });
 }
@@ -449,8 +523,8 @@ for (const rail of RAILS) {
       true,
       true,
     ]);
-    // Enter and Space belong to the focused control's own click.
-    target.dispatchEvent(
+    // An unmodified key is no shortcut.
+    root.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
     );
     expect({
@@ -460,8 +534,22 @@ for (const rail of RAILS) {
   });
 }
 
+// Enter and Space on a native button dispatch a click without a pointer
+// (`detail` 0); assistive technology's click is the same.
+const keyboardPress = async (control: HTMLElement) => {
+  control.dispatchEvent(
+    new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }),
+  );
+  await nextTick();
+};
+
+const PRESSES = [
+  ["pointer", activate],
+  ["keyboard", keyboardPress],
+] as const;
+
 for (const rail of RAILS) {
-  test(`${rail}: while editable, the same controls act and report nothing`, async () => {
+  test(`${rail}: while editable, the same controls act on a pointer or keyboard press and report nothing`, async () => {
     const { root: gatedRoot } = await mountRail({
       rail,
       reason: "viewing-mode",
@@ -469,35 +557,195 @@ for (const rail of RAILS) {
     const gatedCount = gatedControls(gatedRoot).length;
     const { root: probe } = await mountRail({ rail, reason: null });
     expect(gatedControls(probe)).toEqual([]);
-    const editable = allControls(probe).filter(
-      (control) =>
-        !control.hasAttribute("disabled") &&
-        !NON_EDIT_CONTROLS[rail].includes(controlName(control)),
-    );
+    const count = editControls(probe, rail).length;
     // Split color buttons (apply | menu) stand in as one control.
-    expect(editable.length).toBeGreaterThanOrEqual(gatedCount);
+    expect(count).toBeGreaterThanOrEqual(gatedCount);
 
-    for (let index = 0; index < editable.length; index++) {
-      const { root, recorder } = await mountRail({ rail, reason: null });
-      const control =
-        allControls(root).filter(
-          (element) =>
-            !element.hasAttribute("disabled") &&
-            !NON_EDIT_CONTROLS[rail].includes(controlName(element)),
-        )[index] ?? panic(`Expected control ${index}`);
-      const name = controlName(control);
-      // happy-dom does not drive native form controls; enabled is as far as
-      // they go here.
-      if (control.tagName !== "BUTTON") continue;
-      await activate(control);
-      expect({
-        name,
-        ran:
-          recorder.actions.length > 0 ||
-          document.querySelector(POPUP_SELECTOR) !== null,
-        editAttempts: recorder.editAttempts,
-      }).toEqual({ name, ran: true, editAttempts: 0 });
-      for (const unmount of unmounts.splice(0)) unmount();
+    for (const [press, run] of PRESSES) {
+      for (let index = 0; index < count; index++) {
+        const { root, recorder } = await mountRail({ rail, reason: null });
+        const control =
+          editControls(root, rail)[index] ?? panic(`Expected control ${index}`);
+        const name = controlName(control);
+        // happy-dom does not drive native form controls; enabled is as far as
+        // they go here.
+        if (control.tagName !== "BUTTON") continue;
+        await run(control);
+        expect({
+          name,
+          press,
+          ran:
+            recorder.actions.length > 0 ||
+            document.querySelector(POPUP_SELECTOR) !== null,
+          editAttempts: recorder.editAttempts,
+        }).toEqual({ name, press, ran: true, editAttempts: 0 });
+        for (const unmount of unmounts.splice(0)) unmount();
+      }
     }
   });
 }
+
+for (const rail of RAILS) {
+  test(`${rail}: holding Enter or Space on a read-only control reports one attempt per press`, async () => {
+    const { root, recorder } = await mountRail({
+      rail,
+      reason: "viewing-mode",
+    });
+    const presses = [
+      ["Enter", false],
+      ["Enter", true],
+      ["Enter", true],
+      [" ", false],
+      [" ", true],
+    ] as const;
+    const gated = gatedControls(root);
+    expect(gated.length).toBeGreaterThan(0);
+    for (const control of gated) {
+      const name = controlName(control);
+      recorder.editAttempts = 0;
+      const prevented = presses.map(([key, repeat]) => {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        });
+        control.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      // Each keydown is cancelled, so the browser synthesizes no click that
+      // would report the press again.
+      expect({ name, attempts: recorder.editAttempts, prevented }).toEqual({
+        name,
+        attempts: 2,
+        prevented: presses.map(() => true),
+      });
+    }
+    expect(recorder.actions).toEqual([]);
+  });
+}
+
+for (const rail of RAILS) {
+  test(`${rail}: a control with nothing to act on stays natively disabled while read-only`, async () => {
+    const { root } = await mountRail({
+      rail,
+      reason: "viewing-mode",
+      canUndo: false,
+    });
+    const undo =
+      allControls(root).find((control) => controlName(control) === "Undo") ??
+      panic("Expected Undo");
+    expect({
+      disabled: undo.hasAttribute("disabled"),
+      ariaDisabled: undo.getAttribute("aria-disabled"),
+    }).toEqual({ disabled: true, ariaDisabled: null });
+  });
+}
+
+// FormattingBar.vue takes no host content; the toolbar's `toolbar-extra` slot
+// does.
+for (const reason of [null, "viewing-mode"] as const) {
+  test(`toolbar: host text entry keeps its own shortcut keys (read-only: ${reason})`, async () => {
+    const { root, recorder } = await mountRail({
+      rail: "toolbar",
+      reason,
+      hostContent: () =>
+        h("span", [
+          h("input", { "aria-label": "Host field" }),
+          h("textarea", { "aria-label": "Host notes" }),
+          h("select", { "aria-label": "Host choice" }, [h("option", "One")]),
+          h("div", { "aria-label": "Host rich text", contenteditable: "true" }),
+        ]),
+    });
+    const fields = [
+      ...root.querySelectorAll<HTMLElement>('[aria-label^="Host "]'),
+    ];
+    expect(fields.length).toBe(4);
+    for (const field of fields) {
+      const name = controlName(field);
+      const event = new KeyboardEvent("keydown", {
+        key: "b",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      field.focus();
+      field.dispatchEvent(event);
+      expect({ name, prevented: event.defaultPrevented }).toEqual({
+        name,
+        prevented: false,
+      });
+    }
+    expect({
+      actions: recorder.actions,
+      editAttempts: recorder.editAttempts,
+    }).toEqual({ actions: [], editAttempts: 0 });
+  });
+}
+
+// A host popover that opens itself from its trigger, as a design-system
+// popover may: it asks to open through `update:open` and shows its panel
+// only while `open`.
+const SelfTogglingPopover = defineComponent({
+  props: { open: { type: Boolean, required: true } },
+  emits: ["update:open", "close"],
+  setup:
+    (props, { emit, slots }) =>
+    () =>
+      h(
+        "span",
+        {
+          class: "host-popover",
+          onClick: () => emit("update:open", !props.open),
+        },
+        [
+          slots["trigger"]?.({
+            toggle: () => emit("update:open", !props.open),
+          }),
+          props.open
+            ? h("div", { class: "host-popover__panel" }, slots["panel"]?.())
+            : null,
+        ],
+      ),
+});
+
+/** Edit triggers wrapped in the host popover (view controls stay usable). */
+const hostPopoverEditTriggers = (root: HTMLElement): HTMLElement[] =>
+  [...root.querySelectorAll<HTMLElement>(".host-popover > button")].filter(
+    (trigger) => !NON_EDIT_CONTROLS.toolbar.includes(controlName(trigger)),
+  );
+
+test("toolbar: a host popover that opens itself shows no panel while read-only", async () => {
+  const components = { Popover: SelfTogglingPopover };
+  const { root: editable } = await mountRail({
+    rail: "toolbar",
+    reason: null,
+    components,
+  });
+  const editableTriggers = hostPopoverEditTriggers(editable);
+  // The stand-in popover opens while editable, so it can open at all.
+  expect(editableTriggers.length).toBeGreaterThan(0);
+  const opener = editableTriggers[0] ?? panic("Expected a popover trigger");
+  opener.click();
+  await nextTick();
+  expect(editable.querySelector(".host-popover__panel")).not.toBeNull();
+  for (const unmount of unmounts.splice(0)) unmount();
+
+  const { root, recorder } = await mountRail({
+    rail: "toolbar",
+    reason: "viewing-mode",
+    components,
+  });
+  const triggers = hostPopoverEditTriggers(root);
+  expect(triggers.length).toBe(editableTriggers.length);
+  for (const trigger of triggers) {
+    const name = controlName(trigger);
+    recorder.editAttempts = 0;
+    await activate(trigger);
+    expect({
+      name,
+      attempts: recorder.editAttempts,
+      panel: root.querySelector(".host-popover__panel") !== null,
+    }).toEqual({ name, attempts: 1, panel: false });
+  }
+});

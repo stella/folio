@@ -1,6 +1,7 @@
 <!--
-  An edit button of the formatting rails (Toolbar, FormattingBar). It acts on
-  mousedown, keeping the editor's selection, like the rest of the rail. While
+  An edit button of the formatting rails (Toolbar, FormattingBar). A pointer
+  press acts on mousedown, keeping the editor's selection, like the rest of
+  the rail; a keyboard press (Enter, Space) acts on its click. While
   `gate` is set it stays focusable (`aria-disabled`, not `disabled`), its
   tooltip adds the read-only reason, and a press reports the attempt instead
   of acting. `disabled` (nothing to act on, such as nothing to undo) wins over
@@ -47,6 +48,12 @@ function onMouseDown(): void {
 }
 
 function onClick(event: MouseEvent): void {
-  if (activeGate.value !== null) reportGatedPress(activeGate.value, event);
+  if (activeGate.value !== null) {
+    reportGatedPress(activeGate.value, event);
+    return;
+  }
+  // A pointer press already acted on mousedown; a click without a pointer
+  // (`detail` 0: Enter, Space, assistive technology) acts here.
+  if (event.detail === 0) emit("activate");
 }
 </script>

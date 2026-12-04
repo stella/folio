@@ -45,13 +45,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
-
 import { useFolioUI } from "../../ui/folio-ui";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,
   reportGatedPress,
+  useGatedOpen,
 } from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
@@ -69,13 +68,7 @@ const emit = defineEmits<{
   (e: "change", eighths: number): void;
 }>();
 
-const isOpen = ref(false);
-watch(
-  () => props.readOnlyGate,
-  (gate) => {
-    if (gate) isOpen.value = false;
-  },
-);
+const isOpen = useGatedOpen(() => props.readOnlyGate);
 
 const WIDTHS = [
   { label: "0.5pt", eighths: 4, previewPx: 1 },

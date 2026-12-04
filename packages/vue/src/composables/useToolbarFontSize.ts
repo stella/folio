@@ -12,9 +12,10 @@
 import { type ComputedRef, type Ref, ref } from "vue";
 
 import { fontSizePresets } from "../components/Toolbar/presets";
+import { isFocusRestore } from "../components/toolbarReadOnly";
 
 export type UseToolbarFontSizeReturn = {
-  onSizeFocus: () => void;
+  onSizeFocus: (event: FocusEvent) => void;
   onSizeInput: () => void;
   commitFontSize: (e: Event) => void;
   pickFontSize: (size: number) => void;
@@ -35,9 +36,12 @@ export function useToolbarFontSize(opts: {
     opts.execCommand("setFontSize", sizePt * 2);
 
   // Open + position the preset list on focus (every toolbar dropdown is
-  // position:fixed because the scrolling pill clips absolute children).
-  function onSizeFocus() {
+  // position:fixed because the scrolling pill clips absolute children). A
+  // restored focus (the field replacing its read-only stand-in) is no user
+  // gesture, so the list stays closed.
+  function onSizeFocus(event: FocusEvent) {
     sizeTyped.value = false;
+    if (isFocusRestore(event)) return;
     opts.openDropdown.value = "size";
     opts.recomputeDropdownPos("size");
   }
