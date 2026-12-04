@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { isReadOnlyEditKey } from "./readOnlyEditAttempt";
+import {
+  isButtonActivationKey,
+  isReadOnlyEditKey,
+  refuseReadOnlyKey,
+} from "./readOnlyEditAttempt";
 
 const keyEvent = (
   key: string,
@@ -37,5 +41,35 @@ describe("readonly edit attempt detection", () => {
     expect(isReadOnlyEditKey(keyEvent("c", { metaKey: true }))).toBe(false);
     expect(isReadOnlyEditKey(keyEvent("a", { ctrlKey: true }))).toBe(false);
     expect(isReadOnlyEditKey(keyEvent("e", { altKey: true }))).toBe(false);
+  });
+});
+
+describe("read-only key refusal", () => {
+  test("cancels every keydown of a held key and reports the press once", () => {
+    // Two presses: one held through two auto-repeats, then a fresh one.
+    const presses = [false, true, true, false];
+    let attempts = 0;
+    const prevented = presses.map((repeat) => {
+      let defaultPrevented = false;
+      const event = {
+        repeat,
+        preventDefault: () => {
+          defaultPrevented = true;
+        },
+      };
+      refuseReadOnlyKey(event, () => {
+        attempts += 1;
+      });
+      return defaultPrevented;
+    });
+    expect(prevented).toEqual([true, true, true, true]);
+    expect(attempts).toBe(2);
+  });
+
+  test("Enter and Space are the button activation keys", () => {
+    expect(isButtonActivationKey({ key: "Enter" })).toBe(true);
+    expect(isButtonActivationKey({ key: " " })).toBe(true);
+    expect(isButtonActivationKey({ key: "Spacebar" })).toBe(false);
+    expect(isButtonActivationKey({ key: "a" })).toBe(false);
   });
 });
