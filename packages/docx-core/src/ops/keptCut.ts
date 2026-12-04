@@ -225,15 +225,6 @@ export const keptCutPiece = (node: InlineNode): KeptCutPiece | undefined => {
   return carriesKeptCut(node) ? pieceOf(node.keptCut?.holders) : undefined;
 };
 
-/**
- * Whether `node` stands in a kept cut: a marked range marker, or a pending
- * deletion holding only marked ones.
- */
-export const standsInKeptCut = (node: InlineNode): boolean =>
-  node.type === "deletion"
-    ? node.content.length > 0 && node.content.every(standsInKeptCut)
-    : carriesKeptCut(node) && node.keptCut !== undefined;
-
 /** Whether some range marker in `nodes`, at any depth, stands in a kept cut. */
 export const holdsKeptCut = (nodes: readonly InlineNode[]): boolean =>
   nodes.some(
