@@ -674,17 +674,44 @@ export const sequentialGroups = ({
           (operation.type === "insertTable" &&
             operation["position"] !== "before")),
     );
+  const joinedWordsAddress = (id: string) => `joined-words:${id}`;
+  // A tracked deletion takes the words running into its paragraph. A merge
+  // that addressed those words runs first, unless requested after the deletion
+  // from its blank immediate predecessor with a separator for the later join.
+  const joinedSourcesTakenBy = (deletion: AnyOperation): string[] => {
+    if (mode !== "tracked-changes") return [];
+    const id = blockIdOf(deletion);
+    const at = preRows.findIndex((row) => row.id === id);
+    const previous = at > 0 ? preRows.at(at - 1) : undefined;
+    const deletionIndex = inputOrder.get(deletion.id);
+    return [...joinsInto].flatMap(([source, { survivor, source: kind }]) => {
+      if (survivor !== id) return [];
+      const mergeAfterDeletion =
+        kind === PENDING_JOIN_SOURCES.GOES_WHOLE &&
+        source === previous?.id &&
+        deletionIndex !== undefined &&
+        applied.some(
+          (candidate, index) =>
+            index > deletionIndex &&
+            candidate.type === "mergeBlockWithNext" &&
+            blockIdOf(candidate) === source &&
+            typeof candidate["separator"] === "string" &&
+            candidate["separator"] !== "",
+        );
+      return mergeAfterDeletion ? [] : [joinedWordsAddress(source)];
+    });
+  };
   const removedBy = (operation: AnyOperation): string[] => {
     const id = blockIdOf(operation);
     if (operation.type === "deleteBlock") {
       const row = preRows.find((candidate) => candidate.id === id);
-      return row === undefined ||
+      const removes =
+        row === undefined ||
         deletionRemovesBlock({
           endsContainer: finalBlocks.has(id) && !appendedAfter(id),
           carrier: breakCarrierOf(row).type,
-        })
-        ? [id]
-        : [];
+        });
+      return [...(removes ? [id] : []), ...joinedSourcesTakenBy(operation)];
     }
     // Removing a table row or table takes its anchor with it.
     if (operation.type === "deleteTableRow" || operation.type === "deleteTable")
@@ -904,6 +931,9 @@ export const sequentialGroups = ({
         return beforeDeletion;
       return [
         blockIdOf(operation),
+        ...(operation.type === "mergeBlockWithNext"
+          ? [joinedWordsAddress(blockIdOf(operation))]
+          : []),
         ...beforeDeletion,
         ...joinsReadBy(operation),
       ];

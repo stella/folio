@@ -35,6 +35,7 @@ import {
   DocumentOpRefusal,
   documentStories,
   type EditorIntent,
+  editorParagraphGroupsThroughTextBoxes,
   type FinalBreakCandidate,
   type FinalBreakCarrier,
   finalBreakCarrier,
@@ -3186,21 +3187,19 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
 };
 
 /**
- * Whether only paragraphs accepting removes whole stand in `blocks`, one of
- * them at least pending removal: a join before them, once accepted, has no
- * words after it to separate. Range boundaries among them hold nothing.
+ * What follows a join across pending paragraph deletions. A table can
+ * receive the joined paragraph's content. Range boundaries hold no words.
  */
-const onlyRemovedParagraphsFollow = (
-  blocks: readonly BlockContent[],
-): boolean => {
+const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
   let removes = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
-    if (block.type !== "paragraph" || paragraphHoldsContentOnceAccepted(block))
-      return false;
+    if (block.type !== "paragraph")
+      return removes && block.type === "table" ? "inTable" : "standing";
+    if (paragraphHoldsContentOnceAccepted(block)) return "standing";
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
-  return removes;
+  return removes ? "noneRemaining" : "standing";
 };
 
 type MergeIntentsAsItRunsOptions = {
@@ -3208,6 +3207,11 @@ type MergeIntentsAsItRunsOptions = {
   story: OpStory;
   intents: readonly EditorIntent[];
   mode: FolioDocumentOperationBatch["mode"];
+};
+
+type MergeIntentsAsItRuns = {
+  intents: readonly EditorIntent[];
+  separator: "unchanged" | "omittedBeforeTable";
 };
 
 /**
@@ -3231,13 +3235,13 @@ const mergeIntentsAsItRuns = ({
   story,
   intents,
   mode,
-}: MergeIntentsAsItRunsOptions): readonly EditorIntent[] | null | undefined => {
+}: MergeIntentsAsItRunsOptions): MergeIntentsAsItRuns | null | undefined => {
   const join = intents.find(
     (intent): intent is Extract<EditorIntent, { type: "joinParagraphs" }> =>
       intent.type === "joinParagraphs",
   );
   if (join === undefined || findStoryBody(document, story) === undefined)
-    return intents;
+    return { intents, separator: "unchanged" };
   // A text box's paragraphs are named through the story drawing it.
   const locations = paragraphsThroughTextBoxes(document, story);
   const key = idKey(join.blockId);
@@ -3252,16 +3256,30 @@ const mergeIntentsAsItRuns = ({
   const bindsToNext =
     mode === "direct" ||
     !locations.some(({ paragraph }) => idKey(paragraph.paraId ?? "") === was);
-  if (here === undefined) return bindsToNext ? null : intents;
+  if (here === undefined)
+    return bindsToNext ? null : { intents, separator: "unchanged" };
   const end = paragraphLength(here.paragraph);
   const siblings = locateParagraphThroughTextBoxes(
     document,
     story,
     join.blockId,
   )?.blocks;
-  const separates =
-    siblings === undefined ||
-    !onlyRemovedParagraphsFollow(siblings.slice(here.index + 1));
+  const words =
+    siblings === undefined
+      ? "standing"
+      : wordsAfterJoin(siblings.slice(here.index + 1));
+  // A tracked join can run live paragraph content into an adjacent table.
+  // When the whole group is already deleted, its separator would be the
+  // only content that reaches the first cell.
+  const omitBeforeTable =
+    words === "inTable" &&
+    mode === "tracked-changes" &&
+    here.paragraph.pPrMark?.kind === "del" &&
+    editorParagraphGroupsThroughTextBoxes(document, story)
+      .find(({ paragraphs }) => paragraphs.includes(here.paragraph))
+      ?.paragraphs.every(
+        (paragraph) => !paragraphHoldsContentOnceAccepted(paragraph),
+      ) === true;
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -3272,14 +3290,18 @@ const mergeIntentsAsItRuns = ({
       separatorAtEnd.push(intent);
       continue;
     }
-    if (separates)
+    if (words !== "noneRemaining" && !omitBeforeTable)
       separatorAtEnd.push({
         ...intent,
         from: { ...intent.from, offset: end },
         to: { ...intent.to, offset: end },
       });
   }
-  if (!bindsToNext) return separatorAtEnd;
+  const separator =
+    omitBeforeTable && separatorAtEnd.length < intents.length
+      ? "omittedBeforeTable"
+      : "unchanged";
+  if (!bindsToNext) return { intents: separatorAtEnd, separator };
   const next = locations[at + 1];
   // Range boundaries may stand between the two, where no section ends: the
   // join crosses them as resolving a mark does.
@@ -3320,7 +3342,7 @@ const mergeIntentsAsItRuns = ({
         return intent;
     }
   };
-  return separatorAtEnd.map(boundToNext);
+  return { intents: separatorAtEnd.map(boundToNext), separator };
 };
 
 type InsertionIntentsAsItRunsOptions = {
@@ -7040,7 +7062,7 @@ export class CanonicalPublicOperations {
               intents: retracting,
               mode: batch.mode,
             })
-          : retracting;
+          : { intents: retracting, separator: "unchanged" };
       if (!joining)
         return declined({
           reason: joining === null ? "missingBlock" : "unsupportedBlock",
@@ -7049,7 +7071,7 @@ export class CanonicalPublicOperations {
               ? "The join paragraph is gone."
               : "No paragraph follows the join.",
         });
-      const intents = joining;
+      const { intents } = joining;
       const livePropertyRefusal = batchPropertyRefusal({
         document: sourceDocument,
         story,
@@ -7337,7 +7359,13 @@ export class CanonicalPublicOperations {
           operationOps.push(...compiledRetirement.value.ops);
         }
       }
-      if (operationOps.length === 0) {
+      // A pending mark already joins these paragraphs and there are no
+      // surviving words for the requested separator. The merge is satisfied
+      // without emitting an edit, so it must not reject an atomic batch.
+      const mergeAlreadySatisfied =
+        batch.mode === "tracked-changes" &&
+        joining.separator === "omittedBeforeTable";
+      if (operationOps.length === 0 && !mergeAlreadySatisfied) {
         return declined({ reason: "noopOperation" });
       }
       // An operation a content-control lock refuses is skipped on its own,
@@ -8010,7 +8038,13 @@ export class CanonicalPublicOperations {
         skip(id, "atomicBatchRejected");
       return result([], null);
     }
-    if (ops.length === 0) return result([], null);
+    if (ops.length === 0)
+      return result(
+        batch.operations.flatMap(({ id }) =>
+          appliedById.has(id) ? [{ id }] : [],
+        ),
+        null,
+      );
     const prepared = projected.value
       .selectionAt(state)
       .andThen((selection) =>

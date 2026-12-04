@@ -1,6 +1,22 @@
 {
   "a batch of paragraph-structure operations equals its applied operations one at a time": [
     {
+      "seed": 834979230,
+      "path": "41:2:2:3:3",
+      "digest": "747c34a4",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":0}],\"steps\":[{\"type\":\"table\",\"block\":3,\"side\":\"before\"},{\"type\":\"table\",\"block\":1,\"side\":\"before\"},{\"type\":\"delete\",\"block\":1},{\"type\":\"table\",\"block\":0,\"side\":\"before\"}]}]",
+      "note": "Keep a table bordering a tracked deletion ordered on its own side of an earlier pending blank.",
+      "date": "2026-12-04"
+    },
+    {
+      "seed": -1196948797,
+      "path": "181:4:3:3:3:4",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"split\",\"block\":1,\"first\":undefined,\"second\":undefined},{\"type\":\"merge\",\"block\":0,\"properties\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":1,\"side\":\"before\"},{\"type\":\"merge\",\"block\":1,\"properties\":undefined},{\"type\":\"properties\",\"block\":0,\"properties\":{\"numbering\":{\"kind\":\"reference\",\"numId\":7,\"ilvl\":0}}}]}]",
+      "digest": "7b3de5b8",
+      "note": "#4124. Place a table beside the first half of a pending split before the merge retires that half.",
+      "date": "2026-12-04"
+    },
+    {
       "seed": 1388629661,
       "path": "134:2:3:3:3",
       "digest": "287e1d81",

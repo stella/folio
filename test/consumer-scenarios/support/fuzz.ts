@@ -472,6 +472,14 @@ const appliedOf = (
   };
 };
 
+const assertAppliedCount = (flow: Flow, applied: number, receipt: unknown) => {
+  const expectedApplied = flow.planned?.expectedApplied;
+  if (expectedApplied !== undefined && applied !== expectedApplied)
+    throw new Error(
+      `step ${flow.log.length - 1}: expected ${expectedApplied} applied operations, got ${applied}; receipt ${JSON.stringify(receipt)}; ${flow.log.at(-1)}`,
+    );
+};
+
 /**
  * `suggest_changes` with ids on its operations, checked against what they
  * asked; returns the applied count or an observed expected refusal.
@@ -500,14 +508,7 @@ const suggestChecked = async (
     throw new Error("suggest_changes applied a malformed operation request");
   touch(flow, asked ?? []);
   const outcome = appliedOf(asked ?? [], receipt);
-  const expectedApplied = flow.planned?.expectedApplied;
-  if (
-    expectedApplied !== undefined &&
-    outcome.applied.length !== expectedApplied
-  )
-    throw new Error(
-      `step ${flow.log.length - 1}: expected ${expectedApplied} applied operations, got ${outcome.applied.length}; receipt ${JSON.stringify(receipt)}; ${flow.log.at(-1)}`,
-    );
+  assertAppliedCount(flow, outcome.applied.length, receipt);
   await assertRequestedOutcome(
     flow.reviewer,
     pre,
@@ -573,6 +574,7 @@ const coreBatchStep = async (
   done(`applied ${result.applied.length}, skipped ${result.skipped.length}`);
   touch(flow, operations);
   const outcome = appliedOf(batch.operations, result);
+  assertAppliedCount(flow, outcome.applied.length, result);
   await assertRequestedOutcome(
     flow.reviewer,
     pre,

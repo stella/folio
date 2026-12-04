@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "unusedNumbering",
+  "mode": "tracked-changes",
+  "seed": 793941321,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3825237277,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ],
+      "expectedApplied": 1
+    },
+    {
+      "action": "core batch",
+      "seed": 38310668,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83",
+          "separator": " "
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ],
+      "expectedApplied": 2
+    }
+  ],
+  "origin": "shrunk from splice+insert of 450c7e72bb6d863c",
+  "title": "PINNED #4119: Replay a merge before a deletion of its joined words"
+}
