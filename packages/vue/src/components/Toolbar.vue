@@ -53,7 +53,8 @@
     >
       <button
         class="size-btn"
-        @mousedown.prevent="$emit('zoom-out')"
+        @mousedown.prevent
+        @click="$emit('zoom-out')"
         :disabled="isMinZoom"
         :title="t('zoom.zoomOut')"
       >
@@ -61,7 +62,8 @@
       </button>
       <button
         class="toolbar-dropdown__trigger zoom-trigger"
-        @mousedown.prevent="toggleDropdown('zoom')"
+        @mousedown.prevent
+        @click="toggleDropdown('zoom')"
         :aria-expanded="openDropdown === 'zoom'"
         aria-haspopup="listbox"
         :title="t('zoom.zoomLevel')"
@@ -71,7 +73,8 @@
       </button>
       <button
         class="size-btn"
-        @mousedown.prevent="$emit('zoom-in')"
+        @mousedown.prevent
+        @click="$emit('zoom-in')"
         :disabled="isMaxZoom"
         :title="t('zoom.zoomIn')"
       >
@@ -87,7 +90,8 @@
           :key="p"
           class="toolbar-dropdown__item"
           :class="{ active: zoomPercent === Math.round(p * 100) }"
-          @mousedown.prevent="$emit('zoom-set', p)"
+          @mousedown.prevent
+          @click="$emit('zoom-set', p)"
         >
           {{ Math.round(p * 100) }}%
         </button>
@@ -126,7 +130,8 @@
           :class="{
             active: (ctx.paragraphFormatting.styleId || 'Normal') === s.id,
           }"
-          @mousedown.prevent="handleApplyStyle(s.id)"
+          @mousedown.prevent
+          @click="handleApplyStyle(s.id)"
         >
           <!-- Spread into a fresh literal so it gets the implicit CSS-var index
                signature Vue's CSSProperties expects (a named interface lacks it). -->
@@ -173,7 +178,8 @@
             class="toolbar-dropdown__item"
             :class="{ active: currentFontFamily === f.name }"
             :style="{ fontFamily: f.fontFamily }"
-            @mousedown.prevent="setFont(f.name)"
+            @mousedown.prevent
+            @click="setFont(f.name)"
           >
             {{ f.name }}
           </button>
@@ -237,7 +243,8 @@
           :key="s"
           class="toolbar-dropdown__item"
           :class="{ active: currentFontSize === s }"
-          @mousedown.prevent="pickFontSize(s)"
+          @mousedown.prevent
+          @click="pickFontSize(s)"
         >
           {{ s }}
         </button>
@@ -384,7 +391,8 @@
           class="align-strip__btn"
           :class="{ active: currentAlignment === 'left' }"
           :title="`${t('alignLeft')} (${t('alignment.alignLeftShortcut')})`"
-          @mousedown.prevent="
+          @mousedown.prevent
+          @click="
             execCommand('alignLeft');
             openDropdown = null;
           "
@@ -395,7 +403,8 @@
           class="align-strip__btn"
           :class="{ active: currentAlignment === 'center' }"
           :title="`${t('alignCenter')} (${t('alignment.centerShortcut')})`"
-          @mousedown.prevent="
+          @mousedown.prevent
+          @click="
             execCommand('alignCenter');
             openDropdown = null;
           "
@@ -406,7 +415,8 @@
           class="align-strip__btn"
           :class="{ active: currentAlignment === 'right' }"
           :title="`${t('alignRight')} (${t('alignment.alignRightShortcut')})`"
-          @mousedown.prevent="
+          @mousedown.prevent
+          @click="
             execCommand('alignRight');
             openDropdown = null;
           "
@@ -417,7 +427,8 @@
           class="align-strip__btn"
           :class="{ active: currentAlignment === 'both' }"
           :title="`${t('justify')} (${t('alignment.justifyShortcut')})`"
-          @mousedown.prevent="
+          @mousedown.prevent
+          @click="
             execCommand('alignJustify');
             openDropdown = null;
           "
@@ -492,7 +503,8 @@
           :key="sp.value"
           class="toolbar-dropdown__item"
           :class="{ active: isCurrentLineSpacing(sp.value) }"
-          @mousedown.prevent="setLineSpacing(sp.value)"
+          @mousedown.prevent
+          @click="setLineSpacing(sp.value)"
         >
           {{ lineSpacingLabel(sp) }}
         </button>

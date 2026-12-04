@@ -178,6 +178,9 @@ const mountRail = async ({
                 displayMode: "inline",
                 cssFloat: null,
               },
+              onZoomIn: record("zoomIn"),
+              onZoomOut: record("zoomOut"),
+              onZoomSet: record("zoomSet"),
               onInsertLink: record("insertLink"),
               onApplyStyle: record("applyStyle"),
               onToggleTrackChanges: record("toggleTrackChanges"),
@@ -826,5 +829,58 @@ test("read-only color stand-ins show and name the current color", async () => {
       swatch: expected.style.background,
       none: swatch === "transparent",
     });
+  }
+});
+
+test("toolbar: a menu opened from the keyboard applies an option on Enter", async () => {
+  const { root: probe } = await mountRail({ rail: "toolbar", reason: null });
+  const triggers = [
+    ...probe.querySelectorAll<HTMLElement>(".toolbar-dropdown__trigger"),
+  ].map(controlName);
+  for (const unmount of unmounts.splice(0)) unmount();
+  // Style, zoom, font, alignment and line spacing.
+  expect(triggers.length).toBe(5);
+
+  const OPTION_SELECTOR = ".toolbar-dropdown__item, .align-strip__btn";
+  for (const name of [...triggers, "Font size"]) {
+    const { root, recorder } = await mountRail({
+      rail: "toolbar",
+      reason: null,
+    });
+    if (name === "Font size") {
+      const field =
+        root.querySelector<HTMLElement>(".size-input") ??
+        panic("Expected the font size field");
+      field.focus();
+      field.dispatchEvent(new FocusEvent("focus"));
+      await nextTick();
+    } else {
+      const trigger =
+        [
+          ...root.querySelectorAll<HTMLElement>(".toolbar-dropdown__trigger"),
+        ].find((control) => controlName(control) === name) ??
+        panic(`Expected the ${name} trigger`);
+      await keyboardPress(trigger);
+    }
+    const options = [...root.querySelectorAll<HTMLElement>(OPTION_SELECTOR)];
+    expect({ name, options: options.length > 0 }).toEqual({
+      name,
+      options: true,
+    });
+    for (const option of options) {
+      recorder.actions.length = 0;
+      await keyboardPress(option);
+      expect({
+        name,
+        option: option.getAttribute("title") ?? option.textContent?.trim(),
+        acted: recorder.actions.length > 0,
+      }).toEqual({
+        name,
+        option: option.getAttribute("title") ?? option.textContent?.trim(),
+        acted: true,
+      });
+      if (root.querySelector(OPTION_SELECTOR) === null) break;
+    }
+    for (const unmount of unmounts.splice(0)) unmount();
   }
 });
