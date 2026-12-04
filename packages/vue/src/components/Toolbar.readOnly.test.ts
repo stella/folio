@@ -544,8 +544,11 @@ for (const rail of RAILS) {
 }
 
 // Enter and Space on a native button dispatch a click without a pointer
-// (`detail` 0); assistive technology's click is the same.
+// (`detail` 0) on the focused control; assistive technology's click is the
+// same.
 const keyboardPress = async (control: HTMLElement) => {
+  control.focus();
+  await nextTick();
   control.dispatchEvent(
     new MouseEvent("click", { bubbles: true, cancelable: true, detail: 0 }),
   );
@@ -939,4 +942,28 @@ test("toolbar: a menu opened from the keyboard applies an option on Enter", asyn
     }
     for (const unmount of unmounts.splice(0)) unmount();
   }
+});
+
+test("toolbar: Tab from the font size field reaches a preset that Enter applies", async () => {
+  const { root, recorder } = await mountRail({ rail: "toolbar", reason: null });
+  const field =
+    root.querySelector<HTMLElement>(".size-input") ??
+    panic("Expected the font size field");
+  field.focus();
+  await nextTick();
+  // happy-dom moves no focus on Tab: focus the next control in tab order.
+  const tabbable = [
+    ...root.querySelectorAll<HTMLElement>("button:not([disabled]), input"),
+  ];
+  const next =
+    tabbable[tabbable.indexOf(field) + 1] ?? panic("Expected a next control");
+  next.focus();
+  await nextTick();
+  expect({
+    inList: next.closest(".size-menu") !== null,
+    connected: next.isConnected,
+    focused: document.activeElement === next,
+  }).toEqual({ inList: true, connected: true, focused: true });
+  await keyboardPress(next);
+  expect(recorder.actions).toEqual(["command:setFontSize"]);
 });

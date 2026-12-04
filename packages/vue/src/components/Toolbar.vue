@@ -221,22 +221,16 @@
           @keydown.up.prevent.stop="increaseFontSize()"
           @keydown.down.prevent.stop="decreaseFontSize()"
           @keydown.enter.prevent="commitFontSize($event)"
-          @blur="commitFontSize($event)"
+          @blur="onSizeBlur"
         />
       </KeepFocusAcrossSwap>
-      <ToolbarEditButton
-        class="size-btn"
-        :gate="gate"
-        :title="t('increaseFontSize')"
-        :aria-label="t('increaseFontSize')"
-        @activate="increaseFontSize"
-      >
-        +
-      </ToolbarEditButton>
+      <!-- Right after the field, so Tab moves from it into the presets. -->
       <div
         v-if="openDropdown === 'size'"
+        ref="sizeMenuRef"
         :style="dropdownMenuStyle"
         class="toolbar-dropdown__menu size-menu"
+        @focusout="onSizeMenuFocusOut"
       >
         <button
           v-for="s in fontSizePresets"
@@ -249,6 +243,15 @@
           {{ s }}
         </button>
       </div>
+      <ToolbarEditButton
+        class="size-btn"
+        :gate="gate"
+        :title="t('increaseFontSize')"
+        :aria-label="t('increaseFontSize')"
+        @activate="increaseFontSize"
+      >
+        +
+      </ToolbarEditButton>
     </div>
 
     <span class="divider" />
@@ -805,6 +808,7 @@ const showZoomControl = computed(() => props.showZoomControl ?? true);
 const styleDropdownRef = ref<HTMLElement | null>(null);
 const fontDropdownRef = ref<HTMLElement | null>(null);
 const sizeDropdownRef = ref<HTMLElement | null>(null);
+const sizeMenuRef = ref<HTMLElement | null>(null);
 const alignDropdownRef = ref<HTMLElement | null>(null);
 const spacingDropdownRef = ref<HTMLElement | null>(null);
 const zoomDropdownRef = ref<HTMLElement | null>(null);
@@ -1076,6 +1080,8 @@ function setFont(fontName: string) {
 // editing/commit flow and the `sizeTyped` guard).
 const {
   onSizeFocus,
+  onSizeBlur,
+  onSizeMenuFocusOut,
   onSizeInput,
   commitFontSize,
   pickFontSize,
@@ -1083,6 +1089,7 @@ const {
   decreaseFontSize,
 } = useToolbarFontSize({
   currentFontSize,
+  sizeMenu: sizeMenuRef,
   openDropdown,
   recomputeDropdownPos,
   execCommand,
