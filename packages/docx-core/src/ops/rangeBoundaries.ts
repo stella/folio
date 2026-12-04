@@ -884,7 +884,7 @@ export const withSeamBoundariesInside = (
     right: readonly InlineNode[];
     depth: number;
   },
-  isStanding = isKeptBoundaryCarrier,
+  isStanding: (node: InlineNode) => boolean = isKeptBoundaryCarrier,
 ): { left: readonly InlineNode[]; right: readonly InlineNode[] } => {
   const isStandingBoundary = (node: InlineNode | undefined): boolean =>
     node !== undefined && isStanding(node);
