@@ -60,23 +60,28 @@ export const isZeroWidthAnchor = (node: PMNode): boolean =>
 const collectParagraphContent = (
   node: PMNode,
   zeroWidthItems: ZeroWidthItem[],
+  view: "current" | "accepted",
 ): number => {
   if (node.type.name === COMMENT_RANGE_BOUNDARY_NODE_NAME) {
     zeroWidthItems.push(expectCommentRangeBoundaryAttrs(node).marker.type);
     return 0;
   }
   const item = ANCHOR_ITEMS.get(node.type.name);
-  if (item !== undefined) {
-    if (item === "unit") return 1;
+  if (item !== undefined && item !== "unit") {
     zeroWidthItems.push(item);
     return 0;
   }
-  if (node.isAtom || node.isLeaf) {
+  if (
+    view === "accepted" &&
+    node.marks.some(({ type }) => type.name === "deletion")
+  )
+    return 0;
+  if (item === "unit" || node.isAtom || node.isLeaf) {
     return 1;
   }
   let width = 0;
   node.forEach((child) => {
-    width += collectParagraphContent(child, zeroWidthItems);
+    width += collectParagraphContent(child, zeroWidthItems, view);
   });
   return width;
 };
@@ -84,13 +89,17 @@ const collectParagraphContent = (
 /**
  * Whether the textblock holds content its paragraph mark must not take away,
  * by the engine's rule: the paragraph's width, and each anchor directly in
- * it counted as the engine item it stands for.
+ * it counted as the engine item it stands for. The accepted view excludes
+ * payload carried by a pending deletion or move source.
  */
-export const paragraphContentOf = (block: PMNode): ParagraphContentVerdict => {
+export const paragraphContentOf = (
+  block: PMNode,
+  view: "current" | "accepted" = "current",
+): ParagraphContentVerdict => {
   let width = 0;
   const zeroWidthItems: ZeroWidthItem[] = [];
   block.forEach((child) => {
-    width += collectParagraphContent(child, zeroWidthItems);
+    width += collectParagraphContent(child, zeroWidthItems, view);
   });
   return paragraphContentVerdict({ width, zeroWidthItems });
 };
