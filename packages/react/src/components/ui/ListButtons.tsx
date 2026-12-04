@@ -2,7 +2,7 @@
  * List formatting buttons: bullet, numbered, indent, outdent.
  */
 
-import type { MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 
 import {
   IndentDecreaseIcon,
@@ -61,6 +61,7 @@ type ListButtonActionProps = {
   className: string;
   disabled: boolean;
   onClick: ((event: MouseEvent) => void) | undefined;
+  onKeyDown?: (event: KeyboardEvent) => void;
   title: string;
   "aria-disabled"?: true;
 };

@@ -79,7 +79,10 @@ import {
 } from "../layout-engine/layoutInstrumentation";
 import type { EditorMode } from "../managers/EditorModeManager";
 import { suppressHiddenEditorScrollToSelection } from "../paged-layout/hiddenEditorScroll";
-import { isReadOnlyEditKey } from "../paged-layout/readOnlyEditAttempt";
+import {
+  isReadOnlyEditKey,
+  refuseReadOnlyKey,
+} from "../paged-layout/readOnlyEditAttempt";
 import {
   getCanonicalCommandIntents,
   getCanonicalHistoryDirection,
@@ -1517,8 +1520,7 @@ export const createHiddenEditorManager = (
           return true;
 
         if (deps.getReadOnly() && isReadOnlyEditKey(event)) {
-          deps.onReadOnlyEditAttempt();
-          event.preventDefault();
+          refuseReadOnlyKey(event, () => deps.onReadOnlyEditAttempt());
           return true;
         }
 

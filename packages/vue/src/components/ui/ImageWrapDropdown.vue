@@ -8,7 +8,7 @@
     :active-value="activeValue"
     :trigger-icon="triggerIcon"
     :tooltip-content="t('imageWrap.tooltipPrefix', { label: tooltipLabel })"
-    :disabled="disabled"
+    :read-only-gate="readOnlyGate"
     @select="(v: string) => $emit('change', v)"
   />
 </template>
@@ -17,16 +17,20 @@
 import { computed } from "vue";
 
 import { useTranslation } from "../../i18n";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 import IconGridDropdown, { type IconGridOption } from "./IconGridDropdown.vue";
 
-const props = defineProps<{
-  imageContext: {
-    wrapType: string;
-    displayMode: string;
-    cssFloat: string | null;
-  };
-  disabled?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    imageContext: {
+      wrapType: string;
+      displayMode: string;
+      cssFloat: string | null;
+    };
+    readOnlyGate?: ReadOnlyGate | null;
+  }>(),
+  { readOnlyGate: null },
+);
 
 defineEmits<{
   (e: "change", wrapType: string): void;

@@ -6,6 +6,7 @@
  * must live in `.ts` files.
  */
 
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import type { ColorValue, Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 
@@ -58,24 +59,29 @@ export type SelectionFormatting = {
 export type FormattingBarProps = {
   /** Current formatting of the selection (drives active states). */
   currentFormatting?: SelectionFormatting;
-  /** Whether the bar is disabled. */
-  disabled?: boolean;
+  /**
+   * Why the document cannot be edited, and whom to tell when an edit control
+   * is used anyway. Edit controls stay focusable and describe the reason;
+   * activating one calls `onEditAttempt` instead of emitting. Omitted or
+   * `null`: editable.
+   */
+  readOnly?: ToolbarReadOnly | null | undefined;
   /** Whether undo is available. */
-  canUndo?: boolean;
+  canUndo?: boolean | undefined;
   /** Whether redo is available. */
-  canRedo?: boolean;
+  canRedo?: boolean | undefined;
   /** Additional CSS class name. */
-  className?: string;
+  className?: string | undefined;
   /** Whether to show the paragraph-style picker (default: true). */
-  showStylePicker?: boolean;
+  showStylePicker?: boolean | undefined;
   /** Whether to show the text-color picker (default: true). */
-  showTextColorPicker?: boolean;
+  showTextColorPicker?: boolean | undefined;
   /** Whether to show the alignment control (default: true). */
-  showAlignmentButtons?: boolean;
+  showAlignmentButtons?: boolean | undefined;
   /** Whether to show the list + indent controls (default: true). */
-  showListButtons?: boolean;
+  showListButtons?: boolean | undefined;
   /** Document styles for the style picker (Vue `StylePicker` option shape). */
   documentStyles?: StyleOption[];
   /** Document theme — feeds the color picker's theme-color matrix. */
-  theme?: DeepReadonly<Theme> | null;
+  theme?: DeepReadonly<Theme> | null | undefined;
 };

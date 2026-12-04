@@ -5,11 +5,19 @@
   expects. Same theme-color matrix as the text/highlight pickers.
 -->
 <template>
+  <ReadOnlyColorPicker
+    v-if="readOnlyGate"
+    :gate="readOnlyGate"
+    mode="border"
+    :label="t('table.borderColor')"
+    :value="value"
+    :theme="theme ?? null"
+  />
   <ColorPicker
+    v-else
     mode="border"
     :value="value"
     :theme="theme ?? null"
-    :disabled="disabled"
     :title="t('table.borderColor')"
     @change="onChange"
   />
@@ -20,13 +28,16 @@ import type { ColorValue, Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 
 import { useTranslation } from "../../i18n";
+import ReadOnlyColorPicker from "../ReadOnlyColorPicker.vue";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 import ColorPicker from "./ColorPicker.vue";
 
 defineProps<{
-  disabled?: boolean;
+  /** While set, a read-only stand-in replaces the picker. */
+  readOnlyGate?: ReadOnlyGate | null;
   theme?: DeepReadonly<Theme> | null;
-  /** Current border color (RGB hex without #). */
-  value?: string;
+  /** Current border color, resolved against `theme`. */
+  value?: DeepReadonly<ColorValue> | undefined;
 }>();
 
 const emit = defineEmits<{

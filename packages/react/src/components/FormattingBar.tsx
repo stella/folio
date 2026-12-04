@@ -42,6 +42,8 @@ import {
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
+import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
 
 import { cn } from "../lib/utils";
@@ -51,6 +53,7 @@ import { containedHandler } from "../utils/contained-handler";
 import { shouldClaimRightAlignmentShortcut } from "./formattingShortcutPolicy";
 import {
   KeepFocusAcrossSwap,
+  ReadOnlyPicker,
   ToolbarButton,
   ToolbarGroup,
   ToolbarSeparator,
@@ -408,13 +411,19 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       ) {
         return;
       }
+      // Host content in the bar (a search box, a name field) keeps its own
+      // keys. The bar's own pickers are buttons, never text entry.
+      if (barContainer?.contains(target) && isFocusInInputLike(target, null)) {
+        return;
+      }
 
       const isCtrl = event.ctrlKey || event.metaKey;
-      // Claim the shortcut; while read-only, a held key reports one attempt,
-      // not one per auto-repeat.
+      // Claim the shortcut; while read-only, refuse it instead.
       const claim = () => {
         claimShortcut(event);
-        return readOnlyGate === null || !event.repeat;
+        if (readOnlyGate === null) return true;
+        refuseReadOnlyKey(event, readOnlyGate.onEditAttempt);
+        return false;
       };
 
       // Cmd+Enter — page break
@@ -614,26 +623,30 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     }
     return `#${currentFormatting.color}`;
   })();
-  // The picker renders this button as its own popover trigger; while read-only
-  // it stands alone, with no popover to open.
+  const fontColorValueLabel = currentFormatting.color
+    ? fontColorSwatch.toUpperCase()
+    : t("colorPicker.automatic");
+  const fontColorIcon = useMemo(
+    () => (
+      <div className="flex flex-col items-center gap-0">
+        <BaselineIcon size={ICON_SIZE} />
+        <span
+          className="mt-[-2px] h-1 w-4 rounded-sm"
+          style={{ backgroundColor: fontColorSwatch }}
+        />
+      </div>
+    ),
+    [fontColorSwatch],
+  );
+  // The picker renders this button as its own popover trigger.
   const fontColorTrigger = useMemo(
     () => (
-      <ToolbarButton
-        readOnlyGate={readOnlyGate}
-        title={fontColorLabel}
-        ariaLabel={fontColorLabel}
-      >
-        <div className="flex flex-col items-center gap-0">
-          <BaselineIcon size={ICON_SIZE} />
-          <span
-            className="mt-[-2px] h-1 w-4 rounded-sm"
-            style={{ backgroundColor: fontColorSwatch }}
-          />
-        </div>
+      <ToolbarButton title={fontColorLabel} ariaLabel={fontColorLabel}>
+        {fontColorIcon}
         <ChevronDownIcon size={10} />
       </ToolbarButton>
     ),
-    [fontColorLabel, fontColorSwatch, readOnlyGate],
+    [fontColorLabel, fontColorIcon],
   );
 
   const moreFormattingLabel = t("moreFormatting");
@@ -681,7 +694,13 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
         {showTextColorPicker && (
           <KeepFocusAcrossSwap swapped={gated}>
             {readOnlyGate ? (
-              fontColorTrigger
+              <ReadOnlyPicker
+                gate={readOnlyGate}
+                ariaLabel={fontColorLabel}
+                valueLabel={fontColorValueLabel}
+              >
+                {fontColorIcon}
+              </ReadOnlyPicker>
             ) : (
               <ColorPicker
                 presets={DOCUMENT_COLOR_PRESETS}

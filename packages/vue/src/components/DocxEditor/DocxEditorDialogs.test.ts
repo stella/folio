@@ -1,32 +1,14 @@
-import { compileScript, parse } from "@vue/compiler-sfc";
-import { plugin } from "bun";
 import { afterAll, expect, test } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../../test/harnessDom";
+import { registerVueSfcLoader } from "../../../test/vueSfcLoader";
 
 const releaseDom = acquireHarnessDom();
 afterAll(releaseDom);
 
 // Compile the real SFCs, so the editor's dialog cluster loads its dialogs the
 // way a bundled build does.
-plugin({
-  name: "docx-editor-dialogs-sfc-test",
-  setup(build) {
-    build.onLoad(
-      { filter: /\/packages\/vue\/src\/.*\.vue$/ },
-      async ({ path }) => {
-        const { descriptor } = parse(await Bun.file(path).text(), {
-          filename: path,
-        });
-        const compiled = compileScript(descriptor, {
-          id: path,
-          inlineTemplate: true,
-        });
-        return { contents: compiled.content, loader: "ts" };
-      },
-    );
-  },
-});
+registerVueSfcLoader();
 
 const { createApp, defineComponent, h, nextTick, reactive } =
   await import("vue");

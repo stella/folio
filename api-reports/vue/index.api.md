@@ -192,6 +192,7 @@ import { TiffDecoder } from '@stll/folio-core/tiff-decoding';
 import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
+import { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
 import { Transaction } from 'prosemirror-state';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { VNode } from 'vue';
@@ -661,16 +662,16 @@ export const FormattingBar: typeof __VLS_export_3;
 // @public (undocumented)
 export type FormattingBarProps = {
     currentFormatting?: SelectionFormatting;
-    disabled?: boolean;
-    canUndo?: boolean;
-    canRedo?: boolean;
-    className?: string;
-    showStylePicker?: boolean;
-    showTextColorPicker?: boolean;
-    showAlignmentButtons?: boolean;
-    showListButtons?: boolean;
+    readOnly?: ToolbarReadOnly | null | undefined;
+    canUndo?: boolean | undefined;
+    canRedo?: boolean | undefined;
+    className?: string | undefined;
+    showStylePicker?: boolean | undefined;
+    showTextColorPicker?: boolean | undefined;
+    showAlignmentButtons?: boolean | undefined;
+    showListButtons?: boolean | undefined;
     documentStyles?: StyleOption[];
-    theme?: DeepReadonly<Theme> | null;
+    theme?: DeepReadonly<Theme> | null | undefined;
 };
 
 export { fromMarkdown }

@@ -10,6 +10,8 @@
   Some labels remap to existing flat catalog keys where an equivalent exists
   (insertRow/Column*, deleteRow/Column, textDirection); the rest resolve
   `table.*` / `tableAdvanced.*` / `common.*` catalog entries.
+  While `readOnlyGate` is set the trigger stays focusable and reports the
+  attempt instead of opening the panel.
 -->
 <template>
   <Popover
@@ -23,9 +25,11 @@
         type="button"
         class="docx-tmore__btn"
         :class="{ 'docx-tmore__btn--open': isOpen }"
-        :disabled="disabled"
-        :title="t('tableAdvanced.tableOptions')"
-        @click.prevent="toggle"
+        v-bind="gatedButtonAttrs(readOnlyGate, t('tableAdvanced.tableOptions'))"
+        :aria-haspopup="readOnlyGate ? undefined : 'true'"
+        @click.prevent="
+          readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
+        "
       >
         <MaterialSymbol name="more_vert" :size="20" />
       </button>
@@ -421,6 +425,12 @@ import { reactive, ref, watch } from "vue";
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import {
+  gatedButtonAttrs,
+  type ReadOnlyGate,
+  reportGatedPress,
+  useGatedOpen,
+} from "../toolbarReadOnly";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
 // Resolve Popover from the FolioUI injection provider so a host override
@@ -454,7 +464,7 @@ type HeightRule = "auto" | "atLeast" | "exact";
 
 const props = withDefaults(
   defineProps<{
-    disabled?: boolean;
+    readOnlyGate?: ReadOnlyGate | null;
     /** Current cell spans more than one row/col → "Split cell" enabled. */
     canSplit?: boolean;
     /** A multi-cell selection is active → "Merge cells" enabled. */
@@ -467,7 +477,7 @@ const props = withDefaults(
     currentJustification?: "left" | "center" | "right";
   }>(),
   {
-    disabled: false,
+    readOnlyGate: null,
     canSplit: false,
     canMerge: false,
     rowCount: 0,
@@ -487,7 +497,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useTranslation();
-const isOpen = ref(false);
+const isOpen = useGatedOpen(() => props.readOnlyGate);
 
 // Expandable sub-rows + their working values. Independent (matching
 // React's TableOptionsDropdown); reset when the dropdown closes so the
@@ -508,7 +518,6 @@ watch(isOpen, (open) => {
 });
 
 function isDisabled(action: TableAction): boolean {
-  if (props.disabled) return true;
   if (action === "splitCell") return !props.canSplit;
   if (action === "mergeCells") return !props.canMerge;
   if (action === "deleteRow") return (props.rowCount ?? 0) <= 1;
@@ -569,8 +578,12 @@ function applyDirection(direction: string | null) {
   color: var(--doc-text-muted);
   cursor: pointer;
 }
-.docx-tmore__btn:hover:not(:disabled) {
+.docx-tmore__btn:hover:not([aria-disabled="true"]) {
   background: var(--doc-bg-hover);
+}
+.docx-tmore__btn[aria-disabled="true"] {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 .docx-tmore__btn--open {
   background: var(--doc-bg-hover);

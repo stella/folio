@@ -1,6 +1,4 @@
-import { compileScript, parse } from "@vue/compiler-sfc";
 import { panic } from "better-result";
-import { plugin } from "bun";
 import { afterAll, expect, test } from "bun:test";
 
 import {
@@ -10,28 +8,12 @@ import {
 } from "@stll/folio-core/managers/EditorModeManager";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { registerVueSfcLoader } from "../../test/vueSfcLoader";
 
 const releaseDom = acquireHarnessDom();
 afterAll(releaseDom);
 
-plugin({
-  name: "review-controls-sfc-test",
-  setup(build) {
-    build.onLoad(
-      { filter: /\/packages\/vue\/src\/.*\.vue$/ },
-      async ({ path }) => {
-        const { descriptor } = parse(await Bun.file(path).text(), {
-          filename: path,
-        });
-        const compiled = compileScript(descriptor, {
-          id: path,
-          inlineTemplate: true,
-        });
-        return { contents: compiled.content, loader: "ts" };
-      },
-    );
-  },
-});
+registerVueSfcLoader();
 
 const { createApp, h, nextTick } = await import("vue");
 const { default: ReviewControls } = await import("./ReviewControls.vue");

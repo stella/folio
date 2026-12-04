@@ -11,6 +11,10 @@
 //   - React: packages/react/src/components/DocxEditor.props.ts
 //   - Vue:   packages/vue/src/components/DocxEditor/types.ts
 //
+// It also binds the standalone `FormattingBarProps`: Vue's bar is a subset of
+// React's (`FormattingBarProps` & `ToolbarProps`), so every Vue prop must be
+// `paired` and present in React under the same name.
+//
 // Fails non-zero on any drift the contract does not acknowledge:
 //   - A prop/member exists on an adapter but the contract did not classify it.
 //   - A `paired` entry is missing from one adapter's type surface.
@@ -42,6 +46,18 @@ const REACT_PAGED_REF_SRC = path.join(
 const VUE_PAGED_REF_SRC = path.join(
   repoRoot,
   "packages/vue/src/components/DocxEditor/pagedEditorRef.ts",
+);
+const REACT_FORMATTING_BAR_SRC = path.join(
+  repoRoot,
+  "packages/react/src/components/FormattingBar.tsx",
+);
+const REACT_TOOLBAR_PRIMITIVES_SRC = path.join(
+  repoRoot,
+  "packages/react/src/components/toolbarPrimitives.tsx",
+);
+const VUE_FORMATTING_BAR_TYPES_SRC = path.join(
+  repoRoot,
+  "packages/vue/src/components/FormattingBar.types.ts",
 );
 const CONTRACT_PATH = path.join(
   repoRoot,
@@ -155,7 +171,33 @@ function validateContractShape(contract) {
       }
     }
   }
+  const formattingBar = contract.formattingBar;
+  if (
+    !formattingBar ||
+    typeof formattingBar !== "object" ||
+    !Array.isArray(formattingBar.paired)
+  )
+    errors.push("contract.formattingBar.paired must be an array");
   return errors;
+}
+
+/**
+ * The Vue bar is a subset of React's: `paired` members exist on both, and
+ * every Vue member is `paired`. React-only members are expected.
+ */
+function checkSubsetSection(kind, paired, reactMembers, vueMembers, issues) {
+  for (const k of paired) {
+    if (!reactMembers.has(k))
+      issues.push(`${kind} paired '${k}' missing from React`);
+    if (!vueMembers.has(k))
+      issues.push(`${kind} paired '${k}' missing from Vue`);
+  }
+  for (const k of vueMembers) {
+    if (!paired.includes(k))
+      issues.push(
+        `${kind} '${k}' in Vue is not declared in the parity contract`,
+      );
+  }
 }
 
 /**
@@ -204,6 +246,9 @@ function main() {
     VUE_TYPES_SRC,
     REACT_PAGED_REF_SRC,
     VUE_PAGED_REF_SRC,
+    REACT_FORMATTING_BAR_SRC,
+    REACT_TOOLBAR_PRIMITIVES_SRC,
+    VUE_FORMATTING_BAR_TYPES_SRC,
     CONTRACT_PATH,
   ]) {
     if (!fs.existsSync(f)) {
@@ -232,6 +277,21 @@ function main() {
     ["Vue DocxEditorRef", vueSrc, "DocxEditorRef"],
     ["React PagedEditorRef", reactPagedRefSrc, "PagedEditorRef"],
     ["Vue PagedEditorRef", vuePagedRefSrc, "PagedEditorRef"],
+    [
+      "React FormattingBarProps",
+      fs.readFileSync(REACT_FORMATTING_BAR_SRC, "utf8"),
+      "FormattingBarProps",
+    ],
+    [
+      "React ToolbarProps",
+      fs.readFileSync(REACT_TOOLBAR_PRIMITIVES_SRC, "utf8"),
+      "ToolbarProps",
+    ],
+    [
+      "Vue FormattingBarProps",
+      fs.readFileSync(VUE_FORMATTING_BAR_TYPES_SRC, "utf8"),
+      "FormattingBarProps",
+    ],
   ];
   const parsed = {};
   for (const [label, src, typeName] of sources) {
@@ -263,6 +323,18 @@ function main() {
     contract.pagedRef,
     parsed["React PagedEditorRef"],
     parsed["Vue PagedEditorRef"],
+    issues,
+  );
+
+  // React's FormattingBarProps is its own members `& ToolbarProps`.
+  checkSubsetSection(
+    "FORMATTING BAR PROP",
+    contract.formattingBar.paired,
+    new Set([
+      ...parsed["React FormattingBarProps"],
+      ...parsed["React ToolbarProps"],
+    ]),
+    parsed["Vue FormattingBarProps"],
     issues,
   );
 
@@ -298,6 +370,9 @@ function main() {
   console.log(`  Paired paged refs:     ${contract.pagedRef.paired.length}`);
   console.log(
     `  Deferred paged refs:  ${Object.keys(contract.pagedRef.deferredInVue).length}`,
+  );
+  console.log(
+    `  Paired formatting-bar props: ${contract.formattingBar.paired.length}`,
   );
 
   if (issues.length > 0) {

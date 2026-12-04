@@ -320,6 +320,14 @@ test("read-only pages route selection keys but preserve native scrolling and ref
       expect(event.defaultPrevented).toBe(true);
     });
     expect(calls).toEqual(["blocked-readonly-keyboard"]);
+    // A held key auto-repeats: its repeats are refused without reporting.
+    await act(async () => {
+      for (const key of ["b", "b", "Backspace"]) {
+        const event = dispatchKey(key, { repeat: true });
+        expect(event.defaultPrevented).toBe(true);
+      }
+    });
+    expect(calls).toEqual(["blocked-readonly-keyboard"]);
     expect(view.state.doc).toBe(before);
 
     await act(async () => {

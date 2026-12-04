@@ -7,7 +7,7 @@
     :options="options"
     trigger-icon="rotate_right"
     :tooltip-content="t('imageTransform.tooltip')"
-    :disabled="disabled"
+    :read-only-gate="readOnlyGate"
     @select="(v: TransformAction) => $emit('transform', v)"
   />
 </template>
@@ -16,13 +16,14 @@
 import { computed } from "vue";
 
 import { useTranslation } from "../../i18n";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 import IconGridDropdown, { type IconGridOption } from "./IconGridDropdown.vue";
 
 export type TransformAction = "rotateCW" | "rotateCCW" | "flipH" | "flipV";
 
-defineProps<{
-  disabled?: boolean;
-}>();
+withDefaults(defineProps<{ readOnlyGate?: ReadOnlyGate | null }>(), {
+  readOnlyGate: null,
+});
 
 defineEmits<{
   (e: "transform", action: TransformAction): void;

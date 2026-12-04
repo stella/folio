@@ -15,6 +15,11 @@
   Composes the same Vue `ui/` pickers the full <Toolbar> uses (StylePicker,
   ColorPicker, AlignmentButtons, ListButtons) so the two rails stay visually
   and behaviourally aligned.
+
+  While `readOnly` is set, edit controls stay focusable and explain why
+  (`aria-disabled`, tooltip with the reason); activating one, or pressing an
+  editing shortcut on the bar, calls `readOnly.onEditAttempt` instead of
+  emitting. Pickers show their value with no popup to open.
 -->
 <template>
   <div
@@ -23,6 +28,7 @@
     role="toolbar"
     :aria-label="t('formattingToolbar')"
     data-folio-toolbar="true"
+    @keydown="onKeyDown"
   >
     <!-- Undo / Redo -->
     <span
@@ -30,26 +36,26 @@
       role="group"
       :aria-label="t('historyGroup')"
     >
-      <button
-        type="button"
+      <ToolbarEditButton
         class="docx-formatting-bar__btn"
-        :disabled="disabled || !canUndo"
+        :gate="gate"
+        :disabled="!canUndo"
         :title="t('undoShortcut')"
         :aria-label="t('undo')"
-        @mousedown.prevent="emit('undo')"
+        @activate="emit('undo')"
       >
         <MaterialSymbol name="undo" :size="18" />
-      </button>
-      <button
-        type="button"
+      </ToolbarEditButton>
+      <ToolbarEditButton
         class="docx-formatting-bar__btn"
-        :disabled="disabled || !canRedo"
+        :gate="gate"
+        :disabled="!canRedo"
         :title="t('redoShortcut')"
         :aria-label="t('redo')"
-        @mousedown.prevent="emit('redo')"
+        @activate="emit('redo')"
       >
         <MaterialSymbol name="redo" :size="18" />
-      </button>
+      </ToolbarEditButton>
     </span>
 
     <span class="docx-formatting-bar__divider" role="separator" />
@@ -59,15 +65,17 @@
       <!-- `styles` is passed only when supplied so StylePicker keeps its own
            default-preset fallback (its prop is non-`undefined` under
            exactOptionalPropertyTypes). -->
-      <StylePicker
-        :value="currentFormatting.styleId ?? 'Normal'"
-        v-bind="stylePickerStyles"
-        :disabled="disabled"
-        @change="
-          (styleId: string) =>
-            emit('format', { type: 'applyStyle', value: styleId })
-        "
-      />
+      <KeepFocusAcrossSwap :swapped="gate !== null">
+        <StylePicker
+          :value="currentFormatting.styleId ?? 'Normal'"
+          v-bind="stylePickerStyles"
+          :read-only-gate="gate"
+          @change="
+            (styleId: string) =>
+              emit('format', { type: 'applyStyle', value: styleId })
+          "
+        />
+      </KeepFocusAcrossSwap>
       <span class="docx-formatting-bar__divider" role="separator" />
     </template>
 
@@ -77,78 +85,85 @@
       role="group"
       :aria-label="t('textFormattingGroup')"
     >
-      <button
-        type="button"
+      <ToolbarEditButton
         class="docx-formatting-bar__btn"
         :class="{ 'docx-formatting-bar__btn--active': currentFormatting.bold }"
-        :disabled="disabled"
+        :gate="gate"
         :title="t('boldShortcut')"
         :aria-label="t('bold')"
         :aria-pressed="!!currentFormatting.bold"
-        @mousedown.prevent="emit('format', 'bold')"
+        @activate="emit('format', 'bold')"
       >
         <MaterialSymbol name="format_bold" :size="18" />
-      </button>
-      <button
-        type="button"
+      </ToolbarEditButton>
+      <ToolbarEditButton
         class="docx-formatting-bar__btn"
         :class="{
           'docx-formatting-bar__btn--active': currentFormatting.italic,
         }"
-        :disabled="disabled"
+        :gate="gate"
         :title="t('italicShortcut')"
         :aria-label="t('italic')"
         :aria-pressed="!!currentFormatting.italic"
-        @mousedown.prevent="emit('format', 'italic')"
+        @activate="emit('format', 'italic')"
       >
         <MaterialSymbol name="format_italic" :size="18" />
-      </button>
-      <button
-        type="button"
+      </ToolbarEditButton>
+      <ToolbarEditButton
         class="docx-formatting-bar__btn"
         :class="{
           'docx-formatting-bar__btn--active': currentFormatting.underline,
         }"
-        :disabled="disabled"
+        :gate="gate"
         :title="t('underlineShortcut')"
         :aria-label="t('underline')"
         :aria-pressed="!!currentFormatting.underline"
-        @mousedown.prevent="emit('format', 'underline')"
+        @activate="emit('format', 'underline')"
       >
         <MaterialSymbol name="format_underlined" :size="18" />
-      </button>
+      </ToolbarEditButton>
     </span>
 
     <!-- Text color -->
     <template v-if="showTextColorPicker">
       <span class="docx-formatting-bar__divider" role="separator" />
-      <ColorPicker
-        mode="text"
-        :value="textColorHex"
-        :theme="theme ?? null"
-        :disabled="disabled"
-        @change="onTextColor"
-      />
+      <KeepFocusAcrossSwap :swapped="gate !== null">
+        <ReadOnlyColorPicker
+          v-if="gate"
+          :gate="gate"
+          mode="text"
+          :label="t('fontColor')"
+          :value="textColorHex"
+        />
+        <ColorPicker
+          v-else
+          mode="text"
+          :value="textColorHex"
+          :theme="theme ?? null"
+          @change="onTextColor"
+        />
+      </KeepFocusAcrossSwap>
     </template>
 
     <span class="docx-formatting-bar__divider" role="separator" />
 
     <!-- Alignment -->
-    <AlignmentButtons
-      v-if="showAlignmentButtons"
-      :value="currentFormatting.alignment ?? 'left'"
-      :disabled="disabled"
-      @change="
-        (alignment: ParagraphAlignment) =>
-          emit('format', { type: 'alignment', value: alignment })
-      "
-    />
+    <KeepFocusAcrossSwap v-if="showAlignmentButtons" :swapped="gate !== null">
+      <AlignmentButtons
+        :value="currentFormatting.alignment ?? 'left'"
+        :read-only-gate="gate"
+        @change="
+          (alignment: ParagraphAlignment) =>
+            emit('format', { type: 'alignment', value: alignment })
+        "
+      />
+    </KeepFocusAcrossSwap>
 
     <!-- Lists + indent -->
     <ListButtons
       v-if="showListButtons"
       :list-state="listState"
-      :disabled="disabled"
+      :read-only-gate="gate"
       :can-outdent="canOutdent"
       @bullet-list="emit('format', 'bulletList')"
       @numbered-list="emit('format', 'numberedList')"
@@ -166,6 +181,10 @@ import { listStateLevel } from "@stll/folio-core/prosemirror";
 import { useTranslation } from "../i18n";
 import { useFolioUI } from "../ui/folio-ui";
 import { createDefaultListState } from "../utils/listState";
+import KeepFocusAcrossSwap from "./KeepFocusAcrossSwap.vue";
+import ReadOnlyColorPicker from "./ReadOnlyColorPicker.vue";
+import ToolbarEditButton from "./ToolbarEditButton.vue";
+import { reportGatedShortcut, useReadOnlyGate } from "./toolbarReadOnly";
 import AlignmentButtons from "./ui/AlignmentButtons.vue";
 import ListButtons from "./ui/ListButtons.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
@@ -187,7 +206,7 @@ import type { ParagraphAlignment } from "./ui/AlignmentButtons.types";
 import type { StyleOption } from "./ui/StylePicker.types";
 
 const props = withDefaults(defineProps<FormattingBarProps>(), {
-  disabled: false,
+  readOnly: null,
   canUndo: false,
   canRedo: false,
   showStylePicker: true,
@@ -203,6 +222,11 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useTranslation();
+const gate = useReadOnlyGate(() => props.readOnly);
+
+function onKeyDown(event: KeyboardEvent): void {
+  if (gate.value !== null) reportGatedShortcut(gate.value, event);
+}
 
 const currentFormatting = computed<SelectionFormatting>(
   () => props.currentFormatting ?? {},
@@ -280,7 +304,7 @@ function onTextColor(color: ColorValue | string) {
   outline: 2px solid var(--doc-primary);
   outline-offset: 2px;
 }
-.docx-formatting-bar__btn:hover:not(:disabled) {
+.docx-formatting-bar__btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--doc-primary-light);
   color: var(--doc-text);
 }
@@ -289,7 +313,8 @@ function onTextColor(color: ColorValue | string) {
   background: var(--doc-primary-light);
   color: var(--doc-text);
 }
-.docx-formatting-bar__btn:disabled {
+.docx-formatting-bar__btn:disabled,
+.docx-formatting-bar__btn[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.35;
 }

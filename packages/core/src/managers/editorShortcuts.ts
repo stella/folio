@@ -28,9 +28,10 @@ export function isMacPlatform(): boolean {
 }
 
 /**
- * `target` is an input-like element that the user is typing into. We must
- * not intercept Delete/Backspace there — only when focus is in the editor
- * surface (or nowhere at all).
+ * `target` is an input-like element (text field, select, contenteditable
+ * other than `editorDom`) that owns its keys. Editor and toolbar shortcuts
+ * must not intercept them there; only when focus is in the editor surface,
+ * on a plain control, or nowhere at all.
  */
 export function isFocusInInputLike(
   target: EventTarget | null,
@@ -39,7 +40,11 @@ export function isFocusInInputLike(
   if (!(target instanceof HTMLElement)) {
     return false;
   }
-  if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+  if (
+    target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.tagName === "SELECT"
+  ) {
     return true;
   }
   if (target.isContentEditable && target !== editorDom) {

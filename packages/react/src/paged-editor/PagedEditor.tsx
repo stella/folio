@@ -183,7 +183,10 @@ import {
   measureDirectiveGutter,
   projectRangesToRects,
 } from "@stll/folio-core/paged-layout/rangeProjection";
-import { isReadOnlyEditKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
+import {
+  isReadOnlyEditKey,
+  refuseReadOnlyKey,
+} from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
 import { getPageScrollTarget } from "@stll/folio-core/paged-layout/scrollNavigation";
 import {
   PAGES_CONTAINER_CLASS,
@@ -5724,8 +5727,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             }
           }
           if (isReadOnlyEditKey(e)) {
-            onReadOnlyEditAttempt?.();
-            e.preventDefault();
+            refuseReadOnlyKey(e, () => onReadOnlyEditAttempt?.());
           }
           return;
         }

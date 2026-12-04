@@ -2,7 +2,16 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
 GlobalRegistrator.register();
 
-import { act, useCallback, useMemo, useState } from "react";
+import {
+  act,
+  createRef,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useState,
+} from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { panic } from "better-result";
@@ -54,7 +63,6 @@ const REASON_DESCRIPTION = new Map(
 );
 
 test("each read-only reason has its own description", () => {
-  expect(REASONS.length).toBe(3);
   expect(new Set(REASON_DESCRIPTION.values()).size).toBe(REASONS.length);
 });
 
@@ -109,7 +117,7 @@ const NON_EDIT_CONTROLS = new Set([
 ]);
 
 // Outdent needs an indent to act on; accept/reject need an active change.
-const CURRENT_FORMATTING = { indentLeft: 720 };
+const CURRENT_FORMATTING = { indentLeft: 720, color: "c00000" };
 const ACTIVE_TRACKED_CHANGE = {
   type: "insertion",
   author: "Reviewer",
@@ -127,16 +135,26 @@ type HostProps = {
   /** The host unlocks editing on the first refused edit, as a viewer would. */
   unlockOnAttempt: boolean;
   enableShortcuts: boolean;
+  canUndo: boolean;
+  /** Host content rendered inside the bar, as a host's own fields would be. */
+  hostContent: ReactNode;
   recorder: Recorder;
+  ref: Ref<HostHandle>;
 };
+
+type HostHandle = { setReason: (next: EditorReadOnlyReason | null) => void };
 
 function Host({
   initialReason,
   unlockOnAttempt,
   enableShortcuts,
+  canUndo,
+  hostContent,
   recorder,
+  ref,
 }: HostProps) {
   const [reason, setReason] = useState(initialReason);
+  useImperativeHandle(ref, () => ({ setReason }), []);
   const onEditAttempt = useCallback(() => {
     recorder.noteEditAttempt();
     if (unlockOnAttempt) setReason(null);
@@ -156,7 +174,7 @@ function Host({
       onFormat={record("format")}
       onUndo={record("undo")}
       onRedo={record("redo")}
-      canUndo
+      canUndo={canUndo}
       canRedo
       onFormatPainter={record("formatPainter")}
       onInsertImage={record("insertImage")}
@@ -194,28 +212,45 @@ function Host({
       commentsShown={false}
       commentCount={0}
       onToggleComments={record("comments")}
-    />
+    >
+      {hostContent}
+    </DocxEditorToolbar>
   );
 }
 
-type RenderOptions = Partial<Omit<HostProps, "initialReason" | "recorder">>;
+type RenderOptions = Partial<
+  Omit<HostProps, "initialReason" | "recorder" | "ref">
+>;
 
 const renderToolbar = async (
   reason: EditorReadOnlyReason | null,
-  { unlockOnAttempt = false, enableShortcuts = false }: RenderOptions = {},
-): Promise<{ toolbar: HTMLElement; recorder: Recorder }> => {
+  {
+    unlockOnAttempt = false,
+    enableShortcuts = false,
+    canUndo = true,
+    hostContent = null,
+  }: RenderOptions = {},
+): Promise<{
+  toolbar: HTMLElement;
+  recorder: Recorder;
+  setReason: (next: EditorReadOnlyReason | null) => Promise<void>;
+}> => {
   const recorder = newRecorder();
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   mounted.push({ root, container });
+  const handle = createRef<HostHandle>();
   await act(async () =>
     root.render(
       <IntlProvider locale="en" timeZone="UTC" messages={MESSAGES}>
         <Host
+          ref={handle}
           initialReason={reason}
           unlockOnAttempt={unlockOnAttempt}
           enableShortcuts={enableShortcuts}
+          canUndo={canUndo}
+          hostContent={hostContent}
           recorder={recorder}
         />
       </IntlProvider>,
@@ -224,7 +259,11 @@ const renderToolbar = async (
   const toolbar =
     container.querySelector<HTMLElement>('[role="toolbar"]') ??
     panic("Expected the toolbar to mount");
-  return { toolbar, recorder };
+  const setReason = (next: EditorReadOnlyReason | null) =>
+    act(async () => {
+      (handle.current ?? panic("Expected the host handle")).setReason(next);
+    });
+  return { toolbar, recorder, setReason };
 };
 
 const gatedControls = (toolbar: HTMLElement): HTMLElement[] => [
@@ -379,6 +418,11 @@ test("read-only picker stand-ins name their current value and are not toggles", 
       (control) => control.getAttribute("data-testid") === "toolbar-alignment",
     ) ?? panic("Expected the alignment stand-in");
   expect(accessibleName(alignment)).toBe("Alignment Align Left");
+  const fontColor =
+    gatedControls(toolbar).find(
+      (control) => control.getAttribute("aria-label") === "Font color",
+    ) ?? panic("Expected the font color stand-in");
+  expect(accessibleName(fontColor)).toBe("Font color #C00000");
   const bold =
     gatedControls(toolbar).find(
       (control) => control.getAttribute("aria-label") === "Bold",
@@ -505,3 +549,121 @@ test("while editable, the same controls are enabled and run their action", async
   await wait(20);
   expect(recorder.refocuses).toBeGreaterThan(0);
 });
+
+test("holding Enter or Space on a read-only control reports one attempt per press", async () => {
+  const { toolbar, recorder } = await renderToolbar("viewing-mode");
+  const presses = [
+    ["Enter", false],
+    ["Enter", true],
+    ["Enter", true],
+    [" ", false],
+    [" ", true],
+  ] as const;
+  for (const control of gatedControls(toolbar)) {
+    const name = controlName(control);
+    recorder.editAttempts = 0;
+    const prevented: boolean[] = [];
+    await act(async () => {
+      for (const [key, repeat] of presses) {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        });
+        control.dispatchEvent(event);
+        prevented.push(event.defaultPrevented);
+      }
+    });
+    // Each keydown is cancelled, so the browser synthesizes no click that
+    // would report the press again.
+    expect({ name, attempts: recorder.editAttempts, prevented }).toEqual({
+      name,
+      attempts: 2,
+      prevented: presses.map(() => true),
+    });
+  }
+  expect(recorder.actions).toEqual([]);
+});
+
+test("a control with nothing to act on stays natively disabled while read-only", async () => {
+  const { toolbar } = await renderToolbar("viewing-mode", { canUndo: false });
+  const undo =
+    allControls(toolbar).find((control) => controlName(control) === "Undo") ??
+    panic("Expected Undo");
+  expect({
+    disabled: undo.hasAttribute("disabled"),
+    ariaDisabled: undo.getAttribute("aria-disabled"),
+  }).toEqual({ disabled: true, ariaDisabled: null });
+});
+
+test("locking from an editable control keeps keyboard focus on that control", async () => {
+  const { toolbar: probe } = await renderToolbar("viewing-mode");
+  const names = gatedControls(probe).map(controlName);
+  expect(names.length).toBeGreaterThan(0);
+
+  for (const name of names) {
+    const { toolbar, setReason } = await renderToolbar(null);
+    const control =
+      allControls(toolbar).find((element) => controlName(element) === name) ??
+      panic(`Expected ${name}`);
+    await act(async () => control.focus());
+    await setReason("viewing-mode");
+    const focused = document.activeElement;
+    expect({
+      name,
+      focused:
+        focused instanceof HTMLElement && toolbar.contains(focused)
+          ? controlName(focused)
+          : null,
+      gated: focused?.getAttribute("aria-disabled") ?? null,
+      popupOpened: document.querySelector(POPUP_SELECTOR) !== null,
+    }).toEqual({ name, focused: name, gated: "true", popupOpened: false });
+  }
+});
+
+const HOST_FIELDS = (
+  <>
+    <input aria-label="Host field" />
+    <textarea aria-label="Host notes" />
+    <select aria-label="Host choice">
+      <option value="one" />
+    </select>
+    <div aria-label="Host rich text" contentEditable="true" />
+  </>
+);
+
+test.each([null, "viewing-mode"] as const)(
+  "host text entry in the bar keeps its own shortcut keys (read-only: %s)",
+  async (reason) => {
+    const { toolbar, recorder } = await renderToolbar(reason, {
+      enableShortcuts: true,
+      hostContent: HOST_FIELDS,
+    });
+    const fields = [
+      ...toolbar.querySelectorAll<HTMLElement>('[aria-label^="Host "]'),
+    ];
+    expect(fields.length).toBe(4);
+    for (const field of fields) {
+      const name = controlName(field);
+      const event = new KeyboardEvent("keydown", {
+        key: "b",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        field.focus();
+        field.dispatchEvent(event);
+      });
+      expect({ name, prevented: event.defaultPrevented }).toEqual({
+        name,
+        prevented: false,
+      });
+    }
+    expect({
+      actions: recorder.actions,
+      editAttempts: recorder.editAttempts,
+    }).toEqual({ actions: [], editAttempts: 0 });
+  },
+);

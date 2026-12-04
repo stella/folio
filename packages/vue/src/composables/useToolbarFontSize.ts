@@ -12,9 +12,12 @@
 import { type ComputedRef, type Ref, ref } from "vue";
 
 import { fontSizePresets } from "../components/Toolbar/presets";
+import { isFocusRestore } from "../components/toolbarReadOnly";
 
 export type UseToolbarFontSizeReturn = {
-  onSizeFocus: () => void;
+  onSizeFocus: (event: FocusEvent) => void;
+  onSizeBlur: (event: FocusEvent) => void;
+  onSizeMenuFocusOut: (event: FocusEvent) => void;
   onSizeInput: () => void;
   commitFontSize: (e: Event) => void;
   pickFontSize: (size: number) => void;
@@ -24,6 +27,8 @@ export type UseToolbarFontSizeReturn = {
 
 export function useToolbarFontSize(opts: {
   currentFontSize: ComputedRef<number>;
+  /** The preset list, while open. */
+  sizeMenu: Ref<HTMLElement | null>;
   openDropdown: Ref<string | null>;
   recomputeDropdownPos: (name: string) => void;
   execCommand: (name: string, ...args: unknown[]) => void;
@@ -35,9 +40,12 @@ export function useToolbarFontSize(opts: {
     opts.execCommand("setFontSize", sizePt * 2);
 
   // Open + position the preset list on focus (every toolbar dropdown is
-  // position:fixed because the scrolling pill clips absolute children).
-  function onSizeFocus() {
+  // position:fixed because the scrolling pill clips absolute children). A
+  // restored focus (the field replacing its read-only stand-in) is no user
+  // gesture, so the list stays closed.
+  function onSizeFocus(event: FocusEvent) {
     sizeTyped.value = false;
+    if (isFocusRestore(event)) return;
     opts.openDropdown.value = "size";
     opts.recomputeDropdownPos("size");
   }
@@ -53,6 +61,22 @@ export function useToolbarFontSize(opts: {
     }
     sizeTyped.value = false;
     opts.openDropdown.value = null;
+  }
+
+  const isInSizeMenu = (target: EventTarget | null): boolean =>
+    target instanceof Node && opts.sizeMenu.value?.contains(target) === true;
+
+  // Tab from the field into the preset list keeps the list open, so a preset
+  // takes Enter or Space; a typed value still commits.
+  function onSizeBlur(event: FocusEvent) {
+    if (!sizeTyped.value && isInSizeMenu(event.relatedTarget)) return;
+    commitFontSize(event);
+  }
+
+  // Focus leaving the list for anything but the field closes it; the field
+  // reopens it on focus anyway.
+  function onSizeMenuFocusOut(event: FocusEvent) {
+    if (!isInSizeMenu(event.relatedTarget)) opts.openDropdown.value = null;
   }
 
   // Clear the guard first so the induced blur doesn't re-commit over the preset.
@@ -76,6 +100,8 @@ export function useToolbarFontSize(opts: {
 
   return {
     onSizeFocus,
+    onSizeBlur,
+    onSizeMenuFocusOut,
     onSizeInput,
     commitFontSize,
     pickFontSize,
