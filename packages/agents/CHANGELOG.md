@@ -1,5 +1,12 @@
 # @stll/folio-agents
 
+## 0.18.2
+
+### Patch Changes
+
+- Updated dependencies [[`291edf8`](https://github.com/stella/folio/commit/291edf84842c8474f4633cd465f0fe07414d297c), [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26), [`c65d7e3`](https://github.com/stella/folio/commit/c65d7e3a2cfaa78b03e11b3283bd456769ff2e54), [`1a34897`](https://github.com/stella/folio/commit/1a34897ee82a6daf4781f35637d3beca61048014)]:
+  - @stll/folio-core@0.91.0
+
 ## 0.18.1
 
 ### Patch Changes

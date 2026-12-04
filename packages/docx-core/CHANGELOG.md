@@ -1,5 +1,19 @@
 # @stll/docx-core
 
+## 0.52.2
+
+### Patch Changes
+
+- [#4141](https://github.com/stella/folio/pull/4141) [`df2d100`](https://github.com/stella/folio/commit/df2d10007f49e0d15487cc693e3d688de05cab0e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve retained range boundaries inside nested hyperlinks when rejecting tracked paragraph splits and insertions.
+
+- [#4144](https://github.com/stella/folio/pull/4144) [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve formatted automatic note markers when deleting the paragraphs that hold them.
+
+- [#4135](https://github.com/stella/folio/pull/4135) [`8aac0b2`](https://github.com/stella/folio/commit/8aac0b291f322c943944f3bcc639cab788dd54a2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejoin the original content control around retained range markers when reviewing an insertion in several pieces.
+
+- [#4142](https://github.com/stella/folio/pull/4142) [`bc78982`](https://github.com/stella/folio/commit/bc78982c1a4e17a28e5dc304229d97a1e1245678) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Restore a comment's original unanchored state when rejecting an insertion that contains its entire range.
+
+- [#4134](https://github.com/stella/folio/pull/4134) [`5448eb4`](https://github.com/stella/folio/commit/5448eb49166069e31f9c01a77e59dca36f449d1b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve paragraph formatting, empty content controls and nested range marker positions when reviewing split revision records in different orders.
+
 ## 0.52.1
 
 ### Patch Changes

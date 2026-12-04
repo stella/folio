@@ -1,5 +1,21 @@
 # @stll/folio-core
 
+## 0.91.0
+
+### Minor Changes
+
+- [#4140](https://github.com/stella/folio/pull/4140) [`1a34897`](https://github.com/stella/folio/commit/1a34897ee82a6daf4781f35637d3beca61048014) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Toolbar edit controls stay reachable while the document is read-only: they are `aria-disabled` instead of natively disabled, stay focusable, describe the read-only reason, and report activation through `onReadonlyEditAttempt` instead of acting; dropdown pickers open no popup. `FormattingBar` replaces `disabled` with `readOnly: { reason, onEditAttempt } | null` (`ToolbarReadOnly` from `@stll/folio-core/managers/EditorModeManager`). Injected `Button` components must forward `aria-disabled`, and injected `Popover.Trigger` components `aria-label`. Vue's `Toolbar` and `ReviewControls` change `readOnly` from `boolean` to `ToolbarReadOnly | null` (`DocxEditor` passes the reason and `onReadonlyEditAttempt`), and the Vue track-changes toggle follows the same contract. Zoom stays usable while read-only, and formatting shortcuts pressed while read-only report the attempt too.
+
+### Patch Changes
+
+- [#4128](https://github.com/stella/folio/pull/4128) [`291edf8`](https://github.com/stella/folio/commit/291edf84842c8474f4633cd465f0fe07414d297c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep standalone separators from already-deleted tracked joins out of adjacent table cells.
+
+- [#4144](https://github.com/stella/folio/pull/4144) [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply edits to a surviving paragraph before a direct batch deletion absorbs it into the final paragraph.
+
+- [#4137](https://github.com/stella/folio/pull/4137) [`c65d7e3`](https://github.com/stella/folio/commit/c65d7e3a2cfaa78b03e11b3283bd456769ff2e54) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve paragraph styles when accepting terminal deletions across commented paragraphs.
+- Updated dependencies [[`df2d100`](https://github.com/stella/folio/commit/df2d10007f49e0d15487cc693e3d688de05cab0e), [`6beb580`](https://github.com/stella/folio/commit/6beb5803cdd84f2d2364cd9141d9350d963f5a26), [`8aac0b2`](https://github.com/stella/folio/commit/8aac0b291f322c943944f3bcc639cab788dd54a2), [`bc78982`](https://github.com/stella/folio/commit/bc78982c1a4e17a28e5dc304229d97a1e1245678), [`5448eb4`](https://github.com/stella/folio/commit/5448eb49166069e31f9c01a77e59dca36f449d1b)]:
+  - @stll/docx-core@0.52.2
+
 ## 0.90.0
 
 ### Minor Changes
