@@ -13,6 +13,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { scanTestTimeout } from "../test/scan-timeout";
+import {
+  type Node,
+  nodeText,
+  parseLikeTypeScript,
+  staticStringValue,
+} from "./lib/oxc-ast";
 
 setDefaultTimeout(scanTestTimeout(30_000));
 
@@ -25,6 +31,15 @@ const PRESS_START_EVENTS: ReadonlySet<string> = new Set([
   "touchstart",
 ]);
 const ACTIVATABLE_TAGS: ReadonlySet<string> = new Set(["a", "button"]);
+/** `<input>` types a click activates; a text field's press selects text. */
+const ACTIVATABLE_INPUT_TYPES: ReadonlySet<string> = new Set([
+  "button",
+  "checkbox",
+  "image",
+  "radio",
+  "reset",
+  "submit",
+]);
 const ACTIVATABLE_ROLES: ReadonlySet<string> = new Set([
   "button",
   "checkbox",
@@ -75,24 +90,30 @@ const isComponentTag = (tag: string): boolean =>
 
 /**
  * Whether an element may be activated by a click it does not see as a
- * pointer press. A role bound dynamically or spread from an object is
- * unknown, and a component may render a button, so both count.
+ * pointer press. A role (or an `<input>` type) bound dynamically or spread
+ * from an object is unknown, and a component may render a button, so all
+ * three count.
  */
-const isActivatable = (element: ElementNode): boolean =>
-  ACTIVATABLE_TAGS.has(element.tag) ||
-  isComponentTag(element.tag) ||
-  element.props.some((prop) => {
+const isActivatable = (element: ElementNode): boolean => {
+  if (ACTIVATABLE_TAGS.has(element.tag) || isComponentTag(element.tag)) {
+    return true;
+  }
+  const isInput = element.tag === "input";
+  return element.props.some((prop) => {
     if (!("exp" in prop)) {
+      const value = prop.value?.content.trim().toLowerCase() ?? "";
       return (
-        prop.name === "role" &&
-        ACTIVATABLE_ROLES.has(prop.value?.content.trim() ?? "")
+        (prop.name === "role" && ACTIVATABLE_ROLES.has(value)) ||
+        (isInput && prop.name === "type" && ACTIVATABLE_INPUT_TYPES.has(value))
       );
     }
     if (prop.name !== "bind") return false;
     const { arg } = prop;
     if (arg === undefined) return true;
-    return !("isStatic" in arg) || !arg.isStatic || arg.content === "role";
+    if (!("isStatic" in arg) || !arg.isStatic) return true;
+    return arg.content === "role" || (isInput && arg.content === "type");
   });
+};
 
 const staticArg = (prop: ElementProp): string | undefined => {
   if (!("exp" in prop) || prop.arg === undefined) return undefined;
@@ -100,36 +121,102 @@ const staticArg = (prop: ElementProp): string | undefined => {
   return "isStatic" in arg && arg.isStatic ? arg.content : undefined;
 };
 
-const isPressStartProp = (name: string): boolean =>
-  PRESS_START_EVENTS.has(name.toLowerCase().replace(/^on-?/u, ""));
+/** A listener prop name (`onMousedown`, `on-mousedown`, `onMousedownCapture`). */
+const isPressStartProp = (name: string): boolean => {
+  const lower = name.toLowerCase();
+  return (
+    lower.startsWith("on") &&
+    PRESS_START_EVENTS.has(
+      lower.replace(/^on-?/u, "").replace(/(?:capture|once|passive)+$/u, ""),
+    )
+  );
+};
+
+/** One entry of an object literal: its static key, or how the key is unknown. */
+type ObjectEntry =
+  | { kind: "static"; key: string; value: string }
+  | { kind: "computed" | "spread"; value: string };
+
+const unparenthesized = (node: Node): Node =>
+  node.type === "ParenthesizedExpression"
+    ? unparenthesized(node.expression)
+    : node;
+
+/** The entries of an object literal expression; `undefined` for any other expression. */
+const objectLiteralEntries = (source: string): ObjectEntry[] | undefined => {
+  const text = `(${source});`;
+  const { program } = parseLikeTypeScript("binding.ts", text, "ts");
+  const statement = program.body.at(0);
+  if (program.body.length !== 1 || statement?.type !== "ExpressionStatement") {
+    return undefined;
+  }
+  const expression = unparenthesized(statement.expression);
+  if (expression.type !== "ObjectExpression") return undefined;
+  return expression.properties.map((property): ObjectEntry => {
+    if (property.type === "SpreadElement") {
+      return { kind: "spread", value: nodeText(text, property) };
+    }
+    const key =
+      property.key.type === "Identifier"
+        ? property.key.name
+        : staticStringValue(property.key);
+    return property.computed || key === undefined
+      ? { kind: "computed", value: nodeText(text, property) }
+      : { kind: "static", key, value: nodeText(text, property.value) };
+  });
+};
 
 /**
- * The press-start handler a prop binds, if it binds one. Listener objects
- * (`v-on="…"`) and dynamic event names cannot be read, so they count.
+ * The press-start handlers a prop binds. A `v-on` listener object that is
+ * not a literal, a dynamic event name, and a literal key that cannot be read
+ * all count. A `v-bind` object that is not a literal, or a spread inside a
+ * literal one, is not read: it may carry `onMousedown` unseen.
  */
-const pressStartHandler = (prop: ElementProp): string | undefined => {
+const pressStartHandlers = (prop: ElementProp): string[] => {
   if (!("exp" in prop)) {
-    return prop.name.toLowerCase().startsWith("on") &&
-      isPressStartProp(prop.name)
-      ? (prop.value?.content ?? prop.name)
-      : undefined;
+    return isPressStartProp(prop.name)
+      ? [prop.value?.content ?? prop.name]
+      : [];
   }
   const expression = prop.exp?.loc.source;
   if (prop.name === "on") {
-    if (prop.arg === undefined) return `v-on="${expression ?? ""}"`;
+    if (prop.arg === undefined) {
+      const entries = objectLiteralEntries(expression ?? "");
+      if (entries === undefined) return [`v-on="${expression ?? ""}"`];
+      return entries.flatMap((entry) =>
+        entry.kind !== "static" || PRESS_START_EVENTS.has(entry.key)
+          ? [entry.value]
+          : [],
+      );
+    }
     const event = staticArg(prop);
-    if (event === undefined) return prop.loc.source;
+    if (event === undefined) return [prop.loc.source];
     return PRESS_START_EVENTS.has(event) && expression !== undefined
-      ? expression
-      : undefined;
+      ? [expression]
+      : [];
   }
   if (prop.name === "bind") {
+    if (prop.arg === undefined) {
+      return (objectLiteralEntries(expression ?? "") ?? []).flatMap((entry) => {
+        switch (entry.kind) {
+          case "static":
+            return isPressStartProp(entry.key) ? [entry.value] : [];
+          case "computed":
+            return [entry.value];
+          case "spread":
+            return [];
+          default:
+            entry satisfies never;
+            return panic("Unknown object literal entry");
+        }
+      });
+    }
     const name = staticArg(prop);
-    return name !== undefined && /^on-?/iu.test(name) && isPressStartProp(name)
-      ? (expression ?? prop.loc.source)
-      : undefined;
+    return name !== undefined && isPressStartProp(name)
+      ? [expression ?? prop.loc.source]
+      : [];
   }
-  return undefined;
+  return [];
 };
 
 const pressStartActions = (file: string, source: string): Finding[] => {
@@ -146,8 +233,7 @@ const pressStartActions = (file: string, source: string): Finding[] => {
       if (!("tagType" in node)) continue;
       if (isActivatable(node)) {
         for (const prop of node.props) {
-          const handler = pressStartHandler(prop);
-          if (handler !== undefined) {
+          for (const handler of pressStartHandlers(prop)) {
             findings.push({
               line: prop.loc.start.line,
               handler: collapse(handler),
@@ -206,6 +292,21 @@ test("a press-start action on a control is found", () => {
     ['<button :onMousedown="apply" />', "apply"],
     ['<button v-on="listeners" />', 'v-on="listeners"'],
     ['<button @[eventName]="apply" />', '@[eventName]="apply"'],
+    ['<button v-on="{ mousedown: apply, click: other }" />', "apply"],
+    ['<button v-on="{ [eventName]: apply }" />', "[eventName]: apply"],
+    ['<button v-on="{ ...listeners }" />', "...listeners"],
+    ['<button v-bind="{ onMousedown: apply, title }" />', "apply"],
+    ["<button v-bind=\"{ 'onPointerdown': apply }\" />", "apply"],
+    ['<button v-bind="{ onMousedownCapture: apply }" />', "apply"],
+    ['<button v-bind="{ [handlerName]: apply }" />', "[handlerName]: apply"],
+    ['<button :onMousedownOnce="apply" />', "apply"],
+    ['<input type="button" @mousedown="apply" />', "apply"],
+    ['<input type="submit" @mousedown="apply" />', "apply"],
+    ['<input type="reset" @mousedown="apply" />', "apply"],
+    ['<input type="image" @mousedown="apply" />', "apply"],
+    ['<input type="checkbox" @mousedown="toggle" />', "toggle"],
+    ['<input type="radio" @pointerdown="pick" />', "pick"],
+    ['<input :type="kind" @mousedown="apply" />', "apply"],
     [
       '<div v-if="open"><span><button @mousedown="apply" /></span></div>',
       "apply",
@@ -231,6 +332,14 @@ test("a cancelled press, a click action or a pointer surface is not flagged", ()
     '<div role="dialog" @mousedown="onPanelMouseDown" />',
     '<aside @mousedown="onSidebarMouseDown" />',
     '<button @keydown="onKey" @click="apply" />',
+    '<button v-on="{ click: apply }" />',
+    '<button v-on="{ click: apply, keydown: onKey }" />',
+    '<button v-bind="{ onClick: apply, title }" />',
+    // Not read: a bound object that is not a literal, or a spread in one.
+    '<button v-bind="buttonAttrs(gate)" />',
+    '<button v-bind="{ ...attrs, title }" />',
+    '<input @mousedown="startSelect" />',
+    '<input type="text" @mousedown="startSelect" />',
   ]) {
     expect({
       template,
