@@ -33,7 +33,11 @@ import {
   parseDocx,
 } from "@stll/folio-core/server";
 
-import { blanksGoingWhole, sequentialGroups } from "./batch-replay-order.ts";
+import {
+  blanksGoingWhole,
+  pendingJoinTargets,
+  sequentialGroups,
+} from "./batch-replay-order.ts";
 import { recordFeatureHit, recordHit, type StepKind } from "./coverage.ts";
 import { openReviewer, scenarioEngine, toArrayBuffer } from "./documents.ts";
 import {
@@ -5578,6 +5582,14 @@ export const assertRequestedOutcome = async (
     liveRows: pre.liveRows,
     mode: pre.mode,
     landsAfter,
+    ...(pre.mode === "tracked-changes" &&
+      pre.joinSources.type === "marked" && {
+        joinsInto: pendingJoinTargets({
+          rows: pre.liveRows,
+          markDeleted: pre.joinSources.ids,
+          wordsDeleted: pre.joinSources.deletedContentIds ?? new Set(),
+        }),
+      }),
     ...(pre.joinSources.type === "live" && {
       goWhole: pre.joinSources.goWhole,
     }),

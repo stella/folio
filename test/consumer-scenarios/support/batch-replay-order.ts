@@ -710,21 +710,29 @@ export const sequentialGroups = ({
   // An insertion requested before one that retargets a pending join still
   // reads the original join. Keep that dependency apart from reads of the
   // paragraph's own identity, and replay later requests after retargeting.
-  const retargetedMarks = new Map<string, string>();
+  const retargetedMarks = new Map<string, { mark: string; survivor: string }>();
   const firstRetarget = new Map<string, number>();
   const markAddress = (id: string) => `paragraph-mark:${id}`;
   for (const { operation, index } of indexed) {
     if (operation.type !== "insertAfterBlock") continue;
     const id = blockIdOf(operation);
+    const join = joinsInto.get(id);
     const source = preRows.findIndex((row) => row.id === id);
+    // The accepted pre-state can see only the join's destination. Its gap
+    // still marks the insertion between the live source and destination.
+    const nextGap =
+      source >= 0
+        ? source + 1
+        : preRows.findIndex((row) => row.id === join?.survivor);
     if (
-      joinsInto.get(id)?.keepsWords !== true ||
-      !preRows[source]?.text ||
-      place(operation)[0] !== source + 1
+      join?.keepsWords !== true ||
+      !liveRows.find((row) => row.id === id)?.text ||
+      nextGap < 0 ||
+      place(operation)[0] !== nextGap
     )
       continue;
     const mark = markAddress(id);
-    retargetedMarks.set(operation.id, mark);
+    retargetedMarks.set(operation.id, { mark, survivor: join.survivor });
     if (!firstRetarget.has(mark)) firstRetarget.set(mark, index);
   }
   const joinsReadBy = (operation: AnyOperation): string[] => {
@@ -757,6 +765,12 @@ export const sequentialGroups = ({
       const deletion = deletionOf.get(source);
       if (deletion !== undefined && deletionOf.has(survivor))
         requireBeforeDeletion(deletion.id, survivor);
+    }
+    // The insertion receives the source's pending join before the former
+    // destination is deleted; that deletion then takes only its own words.
+    for (const [operationId, { survivor }] of retargetedMarks) {
+      if (deletionOf.has(survivor))
+        requireBeforeDeletion(operationId, survivor);
     }
   }
   if (mode !== "suggested" && deletionOf.size > 0) {
@@ -895,7 +909,7 @@ export const sequentialGroups = ({
       ];
     }),
     removes: group.flatMap((operation) => {
-      const mark = retargetedMarks.get(operation.id);
+      const mark = retargetedMarks.get(operation.id)?.mark;
       return mark === undefined ? removedBy(operation) : [mark];
     }),
   }));
