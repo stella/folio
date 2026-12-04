@@ -15,7 +15,8 @@
           "type": "deleteBlock",
           "blockId": "31617F9A"
         }
-      ]
+      ],
+      "expectedApplied": 1
     },
     {
       "action": "core batch",
@@ -39,7 +40,8 @@
           "blockId": "31617F9A",
           "separator": " "
         }
-      ]
+      ],
+      "expectedApplied": 3
     }
   ],
   "weights": {

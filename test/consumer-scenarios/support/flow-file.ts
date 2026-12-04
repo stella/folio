@@ -292,13 +292,13 @@ const parseStep = (value: unknown, index: number): FlowStep => {
   const expectedApplied = value["expectedApplied"];
   if (
     expectedApplied !== undefined &&
-    (action !== "suggest_changes" ||
+    (!BATCH_ACTIONS.has(action) ||
       typeof expectedApplied !== "number" ||
       !Number.isSafeInteger(expectedApplied) ||
       expectedApplied < 1)
   )
     throw new TypeError(
-      `flow step ${index}: expectedApplied needs suggest_changes and a positive integer`,
+      `flow step ${index}: expectedApplied needs a batch action and a positive integer`,
     );
   const operations = value["operations"];
   const rawFidelityRefusal = value["expectedFidelityRefusal"];

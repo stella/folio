@@ -99,3 +99,50 @@ describe("a tracked table after a paragraph beside a pending join", () => {
         } else expect(cells).toEqual(["Term", "Value", "Period", "12 months"]);
       });
 });
+
+test("an atomic tracked merge keeps its separator out of the inserted table", async () => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
+    author: "Reviewer",
+    session: "canonical",
+  });
+  const prior = apply(reviewer, [
+    { id: "delete-first", type: "deleteBlock", blockId: "0000000B" },
+  ]);
+  expect(prior.applied.map(({ id }) => id)).toEqual(["delete-first"]);
+  const result = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      atomic: true,
+      operations: [
+        {
+          id: "table",
+          type: "insertTable",
+          blockId: "0000000C",
+          rows: [["Term", "Value"]],
+        },
+        { id: "delete-second", type: "deleteBlock", blockId: "0000000C" },
+        {
+          id: "merge",
+          type: "mergeBlockWithNext",
+          blockId: "0000000B",
+          separator: " ",
+        },
+      ],
+    },
+    { undefinedReferences: "refuse" },
+  );
+  expect(result.skipped).toEqual([]);
+  expect(result.applied.map(({ id }) => id)).toEqual([
+    "table",
+    "delete-second",
+    "merge",
+  ]);
+  reviewer.acceptAll();
+  expect(reviewer.getContent().map(({ text }) => text)).toEqual([
+    "Terms",
+    "Term",
+    "Value",
+    "Clause two",
+  ]);
+});

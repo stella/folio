@@ -15,7 +15,8 @@
           "type": "mergeBlockWithNext",
           "blockId": "3CEFFC83"
         }
-      ]
+      ],
+      "expectedApplied": 1
     },
     {
       "action": "core batch",
@@ -31,7 +32,8 @@
           "type": "deleteBlock",
           "blockId": "31617F9A"
         }
-      ]
+      ],
+      "expectedApplied": 2
     }
   ],
   "origin": "shrunk from splice+insert of 450c7e72bb6d863c",
