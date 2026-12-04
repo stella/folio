@@ -497,6 +497,11 @@
     "pasteUnformatted": "粘贴为纯文本，不保留任何格式",
     "previousChange": "上一处修订",
     "printRedirect": "若要打印，请下载文档并在文字处理程序中打开。",
+    "readOnlyReason": {
+      "hostReadOnly": "此文档为只读",
+      "reviewDisplayMode": "切换到“所有标记”视图以进行编辑",
+      "viewingMode": "开始编辑后即可使用"
+    },
     "redo": "重做",
     "redoShortcut": "重做(Ctrl+Y)",
     "rejectChange": "拒绝修订",

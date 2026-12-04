@@ -198,6 +198,7 @@ import { TiffDecoder } from '@stll/folio-core/tiff-decoding';
 import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
+import { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
 import { Transaction } from 'prosemirror-state';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { Watermark } from '@stll/folio-core/watermark';
@@ -587,7 +588,7 @@ export { FolioAutocompleteState }
 export { FolioBlockId }
 
 // @public
-export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMouseDown" | "className" | "disabled" | "type" | "title" | "aria-label" | "aria-pressed" | "children"> & {
+export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMouseDown" | "className" | "disabled" | "type" | "title" | "aria-label" | "aria-disabled" | "aria-pressed" | "children"> & {
     variant?: "default" | "ghost";
     size?: "sm" | "xs" | "icon-xs";
 };

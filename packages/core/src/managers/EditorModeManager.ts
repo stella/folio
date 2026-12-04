@@ -33,6 +33,26 @@ export type DisplayMode = (typeof DISPLAY_MODES)[number];
 export type EditorReadOnlyReason =
   "host-read-only" | "viewing-mode" | "review-display-mode";
 
+/** Catalog key (under `folio`) explaining each reason on a refused control. */
+export const READ_ONLY_REASON_MESSAGE_KEY: {
+  readonly "host-read-only": "readOnlyReason.hostReadOnly";
+  readonly "viewing-mode": "readOnlyReason.viewingMode";
+  readonly "review-display-mode": "readOnlyReason.reviewDisplayMode";
+} = {
+  "host-read-only": "readOnlyReason.hostReadOnly",
+  "viewing-mode": "readOnlyReason.viewingMode",
+  "review-display-mode": "readOnlyReason.reviewDisplayMode",
+} as const satisfies Record<EditorReadOnlyReason, string>;
+
+/**
+ * A toolbar over a document that cannot be edited: why, and whom to tell when
+ * a reader uses an edit control anyway. `null` means editable.
+ */
+export type ToolbarReadOnly = {
+  reason: EditorReadOnlyReason;
+  onEditAttempt: () => void;
+};
+
 const REVIEW_VIEW_ACCESS = {
   "all-markup": "editable",
   "simple-markup": "read-only",

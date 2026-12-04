@@ -497,6 +497,11 @@
     "pasteUnformatted": "Pegar sin formato",
     "previousChange": "Cambio anterior",
     "printRedirect": "Para imprimir, descarga el documento y ábrelo en tu procesador de textos.",
+    "readOnlyReason": {
+      "hostReadOnly": "Este documento es de solo lectura",
+      "reviewDisplayMode": "Cambia a la vista Todas las revisiones para editar",
+      "viewingMode": "Empieza a editar para usar esta función"
+    },
     "redo": "Rehacer",
     "redoShortcut": "Rehacer (Ctrl+Y)",
     "rejectChange": "Rechazar cambio",

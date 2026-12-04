@@ -501,6 +501,11 @@ export const messages: FolioMessages = {
     "pasteUnformatted": "Paste without formatting",
     "previousChange": "Previous Change",
     "printRedirect": "To print, download the document and open it in your word processor.",
+    "readOnlyReason": {
+      "hostReadOnly": "This document is read-only",
+      "reviewDisplayMode": "Switch to All Markup to edit",
+      "viewingMode": "Start editing to use this"
+    },
     "redo": "Redo",
     "redoShortcut": "Redo (Ctrl+Y)",
     "rejectChange": "Reject Change",

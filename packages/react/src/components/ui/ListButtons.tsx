@@ -2,6 +2,8 @@
  * List formatting buttons: bullet, numbered, indent, outdent.
  */
 
+import type { MouseEvent } from "react";
+
 import {
   IndentDecreaseIcon,
   IndentIncreaseIcon,
@@ -18,6 +20,11 @@ import {
 } from "@stll/folio-core/prosemirror";
 
 import { cn } from "../../lib/utils";
+import {
+  INERT_CONTROL_CLASS,
+  readOnlyButtonProps,
+  type ReadOnlyGate,
+} from "../toolbarReadOnly";
 
 // The union lives in core, where both adapters read it from; this module
 // re-exports it so the toolbar keeps importing its list contract from the
@@ -30,7 +37,7 @@ export type ListButtonsProps = {
   onNumberedList?: () => void;
   onIndent?: () => void;
   onOutdent?: () => void;
-  disabled?: boolean;
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   showIndentButtons?: boolean;
   compact?: boolean;
   hasIndent?: boolean;
@@ -40,16 +47,56 @@ export const createDefaultListState = (): ListState => NO_LIST_STATE;
 
 const ICON_SIZE = 16;
 
-const btnCls = (active: boolean, disabled: boolean, compact: boolean) =>
+const btnCls = (active: boolean, inert: boolean, compact: boolean) =>
   cn(
     "flex items-center justify-center rounded transition-colors",
     compact ? "size-7" : "size-8",
     active
       ? "bg-[var(--doc-primary-light)] text-[var(--doc-text)]"
       : "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)]",
-    disabled &&
-      "cursor-not-allowed text-[var(--doc-text-subtle)] opacity-[0.16] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)]",
+    inert && INERT_CONTROL_CLASS,
   );
+
+type ListButtonActionProps = {
+  className: string;
+  disabled: boolean;
+  onClick: ((event: MouseEvent) => void) | undefined;
+  title: string;
+  "aria-disabled"?: true;
+};
+
+type ListButtonActionOptions = {
+  label: string;
+  active: boolean;
+  compact: boolean;
+  onClick: (() => void) | undefined;
+  /** Nothing to act on, editable or not: stays natively disabled. */
+  unavailable: boolean;
+  readOnlyGate: ReadOnlyGate | null | undefined;
+};
+
+const listButtonActionProps = ({
+  label,
+  active,
+  compact,
+  onClick,
+  unavailable,
+  readOnlyGate,
+}: ListButtonActionOptions): ListButtonActionProps => {
+  if (!unavailable && readOnlyGate) {
+    return {
+      ...readOnlyButtonProps(readOnlyGate, label),
+      className: btnCls(active, true, compact),
+      disabled: false,
+    };
+  }
+  return {
+    className: btnCls(active, unavailable, compact),
+    disabled: unavailable,
+    onClick,
+    title: label,
+  };
+};
 
 export function ListButtons({
   listState,
@@ -57,7 +104,7 @@ export function ListButtons({
   onNumberedList,
   onIndent,
   onOutdent,
-  disabled = false,
+  readOnlyGate,
   showIndentButtons = true,
   compact = false,
   hasIndent = false,
@@ -76,11 +123,15 @@ export function ListButtons({
       <button
         aria-label={t("bulletList")}
         aria-pressed={isBullet}
-        className={btnCls(isBullet, disabled, compact)}
-        disabled={disabled}
-        onClick={onBulletList}
+        {...listButtonActionProps({
+          label: t("bulletList"),
+          active: isBullet,
+          compact,
+          onClick: onBulletList,
+          unavailable: false,
+          readOnlyGate,
+        })}
         onMouseDown={(e) => e.preventDefault()}
-        title={t("bulletList")}
         type="button"
       >
         <ListIcon size={ICON_SIZE} />
@@ -88,11 +139,15 @@ export function ListButtons({
       <button
         aria-label={t("numberedList")}
         aria-pressed={isNumbered}
-        className={btnCls(isNumbered, disabled, compact)}
-        disabled={disabled}
-        onClick={onNumberedList}
+        {...listButtonActionProps({
+          label: t("numberedList"),
+          active: isNumbered,
+          compact,
+          onClick: onNumberedList,
+          unavailable: false,
+          readOnlyGate,
+        })}
         onMouseDown={(e) => e.preventDefault()}
-        title={t("numberedList")}
         type="button"
       >
         <ListOrderedIcon size={ICON_SIZE} />
@@ -105,22 +160,30 @@ export function ListButtons({
           />
           <button
             aria-label={t("decreaseIndent")}
-            className={btnCls(false, disabled || !canOutdent, compact)}
-            disabled={disabled || !canOutdent}
-            onClick={onOutdent}
+            {...listButtonActionProps({
+              label: t("decreaseIndent"),
+              active: false,
+              compact,
+              onClick: onOutdent,
+              unavailable: !canOutdent,
+              readOnlyGate,
+            })}
             onMouseDown={(e) => e.preventDefault()}
-            title={t("decreaseIndent")}
             type="button"
           >
             <IndentDecreaseIcon size={ICON_SIZE} />
           </button>
           <button
             aria-label={t("increaseIndent")}
-            className={btnCls(false, disabled, compact)}
-            disabled={disabled}
-            onClick={onIndent}
+            {...listButtonActionProps({
+              label: t("increaseIndent"),
+              active: false,
+              compact,
+              onClick: onIndent,
+              unavailable: false,
+              readOnlyGate,
+            })}
             onMouseDown={(e) => e.preventDefault()}
-            title={t("increaseIndent")}
             type="button"
           >
             <IndentIncreaseIcon size={ICON_SIZE} />

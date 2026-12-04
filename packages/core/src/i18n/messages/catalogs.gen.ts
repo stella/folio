@@ -508,6 +508,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Paste without formatting",
       "previousChange": "Previous Change",
       "printRedirect": "To print, download the document and open it in your word processor.",
+      "readOnlyReason": {
+        "hostReadOnly": "This document is read-only",
+        "reviewDisplayMode": "Switch to All Markup to edit",
+        "viewingMode": "Start editing to use this"
+      },
       "redo": "Redo",
       "redoShortcut": "Redo (Ctrl+Y)",
       "rejectChange": "Reject Change",
@@ -1176,6 +1181,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Ohne Formatierung einfügen",
       "previousChange": "Vorherige Änderung",
       "printRedirect": "Zum Drucken laden Sie das Dokument herunter und öffnen Sie es in Ihrer Textverarbeitung.",
+      "readOnlyReason": {
+        "hostReadOnly": "Dieses Dokument ist schreibgeschützt",
+        "reviewDisplayMode": "Wechseln Sie zum Bearbeiten zur Ansicht Das gesamte Markup",
+        "viewingMode": "Beginnen Sie mit dem Bearbeiten, um diese Funktion zu verwenden"
+      },
       "redo": "Wiederholen",
       "redoShortcut": "Wiederholen (Strg+Y)",
       "rejectChange": "Änderung ablehnen",
@@ -1844,6 +1854,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Coller sans mise en forme",
       "previousChange": "Modification précédente",
       "printRedirect": "Pour imprimer, téléchargez le document et ouvrez-le dans votre traitement de texte.",
+      "readOnlyReason": {
+        "hostReadOnly": "Ce document est en lecture seule",
+        "reviewDisplayMode": "Passez à l’affichage Toutes les marques pour modifier",
+        "viewingMode": "Commencez à modifier pour utiliser cette fonction"
+      },
       "redo": "Rétablir",
       "redoShortcut": "Rétablir (Ctrl+Y)",
       "rejectChange": "Rejeter la modification",
@@ -2512,6 +2527,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Pegar sin formato",
       "previousChange": "Cambio anterior",
       "printRedirect": "Para imprimir, descarga el documento y ábrelo en tu procesador de textos.",
+      "readOnlyReason": {
+        "hostReadOnly": "Este documento es de solo lectura",
+        "reviewDisplayMode": "Cambia a la vista Todas las revisiones para editar",
+        "viewingMode": "Empieza a editar para usar esta función"
+      },
       "redo": "Rehacer",
       "redoShortcut": "Rehacer (Ctrl+Y)",
       "rejectChange": "Rechazar cambio",
@@ -3180,6 +3200,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Vložit bez formátování",
       "previousChange": "Předchozí změna",
       "printRedirect": "Pro tisk stáhněte dokument a otevřete jej v textovém editoru.",
+      "readOnlyReason": {
+        "hostReadOnly": "Tento dokument je jen pro čtení",
+        "reviewDisplayMode": "Pro úpravy přepněte na zobrazení Všechny revize",
+        "viewingMode": "Chcete-li tuto funkci použít, začněte upravovat"
+      },
       "redo": "Znovu",
       "redoShortcut": "Znovu (Ctrl+Y)",
       "rejectChange": "Odmítnout změnu",
@@ -3848,6 +3873,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "لصق بدون تنسيق",
       "previousChange": "التغيير السابق",
       "printRedirect": "للطباعة، نزّل المستند وافتحه في معالج النصوص الخاص بك.",
+      "readOnlyReason": {
+        "hostReadOnly": "هذا المستند للقراءة فقط",
+        "reviewDisplayMode": "انتقل إلى عرض جميع التعديلات للتحرير",
+        "viewingMode": "ابدأ التحرير لاستخدام هذه الميزة"
+      },
       "redo": "إعادة",
       "redoShortcut": "إعادة (Ctrl+Y)",
       "rejectChange": "رفض التغيير",
@@ -4516,6 +4546,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Kleebi vorminduseta",
       "previousChange": "Eelmine muudatus",
       "printRedirect": "Printimiseks laadi dokument alla ja ava see oma tekstitöötlusprogrammis.",
+      "readOnlyReason": {
+        "hostReadOnly": "See dokument on kirjutuskaitstud",
+        "reviewDisplayMode": "Redigeerimiseks lülituge vaatele Kogu märgistus",
+        "viewingMode": "Selle kasutamiseks alustage redigeerimist"
+      },
       "redo": "Tee uuesti",
       "redoShortcut": "Tee uuesti (Ctrl+Y)",
       "rejectChange": "Lükka muudatus tagasi",
@@ -5184,6 +5219,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "הדבק ללא עיצוב",
       "previousChange": "השינוי הקודם",
       "printRedirect": "כדי להדפיס, הורד את המסמך ופתח אותו במעבד התמלילים שלך.",
+      "readOnlyReason": {
+        "hostReadOnly": "מסמך זה מיועד לקריאה בלבד",
+        "reviewDisplayMode": "עברו לתצוגת כל הסימונים כדי לערוך",
+        "viewingMode": "התחילו לערוך כדי להשתמש בזה"
+      },
       "redo": "בצע שוב",
       "redoShortcut": "בצע שוב (Ctrl+Y)",
       "rejectChange": "דחה שינוי",
@@ -5852,6 +5892,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "बिना प्रारूपण के पेस्ट करें",
       "previousChange": "पिछला परिवर्तन",
       "printRedirect": "प्रिंट करने के लिए दस्तावेज़ डाउनलोड करें और उसे अपने वर्ड प्रोसेसर में खोलें।",
+      "readOnlyReason": {
+        "hostReadOnly": "यह दस्तावेज़ केवल पढ़ने के लिए है",
+        "reviewDisplayMode": "संपादित करने के लिए सभी मार्कअप दृश्य पर स्विच करें",
+        "viewingMode": "इसका उपयोग करने के लिए संपादन शुरू करें"
+      },
       "redo": "पुनः करें",
       "redoShortcut": "पुनः करें (Ctrl+Y)",
       "rejectChange": "परिवर्तन अस्वीकार करें",
@@ -6520,6 +6565,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Beillesztés formázás nélkül",
       "previousChange": "Előző módosítás",
       "printRedirect": "A nyomtatáshoz töltse le a dokumentumot, és nyissa meg a szövegszerkesztőjében.",
+      "readOnlyReason": {
+        "hostReadOnly": "Ez a dokumentum írásvédett",
+        "reviewDisplayMode": "A szerkesztéshez váltson Az összes korrektúra nézetre",
+        "viewingMode": "A funkció használatához kezdje el a szerkesztést"
+      },
       "redo": "Mégis",
       "redoShortcut": "Mégis (Ctrl+Y)",
       "rejectChange": "Módosítás elutasítása",
@@ -7188,6 +7238,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Incolla senza formattazione",
       "previousChange": "Modifica precedente",
       "printRedirect": "Per stampare, scarica il documento e aprilo nel tuo elaboratore di testi.",
+      "readOnlyReason": {
+        "hostReadOnly": "Questo documento è di sola lettura",
+        "reviewDisplayMode": "Passa alla visualizzazione Tutte le revisioni per modificare",
+        "viewingMode": "Inizia a modificare per usare questa funzione"
+      },
       "redo": "Ripristina",
       "redoShortcut": "Ripristina (Ctrl+Y)",
       "rejectChange": "Rifiuta modifica",
@@ -7856,6 +7911,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Įklijuoti be formatavimo",
       "previousChange": "Ankstesnis keitimas",
       "printRedirect": "Norėdami spausdinti, atsisiųskite dokumentą ir atidarykite jį savo teksto rengyklėje.",
+      "readOnlyReason": {
+        "hostReadOnly": "Šis dokumentas skirtas tik skaityti",
+        "reviewDisplayMode": "Norėdami redaguoti, perjunkite į rodinį Visi keitimai",
+        "viewingMode": "Norėdami tai naudoti, pradėkite redaguoti"
+      },
       "redo": "Grąžinti",
       "redoShortcut": "Grąžinti (Ctrl+Y)",
       "rejectChange": "Atmesti keitimą",
@@ -8524,6 +8584,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Ielīmēt bez formatējuma",
       "previousChange": "Iepriekšējā izmaiņa",
       "printRedirect": "Lai drukātu, lejupielādējiet dokumentu un atveriet to savā tekstapstrādes programmā.",
+      "readOnlyReason": {
+        "hostReadOnly": "Šis dokuments ir tikai lasāms",
+        "reviewDisplayMode": "Lai rediģētu, pārslēdzieties uz skatu Visas atzīmes",
+        "viewingMode": "Lai to izmantotu, sāciet rediģēt"
+      },
       "redo": "Atcelt atsaukšanu",
       "redoShortcut": "Atcelt atsaukšanu (Ctrl+Y)",
       "rejectChange": "Noraidīt izmaiņu",
@@ -9192,6 +9257,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Wklej bez formatowania",
       "previousChange": "Poprzednia zmiana",
       "printRedirect": "Aby wydrukować, pobierz dokument i otwórz go w edytorze tekstu.",
+      "readOnlyReason": {
+        "hostReadOnly": "Ten dokument jest tylko do odczytu",
+        "reviewDisplayMode": "Aby edytować, przełącz na widok Cała adiustacja",
+        "viewingMode": "Rozpocznij edytowanie, aby użyć tej funkcji"
+      },
       "redo": "Wykonaj ponownie",
       "redoShortcut": "Wykonaj ponownie (Ctrl+Y)",
       "rejectChange": "Odrzuć zmianę",
@@ -9860,6 +9930,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Colar sem formatar",
       "previousChange": "Alteração anterior",
       "printRedirect": "Para imprimir, baixe o documento e abra-o no seu processador de texto.",
+      "readOnlyReason": {
+        "hostReadOnly": "Este documento é somente leitura",
+        "reviewDisplayMode": "Mude para a exibição Toda Marcação para editar",
+        "viewingMode": "Comece a editar para usar este recurso"
+      },
       "redo": "Refazer",
       "redoShortcut": "Refazer (Ctrl+Y)",
       "rejectChange": "Rejeitar alteração",
@@ -10528,6 +10603,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Prilepiť bez formátovania",
       "previousChange": "Predchádzajúca zmena",
       "printRedirect": "Pre tlač stiahnite dokument a otvorte ho vo svojom textovom editore.",
+      "readOnlyReason": {
+        "hostReadOnly": "Tento dokument je len na čítanie",
+        "reviewDisplayMode": "Na úpravy prepnite na zobrazenie Všetky revízie",
+        "viewingMode": "Ak chcete túto funkciu použiť, začnite upravovať"
+      },
       "redo": "Zopakovať",
       "redoShortcut": "Zopakovať (Ctrl+Y)",
       "rejectChange": "Odmietnuť zmenu",
@@ -11196,6 +11276,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "Biçimlendirmeden yapıştır",
       "previousChange": "Önceki Değişiklik",
       "printRedirect": "Yazdırmak için belgeyi indirip sözcük işlemcinizde açın.",
+      "readOnlyReason": {
+        "hostReadOnly": "Bu belge salt okunur",
+        "reviewDisplayMode": "Düzenlemek için Tüm İşaretlemeler görünümüne geçin",
+        "viewingMode": "Bunu kullanmak için düzenlemeye başlayın"
+      },
       "redo": "Yinele",
       "redoShortcut": "Yinele (Ctrl+Y)",
       "rejectChange": "Değişikliği Reddet",
@@ -11864,6 +11949,11 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "pasteUnformatted": "粘贴为纯文本，不保留任何格式",
       "previousChange": "上一处修订",
       "printRedirect": "若要打印，请下载文档并在文字处理程序中打开。",
+      "readOnlyReason": {
+        "hostReadOnly": "此文档为只读",
+        "reviewDisplayMode": "切换到“所有标记”视图以进行编辑",
+        "viewingMode": "开始编辑后即可使用"
+      },
       "redo": "重做",
       "redoShortcut": "重做(Ctrl+Y)",
       "rejectChange": "拒绝修订",

@@ -497,6 +497,11 @@
     "pasteUnformatted": "Kleebi vorminduseta",
     "previousChange": "Eelmine muudatus",
     "printRedirect": "Printimiseks laadi dokument alla ja ava see oma tekstitöötlusprogrammis.",
+    "readOnlyReason": {
+      "hostReadOnly": "See dokument on kirjutuskaitstud",
+      "reviewDisplayMode": "Redigeerimiseks lülituge vaatele Kogu märgistus",
+      "viewingMode": "Selle kasutamiseks alustage redigeerimist"
+    },
     "redo": "Tee uuesti",
     "redoShortcut": "Tee uuesti (Ctrl+Y)",
     "rejectChange": "Lükka muudatus tagasi",

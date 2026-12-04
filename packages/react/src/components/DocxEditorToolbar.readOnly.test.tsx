@@ -1,0 +1,507 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+
+GlobalRegistrator.register();
+
+import { act, useCallback, useMemo, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, test } from "bun:test";
+import { IntlProvider } from "use-intl";
+
+import { getFolioMessages } from "@stll/folio-core/i18n/messages";
+import {
+  type EditorReadOnlyReason,
+  READ_ONLY_REASON_MESSAGE_KEY,
+} from "@stll/folio-core/managers/EditorModeManager";
+
+import { DocxEditorToolbar } from "./DocxEditorToolbar";
+
+const previousActEnvironment = Reflect.get(
+  globalThis,
+  "IS_REACT_ACT_ENVIRONMENT",
+);
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+afterAll(() => {
+  Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
+  GlobalRegistrator.unregister();
+});
+
+const MESSAGES = getFolioMessages("en");
+
+// Every reason the core contract knows (its key map is total over the union).
+const isReason = (value: string): value is EditorReadOnlyReason =>
+  Object.hasOwn(READ_ONLY_REASON_MESSAGE_KEY, value);
+const REASONS = Object.keys(READ_ONLY_REASON_MESSAGE_KEY).filter(isReason);
+
+const catalogText = (key: string): string => {
+  let node: unknown = MESSAGES.folio;
+  for (const segment of key.split(".")) {
+    node =
+      typeof node === "object" && node !== null
+        ? Reflect.get(node, segment)
+        : undefined;
+  }
+  return typeof node === "string" && node !== ""
+    ? node
+    : panic(`Missing English catalog text for folio.${key}`);
+};
+const REASON_DESCRIPTION = new Map(
+  REASONS.map((reason) => [
+    reason,
+    catalogText(READ_ONLY_REASON_MESSAGE_KEY[reason]),
+  ]),
+);
+
+test("each read-only reason has its own description", () => {
+  expect(REASONS.length).toBe(3);
+  expect(new Set(REASON_DESCRIPTION.values()).size).toBe(REASONS.length);
+});
+
+// The format painter arms its one-shot paint after the double-click window.
+const FORMAT_PAINTER_ARM_MS = 350;
+
+type Recorder = {
+  /** Every document-changing toolbar callback that fired, by name. */
+  actions: string[];
+  editAttempts: number;
+  refocuses: number;
+  noteEditAttempt: () => void;
+  noteRefocus: () => void;
+};
+
+const newRecorder = (): Recorder => {
+  const recorder: Recorder = {
+    actions: [],
+    editAttempts: 0,
+    refocuses: 0,
+    noteEditAttempt: () => {
+      recorder.editAttempts += 1;
+    },
+    noteRefocus: () => {
+      recorder.refocuses += 1;
+    },
+  };
+  return recorder;
+};
+
+const mounted: { root: Root; container: HTMLElement }[] = [];
+afterEach(async () => {
+  for (const { root, container } of mounted.splice(0)) {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+const POPUP_SELECTOR = '[role="listbox"], [role="dialog"], [role="menu"]';
+
+// Every control the read-only toolbar renders that is not an edit control, by
+// accessible name (or test id, or text when unnamed): viewing, navigation and
+// panel controls stay usable. The rendered set must equal this list exactly,
+// so a new toolbar control has to be gated or listed here.
+const NON_EDIT_CONTROLS = new Set([
+  "All Markup", // review display mode: how changes render
+  "Comments", // comment visibility menu
+  "toolbar-comments-toggle", // comments panel
+  "Document outline", // outline panel
+  "Ruler",
+  "100%", // zoom
+]);
+
+// Outdent needs an indent to act on; accept/reject need an active change.
+const CURRENT_FORMATTING = { indentLeft: 720 };
+const ACTIVE_TRACKED_CHANGE = {
+  type: "insertion",
+  author: "Reviewer",
+  date: null,
+  heldByLock: { accept: false, reject: false },
+} as const;
+const DISPLAY_MODE_ITEMS = [
+  { value: "all-markup", label: "All Markup" },
+] as const;
+const NO_AUTHORS: readonly string[] = [];
+const NO_VISIBLE_AUTHORS: ReadonlySet<string> = new Set();
+
+type HostProps = {
+  initialReason: EditorReadOnlyReason | null;
+  /** The host unlocks editing on the first refused edit, as a viewer would. */
+  unlockOnAttempt: boolean;
+  enableShortcuts: boolean;
+  recorder: Recorder;
+};
+
+function Host({
+  initialReason,
+  unlockOnAttempt,
+  enableShortcuts,
+  recorder,
+}: HostProps) {
+  const [reason, setReason] = useState(initialReason);
+  const onEditAttempt = useCallback(() => {
+    recorder.noteEditAttempt();
+    if (unlockOnAttempt) setReason(null);
+  }, [recorder, unlockOnAttempt]);
+  const readOnly = useMemo(
+    () => (reason === null ? null : { reason, onEditAttempt }),
+    [onEditAttempt, reason],
+  );
+  const record = (name: string) => () => {
+    recorder.actions.push(name);
+  };
+  return (
+    <DocxEditorToolbar
+      readOnly={readOnly}
+      enableShortcuts={enableShortcuts}
+      currentFormatting={CURRENT_FORMATTING}
+      onFormat={record("format")}
+      onUndo={record("undo")}
+      onRedo={record("redo")}
+      canUndo
+      canRedo
+      onFormatPainter={record("formatPainter")}
+      onInsertImage={record("insertImage")}
+      onInsertTable={record("insertTable")}
+      onInsertPageBreak={record("insertPageBreak")}
+      onInsertTOC={record("insertTOC")}
+      onInsertSymbol={record("insertSymbol")}
+      onRefocusEditor={recorder.noteRefocus}
+      zoom={1}
+      onZoomChange={record("zoom")}
+      onToggleRuler={record("ruler")}
+      showReviewControls
+      trackChangesOn={false}
+      toggleTrackChanges={record("toggleTrackChanges")}
+      displayMode="all-markup"
+      displayModeItems={DISPLAY_MODE_ITEMS}
+      handleDisplayModeChange={record("displayMode")}
+      commentsCount={0}
+      showCommentsSidebar={false}
+      visibleCommentAuthorCount={0}
+      commentVisibilityLabel="Comments"
+      allCommentAuthorsVisible
+      handleAllCommentAuthorsCheckedChange={record("commentAuthors")}
+      hideAllCommentAuthors={record("hideCommentAuthors")}
+      commentAuthors={NO_AUTHORS}
+      visibleCommentAuthorSet={NO_VISIBLE_AUTHORS}
+      setCommentAuthorVisible={record("commentAuthor")}
+      activeTrackedChange={ACTIVE_TRACKED_CHANGE}
+      handleAcceptActiveChange={record("accept")}
+      handleRejectActiveChange={record("reject")}
+      handlePreviousChange={record("previousChange")}
+      handleNextChange={record("nextChange")}
+      outlineToggle="closed"
+      onToggleOutline={record("outline")}
+      commentsShown={false}
+      commentCount={0}
+      onToggleComments={record("comments")}
+    />
+  );
+}
+
+type RenderOptions = Partial<Omit<HostProps, "initialReason" | "recorder">>;
+
+const renderToolbar = async (
+  reason: EditorReadOnlyReason | null,
+  { unlockOnAttempt = false, enableShortcuts = false }: RenderOptions = {},
+): Promise<{ toolbar: HTMLElement; recorder: Recorder }> => {
+  const recorder = newRecorder();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push({ root, container });
+  await act(async () =>
+    root.render(
+      <IntlProvider locale="en" timeZone="UTC" messages={MESSAGES}>
+        <Host
+          initialReason={reason}
+          unlockOnAttempt={unlockOnAttempt}
+          enableShortcuts={enableShortcuts}
+          recorder={recorder}
+        />
+      </IntlProvider>,
+    ),
+  );
+  const toolbar =
+    container.querySelector<HTMLElement>('[role="toolbar"]') ??
+    panic("Expected the toolbar to mount");
+  return { toolbar, recorder };
+};
+
+const gatedControls = (toolbar: HTMLElement): HTMLElement[] => [
+  ...toolbar.querySelectorAll<HTMLElement>('[aria-disabled="true"]'),
+];
+
+/** Every focusable control the toolbar renders. */
+const allControls = (toolbar: HTMLElement): HTMLElement[] => [
+  ...toolbar.querySelectorAll<HTMLElement>('button, [role="combobox"]'),
+];
+
+const controlName = (control: HTMLElement): string =>
+  control.getAttribute("aria-label") ??
+  control.getAttribute("data-testid") ??
+  (control.textContent?.trim() || null) ??
+  panic(`Expected a named control: ${control.outerHTML}`);
+
+/** The name assistive technology reads: `aria-labelledby` wins. */
+const accessibleName = (control: HTMLElement): string => {
+  const labelledBy = control.getAttribute("aria-labelledby");
+  if (labelledBy === null) return controlName(control);
+  return labelledBy
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+    .join(" ");
+};
+
+/** The control with the same accessible name or test id. */
+const findTwin = (toolbar: HTMLElement, control: HTMLElement): HTMLElement => {
+  const names = [
+    control.getAttribute("aria-label"),
+    control.getAttribute("data-testid"),
+  ].filter((name) => name !== null);
+  const matches = allControls(toolbar).filter((element) =>
+    names.some(
+      (name) =>
+        element.getAttribute("aria-label") === name ||
+        element.getAttribute("data-testid") === name,
+    ),
+  );
+  expect(matches.map(controlName)).toEqual([controlName(control)]);
+  return matches[0] ?? panic("Expected one twin");
+};
+
+const pointer = (type: string) =>
+  new PointerEvent(type, { bubbles: true, button: 0, pointerType: "mouse" });
+const mouse = (type: string, detail = 1) =>
+  new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail });
+
+const activate = async (control: HTMLElement) => {
+  await act(async () => {
+    control.dispatchEvent(pointer("pointerdown"));
+    control.dispatchEvent(mouse("mousedown"));
+    control.dispatchEvent(pointer("pointerup"));
+    control.dispatchEvent(mouse("mouseup"));
+    control.dispatchEvent(mouse("click"));
+  });
+};
+
+const wait = (ms: number) =>
+  act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+
+const opensOwnPopup = (control: HTMLElement): boolean =>
+  control.getAttribute("aria-expanded") === "true";
+
+test.each(REASONS)(
+  "while read-only (%s), every edit control stays reachable and reports the attempt",
+  async (reason) => {
+    const description =
+      REASON_DESCRIPTION.get(reason) ?? panic(`No description for ${reason}`);
+    const { toolbar, recorder } = await renderToolbar(reason);
+    const gated = gatedControls(toolbar);
+
+    expect(gated.map(controlName)).toEqual(
+      expect.arrayContaining(["Toggle Track Changes", "Undo", "Bold"]),
+    );
+    // Every control is either gated or a known non-edit control, so a new
+    // edit control that skips the gate fails here.
+    const ungated = allControls(toolbar)
+      .filter((control) => !gated.includes(control))
+      .map(controlName);
+    expect(ungated.toSorted()).toEqual([...NON_EDIT_CONTROLS].toSorted());
+
+    for (const control of gated) {
+      const name = controlName(control);
+      // Keyboard activation (Enter, Space) of a native button is its click.
+      expect({ name, tag: control.tagName }).toEqual({ name, tag: "BUTTON" });
+      expect({ name, disabled: control.hasAttribute("disabled") }).toEqual({
+        name,
+        disabled: false,
+      });
+      // The tooltip keeps the control's own title and ends with the reason.
+      const title = control.getAttribute("title") ?? "";
+      expect({ name, reason: title.split("\n").at(-1) }).toEqual({
+        name,
+        reason: description,
+      });
+      // A stand-in is not a toggle, and its name carries its current value.
+      const accessible = accessibleName(control);
+      expect({ name, accessible: accessible === description }).toEqual({
+        name,
+        accessible: false,
+      });
+
+      await act(async () => control.focus());
+      expect({ name, focused: document.activeElement === control }).toEqual({
+        name,
+        focused: true,
+      });
+
+      recorder.editAttempts = 0;
+      recorder.refocuses = 0;
+      await activate(control);
+      // A double-click's second click is the same press.
+      await act(async () => {
+        control.dispatchEvent(mouse("click", 2));
+      });
+      await wait(20);
+      expect({
+        name,
+        editAttempts: recorder.editAttempts,
+        actions: recorder.actions,
+        refocuses: recorder.refocuses,
+        popupOpened:
+          opensOwnPopup(control) ||
+          document.querySelector(POPUP_SELECTOR) !== null,
+      }).toEqual({
+        name,
+        editAttempts: 1,
+        actions: [],
+        refocuses: 0,
+        popupOpened: false,
+      });
+    }
+
+    // Nothing deferred (the format painter's arm) fires later either.
+    await wait(FORMAT_PAINTER_ARM_MS);
+    expect(recorder.actions).toEqual([]);
+  },
+);
+
+test("read-only picker stand-ins name their current value and are not toggles", async () => {
+  const { toolbar } = await renderToolbar("viewing-mode");
+  const font =
+    gatedControls(toolbar).find(
+      (control) => control.getAttribute("aria-label") === "Select font",
+    ) ?? panic("Expected the font stand-in");
+  expect(accessibleName(font)).toBe("Select font Arial");
+  expect(font.hasAttribute("aria-pressed")).toBe(false);
+  const alignment =
+    gatedControls(toolbar).find(
+      (control) => control.getAttribute("data-testid") === "toolbar-alignment",
+    ) ?? panic("Expected the alignment stand-in");
+  expect(accessibleName(alignment)).toBe("Alignment Align Left");
+  const bold =
+    gatedControls(toolbar).find(
+      (control) => control.getAttribute("aria-label") === "Bold",
+    ) ?? panic("Expected Bold");
+  expect(bold.getAttribute("aria-pressed")).toBe("false");
+  expect(bold.getAttribute("title")).toBe(
+    `Bold (Ctrl+B)\n${REASON_DESCRIPTION.get("viewing-mode")}`,
+  );
+});
+
+test("unlocking from a read-only control keeps keyboard focus on that control", async () => {
+  const { toolbar: probe } = await renderToolbar("viewing-mode");
+  const names = gatedControls(probe).map(controlName);
+  expect(names.length).toBeGreaterThan(0);
+
+  for (const name of names) {
+    const { toolbar, recorder } = await renderToolbar("viewing-mode", {
+      unlockOnAttempt: true,
+    });
+    const control =
+      gatedControls(toolbar).find((element) => controlName(element) === name) ??
+      panic(`Expected ${name}`);
+    await act(async () => control.focus());
+    await act(async () => control.click());
+    expect({ name, attempts: recorder.editAttempts }).toEqual({
+      name,
+      attempts: 1,
+    });
+    expect(gatedControls(toolbar)).toEqual([]);
+    const focused = document.activeElement;
+    expect({
+      name,
+      focused:
+        focused instanceof HTMLElement && toolbar.contains(focused)
+          ? controlName(focused)
+          : null,
+    }).toEqual({ name, focused: name });
+  }
+});
+
+test("a formatting shortcut while read-only reports one attempt, even when held", async () => {
+  const { toolbar, recorder } = await renderToolbar("viewing-mode", {
+    enableShortcuts: true,
+  });
+  const target = gatedControls(toolbar)[0] ?? panic("Expected a gated control");
+  const press = (repeat: boolean) =>
+    act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "b",
+          ctrlKey: true,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  await press(false);
+  await press(true);
+  await press(true);
+  expect({
+    editAttempts: recorder.editAttempts,
+    actions: recorder.actions,
+  }).toEqual({ editAttempts: 1, actions: [] });
+});
+
+test("a formatting shortcut while editable formats", async () => {
+  const { toolbar, recorder } = await renderToolbar(null, {
+    enableShortcuts: true,
+  });
+  const target = allControls(toolbar)[0] ?? panic("Expected a toolbar control");
+  await act(async () => {
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "b",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(recorder.actions).toEqual(["format"]);
+  expect(recorder.editAttempts).toBe(0);
+});
+
+test("while editable, the same controls are enabled and run their action", async () => {
+  const { toolbar: gatedToolbar } = await renderToolbar("viewing-mode");
+  const gated = gatedControls(gatedToolbar);
+  const { toolbar, recorder } = await renderToolbar(null);
+
+  expect(gatedControls(toolbar)).toEqual([]);
+  for (const gatedControl of gated) {
+    const control = findTwin(toolbar, gatedControl);
+    const name = controlName(control);
+    expect({ name, disabled: control.hasAttribute("disabled") }).toEqual({
+      name,
+      disabled: false,
+    });
+
+    // happy-dom never opens a Base UI select, so an enabled listbox trigger
+    // is as far as an editable select can be driven here.
+    if (control.getAttribute("aria-haspopup") === "listbox") continue;
+
+    recorder.actions.length = 0;
+    recorder.refocuses = 0;
+    await activate(control);
+    if (recorder.actions.length === 0 && !opensOwnPopup(control)) {
+      await wait(FORMAT_PAINTER_ARM_MS);
+    }
+    expect({
+      name,
+      ran: recorder.actions.length > 0 || opensOwnPopup(control),
+    }).toEqual({ name, ran: true });
+    expect(recorder.editAttempts).toBe(0);
+
+    // Close any popup the control opened before the next one.
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+  }
+  // A press on an editable control still hands focus back to the editor.
+  await wait(20);
+  expect(recorder.refocuses).toBeGreaterThan(0);
+});

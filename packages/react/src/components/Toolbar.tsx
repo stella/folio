@@ -52,7 +52,6 @@ export function Toolbar({
   children,
   className,
   style,
-  disabled = false,
   onFormat,
   onPrint,
   showPrintButton = true,
@@ -127,7 +126,6 @@ export function Toolbar({
       {/* Formatting icons — rendered inline (display:contents) */}
       <FormattingBar
         {...restProps}
-        disabled={disabled}
         onFormat={onFormat}
         onRefocusEditor={onRefocusEditor}
         onInsertTable={onInsertTable}

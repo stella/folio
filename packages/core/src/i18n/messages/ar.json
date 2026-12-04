@@ -497,6 +497,11 @@
     "pasteUnformatted": "لصق بدون تنسيق",
     "previousChange": "التغيير السابق",
     "printRedirect": "للطباعة، نزّل المستند وافتحه في معالج النصوص الخاص بك.",
+    "readOnlyReason": {
+      "hostReadOnly": "هذا المستند للقراءة فقط",
+      "reviewDisplayMode": "انتقل إلى عرض جميع التعديلات للتحرير",
+      "viewingMode": "ابدأ التحرير لاستخدام هذه الميزة"
+    },
     "redo": "إعادة",
     "redoShortcut": "إعادة (Ctrl+Y)",
     "rejectChange": "رفض التغيير",

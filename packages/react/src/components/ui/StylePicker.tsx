@@ -7,10 +7,14 @@
 
 import * as React from "react";
 
+import { useTranslations } from "use-intl";
+
 import type { Style, StyleType, Theme } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import { ReadOnlyPicker } from "../toolbarPrimitives";
+import type { ReadOnlyGate } from "../toolbarReadOnly";
 
 // ============================================================================
 // TYPES
@@ -36,7 +40,7 @@ export type StylePickerProps = {
   displayLabelStyle?: React.CSSProperties | undefined;
   styles?: DeepReadonly<Style[]> | undefined;
   theme?: DeepReadonly<Theme> | null | undefined;
-  disabled?: boolean | undefined;
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   className?: string | undefined;
   width?: number | string | undefined;
 };
@@ -141,10 +145,11 @@ export function StylePicker({
   displayLabel,
   displayLabelStyle,
   styles,
-  disabled = false,
+  readOnlyGate,
   className,
   width = 140,
 }: StylePickerProps): React.JSX.Element {
+  const t = useTranslations("folio");
   const {
     Root: Select,
     Trigger: SelectTrigger,
@@ -203,13 +208,27 @@ export function StylePicker({
     [width],
   );
 
+  if (readOnlyGate) {
+    const current = value || "Normal";
+    return (
+      <ReadOnlyPicker
+        gate={readOnlyGate}
+        ariaLabel={t("styles.selectAriaLabel")}
+        labelStyle={displayLabelStyle}
+        width={triggerStyle.width}
+        className={className}
+      >
+        {triggerLabel ??
+          styleOptions.find((s) => s.styleId === current)?.name ??
+          current}
+      </ReadOnlyPicker>
+    );
+  }
+
   return (
-    <Select
-      value={value || "Normal"}
-      onValueChange={handleValueChange}
-      disabled={disabled}
-    >
+    <Select value={value || "Normal"} onValueChange={handleValueChange}>
       <SelectTrigger
+        aria-label={t("styles.selectAriaLabel")}
         size="sm"
         className={`folio-style-picker h-8 min-h-0 min-w-0 border-transparent bg-transparent text-sm text-[var(--doc-text-muted)] shadow-none hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)] data-[pressed]:bg-[var(--doc-primary-light)] ${className ?? ""}`}
         style={triggerStyle}

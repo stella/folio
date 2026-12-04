@@ -8,6 +8,9 @@
 import React from "react";
 import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 
+import { ChevronDownIcon } from "lucide-react";
+
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import type {
   ColorValue,
   ParagraphAlignment,
@@ -18,6 +21,11 @@ import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import type { TableAction } from "@stll/folio-core/utils/tableOperations";
 
 import { cn } from "../lib/utils";
+import {
+  INERT_CONTROL_CLASS,
+  readOnlyButtonProps,
+  type ReadOnlyGate,
+} from "./toolbarReadOnly";
 import type { FontOption } from "./ui/FontPicker";
 import type { ListState } from "./ui/ListButtons";
 import { Tooltip } from "./ui/Tooltip";
@@ -107,8 +115,13 @@ export type ToolbarProps = {
   canUndo?: boolean | undefined;
   /** Whether redo is available */
   canRedo?: boolean | undefined;
-  /** Whether the toolbar is disabled */
-  disabled?: boolean | undefined;
+  /**
+   * Why the document cannot be edited, and whom to tell when an edit control
+   * is used anyway. Edit controls stay focusable and describe the reason;
+   * activating one calls `onEditAttempt` instead of its action. Omitted or
+   * `null`: editable.
+   */
+  readOnly?: ToolbarReadOnly | null | undefined;
   /** Additional CSS class name */
   className?: string | undefined;
   /** Additional inline styles */
@@ -244,10 +257,19 @@ type ToolbarButtonPassThroughProps = Omit<
 >;
 
 export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
-  /** Whether the button is in active/pressed state */
+  /**
+   * Pressed state of a toggle button. Omit for a plain action button: only a
+   * toggle exposes `aria-pressed`.
+   */
   active?: boolean | undefined;
   /** Whether the button is disabled */
   disabled?: boolean | undefined;
+  /**
+   * The read-only gate of an edit control. Ignored while `disabled`: a control
+   * with nothing to act on stays natively disabled, since editing would not
+   * make it usable either.
+   */
+  readOnlyGate?: ReadOnlyGate | null | undefined;
   /** Button title/tooltip */
   title?: string | undefined;
   /** Click handler */
@@ -288,8 +310,9 @@ export type ToolbarGroupProps = {
  * Compact editor chrome button.
  */
 export function ToolbarButton({
-  active = false,
+  active,
   disabled = false,
+  readOnlyGate,
   title,
   onClick,
   onDoubleClick,
@@ -312,6 +335,10 @@ export function ToolbarButton({
     onMouseDown?.(e);
   };
 
+  const gate = disabled ? null : (readOnlyGate ?? null);
+  const gated = gate === null ? null : readOnlyButtonProps(gate, title);
+  const tooltip = gated?.title ?? title;
+
   const button = (
     <button
       {...passThrough}
@@ -323,14 +350,14 @@ export function ToolbarButton({
         "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
         active &&
           "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
-        disabled &&
-          "cursor-not-allowed text-[var(--doc-text-subtle)] opacity-[0.16] disabled:hover:bg-transparent disabled:hover:text-[var(--doc-text-subtle)]",
+        (disabled || gated !== null) && INERT_CONTROL_CLASS,
         className,
       )}
       onMouseDown={handleMouseDown}
-      onClick={disabled ? undefined : onClick}
-      onDoubleClick={disabled ? undefined : onDoubleClick}
+      onClick={gated?.onClick ?? (disabled ? undefined : onClick)}
+      onDoubleClick={disabled || gated ? undefined : onDoubleClick}
       disabled={disabled}
+      aria-disabled={gated?.["aria-disabled"]}
       aria-pressed={active}
       aria-label={ariaLabel || title}
       data-testid={resolvedTestId}
@@ -339,11 +366,128 @@ export function ToolbarButton({
     </button>
   );
 
-  if (title) {
-    return <Tooltip content={title}>{button}</Tooltip>;
+  if (tooltip) {
+    return <Tooltip content={tooltip}>{button}</Tooltip>;
   }
 
   return button;
+}
+
+type ReadOnlyPickerProps = {
+  gate: ReadOnlyGate;
+  /** What the picker sets ("Font"); its name starts with this. */
+  ariaLabel: string;
+  /** The picker's current value, shown where its trigger would be. */
+  children: ReactNode;
+  /** The current value as text, when `children` shows it as an icon. */
+  valueLabel?: string | undefined;
+  width?: CSSProperties["width"] | undefined;
+  labelStyle?: CSSProperties | undefined;
+  className?: string | undefined;
+  testId?: string | undefined;
+};
+
+/**
+ * A dropdown picker while read-only: its trigger's place and current value,
+ * but no popup to open. The design-system select/popover a picker renders
+ * otherwise only takes native `disabled`, which would make it unreachable.
+ * Unlike a select it has no value semantics, so its name carries the value:
+ * "Font Arial", not just "Font".
+ */
+export function ReadOnlyPicker({
+  gate,
+  ariaLabel,
+  children,
+  valueLabel,
+  width,
+  labelStyle,
+  className,
+  testId,
+}: ReadOnlyPickerProps): React.JSX.Element {
+  const purposeId = React.useId();
+  const valueId = React.useId();
+  const style = React.useMemo(
+    () => (width === undefined ? undefined : { width }),
+    [width],
+  );
+  return (
+    <ToolbarButton
+      readOnlyGate={gate}
+      ariaLabel={ariaLabel}
+      aria-labelledby={`${purposeId} ${valueId}`}
+      testId={testId}
+      className={cn("gap-0.5", width !== undefined && "px-2", className)}
+      style={style}
+    >
+      <span id={purposeId} hidden>
+        {ariaLabel}
+      </span>
+      {valueLabel === undefined ? (
+        <span
+          id={valueId}
+          className="min-w-0 truncate text-sm"
+          style={labelStyle}
+        >
+          {children}
+        </span>
+      ) : (
+        <>
+          <span id={valueId} hidden>
+            {valueLabel}
+          </span>
+          {children}
+        </>
+      )}
+      <ChevronDownIcon size={12} className="shrink-0" />
+    </ToolbarButton>
+  );
+}
+
+type KeepFocusAcrossSwapProps = {
+  /** Flips when the subtree swaps one control for another in the same place. */
+  swapped: boolean;
+  children: ReactNode;
+};
+
+/**
+ * Keeps keyboard focus when a read-only stand-in gives way to the real picker
+ * (or back): the focused element unmounts in the swap, which would drop focus
+ * to `<body>` right when a host unlocks editing from that control.
+ * `getSnapshotBeforeUpdate` is the one hook that runs before React removes the
+ * old element, so it can still see where focus was.
+ */
+export class KeepFocusAcrossSwap extends React.Component<KeepFocusAcrossSwapProps> {
+  private readonly scopeRef = React.createRef<HTMLSpanElement>();
+
+  override getSnapshotBeforeUpdate(
+    prevProps: KeepFocusAcrossSwapProps,
+  ): boolean {
+    const scope = this.scopeRef.current;
+    return (
+      prevProps.swapped !== this.props.swapped &&
+      scope !== null &&
+      scope.contains(document.activeElement)
+    );
+  }
+
+  override componentDidUpdate(
+    _prevProps: KeepFocusAcrossSwapProps,
+    _prevState: unknown,
+    hadFocus: boolean,
+  ): void {
+    if (!hadFocus) return;
+    this.scopeRef.current
+      ?.querySelector<HTMLElement>('button, [role="combobox"]')
+      ?.focus();
+  }
+
+  override render(): React.JSX.Element {
+    return (
+      <span ref={this.scopeRef} className="contents">
+        {this.props.children}
+      </span>
+    );
+  }
 }
 
 function toToolbarTestId(

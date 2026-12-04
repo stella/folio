@@ -497,6 +497,11 @@
     "pasteUnformatted": "Biçimlendirmeden yapıştır",
     "previousChange": "Önceki Değişiklik",
     "printRedirect": "Yazdırmak için belgeyi indirip sözcük işlemcinizde açın.",
+    "readOnlyReason": {
+      "hostReadOnly": "Bu belge salt okunur",
+      "reviewDisplayMode": "Düzenlemek için Tüm İşaretlemeler görünümüne geçin",
+      "viewingMode": "Bunu kullanmak için düzenlemeye başlayın"
+    },
     "redo": "Yinele",
     "redoShortcut": "Yinele (Ctrl+Y)",
     "rejectChange": "Değişikliği Reddet",

@@ -497,6 +497,11 @@
     "pasteUnformatted": "Beillesztés formázás nélkül",
     "previousChange": "Előző módosítás",
     "printRedirect": "A nyomtatáshoz töltse le a dokumentumot, és nyissa meg a szövegszerkesztőjében.",
+    "readOnlyReason": {
+      "hostReadOnly": "Ez a dokumentum írásvédett",
+      "reviewDisplayMode": "A szerkesztéshez váltson Az összes korrektúra nézetre",
+      "viewingMode": "A funkció használatához kezdje el a szerkesztést"
+    },
     "redo": "Mégis",
     "redoShortcut": "Mégis (Ctrl+Y)",
     "rejectChange": "Módosítás elutasítása",

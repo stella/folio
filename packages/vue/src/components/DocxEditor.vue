@@ -69,7 +69,7 @@
         :show-review-controls="showReviewControls"
         :track-changes-on="trackChangesOn"
         :display-mode="displayMode"
-        :read-only="readOnly"
+        :read-only="toolbarReadOnly"
         :comments-sidebar-open="commentsSurface !== null"
         :outline-drawer="
           panelLayout.outline === 'drawer' || panelLayout.outline === 'expanded'
@@ -786,6 +786,15 @@ function reportReadonlyEditAttempt(): void {
   const reason = readOnlyReason.value;
   if (reason !== null) props.onReadonlyEditAttempt?.(reason);
 }
+
+const toolbarReadOnly = computed(() =>
+  readOnlyReason.value === null
+    ? null
+    : {
+        reason: readOnlyReason.value,
+        onEditAttempt: reportReadonlyEditAttempt,
+      },
+);
 
 function toggleTrackChanges(): void {
   setEditorMode(toggledTrackChangesMode(editorMode.value));

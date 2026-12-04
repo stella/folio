@@ -497,6 +497,11 @@
     "pasteUnformatted": "Įklijuoti be formatavimo",
     "previousChange": "Ankstesnis keitimas",
     "printRedirect": "Norėdami spausdinti, atsisiųskite dokumentą ir atidarykite jį savo teksto rengyklėje.",
+    "readOnlyReason": {
+      "hostReadOnly": "Šis dokumentas skirtas tik skaityti",
+      "reviewDisplayMode": "Norėdami redaguoti, perjunkite į rodinį Visi keitimai",
+      "viewingMode": "Norėdami tai naudoti, pradėkite redaguoti"
+    },
     "redo": "Grąžinti",
     "redoShortcut": "Grąžinti (Ctrl+Y)",
     "rejectChange": "Atmesti keitimą",
