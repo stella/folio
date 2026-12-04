@@ -1081,7 +1081,12 @@ const orderCanonicalBatch = <
       rank: contentRank(operation, { hasDeletedSplit }),
     };
   };
-  const access = (item: T): BatchBlockAccess<number> => {
+  // Text edits use the pre-batch paragraph's ID and offsets. Block operations
+  // can instead rebind their target after a terminal deletion joins it away.
+  const textAt = (block: number): `text:${number}` => `text:${block}`;
+  const access = (
+    item: T,
+  ): BatchBlockAccess<number | ReturnType<typeof textAt>> => {
     const { operation, plan } = item;
     const claim = plan.claim;
     if (claim.type === "merge")
@@ -1103,6 +1108,8 @@ const orderCanonicalBatch = <
     // An edit of a paragraph's properties addresses its mark too.
     if (claim.type === "paragraphProperties")
       return { addresses: [plan.block, markOf(plan.block)], removes: [] };
+    if (claim.type === "text" || claim.type === "rewriteBlock")
+      return { addresses: [plan.block, textAt(plan.block)], removes: [] };
     // An insertion needs the block it is placed against, as well as the
     // one it names, still standing when it runs.
     if (claim.type !== "deleteBlock")
@@ -1151,7 +1158,7 @@ const orderCanonicalBatch = <
       plan.address.type === "content" &&
       plan.address.position < plan.block;
     // A direct final deletion can join the preceding paragraph into its
-    // own identity. Operations addressing that paragraph must run first.
+    // own identity. Text edits to either source paragraph must run first.
     const takesCarrierIdentity =
       mode === "direct" &&
       takesCarrierMark &&
@@ -1178,7 +1185,7 @@ const orderCanonicalBatch = <
         ...(removes || item.followsTableInsertion === true ? [plan.block] : []),
         ...(takesCarrierMark ? [markOf(carrier.paragraph)] : []),
         ...(takesCarrierIdentity
-          ? directJoinTakes(carrier.paragraph, plan.block)
+          ? directJoinTakes(carrier.paragraph, plan.block).map(textAt)
           : []),
         ...joined,
       ],
