@@ -117,7 +117,7 @@ const NON_EDIT_CONTROLS = new Set([
 ]);
 
 // Outdent needs an indent to act on; accept/reject need an active change.
-const CURRENT_FORMATTING = { indentLeft: 720 };
+const CURRENT_FORMATTING = { indentLeft: 720, color: "c00000" };
 const ACTIVE_TRACKED_CHANGE = {
   type: "insertion",
   author: "Reviewer",
@@ -418,6 +418,11 @@ test("read-only picker stand-ins name their current value and are not toggles", 
       (control) => control.getAttribute("data-testid") === "toolbar-alignment",
     ) ?? panic("Expected the alignment stand-in");
   expect(accessibleName(alignment)).toBe("Alignment Align Left");
+  const fontColor =
+    gatedControls(toolbar).find(
+      (control) => control.getAttribute("aria-label") === "Font color",
+    ) ?? panic("Expected the font color stand-in");
+  expect(accessibleName(fontColor)).toBe("Font color #C00000");
   const bold =
     gatedControls(toolbar).find(
       (control) => control.getAttribute("aria-label") === "Bold",
