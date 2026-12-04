@@ -21,6 +21,7 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
+import { orderAddressingBeforeRemoval } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -300,6 +301,11 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
     skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
   }
   const blocks = reviewer.getContent().map(({ id, text }) => ({ id, text }));
+  const insertedMarks = new Set(
+    reviewer
+      .getChanges({ type: "paragraphMarkInserted" })
+      .map(({ blockId }) => blockId),
+  );
   const deletedMarks = new Set(
     reviewer
       .getChanges({ type: "paragraphMarkDeleted" })
@@ -311,6 +317,7 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
       skipped,
       blocks,
       deletedMarks,
+      insertedMarks,
       body: await savedBody(reviewer),
     };
   const accepted = await reopened(reviewer);
@@ -318,7 +325,14 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
   const rejected = await reopened(reviewer);
   rejected.rejectAll();
   const bodies = [await savedBody(accepted), await savedBody(rejected)];
-  return { applied, skipped, blocks, deletedMarks, body: bodies.join("\n") };
+  return {
+    applied,
+    skipped,
+    blocks,
+    deletedMarks,
+    insertedMarks,
+    body: bodies.join("\n"),
+  };
 };
 
 /** Reasons only a batch has: two of its operations claim one place. */
@@ -358,7 +372,11 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   const before = prior.map((step, index) => [
     operationOf(step, `prior-${index}`),
   ]);
-  const { blocks: found, deletedMarks } = await run({ mode, batches: before });
+  const {
+    blocks: found,
+    deletedMarks,
+    insertedMarks,
+  } = await run({ mode, batches: before });
   const blocks = found.map(({ id }) => id);
   // The gap a table lands in alone. The fixture's paragraphs all hold words:
   // an empty one is one a pending deletion takes whole, and its two sides are
@@ -541,9 +559,23 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     else order.push([operation]);
     tableRank = table ? rank : undefined;
   }
+  // Merging the halves of a pending split retires the first half's ID.
+  // Tables that use that half as an anchor need it present on replay.
+  const ordered = orderAddressingBeforeRemoval(order, (group) => ({
+    addresses: group.flatMap((operation) =>
+      operation.type === "insertTable" ? [operation.blockId] : [],
+    ),
+    removes: group.flatMap((operation) =>
+      operation.type === "mergeBlockWithNext" &&
+      insertedMarks.has(operation.blockId) &&
+      batch.applied.includes(operation.id)
+        ? [operation.blockId]
+        : [],
+    ),
+  }));
   const oneAtATime = await run({
     mode,
-    batches: [...before, ...order],
+    batches: [...before, ...ordered],
     resolved,
   });
   expect(oneAtATime.skipped.toSorted()).toEqual(

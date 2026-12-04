@@ -3200,9 +3200,9 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
 };
 
 /**
- * Whether only paragraphs accepting removes whole stand in `blocks`, one of
- * them at least pending removal: a join before them, once accepted, has no
- * words after it to separate. Range boundaries among them hold nothing.
+ * Whether the join has only paragraphs pending removal ahead of it before
+ * the next non-paragraph block or the end of the container. Range boundaries
+ * hold no words. A table's cell text is outside this paragraph run.
  */
 const onlyRemovedParagraphsFollow = (
   blocks: readonly BlockContent[],
@@ -3210,8 +3210,8 @@ const onlyRemovedParagraphsFollow = (
   let removes = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
-    if (block.type !== "paragraph" || paragraphHoldsContentOnceAccepted(block))
-      return false;
+    if (block.type !== "paragraph") break;
+    if (paragraphHoldsContentOnceAccepted(block)) return false;
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
   return removes;
