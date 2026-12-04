@@ -94,14 +94,22 @@ test("while read-only, the track-changes toggle stays reachable and reports the 
         disabled: false,
       });
       expect(toggle.getAttribute("aria-disabled")).toBe("true");
-      const title = toggle.getAttribute("title") ?? "";
-      expect(title).not.toBe("");
-      titles.add(title);
+      // The tooltip keeps the control's name and ends with the reason.
+      const [name, reasonText] = (toggle.getAttribute("title") ?? "").split(
+        "\n",
+      );
+      expect(name).toBe(toggle.getAttribute("aria-label") ?? "");
+      expect(reasonText ?? "").not.toBe("");
+      titles.add(reasonText ?? "");
 
       toggle.focus();
       expect(document.activeElement).toBe(toggle);
 
       toggle.click();
+      // A double-click's second click is the same press.
+      toggle.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 2 }),
+      );
       await nextTick();
       expect({ reason, attempts, toggled: toggled() }).toEqual({
         reason,

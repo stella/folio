@@ -152,7 +152,7 @@ export function DocxEditorToolbar({
           aria-pressed={trackChangesOn}
           aria-label={t("toggleTrackChanges")}
           {...(readOnlyGate
-            ? readOnlyButtonProps(readOnlyGate)
+            ? readOnlyButtonProps(readOnlyGate, t("toggleTrackChanges"))
             : {
                 onClick: toggleTrackChanges,
                 title: t("toggleTrackChanges"),

@@ -26,7 +26,7 @@
       :aria-label="t('toggleTrackChanges')"
       :title="toggleTitle"
       @mousedown.prevent
-      @click.prevent="onToggleTrackChanges"
+      @click.prevent="onToggleTrackChanges($event)"
     >
       <MaterialSymbol name="edit_note" :size="18" />
       <span class="review-controls__toggle-label">{{
@@ -117,15 +117,17 @@ const emit = defineEmits<{
 
 const isOpen = ref(false);
 
+// While read-only the tooltip keeps the control's name and adds the reason.
 const toggleTitle = computed(() =>
   props.readOnly
-    ? t(READ_ONLY_REASON_MESSAGE_KEY[props.readOnly.reason])
+    ? `${t("toggleTrackChanges")}\n${t(READ_ONLY_REASON_MESSAGE_KEY[props.readOnly.reason])}`
     : t("toggleTrackChanges"),
 );
 
-function onToggleTrackChanges(): void {
+function onToggleTrackChanges(event: MouseEvent): void {
   if (props.readOnly) {
-    props.readOnly.onEditAttempt();
+    // One press is one attempt: a double-click's second click is not.
+    if (event.detail <= 1) props.readOnly.onEditAttempt();
     return;
   }
   emit("toggle-track-changes");

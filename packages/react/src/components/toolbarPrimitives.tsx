@@ -257,7 +257,10 @@ type ToolbarButtonPassThroughProps = Omit<
 >;
 
 export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
-  /** Whether the button is in active/pressed state */
+  /**
+   * Pressed state of a toggle button. Omit for a plain action button: only a
+   * toggle exposes `aria-pressed`.
+   */
   active?: boolean | undefined;
   /** Whether the button is disabled */
   disabled?: boolean | undefined;
@@ -307,7 +310,7 @@ export type ToolbarGroupProps = {
  * Compact editor chrome button.
  */
 export function ToolbarButton({
-  active = false,
+  active,
   disabled = false,
   readOnlyGate,
   title,
@@ -333,7 +336,7 @@ export function ToolbarButton({
   };
 
   const gate = disabled ? null : (readOnlyGate ?? null);
-  const gated = gate === null ? null : readOnlyButtonProps(gate);
+  const gated = gate === null ? null : readOnlyButtonProps(gate, title);
   const tooltip = gated?.title ?? title;
 
   const button = (
@@ -372,9 +375,12 @@ export function ToolbarButton({
 
 type ReadOnlyPickerProps = {
   gate: ReadOnlyGate;
+  /** What the picker sets ("Font"); its name starts with this. */
   ariaLabel: string;
   /** The picker's current value, shown where its trigger would be. */
   children: ReactNode;
+  /** The current value as text, when `children` shows it as an icon. */
+  valueLabel?: string | undefined;
   width?: CSSProperties["width"] | undefined;
   labelStyle?: CSSProperties | undefined;
   className?: string | undefined;
@@ -385,16 +391,21 @@ type ReadOnlyPickerProps = {
  * A dropdown picker while read-only: its trigger's place and current value,
  * but no popup to open. The design-system select/popover a picker renders
  * otherwise only takes native `disabled`, which would make it unreachable.
+ * Unlike a select it has no value semantics, so its name carries the value:
+ * "Font Arial", not just "Font".
  */
 export function ReadOnlyPicker({
   gate,
   ariaLabel,
   children,
+  valueLabel,
   width,
   labelStyle,
   className,
   testId,
 }: ReadOnlyPickerProps): React.JSX.Element {
+  const purposeId = React.useId();
+  const valueId = React.useId();
   const style = React.useMemo(
     () => (width === undefined ? undefined : { width }),
     [width],
@@ -403,16 +414,80 @@ export function ReadOnlyPicker({
     <ToolbarButton
       readOnlyGate={gate}
       ariaLabel={ariaLabel}
+      aria-labelledby={`${purposeId} ${valueId}`}
       testId={testId}
       className={cn("gap-0.5", width !== undefined && "px-2", className)}
       style={style}
     >
-      <span className="min-w-0 truncate text-sm" style={labelStyle}>
-        {children}
+      <span id={purposeId} hidden>
+        {ariaLabel}
       </span>
+      {valueLabel === undefined ? (
+        <span
+          id={valueId}
+          className="min-w-0 truncate text-sm"
+          style={labelStyle}
+        >
+          {children}
+        </span>
+      ) : (
+        <>
+          <span id={valueId} hidden>
+            {valueLabel}
+          </span>
+          {children}
+        </>
+      )}
       <ChevronDownIcon size={12} className="shrink-0" />
     </ToolbarButton>
   );
+}
+
+type KeepFocusAcrossSwapProps = {
+  /** Flips when the subtree swaps one control for another in the same place. */
+  swapped: boolean;
+  children: ReactNode;
+};
+
+/**
+ * Keeps keyboard focus when a read-only stand-in gives way to the real picker
+ * (or back): the focused element unmounts in the swap, which would drop focus
+ * to `<body>` right when a host unlocks editing from that control.
+ * `getSnapshotBeforeUpdate` is the one hook that runs before React removes the
+ * old element, so it can still see where focus was.
+ */
+export class KeepFocusAcrossSwap extends React.Component<KeepFocusAcrossSwapProps> {
+  private readonly scopeRef = React.createRef<HTMLSpanElement>();
+
+  override getSnapshotBeforeUpdate(
+    prevProps: KeepFocusAcrossSwapProps,
+  ): boolean {
+    const scope = this.scopeRef.current;
+    return (
+      prevProps.swapped !== this.props.swapped &&
+      scope !== null &&
+      scope.contains(document.activeElement)
+    );
+  }
+
+  override componentDidUpdate(
+    _prevProps: KeepFocusAcrossSwapProps,
+    _prevState: unknown,
+    hadFocus: boolean,
+  ): void {
+    if (!hadFocus) return;
+    this.scopeRef.current
+      ?.querySelector<HTMLElement>('button, [role="combobox"]')
+      ?.focus();
+  }
+
+  override render(): React.JSX.Element {
+    return (
+      <span ref={this.scopeRef} className="contents">
+        {this.props.children}
+      </span>
+    );
+  }
 }
 
 function toToolbarTestId(

@@ -50,6 +50,7 @@ import type { ColorPreset } from "../ui/folio-ui";
 import { containedHandler } from "../utils/contained-handler";
 import { shouldClaimRightAlignmentShortcut } from "./formattingShortcutPolicy";
 import {
+  KeepFocusAcrossSwap,
   ToolbarButton,
   ToolbarGroup,
   ToolbarSeparator,
@@ -159,6 +160,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   const ColorPicker = folioUI.ColorPicker;
   const t = useTranslations("folio");
   const readOnlyGate = useReadOnlyGate(readOnly);
+  const gated = readOnlyGate !== null;
   const barRef = useRef<HTMLDivElement>(null);
   // `scrollRef` is the horizontally-scrollable region holding the primary
   // controls (and the secondary group when it fits inline); `primaryRef`
@@ -408,11 +410,18 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       }
 
       const isCtrl = event.ctrlKey || event.metaKey;
+      // Claim the shortcut; while read-only, a held key reports one attempt,
+      // not one per auto-repeat.
+      const claim = () => {
+        claimShortcut(event);
+        return readOnlyGate === null || !event.repeat;
+      };
 
       // Cmd+Enter — page break
       if (isCtrl && event.key === "Enter") {
-        claimShortcut(event);
-        handleFormat("insertPageBreak");
+        if (claim()) {
+          handleFormat("insertPageBreak");
+        }
         return;
       }
 
@@ -421,12 +430,14 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
         switch (event.key) {
           case "=":
           case "+":
-            claimShortcut(event);
-            handleFormat("superscript");
+            if (claim()) {
+              handleFormat("superscript");
+            }
             return;
           case "8":
-            claimShortcut(event);
-            handleBulletList();
+            if (claim()) {
+              handleBulletList();
+            }
             return;
           default:
             break;
@@ -439,51 +450,62 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
 
       switch (event.key.toLowerCase()) {
         case "b":
-          claimShortcut(event);
-          handleFormat("bold");
+          if (claim()) {
+            handleFormat("bold");
+          }
           break;
         case "i":
-          claimShortcut(event);
-          handleFormat("italic");
+          if (claim()) {
+            handleFormat("italic");
+          }
           break;
         case "u":
-          claimShortcut(event);
-          handleFormat("underline");
+          if (claim()) {
+            handleFormat("underline");
+          }
           break;
         case "d":
-          claimShortcut(event);
-          handleFormat("strikethrough");
+          if (claim()) {
+            handleFormat("strikethrough");
+          }
           break;
         case "l":
-          claimShortcut(event);
-          handleAlignmentChange("left");
+          if (claim()) {
+            handleAlignmentChange("left");
+          }
           break;
         case "e":
-          claimShortcut(event);
-          handleAlignmentChange("center");
+          if (claim()) {
+            handleAlignmentChange("center");
+          }
           break;
         case "r":
           if (!shouldClaimRightAlignmentShortcut(event)) {
             break;
           }
-          claimShortcut(event);
-          handleAlignmentChange("right");
+          if (claim()) {
+            handleAlignmentChange("right");
+          }
           break;
         case "j":
-          claimShortcut(event);
-          handleAlignmentChange("both");
+          if (claim()) {
+            handleAlignmentChange("both");
+          }
           break;
         case "=":
-          claimShortcut(event);
-          handleFormat("subscript");
+          if (claim()) {
+            handleFormat("subscript");
+          }
           break;
         case "]":
-          claimShortcut(event);
-          handleIndent();
+          if (claim()) {
+            handleIndent();
+          }
           break;
         case "[":
-          claimShortcut(event);
-          handleOutdent();
+          if (claim()) {
+            handleOutdent();
+          }
           break;
         default:
           break;
@@ -494,6 +516,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     return () => document.removeEventListener("keydown", handleKeyDown, true);
   }, [
     enableShortcuts,
+    readOnlyGate,
     handleFormat,
     handleAlignmentChange,
     handleBulletList,
@@ -567,9 +590,19 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     }
   }, []);
 
-  const handleBarMouseUp = useCallback(() => {
-    requestAnimationFrame(() => onRefocusEditor?.());
-  }, [onRefocusEditor]);
+  const handleBarMouseUp = useCallback(
+    (e: React.MouseEvent) => {
+      // A refused press leaves focus on the control that explains why.
+      if (
+        e.target instanceof Element &&
+        e.target.closest('[aria-disabled="true"]') !== null
+      ) {
+        return;
+      }
+      requestAnimationFrame(() => onRefocusEditor?.());
+    },
+    [onRefocusEditor],
+  );
 
   const fontColorLabel = t("fontColor");
   const fontColorSwatch = (() => {
@@ -620,50 +653,63 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
     <>
       <ToolbarGroup label={t("fontGroup")}>
         {showFontPicker && (
-          <FontPicker
-            value={currentFormatting.fontFamily || "Arial"}
-            onChange={handleFontFamilyChange}
-            fonts={fontPickerOptions}
-            readOnlyGate={readOnlyGate}
-            width={108}
-            placeholder="Arial"
-          />
+          <KeepFocusAcrossSwap swapped={gated}>
+            <FontPicker
+              value={currentFormatting.fontFamily || "Arial"}
+              onChange={handleFontFamilyChange}
+              fonts={fontPickerOptions}
+              readOnlyGate={readOnlyGate}
+              width={108}
+              placeholder="Arial"
+            />
+          </KeepFocusAcrossSwap>
         )}
         {showFontSizePicker && (
-          <FontSizePicker
-            value={
-              currentFormatting.fontSize !== undefined
-                ? currentFormatting.fontSize / 2
-                : undefined
-            }
-            onChange={handleFontSizeChange}
-            readOnlyGate={readOnlyGate}
-            ariaLabel={t("fontSize")}
-          />
+          <KeepFocusAcrossSwap swapped={gated}>
+            <FontSizePicker
+              value={
+                currentFormatting.fontSize !== undefined
+                  ? currentFormatting.fontSize / 2
+                  : undefined
+              }
+              onChange={handleFontSizeChange}
+              readOnlyGate={readOnlyGate}
+              ariaLabel={t("fontSize")}
+            />
+          </KeepFocusAcrossSwap>
         )}
-        {showTextColorPicker && readOnlyGate && fontColorTrigger}
-        {showTextColorPicker && !readOnlyGate && (
-          <ColorPicker
-            presets={DOCUMENT_COLOR_PRESETS}
-            columns={8}
-            value={currentFormatting.color?.replace(/^#/u, "").toUpperCase()}
-            onSelect={handleTextColorSelect}
-            onClear={handleTextColorClear}
-            trigger={fontColorTrigger}
-          />
+        {showTextColorPicker && (
+          <KeepFocusAcrossSwap swapped={gated}>
+            {readOnlyGate ? (
+              fontColorTrigger
+            ) : (
+              <ColorPicker
+                presets={DOCUMENT_COLOR_PRESETS}
+                columns={8}
+                value={currentFormatting.color
+                  ?.replace(/^#/u, "")
+                  .toUpperCase()}
+                onSelect={handleTextColorSelect}
+                onClear={handleTextColorClear}
+                trigger={fontColorTrigger}
+              />
+            )}
+          </KeepFocusAcrossSwap>
         )}
       </ToolbarGroup>
 
       {showAlignmentButtons && (
         <ToolbarGroup label={t("alignmentGroup")}>
-          <AlignmentButtons
-            value={currentFormatting.alignment || "left"}
-            onChange={handleAlignmentChange}
-            readOnlyGate={readOnlyGate}
-          />
+          <KeepFocusAcrossSwap swapped={gated}>
+            <AlignmentButtons
+              value={currentFormatting.alignment || "left"}
+              onChange={handleAlignmentChange}
+              readOnlyGate={readOnlyGate}
+            />
+          </KeepFocusAcrossSwap>
           <ToolbarButton
             onClick={handleToggleDirection}
-            active={currentFormatting.bidi}
+            active={currentFormatting.bidi === true}
             readOnlyGate={readOnlyGate}
             title={t("textDirection")}
             ariaLabel={t("textDirection")}
@@ -749,17 +795,19 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
           {/* Paragraph style gallery */}
           {showStylePicker && (
             <>
-              <StylePicker
-                value={currentFormatting.styleId || "Normal"}
-                onChange={handleStyleChange}
-                styles={documentStyles}
-                theme={theme}
-                readOnlyGate={readOnlyGate}
-                displayLabel={stylePickerLabel}
-                displayLabelStyle={stylePickerLabelStyle}
-                className="shrink-0"
-                width="clamp(112px, 15vw, 140px)"
-              />
+              <KeepFocusAcrossSwap swapped={gated}>
+                <StylePicker
+                  value={currentFormatting.styleId || "Normal"}
+                  onChange={handleStyleChange}
+                  styles={documentStyles}
+                  theme={theme}
+                  readOnlyGate={readOnlyGate}
+                  displayLabel={stylePickerLabel}
+                  displayLabelStyle={stylePickerLabelStyle}
+                  className="shrink-0"
+                  width="clamp(112px, 15vw, 140px)"
+                />
+              </KeepFocusAcrossSwap>
               <ToolbarSeparator />
             </>
           )}
@@ -775,7 +823,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
           <ToolbarGroup label={t("textFormattingGroup")}>
             <ToolbarButton
               onClick={handleBold}
-              active={currentFormatting.bold}
+              active={currentFormatting.bold === true}
               readOnlyGate={readOnlyGate}
               title={t("boldShortcut")}
               ariaLabel={t("bold")}
@@ -784,7 +832,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             </ToolbarButton>
             <ToolbarButton
               onClick={handleItalic}
-              active={currentFormatting.italic}
+              active={currentFormatting.italic === true}
               readOnlyGate={readOnlyGate}
               title={t("italicShortcut")}
               ariaLabel={t("italic")}
@@ -793,7 +841,7 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             </ToolbarButton>
             <ToolbarButton
               onClick={handleUnderline}
-              active={currentFormatting.underline}
+              active={currentFormatting.underline === true}
               readOnlyGate={readOnlyGate}
               title={t("underlineShortcut")}
               ariaLabel={t("underline")}

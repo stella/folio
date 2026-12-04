@@ -2,6 +2,8 @@
  * List formatting buttons: bullet, numbered, indent, outdent.
  */
 
+import type { MouseEvent } from "react";
+
 import {
   IndentDecreaseIcon,
   IndentIncreaseIcon,
@@ -58,7 +60,7 @@ const btnCls = (active: boolean, inert: boolean, compact: boolean) =>
 type ListButtonActionProps = {
   className: string;
   disabled: boolean;
-  onClick: (() => void) | undefined;
+  onClick: ((event: MouseEvent) => void) | undefined;
   title: string;
   "aria-disabled"?: true;
 };
@@ -83,7 +85,7 @@ const listButtonActionProps = ({
 }: ListButtonActionOptions): ListButtonActionProps => {
   if (!unavailable && readOnlyGate) {
     return {
-      ...readOnlyButtonProps(readOnlyGate),
+      ...readOnlyButtonProps(readOnlyGate, label),
       className: btnCls(active, true, compact),
       disabled: false,
     };

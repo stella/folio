@@ -62,6 +62,13 @@ const OPTIONS = [
   },
 ];
 
+const OPTION_LABEL_KEY = {
+  left: "alignLeft",
+  center: "alignCenter",
+  right: "alignRight",
+  both: "justify",
+} as const satisfies Record<(typeof OPTIONS)[number]["value"], string>;
+
 export function AlignmentButtons({
   value = "left",
   onChange,
@@ -85,6 +92,7 @@ export function AlignmentButtons({
       <ReadOnlyPicker
         gate={readOnlyGate}
         ariaLabel={t("alignmentGroup")}
+        valueLabel={t(OPTION_LABEL_KEY[current.value])}
         testId="toolbar-alignment"
       >
         <current.Icon size={ICON_SIZE} />

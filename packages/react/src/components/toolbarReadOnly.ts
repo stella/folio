@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type MouseEvent, useMemo } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -42,12 +42,26 @@ export const INERT_CONTROL_CLASS =
 type GatedButtonProps = {
   "aria-disabled": true;
   title: string;
-  onClick: () => void;
+  onClick: (event: MouseEvent) => void;
 };
 
-/** Native `<button>` attributes for an edit control while read-only. */
-export const readOnlyButtonProps = (gate: ReadOnlyGate): GatedButtonProps => ({
+/**
+ * Native `<button>` attributes for an edit control while read-only. The
+ * tooltip keeps the control's own title (name, shortcut) on the first line and
+ * gives the reason on the second. One press is one attempt: the second click
+ * of a double-click is not reported again.
+ */
+export const readOnlyButtonProps = (
+  gate: ReadOnlyGate,
+  title: string | undefined,
+): GatedButtonProps => ({
   "aria-disabled": true,
-  title: gate.description,
-  onClick: gate.onEditAttempt,
+  title:
+    title === undefined || title === ""
+      ? gate.description
+      : `${title}\n${gate.description}`,
+  onClick: (event) => {
+    if (event.detail > 1) return;
+    gate.onEditAttempt();
+  },
 });
