@@ -769,6 +769,12 @@ export const isKeptBoundaryCarrier = (node: InlineNode): boolean =>
     node.content.length > 0 &&
     node.content.every(isKeptBoundaryCarrier));
 
+/** A marker recording a kept cut, or a deletion holding only such markers. */
+export const standsInKeptCut = (node: InlineNode): boolean =>
+  node.type === "deletion"
+    ? node.content.length > 0 && node.content.every(standsInKeptCut)
+    : isBoundary(node) && node.keptCut !== undefined;
+
 /**
  * Which kept boundaries each container may hold, as its model declares. A
  * tracked change holds none: a kept boundary never lands inside a pending
@@ -865,18 +871,23 @@ export const withBoundariesAtEdge = (
  * happens first. The records either side are pieces the join merges only
  * when they are alike, two pieces of one container its cut split; a record
  * beside the seam that is no such piece, as a content control after
- * pieces a rejection took away, never receives them. Lists are returned as
- * they are when no piece either side can hold the boundaries.
+ * pieces a rejection took away, never receives them. Matching containers
+ * can hold a kept cut at their facing child edges.
  */
-export const withSeamBoundariesInside = ({
-  left,
-  right,
-  depth,
-}: {
-  left: readonly InlineNode[];
-  right: readonly InlineNode[];
-  depth: number;
-}): { left: readonly InlineNode[]; right: readonly InlineNode[] } => {
+export const withSeamBoundariesInside = (
+  {
+    left,
+    right,
+    depth,
+  }: {
+    left: readonly InlineNode[];
+    right: readonly InlineNode[];
+    depth: number;
+  },
+  isStanding: (node: InlineNode) => boolean = isKeptBoundaryCarrier,
+): { left: readonly InlineNode[]; right: readonly InlineNode[] } => {
+  const isStandingBoundary = (node: InlineNode | undefined): boolean =>
+    node !== undefined && isStanding(node);
   let leftEnd = left.length;
   while (leftEnd > 0 && isStandingBoundary(left[leftEnd - 1])) leftEnd -= 1;
   let rightStart = 0;
@@ -886,12 +897,30 @@ export const withSeamBoundariesInside = ({
   const before = itemBefore(left, leftEnd);
   const after = right.at(rightStart);
   if (
-    boundaries.length === 0 ||
     before === undefined ||
     after === undefined ||
     !sameOwnFields(before, after)
   )
     return { left, right };
+  if (boundaries.length === 0) {
+    if (depth <= 1 || HOLDS[before.type] === undefined) return { left, right };
+    const beforeChildren = childNodes(before);
+    const afterChildren = childNodes(after);
+    if (beforeChildren === undefined || afterChildren === undefined)
+      return { left, right };
+    // At a nested edge, only markers carrying a kept cut can move. An
+    // authored boundary there is part of the source piece's own content.
+    const nested = withSeamBoundariesInside(
+      { left: beforeChildren, right: afterChildren, depth: depth - 1 },
+      standsInKeptCut,
+    );
+    if (nested.left === beforeChildren && nested.right === afterChildren)
+      return { left, right };
+    return {
+      left: [...left.slice(0, -1), rebuildNode(before, nested.left)],
+      right: [rebuildNode(after, nested.right), ...right.slice(1)],
+    };
+  }
   // Pieces still held in a pending deletion or move source stand only once
   // it is rejected: the boundaries stand between them, as a seam inside the
   // paragraph leaves them beside such a piece, at whatever depth it is.
@@ -925,9 +954,6 @@ export const withSeamBoundariesInside = ({
     right: right.slice(rightStart),
   };
 };
-
-const isStandingBoundary = (node: InlineNode | undefined): boolean =>
-  node !== undefined && isKeptBoundaryCarrier(node);
 
 type Occurrence = { paragraph: string; node: Boundary };
 
