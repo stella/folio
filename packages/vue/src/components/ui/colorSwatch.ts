@@ -7,7 +7,11 @@ import {
 
 export type ColorPickerMode = "text" | "highlight" | "border";
 
-export const COLOR_PICKER_ICON = {
+export const COLOR_PICKER_ICON: {
+  readonly text: "format_color_text";
+  readonly highlight: "ink_highlighter";
+  readonly border: "border_color";
+} = {
   text: "format_color_text",
   highlight: "ink_highlighter",
   border: "border_color",
