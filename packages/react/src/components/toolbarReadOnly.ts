@@ -1,4 +1,4 @@
-import { type MouseEvent, useMemo } from "react";
+import { type KeyboardEvent, type MouseEvent, useMemo } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -6,6 +6,10 @@ import {
   READ_ONLY_REASON_MESSAGE_KEY,
   type ToolbarReadOnly,
 } from "@stll/folio-core/managers/EditorModeManager";
+import {
+  isButtonActivationKey,
+  refuseReadOnlyKey,
+} from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
 
 /**
  * What an edit control does while read-only: it stays focusable and hoverable
@@ -43,13 +47,15 @@ type GatedButtonProps = {
   "aria-disabled": true;
   title: string;
   onClick: (event: MouseEvent) => void;
+  onKeyDown: (event: KeyboardEvent) => void;
 };
 
 /**
  * Native `<button>` attributes for an edit control while read-only. The
  * tooltip keeps the control's own title (name, shortcut) on the first line and
  * gives the reason on the second. One press is one attempt: the second click
- * of a double-click is not reported again.
+ * of a double-click is not reported again, and Enter or Space is refused at
+ * keydown (so no click follows) once per press, however long it is held.
  */
 export const readOnlyButtonProps = (
   gate: ReadOnlyGate,
@@ -63,5 +69,10 @@ export const readOnlyButtonProps = (
   onClick: (event) => {
     if (event.detail > 1) return;
     gate.onEditAttempt();
+  },
+  onKeyDown: (event) => {
+    if (isButtonActivationKey(event)) {
+      refuseReadOnlyKey(event, gate.onEditAttempt);
+    }
   },
 });

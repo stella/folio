@@ -355,6 +355,7 @@ export function ToolbarButton({
       )}
       onMouseDown={handleMouseDown}
       onClick={gated?.onClick ?? (disabled ? undefined : onClick)}
+      onKeyDown={gated?.onKeyDown ?? passThrough.onKeyDown}
       onDoubleClick={disabled || gated ? undefined : onDoubleClick}
       disabled={disabled}
       aria-disabled={gated?.["aria-disabled"]}

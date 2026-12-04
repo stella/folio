@@ -42,6 +42,8 @@ import {
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
+import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
 
 import { cn } from "../lib/utils";
@@ -408,13 +410,19 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       ) {
         return;
       }
+      // Host content in the bar (a search box, a name field) keeps its own
+      // keys. The bar's own pickers are buttons, never text entry.
+      if (barContainer?.contains(target) && isFocusInInputLike(target, null)) {
+        return;
+      }
 
       const isCtrl = event.ctrlKey || event.metaKey;
-      // Claim the shortcut; while read-only, a held key reports one attempt,
-      // not one per auto-repeat.
+      // Claim the shortcut; while read-only, refuse it instead.
       const claim = () => {
         claimShortcut(event);
-        return readOnlyGate === null || !event.repeat;
+        if (readOnlyGate === null) return true;
+        refuseReadOnlyKey(event, readOnlyGate.onEditAttempt);
+        return false;
       };
 
       // Cmd+Enter — page break
