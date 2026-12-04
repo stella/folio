@@ -23,13 +23,40 @@ export const pointerPress = async (control: HTMLElement): Promise<void> => {
   await settle();
 };
 
+type ActivationKey = "Enter" | " ";
+
+const key = (type: string, name: ActivationKey) =>
+  new KeyboardEvent(type, {
+    key: name,
+    code: name === "Enter" ? "Enter" : "Space",
+    bubbles: true,
+    cancelable: true,
+  });
+
 /**
- * Enter or Space on a focused native button: a click without a pointer
- * (`detail` 0) and no mousedown. Assistive technology's click is the same.
+ * A key press on a focused native button, as a browser runs it: Enter clicks
+ * on keydown, Space on keyup, unless a handler cancelled a key event. The
+ * click has no pointer (`detail` 0) and follows no mousedown.
  */
-export const keyboardPress = async (control: HTMLElement): Promise<void> => {
+export const keyboardPress = async (
+  control: HTMLElement,
+  name: ActivationKey = "Enter",
+): Promise<void> => {
   control.focus();
   await settle();
-  control.dispatchEvent(mouse("click", 0));
+  const down = key("keydown", name);
+  control.dispatchEvent(down);
+  if (name === "Enter" && !down.defaultPrevented) {
+    control.dispatchEvent(mouse("click", 0));
+  }
+  const up = key("keyup", name);
+  control.dispatchEvent(up);
+  if (name === " " && !down.defaultPrevented && !up.defaultPrevented) {
+    control.dispatchEvent(mouse("click", 0));
+  }
   await settle();
 };
+
+/** Space on a focused native button; see {@link keyboardPress}. */
+export const spacePress = (control: HTMLElement): Promise<void> =>
+  keyboardPress(control, " ");

@@ -8,7 +8,7 @@
     :aria-label="t('dialogs.setNumberingValue.title')"
     :style="{ minWidth: '320px', maxWidth: '420px', width: '100%' }"
     @close="$emit('close')"
-    @keydown.enter="apply"
+    @keydown.enter="submitOnEnter($event, apply)"
   >
     <div class="dialog__header">{{ t("dialogs.setNumberingValue.title") }}</div>
     <div class="dialog__body">
@@ -41,6 +41,7 @@ import { ref, watch } from "vue";
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import { submitOnEnter } from "./dialogEnter";
 
 const { Dialog: FolioDialog } = useFolioUI();
 const { t } = useTranslation();

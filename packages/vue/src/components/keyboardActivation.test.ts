@@ -12,7 +12,12 @@ import type { VNode } from "vue";
 import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
-import { keyboardPress, mouse, pointerPress } from "../../test/controlPress";
+import {
+  keyboardPress,
+  mouse,
+  pointerPress,
+  spacePress,
+} from "../../test/controlPress";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
 import type { UseFindReplaceReturn } from "../composables/useFindReplace";
 
@@ -47,10 +52,19 @@ const { default: ImagePropertiesDialog } =
   await import("./dialogs/ImagePropertiesDialog.vue");
 const { default: HyperlinkDialog } =
   await import("./dialogs/HyperlinkDialog.vue");
+const { default: SplitCellDialog } =
+  await import("./dialogs/SplitCellDialog.vue");
+const { default: SetNumberingValueDialog } =
+  await import("./dialogs/SetNumberingValueDialog.vue");
+const { default: PageSetupDialog } =
+  await import("./dialogs/PageSetupDialog.vue");
+const { default: TablePropertiesDialog } =
+  await import("./dialogs/TablePropertiesDialog.vue");
 
 const PRESSES = [
   ["pointer", pointerPress],
-  ["keyboard", keyboardPress],
+  ["Enter", keyboardPress],
+  ["Space", spacePress],
 ] as const;
 
 // Vue creates nodes in the document it captured when it loaded (the
@@ -387,3 +401,117 @@ for (const [press, run] of PRESSES) {
     expect(events).toEqual(["submit:https://example.com", "remove"]);
   });
 }
+
+type DialogListeners = { submit: () => void; close: () => void };
+
+// Dialogs that submit on Enter from anywhere inside them: how to mount one
+// with its submit and close listeners, its Cancel button and a field.
+const ENTER_SUBMIT_DIALOGS = [
+  {
+    name: "InsertTableDialog",
+    render: (listeners: DialogListeners) =>
+      h(InsertTableDialog, {
+        isOpen: true,
+        onInsert: listeners.submit,
+        onClose: listeners.close,
+      }),
+    cancel: ".dialog__footer .dialog__btn:not(.dialog__btn--primary)",
+    field: ".table-manual__input",
+  },
+  {
+    name: "SplitCellDialog",
+    render: (listeners: DialogListeners) =>
+      h(SplitCellDialog, {
+        isOpen: true,
+        onSplit: listeners.submit,
+        onClose: listeners.close,
+      }),
+    cancel: ".dialog__btn:not(.dialog__btn--primary)",
+    field: "input.field__input",
+  },
+  {
+    name: "SetNumberingValueDialog",
+    render: (listeners: DialogListeners) =>
+      h(SetNumberingValueDialog, {
+        isOpen: true,
+        onApply: listeners.submit,
+        onClose: listeners.close,
+      }),
+    cancel: ".dialog__btn:not(.dialog__btn--primary)",
+    field: "input.field__input",
+  },
+  {
+    name: "PageSetupDialog",
+    render: (listeners: DialogListeners) =>
+      h(PageSetupDialog, {
+        isOpen: true,
+        onApply: listeners.submit,
+        onClose: listeners.close,
+      }),
+    cancel: ".ps-btn:not(.ps-btn--primary)",
+    field: "input.ps-input",
+  },
+  {
+    name: "TablePropertiesDialog",
+    render: (listeners: DialogListeners) =>
+      h(TablePropertiesDialog, {
+        isOpen: true,
+        onApply: listeners.submit,
+        onClose: listeners.close,
+      }),
+    cancel: ".tpd-btn:not(.tpd-btn--primary)",
+    field: "select.tpd-select",
+  },
+] as const;
+
+const mountEnterDialog = async ({
+  render: renderDialog,
+}: (typeof ENTER_SUBMIT_DIALOGS)[number]) => {
+  const events = { submits: 0, closes: 0 };
+  await mount(() =>
+    renderDialog({
+      submit: () => {
+        events.submits += 1;
+      },
+      close: () => {
+        events.closes += 1;
+      },
+    }),
+  );
+  return events;
+};
+
+for (const dialog of ENTER_SUBMIT_DIALOGS) {
+  test(`${dialog.name}: Enter on Cancel closes without submitting`, async () => {
+    const events = await mountEnterDialog(dialog);
+    await keyboardPress(one(dialog.cancel));
+    expect(events).toEqual({ submits: 0, closes: 1 });
+  });
+
+  test(`${dialog.name}: Enter in a field submits`, async () => {
+    const events = await mountEnterDialog(dialog);
+    const field = one(dialog.field);
+    field.focus();
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      bubbles: true,
+      cancelable: true,
+    });
+    field.dispatchEvent(enter);
+    await nextTick();
+    expect({
+      submits: events.submits,
+      prevented: enter.defaultPrevented,
+    }).toEqual({ submits: 1, prevented: true });
+  });
+}
+
+test("InsertTableDialog: Enter on a style preset picks it without inserting", async () => {
+  const events = await mountEnterDialog(ENTER_SUBMIT_DIALOGS[0]);
+  const style = all(".tsg__item").at(1) ?? panic("Expected a second style");
+  await keyboardPress(style);
+  expect({
+    selected: style.classList.contains("tsg__item--selected"),
+    ...events,
+  }).toEqual({ selected: true, submits: 0, closes: 0 });
+});

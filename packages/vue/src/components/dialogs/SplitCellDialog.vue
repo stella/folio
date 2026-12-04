@@ -4,7 +4,7 @@
     aria-label="Split Cell"
     :style="{ minWidth: '360px', maxWidth: '520px', width: '100%' }"
     @close="$emit('close')"
-    @keydown.enter="split"
+    @keydown.enter="submitOnEnter($event, split)"
   >
     <div class="dialog__header">Split Cell</div>
     <div class="dialog__body">
@@ -52,6 +52,7 @@
 import { computed, ref, watch } from "vue";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import { submitOnEnter } from "./dialogEnter";
 
 const { Dialog: FolioDialog } = useFolioUI();
 

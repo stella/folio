@@ -143,6 +143,7 @@ import { computed, ref, watch } from "vue";
 import { useTranslation } from "../../i18n";
 import { rememberedTableSize } from "../insertTableState";
 import TableStyleGallery from "../ui/TableStyleGallery.vue";
+import { submitOnEnter } from "./dialogEnter";
 
 const { t } = useTranslation();
 
@@ -216,12 +217,8 @@ function pickFromGrid(rows: number, cols: number) {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape") {
-    close();
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    insert();
-  }
+  if (e.key === "Escape") close();
+  else submitOnEnter(e, insert);
 }
 
 function insert() {
