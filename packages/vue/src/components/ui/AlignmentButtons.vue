@@ -57,12 +57,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed } from "vue";
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
 import ReadOnlyPicker from "../ReadOnlyPicker.vue";
-import type { ReadOnlyGate } from "../toolbarReadOnly";
+import { type ReadOnlyGate, useGatedOpen } from "../toolbarReadOnly";
 import type { ParagraphAlignment } from "./AlignmentButtons.types";
 import MaterialSymbol from "./MaterialSymbol.vue";
 
@@ -85,7 +85,7 @@ const emit = defineEmits<{
   (e: "change", alignment: ParagraphAlignment): void;
 }>();
 
-const isOpen = ref(false);
+const isOpen = useGatedOpen(() => props.readOnlyGate);
 
 // Catalog keys match Toolbar.vue's alignment strip and React's
 // AlignmentButtons.

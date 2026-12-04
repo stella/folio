@@ -832,6 +832,36 @@ test("read-only color stand-ins show and name the current color", async () => {
   }
 });
 
+for (const rail of RAILS) {
+  test(`${rail}: an edit popup open when editing stops stays closed when editing resumes`, async () => {
+    const { root: probe } = await mountRail({ rail, reason: null });
+    const count = editControls(probe, rail).length;
+    for (const unmount of unmounts.splice(0)) unmount();
+
+    const opened: string[] = [];
+    for (let index = 0; index < count; index++) {
+      const { root, setReason } = await mountRail({ rail, reason: null });
+      const control =
+        editControls(root, rail)[index] ?? panic(`Expected control ${index}`);
+      const name = controlName(control);
+      if (control.tagName === "BUTTON") await activate(control);
+      if (document.querySelector(POPUP_SELECTOR) !== null) {
+        opened.push(name);
+        await setReason("viewing-mode");
+        const whileReadOnly = document.querySelector(POPUP_SELECTOR) !== null;
+        await setReason(null);
+        expect({
+          name,
+          whileReadOnly,
+          afterUnlock: document.querySelector(POPUP_SELECTOR) !== null,
+        }).toEqual({ name, whileReadOnly: false, afterUnlock: false });
+      }
+      for (const unmount of unmounts.splice(0)) unmount();
+    }
+    expect(opened.length).toBeGreaterThan(0);
+  });
+}
+
 test("toolbar: a menu opened from the keyboard applies an option on Enter", async () => {
   const { root: probe } = await mountRail({ rail: "toolbar", reason: null });
   const triggers = [
