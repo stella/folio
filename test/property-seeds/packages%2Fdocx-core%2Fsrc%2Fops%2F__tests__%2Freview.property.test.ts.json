@@ -121,6 +121,14 @@
       "digest": "a613c6d9",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
+    },
+    {
+      "seed": 1869581931,
+      "path": "685:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:20:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:11:14:20:19:19:19:19:19:19:19:19:19",
+      "digest": "39c772ac",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]},{\"kind\":859602955,\"block\":0,\"first\":0,\"second\":0,\"third\":0,\"zeroWidth\":undefined,\"depth\":1,\"text\":\"x\",\"formatting\":{},\"inherit\":false,\"runPatch\":{},\"paragraphPatch\":{},\"newParagraph\":undefined,\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"commentRangeStart\",\"id\":7},{\"type\":\"commentReference\",\"id\":7}]}]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"commentRangeEnd\",\"id\":7}]},{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[]}]}],\"fresh\":268435456}]",
+      "note": "Rejecting an insertion that contains a complete comment range restores the original unanchored comment.",
+      "date": "2026-12-04"
     }
   ],
   "L3: resolving a run's revisions at once equals resolving each operation's in turn": [

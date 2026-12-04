@@ -192,6 +192,7 @@ export const removedContentBoundaries = ({
   nodes,
   rejecting,
   pairedComments,
+  ownedCommentRanges,
   relocated,
   revisionDate = "",
   leavesPending = () => false,
@@ -202,6 +203,8 @@ export const removedContentBoundaries = ({
   nodes: readonly InlineNode[];
   rejecting: boolean;
   pairedComments: ReadonlySet<number>;
+  /** Complete comment ranges in the removed wrapper, before examining any slices. */
+  ownedCommentRanges: ReadonlySet<number>;
   relocated: RelocatedBoundaries;
   /** The date of the revision whose content is removed. */
   revisionDate?: string;
@@ -222,7 +225,10 @@ export const removedContentBoundaries = ({
       relocated.nodes.set(node, revisionDate);
       return [node];
     }
-    if (isCommentAnchor(node)) return pairedComments.has(node.id) ? [node] : [];
+    if (isCommentAnchor(node))
+      return pairedComments.has(node.id) && !ownedCommentRanges.has(node.id)
+        ? [node]
+        : [];
     if (node.type === "run") {
       const marks = keepAutomaticMark(node);
       if (marks.length > 0) return [...marks];
@@ -231,6 +237,7 @@ export const removedContentBoundaries = ({
       nodes: childNodes(node) ?? [],
       rejecting,
       pairedComments,
+      ownedCommentRanges,
       relocated,
       revisionDate,
       leavesPending,
