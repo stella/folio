@@ -65,23 +65,23 @@ export type FormattingBarProps = {
    * activating one calls `onEditAttempt` instead of emitting. Omitted or
    * `null`: editable.
    */
-  readOnly?: ToolbarReadOnly | null;
+  readOnly?: ToolbarReadOnly | null | undefined;
   /** Whether undo is available. */
-  canUndo?: boolean;
+  canUndo?: boolean | undefined;
   /** Whether redo is available. */
-  canRedo?: boolean;
+  canRedo?: boolean | undefined;
   /** Additional CSS class name. */
-  className?: string;
+  className?: string | undefined;
   /** Whether to show the paragraph-style picker (default: true). */
-  showStylePicker?: boolean;
+  showStylePicker?: boolean | undefined;
   /** Whether to show the text-color picker (default: true). */
-  showTextColorPicker?: boolean;
+  showTextColorPicker?: boolean | undefined;
   /** Whether to show the alignment control (default: true). */
-  showAlignmentButtons?: boolean;
+  showAlignmentButtons?: boolean | undefined;
   /** Whether to show the list + indent controls (default: true). */
-  showListButtons?: boolean;
+  showListButtons?: boolean | undefined;
   /** Document styles for the style picker (Vue `StylePicker` option shape). */
   documentStyles?: StyleOption[];
   /** Document theme — feeds the color picker's theme-color matrix. */
-  theme?: DeepReadonly<Theme> | null;
+  theme?: DeepReadonly<Theme> | null | undefined;
 };
