@@ -1517,7 +1517,8 @@ export const createHiddenEditorManager = (
           return true;
 
         if (deps.getReadOnly() && isReadOnlyEditKey(event)) {
-          deps.onReadOnlyEditAttempt();
+          // A held key is one attempt, not one per auto-repeat.
+          if (!event.repeat) deps.onReadOnlyEditAttempt();
           event.preventDefault();
           return true;
         }
