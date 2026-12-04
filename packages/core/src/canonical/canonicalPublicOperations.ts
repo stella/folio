@@ -1150,6 +1150,16 @@ const orderCanonicalBatch = <
       carrier.type === "kept" &&
       plan.address.type === "content" &&
       plan.address.position < plan.block;
+    // A direct final deletion can join the preceding paragraph into its
+    // own identity. Operations addressing that paragraph must run first.
+    const takesCarrierIdentity =
+      mode === "direct" &&
+      takesCarrierMark &&
+      item.intents.some(
+        (intent) =>
+          intent.type === "joinParagraphs" &&
+          intent.survivor === SPLIT_HALVES.SECOND,
+      );
     // Tracked, it takes the paragraphs a pending join runs into it too
     // (`joinedWords`). A merge explicitly scheduled after that deletion can
     // still address its source, which is pending and has no remaining words.
@@ -1167,6 +1177,9 @@ const orderCanonicalBatch = <
       removes: [
         ...(removes || item.followsTableInsertion === true ? [plan.block] : []),
         ...(takesCarrierMark ? [markOf(carrier.paragraph)] : []),
+        ...(takesCarrierIdentity
+          ? directJoinTakes(carrier.paragraph, plan.block)
+          : []),
         ...joined,
       ],
     };
