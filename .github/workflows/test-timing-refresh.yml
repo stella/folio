@@ -20,7 +20,7 @@ jobs:
     name: Refresh measured test timings
     if: github.repository == 'stella/folio'
     runs-on: ubuntu-24.04
-    timeout-minutes: 11
+    timeout-minutes: 12
     permissions:
       actions: read
       checks: read
