@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 1985075916,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1849617222,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 4121195114,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1512505397,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Agreement"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from unpin+splice of a7d155ed18d15641",
+  "title": "PINNED #4126: a paragraph inserted after a retired mark copies its authored numbering"
+}

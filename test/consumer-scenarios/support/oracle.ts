@@ -1144,24 +1144,24 @@ const inheritedListFields = (model: Model, row: Row): Fields => {
     }
   }
   if (!model.numberingFacts) return fields;
-  if (row.kind !== "listItem" && row.kind !== "heading") return fields;
+  if (
+    row.kind !== "listItem" &&
+    row.kind !== "heading" &&
+    !(row.kind === "paragraph" && current?.outsidePreState === true)
+  )
+    return fields;
   const numbering = requestedStyleNumbering(model, row.styleId ?? null, row);
   if (numbering === UNKNOWN_NUMBERING) return fields;
-  const listItem = numberingKind(model, numbering) === "listItem";
-  // A copy takes the numbering a heading states, not the marker it shows: a
-  // heading whose mark is pending deletion paints its original numbering,
-  // which accepting retires with it.
-  if (row.kind === "heading") {
-    return {
-      ...fields,
-      listLevel:
-        listItem && numbering?.kind === "reference"
-          ? (numbering.ilvl ?? 0)
-          : undefined,
-    };
-  }
-  if (listItem) return fields;
-  return { ...fields, kind: "paragraph", listLevel: undefined };
+  const marker = shownReference(model, numbering);
+  if (row.kind === "listItem" && marker !== undefined) return fields;
+  // A copy takes the anchor's authored numbering. The live reader can hide
+  // a retired marker or still show one from the original formatting.
+  const paragraphKind = marker === undefined ? "paragraph" : "listItem";
+  return {
+    ...fields,
+    kind: row.kind === "heading" ? "heading" : paragraphKind,
+    listLevel: marker?.level,
+  };
 };
 
 const modelRow = (text: string, fields: Fields = {}, pre?: Row): ModelRow => {
