@@ -35,6 +35,7 @@ import {
   DocumentOpRefusal,
   documentStories,
   type EditorIntent,
+  editorParagraphGroupsThroughTextBoxes,
   type FinalBreakCandidate,
   type FinalBreakCarrier,
   finalBreakCarrier,
@@ -3200,16 +3201,15 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
 };
 
 /**
- * Whether the join has only paragraphs pending removal ahead of it before
- * the next non-paragraph block or the end of the container. Range boundaries
- * hold no words. A table's cell text is outside this paragraph run.
+ * What follows a join across pending paragraph deletions. A table can
+ * receive the joined paragraph's content. Range boundaries hold no words.
  */
 const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
   let removes = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
     if (block.type !== "paragraph")
-      return removes ? "afterBlockBoundary" : "standing";
+      return removes && block.type === "table" ? "inTable" : "standing";
     if (paragraphHoldsContentOnceAccepted(block)) return "standing";
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
@@ -3225,7 +3225,7 @@ type MergeIntentsAsItRunsOptions = {
 
 type MergeIntentsAsItRuns = {
   intents: readonly EditorIntent[];
-  separator: "unchanged" | "omittedBeforeBlock";
+  separator: "unchanged" | "omittedBeforeTable";
 };
 
 /**
@@ -3282,6 +3282,18 @@ const mergeIntentsAsItRuns = ({
     siblings === undefined
       ? "standing"
       : wordsAfterJoin(siblings.slice(here.index + 1));
+  // A tracked join can run live paragraph content into an adjacent table.
+  // When the whole group is already deleted, its separator would be the
+  // only content that reaches the first cell.
+  const omitBeforeTable =
+    words === "inTable" &&
+    mode === "tracked-changes" &&
+    here.paragraph.pPrMark?.kind === "del" &&
+    editorParagraphGroupsThroughTextBoxes(document, story)
+      .find(({ paragraphs }) => paragraphs.includes(here.paragraph))
+      ?.paragraphs.every(
+        (paragraph) => !paragraphHoldsContentOnceAccepted(paragraph),
+      ) === true;
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -3292,7 +3304,7 @@ const mergeIntentsAsItRuns = ({
       separatorAtEnd.push(intent);
       continue;
     }
-    if (words === "standing")
+    if (words !== "noneRemaining" && !omitBeforeTable)
       separatorAtEnd.push({
         ...intent,
         from: { ...intent.from, offset: end },
@@ -3300,8 +3312,8 @@ const mergeIntentsAsItRuns = ({
       });
   }
   const separator =
-    words === "afterBlockBoundary" && separatorAtEnd.length < intents.length
-      ? "omittedBeforeBlock"
+    omitBeforeTable && separatorAtEnd.length < intents.length
+      ? "omittedBeforeTable"
       : "unchanged";
   if (!bindsToNext) return { intents: separatorAtEnd, separator };
   const next = locations[at + 1];
@@ -7366,7 +7378,7 @@ export class CanonicalPublicOperations {
       // without emitting an edit, so it must not reject an atomic batch.
       const mergeAlreadySatisfied =
         batch.mode === "tracked-changes" &&
-        joining.separator === "omittedBeforeBlock";
+        joining.separator === "omittedBeforeTable";
       if (operationOps.length === 0 && !mergeAlreadySatisfied) {
         return declined({ reason: "noopOperation" });
       }

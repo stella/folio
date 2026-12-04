@@ -2,4 +2,4 @@
 "@stll/folio-core": patch
 ---
 
-Keep tracked paragraph merge separators out of adjacent table cells.
+Keep standalone separators from already-deleted tracked joins out of adjacent table cells.
