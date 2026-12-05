@@ -1,0 +1,759 @@
+import { Result } from "better-result";
+import { expect, setDefaultTimeout, test } from "bun:test";
+import fc from "fast-check";
+
+import {
+  DOCUMENT_OP_SCHEMA_VERSION,
+  validateDocumentBatch,
+} from "@stll/docx-core/ops";
+
+import { checkCoverageSample } from "../../../../test/property-coverage";
+import {
+  assertProperty,
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import {
+  LOCAL_KINDS,
+  type LocalKind,
+  MAX_PEERS,
+} from "./__tests__/canonicalPeerEdits";
+import {
+  createRoomPeers,
+  emptyRoomCoverage,
+  ROOM_BLOCK_SIZES,
+  type RoomCoverage,
+  type RoomPeer,
+  settle,
+} from "./__tests__/canonicalRoomPeers";
+import { parseCanonicalPresence } from "./canonicalPresence";
+import { restoreCanonicalRoomAuthority } from "./canonicalRoomAuthority";
+import {
+  type CanonicalRoomAdmission,
+  type CanonicalRoomAttachment,
+  type CanonicalRoomRequest,
+  type CanonicalRoomServer,
+  type CanonicalRoomStore,
+  listBatchAuthors,
+  serveCanonicalRoom,
+} from "./canonicalRoomHost";
+import type {
+  CanonicalRoomSubmission,
+  CanonicalRoomTransport,
+} from "./canonicalRoomTransport";
+import { encodeRoomFrame, toWireJson } from "./canonicalRoomWire";
+import {
+  type CanonicalMessageSocket,
+  createCanonicalSocketTransport,
+} from "./canonicalSocketTransport";
+
+setDefaultTimeout(propertyTestTimeout(180_000));
+
+/*
+ * 3 or 4 peers reach a room over message sockets, each a real canonical
+ * session joined through the controller to a socket transport. Every
+ * message waits in its connection's queue, one per direction, delivered in
+ * order as a WebSocket delivers it; which connection delivers next is
+ * random. A peer's connection may drop (its messages in flight are lost)
+ * and come back to the room's newest host. A second host may take the room
+ * over at a higher term while the first still serves its connections: the
+ * first host's next append is refused as stale, and it steps down and
+ * closes them. One peer may be read-only: the hosts refuse its
+ * submissions. Every host refuses a request naming an actor that is not
+ * its peer's.
+ *
+ * Checked once the network is drained and every stale host has stepped
+ * down: the peers hold the document a fresh restore from the store holds,
+ * at its head revision; every acknowledged batch is in the stored records
+ * at its revision; no two hosts appended under one term; and no refused
+ * submission reached the store.
+ */
+
+type Command =
+  | { type: "local"; peer: number; kind: LocalKind; seed: number }
+  | { type: "deliver"; seed: number }
+  | { type: "drop"; peer: number }
+  | { type: "reconnect"; seed: number }
+  | { type: "failover" };
+
+const commandArbitrary: fc.Arbitrary<Command> = fc.oneof(
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      type: fc.constant("local" as const),
+      peer: fc.nat({ max: MAX_PEERS - 1 }),
+      kind: fc.constantFrom(...LOCAL_KINDS),
+      seed: fc.nat(),
+    }),
+  },
+  {
+    weight: 10,
+    arbitrary: fc.record({
+      type: fc.constant("deliver" as const),
+      seed: fc.nat(),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      type: fc.constant("drop" as const),
+      peer: fc.nat({ max: MAX_PEERS - 1 }),
+    }),
+  },
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      type: fc.constant("reconnect" as const),
+      seed: fc.nat(),
+    }),
+  },
+  { weight: 1, arbitrary: fc.constant({ type: "failover" as const }) },
+);
+
+type HostCoverage = RoomCoverage & {
+  failovers: number;
+  staleStepDowns: number;
+  drops: number;
+  refused: number;
+};
+
+/** What a run leaves behind, for the laws. */
+export type RoomObservation = {
+  /** Every append the store took, in order: which host, under which term. */
+  appends: readonly { host: number; term: number }[];
+  /** The stored records, as the store holds them. */
+  records: readonly unknown[];
+  /** Every acknowledgement a peer heard: operation id to revision. */
+  acked: ReadonlyMap<string, number>;
+  /** Every operation id a host refused to sequence. */
+  refused: ReadonlySet<string>;
+};
+
+/**
+ * The laws over what a run observed, each broken one as a line: one writer
+ * per term, every acknowledged batch stored at its revision, no refused
+ * batch stored, and records a fresh authority restores from.
+ */
+const roomLawViolations = ({
+  appends,
+  records,
+  acked,
+  refused,
+}: RoomObservation): string[] => {
+  const violations: string[] = [];
+  const writers = new Map<number, number>();
+  for (const { host, term } of appends) {
+    const writer = writers.get(term);
+    if (writer !== undefined && writer !== host)
+      violations.push(`Hosts ${writer} and ${host} both appended at ${term}.`);
+    writers.set(term, host);
+  }
+  const journal = records.flatMap((record) => {
+    const batch: unknown =
+      typeof record === "object" && record !== null && "batch" in record
+        ? record.batch
+        : undefined;
+    return typeof batch === "object" &&
+      batch !== null &&
+      "opId" in batch &&
+      typeof batch.opId === "string"
+      ? [batch.opId]
+      : [];
+  });
+  for (const [opId, rev] of acked)
+    if (journal.at(rev - 1) !== opId)
+      violations.push(`Acknowledged ${opId} is not stored at ${rev}.`);
+  for (const opId of journal)
+    if (refused.has(opId)) violations.push(`Refused ${opId} was stored.`);
+  return violations;
+};
+
+/** The defect a calibration plants in a run's store. */
+type StoreFault = "unfenced";
+
+/**
+ * The room's store: records fenced by term and count. `unfenced` takes
+ * every append, as a store that checks neither would.
+ */
+const createStore = (fault: StoreFault | undefined) => {
+  let term = 0;
+  const records: unknown[] = [];
+  const appends: { host: number; term: number }[] = [];
+  const forHost = (host: number): CanonicalRoomStore => ({
+    takeOver: async () => {
+      term += 1;
+      return { term, records: [...records] };
+    },
+    append: async (append) => {
+      if (fault === undefined && append.term < term)
+        return Result.err({ reason: "staleTerm" });
+      if (fault === undefined && append.fromSeq !== records.length)
+        return Result.err({ reason: "seqConflict" });
+      appends.push({ host, term: append.term });
+      records.push(...append.records.map((record) => toWireJson(record)));
+      return Result.ok(undefined);
+    },
+  });
+  return { forHost, records, appends };
+};
+
+type Peer = { index: number };
+const actorOf = ({ index }: Peer) => `actor-${index}`;
+
+/**
+ * A host's vouching: every request names its own peer's actor, and the
+ * read-only peer submits nothing.
+ */
+const vouch =
+  (readOnly: number | undefined, refused: Set<string>) =>
+  (peer: Peer, request: CanonicalRoomRequest): CanonicalRoomAdmission => {
+    switch (request.type) {
+      case "submit": {
+        const { batch } = request;
+        if (batch.actor !== actorOf(peer) || peer.index === readOnly) {
+          refused.add(batch.opId);
+          return { type: "refuse", message: "The peer may not edit." };
+        }
+        return { type: "admit" };
+      }
+      case "lease":
+        return request.actor === actorOf(peer)
+          ? { type: "admit" }
+          : { type: "refuse", message: "Another actor's lease." };
+      case "presence":
+        return parseCanonicalPresence(request.state)?.actor === actorOf(peer)
+          ? { type: "admit" }
+          : { type: "refuse", message: "Another actor's presence." };
+      default: {
+        const exhaustive: never = request;
+        return exhaustive;
+      }
+    }
+  };
+
+type Connection = {
+  peer: number;
+  host: number;
+  toServer: string[];
+  toClient: string[];
+  open: boolean;
+  attachment: CanonicalRoomAttachment;
+};
+
+/** A peer's socket, which outlives each connection it makes. */
+type ClientSocket = CanonicalMessageSocket & {
+  connection: Connection | undefined;
+  hear(text: string): void;
+  opened(): void;
+  closed(): void;
+};
+
+const createClientSocket = (): ClientSocket => {
+  const listeners = {
+    message: new Set<(text: string) => void>(),
+    open: new Set<() => void>(),
+    close: new Set<() => void>(),
+  };
+  const subscribe =
+    <T>(set: Set<T>) =>
+    (listener: T) => {
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+      };
+    };
+  const socket: ClientSocket = {
+    connection: undefined,
+    get open() {
+      return socket.connection?.open === true;
+    },
+    send: (text) => {
+      if (socket.connection?.open === true)
+        socket.connection.toServer.push(text);
+    },
+    onMessage: subscribe(listeners.message),
+    onOpen: subscribe(listeners.open),
+    onClose: subscribe(listeners.close),
+    hear: (text) => {
+      for (const listener of [...listeners.message]) listener(text);
+    },
+    opened: () => {
+      for (const listener of [...listeners.open]) listener();
+    },
+    closed: () => {
+      for (const listener of [...listeners.close]) listener();
+    },
+  };
+  return socket;
+};
+
+/** Wrap a transport to record each acknowledgement it carried. */
+const recordingAcks = (
+  transport: CanonicalRoomTransport,
+  acked: Map<string, number>,
+): CanonicalRoomTransport => ({
+  get snapshot() {
+    return transport.snapshot;
+  },
+  get headRev() {
+    return transport.headRev;
+  },
+  get connected() {
+    return transport.connected;
+  },
+  submit: async (batch): Promise<CanonicalRoomSubmission> => {
+    const outcome = await transport.submit(batch);
+    if (outcome.type === "ack") acked.set(outcome.opId, outcome.rev);
+    return outcome;
+  },
+  subscribe: (afterRev, onSequenced) =>
+    transport.subscribe(afterRev, onSequenced),
+  onConnection: (listener) => transport.onConnection(listener),
+  grantIdLease: (actor) => transport.grantIdLease(actor),
+  renewIdLease: (actor, kind) => transport.renewIdLease(actor, kind),
+  ...(transport.presence === undefined ? {} : { presence: transport.presence }),
+});
+
+const MAX_HOSTS = 3;
+
+const simulate = async ({
+  peersCount,
+  readOnly,
+  commands,
+  fault,
+  coverage,
+}: {
+  peersCount: number;
+  readOnly: number | undefined;
+  commands: readonly Command[];
+  fault: StoreFault | undefined;
+  coverage: HostCoverage;
+}): Promise<void> => {
+  const room = await createRoomPeers(coverage);
+  const store = createStore(fault);
+  const refused = new Set<string>();
+  const acked = new Map<string, number>();
+  const hosts: CanonicalRoomServer<Peer>[] = [];
+  const connections = new Set<Connection>();
+  const sockets: ClientSocket[] = [];
+  const peers: (RoomPeer | undefined)[] = [];
+  const joining = new Set<Promise<void>>();
+
+  const startHost = async (): Promise<void> => {
+    const host = hosts.length;
+    const served = await serveCanonicalRoom<Peer>({
+      document: room.base,
+      store: store.forHost(host),
+      idBlockSizes: ROOM_BLOCK_SIZES,
+      admit: vouch(readOnly, refused),
+      onStop: (error) => {
+        if (error.reason === "staleTerm") coverage.staleStepDowns += 1;
+      },
+    });
+    hosts.push(served.unwrap());
+  };
+  const newest = () => hosts.at(-1);
+
+  const close = (connection: Connection): void => {
+    if (!connection.open) return;
+    connection.open = false;
+    connections.delete(connection);
+    connection.attachment.detach();
+    const socket = sockets[connection.peer];
+    if (socket?.connection !== connection) return;
+    // A socket hears of its close after the call that closed it.
+    queueMicrotask(() => socket.closed());
+  };
+
+  const connect = (index: number): void => {
+    const socket = sockets[index];
+    const host = newest();
+    if (socket === undefined || host === undefined || socket.open) return;
+    const connection: Connection = {
+      peer: index,
+      host: hosts.length - 1,
+      toServer: [],
+      toClient: [],
+      open: true,
+      attachment: { receive: () => {}, detach: () => {} },
+    };
+    socket.connection = connection;
+    connections.add(connection);
+    connection.attachment = host.attach(
+      { index },
+      {
+        send: (text) => {
+          if (connection.open) connection.toClient.push(text);
+        },
+        close: () => close(connection),
+      },
+    );
+    if (connection.open) socket.opened();
+  };
+
+  /** Deliver the next message of one connection with one waiting. */
+  const deliver = (seed: number): boolean => {
+    const queues: {
+      connection: Connection;
+      direction: "toServer" | "toClient";
+    }[] = [];
+    for (const connection of connections)
+      for (const direction of ["toServer", "toClient"] as const)
+        if (connection[direction].length > 0)
+          queues.push({ connection, direction });
+    const picked = queues.at(seed % Math.max(queues.length, 1));
+    if (picked === undefined) return false;
+    const { connection, direction } = picked;
+    const text = connection[direction].shift();
+    if (text === undefined) return false;
+    if (direction === "toServer") connection.attachment.receive(text);
+    else sockets[connection.peer]?.hear(text);
+    return true;
+  };
+
+  const drain = async (): Promise<void> => {
+    await settle();
+    for (let steps = 0; ; steps += 1) {
+      expect(steps).toBeLessThan(40_000);
+      if (!deliver(0) && joining.size === 0) {
+        await settle();
+        if (!deliver(0) && joining.size === 0) return;
+      }
+      await settle();
+    }
+  };
+
+  await startHost();
+  for (let index = 0; index < peersCount; index += 1) {
+    const socket = createClientSocket();
+    sockets[index] = socket;
+    const transport = createCanonicalSocketTransport({
+      socket,
+      snapshot: room.snapshot,
+      onError: (message) => {
+        throw new Error(message);
+      },
+    });
+    connect(index);
+    const joined = (async () => {
+      peers[index] = await room.join({
+        index,
+        incarnation: 0,
+        transport: recordingAcks(transport, acked),
+      });
+    })().finally(() => joining.delete(joined));
+    joining.add(joined);
+  }
+  await settle();
+
+  for (const command of commands) {
+    switch (command.type) {
+      case "local": {
+        const peer = peers.at(command.peer % peersCount);
+        if (peer === undefined) break;
+        room.edit(
+          peer,
+          peers.flatMap((other) => (other === undefined ? [] : [other])),
+          command.kind,
+          command.seed,
+        );
+        break;
+      }
+      case "deliver":
+        deliver(command.seed);
+        break;
+      case "drop": {
+        const connection = sockets[command.peer % peersCount]?.connection;
+        if (connection === undefined || !connection.open) break;
+        coverage.drops += 1;
+        if (peers.some((peer) => (peer?.collaboration.pending.length ?? 0) > 0))
+          coverage.resubmitted += 1;
+        close(connection);
+        break;
+      }
+      case "reconnect": {
+        const closed = sockets.flatMap((socket, index) =>
+          socket.open ? [] : [index],
+        );
+        const index = closed.at(command.seed % Math.max(closed.length, 1));
+        if (index !== undefined) connect(index);
+        break;
+      }
+      case "failover":
+        if (hosts.length >= MAX_HOSTS) break;
+        coverage.failovers += 1;
+        await startHost();
+        break;
+      default: {
+        const exhaustive: never = command;
+        return exhaustive;
+      }
+    }
+    await settle();
+  }
+
+  // The room's newest host serves everyone: a stale host that never
+  // appended again is stopped, as the change of hands it missed would.
+  for (const host of hosts.slice(0, -1)) host.stop();
+  await settle();
+  for (let index = 0; index < peersCount; index += 1) connect(index);
+  await drain();
+
+  const observation: RoomObservation = {
+    appends: store.appends,
+    records: store.records,
+    acked,
+    refused,
+  };
+  expect(roomLawViolations(observation)).toEqual([]);
+  coverage.refused += refused.size;
+  const authority = restoreCanonicalRoomAuthority({
+    document: room.base,
+    records: store.records,
+    idBlockSizes: ROOM_BLOCK_SIZES,
+  }).unwrap();
+  expect(newest()?.headRev).toBe(authority.headRev);
+  const live = peers.flatMap((peer) => (peer === undefined ? [] : [peer]));
+  expect(live).toHaveLength(peersCount);
+  for (const peer of live)
+    if (peer.index === readOnly)
+      expect(
+        authority.journal.filter(({ actor }) => actor === peer.actor),
+      ).toEqual([]);
+  await room.expectConverged({
+    peers: live,
+    peersCount,
+    document: authority.document,
+    journal: authority.journal,
+    contiguous: () => true,
+  });
+  for (const host of hosts) host.stop();
+};
+
+const law = (fault: StoreFault | undefined, coverage: HostCoverage) =>
+  fc.asyncProperty(
+    fc.integer({ min: 3, max: MAX_PEERS }),
+    fc.option(fc.nat({ max: MAX_PEERS - 1 }), { nil: undefined }),
+    fc.array(commandArbitrary, { minLength: 10, maxLength: 40 }),
+    async (peersCount, readOnly, commands) =>
+      simulate({ peersCount, readOnly, commands, fault, coverage }),
+  );
+
+const deliveries = (count: number, seed = 0): Command[] =>
+  Array.from({ length: count }, () => ({ type: "deliver" as const, seed }));
+/** Enough deliveries for every peer to join. */
+const JOINED = deliveries(60);
+
+/**
+ * A second host takes over while peer 1's edit waits for the first: the
+ * first host's append is refused as stale, it steps down and closes its
+ * connections, and peer 1 submits again to the second host.
+ */
+const STALE_HOST: readonly Command[] = [
+  ...JOINED,
+  { type: "failover" },
+  { type: "local", peer: 1, kind: "type", seed: 0 },
+  ...deliveries(4),
+  { type: "reconnect", seed: 0 },
+  { type: "reconnect", seed: 0 },
+  { type: "reconnect", seed: 0 },
+  ...JOINED,
+  { type: "local", peer: 2, kind: "type", seed: 0 },
+];
+
+/** Peer 0's connection drops with its edit in flight, then comes back. */
+const DROPPED_IN_FLIGHT: readonly Command[] = [
+  ...JOINED,
+  { type: "local", peer: 0, kind: "type", seed: 0 },
+  ...deliveries(1),
+  { type: "drop", peer: 0 },
+  { type: "local", peer: 1, kind: "prefix", seed: 1 },
+  ...deliveries(6),
+  { type: "reconnect", seed: 0 },
+];
+
+/** The read-only peer types while another peer edits. */
+const READ_ONLY_TYPES: readonly Command[] = [
+  ...JOINED,
+  { type: "local", peer: 0, kind: "type", seed: 0 },
+  { type: "local", peer: 1, kind: "type", seed: 0 },
+];
+
+/** A case of the law: how many peers, the read-only one, the commands. */
+type LawCase = [number, number | undefined, Command[]];
+
+const EXAMPLES: LawCase[] = [
+  [3, undefined, [...STALE_HOST]],
+  [3, undefined, [...DROPPED_IN_FLIGHT]],
+  [3, 0, [...READ_ONLY_TYPES]],
+];
+
+const emptyCoverage = (): HostCoverage => ({
+  ...emptyRoomCoverage(),
+  failovers: 0,
+  staleStepDowns: 0,
+  drops: 0,
+  refused: 0,
+});
+
+test("peers of a served room converge on the stored journal across drops and host failovers", async () => {
+  await assertProperty(law(undefined, emptyCoverage()), {
+    numRuns: 10,
+    examples: EXAMPLES,
+    id: "canonical room host convergence",
+  });
+  const coverage = emptyCoverage();
+  await checkCoverageSample(law(undefined, coverage), 6, {
+    map: ([peersCount, readOnly, commands], index): LawCase => {
+      const example = EXAMPLES[index % EXAMPLES.length];
+      return example === undefined
+        ? [peersCount, readOnly, commands]
+        : [example[0], example[1], [...example[2], ...commands]];
+    },
+  });
+  expect(coverage.remoteApplied).toBeGreaterThan(0);
+  expect(coverage.failovers).toBeGreaterThan(0);
+  expect(coverage.staleStepDowns).toBeGreaterThan(0);
+  expect(coverage.drops).toBeGreaterThan(0);
+  expect(coverage.resubmitted).toBeGreaterThan(0);
+  expect(coverage.refused).toBeGreaterThan(0);
+});
+
+test("the property catches a store that fences no append", async () => {
+  const result = await fc.check(
+    law("unfenced", emptyCoverage()),
+    propertyConfig({ numRuns: 20, endOnFailure: true, examples: EXAMPLES }),
+  );
+  expect(result.failed).toBe(true);
+});
+
+test("the laws catch a corrupted observation", () => {
+  const sequenced = (opId: string) => ({
+    type: "sequenced",
+    batch: { opId },
+  });
+  const sound: RoomObservation = {
+    appends: [
+      { host: 0, term: 1 },
+      { host: 1, term: 2 },
+    ],
+    records: [sequenced("a"), sequenced("b")],
+    acked: new Map([
+      ["a", 1],
+      ["b", 2],
+    ]),
+    refused: new Set(["c"]),
+  };
+  expect(roomLawViolations(sound)).toEqual([]);
+  const corrupted: RoomObservation[] = [
+    { ...sound, appends: [...sound.appends, { host: 0, term: 2 }] },
+    { ...sound, records: [sequenced("a")] },
+    { ...sound, records: [sequenced("b"), sequenced("a")] },
+    { ...sound, refused: new Set(["b"]) },
+  ];
+  for (const observation of corrupted)
+    expect(roomLawViolations(observation)).not.toEqual([]);
+});
+
+test("a host refuses a forged batch and leases for another actor, storing nothing", async () => {
+  const room = await createRoomPeers(emptyRoomCoverage());
+  const store = createStore(undefined);
+  const refused = new Set<string>();
+  const host = (
+    await serveCanonicalRoom<Peer>({
+      document: room.base,
+      store: store.forHost(0),
+      idBlockSizes: ROOM_BLOCK_SIZES,
+      admit: vouch(undefined, refused),
+    })
+  ).unwrap();
+  const heard: unknown[] = [];
+  const attachment = host.attach(
+    { index: 1 },
+    {
+      send: (text) => heard.push(JSON.parse(text)),
+      close: () => {},
+    },
+  );
+  const forged = {
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    opId: "forged",
+    actor: "actor-0",
+    baseRev: 0,
+    ops: [],
+  };
+  attachment.receive(
+    encodeRoomFrame({
+      type: "lease",
+      term: host.term,
+      from: "anyone",
+      request: "lease-0",
+      actor: "actor-0",
+    }),
+  );
+  attachment.receive(
+    encodeRoomFrame({
+      type: "submit",
+      term: host.term,
+      from: "anyone",
+      batch: forged,
+    }),
+  );
+  for (let round = 0; round < 4; round += 1) await settle();
+  expect(store.records).toEqual([]);
+  expect(refused).toEqual(new Set(["forged"]));
+  expect(heard).toMatchObject([
+    { type: "leader", term: host.term, headRev: 0 },
+    {
+      type: "leaseAnswer",
+      request: "lease-0",
+      answer: { ok: false, refusal: { reason: "notAdmitted" } },
+    },
+    {
+      type: "answer",
+      outcome: {
+        type: "reject",
+        opId: "forged",
+        reason: { reason: "notAdmitted" },
+      },
+    },
+  ]);
+  host.stop();
+});
+
+test("listBatchAuthors lists every author a batch writes, at any depth", () => {
+  const at = { story: "main", blockId: "00000001", offset: 0 };
+  const batch = validateDocumentBatch({
+    schema: DOCUMENT_OP_SCHEMA_VERSION,
+    opId: "op",
+    actor: "actor-0",
+    baseRev: 0,
+    ops: [
+      {
+        type: "insertText",
+        at,
+        text: "x",
+        runProps: "inherit",
+        revision: { id: 1, author: "Ada", date: "2026-01-01T00:00:00Z" },
+      },
+      {
+        type: "createComment",
+        comment: {
+          id: 2,
+          author: "Grace",
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00001000",
+              content: [
+                { type: "run", content: [{ type: "text", text: "Note" }] },
+              ],
+            },
+          ],
+        },
+        anchor: { kind: "point", at },
+      },
+    ],
+  }).unwrap();
+  expect(listBatchAuthors(batch)).toEqual(new Set(["Ada", "Grace"]));
+});
