@@ -127,7 +127,7 @@
     },
     "packages/core": {
       "name": "@stll/folio-core",
-      "version": "0.91.0",
+      "version": "0.91.1",
       "dependencies": {
         "@stll/docx-core": "workspace:^",
         "@stll/template-conditions": "^0.7.0",
@@ -225,7 +225,7 @@
     },
     "packages/nuxt": {
       "name": "@stll/folio-nuxt",
-      "version": "0.5.10",
+      "version": "0.5.11",
       "dependencies": {
         "@nuxt/kit": "^4.6.4",
         "@nuxt/schema": "^4.6.4",
@@ -296,7 +296,7 @@
     },
     "packages/react": {
       "name": "@stll/folio-react",
-      "version": "0.44.0",
+      "version": "0.44.1",
       "dependencies": {
         "@base-ui/react": "1.9.0",
         "@stll/folio-core": "workspace:^",
@@ -356,7 +356,7 @@
     },
     "packages/vue": {
       "name": "@stll/folio-vue",
-      "version": "0.40.0",
+      "version": "0.41.0",
       "dependencies": {
         "@stll/folio-core": "workspace:^",
         "@stll/folio-fonts": "workspace:^",

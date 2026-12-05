@@ -1,5 +1,11 @@
 # @stll/folio-core
 
+## 0.91.1
+
+### Patch Changes
+
+- [#4145](https://github.com/stella/folio/pull/4145) [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A held editing key in a read-only document reports one edit attempt, not one per key repeat. `refuseReadOnlyKey` is the one place that decides this for every read-only key path. `isFocusInInputLike` also treats a `<select>` as input-like.
+
 ## 0.91.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @stll/folio-react
 
+## 0.44.1
+
+### Patch Changes
+
+- [#4145](https://github.com/stella/folio/pull/4145) [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A held key on a read-only document or toolbar reports one edit attempt per press: the pages container and the toolbar shortcuts no longer report each key repeat, and Enter or Space held on a gated toolbar control reports once. Toolbar shortcuts leave host text fields in the bar (inputs, selects, contenteditable) alone. The read-only font colour stand-in includes the current colour in its accessible name.
+
+- [#4148](https://github.com/stella/folio/pull/4148) [`c48f5a4`](https://github.com/stella/folio/commit/c48f5a4e8e877f6713ac314c89c7371ac999138e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Buttons in the Vue editor's dialogs (Insert Symbol, Insert Table, Find and Replace, Image Properties, Hyperlink), the text context menu, the table style gallery, the print button, the table insert (+) button and the floating Add comment button now act on click, so Enter, Space and assistive technology activate them as a pointer does. They still keep the editor's selection on a pointer press. Toolbar edit buttons act on click for every kind of press. In the Insert Table, Split Cell, Set Numbering Value, Page Setup and Table Properties dialogs, Enter on a button (Cancel, a table style) now activates that button instead of submitting the dialog; Enter in a field still submits. In React, the table insert (+) button and the floating Add comment button act on click too.
+- Updated dependencies [[`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18)]:
+  - @stll/folio-core@0.91.1
+
 ## 0.44.0
 
 ### Minor Changes
