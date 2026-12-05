@@ -207,6 +207,7 @@ export {
   type IdLeaseMinted,
   type IdLeaseRefusalReason,
   type IdLeaseState,
+  isWellFormedIdLeaseGrant,
 } from "./sequencing/idLeases";
 export {
   formatParaId,

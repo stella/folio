@@ -14,6 +14,7 @@ import {
   type IdLeaseKind,
   type IdLeaseRefusal,
   type IdLeaseState,
+  isWellFormedIdLeaseGrant,
   type SequencedBatch,
   validateSequencedBatch,
 } from "@stll/docx-core/ops";
@@ -88,12 +89,20 @@ const SEQUENCED = v.object({
   batch: v.unknown(),
 });
 
-/** A stored record, or undefined when it is not one. */
+/**
+ * A stored record, or undefined when it is not one. A record it returns
+ * holds every invariant a record holds on its own: a leased block the lease
+ * table can take (whether it overlaps another is the authority's to check
+ * on restore) and a batch the sequencer numbered.
+ */
 export const decodeRoomRecord = (
   value: unknown,
 ): CanonicalRoomRecord | undefined => {
   const grant = v.safeParse(GRANT, value);
-  if (grant.success) return grant.output;
+  if (grant.success)
+    return isWellFormedIdLeaseGrant(grant.output.grant)
+      ? grant.output
+      : undefined;
   const sequenced = v.safeParse(SEQUENCED, value);
   if (!sequenced.success) return undefined;
   const batch = validateSequencedBatch(sequenced.output.batch);

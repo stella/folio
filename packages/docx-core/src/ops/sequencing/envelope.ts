@@ -1180,8 +1180,9 @@ const decodeDocumentBatch = (
   return Result.ok({ ...value, ops });
 };
 
+/** A sequencer numbers the batches it sequences from 1. */
 const isSequencedBatch = (value: DocumentBatch): value is SequencedBatch =>
-  typeof value.revision === "number";
+  typeof value.revision === "number" && value.revision >= 1;
 
 /** Validate an assigned revision and any document-dependent effect metadata. */
 export const validateSequencedBatch = (
@@ -1193,7 +1194,7 @@ export const validateSequencedBatch = (
     return Result.err(
       new BatchRejection({
         reason: BATCH_REJECTION_REASONS.INVALID_BATCH,
-        message: "Sequenced batch requires a revision",
+        message: "Sequenced batch requires a revision from 1",
       }),
     );
   }

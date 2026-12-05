@@ -982,6 +982,9 @@ export const isKeptCutPiece: (value: unknown) => value is KeptCutPiece;
 export function isTextOnlyRun(run: Run): boolean;
 
 // @public
+export const isWellFormedIdLeaseGrant: (grant: IdLeaseGrant) => boolean;
+
+// @public
 export type JoinBlocksOp = {
     type: typeof DOCUMENT_OP_TYPES.JOIN_BLOCKS;
     story: OpStory;
