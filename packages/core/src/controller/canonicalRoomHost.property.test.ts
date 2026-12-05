@@ -4,6 +4,7 @@ import fc from "fast-check";
 
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
+  type DocumentBatch,
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
 
@@ -721,39 +722,186 @@ test("a host refuses a forged batch and leases for another actor, storing nothin
   host.stop();
 });
 
-test("listBatchAuthors lists every author a batch writes, at any depth", () => {
-  const at = { story: "main", blockId: "00000001", offset: 0 };
-  const batch = validateDocumentBatch({
+const W_NAMESPACE =
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const HOME = { story: "main", blockId: "00000001", offset: 0 };
+
+/** A batch of `ops`, as the wire decoder reads it. */
+const decodedBatch = (ops: readonly unknown[]) =>
+  validateDocumentBatch({
     schema: DOCUMENT_OP_SCHEMA_VERSION,
     opId: "op",
     actor: "actor-0",
     baseRev: 0,
-    ops: [
-      {
-        type: "insertText",
-        at,
-        text: "x",
-        runProps: "inherit",
-        revision: { id: 1, author: "Ada", date: "2026-01-01T00:00:00Z" },
+    ops,
+  }).unwrap();
+
+test("listBatchAuthors lists modelled attribution at any depth", () => {
+  const batch = decodedBatch([
+    {
+      type: "insertText",
+      at: HOME,
+      text: "x",
+      runProps: "inherit",
+      revision: { id: 1, author: "Ada", date: "2026-01-01T00:00:00Z" },
+    },
+    {
+      type: "createComment",
+      comment: {
+        id: 2,
+        author: "Grace",
+        content: [
+          {
+            type: "paragraph",
+            paraId: "00001000",
+            content: [
+              { type: "run", content: [{ type: "text", text: "Note" }] },
+            ],
+          },
+        ],
       },
-      {
-        type: "createComment",
-        comment: {
-          id: 2,
-          author: "Grace",
-          content: [
-            {
-              type: "paragraph",
-              paraId: "00001000",
+      anchor: { kind: "point", at: HOME },
+    },
+  ]);
+  expect(listBatchAuthors(batch)).toEqual({
+    authors: new Set(["Ada", "Grace"]),
+    listing: "complete",
+  });
+});
+
+const escapeAttribute = (value: string): string =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+
+/*
+ * An author hidden in markup a batch carries verbatim: a run child kept as
+ * XML, or an attribute a run kept without a field for it. The element and
+ * its prefix vary, it may sit inside other elements, and the markup may be
+ * broken. The listing either names the author or says it is opaque; markup
+ * that reads must name it.
+ */
+const hiddenArbitrary = fc.record({
+  carrier: fc.constantFrom("preservedXml", "keptAttribute"),
+  author: fc.string({ minLength: 1, maxLength: 12 }),
+  prefix: fc.constantFrom("w:", "w15:", "x:", ""),
+  element: fc.constantFrom("ins", "del", "moveFrom", "rPrChange", "person"),
+  depth: fc.nat({ max: 3 }),
+  broken: fc.boolean(),
+  text: fc.string({ maxLength: 12 }),
+});
+type Hidden = typeof hiddenArbitrary extends fc.Arbitrary<infer T> ? T : never;
+
+const hiddenMarkup = ({
+  author,
+  prefix,
+  element,
+  depth,
+  broken,
+}: Hidden): string => {
+  const open = `<${prefix}${element} ${prefix}id="7" ${prefix}author="${escapeAttribute(author)}"`;
+  const inner = broken ? open : `${open}/>`;
+  return `${"<w:sdt>".repeat(depth)}${inner}${"</w:sdt>".repeat(depth)}`;
+};
+
+const hidingBatch = (hidden: Hidden) =>
+  decodedBatch([
+    {
+      type: "replaceInline",
+      story: "main",
+      blockId: HOME.blockId,
+      expected: [],
+      content: [
+        hidden.carrier === "preservedXml"
+          ? {
+              type: "run",
               content: [
-                { type: "run", content: [{ type: "text", text: "Note" }] },
+                {
+                  type: "preservedXml",
+                  xml: hiddenMarkup(hidden),
+                  text: hidden.text,
+                },
+              ],
+            }
+          : {
+              type: "run",
+              content: [{ type: "text", text: hidden.text }],
+              preservedAttributes: [
+                {
+                  namespace: W_NAMESPACE,
+                  name: "author",
+                  value: hidden.author,
+                },
               ],
             },
-          ],
+      ],
+    },
+  ]);
+
+type Lister = (batch: DocumentBatch) => {
+  authors: ReadonlySet<string>;
+  listing: "complete" | "opaque";
+};
+
+const hiddenAuthorLaw = (lister: Lister) =>
+  fc.property(hiddenArbitrary, (hidden) => {
+    const { authors, listing } = lister(hidingBatch(hidden));
+    expect(listing === "opaque" || authors.has(hidden.author)).toBe(true);
+    if (hidden.carrier === "keptAttribute" || !hidden.broken)
+      expect(authors.has(hidden.author)).toBe(true);
+  });
+
+/** The defect: the modelled `author` fields only, raw markup unread. */
+const modelledOnly: Lister = (batch) => {
+  const authors = new Set<string>();
+  const visit = (value: unknown, key: string | undefined): void => {
+    if (typeof value === "string" && key === "author") authors.add(value);
+    if (typeof value !== "object" || value === null) return;
+    for (const [field, child] of Object.entries(value)) visit(child, field);
+  };
+  visit(batch.ops, undefined);
+  return { authors, listing: "complete" };
+};
+
+test("listBatchAuthors names an author hidden in raw markup, or says it cannot", () => {
+  assertProperty(hiddenAuthorLaw(listBatchAuthors), {
+    numRuns: 300,
+    id: "canonical room host hidden authors",
+  });
+  const broken: Hidden = {
+    carrier: "preservedXml",
+    author: "Eve",
+    prefix: "w:",
+    element: "ins",
+    depth: 1,
+    broken: true,
+    text: "",
+  };
+  expect(listBatchAuthors(hidingBatch(broken)).listing).toBe("opaque");
+  const caught = fc.check(
+    hiddenAuthorLaw(modelledOnly),
+    propertyConfig({ numRuns: 100, endOnFailure: true }),
+  );
+  expect(caught.failed).toBe(true);
+});
+
+test("typed text never makes the listing opaque", () => {
+  assertProperty(
+    fc.property(fc.string({ maxLength: 24 }), (text) => {
+      const batch = decodedBatch([
+        {
+          type: "insertText",
+          at: HOME,
+          text: `${text}<w:ins w:author="Mallory">${text}`,
+          runProps: "inherit",
         },
-        anchor: { kind: "point", at },
-      },
-    ],
-  }).unwrap();
-  expect(listBatchAuthors(batch)).toEqual(new Set(["Ada", "Grace"]));
+      ]);
+      expect(listBatchAuthors(batch)).toEqual({
+        authors: new Set(),
+        listing: "complete",
+      });
+    }),
+    { numRuns: 100, id: "canonical room host typed text" },
+  );
 });
