@@ -14,7 +14,8 @@
           { 'tsg__item--selected': currentStyleId === preset.id },
         ]"
         :title="presetName(preset)"
-        @mousedown.prevent="$emit('apply', preset.id)"
+        @mousedown.prevent
+        @click="$emit('apply', preset.id)"
       >
         <div class="tsg__preview">
           <div

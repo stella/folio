@@ -40,7 +40,8 @@
           },
         ]"
         :disabled="item.disabled"
-        @mousedown.prevent="onAction(item.action)"
+        @mousedown.prevent
+        @click="onAction(item.action)"
       >
         <span v-if="item.icon" class="ctx-menu__icon"
           ><VNodeRenderer :node="item.icon"

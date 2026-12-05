@@ -5424,8 +5424,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                 <button
                                   type="button"
                                   aria-label="Add comment"
+                                  // Cancelling mousedown keeps the selection
+                                  // the comment anchors to; the action runs
+                                  // on click so Enter, Space and assistive
+                                  // technology reach it too.
                                   onMouseDown={(e) => {
                                     e.preventDefault();
+                                    e.stopPropagation();
+                                  }}
+                                  onClick={(e) => {
                                     e.stopPropagation();
                                     const view =
                                       pagedEditorRef.current?.getView();

@@ -143,7 +143,8 @@
         </button>
         <button
           class="dialog__btn dialog__btn--primary"
-          @mousedown.prevent="apply"
+          @mousedown.prevent
+          @click="apply"
         >
           {{ t("common.apply") }}
         </button>

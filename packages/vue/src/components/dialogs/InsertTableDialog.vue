@@ -39,7 +39,8 @@
                 hoverRow = r;
                 hoverCol = c;
               "
-              @mousedown.prevent="pickFromGrid(r, c)"
+              @mousedown.prevent
+              @click="pickFromGrid(r, c)"
             ></div>
           </div>
         </div>
@@ -120,13 +121,14 @@
         />
       </div>
       <div class="dialog__footer">
-        <button class="dialog__btn" @mousedown.prevent="close">
+        <button class="dialog__btn" @mousedown.prevent @click="close">
           {{ t("common.cancel") }}
         </button>
         <button
           class="dialog__btn dialog__btn--primary"
           :disabled="!canInsert"
-          @mousedown.prevent="insert()"
+          @mousedown.prevent
+          @click="insert()"
         >
           {{ t("dialogs.insertTable.insertButton") }}
         </button>
@@ -141,6 +143,7 @@ import { computed, ref, watch } from "vue";
 import { useTranslation } from "../../i18n";
 import { rememberedTableSize } from "../insertTableState";
 import TableStyleGallery from "../ui/TableStyleGallery.vue";
+import { submitOnEnter } from "./dialogEnter";
 
 const { t } = useTranslation();
 
@@ -214,12 +217,8 @@ function pickFromGrid(rows: number, cols: number) {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape") {
-    close();
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    insert();
-  }
+  if (e.key === "Escape") close();
+  else submitOnEnter(e, insert);
 }
 
 function insert() {

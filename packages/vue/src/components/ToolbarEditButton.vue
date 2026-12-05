@@ -1,7 +1,7 @@
 <!--
-  An edit button of the formatting rails (Toolbar, FormattingBar). A pointer
-  press acts on mousedown, keeping the editor's selection, like the rest of
-  the rail; a keyboard press (Enter, Space) acts on its click. While
+  An edit button of the formatting rails (Toolbar, FormattingBar). Every
+  press acts on its click (pointer, Enter, Space, assistive technology);
+  mousedown is cancelled so the editor keeps its selection. While
   `gate` is set it stays focusable (`aria-disabled`, not `disabled`), its
   tooltip adds the read-only reason, and a press reports the attempt instead
   of acting. `disabled` (nothing to act on, such as nothing to undo) wins over
@@ -12,7 +12,7 @@
     type="button"
     v-bind="gatedButtonAttrs(activeGate, title)"
     :disabled="disabled"
-    @mousedown.prevent="onMouseDown"
+    @mousedown.prevent
     @click="onClick"
   >
     <slot />
@@ -43,17 +43,11 @@ const emit = defineEmits<{
 
 const activeGate = computed(() => (props.disabled ? null : props.gate));
 
-function onMouseDown(): void {
-  if (activeGate.value === null) emit("activate");
-}
-
 function onClick(event: MouseEvent): void {
   if (activeGate.value !== null) {
     reportGatedPress(activeGate.value, event);
     return;
   }
-  // A pointer press already acted on mousedown; a click without a pointer
-  // (`detail` 0: Enter, Space, assistive technology) acts here.
-  if (event.detail === 0) emit("activate");
+  emit("activate");
 }
 </script>

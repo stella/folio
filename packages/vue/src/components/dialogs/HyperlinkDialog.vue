@@ -25,7 +25,8 @@
             :class="{ active: linkType === 'url' }"
             role="tab"
             :aria-selected="linkType === 'url'"
-            @mousedown.prevent="linkType = 'url'"
+            @mousedown.prevent
+            @click="linkType = 'url'"
           >
             {{ t("dialogs.hyperlink.tabWebAddress") }}
           </button>
@@ -34,7 +35,8 @@
             :class="{ active: linkType === 'bookmark' }"
             role="tab"
             :aria-selected="linkType === 'bookmark'"
-            @mousedown.prevent="linkType = 'bookmark'"
+            @mousedown.prevent
+            @click="linkType = 'bookmark'"
           >
             {{ t("dialogs.hyperlink.tabBookmark") }}
           </button>
@@ -106,7 +108,8 @@
           <button
             v-if="isEditing"
             class="dialog__btn dialog__btn--danger"
-            @mousedown.prevent="removeLink"
+            @mousedown.prevent
+            @click="removeLink"
           >
             {{ t("dialogs.hyperlink.removeLink") }}
           </button>
@@ -116,7 +119,8 @@
           </button>
           <button
             class="dialog__btn dialog__btn--primary"
-            @mousedown.prevent="submit"
+            @mousedown.prevent
+            @click="submit"
             :disabled="!canSubmit"
           >
             {{ isEditing ? t("common.update") : t("common.insert") }}

@@ -12,7 +12,7 @@
       margin: '20px',
     }"
     @close="close"
-    @keydown.enter="apply"
+    @keydown.enter="submitOnEnter($event, apply)"
   >
     <div class="ps-header">{{ t("dialogs.pageSetup.title") }}</div>
 
@@ -123,6 +123,7 @@ import { TWIPS_PER_INCH } from "@stll/folio-core/utils/units";
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import { submitOnEnter } from "./dialogEnter";
 
 const { t } = useTranslation();
 

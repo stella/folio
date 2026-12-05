@@ -202,7 +202,7 @@ for (const adapter of adapters) {
           )
           .first();
         await button.waitFor({ state: "visible", timeout: 5000 });
-        await button.dispatchEvent("mousedown");
+        await button.dispatchEvent("click");
         await page.waitForTimeout(250);
         expect(await savedTables(page)).toEqual([table]);
       });

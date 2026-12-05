@@ -7,7 +7,7 @@
     :aria-label="t('dialogs.tableProperties.title')"
     :style="{ minWidth: '360px', maxWidth: '440px', width: '100%' }"
     @close="$emit('close')"
-    @keydown.enter="apply"
+    @keydown.enter="submitOnEnter($event, apply)"
   >
     <div class="tpd-dialog__header">
       {{ t("dialogs.tableProperties.title") }}
@@ -83,6 +83,7 @@ import {
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import { submitOnEnter } from "./dialogEnter";
 
 const { t } = useTranslation();
 
