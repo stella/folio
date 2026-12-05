@@ -66,10 +66,10 @@
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
     "@stll/utf8-boundaries": "workspace:*",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "better-result": "3.0.1",
-    "lucide-react": "1.78.0",
+    "lucide-react": "1.84.0",
     "react-compiler-runtime": "^1.0.0"
   },
   "devDependencies": {
@@ -78,7 +78,7 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.43.0",
+    "prosemirror-view": "^1.44.0",
     "tailwindcss": "4.3.5",
     "yjs": "^13.6.33"
   },
