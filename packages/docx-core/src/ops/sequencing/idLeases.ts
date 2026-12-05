@@ -49,6 +49,7 @@ export const ID_LEASE_REFUSAL_REASONS: Readonly<{
   readonly NOT_DUE: "notDue";
   readonly INVALID_STATE: "invalidState";
   readonly UNAVAILABLE: "unavailable";
+  readonly NOT_ADMITTED: "notAdmitted";
 }> = Object.freeze({
   /** No free block of the kind is left below the kind's id limit. */
   EXHAUSTED: "exhausted",
@@ -62,6 +63,11 @@ export const ID_LEASE_REFUSAL_REASONS: Readonly<{
    * succeed.
    */
   UNAVAILABLE: "unavailable",
+  /**
+   * The room's host refused the request before the authority saw it: its
+   * sender may not lease ids, or may not lease them for that actor.
+   */
+  NOT_ADMITTED: "notAdmitted",
 } as const);
 
 export type IdLeaseRefusalReason =
@@ -130,6 +136,24 @@ const validBlockSizes = (sizes: IdLeaseState["blockSizes"]): boolean =>
     );
   });
 
+/**
+ * Whether a grant can stand in a lease table on its own: an actor, a known
+ * kind, and safe integer ids with `1 <= start < end <=` the kind's limit.
+ * Whether it overlaps the table's other grants is the table's to check.
+ */
+export const isWellFormedIdLeaseGrant = (grant: IdLeaseGrant): boolean => {
+  const { kind, start, end } = grant.block;
+  return (
+    grant.actor.length > 0 &&
+    ID_LEASE_KIND_LIST.includes(kind) &&
+    Number.isSafeInteger(start) &&
+    Number.isSafeInteger(end) &&
+    start >= 1 &&
+    end > start &&
+    end <= ID_KIND_LIMITS[kind]
+  );
+};
+
 /** A lease table over `document`, restoring `state` when given. */
 export const createIdLeaseTable = (
   document: Document,
@@ -147,17 +171,9 @@ export const createIdLeaseTable = (
   };
   const cursors: Record<Space, number> = { paragraph: 1, annotation: 1 };
   for (const grant of state?.grants ?? []) {
-    const { kind, start, end } = grant.block;
-    if (
-      !ID_LEASE_KIND_LIST.includes(kind) ||
-      !Number.isSafeInteger(start) ||
-      !Number.isSafeInteger(end) ||
-      start < 1 ||
-      end <= start ||
-      end > ID_KIND_LIMITS[kind] ||
-      grant.actor.length === 0
-    )
+    if (!isWellFormedIdLeaseGrant(grant))
       return Result.err(invalidState("A restored lease block is malformed."));
+    const { kind, start, end } = grant.block;
     const space = SPACES[kind];
     if (
       grants.some(

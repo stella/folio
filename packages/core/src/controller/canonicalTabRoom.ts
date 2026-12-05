@@ -1,39 +1,22 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import {
-  type IdLeaseKind,
-  type IdLeaseState,
-  type SequencedBatch,
-  validateDocumentBatch,
-  validateSequencedBatch,
-} from "@stll/docx-core/ops";
+import type { IdLeaseState } from "@stll/docx-core/ops";
 
 import type { Document } from "../types/document";
+import type { CanonicalPresenceChannel } from "./canonicalPresence";
+import type { CanonicalRoomRecord } from "./canonicalRoomAuthority";
+import { createCanonicalRoomClient } from "./canonicalRoomClient";
 import {
-  type CanonicalPresenceChannel,
-  type CanonicalPresenceState,
-  parseCanonicalPresence,
-} from "./canonicalPresence";
-import {
-  type CanonicalRoomAuthority,
-  type CanonicalRoomRecord,
-  restoreCanonicalRoomAuthority,
-} from "./canonicalRoomAuthority";
-import type {
-  CanonicalRoomSubmission,
-  CanonicalRoomTransport,
-} from "./canonicalRoomTransport";
+  type CanonicalRoomHostError,
+  type CanonicalRoomLeader,
+  type CanonicalRoomStore,
+  leadCanonicalRoom,
+} from "./canonicalRoomHost";
+import type { CanonicalRoomTransport } from "./canonicalRoomTransport";
 import {
   type CanonicalRoomFrame,
-  decodeLeaseGrant,
-  decodeLeaseRenewal,
   decodeRoomFrame,
-  decodeRoomSubmission,
-  encodeLeaseGrant,
-  encodeLeaseRenewal,
   encodeRoomFrame,
-  encodeRoomSubmission,
-  UNAVAILABLE_LEASE_ANSWER,
 } from "./canonicalRoomWire";
 
 /*
@@ -44,6 +27,10 @@ import {
  * journal (every record, in order) before it announces itself; clients then
  * count the old leader's unanswered submissions as lost to a disconnection,
  * and the controller submits them again under the same operation id.
+ *
+ * The leading tab serves the room with `leadCanonicalRoom`
+ * (canonicalRoomHost.ts) over the journal; every tab is a client of it
+ * through the frames of canonicalRoomWire.ts, as a socket transport is.
  */
 
 /**
@@ -155,16 +142,35 @@ export type CanonicalTabRoom = CanonicalRoomTransport & {
   close(): void;
 };
 
-type Message = CanonicalRoomFrame;
+/** How a tab room reports what went wrong in its leader. */
+const TAB_ROOM_REASONS = {
+  storeUnavailable: "journalUnavailable",
+  staleTerm: "journalUnavailable",
+  seqConflict: "journalUnavailable",
+  restoreFailed: "restoreFailed",
+  invalidRequest: "invalidMessage",
+} as const satisfies Record<
+  CanonicalRoomHostError["reason"],
+  CanonicalTabRoomError["reason"]
+>;
 
-/** A lease call waiting for the leader, sent again to each new one. */
-type LeaseRequest = {
-  message: (term: number) => Message;
-  /** Settle with the leader's answer; false when it is malformed. */
-  settle: (answer: unknown) => boolean;
-};
+/**
+ * The journal as a room's store. The room's lock keeps a second leader
+ * out, so an append needs no fencing.
+ */
+const journalStore = (journal: CanonicalTabJournal): CanonicalRoomStore => ({
+  takeOver: async () => {
+    const loaded = await journal.load();
+    const term = loaded.term + 1;
+    await journal.storeTerm(term);
+    return { term, records: loaded.records };
+  },
+  append: async ({ records }) => {
+    await journal.append(records);
+    return Result.ok(undefined);
+  },
+});
 
-const PRESENCE_TIMEOUTS = 3;
 const DEFAULT_PRESENCE_REFRESH_MS = 10_000;
 
 /**
@@ -200,356 +206,71 @@ export const openCanonicalTabRoom = ({
         ...(cause === undefined ? {} : { cause }),
       }),
     );
+  const reportHost = (error: CanonicalRoomHostError): void =>
+    report(TAB_ROOM_REASONS[error.reason], error.message, error.cause);
 
-  // Every message also reaches this tab's own handlers: a channel never
+  // Every frame also reaches this tab's own handlers: a channel never
   // delivers what it posted to itself.
-  const send = (message: Message): void => {
+  const send = (frame: CanonicalRoomFrame): void => {
     if (closed) return;
-    const data = encodeRoomFrame(message);
+    const data = encodeRoomFrame(frame);
     channel.post(data);
     queueMicrotask(() => receive(data));
   };
 
   // The client side, in every tab.
-  let term = 0;
-  let headRev = 0;
-  const answers = new Map<string, (outcome: CanonicalRoomSubmission) => void>();
-  const subscriptions = new Set<(batch: SequencedBatch) => void>();
-  const connectionListeners = new Set<(connected: boolean) => void>();
-  const leaseRequests = new Map<string, LeaseRequest>();
-  // Whether a leader of `term` is known to be leading.
-  let following = false;
-  const connected = () => !closed && following;
-
-  const notifyConnection = (next: boolean): void => {
-    for (const listener of [...connectionListeners]) listener(next);
-  };
-  const loseConnection = (): void => {
-    const lost = [...answers];
-    answers.clear();
-    subscriptions.clear();
-    for (const [opId, resolve] of lost) resolve({ type: "disconnected", opId });
-    notifyConnection(false);
-  };
-
-  const followLeader = (next: number, announcedHead: number): void => {
-    if (next <= term) return;
-    if (following) loseConnection();
-    term = next;
-    following = true;
-    headRev = Math.max(headRev, announcedHead);
-    notifyConnection(true);
-    for (const request of leaseRequests.values()) send(request.message(term));
-  };
-
-  const deliver = (batches: readonly unknown[]): void => {
-    for (const value of batches) {
-      const batch = validateSequencedBatch(value);
-      if (batch.isErr()) {
-        report("invalidMessage", batch.error.message, batch.error);
-        continue;
-      }
-      headRev = Math.max(headRev, batch.value.revision);
-      for (const listener of [...subscriptions]) listener(batch.value);
-    }
-  };
-
-  const settleAnswer = (value: unknown): void => {
-    const outcome = decodeRoomSubmission(value);
-    if (outcome === undefined) {
-      report("invalidMessage", "A submission's answer is malformed.");
-      return;
-    }
-    if (outcome.type === "ack") headRev = Math.max(headRev, outcome.rev);
-    const resolve = answers.get(outcome.opId);
-    if (resolve === undefined) return;
-    answers.delete(outcome.opId);
-    resolve(outcome);
-  };
-
-  const requestLease = <T>(
-    actor: string,
-    kind: IdLeaseKind | undefined,
-    decode: (answer: unknown) => T | undefined,
-  ): Promise<T> =>
-    new Promise((resolve) => {
-      const request = crypto.randomUUID();
-      const pending: LeaseRequest = {
-        message: (current) => ({
-          type: "lease",
-          term: current,
-          from: tab,
-          request,
-          actor,
-          ...(kind === undefined ? {} : { kind }),
-        }),
-        settle: (answer) => {
-          const decoded = decode(answer);
-          if (decoded === undefined) return false;
-          leaseRequests.delete(request);
-          resolve(decoded);
-          return true;
-        },
-      };
-      if (closed) {
-        pending.settle(UNAVAILABLE_LEASE_ANSWER);
-        return;
-      }
-      leaseRequests.set(request, pending);
-      if (connected()) send(pending.message(term));
-    });
+  const client = createCanonicalRoomClient({
+    snapshot,
+    self: tab,
+    post: send,
+    presenceRefreshMs,
+    onInvalid: (message, cause) => report("invalidMessage", message, cause),
+  });
 
   // The authority side, in the tab holding the lock.
-  let leading: number | undefined;
-  let authority: CanonicalRoomAuthority | undefined;
+  let leader: CanonicalRoomLeader | undefined;
   let release = (): void => {};
-  let work = Promise.resolve();
-  /** Run leader work one request at a time, in arrival order. */
-  const serially = (task: () => Promise<void>): void => {
-    work = work.then(task);
-  };
 
   const stepDown = (): void => {
-    leading = undefined;
-    authority = undefined;
+    leader?.stop();
+    leader = undefined;
     release();
   };
 
-  /** Store `records` durably; a leader that cannot steps down unanswered. */
-  const store = async (
-    records: readonly CanonicalRoomRecord[],
-  ): Promise<boolean> => {
-    if (records.length === 0) return true;
-    const stored = await Result.tryPromise({
-      try: () => journal.append(records),
-      catch: (error: unknown) => error,
-    });
-    if (stored.isOk()) return true;
-    report(
-      "journalUnavailable",
-      "The room's journal could not be written.",
-      stored.error,
-    );
-    const stepped = leading;
-    stepDown();
-    // This tab no longer follows the term it led: its unanswered calls are
-    // lost, and it stands again, so a later leader (this tab or another)
-    // rebuilds from the journal and announces a higher term.
-    if (following && term === stepped) {
-      following = false;
-      loseConnection();
-    }
-    if (!closed) void contend();
-    return false;
-  };
-
-  /** The authority, if this tab leads in `current`. */
-  const leaderIn = (current: number) =>
-    leading === current ? authority : undefined;
-
   const lead = async (): Promise<void> => {
     if (closed) return;
-    const loaded = await Result.tryPromise({
-      try: () => journal.load(),
-      catch: (error: unknown) => error,
-    });
-    if (loaded.isErr()) {
-      report(
-        "journalUnavailable",
-        "The room's journal could not be read.",
-        loaded.error,
-      );
-      return;
-    }
-    // Every record replays before the first submission is taken.
-    const restored = restoreCanonicalRoomAuthority({
+    const led = await leadCanonicalRoom({
       document,
-      records: loaded.value.records,
+      store: journalStore(journal),
       ...(idBlockSizes === undefined ? {} : { idBlockSizes }),
+      send,
+      // A leader that cannot store steps down without answering.
+      onStop: (error) => {
+        reportHost(error);
+        const stepped = leader?.term;
+        stepDown();
+        // This tab no longer follows the term it led: its unanswered calls
+        // are lost, and it stands again, so a later leader (this tab or
+        // another) rebuilds from the journal and announces a higher term.
+        if (client.term === stepped) client.unfollow({ forgetTerm: false });
+        if (!closed) void contend();
+      },
+      onError: reportHost,
     });
-    if (restored.isErr()) {
-      report("restoreFailed", restored.error.message, restored.error);
+    if (led.isErr()) {
+      reportHost(led.error);
       return;
     }
-    const next = loaded.value.term + 1;
-    const stored = await Result.tryPromise({
-      try: () => journal.storeTerm(next),
-      catch: (error: unknown) => error,
-    });
-    if (stored.isErr()) {
-      report(
-        "journalUnavailable",
-        "The room's journal could not be written.",
-        stored.error,
-      );
+    if (closed) {
+      led.value.stop();
       return;
     }
-    if (closed) return;
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
-    authority = restored.value;
-    leading = next;
-    send({ type: "leader", term: next, headRev: restored.value.headRev });
+    leader = led.value;
+    send({ type: "leader", term: leader.term, headRev: leader.headRev });
     await released;
-  };
-
-  const onLeaderMessage = (message: Message): void => {
-    switch (message.type) {
-      case "discover": {
-        const current = leading;
-        if (current !== undefined && authority !== undefined)
-          send({ type: "leader", term: current, headRev: authority.headRev });
-        return;
-      }
-      case "submit":
-        serially(async () => {
-          const sequencer = leaderIn(message.term);
-          if (sequencer === undefined) return;
-          const batch = validateDocumentBatch(message.batch);
-          if (batch.isErr()) {
-            report("invalidMessage", batch.error.message, batch.error);
-            return;
-          }
-          const { answer, records } = sequencer.submit(batch.value);
-          if (!(await store(records))) return;
-          const batches = records.flatMap((record) =>
-            record.type === "sequenced" ? [record.batch] : [],
-          );
-          if (batches.length > 0)
-            send({ type: "sequenced", term: message.term, batches });
-          send({
-            type: "answer",
-            term: message.term,
-            to: message.from,
-            outcome: encodeRoomSubmission(answer),
-          });
-        });
-        return;
-      case "catchUp":
-        serially(() => {
-          const sequencer = leaderIn(message.term);
-          if (sequencer !== undefined)
-            send({
-              type: "sequenced",
-              term: message.term,
-              to: message.from,
-              batches: sequencer.journal.slice(message.afterRev),
-            });
-          return Promise.resolve();
-        });
-        return;
-      case "lease":
-        serially(async () => {
-          const sequencer = leaderIn(message.term);
-          if (sequencer === undefined) return;
-          const { kind } = message;
-          const answer =
-            kind === undefined
-              ? (() => {
-                  const granted = sequencer.grantIdLease(message.actor);
-                  return {
-                    records: granted.records,
-                    wire: encodeLeaseGrant(granted.answer),
-                  };
-                })()
-              : (() => {
-                  const renewed = sequencer.renewIdLease(message.actor, kind);
-                  return {
-                    records: renewed.records,
-                    wire: encodeLeaseRenewal(renewed.answer),
-                  };
-                })();
-          if (!(await store(answer.records))) return;
-          send({
-            type: "leaseAnswer",
-            term: message.term,
-            to: message.from,
-            request: message.request,
-            answer: answer.wire,
-          });
-        });
-        return;
-      default:
-        return;
-    }
-  };
-
-  // Presence, beside the room.
-  const presenceStates = new Map<string, { state: unknown; heard: number }>();
-  const presenceListeners = new Set<(peer: string, state: unknown) => void>();
-  let ownPresence: CanonicalPresenceState | null = null;
-  const notifyPresence = (peer: string, state: unknown): void => {
-    for (const listener of [...presenceListeners]) listener(peer, state);
-  };
-  /**
-   * Whether a state arriving from a tab is older than the one held from it:
-   * the same sender and instance, at a clock no later. Deliveries reorder,
-   * and the held state is what a listener subscribing later is handed, so
-   * it must be the sender's latest, as a viewer keeps it.
-   */
-  const olderThanHeld = (held: unknown, arriving: unknown): boolean => {
-    const before = parseCanonicalPresence(held);
-    const after = parseCanonicalPresence(arriving);
-    return (
-      before !== undefined &&
-      after !== undefined &&
-      before.actor === after.actor &&
-      before.instance === after.instance &&
-      after.clock <= before.clock
-    );
-  };
-  const postPresence = (): void => {
-    if (ownPresence !== null)
-      send({ type: "presence", from: tab, state: ownPresence });
-  };
-
-  const onClientMessage = (message: Message): void => {
-    switch (message.type) {
-      case "leader":
-        followLeader(message.term, message.headRev);
-        return;
-      case "sequenced":
-        if (message.term !== term) return;
-        if (message.to !== undefined && message.to !== tab) return;
-        deliver(message.batches);
-        return;
-      case "answer":
-        if (message.term === term && message.to === tab)
-          settleAnswer(message.outcome);
-        return;
-      case "leaseAnswer": {
-        if (message.term !== term || message.to !== tab) return;
-        const request = leaseRequests.get(message.request);
-        if (request !== undefined && !request.settle(message.answer))
-          report("invalidMessage", "A lease answer is malformed.");
-        return;
-      }
-      case "presence": {
-        if (message.from === tab) return;
-        const held = presenceStates.get(message.from);
-        if (message.state === null) presenceStates.delete(message.from);
-        else if (
-          held !== undefined &&
-          olderThanHeld(held.state, message.state)
-        ) {
-          // The tab is alive; what it said last still stands.
-          held.heard = Date.now();
-          return;
-        } else
-          presenceStates.set(message.from, {
-            state: message.state,
-            heard: Date.now(),
-          });
-        notifyPresence(message.from, message.state);
-        return;
-      }
-      case "presenceQuery":
-        if (message.from !== tab) postPresence();
-        return;
-      default:
-        return;
-    }
   };
 
   const receive = (data: unknown): void => {
@@ -560,25 +281,11 @@ export const openCanonicalTabRoom = ({
       report("invalidMessage", "A message on the room's channel is malformed.");
       return;
     }
-    onLeaderMessage(frame);
-    onClientMessage(frame);
+    leader?.receive(frame);
+    client.receive(frame);
   };
 
   const offMessage = channel.onMessage(receive);
-
-  const refresh =
-    presenceRefreshMs > 0
-      ? setInterval(() => {
-          postPresence();
-          const silentSince =
-            Date.now() - presenceRefreshMs * PRESENCE_TIMEOUTS;
-          for (const [peer, { heard }] of presenceStates)
-            if (heard < silentSince) {
-              presenceStates.delete(peer);
-              notifyPresence(peer, null);
-            }
-        }, presenceRefreshMs)
-      : undefined;
 
   send({ type: "discover", from: tab });
   send({ type: "presenceQuery", from: tab });
@@ -597,81 +304,31 @@ export const openCanonicalTabRoom = ({
   };
   void contend();
 
+  const { transport } = client;
   return {
     snapshot,
     get headRev() {
-      return headRev;
+      return transport.headRev;
     },
     get connected() {
-      return connected();
+      return transport.connected;
     },
     get leading() {
-      return leading !== undefined;
+      return leader !== undefined;
     },
-    submit: (batch) => {
-      if (!connected())
-        return Promise.resolve({ type: "disconnected", opId: batch.opId });
-      // What the leader would answer first, without the trip.
-      const valid = validateDocumentBatch(batch);
-      if (valid.isErr())
-        return Promise.resolve({
-          type: "reject",
-          opId: batch.opId,
-          reason: valid.error,
-          headRev,
-        });
-      return new Promise((resolve) => {
-        answers.get(batch.opId)?.({ type: "disconnected", opId: batch.opId });
-        answers.set(batch.opId, resolve);
-        send({ type: "submit", term, from: tab, batch: valid.value });
-      });
-    },
-    subscribe: (afterRev, onSequenced) => {
-      if (!connected()) return () => {};
-      subscriptions.add(onSequenced);
-      send({ type: "catchUp", term, from: tab, afterRev });
-      return () => {
-        subscriptions.delete(onSequenced);
-      };
-    },
-    onConnection: (listener) => {
-      connectionListeners.add(listener);
-      return () => {
-        connectionListeners.delete(listener);
-      };
-    },
-    grantIdLease: (actor) => requestLease(actor, undefined, decodeLeaseGrant),
-    renewIdLease: (actor, kind) =>
-      requestLease(actor, kind, decodeLeaseRenewal),
-    presence: {
-      publish: (state) => {
-        ownPresence = state;
-        send({ type: "presence", from: tab, state });
-      },
-      subscribe: (listener) => {
-        presenceListeners.add(listener);
-        queueMicrotask(() => {
-          if (!presenceListeners.has(listener)) return;
-          for (const [peer, { state }] of presenceStates) listener(peer, state);
-        });
-        return () => {
-          presenceListeners.delete(listener);
-        };
-      },
-    },
+    submit: transport.submit,
+    subscribe: transport.subscribe,
+    onConnection: transport.onConnection,
+    grantIdLease: transport.grantIdLease,
+    renewIdLease: transport.renewIdLease,
+    presence: transport.presence,
     close: () => {
       if (closed) return;
-      if (ownPresence !== null)
-        send({ type: "presence", from: tab, state: null });
-      const wasConnected = connected();
+      // Withdraws this tab's presence while it can still post.
+      client.close();
       closed = true;
       abort.abort();
       stepDown();
-      if (refresh !== undefined) clearInterval(refresh);
-      if (wasConnected) loseConnection();
-      const waiting = [...leaseRequests.values()];
-      leaseRequests.clear();
-      for (const request of waiting) request.settle(UNAVAILABLE_LEASE_ANSWER);
       offMessage();
       channel.close();
     },
