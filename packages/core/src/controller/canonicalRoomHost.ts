@@ -13,6 +13,7 @@ import {
 import { readXml, type XmlElement } from "@stll/docx-core/xml";
 
 import type { Document } from "../types/document";
+import { decodeText } from "../utils/textEncoding";
 import {
   type CanonicalRoomRecord,
   restoreCanonicalRoomAuthority,
@@ -198,7 +199,7 @@ const decodePart = (bytes: Uint8Array): string | undefined => {
   const encoding = signature === undefined ? "utf-8" : signature.encoding;
   if (encoding === undefined) return undefined;
   const decoded = Result.try(() =>
-    new TextDecoder(encoding, { fatal: encoding !== "utf-8" }).decode(bytes),
+    decodeText(bytes, { encoding, fatal: encoding !== "utf-8" }),
   );
   if (decoded.isErr()) return undefined;
   const declared = DECLARED_ENCODING.exec(decoded.value)?.[2]?.toLowerCase();
