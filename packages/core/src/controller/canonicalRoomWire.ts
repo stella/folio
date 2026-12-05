@@ -16,10 +16,24 @@ import {
 import type { CanonicalRoomSubmission } from "./canonicalRoomTransport";
 
 /*
- * What a room's answers look like between two contexts (tabs, a server and
+ * What a room's messages look like between two contexts (tabs, a server and
  * its clients): plain JSON. A rejection and a lease refusal are tagged errors
  * in memory and lose their class on the way, so they travel as their fields
  * and are rebuilt on arrival.
+ *
+ * The frames a room's contexts exchange (`CanonicalRoomFrame`):
+ * - `discover`: a client asks which authority serves the room.
+ * - `leader`: an authority serves the room under `term`, at `headRev`.
+ *   Requests and answers name the term they belong to; a frame of another
+ *   term is ignored, so an authority that stepped down is never heard.
+ * - `submit`, `answer`: a batch to sequence, and its outcome
+ *   (`encodeRoomSubmission`) to the client named in `to`.
+ * - `catchUp`, `sequenced`: subscribe after `afterRev`; sequenced batches,
+ *   to one client (`to`, a catch-up) or to every client.
+ * - `lease`, `leaseAnswer`: an id lease grant (no `kind`) or renewal, and
+ *   its answer (`encodeLeaseGrant`, `encodeLeaseRenewal`).
+ * - `presence`, `presenceQuery`: a peer's presence state (null when it
+ *   leaves), and a request that every peer publish its own again.
  */
 
 const LEASE_KINDS = v.picklist(Object.values(ID_LEASE_KINDS));
@@ -67,6 +81,71 @@ const RENEWED = v.variant("ok", [
   v.object({ ok: v.literal(true), block: BLOCK }),
   v.object({ ok: v.literal(false), refusal: REFUSAL }),
 ]);
+
+const TERM = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const FRAME_REVISION = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const NAME = v.pipe(v.string(), v.minLength(1));
+const FRAME = v.variant("type", [
+  v.object({ type: v.literal("discover"), from: NAME }),
+  v.object({ type: v.literal("leader"), term: TERM, headRev: FRAME_REVISION }),
+  v.object({
+    type: v.literal("submit"),
+    term: TERM,
+    from: NAME,
+    batch: v.unknown(),
+  }),
+  v.object({
+    type: v.literal("answer"),
+    term: TERM,
+    to: NAME,
+    outcome: v.unknown(),
+  }),
+  v.object({
+    type: v.literal("catchUp"),
+    term: TERM,
+    from: NAME,
+    afterRev: FRAME_REVISION,
+  }),
+  v.object({
+    type: v.literal("sequenced"),
+    term: TERM,
+    to: v.exactOptional(NAME),
+    batches: v.array(v.unknown()),
+  }),
+  v.object({
+    type: v.literal("lease"),
+    term: TERM,
+    from: NAME,
+    request: NAME,
+    actor: NAME,
+    kind: v.exactOptional(LEASE_KINDS),
+  }),
+  v.object({
+    type: v.literal("leaseAnswer"),
+    term: TERM,
+    to: NAME,
+    request: NAME,
+    answer: v.unknown(),
+  }),
+  v.object({ type: v.literal("presence"), from: NAME, state: v.unknown() }),
+  v.object({ type: v.literal("presenceQuery"), from: NAME }),
+]);
+
+/** One message between a room's contexts; the module header lists them. */
+export type CanonicalRoomFrame = v.InferOutput<typeof FRAME>;
+
+export const encodeRoomFrame = (frame: CanonicalRoomFrame): string =>
+  JSON.stringify(frame);
+
+/** A frame as another context sent it; undefined when it is malformed. */
+export const decodeRoomFrame = (
+  text: string,
+): CanonicalRoomFrame | undefined => {
+  const json = Result.try((): unknown => JSON.parse(text));
+  if (json.isErr()) return undefined;
+  const parsed = v.safeParse(FRAME, json.value);
+  return parsed.success ? parsed.output : undefined;
+};
 
 export type CanonicalWireSubmission = v.InferOutput<typeof SUBMISSION>;
 
