@@ -49,6 +49,7 @@ export const ID_LEASE_REFUSAL_REASONS: Readonly<{
   readonly NOT_DUE: "notDue";
   readonly INVALID_STATE: "invalidState";
   readonly UNAVAILABLE: "unavailable";
+  readonly NOT_ADMITTED: "notAdmitted";
 }> = Object.freeze({
   /** No free block of the kind is left below the kind's id limit. */
   EXHAUSTED: "exhausted",
@@ -62,6 +63,11 @@ export const ID_LEASE_REFUSAL_REASONS: Readonly<{
    * succeed.
    */
   UNAVAILABLE: "unavailable",
+  /**
+   * The room's host refused the request before the authority saw it: its
+   * sender may not lease ids, or may not lease them for that actor.
+   */
+  NOT_ADMITTED: "notAdmitted",
 } as const);
 
 export type IdLeaseRefusalReason =

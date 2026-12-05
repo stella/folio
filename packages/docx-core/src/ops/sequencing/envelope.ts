@@ -188,6 +188,11 @@ export const BATCH_REJECTION_REASONS = {
   PART_CONFLICT: "partConflict",
   /** The batch introduces an id its actor does not lease. */
   OUTSIDE_ID_LEASE: "outsideIdLease",
+  /**
+   * The room's host refused the batch before sequencing it: its sender may
+   * not edit, or may not edit as the batch's actor.
+   */
+  NOT_ADMITTED: "notAdmitted",
 } as const;
 
 export type BatchRejectionReason =
