@@ -6,7 +6,7 @@
 #
 # Rust must match rust-toolchain.toml; the shared toolchain checker guards both.
 # wasm-bindgen comes from Cargo.lock through a build argument.
-FROM rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea
+FROM rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94
 
 ARG WASM_BINDGEN_VERSION
 ARG BUN_VERSION
