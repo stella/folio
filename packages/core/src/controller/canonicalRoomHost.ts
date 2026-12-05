@@ -10,6 +10,7 @@ import {
   type IdLeaseState,
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
+import { readXml, type XmlElement } from "@stll/docx-core/xml";
 
 import type { Document } from "../types/document";
 import {
@@ -46,7 +47,7 @@ import {
  * request and presence state before it is sequenced, granted or relayed,
  * and may refuse it, for example to bind a batch's actor to the peer's
  * identity or to keep a read-only peer from editing. `listBatchAuthors`
- * lists the author names a batch writes.
+ * lists the author names a batch writes, or says it cannot list them all.
  */
 
 /** Why a store refused an append; see `CanonicalRoomStore.append`. */
@@ -128,29 +129,92 @@ export type CanonicalRoomRequest =
 export type CanonicalRoomAdmission =
   { type: "admit" } | { type: "refuse"; message: string };
 
+const AUTHOR = "author";
+
+/** The local part of an XML name: `w:author` and `author` are both `author`. */
+const localName = (name: string): string =>
+  name.slice(name.lastIndexOf(":") + 1);
+
+const isBytes = (values: readonly unknown[]): values is number[] =>
+  values.length > 0 &&
+  values.every(
+    (value) =>
+      typeof value === "number" &&
+      Number.isInteger(value) &&
+      value >= 0 &&
+      value <= 255,
+  );
+
+/**
+ * The author names a batch writes, and whether they are all of them.
+ * `opaque`: the batch carries markup that could not be read, which may name
+ * authors the list lacks; a host that vouches for authorship refuses it.
+ */
+export type CanonicalBatchAuthors = {
+  authors: ReadonlySet<string>;
+  listing: "complete" | "opaque";
+};
+
 /**
  * Every author name a batch writes into the document: the stamps of the
  * tracked changes and comments it makes, and the attribution its content
  * carries (a paste keeps the authors of the tracked changes and comments it
- * copies; an undo restores the attribution it took away). Every attribution
- * an operation holds is a field named `author`, at any depth, so the walk
- * needs no list of operation kinds.
+ * copies; an undo restores the attribution it took away).
+ *
+ * The walk needs no list of operation kinds or fields. A modelled
+ * attribution is a field whose local name is `author`, or a kept attribute
+ * (`preservedAttributes`) of that name. Any other string, document text
+ * aside (which a save escapes), may be markup written back verbatim: when it
+ * holds the word, it is read as XML and every attribute whose local name is
+ * `author` is listed, in any namespace. So are a part's bytes (`data`), read
+ * as text. Markup that does not read makes the listing `opaque`. A part's
+ * compressed bytes (an embedded package) hold another document's
+ * attribution, not this one's.
  */
-export const listBatchAuthors = (batch: DocumentBatch): ReadonlySet<string> => {
+export const listBatchAuthors = (
+  batch: DocumentBatch,
+): CanonicalBatchAuthors => {
   const authors = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (typeof value !== "object" || value === null) return;
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
+  let listing: CanonicalBatchAuthors["listing"] = "complete";
+  const visitElement = (element: XmlElement): void => {
+    for (const [name, value] of Object.entries(element.attributes ?? {}))
+      if (localName(name) === AUTHOR && value !== undefined)
+        authors.add(String(value));
+    for (const child of element.elements ?? []) visitElement(child);
+  };
+  const readMarkup = (markup: string): void => {
+    // An attribute's name is never escaped: without the word, no author.
+    if (!markup.includes(AUTHOR)) return;
+    const read = readXml(markup, { conformance: "tolerant" });
+    if (read.status === "rejected") listing = "opaque";
+    else visitElement(read.value);
+  };
+  const visit = (value: unknown, key: string | undefined): void => {
+    if (typeof value === "string") {
+      if (key !== undefined && localName(key) === AUTHOR) authors.add(value);
+      else if (key !== "text") readMarkup(value);
       return;
     }
-    for (const [key, field] of Object.entries(value)) {
-      if (key === "author" && typeof field === "string") authors.add(field);
-      else visit(field);
+    if (typeof value !== "object" || value === null) return;
+    if (Array.isArray(value)) {
+      if (key === "data" && isBytes(value))
+        readMarkup(new TextDecoder().decode(new Uint8Array(value)));
+      else for (const item of value) visit(item, undefined);
+      return;
     }
+    const fields = new Map(Object.entries(value));
+    const name = fields.get("name");
+    const kept = fields.get("value");
+    if (
+      typeof name === "string" &&
+      localName(name) === AUTHOR &&
+      typeof kept === "string"
+    )
+      authors.add(kept);
+    for (const [field, child] of fields) visit(child, field);
   };
-  visit(batch.ops);
-  return authors;
+  visit(batch.ops, undefined);
+  return { authors, listing };
 };
 
 export type LeadCanonicalRoomOptions = {
