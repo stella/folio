@@ -1,8 +1,6 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
-import * as v from "valibot";
 
 import {
-  ID_LEASE_KINDS,
   type IdLeaseKind,
   type IdLeaseState,
   type SequencedBatch,
@@ -26,11 +24,14 @@ import type {
   CanonicalRoomTransport,
 } from "./canonicalRoomTransport";
 import {
+  type CanonicalRoomFrame,
   decodeLeaseGrant,
   decodeLeaseRenewal,
+  decodeRoomFrame,
   decodeRoomSubmission,
   encodeLeaseGrant,
   encodeLeaseRenewal,
+  encodeRoomFrame,
   encodeRoomSubmission,
   UNAVAILABLE_LEASE_ANSWER,
 } from "./canonicalRoomWire";
@@ -154,55 +155,7 @@ export type CanonicalTabRoom = CanonicalRoomTransport & {
   close(): void;
 };
 
-const TERM = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
-const REVISION = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
-const NAME = v.pipe(v.string(), v.minLength(1));
-const MESSAGE = v.variant("type", [
-  v.object({ type: v.literal("discover"), from: NAME }),
-  v.object({ type: v.literal("leader"), term: TERM, headRev: REVISION }),
-  v.object({
-    type: v.literal("submit"),
-    term: TERM,
-    from: NAME,
-    batch: v.unknown(),
-  }),
-  v.object({
-    type: v.literal("answer"),
-    term: TERM,
-    to: NAME,
-    outcome: v.unknown(),
-  }),
-  v.object({
-    type: v.literal("catchUp"),
-    term: TERM,
-    from: NAME,
-    afterRev: REVISION,
-  }),
-  v.object({
-    type: v.literal("sequenced"),
-    term: TERM,
-    to: v.exactOptional(NAME),
-    batches: v.array(v.unknown()),
-  }),
-  v.object({
-    type: v.literal("lease"),
-    term: TERM,
-    from: NAME,
-    request: NAME,
-    actor: NAME,
-    kind: v.exactOptional(v.picklist(Object.values(ID_LEASE_KINDS))),
-  }),
-  v.object({
-    type: v.literal("leaseAnswer"),
-    term: TERM,
-    to: NAME,
-    request: NAME,
-    answer: v.unknown(),
-  }),
-  v.object({ type: v.literal("presence"), from: NAME, state: v.unknown() }),
-  v.object({ type: v.literal("presenceQuery"), from: NAME }),
-]);
-type Message = v.InferOutput<typeof MESSAGE>;
+type Message = CanonicalRoomFrame;
 
 /** A lease call waiting for the leader, sent again to each new one. */
 type LeaseRequest = {
@@ -252,7 +205,7 @@ export const openCanonicalTabRoom = ({
   // delivers what it posted to itself.
   const send = (message: Message): void => {
     if (closed) return;
-    const data = JSON.stringify(message);
+    const data = encodeRoomFrame(message);
     channel.post(data);
     queueMicrotask(() => receive(data));
   };
@@ -602,14 +555,13 @@ export const openCanonicalTabRoom = ({
   const receive = (data: unknown): void => {
     if (closed) return;
     if (typeof data !== "string") return;
-    const json = Result.try((): unknown => JSON.parse(data));
-    const parsed = v.safeParse(MESSAGE, json.isOk() ? json.value : undefined);
-    if (!parsed.success) {
+    const frame = decodeRoomFrame(data);
+    if (frame === undefined) {
       report("invalidMessage", "A message on the room's channel is malformed.");
       return;
     }
-    onLeaderMessage(parsed.output);
-    onClientMessage(parsed.output);
+    onLeaderMessage(frame);
+    onClientMessage(frame);
   };
 
   const offMessage = channel.onMessage(receive);
