@@ -30,6 +30,7 @@ import {
 import { parseCanonicalPresence } from "./canonicalPresence";
 import { restoreCanonicalRoomAuthority } from "./canonicalRoomAuthority";
 import {
+  type CanonicalBatchAuthors,
   type CanonicalRoomAdmission,
   type CanonicalRoomAttachment,
   type CanonicalRoomRequest,
@@ -42,7 +43,11 @@ import type {
   CanonicalRoomSubmission,
   CanonicalRoomTransport,
 } from "./canonicalRoomTransport";
-import { encodeRoomFrame, toWireJson } from "./canonicalRoomWire";
+import {
+  decodeRoomFrame,
+  encodeRoomFrame,
+  toWireJson,
+} from "./canonicalRoomWire";
 import {
   type CanonicalMessageSocket,
   createCanonicalSocketTransport,
@@ -75,6 +80,7 @@ type Command =
   | { type: "deliver"; seed: number }
   | { type: "drop"; peer: number }
   | { type: "reconnect"; seed: number }
+  | { type: "persist" }
   | { type: "failover" };
 
 const commandArbitrary: fc.Arbitrary<Command> = fc.oneof(
@@ -108,6 +114,7 @@ const commandArbitrary: fc.Arbitrary<Command> = fc.oneof(
       seed: fc.nat(),
     }),
   },
+  { weight: 4, arbitrary: fc.constant({ type: "persist" as const }) },
   { weight: 1, arbitrary: fc.constant({ type: "failover" as const }) },
 );
 
@@ -116,6 +123,8 @@ type HostCoverage = RoomCoverage & {
   staleStepDowns: number;
   drops: number;
   refused: number;
+  /** Leader frames sent while an append waited to be stored. */
+  announcedWaiting: number;
 };
 
 /** What a run leaves behind, for the laws. */
@@ -128,28 +137,13 @@ export type RoomObservation = {
   acked: ReadonlyMap<string, number>;
   /** Every operation id a host refused to sequence. */
   refused: ReadonlySet<string>;
+  /** Every head a host announced, with the batches stored when it did. */
+  announced: readonly { headRev: number; stored: number }[];
 };
 
-/**
- * The laws over what a run observed, each broken one as a line: one writer
- * per term, every acknowledged batch stored at its revision, no refused
- * batch stored, and records a fresh authority restores from.
- */
-const roomLawViolations = ({
-  appends,
-  records,
-  acked,
-  refused,
-}: RoomObservation): string[] => {
-  const violations: string[] = [];
-  const writers = new Map<number, number>();
-  for (const { host, term } of appends) {
-    const writer = writers.get(term);
-    if (writer !== undefined && writer !== host)
-      violations.push(`Hosts ${writer} and ${host} both appended at ${term}.`);
-    writers.set(term, host);
-  }
-  const journal = records.flatMap((record) => {
+/** The operation ids of the stored batches, in order. */
+const journalOf = (records: readonly unknown[]): string[] =>
+  records.flatMap((record) => {
     const batch: unknown =
       typeof record === "object" && record !== null && "batch" in record
         ? record.batch
@@ -161,11 +155,36 @@ const roomLawViolations = ({
       ? [batch.opId]
       : [];
   });
+
+/**
+ * The laws over what a run observed, each broken one as a line: one writer
+ * per term, every acknowledged batch stored at its revision, no refused
+ * batch stored, and no head announced before its batches were stored.
+ */
+const roomLawViolations = ({
+  appends,
+  records,
+  acked,
+  refused,
+  announced,
+}: RoomObservation): string[] => {
+  const violations: string[] = [];
+  const writers = new Map<number, number>();
+  for (const { host, term } of appends) {
+    const writer = writers.get(term);
+    if (writer !== undefined && writer !== host)
+      violations.push(`Hosts ${writer} and ${host} both appended at ${term}.`);
+    writers.set(term, host);
+  }
+  const journal = journalOf(records);
   for (const [opId, rev] of acked)
     if (journal.at(rev - 1) !== opId)
       violations.push(`Acknowledged ${opId} is not stored at ${rev}.`);
   for (const opId of journal)
     if (refused.has(opId)) violations.push(`Refused ${opId} was stored.`);
+  for (const { headRev, stored } of announced)
+    if (headRev > stored)
+      violations.push(`Head ${headRev} was announced with ${stored} stored.`);
   return violations;
 };
 
@@ -173,29 +192,51 @@ const roomLawViolations = ({
 type StoreFault = "unfenced";
 
 /**
- * The room's store: records fenced by term and count. `unfenced` takes
- * every append, as a store that checks neither would.
+ * The room's store: records fenced by term and count. An append waits until
+ * `persist` stores it (oldest first), and is fenced then, as a write that
+ * lands later would be. `unfenced` takes every append, as a store that
+ * checks neither would.
  */
 const createStore = (fault: StoreFault | undefined) => {
   let term = 0;
   const records: unknown[] = [];
   const appends: { host: number; term: number }[] = [];
+  const waiting: (() => void)[] = [];
   const forHost = (host: number): CanonicalRoomStore => ({
     takeOver: async () => {
       term += 1;
       return { term, records: [...records] };
     },
-    append: async (append) => {
-      if (fault === undefined && append.term < term)
-        return Result.err({ reason: "staleTerm" });
-      if (fault === undefined && append.fromSeq !== records.length)
-        return Result.err({ reason: "seqConflict" });
-      appends.push({ host, term: append.term });
-      records.push(...append.records.map((record) => toWireJson(record)));
-      return Result.ok(undefined);
-    },
+    append: (append) =>
+      new Promise((resolve) => {
+        waiting.push(() => {
+          if (fault === undefined && append.term < term)
+            resolve(Result.err({ reason: "staleTerm" }));
+          else if (fault === undefined && append.fromSeq !== records.length)
+            resolve(Result.err({ reason: "seqConflict" }));
+          else {
+            appends.push({ host, term: append.term });
+            records.push(...append.records.map((record) => toWireJson(record)));
+            resolve(Result.ok(undefined));
+          }
+        });
+      }),
   });
-  return { forHost, records, appends };
+  /** Store the oldest waiting append; false when none waits. */
+  const persist = (): boolean => {
+    const next = waiting.shift();
+    next?.();
+    return next !== undefined;
+  };
+  return {
+    forHost,
+    records,
+    appends,
+    persist,
+    get waiting() {
+      return waiting.length;
+    },
+  };
 };
 
 type Peer = { index: number };
@@ -334,6 +375,7 @@ const simulate = async ({
   const store = createStore(fault);
   const refused = new Set<string>();
   const acked = new Map<string, number>();
+  const announced: { headRev: number; stored: number }[] = [];
   const hosts: CanonicalRoomServer<Peer>[] = [];
   const connections = new Set<Connection>();
   const sockets: ClientSocket[] = [];
@@ -384,6 +426,14 @@ const simulate = async ({
       { index },
       {
         send: (text) => {
+          const frame = decodeRoomFrame(text);
+          if (frame?.type === "leader") {
+            announced.push({
+              headRev: frame.headRev,
+              stored: journalOf(store.records).length,
+            });
+            if (store.waiting > 0) coverage.announcedWaiting += 1;
+          }
           if (connection.open) connection.toClient.push(text);
         },
         close: () => close(connection),
@@ -412,13 +462,15 @@ const simulate = async ({
     return true;
   };
 
+  /** Deliver a message, or store an append when none is waiting. */
+  const step = (): boolean => deliver(0) || store.persist();
   const drain = async (): Promise<void> => {
     await settle();
     for (let steps = 0; ; steps += 1) {
       expect(steps).toBeLessThan(40_000);
-      if (!deliver(0) && joining.size === 0) {
+      if (!step() && joining.size === 0) {
         await settle();
-        if (!deliver(0) && joining.size === 0) return;
+        if (!step() && joining.size === 0) return;
       }
       await settle();
     }
@@ -480,6 +532,9 @@ const simulate = async ({
         if (index !== undefined) connect(index);
         break;
       }
+      case "persist":
+        store.persist();
+        break;
       case "failover":
         if (hosts.length >= MAX_HOSTS) break;
         coverage.failovers += 1;
@@ -505,6 +560,7 @@ const simulate = async ({
     records: store.records,
     acked,
     refused,
+    announced,
   };
   expect(roomLawViolations(observation)).toEqual([]);
   coverage.refused += refused.size;
@@ -542,8 +598,12 @@ const law = (fault: StoreFault | undefined, coverage: HostCoverage) =>
 
 const deliveries = (count: number, seed = 0): Command[] =>
   Array.from({ length: count }, () => ({ type: "deliver" as const, seed }));
-/** Enough deliveries for every peer to join. */
-const JOINED = deliveries(60);
+/** Enough deliveries, every third step storing an append, for every peer to join. */
+const JOINED: readonly Command[] = Array.from({ length: 90 }, (_, index) =>
+  index % 3 === 2
+    ? { type: "persist" as const }
+    : { type: "deliver" as const, seed: 0 },
+);
 
 /**
  * A second host takes over while peer 1's edit waits for the first: the
@@ -595,6 +655,7 @@ const emptyCoverage = (): HostCoverage => ({
   staleStepDowns: 0,
   drops: 0,
   refused: 0,
+  announcedWaiting: 0,
 });
 
 test("peers of a served room converge on the stored journal across drops and host failovers", async () => {
@@ -618,6 +679,7 @@ test("peers of a served room converge on the stored journal across drops and hos
   expect(coverage.drops).toBeGreaterThan(0);
   expect(coverage.resubmitted).toBeGreaterThan(0);
   expect(coverage.refused).toBeGreaterThan(0);
+  expect(coverage.announcedWaiting).toBeGreaterThan(0);
 });
 
 test("the property catches a store that fences no append", async () => {
@@ -644,6 +706,10 @@ test("the laws catch a corrupted observation", () => {
       ["b", 2],
     ]),
     refused: new Set(["c"]),
+    announced: [
+      { headRev: 0, stored: 0 },
+      { headRev: 2, stored: 2 },
+    ],
   };
   expect(roomLawViolations(sound)).toEqual([]);
   const corrupted: RoomObservation[] = [
@@ -651,9 +717,53 @@ test("the laws catch a corrupted observation", () => {
     { ...sound, records: [sequenced("a")] },
     { ...sound, records: [sequenced("b"), sequenced("a")] },
     { ...sound, refused: new Set(["b"]) },
+    { ...sound, announced: [{ headRev: 2, stored: 1 }] },
   ];
   for (const observation of corrupted)
     expect(roomLawViolations(observation)).not.toEqual([]);
+});
+
+test("a transport over a socket that is already open finds the authority", async () => {
+  const room = await createRoomPeers(emptyRoomCoverage());
+  const host = (
+    await serveCanonicalRoom<Peer>({
+      document: room.base,
+      store: createStore(undefined).forHost(0),
+      idBlockSizes: ROOM_BLOCK_SIZES,
+    })
+  ).unwrap();
+  const listeners = new Set<(text: string) => void>();
+  // The server announces itself on attach, before the transport listens.
+  const attachment = host.attach(
+    { index: 0 },
+    {
+      send: (text) => {
+        for (const listener of [...listeners]) listener(text);
+      },
+      close: () => {},
+    },
+  );
+  const socket: CanonicalMessageSocket = {
+    open: true,
+    send: (text) => attachment.receive(text),
+    onMessage: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    onOpen: () => () => {},
+    onClose: () => () => {},
+  };
+  const transport = createCanonicalSocketTransport({
+    socket,
+    snapshot: room.snapshot,
+  });
+  await settle();
+  expect(transport.connected).toBe(true);
+  expect(transport.headRev).toBe(0);
+  transport.close();
+  host.stop();
 });
 
 test("a host refuses a forged batch and leases for another actor, storing nothing", async () => {
@@ -777,13 +887,19 @@ const escapeAttribute = (value: string): string =>
 
 /*
  * An author hidden in markup a batch carries verbatim: a run child kept as
- * XML, or an attribute a run kept without a field for it. The element and
- * its prefix vary, it may sit inside other elements, and the markup may be
- * broken. The listing either names the author or says it is opaque; markup
- * that reads must name it.
+ * XML, an attribute a run kept without a field for it, or a copied part's
+ * bytes, in UTF-8 or UTF-16 of either order, signalled by a byte-order mark
+ * or a declaration. The element and its prefix vary, it may sit inside
+ * other elements, and the markup may be broken. The listing either names
+ * the author or says it is opaque; markup that reads must name it.
  */
+const PART_ENCODINGS = ["utf-8", "utf-16le", "utf-16be"] as const;
+type PartEncoding = (typeof PART_ENCODINGS)[number];
+
 const hiddenArbitrary = fc.record({
-  carrier: fc.constantFrom("preservedXml", "keptAttribute"),
+  carrier: fc.constantFrom("preservedXml", "keptAttribute", "part"),
+  encoding: fc.constantFrom(...PART_ENCODINGS),
+  signal: fc.constantFrom("bom", "declaration"),
   author: fc.string({ minLength: 1, maxLength: 12 }),
   prefix: fc.constantFrom("w:", "w15:", "x:", ""),
   element: fc.constantFrom("ins", "del", "moveFrom", "rPrChange", "person"),
@@ -805,39 +921,112 @@ const hiddenMarkup = ({
   return `${"<w:sdt>".repeat(depth)}${inner}${"</w:sdt>".repeat(depth)}`;
 };
 
-const hidingBatch = (hidden: Hidden) =>
+const BYTE_ORDER_MARKS = {
+  "utf-8": [0xef, 0xbb, 0xbf],
+  "utf-16le": [0xff, 0xfe],
+  "utf-16be": [0xfe, 0xff],
+} as const satisfies Record<PartEncoding, readonly number[]>;
+
+/** `text` in `encoding`, as a part's bytes. */
+const encodePart = (
+  text: string,
+  encoding: PartEncoding,
+  bom: boolean,
+): number[] => {
+  const bytes: number[] = bom ? [...BYTE_ORDER_MARKS[encoding]] : [];
+  if (encoding === "utf-8") bytes.push(...new TextEncoder().encode(text));
+  else
+    for (let index = 0; index < text.length; index += 1) {
+      const unit = text.charCodeAt(index);
+      if (encoding === "utf-16le") bytes.push(unit & 0xff, unit >> 8);
+      else bytes.push(unit >> 8, unit & 0xff);
+    }
+  return bytes;
+};
+
+const NO_RESOURCES = {
+  styles: { type: "omitted" },
+  numbering: { type: "omitted" },
+};
+const UNCHANGED = { expected: "omitted", next: "omitted", entries: [] };
+
+/** A batch that copies in one XML part holding `data`. */
+const partBatch = (data: readonly number[]) =>
   decodedBatch([
     {
-      type: "replaceInline",
-      story: "main",
-      blockId: HOME.blockId,
-      expected: [],
-      content: [
-        hidden.carrier === "preservedXml"
-          ? {
-              type: "run",
-              content: [
-                {
-                  type: "preservedXml",
-                  xml: hiddenMarkup(hidden),
-                  text: hidden.text,
-                },
-              ],
-            }
-          : {
-              type: "run",
-              content: [{ type: "text", text: hidden.text }],
-              preservedAttributes: [
-                {
-                  namespace: W_NAMESPACE,
-                  name: "author",
-                  value: hidden.author,
-                },
-              ],
+      type: "setPackageResources",
+      expected: NO_RESOURCES,
+      resources: NO_RESOURCES,
+      relationships: UNCHANGED,
+      media: UNCHANGED,
+      copiedParts: {
+        expected: "omitted",
+        next: "present",
+        entries: [
+          {
+            key: "word/people.xml",
+            expected: { type: "absent" },
+            next: {
+              type: "present",
+              value: {
+                path: "word/people.xml",
+                contentType: "application/xml",
+                data,
+              },
             },
-      ],
+          },
+        ],
+      },
     },
   ]);
+
+const hiddenPart = (hidden: Hidden): number[] => {
+  const declaration =
+    hidden.signal === "declaration"
+      ? `<?xml version="1.0" encoding="${hidden.encoding.toUpperCase()}"?>`
+      : "";
+  return encodePart(
+    `${declaration}<w:root xmlns:w="${W_NAMESPACE}">${hiddenMarkup(hidden)}</w:root>`,
+    hidden.encoding,
+    hidden.signal === "bom",
+  );
+};
+
+const hidingBatch = (hidden: Hidden) =>
+  hidden.carrier === "part"
+    ? partBatch(hiddenPart(hidden))
+    : decodedBatch([
+        {
+          type: "replaceInline",
+          story: "main",
+          blockId: HOME.blockId,
+          expected: [],
+          content: [
+            hidden.carrier === "preservedXml"
+              ? {
+                  type: "run",
+                  content: [
+                    {
+                      type: "preservedXml",
+                      xml: hiddenMarkup(hidden),
+                      text: hidden.text,
+                    },
+                  ],
+                }
+              : {
+                  type: "run",
+                  content: [{ type: "text", text: hidden.text }],
+                  preservedAttributes: [
+                    {
+                      namespace: W_NAMESPACE,
+                      name: "author",
+                      value: hidden.author,
+                    },
+                  ],
+                },
+          ],
+        },
+      ]);
 
 type Lister = (batch: DocumentBatch) => {
   authors: ReadonlySet<string>;
@@ -850,6 +1039,8 @@ const hiddenAuthorLaw = (lister: Lister) =>
     expect(listing === "opaque" || authors.has(hidden.author)).toBe(true);
     if (hidden.carrier === "keptAttribute" || !hidden.broken)
       expect(authors.has(hidden.author)).toBe(true);
+    if (hidden.carrier === "part" && !hidden.broken)
+      expect(listing).toBe("complete");
   });
 
 /** The defect: the modelled `author` fields only, raw markup unread. */
@@ -871,6 +1062,8 @@ test("listBatchAuthors names an author hidden in raw markup, or says it cannot",
   });
   const broken: Hidden = {
     carrier: "preservedXml",
+    encoding: "utf-8",
+    signal: "bom",
     author: "Eve",
     prefix: "w:",
     element: "ins",
@@ -884,6 +1077,47 @@ test("listBatchAuthors names an author hidden in raw markup, or says it cannot",
     propertyConfig({ numRuns: 100, endOnFailure: true }),
   );
   expect(caught.failed).toBe(true);
+});
+
+test("listBatchAuthors reads a part only in the encoding it signals", () => {
+  const markup = `<w:root xmlns:w="${W_NAMESPACE}"><w:ins w:author="Eve"/></w:root>`;
+  const listed = (data: readonly number[]) => listBatchAuthors(partBatch(data));
+  const named: CanonicalBatchAuthors = {
+    authors: new Set(["Eve"]),
+    listing: "complete",
+  };
+  const opaque: CanonicalBatchAuthors = {
+    authors: new Set(),
+    listing: "opaque",
+  };
+  expect(listed(encodePart(markup, "utf-16le", true))).toEqual(named);
+  expect(listed(encodePart(markup, "utf-16be", true))).toEqual(named);
+  // A declaration naming another encoding than the bytes are in.
+  for (const declared of ["UTF-16", "ISO-8859-1", "UTF-32"])
+    expect(
+      listed(
+        encodePart(
+          `<?xml version="1.0" encoding="${declared}"?>${markup}`,
+          "utf-8",
+          false,
+        ),
+      ),
+    ).toEqual(opaque);
+  // Four-byte and EBCDIC signatures, and UTF-16 cut mid-unit.
+  expect(listed([0xff, 0xfe, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00])).toEqual(
+    opaque,
+  );
+  expect(listed([0x4c, 0x6f, 0xa7, 0x94])).toEqual(opaque);
+  expect(listed(encodePart(markup, "utf-16le", true).slice(0, -1))).toEqual(
+    opaque,
+  );
+  // UTF-16 without a signal does not read as UTF-8, so it is opaque.
+  expect(listed(encodePart(markup, "utf-16le", false))).toEqual(opaque);
+  // Media bytes that are not markup stay readable.
+  expect(listed([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])).toEqual({
+    authors: new Set(),
+    listing: "complete",
+  });
 });
 
 test("typed text never makes the listing opaque", () => {
