@@ -1,13 +1,18 @@
 import type { CanonicalPresenceChannel } from "./canonicalPresence";
 import { createCanonicalRoomClient } from "./canonicalRoomClient";
 import type { CanonicalRoomTransport } from "./canonicalRoomTransport";
-import { decodeRoomFrame, encodeRoomFrame } from "./canonicalRoomWire";
+import {
+  type CanonicalRoomFrame,
+  decodeRoomFrame,
+  encodeRoomFrame,
+} from "./canonicalRoomWire";
 
 /*
  * A client's transport to a room a server serves (`serveCanonicalRoom`),
  * over one message socket. The socket may reconnect: each time it opens,
  * the server attaches it and announces the room's authority, and the
- * transport is connected once it heard that announcement. Each time it
+ * transport asks again (a socket handed over open may have carried the
+ * announcement before anyone listened); it is connected once it heard one. Each time it
  * closes, every call left unanswered is lost and the subscriptions end; the
  * collaboration controller subscribes again and submits a lost batch again,
  * under the same operation id, once connected. A lease call waits for a
@@ -46,20 +51,25 @@ export const createCanonicalSocketTransport = ({
   snapshot,
   onError = () => {},
 }: CanonicalSocketTransportOptions): CanonicalSocketTransport => {
+  // The server names its peers; the name a client sends is not read.
+  const self = crypto.randomUUID();
+  const post = (frame: CanonicalRoomFrame): void => {
+    if (socket.open) socket.send(encodeRoomFrame(frame));
+  };
   const client = createCanonicalRoomClient({
     snapshot,
-    // The server names its peers; the name a client sends is not read.
-    self: crypto.randomUUID(),
-    post: (frame) => {
-      if (socket.open) socket.send(encodeRoomFrame(frame));
-    },
+    self,
+    post,
     // Whatever the server sends on this socket is for this client.
     addressed: () => true,
     presenceRefreshMs: 0,
     onInvalid: onError,
   });
 
-  const opened = (): void => client.queryPresence();
+  const opened = (): void => {
+    post({ type: "discover", from: self });
+    client.queryPresence();
+  };
   const offOpen = socket.onOpen(opened);
   const offClose = socket.onClose(() => {
     // The next connection may reach the same authority, at the same term.

@@ -145,6 +145,69 @@ const isBytes = (values: readonly unknown[]): values is number[] =>
       value <= 255,
   );
 
+/** The encodings a part's markup is read in. */
+type MarkupEncoding = "utf-8" | "utf-16le" | "utf-16be";
+
+/**
+ * What a part's first bytes say its encoding is, as XML 1.0 (Appendix F)
+ * reads them: a byte-order mark, or a declaration's opening `<?` in a wider
+ * encoding. `undefined` is an encoding this helper does not read (four-byte
+ * or EBCDIC). Bytes that match none are UTF-8, as a DOCX reader decodes a
+ * part. Longer signatures come first: `FF FE 00 00` is not UTF-16.
+ */
+const ENCODING_SIGNATURES: readonly {
+  bytes: readonly number[];
+  encoding: MarkupEncoding | undefined;
+}[] = [
+  { bytes: [0x00, 0x00, 0xfe, 0xff], encoding: undefined },
+  { bytes: [0xff, 0xfe, 0x00, 0x00], encoding: undefined },
+  { bytes: [0x00, 0x00, 0xff, 0xfe], encoding: undefined },
+  { bytes: [0xfe, 0xff, 0x00, 0x00], encoding: undefined },
+  { bytes: [0x00, 0x00, 0x00, 0x3c], encoding: undefined },
+  { bytes: [0x3c, 0x00, 0x00, 0x00], encoding: undefined },
+  { bytes: [0x00, 0x00, 0x3c, 0x00], encoding: undefined },
+  { bytes: [0x00, 0x3c, 0x00, 0x00], encoding: undefined },
+  { bytes: [0x4c, 0x6f, 0xa7, 0x94], encoding: undefined },
+  { bytes: [0xef, 0xbb, 0xbf], encoding: "utf-8" },
+  { bytes: [0xfe, 0xff], encoding: "utf-16be" },
+  { bytes: [0xff, 0xfe], encoding: "utf-16le" },
+  { bytes: [0x00, 0x3c, 0x00, 0x3f], encoding: "utf-16be" },
+  { bytes: [0x3c, 0x00, 0x3f, 0x00], encoding: "utf-16le" },
+];
+
+/** The names a declaration may give each encoding, lower-cased. */
+const DECLARED_NAMES = {
+  "utf-8": ["utf-8"],
+  "utf-16le": ["utf-16", "utf-16le"],
+  "utf-16be": ["utf-16", "utf-16be"],
+} as const satisfies Record<MarkupEncoding, readonly string[]>;
+
+const DECLARED_ENCODING =
+  /^\uFEFF?<\?xml\s[^?]*?\bencoding\s*=\s*(["'])(.*?)\1/u;
+
+/**
+ * A part's bytes as text, or `undefined` when they are in an encoding this
+ * helper does not read, do not decode in the one they signal, or declare
+ * another. UTF-8 decodes as a DOCX reader decodes it, an invalid sequence
+ * read as U+FFFD (so binary media reads as text, as before).
+ */
+const decodePart = (bytes: Uint8Array): string | undefined => {
+  const signature = ENCODING_SIGNATURES.find((candidate) =>
+    candidate.bytes.every((byte, index) => bytes[index] === byte),
+  );
+  const encoding = signature === undefined ? "utf-8" : signature.encoding;
+  if (encoding === undefined) return undefined;
+  const decoded = Result.try(() =>
+    new TextDecoder(encoding, { fatal: encoding !== "utf-8" }).decode(bytes),
+  );
+  if (decoded.isErr()) return undefined;
+  const declared = DECLARED_ENCODING.exec(decoded.value)?.[2]?.toLowerCase();
+  const names: readonly string[] = DECLARED_NAMES[encoding];
+  return declared === undefined || names.includes(declared)
+    ? decoded.value
+    : undefined;
+};
+
 /**
  * The author names a batch writes, and whether they are all of them.
  * `opaque`: the batch carries markup that could not be read, which may name
@@ -167,7 +230,9 @@ export type CanonicalBatchAuthors = {
  * aside (which a save escapes), may be markup written back verbatim: when it
  * holds the word, it is read as XML and every attribute whose local name is
  * `author` is listed, in any namespace. So are a part's bytes (`data`), read
- * as text. Markup that does not read makes the listing `opaque`. A part's
+ * as text in the encoding they signal or declare (UTF-8 or UTF-16). Markup
+ * that does not read, or bytes in any other encoding, make the listing
+ * `opaque`. A part's
  * compressed bytes (an embedded package) hold another document's
  * attribution, not this one's.
  */
@@ -184,7 +249,9 @@ export const listBatchAuthors = (
   };
   const readMarkup = (markup: string): void => {
     // An attribute's name is never escaped: without the word, no author.
-    if (!markup.includes(AUTHOR)) return;
+    // NULs are dropped first, so a name spelt in a wider encoding than the
+    // text was read in still counts (and XML with a NUL never reads).
+    if (!markup.replaceAll("\0", "").includes(AUTHOR)) return;
     const read = readXml(markup, { conformance: "tolerant" });
     if (read.status === "rejected") listing = "opaque";
     else visitElement(read.value);
@@ -197,9 +264,11 @@ export const listBatchAuthors = (
     }
     if (typeof value !== "object" || value === null) return;
     if (Array.isArray(value)) {
-      if (key === "data" && isBytes(value))
-        readMarkup(new TextDecoder().decode(new Uint8Array(value)));
-      else for (const item of value) visit(item, undefined);
+      if (key === "data" && isBytes(value)) {
+        const text = decodePart(new Uint8Array(value));
+        if (text === undefined) listing = "opaque";
+        else readMarkup(text);
+      } else for (const item of value) visit(item, undefined);
       return;
     }
     const fields = new Map(Object.entries(value));
@@ -238,6 +307,11 @@ export type LeadCanonicalRoomOptions = {
 
 export type CanonicalRoomLeader = {
   readonly term: number;
+  /**
+   * The head revision of the stored batches: a batch sequenced but not yet
+   * stored does not count, so a peer told this head never waits for one the
+   * store may refuse.
+   */
   readonly headRev: number;
   /** False once the host stepped down or was stopped. */
   readonly serving: boolean;
@@ -294,6 +368,7 @@ export const leadCanonicalRoom = async ({
     );
   const authority = restored.value;
   let stored = records.length;
+  let storedHeadRev = authority.headRev;
   let serving = true;
   let work = Promise.resolve();
   /** Run one request at a time, in arrival order, while serving. */
@@ -340,6 +415,7 @@ export const leadCanonicalRoom = async ({
       return false;
     }
     stored += added.length;
+    storedHeadRev = authority.headRev;
     return true;
   };
 
@@ -434,7 +510,7 @@ export const leadCanonicalRoom = async ({
     if (!serving) return;
     switch (frame.type) {
       case "discover":
-        send({ type: "leader", term, headRev: authority.headRev });
+        send({ type: "leader", term, headRev: storedHeadRev });
         return;
       case "submit":
         if (frame.term === term)
@@ -472,7 +548,7 @@ export const leadCanonicalRoom = async ({
   return Result.ok({
     term,
     get headRev() {
-      return authority.headRev;
+      return storedHeadRev;
     },
     get serving() {
       return serving;
@@ -531,6 +607,7 @@ export type ServeCanonicalRoomOptions<Peer> = Omit<
 
 export type CanonicalRoomServer<Peer> = {
   readonly term: number;
+  /** The head revision of the stored batches, as the leader's. */
   readonly headRev: number;
   readonly serving: boolean;
   /**
