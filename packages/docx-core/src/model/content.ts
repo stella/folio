@@ -2578,6 +2578,12 @@ export type ParagraphMarkChange = WritableRecord & {
    */
   splitDate?: string | undefined;
   /**
+   * Accepting this deleted mark hands this paragraph's authored properties
+   * to the paragraph that receives the join. Saved as Folio's own ignorable
+   * review provenance, independent of a property change on the receiver.
+   */
+  handsOverProperties?: true;
+  /**
    * Which paragraph rejecting this inserted mark keeps: `"first"` when the
    * paragraph after it took over the mark this one had, so this one is the
    * paragraph that was there before. Saved as folio's own ignorable review

@@ -1821,6 +1821,33 @@ export const deleteBlocks = ({
   // The paragraphs whose own mark the tracked deletion records deleted.
   const losesMark = (paragraph: Paragraph) =>
     paragraph !== endsContainer && !trailing.includes(paragraph);
+  // The destination's only property-change slot may belong to a prior
+  // join within the selected range. Leave that decision intact and hand
+  // over the source's properties when its own deleted mark is accepted.
+  const pendingOwner = last.paragraph.propertyChanges?.at(0)?.resolvesWith;
+  const handsOverOnAcceptance =
+    terminal &&
+    finalTakesProperties &&
+    op.move !== true &&
+    revision.suggestionId === undefined &&
+    propertySource !== undefined &&
+    propertySource === previous &&
+    propertySource.pPrMark === undefined &&
+    pendingOwner !== undefined &&
+    selected.some(
+      ({ pPrMark }) =>
+        pPrMark?.kind === "del" && pPrMark.info.id === pendingOwner,
+    ) &&
+    selected
+      .slice(0, -1)
+      .every(
+        ({ pPrMark, propertyChanges }) =>
+          pPrMark?.kind === "del" && (propertyChanges?.length ?? 0) === 0,
+      ) &&
+    !sameParagraphProperties(
+      getParagraphPropertySnapshot(last.paragraph),
+      endFormatting,
+    );
   // A mark the same author's pending insertion or move added goes outright,
   // joining its paragraph to the next one, as deleting over one's own
   // insertion removes it; no deletion of an addition is recorded. Before a
@@ -1925,7 +1952,7 @@ export const deleteBlocks = ({
     // The paragraph ending the container takes the properties the direct
     // deletion leaves it, whatever pending record its mark keeps.
     let restyle = paragraph === last.paragraph ? holderRestyle : undefined;
-    if (paragraph === endsContainer)
+    if (paragraph === endsContainer && !handsOverOnAcceptance)
       restyle = { formatting: endFormatting, stated: endFormattingStated };
     if (joinsNext.has(paragraph)) {
       restyle = undefined;
@@ -1948,6 +1975,9 @@ export const deleteBlocks = ({
         pPrMark: {
           kind: op.move === true ? "moveFrom" : "del",
           info: stampInfo(op.revision),
+          ...(handsOverOnAcceptance && paragraph === propertySource
+            ? { handsOverProperties: true as const }
+            : {}),
         },
       };
     }

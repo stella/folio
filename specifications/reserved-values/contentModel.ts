@@ -1350,6 +1350,7 @@ export const PARAGRAPH_MARK_CHANGE_RESERVED = {
   survivor: NO_RESERVED_VALUE,
   takenOverMark: NO_RESERVED_VALUE,
   splitDate: NO_RESERVED_VALUE,
+  handsOverProperties: NO_RESERVED_VALUE,
   deletion: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<ParagraphMarkChange>, ReservedValueDisposition>;
 

@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "direct",
+  "seed": 1456943230,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 193271890,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "412DDC7F",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "numbered"
+            }
+          }
+        }
+      ],
+      "expectedApplied": 2
+    },
+    {
+      "action": "story batch",
+      "seed": 1448299,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ],
+      "expectedApplied": 2
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1456943230",
+  "title": "Issue #4182: closing paragraph property handover across a pending join"
+}

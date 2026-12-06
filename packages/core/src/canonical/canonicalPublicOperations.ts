@@ -620,13 +620,16 @@ type PlannedOperation = {
   plan: CanonicalBatchPlan;
   joinsParagraphBefore?: true;
   collapsesRunStart?: true;
-  retiresRunBreak?: RunCarrier;
+  retiresRunBreak?: RunBreak;
   followsTableInsertion?: true;
   removesParagraphBeforeBlock?: true;
 };
 
 /** What precedes a run of paragraphs a batch deletes (`finalBreakCarrier`). */
 type RunCarrier = Exclude<FinalBreakCarrier<unknown>["type"], "none">;
+
+/** The opening of the last paragraph as it reads after pending joins. */
+type RunBreak = { carrier: RunCarrier; block: number };
 
 const ROW_SHIFTED_CELL_SHAPE = "A row edit shifts these cells.";
 
@@ -1047,9 +1050,13 @@ const orderCanonicalBatch = <
         ? deletionOf.get(plan.claim.next)
         : mergesAfterDeletion.get(item);
     if (deletion !== undefined) return following(deletion, 2);
+    const retirement = item.retiresRunBreak;
     const run =
       operation.type === "deleteBlock"
-        ? deletedRunBeforeBlock(plan.block, item.retiresRunBreak !== undefined)
+        ? deletedRunBeforeBlock(
+            retirement?.block ?? plan.block,
+            retirement !== undefined,
+          )
         : undefined;
     // A direct deletion that joins the paragraph before it as it runs goes
     // after the batch's deletions of the paragraphs right before it, so it
@@ -1059,10 +1066,10 @@ const orderCanonicalBatch = <
     // is deleted, and takes that paragraph's properties.
     if (
       run?.carrier === "kept" &&
-      (item.joinsParagraphBefore === true || item.retiresRunBreak === "kept")
+      (item.joinsParagraphBefore === true || retirement?.carrier === "kept")
     )
       return following(run.first, 1);
-    if (run?.carrier === "runStart" && item.retiresRunBreak === "runStart")
+    if (run?.carrier === "runStart" && retirement?.carrier === "runStart")
       return following(run.first, -1);
     // So does a direct one collapsing a run back to its start, joining the
     // run's first paragraph while that paragraph holds its words and gives
@@ -1369,7 +1376,7 @@ type PreparedOperation = {
    * container's start or another block, it runs before the first one's
    * deletion, retiring that paragraph's break and taking its properties.
    */
-  retiresRunBreak?: RunCarrier;
+  retiresRunBreak?: RunBreak;
   /**
    * A direct deletion of a paragraph that another paragraph follows, which
    * the batch may delete first: then it deletes a final paragraph as it runs.
@@ -8446,8 +8453,7 @@ export class CanonicalPublicOperations {
       after === null &&
       takesJoinedWords &&
       previous?.source.pPrMark?.kind === "del" &&
-      !isDeletedPPrMark(paragraph.node.attrs["pPrMark"]) &&
-      noDeletedRunBefore(deletedRun);
+      !isDeletedPPrMark(paragraph.node.attrs["pPrMark"]);
     if (
       !keepsSectionBreakBeforeBlock &&
       (next !== undefined ||
@@ -8473,7 +8479,8 @@ export class CanonicalPublicOperations {
         ((operation.moveId !== undefined &&
           next === undefined &&
           after === null) ||
-          endsOnceAccepted) &&
+          endsOnceAccepted ||
+          deletesFinalJoin) &&
         !gainsFollower &&
         previous !== undefined;
       const retiresRun = retiresBefore && !noDeletedRunBefore(deletedRun);
@@ -8499,7 +8506,14 @@ export class CanonicalPublicOperations {
         normalizations: [],
         from,
         to: end,
-        ...(runCarrier === undefined ? {} : { retiresRunBreak: runCarrier }),
+        ...(runCarrier === undefined
+          ? {}
+          : {
+              retiresRunBreak: {
+                carrier: runCarrier,
+                block: (joinedWordsStart ?? paragraph.start) - 1,
+              },
+            }),
         ...(after === null && !gainsFollower
           ? {}
           : { removesParagraphBeforeBlock: true }),
@@ -8676,7 +8690,10 @@ export class CanonicalPublicOperations {
         normalizations: [],
         from: previous.start,
         to: end,
-        retiresRunBreak: deletedRun.type,
+        retiresRunBreak: {
+          carrier: deletedRun.type,
+          block: paragraph.start - 1,
+        },
       });
     } else if (previous !== undefined) {
       // Paragraphs a pending deletion already takes whole, words and mark,
@@ -9580,7 +9597,7 @@ export class CanonicalPublicOperations {
             ? { type: "none" }
             : deletedRunBefore({
                 doc: state.doc,
-                paragraphStart: paragraph.start,
+                paragraphStart: joinStart,
                 besideDeletions,
                 tracked,
               }),

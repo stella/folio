@@ -244,15 +244,21 @@ export const trackedChangeInfo: Validator = object({
   suggestionId: optional(string),
 } satisfies RecordFields<TrackedChangeInfo>);
 
-export const paragraphMarkChange: Validator = object({
+const paragraphMarkChangeShape = object({
   kind: literal("moveFrom", "moveTo", "ins", "del"),
   info: trackedChangeInfo,
   resolutionJoin: optional(natural),
   survivor: optional(literal("first")),
   takenOverMark: optional(natural),
   splitDate: optional(string),
+  handsOverProperties: optional(literal(true)),
   deletion: optional(object({ info: trackedChangeInfo })),
 } satisfies RecordFields<ParagraphMarkChange>);
+
+export const paragraphMarkChange: Validator = (value) =>
+  isRecord(value) &&
+  (value["handsOverProperties"] === undefined || value["kind"] === "del") &&
+  paragraphMarkChangeShape(value);
 
 export const paragraphPropertyChange: Validator = object({
   type: literal("paragraphPropertyChange"),

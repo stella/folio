@@ -4873,6 +4873,15 @@ const compileInStory = (
           if (copiedMarkChange !== undefined)
             review.markPropertyChange = copiedMarkChange;
           if (pastedBreak !== undefined && paragraph.pPrMark !== undefined) {
+            if (paragraph.pPrMark.handsOverProperties === true)
+              return Result.err(
+                new DocumentOpRefusal({
+                  reason: DOCUMENT_OP_REFUSAL_REASONS.REVISION_CONFLICT,
+                  message:
+                    "Resolve the copied paragraph's formatting handover before pasting it as a suggestion.",
+                  opType: DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW,
+                }),
+              );
             const nextId =
               index + 1 === paragraphs.length - 1
                 ? selection.blockId
