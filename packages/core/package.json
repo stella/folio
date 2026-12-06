@@ -117,7 +117,7 @@
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
     "prosemirror-transform": "^1.12.7",
-    "prosemirror-view": "^1.43.0",
+    "prosemirror-view": "^1.44.0",
     "y-protocols": "^1.0.6",
     "yjs": "^13.6.33"
   },

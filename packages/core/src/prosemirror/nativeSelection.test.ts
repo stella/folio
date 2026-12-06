@@ -8,7 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { Schema } from "prosemirror-model";
-import { EditorState, type Plugin, TextSelection } from "prosemirror-state";
+import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -48,6 +48,31 @@ afterEach(() => {
 });
 afterAll(() => releaseDom());
 
+const placeCaretInSecondRun = (view: EditorView): Selection => {
+  const second = view.dom.firstElementChild?.lastChild;
+  const native = document.getSelection();
+  if (
+    !native ||
+    !second ||
+    second.nodeType !== second.TEXT_NODE ||
+    second.textContent !== "Second"
+  )
+    throw new TypeError("The rig needs a caret at the second run's start.");
+  // Model the browser moving its existing range before selectionchange.
+  // Happy DOM dispatches selectionchange synchronously from Selection.collapse.
+  expect(view.posAtDOM(second, 0)).toBe(view.state.selection.from);
+  const range = native.getRangeAt(0);
+  range.setStart(second, 0);
+  range.collapse(true);
+  expect(native.anchorNode === second).toBe(true);
+  return native;
+};
+
+// Model an equivalent caret that the browser holds after a document update.
+// Run before the refresh plugin so ProseMirror's own sync cannot satisfy it.
+const browserCaretAfterUpdate = () =>
+  new Plugin({ view: () => ({ update: placeCaretInSecondRun }) });
+
 /** "First" in bold, then "Second", with the caret between them. */
 const rig = (plugins: readonly Plugin[]) => {
   const doc = schema.node("doc", null, [
@@ -68,14 +93,7 @@ const rig = (plugins: readonly Plugin[]) => {
   });
   views.push(view);
   view.focus();
-  const second = view.domAtPos(6, 1);
-  const native = document.getSelection();
-  if (!native || second.node.nodeType !== second.node.TEXT_NODE)
-    throw new TypeError("The rig needs a caret at the second run's start.");
-  // The caret the browser holds is the start of the next run, which reads
-  // as the same position as the end of the bold one.
-  native.removeAllRanges();
-  native.collapse(second.node, second.offset);
+  const native = placeCaretInSecondRun(view);
   return { view, native };
 };
 
@@ -84,21 +102,24 @@ const editElsewhere = (view: EditorView) =>
   view.updateState(view.state.apply(view.state.tr.insertText("!", 15)));
 
 test("an update that changes the document puts the caret in the text before it", () => {
-  const { view, native } = rig([createNativeSelectionRefreshPlugin()]);
+  const { view, native } = rig([
+    browserCaretAfterUpdate(),
+    createNativeSelectionRefreshPlugin(),
+  ]);
   editElsewhere(view);
   expect(view.state.selection.from).toBe(6);
   expect(native.anchorNode?.textContent).toBe("First");
   expect(native.anchorOffset).toBe(5);
 });
 
-test("without the plugin the browser keeps the caret where it was", () => {
-  const { view, native } = rig([]);
+test("the browser-held caret stays in the second run without the refresh plugin", () => {
+  const { view, native } = rig([browserCaretAfterUpdate()]);
   editElsewhere(view);
   expect(native.anchorNode?.textContent).toBe("Second");
   expect(native.anchorOffset).toBe(0);
 });
 
-test("an update that changes only the selection leaves the browser's caret alone", () => {
+test("an update without a document change leaves the browser's caret alone", () => {
   const { view, native } = rig([createNativeSelectionRefreshPlugin()]);
   view.updateState(view.state.apply(view.state.tr.setMeta("noop", true)));
   expect(native.anchorNode?.textContent).toBe("Second");

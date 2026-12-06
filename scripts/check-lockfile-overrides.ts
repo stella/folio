@@ -31,13 +31,6 @@ type IntentionalBreak = { dependent: string; range: string; reason: string };
 type IntentionalBreaks = Readonly<Record<string, readonly IntentionalBreak[]>>;
 
 const INTENTIONAL_BREAKS: IntentionalBreaks = {
-  glob: [
-    {
-      dependent: "@vercel/nft",
-      range: "^13.0.0",
-      reason: "glob 14.0.2 is the first release that fixes GHSA-3g3m-2fjr-6pw4",
-    },
-  ],
   minimatch: [
     {
       dependent: "@microsoft/api-extractor",

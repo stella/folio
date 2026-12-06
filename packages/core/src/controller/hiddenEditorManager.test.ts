@@ -1723,6 +1723,7 @@ test.each(["selection", "edit", "uncaptured"] as const)(
       const coordinates = spyOn(view, "posAtCoords").mockReturnValue({
         pos: change === "edit" ? 6 : 5,
         inside: 0,
+        affinity: 0,
       });
       expect(
         view.someProp("handleDrop", (handler) =>
@@ -1807,6 +1808,7 @@ test("canonical drop moves atomically and pending clipboard reads respect read-o
     const coordinates = spyOn(view, "posAtCoords").mockReturnValue({
       pos: 5,
       inside: 0,
+      affinity: 0,
     });
     expect(
       view.someProp("handleDrop", (handler) =>
