@@ -10375,16 +10375,17 @@ export class CanonicalPublicOperations {
             ? ({ start: "afterMarkers", end: "beforeMarkers" } as const)
             : ({ start: "beforeMarkers", end: "afterMarkers" } as const);
         const edges = gap.from < gap.to ? replacementEdges : undefined;
+        const caret =
+          edges === undefined && retireCommentIds === undefined
+            ? projection.value.acceptedCaretAt(gap.from)
+            : undefined;
         const changeFrom =
-          retireCommentIds === undefined
+          caret ??
+          (retireCommentIds === undefined
             ? projection.value.addressAt(gap.from, edges?.start)
-            : Result.ok({
-                story,
-                blockId,
-                offset: 0,
-                zeroWidthBefore: 0,
-              });
-        const changeTo = projection.value.addressAt(gap.to, edges?.end);
+            : Result.ok({ story, blockId, offset: 0, zeroWidthBefore: 0 }));
+        const changeTo =
+          caret ?? projection.value.addressAt(gap.to, edges?.end);
         if (changeFrom.isErr() || changeTo.isErr())
           return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
         // A replacement of exactly a content control's text goes in the

@@ -639,6 +639,37 @@ export const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
   return starts;
 };
 
+/**
+ * An insertion in accepted text goes before a comment that opens there. If
+ * struck content separates that opening from the source caret, put the new
+ * text before the marker while leaving the original range intact for review.
+ */
+export const commentOpeningAtAcceptedCaret = (
+  paragraph: Paragraph,
+  caret: Gap,
+): Gap | undefined => {
+  const spans = leafSpans(paragraph.content);
+  const beforeCaret = spans.findLastIndex(
+    ({ before }) => compareGaps(before, caret) < 0,
+  );
+  const ended = new Set<number>();
+  let crossedRemoval = false;
+  let opening: Gap | undefined;
+  for (let index = beforeCaret; index >= 0; index -= 1) {
+    const span = spans[index];
+    if (span === undefined) break;
+    const { node, before, after, ancestors } = span;
+    if (node.type === "commentRangeEnd") ended.add(node.id);
+    else if (node.type === "commentRangeStart") {
+      if (crossedRemoval && !ended.has(node.id)) opening = before;
+    } else if (before.offset !== after.offset) {
+      if (!ancestors.some(isRemovedRevisionNode)) break;
+      crossedRemoval = true;
+    }
+  }
+  return opening;
+};
+
 /** Range threads opened in `blockId` whose covered content continues elsewhere. */
 export const rangeCommentIdsOpenedInBlock = (
   document: Document,

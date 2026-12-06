@@ -28,6 +28,7 @@ import {
   type AppliedDocumentOp,
   type ClientDocumentChange,
   combineRecordedRevisions,
+  commentOpeningAtAcceptedCaret,
   DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -714,6 +715,23 @@ class CanonicalProjection {
         ? { zeroWidthBefore: ordinal }
         : {}),
     });
+  }
+
+  /** Map an insertion in accepted text without drawing it into a comment that opens there. */
+  acceptedCaretAt(
+    position: number,
+  ): Result<TextPosition, CanonicalSessionError> {
+    const address = this.addressAt(position);
+    if (address.isErr() || this.facts.rangedIds.size === 0) return address;
+    const source = this.paragraph(address.value.blockId)?.source;
+    if (source === undefined) return address;
+    const opening = commentOpeningAtAcceptedCaret(source, {
+      offset: address.value.offset,
+      zeroWidthBefore: address.value.zeroWidthBefore ?? 0,
+    });
+    return opening === undefined
+      ? address
+      : Result.ok({ ...address.value, ...opening });
   }
 
   /**

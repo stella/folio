@@ -366,6 +366,7 @@ export { idKey, packageParagraphIds, paragraphIdsIn } from "./ids";
 export {
   commentAnchorSequence,
   commentDocumentIssue,
+  commentOpeningAtAcceptedCaret,
   freshCommentId,
   isCommentExhausted,
   orphanRootCommentIds,
