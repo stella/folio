@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      fuzz_outcome: ${{ steps.fuzz.outcome }}
+      fuzz_outcome: ${{ steps.fuzz-health.outcome == 'failure' && 'failure' || steps.fuzz.outcome }}
       host_api_outcome: ${{ steps.host-api.outcome }}
       canonical_outcome: ${{ steps.canonical.outcome }}
       interleaving_outcome: ${{ steps.interleaving.outcome }}
@@ -101,6 +101,7 @@ jobs:
 
       - name: Check fuzz health
         if: always()
+        id: fuzz-health
         run: |
           if ! command -v bun >/dev/null || [ ! -f scripts/fuzz-health-check.ts ]; then
             echo "::error::Fuzz infrastructure unavailable before health reporting"

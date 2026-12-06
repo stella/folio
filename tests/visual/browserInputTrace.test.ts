@@ -9,7 +9,9 @@ import {
 import { SUGGESTION_INPUT_KINDS } from "../../packages/core/src/__tests__/suggestionInputKinds";
 import { parseDocx } from "../../packages/core/src/docx/parser";
 import { toProseDoc } from "../../packages/core/src/prosemirror/conversion/toProseDoc";
+import { schema } from "../../packages/core/src/prosemirror/schema";
 import {
+  assertProperty,
   propertyConfig,
   propertyTestTimeout,
 } from "../../test/property-testing";
@@ -179,6 +181,39 @@ test("a paragraphs drag counts the characters around struck text", async () => {
     from: range.from,
     to: next + 3,
   });
+});
+
+test("paragraph drag endpoints fall after whole graphemes across formatting", () => {
+  const segmenter = new Intl.Segmenter();
+  assertProperty(
+    fc.property(browserInputTraceArbitrary(), ({ actions }) => {
+      const text = actions
+        .flatMap((action) =>
+          action.kind === "pastePlain" ? [action.plain] : [],
+        )
+        .concat(" ok")
+        .join("");
+      const [leadingCodePoint] = text;
+      if (leadingCodePoint === undefined)
+        throw new TypeError("Missing drag text");
+      const paragraph = schema.node("paragraph", null, [
+        schema.text(leadingCodePoint),
+        schema.text(text.slice(leadingCodePoint.length), [schema.mark("bold")]),
+      ]);
+      const doc = schema.node("doc", null, [paragraph, paragraph]);
+      const [first, second] = segmenter.segment(text);
+      if (first === undefined || second === undefined)
+        throw new TypeError("Missing drag grapheme");
+      expect(crossParagraphDragRange(doc)).toEqual({
+        from: 1 + first.segment.length,
+        to: paragraph.nodeSize + 1 + second.index + second.segment.length,
+      });
+    }),
+    {
+      id: "paragraph drag endpoints fall after whole graphemes across formatting",
+      numRuns: 50,
+    },
+  );
 });
 
 test("IME generator covers cancellation, repeated updates and Unicode with valid shrinking", () => {

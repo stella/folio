@@ -166,6 +166,44 @@ test("failed paint commits reject and release the subscription before reading", 
   expect(reads).toBe(0);
 });
 
+test("a missing painted target rejects and releases its subscription", async () => {
+  let subscriptions = 0;
+  await expect(
+    resolvePainterTarget({
+      fonts: null,
+      timeoutMs: 1,
+      subscribe: () => {
+        subscriptions++;
+        return () => {
+          subscriptions--;
+        };
+      },
+      commit: () => {},
+      read: () => null,
+    }),
+  ).rejects.toThrow("Timed out waiting for a painted browser target");
+  expect(subscriptions).toBe(0);
+});
+
+test("a font that never settles cannot stall painted target resolution", async () => {
+  const ready = Promise.withResolvers<void>();
+  let commits = 0;
+  await expect(
+    resolvePainterTarget({
+      fonts: { status: "loading", ready: ready.promise },
+      timeoutMs: 1,
+      subscribe: () => () => {},
+      commit: () => {
+        commits++;
+      },
+      read: () => 1,
+    }),
+  ).rejects.toThrow("Timed out waiting for a painted browser target");
+  ready.resolve();
+  await ready.promise;
+  expect(commits).toBe(0);
+});
+
 /**
  * A font set whose loads finish in a later task, after every microtask the
  * read that started them queued: the next layout's fonts arrive late.
