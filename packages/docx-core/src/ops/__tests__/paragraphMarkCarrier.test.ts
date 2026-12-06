@@ -35,12 +35,12 @@ const table = {
       ],
     },
   ],
-} as const;
+} as const satisfies Table;
 const finalParagraph = {
   type: "paragraph",
   paraId: "00000003",
   content: [],
-} as const;
+} as const satisfies Paragraph;
 
 test("accepting an emptied paragraph-mark deletion removes its paragraph before a table", () => {
   const info = { id: 7, author: "Reviewer", date: "2026-10-19" };
