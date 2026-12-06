@@ -71,6 +71,11 @@ test("interleaving random lane uses a bounded scheduled workflow with issue fili
   const rawSteps = job["steps"];
   if (!Array.isArray(rawSteps)) throw new Error("Workflow steps unavailable");
   const steps = rawSteps.map(requireRecord);
+  const browserRun = steps.find((step) => step["id"] === "fuzz")?.["run"];
+  expect(browserRun).toContain(
+    'FUZZ_STEP_OUTCOME="$fuzz_status" bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log',
+  );
+  expect(browserRun).toContain('test "$fuzz_status" = success');
   for (const [id, lane, spec, log, reporterLane, output] of [
     [
       "fuzz",

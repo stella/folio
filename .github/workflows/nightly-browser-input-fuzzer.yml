@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      fuzz_outcome: ${{ steps.fuzz-health.outcome == 'failure' && 'failure' || steps.fuzz.outcome }}
+      fuzz_outcome: ${{ steps.fuzz.outcome }}
       host_api_outcome: ${{ steps.host-api.outcome }}
       canonical_outcome: ${{ steps.canonical.outcome }}
       interleaving_outcome: ${{ steps.interleaving.outcome }}
@@ -89,7 +89,10 @@ jobs:
           fresh_seed=$(date +%s)
           export FOLIO_FUZZ_SEEDS="${FOLIO_FUZZ_SEEDS},${fresh_seed}"
           export FOLIO_FUZZ_DEFAULT_EDITOR_SEEDS="${FOLIO_FUZZ_DEFAULT_EDITOR_SEEDS},${fresh_seed}"
-          bunx playwright test --project=browser-fuzzer --workers=1 --output=fuzz-playwright/browser 2>&1 | tee fuzz-artifacts/browser/browser-fuzz.log
+          fuzz_status=success
+          bunx playwright test --project=browser-fuzzer --workers=1 --output=fuzz-playwright/browser 2>&1 | tee fuzz-artifacts/browser/browser-fuzz.log || fuzz_status=failure
+          FUZZ_STEP_OUTCOME="$fuzz_status" bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log || exit 1
+          test "$fuzz_status" = success
         env:
           CI: "true"
           FOLIO_FUZZ_HEALTH: "1"
@@ -98,19 +101,6 @@ jobs:
           # Shares this step's budget: five seeds with DEFAULT_EDITOR_FUZZ_BUDGET.
           FOLIO_FUZZ_DEFAULT_EDITOR_SEEDS: "29,83,263,431"
           FOLIO_FUZZ_RUNS: "20"
-
-      - name: Check fuzz health
-        if: always()
-        id: fuzz-health
-        run: |
-          if ! command -v bun >/dev/null || [ ! -f scripts/fuzz-health-check.ts ]; then
-            echo "::error::Fuzz infrastructure unavailable before health reporting"
-            echo "Fuzz health: **infrastructure**; setup failed before health reporting." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log
-        env:
-          FUZZ_STEP_OUTCOME: ${{ steps.fuzz.outcome }}
 
       - name: Random AI and human revision interleaving
         if: always()
