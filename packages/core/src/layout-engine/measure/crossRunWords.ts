@@ -4,7 +4,7 @@ import { sliceText } from "../../utils/sliceText";
  * the segments of a word collected across several runs.
  */
 import { splitTrailingToken } from "../../utils/trailingText";
-import type { ParagraphBlock, TextRun } from "../types";
+import type { ParagraphBlock, Run, TextRun } from "../types";
 import { automaticRunGap } from "./automaticTextSpacing";
 import { resolveEffectiveLineBreakPolicy } from "./effectiveLineBreakPolicy";
 import { MAX_HYPHENATION_WORD_LENGTH } from "./lineBreakProvider";
@@ -13,21 +13,40 @@ import { trimLineEndWhitespace } from "./lineFitting";
 import { measureTextWidth } from "./measureProvider";
 import type { FontStyle } from "./measureTypes";
 import {
+  fieldMeasureText,
+  isFieldRun,
   isSpaceOrTab,
   isTextRun,
   runToFontStyle,
 } from "./paragraphMeasureShared";
 
+type FieldValues = ReadonlyMap<number, string> | undefined;
+
 /**
  * Width of the unbreakable text glued to the end of each run.
- * A run boundary is not itself a wrap opportunity: adjacent note markers and
- * format-only word splits must wrap as one cluster.
+ * A run boundary is not itself a wrap opportunity: adjacent note markers,
+ * format-only word splits and a field result after a no-break space must
+ * wrap as one cluster. A field result is one unbreakable box, as the
+ * measurer places it.
  */
-export function computeTrailingGlueWidths(block: ParagraphBlock): number[] {
+export function computeTrailingGlueWidths(
+  block: ParagraphBlock,
+  fieldValues: FieldValues,
+): number[] {
   const runs = block.runs;
   const widths = Array.from({ length: runs.length }, () => 0);
   for (let index = runs.length - 1; index >= 0; index--) {
     const nextRun = runs[index + 1];
+    if (nextRun !== undefined && isFieldRun(nextRun)) {
+      const text = fieldMeasureText(nextRun, fieldValues);
+      if (isSpaceOrTab(text.at(0))) {
+        continue;
+      }
+      widths[index] =
+        measureTextWidth(text, runToFontStyle(nextRun)) +
+        (isSpaceOrTab(text.at(-1)) ? 0 : (widths[index + 1] ?? 0));
+      continue;
+    }
     if (!nextRun || !isTextRun(nextRun)) {
       continue;
     }
@@ -60,12 +79,25 @@ export function computeTrailingGlueWidths(block: ParagraphBlock): number[] {
   return widths;
 }
 
+/** The text a run shows inline: a field shows its result. */
+const inlineTextOf = (
+  run: Run | undefined,
+  fieldValues: FieldValues,
+): string | undefined => {
+  if (run === undefined) return undefined;
+  if (isTextRun(run)) return run.text;
+  if (isFieldRun(run)) return fieldMeasureText(run, fieldValues);
+  return undefined;
+};
+
 /**
  * First character of the text that follows each run, looking through empty
- * text runs; undefined before a non-text run or at the paragraph end.
+ * text runs and into a field's result; undefined before another non-text run
+ * or at the paragraph end.
  */
 export function computeFollowingTextLeads(
   block: ParagraphBlock,
+  fieldValues: FieldValues,
 ): (string | undefined)[] {
   const leads: (string | undefined)[] = Array.from(
     { length: block.runs.length },
@@ -74,11 +106,11 @@ export function computeFollowingTextLeads(
   let lead: string | undefined;
   for (let index = block.runs.length - 1; index >= 0; index--) {
     leads[index] = lead;
-    const run = block.runs[index];
-    if (!run || !isTextRun(run)) {
+    const text = inlineTextOf(block.runs[index], fieldValues);
+    if (text === undefined) {
       lead = undefined;
-    } else if (run.text) {
-      lead = sliceText({ text: run.text, units: "codePoints", end: 1 });
+    } else if (text) {
+      lead = sliceText({ text, units: "codePoints", end: 1 });
     }
   }
   return leads;

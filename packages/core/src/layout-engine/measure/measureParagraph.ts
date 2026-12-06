@@ -350,9 +350,15 @@ export function measureParagraph(
     };
   }
 
-  const trailingGlueWidths = computeTrailingGlueWidths(block);
+  const trailingGlueWidths = computeTrailingGlueWidths(
+    block,
+    options?.fieldValues,
+  );
   const protectedCrossRunGlueWidths = computeProtectedCrossRunGlueWidths(block);
-  const followingTextLeads = computeFollowingTextLeads(block);
+  const followingTextLeads = computeFollowingTextLeads(
+    block,
+    options?.fieldValues,
+  );
 
   // Initialize line state
   let currentLine: LineState = {
@@ -1018,9 +1024,23 @@ export function measureParagraph(
             },
           )
         : WIDTH_TOLERANCE;
+      // Text glued to the field's end (a closing parenthesis, a no-break
+      // space) wraps with it, as a text run's last word carries its glue.
+      const fieldTail = fallback.at(-1);
+      const rawFieldGlueWidth =
+        fieldTail !== undefined &&
+        !isBreakBetween(fieldTail, followingTextLeads[runIndex])
+          ? (trailingGlueWidths[runIndex] ?? 0)
+          : 0;
+      const fieldGlueWidth =
+        rawFieldGlueWidth > 0 &&
+        fieldWidth + rawFieldGlueWidth <=
+          getPostWrapAvailableWidth() + WIDTH_TOLERANCE
+          ? rawFieldGlueWidth
+          : 0;
       if (
         currentLine.width > 0 &&
-        currentLine.width + fieldWidth >
+        currentLine.width + fieldWidth + fieldGlueWidth >
           currentLine.availableWidth + fieldTolerance
       ) {
         startNewLine(runIndex, 0);
