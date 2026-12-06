@@ -67,6 +67,7 @@ export const BATCH_REJECTION_REASONS: {
     readonly BLOCK_CONFLICT: "blockConflict";
     readonly PART_CONFLICT: "partConflict";
     readonly OUTSIDE_ID_LEASE: "outsideIdLease";
+    readonly NOT_ADMITTED: "notAdmitted";
 };
 
 // @public (undocumented)
@@ -796,6 +797,7 @@ export const ID_LEASE_REFUSAL_REASONS: Readonly<{
     readonly NOT_DUE: "notDue";
     readonly INVALID_STATE: "invalidState";
     readonly UNAVAILABLE: "unavailable";
+    readonly NOT_ADMITTED: "notAdmitted";
 }>;
 
 // @public
@@ -978,6 +980,9 @@ export const isKeptCutPiece: (value: unknown) => value is KeptCutPiece;
 
 // @public
 export function isTextOnlyRun(run: Run): boolean;
+
+// @public
+export const isWellFormedIdLeaseGrant: (grant: IdLeaseGrant) => boolean;
 
 // @public
 export type JoinBlocksOp = {

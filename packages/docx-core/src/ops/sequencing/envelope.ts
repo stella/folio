@@ -188,6 +188,11 @@ export const BATCH_REJECTION_REASONS = {
   PART_CONFLICT: "partConflict",
   /** The batch introduces an id its actor does not lease. */
   OUTSIDE_ID_LEASE: "outsideIdLease",
+  /**
+   * The room's host refused the batch before sequencing it: its sender may
+   * not edit, or may not edit as the batch's actor.
+   */
+  NOT_ADMITTED: "notAdmitted",
 } as const;
 
 export type BatchRejectionReason =
@@ -1175,8 +1180,9 @@ const decodeDocumentBatch = (
   return Result.ok({ ...value, ops });
 };
 
+/** A sequencer numbers the batches it sequences from 1. */
 const isSequencedBatch = (value: DocumentBatch): value is SequencedBatch =>
-  typeof value.revision === "number";
+  typeof value.revision === "number" && value.revision >= 1;
 
 /** Validate an assigned revision and any document-dependent effect metadata. */
 export const validateSequencedBatch = (
@@ -1188,7 +1194,7 @@ export const validateSequencedBatch = (
     return Result.err(
       new BatchRejection({
         reason: BATCH_REJECTION_REASONS.INVALID_BATCH,
-        message: "Sequenced batch requires a revision",
+        message: "Sequenced batch requires a revision from 1",
       }),
     );
   }
