@@ -154,9 +154,10 @@ const placement = (
   }
   // A paragraph put after a joining paragraph that keeps words goes after
   // the source when the survivor also keeps words; the new paragraph then
-  // receives the source's join. If only one of them keeps words, the new
-  // paragraph goes after the survivor. A table follows the whole joined
-  // paragraph when the survivor keeps words.
+  // receives the source's join. If only the survivor keeps words, the new
+  // paragraph goes after it. An empty survivor can receive insertions from
+  // both sides of its mark in the same run, so they share its replay rank.
+  // A table follows the whole joined paragraph when the survivor keeps words.
   const joined = joinsInto.get(blockIdOf(operation));
   const after =
     operation.type === "insertAfterBlock" ||
@@ -168,7 +169,9 @@ const placement = (
     const survivor = preRows.findIndex((row) => row.id === joined.survivor);
     if (survivor >= 0) {
       if (operation.type === "insertAfterBlock") {
-        if ((text !== "") !== joined.keepsWords) return [survivor + 1, 0, 0];
+        if (text !== "" && !joined.keepsWords)
+          return [survivor, 1, AFTER_EVERY_OFFSET];
+        if (text === "" && joined.keepsWords) return [survivor + 1, 0, 0];
       } else {
         return joined.keepsWords
           ? [survivor + 1, 0, 0]
@@ -447,7 +450,7 @@ export const sequentialGroups = ({
   const retiringFinals = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
-  const suggestedClosingRuns = new Map<string, AnyOperation>();
+  const closingRuns = new Map<string, AnyOperation>();
   /** A late final deletion's block, mapped to its run's first paragraph, deleted after it. */
   const runStartAfter = new Map<string, string>();
   // A suggestion reads the live rows, where a paragraph pending deletion is a
@@ -471,7 +474,7 @@ export const sequentialGroups = ({
     // last text first would assign a property change to the preceding mark
     // before its own deletion gets to run.
     const closesPendingJoin =
-      mode === "suggested" &&
+      mode !== "direct" &&
       beforeBlanks !== undefined &&
       !deletionOf.has(final.id) &&
       joinsInto.get(beforeBlanks.id)?.survivor === final.id;
@@ -502,17 +505,17 @@ export const sequentialGroups = ({
         ? !replaced || endsARun
         : mode === "direct" && carrier.type !== "kept" && replaced && endsARun;
     const placesInRun = placesBeforeRun(last);
-    // With a kept carrier, a closing deletion in a suggested batch runs
-    // after the earlier deletions in its run. Running it first gives the
-    // final paragraph a property change belonging to that suggestion, which
-    // the other suggestions cannot take back.
+    // With a kept carrier, a closing suggestion and a tracked deletion at a
+    // pending join into the closing blank run after the earlier deletions.
+    // Running either first can give the closing paragraph a property change
+    // that the preceding deletions cannot consume.
     // Before the physical closing paragraph, a pending inserted mark needs
     // the original order: deleting it first leaves a pending mark that the
     // independent closing suggestion cannot consume. The earlier pending
     // join into a blank closing paragraph already has its own receiver.
     const previous = candidates.at(0)?.paragraph;
     if (
-      mode === "suggested" &&
+      (mode === "suggested" || closesPendingJoin) &&
       carrier.type === "kept" &&
       !placesInRun &&
       previous !== undefined &&
@@ -525,7 +528,7 @@ export const sequentialGroups = ({
         const firstDeleted = candidates.at(carrierAt - 1);
         const deletion =
           firstDeleted && deletionOf.get(firstDeleted.paragraph.id);
-        if (deletion !== undefined) suggestedClosingRuns.set(last.id, deletion);
+        if (deletion !== undefined) closingRuns.set(last.id, deletion);
       }
     }
     if (!runsLate && !placesInRun) continue;
@@ -587,7 +590,7 @@ export const sequentialGroups = ({
       }
       const closesRun =
         operation.type === "deleteBlock"
-          ? suggestedClosingRuns.get(blockIdOf(operation))
+          ? closingRuns.get(blockIdOf(operation))
           : undefined;
       const [block, inside, offset] = place(closesRun ?? operation);
       const hasDeletedSplit = deletedSplitTargets.has(blockIdOf(operation));

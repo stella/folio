@@ -553,6 +553,16 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     if (step.type !== "delete") return rankOf(step, ranks);
     const position = rankOf(step, ranks);
     const opening = joinOpening(position);
+    // An explicitly deleted join source gives up its words before the
+    // survivor is deleted. Otherwise the survivor's singleton takes both.
+    let afterSources = position;
+    for (const other of steps) {
+      if (other.type !== "delete") continue;
+      const sourceRank = rankOf(other, ranks);
+      if (sourceRank >= opening && sourceRank < position)
+        afterSources = Math.min(afterSources, sourceRank);
+    }
+    if (afterSources < position) return afterSources - 0.125;
     return opening === position ? position : opening + 0.125;
   };
   const ranked = steps
