@@ -73,10 +73,10 @@ export type CanonicalRoomClient = {
    * next one announced at any term (a new connection), not only a later one.
    */
   unfollow(options: { forgetTerm: boolean }): void;
-  /** Every peer's presence is gone (the relay carrying it was lost). */
-  forgetPresence(): void;
   /** Publish this client's presence again and ask every peer for theirs. */
   queryPresence(): void;
+  /** Withdraw this client's presence while the transport can still post. */
+  withdrawPresence(): void;
   /** Leave: withdraw presence, lose every call, settle every lease call. */
   close(): void;
 };
@@ -99,12 +99,19 @@ export const createCanonicalRoomClient = ({
   const leaseRequests = new Map<string, LeaseRequest>();
   // Whether an authority of `term` is known to be serving.
   let following = false;
+  let transition = 0;
   const connected = () => !closed && following;
 
   const notifyConnection = (next: boolean): void => {
-    for (const listener of [...connectionListeners]) listener(next);
+    const current = transition;
+    for (const listener of [...connectionListeners]) {
+      if (current !== transition) return;
+      listener(next);
+    }
   };
   const loseConnection = (): void => {
+    following = false;
+    transition++;
     const lost = [...answers];
     answers.clear();
     subscriptions.clear();
@@ -114,12 +121,21 @@ export const createCanonicalRoomClient = ({
 
   const followLeader = (next: number, announcedHead: number): void => {
     if (next <= term) return;
-    if (following) loseConnection();
+    if (following) {
+      const disconnected = transition + 1;
+      loseConnection();
+      if (closed || transition !== disconnected) return;
+    }
     term = next;
     following = true;
     headRev = Math.max(headRev, announcedHead);
+    const current = ++transition;
+    const waiting = [...leaseRequests];
     notifyConnection(true);
-    for (const request of leaseRequests.values()) post(request.frame(term));
+    for (const [id, request] of waiting) {
+      if (transition !== current) return;
+      if (leaseRequests.has(id)) post(request.frame(next));
+    }
   };
 
   const deliver = (batches: readonly unknown[]): void => {
@@ -215,16 +231,16 @@ export const createCanonicalRoomClient = ({
         followLeader(frame.term, frame.headRev);
         return;
       case "sequenced":
-        if (frame.term !== term) return;
+        if (!following || frame.term !== term) return;
         if (frame.to !== undefined && !addressed(frame.to)) return;
         deliver(frame.batches);
         return;
       case "answer":
-        if (frame.term === term && addressed(frame.to))
+        if (following && frame.term === term && addressed(frame.to))
           settleAnswer(frame.outcome);
         return;
       case "leaseAnswer": {
-        if (frame.term !== term || !addressed(frame.to)) return;
+        if (!following || frame.term !== term || !addressed(frame.to)) return;
         const request = leaseRequests.get(frame.request);
         if (request !== undefined && !request.settle(frame.answer))
           onInvalid("A lease answer is malformed.");
@@ -259,12 +275,6 @@ export const createCanonicalRoomClient = ({
         return exhaustive;
       }
     }
-  };
-
-  const forgetPresence = (): void => {
-    const peers = [...presenceStates.keys()];
-    presenceStates.clear();
-    for (const peer of peers) notifyPresence(peer, null);
   };
 
   const refresh =
@@ -309,10 +319,11 @@ export const createCanonicalRoomClient = ({
     },
     subscribe: (afterRev, onSequenced) => {
       if (!connected()) return () => {};
-      subscriptions.add(onSequenced);
+      const subscription = (batch: SequencedBatch) => onSequenced(batch);
+      subscriptions.add(subscription);
       post({ type: "catchUp", term, from: self, afterRev });
       return () => {
-        subscriptions.delete(onSequenced);
+        subscriptions.delete(subscription);
       };
     },
     onConnection: (listener) => {
@@ -349,27 +360,35 @@ export const createCanonicalRoomClient = ({
     },
     receive,
     unfollow: ({ forgetTerm }) => {
-      if (forgetTerm) term = 0;
-      if (!following) return;
-      following = false;
-      loseConnection();
+      const departed = forgetTerm ? [...presenceStates.keys()] : [];
+      transition++;
+      if (forgetTerm) {
+        term = 0;
+        presenceStates.clear();
+      }
+      if (following) loseConnection();
+      for (const peer of departed)
+        if (!presenceStates.has(peer)) notifyPresence(peer, null);
     },
-    forgetPresence,
     queryPresence: () => {
       postPresence();
       post({ type: "presenceQuery", from: self });
     },
+    withdrawPresence: () => {
+      if (ownPresence === null) return;
+      ownPresence = null;
+      post({ type: "presence", from: self, state: null });
+    },
     close: () => {
       if (closed) return;
-      if (ownPresence !== null)
-        post({ type: "presence", from: self, state: null });
       const wasConnected = connected();
       closed = true;
+      transition++;
       if (refresh !== undefined) clearInterval(refresh);
-      if (wasConnected) loseConnection();
       const waiting = [...leaseRequests.values()];
       leaseRequests.clear();
       for (const request of waiting) request.settle(UNAVAILABLE_LEASE_ANSWER);
+      if (wasConnected) loseConnection();
     },
   };
 };

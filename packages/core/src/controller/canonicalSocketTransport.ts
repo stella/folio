@@ -74,7 +74,6 @@ export const createCanonicalSocketTransport = ({
   const offClose = socket.onClose(() => {
     // The next connection may reach the same authority, at the same term.
     client.unfollow({ forgetTerm: true });
-    client.forgetPresence();
   });
   const offMessage = socket.onMessage((text) => {
     const frame = decodeRoomFrame(text);
@@ -102,10 +101,14 @@ export const createCanonicalSocketTransport = ({
     renewIdLease: transport.renewIdLease,
     presence: transport.presence,
     close: () => {
-      client.close();
-      offOpen();
-      offClose();
-      offMessage();
+      try {
+        client.withdrawPresence();
+      } finally {
+        offOpen();
+        offClose();
+        offMessage();
+        client.close();
+      }
     },
   };
 };

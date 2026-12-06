@@ -149,6 +149,8 @@ const TAB_ROOM_REASONS = {
   seqConflict: "journalUnavailable",
   restoreFailed: "restoreFailed",
   invalidRequest: "invalidMessage",
+  taskFailed: "journalUnavailable",
+  socketUnavailable: "invalidMessage",
 } as const satisfies Record<
   CanonicalRoomHostError["reason"],
   CanonicalTabRoomError["reason"]
@@ -324,13 +326,16 @@ export const openCanonicalTabRoom = ({
     presence: transport.presence,
     close: () => {
       if (closed) return;
-      // Withdraws this tab's presence while it can still post.
-      client.close();
-      closed = true;
-      abort.abort();
-      stepDown();
-      offMessage();
-      channel.close();
+      try {
+        client.withdrawPresence();
+      } finally {
+        closed = true;
+        abort.abort();
+        stepDown();
+        offMessage();
+        channel.close();
+        client.close();
+      }
     },
   };
 };

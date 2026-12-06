@@ -30,7 +30,7 @@ import type { Document } from "../types/document";
  */
 export type CanonicalRoomRecord =
   | { type: "sequenced"; batch: SequencedBatch }
-  | { type: "leased"; grant: IdLeaseGrant };
+  | { type: "leased"; grant: IdLeaseGrant; renewalRequest?: string };
 
 const CanonicalRoomAuthorityErrorBase: TaggedErrorClass<"CanonicalRoomAuthorityError"> =
   TaggedError("CanonicalRoomAuthorityError");
@@ -64,10 +64,11 @@ export type CanonicalRoomAuthority = {
   grantIdLease(
     actor: string,
   ): CanonicalRoomAuthorityResult<Result<IdLease, IdLeaseRefusal>>;
-  renewIdLease(
-    actor: string,
-    kind: IdLeaseKind,
-  ): CanonicalRoomAuthorityResult<Result<IdBlock, IdLeaseRefusal>>;
+  renewIdLease(options: {
+    actor: string;
+    kind: IdLeaseKind;
+    request?: string;
+  }): CanonicalRoomAuthorityResult<Result<IdBlock, IdLeaseRefusal>>;
   readonly document: Document;
   readonly headRev: number;
   readonly journal: readonly SequencedBatch[];
@@ -83,6 +84,7 @@ const GRANT = v.object({
       end: v.number(),
     }),
   }),
+  renewalRequest: v.exactOptional(v.pipe(v.string(), v.minLength(1))),
 });
 const SEQUENCED = v.object({
   type: v.literal("sequenced"),
@@ -147,6 +149,7 @@ export const restoreCanonicalRoomAuthority = ({
 > => {
   const grants: IdLeaseGrant[] = [];
   const journal: SequencedBatch[] = [];
+  const renewed = new Map<string, IdBlock>();
   for (const value of records) {
     const record = decodeRoomRecord(value);
     if (record === undefined)
@@ -154,8 +157,21 @@ export const restoreCanonicalRoomAuthority = ({
         "invalidRecord",
         "A stored room record is malformed.",
       );
-    if (record.type === "leased") grants.push(record.grant);
-    else journal.push(record.batch);
+    if (record.type === "sequenced") {
+      journal.push(record.batch);
+      continue;
+    }
+    grants.push(record.grant);
+    if (record.renewalRequest !== undefined) {
+      const { actor, block } = record.grant;
+      const key = JSON.stringify([actor, block.kind, record.renewalRequest]);
+      if (renewed.has(key))
+        return authorityError(
+          "invalidRecord",
+          "A stored lease renewal was repeated.",
+        );
+      renewed.set(key, block);
+    }
   }
   const created = Result.try(() =>
     createSequencer(document, {
@@ -209,10 +225,27 @@ export const restoreCanonicalRoomAuthority = ({
       const answer = sequencer.grantIdLease(actor);
       return { answer, records: leasedSince(before) };
     },
-    renewIdLease: (actor, kind) => {
-      const before = sequencer.idLeases.grants.length;
+    renewIdLease: ({ actor, kind, request }) => {
+      const key =
+        request === undefined
+          ? undefined
+          : JSON.stringify([actor, kind, request]);
+      const previous = key === undefined ? undefined : renewed.get(key);
+      if (previous !== undefined)
+        return { answer: Result.ok(previous), records: [] };
       const answer = sequencer.renewIdLease(actor, kind);
-      return { answer, records: leasedSince(before) };
+      if (answer.isErr()) return { answer, records: [] };
+      if (key !== undefined) renewed.set(key, answer.value);
+      return {
+        answer,
+        records: [
+          {
+            type: "leased",
+            grant: { actor, block: answer.value },
+            ...(request === undefined ? {} : { renewalRequest: request }),
+          },
+        ],
+      };
     },
     get document() {
       return sequencer.document;

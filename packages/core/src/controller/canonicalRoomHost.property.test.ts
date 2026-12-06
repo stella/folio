@@ -5,6 +5,7 @@ import fc from "fast-check";
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
   type DocumentBatch,
+  MAX_BATCH_WIRE_BYTES,
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
 
@@ -18,6 +19,7 @@ import {
   LOCAL_KINDS,
   type LocalKind,
   MAX_PEERS,
+  paragraphs,
 } from "./__tests__/canonicalPeerEdits";
 import {
   createRoomPeers,
@@ -29,6 +31,7 @@ import {
 } from "./__tests__/canonicalRoomPeers";
 import { parseCanonicalPresence } from "./canonicalPresence";
 import { restoreCanonicalRoomAuthority } from "./canonicalRoomAuthority";
+import { createCanonicalRoomClient } from "./canonicalRoomClient";
 import {
   type CanonicalBatchAuthors,
   type CanonicalRoomAdmission,
@@ -39,12 +42,10 @@ import {
   listBatchAuthors,
   serveCanonicalRoom,
 } from "./canonicalRoomHost";
-import type {
-  CanonicalRoomSubmission,
-  CanonicalRoomTransport,
-} from "./canonicalRoomTransport";
 import {
+  type CanonicalRoomFrame,
   decodeRoomFrame,
+  decodeRoomSubmission,
   encodeRoomFrame,
   toWireJson,
 } from "./canonicalRoomWire";
@@ -123,18 +124,18 @@ type HostCoverage = RoomCoverage & {
   staleStepDowns: number;
   drops: number;
   refused: number;
-  /** Leader frames sent while an append waited to be stored. */
+  /** Leader frames sent while a batch waited to be stored. */
   announcedWaiting: number;
 };
 
 /** What a run leaves behind, for the laws. */
 export type RoomObservation = {
   /** Every append the store took, in order: which host, under which term. */
-  appends: readonly { host: number; term: number }[];
+  appends: readonly { host: number; term: number; activeTerm: number }[];
   /** The stored records, as the store holds them. */
   records: readonly unknown[];
-  /** Every acknowledgement a peer heard: operation id to revision. */
-  acked: ReadonlyMap<string, number>;
+  /** Every acknowledgement sent, with the operation stored at its revision. */
+  acked: readonly { opId: string; rev: number; stored: string | undefined }[];
   /** Every operation id a host refused to sequence. */
   refused: ReadonlySet<string>;
   /** Every head a host announced, with the batches stored when it did. */
@@ -170,16 +171,23 @@ const roomLawViolations = ({
 }: RoomObservation): string[] => {
   const violations: string[] = [];
   const writers = new Map<number, number>();
-  for (const { host, term } of appends) {
+  for (const { host, term, activeTerm } of appends) {
+    if (term !== activeTerm)
+      violations.push(
+        `Stale append under term ${term} while serving ${activeTerm}.`,
+      );
     const writer = writers.get(term);
     if (writer !== undefined && writer !== host)
       violations.push(`Hosts ${writer} and ${host} both appended at ${term}.`);
     writers.set(term, host);
   }
   const journal = journalOf(records);
-  for (const [opId, rev] of acked)
+  for (const { opId, rev, stored } of acked) {
+    if (stored !== opId)
+      violations.push(`Acknowledged ${opId} before it was stored at ${rev}.`);
     if (journal.at(rev - 1) !== opId)
       violations.push(`Acknowledged ${opId} is not stored at ${rev}.`);
+  }
   for (const opId of journal)
     if (refused.has(opId)) violations.push(`Refused ${opId} was stored.`);
   for (const { headRev, stored } of announced)
@@ -200,8 +208,8 @@ type StoreFault = "unfenced";
 const createStore = (fault: StoreFault | undefined) => {
   let term = 0;
   const records: unknown[] = [];
-  const appends: { host: number; term: number }[] = [];
-  const waiting: (() => void)[] = [];
+  const appends: RoomObservation["appends"][number][] = [];
+  const waiting: { batch: boolean; persist(): void }[] = [];
   const forHost = (host: number): CanonicalRoomStore => ({
     takeOver: async () => {
       term += 1;
@@ -209,23 +217,27 @@ const createStore = (fault: StoreFault | undefined) => {
     },
     append: (append) =>
       new Promise((resolve) => {
-        waiting.push(() => {
+        const persist = () => {
           if (fault === undefined && append.term < term)
             resolve(Result.err({ reason: "staleTerm" }));
           else if (fault === undefined && append.fromSeq !== records.length)
             resolve(Result.err({ reason: "seqConflict" }));
           else {
-            appends.push({ host, term: append.term });
+            appends.push({ host, term: append.term, activeTerm: term });
             records.push(...append.records.map((record) => toWireJson(record)));
             resolve(Result.ok(undefined));
           }
+        };
+        waiting.push({
+          batch: append.records.some((record) => record.type === "sequenced"),
+          persist,
         });
       }),
   });
   /** Store the oldest waiting append; false when none waits. */
   const persist = (): boolean => {
     const next = waiting.shift();
-    next?.();
+    next?.persist();
     return next !== undefined;
   };
   return {
@@ -235,6 +247,9 @@ const createStore = (fault: StoreFault | undefined) => {
     persist,
     get waiting() {
       return waiting.length;
+    },
+    get batchWaiting() {
+      return waiting.some(({ batch }) => batch);
     },
   };
 };
@@ -329,33 +344,6 @@ const createClientSocket = (): ClientSocket => {
   return socket;
 };
 
-/** Wrap a transport to record each acknowledgement it carried. */
-const recordingAcks = (
-  transport: CanonicalRoomTransport,
-  acked: Map<string, number>,
-): CanonicalRoomTransport => ({
-  get snapshot() {
-    return transport.snapshot;
-  },
-  get headRev() {
-    return transport.headRev;
-  },
-  get connected() {
-    return transport.connected;
-  },
-  submit: async (batch): Promise<CanonicalRoomSubmission> => {
-    const outcome = await transport.submit(batch);
-    if (outcome.type === "ack") acked.set(outcome.opId, outcome.rev);
-    return outcome;
-  },
-  subscribe: (afterRev, onSequenced) =>
-    transport.subscribe(afterRev, onSequenced),
-  onConnection: (listener) => transport.onConnection(listener),
-  grantIdLease: (actor) => transport.grantIdLease(actor),
-  renewIdLease: (actor, kind) => transport.renewIdLease(actor, kind),
-  ...(transport.presence === undefined ? {} : { presence: transport.presence }),
-});
-
 const MAX_HOSTS = 3;
 
 const simulate = async ({
@@ -374,10 +362,11 @@ const simulate = async ({
   const room = await createRoomPeers(coverage);
   const store = createStore(fault);
   const refused = new Set<string>();
-  const acked = new Map<string, number>();
+  const acked: RoomObservation["acked"][number][] = [];
   const announced: { headRev: number; stored: number }[] = [];
   const hosts: CanonicalRoomServer<Peer>[] = [];
   const connections = new Set<Connection>();
+  const submitted = new Map<string, Connection>();
   const sockets: ClientSocket[] = [];
   const peers: (RoomPeer | undefined)[] = [];
   const joining = new Set<Promise<void>>();
@@ -432,7 +421,18 @@ const simulate = async ({
               headRev: frame.headRev,
               stored: journalOf(store.records).length,
             });
-            if (store.waiting > 0) coverage.announcedWaiting += 1;
+            if (store.batchWaiting) coverage.announcedWaiting += 1;
+          }
+          if (frame?.type === "answer") {
+            const outcome = decodeRoomSubmission(frame.outcome);
+            if (outcome?.type === "ack") {
+              const { opId, rev } = outcome;
+              acked.push({
+                opId,
+                rev,
+                stored: journalOf(store.records).at(rev - 1),
+              });
+            }
           }
           if (connection.open) connection.toClient.push(text);
         },
@@ -457,8 +457,20 @@ const simulate = async ({
     const { connection, direction } = picked;
     const text = connection[direction].shift();
     if (text === undefined) return false;
-    if (direction === "toServer") connection.attachment.receive(text);
-    else sockets[connection.peer]?.hear(text);
+    if (direction === "toServer") {
+      const frame = decodeRoomFrame(text);
+      if (frame?.type === "submit") {
+        const batch = validateDocumentBatch(frame.batch);
+        if (batch.isOk()) {
+          const { opId } = batch.value;
+          const previous = submitted.get(opId);
+          if (previous?.peer === connection.peer && previous !== connection)
+            coverage.resubmitted += 1;
+          submitted.set(opId, connection);
+        }
+      }
+      connection.attachment.receive(text);
+    } else sockets[connection.peer]?.hear(text);
     return true;
   };
 
@@ -492,7 +504,7 @@ const simulate = async ({
       peers[index] = await room.join({
         index,
         incarnation: 0,
-        transport: recordingAcks(transport, acked),
+        transport,
       });
     })().finally(() => joining.delete(joined));
     joining.add(joined);
@@ -519,8 +531,6 @@ const simulate = async ({
         const connection = sockets[command.peer % peersCount]?.connection;
         if (connection === undefined || !connection.open) break;
         coverage.drops += 1;
-        if (peers.some((peer) => (peer?.collaboration.pending.length ?? 0) > 0))
-          coverage.resubmitted += 1;
         close(connection);
         break;
       }
@@ -683,11 +693,11 @@ test("peers of a served room converge on the stored journal across drops and hos
 });
 
 test("the property catches a store that fences no append", async () => {
-  const result = await fc.check(
-    law("unfenced", emptyCoverage()),
-    propertyConfig({ numRuns: 20, endOnFailure: true, examples: EXAMPLES }),
-  );
-  expect(result.failed).toBe(true);
+  const example = { peersCount: 3, readOnly: undefined, commands: STALE_HOST };
+  await simulate({ ...example, fault: undefined, coverage: emptyCoverage() });
+  await expect(
+    simulate({ ...example, fault: "unfenced", coverage: emptyCoverage() }),
+  ).rejects.toThrow("Stale append");
 });
 
 test("the laws catch a corrupted observation", () => {
@@ -697,14 +707,14 @@ test("the laws catch a corrupted observation", () => {
   });
   const sound: RoomObservation = {
     appends: [
-      { host: 0, term: 1 },
-      { host: 1, term: 2 },
+      { host: 0, term: 1, activeTerm: 1 },
+      { host: 1, term: 2, activeTerm: 2 },
     ],
     records: [sequenced("a"), sequenced("b")],
-    acked: new Map([
-      ["a", 1],
-      ["b", 2],
-    ]),
+    acked: [
+      { opId: "a", rev: 1, stored: "a" },
+      { opId: "b", rev: 2, stored: "b" },
+    ],
     refused: new Set(["c"]),
     announced: [
       { headRev: 0, stored: 0 },
@@ -713,7 +723,10 @@ test("the laws catch a corrupted observation", () => {
   };
   expect(roomLawViolations(sound)).toEqual([]);
   const corrupted: RoomObservation[] = [
-    { ...sound, appends: [...sound.appends, { host: 0, term: 2 }] },
+    {
+      ...sound,
+      appends: [...sound.appends, { host: 0, term: 2, activeTerm: 2 }],
+    },
     { ...sound, records: [sequenced("a")] },
     { ...sound, records: [sequenced("b"), sequenced("a")] },
     { ...sound, refused: new Set(["b"]) },
@@ -766,6 +779,94 @@ test("a transport over a socket that is already open finds the authority", async
   host.stop();
 });
 
+test("connection listeners supersede older notifications and send one lease request", async () => {
+  const sent: CanonicalRoomFrame[] = [];
+  const client = createCanonicalRoomClient({
+    snapshot: "room",
+    self: "peer",
+    post: (frame) => sent.push(frame),
+    presenceRefreshMs: 0,
+    onInvalid: () => {},
+  });
+  const { transport } = client;
+  const notifications: boolean[] = [];
+  const disconnected: boolean[] = [];
+  const stop = transport.onConnection((connected) => {
+    if (connected) void transport.renewIdLease("actor", "paragraph");
+    else {
+      disconnected.push(transport.connected);
+      client.receive({ type: "leader", term: 3, headRev: 3 });
+    }
+  });
+  transport.onConnection((connected) => notifications.push(connected));
+  client.receive({ type: "leader", term: 1, headRev: 1 });
+  client.receive({ type: "leader", term: 2, headRev: 2 });
+  expect(client.term).toBe(3);
+  expect(notifications).toEqual([true, true]);
+  expect(disconnected).toEqual([false]);
+  expect(sent.map((frame) => frame.type === "lease" && frame.term)).toEqual([
+    1, 3, 3,
+  ]);
+  stop();
+  client.close();
+  await Promise.resolve();
+});
+
+test("a stored lease renewal returns the same block after takeover", async () => {
+  const { base } = await createRoomPeers(emptyRoomCoverage());
+  const initial = restoreCanonicalRoomAuthority({
+    document: base,
+    records: [],
+  }).unwrap();
+  const renewal = {
+    actor: "actor",
+    kind: "paragraph",
+    request: "renewal",
+  } as const;
+  expect(initial.renewIdLease(renewal).answer.isErr()).toBe(true);
+  const granted = initial.grantIdLease(renewal.actor);
+  const renewed = initial.renewIdLease(renewal);
+  const restored = restoreCanonicalRoomAuthority({
+    document: base,
+    records: [...granted.records, ...renewed.records],
+  }).unwrap();
+  const retry = restored.renewIdLease(renewal);
+  expect(retry.answer.unwrap()).toEqual(renewed.answer.unwrap());
+  expect(retry.records).toEqual([]);
+});
+
+test("an oversized sequenced batch cannot advance the authority", async () => {
+  const { base } = await createRoomPeers(emptyRoomCoverage());
+  const authority = restoreCanonicalRoomAuthority({
+    document: base,
+    records: [],
+  }).unwrap();
+  const at = { ...HOME, blockId: paragraphs(base).at(0)?.paraId ?? "" };
+  const batch = decodedBatch([
+    { type: "insertText", at, text: "", runProps: "inherit" },
+  ]);
+  const large = {
+    ...batch,
+    ops: [
+      {
+        type: "insertText",
+        at,
+        text: "a".repeat(MAX_BATCH_WIRE_BYTES - JSON.stringify(batch).length),
+        runProps: "inherit",
+      },
+    ],
+  } as const satisfies DocumentBatch;
+  expect(validateDocumentBatch(large).isOk()).toBe(true);
+  const submitted = authority.submit(large);
+  expect(submitted.answer).toMatchObject({
+    type: "reject",
+    reason: { reason: "invalidBatch" },
+  });
+  expect(submitted.records).toEqual([]);
+  expect(authority.document).toBe(base);
+  expect(authority.headRev).toBe(0);
+});
+
 test("a host refuses a forged batch and leases for another actor, storing nothing", async () => {
   const room = await createRoomPeers(emptyRoomCoverage());
   const store = createStore(undefined);
@@ -812,6 +913,7 @@ test("a host refuses a forged batch and leases for another actor, storing nothin
   );
   for (let round = 0; round < 4; round += 1) await settle();
   expect(store.records).toEqual([]);
+  expect(store.waiting).toBe(0);
   expect(refused).toEqual(new Set(["forged"]));
   expect(heard).toMatchObject([
     { type: "leader", term: host.term, headRev: 0 },
@@ -834,7 +936,7 @@ test("a host refuses a forged batch and leases for another actor, storing nothin
 
 const W_NAMESPACE =
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const HOME = { story: "main", blockId: "00000001", offset: 0 };
+const HOME = { story: "main", blockId: "00000001", offset: 0 } as const;
 
 /** A batch of `ops`, as the wire decoder reads it. */
 const decodedBatch = (ops: readonly unknown[]) =>
@@ -1113,11 +1215,10 @@ test("listBatchAuthors reads a part only in the encoding it signals", () => {
   );
   // UTF-16 without a signal does not read as UTF-8, so it is opaque.
   expect(listed(encodePart(markup, "utf-16le", false))).toEqual(opaque);
-  // Media bytes that are not markup stay readable.
-  expect(listed([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])).toEqual({
-    authors: new Set(),
-    listing: "complete",
-  });
+  // An XML part must decode without replacement characters.
+  expect(listed([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])).toEqual(
+    opaque,
+  );
 });
 
 test("typed text never makes the listing opaque", () => {

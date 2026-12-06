@@ -12,6 +12,7 @@ import {
   type DocumentBatch,
   type SequencedBatch,
   validateDocumentBatch,
+  validateSequencedBatch,
 } from "./envelope";
 import {
   createIdLeaseTable,
@@ -185,7 +186,9 @@ export const createSequencer = (
       revision,
       effects: applied.value.effects,
     };
-    journal.push(sequenced);
+    const wire = validateSequencedBatch(sequenced);
+    if (wire.isErr()) return reject(wire.error);
+    journal.push(wire.value);
     current = applied.value.document;
     leases.record(batch.actor, current, leased.value);
     const ack: BatchAck = {

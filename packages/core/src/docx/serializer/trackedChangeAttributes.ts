@@ -9,6 +9,9 @@ import { DATE_UTC_ATTRIBUTE } from "../trackedChangeInfo";
 
 type SerializableTrackedChangeInfo = TrackedChangeInfo | PropertyChangeInfo;
 
+export const serializedTrackedChangeAuthor = (author: unknown): string =>
+  (typeof author === "string" ? author.trim() : "") || "Unknown";
+
 /** Normalized, unescaped attributes in schema order for an XML element or string serializer. */
 export const trackedChangeAttributeEntries = (
   info: SerializableTrackedChangeInfo,
@@ -19,7 +22,6 @@ export const trackedChangeAttributeEntries = (
     elementName: "tracked change",
     attributeName: "w:id",
   });
-  const author = typeof info.author === "string" ? info.author.trim() : "";
   const date = typeof info.date === "string" ? info.date.trim() : "";
   const rawUtcDate: unknown = info.utcDate;
   const utcDate =
@@ -33,7 +35,7 @@ export const trackedChangeAttributeEntries = (
     "rsid" in info && typeof info.rsid === "string" ? info.rsid.trim() : "";
   const entries: [string, string][] = [
     ["w:id", String(normalizeRevisionId(info.id))],
-    ["w:author", author.length > 0 ? author : "Unknown"],
+    ["w:author", serializedTrackedChangeAuthor(info.author)],
   ];
   if (date.length > 0) {
     entries.push(["w:date", date]);

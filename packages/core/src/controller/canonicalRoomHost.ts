@@ -3,6 +3,7 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
+  DOCUMENT_OP_TYPES,
   type DocumentBatch,
   ID_LEASE_REFUSAL_REASONS,
   type IdLeaseKind,
@@ -12,6 +13,7 @@ import {
 } from "@stll/docx-core/ops";
 import { readXml, type XmlElement } from "@stll/docx-core/xml";
 
+import { serializedTrackedChangeAuthor } from "../docx/serializer/trackedChangeAttributes";
 import type { Document } from "../types/document";
 import { decodeText } from "../utils/textEncoding";
 import {
@@ -92,7 +94,8 @@ const CanonicalRoomHostErrorBase: TaggedErrorClass<"CanonicalRoomHostError"> =
  * (the store rejected), `staleTerm` and `seqConflict` (it refused an
  * append), and cannot start on `restoreFailed` (the stored records do not
  * rebuild the room's sequencer). `invalidRequest`: a peer's frame or batch
- * is malformed and was dropped unanswered.
+ * is malformed and was dropped unanswered. `taskFailed`: request handling
+ * failed unexpectedly. `socketUnavailable`: a peer socket failed.
  */
 export class CanonicalRoomHostError extends CanonicalRoomHostErrorBase<{
   message: string;
@@ -101,7 +104,9 @@ export class CanonicalRoomHostError extends CanonicalRoomHostErrorBase<{
     | "restoreFailed"
     | "staleTerm"
     | "seqConflict"
-    | "invalidRequest";
+    | "invalidRequest"
+    | "taskFailed"
+    | "socketUnavailable";
   cause?: unknown;
 }> {}
 
@@ -189,8 +194,7 @@ const DECLARED_ENCODING =
 /**
  * A part's bytes as text, or `undefined` when they are in an encoding this
  * helper does not read, do not decode in the one they signal, or declare
- * another. UTF-8 decodes as a DOCX reader decodes it, an invalid sequence
- * read as U+FFFD (so binary media reads as text, as before).
+ * another.
  */
 const decodePart = (bytes: Uint8Array): string | undefined => {
   const signature = ENCODING_SIGNATURES.find((candidate) =>
@@ -199,7 +203,7 @@ const decodePart = (bytes: Uint8Array): string | undefined => {
   const encoding = signature === undefined ? "utf-8" : signature.encoding;
   if (encoding === undefined) return undefined;
   const decoded = Result.try(() =>
-    decodeText(bytes, { encoding, fatal: encoding !== "utf-8" }),
+    decodeText(bytes, { encoding, fatal: true }),
   );
   if (decoded.isErr()) return undefined;
   const declared = DECLARED_ENCODING.exec(decoded.value)?.[2]?.toLowerCase();
@@ -225,17 +229,9 @@ export type CanonicalBatchAuthors = {
  * carries (a paste keeps the authors of the tracked changes and comments it
  * copies; an undo restores the attribution it took away).
  *
- * The walk needs no list of operation kinds or fields. A modelled
- * attribution is a field whose local name is `author`, or a kept attribute
- * (`preservedAttributes`) of that name. Any other string, document text
- * aside (which a save escapes), may be markup written back verbatim: when it
- * holds the word, it is read as XML and every attribute whose local name is
- * `author` is listed, in any namespace. So are a part's bytes (`data`), read
- * as text in the encoding they signal or declare (UTF-8 or UTF-16). Markup
- * that does not read, or bytes in any other encoding, make the listing
- * `opaque`. A part's
- * compressed bytes (an embedded package) hold another document's
- * attribution, not this one's.
+ * The walk reads modeled authors and preserved attributes, verbatim XML
+ * fields, and XML part bytes. A malformed markup fragment or unreadable XML
+ * part makes the listing `opaque`.
  */
 export const listBatchAuthors = (
   batch: DocumentBatch,
@@ -248,31 +244,41 @@ export const listBatchAuthors = (
         authors.add(String(value));
     for (const child of element.elements ?? []) visitElement(child);
   };
-  const readMarkup = (markup: string): void => {
+  const readMarkup = (markup: string, fragment: boolean): void => {
     // An attribute's name is never escaped: without the word, no author.
     // NULs are dropped first, so a name spelt in a wider encoding than the
     // text was read in still counts (and XML with a NUL never reads).
     if (!markup.replaceAll("\0", "").includes(AUTHOR)) return;
-    const read = readXml(markup, { conformance: "tolerant" });
+    const read = readXml(fragment ? `<fragment>${markup}</fragment>` : markup, {
+      conformance: "well-formed",
+    });
     if (read.status === "rejected") listing = "opaque";
     else visitElement(read.value);
   };
   const visit = (value: unknown, key: string | undefined): void => {
     if (typeof value === "string") {
       if (key !== undefined && localName(key) === AUTHOR) authors.add(value);
-      else if (key !== "text") readMarkup(value);
+      else if (key === "xml" || key?.endsWith("Xml")) readMarkup(value, true);
       return;
     }
     if (typeof value !== "object" || value === null) return;
     if (Array.isArray(value)) {
-      if (key === "data" && isBytes(value)) {
-        const text = decodePart(new Uint8Array(value));
-        if (text === undefined) listing = "opaque";
-        else readMarkup(text);
-      } else for (const item of value) visit(item, undefined);
+      for (const item of value) visit(item, key);
       return;
     }
     const fields = new Map(Object.entries(value));
+    const mime = fields.get("contentType") ?? fields.get("mimeType");
+    const path = fields.get("path");
+    const data = fields.get("data");
+    if (
+      Array.isArray(data) &&
+      ((typeof mime === "string" && /[+/]xml(?:;|$)/iu.test(mime)) ||
+        (typeof path === "string" && /\.(?:xml|rels)$/iu.test(path)))
+    ) {
+      const text = isBytes(data) ? decodePart(new Uint8Array(data)) : undefined;
+      if (text === undefined) listing = "opaque";
+      else readMarkup(text, false);
+    }
     const name = fields.get("name");
     const kept = fields.get("value");
     if (
@@ -281,9 +287,34 @@ export const listBatchAuthors = (
       typeof kept === "string"
     )
       authors.add(kept);
+    const opening = fields.get("openingXml");
+    const closing = fields.get("closingXml");
+    if (typeof opening === "string" && typeof closing === "string") {
+      readMarkup(opening + closing, true);
+      fields.delete("openingXml");
+      fields.delete("closingXml");
+    }
+    if (key === "revision" || key === "info") {
+      const author = fields.get(AUTHOR);
+      if (typeof author === "string") {
+        authors.add(serializedTrackedChangeAuthor(author));
+        fields.delete(AUTHOR);
+      }
+    }
+    fields.delete("data");
     for (const [field, child] of fields) visit(child, field);
   };
-  visit(batch.ops, undefined);
+  for (const op of batch.ops) {
+    if (op.type === DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES) {
+      visit(op.resources, undefined);
+      for (const changes of [op.media, op.copiedParts])
+        for (const entry of changes?.entries ?? [])
+          visit(entry.next, undefined);
+      continue;
+    }
+    for (const [field, value] of Object.entries(op))
+      if (field !== "expected") visit(value, field);
+  }
   return { authors, listing };
 };
 
@@ -371,22 +402,37 @@ export const leadCanonicalRoom = async ({
   let stored = records.length;
   let storedHeadRev = authority.headRev;
   let serving = true;
-  let work = Promise.resolve();
-  /** Run one request at a time, in arrival order, while serving. */
-  const serially = (task: () => Promise<void>): void => {
-    work = work.then(() => (serving ? task() : undefined));
-  };
-
   const stepDown = (error: CanonicalRoomHostError): void => {
     if (!serving) return;
     serving = false;
     onStop(error);
+  };
+  let work = Promise.resolve();
+  const runWhileServing = async (task: () => Promise<void>): Promise<void> => {
+    if (!serving) return;
+    const completed = await Result.tryPromise({
+      try: task,
+      catch: (error: unknown) => error,
+    });
+    if (completed.isErr())
+      stepDown(
+        hostError(
+          "taskFailed",
+          "A room request could not finish.",
+          completed.error,
+        ),
+      );
+  };
+  /** Run one request at a time, in arrival order, while serving. */
+  const serially = (task: () => Promise<void>): void => {
+    work = work.then(() => runWhileServing(task));
   };
 
   /** Append `records` durably; a host that cannot stops unanswered. */
   const append = async (
     added: readonly CanonicalRoomRecord[],
   ): Promise<boolean> => {
+    if (!serving) return false;
     if (added.length === 0) return true;
     const appended = await Result.tryPromise({
       try: () => store.append({ term, fromSeq: stored, records: added }),
@@ -427,6 +473,7 @@ export const leadCanonicalRoom = async ({
       return;
     }
     const admission = admit(from, { type: "submit", batch: batch.value });
+    if (!serving) return;
     if (admission.type === "refuse") {
       send({
         type: "answer",
@@ -445,11 +492,12 @@ export const leadCanonicalRoom = async ({
       return;
     }
     const { answer, records: added } = authority.submit(batch.value);
-    if (!(await append(added))) return;
+    if (!(await append(added)) || !serving) return;
     const batches = added.flatMap((record) =>
       record.type === "sequenced" ? [record.batch] : [],
     );
     if (batches.length > 0) send({ type: "sequenced", term, batches });
+    if (!serving) return;
     send({
       type: "answer",
       term,
@@ -462,11 +510,21 @@ export const leadCanonicalRoom = async ({
     frame: Extract<CanonicalRoomFrame, { type: "lease" }>,
   ): Promise<void> => {
     const { from, request, actor, kind } = frame;
+    if (actor.length === 0 || request.length === 0) {
+      onError(
+        hostError(
+          "invalidRequest",
+          "A lease request requires an actor and id.",
+        ),
+      );
+      return;
+    }
     const admission = admit(from, {
       type: "lease",
       actor,
       ...(kind === undefined ? {} : { kind }),
     });
+    if (!serving) return;
     const answered = (() => {
       if (admission.type === "refuse") {
         const refusal = Result.err(
@@ -491,13 +549,13 @@ export const leadCanonicalRoom = async ({
           wire: encodeLeaseGrant(granted.answer),
         };
       }
-      const renewed = authority.renewIdLease(actor, kind);
+      const renewed = authority.renewIdLease({ actor, kind, request });
       return {
         records: renewed.records,
         wire: encodeLeaseRenewal(renewed.answer),
       };
     })();
-    if (!(await append(answered.records))) return;
+    if (!(await append(answered.records)) || !serving) return;
     send({
       type: "leaseAnswer",
       term,
@@ -636,14 +694,34 @@ export const serveCanonicalRoom = async <Peer>({
   Result<CanonicalRoomServer<Peer>, CanonicalRoomHostError>
 > => {
   type Attached = {
+    name: string;
     peer: Peer;
     socket: CanonicalRoomPeerSocket;
     presence: unknown;
   };
   const attached = new Map<string, Attached>();
 
+  const closeSocket = (socket: CanonicalRoomPeerSocket) =>
+    Result.try(() => socket.close());
+  const reportSocket = (message: string, cause: unknown): void =>
+    onError(hostError("socketUnavailable", message, cause));
+  const detach = (connection: Attached): void => {
+    const { name, presence } = connection;
+    if (attached.get(name) !== connection) return;
+    attached.delete(name);
+    if (presence === null) return;
+    sendFrame({ type: "presence", from: name, state: null });
+  };
   const sendTo = (connection: Attached, frame: CanonicalRoomFrame): void => {
-    connection.socket.send(encodeRoomFrame(frame));
+    const sent = Result.try(() =>
+      connection.socket.send(encodeRoomFrame(frame)),
+    );
+    if (sent.isOk()) return;
+    detach(connection);
+    const closed = closeSocket(connection.socket);
+    if (closed.isErr())
+      reportSocket("A peer socket could not be closed.", closed.error);
+    reportSocket("A peer message could not be sent.", sent.error);
   };
   const sendFrame = (frame: CanonicalRoomFrame): void => {
     const to = addressee(frame);
@@ -657,7 +735,10 @@ export const serveCanonicalRoom = async <Peer>({
   const closeAll = (): void => {
     const connections = [...attached.values()];
     attached.clear();
-    for (const { socket } of connections) socket.close();
+    const closed = connections.map(({ socket }) => closeSocket(socket));
+    for (const result of closed)
+      if (result.isErr())
+        reportSocket("A peer socket could not be closed.", result.error);
   };
 
   const led = await leadCanonicalRoom({
@@ -671,8 +752,11 @@ export const serveCanonicalRoom = async <Peer>({
         : admit(connection.peer, request);
     },
     onStop: (error) => {
-      closeAll();
-      onStop(error);
+      try {
+        closeAll();
+      } finally {
+        onStop(error);
+      }
     },
     onError,
   });
@@ -699,9 +783,11 @@ export const serveCanonicalRoom = async <Peer>({
     socket: CanonicalRoomPeerSocket,
   ): CanonicalRoomAttachment => {
     const name = crypto.randomUUID();
-    const connection: Attached = { peer, socket, presence: null };
+    const connection: Attached = { name, peer, socket, presence: null };
     if (!leader.serving) {
-      socket.close();
+      const closed = closeSocket(socket);
+      if (closed.isErr())
+        reportSocket("A peer socket could not be closed.", closed.error);
       return { receive: () => {}, detach: () => {} };
     }
     attached.set(name, connection);
@@ -756,13 +842,7 @@ export const serveCanonicalRoom = async <Peer>({
           }
         }
       },
-      detach: () => {
-        if (attached.get(name) !== connection) return;
-        attached.delete(name);
-        if (connection.presence === null) return;
-        for (const other of attached.values())
-          sendTo(other, { type: "presence", from: name, state: null });
-      },
+      detach: () => detach(connection),
     };
   };
 

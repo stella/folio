@@ -258,6 +258,8 @@ export const createIdLeaseTable = (
     });
 
   const grant = (actor: string): Result<IdLease, IdLeaseRefusal> => {
+    if (actor.length === 0)
+      return Result.err(invalidState("An id lease requires an actor."));
     if (grants.some((entry) => entry.actor === actor))
       return Result.ok(remainingLease(actor));
     const granted = grants.length;
@@ -281,6 +283,10 @@ export const createIdLeaseTable = (
     actor: string,
     kind: IdLeaseKind,
   ): Result<IdBlock, IdLeaseRefusal> => {
+    if (!grants.some((entry) => entry.actor === actor))
+      return Result.err(
+        invalidState("An id lease must be granted before renewal."),
+      );
     const remaining = remainingLease(actor)
       .blocks.filter((block) => block.kind === kind)
       .reduce((sum, block) => sum + (block.end - block.start), 0);
