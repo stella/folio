@@ -59,7 +59,8 @@ describe("createFontsourceFaces", () => {
     expect(mapped).toEqual(direct);
     expect(missing).toEqual([]);
     expect(
-      reads.filter((read) => read.endsWith("latin-400-normal.woff")).length,
+      reads.filter((read) => read.endsWith("arimo-latin-400-normal.woff"))
+        .length,
     ).toBe(1);
   });
 

@@ -58,6 +58,56 @@ export const MEASURED_SUBSETS: readonly ["latin", "latin-ext", "arabic"] = [
 
 export type MeasuredSubset = (typeof MEASURED_SUBSETS)[number];
 
+export type BundledGeneric = "serif" | "sans-serif" | "monospace";
+
+/** The CSS generic each bundled family belongs to. */
+export const BUNDLED_FAMILY_GENERICS: Readonly<
+  Record<BundledFamily, BundledGeneric>
+> = {
+  Arimo: "sans-serif",
+  Caladea: "serif",
+  Carlito: "sans-serif",
+  Cousine: "monospace",
+  Lato: "sans-serif",
+  "Noto Sans Arabic": "sans-serif",
+  "Source Sans 3": "sans-serif",
+  Tinos: "serif",
+};
+
+/** The bundled family a generic resolves to; a CSS stack ends in one. */
+export const GENERIC_STAND_INS: Readonly<
+  Record<BundledGeneric, BundledFamily>
+> = {
+  serif: "Tinos",
+  "sans-serif": "Arimo",
+  monospace: "Cousine",
+};
+
+export type FallbackFamily = "Noto Sans Symbols 2" | "Noto Sans Math";
+
+/**
+ * Faces every bundled family falls back to, per code point, for a character
+ * neither its own subsets nor its generic's stand-in carries (Lato's
+ * `@fontsource` cut has no `č`, `ř` or `ő`; Arimo has them), in resolution
+ * priority. The text faces' subsets stop at Latin punctuation, so the shapes
+ * drafts use as blanks, bullets and checkboxes (`●`, `■`, `☐`, `✓`), the
+ * relations and arrows (`≤`, `≠`, `→`, `⇒`), `‡` and the narrow no-break
+ * space would otherwise paint as `.notdef`. Each ships one subset, regular
+ * upright only: a bold or italic run borrows the regular glyph.
+ */
+export const FALLBACK_FAMILIES: Readonly<
+  Record<
+    FallbackFamily,
+    { readonly packageName: string; readonly subset: string }
+  >
+> = {
+  "Noto Sans Symbols 2": {
+    packageName: "noto-sans-symbols-2",
+    subset: "symbols",
+  },
+  "Noto Sans Math": { packageName: "noto-sans-math", subset: "latin" },
+};
+
 /** Folio paints 400 and 700 only, as `DisplayFontFace` states. */
 export const BUNDLED_WEIGHTS: readonly [400, 700] = [400, 700];
 
