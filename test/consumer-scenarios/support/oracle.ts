@@ -3660,6 +3660,17 @@ const recordJoinedDeletion = ({
       join.deletionSources = undefined;
       continue;
     }
+    if (
+      operation.type === "deleteBlock" &&
+      sources.some(({ row, from }) => row.id === blockId && from === 0) &&
+      model.deletedContentIds.has(join.destination.id) &&
+      endsContainer(model.sourceRows, join.destination.id)
+    ) {
+      // The closing mark already lost its own words. Each whole source
+      // deletion takes away another piece of the text that still runs into it.
+      join.deletionSources = sources.filter(({ row }) => row.id !== blockId);
+      continue;
+    }
     if (operation.type === "splitBlock") {
       const index = sources.findIndex(({ row }) => row.id === blockId);
       const source = index < 0 ? undefined : sources.at(index);
@@ -4652,8 +4663,10 @@ const pendingAnchorMatches = (
  * under once accepted. Deleting the last paragraph of a story or cell keeps
  * its mark (`deletionKeptBlock`): the paragraph before it runs into it, so
  * when the batch removes every paragraph after `row` in its container, the
- * words read under the id of that last one. Anything else after `row` (a
- * block the batch adds, a table) keeps them under `row`'s own id.
+ * words read under the id of that last one. This includes a closing mark
+ * whose own words were already a pending deletion when the batch deletes
+ * the last of the joined text it holds. Anything else after `row` (a block
+ * the batch adds, a table) keeps them under `row`'s own id.
  */
 const acceptedOwnerId = (model: Model, row: ModelRow): string => {
   const pre =
@@ -4682,9 +4695,10 @@ const acceptedOwnerId = (model: Model, row: ModelRow): string => {
       !sameParagraphContainer(pre, later.pre)
     )
       break;
+    const sources = model.pendingJoins.get(later)?.deletionSources;
     if (
       later.pre === undefined ||
-      !later.removed ||
+      (!later.removed && sources?.length !== 0) ||
       later.before.length > 0 ||
       later.after.length > 0 ||
       !sameParagraphContainer(pre, later.pre)

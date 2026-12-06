@@ -146,3 +146,32 @@ for (const over of [0, 1])
             assert.deepEqual(vacuousSteps(run), []);
           });
   }
+
+const [opening, receiver, penultimate, closing] = BLOCKS;
+for (const on of [opening, receiver])
+  for (const order of ["before", "after"] as const)
+    for (const first of [penultimate, closing])
+      test(`joined comment on ${on.text} ${order} the join follows a closing deletion starting at ${first.text}`, async () => {
+        const join = batch(1, [
+          { type: "mergeBlockWithNext", blockId: opening.id },
+        ]);
+        const second = first === closing ? penultimate : closing;
+        const run = await runFlowFile(
+          parseFlowFile({
+            version: 1,
+            kind: "collisions",
+            generation: "targeted",
+            fixture: "directNumbered",
+            mode: "tracked-changes",
+            seed: 1,
+            steps: [
+              ...(order === "before"
+                ? [comment(on), join]
+                : [join, comment(on)]),
+              batch(3, [{ type: "deleteBlock", blockId: first.id }]),
+              batch(4, [{ type: "deleteBlock", blockId: second.id }]),
+            ],
+          }),
+        );
+        assert.deepEqual(vacuousSteps(run), []);
+      });
