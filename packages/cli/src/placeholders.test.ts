@@ -127,6 +127,18 @@ describe("placeholders", () => {
     ]);
   });
 
+  test("finds the black-circle blank by default, not a bare circle", async () => {
+    const report = inspectPlaceholders(
+      await reviewerOf(
+        await buildPackage({
+          body: paragraph("10000001", run("Price: [●] EUR; ● is a bullet.")),
+        }),
+      ),
+      {},
+    ).unwrap();
+    expect(report.placeholders.map(({ text }) => text)).toEqual(["[●]"]);
+  });
+
   test("refuses invalid patterns and values that are placeholders themselves", async () => {
     const reviewer = await reviewerOf(await buildPackage(DRAFT));
     for (const args of [
