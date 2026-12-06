@@ -75,7 +75,20 @@ test("interleaving random lane uses a bounded scheduled workflow with issue fili
   expect(browserRun).toContain(
     'FUZZ_STEP_OUTCOME="$fuzz_status" bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log',
   );
-  expect(browserRun).toContain('test "$fuzz_status" = success');
+  expect(browserRun).toContain("echo 'health_reported=true'");
+  expect(browserRun).toContain(
+    'test "$fuzz_status" = success && test "$health_status" = success',
+  );
+  const interrupted = steps.find(
+    (step) =>
+      step["if"] === "always() && steps.fuzz.outputs.health_reported != 'true'",
+  );
+  expect(interrupted?.["run"]).toContain(
+    "bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log",
+  );
+  expect(interrupted?.["env"]).toEqual({
+    FUZZ_STEP_OUTCOME: "${{ steps.fuzz.outcome }}",
+  });
   for (const [id, lane, spec, log, reporterLane, output] of [
     [
       "fuzz",

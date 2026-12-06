@@ -91,8 +91,10 @@ jobs:
           export FOLIO_FUZZ_DEFAULT_EDITOR_SEEDS="${FOLIO_FUZZ_DEFAULT_EDITOR_SEEDS},${fresh_seed}"
           fuzz_status=success
           bunx playwright test --project=browser-fuzzer --workers=1 --output=fuzz-playwright/browser 2>&1 | tee fuzz-artifacts/browser/browser-fuzz.log || fuzz_status=failure
-          FUZZ_STEP_OUTCOME="$fuzz_status" bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log || exit 1
-          test "$fuzz_status" = success
+          health_status=success
+          FUZZ_STEP_OUTCOME="$fuzz_status" bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log || health_status=failure
+          echo 'health_reported=true' >> "$GITHUB_OUTPUT"
+          test "$fuzz_status" = success && test "$health_status" = success
         env:
           CI: "true"
           FOLIO_FUZZ_HEALTH: "1"
@@ -101,6 +103,18 @@ jobs:
           # Shares this step's budget: five seeds with DEFAULT_EDITOR_FUZZ_BUDGET.
           FOLIO_FUZZ_DEFAULT_EDITOR_SEEDS: "29,83,263,431"
           FOLIO_FUZZ_RUNS: "20"
+
+      - name: Report browser fuzz interrupted before its health check
+        if: always() && steps.fuzz.outputs.health_reported != 'true'
+        run: |
+          if ! command -v bun >/dev/null || [ ! -f scripts/fuzz-health-check.ts ]; then
+            echo '::error::Fuzz infrastructure unavailable before health reporting'
+            echo 'Fuzz health: **infrastructure**; setup failed before health reporting.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          bun scripts/fuzz-health-check.ts fuzz-artifacts/browser/browser-fuzz.log
+        env:
+          FUZZ_STEP_OUTCOME: ${{ steps.fuzz.outcome }}
 
       - name: Random AI and human revision interleaving
         if: always()
