@@ -17,6 +17,7 @@ import {
   compileMarkdownToContent,
   type ParagraphContent,
 } from "@stll/docx-core";
+import { isNumberingReference } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
 import { parseXml } from "@stll/folio-core/docx/xmlParser";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
@@ -1815,7 +1816,8 @@ const styleNumbering = (
     );
     if (numIdElement !== undefined) {
       const numId = Number(wAttribute(numIdElement, "val"));
-      if (!Number.isInteger(numId) || numId <= 0) return undefined;
+      if (!Number.isInteger(numId) || !isNumberingReference(numId))
+        return undefined;
       return {
         numId,
         level: level ?? linkedLevel(numbering, numId, styleId ?? current) ?? 0,
