@@ -225,6 +225,9 @@ export const commentAnchorSequence: (blocks: readonly BlockContent[]) => string[
 // @public
 export const commentDocumentIssue: (document: Document_2, allowedOrphans?: ReadonlySet<number> | "all") => string | undefined;
 
+// @public
+export const commentOpeningAtAcceptedCaret: (paragraph: Paragraph, caret: Gap) => Gap | undefined;
+
 // @public (undocumented)
 export type CommentExhaustionInput = {
     type: "document";
