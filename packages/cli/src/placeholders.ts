@@ -8,6 +8,10 @@
  * (or its first group) names the field that fills it (`{{party}}` is filled
  * by `party`); any placeholder is also filled by a value keyed by its exact
  * text (`[•]`).
+ *
+ * With the default patterns, `[…]` and `[...]` inside a quotation are the
+ * editorial mark for an omission from the quoted source, not blanks: see
+ * `isInsideQuotation`. Patterns the caller names match exactly as given.
  */
 
 import { Result } from "better-result";
@@ -33,6 +37,46 @@ export const DEFAULT_PLACEHOLDER_PATTERNS: readonly string[] = [
   String.raw`\[\[\s*(?<name>[^[\]]+?)\s*\]\]`,
   String.raw`\bTODO\b`,
 ];
+
+/**
+ * The default patterns that double as the editorial omission mark in a
+ * quotation (`„… […] …“`), and so are skipped there.
+ */
+const OMISSION_PATTERNS: ReadonlySet<string> = new Set([
+  String.raw`\[…\]`,
+  String.raw`\[\.\.\.\]`,
+]);
+
+/**
+ * The opening quotation marks and the mark that closes each: Czech and German
+ * „…“ and ‚…‘, English “…”, guillemets «…», and straight "…". English single
+ * quotes are left out, since ’ is also the apostrophe.
+ */
+const CLOSING_QUOTE: ReadonlyMap<string, string> = new Map([
+  ["„", "“"],
+  ["‚", "‘"],
+  ["“", "”"],
+  ["«", "»"],
+  ['"', '"'],
+]);
+
+/**
+ * Whether `offset` sits inside a quotation that opens earlier in the same
+ * block and has not closed yet. A mark that closes an open quotation (the
+ * nearest one it closes) closes it; otherwise an opening mark opens one, so
+ * “ closes „ but opens an English quotation, and straight quotes pair up.
+ */
+const isInsideQuotation = (text: string, offset: number): boolean => {
+  const open: string[] = [];
+  for (const mark of text.slice(0, offset)) {
+    const closes = open.findLastIndex(
+      (opener) => CLOSING_QUOTE.get(opener) === mark,
+    );
+    if (closes !== -1) open.length = closes;
+    else if (CLOSING_QUOTE.has(mark)) open.push(mark);
+  }
+  return open.length > 0;
+};
 
 /** Characters of context shown on each side of a placeholder. */
 const CONTEXT_CHARACTERS = 40;
@@ -62,6 +106,8 @@ export type PlaceholderReport = {
 
 type PlaceholderOptions = {
   patterns: readonly RegExp[];
+  /** True when the default patterns are in use: see `OMISSION_PATTERNS`. */
+  skipQuotedOmissions: boolean;
   fields: ReadonlyMap<string, string>;
 };
 
@@ -151,7 +197,11 @@ const optionsFrom = (
       );
     }
   }
-  return Result.ok({ patterns: patterns.value, fields: fields.value });
+  return Result.ok({
+    patterns: patterns.value,
+    skipQuotedOmissions: args["patterns"] === undefined,
+    fields: fields.value,
+  });
 };
 
 const contextOf = (text: string, start: number, end: number): string => {
@@ -176,6 +226,12 @@ const matchesIn = (
   for (const pattern of options.patterns) {
     for (const match of text.matchAll(pattern)) {
       const startOffset = match.index;
+      if (
+        options.skipQuotedOmissions &&
+        OMISSION_PATTERNS.has(pattern.source) &&
+        isInsideQuotation(text, startOffset)
+      )
+        continue;
       const endOffset = startOffset + match[0].length;
       const name = (match.groups?.["name"] ?? match[1])?.trim();
       const fill =

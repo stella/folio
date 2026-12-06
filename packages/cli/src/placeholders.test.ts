@@ -139,6 +139,63 @@ describe("placeholders", () => {
     expect(report.placeholders.map(({ text }) => text)).toEqual(["[●]"]);
   });
 
+  describe("omission marks in a quotation", () => {
+    /** Quoted omissions next to real blanks, one paragraph per quoting style. */
+    const QUOTED: PackageFixture = {
+      body:
+        paragraph(
+          "10000001",
+          run("§ 1: „Ustanovení platí […] obdobně“ a cena je EUR […]."),
+        ) +
+        paragraph(
+          "10000002",
+          run("(Translation: “[…] the terms [...] apply”) Fee: [...]."),
+        ) +
+        paragraph("10000003", run('He wrote "first [...] last"; due [...].')) +
+        paragraph("10000004", run("„Cena [●] a ‚vnořeno […]‘ dále […]“")),
+    };
+    const found = async (args: Record<string, unknown>): Promise<string[][]> =>
+      inspectPlaceholders(await reviewerOf(await buildPackage(QUOTED)), args)
+        .unwrap()
+        .placeholders.map(({ blockId, text }) => [blockId, text]);
+
+    test("are not placeholders by default, while blanks around them are", async () => {
+      expect(await found({})).toEqual([
+        ["10000001", "[…]"],
+        ["10000002", "[...]"],
+        ["10000003", "[...]"],
+        ["10000004", "[●]"],
+      ]);
+    });
+
+    test("still match a pattern the caller names", async () => {
+      expect(await found({ patterns: [String.raw`\[…\]`] })).toEqual([
+        ["10000001", "[…]"],
+        ["10000001", "[…]"],
+        ["10000002", "[…]"],
+        ["10000004", "[…]"],
+        ["10000004", "[…]"],
+      ]);
+    });
+
+    test("are left alone by a fill", async () => {
+      const reviewer = await reviewerOf(await buildPackage(QUOTED));
+      const report = fillPlaceholders(
+        reviewer,
+        { fill: { "[…]": "100", "[...]": "200" } },
+        { mode: "direct", date: "2026-01-02T03:04:05Z", idSeed: 100 },
+      ).unwrap();
+      expect(report.filled).toBe(3);
+      const text = reviewer.getContentAsText();
+      expect(text).toContain(
+        "„Ustanovení platí […] obdobně“ a cena je EUR 100.",
+      );
+      expect(text).toContain("“[…] the terms [...] apply”) Fee: 200.");
+      expect(text).toContain('"first [...] last"; due 200.');
+      expect(text).toContain("‚vnořeno […]‘ dále […]“");
+    });
+  });
+
   test("refuses invalid patterns and values that are placeholders themselves", async () => {
     const reviewer = await reviewerOf(await buildPackage(DRAFT));
     for (const args of [

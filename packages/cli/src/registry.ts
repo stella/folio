@@ -395,7 +395,9 @@ const PLACEHOLDERS_TOOL = {
         type: "array",
         items: { type: "string" },
         minItems: 1,
-        description: `Regular expressions that replace the defaults (${DEFAULT_PLACEHOLDER_PATTERNS.join(" ")}).`,
+        description:
+          `Regular expressions that replace the defaults (${DEFAULT_PLACEHOLDER_PATTERNS.join(" ")}). ` +
+          "The defaults skip `[…]` and `[...]` inside a quotation, where they mark an omission; named patterns match as given.",
       },
     },
     required: [],

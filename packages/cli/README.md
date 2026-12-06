@@ -246,8 +246,11 @@ folio placeholders draft.docx --fill @fields.json -o filled.docx --expect-versio
 `placeholders` lists the placeholders left in the body, tables, headers,
 footers, and notes: each with its story, block id, offsets, and context. The
 default patterns are `[•]`, `[●]`, `[…]`, `[...]`, `{{name}}`, `[[name]]`,
-and `TODO`; `--pattern <regex>` (repeatable) replaces them. A pattern's `name`
-group, or its first group, names the field that fills it. `--fill` takes
+and `TODO`; `[…]` and `[...]` inside a quotation („…“, “…”, «…», ‚…‘, "…")
+in the same paragraph are taken as omission marks and skipped.
+`--pattern <regex>` (repeatable) replaces the defaults and matches exactly as
+given. A pattern's `name` group, or its first group, names the field that
+fills it. `--fill` takes
 values by field name or by a placeholder's exact text
 (`{"party": "Acme Ltd", "[•]": "1 March 2027"}`); without a destination it
 shows which value would fill each placeholder, and with one it replaces
