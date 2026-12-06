@@ -102,6 +102,63 @@ const blocksOf = (reviewer: FolioDocxReviewer) =>
   }));
 
 test(
+  "a paragraph emptied before a terminal deletion supplies no paragraph properties",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 2, max: 4 }),
+        fc.boolean(),
+        async (length, reverse) => {
+          const drawn = {
+            count: length + 1,
+            start: 1,
+            table: false,
+            order: [],
+          };
+          const operations = Array.from(
+            { length },
+            (_, index): FolioDocumentOperation => ({
+              id: `delete-${String(index)}`,
+              type: "deleteBlock",
+              blockId: idOf(index + 1),
+            }),
+          );
+          if (reverse) operations.reverse();
+          const direct = await prepared(drawn);
+          const tracked = await prepared(drawn);
+          for (const [mode, reviewer] of [
+            ["direct", direct],
+            ["tracked-changes", tracked],
+          ] as const) {
+            const cleared = apply(reviewer, mode, [
+              {
+                id: "empty",
+                type: "replaceInBlock",
+                blockId: idOf(0),
+                find: "P0.",
+                replace: "",
+              },
+            ]);
+            expect(cleared.applied).toHaveLength(1);
+            expect(apply(reviewer, mode, operations).skipped).toEqual([]);
+          }
+          expect(tracked.acceptAll().skipped).toEqual([]);
+          expect(blocksOf(direct)).toEqual([
+            { id: idOf(length), text: "", directAlignment: ALIGNMENTS[length] },
+          ]);
+          expect(blocksOf(tracked)).toEqual(blocksOf(direct));
+        },
+      ),
+      {
+        id: "an already emptied paragraph does not supply formatting",
+        numRuns: 8,
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test(
   "a direct deletion run ending its container settles as the accepted tracked one",
   async () => {
     await assertProperty(

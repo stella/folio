@@ -977,10 +977,9 @@ const paragraphsIn = (blocks: readonly BlockContent[]): Paragraph[] =>
 
 /**
  * Whether the paragraph `list[index]` gives its properties to its container's
- * last one when a deletion retires its break: it holds words, its own or those
- * that pending mark deletions before it run into it. Not once its own mark is
- * pending deletion: the two already are one paragraph, with the last one's
- * properties.
+ * last one when a deletion retires its break: accepting leaves it content of
+ * its own or words from a pending join. If its own mark is pending deletion,
+ * the two already read as one paragraph with the last one's properties.
  */
 const givesProperties = (
   list: readonly BlockContent[],
@@ -990,7 +989,8 @@ const givesProperties = (
   return (
     paragraph?.type === "paragraph" &&
     !markGoes(paragraph) &&
-    (paragraphLength(paragraph) > 0 || pendingJoinsRunWordsInto(list, index))
+    (paragraphHoldsContentOnceAccepted(paragraph) ||
+      pendingJoinsRunWordsInto(list, index))
   );
 };
 
