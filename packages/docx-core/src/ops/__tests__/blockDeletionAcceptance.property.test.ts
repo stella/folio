@@ -304,7 +304,8 @@ const checkCase = (sample: Case, exercised: Set<string>): void => {
   for (const [paraId, count] of boundaryCounts(blocks))
     if (count > (before.get(paraId) ?? 0))
       expect(reported.has(paraId)).toBe(true);
-  const direct = applyDocumentOp(document, { ...op, revision: undefined });
+  const { revision: _revision, ...directOp } = op;
+  const direct = applyDocumentOp(document, directOp);
   if (
     sample.follower === "table" &&
     sample.tableTail === "wrapped-after-boundary"
@@ -424,10 +425,8 @@ test("deletion after a section break retires local comments before placing a sur
         body.content[0] = { ...predecessor, sectionProperties: { pageWidth } };
         const op = deletionOf(sample);
         const tracked = applyDocumentOp(document, op).unwrap();
-        const direct = applyDocumentOp(document, {
-          ...op,
-          revision: undefined,
-        }).unwrap();
+        const { revision: _revision, ...directOp } = op;
+        const direct = applyDocumentOp(document, directOp).unwrap();
         const accepted = resolveAll(
           tracked.document,
           tracked.revisions,
@@ -440,7 +439,7 @@ test("deletion after a section break retires local comments before placing a sur
         );
         expect(after.content.map(({ type }) => type)).toEqual([
           "paragraph",
-          ...(continuesAcrossTable ? ["commentRangeStart"] : []),
+          ...(continuesAcrossTable ? (["commentRangeStart"] as const) : []),
           "table",
           "paragraph",
         ]);
