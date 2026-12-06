@@ -1190,7 +1190,10 @@ const CUT_THROUGH_REMOVED_CHANGE = {
  * Rejecting the revisions of a run of operations at once leaves the document
  * rejecting each operation's in an order the keys draw leaves.
  */
-const rejectedInAnyOrderLaw = (tally: Tally) =>
+const rejectedInAnyOrderLaw = (
+  tally: Tally,
+  orders: ResolutionOrders = RESOLUTION_ORDERS.DRAWN,
+) =>
   fc.property(
     reviewDocumentArbitrary,
     fc.array(opSeedArbitrary, { minLength: 2, maxLength: 6 }),
@@ -1225,7 +1228,16 @@ const rejectedInAnyOrderLaw = (tally: Tally) =>
         .map(({ ids }) => ids);
       const atOnce = resolved(current, all, REVISION_DECISIONS.REJECT);
       const inOrder = resolvedInTurn(current, order, REVISION_DECISIONS.REJECT);
-      assertExactModel(projectedWithCuts(atOnce), projectedWithCuts(inOrder));
+      const expected = projectedWithCuts(inOrder);
+      assertExactModel(projectedWithCuts(atOnce), expected);
+      if (orders === RESOLUTION_ORDERS.EVERY)
+        for (const other of permutations(perOp))
+          assertExactModel(
+            projectedWithCuts(
+              resolvedInTurn(current, other, REVISION_DECISIONS.REJECT),
+            ),
+            expected,
+          );
       expectSettled(atOnce);
       expectSettled(inOrder);
     },
@@ -2229,6 +2241,15 @@ describe("tracked operations and their resolution", () => {
       ],
     });
     expectEveryKindChecked(tally);
+  });
+
+  test("L3: every rejection order of a recorded run gives the batch document", () => {
+    assertPinnedProperty(
+      rejectedInAnyOrderLaw(new Map(), RESOLUTION_ORDERS.EVERY),
+      {
+        id: "L3: every rejection order of a recorded run gives the batch document",
+      },
+    );
   });
 
   test("L3: rejecting a split with every other change gives what rejecting them on the unsplit paragraph does", () => {
