@@ -339,7 +339,8 @@ items), `list` (bullets), `quote`, `table`, `tableText`, `footnoteText`, and
 `footnoteReference` to a style id the template defines, or to
 `{ "style"?, "numId"?, "level"?, "run"? }`; a list item's nesting adds to
 `level`, and `run` is direct formatting every run of the construct and its
-paragraph mark take (a run's own value wins, `false` included):
+paragraph mark take (a run's own value wins; `false` writes the property
+off, which also cancels what the paragraph's style turns on):
 
 ```json
 {

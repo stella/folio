@@ -423,7 +423,7 @@ describe("fill_template form cells, run formats and templates", () => {
       ],
     });
     expect(document).toContain(
-      '<w:pPr><w:pStyle w:val="FirmHeading1"/><w:rPr><w:smallCaps/></w:rPr></w:pPr><w:r><w:rPr><w:smallCaps/></w:rPr><w:t xml:space="preserve">Facts </w:t></w:r><w:r><w:rPr><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">and law</w:t></w:r>',
+      '<w:pPr><w:pStyle w:val="FirmHeading1"/><w:rPr><w:smallCaps/></w:rPr></w:pPr><w:r><w:rPr><w:smallCaps/></w:rPr><w:t xml:space="preserve">Facts </w:t></w:r><w:r><w:rPr><w:smallCaps w:val="0"/><w:u w:val="single"/></w:rPr><w:t xml:space="preserve">and law</w:t></w:r>',
     );
     expect(document).toContain(
       '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t xml:space="preserve">2</w:t></w:r><w:r><w:rPr><w:caps/></w:rPr>',

@@ -1161,16 +1161,50 @@ type BlockBuilder = {
   numbering: NumberingState;
 };
 
-/** The run property elements a format turns on, in schema order. */
-const formatElements = (parent: XmlElement, format: RunFormat): XmlElement[] =>
-  RUN_FORMATS.flatMap(([key, element]) => {
-    if (format[key] !== true) return [];
-    if (element === "vertAlign")
-      return [createWElement(parent, element, { val: key })];
+/** A construct's format with the vertical position dropped when the run states one. */
+const underRun = (format: RunFormat, run: RunFormat): RunFormat => {
+  if (run.superscript === undefined && run.subscript === undefined)
+    return format;
+  const { superscript: _superscript, subscript: _subscript, ...rest } = format;
+  return rest;
+};
+
+/**
+ * The run property elements a format states, in schema order: an explicit
+ * `false` writes the property off, so it cancels what a style turns on.
+ */
+const formatElements = (
+  parent: XmlElement,
+  format: RunFormat,
+): XmlElement[] => {
+  const written = new Set<string>();
+  return RUN_FORMATS.flatMap(([key, element]) => {
+    const value = format[key];
+    if (value === undefined || written.has(element)) return [];
+    if (element === "vertAlign") {
+      // Superscript and subscript share one element; an off is the baseline.
+      if (
+        value === false &&
+        format[key === "superscript" ? "subscript" : "superscript"] === true
+      )
+        return [];
+      written.add(element);
+      return [
+        createWElement(parent, element, { val: value ? key : "baseline" }),
+      ];
+    }
+    written.add(element);
     if (element === "u")
-      return [createWElement(parent, element, { val: "single" })];
-    return [createWElement(parent, element)];
+      return [
+        createWElement(parent, element, { val: value ? "single" : "none" }),
+      ];
+    return [
+      value
+        ? createWElement(parent, element)
+        : createWElement(parent, element, { val: "0" }),
+    ];
   });
+};
 
 const runPropertiesElement = (
   parent: XmlElement,
@@ -1368,7 +1402,7 @@ const paragraphElement = (
     format === undefined
       ? ownRuns
       : ownRuns.map((run) =>
-          run.kind === "footnote" ? run : { ...format, ...run },
+          run.kind === "footnote" ? run : { ...underRun(format, run), ...run },
         );
   const mark = format === undefined ? [] : formatElements(builder.body, format);
   const paragraph = createWElement(builder.body, "p");
@@ -2403,7 +2437,7 @@ const noteStyle = ({
     free = `${id}${String(suffix)}`;
   const { root, part } = styles.value;
   const parsed = parseXml(
-    `<w:styles xmlns:w="${root.namespaceUri ?? ""}"><w:style w:type="${type}" w:styleId="${free}"><w:name w:val="${name}"/><w:uiPriority w:val="99"/><w:semiHidden/><w:unhideWhenUsed/>${properties}</w:style></w:styles>`,
+    `<w:styles xmlns:w="${root.namespaceUri ?? ""}"><w:style w:type="${type}" w:styleId="${free}"><w:name w:val="${name}"/><w:uiPriority w:val="99"/>${properties}</w:style></w:styles>`,
   );
   const style = childElements(childElements(parsed).at(0) ?? {}).at(0);
   if (style === undefined) return panic("A built-in style failed to parse");
