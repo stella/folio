@@ -35,8 +35,9 @@ export const WORDPROCESSINGML: ReadonlySet<string> = new Set([
 
 const PACKAGE_RELATIONSHIPS_NAMESPACE =
   "http://schemas.openxmlformats.org/package/2006/relationships";
-const CONTENT_TYPES_NAMESPACE =
-  "http://schemas.openxmlformats.org/package/2006/content-types";
+const CONTENT_TYPES_NAMESPACES: ReadonlySet<string> = new Set([
+  "http://schemas.openxmlformats.org/package/2006/content-types",
+]);
 const CONTENT_TYPES_PART = "[Content_Types].xml";
 const PACKAGE_RELATIONSHIPS_PART = "_rels/.rels";
 
@@ -190,6 +191,26 @@ export const walkElements = (
   for (const child of node.elements ?? []) walkElements(child, visit);
 };
 
+/** A deep copy that keeps each element's namespace, so lookups by URI still match. */
+export const cloneElement = (element: XmlElement): XmlElement => {
+  const copy: XmlElement = {
+    ...element,
+    ...(element.attributes !== undefined && {
+      attributes: { ...element.attributes },
+    }),
+    ...(element.elements !== undefined && {
+      elements: element.elements.map(cloneElement),
+    }),
+  };
+  for (const property of ["namespaceUri", "namespaceScope"] as const) {
+    Object.defineProperty(copy, property, {
+      value: element[property],
+      enumerable: false,
+    });
+  }
+  return copy;
+};
+
 /**
  * Remove every element below `node` that `remove` selects, with its subtree,
  * and return how many were removed. The selected element's descendants are
@@ -324,6 +345,29 @@ export type OoxmlPackage = {
   readonly removeRelationships: (
     part: string,
     ids: ReadonlySet<string>,
+  ) => Result<void, FolioCliError>;
+  /**
+   * Relate `target` (a part name) from `part` with a relationship of `type`
+   * (its Transitional spelling, written in the profile `part`'s other
+   * relationships use), and return the new relationship's id.
+   */
+  readonly relate: (
+    part: string,
+    type: string,
+    target: string,
+  ) => Result<string, FolioCliError>;
+  /** Add a new XML part with its content type; refused when the part exists. */
+  readonly create: (
+    part: string,
+    xml: string,
+    contentType: string,
+  ) => Result<void, FolioCliError>;
+  /** The content type `[Content_Types].xml` gives a part, if any. */
+  readonly contentType: (part: string) => string | undefined;
+  /** Give a part its own content type (an `Override`). */
+  readonly setContentType: (
+    part: string,
+    contentType: string,
   ) => Result<void, FolioCliError>;
   /** The parts, sorted, a rewrite changed or removed so far. */
   readonly changedParts: () => readonly string[];
@@ -472,7 +516,7 @@ export const openOoxmlPackage = async (
     const count = removeElements(
       types.value,
       (element) =>
-        isElement(element, new Set([CONTENT_TYPES_NAMESPACE]), "Override") &&
+        isElement(element, CONTENT_TYPES_NAMESPACES, "Override") &&
         String(element.attributes?.["PartName"] ?? "").toLowerCase() ===
           partName,
     );
@@ -491,6 +535,123 @@ export const openOoxmlPackage = async (
       touched.delete(gone);
     }
     return Result.ok(undefined);
+  };
+
+  const contentTypesRoot = (): Result<XmlElement, FolioCliError> =>
+    root(CONTENT_TYPES_PART).andThen((types) =>
+      types === null
+        ? Result.err(malformed(CONTENT_TYPES_PART, "missing"))
+        : Result.ok(types),
+    );
+
+  const contentType = (part: string): string | undefined => {
+    const types = root(CONTENT_TYPES_PART);
+    if (types.isErr() || types.value === null) return undefined;
+    const name = `/${find(part) ?? part}`.toLowerCase();
+    const extension = path.posix.extname(name).slice(1);
+    let byExtension: string | undefined;
+    for (const element of childElements(types.value)) {
+      const attributes = element.attributes ?? {};
+      if (
+        isElement(element, CONTENT_TYPES_NAMESPACES, "Override") &&
+        String(attributes["PartName"] ?? "").toLowerCase() === name
+      )
+        return String(attributes["ContentType"] ?? "");
+      if (
+        isElement(element, CONTENT_TYPES_NAMESPACES, "Default") &&
+        String(attributes["Extension"] ?? "").toLowerCase() === extension
+      )
+        byExtension = String(attributes["ContentType"] ?? "");
+    }
+    return byExtension;
+  };
+
+  const setContentType = (
+    part: string,
+    type: string,
+  ): Result<void, FolioCliError> => {
+    const types = contentTypesRoot();
+    if (types.isErr()) return Result.err(types.error);
+    const partName = `/${find(part) ?? part}`;
+    const existing = childElements(types.value).find(
+      (element) =>
+        isElement(element, CONTENT_TYPES_NAMESPACES, "Override") &&
+        String(element.attributes?.["PartName"] ?? "").toLowerCase() ===
+          partName.toLowerCase(),
+    );
+    if (existing === undefined) {
+      types.value.elements = [
+        ...(types.value.elements ?? []),
+        createWElement(types.value, "Override", {
+          PartName: partName,
+          ContentType: type,
+        }),
+      ];
+    } else {
+      existing.attributes = { ...existing.attributes, ContentType: type };
+    }
+    touch(CONTENT_TYPES_PART);
+    return Result.ok(undefined);
+  };
+
+  const create = (
+    part: string,
+    xml: string,
+    type: string,
+  ): Result<void, FolioCliError> => {
+    if (find(part) !== undefined)
+      return Result.err(malformed(part, "it already exists"));
+    removed.delete(part);
+    archive.set(part, xml);
+    texts.set(part, xml);
+    touched.add(part);
+    return setContentType(part, type);
+  };
+
+  const relate = (
+    part: string,
+    type: string,
+    target: string,
+  ): Result<string, FolioCliError> => {
+    const relsPart = relationshipsPartFor(part);
+    if (find(relsPart) === undefined) {
+      const empty = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${PACKAGE_RELATIONSHIPS_NAMESPACE}"></Relationships>`;
+      removed.delete(relsPart);
+      archive.set(relsPart, empty);
+      texts.set(relsPart, empty);
+    }
+    const rels = root(relsPart);
+    if (rels.isErr()) return Result.err(rels.error);
+    if (rels.value === null) return Result.err(malformed(relsPart, "missing"));
+    const existing = childElements(rels.value);
+    const ids = new Set(
+      existing.map((element) => String(element.attributes?.["Id"] ?? "")),
+    );
+    const strict = existing.some((element) =>
+      String(element.attributes?.["Type"] ?? "").startsWith(
+        STRICT_RELATIONSHIP_PREFIX,
+      ),
+    );
+    let index = existing.length + 1;
+    while (ids.has(`rId${String(index)}`)) index += 1;
+    const id = `rId${String(index)}`;
+    const relative = path.posix.relative(
+      path.posix.dirname(part === "" ? "x" : part),
+      target,
+    );
+    rels.value.elements = [
+      ...(rels.value.elements ?? []),
+      createWElement(rels.value, "Relationship", {
+        Id: id,
+        Type:
+          strict && type.startsWith(TRANSITIONAL_RELATIONSHIP_PREFIX)
+            ? `${STRICT_RELATIONSHIP_PREFIX}${type.slice(TRANSITIONAL_RELATIONSHIP_PREFIX.length)}`
+            : type,
+        Target: relative,
+      }),
+    ];
+    touch(relsPart);
+    return Result.ok(id);
   };
 
   const changedParts = (): readonly string[] =>
@@ -522,6 +683,10 @@ export const openOoxmlPackage = async (
     remove,
     relationships,
     removeRelationships,
+    relate,
+    create,
+    contentType,
+    setContentType,
     changedParts,
     toBytes,
   });

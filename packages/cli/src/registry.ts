@@ -493,16 +493,21 @@ const FILL_TEMPLATE_TOOL = {
   name: "fill_template",
   rewrite: "fillTemplate",
   description:
-    "Author a document from a template (`path`) and content, written to `destination` in one direct write. " +
+    "Author a document from a template (`path`, a .docx or .dotx) and content, written to `destination` as a document in one direct write. " +
     "The template keeps its sections, headers, footers, styles, numbering, its body up to the first heading " +
     "(or through the block `keepUntil` names by id or text), and from the block `keepFrom` names to the end " +
     "(a signature block); the content replaces everything between. Content is `markdown` (headings, " +
-    "paragraphs with bold and italic, lists, blockquotes, tables) or `blocks` ({type: heading|paragraph|" +
-    "numberedParagraph|quote|bullet|numbered|table, text or runs [{text, bold?, italic?}], level?, style?, " +
-    "rows?, widths? (relative column widths)}). `styles` maps h1-h6, paragraph, numberedParagraph (ordered " +
-    "items), list (bullets), quote, table and tableText (cell text; default: the table style's alignment, " +
-    "indents and spacing) to a template style id or {style?, numId?, level?}. Tables span the text width, " +
-    "with columns sized to their content or to differing Markdown delimiter dashes. `fields` fills {{name}} placeholders and " +
+    "paragraphs with bold and italic, lists, blockquotes, tables, [^id] footnotes) or `blocks` ({type: heading|paragraph|" +
+    "numberedParagraph|quote|bullet|numbered|table, text or runs, level?, style?, bookmark?, restart?: true, " +
+    "rows?, widths? (relative column widths)}). A run is a string, {text, bold?, italic?, smallCaps?, caps?, " +
+    "underline?, superscript?, subscript?}, {footnote: text or runs, bookmark?}, or {ref: bookmark, format?: " +
+    "fullNumber|number|text} (a REF field to a bookmarked block, or NOTEREF to a bookmarked footnote, with the " +
+    "result filled in). `restart` starts the block's list level over in a new numbering instance. `styles` maps h1-h6, paragraph, numberedParagraph (ordered " +
+    "items), list (bullets), quote, table, tableText (cell text; default: the table style's alignment, " +
+    "indents and spacing), footnoteText and footnoteReference to a template style id or {style?, numId?, level?, run?} " +
+    "(run: default run formatting). Tables span the text width, " +
+    "with columns sized to their content or to differing Markdown delimiter dashes. `cells` writes values into a " +
+    "kept form table: the cell right of the cell whose text is the label. `fields` fills {{name}} placeholders and " +
     "`replaceText` replaces exact text, in the body, headers, footers and notes. Without a destination, " +
     "reports what it would keep, remove and insert.",
   argsSchema: {
@@ -519,7 +524,7 @@ const FILL_TEMPLATE_TOOL = {
       },
       styles: {
         type: "object",
-        description: `Style map: ${CONTENT_CONSTRUCTS.join(", ")} to a style id or {style?, numId?, level?}.`,
+        description: `Style map: ${CONTENT_CONSTRUCTS.join(", ")} to a style id or {style?, numId?, level?, run?: {bold?, italic?, smallCaps?, caps?, underline?, superscript?, subscript?}}.`,
       },
       keepUntil: {
         type: "string",
@@ -530,6 +535,15 @@ const FILL_TEMPLATE_TOOL = {
         type: "string",
         description:
           "Also keep the template body from this block (id or text) to the end.",
+      },
+      cells: {
+        type: "object",
+        description:
+          "Form table values by label: each fills the empty cell right of the kept body table cell whose text is the label (text or runs).",
+      },
+      overwriteCells: {
+        type: "boolean",
+        description: "Let cells replace text a target cell already holds.",
       },
       fields: {
         type: "object",

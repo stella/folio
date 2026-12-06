@@ -43,6 +43,10 @@ export type PackageFixture = {
   settings?: string;
   /** The children of `w:numbering`. */
   numbering?: string;
+  /** The children of `w:footnotes`. */
+  footnotes?: string;
+  /** The main document part's content type (default: a document's). */
+  mainContentType?: string;
   /** The children of `w:comments`. */
   comments?: string;
   /** Whole companion parts of the comments part, written as given. */
@@ -127,6 +131,15 @@ export const buildPackage = async (
         relationshipType: `${REL}/numbering`,
       },
       (children) => wPart(w, "numbering", children),
+    ],
+    [
+      "footnotes",
+      {
+        name: "word/footnotes.xml",
+        contentType: `${WML}.footnotes+xml`,
+        relationshipType: `${REL}/footnotes`,
+      },
+      (children) => wPart(w, "footnotes", children),
     ],
     [
       "comments",
@@ -215,7 +228,7 @@ export const buildPackage = async (
     `${DECLARATION}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
       '<Default Extension="xml" ContentType="application/xml"/>' +
-      `<Override PartName="/word/document.xml" ContentType="${WML}.document.main+xml"/>` +
+      `<Override PartName="/word/document.xml" ContentType="${fixture.mainContentType ?? `${WML}.document.main+xml`}"/>` +
       parts
         .map(
           ({ name, contentType }) =>

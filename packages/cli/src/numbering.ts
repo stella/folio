@@ -22,6 +22,7 @@ import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import {
   attributeNamespace,
   childElements,
+  cloneElement,
   createWElement,
   ensureWChild,
   insertChildInOrder,
@@ -101,26 +102,6 @@ const integerList = (
   return Array.isArray(value) && value.every((entry) => Number.isInteger(entry))
     ? Result.ok(value)
     : Result.err(invalidInput(`${name} must be a list of integers.`));
-};
-
-/** A deep copy that keeps each element's namespace, so lookups by URI still match. */
-const cloneElement = (element: XmlElement): XmlElement => {
-  const copy: XmlElement = {
-    ...element,
-    ...(element.attributes !== undefined && {
-      attributes: { ...element.attributes },
-    }),
-    ...(element.elements !== undefined && {
-      elements: element.elements.map(cloneElement),
-    }),
-  };
-  for (const property of ["namespaceUri", "namespaceScope"] as const) {
-    Object.defineProperty(copy, property, {
-      value: element[property],
-      enumerable: false,
-    });
-  }
-  return copy;
 };
 
 const childW = (

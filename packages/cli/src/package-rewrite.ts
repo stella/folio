@@ -38,7 +38,9 @@ type PackageRewrite =
         pkg: OoxmlPackage,
         args: RewriteArgs,
         reviewer: FolioDocxReviewer,
-      ) => Result<unknown, FolioCliError>;
+      ) =>
+        | Result<unknown, FolioCliError>
+        | Promise<Result<unknown, FolioCliError>>;
     };
 
 /** Every package rewrite, by the name a registry entry gives it. */
@@ -114,7 +116,7 @@ export const runPackageRewrite = async (
     case "withDocument":
       report =
         document?.isOk() === true
-          ? rewrite.run(pkg, args, document.value.reviewer)
+          ? await rewrite.run(pkg, args, document.value.reviewer)
           : panic("A document rewrite ran without its document");
       break;
     default: {

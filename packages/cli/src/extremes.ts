@@ -16,3 +16,15 @@ export const maxOf = (
   }
   return result;
 };
+
+/** `Math.min(ceiling, ...values)` without the argument limit. */
+export const minOf = (
+  values: Iterable<number>,
+  ceiling = Number.POSITIVE_INFINITY,
+): number => {
+  let result = ceiling;
+  for (const value of values) {
+    result = Math.min(result, value);
+  }
+  return result;
+};
