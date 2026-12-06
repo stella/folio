@@ -483,12 +483,12 @@ describe("renderDisplayListToDom", () => {
         adjustments: { letterSpacingPx: 0, horizontalScale: 1, wordSpacingPx },
       });
 
-      expect(span?.style.wordSpacing).toBe(`${wordSpacingPx}px`);
+      expect(span?.style["wordSpacing"]).toBe(`${wordSpacingPx}px`);
       expect(span?.textContent).toBe("");
       expect(
         span?.children.map((part) => [
           part.textContent,
-          part.style.wordSpacing,
+          part.style["wordSpacing"],
         ]),
       ).toEqual([
         ["\u00A7", undefined],
