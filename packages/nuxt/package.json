@@ -52,20 +52,20 @@
     "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
   },
   "dependencies": {
-    "@nuxt/kit": "^4.6.4",
-    "@nuxt/schema": "^4.6.4",
+    "@nuxt/kit": "^4.7.1",
+    "@nuxt/schema": "^4.7.1",
     "@stll/folio-vue": "workspace:^",
     "@stll/utf8-boundaries": "workspace:*"
   },
   "devDependencies": {
     "@nuxt/module-builder": "^1.0.4",
-    "@nuxt/schema": "^4.6.4",
-    "nuxt": "^4.6.4",
+    "@nuxt/schema": "^4.7.1",
+    "nuxt": "^4.7.1",
     "prosemirror-history": "^1.5.2",
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.43.0",
+    "prosemirror-view": "^1.44.0",
     "vue": "^3.5.46"
   },
   "peerDependencies": {
