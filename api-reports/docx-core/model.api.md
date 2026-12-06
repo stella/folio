@@ -983,7 +983,7 @@ export type MathEquation = WritableRecord & {
 export const MAX_RETAINED_PARSE_WARNINGS_PER_CODE = 20;
 
 // @public
-export const MAX_REVISION_ID = 2147483647;
+export const MAX_REVISION_ID = 0x7fffffff;
 
 // @public
 export const MAX_TABLE_GEOMETRY_HISTORY_LENGTH: number;
@@ -992,7 +992,7 @@ export const MAX_TABLE_GEOMETRY_HISTORY_LENGTH: number;
 export const MAX_TABLE_GRID_COLUMNS = 4096;
 
 // @public
-export const MAX_TABLE_PICTURE_ID = 2147483646;
+export const MAX_TABLE_PICTURE_ID = 0x7ffffffe;
 
 // @public
 export type MediaFile = WritableRecord & {
