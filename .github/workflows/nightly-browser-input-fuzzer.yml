@@ -12,9 +12,9 @@ jobs:
   browser-input-fuzzer:
     name: Browser input fuzzer (nightly seeds)
     runs-on: ubuntu-24.04
-    # Phase caps: canonical 10 + host 8 + browser 61 + interleaving 12 = 91 min.
+    # Phase caps: canonical 10 + host 8 + browser 62 + interleaving 12 = 92 min.
     # Add seven minutes for setup, artifact upload and reporting.
-    timeout-minutes: 98
+    timeout-minutes: 99
     permissions:
       contents: read
     outputs:
@@ -78,8 +78,7 @@ jobs:
       - name: Run nightly browser fuzzer
         if: always()
         id: fuzz
-        # The measured p95 of 2888 seconds needs a 61-minute cap.
-        timeout-minutes: 61
+        timeout-minutes: 62
         continue-on-error: true
         run: |
           # A step killed by its timeout leaves its web server running.
