@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "direct",
+  "seed": 1419946336,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1796017218,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "7735D914",
+          "find": "Payment",
+          "replace": ""
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 972357957,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "1BF99289"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "7B806329"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1419946336",
+  "title": "Issue #4146: an emptied paragraph does not supply formatting to the closing mark"
+}
