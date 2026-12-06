@@ -32,7 +32,6 @@ const mountEditor = (state: EditorState) => {
   document.body.append(mount);
   const view = new EditorView(mount, { state });
   views.push(view);
-  view.focus();
   return view;
 };
 
@@ -56,6 +55,7 @@ for (const mode of ["editing", "suggesting"] as const) {
   test(`${mode}: native IME insertion and undo restore a document with an inline object`, async () => {
     const base = await parseShapeDocument(await documentShape("image").build());
     const view = mountEditor(createHarnessState(base, mode));
+    view.focus();
     const initial = view.state.doc;
     view.dom.dispatchEvent(new Event("compositionstart", { bubbles: true }));
     view.dispatch(
@@ -87,6 +87,8 @@ for (const { shape, direction, startOffset, endOffset } of selectionCases) {
     const baseline = summarizeState(createHarnessState(base, "editing"));
     const outcomes: ReturnType<typeof summarizeState>[] = [];
     for (const mode of ["editing", "suggesting"] as const) {
+      // These cases drive the model selection directly. Focusing makes
+      // Happy DOM's synchronous selectionchange reenter the view's observer.
       const view = mountEditor(createHarnessState(base, mode));
       const positions: number[] = [];
       view.state.doc.descendants((node, pos) => {
