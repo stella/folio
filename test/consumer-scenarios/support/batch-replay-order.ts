@@ -154,10 +154,9 @@ const placement = (
   }
   // A paragraph put after a joining paragraph that keeps words goes after
   // the source when the survivor also keeps words; the new paragraph then
-  // receives the source's join. If only the survivor keeps words, the new
-  // paragraph goes after it. An empty survivor can receive insertions from
-  // both sides of its mark in the same run, so they share its replay rank.
-  // A table follows the whole joined paragraph when the survivor keeps words.
+  // receives the source's join. If only one of them keeps words, the new
+  // paragraph goes after the survivor. A table follows the whole joined
+  // paragraph when the survivor keeps words.
   const joined = joinsInto.get(blockIdOf(operation));
   const after =
     operation.type === "insertAfterBlock" ||
@@ -169,9 +168,7 @@ const placement = (
     const survivor = preRows.findIndex((row) => row.id === joined.survivor);
     if (survivor >= 0) {
       if (operation.type === "insertAfterBlock") {
-        if (text !== "" && !joined.keepsWords)
-          return [survivor, 1, AFTER_EVERY_OFFSET];
-        if (text === "" && joined.keepsWords) return [survivor + 1, 0, 0];
+        if ((text !== "") !== joined.keepsWords) return [survivor + 1, 0, 0];
       } else {
         return joined.keepsWords
           ? [survivor + 1, 0, 0]
@@ -354,8 +351,30 @@ export const sequentialGroups = ({
   markInserted = new Set(),
   landsAfter,
 }: SequentialGroupsOptions): AnyOperation[][] => {
-  const place = (operation: AnyOperation) =>
-    placement(operation, preRows, joinsInto, liveRows, landsAfter);
+  // An insertion before an empty join receiver can receive the join before
+  // a later insertion after its source runs. Replay both at that cut. With
+  // no earlier insertion there, the after-source operation still lands
+  // after the receiver and shares the gap with insertions named from there.
+  const insertedBefore = new Set<string>();
+  const retargeted = new Map<string, number>();
+  for (const operation of applied) {
+    const id = blockIdOf(operation);
+    if (operation.type === "insertBeforeBlock") insertedBefore.add(id);
+    if (operation.type !== "insertAfterBlock") continue;
+    const join = joinsInto.get(id);
+    if (join?.keepsWords !== false || !insertedBefore.has(join.survivor))
+      continue;
+    const source = preRows.find((row) => row.id === id);
+    if (!source?.text) continue;
+    const receiver = preRows.findIndex((row) => row.id === join.survivor);
+    if (receiver >= 0) retargeted.set(operation.id, receiver);
+  }
+  const place = (operation: AnyOperation): [number, number, number] => {
+    const receiver = retargeted.get(operation.id);
+    return receiver === undefined
+      ? placement(operation, preRows, joinsInto, liveRows, landsAfter)
+      : [receiver, 1, AFTER_EVERY_OFFSET];
+  };
   /**
    * Where the gap at `at` starts: before the blank paragraphs right before
    * it that accepting removes whole.
