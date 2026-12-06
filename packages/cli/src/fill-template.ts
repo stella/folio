@@ -10,17 +10,20 @@
  */
 
 import { panic, Result } from "better-result";
+import path from "node:path";
 
 import {
   type BlockContent,
   compileMarkdownToContent,
   type ParagraphContent,
 } from "@stll/docx-core";
+import { isNumberingReference } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
-import type { FolioDocxReviewer } from "@stll/folio-core/server";
+import { parseXml } from "@stll/folio-core/docx/xmlParser";
+import { FolioDocxReviewer } from "@stll/folio-core/server";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
-import { maxOf } from "./extremes";
+import { maxOf, minOf } from "./extremes";
 import {
   type CellFont,
   cellFontOf,
@@ -46,6 +49,7 @@ import {
 import {
   attributeNamespace,
   childElements,
+  cloneElement,
   createWElement,
   insertChildInOrder,
   isW,
@@ -75,6 +79,8 @@ export const CONTENT_CONSTRUCTS: readonly [
   "quote",
   "table",
   "tableText",
+  "footnoteText",
+  "footnoteReference",
 ] = [
   "h1",
   "h2",
@@ -88,26 +94,121 @@ export const CONTENT_CONSTRUCTS: readonly [
   "quote",
   "table",
   "tableText",
+  "footnoteText",
+  "footnoteReference",
 ] as const;
 
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
 
+/** The type of style each construct maps to. */
+const STYLE_KINDS = {
+  h1: "paragraph",
+  h2: "paragraph",
+  h3: "paragraph",
+  h4: "paragraph",
+  h5: "paragraph",
+  h6: "paragraph",
+  paragraph: "paragraph",
+  numberedParagraph: "paragraph",
+  list: "paragraph",
+  quote: "paragraph",
+  table: "table",
+  tableText: "paragraph",
+  footnoteText: "paragraph",
+  footnoteReference: "character",
+} as const satisfies Record<Construct, "paragraph" | "character" | "table">;
+
 const HEADING_CONSTRUCTS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
 
-/** How one construct is styled: a paragraph (or table) style, and numbering. */
-type ConstructStyle = { style?: string; numId?: number; level?: number };
+/**
+ * Direct run formatting. A value of `false` cancels what a construct's
+ * default turns on.
+ */
+type RunFormat = {
+  bold?: boolean;
+  italic?: boolean;
+  smallCaps?: boolean;
+  caps?: boolean;
+  underline?: boolean;
+  superscript?: boolean;
+  subscript?: boolean;
+};
 
-type InlineRun = { text: string; bold?: boolean; italic?: boolean };
+/** The run formats, in the order `CT_RPr` places their elements. */
+const RUN_FORMATS = [
+  ["bold", "b"],
+  ["italic", "i"],
+  ["caps", "caps"],
+  ["smallCaps", "smallCaps"],
+  ["underline", "u"],
+  ["superscript", "vertAlign"],
+  ["subscript", "vertAlign"],
+] as const satisfies readonly (readonly [keyof RunFormat, string])[];
+
+/**
+ * How one construct is styled: a paragraph (or table) style, numbering, and
+ * direct run formatting for its text and paragraph mark.
+ */
+type ConstructStyle = {
+  style?: string;
+  numId?: number;
+  level?: number;
+  run?: RunFormat;
+};
+
+/** What a cross-reference shows of the paragraph it names. */
+export const REFERENCE_FORMATS: readonly ["fullNumber", "number", "text"] = [
+  "fullNumber",
+  "number",
+  "text",
+] as const;
+
+type ReferenceFormat = (typeof REFERENCE_FORMATS)[number];
+
+type TextRun = { kind: "text"; text: string } & RunFormat;
+
+/** A cross-reference to a bookmarked block or footnote. */
+type ReferenceRun = {
+  kind: "ref";
+  target: string;
+  /** Absent for a footnote target, which shows its number. */
+  format?: ReferenceFormat;
+} & RunFormat;
+
+/** What a footnote holds: text and cross-references, no nested notes. */
+type NoteInline = TextRun | ReferenceRun;
+
+type FootnoteRun = {
+  kind: "footnote";
+  runs: NoteInline[];
+  /** The name a cross-reference uses for the footnote's number. */
+  bookmark?: string;
+};
+
+type InlineRun = TextRun | ReferenceRun | FootnoteRun;
+
+/** What a non-table block can carry besides its runs. */
+type BlockExtras = {
+  /** The name cross-references use for this block. */
+  bookmark?: string;
+  /** Start the block's list level over at its first number. */
+  restart?: boolean;
+};
 
 /** One block of content, whatever form it arrived in. */
 type ContentBlock =
-  | { type: "heading"; level: number; runs: InlineRun[] }
-  | {
+  | ({ type: "heading"; level: number; runs: InlineRun[] } & BlockExtras)
+  | ({
       type: "paragraph" | "numberedParagraph" | "quote";
       runs: InlineRun[];
       style?: string;
-    }
-  | { type: "list"; ordered: boolean; level: number; runs: InlineRun[] }
+    } & BlockExtras)
+  | ({
+      type: "list";
+      ordered: boolean;
+      level: number;
+      runs: InlineRun[];
+    } & BlockExtras)
   | {
       type: "table";
       rows: InlineRun[][][];
@@ -129,6 +230,7 @@ export type FillReport = {
 };
 
 const PARAGRAPH_PROPERTIES = SEQUENCE_CHILDREN["paragraph-properties"];
+const RUN_PROPERTIES = SEQUENCE_CHILDREN["run-properties"];
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
 const STRICT_WORDPROCESSINGML =
   "http://purl.oclc.org/ooxml/wordprocessingml/main";
@@ -195,51 +297,151 @@ const styleMap = (
       return Result.err(
         invalidInput(`styles.${key} must be a style id or an object.`),
       );
-    const { style, numId, level } = entry;
+    const { style, numId, level, run } = entry;
     if (
       (style !== undefined && typeof style !== "string") ||
       (numId !== undefined && !Number.isInteger(numId)) ||
-      (level !== undefined && !Number.isInteger(level))
+      (level !== undefined && !Number.isInteger(level)) ||
+      (run !== undefined && !isRecord(run))
     ) {
       return Result.err(
         invalidInput(
-          `styles.${key} takes { style?: string, numId?: integer, level?: integer }.`,
+          `styles.${key} takes { style?: string, numId?: integer, level?: integer, run?: { bold?, italic?, smallCaps?, caps?, underline?, superscript?, subscript? } }.`,
         ),
       );
     }
+    const format = isRecord(run)
+      ? runFormatFrom(run, `styles.${key}.run`)
+      : Result.ok({});
+    if (format.isErr()) return Result.err(format.error);
     map.set(key, {
       ...(typeof style === "string" && { style }),
       ...(typeof numId === "number" && { numId }),
       ...(typeof level === "number" && { level }),
+      ...(isRecord(run) && { run: format.value }),
     });
   }
   return Result.ok(map);
+};
+
+const RUN_SHAPE =
+  "a string, { text, bold?, italic? }, { ref, format?, bold?, italic? }, or { footnote, bookmark? }";
+
+const isReferenceFormat = (value: unknown): value is ReferenceFormat =>
+  REFERENCE_FORMATS.some((format) => format === value);
+
+/** The run formatting a record states; a non-boolean value is refused. */
+const runFormatFrom = (
+  run: Record<string, unknown>,
+  where: string,
+): Result<RunFormat, FolioCliError> => {
+  const format: RunFormat = {};
+  for (const [key] of RUN_FORMATS) {
+    const value = run[key];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean")
+      return Result.err(
+        invalidInput(`${where}: ${key} must be true or false.`),
+      );
+    format[key] = value;
+  }
+  if (format.superscript === true && format.subscript === true)
+    return Result.err(
+      invalidInput(`${where}: a run is superscript or subscript, not both.`),
+    );
+  return Result.ok(format);
+};
+
+/** One run that is not a footnote: text or a cross-reference. */
+const noteInlineFrom = (
+  run: unknown,
+  where: string,
+): Result<NoteInline | null, FolioCliError> => {
+  if (typeof run === "string") return Result.ok({ kind: "text", text: run });
+  if (!isRecord(run))
+    return Result.err(invalidInput(`${where}: each run is ${RUN_SHAPE}.`));
+  const format = runFormatFrom(run, where);
+  if (format.isErr()) return Result.err(format.error);
+  if (typeof run["text"] === "string")
+    return Result.ok({ kind: "text", text: run["text"], ...format.value });
+  const { ref, format: shows } = run;
+  if (ref === undefined) return Result.ok(null);
+  if (typeof ref !== "string" || ref === "")
+    return Result.err(invalidInput(`${where}: ref names a bookmark.`));
+  if (shows !== undefined && !isReferenceFormat(shows)) {
+    return Result.err(
+      invalidInput(`${where}: format must be ${REFERENCE_FORMATS.join(", ")}.`),
+    );
+  }
+  return Result.ok({
+    kind: "ref",
+    target: ref,
+    ...(isReferenceFormat(shows) && { format: shows }),
+    ...format.value,
+  });
+};
+
+const bookmarkFrom = (
+  value: unknown,
+  where: string,
+): Result<string | undefined, FolioCliError> => {
+  if (value === undefined) return Result.ok(undefined);
+  if (typeof value !== "string" || value === "")
+    return Result.err(invalidInput(`${where}.bookmark must be a name.`));
+  return Result.ok(value);
 };
 
 const runsFrom = (
   value: unknown,
   where: string,
 ): Result<InlineRun[], FolioCliError> => {
-  if (typeof value === "string") return Result.ok([{ text: value }]);
+  if (typeof value === "string")
+    return Result.ok([{ kind: "text", text: value }]);
   if (!Array.isArray(value))
     return Result.err(invalidInput(`${where} needs text or runs.`));
   const runs: InlineRun[] = [];
   for (const run of value) {
-    if (typeof run === "string") {
-      runs.push({ text: run });
+    const inline = noteInlineFrom(run, where);
+    if (inline.isErr()) return Result.err(inline.error);
+    if (inline.value !== null) {
+      runs.push(inline.value);
       continue;
     }
-    if (!isRecord(run) || typeof run["text"] !== "string")
+    if (!isRecord(run) || run["footnote"] === undefined)
+      return Result.err(invalidInput(`${where}: each run is ${RUN_SHAPE}.`));
+    const note = noteRunsFrom(run["footnote"], `${where} footnote`);
+    if (note.isErr()) return Result.err(note.error);
+    const bookmark = bookmarkFrom(run["bookmark"], `${where} footnote`);
+    if (bookmark.isErr()) return Result.err(bookmark.error);
+    runs.push({
+      kind: "footnote",
+      runs: note.value,
+      ...(bookmark.value !== undefined && { bookmark: bookmark.value }),
+    });
+  }
+  return Result.ok(runs);
+};
+
+/** A footnote's runs: text and cross-references. */
+const noteRunsFrom = (
+  value: unknown,
+  where: string,
+): Result<NoteInline[], FolioCliError> => {
+  if (typeof value === "string")
+    return Result.ok([{ kind: "text", text: value }]);
+  if (!Array.isArray(value))
+    return Result.err(invalidInput(`${where} needs text or runs.`));
+  const runs: NoteInline[] = [];
+  for (const run of value) {
+    const inline = noteInlineFrom(run, where);
+    if (inline.isErr()) return Result.err(inline.error);
+    if (inline.value === null)
       return Result.err(
         invalidInput(
-          `${where}: each run is a string or { text, bold?, italic? }.`,
+          `${where}: a footnote holds text and cross-references, not another footnote.`,
         ),
       );
-    runs.push({
-      text: run["text"],
-      ...(run["bold"] === true && { bold: true }),
-      ...(run["italic"] === true && { italic: true }),
-    });
+    runs.push(inline.value);
   }
   return Result.ok(runs);
 };
@@ -313,6 +515,15 @@ const blocksFromList = (
     }
     const runs = runsFrom(block["runs"] ?? block["text"], where);
     if (runs.isErr()) return Result.err(runs.error);
+    const bookmark = bookmarkFrom(block["bookmark"], where);
+    if (bookmark.isErr()) return Result.err(bookmark.error);
+    const restart = block["restart"];
+    if (restart !== undefined && restart !== true)
+      return Result.err(invalidInput(`${where}.restart takes true.`));
+    const extras: BlockExtras = {
+      ...(bookmark.value !== undefined && { bookmark: bookmark.value }),
+      ...(restart === true && { restart: true }),
+    };
     const level = block["level"] ?? (type === "heading" ? 1 : 0);
     if (
       !Number.isInteger(level) ||
@@ -325,7 +536,7 @@ const blocksFromList = (
       case "heading":
         if (level < 1 || level > 6)
           return Result.err(invalidInput(`${where}.level must be 1 to 6.`));
-        blocks.push({ type, level, runs: runs.value });
+        blocks.push({ type, level, runs: runs.value, ...extras });
         break;
       case "bullet":
       case "numbered":
@@ -334,6 +545,7 @@ const blocksFromList = (
           ordered: type === "numbered",
           level,
           runs: runs.value,
+          ...extras,
         });
         break;
       default: {
@@ -344,6 +556,7 @@ const blocksFromList = (
           type,
           runs: runs.value,
           ...(typeof style === "string" && { style }),
+          ...extras,
         });
       }
     }
@@ -351,12 +564,12 @@ const blocksFromList = (
   return Result.ok(blocks);
 };
 
-/** Inline runs of compiled Markdown, flattening links to their text. */
-const runsOfContent = (content: readonly ParagraphContent[]): InlineRun[] => {
-  const runs: InlineRun[] = [];
+/** Inline text runs of compiled Markdown, flattening links to their text. */
+const textRunsOfContent = (content: readonly ParagraphContent[]): TextRun[] => {
+  const runs: TextRun[] = [];
   for (const item of content) {
     if (item.type === "hyperlink") {
-      runs.push(...runsOfContent(item.children));
+      runs.push(...textRunsOfContent(item.children));
       continue;
     }
     if (item.type !== "run") continue;
@@ -376,6 +589,7 @@ const runsOfContent = (content: readonly ParagraphContent[]): InlineRun[] => {
       .join("");
     if (text === "") continue;
     runs.push({
+      kind: "text",
       text,
       ...(item.formatting?.bold === true && { bold: true }),
       ...(item.formatting?.italic === true && { italic: true }),
@@ -383,6 +597,109 @@ const runsOfContent = (content: readonly ParagraphContent[]): InlineRun[] => {
   }
   return runs;
 };
+
+/**
+ * Markdown footnote references (`[^id]`) stand in the text compiled as a
+ * private-use marker holding the definition's index, which survives the
+ * Markdown compiler as plain text.
+ */
+const NOTE_MARKER = /\uE000(\d+)\uE001/gu;
+const NOTE_DEFINITION = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]?(.*)$/u;
+const NOTE_REFERENCE = /\[\^([^\]\s]+)\](?!:)/gu;
+
+type MarkdownNotes = {
+  /** The Markdown with definitions removed and references marked. */
+  markdown: string;
+  /** Each referenced definition's text, by marker index. */
+  notes: readonly string[];
+};
+
+/** Lift `[^id]: text` definitions out of Markdown and mark their references. */
+const markdownNotes = (
+  markdown: string,
+): Result<MarkdownNotes, FolioCliError> => {
+  const definitions = new Map<string, string[]>();
+  const kept: string[] = [];
+  let fence: string | null = null;
+  let open: string[] | null = null;
+  for (const line of markdown.split(/\r?\n/u)) {
+    const opening = FENCE.exec(line)?.[1];
+    if (fence !== null || opening !== undefined) {
+      if (fence === null) fence = opening?.slice(0, 3) ?? null;
+      else if (opening !== undefined && opening.startsWith(fence)) fence = null;
+      open = null;
+      kept.push(line);
+      continue;
+    }
+    const definition = NOTE_DEFINITION.exec(line);
+    if (definition !== null) {
+      open = [definition[2] ?? ""];
+      definitions.set(definition[1] ?? "", open);
+      continue;
+    }
+    // An indented line continues the open definition.
+    if (open !== null && /^(?: {2,}|\t)\S/u.test(line)) {
+      open.push(line.trim());
+      continue;
+    }
+    if (line.trim() !== "") open = null;
+    kept.push(line);
+  }
+  const order: string[] = [];
+  const missing = new Set<string>();
+  const marked = kept.map((line) =>
+    line.replaceAll(NOTE_REFERENCE, (whole, id: string) => {
+      if (!definitions.has(id)) {
+        missing.add(id);
+        return whole;
+      }
+      order.push(id);
+      return `\uE000${String(order.length - 1)}\uE001`;
+    }),
+  );
+  if (missing.size > 0) {
+    return Result.err(
+      invalidInput(
+        `Footnote ${[...missing].map((id) => `[^${id}]`).join(", ")} has no definition.`,
+      ),
+    );
+  }
+  return Result.ok({
+    markdown: marked.join("\n"),
+    notes: order.map((id) => (definitions.get(id) ?? []).join(" ")),
+  });
+};
+
+/** The runs a Markdown footnote definition compiles to, paragraphs on their own lines. */
+const noteRunsOfMarkdown = (text: string): NoteInline[] => {
+  const runs: NoteInline[] = [];
+  for (const block of compileMarkdownToContent(text).content) {
+    if (block.type !== "paragraph") continue;
+    if (runs.length > 0) runs.push({ kind: "text", text: "\n" });
+    runs.push(...textRunsOfContent(block.content));
+  }
+  return runs;
+};
+
+/** Inline runs of compiled Markdown, with marked footnote references as notes. */
+const runsOfContent = (
+  content: readonly ParagraphContent[],
+  notes: readonly string[],
+): InlineRun[] =>
+  textRunsOfContent(content).flatMap((run): InlineRun[] => {
+    const pieces = run.text.split(NOTE_MARKER);
+    if (pieces.length === 1) return [run];
+    // split() with one capture group alternates text and marker indexes.
+    return pieces.flatMap((piece, index): InlineRun[] => {
+      if (index % 2 === 0) return piece === "" ? [] : [{ ...run, text: piece }];
+      return [
+        {
+          kind: "footnote",
+          runs: noteRunsOfMarkdown(notes[Number(piece)] ?? ""),
+        },
+      ];
+    });
+  });
 
 const HEADING_STYLE = /^Heading([1-6])$/u;
 
@@ -425,7 +742,12 @@ const delimiterWidths = (markdown: string): (number[] | null)[] => {
 };
 
 /** The Markdown form of the content, through folio's own Markdown compiler. */
-const blocksFromMarkdown = (markdown: string): ContentBlock[] => {
+const blocksFromMarkdown = (
+  source: string,
+): Result<ContentBlock[], FolioCliError> => {
+  const lifted = markdownNotes(source);
+  if (lifted.isErr()) return Result.err(lifted.error);
+  const { markdown, notes } = lifted.value;
   const compiled = compileMarkdownToContent(markdown).content;
   const tableCount = compiled.filter((block) => block.type === "table").length;
   const declared = delimiterWidths(markdown);
@@ -447,14 +769,16 @@ const blocksFromMarkdown = (markdown: string): ContentBlock[] => {
         rows: block.rows.map((row) =>
           row.cells.map((cell) =>
             cell.content.flatMap((inner) =>
-              inner.type === "paragraph" ? runsOfContent(inner.content) : [],
+              inner.type === "paragraph"
+                ? runsOfContent(inner.content, notes)
+                : [],
             ),
           ),
         ),
       };
     }
     if (block.type !== "paragraph") return null;
-    const runs = runsOfContent(block.content);
+    const runs = runsOfContent(block.content, notes);
     const heading = HEADING_STYLE.exec(block.formatting?.styleId ?? "");
     if (heading?.[1] !== undefined)
       return { type: "heading", level: Number(heading[1]), runs };
@@ -469,17 +793,22 @@ const blocksFromMarkdown = (markdown: string): ContentBlock[] => {
     if (block.formatting?.styleId === "Quote") return { type: "quote", runs };
     return { type: "paragraph", runs };
   };
-  return compiled.flatMap((block) => {
-    const converted = toBlock(block);
-    return converted === null ? [] : [converted];
-  });
+  return Result.ok(
+    compiled.flatMap((block) => {
+      const converted = toBlock(block);
+      return converted === null ? [] : [converted];
+    }),
+  );
 };
 
 // --- the template ------------------------------------------------------------------
 
 type TemplateFacts = {
   paragraphStyles: ReadonlySet<string>;
+  characterStyles: ReadonlySet<string>;
   tableStyles: ReadonlySet<string>;
+  /** Style ids by type and lower-cased name, for built-in styles whose ids are localized. */
+  styleIdsByName: ReadonlyMap<string, string>;
   numIds: ReadonlySet<number>;
   /** Each table style's paragraph alignment, indents and spacing, inherited ones included. */
   tableParagraphLooks: ReadonlyMap<string, readonly PropertyLook[]>;
@@ -644,14 +973,19 @@ const fontSizeIn = (container: XmlElement | undefined): number | undefined => {
   return Number.isFinite(value) && value > 0 ? value : undefined;
 };
 
+const styleNameKey = (type: string, name: string): string =>
+  `${type}:${name.toLowerCase()}`;
+
 const templateFacts = (
   styles: XmlElement | null,
   numbering: XmlElement | null,
   themePart: XmlElement | null,
 ): TemplateFacts => {
   const paragraphStyles = new Set<string>();
+  const characterStyles = new Set<string>();
   const tableStyles = new Set<string>();
   const byId = new Map<string, XmlElement>();
+  const byName = new Map<string, string>();
   let defaultParagraph: XmlElement | undefined;
   let docDefaults: XmlElement | undefined;
   for (const style of childElements(styles ?? {})) {
@@ -665,6 +999,11 @@ const templateFacts = (
     if (id === undefined) continue;
     byId.set(id, style);
     const type = wAttribute(style, "type");
+    const name = childElements(style).find((child) => isW(child, "name"));
+    const named = name === undefined ? undefined : wAttribute(name, "val");
+    if (named !== undefined)
+      byName.set(styleNameKey(type ?? "paragraph", named), id);
+    if (type === "character") characterStyles.add(id);
     if (type === "paragraph") {
       paragraphStyles.add(id);
       const isDefault = wAttribute(style, "default");
@@ -679,7 +1018,9 @@ const templateFacts = (
   }
   return {
     paragraphStyles,
+    characterStyles,
     tableStyles,
+    styleIdsByName: byName,
     numIds,
     tableParagraphLooks: new Map(
       [...tableStyles].map((id) => [id, tableParagraphLook(byId, id)]),
@@ -753,6 +1094,55 @@ const keptTableLooks = (
 
 // --- writing ---------------------------------------------------------------------
 
+/** Where a bookmark a cross-reference names sits. */
+type BookmarkTarget =
+  | {
+      kind: "block";
+      /** The `_Ref` bookmark written around the block's text. */
+      name: string;
+      paragraph: XmlElement;
+      /** The block's own text, which a `text` reference shows. */
+      text: string;
+    }
+  | {
+      kind: "note";
+      name: string;
+      /** The `w:footnoteReference` the note's number belongs to. */
+      reference: XmlElement;
+    };
+
+/** A REF or NOTEREF field whose instruction and result wait for every target. */
+type PendingReference = {
+  run: ReferenceRun;
+  instruction: XmlElement;
+  result: XmlElement;
+};
+
+/** Cross-reference bookkeeping shared by the body and the notes. */
+type References = {
+  targets: Map<string, BookmarkTarget>;
+  pending: PendingReference[];
+  nextBookmarkId: () => string;
+  nextBookmarkName: () => string;
+};
+
+/** The footnotes part the content's notes go into, and how they are styled. */
+type NoteSink = {
+  root: XmlElement;
+  w14Prefix: string | undefined;
+  textStyle: string;
+  referenceStyle: string;
+  nextId: () => string;
+};
+
+/** The numbering part, for list restarts. */
+type NumberingState = {
+  root: XmlElement | null;
+  /** Restarted list levels (`numId:level`) and the instance they continue in. */
+  restarted: Map<string, number>;
+  touched: boolean;
+};
+
 type BlockBuilder = {
   body: XmlElement;
   w14Prefix: string | undefined;
@@ -766,19 +1156,82 @@ type BlockBuilder = {
   tables: number;
   /** The look of the first kept template table of each table style ("" for none). */
   keptTableLooks: ReadonlyMap<string, TableLookFlags>;
+  references: References;
+  /** `null` when the content has no footnotes. */
+  notes: NoteSink | null;
+  numbering: NumberingState;
 };
 
-const runElement = (builder: BlockBuilder, run: InlineRun): XmlElement => {
-  const element = createWElement(builder.body, "r");
-  const children: XmlElement[] = [];
-  if (run.bold === true || run.italic === true) {
-    const properties = createWElement(element, "rPr");
-    properties.elements = [
-      ...(run.bold === true ? [createWElement(properties, "b")] : []),
-      ...(run.italic === true ? [createWElement(properties, "i")] : []),
+/** A construct's format with the vertical position dropped when the run states one. */
+const underRun = (format: RunFormat, run: RunFormat): RunFormat => {
+  if (run.superscript === undefined && run.subscript === undefined)
+    return format;
+  const { superscript: _superscript, subscript: _subscript, ...rest } = format;
+  return rest;
+};
+
+/**
+ * The run property elements a format states, in schema order: an explicit
+ * `false` writes the property off, so it cancels what a style turns on.
+ */
+const formatElements = (
+  parent: XmlElement,
+  format: RunFormat,
+): XmlElement[] => {
+  const written = new Set<string>();
+  return RUN_FORMATS.flatMap(([key, element]) => {
+    const value = format[key];
+    if (value === undefined || written.has(element)) return [];
+    if (element === "vertAlign") {
+      // Superscript and subscript share one element; an off is the baseline.
+      if (
+        value === false &&
+        format[key === "superscript" ? "subscript" : "superscript"] === true
+      )
+        return [];
+      written.add(element);
+      return [
+        createWElement(parent, element, { val: value ? key : "baseline" }),
+      ];
+    }
+    written.add(element);
+    if (element === "u")
+      return [
+        createWElement(parent, element, { val: value ? "single" : "none" }),
+      ];
+    return [
+      value
+        ? createWElement(parent, element)
+        : createWElement(parent, element, { val: "0" }),
     ];
-    children.push(properties);
-  }
+  });
+};
+
+const runPropertiesElement = (
+  parent: XmlElement,
+  format: RunFormat,
+  style?: string,
+): XmlElement[] => {
+  const properties = createWElement(parent, "rPr");
+  properties.elements = [
+    ...(style === undefined
+      ? []
+      : [createWElement(properties, "rStyle", { val: style })]),
+    ...formatElements(properties, format),
+  ];
+  return properties.elements.length === 0 ? [] : [properties];
+};
+
+const textElement = (parent: XmlElement, text: string): XmlElement => {
+  const element = createWElement(parent, "t");
+  element.attributes = { "xml:space": "preserve" };
+  element.elements = [{ type: "text", text }];
+  return element;
+};
+
+const runElement = (builder: BlockBuilder, run: TextRun): XmlElement => {
+  const element = createWElement(builder.body, "r");
+  const children: XmlElement[] = runPropertiesElement(element, run);
   const pieces = run.text.split(/(\t|\n)/u);
   for (const piece of pieces) {
     if (piece === "") continue;
@@ -790,13 +1243,135 @@ const runElement = (builder: BlockBuilder, run: InlineRun): XmlElement => {
       children.push(createWElement(element, "br"));
       continue;
     }
-    const text = createWElement(element, "t");
-    text.attributes = { "xml:space": "preserve" };
-    text.elements = [{ type: "text", text: piece }];
-    children.push(text);
+    children.push(textElement(element, piece));
   }
   element.elements = children;
   return element;
+};
+
+/** A complex field's runs: begin, instruction, separator, result, end. */
+const referenceElements = (
+  builder: BlockBuilder,
+  run: ReferenceRun,
+): XmlElement[] => {
+  const fieldRun = (child: XmlElement): XmlElement => {
+    const element = createWElement(builder.body, "r");
+    element.elements = [...runPropertiesElement(element, run), child];
+    return element;
+  };
+  const fieldChar = (type: string) =>
+    fieldRun(createWElement(builder.body, "fldChar", { fldCharType: type }));
+  const instruction = createWElement(builder.body, "instrText");
+  instruction.attributes = { "xml:space": "preserve" };
+  const result = textElement(builder.body, "");
+  builder.references.pending.push({ run, instruction, result });
+  return [
+    fieldChar("begin"),
+    fieldRun(instruction),
+    fieldChar("separate"),
+    fieldRun(result),
+    fieldChar("end"),
+  ];
+};
+
+const bookmarkElements = (
+  builder: BlockBuilder,
+  name: string,
+): { start: XmlElement; end: XmlElement } => {
+  const id = builder.references.nextBookmarkId();
+  return {
+    start: createWElement(builder.body, "bookmarkStart", { id, name }),
+    end: createWElement(builder.body, "bookmarkEnd", { id }),
+  };
+};
+
+const registerTarget = (
+  builder: BlockBuilder,
+  name: string,
+  target: BookmarkTarget,
+  warnings: Set<string>,
+): void => {
+  if (builder.references.targets.has(name)) {
+    warnings.add(
+      `Bookmark ${JSON.stringify(name)} is named twice; references go to the first.`,
+    );
+    return;
+  }
+  builder.references.targets.set(name, target);
+};
+
+/** A footnote in the notes part, and the reference mark that calls it. */
+const footnoteElements = (
+  builder: BlockBuilder,
+  run: FootnoteRun,
+  warnings: Set<string>,
+): XmlElement[] => {
+  const sink = builder.notes;
+  if (sink === null)
+    return panic("A footnote was written without a notes part");
+  const id = sink.nextId();
+  const noteBuilder: BlockBuilder = {
+    ...builder,
+    body: sink.root,
+    w14Prefix: sink.w14Prefix,
+  };
+  const mark = createWElement(sink.root, "r");
+  mark.elements = [
+    ...runPropertiesElement(mark, {}, sink.referenceStyle),
+    createWElement(mark, "footnoteRef"),
+  ];
+  const paragraph = paragraphElement(noteBuilder, {
+    style: sink.textStyle,
+    runs: [{ kind: "text", text: " " }, ...run.runs],
+    warnings,
+  });
+  const properties = childElements(paragraph).filter((child) =>
+    isW(child, "pPr"),
+  );
+  paragraph.elements = [
+    ...properties,
+    mark,
+    ...childElements(paragraph).filter((child) => !isW(child, "pPr")),
+  ];
+  const note = createWElement(sink.root, "footnote", { id });
+  note.elements = [paragraph];
+  sink.root.elements = [...(sink.root.elements ?? []), note];
+
+  const reference = createWElement(builder.body, "r");
+  const call = createWElement(reference, "footnoteReference", { id });
+  reference.elements = [
+    ...runPropertiesElement(reference, {}, sink.referenceStyle),
+    call,
+  ];
+  if (run.bookmark === undefined) return [reference];
+  const name = builder.references.nextBookmarkName();
+  const { start, end } = bookmarkElements(builder, name);
+  registerTarget(
+    builder,
+    run.bookmark,
+    { kind: "note", name, reference: call },
+    warnings,
+  );
+  return [start, reference, end];
+};
+
+const inlineElements = (
+  builder: BlockBuilder,
+  run: InlineRun,
+  warnings: Set<string>,
+): XmlElement[] => {
+  switch (run.kind) {
+    case "text":
+      return [runElement(builder, run)];
+    case "ref":
+      return referenceElements(builder, run);
+    case "footnote":
+      return footnoteElements(builder, run, warnings);
+    default: {
+      const unreachable: never = run;
+      return panic("Unhandled inline run", { unreachable });
+    }
+  }
 };
 
 type ParagraphOptions = {
@@ -805,12 +1380,32 @@ type ParagraphOptions = {
   /** Direct paragraph properties, such as a table cell's alignment. */
   look?: readonly PropertyLook[] | undefined;
   runs: readonly InlineRun[];
+  /** The name cross-references use for this paragraph. */
+  bookmark?: string | undefined;
+  /** Direct run formatting for every run and the paragraph mark; a run's own wins. */
+  format?: RunFormat | undefined;
+  warnings: Set<string>;
 };
 
 const paragraphElement = (
   builder: BlockBuilder,
-  { style, numbering, look = [], runs }: ParagraphOptions,
+  {
+    style,
+    numbering,
+    look = [],
+    runs: ownRuns,
+    bookmark,
+    format,
+    warnings,
+  }: ParagraphOptions,
 ): XmlElement => {
+  const runs =
+    format === undefined
+      ? ownRuns
+      : ownRuns.map((run) =>
+          run.kind === "footnote" ? run : { ...underRun(format, run), ...run },
+        );
+  const mark = format === undefined ? [] : formatElements(builder.body, format);
   const paragraph = createWElement(builder.body, "p");
   if (builder.w14Prefix !== undefined) {
     paragraph.attributes = {
@@ -818,7 +1413,12 @@ const paragraphElement = (
     };
   }
   const children: XmlElement[] = [];
-  if (style !== undefined || numbering !== undefined || look.length > 0) {
+  if (
+    style !== undefined ||
+    numbering !== undefined ||
+    look.length > 0 ||
+    mark.length > 0
+  ) {
     const properties = createWElement(paragraph, "pPr");
     properties.elements = [];
     if (style !== undefined) {
@@ -843,9 +1443,32 @@ const paragraphElement = (
         PARAGRAPH_PROPERTIES,
       );
     }
+    if (mark.length > 0) {
+      const markProperties = createWElement(properties, "rPr");
+      markProperties.elements = mark;
+      insertChildInOrder(properties, markProperties, PARAGRAPH_PROPERTIES);
+    }
     children.push(properties);
   }
-  for (const run of runs) children.push(runElement(builder, run));
+  const content = runs.flatMap((run) => inlineElements(builder, run, warnings));
+  if (bookmark === undefined) {
+    children.push(...content);
+  } else {
+    const name = builder.references.nextBookmarkName();
+    const { start, end } = bookmarkElements(builder, name);
+    children.push(start, ...content, end);
+    registerTarget(
+      builder,
+      bookmark,
+      {
+        kind: "block",
+        name,
+        paragraph,
+        text: runs.map((run) => (run.kind === "text" ? run.text : "")).join(""),
+      },
+      warnings,
+    );
+  }
   paragraph.elements = children;
   return paragraph;
 };
@@ -986,7 +1609,13 @@ const tableElement = (
         style,
         cellRegions(flags, row, block.rows.length, column, columns),
       );
-      return { font, ...measureCell(cells[column] ?? [], font) };
+      return {
+        font,
+        ...measureCell(
+          (cells[column] ?? []).filter((run) => run.kind === "text"),
+          font,
+        ),
+      };
     }),
   );
   const broken = new Set<string>();
@@ -1136,6 +1765,8 @@ const tableElement = (
               : { numId: textStyle.numId, level: textStyle.level ?? 0 },
           look,
           runs: cells[column] ?? [],
+          format: textStyle?.run,
+          warnings,
         }),
       ];
       row.elements.push(cell);
@@ -1158,6 +1789,188 @@ const resolvedStyle = (
     : {};
 };
 
+/** The numbering a paragraph style states, through the styles it is based on. */
+const styleNumbering = (
+  facts: TemplateFacts,
+  numbering: XmlElement | null,
+  styleId: string | undefined,
+): { numId: number; level: number } | undefined => {
+  const seen = new Set<string>();
+  let current = styleId;
+  let level: number | undefined;
+  while (current !== undefined && !seen.has(current)) {
+    seen.add(current);
+    const style = facts.stylesById.get(current);
+    if (style === undefined) return undefined;
+    const properties = childElements(style).find((child) => isW(child, "pPr"));
+    const numPr = childElements(properties ?? {}).find((child) =>
+      isW(child, "numPr"),
+    );
+    const levelElement = childElements(numPr ?? {}).find((child) =>
+      isW(child, "ilvl"),
+    );
+    if (levelElement !== undefined && level === undefined)
+      level = Number(wAttribute(levelElement, "val"));
+    const numIdElement = childElements(numPr ?? {}).find((child) =>
+      isW(child, "numId"),
+    );
+    if (numIdElement !== undefined) {
+      const numId = Number(wAttribute(numIdElement, "val"));
+      if (!Number.isInteger(numId) || !isNumberingReference(numId))
+        return undefined;
+      return {
+        numId,
+        level: level ?? linkedLevel(numbering, numId, styleId ?? current) ?? 0,
+      };
+    }
+    const basedOn = childElements(style).find((child) => isW(child, "basedOn"));
+    current = basedOn === undefined ? undefined : wAttribute(basedOn, "val");
+  }
+  return undefined;
+};
+
+/** The abstract definition a numbering instance uses. */
+const abstractNumIdOf = (
+  numbering: XmlElement | null,
+  numId: number,
+): string | undefined => {
+  const instance = childElements(numbering ?? {}).find(
+    (child) =>
+      isW(child, "num") && wAttribute(child, "numId") === String(numId),
+  );
+  const abstract = childElements(instance ?? {}).find((child) =>
+    isW(child, "abstractNumId"),
+  );
+  return abstract === undefined ? undefined : wAttribute(abstract, "val");
+};
+
+const abstractDefinition = (
+  numbering: XmlElement | null,
+  numId: number,
+): XmlElement | undefined => {
+  const abstractId = abstractNumIdOf(numbering, numId);
+  return childElements(numbering ?? {}).find(
+    (child) =>
+      isW(child, "abstractNum") &&
+      wAttribute(child, "abstractNumId") === abstractId,
+  );
+};
+
+/** The level of an abstract definition linked to a paragraph style (`w:lvl/w:pStyle`). */
+const linkedLevel = (
+  numbering: XmlElement | null,
+  numId: number,
+  styleId: string,
+): number | undefined => {
+  for (const level of childElements(
+    abstractDefinition(numbering, numId) ?? {},
+  )) {
+    if (!isW(level, "lvl")) continue;
+    const linked = childElements(level).find((child) => isW(child, "pStyle"));
+    if (linked !== undefined && wAttribute(linked, "val") === styleId)
+      return Number(wAttribute(level, "ilvl"));
+  }
+  return undefined;
+};
+
+/** The number a level of an instance's abstract definition starts at. */
+const levelStart = (
+  numbering: XmlElement | null,
+  numId: number,
+  level: number,
+): number => {
+  const definition = childElements(
+    abstractDefinition(numbering, numId) ?? {},
+  ).find(
+    (child) => isW(child, "lvl") && wAttribute(child, "ilvl") === String(level),
+  );
+  const start = childElements(definition ?? {}).find((child) =>
+    isW(child, "start"),
+  );
+  const value = Number(wAttribute(start ?? {}, "val") ?? 1);
+  return Number.isInteger(value) ? value : 1;
+};
+
+/** A new instance of `numId`'s abstract definition, with `level` starting over. */
+const restartedInstance = (
+  state: NumberingState,
+  numId: number,
+  level: number,
+): number | undefined => {
+  const { root } = state;
+  if (root === null) return undefined;
+  const abstractId = abstractNumIdOf(root, numId);
+  if (abstractId === undefined) return undefined;
+  const used = childElements(root).flatMap((child) =>
+    isW(child, "num") ? [Number(wAttribute(child, "numId"))] : [],
+  );
+  const created = maxOf(used, 0) + 1;
+  const instance = createWElement(root, "num", { numId: String(created) });
+  const override = createWElement(instance, "lvlOverride", {
+    ilvl: String(level),
+  });
+  override.elements = [
+    createWElement(override, "startOverride", {
+      val: String(levelStart(root, numId, level)),
+    }),
+  ];
+  instance.elements = [
+    createWElement(instance, "abstractNumId", { val: abstractId }),
+    override,
+  ];
+  // Instances follow the abstract definitions and precede w:numIdMacAtCleanup.
+  const children = root.elements ?? [];
+  const last = children.findLastIndex(
+    (child) => child.type === "element" && isW(child, "num"),
+  );
+  children.splice(last === -1 ? children.length : last + 1, 0, instance);
+  root.elements = children;
+  state.touched = true;
+  return created;
+};
+
+/**
+ * The numbering a block's paragraph states: its mapped instance, else the
+ * one its style carries only when a restart moved that list level to a new
+ * instance, which every later paragraph of the level then joins.
+ */
+const blockNumbering = (
+  builder: BlockBuilder,
+  block: Exclude<ContentBlock, { type: "table" }>,
+  style: string | undefined,
+  mapped: { numId: number; level: number } | undefined,
+  warnings: Set<string>,
+): { numId: number; level: number } | undefined => {
+  const effective =
+    mapped ?? styleNumbering(builder.facts, builder.numbering.root, style);
+  if (effective === undefined) {
+    if (block.restart === true)
+      warnings.add(
+        `A block asks to restart its list but has no numbering; map its style or numbering in styles.`,
+      );
+    return undefined;
+  }
+  const key = `${String(effective.numId)}:${String(effective.level)}`;
+  if (block.restart === true) {
+    const created = restartedInstance(
+      builder.numbering,
+      effective.numId,
+      effective.level,
+    );
+    if (created === undefined) {
+      warnings.add(
+        `Numbering instance ${String(effective.numId)} cannot restart: the template defines no abstract numbering for it.`,
+      );
+    } else {
+      builder.numbering.restarted.set(key, created);
+    }
+  }
+  const restarted = builder.numbering.restarted.get(key);
+  if (restarted !== undefined)
+    return { numId: restarted, level: effective.level };
+  return mapped;
+};
+
 const blockElements = (
   builder: BlockBuilder,
   block: ContentBlock,
@@ -1175,11 +1988,19 @@ const blockElements = (
       );
       return paragraphElement(builder, {
         style: styled.style,
-        numbering:
+        numbering: blockNumbering(
+          builder,
+          block,
+          styled.style,
           styled.numId === undefined
             ? undefined
             : { numId: styled.numId, level: styled.level ?? 0 },
+          warnings,
+        ),
         runs: block.runs,
+        bookmark: block.bookmark,
+        format: styled.run,
+        warnings,
       });
     }
     case "list": {
@@ -1193,11 +2014,19 @@ const blockElements = (
       }
       return paragraphElement(builder, {
         style: styled.style,
-        numbering:
+        numbering: blockNumbering(
+          builder,
+          block,
+          styled.style,
           styled.numId === undefined
             ? undefined
             : { numId: styled.numId, level: (styled.level ?? 0) + block.level },
+          warnings,
+        ),
         runs: block.runs,
+        bookmark: block.bookmark,
+        format: styled.run,
+        warnings,
       });
     }
     case "paragraph":
@@ -1208,13 +2037,18 @@ const blockElements = (
         block.type,
         block.type === "quote" ? "Quote" : undefined,
       );
+      const style = block.style ?? styled.style;
+      const mapped =
+        styled.numId === undefined
+          ? undefined
+          : { numId: styled.numId, level: styled.level ?? 0 };
       return paragraphElement(builder, {
-        style: block.style ?? styled.style,
-        numbering:
-          styled.numId === undefined
-            ? undefined
-            : { numId: styled.numId, level: styled.level ?? 0 },
+        style,
+        numbering: blockNumbering(builder, block, style, mapped, warnings),
         runs: block.runs,
+        bookmark: block.bookmark,
+        format: styled.run,
+        warnings,
       });
     }
     default: {
@@ -1231,12 +2065,16 @@ const checkReferences = (
   facts: TemplateFacts,
 ): Result<void, FolioCliError> => {
   for (const [construct, { style, numId }] of styles) {
-    const known =
-      construct === "table" ? facts.tableStyles : facts.paragraphStyles;
+    const kind = STYLE_KINDS[construct];
+    const known = {
+      table: facts.tableStyles,
+      character: facts.characterStyles,
+      paragraph: facts.paragraphStyles,
+    }[kind];
     if (style !== undefined && !known.has(style)) {
       return Result.err(
         invalidInput(
-          `styles.${construct} names ${JSON.stringify(style)}, which the template defines no ${construct === "table" ? "table" : "paragraph"} style for.`,
+          `styles.${construct} names ${JSON.stringify(style)}, which the template defines no ${kind} style for.`,
         ),
       );
     }
@@ -1420,13 +2258,642 @@ const fillText = (
   return changed;
 };
 
+// --- notes, cross-references, form cells, templates ---------------------------------
+
+const WORDPROCESSINGML_CONTENT_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml";
+const FOOTNOTES_CONTENT_TYPE = `${WORDPROCESSINGML_CONTENT_TYPE}.footnotes+xml`;
+const RELATIONSHIPS_NAMESPACE =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+/** Main-part content types of a template, and the document type each becomes. */
+const TEMPLATE_MAIN_TYPES: ReadonlyMap<string, string> = new Map([
+  [
+    `${WORDPROCESSINGML_CONTENT_TYPE}.template.main+xml`,
+    `${WORDPROCESSINGML_CONTENT_TYPE}.document.main+xml`,
+  ],
+  [
+    "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
+    "application/vnd.ms-word.document.macroEnabled.main+xml",
+  ],
+]);
+
+/** Settings children that follow `w:footnotePr` in `CT_Settings`. */
+const SETTINGS_AFTER_FOOTNOTES = [
+  "footnotePr",
+  "endnotePr",
+  "compat",
+  "docVars",
+  "rsids",
+  "mathPr",
+  "attachedSchema",
+  "themeFontLang",
+  "clrSchemeMapping",
+  "doNotIncludeSubdocsInStats",
+  "doNotAutoCompressPictures",
+  "forceUpgrade",
+  "captions",
+  "readModeInkLockDown",
+  "smartTagType",
+  "schemaLibrary",
+  "shapeDefaults",
+  "doNotEmbedSmartTags",
+  "decimalSymbol",
+  "listSeparator",
+];
+
+const contentHasNotes = (blocks: readonly ContentBlock[]): boolean =>
+  blocks.some((block) =>
+    (block.type === "table" ? block.rows.flat(2) : block.runs).some(
+      (run) => run.kind === "footnote",
+    ),
+  );
+
+const w14PrefixOf = (root: XmlElement): string | undefined =>
+  Object.entries(root.attributes ?? {})
+    .find(
+      ([attribute, value]) => attribute.startsWith("xmlns:") && value === W14,
+    )?.[0]
+    .slice("xmlns:".length);
+
+type PartRoot = { part: string; root: XmlElement };
+
+/** The part the main document relates with `type`, parsed. */
+const relatedRoot = (
+  pkg: OoxmlPackage,
+  main: string,
+  type: string,
+): Result<PartRoot | null, FolioCliError> => {
+  const relationships = pkg.relationships(main);
+  if (relationships.isErr()) return Result.err(relationships.error);
+  const part = relationships.value.find(
+    (relationship) => relationship.type === type,
+  )?.part;
+  if (part === undefined || part === null || pkg.find(part) === undefined)
+    return Result.ok(null);
+  return pkg
+    .root(part)
+    .map((root) =>
+      root === null ? null : { part: pkg.find(part) ?? part, root },
+    );
+};
+
+/** The footnotes part, created with its separators when the template has none. */
+const footnotesPart = (
+  pkg: OoxmlPackage,
+  main: string,
+  body: XmlElement,
+): Result<PartRoot, FolioCliError> => {
+  const existing = relatedRoot(pkg, main, RELATIONSHIP_TYPES.footnotes);
+  if (existing.isErr()) return Result.err(existing.error);
+  if (existing.value !== null) return Result.ok(existing.value);
+  const w = body.namespaceUri ?? [...WORDPROCESSINGML][0] ?? "";
+  const separator = (type: string, id: string, mark: string) =>
+    `<w:footnote w:type="${type}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:${mark}/></w:r></w:p></w:footnote>`;
+  const part = path.posix.join(path.posix.dirname(main), "footnotes.xml");
+  if (pkg.find(part) !== undefined)
+    return Result.err(
+      cliError({
+        code: FOLIO_CLI_ERROR_CODES.invalidDocument,
+        message: `The template has a ${part} its main document does not relate.`,
+      }),
+    );
+  const created = pkg.create(
+    part,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:footnotes xmlns:w="${w}" xmlns:w14="${W14}" xmlns:r="${RELATIONSHIPS_NAMESPACE}">${separator("separator", "-1", "separator")}${separator("continuationSeparator", "0", "continuationSeparator")}</w:footnotes>`,
+    FOOTNOTES_CONTENT_TYPE,
+  );
+  if (created.isErr()) return Result.err(created.error);
+  const related = pkg.relate(main, RELATIONSHIP_TYPES.footnotes, part);
+  if (related.isErr()) return Result.err(related.error);
+  const settings = relatedRoot(pkg, main, RELATIONSHIP_TYPES.settings);
+  if (settings.isErr()) return Result.err(settings.error);
+  if (
+    settings.value !== null &&
+    !childElements(settings.value.root).some((child) =>
+      isW(child, "footnotePr"),
+    )
+  ) {
+    const { root } = settings.value;
+    const properties = createWElement(root, "footnotePr");
+    properties.elements = ["-1", "0"].map((id) =>
+      createWElement(properties, "footnote", { id }),
+    );
+    insertChildInOrder(root, properties, SETTINGS_AFTER_FOOTNOTES);
+    pkg.touch(settings.value.part);
+  }
+  const root = pkg.root(part);
+  if (root.isErr()) return Result.err(root.error);
+  return root.value === null
+    ? Result.err(
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.invalidDocument,
+          message: `The footnotes part ${part} could not be created.`,
+        }),
+      )
+    : Result.ok({ part, root: root.value });
+};
+
+type NoteStyleOptions = {
+  pkg: OoxmlPackage;
+  main: string;
+  facts: TemplateFacts;
+  mapped: string | undefined;
+  type: "paragraph" | "character";
+  /** The built-in style's name, which stays English whatever the id. */
+  name: string;
+  /** The id a created style takes. */
+  id: string;
+  /** The created style's own properties. */
+  properties: string;
+};
+
+/**
+ * The style a footnote part takes: the one `styles` maps, else the
+ * template's built-in style by name (its id is localized), else a minimal
+ * one created in the styles part.
+ */
+const noteStyle = ({
+  pkg,
+  main,
+  facts,
+  mapped,
+  type,
+  name,
+  id,
+  properties,
+}: NoteStyleOptions): Result<string, FolioCliError> => {
+  if (mapped !== undefined) return Result.ok(mapped);
+  const known = facts.styleIdsByName.get(styleNameKey(type, name));
+  if (known !== undefined) return Result.ok(known);
+  const styles = relatedRoot(pkg, main, RELATIONSHIP_TYPES.styles);
+  if (styles.isErr()) return Result.err(styles.error);
+  if (styles.value === null)
+    return Result.err(
+      invalidInput(
+        `The template has no styles part to add the ${name} style to.`,
+      ),
+    );
+  let free = id;
+  for (let suffix = 2; facts.stylesById.has(free); suffix += 1)
+    free = `${id}${String(suffix)}`;
+  const { root, part } = styles.value;
+  const parsed = parseXml(
+    `<w:styles xmlns:w="${root.namespaceUri ?? ""}"><w:style w:type="${type}" w:styleId="${free}"><w:name w:val="${name}"/><w:uiPriority w:val="99"/>${properties}</w:style></w:styles>`,
+  );
+  const style = childElements(childElements(parsed).at(0) ?? {}).at(0);
+  if (style === undefined) return panic("A built-in style failed to parse");
+  root.elements = [...(root.elements ?? []), adopt(root, style)];
+  pkg.touch(part);
+  return Result.ok(free);
+};
+
+/** `element` rebuilt under `parent`, spelled with its prefix and namespace scope. */
+const adopt = (parent: XmlElement, element: XmlElement): XmlElement => {
+  const copy = createWElement(
+    parent,
+    localNameOf(element.name ?? ""),
+    Object.fromEntries(
+      Object.entries(element.attributes ?? {}).map(([name, value]) => [
+        localNameOf(name),
+        String(value),
+      ]),
+    ),
+  );
+  copy.elements = childElements(element).map((child) => adopt(copy, child));
+  return copy;
+};
+
+/** Where the content's footnotes go, and how they are styled. */
+const noteSink = (
+  pkg: OoxmlPackage,
+  main: string,
+  body: XmlElement,
+  facts: TemplateFacts,
+  styles: ReadonlyMap<Construct, ConstructStyle>,
+): Result<NoteSink, FolioCliError> => {
+  const notes = footnotesPart(pkg, main, body);
+  if (notes.isErr()) return Result.err(notes.error);
+  const textStyle = noteStyle({
+    pkg,
+    main,
+    facts,
+    mapped: styles.get("footnoteText")?.style,
+    type: "paragraph",
+    name: "footnote text",
+    id: "FootnoteText",
+    properties: `${facts.defaultParagraphStyle === undefined ? "" : `<w:basedOn w:val="${facts.defaultParagraphStyle}"/>`}<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>`,
+  });
+  if (textStyle.isErr()) return Result.err(textStyle.error);
+  const referenceStyle = noteStyle({
+    pkg,
+    main,
+    facts,
+    mapped: styles.get("footnoteReference")?.style,
+    type: "character",
+    name: "footnote reference",
+    id: "FootnoteReference",
+    properties: '<w:rPr><w:vertAlign w:val="superscript"/></w:rPr>',
+  });
+  if (referenceStyle.isErr()) return Result.err(referenceStyle.error);
+  const { root, part } = notes.value;
+  pkg.touch(part);
+  let next = maxOf(
+    childElements(root).flatMap((note) =>
+      isW(note, "footnote") ? [Number(wAttribute(note, "id") ?? 0)] : [],
+    ),
+    0,
+  );
+  return Result.ok({
+    root,
+    w14Prefix: w14PrefixOf(root),
+    textStyle: textStyle.value,
+    referenceStyle: referenceStyle.value,
+    nextId: () => {
+      next += 1;
+      return String(next);
+    },
+  });
+};
+
+/** Bookmark ids and `_Ref` names that clash with none in the package. */
+const referenceBookkeeping = (
+  pkg: OoxmlPackage,
+  parts: readonly string[],
+): References => {
+  const names = new Set<string>();
+  const ids: number[] = [];
+  const visit = (element: XmlElement): void => {
+    if (!isW(element, "bookmarkStart") && !isW(element, "bookmarkEnd")) return;
+    const value = Number(wAttribute(element, "id"));
+    if (Number.isInteger(value)) ids.push(value);
+    const name = wAttribute(element, "name");
+    if (name !== undefined) names.add(name.toLowerCase());
+  };
+  for (const part of parts) {
+    const root = pkg.root(part);
+    if (root.isOk() && root.value !== null) walkElements(root.value, visit);
+  }
+  let id = maxOf(ids, 0);
+  let serial = FIRST_REFERENCE_BOOKMARK;
+  return {
+    targets: new Map(),
+    pending: [],
+    nextBookmarkId: () => {
+      id += 1;
+      return String(id);
+    },
+    nextBookmarkName: () => {
+      while (names.has(`_ref${String(serial)}`)) serial += 1;
+      const name = `_Ref${String(serial)}`;
+      names.add(name.toLowerCase());
+      serial += 1;
+      return name;
+    },
+  };
+};
+
+/** Hidden cross-reference bookmarks are conventionally `_Ref` and a number. */
+const FIRST_REFERENCE_BOOKMARK = 100_000_001;
+
+/** A label without the periods that close it, as REF's number switches show it. */
+const withoutTrailingPeriods = (label: string): string =>
+  label.trimEnd().replace(/\.+$/u, "");
+
+type ParagraphNumbers = { number: string; fullNumber: string };
+
+/**
+ * The number each numbered body paragraph shows, by paragraph id: alone
+ * (REF `\n`) and in full context (REF `\w`). A level whose text does not
+ * already show every level above it is prefixed with the full number of the
+ * deepest level above it the same abstract list has reached.
+ */
+const paragraphNumbers = (
+  reviewer: FolioDocxReviewer,
+  numbering: XmlElement | null,
+): Map<string, ParagraphNumbers> => {
+  const levelTexts = new Map(
+    reviewer
+      .readNumberingDefinitions()
+      .map(({ numId, level, levelText }) => [
+        `${String(numId)}:${String(level)}`,
+        levelText,
+      ]),
+  );
+  const contexts = new Map<string, string[]>();
+  const numbers = new Map<string, ParagraphNumbers>();
+  for (const block of reviewer.snapshot().blocks) {
+    if (block.kind === "diagnostic") continue;
+    const reference = block.listReference;
+    const label = block.displayLabel;
+    if (reference === undefined || label === undefined) continue;
+    const { numId, level } = reference;
+    const list =
+      abstractNumIdOf(numbering, numId) ?? `instance:${String(numId)}`;
+    const context = contexts.get(list) ?? [];
+    context.length = level;
+    const own = withoutTrailingPeriods(label);
+    const levelText = levelTexts.get(`${String(numId)}:${String(level)}`) ?? "";
+    const shown = [...levelText.matchAll(/%(\d)/gu)].map(
+      (match) => Number(match[1]) - 1,
+    );
+    const highest = minOf(shown, level);
+    // The deepest level above that the list has reached gives the context.
+    const prefix =
+      context
+        .slice(0, Math.max(highest, 0))
+        .findLast((full) => full !== undefined) ?? "";
+    const fullNumber = `${prefix}${own}`;
+    context[level] = fullNumber;
+    contexts.set(list, context);
+    numbers.set(block.id.toUpperCase(), { number: own, fullNumber });
+  }
+  return numbers;
+};
+
+/** The number each footnote reference mark shows, in body order. */
+const footnoteNumbers = (
+  body: XmlElement,
+  settings: XmlElement | null,
+): Map<XmlElement, string> => {
+  const properties = childElements(settings ?? {}).find((child) =>
+    isW(child, "footnotePr"),
+  );
+  const start = childElements(properties ?? {}).find((child) =>
+    isW(child, "numStart"),
+  );
+  let next = Number(wAttribute(start ?? {}, "val") ?? 1);
+  if (!Number.isInteger(next)) next = 1;
+  const numbers = new Map<XmlElement, string>();
+  walkElements(body, (element) => {
+    if (!isW(element, "footnoteReference")) return;
+    const custom = wAttribute(element, "customMarkFollows");
+    if (custom !== undefined && isOn(custom)) return;
+    numbers.set(element, String(next));
+    next += 1;
+  });
+  return numbers;
+};
+
+const setText = (element: XmlElement, text: string): void => {
+  element.elements = [{ type: "text", text }];
+};
+
+/**
+ * Write each cross-reference's field instruction and the result a field
+ * update would show: a paragraph's number (alone or in full context) or text, or a
+ * footnote's number. Numbers come from folio's reading of the written
+ * document, so they follow the template's numbering definitions.
+ */
+const resolveReferences = async (
+  pkg: OoxmlPackage,
+  main: string,
+  body: XmlElement,
+  references: References,
+  warnings: Set<string>,
+): Promise<Result<void, FolioCliError>> => {
+  const { pending, targets } = references;
+  if (pending.length === 0) return Result.ok(undefined);
+  for (const { run } of pending) {
+    if (!targets.has(run.target))
+      return Result.err(
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.notFound,
+          message: `A cross-reference names bookmark ${JSON.stringify(run.target)}, which no block or footnote carries.`,
+        }),
+      );
+    const target = targets.get(run.target);
+    if (
+      target?.kind === "note" &&
+      run.format !== undefined &&
+      run.format !== "number"
+    )
+      return Result.err(
+        invalidInput(
+          `A cross-reference to footnote ${JSON.stringify(run.target)} shows its number; format ${JSON.stringify(run.format)} applies to blocks.`,
+        ),
+      );
+  }
+  const needsNumbers = pending.some(
+    ({ run }) =>
+      targets.get(run.target)?.kind === "block" && run.format !== "text",
+  );
+  const numbering = relatedRoot(pkg, main, RELATIONSHIP_TYPES.numbering);
+  if (numbering.isErr()) return Result.err(numbering.error);
+  let numbers = new Map<string, ParagraphNumbers>();
+  if (needsNumbers) {
+    const bytes = await pkg.toBytes();
+    const reviewer = await Result.tryPromise({
+      try: () => FolioDocxReviewer.fromBuffer(bytes.slice().buffer),
+      catch: (error) =>
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.invalidDocument,
+          message: `The filled document could not be read to number its cross-references: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+    });
+    if (reviewer.isErr()) return Result.err(reviewer.error);
+    numbers = paragraphNumbers(reviewer.value, numbering.value?.root ?? null);
+  }
+  const settings = relatedRoot(pkg, main, RELATIONSHIP_TYPES.settings);
+  if (settings.isErr()) return Result.err(settings.error);
+  const notes = footnoteNumbers(body, settings.value?.root ?? null);
+  for (const { run, instruction, result } of pending) {
+    const target = targets.get(run.target);
+    if (target === undefined) continue;
+    if (target.kind === "note") {
+      setText(instruction, ` NOTEREF ${target.name} \\h `);
+      setText(result, notes.get(target.reference) ?? "");
+      continue;
+    }
+    const format = run.format ?? "fullNumber";
+    const switches = { fullNumber: " \\w", number: " \\n", text: "" }[format];
+    setText(instruction, ` REF ${target.name}${switches} \\h `);
+    if (format === "text") {
+      setText(result, target.text);
+      continue;
+    }
+    const id = paraIdOf(target.paragraph);
+    const shown = id === undefined ? undefined : numbers.get(id);
+    if (shown === undefined) {
+      warnings.add(
+        `Bookmark ${JSON.stringify(run.target)} is on a paragraph without a number; its ${format} reference shows nothing.`,
+      );
+      setText(result, "");
+      continue;
+    }
+    setText(result, shown[format]);
+  }
+  return Result.ok(undefined);
+};
+
+/** Each label's value for a form table: the cell to the label's right takes it. */
+type CellValues = ReadonlyMap<string, InlineRun[]>;
+
+const cellValuesFrom = (value: unknown): Result<CellValues, FolioCliError> => {
+  if (value === undefined) return Result.ok(new Map());
+  if (!isRecord(value))
+    return Result.err(invalidInput("cells must map labels to text or runs."));
+  const cells = new Map<string, InlineRun[]>();
+  for (const [label, entry] of Object.entries(value)) {
+    if (label.trim() === "")
+      return Result.err(invalidInput("cells needs labels that are not blank."));
+    const runs = runsFrom(entry, `cells.${label}`);
+    if (runs.isErr()) return Result.err(runs.error);
+    cells.set(label.trim(), runs.value);
+  }
+  return Result.ok(cells);
+};
+
+const cellText = (cell: XmlElement): string =>
+  childElements(cell)
+    .filter((child) => isW(child, "p"))
+    .map(paragraphText)
+    .join("\n")
+    .trim();
+
+/** Run properties that record review history, never copied to new runs. */
+const REVISION_RUN_PROPERTIES = [
+  "ins",
+  "del",
+  "moveFrom",
+  "moveTo",
+  "rPrChange",
+];
+
+type FillCellsOptions = {
+  builder: BlockBuilder;
+  /** The body blocks the template kept. */
+  kept: readonly XmlElement[];
+  cells: CellValues;
+  overwrite: boolean;
+  warnings: Set<string>;
+};
+
+/**
+ * Write each value into the cell to the right of the kept body table cell
+ * whose text is the label, keeping that cell's paragraph properties and
+ * giving the new runs its paragraph mark's run properties (as typing into
+ * the cell would). A label must name exactly one cell, and the cell it
+ * fills must be empty unless `overwrite`.
+ */
+const fillCells = ({
+  builder,
+  kept,
+  cells,
+  overwrite,
+  warnings,
+}: FillCellsOptions): Result<number, FolioCliError> => {
+  if (cells.size === 0) return Result.ok(0);
+  const labelled = new Map<string, XmlElement[]>();
+  for (const block of kept) {
+    walkElements(block, (row) => {
+      if (!isW(row, "tr")) return;
+      const rowCells = childElements(row).filter((child) => isW(child, "tc"));
+      for (const [index, cell] of rowCells.entries()) {
+        const text = cellText(cell);
+        if (!cells.has(text)) continue;
+        const target = rowCells[index + 1];
+        const found = labelled.get(text) ?? [];
+        // A label cell without a cell to its right fills nothing.
+        if (target !== undefined) found.push(target);
+        labelled.set(text, found);
+      }
+    });
+  }
+  for (const [label, runs] of cells) {
+    const targets = labelled.get(label) ?? [];
+    if (targets.length === 0)
+      return Result.err(
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.notFound,
+          message: `No kept table cell reads ${JSON.stringify(label)} with a cell to its right.`,
+        }),
+      );
+    if (targets.length > 1)
+      return Result.err(
+        invalidInput(
+          `${String(targets.length)} kept table cells read ${JSON.stringify(label)}; a label must name one cell.`,
+        ),
+      );
+    const [target] = targets;
+    if (target === undefined) continue;
+    if (cellText(target) !== "" && !overwrite)
+      return Result.err(
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.operationRejected,
+          message: `The cell after ${JSON.stringify(label)} is not empty.`,
+          hint: "Pass overwriteCells to replace its text.",
+        }),
+      );
+    const paragraphs = childElements(target).filter((child) => isW(child, "p"));
+    const first = paragraphs.at(0);
+    const written = paragraphElement(
+      { ...builder, body: target },
+      { runs, warnings },
+    );
+    const content = childElements(written).filter(
+      (child) => !isW(child, "pPr"),
+    );
+    if (first === undefined) {
+      target.elements = [...(target.elements ?? []), written];
+      continue;
+    }
+    const properties = childElements(first).find((child) => isW(child, "pPr"));
+    const mark = childElements(
+      childElements(properties ?? {}).find((child) => isW(child, "rPr")) ?? {},
+    ).filter(
+      (child) => !REVISION_RUN_PROPERTIES.some((name) => isW(child, name)),
+    );
+    for (const run of content) {
+      if (!isW(run, "r") || mark.length === 0) continue;
+      let runProperties = childElements(run).find((child) => isW(child, "rPr"));
+      if (runProperties === undefined) {
+        runProperties = createWElement(run, "rPr");
+        runProperties.elements = [];
+        run.elements = [runProperties, ...(run.elements ?? [])];
+      }
+      for (const property of mark) {
+        if (
+          childElements(runProperties).some(
+            (child) =>
+              localNameOf(child.name ?? "") ===
+              localNameOf(property.name ?? ""),
+          )
+        )
+          continue;
+        insertChildInOrder(
+          runProperties,
+          cloneElement(property),
+          RUN_PROPERTIES,
+        );
+      }
+    }
+    first.elements = [
+      ...(properties === undefined ? [] : [properties]),
+      ...content,
+    ];
+    if (overwrite)
+      target.elements = (target.elements ?? []).filter(
+        (child) =>
+          child.type !== "element" || !isW(child, "p") || child === first,
+      );
+  }
+  return Result.ok(cells.size);
+};
+
 /** Build the document the arguments describe from the template package. */
-export const fillTemplate = (
+export const fillTemplate = async (
   pkg: OoxmlPackage,
   args: Readonly<Record<string, unknown>>,
   reviewer: FolioDocxReviewer,
-): Result<FillReport, FolioCliError> => {
-  const { markdown, blocks: blockList, keepUntil, keepFrom } = args;
+): Promise<Result<FillReport, FolioCliError>> => {
+  const {
+    markdown,
+    blocks: blockList,
+    keepUntil,
+    keepFrom,
+    overwriteCells,
+  } = args;
   if ((markdown === undefined) === (blockList === undefined)) {
     return Result.err(
       invalidInput("Give the content as markdown or as blocks, exactly one."),
@@ -1446,7 +2913,7 @@ export const fillTemplate = (
     return Result.err(invalidInput("keepFrom must be a block id or text."));
   const blocks =
     typeof markdown === "string"
-      ? Result.ok(blocksFromMarkdown(markdown))
+      ? blocksFromMarkdown(markdown)
       : blocksFromList(blockList);
   if (blocks.isErr()) return Result.err(blocks.error);
   const styles = styleMap(args["styles"]);
@@ -1455,6 +2922,10 @@ export const fillTemplate = (
   if (fields.isErr()) return Result.err(fields.error);
   const replacements = stringMap(args["replaceText"], "replaceText");
   if (replacements.isErr()) return Result.err(replacements.error);
+  const cells = cellValuesFrom(args["cells"]);
+  if (cells.isErr()) return Result.err(cells.error);
+  if (overwriteCells !== undefined && typeof overwriteCells !== "boolean")
+    return Result.err(invalidInput("overwriteCells must be true or false."));
 
   const main = mainDocumentPart(pkg);
   if (main.isErr()) return Result.err(main.error);
@@ -1477,6 +2948,12 @@ export const fillTemplate = (
         message: "The template has no body.",
       }),
     );
+  // The output is a document, whatever the template's own type.
+  const mainType = TEMPLATE_MAIN_TYPES.get(pkg.contentType(main.value) ?? "");
+  if (mainType !== undefined) {
+    const retyped = pkg.setContentType(main.value, mainType);
+    if (retyped.isErr()) return Result.err(retyped.error);
+  }
   const relationships = pkg.relationships(main.value);
   if (relationships.isErr()) return Result.err(relationships.error);
   const related = (type: string): XmlElement | null => {
@@ -1580,13 +3057,22 @@ export const fillTemplate = (
   const stories = storyParts(pkg);
   if (stories.isErr()) return Result.err(stories.error);
   const section = contentSection(children, anchor, removedIndexes);
+  let notes: NoteSink | null = null;
+  if (
+    contentHasNotes(blocks.value) ||
+    [...cells.value.values()].some((runs) =>
+      runs.some((run) => run.kind === "footnote"),
+    )
+  ) {
+    const sink = noteSink(pkg, main.value, body, facts, styles.value);
+    if (sink.isErr()) return Result.err(sink.error);
+    notes = sink.value;
+  }
+  const numbering = relatedRoot(pkg, main.value, RELATIONSHIP_TYPES.numbering);
+  if (numbering.isErr()) return Result.err(numbering.error);
   const builder: BlockBuilder = {
     body,
-    w14Prefix: Object.entries(document.value?.attributes ?? {})
-      .find(
-        ([attribute, value]) => attribute.startsWith("xmlns:") && value === W14,
-      )?.[0]
-      .slice("xmlns:".length),
+    w14Prefix: w14PrefixOf(document.value ?? {}),
     nextParaId: paragraphIds(pkg, stories.value),
     facts,
     styles: styles.value,
@@ -1594,6 +3080,13 @@ export const fillTemplate = (
     textHeight: textHeightOf(section),
     tables: 0,
     keptTableLooks: keptTableLooks(children, removedIndexes),
+    references: referenceBookkeeping(pkg, stories.value),
+    notes,
+    numbering: {
+      root: numbering.value?.root ?? null,
+      restarted: new Map(),
+      touched: false,
+    },
   };
   const inserted = blocks.value.map((block) =>
     blockElements(builder, block, warnings),
@@ -1609,6 +3102,34 @@ export const fillTemplate = (
   }
   body.elements = rebuilt;
   pkg.touch(main.value);
+  if (builder.numbering.touched && numbering.value !== null)
+    pkg.touch(numbering.value.part);
+
+  const filledCells = fillCells({
+    builder,
+    kept: children.filter((_, index) => !removedIndexes.has(index)),
+    cells: cells.value,
+    overwrite: overwriteCells === true,
+    warnings,
+  });
+  if (filledCells.isErr()) return Result.err(filledCells.error);
+  const resolved = await resolveReferences(
+    pkg,
+    main.value,
+    body,
+    builder.references,
+    warnings,
+  );
+  if (resolved.isErr()) return Result.err(resolved.error);
+  if (notes !== null) {
+    const notesPart = relatedRoot(
+      pkg,
+      main.value,
+      RELATIONSHIP_TYPES.footnotes,
+    );
+    if (notesPart.isOk() && notesPart.value !== null)
+      pkg.touch(notesPart.value.part);
+  }
 
   const counts: Record<string, number> = {};
   for (const part of stories.value) {

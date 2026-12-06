@@ -288,7 +288,8 @@ folio fill template.docx --markdown @content.md --styles @styles.json --fields @
   --keep-from "Signed:" -o filing.docx --expect-version 9f2c…
 ```
 
-`fill` authors a document from a template and structured content in one
+`fill` authors a document from a template (`.docx` or `.dotx`; the result
+is always a document) and structured content in one
 direct write (not tracked). The template keeps its sections, headers and
 footers (first-page variants included), styles, numbering, and the body
 blocks the caller keeps: everything before the first heading, or through
@@ -299,17 +300,51 @@ and the report warns about it.
 
 The content is `--markdown` (`@file.md` reads a file): headings, paragraphs
 with bold and italic, ordered and bullet lists with nesting, blockquotes,
-and tables. Links keep only their text. It can also be `--blocks`, a JSON
-list of `{ "type": "heading" | "paragraph" | "numberedParagraph" | "quote" |
-"bullet" | "numbered" | "table", "text" | "runs", "level"?, "style"?,
-"rows"? }`, with runs as strings or `{ "text", "bold"?, "italic"? }`.
+tables, and footnotes (`[^id]` with a `[^id]: text` definition, whose
+indented lines continue it). Links keep only their text. It can also be
+`--blocks`, a JSON list of `{ "type": "heading" | "paragraph" |
+"numberedParagraph" | "quote" | "bullet" | "numbered" | "table", "text" |
+"runs", "level"?, "style"?, "bookmark"?, "restart"?, "rows"? }`. A run is a
+string or one of:
+
+- `{ "text", "bold"?, "italic"?, "smallCaps"?, "caps"?, "underline"?,
+"superscript"?, "subscript"? }`: text with direct formatting;
+- `{ "footnote": "text" | [runs], "bookmark"? }`: a footnote, whose runs
+  are text and cross-references;
+- `{ "ref": "name", "format"?: "fullNumber" | "number" | "text" }`: a
+  cross-reference to the block or footnote whose `bookmark` is `name`.
+
+A block's `bookmark` wraps its text in a hidden `_Ref` bookmark, the
+convention for cross-reference targets. A reference to a block is a `REF` field
+showing its number in full context (`fullNumber`, the default, `\w`), its
+number alone (`number`, `\n`), or its text (`text`); a reference to a
+footnote is a `NOTEREF` field showing the note's number. Each field carries
+the result a field update shows (numbers without their closing periods, `4.1.2.`
+referenced as `4.1.2`), computed from the template's numbering, so the
+document reads right before any field update. `"restart": true` starts the
+block's list level over at its first number: the level moves to a new
+numbering instance of the same abstract definition (with a
+`w:startOverride`), which the later paragraphs of that level join, so each
+`(i)`, `(ii)` run can start again while the headings keep counting.
+
+Footnotes go into the template's notes part, which is created with its
+separators when missing. They take the template's built-in `footnote text`
+and `footnote reference` styles, found by name since their ids are
+localized (`Textpoznpodarou` in a Czech template), unless `--styles` maps
+`footnoteText` or `footnoteReference`; a template without them gets minimal
+ones.
+
 `--styles` maps `h1` to `h6`, `paragraph`, `numberedParagraph` (ordered
-items), `list` (bullets), `quote`, and `table` to a style id the template
-defines, or to `{ "style"?, "numId"?, "level"? }`; a list item's nesting
-adds to `level`:
+items), `list` (bullets), `quote`, `table`, `tableText`, `footnoteText`, and
+`footnoteReference` to a style id the template defines, or to
+`{ "style"?, "numId"?, "level"?, "run"? }`; a list item's nesting adds to
+`level`, and `run` is direct formatting every run of the construct and its
+paragraph mark take (a run's own value wins; `false` writes the property
+off, which also cancels what the paragraph's style turns on):
 
 ```json
 {
+  "h1": { "style": "FirmHeading1", "run": { "smallCaps": true } },
   "h2": "HeadingStyleA",
   "h3": "HeadingStyleB",
   "numberedParagraph": "BodyNumbered",
@@ -320,7 +355,23 @@ adds to `level`:
 
 A style or numbering instance the template does not define is refused.
 Without a mapping, headings take `Heading1` to `Heading6` and quotes take
-`Quote` when the template defines them. `--fields` fills `{{name}}`
+`Quote` when the template defines them; a mapped style that carries its own
+numbering numbers the paragraph without a `numId`.
+
+`--cells` fills a form table the template keeps, such as a memo's
+`From:`/`To:` block: each label's value (text or runs) goes into the cell to
+the right of the kept body table cell whose text is the label, keeping that
+cell's paragraph properties and giving the new runs its paragraph mark's run
+properties (as typing into the cell would). A label that matches no cell or
+more than one is refused, and so is a target cell that already holds text,
+unless `--overwrite-cells`:
+
+```sh
+folio fill memo.dotx --blocks @memo.json --styles @styles.json \
+  --cells '{"From:": "Counsel", "Date:": "5 December 2026"}' -o memo.docx --no-expect-version
+```
+
+`--fields` fills `{{name}}`
 placeholders by name and `--replace-text` replaces exact text, in the
 body, headers, footers, and notes, across run boundaries; the report counts
 each and warns about one that filled nothing.
