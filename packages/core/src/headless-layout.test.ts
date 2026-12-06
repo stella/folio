@@ -144,8 +144,86 @@ describe.skipIf(arimo === null)(
       // one measured against a stand-in.
       expect(headless.substitutions()).toHaveLength(0);
     });
+
+    test("a justified hanging-indent list fills every non-final line to the right margin", async () => {
+      // SAFETY: the suite is skipped when the face is absent.
+      const face = arimo ?? new Uint8Array();
+      installHeadlessMeasureProvider({ load: () => [face] });
+      const bytes = await justifiedHangingListDocx();
+
+      const result = await layoutDocxHeadless(bytes);
+      expect(result.isErr()).toBe(false);
+      if (result.isErr()) {
+        return;
+      }
+      const { layout, blockLookup } = result.value;
+      const page = layout.pages.at(0);
+      expect(page).toBeDefined();
+      if (page === undefined) {
+        return;
+      }
+      const list = buildDisplayList({ layout, blockLookup });
+      const lineEnds = new Map<number, number>();
+      for (const primitive of list.pages.at(0)?.primitives ?? []) {
+        if (primitive.kind !== "glyphRun") continue;
+        const end =
+          primitive.xPx +
+          primitive.advancesPx.reduce((sum, advance) => sum + advance, 0);
+        lineEnds.set(
+          primitive.baselineYPx,
+          Math.max(lineEnds.get(primitive.baselineYPx) ?? -Infinity, end),
+        );
+      }
+      const baselines = [...lineEnds.keys()].sort((a, b) => a - b);
+      expect(baselines.length).toBeGreaterThan(3);
+      const rightEdge = page.size.w - page.margins.right;
+      for (const baseline of baselines.slice(0, -1)) {
+        expect(lineEnds.get(baseline) ?? 0).toBeCloseTo(rightEdge, 3);
+      }
+    });
   },
 );
+
+const WORDPROCESSING_NS =
+  'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+/**
+ * One justified paragraph numbered `[1.]` with `w:ind left=851 hanging=851`,
+ * the marker filling its hanging slot, in Arial (served by Arimo).
+ */
+const justifiedHangingListDocx = async (): Promise<ArrayBuffer> => {
+  const text =
+    "The committee reviews the proposal in detail and considers every comment raised by the members of the working group before it reaches a final decision on the matter. ".repeat(
+      3,
+    );
+  const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>',
+  );
+  zip.set(
+    "_rels/.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  );
+  zip.set(
+    "word/_rels/document.xml.rels",
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>',
+  );
+  zip.set(
+    "word/styles.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles ${WORDPROCESSING_NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:jc w:val="both"/></w:pPr></w:style></w:styles>`,
+  );
+  zip.set(
+    "word/numbering.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering ${WORDPROCESSING_NS}><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="[%1.]"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="851" w:hanging="851"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
+  );
+  zip.set(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${WORDPROCESSING_NS}><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11907" w:h="16840"/><w:pgMar w:top="1701" w:right="1418" w:bottom="1418" w:left="1418" w:header="709" w:footer="431" w:gutter="0"/></w:sectPr></w:body></w:document>`,
+  );
+  const bytes = await zip.generate({ compression: "store" });
+  return bytes.buffer;
+};
 
 describe("layoutDocxHeadless", () => {
   test("paginates a real package with no DOM", async () => {
