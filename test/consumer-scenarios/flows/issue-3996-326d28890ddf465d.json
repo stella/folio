@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 1545513629,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2745243772,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "483CD5EB",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 970042856,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3369503142,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1545513629",
+  "title": "Issue #3996: a pending whole deletion cannot divide two surviving tables"
+}

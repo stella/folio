@@ -9107,11 +9107,25 @@ export class CanonicalPublicOperations {
       let afterPos = paragraph.start - 1 + paragraph.node.nodeSize;
       let before = blockBefore;
       let after = blockAfter;
+      const idOf = (block: PMNode | null): unknown =>
+        block?.type.name === "paragraph" ? block.attrs["paraId"] : undefined;
+      const removedPredecessor = (block: PMNode): boolean => {
+        const id = idOf(block);
+        return (
+          typeof id === "string" &&
+          block.attrs["_sectionProperties"] == null &&
+          goesWholeOnAcceptance(block) &&
+          besideDeletions.placedBeside(id).length === 0
+        );
+      };
       // Block-level range boundaries hold nothing: the blocks past them
-      // border it.
+      // border it. A pending whole deletion also cannot divide the tables
+      // once accepted, unless this batch puts a block in its gap.
       while (
         before !== null &&
-        (isBlockBoundaryNode(before) || tableWillBeRemoved(before))
+        (isBlockBoundaryNode(before) ||
+          tableWillBeRemoved(before) ||
+          (!tracked && removedPredecessor(before)))
       ) {
         beforePos -= before.nodeSize;
         before = state.doc.resolve(beforePos).nodeBefore;
@@ -9135,8 +9149,6 @@ export class CanonicalPublicOperations {
         afterPos += after.nodeSize;
         after = beyond;
       }
-      const idOf = (block: PMNode | null): unknown =>
-        block?.type.name === "paragraph" ? block.attrs["paraId"] : undefined;
       // A table the batch puts before the paragraph after borders it as one
       // standing there does. One put after the paragraph before lands after
       // the deletion, unless one is put before it too (`lastPutBetween`).
