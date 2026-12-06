@@ -649,6 +649,61 @@ test("when the split a deleted mark's cut belongs to was made has its own privat
   }
 });
 
+test("a paragraph property handover survives only on a deleted mark", () => {
+  const mark = {
+    kind: "del",
+    info: { id: 2, author: "Reviewer" },
+    handsOverProperties: true,
+  } as const satisfies ParagraphMarkChange;
+  const attributes = serializeParagraphMarkResolutionJoin(mark);
+  expect(attributes).toContain("folio:handsOverProperties=");
+  for (const namespace of WORDPROCESSINGML_NAMESPACE_URIS)
+    for (const kind of PARAGRAPH_MARK_CHANGE_KINDS) {
+      const paragraph = parseParagraph(
+        element(
+          `<q:p xmlns:q="${namespace}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"><q:pPr><q:rPr><q:${kind} q:id="2" q:author="Reviewer"${attributes}/></q:rPr></q:pPr></q:p>`,
+        ),
+        null,
+        null,
+        null,
+      );
+      const expected = kind === "del" ? mark : { kind, info: mark.info };
+      assertExactModel(paragraph.pPrMark, expected);
+      const doc = toProseDoc({
+        package: { document: { content: [paragraph] } },
+      });
+      const projected = proseDocToBlocks(doc, [paragraph]).at(0);
+      if (projected?.type !== "paragraph")
+        throw new TypeError("Projected paragraph disappeared.");
+      assertExactModel(projected.pPrMark, expected);
+      const saved = serializePartElement({
+        partPath: "word/document.xml",
+        rootName: "w:document",
+        baselinePrefixes: ["w"],
+        sourceBindings: undefined,
+        body: serializeParagraph(projected),
+      });
+      expect(saved.includes("folio:handsOverProperties=")).toBe(kind === "del");
+      if (kind === "del") expect(saved).toMatch(/mc:Ignorable="[^"]*folio/u);
+      const reopened = findChild(element(saved), "w", "p");
+      if (reopened === null)
+        throw new TypeError("Saved paragraph disappeared.");
+      assertExactModel(
+        parseParagraph(reopened, null, null, null).pPrMark,
+        expected,
+      );
+    }
+
+  const malformed = JSON.stringify({ version: 2, value: false });
+  const deleted = element(
+    `<w:del xmlns:w="${NAMESPACES.w}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}" folio:handsOverProperties="${escapeXmlAttribute(malformed)}"/>`,
+  );
+  expect(parseParagraphMarkResolutionJoin(deleted)).toEqual({});
+  expect(reviewProvenanceIssue("handsOverProperties", malformed)).toBe(
+    "invalid",
+  );
+});
+
 test("copy-origin ancestry uses the bounded versioned private envelope", () => {
   const encoded = serializeCopyOriginAncestors([0, 2, 4]);
   expect(encoded).toBe(JSON.stringify({ version: 2, value: [0, 2, 4] }));

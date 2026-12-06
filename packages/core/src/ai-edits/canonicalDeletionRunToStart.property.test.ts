@@ -132,3 +132,161 @@ test(
   },
   propertyTestTimeout(120_000),
 );
+
+test(
+  "a final deletion run treats a pending join as one paragraph for property handover",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(fc.boolean(), fc.boolean(), async (table, reverse) => {
+        const start = table ? 1 : 0;
+        const final = start + 2;
+        const drawn = { count: final + 1, start, table, order: [] };
+        const direct = await prepared(drawn);
+        const tracked = await prepared(drawn);
+        for (const [mode, reviewer] of [
+          ["direct", direct],
+          ["tracked-changes", tracked],
+        ] as const) {
+          expect(
+            apply(
+              reviewer,
+              "direct",
+              [start + 1, final].map(
+                (index) =>
+                  ({
+                    id: `align-joined-${String(index)}`,
+                    type: "setBlockParagraphProperties",
+                    blockId: idOf(index),
+                    properties: { alignment: "distribute" },
+                  }) satisfies FolioDocumentOperation,
+              ),
+            ).skipped,
+          ).toEqual([]);
+          expect(
+            apply(reviewer, mode, [
+              {
+                id: "join",
+                type: "mergeBlockWithNext",
+                blockId: idOf(start + 1),
+              },
+            ]).applied,
+          ).toHaveLength(1);
+          const deletionIds = reverse ? [final, start] : [start, final];
+          const deletion = apply(
+            reviewer,
+            mode,
+            deletionIds.map(
+              (index) =>
+                ({
+                  id: `delete-${String(index)}`,
+                  type: "deleteBlock",
+                  blockId: idOf(index),
+                }) satisfies FolioDocumentOperation,
+            ),
+          );
+          expect(deletion.skipped).toEqual([]);
+          expect(deletion.applied).toHaveLength(deletionIds.length);
+        }
+        expect(tracked.acceptAll().skipped).toEqual([]);
+        expect(blocksOf(direct).at(-1)).toEqual({
+          id: idOf(final),
+          text: "",
+          directAlignment: ALIGNMENTS[start],
+        });
+        expect(blocksOf(tracked)).toEqual(blocksOf(direct));
+      }),
+      {
+        id: "a final deletion run treats a pending join as one paragraph",
+        numRuns: 8,
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test("the terminal deletion's formatting survives either order of reviewing the two joins", async () => {
+  for (const table of [false, true]) {
+    const start = table ? 1 : 0;
+    const final = start + 2;
+    const reviewer = await prepared({
+      count: final + 1,
+      start,
+      table,
+      order: [],
+    });
+    const merge = apply(reviewer, "tracked-changes", [
+      {
+        id: "join",
+        type: "mergeBlockWithNext",
+        blockId: idOf(start + 1),
+        mergedParagraphProperties: { alignment: "distribute" },
+      },
+    ]);
+    expect(merge.applied).toHaveLength(1);
+    const deletion = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        atomic: true,
+        operations: [
+          { id: "last", type: "deleteBlock", blockId: idOf(final) },
+          { id: "first", type: "deleteBlock", blockId: idOf(start) },
+        ],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    expect(deletion.skipped).toEqual([]);
+    expect(deletion.applied).toHaveLength(2);
+    const expected = {
+      id: idOf(final),
+      text: "",
+      directAlignment: ALIGNMENTS[start],
+    };
+    const reopen = async (target: FolioDocxReviewer) =>
+      FolioDocxReviewer.fromBuffer(await target.toBuffer(), {
+        session: "canonical",
+      });
+    const markOn = (target: FolioDocxReviewer, index: number) => {
+      const revision = target
+        .getChanges()
+        .find(
+          ({ blockId, type }) =>
+            blockId === idOf(index) && type === "paragraphMarkDeleted",
+        )?.id;
+      if (revision === undefined) throw new Error("Missing a pending join");
+      return revision;
+    };
+
+    const together = await reopen(reviewer);
+    expect(together.acceptAll().skipped).toEqual([]);
+    expect(blocksOf(together).at(-1)).toEqual(expected);
+
+    for (const [first, second] of [
+      [start, start + 1],
+      [start + 1, start],
+    ] as const) {
+      const separate = await reopen(reviewer);
+      expect(separate.acceptChange(markOn(separate, first))).toBe(true);
+      const settled = await reopen(separate);
+      expect(settled.acceptChange(markOn(settled, second))).toBe(true);
+      expect(settled.acceptAll().skipped).toEqual([]);
+      expect(blocksOf(settled).at(-1)).toEqual(expected);
+    }
+
+    const rejected = await reopen(reviewer);
+    expect(rejected.rejectChange(markOn(rejected, start))).toBe(true);
+    expect(rejected.acceptChange(markOn(rejected, start + 1))).toBe(true);
+    expect(blocksOf(rejected).at(-1)?.directAlignment).toBe("distribute");
+
+    const restoredBreak = await reopen(reviewer);
+    expect(restoredBreak.acceptChange(markOn(restoredBreak, start))).toBe(true);
+    expect(restoredBreak.rejectChange(markOn(restoredBreak, start + 1))).toBe(
+      true,
+    );
+    const restored = blocksOf(restoredBreak);
+    expect(
+      restored.find(({ id }) => id === idOf(start + 1))?.directAlignment,
+    ).toBe(ALIGNMENTS[start]);
+    expect(restored.at(-1)?.directAlignment).toBe(ALIGNMENTS[final]);
+  }
+});

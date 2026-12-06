@@ -193,6 +193,7 @@ import {
   reviewFieldsOf,
   type TrackedWrapper,
   withMarkFormatting,
+  withReviewFields,
 } from "./review";
 import { isOwnRecord, type RevisionOwner } from "./revisionOwner";
 import { runsMergeable } from "./runMerge";
@@ -9148,6 +9149,22 @@ const joinOps = (
     // An unchanged follower keeps its identity.
     else if (structurallyEqual(mergedContent, next.content)) survivor = next;
     else survivor = { ...next, content: mergedContent };
+    if (!added && paragraph.pPrMark?.handsOverProperties === true) {
+      // This handover had to wait for acceptance because the destination
+      // already had a property change owned by an older pending join. If
+      // that join is still pending, its mark now carries the handover.
+      const review = reviewFieldsOf(survivor);
+      const formatting = withMarkFormatting(
+        getParagraphPropertySnapshot(paragraph),
+        survivor.formatting,
+      );
+      if (formatting === undefined) delete review.formatting;
+      else review.formatting = formatting;
+      if (review.pPrMark?.kind === "del")
+        review.pPrMark = { ...review.pPrMark, handsOverProperties: true };
+      survivor = withReviewFields(survivor, review);
+      registerStatedParagraphFormatting(survivor);
+    }
     // An empty paragraph split off in the cut later holds none of its pieces:
     // the cut goes on past it, and rejecting its own mark joins them.
     if (

@@ -166,6 +166,37 @@ test("admitted paragraph snapshot arrays retain undefined formatting after JSON 
   deepStrictEqual(undo.document, original);
 });
 
+test("wire admission keeps the property handover of a deleted paragraph mark", () => {
+  const op = {
+    type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW,
+    story: "main",
+    blockId: "00000001",
+    expected: {},
+    review: {
+      pPrMark: {
+        kind: "del",
+        info: { id: 6, author: "Reviewer" },
+        handsOverProperties: true,
+      },
+    },
+  } as const satisfies DocumentOp;
+  const parsed = parseDocumentBatch(JSON.stringify(batch([op]))).unwrap();
+  deepStrictEqual(
+    parsed.ops.map((item) => restoreDocumentOp(item).unwrap()),
+    [op],
+  );
+  for (const pPrMark of [
+    { ...op.review.pPrMark, kind: "ins" },
+    { ...op.review.pPrMark, handsOverProperties: false },
+  ]) {
+    const invalid = {
+      ...batch([op]),
+      ops: [{ ...op, review: { pPrMark } }],
+    };
+    expect(parseDocumentBatch(JSON.stringify(invalid)).isErr()).toBe(true);
+  }
+});
+
 test.each(["paragraph", "run"] as const)(
   "transform recaptures remaining %s patch metadata after conflict removal",
   (kind) => {

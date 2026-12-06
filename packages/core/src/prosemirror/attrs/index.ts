@@ -454,6 +454,17 @@ const readParagraphAttrsUncached = (
       message: "Expected a non-negative bounded paragraph cut depth.",
     });
   }
+  if (
+    isRecord(paragraphMark) &&
+    paragraphMark["handsOverProperties"] !== undefined &&
+    (paragraphMark["kind"] !== "del" ||
+      paragraphMark["handsOverProperties"] !== true)
+  ) {
+    issues.push({
+      path: "paragraph.attrs.pPrMark.handsOverProperties",
+      message: "Expected true on a deleted paragraph mark.",
+    });
+  }
   optionalString(attrs, "paraId", "paragraph.attrs.paraId", issues);
   optionalString(
     attrs,

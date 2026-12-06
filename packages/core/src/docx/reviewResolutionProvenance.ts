@@ -37,6 +37,7 @@ import {
   getAttributeByNamespaceUri,
   getLocalName,
   resolveAttributeNamespaceUri,
+  WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
 
@@ -124,6 +125,7 @@ const PARAGRAPH_MARK_FIELDS = {
   // When the split whose cut a deleted mark holds was made. Its own
   // attribute: a reader that does not know it joins at the deletion's date.
   splitDate: { type: "private", attribute: "splitDate" },
+  handsOverProperties: { type: "private", attribute: "handsOverProperties" },
   // A later deletion of an added mark is its own w:del beside it.
   deletion: { type: "ooxml" },
 } as const satisfies Record<
@@ -642,17 +644,25 @@ const isParagraphMarkSplitDate = (
 ): value is NonNullable<ParagraphMarkChange["splitDate"]> =>
   typeof value === "string";
 
+const isParagraphMarkPropertyHandoff = (value: unknown): value is true =>
+  value === true;
+
 /**
  * A paragraph mark's private review provenance: its rejection join depth
  * (null carries an owned undefined depth), the paragraph rejecting it keeps,
- * and when the split whose cut a deleted mark holds was made. A missing
+ * when the split whose cut a deleted mark holds was made, and whether a
+ * deleted mark hands its properties to the join's receiver. A missing
  * attribute carries no field.
  */
 export const parseParagraphMarkResolutionJoin = (
   node: XmlElement,
 ): Pick<
   ParagraphMarkChange,
-  "resolutionJoin" | "survivor" | "takenOverMark" | "splitDate"
+  | "resolutionJoin"
+  | "survivor"
+  | "takenOverMark"
+  | "splitDate"
+  | "handsOverProperties"
 > => {
   const value = parseAttribute({
     node,
@@ -669,6 +679,15 @@ export const parseParagraphMarkResolutionJoin = (
     attribute: PARAGRAPH_MARK_FIELDS.splitDate.attribute,
     valid: isParagraphMarkSplitDate,
   });
+  const handsOverProperties =
+    WORDPROCESSINGML_NAMESPACE_URIS.has(node.namespaceUri ?? "") &&
+    getLocalName(node.name) === "del"
+      ? parseAttribute({
+          node,
+          attribute: PARAGRAPH_MARK_FIELDS.handsOverProperties.attribute,
+          valid: isParagraphMarkPropertyHandoff,
+        })
+      : undefined;
   return {
     ...(value === undefined
       ? {}
@@ -682,6 +701,7 @@ export const parseParagraphMarkResolutionJoin = (
       ? {}
       : { takenOverMark: survivor.takenOverMark }),
     ...(splitDate === undefined ? {} : { splitDate }),
+    ...(handsOverProperties === undefined ? {} : { handsOverProperties }),
   };
 };
 
@@ -704,6 +724,14 @@ const paragraphMarkSplitDateOptions = (
   valid: isParagraphMarkSplitDate,
 });
 
+const paragraphMarkPropertyHandoffOptions = (
+  mark: ParagraphMarkChange,
+): SerializeAttributeOptions => ({
+  attribute: PARAGRAPH_MARK_FIELDS.handsOverProperties.attribute,
+  value: mark.kind === "del" ? mark.handsOverProperties : undefined,
+  valid: isParagraphMarkPropertyHandoff,
+});
+
 const paragraphMarkResolutionJoinOptions = (
   mark: ParagraphMarkChange,
 ): SerializeAttributeOptions => ({
@@ -719,7 +747,8 @@ export const serializeParagraphMarkResolutionJoin = (
 ): string =>
   serializeAttribute(paragraphMarkResolutionJoinOptions(mark)) +
   serializeAttribute(paragraphMarkSurvivorOptions(mark)) +
-  serializeAttribute(paragraphMarkSplitDateOptions(mark));
+  serializeAttribute(paragraphMarkSplitDateOptions(mark)) +
+  serializeAttribute(paragraphMarkPropertyHandoffOptions(mark));
 
 /** Captured paragraph properties compose the same envelopes into a parsed XML element. */
 export const paragraphMarkResolutionJoinAttributes = (
@@ -730,6 +759,7 @@ export const paragraphMarkResolutionJoinAttributes = (
     paragraphMarkResolutionJoinOptions(mark),
     paragraphMarkSurvivorOptions(mark),
     paragraphMarkSplitDateOptions(mark),
+    paragraphMarkPropertyHandoffOptions(mark),
   ]) {
     const encoded = encodeAttribute(options);
     if (encoded !== undefined)
@@ -1245,6 +1275,8 @@ const PROVENANCE_VALUE_SHAPES: Readonly<Record<string, ProvenanceShape>> = {
   [ENCLOSING_ATTRIBUTE]: enclosingHandoffs,
   [PARAGRAPH_MARK_FIELDS.survivor.attribute]: isParagraphMarkSurvivor,
   [PARAGRAPH_MARK_FIELDS.splitDate.attribute]: isParagraphMarkSplitDate,
+  [PARAGRAPH_MARK_FIELDS.handsOverProperties.attribute]:
+    isParagraphMarkPropertyHandoff,
   resolvesWith: isRevisionId,
   [TABLE_GEOMETRY_CHANGE]: isTableGeometryChange,
 };

@@ -1261,6 +1261,7 @@ export type ParagraphMarkChange = WritableRecord & {
     info: TrackedChangeInfo;
     resolutionJoin?: number | undefined;
     splitDate?: string | undefined;
+    handsOverProperties?: true;
     survivor?: "first" | undefined;
     takenOverMark?: number | undefined;
     deletion?: ParagraphMarkDeletion | undefined;
