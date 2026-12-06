@@ -194,6 +194,27 @@ describe("placeholders", () => {
       expect(text).toContain('"first [...] last"; due 200.');
       expect(text).toContain("‚vnořeno […]‘ dále […]“");
     });
+
+    test("keep their place when a value carries a quotation mark", async () => {
+      const reviewer = await reviewerOf(
+        await buildPackage({
+          body:
+            paragraph("10000001", run("Pipe […] and pipe […].")) +
+            paragraph("10000002", run("„Text [●] dále […]“")),
+        }),
+      );
+      const report = fillPlaceholders(
+        reviewer,
+        { fill: { "[…]": '12"', "[●]": "a“" } },
+        { mode: "tracked-changes", date: "2026-01-02T03:04:05Z", idSeed: 100 },
+      ).unwrap();
+      expect(report.filled).toBe(3);
+      expect(report.unresolved).toBe(0);
+      reviewer.acceptAll();
+      const text = reviewer.getContentAsText();
+      expect(text).toContain('Pipe 12" and pipe 12".');
+      expect(text).toContain("„Text a“ dále […]“");
+    });
   });
 
   test("refuses invalid patterns and values that are placeholders themselves", async () => {

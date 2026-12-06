@@ -216,21 +216,43 @@ const contextOf = (text: string, start: number, end: number): string => {
 
 type BlockLocation = Pick<Placeholder, "story" | "blockId">;
 
-/** The placeholders in one block's text: first match wins where two overlap. */
+/** The offsets of the omission marks inside a quotation in a block's text. */
+const quotedOmissionsIn = (
+  text: string,
+  options: PlaceholderOptions,
+): number[] => {
+  const offsets: number[] = [];
+  if (!options.skipQuotedOmissions) return offsets;
+  for (const pattern of options.patterns) {
+    if (!OMISSION_PATTERNS.has(pattern.source)) continue;
+    for (const { index } of text.matchAll(pattern)) {
+      if (isInsideQuotation(text, index)) offsets.push(index);
+    }
+  }
+  return offsets;
+};
+
+/** Where a block's quoted omission marks start; see `quotedOmissionsIn`. */
+type QuotedOmissions = (
+  location: BlockLocation,
+  text: string,
+) => readonly number[];
+
+/**
+ * The placeholders in one block's text: first match wins where two overlap,
+ * and an omission mark at one of the `quoted` offsets is skipped.
+ */
 const matchesIn = (
   text: string,
   options: PlaceholderOptions,
   { story, blockId }: BlockLocation,
+  quoted: readonly number[],
 ): Placeholder[] => {
   const found: Placeholder[] = [];
   for (const pattern of options.patterns) {
     for (const match of text.matchAll(pattern)) {
       const startOffset = match.index;
-      if (
-        options.skipQuotedOmissions &&
-        OMISSION_PATTERNS.has(pattern.source) &&
-        isInsideQuotation(text, startOffset)
-      )
+      if (OMISSION_PATTERNS.has(pattern.source) && quoted.includes(startOffset))
         continue;
       const endOffset = startOffset + match[0].length;
       const name = (match.groups?.["name"] ?? match[1])?.trim();
@@ -285,11 +307,19 @@ const storyBlocks = (reviewer: FolioDocxReviewer): StoryBlocks[] =>
 const findPlaceholders = (
   reviewer: FolioDocxReviewer,
   options: PlaceholderOptions,
+  quotedOmissions: QuotedOmissions = (_, text) =>
+    quotedOmissionsIn(text, options),
 ): Placeholder[] =>
   storyBlocks(reviewer).flatMap(({ story, blocks }) =>
-    blocks.flatMap(({ id, text }) =>
-      matchesIn(text, options, { story, blockId: id }),
-    ),
+    blocks.flatMap(({ id, text }) => {
+      const location = { story, blockId: id };
+      return matchesIn(
+        text,
+        options,
+        location,
+        quotedOmissions(location, text),
+      );
+    }),
   );
 
 /** List the placeholders and the values that would fill them; writes nothing. */
@@ -325,10 +355,17 @@ const refused = (reasons: unknown): FolioCliError =>
     details: { skipped: reasons },
   });
 
+const blockKey = ({ story, blockId }: BlockLocation): string =>
+  `${JSON.stringify(story)}\u0000${blockId}`;
+
 /**
  * Fill every placeholder the map has a value for. Each pass replaces the
  * first fillable placeholder of every block, story by story, and reads the
  * stories again, so ranges always come from the text they edit.
+ *
+ * Which omission marks are quoted is decided once, on the text before the
+ * fill, and those offsets move with each replacement: a value carrying a
+ * quotation mark neither hides a later blank nor exposes a quoted omission.
  */
 export const fillPlaceholders = (
   reviewer: FolioDocxReviewer,
@@ -340,13 +377,30 @@ export const fillPlaceholders = (
   if (options.value.fields.size === 0) {
     return Result.err(invalidInput("fill names no values to write."));
   }
+  const quoted = new Map<string, number[]>();
+  for (const { story, blocks } of storyBlocks(reviewer)) {
+    for (const { id, text } of blocks) {
+      quoted.set(
+        blockKey({ story, blockId: id }),
+        quotedOmissionsIn(text, options.value),
+      );
+    }
+  }
+  const quotedOmissions: QuotedOmissions = (location) =>
+    quoted.get(blockKey(location)) ?? [];
   let idSeed = context.idSeed;
   let filled = 0;
-  const limit = findPlaceholders(reviewer, options.value).length;
+  const limit = findPlaceholders(
+    reviewer,
+    options.value,
+    quotedOmissions,
+  ).length;
   for (let pass = 0; pass <= limit; pass += 1) {
-    const fillable = findPlaceholders(reviewer, options.value).filter(
-      (placeholder) => placeholder.fill !== undefined,
-    );
+    const fillable = findPlaceholders(
+      reviewer,
+      options.value,
+      quotedOmissions,
+    ).filter((placeholder) => placeholder.fill !== undefined);
     if (fillable.length === 0) break;
     const stories: FolioDocumentStoryHandle[] = [];
     for (const { story } of fillable) {
@@ -358,6 +412,7 @@ export const fillPlaceholders = (
       if (snapshot === null) continue;
       const seen = new Set<string>();
       const operations = [];
+      const replaced: Placeholder[] = [];
       for (const placeholder of fillable) {
         if (
           !sameStory(placeholder.story, story) ||
@@ -376,6 +431,7 @@ export const fillPlaceholders = (
           endOffset: placeholder.endOffset,
         });
         if (range === null) continue;
+        replaced.push(placeholder);
         operations.push({
           id: `placeholder-${String(pass)}-${String(operations.length)}`,
           type: "replaceRange" as const,
@@ -398,9 +454,24 @@ export const fillPlaceholders = (
       if (result.skipped.length > 0) return Result.err(refused(result.skipped));
       filled += result.applied.length;
       idSeed = Math.max(idSeed, result.nextRevisionId ?? idSeed);
+      for (const { startOffset, endOffset, fill = "", ...at } of replaced) {
+        const key = blockKey(at);
+        const shift = fill.length - (endOffset - startOffset);
+        quoted.set(
+          key,
+          (quoted.get(key) ?? []).flatMap((offset) => {
+            if (offset < startOffset) return [offset];
+            return offset < endOffset ? [] : [offset + shift];
+          }),
+        );
+      }
     }
   }
-  const placeholders = findPlaceholders(reviewer, options.value);
+  const placeholders = findPlaceholders(
+    reviewer,
+    options.value,
+    quotedOmissions,
+  );
   return Result.ok({
     placeholders,
     filled,
