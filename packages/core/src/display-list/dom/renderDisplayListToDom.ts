@@ -506,6 +506,44 @@ const applyModelRange = (
   }
 };
 
+/**
+ * CSS word separators other than U+0020. CSS `word-spacing` widens every one
+ * of them, but a justified line's advances stretch only U+0020
+ * (`buildGlyphs`), so a no-break space painted under the run's word spacing
+ * would push the rest of the run past its declared extent: into the next run
+ * when the line stretches, short of it when the line shrinks.
+ */
+const FIXED_WORD_SEPARATOR =
+  /[^\S ]|[\u1361\u{10100}\u{10101}\u{1039F}\u{1091F}]/u;
+const FIXED_WORD_SEPARATOR_RUNS =
+  /((?:[^\S ]|[\u1361\u{10100}\u{10101}\u{1039F}\u{1091F}])+)/u;
+
+/**
+ * The run's text, with any fixed separators under a justified line's word
+ * spacing set apart at no word spacing, so the painted run keeps the width
+ * the line was fitted at.
+ */
+const fillGlyphText = (
+  span: HTMLElement,
+  run: DisplayGlyphRun,
+  doc: Document,
+): void => {
+  if (
+    (run.adjustments?.wordSpacingPx ?? 0) === 0 ||
+    !FIXED_WORD_SEPARATOR.test(run.text)
+  ) {
+    span.textContent = run.text;
+    return;
+  }
+  for (const segment of run.text.split(FIXED_WORD_SEPARATOR_RUNS)) {
+    if (segment === "") continue;
+    const part = doc.createElement("span");
+    part.textContent = segment;
+    if (FIXED_WORD_SEPARATOR.test(segment)) part.style.wordSpacing = "0";
+    span.append(part);
+  }
+};
+
 const paintGlyphRun = (run: DisplayGlyphRun, context: PaintContext) => {
   if ([...run.text].length !== run.advancesPx.length) {
     panic(
@@ -595,8 +633,9 @@ const paintGlyphRun = (run: DisplayGlyphRun, context: PaintContext) => {
   // origin; where each glyph lands inside it is the shaper's business, which
   // is the only thing that can form a ligature, apply a kern or choose a
   // cursive positional form. Placing code points independently would override
-  // all three to buy a sub-pixel advance nobody sees.
-  span.textContent = run.text;
+  // all three to buy a sub-pixel advance nobody sees. Only a fixed separator
+  // under word spacing is set apart (see `fillGlyphText`).
+  fillGlyphText(span, run, context.doc);
   applyTextAdvanceGaps(span, run.adjustments?.automaticTextSpacingGaps ?? []);
 
   context.parent.append(span);

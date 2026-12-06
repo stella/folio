@@ -472,6 +472,49 @@ describe("renderDisplayListToDom", () => {
     expect(span?.style.transform).toBeUndefined();
   });
 
+  test("keeps a no-break space out of a justified line's word spacing", () => {
+    // The advances stretch only U+0020, but CSS word-spacing widens a no-break
+    // space too: painted under the run's spacing, the rest of the run would
+    // overlap the next run on a stretched line and leave a gap on a shrunk one.
+    for (const wordSpacingPx of [3, -1.5]) {
+      const span = renderRun({
+        text: "\u00A7\u00A040 BCA: \u201E",
+        advancesPx: [6, 3, 6, 6, 3, 6, 6, 6, 3, 3, 6],
+        adjustments: { letterSpacingPx: 0, horizontalScale: 1, wordSpacingPx },
+      });
+
+      expect(span?.style.wordSpacing).toBe(`${wordSpacingPx}px`);
+      expect(span?.textContent).toBe("");
+      expect(
+        span?.children.map((part) => [
+          part.textContent,
+          part.style.wordSpacing,
+        ]),
+      ).toEqual([
+        ["\u00A7", undefined],
+        ["\u00A0", "0"],
+        ["40 BCA: \u201E", undefined],
+      ]);
+    }
+  });
+
+  test("leaves a run's text whole when nothing stretches its spaces", () => {
+    expect(
+      renderRun({ text: "a\u00A0b", advancesPx: [6, 3, 6] }),
+    ).toMatchObject({ textContent: "a\u00A0b", children: [] });
+    expect(
+      renderRun({
+        text: "a b",
+        advancesPx: [6, 6, 6],
+        adjustments: {
+          letterSpacingPx: 0,
+          horizontalScale: 1,
+          wordSpacingPx: 2,
+        },
+      }),
+    ).toMatchObject({ textContent: "a b", children: [] });
+  });
+
   test("scales a run's glyphs and states its box before the scale", () => {
     // The transform scales whatever it is given, so a box already at the
     // declared width would be scaled twice, and so would the spacing.
