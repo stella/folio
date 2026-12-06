@@ -318,7 +318,7 @@ export const serveCanonicalYjsRoom = ({
           );
           return;
         }
-        const renewed = sequencer.renewIdLease(actor, kind);
+        const renewed = sequencer.renewIdLease({ actor, kind, request });
         append(renewed.records);
         answers.set(
           leaseKey(actor, request),

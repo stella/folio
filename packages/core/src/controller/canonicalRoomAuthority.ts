@@ -67,7 +67,7 @@ export type CanonicalRoomAuthority = {
   renewIdLease(options: {
     actor: string;
     kind: IdLeaseKind;
-    request?: string;
+    request: string;
   }): CanonicalRoomAuthorityResult<Result<IdBlock, IdLeaseRefusal>>;
   readonly document: Document;
   readonly headRev: number;
@@ -226,23 +226,20 @@ export const restoreCanonicalRoomAuthority = ({
       return { answer, records: leasedSince(before) };
     },
     renewIdLease: ({ actor, kind, request }) => {
-      const key =
-        request === undefined
-          ? undefined
-          : JSON.stringify([actor, kind, request]);
-      const previous = key === undefined ? undefined : renewed.get(key);
+      const key = JSON.stringify([actor, kind, request]);
+      const previous = renewed.get(key);
       if (previous !== undefined)
         return { answer: Result.ok(previous), records: [] };
       const answer = sequencer.renewIdLease(actor, kind);
       if (answer.isErr()) return { answer, records: [] };
-      if (key !== undefined) renewed.set(key, answer.value);
+      renewed.set(key, answer.value);
       return {
         answer,
         records: [
           {
             type: "leased",
             grant: { actor, block: answer.value },
-            ...(request === undefined ? {} : { renewalRequest: request }),
+            renewalRequest: request,
           },
         ],
       };
