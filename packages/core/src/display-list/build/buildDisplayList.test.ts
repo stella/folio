@@ -674,6 +674,62 @@ describe("buildDisplayList: tabs and justification", () => {
       }
     }, fakeMeasure);
   });
+
+  test("every non-final justified line ends at the right indent, whatever starts the first line", () => {
+    withFakeTextMeasure(() => {
+      // Each case moves where the first line's text starts: a marker filling
+      // its hanging slot, one overflowing it to the next tab stop, a marker
+      // after a first-line indent, a marker hung into the page margin, and
+      // the same indents without markers.
+      const cases: Record<string, ParagraphBlock["attrs"]> = {
+        hangingList: { listMarker: "[1.]", indent: { left: 48, hanging: 48 } },
+        overflowingMarker: {
+          listMarker: "[10.]",
+          indent: { left: 48, hanging: 20 },
+        },
+        firstLineList: { listMarker: "a)", indent: { firstLine: 24 } },
+        spaceSuffixList: {
+          listMarker: "(i)",
+          listMarkerSuffix: "space",
+          indent: { left: 60, hanging: 30 },
+        },
+        marginHungList: { listMarker: "1.", indent: { left: 0, hanging: 24 } },
+        rightIndentList: {
+          listMarker: "[2.]",
+          indent: { left: 48, hanging: 48, right: 30 },
+        },
+        hanging: { indent: { left: 48, hanging: 48 } },
+        firstLine: { indent: { firstLine: 36 } },
+      };
+
+      for (const [id, attrs] of Object.entries(cases)) {
+        const block = para(id, "elevenchars ".repeat(40).trim(), {
+          ...attrs,
+          alignment: "justify",
+        });
+        const runs = glyphRuns(pagePrimitives([block]));
+        const lineEnds = new Map<number, number>();
+        for (const run of runs) {
+          const end =
+            run.xPx + run.advancesPx.reduce((sum, advance) => sum + advance, 0);
+          lineEnds.set(
+            run.baselineYPx,
+            Math.max(lineEnds.get(run.baselineYPx) ?? -Infinity, end),
+          );
+        }
+        const baselines = [...lineEnds.keys()].sort((a, b) => a - b);
+        expect(baselines.length).toBeGreaterThan(2);
+        const rightEdge =
+          MARGINS.left + CONTENT_WIDTH - (attrs?.indent?.right ?? 0);
+        for (const baseline of baselines.slice(0, -1)) {
+          expect({ id, end: lineEnds.get(baseline) ?? 0 }).toEqual({
+            id,
+            end: expect.closeTo(rightEdge, 6),
+          });
+        }
+      }
+    }, fakeMeasure);
+  });
 });
 
 describe("buildDisplayList: paint order", () => {

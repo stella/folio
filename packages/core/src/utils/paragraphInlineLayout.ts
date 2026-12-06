@@ -281,6 +281,12 @@ export type ParagraphLineGeometry = {
   paintStartXPx: number;
   layoutStartXPx: number;
   layoutRightEdgeXPx: number;
+  /**
+   * Room the line's text has between its start and end edges: past the
+   * first-line indent and any list marker, inside floats. A justified line
+   * fills exactly this, as the measurer's line width budget does.
+   */
+  textWidthPx: number;
   baselineYPx: number;
   lineTopYPx: number;
 };
@@ -351,6 +357,7 @@ export const resolveParagraphLineGeometry = ({
     paintStartXPx,
     layoutStartXPx,
     layoutRightEdgeXPx,
+    textWidthPx: rightEdge - leftEdge,
     baselineYPx,
     lineTopYPx,
   };
