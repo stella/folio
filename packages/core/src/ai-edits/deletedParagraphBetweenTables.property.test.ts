@@ -805,6 +805,82 @@ test.each(regressions)(
 );
 
 test(
+  "a pending whole deletion does not hide the preceding table from a divider deletion",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(fc.integer({ min: 1, max: 3 }), async (length) => {
+        const removedTexts = Array.from(
+          { length },
+          (_, index) => `Earlier deletion ${String(index)}.`,
+        );
+        const source = fromMarkdown(
+          [
+            OPENING,
+            tableMarkdown("Before"),
+            ...removedTexts,
+            ANCHOR,
+            tableMarkdown("After"),
+            CLOSING,
+          ].join("\n\n"),
+        );
+        const bytes = (await ensureParaIds(await createDocx(source))).docx;
+        const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+          session: "canonical",
+        });
+        const divider = blockIdOf(reviewer, ANCHOR);
+        const apply = (
+          target: FolioDocxReviewer,
+          mode: Mode,
+          blockIds: readonly string[],
+        ) =>
+          target.applyDocumentOperations(
+            {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              mode,
+              operations: blockIds.map((blockId) => ({
+                id: `delete-${blockId}`,
+                type: "deleteBlock",
+                blockId,
+              })),
+            },
+            { undefinedReferences: "refuse" },
+          );
+        const removedIds = removedTexts.map((text) =>
+          blockIdOf(reviewer, text),
+        );
+        expect(
+          apply(reviewer, "tracked-changes", removedIds).applied,
+        ).toHaveLength(length);
+        const shape = (target: FolioDocxReviewer) =>
+          target
+            .toDocument()
+            .package.document.content.map((block) =>
+              block.type === "paragraph" ? block.paraId : block.type,
+            );
+        for (const mode of ["direct", "tracked-changes"] as const) {
+          const target = reviewer.fork();
+          expect(apply(target, mode, [divider]).applied).toHaveLength(1);
+          expect(target.acceptAll().skipped).toEqual([]);
+          expect(shape(target).slice(1, -1)).toEqual([
+            "table",
+            divider,
+            "table",
+          ]);
+          expect(
+            target.getContent().find(({ id }) => id === divider)?.text,
+          ).toBe("");
+        }
+      }),
+      {
+        id: "a pending whole deletion does not hide a preceding table",
+        numRuns: 6,
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test(
   "a deleted paragraph beside a table reads the same applied directly and accepted",
   async () => {
     await assertProperty(
