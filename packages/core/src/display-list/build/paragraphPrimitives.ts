@@ -443,11 +443,8 @@ type JustificationPlan = {
 type ResolveJustificationOptions = {
   readonly line: MeasuredLine;
   readonly alignment: "left" | "center" | "right" | "justify";
-  readonly availableWidthPx: number;
-  readonly firstLineOffsetPx: number;
-  readonly indentLeft: number;
-  readonly hasVisibleMarker: boolean;
-  readonly isFirstLine: boolean;
+  /** The line's text room, from the geometry that places its glyphs. */
+  readonly textWidthPx: number;
   readonly isLastLine: boolean;
   readonly paragraphEndsWithLineBreak: boolean;
   readonly shrinkableSpaces: number;
@@ -461,15 +458,15 @@ type ResolveJustificationOptions = {
  * the rest) that all mean the same thing: spread the difference between the
  * measured line and its capacity across the compressible spaces. A display list
  * has no CSS branch, so all three collapse to the delta.
+ *
+ * The capacity is the geometry's text width, the span between where the
+ * line's glyphs start and its right edge, so a first line that starts past
+ * a list marker or an indent fills to the margin and no further.
  */
 const resolveJustification = ({
   line,
   alignment,
-  availableWidthPx,
-  firstLineOffsetPx,
-  indentLeft,
-  hasVisibleMarker,
-  isFirstLine,
+  textWidthPx,
   isLastLine,
   paragraphEndsWithLineBreak,
   shrinkableSpaces,
@@ -478,16 +475,7 @@ const resolveJustification = ({
     return { spaceDeltaPx: 0 };
   }
 
-  const firstLineIndentPx = isFirstLine ? firstLineOffsetPx : 0;
-  const positiveIndentPx = Math.max(0, firstLineIndentPx);
-  const hangingPx = Math.max(0, -firstLineIndentPx);
-  // A marker's negative margin cancels the part of the hanging slot outside the
-  // paragraph, so only the portion inside the content edge can expand the line.
-  const hangingExpansionPx = hasVisibleMarker
-    ? Math.min(hangingPx, Math.max(0, indentLeft))
-    : hangingPx;
-  const capacityPx = availableWidthPx - positiveIndentPx + hangingExpansionPx;
-  const overfullPx = line.width - capacityPx;
+  const overfullPx = line.width - textWidthPx;
 
   const finalContractionPx =
     line.justificationPaint?.type === "space-contraction"
@@ -1060,9 +1048,6 @@ type PaintLineOptions = {
   readonly isFirstLine: boolean;
   readonly isLastLine: boolean;
   readonly paragraphEndsWithLineBreak: boolean;
-  readonly availableWidthPx: number;
-  readonly indentLeft: number;
-  readonly firstLineOffsetPx: number;
   readonly markerInlineWidthPx: number;
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };
@@ -1082,9 +1067,6 @@ const paintLine = ({
   isFirstLine,
   isLastLine,
   paragraphEndsWithLineBreak,
-  availableWidthPx,
-  indentLeft,
-  firstLineOffsetPx,
   markerInlineWidthPx,
   inlinePictureViewport,
 }: PaintLineOptions): PaintedLine => {
@@ -1139,11 +1121,7 @@ const paintLine = ({
   const { spaceDeltaPx } = resolveJustification({
     line,
     alignment,
-    availableWidthPx,
-    firstLineOffsetPx,
-    indentLeft,
-    hasVisibleMarker: hasVisibleMarker && isFirstLine,
-    isFirstLine,
+    textWidthPx: geometry.textWidthPx,
     isLastLine,
     paragraphEndsWithLineBreak,
     shrinkableSpaces,
@@ -1696,12 +1674,7 @@ export const paintParagraphFragment = (
       : { left: fragment.x, right: fragment.x + fragment.width };
   composer.push(paintParagraphChrome(options));
 
-  const { alignment, indentLeft, indentRight, isRtl } =
-    resolvePhysicalParagraphInlineLayout(block);
-  const indent = block.attrs?.indent;
-  // The measurer's formula, not the painter's `hanging ? -hanging : firstLine`:
-  // line breaking was decided on this one, so paint must agree with it.
-  const firstLineOffsetPx = (indent?.firstLine ?? 0) - (indent?.hanging ?? 0);
+  const { alignment, isRtl } = resolvePhysicalParagraphInlineLayout(block);
   const markerInlineWidthPx = getListMarkerInlineWidth(block);
   const paragraphEndsWithLineBreak = block.runs.at(-1)?.kind === "lineBreak";
   const totalLines = measure.lines.length;
@@ -1763,14 +1736,6 @@ export const paintParagraphFragment = (
           isFirstLine,
           isLastLine: lineIndex === totalLines - 1,
           paragraphEndsWithLineBreak,
-          availableWidthPx:
-            fragment.width -
-            indentLeft -
-            indentRight -
-            (line.leftOffset ?? 0) -
-            (line.rightOffset ?? 0),
-          indentLeft,
-          firstLineOffsetPx,
           markerInlineWidthPx,
           ...(inlinePictureViewport === undefined
             ? {}
