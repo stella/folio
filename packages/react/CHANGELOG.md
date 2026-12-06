@@ -1,5 +1,16 @@
 # @stll/folio-react
 
+## 0.44.1
+
+### Patch Changes
+
+- [#4145](https://github.com/stella/folio/pull/4145) [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A held key on a read-only document or toolbar reports one edit attempt per press: the pages container and the toolbar shortcuts no longer report each key repeat, and Enter or Space held on a gated toolbar control reports once. Toolbar shortcuts leave host text fields in the bar (inputs, selects, contenteditable) alone. The read-only font colour stand-in includes the current colour in its accessible name.
+
+- [#4148](https://github.com/stella/folio/pull/4148) [`c48f5a4`](https://github.com/stella/folio/commit/c48f5a4e8e877f6713ac314c89c7371ac999138e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Buttons in the Vue editor's dialogs (Insert Symbol, Insert Table, Find and Replace, Image Properties, Hyperlink), the text context menu, the table style gallery, the print button, the table insert (+) button and the floating Add comment button now act on click, so Enter, Space and assistive technology activate them as a pointer does. They still keep the editor's selection on a pointer press. Toolbar edit buttons act on click for every kind of press. In the Insert Table, Split Cell, Set Numbering Value, Page Setup and Table Properties dialogs, Enter on a button (Cancel, a table style) now activates that button instead of submitting the dialog; Enter in a field still submits. In React, the table insert (+) button and the floating Add comment button act on click too.
+- Updated dependencies [[`3920bc5`](https://github.com/stella/folio/commit/3920bc58da0d8d5eadf93d1e71faad1515a1ba4a), [`8fa67fb`](https://github.com/stella/folio/commit/8fa67fb1fd09fde5339e157f34046319277267d5), [`3c5b5f1`](https://github.com/stella/folio/commit/3c5b5f13fae107cb477f7c5a64ef5b1c21e325de), [`037028c`](https://github.com/stella/folio/commit/037028cff03abe6dd228283706c04f24605c9f57), [`e450de7`](https://github.com/stella/folio/commit/e450de7987d470adf52be2297ddabce919f88846), [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18), [`940da7b`](https://github.com/stella/folio/commit/940da7b2a5f48f4f4f1195a1da417be8fa4c5c0d), [`0c7b458`](https://github.com/stella/folio/commit/0c7b4580b140791f257053975c7fff29501b9f40)]:
+  - @stll/folio-core@0.92.0
+  - @stll/folio-fonts@0.2.0
+
 ## 0.44.0
 
 ### Minor Changes

@@ -1,5 +1,18 @@
 # @stll/folio-vue
 
+## 0.41.0
+
+### Minor Changes
+
+- [#4145](https://github.com/stella/folio/pull/4145) [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Vue toolbar edit controls stay reachable while the document is read-only, as in React: `Toolbar`, `TableToolbar` and `FormattingBar` render them `aria-disabled` instead of natively disabled, keep them focusable, name the read-only reason in the tooltip, and report a press or an editing shortcut through `onReadonlyEditAttempt` once instead of acting. Pickers show their current value, with no menu to open, and keep keyboard focus when editing resumes. `FormattingBar` replaces `disabled` with `readOnly: ToolbarReadOnly | null`; `TableToolbar` takes the same `readOnly`. The exported `StylePicker`, `AlignmentButtons`, `ListButtons`, `IconGridDropdown`, `ImageWrapDropdown`, `ImageTransformDropdown`, `TableBorderPicker`, `TableBorderWidthPicker`, `TableBorderColorPicker`, `TableCellFillPicker` and `TableMoreDropdown` replace `disabled` with `readOnlyGate`. Zoom, panel toggles, the markup display mode and the editing-mode dropdown stay usable. Toolbar buttons act on Enter and Space while editable; a held key on a gated control reports once; toolbar shortcuts leave host text fields in `toolbar-extra` alone; a host `Popover` that opens itself shows no panel while read-only; and focus that returns to the font-size field when editing resumes does not open its size list. Read-only colour stand-ins show and name the current colour, and toolbar menu options act on Enter and Space. Font size presets are reachable from the size field by keyboard, and colour pickers resolve theme and automatic colours.
+
+### Patch Changes
+
+- [#4148](https://github.com/stella/folio/pull/4148) [`c48f5a4`](https://github.com/stella/folio/commit/c48f5a4e8e877f6713ac314c89c7371ac999138e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Buttons in the Vue editor's dialogs (Insert Symbol, Insert Table, Find and Replace, Image Properties, Hyperlink), the text context menu, the table style gallery, the print button, the table insert (+) button and the floating Add comment button now act on click, so Enter, Space and assistive technology activate them as a pointer does. They still keep the editor's selection on a pointer press. Toolbar edit buttons act on click for every kind of press. In the Insert Table, Split Cell, Set Numbering Value, Page Setup and Table Properties dialogs, Enter on a button (Cancel, a table style) now activates that button instead of submitting the dialog; Enter in a field still submits. In React, the table insert (+) button and the floating Add comment button act on click too.
+- Updated dependencies [[`3920bc5`](https://github.com/stella/folio/commit/3920bc58da0d8d5eadf93d1e71faad1515a1ba4a), [`8fa67fb`](https://github.com/stella/folio/commit/8fa67fb1fd09fde5339e157f34046319277267d5), [`3c5b5f1`](https://github.com/stella/folio/commit/3c5b5f13fae107cb477f7c5a64ef5b1c21e325de), [`037028c`](https://github.com/stella/folio/commit/037028cff03abe6dd228283706c04f24605c9f57), [`e450de7`](https://github.com/stella/folio/commit/e450de7987d470adf52be2297ddabce919f88846), [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18), [`940da7b`](https://github.com/stella/folio/commit/940da7b2a5f48f4f4f1195a1da417be8fa4c5c0d), [`0c7b458`](https://github.com/stella/folio/commit/0c7b4580b140791f257053975c7fff29501b9f40)]:
+  - @stll/folio-core@0.92.0
+  - @stll/folio-fonts@0.2.0
+
 ## 0.40.0
 
 ### Minor Changes
