@@ -1162,15 +1162,20 @@ describe("markup views lay out the text they show", () => {
           const hidden = decision === "accept" ? "deletion" : "insertion";
           const segments = [
             { kind: "plain", text: first },
-            ...removed.map((text) => ({ kind: hidden, text })),
+            ...removed.map(
+              (text) => ({ kind: hidden, text }) satisfies Segment,
+            ),
             { kind: "plain", text: last },
           ] as const satisfies readonly Segment[];
-          const paragraphs = segments.map((segment) => ({
-            segments: [segment],
-            mark,
-            justified: false,
-            alignmentChange: false,
-          }));
+          const paragraphs = segments.map(
+            (segment) =>
+              ({
+                segments: [segment],
+                mark,
+                justified: false,
+                alignmentChange: false,
+              }) satisfies ParagraphSpec,
+          );
           expectSettled(
             await runScenario(
               {
