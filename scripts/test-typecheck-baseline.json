@@ -2570,8 +2570,8 @@
     "TS2769": 1
   },
   "packages/docx-core/src/ops/__tests__/paragraphMarkCarrier.test.ts": {
-    "TS2322": 24,
-    "TS2769": 24
+    "TS2322": 7,
+    "TS2769": 12
   },
   "packages/docx-core/src/ops/__tests__/paragraphMarkChainOrder.test.ts": {
     "TS2345": 1
