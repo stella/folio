@@ -88,6 +88,12 @@ export type PaginatorOptions = {
   columns?: ColumnLayout;
   /** Per-page footnote reserved heights (pageNumber → height in pixels). */
   footnoteReservedHeights?: Map<number, number>;
+  /**
+   * Note demand a page starts with (pageNumber → height in pixels, separator
+   * included): the rest of a note continued from an earlier page. The page's
+   * own notes add to it.
+   */
+  footnoteCarriedHeights?: Map<number, number>;
   /** Header/footer refs by section index. */
   sectionHeaderFooterRefs?: PageHeaderFooterRefs[];
   /** Callback when a new page is created. */
@@ -512,7 +518,9 @@ export function createPaginator(options: PaginatorOptions): {
     // at zero and grows as reference-bearing lines are placed.
     const footnoteHeightFloor =
       options.footnoteReservedHeights?.get(pageNumber) ?? 0;
-    const pageContentBottom = contentBottom - footnoteHeightFloor;
+    const carriedDemand = options.footnoteCarriedHeights?.get(pageNumber) ?? 0;
+    const startingFootnoteHeight = Math.max(footnoteHeightFloor, carriedDemand);
+    const pageContentBottom = contentBottom - startingFootnoteHeight;
 
     const page: Page = {
       number: pageNumber,
@@ -523,8 +531,8 @@ export function createPaginator(options: PaginatorOptions): {
       fragments: [],
       margins: pageMargins,
       size: { ...pageSize },
-      ...(footnoteHeightFloor > 0
-        ? { footnoteReservedHeight: footnoteHeightFloor }
+      ...(startingFootnoteHeight > 0
+        ? { footnoteReservedHeight: startingFootnoteHeight }
         : {}),
       // Set initial columns; may be overwritten by updateColumns() for continuous section breaks
       ...(columns.count > 1 ? { columns: { ...columns } } : {}),
@@ -538,9 +546,9 @@ export function createPaginator(options: PaginatorOptions): {
       topMargin,
       contentBottom: pageContentBottom,
       rawContentBottom: contentBottom,
-      footnoteHeight: footnoteHeightFloor,
+      footnoteHeight: startingFootnoteHeight,
       footnoteHeightFloor,
-      footnoteDemandHeight: 0,
+      footnoteDemandHeight: carriedDemand,
       trailingSpacing: 0,
     };
     paginationStateByPage.set(page, {
@@ -944,11 +952,14 @@ export function createPaginator(options: PaginatorOptions): {
     const rawContentBottom = pageSize.h - pageMargins.bottom;
     const footnoteHeightFloor =
       options.footnoteReservedHeights?.get(current.page.number) ?? 0;
+    const carriedDemand =
+      options.footnoteCarriedHeights?.get(current.page.number) ?? 0;
+    const startingFootnoteHeight = Math.max(footnoteHeightFloor, carriedDemand);
 
     current.page.size = { ...pageSize };
     current.page.margins = pageMargins;
-    if (footnoteHeightFloor > 0) {
-      current.page.footnoteReservedHeight = footnoteHeightFloor;
+    if (startingFootnoteHeight > 0) {
+      current.page.footnoteReservedHeight = startingFootnoteHeight;
     } else {
       delete current.page.footnoteReservedHeight;
     }
@@ -964,10 +975,10 @@ export function createPaginator(options: PaginatorOptions): {
       current.page.fragments.length > 0;
     current.columnIndex = 0;
     current.rawContentBottom = rawContentBottom;
-    current.footnoteHeight = footnoteHeightFloor;
+    current.footnoteHeight = startingFootnoteHeight;
     current.footnoteHeightFloor = footnoteHeightFloor;
-    current.footnoteDemandHeight = 0;
-    current.contentBottom = rawContentBottom - footnoteHeightFloor;
+    current.footnoteDemandHeight = carriedDemand;
+    current.contentBottom = rawContentBottom - startingFootnoteHeight;
     current.trailingSpacing = 0;
     columnRegionTop = topMargin;
 

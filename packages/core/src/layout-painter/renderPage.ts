@@ -1487,8 +1487,24 @@ function renderFlowedNoteSeparators(
 }
 
 /**
+ * How much of the column the rule over a page's footnotes spans: a third for
+ * the separator, all of it for the continuation separator that opens an area
+ * whose first note continues from an earlier page.
+ */
+export function footnoteAreaSeparatorWidthFraction(
+  firstNoteId: number | undefined,
+  windows: readonly FootnoteWindow[] | undefined,
+): number {
+  const continued = windows?.some(
+    ({ noteId, from }) => noteId === firstNoteId && from > 0,
+  );
+  return continued ? 1 : NOTE_SEPARATOR_WIDTH_FRACTION;
+}
+
+/**
  * Render the footnote area at the bottom of a page.
- * Includes a separator line (33% width) and footnote entries.
+ * Includes a separator line (a third of the width, the full width when the
+ * area opens with a continued note) and footnote entries.
  */
 export function renderFootnoteArea(
   footnotes: FootnoteRenderItem[],
@@ -1509,7 +1525,8 @@ export function renderFootnoteArea(
     (FOOTNOTE_SEPARATOR_HEIGHT - NOTE_SEPARATOR_RULE_THICKNESS) / 2;
   applyNoteSeparatorRuleStyles(
     separator,
-    contentWidth * NOTE_SEPARATOR_WIDTH_FRACTION,
+    contentWidth *
+      footnoteAreaSeparatorWidthFraction(footnotes[0]?.noteId, windows),
   );
   separator.style.marginTop = `${separatorMargin}px`;
   separator.style.marginBottom = `${separatorMargin}px`;

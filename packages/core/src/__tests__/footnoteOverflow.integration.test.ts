@@ -18,9 +18,13 @@ import type {
   ParagraphBlock,
   ParagraphMeasure,
 } from "../layout-engine/types";
-import { FOOTNOTE_SEPARATOR_HEIGHT } from "../layout-engine/types";
+import {
+  FOOTNOTE_SEPARATOR_HEIGHT,
+  NOTE_SEPARATOR_WIDTH_FRACTION,
+} from "../layout-engine/types";
 import {
   calculateFootnoteAreaRenderHeight,
+  footnoteAreaSeparatorWidthFraction,
   type FootnoteRenderItem,
   renderPage,
 } from "../layout-painter/renderPage";
@@ -298,6 +302,22 @@ describe("footnote separator height parity", () => {
     expect(rule + marginTop + marginBottom).toBeCloseTo(
       FOOTNOTE_SEPARATOR_HEIGHT,
       5,
+    );
+  });
+});
+
+describe("the rule over a page's footnotes", () => {
+  test("spans the column when the area opens with a continued note", () => {
+    const windows = [{ noteId: 1, from: 40, to: 100 }];
+    expect(footnoteAreaSeparatorWidthFraction(1, windows)).toBe(1);
+    expect(
+      footnoteAreaSeparatorWidthFraction(1, [{ noteId: 1, from: 0, to: 40 }]),
+    ).toBe(NOTE_SEPARATOR_WIDTH_FRACTION);
+    expect(footnoteAreaSeparatorWidthFraction(2, windows)).toBe(
+      NOTE_SEPARATOR_WIDTH_FRACTION,
+    );
+    expect(footnoteAreaSeparatorWidthFraction(1, undefined)).toBe(
+      NOTE_SEPARATOR_WIDTH_FRACTION,
     );
   });
 });

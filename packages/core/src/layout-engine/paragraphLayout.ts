@@ -80,8 +80,35 @@ type LayoutParagraphOptions = {
   paginator: ReturnType<typeof createPaginator>;
   contentWidth: number;
   footnoteHeightById: Map<number, number> | undefined;
+  /**
+   * What of each note must fit below its reference line for the line to keep
+   * its page when the whole note does not; the note then fills the rest of the
+   * page and continues on the next. Absent, a note moves with its line.
+   */
+  footnoteHeadHeightById?: Map<number, number> | undefined;
   suppressSpaceBefore: boolean;
 };
+
+/**
+ * The least note demand a line's references need on its page: every note but
+ * the line's last in full, and the last one's head. Every note the line refers
+ * to then starts on the line's page.
+ */
+function lineFootnoteHeadDemand(
+  ids: readonly number[],
+  fnHeights: Map<number, number> | undefined,
+  headHeights: Map<number, number>,
+): number {
+  let demand = 0;
+  for (const [index, id] of ids.entries()) {
+    const full = fnHeights?.get(id) ?? 0;
+    demand +=
+      index === ids.length - 1
+        ? Math.min(full, headHeights.get(id) ?? full)
+        : full;
+  }
+  return demand;
+}
 
 export function layoutParagraph({
   block,
@@ -89,6 +116,7 @@ export function layoutParagraph({
   paginator,
   contentWidth,
   footnoteHeightById,
+  footnoteHeadHeightById,
   suppressSpaceBefore,
 }: LayoutParagraphOptions): void {
   const lines = measure.lines;
@@ -194,9 +222,18 @@ export function layoutParagraph({
         firstLine.toRun,
         footnoteHeightById,
       );
+      // A note that may continue on the next page only needs its head here.
+      const firstLineDemand =
+        footnoteHeadHeightById === undefined
+          ? firstLineRefs.height
+          : lineFootnoteHeadDemand(
+              firstLineRefs.ids,
+              footnoteHeightById,
+              footnoteHeadHeightById,
+            );
       const firstLineHeight =
         measuredLineAdvance(firstLine) +
-        projectedFootnoteReserveGrowth(state, firstLineRefs.height);
+        projectedFootnoteReserveGrowth(state, firstLineDemand);
       const collapsedLead = collapseParagraphSpacing({
         before: spaceBefore,
         after: state.trailingSpacing,
@@ -252,6 +289,9 @@ export function layoutParagraph({
     const linesFnIds: number[] = [];
     let fittingLines = 0;
     let forcePageBreakAfterFragment = false;
+    // Set when the fragment's last line keeps its page with only the head of
+    // its note below it: the note fills the rest of the page.
+    let noteFillsPage: { fullDemand: number } | undefined;
 
     // The first fragment of a paragraph eats `spaceBefore` from the
     // available height for *every* line check, not only the first one.
@@ -302,6 +342,42 @@ export function layoutParagraph({
       const withSpacing =
         totalWithLine + firstFragmentSpaceBefore + footnoteGrowth;
 
+      // A reference line keeps its page while the first lines of its
+      // note fit below it; the rest of the note continues on the next page.
+      if (
+        withSpacing > availableHeight &&
+        footnoteHeadHeightById !== undefined &&
+        lineRefs.ids.length > 0 &&
+        (state.page.columns?.count ?? 1) <= 1
+      ) {
+        const headDemand =
+          linesFnHeight +
+          lineFootnoteHeadDemand(
+            lineRefs.ids,
+            footnoteHeightById,
+            footnoteHeadHeightById,
+          );
+        const separator =
+          state.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+        const headGrowth = projectedFootnoteReserveGrowth(
+          state,
+          headDemand + separator,
+        );
+        if (
+          totalWithLine + firstFragmentSpaceBefore + headGrowth <=
+          availableHeight
+        ) {
+          noteFillsPage = { fullDemand: linesFnHeight + lineRefs.height };
+          linesHeight = totalWithLine;
+          linesFnHeight = headDemand;
+          for (const id of lineRefs.ids) {
+            linesFnIds.push(id);
+          }
+          fittingLines++;
+          break;
+        }
+      }
+
       if (withSpacing <= availableHeight || fittingLines === 0) {
         linesHeight = totalWithLine;
         linesFnHeight += lineRefs.height;
@@ -328,6 +404,8 @@ export function layoutParagraph({
         }
         fittingLines -= 1;
         forceBreakAfterFragment = true;
+        // The line that kept only its note's head moves on with the widow.
+        noteFillsPage = undefined;
         linesHeight = 0;
         linesFnHeight = 0;
         linesFnIds.length = 0;
@@ -443,7 +521,23 @@ export function layoutParagraph({
     // so a fn ref that lives in a continuation fragment of a split
     // paragraph is correctly attributed to the page where the
     // ref-bearing line landed (Codex PR #258 review).
-    if (linesFnHeight > 0) {
+    if (noteFillsPage !== undefined) {
+      // The note takes the page below its reference line: reserve everything
+      // down to the line (never more than the whole notes), so the body goes
+      // on on the next page.
+      const placed = paginator.getCurrentState();
+      const separator =
+        placed.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+      const room =
+        placed.rawContentBottom -
+        placed.cursorY -
+        placed.footnoteDemandHeight -
+        separator;
+      paginator.addFootnoteHeight(
+        Math.max(linesFnHeight, Math.min(noteFillsPage.fullDemand, room)),
+        linesFnIds,
+      );
+    } else if (linesFnHeight > 0) {
       paginator.addFootnoteHeight(linesFnHeight, linesFnIds);
     }
 

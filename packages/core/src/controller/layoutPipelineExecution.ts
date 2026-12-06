@@ -57,9 +57,8 @@ import { layoutDocument } from "../layout-engine";
 import type { ColumnLayout, SectionLayoutConfig } from "../layout-engine";
 import { resolveAnchorLayoutInCellCompatibility } from "../layout-engine/anchorLayoutInCellCompatibility";
 import {
-  applyFootnoteContinuation,
-  footnoteContinuationSettled,
-  planFootnoteContinuation,
+  footnoteHeadHeights,
+  settleFootnoteContinuation,
 } from "../layout-engine/footnoteContinuation";
 import { resolveJustificationCompatibility } from "../layout-engine/justificationCompatibility";
 import {
@@ -151,8 +150,6 @@ import type {
   LayoutSession,
   LayoutTemplatePreview,
 } from "./layoutSession";
-
-const MAX_FOOTNOTE_CONTINUATION_ROUNDS = 4;
 
 const formatEndnoteTexts = (
   numbers: ReadonlyMap<number, number>,
@@ -1234,6 +1231,10 @@ function runLayoutPipelineMeasured<THfPMs>(
       return {
         ...nextLayoutOpts,
         footnoteHeightById,
+        footnoteHeadHeightById: footnoteHeadHeights(
+          footnoteContentMap,
+          footnoteHeightById,
+        ),
         footnoteContinuation: nextLayoutOpts.footnoteContinuation ?? {
           trailingPages: 0,
         },
@@ -1419,60 +1420,33 @@ function runLayoutPipelineMeasured<THfPMs>(
     stabilizeFieldWidths();
 
     if (hasFootnotes) {
-      const usedTrailingPages = () =>
-        layoutOptsUsed.footnoteContinuation?.trailingPages ?? 0;
-      const planContinuation = () =>
-        planFootnoteContinuation({
-          pages: newLayout.pages,
-          contentById: footnoteContentMap,
-          trailingPages: usedTrailingPages(),
-        });
-      // Fields are measured against the page count, which the new layout changes.
-      const relayoutFor = (
-        reservedHeights: Map<number, number> | undefined,
-        trailingPages: number,
-      ) => {
-        relayoutWithCurrentMeasures({
-          ...layoutOptsUsed,
-          ...(reservedHeights === undefined
-            ? {}
-            : { footnoteReservedHeights: reservedHeights }),
-          footnoteContinuation: { trailingPages },
-        });
-        stabilizeFieldWidths();
-      };
-      // A re-layout can move a reference, so the reservations settle over a few
-      // rounds; the last plan is applied however far they got.
-      let continuation = planContinuation();
-      for (
-        let round = 0;
-        round < MAX_FOOTNOTE_CONTINUATION_ROUNDS &&
-        !footnoteContinuationSettled(
-          {
-            reservedHeights: layoutOptsUsed.footnoteReservedHeights,
-            trailingPages: usedTrailingPages(),
-          },
-          continuation,
-        );
-        round += 1
-      ) {
-        relayoutFor(continuation.reservedHeights, continuation.trailingPages);
-        continuation = planContinuation();
-      }
-      // Whatever the rounds left, every line of every note has a page: with the
-      // reservations held, more pages only extend the end of the document.
-      while (continuation.extraPages > 0) {
-        relayoutFor(
-          layoutOptsUsed.footnoteReservedHeights,
-          continuation.trailingPages,
-        );
-        continuation = planContinuation();
-      }
-      if (continuation.pages.size > 0) {
-        newLayout = {
-          ...newLayout,
-          pages: applyFootnoteContinuation(newLayout.pages, continuation),
-        };
+      const settled = settleFootnoteContinuation({
+        layout: newLayout,
+        contentById: footnoteContentMap,
+        used: {
+          carriedHeights: layoutOptsUsed.footnoteCarriedHeights,
+          trailingPages:
+            layoutOptsUsed.footnoteContinuation?.trailingPages ?? 0,
+        },
+        // Fields are measured against the page count, which the new layout
+        // changes.
+        relayout: (carriedHeights, trailingPages) => {
+          const next: Parameters<typeof layoutDocument>[2] = {
+            ...layoutOptsUsed,
+            footnoteContinuation: { trailingPages },
+          };
+          if (carriedHeights === undefined) {
+            delete next.footnoteCarriedHeights;
+          } else {
+            next.footnoteCarriedHeights = carriedHeights;
+          }
+          relayoutWithCurrentMeasures(next);
+          stabilizeFieldWidths();
+          return newLayout;
+        },
+      });
+      if (settled.changed) {
+        newLayout = settled.layout;
         rebuildFootnotePageMap();
       }
     }

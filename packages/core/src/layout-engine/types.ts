@@ -1627,6 +1627,12 @@ export type LayoutOptions = {
    */
   footnoteReservedHeights?: Map<number, number>;
   /**
+   * The rest of a note continued from an earlier page, as the note demand a
+   * page starts with (pageNumber → height in pixels, separator included). The
+   * page's own notes add to it. Set by `footnoteContinuation` layouts.
+   */
+  footnoteCarriedHeights?: Map<number, number>;
+  /**
    * Footnote content heights keyed by internal footnote id (the OOXML
    * `<w:footnoteReference w:id>`). When provided, the layout engine
    * tracks footnote demand per body line: each line carrying a fn ref
@@ -1637,9 +1643,18 @@ export type LayoutOptions = {
    */
   footnoteHeightById?: Map<number, number>;
   /**
+   * The least of each note, keyed like `footnoteHeightById`, that must fit
+   * below its reference for the reference line to keep its page when the
+   * whole note does not: its first lines up to the first allowed cut. Read
+   * only with `footnoteContinuation`.
+   */
+  footnoteHeadHeightById?: Map<number, number>;
+  /**
    * Set when a note taller than its page's room continues on the next pages.
-   * A reference then reserves at most a share of its section's page, and the
-   * layout ends with `trailingPages` pages for what passes the last body page.
+   * A reference then reserves at most a share of its section's page, and a
+   * reference line whose note does not fit whole keeps its page while the
+   * note's head (`footnoteHeadHeightById`) fits. The layout ends with
+   * `trailingPages` pages for what passes the last body page.
    */
   footnoteContinuation?: { trailingPages: number };
   /** Header/footer references for each document section, by section index. */

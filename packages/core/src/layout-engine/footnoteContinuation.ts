@@ -1,14 +1,23 @@
 /**
  * A footnote taller than the room its page leaves continues on the next page.
  *
- * The note's reference line keeps its page and the note fills what is left of
- * it. What remains opens the next page's note area, ahead of that page's own
- * notes, and the body there moves up to make room. A note never breaks through
- * a line: each page shows a window of the note between two line bottoms.
+ * The note's reference line keeps its page as long as the note's first lines
+ * fit below it, and the note fills what is left of the page. What remains opens
+ * the next page's note area, ahead of that page's own notes, and the body there
+ * moves up to make room. A note never breaks through a line: each page shows a
+ * window of the note between two line bottoms, and widow/orphan control in the
+ * note's paragraphs keeps two of their lines on each side of a break.
  */
 
 import { measuredLineAdvance } from "./lineFlow";
-import type { FootnoteContent, FootnoteWindow, Measure, Page } from "./types";
+import type {
+  FlowBlock,
+  FootnoteContent,
+  FootnoteWindow,
+  Layout,
+  Measure,
+  Page,
+} from "./types";
 import {
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_SEPARATOR_HEIGHT,
@@ -25,6 +34,9 @@ const contentHeightOf = (page: PageBox): number =>
 
 const noteShareOf = (contentHeight: number): number =>
   Math.max(0, contentHeight) * NOTE_SHARE_OF_PAGE;
+
+type NoteContent = Pick<FootnoteContent, "measures" | "height"> &
+  Partial<Pick<FootnoteContent, "blocks">>;
 
 /** What each note's reference reserves on a page of this content height. */
 export const footnoteReservationHeights = (
@@ -48,15 +60,27 @@ const blockHeight = (measure: Measure): number => {
     : 0;
 };
 
+/** Widow/orphan control holds unless the paragraph turns it off. */
+const keepsTwoLines = (block: FlowBlock | undefined): boolean =>
+  block?.kind === "paragraph" && block.attrs?.widowControl !== false;
+
 /** Where a block can be cut inside itself: below a line or below a row. */
-const inBlockBreakOffsets = (measure: Measure, top: number): number[] => {
+const inBlockBreakOffsets = (
+  measure: Measure,
+  top: number,
+  block: FlowBlock | undefined,
+): number[] => {
   const offsets: number[] = [];
   let bottom = top;
   if (measure.kind === "paragraph") {
     // A note's lines start at its block's top; paragraph spacing trails them.
-    for (const line of measure.lines.slice(0, -1)) {
+    // Under widow/orphan control a cut leaves two lines on either side.
+    const minimum = keepsTwoLines(block) ? 2 : 1;
+    const count = measure.lines.length;
+    for (const [index, line] of measure.lines.slice(0, -1).entries()) {
       bottom += measuredLineAdvance(line);
-      offsets.push(bottom);
+      const above = index + 1;
+      if (above >= minimum && count - above >= minimum) offsets.push(bottom);
     }
   } else if (measure.kind === "table") {
     for (const row of measure.rows.slice(0, -1)) {
@@ -68,13 +92,11 @@ const inBlockBreakOffsets = (measure: Measure, top: number): number[] => {
 };
 
 /** Every height a window of the note may end at, ascending, the note's end last. */
-export const footnoteBreakOffsets = (
-  content: Pick<FootnoteContent, "measures" | "height">,
-): number[] => {
+export const footnoteBreakOffsets = (content: NoteContent): number[] => {
   const offsets: number[] = [];
   let top = 0;
-  for (const measure of content.measures) {
-    offsets.push(...inBlockBreakOffsets(measure, top));
+  for (const [index, measure] of content.measures.entries()) {
+    offsets.push(...inBlockBreakOffsets(measure, top, content.blocks?.[index]));
     top += blockHeight(measure);
     offsets.push(top);
   }
@@ -82,9 +104,29 @@ export const footnoteBreakOffsets = (
   return [...new Set(offsets)].toSorted((a, b) => a - b);
 };
 
-type Entry = { noteId: number; from: number };
+/**
+ * The least of each note that must fit below its reference for the reference
+ * line to keep its page: the note's first lines up to its first allowed cut,
+ * counted as `heights` counts the whole note (with the entry's own margin).
+ */
+export const footnoteHeadHeights = (
+  contentById: ReadonlyMap<number, NoteContent>,
+  heights: ReadonlyMap<number, number>,
+): Map<number, number> => {
+  const heads = new Map<number, number>();
+  for (const [id, height] of heights) {
+    const content = contentById.get(id);
+    const firstCut = content ? footnoteBreakOffsets(content).at(0) : undefined;
+    if (content === undefined || firstCut === undefined) {
+      heads.set(id, height);
+      continue;
+    }
+    heads.set(id, Math.min(height, firstCut + height - content.height));
+  }
+  return heads;
+};
 
-type NoteContent = Pick<FootnoteContent, "measures" | "height">;
+type Entry = { noteId: number; from: number };
 
 const bodyBottomOf = (page: Page): number => {
   let bottom = 0;
@@ -110,8 +152,8 @@ export type FootnoteContinuationPlan = {
     number,
     { ids: number[]; windows: FootnoteWindow[]; height: number }
   >;
-  /** The height a carried note reserves on a page before the body is placed. */
-  reservedHeights: Map<number, number>;
+  /** The note demand a carried note gives a page before the body is placed. */
+  carriedHeights: Map<number, number>;
   /** Pages the rest of a note still needs beyond the ones laid out. */
   extraPages: number;
   /** How many pages past the last body page the layout should add. */
@@ -192,7 +234,7 @@ export const planFootnoteContinuation = ({
 }: PlanOptions): FootnoteContinuationPlan => {
   const plan: FootnoteContinuationPlan = {
     pages: new Map(),
-    reservedHeights: new Map(),
+    carriedHeights: new Map(),
     extraPages: 0,
     trailingPages,
   };
@@ -214,7 +256,7 @@ export const planFootnoteContinuation = ({
         if (next > pages.length) break;
         continue;
       }
-      plan.reservedHeights.set(next, Math.min(needed, share));
+      plan.carriedHeights.set(next, Math.min(needed, share));
       needed -= share;
     }
   };
@@ -266,17 +308,17 @@ export const planFootnoteContinuation = ({
 /** Whether a layout was made with what this plan asks for. */
 export const footnoteContinuationSettled = (
   used: {
-    reservedHeights: ReadonlyMap<number, number> | undefined;
+    carriedHeights: ReadonlyMap<number, number> | undefined;
     trailingPages: number;
   },
   plan: FootnoteContinuationPlan,
 ): boolean => {
   if (used.trailingPages !== plan.trailingPages) return false;
-  if ((used.reservedHeights?.size ?? 0) !== plan.reservedHeights.size) {
+  if ((used.carriedHeights?.size ?? 0) !== plan.carriedHeights.size) {
     return false;
   }
-  for (const [page, height] of plan.reservedHeights) {
-    if (Math.abs((used.reservedHeights?.get(page) ?? -1) - height) > EPSILON) {
+  for (const [page, height] of plan.carriedHeights) {
+    if (Math.abs((used.carriedHeights?.get(page) ?? -1) - height) > EPSILON) {
       return false;
     }
   }
@@ -299,3 +341,82 @@ export const applyFootnoteContinuation = (
     if (placed.windows.length > 0) next.footnoteWindows = placed.windows;
     return next;
   });
+
+/** Layout rounds a plan's reservations get to settle before it is applied. */
+const MAX_CONTINUATION_ROUNDS = 4;
+
+type SettleOptions = {
+  /** The layout made with `used`. */
+  layout: Layout;
+  contentById: ReadonlyMap<number, NoteContent>;
+  /** What the layout was made with. */
+  used: {
+    carriedHeights: Map<number, number> | undefined;
+    trailingPages: number;
+  };
+  /** Lays the document out again with these carried notes and trailing pages. */
+  relayout: (
+    carriedHeights: Map<number, number> | undefined,
+    trailingPages: number,
+  ) => Layout;
+};
+
+/**
+ * Lays the document out until its notes' windows settle, then gives each page
+ * its windows. The editor and the headless layout share this loop, so both
+ * continue a note on the same pages.
+ */
+export const settleFootnoteContinuation = ({
+  layout,
+  contentById,
+  used,
+  relayout,
+}: SettleOptions): { layout: Layout; changed: boolean } => {
+  let current = layout;
+  let { carriedHeights, trailingPages } = used;
+  const relayoutWith = (
+    nextCarried: Map<number, number> | undefined,
+    nextTrailing: number,
+  ) => {
+    current = relayout(nextCarried, nextTrailing);
+    carriedHeights = nextCarried;
+    trailingPages = nextTrailing;
+  };
+  const plan = () =>
+    planFootnoteContinuation({
+      pages: current.pages,
+      contentById,
+      trailingPages,
+    });
+  // A re-layout can move a reference, so the carried notes settle over a few
+  // rounds; the last plan is applied however far they got.
+  let continuation = plan();
+  for (
+    let round = 0;
+    round < MAX_CONTINUATION_ROUNDS &&
+    !footnoteContinuationSettled(
+      { carriedHeights, trailingPages },
+      continuation,
+    );
+    round += 1
+  ) {
+    relayoutWith(continuation.carriedHeights, continuation.trailingPages);
+    continuation = plan();
+  }
+  // Whatever the rounds left, every line of every note has a page: with the
+  // carried notes held, more pages only extend the end of the document.
+  while (continuation.extraPages > 0) {
+    relayoutWith(carriedHeights, continuation.trailingPages);
+    continuation = plan();
+  }
+  if (continuation.pages.size === 0) {
+    return { layout: current, changed: false };
+  }
+  return {
+    layout: {
+      ...current,
+      pages: applyFootnoteContinuation(current.pages, continuation),
+    },
+    changed: true,
+  };
+};

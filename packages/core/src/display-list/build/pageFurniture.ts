@@ -15,11 +15,11 @@
 import {
   FOOTNOTE_SEPARATOR_HEIGHT,
   NOTE_SEPARATOR_RULE_THICKNESS,
-  NOTE_SEPARATOR_WIDTH_FRACTION,
 } from "../../layout-engine/types";
 import type { FootnoteContent, Page } from "../../layout-engine/types";
 import {
   calculateFootnoteAreaRenderHeight,
+  footnoteAreaSeparatorWidthFraction,
   type FootnoteRenderItem,
 } from "../../layout-painter/renderPage";
 import { HIT_REGION_KINDS } from "../primitives";
@@ -182,7 +182,9 @@ export const paintFootnoteArea = ({
       rect: {
         xPx: page.margins.left,
         yPx: areaTopPx + FOOTNOTE_RULE_MARGIN_PX,
-        widthPx: contentWidthPx * NOTE_SEPARATOR_WIDTH_FRACTION,
+        widthPx:
+          contentWidthPx *
+          footnoteAreaSeparatorWidthFraction(noteIds[0], page.footnoteWindows),
         heightPx: NOTE_SEPARATOR_RULE_THICKNESS,
       },
       fill: DOC_CANVAS_TEXT,

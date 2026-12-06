@@ -263,6 +263,9 @@ function layoutDocumentPass(
     ...(options.footnoteReservedHeights !== undefined
       ? { footnoteReservedHeights: options.footnoteReservedHeights }
       : {}),
+    ...(options.footnoteCarriedHeights !== undefined
+      ? { footnoteCarriedHeights: options.footnoteCarriedHeights }
+      : {}),
     ...(options.sectionHeaderFooterRefs !== undefined
       ? { sectionHeaderFooterRefs: options.sectionHeaderFooterRefs }
       : {}),
@@ -298,7 +301,21 @@ function layoutDocumentPass(
             activeSectionMarginBottom,
         )
       : options.footnoteHeightById;
+  // What of each note must fit below its reference for the line to keep its
+  // page, never more than the note reserves there.
+  const noteHeadsForActiveSection = () => {
+    const authored = options.footnoteContinuation
+      ? options.footnoteHeadHeightById
+      : undefined;
+    if (!authored || !footnoteHeightById) return undefined;
+    const heads = new Map<number, number>();
+    for (const [id, reserved] of footnoteHeightById) {
+      heads.set(id, Math.min(reserved, authored.get(id) ?? reserved));
+    }
+    return heads;
+  };
   let footnoteHeightById = noteHeightsForActiveSection();
+  let footnoteHeadHeightById = noteHeadsForActiveSection();
   let renderedBreakState = INITIAL_RENDERED_BREAK_STATE;
   const noteAreaContinuation = createNoteAreaContinuation(
     options.noteAreas,
@@ -386,6 +403,7 @@ function layoutDocumentPass(
           paginator,
           contentWidth: paginator.columnWidth,
           footnoteHeightById,
+          footnoteHeadHeightById,
           suppressSpaceBefore:
             breakDecision.suppressSpaceBefore ||
             suppressDocumentStartAutomaticSpaceBefore,
@@ -482,6 +500,7 @@ function layoutDocumentPass(
         activeSectionPageHeight = nextSectionConfig.pageSize.h;
         activeSectionMarginBottom = nextSectionConfig.margins.bottom;
         footnoteHeightById = noteHeightsForActiveSection();
+        footnoteHeadHeightById = noteHeadsForActiveSection();
         sectionIdx++;
         break;
       }
