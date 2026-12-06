@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "suggested",
+  "seed": 581280926,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2269811745,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1006140405,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 581280926",
+  "title": "Issue #4160: a suggested join shows original numbering on its retired mark"
+}
