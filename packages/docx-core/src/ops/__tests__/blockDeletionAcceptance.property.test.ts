@@ -304,7 +304,8 @@ const checkCase = (sample: Case, exercised: Set<string>): void => {
   for (const [paraId, count] of boundaryCounts(blocks))
     if (count > (before.get(paraId) ?? 0))
       expect(reported.has(paraId)).toBe(true);
-  const direct = applyDocumentOp(document, { ...op, revision: undefined });
+  const { revision: _revision, ...directOp } = op;
+  const direct = applyDocumentOp(document, directOp);
   if (
     sample.follower === "table" &&
     sample.tableTail === "wrapped-after-boundary"
@@ -395,6 +396,65 @@ test("accepting the deletion of a paragraph before a table hands its bookmark pa
     { type: "bookmarkEnd", id: 10 },
   ]);
   expect(accepted.touched.modified).toContain(paraIdOf(0));
+});
+
+test("deletion after a section break retires local comments before placing a surviving range", () => {
+  assertProperty(
+    fc.property(
+      fc.integer({ min: 10_000, max: 12_500 }),
+      fc.integer({ min: 1, max: 3 }),
+      fc.boolean(),
+      (pageWidth, selected, continuesAcrossTable) => {
+        const sample = {
+          prefix: 1,
+          selected,
+          follower: "table",
+          tableTail: "plain",
+          ranges: [
+            { family: "comment", from: 1, to: selected },
+            ...(continuesAcrossTable
+              ? [{ family: "comment", from: 1, to: selected + 1 } as const]
+              : []),
+          ],
+        } satisfies Case;
+        const document = documentOf(sample);
+        const body = document.package.document;
+        const predecessor = body.content.at(0);
+        if (predecessor?.type !== "paragraph")
+          throw new Error("The generated first section has no paragraph.");
+        body.content[0] = { ...predecessor, sectionProperties: { pageWidth } };
+        const op = deletionOf(sample);
+        const tracked = applyDocumentOp(document, op).unwrap();
+        const { revision: _revision, ...directOp } = op;
+        const direct = applyDocumentOp(document, directOp).unwrap();
+        const accepted = resolveAll(
+          tracked.document,
+          tracked.revisions,
+          REVISION_DECISIONS.ACCEPT,
+        );
+        expect(direct.document).toStrictEqual(accepted.document);
+        const after = direct.document.package.document;
+        expect(after.comments?.map(({ id }) => id) ?? []).toEqual(
+          continuesAcrossTable ? [11] : [],
+        );
+        expect(after.content.map(({ type }) => type)).toEqual([
+          "paragraph",
+          ...(continuesAcrossTable ? (["commentRangeStart"] as const) : []),
+          "table",
+          "paragraph",
+        ]);
+        expect(direct.touched.removed).toEqual(op.blockIds);
+        expect(direct.touched.modified).toEqual([]);
+        const undone = applyDocumentOps(direct.document, direct.inverse);
+        if (undone.isErr()) throw undone.error;
+        expect(undone.value.document).toStrictEqual(document);
+      },
+    ),
+    {
+      id: "deletion after a section break retires local comments before placing a surviving range",
+      numRuns: 30,
+    },
+  );
 });
 
 test("leaving a deleted paragraph's bookmarks between blocks fails the case before a table", () => {

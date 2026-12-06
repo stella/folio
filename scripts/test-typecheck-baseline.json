@@ -2411,9 +2411,6 @@
   "packages/docx-core/src/ops/__tests__/blockDeletion.test.ts": {
     "TS2769": 8
   },
-  "packages/docx-core/src/ops/__tests__/blockDeletionAcceptance.property.test.ts": {
-    "TS2345": 1
-  },
   "packages/docx-core/src/ops/__tests__/blockDeletionBeforeTableUnderReview.test.ts": {
     "TS2769": 2
   },
