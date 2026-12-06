@@ -1150,6 +1150,70 @@ describe("markup views lay out the text they show", () => {
     );
   });
 
+  test("a table receives every surviving paragraph across a wholly removed paragraph", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom("accept", "reject"),
+        phrase,
+        fc.array(phrase, { minLength: 1, maxLength: 3 }),
+        phrase,
+        async (decision, first, removed, last) => {
+          const mark = decision === "accept" ? "deleted" : "inserted";
+          const hidden = decision === "accept" ? "deletion" : "insertion";
+          const segments = [
+            { kind: "plain", text: first },
+            ...removed.map(
+              (text) => ({ kind: hidden, text }) satisfies Segment,
+            ),
+            { kind: "plain", text: last },
+          ] as const satisfies readonly Segment[];
+          const paragraphs = segments.map(
+            (segment) =>
+              ({
+                segments: [segment],
+                mark,
+                justified: false,
+                alignmentChange: false,
+              }) satisfies ParagraphSpec,
+          );
+          expectSettled(
+            await runScenario(
+              {
+                document: {
+                  table: {
+                    before: paragraphs.length,
+                    rows: [
+                      { kind: "plain", cells: [[PLAIN_THE], [PLAIN_THE]] },
+                    ],
+                  },
+                  paragraphs: [
+                    ...paragraphs,
+                    {
+                      segments: [PLAIN_THE],
+                      mark: "plain",
+                      justified: false,
+                      alignmentChange: false,
+                    },
+                  ],
+                  move: null,
+                },
+                mode: "editing",
+                initialView: decision === "accept" ? "no-markup" : "original",
+                leadingFrame: false,
+                events: [],
+              },
+              "as-input",
+            ),
+          );
+        },
+      ),
+      {
+        numRuns: 20,
+        id: "a table receives every surviving paragraph across a wholly removed paragraph",
+      },
+    );
+  });
+
   test("oracle self-check: a view that is not a layout input fails the view oracle", async () => {
     const result = await fc.check(
       fc.asyncProperty(scenarioArb, async (scenario) => {

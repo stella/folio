@@ -542,6 +542,10 @@ export const runParagraphsIntoTables = (
       targets.push({ position: ranIn.position, step: tr.steps.length });
       transfers.push(ranIn.transfer);
       maps.push(ranIn.map);
+      // The table can now follow a removed block that had a standing
+      // paragraph after it. Expose that table before looking for another run-in.
+      for (const map of moveRemovedBlocksBeforeParagraphs(tr, mode))
+        maps.push(map);
       tried.clear();
     }
   }
