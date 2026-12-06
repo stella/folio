@@ -10,6 +10,7 @@ import {
 } from "../__tests__/documentShapes";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
   type FolioDocumentOperationMode,
 } from "../document-operations";
 import type { Document } from "../types/document";
@@ -48,7 +49,10 @@ const NOTE_KINDS = {
 type NoteKind = keyof typeof NOTE_KINDS;
 
 /** A body paragraph referencing note 1, whose paragraph draws a text box. */
-const notePackage = async (kind: NoteKind) => {
+const notePackage = async (
+  kind: NoteKind,
+  content = `<w:r><w:t>Note</w:t></w:r>${box("Boxed words")}`,
+) => {
   const { part, root, reference } = NOTE_KINDS[kind];
   const bytes = await buildRawPackage({
     styles: WORD_STYLES,
@@ -63,7 +67,7 @@ const notePackage = async (kind: NoteKind) => {
           `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${root} ${NAMESPACES}>` +
           `<w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}>` +
           `<w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>` +
-          `<w:${kind} w:id="1"><w:p><w:r><w:t>Note</w:t></w:r>${box("Boxed words")}</w:p></w:${kind}>` +
+          `<w:${kind} w:id="1"><w:p>${content}</w:p></w:${kind}>` +
           `</w:${root}>`,
       },
     ],
@@ -148,6 +152,54 @@ const edit = (
 };
 
 for (const kind of ["footnote", "endnote"] as const) {
+  test(`deleting a ${kind}'s marker-only closing paragraph agrees with a batch that inserts before it`, async () => {
+    const bytes = await notePackage(kind, `<w:r><w:${kind}Ref/></w:r>`);
+    const story = { type: kind, noteId: 1 };
+    for (const count of [1, 2, 3]) {
+      const batched = await open(bytes);
+      const sequential = await open(bytes);
+      const blockId = batched.snapshotStory(story)?.blocks.at(0)?.id;
+      if (blockId === undefined) panic("The note lost its paragraph.");
+      const remove = { type: "deleteBlock", id: "delete", blockId } as const;
+      const insert = Array.from({ length: count }, (_, index) => ({
+        type: "insertBeforeBlock" as const,
+        id: `insert-${index}`,
+        blockId,
+        text: `Paragraph ${index + 1}`,
+      }));
+      const apply = (
+        reviewer: FolioDocxReviewer,
+        operations: FolioDocumentOperation[],
+      ) =>
+        reviewer.applyDocumentOperationsToStory({
+          story,
+          batch: {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "direct",
+            operations,
+          },
+          undefinedReferences: "refuse",
+        });
+      expect(apply(batched, [remove, ...insert]).skipped).toEqual([]);
+      expect(apply(sequential, insert).skipped).toEqual([]);
+      expect(apply(sequential, [remove]).skipped).toEqual([]);
+      const text = (reviewer: FolioDocxReviewer) =>
+        reviewer
+          .snapshotStory(story)
+          ?.blocks.map((block) =>
+            block.kind === "paragraph" ? block.text : undefined,
+          );
+      expect(text(sequential)).toEqual(
+        insert.map((operation) => operation.text),
+      );
+      expect(text(batched)).toEqual(text(sequential));
+      for (const reviewer of [batched, sequential])
+        expect(
+          (await savedPart(reviewer, kind)).split(`<w:${kind}Ref`).length - 1,
+        ).toBe(1);
+    }
+  });
+
   test(`a ${kind}'s text box paragraph opens with an id that survives a save and a reopen`, async () => {
     const reviewer = await open(await notePackage(kind));
     const [paragraph] = boxParagraphs(reviewer.toDocument(), kind);

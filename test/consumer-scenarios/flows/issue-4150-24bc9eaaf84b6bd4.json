@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1434858163,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 539681405,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2824186778,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Goods"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Supplier"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+insert of f8cd4b28ffcdec82",
+  "title": "PINNED #4150, fingerprint 24bc9eaaf84b6bd4: paragraph insertions beside an empty pending join receiver"
+}

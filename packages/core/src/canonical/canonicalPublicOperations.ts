@@ -1180,7 +1180,11 @@ const orderCanonicalBatch = <
         if (previous !== retainedMergeSources.get(item)) joined.push(previous);
       }
     return {
-      addresses: [],
+      addresses:
+        deletionTakesJoinedWords(mode) &&
+        isDeletedPPrMark(paragraph.attrs["pPrMark"])
+          ? [plan.block]
+          : [],
       removes: [
         ...(removes || item.followsTableInsertion === true ? [plan.block] : []),
         ...(takesCarrierMark ? [markOf(carrier.paragraph)] : []),
@@ -4944,8 +4948,6 @@ type ResolveBlockDeletionOptions = {
   tableBeforeGainsFollower: boolean;
   /** The run of paragraphs right before this one the batch deletes. */
   deletedRun: DeletedRun;
-  /** The paragraphs the batch deletes, by id. */
-  deletedByBatch: ReadonlySet<string>;
   refusal: ResolutionRefusal;
 };
 
@@ -8287,7 +8289,6 @@ export class CanonicalPublicOperations {
     tableBeforeGainsFollower,
     endsOnceAccepted,
     deletedRun,
-    deletedByBatch,
     refusal,
   }: ResolveBlockDeletionOptions) {
     // A direct deletion leaves no text for a comment to cover, as the default
@@ -8362,10 +8363,9 @@ export class CanonicalPublicOperations {
     // and accepting the tracked deletion keeps it, so the tables stay apart.
     // With survivor ids option C the joined paragraph a pending join makes of
     // it carries its id: tracked, the words joined into it go too, as deleting
-    // it directly after the join leaves nothing. A paragraph of that join the
-    // batch deletes itself goes by its own deletion.
-    const takesJoinedWords =
-      deletesJoinedWords && !joined.some((id) => deletedByBatch.has(id));
+    // it directly after the join leaves nothing. Explicit deletions of join
+    // sources run first, so the joint deletion reads what remains.
+    const takesJoinedWords = deletesJoinedWords;
     const opening = takesJoinedWords ? joined.at(-1) : undefined;
     const joinedWordsStart =
       opening === undefined ? undefined : projection.paragraph(opening)?.start;
@@ -8588,7 +8588,18 @@ export class CanonicalPublicOperations {
           mayEndContainer: true,
           followsTableInsertion: true,
         });
-      const cleared = own(paragraph.start, end);
+      // The note's automatic marker is protected text but can travel with
+      // the paragraph join. Clearing it first would refuse the whole edit.
+      const markerWithoutText =
+        after === null &&
+        previous !== undefined &&
+        projectionStory !== OP_STORIES.MAIN &&
+        (projectionStory.kind === "footnote" ||
+          projectionStory.kind === "endnote") &&
+        !paragraphHoldsContent(paragraph.source);
+      const cleared = markerWithoutText
+        ? Result.ok([])
+        : own(paragraph.start, end);
       if (cleared.isErr()) return cleared;
       const intents: EditorIntent[] = [...cleared.value];
       // The paragraph before it takes over: before a table or a content
@@ -9552,7 +9563,6 @@ export class CanonicalPublicOperations {
             besideDeletions.deleted.has(previousId)),
         tableBeforeGainsFollower,
         endsOnceAccepted,
-        deletedByBatch: besideDeletions.deleted,
         deletedRun:
           followed && !endsOnceAccepted
             ? { type: "none" }

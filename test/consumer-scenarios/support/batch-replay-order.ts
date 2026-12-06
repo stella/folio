@@ -351,8 +351,30 @@ export const sequentialGroups = ({
   markInserted = new Set(),
   landsAfter,
 }: SequentialGroupsOptions): AnyOperation[][] => {
-  const place = (operation: AnyOperation) =>
-    placement(operation, preRows, joinsInto, liveRows, landsAfter);
+  // An insertion before an empty join receiver can receive the join before
+  // a later insertion after its source runs. Replay both at that cut. With
+  // no earlier insertion there, the after-source operation still lands
+  // after the receiver and shares the gap with insertions named from there.
+  const insertedBefore = new Set<string>();
+  const retargeted = new Map<string, number>();
+  for (const operation of applied) {
+    const id = blockIdOf(operation);
+    if (operation.type === "insertBeforeBlock") insertedBefore.add(id);
+    if (operation.type !== "insertAfterBlock") continue;
+    const join = joinsInto.get(id);
+    if (join?.keepsWords !== false || !insertedBefore.has(join.survivor))
+      continue;
+    const source = preRows.find((row) => row.id === id);
+    if (!source?.text) continue;
+    const receiver = preRows.findIndex((row) => row.id === join.survivor);
+    if (receiver >= 0) retargeted.set(operation.id, receiver);
+  }
+  const place = (operation: AnyOperation): [number, number, number] => {
+    const receiver = retargeted.get(operation.id);
+    return receiver === undefined
+      ? placement(operation, preRows, joinsInto, liveRows, landsAfter)
+      : [receiver, 1, AFTER_EVERY_OFFSET];
+  };
   /**
    * Where the gap at `at` starts: before the blank paragraphs right before
    * it that accepting removes whole.
@@ -447,7 +469,7 @@ export const sequentialGroups = ({
   const retiringFinals = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
-  const suggestedClosingRuns = new Map<string, AnyOperation>();
+  const closingRuns = new Map<string, AnyOperation>();
   /** A late final deletion's block, mapped to its run's first paragraph, deleted after it. */
   const runStartAfter = new Map<string, string>();
   // A suggestion reads the live rows, where a paragraph pending deletion is a
@@ -471,7 +493,7 @@ export const sequentialGroups = ({
     // last text first would assign a property change to the preceding mark
     // before its own deletion gets to run.
     const closesPendingJoin =
-      mode === "suggested" &&
+      mode !== "direct" &&
       beforeBlanks !== undefined &&
       !deletionOf.has(final.id) &&
       joinsInto.get(beforeBlanks.id)?.survivor === final.id;
@@ -502,17 +524,17 @@ export const sequentialGroups = ({
         ? !replaced || endsARun
         : mode === "direct" && carrier.type !== "kept" && replaced && endsARun;
     const placesInRun = placesBeforeRun(last);
-    // With a kept carrier, a closing deletion in a suggested batch runs
-    // after the earlier deletions in its run. Running it first gives the
-    // final paragraph a property change belonging to that suggestion, which
-    // the other suggestions cannot take back.
+    // With a kept carrier, a closing suggestion and a tracked deletion at a
+    // pending join into the closing blank run after the earlier deletions.
+    // Running either first can give the closing paragraph a property change
+    // that the preceding deletions cannot consume.
     // Before the physical closing paragraph, a pending inserted mark needs
     // the original order: deleting it first leaves a pending mark that the
     // independent closing suggestion cannot consume. The earlier pending
     // join into a blank closing paragraph already has its own receiver.
     const previous = candidates.at(0)?.paragraph;
     if (
-      mode === "suggested" &&
+      (mode === "suggested" || closesPendingJoin) &&
       carrier.type === "kept" &&
       !placesInRun &&
       previous !== undefined &&
@@ -525,7 +547,7 @@ export const sequentialGroups = ({
         const firstDeleted = candidates.at(carrierAt - 1);
         const deletion =
           firstDeleted && deletionOf.get(firstDeleted.paragraph.id);
-        if (deletion !== undefined) suggestedClosingRuns.set(last.id, deletion);
+        if (deletion !== undefined) closingRuns.set(last.id, deletion);
       }
     }
     if (!runsLate && !placesInRun) continue;
@@ -587,7 +609,7 @@ export const sequentialGroups = ({
       }
       const closesRun =
         operation.type === "deleteBlock"
-          ? suggestedClosingRuns.get(blockIdOf(operation))
+          ? closingRuns.get(blockIdOf(operation))
           : undefined;
       const [block, inside, offset] = place(closesRun ?? operation);
       const hasDeletedSplit = deletedSplitTargets.has(blockIdOf(operation));

@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "direct",
+  "seed": 549262534,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1677475180,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "581FD868"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1117157007,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "581FD868"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "581FD868",
+          "text": "First"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "581FD868",
+          "text": "Second"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from swap+splice+splice of d751d67fc19673ed",
+  "title": "PINNED #4161, fingerprint 6e0759ba1b412295: a marker-only note closing paragraph follows two insertions"
+}
