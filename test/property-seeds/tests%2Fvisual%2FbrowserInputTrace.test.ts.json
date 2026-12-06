@@ -1,0 +1,12 @@
+{
+  "paragraph drag endpoints fall after whole graphemes across formatting": [
+    {
+      "seed": 1796452100,
+      "path": "2",
+      "digest": "8c5f07c9",
+      "counterexample": "[{__proto__:null,\"shape\":\"comments\",\"actions\":[{\"kind\":\"pastePlain\",\"plain\":\"👩🏽‍⚖️ valid\",\"html\":\"\"},{\"kind\":\"selectionDrag\",\"target\":\"paragraphs\"},{\"kind\":\"enter\"}]}]",
+      "note": "#4158 pasted grapheme followed by a cross-paragraph drag",
+      "date": "2026-12-06"
+    }
+  ]
+}

@@ -13,7 +13,10 @@ type PainterTargetOptions<T> = {
   subscribe: (listener: () => void) => () => void;
   /** The page's font set; `document.fonts` unless a test supplies one. */
   fonts?: PainterFontSet | null;
+  timeoutMs?: number;
 };
+
+const PAINTED_TARGET_TIMEOUT_MS = 10_000;
 
 const pageFonts = (): PainterFontSet | null =>
   typeof document === "undefined" ? null : document.fonts;
@@ -22,13 +25,25 @@ const loading = (fonts: PainterFontSet | null): fonts is PainterFontSet =>
   fonts !== null && fonts.status === "loading";
 
 /** Commit current document paint before reading; numeric hit tests can match stale pages. */
-const committedRead = <T>({
-  commit,
-  read,
-  subscribe,
-}: Omit<PainterTargetOptions<T>, "fonts">): Promise<T> =>
+const committedRead = <T>(
+  {
+    commit,
+    read,
+    subscribe,
+  }: Omit<PainterTargetOptions<T>, "fonts" | "timeoutMs">,
+  signal: AbortSignal,
+): Promise<T> =>
   new Promise((resolve, reject) => {
     let phase: "committing" | "ready" | "settled" = "committing";
+    const cleanup = () => {
+      phase = "settled";
+      unsubscribe();
+      signal.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal.reason);
+    };
     const check = () => {
       if (phase !== "ready") return;
       const result = Result.try({
@@ -36,24 +51,22 @@ const committedRead = <T>({
         catch: (error: unknown) => error,
       });
       if (result.isErr()) {
-        phase = "settled";
-        unsubscribe();
+        cleanup();
         reject(result.error);
         return;
       }
       if (result.value.target === null) return;
-      phase = "settled";
-      unsubscribe();
+      cleanup();
       resolve(result.value.target);
     };
     const unsubscribe = subscribe(check);
+    signal.addEventListener("abort", onAbort, { once: true });
     const committed = Result.try({
       try: commit,
       catch: (error: unknown) => error,
     });
     if (committed.isErr()) {
-      phase = "settled";
-      unsubscribe();
+      cleanup();
       reject(committed.error);
       return;
     }
@@ -74,17 +87,30 @@ const committedRead = <T>({
  */
 export const resolvePainterTarget = <T>({
   fonts = pageFonts(),
+  timeoutMs = PAINTED_TARGET_TIMEOUT_MS,
   ...options
 }: PainterTargetOptions<T>): Promise<T> => {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const deadline = Promise.withResolvers<never>();
+  const timeout = setTimeout(() => {
+    const error = new Error("Timed out waiting for a painted browser target");
+    controller.abort(error);
+    deadline.reject(error);
+  }, timeoutMs);
   // Settled fonts commit at once, so the subscription exists when this returns.
-  const attempt = (): Promise<T> =>
-    loading(fonts)
+  const attempt = async (): Promise<T> => {
+    signal.throwIfAborted();
+    return loading(fonts)
       ? fonts.ready.then(attempt)
-      : committedRead(options).then((target) => {
+      : committedRead(options, signal).then((target) => {
           // Style and layout start the loads the painted text needs.
           if (typeof document !== "undefined")
             document.documentElement.getBoundingClientRect();
           return loading(fonts) ? attempt() : target;
         });
-  return attempt();
+  };
+  return Promise.race([attempt(), deadline.promise]).finally(() =>
+    clearTimeout(timeout),
+  );
 };

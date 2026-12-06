@@ -2182,7 +2182,27 @@ const BROWSER_CLOSED_LIST_AFTER_DELETION = {
   trace: BrowserInputTrace;
 };
 
+const BROWSER_DRAG_AFTER_EMOJI_PASTE = {
+  seed: 1796452100,
+  path: "2",
+  fingerprint: "6b8267b976896725",
+  trace: {
+    shape: "comments",
+    actions: [
+      { kind: "pastePlain", plain: "👩🏽‍⚖️ valid", html: "" },
+      { kind: "selectionDrag", target: "paragraphs" },
+      { kind: "enter" },
+    ],
+  },
+} satisfies {
+  seed: number;
+  path: string;
+  fingerprint: string;
+  trace: BrowserInputTrace;
+};
+
 export const BROWSER_INPUT_REGRESSIONS = [
+  BROWSER_DRAG_AFTER_EMOJI_PASTE,
   BROWSER_CLOSED_LIST_AFTER_DELETION,
   BROWSER_DELETED_TABLE_SEED_431,
   ...BROWSER_INVISIBLE_MARKER_TRACES,
