@@ -9,39 +9,64 @@ import { measureParagraph } from "./measureParagraph";
 
 const GLUE_CHARACTERS = ["\u00A0", "\u2007", "\u202F", "\u2060", "\uFEFF"];
 
-/** A run's text; `field` marks one shown as a field result. */
-type RunSpec = string | { readonly field: string };
+/**
+ * A run's text; `field` marks one shown as a field result (a `REF` unless
+ * `instruction` says otherwise), `note` a footnote reference mark.
+ */
+type RunSpec =
+  | string
+  | { readonly field: string; readonly instruction?: string }
+  | { readonly note: string };
 
-const specText = (spec: RunSpec): string =>
-  typeof spec === "string" ? spec : spec.field;
+const specText = (spec: RunSpec): string => {
+  if (typeof spec === "string") return spec;
+  return "field" in spec ? spec.field : spec.note;
+};
+
+const toRun = (spec: RunSpec): ParagraphBlock["runs"][number] => {
+  if (typeof spec === "string") {
+    return { kind: "text", text: spec, fontFamily: "Arial", fontSize: 11 };
+  }
+  if ("note" in spec) {
+    return {
+      kind: "text",
+      text: spec.note,
+      footnoteRefId: 1,
+      fontFamily: "Arial",
+      fontSize: 11,
+    };
+  }
+  return {
+    kind: "field",
+    fieldType: "OTHER",
+    instruction: spec.instruction ?? "REF _Ref1 \\h",
+    fallback: spec.field,
+    fontFamily: "Arial",
+    fontSize: 11,
+  };
+};
 
 /** Lay out runs with 6 px glyphs and return each line's text. */
-function lineTexts(specs: RunSpec[], width: number): string[] {
+function lineTexts(
+  specs: RunSpec[],
+  width: number,
+  alignment?: "justify",
+): string[] {
   let lines: string[] = [];
   withFakeTextMeasure(
     () => {
       const block: ParagraphBlock = {
         kind: "paragraph",
         id: "glue",
-        runs: specs.map((spec) =>
-          typeof spec === "string"
-            ? { kind: "text", text: spec, fontFamily: "Arial", fontSize: 11 }
-            : {
-                kind: "field",
-                fieldType: "OTHER",
-                instruction: "REF _Ref1 \\h",
-                fallback: spec.field,
-                fontFamily: "Arial",
-                fontSize: 11,
-              },
-        ),
+        runs: specs.map(toRun),
+        ...(alignment === undefined ? {} : { attrs: { alignment } }),
       };
       lines = measureParagraph(block, width).lines.map((line) => {
         let text = "";
         for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
           const spec = specs[runIndex] ?? "";
           if (typeof spec !== "string") {
-            text += spec.field;
+            text += specText(spec);
             continue;
           }
           const start = runIndex === line.fromRun ? line.fromChar : 0;
@@ -98,6 +123,58 @@ describe("measureParagraph — non-breaking glue across runs", () => {
       const asText = specs.map(specText);
       for (let width = 30; width <= 90; width += 6) {
         expect(lineTexts(specs, width)).toEqual(lineTexts(asText, width));
+      }
+    }
+  });
+
+  // Justified lines may shrink their spaces to keep a word. Whether a field
+  // result and the punctuation glued after it stay on the line is decided
+  // for the pair, and the run boundary between them is never a wrap point.
+  test.each([
+    ["REF", "REF _Ref1 \\w \\h"],
+    ["NOTEREF", "NOTEREF _Ref2 \\h"],
+    ["PAGEREF", "PAGEREF _Ref3 \\h"],
+  ])(
+    "keeps a %s result with the text glued after it in a justified line",
+    (_label, instruction) => {
+      const field = { field: "4.1.5", instruction };
+      const tail = "). Third, gg hh ii jj kk ll mm nn";
+      const layouts: RunSpec[][] = [
+        ["aa bb cc dd ee ff (see chapter ", field, tail],
+        ["aa bb cc dd ee ff (see chapter ", field, "", tail],
+        ["aa bb cc dd ee ff (see chapter ", field, ")", ".", tail.slice(2)],
+        ["aa bb cc dd ee ff (see chapter\u00A0", field, tail],
+        [
+          "aa bb cc dd ee see pages ",
+          { field: "12", instruction },
+          field,
+          tail,
+        ],
+      ];
+      for (const specs of layouts) {
+        const asOneRun = [specs.map(specText).join("")];
+        for (let width = 150; width <= 300; width += 1) {
+          expect(lineTexts(specs, width, "justify")).toEqual(
+            lineTexts(asOneRun, width, "justify"),
+          );
+        }
+      }
+    },
+  );
+
+  test("keeps a word split across runs whole in a justified line", () => {
+    const layouts: RunSpec[][] = [
+      ["aa bb cc dd ee ff (see chapter ", "4.1.5", "). Third, gg hh ii jj"],
+      ["aa bb cc dd ee ff see BCA", ".", { note: "3" }, " For gg hh ii jj kk"],
+      ["aa bb cc dd ee ff see BCA", { note: "3" }, ". For gg hh ii jj kk"],
+      ["aa bb cc dd ee ff see page ", "12", "3", ", gg hh ii jj kk ll"],
+    ];
+    for (const specs of layouts) {
+      const asOneRun = [specs.map(specText).join("")];
+      for (let width = 150; width <= 300; width += 1) {
+        expect(lineTexts(specs, width, "justify")).toEqual(
+          lineTexts(asOneRun, width, "justify"),
+        );
       }
     }
   });
