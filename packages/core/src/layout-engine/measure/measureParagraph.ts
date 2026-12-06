@@ -732,12 +732,19 @@ export function measureParagraph(
   };
 
   let crossRunResume: { runIndex: number; charIndex: number } | undefined;
+  // The run whose leading text the content before it already carried in its
+  // wrap decision (see `computeTrailingGlueWidths`). A run boundary inside a
+  // word is no break opportunity, so that text stays on the line it was fitted
+  // to instead of being weighed again as if it could wrap alone.
+  let gluedRunIndex: number | undefined;
 
   // Process each run
   for (let runIndex = 0; runIndex < runs.length; runIndex++) {
     if (crossRunResume && runIndex < crossRunResume.runIndex) {
       continue;
     }
+    const leadIsGlued = gluedRunIndex === runIndex;
+    gluedRunIndex = undefined;
     // SAFETY: runIndex is bounded by runs.length
     const run = runs[runIndex]!;
 
@@ -1011,19 +1018,6 @@ export function measureParagraph(
 
       const fieldWidth = measureTextWidth(fallback, style);
       const fieldSpaceWidth = compressibleSpaceWidth(fallback, style);
-      const fieldTolerance = isJustifiedParagraph
-        ? justifyFitTolerance(
-            currentLine,
-            lines.length === 0
-              ? firstLineJustifyFitStrategy
-              : continuationJustifyFitStrategy,
-            fieldSpaceWidth,
-            {
-              width: currentLine.width + fieldWidth,
-              innerSpaceWidth: fieldSpaceWidth,
-            },
-          )
-        : WIDTH_TOLERANCE;
       // Text glued to the field's end (a closing parenthesis, a no-break
       // space) wraps with it, as a text run's last word carries its glue.
       const fieldTail = fallback.at(-1);
@@ -1038,7 +1032,23 @@ export function measureParagraph(
           getPostWrapAvailableWidth() + WIDTH_TOLERANCE
           ? rawFieldGlueWidth
           : 0;
+      // Whether to shrink the line or wrap is weighed for the whole cluster,
+      // the field and its glued tail, as for the same text in one run.
+      const fieldTolerance = isJustifiedParagraph
+        ? justifyFitTolerance(
+            currentLine,
+            lines.length === 0
+              ? firstLineJustifyFitStrategy
+              : continuationJustifyFitStrategy,
+            fieldSpaceWidth,
+            {
+              width: currentLine.width + fieldWidth + fieldGlueWidth,
+              innerSpaceWidth: fieldSpaceWidth,
+            },
+          )
+        : WIDTH_TOLERANCE;
       if (
+        !leadIsGlued &&
         currentLine.width > 0 &&
         currentLine.width + fieldWidth + fieldGlueWidth >
           currentLine.availableWidth + fieldTolerance
@@ -1052,6 +1062,7 @@ export function measureParagraph(
       currentLine.trailingWhitespaceWidth = 0;
       currentLine.toRun = runIndex;
       currentLine.toChar = 1;
+      if (fieldGlueWidth > 0) gluedRunIndex = runIndex + 1;
       continue;
     }
 
@@ -1122,6 +1133,7 @@ export function measureParagraph(
         updateMaxFont(lineHeightStyle);
         currentLine.toRun = runIndex;
         currentLine.toChar = 0;
+        if (leadIsGlued) gluedRunIndex = runIndex + 1;
         continue;
       }
 
@@ -1436,16 +1448,44 @@ export function measureParagraph(
             ? rawGlueWidth
             : 0;
         const hangingAllowance = glueWidth === 0 ? hangingPunctuationWidth : 0;
+        const candidateWidth =
+          currentLine.width +
+          leadingLetterSpacing +
+          wordWidth +
+          glueWidth -
+          hangingAllowance;
+        // Shrinking the line or wrapping is weighed for the word together
+        // with the text glued to it, as for the same text in one run.
+        const clusterTolerance =
+          isJustifiedParagraph && glueWidth > 0
+            ? justifyFitTolerance(
+                currentLine,
+                justifyFitStrategy,
+                regularSpaceWidth,
+                {
+                  width:
+                    currentLine.width +
+                    leadingLetterSpacing +
+                    wordWidth +
+                    glueWidth,
+                  innerSpaceWidth: 0,
+                },
+              )
+            : widthTolerance;
+        // The run's first word was fitted together with the content before
+        // it, which has no break opportunity to give it up at.
+        const fittedWithPrevious = leadIsGlued && charIndex === 0;
         const candidateFit = isJustifiedParagraph
           ? resolveTextCandidateFit(
               isFinalTextCandidate(block, runIndex, nextBreak),
-              currentLine.width +
-                leadingLetterSpacing +
-                wordWidth +
-                glueWidth -
-                hangingAllowance,
+              candidateWidth,
               currentLine.availableWidth,
-              widthTolerance,
+              fittedWithPrevious
+                ? Math.max(
+                    clusterTolerance,
+                    candidateWidth - currentLine.availableWidth,
+                  )
+                : clusterTolerance,
             )
           : undefined;
         const finalWrapTolerance = candidateFit?.tolerancePx ?? widthTolerance;
@@ -1453,6 +1493,7 @@ export function measureParagraph(
         // visible content decides whether to wrap. Starting a line from an
         // overflowed space creates whitespace-only soft-wrap lines.
         if (
+          !fittedWithPrevious &&
           wordWidth > 0 &&
           currentLine.width > 0 &&
           currentLine.width + leadingLetterSpacing + wordWidth + glueWidth >
@@ -1483,6 +1524,7 @@ export function measureParagraph(
         currentLine.regularSpaceWidth += compressibleSpaceWidth(word, style);
         currentLine.toRun = runIndex;
         currentLine.toChar = nextBreak;
+        if (isRunTail && glueWidth > 0) gluedRunIndex = runIndex + 1;
 
         charIndex = nextBreak;
       }
