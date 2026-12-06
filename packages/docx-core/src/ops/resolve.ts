@@ -9526,13 +9526,41 @@ const joinOps = (
       expected: expandSnapshot(expected),
       blocks: expandSnapshot(replacement),
     });
-    if (tableOutcome === "remove") {
-      const removal = removalBesideJoin({
-        blocks,
-        index: location.index,
-        joinsBefore,
-        runsIn: runInReceiver !== undefined,
-      });
+    const tableGapBoundaries =
+      outcome.kind === "run-in" &&
+      added &&
+      next?.type === "table" &&
+      standing.length > 0 &&
+      paragraph.pPrMark?.survivor !== "first" &&
+      paragraph.content.every(isBoundary) &&
+      paragraph.content.every(
+        (node) =>
+          node.type !== "commentRangeStart" &&
+          node.type !== "commentRangeEnd" &&
+          node.keptCut?.holders === undefined,
+      )
+        ? paragraph.content.map(({ keptCut: _cut, ...marker }) => marker)
+        : [];
+    if (tableOutcome === "remove" || tableGapBoundaries.length > 0) {
+      // Standalone bookmarks and move boundaries can keep their position
+      // in the existing gap, just as when the empty paragraph is rejected.
+      const removal =
+        tableGapBoundaries.length > 0
+          ? {
+              type: "removed" as const,
+              blocks: blocks.toSpliced(
+                location.index,
+                1,
+                ...tableGapBoundaries,
+              ),
+              effects: [],
+            }
+          : removalBesideJoin({
+              blocks,
+              index: location.index,
+              joinsBefore,
+              runsIn: runInReceiver !== undefined,
+            });
       if (removal.type === "removed") {
         // The mark goes with the break it carries: its section and the one
         // after it become one under the later section's properties. The

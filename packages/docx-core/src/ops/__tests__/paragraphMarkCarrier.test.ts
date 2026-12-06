@@ -35,12 +35,12 @@ const table = {
       ],
     },
   ],
-} as const;
+} as const satisfies Table;
 const finalParagraph = {
   type: "paragraph",
   paraId: "00000003",
   content: [],
-} as const;
+} as const satisfies Paragraph;
 
 test("accepting an emptied paragraph-mark deletion removes its paragraph before a table", () => {
   const info = { id: 7, author: "Reviewer", date: "2026-10-19" };
@@ -813,6 +813,44 @@ test("a mark resolved across a range boundary standing before a table takes the 
   const { pPrMark: _mark, ...unmarked } = paragraph;
   expect(kept.at(0)).toEqual(unmarked);
   expect(kept.slice(1)).toEqual(document.package.document.content.slice(1));
+});
+
+test("rejecting an inserted bookmark and paragraph mark preserves their gap before a table", () => {
+  const start = { type: "bookmarkStart", id: 1, name: "kept" } as const;
+  const end = { type: "bookmarkEnd", id: 1 } as const;
+  const paragraph: Paragraph = {
+    type: "paragraph",
+    paraId: "00000001",
+    pPrMark: { kind: "ins", info: { id: 7, author: "A" } },
+    content: [
+      { type: "insertion", info: { id: 8, author: "B" }, content: [start] },
+    ],
+  };
+  const document: Document = {
+    package: {
+      document: { content: [paragraph, end, table, finalParagraph] },
+    },
+  };
+  const reject = (source: Document, revisionIds: number[]) =>
+    applyDocumentOp(source, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds,
+      decision: REVISION_DECISIONS.REJECT,
+    }).unwrap();
+
+  const bulk = reject(document, [7, 8]);
+  const inTurn = reject(reject(document, [8]).document, [7]);
+  expect(bulk.document).toStrictEqual(inTurn.document);
+  expect(bulk.document.package.document.content).toStrictEqual([
+    start,
+    end,
+    table,
+    finalParagraph,
+  ]);
+  expect(
+    applyDocumentOps(bulk.document, bulk.inverse).unwrap().document,
+  ).toStrictEqual(document);
 });
 
 test.each(["table", "row", "nested table"] as const)(
