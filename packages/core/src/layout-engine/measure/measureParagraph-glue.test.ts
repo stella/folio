@@ -9,28 +9,44 @@ import { measureParagraph } from "./measureParagraph";
 
 const GLUE_CHARACTERS = ["\u00A0", "\u2007", "\u202F", "\u2060", "\uFEFF"];
 
-/** Lay out text runs with 6 px glyphs and return each line's text. */
-function lineTexts(texts: string[], width: number): string[] {
+/** A run's text; `field` marks one shown as a field result. */
+type RunSpec = string | { readonly field: string };
+
+const specText = (spec: RunSpec): string =>
+  typeof spec === "string" ? spec : spec.field;
+
+/** Lay out runs with 6 px glyphs and return each line's text. */
+function lineTexts(specs: RunSpec[], width: number): string[] {
   let lines: string[] = [];
   withFakeTextMeasure(
     () => {
       const block: ParagraphBlock = {
         kind: "paragraph",
         id: "glue",
-        runs: texts.map((text) => ({
-          kind: "text",
-          text,
-          fontFamily: "Arial",
-          fontSize: 11,
-        })),
+        runs: specs.map((spec) =>
+          typeof spec === "string"
+            ? { kind: "text", text: spec, fontFamily: "Arial", fontSize: 11 }
+            : {
+                kind: "field",
+                fieldType: "OTHER",
+                instruction: "REF _Ref1 \\h",
+                fallback: spec.field,
+                fontFamily: "Arial",
+                fontSize: 11,
+              },
+        ),
       };
       lines = measureParagraph(block, width).lines.map((line) => {
         let text = "";
         for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
-          const runText = texts[runIndex] ?? "";
+          const spec = specs[runIndex] ?? "";
+          if (typeof spec !== "string") {
+            text += spec.field;
+            continue;
+          }
           const start = runIndex === line.fromRun ? line.fromChar : 0;
-          const end = runIndex === line.toRun ? line.toChar : runText.length;
-          text += runText.slice(start, end);
+          const end = runIndex === line.toRun ? line.toChar : spec.length;
+          text += spec.slice(start, end);
         }
         return text;
       });
@@ -65,5 +81,24 @@ describe("measureParagraph — non-breaking glue across runs", () => {
       "aaaa bbbb ",
       "\u00A0cc",
     ]);
+  });
+
+  // A field result is an unbreakable box, so it must wrap exactly as the
+  // same text in a run of its own: glued to a no-break space before it and
+  // to punctuation after it.
+  test.each(
+    GLUE_CHARACTERS.map((glue) => [glue.codePointAt(0)?.toString(16), glue]),
+  )("wraps a field result after U+%s as the same text", (_label, glue) => {
+    const runs: RunSpec[][] = [
+      [`aaaa bbbb${glue}`, { field: "1.2" }, ") dd"],
+      ["aaaa ", { field: "1.2" }, `${glue}cc dd`],
+      [`aaaa bb${glue}`, { field: "12" }, ", cc"],
+    ];
+    for (const specs of runs) {
+      const asText = specs.map(specText);
+      for (let width = 30; width <= 90; width += 6) {
+        expect(lineTexts(specs, width)).toEqual(lineTexts(asText, width));
+      }
+    }
   });
 });

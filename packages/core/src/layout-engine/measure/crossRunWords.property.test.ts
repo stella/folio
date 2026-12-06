@@ -26,7 +26,10 @@ test(
       fc.property(fc.integer({ min: 0x10000, max: 0x10ffff }), (point) => {
         const character = String.fromCodePoint(point);
         expect(
-          computeFollowingTextLeads(paragraph(["a", "", `${character}tail`])),
+          computeFollowingTextLeads(
+            paragraph(["a", "", `${character}tail`]),
+            undefined,
+          ),
         ).toEqual([character, character, undefined]);
       }),
       {
