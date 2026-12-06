@@ -35,6 +35,7 @@ import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { BlockContent, Paragraph } from "../types/document";
+import { toArrayBuffer } from "../utils/docxInput";
 import { FolioDocxReviewer } from "./headless";
 
 type Mode = "direct" | "tracked-changes";
@@ -148,7 +149,9 @@ const open = async ({
     document.package.document.content,
   );
   const bytes = (await ensureParaIds(await createDocx(document))).docx;
-  return FolioDocxReviewer.fromBuffer(bytes, { author: "Reviewer" });
+  return FolioDocxReviewer.fromBuffer(await toArrayBuffer(bytes), {
+    author: "Reviewer",
+  });
 };
 
 const blockIdOf = (reviewer: FolioDocxReviewer, text: string): string => {
@@ -824,9 +827,12 @@ test(
           ].join("\n\n"),
         );
         const bytes = (await ensureParaIds(await createDocx(source))).docx;
-        const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
-          session: "canonical",
-        });
+        const reviewer = await FolioDocxReviewer.fromBuffer(
+          await toArrayBuffer(bytes),
+          {
+            session: "canonical",
+          },
+        );
         const divider = blockIdOf(reviewer, ANCHOR);
         const apply = (
           target: FolioDocxReviewer,
