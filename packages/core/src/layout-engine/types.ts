@@ -1627,6 +1627,12 @@ export type LayoutOptions = {
    */
   footnoteReservedHeights?: Map<number, number>;
   /**
+   * The rest of a note continued from an earlier page, as the note demand a
+   * page starts with (pageNumber → height in pixels, separator included). The
+   * page's own notes add to it. Set by `footnoteContinuation` layouts.
+   */
+  footnoteCarriedHeights?: Map<number, number>;
+  /**
    * Footnote content heights keyed by internal footnote id (the OOXML
    * `<w:footnoteReference w:id>`). When provided, the layout engine
    * tracks footnote demand per body line: each line carrying a fn ref
@@ -1637,9 +1643,18 @@ export type LayoutOptions = {
    */
   footnoteHeightById?: Map<number, number>;
   /**
+   * The least of each note, keyed like `footnoteHeightById`, that must fit
+   * below its reference for the reference line to keep its page when the
+   * whole note does not: its first lines up to the first allowed cut. Read
+   * only with `footnoteContinuation`.
+   */
+  footnoteHeadHeightById?: Map<number, number>;
+  /**
    * Set when a note taller than its page's room continues on the next pages.
-   * A reference then reserves at most a share of its section's page, and the
-   * layout ends with `trailingPages` pages for what passes the last body page.
+   * A reference then reserves at most a share of its section's page, and a
+   * reference line whose note does not fit whole keeps its page while the
+   * note's head (`footnoteHeadHeightById`) fits. The layout ends with
+   * `trailingPages` pages for what passes the last body page.
    */
   footnoteContinuation?: { trailingPages: number };
   /** Header/footer references for each document section, by section index. */
@@ -1738,6 +1753,32 @@ export const NOTE_SEPARATOR_RULE_THICKNESS = 0.5;
 
 /** Width of a `w:separator` rule as a fraction of its column. */
 export const NOTE_SEPARATOR_WIDTH_FRACTION = 0.33;
+
+/** How much of its column a note separator rule spans. */
+export function separatorWidthFraction(kind: NoteSeparatorKind): number {
+  switch (kind) {
+    case "separator":
+      return NOTE_SEPARATOR_WIDTH_FRACTION;
+    case "continuationSeparator":
+      return 1;
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
+}
+
+/**
+ * The rule that opens a page's footnote area: the continuation separator when
+ * the area opens with the rest of a note from an earlier page.
+ */
+export const footnoteAreaSeparatorKind = (
+  firstNoteId: number | undefined,
+  windows: readonly FootnoteWindow[] | undefined,
+): NoteSeparatorKind =>
+  windows?.some(({ noteId, from }) => noteId === firstNoteId && from > 0)
+    ? "continuationSeparator"
+    : "separator";
 
 /**
  * Line height used when a footnote entry has no measured line height yet.

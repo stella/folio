@@ -35,9 +35,10 @@ import {
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_FALLBACK_LINE_HEIGHT,
   FOOTNOTE_SEPARATOR_HEIGHT,
+  footnoteAreaSeparatorKind,
   isFloatingTextBoxBlock,
   NOTE_SEPARATOR_RULE_THICKNESS,
-  NOTE_SEPARATOR_WIDTH_FRACTION,
+  separatorWidthFraction,
   stripFlowBlockPmAnchors,
 } from "../layout-engine/types";
 import type {
@@ -1488,7 +1489,8 @@ function renderFlowedNoteSeparators(
 
 /**
  * Render the footnote area at the bottom of a page.
- * Includes a separator line (33% width) and footnote entries.
+ * Includes a separator line (a third of the width, the full width when the
+ * area opens with a continued note) and footnote entries.
  */
 export function renderFootnoteArea(
   footnotes: FootnoteRenderItem[],
@@ -1509,7 +1511,10 @@ export function renderFootnoteArea(
     (FOOTNOTE_SEPARATOR_HEIGHT - NOTE_SEPARATOR_RULE_THICKNESS) / 2;
   applyNoteSeparatorRuleStyles(
     separator,
-    contentWidth * NOTE_SEPARATOR_WIDTH_FRACTION,
+    contentWidth *
+      separatorWidthFraction(
+        footnoteAreaSeparatorKind(footnotes[0]?.noteId, windows),
+      ),
   );
   separator.style.marginTop = `${separatorMargin}px`;
   separator.style.marginBottom = `${separatorMargin}px`;

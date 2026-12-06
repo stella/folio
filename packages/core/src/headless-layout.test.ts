@@ -527,6 +527,57 @@ describe("layoutDocxHeadless", () => {
     ).toMatchObject(EXPECTED_CANCELLED_STYLE_TOGGLES);
   });
 
+  test("continues a long footnote on the next page instead of moving its reference", async () => {
+    installFixedWidthProvider();
+    const paragraph = (text: string, noteId?: number): Paragraph => ({
+      type: "paragraph",
+      content: [
+        { type: "run", content: [{ type: "text", text }] },
+        ...(noteId === undefined
+          ? []
+          : [
+              {
+                type: "run" as const,
+                content: [{ type: "footnoteRef" as const, id: noteId }],
+              },
+            ]),
+      ],
+    });
+    const document = createEmptyDocument();
+    // The reference halfway down the first page; its note two thirds of a page.
+    document.package.document.content = Array.from({ length: 60 }, (_, index) =>
+      paragraph(`Body ${index}`, index === 20 ? 1 : undefined),
+    );
+    document.package.footnotes = [
+      {
+        type: "footnote",
+        id: 1,
+        noteType: "normal",
+        content: Array.from({ length: 36 }, (_, index) =>
+          paragraph(`Note line ${index}`),
+        ),
+      },
+    ];
+
+    const result = await layoutDocxHeadless(await createDocx(document));
+
+    expect(result.isErr()).toBe(false);
+    if (result.isErr()) {
+      return;
+    }
+    const [first, second] = result.value.layout.pages;
+    expect(first?.footnoteIds).toEqual([1]);
+    const head = first?.footnoteWindows?.at(0);
+    expect(head?.from).toBe(0);
+    expect(head?.to ?? 0).toBeGreaterThan(0);
+    // The rest opens the next page's note area.
+    expect(second?.footnoteIds?.at(0)).toBe(1);
+    expect(second?.footnoteWindows?.at(0)?.from).toBe(head?.to);
+    expect(second?.footnoteWindows?.at(0)?.to).toBe(
+      result.value.furniture.footnoteContentById?.get(1)?.height,
+    );
+  });
+
   test("refuses to lay out when no measurement backend is installed", async () => {
     resetMeasureProvider();
     const bytes = await Bun.file(FIXTURE).arrayBuffer();

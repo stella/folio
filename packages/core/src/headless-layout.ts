@@ -68,6 +68,10 @@ import {
   WORD_UNSPECIFIED_FONT_SIZE,
 } from "./layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./layout-bridge/convert/toFlowBlocks";
+import {
+  footnoteHeadHeights,
+  settleFootnoteContinuation,
+} from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
@@ -659,7 +663,18 @@ export const layoutDocxHeadless = async (
         tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
           document.package.settings?.compatibilityMode,
         ),
-        ...(footnoteHeightById.size === 0 ? {} : { footnoteHeightById }),
+        // A note that does not fit below its reference continues on the next
+        // page, as in the editor.
+        ...(footnoteHeightById.size === 0 || footnoteContentById === undefined
+          ? {}
+          : {
+              footnoteHeightById,
+              footnoteHeadHeightById: footnoteHeadHeights(
+                footnoteContentById,
+                footnoteHeightById,
+              ),
+              footnoteContinuation: { trailingPages: 0 },
+            }),
         ...(sectionHeaderFooterRefs === undefined
           ? {}
           : { sectionHeaderFooterRefs }),
@@ -680,6 +695,23 @@ export const layoutDocxHeadless = async (
           }),
       });
       const flow = spliceEndnoteAreas(blocks, settled.measures, endnoteAreas);
+      const paginated =
+        layoutOptions.footnoteContinuation === undefined ||
+        footnoteContentById === undefined
+          ? settled.layout
+          : settleFootnoteContinuation({
+              layout: settled.layout,
+              contentById: footnoteContentById,
+              used: { carriedHeights: undefined, trailingPages: 0 },
+              relayout: (carriedHeights, trailingPages) =>
+                layoutDocument(flow.blocks, flow.measures, {
+                  ...layoutOptions,
+                  ...(carriedHeights === undefined
+                    ? {}
+                    : { footnoteCarriedHeights: carriedHeights }),
+                  footnoteContinuation: { trailingPages },
+                }),
+            }).layout;
       const blockLookup = buildBlockLookup(flow.blocks, flow.measures);
       for (const [blockId, noteStory] of endnoteAreas?.noteStoryByBlockId ??
         []) {
@@ -697,7 +729,7 @@ export const layoutDocxHeadless = async (
         );
       }
       return {
-        layout: settled.layout,
+        layout: paginated,
         blockLookup,
         footnoteContentById,
       };

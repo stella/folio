@@ -4,11 +4,22 @@ import {
   applyFootnoteContinuation,
   footnoteBreakOffsets,
   footnoteContinuationSettled,
+  footnoteHeadHeights,
   footnoteReservationHeights,
   planFootnoteContinuation,
+  settleFootnoteContinuation,
 } from "./footnoteContinuation";
 import { layoutDocument } from "./index";
-import type { FlowBlock, Fragment, Measure, Page } from "./types";
+import { footnoteAreaSeparatorKind } from "./types";
+import type {
+  FlowBlock,
+  Fragment,
+  LayoutOptions,
+  Measure,
+  Page,
+  ParagraphBlock,
+  ParagraphMeasure,
+} from "./types";
 
 const LINE = 20;
 const SIZE = { w: 800, h: 1000 };
@@ -84,8 +95,8 @@ describe("a footnote too tall for the room on its page", () => {
       pages: [pageOf(1, 200, [1]), pageOf(2, 100)],
       contentById,
     });
-    expect(plan.reservedHeights.get(2)).toBe(CONTENT * 0.75);
-    expect(plan.reservedHeights.get(3)).toBe(CONTENT * 0.75);
+    expect(plan.carriedHeights.get(2)).toBe(CONTENT * 0.75);
+    expect(plan.carriedHeights.get(3)).toBe(CONTENT * 0.75);
     expect(plan.pages.get(1)?.height).toBeLessThanOrEqual(CONTENT - 200);
   });
 
@@ -169,7 +180,7 @@ describe("a footnote too tall for the room on its page", () => {
       pages: [noRoom],
       contentById: new Map([[1, noteOf(3)]]),
     });
-    expect(plan.reservedHeights.size).toBe(0);
+    expect(plan.carriedHeights.size).toBe(0);
     expect(plan.extraPages).toBeGreaterThan(0);
   });
 
@@ -179,8 +190,8 @@ describe("a footnote too tall for the room on its page", () => {
       pages: [pageOf(1, 200, [1]), smaller, pageOf(3, 100)],
       contentById: new Map([[1, noteOf(150)]]),
     });
-    expect(plan.reservedHeights.get(2)).toBe(400 * 0.75);
-    expect(plan.reservedHeights.get(3)).toBe(CONTENT * 0.75);
+    expect(plan.carriedHeights.get(2)).toBe(400 * 0.75);
+    expect(plan.carriedHeights.get(3)).toBe(CONTENT * 0.75);
   });
 
   test("a later note waits behind the one still running", () => {
@@ -212,10 +223,10 @@ describe("a footnote that fits", () => {
     const pages = [pageOf(1, 200, [1]), pageOf(2, 100)];
     const plan = planFootnoteContinuation({ pages, contentById });
     expect(plan.pages.size).toBe(0);
-    expect(plan.reservedHeights.size).toBe(0);
+    expect(plan.carriedHeights.size).toBe(0);
     expect(
       footnoteContinuationSettled(
-        { reservedHeights: undefined, trailingPages: 0 },
+        { carriedHeights: undefined, trailingPages: 0 },
         plan,
       ),
     ).toBe(true);
@@ -320,5 +331,276 @@ describe("the layout's own pages for a note's rest", () => {
     });
     expect(pages.length).toBe(1);
     expect(pages[0]?.footnoteReservedHeight).toBe(CONTENT * 0.75 + SEPARATOR);
+  });
+});
+
+describe("a reference line whose note does not fit whole", () => {
+  type Note = { blocks: FlowBlock[]; measures: Measure[]; height: number };
+
+  /** One paragraph of `lines` lines, under widow/orphan control by default. */
+  const noteParagraph = (
+    id: number,
+    lines: number,
+    widowControl = true,
+  ): Note => ({
+    blocks: [
+      {
+        kind: "paragraph",
+        id: `note-${id}`,
+        runs: [{ kind: "text", text: "note" }],
+        attrs: widowControl ? {} : { widowControl: false },
+      },
+    ],
+    measures: [
+      {
+        kind: "paragraph",
+        totalHeight: lines * LINE,
+        lines: Array.from({ length: lines }, () => ({
+          fromRun: 0,
+          fromChar: 0,
+          toRun: 0,
+          toChar: 4,
+          width: 100,
+          ascent: 16,
+          descent: 4,
+          lineHeight: LINE,
+        })),
+      },
+    ],
+    height: lines * LINE,
+  });
+
+  /** A one-line body paragraph, referring to `noteId` when given. */
+  const bodyLine = (index: number, noteId?: number) => {
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: `body-${index}`,
+      runs: [
+        {
+          kind: "text",
+          text: "body",
+          ...(noteId === undefined ? {} : { footnoteRefId: noteId }),
+        },
+      ],
+      attrs: {},
+    };
+    const measure: ParagraphMeasure = {
+      kind: "paragraph",
+      totalHeight: LINE,
+      lines: [
+        {
+          fromRun: 0,
+          fromChar: 0,
+          toRun: 0,
+          toChar: 4,
+          width: 100,
+          ascent: 16,
+          descent: 4,
+          lineHeight: LINE,
+        },
+      ],
+    };
+    return { block, measure };
+  };
+
+  /** `count` body lines, with the notes referred to at the given indices. */
+  const bodyOf = (count: number, refs: ReadonlyMap<number, number>) => {
+    const lines = Array.from({ length: count }, (_, index) =>
+      bodyLine(index, refs.get(index)),
+    );
+    return {
+      blocks: lines.map(({ block }) => block),
+      measures: lines.map(({ measure }) => measure),
+    };
+  };
+
+  /** Lays the body out the way the editor and the headless layout do. */
+  const layOut = (
+    body: { blocks: FlowBlock[]; measures: Measure[] },
+    notes: ReadonlyMap<number, Note>,
+  ) => {
+    const heights = new Map(
+      [...notes].map(([id, note]) => [id, note.height] as const),
+    );
+    const options: LayoutOptions = {
+      pageSize: SIZE,
+      margins: MARGINS,
+      footnoteHeightById: heights,
+      footnoteHeadHeightById: footnoteHeadHeights(notes, heights),
+      footnoteContinuation: { trailingPages: 0 },
+    };
+    return settleFootnoteContinuation({
+      layout: layoutDocument(body.blocks, body.measures, options),
+      contentById: notes,
+      used: { carriedHeights: undefined, trailingPages: 0 },
+      relayout: (carriedHeights, trailingPages) =>
+        layoutDocument(body.blocks, body.measures, {
+          ...options,
+          ...(carriedHeights === undefined
+            ? {}
+            : { footnoteCarriedHeights: carriedHeights }),
+          footnoteContinuation: { trailingPages },
+        }),
+    }).layout.pages;
+  };
+
+  const pageOfBlock = (pages: readonly Page[], blockId: string) =>
+    pages.find((page) =>
+      page.fragments.some((fragment) => fragment.blockId === blockId),
+    )?.number;
+
+  test("keeps its page and continues the note at the top of the next page's note area", () => {
+    // Twenty lines down the page, a note two thirds of a page long.
+    const noteLines = Math.round((CONTENT * 2) / 3 / LINE);
+    const notes = new Map([[1, noteParagraph(1, noteLines)]]);
+    const pages = layOut(bodyOf(60, new Map([[20, 1]])), notes);
+
+    expect(pageOfBlock(pages, "body-20")).toBe(1);
+    const room = CONTENT - 21 * LINE - SEPARATOR;
+    const firstWindow = Math.floor(room / LINE) * LINE;
+    expect(pages[0]?.footnoteIds).toEqual([1]);
+    expect(pages[0]?.footnoteWindows).toEqual([
+      { noteId: 1, from: 0, to: firstWindow },
+    ]);
+    expect(pages[1]?.footnoteIds?.at(0)).toBe(1);
+    expect(pages[1]?.footnoteWindows?.at(0)).toEqual({
+      noteId: 1,
+      from: firstWindow,
+      to: noteLines * LINE,
+    });
+    // The body under the reference goes on on the next page, above the rest.
+    expect(pageOfBlock(pages, "body-21")).toBe(2);
+    const second = pages[1];
+    const bodyBottom = Math.max(
+      ...(second?.fragments ?? []).map(
+        (fragment) => fragment.y + ("height" in fragment ? fragment.height : 0),
+      ),
+    );
+    expect(bodyBottom).toBeLessThanOrEqual(
+      SIZE.h - MARGINS.bottom - (second?.footnoteReservedHeight ?? 0) + 0.01,
+    );
+    // Moving the whole note would have left most of page 1 empty and added
+    // a page.
+    expect(pages.length).toBe(
+      Math.ceil((60 * LINE + SEPARATOR * 2 + noteLines * LINE) / CONTENT),
+    );
+  });
+
+  test("moves with its note when not even the note's first lines fit", () => {
+    const notes = new Map([[1, noteParagraph(1, 4)]]);
+    // The reference line is the page's last: no room for a note line below it.
+    const lastLine = CONTENT / LINE - 1;
+    const pages = layOut(bodyOf(50, new Map([[lastLine, 1]])), notes);
+
+    expect(pageOfBlock(pages, `body-${lastLine}`)).toBe(2);
+    expect(pages[0]?.footnoteIds ?? []).toEqual([]);
+    expect(pages[1]?.footnoteIds).toEqual([1]);
+    expect(pages[1]?.footnoteWindows).toBeUndefined();
+  });
+
+  test("keeps two of the note's lines with it under widow/orphan control", () => {
+    // Room below the reference line for the separator and one note line.
+    const refLine = (CONTENT - SEPARATOR - LINE) / LINE - 1;
+    const body = bodyOf(80, new Map([[Math.floor(refLine), 1]]));
+    const controlled = layOut(body, new Map([[1, noteParagraph(1, 20)]]));
+    expect(pageOfBlock(controlled, `body-${Math.floor(refLine)}`)).toBe(2);
+
+    const uncontrolled = layOut(
+      body,
+      new Map([[1, noteParagraph(1, 20, false)]]),
+    );
+    expect(pageOfBlock(uncontrolled, `body-${Math.floor(refLine)}`)).toBe(1);
+    expect(uncontrolled[0]?.footnoteWindows).toEqual([
+      { noteId: 1, from: 0, to: LINE },
+    ]);
+  });
+
+  test("keeps the notes in reference order across the break", () => {
+    const notes = new Map([
+      [1, noteParagraph(1, 3)],
+      [2, noteParagraph(2, 30)],
+      [3, noteParagraph(3, 2)],
+    ]);
+    const pages = layOut(
+      bodyOf(
+        70,
+        new Map([
+          [2, 1],
+          [15, 2],
+          [30, 3],
+        ]),
+      ),
+      notes,
+    );
+
+    expect(pageOfBlock(pages, "body-15")).toBe(1);
+    expect(pages[0]?.footnoteIds).toEqual([1, 2]);
+    expect(pages[1]?.footnoteIds).toEqual([2, 3]);
+    const shown = pages.flatMap((page) =>
+      (page.footnoteIds ?? []).map((noteId) => {
+        const window = page.footnoteWindows?.find(
+          (candidate) => candidate.noteId === noteId,
+        );
+        return {
+          noteId,
+          from: window?.from ?? 0,
+          to: window?.to ?? notes.get(noteId)?.height ?? 0,
+        };
+      }),
+    );
+    // Every note shows once from its first line to its last, in order.
+    expect(shown.map(({ noteId }) => noteId)).toEqual([1, 2, 2, 3]);
+    expect(shown[1]?.to).toBe(shown[2]?.from);
+    expect(shown[2]?.to).toBe(30 * LINE);
+  });
+});
+
+describe("where a note under widow/orphan control can be cut", () => {
+  test("leaves two lines on each side of the cut", () => {
+    const blocks: FlowBlock[] = [
+      { kind: "paragraph", id: "note", runs: [], attrs: {} },
+    ];
+    expect(footnoteBreakOffsets({ ...noteOf(5), blocks })).toEqual([
+      40, 60, 100,
+    ]);
+    expect(footnoteBreakOffsets({ ...noteOf(3), blocks })).toEqual([60]);
+  });
+
+  test("a note's head is its lines up to the first cut", () => {
+    const blocks: FlowBlock[] = [
+      { kind: "paragraph", id: "note", runs: [], attrs: {} },
+    ];
+    const notes = new Map<
+      number,
+      { height: number; measures: Measure[]; blocks?: FlowBlock[] }
+    >([
+      [1, { ...noteOf(5), blocks }],
+      [2, noteOf(5)],
+    ]);
+    const heads = footnoteHeadHeights(
+      notes,
+      new Map([
+        [1, 100],
+        [2, 100],
+      ]),
+    );
+    expect(heads).toEqual(
+      new Map([
+        [1, 40],
+        [2, 20],
+      ]),
+    );
+  });
+});
+
+describe("the rule over a page's notes", () => {
+  test("is the continuation separator when the area opens with a continued note", () => {
+    const windows = [{ noteId: 1, from: 40, to: 100 }];
+    expect(footnoteAreaSeparatorKind(1, windows)).toBe("continuationSeparator");
+    expect(footnoteAreaSeparatorKind(1, [{ noteId: 1, from: 0, to: 40 }])).toBe(
+      "separator",
+    );
+    expect(footnoteAreaSeparatorKind(2, windows)).toBe("separator");
+    expect(footnoteAreaSeparatorKind(1, undefined)).toBe("separator");
   });
 });
