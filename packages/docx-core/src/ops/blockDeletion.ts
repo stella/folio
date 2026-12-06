@@ -20,7 +20,7 @@ import {
   storyParagraphs,
 } from "./blocks";
 import { newlyExhaustedCommentIds } from "./comments";
-import type { DocumentEdit } from "./edits";
+import { combineEditEffects, type DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
 import { freshenIdentities } from "./identity";
 import { identityKeysIn, idKey, packageIdentityKeys } from "./ids";
@@ -42,6 +42,7 @@ import {
   paragraphHoldsContentOnceAccepted,
   paragraphLength,
 } from "./offsets";
+import { findStoryParagraph } from "./paragraphLocator";
 import {
   getParagraphPropertySnapshot,
   registerStatedParagraphFormatting,
@@ -1570,6 +1571,7 @@ export const deleteBlocks = ({
     directBlocks = [survivor];
   const directOps: DocumentOp[] = [];
   let directContainerReplacement: SetContainerBlocksOp | undefined;
+  let blockedBoundaryAnchor: string | undefined;
   // Removed before a block, they go whole. Their boundaries go to their
   // paragraph receiver or stay in the original gap, as on acceptance.
   if (directBeforeBlock) {
@@ -1615,15 +1617,16 @@ export const deleteBlocks = ({
           ],
           index: first.index,
         });
+        const anchor = ownBlockListAnchor({
+          ...first,
+          paragraph: outerReceiver,
+        });
         if (placed.type === "blocked") {
           // A paired comment range must keep its paragraph when moving its
           // anchors into this gap would reverse their order.
           directBlocks = [host];
+          blockedBoundaryAnchor = anchor.blockId;
         } else {
-          const anchor = ownBlockListAnchor({
-            ...first,
-            paragraph: outerReceiver,
-          });
           directContainerReplacement = {
             type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
             story: op.story,
@@ -1679,7 +1682,7 @@ export const deleteBlocks = ({
       return refuse(retired.error.reason, retired.error.message);
     const survivors = new Set(directBlocks.map(({ paraId }) => paraId));
     // Anchoring the inverse must not report an unchanged boundary as modified.
-    return Result.ok({
+    const retiredEdit = {
       ...retired.value.edit,
       touched: {
         modified: [...new Set([...retired.value.modified, ...directModified])],
@@ -1687,6 +1690,46 @@ export const deleteBlocks = ({
         removed: affected
           .filter(({ paraId }) => !survivors.has(paraId))
           .map(({ paraId }) => paraId ?? ""),
+      },
+    };
+    const hostId = last.paragraph.paraId ?? "";
+    if (
+      blockedBoundaryAnchor === undefined ||
+      !retired.value.modified.includes(hostId)
+    )
+      return Result.ok(retiredEdit);
+    // Comment retirement may remove the pair that required the temporary
+    // host. Place the remaining anchors in the gap as tracked review does.
+    const retiredBody = storyBody(retiredEdit.document, op.story);
+    const host =
+      findStoryParagraph(retiredBody, hostId) ??
+      panic("Retiring comments keeps their host paragraph.");
+    const blocks = blockListAt(retiredBody.content, host.list);
+    const placed = planParagraphBoundaryRemoval({
+      blocks,
+      index: host.index,
+    });
+    if (placed.type === "blocked") return Result.ok(retiredEdit);
+    const finalized = applyOps(retiredEdit.document, [
+      {
+        type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+        story: op.story,
+        blockId: blockedBoundaryAnchor,
+        expected: blocks,
+        blocks: placed.blocks,
+      },
+    ]);
+    if (finalized.isErr())
+      return refuse(finalized.error.reason, finalized.error.message);
+    const finished = combineEditEffects(finalized.value.document, [
+      retiredEdit,
+      finalized.value,
+    ]);
+    return Result.ok({
+      ...finished,
+      touched: {
+        ...finished.touched,
+        removed: [...retiredEdit.touched.removed, hostId],
       },
     });
   }
