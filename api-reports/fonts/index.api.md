@@ -37,12 +37,13 @@ export type FolioFontFamily = {
     readonly packageName: string;
     readonly license: string;
     readonly fontsourceVersion: string;
+    readonly role: "text" | "fallback";
     readonly substitutes: string;
     readonly source: string;
 };
 
 // @public
-export type FolioFontFamilyName = "Arimo" | "Caladea" | "Carlito" | "Cousine" | "Lato" | "Noto Sans Arabic" | "Source Sans 3" | "Tinos";
+export type FolioFontFamilyName = "Arimo" | "Caladea" | "Carlito" | "Cousine" | "Lato" | "Noto Sans Arabic" | "Source Sans 3" | "Tinos" | "Noto Sans Symbols 2" | "Noto Sans Math";
 
 // @public
 export type FolioFontFiles = {

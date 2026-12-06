@@ -12,6 +12,13 @@ import { cssString } from "../utils/cssString";
  * code point to one binary on both sides is what keeps the painted page the
  * page that was measured.
  *
+ * A face's own subsets come first, then its fallbacks: the stand-in of its
+ * generic (Lato's `@fontsource` cut lacks `č`; Arimo has it) and the symbol
+ * faces of `FALLBACK_FAMILIES`. A code point resolves to the first binary
+ * whose `cmap` maps it, in the measurer, the PDF writer and the browser alike,
+ * so a character the face lacks paints from a face that has it, at the advance
+ * it was measured at, instead of as `.notdef`.
+ *
  * The module reads no files itself: the caller supplies
  * {@link FontsourceFiles.read}, so it runs wherever the bytes can be found (a
  * package's `node_modules`, a repository checkout, a fetch in a browser).
@@ -20,10 +27,13 @@ import { FONT_MAPPING } from "../utils/fontLoader";
 import { parseFontFamilyList, resolveFontFamily } from "../utils/fontResolver";
 import { decodeText } from "../utils/textEncoding";
 import {
+  BUNDLED_FAMILY_GENERICS,
   BUNDLED_WEIGHTS,
   type BundledFamily,
   bundledFontFilePath,
+  FALLBACK_FAMILIES,
   FONTSOURCE_PACKAGES,
+  GENERIC_STAND_INS,
   MEASURED_SUBSETS,
   type MeasuredSubset,
   UNICODE_RANGE_FILE,
@@ -32,6 +42,8 @@ import type {
   HeadlessFontRequest,
   HeadlessFontSource,
 } from "./headlessMeasure";
+import { parseSfnt, type SfntFont } from "./sfnt/parse";
+import { toSfntBytes } from "./sfnt/woff";
 
 /**
  * Where the face files come from: `null` when the family or file is absent.
@@ -60,11 +72,7 @@ const [REGULAR_WEIGHT, BOLD_WEIGHT] = BUNDLED_WEIGHTS;
 export { FONTSOURCE_PACKAGES };
 
 /** A CSS stack ends in a generic, so a generic must resolve to a bundled family too. */
-const GENERIC_FAMILIES = {
-  serif: "Tinos",
-  "sans-serif": "Arimo",
-  monospace: "Cousine",
-} as const satisfies Record<string, BundledFamily>;
+const GENERIC_FAMILIES = GENERIC_STAND_INS;
 
 const isBundledFamily = (name: string): name is BundledFamily =>
   Object.hasOwn(FONTSOURCE_PACKAGES, name);
@@ -137,10 +145,45 @@ type FaceOptions = {
   italic: boolean;
 };
 
-/** One served binary of a face: which subset it carries and its bytes. */
-type FaceBinary = {
-  readonly subset: ServedSubset;
-  readonly bytes: Uint8Array;
+/**
+ * One served binary of a face: one of its own subsets, declared under the
+ * range `@fontsource` cut it with, or a fallback, declared under the code
+ * points it serves that no earlier binary of the face maps.
+ */
+type FaceBinary =
+  | {
+      readonly kind: "subset";
+      readonly subset: ServedSubset;
+      readonly bytes: Uint8Array;
+    }
+  | { readonly kind: "fallback"; readonly bytes: Uint8Array };
+
+/** Where a fallback's coverage is probed: planes 0 and 1 hold every code point a fallback face maps. */
+const PROBED_CODE_POINTS = 0x2_00_00;
+
+/** Ascending code points as maximal inclusive ranges. */
+const rangesOf = (codePoints: readonly number[]): readonly CodePointRange[] => {
+  const ranges: CodePointRange[] = [];
+  let first = -1;
+  let last = -1;
+  for (const codePoint of codePoints) {
+    if (codePoint === last + 1 && first !== -1) {
+      last = codePoint;
+      continue;
+    }
+    if (first !== -1) ranges.push([first, last]);
+    first = codePoint;
+    last = codePoint;
+  }
+  if (first !== -1) ranges.push([first, last]);
+  return ranges;
+};
+
+const parseBinary = (bytes: Uint8Array): SfntFont | null => {
+  const sfnt = toSfntBytes(bytes);
+  if (sfnt.isErr()) return null;
+  const font = parseSfnt(sfnt.value);
+  return font.isErr() ? null : font.value;
 };
 
 const weightOf = (bold: boolean): number =>
@@ -262,6 +305,7 @@ export type FontsourceFontFaceCssOptions = {
    * Families to declare beyond the names the faces answer to directly. Pass a
    * display list's own `fonts` families: a face reached through the fallback
    * chain has no rule of its own, and the page names it by its authored name.
+   * Only these families carry the fallback faces' rules.
    */
   readonly families?: readonly string[];
 };
@@ -271,8 +315,9 @@ export type FontsourceFaces = {
   readonly source: HeadlessFontSource;
   /**
    * `@font-face` rules with the `.woff` bytes inlined as `data:` URLs, one
-   * rule per served subset of each face, so a browser paints each code point
-   * from the binary that was measured.
+   * rule per served subset of each face and, for the requested families, one
+   * per fallback, so a browser paints each code point from the binary that
+   * was measured.
    */
   readonly fontFaceCss: (options?: FontsourceFontFaceCssOptions) => string;
 };
@@ -281,12 +326,81 @@ export type FontsourceFaces = {
 export const createFontsourceFaces = (
   files: FontsourceFiles,
 ): FontsourceFaces => {
+  const fileCache = new Map<string, Uint8Array | null>();
   const faceCache = new Map<string, readonly FaceBinary[]>();
   const rangeCache = new Map<
     string,
     ReadonlyMap<string, readonly CodePointRange[]>
   >();
   const dataUrlCache = new Map<Uint8Array, string>();
+  const parsedCache = new Map<Uint8Array, SfntFont | null>();
+  const coverageCache = new Map<Uint8Array, readonly number[]>();
+  const fallbackRangeCache = new Map<
+    string,
+    ReadonlyMap<Uint8Array, readonly CodePointRange[]>
+  >();
+
+  /** One read per file, so a binary shared by several faces is one array. */
+  const read = (packageName: string, relativePath: string) => {
+    const key = `${packageName}/${relativePath}`;
+    const cached = fileCache.get(key);
+    if (cached !== undefined) return cached;
+    const bytes = files.read(packageName, relativePath);
+    fileCache.set(key, bytes);
+    return bytes;
+  };
+
+  const readWoff = (
+    packageName: string,
+    subset: string,
+    weight: number,
+    style: "normal" | "italic",
+  ) =>
+    read(
+      packageName,
+      bundledFontFilePath({
+        packageName,
+        subset,
+        weight,
+        style,
+        format: "woff",
+      }),
+    );
+
+  const subsetBinaries = (
+    packageName: string,
+    weight: number,
+    style: "normal" | "italic",
+  ): readonly FaceBinary[] =>
+    SUBSET_PRIORITY.flatMap((subset): FaceBinary[] => {
+      const bytes = readWoff(packageName, subset, weight, style);
+      return bytes === null ? [] : [{ kind: "subset", subset, bytes }];
+    });
+
+  /**
+   * What a face falls back to: its generic's stand-in in the same weight and
+   * style, then each symbol face, which ships its regular upright only.
+   */
+  const fallbackBinaries = (
+    bundled: BundledFamily,
+    weight: number,
+    style: "normal" | "italic",
+  ): readonly FaceBinary[] => {
+    const standIn = GENERIC_STAND_INS[BUNDLED_FAMILY_GENERICS[bundled]];
+    const text =
+      standIn === bundled
+        ? []
+        : subsetBinaries(FONTSOURCE_PACKAGES[standIn], weight, style);
+    const symbols = Object.values(FALLBACK_FAMILIES).flatMap(
+      ({ packageName, subset }) => {
+        const bytes = readWoff(packageName, subset, REGULAR_WEIGHT, "normal");
+        return bytes === null ? [] : [bytes];
+      },
+    );
+    return [...text.map(({ bytes }) => bytes), ...symbols].map(
+      (bytes): FaceBinary => ({ kind: "fallback", bytes }),
+    );
+  };
 
   const faceBinaries = ({
     family,
@@ -300,19 +414,13 @@ export const createFontsourceFaces = (
     const key = `${packageName}|${String(weight)}|${style}`;
     const cached = faceCache.get(key);
     if (cached !== undefined) return cached;
-    const binaries = SUBSET_PRIORITY.flatMap((subset) => {
-      const bytes = files.read(
-        packageName,
-        bundledFontFilePath({
-          packageName,
-          subset,
-          weight,
-          style,
-          format: "woff",
-        }),
-      );
-      return bytes === null ? [] : [{ subset, bytes }];
-    });
+    const own = subsetBinaries(packageName, weight, style);
+    // A face with no file of its own is a substitution the caller reports,
+    // not a face made of fallbacks.
+    const binaries =
+      own.length === 0
+        ? []
+        : [...own, ...fallbackBinaries(bundled, weight, style)];
     faceCache.set(key, binaries);
     return binaries;
   };
@@ -320,7 +428,7 @@ export const createFontsourceFaces = (
   const declaredRanges = (packageName: string) => {
     const cached = rangeCache.get(packageName);
     if (cached !== undefined) return cached;
-    const bytes = files.read(packageName, UNICODE_RANGE_FILE);
+    const bytes = read(packageName, UNICODE_RANGE_FILE);
     const ranges =
       bytes === null
         ? new Map<string, readonly CodePointRange[]>()
@@ -337,27 +445,89 @@ export const createFontsourceFaces = (
     return encoded;
   };
 
+  const parsed = (bytes: Uint8Array): SfntFont | null => {
+    if (parsedCache.has(bytes)) return parsedCache.get(bytes) ?? null;
+    const font = parseBinary(bytes);
+    parsedCache.set(bytes, font);
+    return font;
+  };
+
+  /** Every code point a binary's `cmap` maps, ascending. */
+  const coverage = (bytes: Uint8Array): readonly number[] => {
+    const cached = coverageCache.get(bytes);
+    if (cached !== undefined) return cached;
+    const font = parsed(bytes);
+    const mapped: number[] = [];
+    if (font !== null) {
+      for (let codePoint = 0; codePoint < PROBED_CODE_POINTS; codePoint++) {
+        if (font.glyphIdFor(codePoint) !== 0) mapped.push(codePoint);
+      }
+    }
+    coverageCache.set(bytes, mapped);
+    return mapped;
+  };
+
+  /**
+   * The range each fallback of a face is declared under: the code points it
+   * maps that no earlier binary of the face does, which is exactly what the
+   * measurer and the PDF writer take from it. A declared range of an earlier
+   * subset may claim one of them (`latin` claims all of U+2000-206F, the cut
+   * lacks `‡`); a browser that finds no glyph there continues to the next
+   * rule that covers the code point, which is this one.
+   */
+  const fallbackRanges = (binaries: readonly FaceBinary[], key: string) => {
+    const cached = fallbackRangeCache.get(key);
+    if (cached !== undefined) return cached;
+    const ranges = new Map<Uint8Array, readonly CodePointRange[]>();
+    const earlier: SfntFont[] = [];
+    for (const binary of binaries) {
+      if (binary.kind === "fallback") {
+        ranges.set(
+          binary.bytes,
+          rangesOf(
+            coverage(binary.bytes).filter((codePoint) =>
+              earlier.every((font) => font.glyphIdFor(codePoint) === 0),
+            ),
+          ),
+        );
+      }
+      const font = parsed(binary.bytes);
+      if (font !== null) earlier.push(font);
+    }
+    fallbackRangeCache.set(key, ranges);
+    return ranges;
+  };
+
   /**
    * The rules for one variant of one family name. A subset whose range a
    * higher-priority subset already serves, or that `unicode.json` does not
    * describe, is not declared: a rule with no `unicode-range` would cover
-   * every code point.
+   * every code point. Fallbacks are declared only when `withFallbacks` asks:
+   * each repeats a symbol face's bytes, so a page declares them for the
+   * families it paints, not every name a face answers to.
    */
   const variantRules = ({
     family,
     weight,
     italic,
-  }: FaceOptions): readonly string[] => {
+    withFallbacks,
+  }: FaceOptions & { withFallbacks: boolean }): readonly string[] => {
     const bundled = resolveBundledFamily(family);
     if (bundled === null) return [];
-    const ranges = declaredRanges(FONTSOURCE_PACKAGES[bundled]);
+    const packageName = FONTSOURCE_PACKAGES[bundled];
+    const ranges = declaredRanges(packageName);
+    const binaries = faceBinaries({ family, weight, italic });
     const rules: string[] = [];
     const taken: CodePointRange[] = [];
-    for (const binary of faceBinaries({ family, weight, italic })) {
-      const unicodeRange = subtractRanges(
-        ranges.get(binary.subset) ?? [],
-        taken,
-      );
+    for (const binary of binaries) {
+      if (binary.kind === "fallback" && !withFallbacks) continue;
+      const unicodeRange =
+        binary.kind === "subset"
+          ? subtractRanges(ranges.get(binary.subset) ?? [], taken)
+          : (fallbackRanges(
+              binaries,
+              `${packageName}|${String(weight)}|${String(italic)}`,
+            ).get(binary.bytes) ?? []);
       if (unicodeRange.length === 0) continue;
       rules.push(
         fontFaceRule({
@@ -368,7 +538,7 @@ export const createFontsourceFaces = (
           unicodeRange,
         }),
       );
-      taken.push(...unicodeRange);
+      if (binary.kind === "subset") taken.push(...unicodeRange);
     }
     return rules;
   };
@@ -383,17 +553,26 @@ export const createFontsourceFaces = (
         ),
     },
     fontFaceCss: (options = {}) => {
-      const declared = new Map<string, string>();
-      for (const family of [
-        ...bundledFamilyAliases(),
-        ...(options.families ?? []),
-      ]) {
-        declared.set(family.trim().toLowerCase(), family.trim());
+      const declared = new Map<
+        string,
+        { family: string; withFallbacks: boolean }
+      >();
+      for (const family of bundledFamilyAliases()) {
+        declared.set(family.trim().toLowerCase(), {
+          family: family.trim(),
+          withFallbacks: false,
+        });
+      }
+      for (const family of options.families ?? []) {
+        declared.set(family.trim().toLowerCase(), {
+          family: family.trim(),
+          withFallbacks: true,
+        });
       }
       return [...declared.values()]
-        .flatMap((family) =>
+        .flatMap(({ family, withFallbacks }) =>
           FACE_VARIANTS.flatMap(({ weight, italic }) =>
-            variantRules({ family, weight, italic }),
+            variantRules({ family, weight, italic, withFallbacks }),
           ),
         )
         .join("\n");

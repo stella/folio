@@ -51,13 +51,20 @@ describe("@stll/folio-fonts", () => {
     );
   });
 
-  test("every family serves 400 and 700, and measures its Latin subsets", () => {
+  test("every text family serves 400 and 700 and measures its Latin subsets; a fallback serves one measured face", () => {
     expect(Object.keys(FOLIO_FONT_PACKAGES)).toEqual(
       FOLIO_FONT_FAMILIES.map(({ family }) => family),
     );
-    for (const { family, license } of FOLIO_FONT_FAMILIES) {
+    for (const { family, license, role } of FOLIO_FONT_FAMILIES) {
       expect(["OFL-1.1", "Apache-2.0"]).toContain(license);
       const faces = FOLIO_FONT_FACES.filter((face) => face.family === family);
+      if (role === "fallback") {
+        expect(
+          faces.map(({ weight, style, woff }) => [weight, style, typeof woff]),
+          family,
+        ).toEqual([[400, "normal", "string"]]);
+        continue;
+      }
       for (const weight of [400, 700]) {
         for (const subset of ["latin", "latin-ext"]) {
           const face = faces.find(

@@ -15,6 +15,12 @@ lays out the same width whether or not the authored font is installed.
 | Source Sans 3    | Segoe UI                                       |
 | Noto Sans Arabic | Dubai, and Arabic script in every other family |
 
+Every family falls back, per character, to two more faces for what its own
+subsets lack: Noto Sans Symbols 2 for the shapes drafts use as blanks,
+bullets and checkboxes (`●`, `■`, `☐`, `✓`), then Noto Sans Math for
+relations, arrows and the rest (`≤`, `≠`, `⇒`, `‡`, the narrow no-break
+space). `FOLIO_FONT_FAMILIES` marks them `role: "fallback"`.
+
 `@stll/folio-react`, `@stll/folio-vue` and `@stll/folio-cli` depend on this
 package and wire it up themselves; install it directly only to use the faces
 outside those packages. It has no runtime dependencies.
@@ -27,10 +33,12 @@ outside those packages. It has no runtime dependencies.
 
 Each face is declared as `.woff2`, cut into the `unicode-range` subsets its
 source ships, so the browser downloads a file only when a page paints one of
-its code points. The `latin`, `latin-ext` and `arabic` subsets list their
-`.woff` after it, the file headless measurement reads, so a test page can
+its code points. The `latin`, `latin-ext` and `arabic` subsets, and each
+fallback's one subset, list their `.woff` after it, the file headless
+measurement reads, so a test page can
 measure the same bytes; a browser that reads `.woff2` never fetches it.
-Weights 400 and 700, upright and italic (Noto Sans Arabic has no italic).
+Weights 400 and 700, upright and italic (Noto Sans Arabic has no italic);
+each fallback ships one subset, 400 upright.
 
 ## In a bundler or React Native
 
@@ -48,7 +56,7 @@ file under `fonts/`.
 ## In Node.js
 
 Headless layout and PDF export read the `.woff` files of the `latin`,
-`latin-ext` and `arabic` subsets:
+`latin-ext` and `arabic` subsets, and of each fallback's one subset:
 
 ```ts
 import { createFontsourceFaces } from "@stll/folio-core/fonts/fontsourceFaces";

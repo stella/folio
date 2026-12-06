@@ -40,6 +40,8 @@ import {
   BUNDLED_WEIGHTS,
   type BundledFamily,
   bundledFontFilePath,
+  FALLBACK_FAMILIES,
+  type FallbackFamily,
   FONTSOURCE_PACKAGES,
   MEASURED_SUBSETS,
   UNICODE_RANGE_FILE,
@@ -56,17 +58,26 @@ const STYLESHEET = "fonts.css";
 const NOTICES = "THIRD_PARTY_NOTICES.md";
 const CATALOGUE = "src/catalogue.gen.ts";
 
+/** Every family the package ships: the bundled ones and their fallbacks. */
+type ShippedFamily = BundledFamily | FallbackFamily;
+
+/** What a fallback family stands in for, as the notices print it. */
+const FALLBACK_SUBSTITUTES =
+  "no authored family; every family falls back to it for the symbols its own subsets lack";
+
 /**
  * Where each family is developed. `@fontsource` repackages the files Google
  * Fonts serves; the notices name the project the faces come from.
  */
-const SOURCE_PROJECTS: Readonly<Record<BundledFamily, string>> = {
+const SOURCE_PROJECTS: Readonly<Record<ShippedFamily, string>> = {
   Arimo: "https://github.com/googlefonts/arimo",
   Caladea: "https://github.com/huertatipografica/Caladea",
   Carlito: "https://github.com/googlefonts/carlito",
   Cousine: "https://github.com/googlefonts/cousine",
   Lato: "https://www.latofonts.com",
   "Noto Sans Arabic": "https://github.com/notofonts/arabic",
+  "Noto Sans Math": "https://github.com/notofonts/math",
+  "Noto Sans Symbols 2": "https://github.com/notofonts/symbols",
   "Source Sans 3": "https://github.com/adobe-fonts/source-sans",
   Tinos: "https://github.com/googlefonts/tinos",
 };
@@ -82,7 +93,7 @@ const fail = (message: string): never => {
 };
 
 type Face = {
-  family: BundledFamily;
+  family: ShippedFamily;
   packageName: string;
   subset: string;
   weight: number;
@@ -93,15 +104,66 @@ type Face = {
 };
 
 type Family = {
-  family: BundledFamily;
+  family: ShippedFamily;
   packageName: string;
   version: string;
   license: string;
   attribution: string;
+  role: FamilyRole;
+  substitutes: string;
 };
 
 const isBundledFamily = (name: string): name is BundledFamily =>
   Object.hasOwn(FONTSOURCE_PACKAGES, name);
+
+const isFallbackFamily = (name: string): name is FallbackFamily =>
+  Object.hasOwn(FALLBACK_FAMILIES, name);
+
+/** A family documents name, or one every family falls back to. */
+type FamilyRole = "text" | "fallback";
+
+/** One family to copy: which weights, and every subset or just one. */
+type Plan = {
+  family: ShippedFamily;
+  packageName: string;
+  role: FamilyRole;
+  substitutes: string;
+  weights: readonly number[];
+  /** The one subset a fallback family ships; `null` copies every subset. */
+  onlySubset: string | null;
+};
+
+const PLANS: readonly Plan[] = [
+  ...Object.entries(FONTSOURCE_PACKAGES).flatMap(([family, packageName]) =>
+    isBundledFamily(family)
+      ? [
+          {
+            family,
+            packageName,
+            role: "text",
+            substitutes: BUNDLED_FAMILY_SUBSTITUTES[family],
+            weights: BUNDLED_WEIGHTS,
+            onlySubset: null,
+          },
+        ]
+      : [],
+  ),
+  ...Object.entries(FALLBACK_FAMILIES).flatMap(
+    ([family, { packageName, subset }]) =>
+      isFallbackFamily(family)
+        ? [
+            {
+              family,
+              packageName,
+              role: "fallback",
+              substitutes: FALLBACK_SUBSTITUTES,
+              weights: [BUNDLED_WEIGHTS[0]],
+              onlySubset: subset,
+            },
+          ]
+        : [],
+  ),
+];
 
 const MEASURED: ReadonlySet<string> = new Set(MEASURED_SUBSETS);
 
@@ -206,8 +268,14 @@ const generate = async () => {
   const faces: Face[] = [];
   const stylesheetSections: string[] = [];
 
-  for (const [family, packageName] of Object.entries(FONTSOURCE_PACKAGES)) {
-    if (!isBundledFamily(family)) continue;
+  for (const {
+    family,
+    packageName,
+    role,
+    substitutes,
+    weights,
+    onlySubset,
+  } of PLANS) {
     const source = fontsourceDirectory(packageName);
     const manifest = await readManifest(path.join(source, "package.json"));
     if (!KNOWN_LICENSES.has(manifest.license)) {
@@ -222,6 +290,8 @@ const generate = async () => {
       version: manifest.version,
       license: manifest.license,
       attribution: firstLine(new TextDecoder().decode(license)),
+      role,
+      substitutes,
     });
     output.set(`fonts/${packageName}/LICENSE`, license);
     output.set(`licenses/${packageName}.txt`, license);
@@ -231,7 +301,7 @@ const generate = async () => {
     );
 
     const rules: string[] = [];
-    for (const weight of BUNDLED_WEIGHTS) {
+    for (const weight of weights) {
       for (const style of BUNDLED_STYLES) {
         const stylesheet = path.join(source, variantStylesheet(weight, style));
         if (!existsSync(stylesheet)) {
@@ -254,6 +324,7 @@ const generate = async () => {
             fail(`${stylesheet}: unexpected rule name ${rule.name}`);
           }
           const subset = rule.name.slice(prefix.length, -suffix.length);
+          if (onlySubset !== null && subset !== onlySubset) continue;
           const woff2 = `files/${rule.woff2File}`;
           output.set(
             `fonts/${packageName}/${woff2}`,
@@ -266,7 +337,7 @@ const generate = async () => {
             style,
             format: "woff",
           });
-          const measured = MEASURED.has(subset);
+          const measured = onlySubset !== null || MEASURED.has(subset);
           if (measured) {
             output.set(
               `fonts/${packageName}/${woffPath}`,
@@ -287,9 +358,12 @@ const generate = async () => {
         }
       }
     }
+    if (rules.length === 0) {
+      fail(`@fontsource/${packageName} has no ${String(onlySubset)} subset`);
+    }
     stylesheetSections.push(
       [
-        `/* ${family}: stands in for ${BUNDLED_FAMILY_SUBSTITUTES[family]}. ${manifest.license}, see licenses/${packageName}.txt. */`,
+        `/* ${family}: stands in for ${substitutes}. ${manifest.license}, see licenses/${packageName}.txt. */`,
         ...rules,
       ].join("\n\n"),
     );
@@ -306,8 +380,9 @@ const generate = async () => {
         " * Every face is woff2, split into the subsets and unicode-ranges its",
         " * @fontsource package cuts it into, so a browser downloads a file only",
         " * when a page paints one of its code points. The latin, latin-ext and",
-        " * arabic subsets list their .woff after it: the file folio measures",
-        " * with headlessly, which a browser never needs. The font files are",
+        " * arabic subsets, and the one subset of each fallback family, list",
+        " * their .woff after it: the file folio measures with headlessly, which",
+        " * a browser never needs. The font files are",
         " * licensed as THIRD_PARTY_NOTICES.md lists; this stylesheet is",
         " * Apache-2.0.",
         " */",
@@ -337,8 +412,8 @@ const renderNotices = (families: readonly Family[]): string =>
     "| Family | Directory | Source | Licence | Stands in for |",
     "| --- | --- | --- | --- | --- |",
     ...families.map(
-      ({ family, packageName, license }) =>
-        `| ${family} | \`fonts/${packageName}\` | ${SOURCE_PROJECTS[family]} | ${license} | ${BUNDLED_FAMILY_SUBSTITUTES[family]} |`,
+      ({ family, packageName, license, substitutes }) =>
+        `| ${family} | \`fonts/${packageName}\` | ${SOURCE_PROJECTS[family]} | ${license} | ${substitutes} |`,
     ),
     "",
     "## Attribution",
@@ -376,8 +451,8 @@ const renderCatalogue = (
     "",
     "export const FAMILIES: readonly FolioFontFamily[] = [",
     ...families.map(
-      ({ family, packageName, version, license }) =>
-        `  {\n    family: ${quote(family)},\n    packageName: ${quote(packageName)},\n    license: ${quote(license)},\n    fontsourceVersion: ${quote(version)},\n    substitutes: ${quote(BUNDLED_FAMILY_SUBSTITUTES[family])},\n    source: ${quote(SOURCE_PROJECTS[family])},\n  },`,
+      ({ family, packageName, version, license, role, substitutes }) =>
+        `  {\n    family: ${quote(family)},\n    packageName: ${quote(packageName)},\n    license: ${quote(license)},\n    fontsourceVersion: ${quote(version)},\n    role: ${quote(role)},\n    substitutes: ${quote(substitutes)},\n    source: ${quote(SOURCE_PROJECTS[family])},\n  },`,
     ),
     "];",
     "",

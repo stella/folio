@@ -8,6 +8,12 @@ export type FolioFontFamily = {
   readonly license: string;
   /** The `@fontsource` release the files were copied from. */
   readonly fontsourceVersion: string;
+  /**
+   * `text` for a family documents name, directly or through the family it
+   * stands in for; `fallback` for a face every family falls back to for the
+   * symbols its own subsets lack, shipped in one subset, 400 upright only.
+   */
+  readonly role: "text" | "fallback";
   /** The authored family names it stands in for, as prose. */
   readonly substitutes: string;
   /** Where the family is developed. */
