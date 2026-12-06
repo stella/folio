@@ -1,5 +1,27 @@
 # @stll/folio-core
 
+## 0.92.0
+
+### Minor Changes
+
+- [#4164](https://github.com/stella/folio/pull/4164) [`940da7b`](https://github.com/stella/folio/commit/940da7b2a5f48f4f4f1195a1da417be8fa4c5c0d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The frames a canonical room's contexts exchange are shared: `CanonicalRoomFrame`, `encodeRoomFrame` and `decodeRoomFrame` (`@stll/folio-core/controller/canonicalRoomWire`) read and write every message of the room's protocol, and the tab room speaks them.
+
+### Patch Changes
+
+- [#4172](https://github.com/stella/folio/pull/4172) [`3920bc5`](https://github.com/stella/folio/commit/3920bc58da0d8d5eadf93d1e71faad1515a1ba4a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A field result (a cross-reference number, a page number) now wraps with the text glued to it, such as a no-break space before it or a closing parenthesis after it, instead of letting the line break at the field's edge.
+
+- [#4179](https://github.com/stella/folio/pull/4179) [`8fa67fb`](https://github.com/stella/folio/commit/8fa67fb1fd09fde5339e157f34046319277267d5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A long footnote now continues on the next page: the line carrying its reference keeps its page while the note's first lines fit below it (two lines under widow/orphan control), the note fills the rest of that page, and its remainder opens the next page's note area under a full-width continuation separator, ahead of that page's own notes. The headless layout (export, CLI render) now continues notes the same way the editor does, and a page's own notes no longer share the room reserved for a continued note.
+
+- [#4177](https://github.com/stella/folio/pull/4177) [`3c5b5f1`](https://github.com/stella/folio/commit/3c5b5f13fae107cb477f7c5a64ef5b1c21e325de) Thanks [@jan-kubica](https://github.com/jan-kubica)! - In a justified paragraph, a field result (a cross-reference, a note or page reference) or a word split across runs now stays on one line with the punctuation glued after it. The choice between shrinking the line's spaces and wrapping is weighed for the whole cluster, and a run boundary with no break opportunity is never a wrap point.
+
+- [#4171](https://github.com/stella/folio/pull/4171) [`037028c`](https://github.com/stella/folio/commit/037028cff03abe6dd228283706c04f24605c9f57) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A justified paragraph's first line now fills to the right indent when a list marker or first-line indent starts it, instead of overrunning the margin by the marker's slot in rendered PDF and display-list output.
+
+- [#4180](https://github.com/stella/folio/pull/4180) [`e450de7`](https://github.com/stella/folio/commit/e450de7987d470adf52be2297ddabce919f88846) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The display-list DOM, HTML and PNG output no longer widens a no-break space (or another fixed word separator) by a justified line's word spacing. Only ordinary spaces stretch, as the line was measured, so a run that holds a no-break space no longer overlaps the run after it on a stretched line or leaves a gap before it on a shrunk one.
+
+- [#4145](https://github.com/stella/folio/pull/4145) [`bf4e0fb`](https://github.com/stella/folio/commit/bf4e0fba4128ffd93fefc9e57757b289facdea18) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A held editing key in a read-only document reports one edit attempt, not one per key repeat. `refuseReadOnlyKey` is the one place that decides this for every read-only key path. `isFocusInInputLike` also treats a `<select>` as input-like.
+
+- [#4175](https://github.com/stella/folio/pull/4175) [`0c7b458`](https://github.com/stella/folio/commit/0c7b4580b140791f257053975c7fff29501b9f40) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Characters a bundled face lacks now measure and paint from a face that has them instead of as `.notdef`. Every family falls back to its generic's stand-in (Lato's cut has no `č`, `ř` or `ő`; Arimo has them), then to Noto Sans Symbols 2 (`●`, `■`, `☐`, `✓`) and Noto Sans Math (`≤`, `≠`, `⇒`, `‡`, the narrow no-break space), which `@stll/folio-fonts` now ships with `role: "fallback"` in `FOLIO_FONT_FAMILIES`. The headless measurer, the PDF writer and `fontFaceCss` resolve each code point to the same binary, so `folio render` paints `[●]` in a PDF, PNG or HTML at the width it was laid out with.
+
 ## 0.91.0
 
 ### Minor Changes
