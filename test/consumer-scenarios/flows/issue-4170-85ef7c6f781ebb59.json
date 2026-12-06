@@ -1,0 +1,111 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "direct",
+  "seed": 1502256799,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2142901439,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "7B806329",
+            "startOffset": 11,
+            "endOffset": 19,
+            "selectedTextHash": "hb35i6n"
+          },
+          "comment": {
+            "text": "Term"
+          }
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 32316986,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 3150807991,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1255300981,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "7B806329",
+          "text": "Notice"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2263207533,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "@2"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "483CD5EB",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "insertTableColumn",
+          "blockId": "@8"
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 3335055282
+    }
+  ],
+  "swarm": [
+    "commentOnRange",
+    "insertAfterBlock",
+    "replaceBlock",
+    "deleteBlock",
+    "setBlockParagraphProperties",
+    "insertTable",
+    "insertTableRow",
+    "insertTableColumn",
+    "deleteTable"
+  ],
+  "origin": "shrunk from splice+reseed of 05e67f75e2fa6f78",
+  "title": "Issue #4170: a generated paragraph id can locate a different blank table cell across replays"
+}

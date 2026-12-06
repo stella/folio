@@ -1022,12 +1022,14 @@ const contractBatch = (
   }) as unknown as Batch;
 
 /** The table axis that an operation addresses through a cell's block id. */
-const TABLE_OPERATION_AXES: ReadonlyMap<string, "row" | "column"> = new Map([
-  ["insertTableRow", "row"],
-  ["deleteTableRow", "row"],
-  ["insertTableColumn", "column"],
-  ["deleteTableColumn", "column"],
-]);
+const TABLE_OPERATION_AXES: ReadonlyMap<string, "table" | "row" | "column"> =
+  new Map([
+    ["deleteTable", "table"],
+    ["insertTableRow", "row"],
+    ["deleteTableRow", "row"],
+    ["insertTableColumn", "column"],
+    ["deleteTableColumn", "column"],
+  ]);
 
 /**
  * The cells of `block`'s table as the reader lists them. Rows and columns
@@ -1047,33 +1049,45 @@ const tableShape = (blocks: readonly Row[], block: Row | undefined): string => {
 };
 
 /**
- * What an operation names in the live blocks: its block, the next one a
- * merge pulls in, and the row or column boundary a table operation names.
- * A newly assigned id can match a blank in different rows across replays.
- * The table shape and block text alone leave those addresses ambiguous.
+ * The text and address an operation names in the live blocks. A generated
+ * paragraph id can identify a different paragraph of equal text in a cell,
+ * another cell, or another table when a replay allocated ids differently.
  */
-const targetText = (
+export const replayTarget = (
   blocks: readonly Row[],
   operation: AnyOperation,
 ): string => {
   const index = blocks.findIndex((block) => block.id === blockIdOf(operation));
-  if (index === -1) return "(absent)";
+  const block = blocks[index];
+  if (block === undefined) return "(absent)";
   const next =
     operation.type === "mergeBlockWithNext"
       ? `\u0000${blocks[index + 1]?.text}`
       : "";
-  const block = blocks[index];
-  const table = block?.table;
+  const text = `${block.text}${next}`;
+  const table = block.table;
+  if (table === undefined) return text;
+  const { tableIndex, rowIndex, gridColumnIndex, columnSpan } = table;
   const axis = TABLE_OPERATION_AXES.get(operation.type);
-  let tableTarget = "";
-  if (table !== undefined && axis !== undefined) {
-    const address =
-      axis === "row"
-        ? table.rowIndex
-        : `${table.gridColumnIndex}:${table.columnSpan}`;
-    tableTarget = `\u0000${address}\u0000${tableShape(blocks, block)}`;
+  if (axis !== undefined) {
+    const address = {
+      table: "",
+      row: rowIndex,
+      column: `${gridColumnIndex}:${columnSpan}`,
+    }[axis];
+    return `${text}\u0000${tableIndex}:${address}\u0000${tableShape(blocks, block)}`;
   }
-  return `${block?.text}${next}${tableTarget}`;
+  let paragraphIndex = 0;
+  for (let before = 0; before < index; before += 1) {
+    const at = blocks[before]?.table;
+    if (
+      at?.tableIndex === tableIndex &&
+      at.rowIndex === rowIndex &&
+      at.gridColumnIndex === gridColumnIndex
+    )
+      paragraphIndex += 1;
+  }
+  return `${text}\u0000${tableIndex}:${rowIndex}:${gridColumnIndex}:${paragraphIndex}`;
 };
 
 type ReplayTargetsOptions = {
@@ -1091,7 +1105,7 @@ const replayTargets = ({
   mode,
 }: ReplayTargetsOptions) => {
   const rows = rowsOf(reviewer, story);
-  const targets = operations.map((operation) => targetText(rows, operation));
+  const targets = operations.map((operation) => replayTarget(rows, operation));
   if (mode !== "tracked-changes") return targets;
   const deletes = new Set(
     operations.flatMap((operation) =>

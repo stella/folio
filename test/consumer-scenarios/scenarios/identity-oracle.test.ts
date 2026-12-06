@@ -18,8 +18,47 @@ import { saveAndReopen, visibleState } from "../support/invariants.ts";
 import {
   ENABLED_RELATIONS,
   relationCheckCount,
+  replayTarget,
   startRelations,
 } from "../support/metamorphic.ts";
+import type { Row as ReplayRow } from "../support/oracle.ts";
+
+test("replay addresses distinguish equal paragraphs in and across cells", () => {
+  const slots = [0, 1].flatMap((tableIndex) =>
+    [0, 1].flatMap((rowIndex) =>
+      [0, 1].flatMap((gridColumnIndex) =>
+        [0, 1].map(() => ({
+          tableIndex,
+          outerTableIndex: tableIndex,
+          rowIndex,
+          cellIndex: gridColumnIndex,
+          gridColumnIndex,
+          columnSpan: 1,
+          rowSpan: 1,
+        })),
+      ),
+    ),
+  );
+  const rows = slots.map((table, index) => ({
+    id: (0x10 + index).toString(16).toUpperCase().padStart(8, "0"),
+    text: "",
+    kind: "paragraph",
+    table,
+  })) satisfies ReplayRow[];
+  for (const [directIndex, direct] of rows.entries()) {
+    const operation = { type: "replaceBlock", id: "edit", blockId: direct.id };
+    const target = replayTarget(rows, operation);
+    for (const [trackedIndex, tracked] of rows.entries()) {
+      const replay = rows
+        .with(directIndex, { ...direct, id: tracked.id })
+        .with(trackedIndex, { ...tracked, id: direct.id });
+      assert.equal(
+        replayTarget(replay, operation) === target,
+        directIndex === trackedIndex,
+      );
+    }
+  }
+});
 
 /**
  * Two paragraphs without ids. A save gives every paragraph one, so the ids
