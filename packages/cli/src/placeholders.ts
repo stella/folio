@@ -26,6 +26,7 @@ import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 /** The patterns a draft's placeholders usually take. */
 export const DEFAULT_PLACEHOLDER_PATTERNS: readonly string[] = [
   String.raw`\[•\]`,
+  String.raw`\[●\]`,
   String.raw`\[…\]`,
   String.raw`\[\.\.\.\]`,
   String.raw`\{\{\s*(?<name>[^{}]+?)\s*\}\}`,
