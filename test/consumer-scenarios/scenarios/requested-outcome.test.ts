@@ -22,7 +22,6 @@ import {
   openReviewer,
   packDocument,
   plainDocument,
-  scenarioEngine,
 } from "../support/documents.ts";
 import {
   assertHealthy,
@@ -1391,10 +1390,7 @@ test("cell merge and split predict the saved grid", async () => {
   assert.equal(split.applied.length, 1);
 });
 
-// Accepting runs the heading's words into the table's first cell on the
-// canonical session; the legacy engine keeps them in their own paragraph
-// before the table.
-test("a deleted merge neighbor's join runs into the following table cell only on the canonical session", async () => {
+test("a deleted merge neighbor's join runs into the following table cell", async () => {
   const reviewer = await openReviewer(await ALL_FIXTURES.tables());
   const heading = blocksOf(reviewer).find(
     (candidate) => candidate.text === "Price Schedule",
@@ -1419,10 +1415,60 @@ test("a deleted merge neighbor's join runs into the following table cell only on
   );
   accepted.acceptAll();
   const firstCell = blocksOf(accepted).find(({ table }) => table !== undefined);
-  assert.equal(
-    firstCell?.text,
-    scenarioEngine() === "canonical" ? "Price Schedule Item" : "Item",
-  );
+  assert.equal(firstCell?.text, "Price Schedule Item");
+});
+
+test("accepting a table insertion exposes its first cell to the join of an inserted split half", async () => {
+  const document = fromMarkdown("Anchor\n\nDeleted neighbor\n\nClosing");
+  const bytes = await packDocument(document);
+  for (const [separator, cell] of [
+    ["", "Cell"],
+    [" ", "Entry"],
+  ] as const) {
+    const reviewer = await openReviewer(bytes);
+    const [anchor, neighbor] = blocksOf(reviewer);
+    assert.ok(anchor && neighbor);
+    const insertion = await applyChecked(
+      reviewer,
+      [{ type: "insertAfterBlock", blockId: anchor.id, text: "Opening" }],
+      "tracked-changes",
+      "insert the paragraph to split",
+    );
+    assert.equal(insertion.applied.length, 1);
+    const inserted = blocksOf(reviewer).find(({ text }) => text === "Opening");
+    assert.ok(inserted);
+    const split = await applyChecked(
+      reviewer,
+      [{ type: "splitBlock", blockId: inserted.id, offset: 1 }],
+      "tracked-changes",
+      "split the inserted paragraph",
+    );
+    assert.equal(split.applied.length, 1);
+    const opening = blocksOf(reviewer).find(({ text }) => text === "pening");
+    assert.ok(opening);
+    const tableInsertion = await applyChecked(
+      reviewer,
+      [{ type: "insertTable", blockId: neighbor.id, rows: [[cell]] }],
+      "tracked-changes",
+      "insert a table after the neighbor",
+    );
+    assert.equal(tableInsertion.applied.length, 1);
+    const joined = await applyChecked(
+      reviewer,
+      [
+        { type: "mergeBlockWithNext", blockId: opening.id, separator },
+        { type: "deleteBlock", blockId: neighbor.id },
+      ],
+      "tracked-changes",
+      "join across the removed neighbor into the accepted table",
+    );
+    assert.equal(joined.applied.length, 2);
+    assert.deepEqual(reviewer.acceptAll().skipped, []);
+    assert.equal(
+      blocksOf(reviewer).find(({ table }) => table !== undefined)?.text,
+      `pening${separator}${cell}`,
+    );
+  }
 });
 
 function location(cellIndex: number) {
