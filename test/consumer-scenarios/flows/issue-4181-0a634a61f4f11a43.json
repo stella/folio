@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 1174002420,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2621921051,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Written buyer schedule party."
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Party"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 4197722076,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "@4",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 4133780879,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2358579963,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "@5"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1174002420",
+  "title": "Issue #4181: a join can reach the table accepted with its neighboring deletion"
+}
