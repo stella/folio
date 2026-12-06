@@ -2920,6 +2920,8 @@ type CutReach = {
   /** Records each side's edge goes through to the deepest level that stays. */
   before: number;
   after: number;
+  /** One edge passes through a deletion or move source this rejection lifts. */
+  liftedRemoval?: true;
   /**
    * Set where it ends at pieces of one change the resolution removes, or at
    * a removed change that was all its container held.
@@ -3045,7 +3047,10 @@ const cutReach = ({
     node: InlineNode,
   ): "stays" | "lifted" | "gone" => {
     if (isTrackedWrapper(node) && resolution.ids.has(node.info.id)) {
-      if (!removesContent(node, resolution.decision)) return "lifted";
+      if (!removesContent(node, resolution.decision)) {
+        if (isRemovedRevisionNode(node)) reach.liftedRemoval = true;
+        return "lifted";
+      }
       open[side] = false;
       return "gone";
     }
@@ -3561,16 +3566,16 @@ const resolveList = ({
       before = beyondBefore;
       after = beyondAfter;
     }
-    const reach = (left: InlineNode, right: InlineNode): number =>
+    const reach = (left: InlineNode, right: InlineNode): CutReach =>
       cutReach({
         before: edgeChain(left, "end"),
         after: edgeChain(right, "start"),
         depth,
         spanning: trackedWithin(node.content),
         resolution,
-      }).levels;
-    const levels = reach(before, after);
-    if (!piecesGo) return levels;
+      });
+    const surviving = reach(before, after);
+    if (!piecesGo) return surviving.levels;
     // Where the pieces it cut go with it, the records left beyond them meet
     // only as far as they are alike, and no deeper than the pieces it was
     // made inside leave once they go: no level of the cut is left to join
@@ -3586,11 +3591,19 @@ const resolveList = ({
       nearAfter !== undefined &&
       madeBefore(nearBefore) &&
       madeBefore(nearAfter)
-        ? reach(nearBefore, nearAfter)
-        : levels;
-    return !isTrackedWrapper(before) && !isTrackedWrapper(after)
-      ? Math.min(levels, besideLevels, alikeDepth(before, after))
-      : Math.min(levels, besideLevels);
+        ? reach(nearBefore, nearAfter).levels
+        : surviving.levels;
+    if (isTrackedWrapper(before) || isTrackedWrapper(after))
+      return Math.min(surviving.levels, besideLevels);
+    // A selected deletion can still hold one of the source records. Read
+    // through the wrapper that rejection lifts, just as a separate rejection
+    // exposes that record before this seam is resolved.
+    const alike = alikeDepth(before, after);
+    const matched =
+      surviving.liftedRemoval === true
+        ? Math.max(alike, Math.min(surviving.before, surviving.after))
+        : alike;
+    return Math.min(surviving.levels, besideLevels, matched);
   };
   /**
    * The cut a pending insertion recorded, once this resolution is done (see
@@ -3725,21 +3738,48 @@ const resolveList = ({
       side: SourceOwnerSide,
       across: InlineNode | undefined,
     ): InlineNode | undefined => {
-      // A deleted piece leaves the records beyond it: one of them can be a
-      // piece of the record the insertion cut, which then still meets it.
-      const beyond = side === "before" ? out.at(-1)?.node : pending[index + 1];
       if (
         node === undefined ||
         !isAddedRevision(node) ||
         resolution.ids.has(node.info.id) ||
         node.resolutionJoins === undefined ||
         node.resolutionJoins.remove === 0 ||
-        node.resolutionJoins.plainSides?.includes(side) === true ||
-        !alike(side, across, side === "before" ? last : first) ||
+        node.resolutionJoins.plainSides?.includes(side) === true
+      )
+        return undefined;
+      // A deleted piece leaves the records beyond it: one of them can be a
+      // piece of the record the insertion cut, which then still meets it.
+      const beyond = side === "before" ? out.at(-1)?.node : pending[index + 1];
+      const opposite = side === "before" ? "after" : "before";
+      // Another deletion can hold the opposite source piece of a cut that
+      // keeps unwrapped boundaries. That piece can close even while the
+      // removals inside the boundary's insertion are still pending.
+      const bareBoundaries =
+        goes === "deleted" &&
+        node.content.some(isStandingBoundary) &&
+        node.content.every(
+          (child) => isStandingBoundary(child) || isRemovedRevisionNode(child),
+        );
+      const deleted = pending[index];
+      const acrossRecord =
+        bareBoundaries &&
+        across !== undefined &&
+        isRemovedRevisionNode(across) &&
+        deleted !== undefined &&
+        isRemovedRevisionNode(deleted) &&
+        !sameStamp(deleted, across)
+          ? recordAt(across, side === "before" ? "start" : "end")
+          : across;
+      if (
+        (!alike(side, acrossRecord, side === "before" ? last : first) &&
+          !(
+            bareBoundaries &&
+            node.resolutionJoins.plainSides?.includes(opposite) === true
+          )) ||
         (goes === "deleted" &&
           alike(
             side,
-            across,
+            acrossRecord,
             recordAt(beyond, side === "before" ? "end" : "start"),
           ))
       )
@@ -6566,6 +6606,52 @@ const resolveList = ({
       ...rightChildren.slice(0, rightStart),
     ];
     const standing = standingNodes.length > 0;
+    // Inside a rejoined container, the source cut can meet two pending
+    // pieces of one insertion. Its depth includes their revision wrapper.
+    // Preserve the join through that wrapper so accepting the pieces later
+    // rejoins their payload around the markers at the same depth.
+    if (
+      standing &&
+      isAddedRevision(leftHolder) &&
+      isAddedRevision(rightHolder) &&
+      !resolution.ids.has(leftHolder.info.id) &&
+      !resolution.ids.has(rightHolder.info.id) &&
+      sameStamp(leftHolder, rightHolder) &&
+      (leftHolder.resolutionJoins?.after ?? 0) > 0 &&
+      (rightHolder.resolutionJoins?.before ?? 0) > 0 &&
+      standingNodes.every(
+        (node) => (keptCutFrom(node) ?? "") > (leftHolder.info.date ?? ""),
+      )
+    ) {
+      const depthInside = Math.min(
+        depth - 1,
+        1 + alikeDepth(leftHolder.content.at(-1), rightHolder.content.at(0)),
+      );
+      const before = handJoin({
+        node: leftHolder,
+        side: "after",
+        depth: depthInside,
+      }).node;
+      const after = handJoin({
+        node: rightHolder,
+        side: "before",
+        depth: depthInside,
+      }).node;
+      carryResolutionState(resolution, leftHolder, before);
+      carryResolutionState(resolution, rightHolder, after);
+      return [
+        rebuildNode(left, [
+          ...leftChildren.slice(0, leftEnd),
+          before,
+          ...leftChildren.slice(leftEnd + 1),
+        ]),
+        rebuildNode(right, [
+          ...rightChildren.slice(0, rightStart),
+          after,
+          ...rightChildren.slice(rightStart + 1),
+        ]),
+      ];
+    }
     // Kept markers standing in the cut wait with the insertions beside them.
     if (standingNodes.every(standsInKeptCut)) {
       const blocked = deferOnNestedInsertions(
