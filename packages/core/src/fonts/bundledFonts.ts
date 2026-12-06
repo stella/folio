@@ -58,8 +58,12 @@ export const MEASURED_SUBSETS: readonly ["latin", "latin-ext", "arabic"] = [
 
 export type MeasuredSubset = (typeof MEASURED_SUBSETS)[number];
 
+export type BundledGeneric = "serif" | "sans-serif" | "monospace";
+
 /** The CSS generic each bundled family belongs to. */
-export const BUNDLED_FAMILY_GENERICS = {
+export const BUNDLED_FAMILY_GENERICS: Readonly<
+  Record<BundledFamily, BundledGeneric>
+> = {
   Arimo: "sans-serif",
   Caladea: "serif",
   Carlito: "sans-serif",
@@ -68,19 +72,18 @@ export const BUNDLED_FAMILY_GENERICS = {
   "Noto Sans Arabic": "sans-serif",
   "Source Sans 3": "sans-serif",
   Tinos: "serif",
-} as const satisfies Record<
-  BundledFamily,
-  "serif" | "sans-serif" | "monospace"
->;
-
-export type BundledGeneric = (typeof BUNDLED_FAMILY_GENERICS)[BundledFamily];
+};
 
 /** The bundled family a generic resolves to; a CSS stack ends in one. */
-export const GENERIC_STAND_INS = {
+export const GENERIC_STAND_INS: Readonly<
+  Record<BundledGeneric, BundledFamily>
+> = {
   serif: "Tinos",
   "sans-serif": "Arimo",
   monospace: "Cousine",
-} as const satisfies Record<BundledGeneric, BundledFamily>;
+};
+
+export type FallbackFamily = "Noto Sans Symbols 2" | "Noto Sans Math";
 
 /**
  * Faces every bundled family falls back to, per code point, for a character
@@ -92,18 +95,18 @@ export const GENERIC_STAND_INS = {
  * space would otherwise paint as `.notdef`. Each ships one subset, regular
  * upright only: a bold or italic run borrows the regular glyph.
  */
-export const FALLBACK_FAMILIES = {
+export const FALLBACK_FAMILIES: Readonly<
+  Record<
+    FallbackFamily,
+    { readonly packageName: string; readonly subset: string }
+  >
+> = {
   "Noto Sans Symbols 2": {
     packageName: "noto-sans-symbols-2",
     subset: "symbols",
   },
   "Noto Sans Math": { packageName: "noto-sans-math", subset: "latin" },
-} as const satisfies Record<
-  string,
-  { readonly packageName: string; readonly subset: string }
->;
-
-export type FallbackFamily = keyof typeof FALLBACK_FAMILIES;
+};
 
 /** Folio paints 400 and 700 only, as `DisplayFontFace` states. */
 export const BUNDLED_WEIGHTS: readonly [400, 700] = [400, 700];
