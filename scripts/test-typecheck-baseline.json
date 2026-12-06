@@ -194,9 +194,6 @@
   "packages/core/src/ai-edits/deleteBlockPendingJoins.test.ts": {
     "TS2375": 1
   },
-  "packages/core/src/ai-edits/deletedParagraphBetweenTables.property.test.ts": {
-    "TS2740": 1
-  },
   "packages/core/src/ai-edits/directTableEditsBesideReviews.test.ts": {
     "TS2339": 5
   },
