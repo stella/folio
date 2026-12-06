@@ -227,6 +227,102 @@ const run = async ({
   return { live, resolved, liveReopened, resolvedReopened };
 };
 
+test("insertion at a comment's opening collapsed by deletion stays outside it", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      fc.constantFrom(...VOCABULARY),
+      fc.constantFrom(...VOCABULARY),
+      fc.boolean(),
+      fc.boolean(),
+      fc.boolean(),
+      async (removed, kept, hasPrefix, startsInside, keepsOpeningText) => {
+        const prefix = hasPrefix ? "Earlier: " : "";
+        const opening = keepsOpeningText ? "Opening " : "";
+        const suffix = ` ${kept}`;
+        const text = `${prefix}${opening}${removed}${suffix}.`;
+        const commentStart = prefix.length + Number(startsInside);
+        const commentEnd = text.length - 1;
+        const replacement = `${prefix}${opening}Replacement${suffix}.`;
+        const deletionStart = prefix.length + opening.length;
+        const buffer = await sourceBuffer(text);
+        const edited = async (mode: Mode) => {
+          const reviewer = await open(buffer);
+          const apply = (operation: FolioDocumentOperation) => {
+            const receipt = reviewer.applyDocumentOperations(
+              {
+                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                mode,
+                operations: [operation],
+              },
+              { undefinedReferences: "refuse" },
+            );
+            expect(receipt.applied).toHaveLength(1);
+            expect(receipt.skipped).toEqual([]);
+          };
+          apply({
+            id: "comment",
+            type: "commentOnRange",
+            range: {
+              type: "textRange",
+              story: "main",
+              blockId: BLOCK_ID,
+              startOffset: commentStart,
+              endOffset: commentEnd,
+              selectedTextHash: hashFolioAIBlockText(
+                text.slice(commentStart, commentEnd),
+              ),
+            },
+            comment: { text: "Note" },
+          });
+          apply({
+            id: "delete",
+            type: "replaceRange",
+            range: {
+              type: "textRange",
+              story: "main",
+              blockId: BLOCK_ID,
+              startOffset: deletionStart,
+              endOffset: deletionStart + removed.length,
+              selectedTextHash: hashFolioAIBlockText(removed),
+            },
+            replace: "",
+          });
+          apply({
+            id: "insert",
+            type: "replaceBlock",
+            blockId: BLOCK_ID,
+            text: replacement,
+          });
+          return reviewer;
+        };
+        const direct = await edited("direct");
+        const tracked = await edited("tracked-changes");
+        const rejected = tracked.fork();
+        expect(tracked.acceptAll().skipped).toEqual([]);
+        const anchoredText = keepsOpeningText
+          ? `${opening.slice(Number(startsInside))}Replacement${suffix}`
+          : suffix;
+        const expected = [{ text: "Note", anchoredText }];
+        expect(commentsOf(direct)).toEqual(expected);
+        expect(commentsOf(tracked)).toEqual(expected);
+        expect(tracked.getContent().at(0)?.text).toBe(replacement);
+        expect(commentsOf(await open(await tracked.toBuffer()))).toEqual(
+          expected,
+        );
+        expect(rejected.rejectAll().skipped).toEqual([]);
+        expect(rejected.getContent().at(0)?.text).toBe(text);
+        expect(commentsOf(rejected)).toEqual([
+          { text: "Note", anchoredText: text.slice(commentStart, commentEnd) },
+        ]);
+      },
+    ),
+    {
+      id: "insertion at a comment's opening collapsed by deletion stays outside it",
+      numRuns: 20,
+    },
+  );
+});
+
 test("a whole-block replacement retires a range anchored on the replaced split half", async () => {
   const splitCases = fc
     .array(fc.constantFrom(...VOCABULARY), { minLength: 2, maxLength: 4 })

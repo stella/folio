@@ -238,6 +238,9 @@ export type CommentExhaustionInput = {
 };
 
 // @public
+export const commentOpeningAtAcceptedCaret: (paragraph: Paragraph, caret: Gap) => Gap | undefined;
+
+// @public
 export type CommentReferenceOffset = {
     id: number;
     offset: number;
