@@ -1796,20 +1796,41 @@ const isContainerCarrier = (model: Model, row: ModelRow): boolean => {
   );
 };
 
-/**
- * Deleting a container's closing paragraph retires the preceding mark.
- * That paragraph still shows its words, but its list marker is now read
- * from the original formatting, before any pending property change.
- */
-const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
-  const pre = closing.pre;
+/** A retired paragraph mark shows the numbering from before its pending property change. */
+const retiredMarkList = (
+  model: Model,
+  row: ModelRow,
+): ModelRow["ownWhileJoinPending"] => {
+  const pre = row.pre;
   const original = model.numberingFacts?.original;
   if (
     pre === undefined ||
     original === undefined ||
-    !isContainerCarrier(model, closing)
+    !original.has(pre.id) ||
+    model.markInsertedIds.has(pre.id)
   )
-    return;
+    return undefined;
+  const numbering = original.get(pre.id);
+  const marker = shownReference(model, numbering);
+  const paragraphKind = marker === undefined ? "paragraph" : "listItem";
+  return {
+    fields: {
+      ...row.fields,
+      kind: row.fields.kind === "heading" ? "heading" : paragraphKind,
+      listLevel: marker?.level,
+    },
+    listLineage: listLineageOf(
+      marker === undefined ? { kind: "none" } : numbering,
+      "operation",
+      "direct",
+    ),
+  };
+};
+
+/** Deleting a container's closing paragraph retires the preceding mark. */
+const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
+  const pre = closing.pre;
+  if (pre === undefined || !isContainerCarrier(model, closing)) return;
   for (let at = model.rows.indexOf(closing) - 1; at >= 0; at -= 1) {
     const carrier = model.rows[at];
     const before = carrier?.pre;
@@ -1820,18 +1841,11 @@ const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
     )
       return;
     if (carrier.removed || carrier.pendingDeletion) continue;
-    if (!original.has(before.id) || model.markInsertedIds.has(before.id))
-      return;
-    const numbering = original.get(before.id);
-    const marker = shownReference(model, numbering);
-    if (carrier.fields.kind !== "heading")
-      carrier.fields.kind = marker === undefined ? "paragraph" : "listItem";
-    carrier.fields.listLevel = marker?.level;
-    carrier.listLineage = listLineageOf(
-      marker === undefined ? { kind: "none" } : numbering,
-      "operation",
-      "direct",
-    );
+    const retired = retiredMarkList(model, carrier);
+    if (retired) {
+      carrier.fields = retired.fields;
+      carrier.listLineage = retired.listLineage;
+    }
     return;
   }
 };
@@ -3375,10 +3389,10 @@ export const EXPECTATIONS = {
       // Whether the join keeps that paragraph's pending deletion is not modelled yet.
       throw new Unmodelled("a join with a paragraph pending deletion");
     }
-    // A suggested join stays pending: the paragraph shows its own properties
-    // until the join is accepted.
+    // A suggested join retires the source's mark. Its words keep their own
+    // properties, while the list marker reads the original numbering.
     if (model.mode === "suggested")
-      row.ownWhileJoinPending ??= {
+      row.ownWhileJoinPending ??= retiredMarkList(model, row) ?? {
         fields: { ...row.fields },
         listLineage: row.listLineage,
       };
@@ -5503,7 +5517,9 @@ export const assertRequestedOutcome = async (
       (operation) =>
         operation.type === "insertAfterBlock" ||
         operation.type === "insertBeforeBlock" ||
-        (pre.mode === "suggested" && operation.type === "deleteBlock") ||
+        (pre.mode === "suggested" &&
+          (operation.type === "deleteBlock" ||
+            operation.type === "mergeBlockWithNext")) ||
         "styleId" in operation ||
         "numbering" in operation ||
         [

@@ -913,6 +913,55 @@ test("a suggested join shows removed numbering only for a mark present in the or
   }
 });
 
+test("a suggested join retires the source marker but keeps the new style on the destination", async () => {
+  const bytes = await styleNumberedDocument();
+  for (const styleId of ["Heading2", "Heading3"]) {
+    const reviewer = await openReviewer(bytes);
+    const before = rowsOf(reviewer);
+    const index = before.findIndex(({ text }) =>
+      text.startsWith("The Supplier delivers"),
+    );
+    const source = before.at(index);
+    const destination = before.at(index + 1);
+    assert.ok(index >= 0 && source && destination);
+    assert.equal(source.listReference, undefined);
+    const restyled = await applyChecked(
+      reviewer,
+      [
+        {
+          id: "restyle",
+          type: "setBlockParagraphProperties",
+          blockId: source.id,
+          properties: { styleId },
+        },
+      ],
+      "suggested",
+      "restyle the source as a numbered heading",
+    );
+    assert.equal(restyled.applied.length, 1);
+    const marker = rowsOf(reviewer).find(
+      ({ id }) => id === source.id,
+    )?.listReference;
+    assert.ok(marker);
+
+    const joined = await applyChecked(
+      reviewer,
+      [{ id: "join", type: "mergeBlockWithNext", blockId: source.id }],
+      "suggested",
+      "retire the restyled mark",
+    );
+    assert.equal(joined.applied.length, 1);
+    const live = rowsOf(reviewer);
+    const retired = live.find(({ id }) => id === source.id);
+    const survivor = live.find(({ id }) => id === destination.id);
+    assert.ok(retired && survivor);
+    assert.equal(retired.styleId, styleId);
+    assert.equal(retired.listReference, undefined);
+    assert.equal(survivor.styleId, styleId);
+    assert.deepEqual(survivor.listReference, marker);
+  }
+});
+
 test("a reference resolves a pending list inserted beside a table cell", async () => {
   const reviewer = await openReviewer(await tableDocument());
   const tableCells = rowsOf(reviewer).filter((row) => row.table !== undefined);
