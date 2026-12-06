@@ -484,7 +484,9 @@ export type LayoutOptions = {
     evenAndOddHeaders?: boolean;
     mirrorMargins?: boolean;
     footnoteReservedHeights?: Map<number, number>;
+    footnoteCarriedHeights?: Map<number, number>;
     footnoteHeightById?: Map<number, number>;
+    footnoteHeadHeightById?: Map<number, number>;
     footnoteContinuation?: {
         trailingPages: number;
     };
@@ -664,6 +666,7 @@ export type PaginatorOptions = {
     pageNumbering?: SectionPageNumbering;
     columns?: ColumnLayout;
     footnoteReservedHeights?: Map<number, number>;
+    footnoteCarriedHeights?: Map<number, number>;
     sectionHeaderFooterRefs?: PageHeaderFooterRefs[];
     onNewPage?: (state: PageState) => void;
 };

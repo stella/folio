@@ -10,7 +10,6 @@ import {
   settleFootnoteContinuation,
 } from "./footnoteContinuation";
 import { layoutDocument } from "./index";
-import { footnoteAreaSeparatorKind } from "./types";
 import type {
   FlowBlock,
   Fragment,
@@ -590,17 +589,5 @@ describe("where a note under widow/orphan control can be cut", () => {
         [2, 20],
       ]),
     );
-  });
-});
-
-describe("the rule over a page's notes", () => {
-  test("is the continuation separator when the area opens with a continued note", () => {
-    const windows = [{ noteId: 1, from: 40, to: 100 }];
-    expect(footnoteAreaSeparatorKind(1, windows)).toBe("continuationSeparator");
-    expect(footnoteAreaSeparatorKind(1, [{ noteId: 1, from: 0, to: 40 }])).toBe(
-      "separator",
-    );
-    expect(footnoteAreaSeparatorKind(2, windows)).toBe("separator");
-    expect(footnoteAreaSeparatorKind(1, undefined)).toBe("separator");
   });
 });

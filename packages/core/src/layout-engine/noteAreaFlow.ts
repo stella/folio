@@ -16,11 +16,12 @@ import {
   type Layout,
   type Measure,
   NOTE_SEPARATOR_RULE_THICKNESS,
+  NOTE_SEPARATOR_WIDTH_FRACTION,
   type NoteAreaLayout,
+  type NoteSeparatorKind,
   type NoteSeparatorRule,
   type ParagraphFragment,
   type ParagraphMeasure,
-  separatorWidthFraction,
 } from "./types";
 
 /**
@@ -126,4 +127,17 @@ export function annotateNoteAreas(
     }
   }
   return layout;
+}
+
+function separatorWidthFraction(kind: NoteSeparatorKind): number {
+  switch (kind) {
+    case "separator":
+      return NOTE_SEPARATOR_WIDTH_FRACTION;
+    case "continuationSeparator":
+      return 1;
+    default: {
+      const exhaustive: never = kind;
+      return exhaustive;
+    }
+  }
 }

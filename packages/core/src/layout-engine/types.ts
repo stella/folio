@@ -1754,32 +1754,6 @@ export const NOTE_SEPARATOR_RULE_THICKNESS = 0.5;
 /** Width of a `w:separator` rule as a fraction of its column. */
 export const NOTE_SEPARATOR_WIDTH_FRACTION = 0.33;
 
-/** How much of its column a note separator rule spans. */
-export function separatorWidthFraction(kind: NoteSeparatorKind): number {
-  switch (kind) {
-    case "separator":
-      return NOTE_SEPARATOR_WIDTH_FRACTION;
-    case "continuationSeparator":
-      return 1;
-    default: {
-      const exhaustive: never = kind;
-      return exhaustive;
-    }
-  }
-}
-
-/**
- * The rule that opens a page's footnote area: the continuation separator when
- * the area opens with the rest of a note from an earlier page.
- */
-export const footnoteAreaSeparatorKind = (
-  firstNoteId: number | undefined,
-  windows: readonly FootnoteWindow[] | undefined,
-): NoteSeparatorKind =>
-  windows?.some(({ noteId, from }) => noteId === firstNoteId && from > 0)
-    ? "continuationSeparator"
-    : "separator";
-
 /**
  * Line height used when a footnote entry has no measured line height yet.
  * Conservative fallback so a missing measure does not collapse the entry.

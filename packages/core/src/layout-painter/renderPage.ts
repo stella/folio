@@ -35,10 +35,9 @@ import {
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_FALLBACK_LINE_HEIGHT,
   FOOTNOTE_SEPARATOR_HEIGHT,
-  footnoteAreaSeparatorKind,
   isFloatingTextBoxBlock,
   NOTE_SEPARATOR_RULE_THICKNESS,
-  separatorWidthFraction,
+  NOTE_SEPARATOR_WIDTH_FRACTION,
   stripFlowBlockPmAnchors,
 } from "../layout-engine/types";
 import type {
@@ -1488,6 +1487,21 @@ function renderFlowedNoteSeparators(
 }
 
 /**
+ * How much of the column the rule over a page's footnotes spans: a third for
+ * the separator, all of it for the continuation separator that opens an area
+ * whose first note continues from an earlier page.
+ */
+export function footnoteAreaSeparatorWidthFraction(
+  firstNoteId: number | undefined,
+  windows: readonly FootnoteWindow[] | undefined,
+): number {
+  const continued = windows?.some(
+    ({ noteId, from }) => noteId === firstNoteId && from > 0,
+  );
+  return continued ? 1 : NOTE_SEPARATOR_WIDTH_FRACTION;
+}
+
+/**
  * Render the footnote area at the bottom of a page.
  * Includes a separator line (a third of the width, the full width when the
  * area opens with a continued note) and footnote entries.
@@ -1512,9 +1526,7 @@ export function renderFootnoteArea(
   applyNoteSeparatorRuleStyles(
     separator,
     contentWidth *
-      separatorWidthFraction(
-        footnoteAreaSeparatorKind(footnotes[0]?.noteId, windows),
-      ),
+      footnoteAreaSeparatorWidthFraction(footnotes[0]?.noteId, windows),
   );
   separator.style.marginTop = `${separatorMargin}px`;
   separator.style.marginBottom = `${separatorMargin}px`;
