@@ -8,6 +8,10 @@
  * (or its first group) names the field that fills it (`{{party}}` is filled
  * by `party`); any placeholder is also filled by a value keyed by its exact
  * text (`[•]`).
+ *
+ * With the default patterns, `[…]` and `[...]` inside a quotation are the
+ * editorial mark for an omission from the quoted source, not blanks: see
+ * `isInsideQuotation`. Patterns the caller names match exactly as given.
  */
 
 import { Result } from "better-result";
@@ -33,6 +37,46 @@ export const DEFAULT_PLACEHOLDER_PATTERNS: readonly string[] = [
   String.raw`\[\[\s*(?<name>[^[\]]+?)\s*\]\]`,
   String.raw`\bTODO\b`,
 ];
+
+/**
+ * The default patterns that double as the editorial omission mark in a
+ * quotation (`„… […] …“`), and so are skipped there.
+ */
+const OMISSION_PATTERNS: ReadonlySet<string> = new Set([
+  String.raw`\[…\]`,
+  String.raw`\[\.\.\.\]`,
+]);
+
+/**
+ * The opening quotation marks and the mark that closes each: Czech and German
+ * „…“ and ‚…‘, English “…”, guillemets «…», and straight "…". English single
+ * quotes are left out, since ’ is also the apostrophe.
+ */
+const CLOSING_QUOTE: ReadonlyMap<string, string> = new Map([
+  ["„", "“"],
+  ["‚", "‘"],
+  ["“", "”"],
+  ["«", "»"],
+  ['"', '"'],
+]);
+
+/**
+ * Whether `offset` sits inside a quotation that opens earlier in the same
+ * block and has not closed yet. A mark that closes an open quotation (the
+ * nearest one it closes) closes it; otherwise an opening mark opens one, so
+ * “ closes „ but opens an English quotation, and straight quotes pair up.
+ */
+const isInsideQuotation = (text: string, offset: number): boolean => {
+  const open: string[] = [];
+  for (const mark of text.slice(0, offset)) {
+    const closes = open.findLastIndex(
+      (opener) => CLOSING_QUOTE.get(opener) === mark,
+    );
+    if (closes !== -1) open.length = closes;
+    else if (CLOSING_QUOTE.has(mark)) open.push(mark);
+  }
+  return open.length > 0;
+};
 
 /** Characters of context shown on each side of a placeholder. */
 const CONTEXT_CHARACTERS = 40;
@@ -62,6 +106,8 @@ export type PlaceholderReport = {
 
 type PlaceholderOptions = {
   patterns: readonly RegExp[];
+  /** True when the default patterns are in use: see `OMISSION_PATTERNS`. */
+  skipQuotedOmissions: boolean;
   fields: ReadonlyMap<string, string>;
 };
 
@@ -151,7 +197,11 @@ const optionsFrom = (
       );
     }
   }
-  return Result.ok({ patterns: patterns.value, fields: fields.value });
+  return Result.ok({
+    patterns: patterns.value,
+    skipQuotedOmissions: args["patterns"] === undefined,
+    fields: fields.value,
+  });
 };
 
 const contextOf = (text: string, start: number, end: number): string => {
@@ -166,16 +216,44 @@ const contextOf = (text: string, start: number, end: number): string => {
 
 type BlockLocation = Pick<Placeholder, "story" | "blockId">;
 
-/** The placeholders in one block's text: first match wins where two overlap. */
+/** The offsets of the omission marks inside a quotation in a block's text. */
+const quotedOmissionsIn = (
+  text: string,
+  options: PlaceholderOptions,
+): number[] => {
+  const offsets: number[] = [];
+  if (!options.skipQuotedOmissions) return offsets;
+  for (const pattern of options.patterns) {
+    if (!OMISSION_PATTERNS.has(pattern.source)) continue;
+    for (const { index } of text.matchAll(pattern)) {
+      if (isInsideQuotation(text, index)) offsets.push(index);
+    }
+  }
+  return offsets;
+};
+
+/** Where a block's quoted omission marks start; see `quotedOmissionsIn`. */
+type QuotedOmissions = (
+  location: BlockLocation,
+  text: string,
+) => readonly number[];
+
+/**
+ * The placeholders in one block's text: first match wins where two overlap,
+ * and an omission mark at one of the `quoted` offsets is skipped.
+ */
 const matchesIn = (
   text: string,
   options: PlaceholderOptions,
   { story, blockId }: BlockLocation,
+  quoted: readonly number[],
 ): Placeholder[] => {
   const found: Placeholder[] = [];
   for (const pattern of options.patterns) {
     for (const match of text.matchAll(pattern)) {
       const startOffset = match.index;
+      if (OMISSION_PATTERNS.has(pattern.source) && quoted.includes(startOffset))
+        continue;
       const endOffset = startOffset + match[0].length;
       const name = (match.groups?.["name"] ?? match[1])?.trim();
       const fill =
@@ -229,11 +307,19 @@ const storyBlocks = (reviewer: FolioDocxReviewer): StoryBlocks[] =>
 const findPlaceholders = (
   reviewer: FolioDocxReviewer,
   options: PlaceholderOptions,
+  quotedOmissions: QuotedOmissions = (_, text) =>
+    quotedOmissionsIn(text, options),
 ): Placeholder[] =>
   storyBlocks(reviewer).flatMap(({ story, blocks }) =>
-    blocks.flatMap(({ id, text }) =>
-      matchesIn(text, options, { story, blockId: id }),
-    ),
+    blocks.flatMap(({ id, text }) => {
+      const location = { story, blockId: id };
+      return matchesIn(
+        text,
+        options,
+        location,
+        quotedOmissions(location, text),
+      );
+    }),
   );
 
 /** List the placeholders and the values that would fill them; writes nothing. */
@@ -269,10 +355,17 @@ const refused = (reasons: unknown): FolioCliError =>
     details: { skipped: reasons },
   });
 
+const blockKey = ({ story, blockId }: BlockLocation): string =>
+  `${JSON.stringify(story)}\u0000${blockId}`;
+
 /**
  * Fill every placeholder the map has a value for. Each pass replaces the
  * first fillable placeholder of every block, story by story, and reads the
  * stories again, so ranges always come from the text they edit.
+ *
+ * Which omission marks are quoted is decided once, on the text before the
+ * fill, and those offsets move with each replacement: a value carrying a
+ * quotation mark neither hides a later blank nor exposes a quoted omission.
  */
 export const fillPlaceholders = (
   reviewer: FolioDocxReviewer,
@@ -284,13 +377,30 @@ export const fillPlaceholders = (
   if (options.value.fields.size === 0) {
     return Result.err(invalidInput("fill names no values to write."));
   }
+  const quoted = new Map<string, number[]>();
+  for (const { story, blocks } of storyBlocks(reviewer)) {
+    for (const { id, text } of blocks) {
+      quoted.set(
+        blockKey({ story, blockId: id }),
+        quotedOmissionsIn(text, options.value),
+      );
+    }
+  }
+  const quotedOmissions: QuotedOmissions = (location) =>
+    quoted.get(blockKey(location)) ?? [];
   let idSeed = context.idSeed;
   let filled = 0;
-  const limit = findPlaceholders(reviewer, options.value).length;
+  const limit = findPlaceholders(
+    reviewer,
+    options.value,
+    quotedOmissions,
+  ).length;
   for (let pass = 0; pass <= limit; pass += 1) {
-    const fillable = findPlaceholders(reviewer, options.value).filter(
-      (placeholder) => placeholder.fill !== undefined,
-    );
+    const fillable = findPlaceholders(
+      reviewer,
+      options.value,
+      quotedOmissions,
+    ).filter((placeholder) => placeholder.fill !== undefined);
     if (fillable.length === 0) break;
     const stories: FolioDocumentStoryHandle[] = [];
     for (const { story } of fillable) {
@@ -302,6 +412,7 @@ export const fillPlaceholders = (
       if (snapshot === null) continue;
       const seen = new Set<string>();
       const operations = [];
+      const replaced: Placeholder[] = [];
       for (const placeholder of fillable) {
         if (
           !sameStory(placeholder.story, story) ||
@@ -320,6 +431,7 @@ export const fillPlaceholders = (
           endOffset: placeholder.endOffset,
         });
         if (range === null) continue;
+        replaced.push(placeholder);
         operations.push({
           id: `placeholder-${String(pass)}-${String(operations.length)}`,
           type: "replaceRange" as const,
@@ -342,9 +454,24 @@ export const fillPlaceholders = (
       if (result.skipped.length > 0) return Result.err(refused(result.skipped));
       filled += result.applied.length;
       idSeed = Math.max(idSeed, result.nextRevisionId ?? idSeed);
+      for (const { startOffset, endOffset, fill = "", ...at } of replaced) {
+        const key = blockKey(at);
+        const shift = fill.length - (endOffset - startOffset);
+        quoted.set(
+          key,
+          (quoted.get(key) ?? []).flatMap((offset) => {
+            if (offset < startOffset) return [offset];
+            return offset < endOffset ? [] : [offset + shift];
+          }),
+        );
+      }
     }
   }
-  const placeholders = findPlaceholders(reviewer, options.value);
+  const placeholders = findPlaceholders(
+    reviewer,
+    options.value,
+    quotedOmissions,
+  );
   return Result.ok({
     placeholders,
     filled,
