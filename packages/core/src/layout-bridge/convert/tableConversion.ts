@@ -6,6 +6,7 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import { statesNoShading } from "../../docx/shadingParser";
 import { setTextBoxGroupId } from "../../layout-engine/textBoxGroup";
 import type {
   CellBorders,
@@ -38,6 +39,7 @@ import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
 import type { Theme } from "../../types/document";
 import { normalizeShapeTextAnchor } from "../../types/documentEnumValues";
 import type { DeepReadonly } from "../../types/documentModel";
+import { resolveShadingFill } from "../../utils/formatToStyle";
 import { convertAltChunkPlaceholder } from "./altChunkPlaceholder";
 import { fixedTableColumnWidths } from "./fixedTableColumnWidths";
 import {
@@ -55,7 +57,7 @@ import { convertParagraphAttrs } from "./paragraphAttrs";
 import { convertParagraph } from "./paragraphConversion";
 import { groupParagraphFrames } from "./paragraphFrames";
 import { resolveParagraphMarkFormatting } from "./paragraphMarkFormatting";
-import type { PageBreakRunProjection } from "./paragraphRuns";
+import type { FlowBreakRunProjection } from "./paragraphRuns";
 import { inlineEffectExtentPx, resolveLinearGradientFill } from "./textBoxFill";
 
 const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
@@ -145,7 +147,7 @@ function convertTableCell(
       authoredPageBreakPosition
       ? node.firstChild
       : undefined;
-  const pageBreaks: PageBreakRunProjection[] = [];
+  const pageBreaks: FlowBreakRunProjection[] = [];
   const paragraphOptions = {
     ...options,
     paragraphContext: "tableCell",
@@ -376,6 +378,41 @@ function convertTableRow(
   return row;
 }
 
+type TableRowShading = NonNullable<
+  NonNullable<TableAttrs["_originalFormatting"]>["shading"]
+>;
+
+type ApplyRowGapFillsOptions = {
+  rows: readonly TableRow[];
+  tableShading: DeepReadonly<TableRowShading> | undefined;
+  rowExceptionShadings: readonly (DeepReadonly<TableRowShading> | undefined)[];
+  theme: DeepReadonly<Theme> | null | undefined;
+};
+
+/**
+ * The fill of each row's `w:tblCellSpacing` gaps: the table's `w:shd`
+ * (§17.4.32), or the row's `w:tblPrEx/w:shd` in its place. A `nil` exception
+ * leaves the table's fill showing; any other one, `auto` included, replaces it.
+ */
+function applyRowGapFills({
+  rows,
+  tableShading,
+  rowExceptionShadings,
+  theme,
+}: ApplyRowGapFillsOptions): void {
+  const tableFill = resolveShadingFill(tableShading, theme);
+  for (const [index, row] of rows.entries()) {
+    const exception = rowExceptionShadings[index];
+    const fill =
+      exception === undefined || statesNoShading(exception)
+        ? tableFill
+        : resolveShadingFill(exception, theme);
+    if (fill) {
+      row.gapFill = fill;
+    }
+  }
+}
+
 type ConvertTableOptions = {
   node: PMNode;
   startPos: number;
@@ -405,9 +442,16 @@ export function convertTable({
     ? { ...rowContext, preserveSoleHiddenMark: true }
     : rowContext;
 
+  /** Each row's `w:tblPrEx/w:shd`, by row index. */
+  const rowExceptionShadings: (DeepReadonly<TableRowShading> | undefined)[] =
+    [];
+
   // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
   node.forEach((child) => {
     if (child.type.name === "tableRow") {
+      rowExceptionShadings.push(
+        expectTableRowAttrs(child)._tablePropertyExceptions?.shading,
+      );
       const tableContext = rows.length === 0 ? firstRowContext : rowContext;
       // A side a cell's `w:tcMar` leaves out falls back to the row's
       // `w:tblPrEx/w:tblCellMar` before the table's.
@@ -561,6 +605,12 @@ export function convertTable({
   const cellSpacing = originalFormatting?.cellSpacing;
   if (cellSpacing?.type === "dxa" && cellSpacing.value > 0) {
     tableBlock.cellSpacing = twipsToPixels(cellSpacing.value);
+    applyRowGapFills({
+      rows,
+      tableShading: originalFormatting?.shading,
+      rowExceptionShadings,
+      theme: options.theme,
+    });
   }
   if (options.tableIndentCompatibility && !dropsAuthoredIndent) {
     tableBlock.indentCompatibility = options.tableIndentCompatibility;

@@ -5,7 +5,7 @@
       "path": "19:4:4:3:4:3:3:3",
       "digest": "16edb1d3",
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"merge\",\"block\":1,\"properties\":undefined},{\"type\":\"merge\",\"block\":2,\"properties\":undefined}],\"steps\":[{\"type\":\"delete\",\"block\":1},{\"type\":\"delete\",\"block\":3},{\"type\":\"merge\",\"block\":2,\"properties\":undefined}]}]",
-      "note": "#4167. Explicitly delete a pending join source first, then delete the remaining joined words with the survivor.",
+      "note": "#4167. Explicitly delete a pending join source first, then delete the paragraph it joins.",
       "date": "2026-12-06"
     },
     {

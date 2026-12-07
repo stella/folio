@@ -569,8 +569,24 @@ export type DocxPackage = WritableRecord & {
    * only, so it is read for layout and never edited or written back.
    */
   footnoteSeparator?: Footnote;
+  /**
+   * The `w:continuationSeparator` footnote (§17.11.23): the story a page's
+   * footnote area opens with while a note continues onto that page. Read for
+   * layout only, as `footnoteSeparator` is.
+   */
+  footnoteContinuationSeparator?: Footnote;
   /** Endnotes */
   endnotes?: Endnote[];
+  /**
+   * The `w:separator` endnote (§17.11.23): the story each endnote area opens
+   * with. Read for layout only, as `footnoteSeparator` is.
+   */
+  endnoteSeparator?: Endnote;
+  /**
+   * The `w:continuationSeparator` endnote (§17.11.23): the story each page an
+   * endnote area continues onto opens with. Read for layout only.
+   */
+  endnoteContinuationSeparator?: Endnote;
   /** Headers by relationship ID */
   headers?: Map<string, HeaderFooter>;
   /** Footers by relationship ID */

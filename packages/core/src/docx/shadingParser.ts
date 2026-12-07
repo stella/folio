@@ -22,6 +22,18 @@ import type { XmlElement } from "./xmlParser";
 /** `ST_HexColor`'s reserved "let the consumer decide" token. */
 const AUTOMATIC_COLOR = "auto";
 
+/** `ST_Shd` `nil` (§17.18.78): no shading at all, unlike `clear`. */
+const NO_SHADING_PATTERN = "nil";
+
+/**
+ * Whether a `w:shd` states no shading (`w:val="nil"`), so the shading of the
+ * level below it still shows. A `clear` pattern with an `auto` fill does not:
+ * it states a fill that paints nothing.
+ */
+export const statesNoShading = (
+  shading: Pick<ShadingProperties, "pattern"> | undefined,
+): boolean => shading?.pattern === NO_SHADING_PATTERN;
+
 const parseHexColor = (value: string | null): ShadingProperties["fill"] => {
   if (value === AUTOMATIC_COLOR) {
     return { auto: true };

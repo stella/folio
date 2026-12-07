@@ -86,7 +86,7 @@ test("a paragraph inserted before a table a pending join runs into goes before t
   ]);
 });
 
-test("deleting the paragraph a pending join runs into before a table takes the joined words too", async () => {
+test("deleting the paragraph a pending join runs into before a table runs the joined words into its first cell", async () => {
   const reviewer = await open();
   const id = (text: string) =>
     reviewer.getContent().find((block) => block.text === text)?.id ??
@@ -94,9 +94,9 @@ test("deleting the paragraph a pending join runs into before a table takes the j
   const heading = id("Price Schedule");
   const closing = id("The prices below apply.");
   const cell = id("Item");
-  // The heading's break goes, then the paragraph it joins is deleted: the
-  // joined paragraph goes, the heading's words with it, so none run into
-  // the table's first cell.
+  // The heading's break goes, then the paragraph it joins is deleted: that
+  // paragraph goes alone, so the heading's words run into the table's first
+  // cell, and the paragraph put before the cell goes before the join.
   tracked(reviewer, [
     {
       id: "merge",
@@ -118,7 +118,7 @@ test("deleting the paragraph a pending join runs into before a table takes the j
   expect(accepted.skipped).toEqual([]);
   expect(reviewer.getContent().map(({ text }) => text)).toEqual([
     "Clause words.",
-    "Item",
+    "Price Schedule Item",
     "Price",
     "Widget",
     "10",

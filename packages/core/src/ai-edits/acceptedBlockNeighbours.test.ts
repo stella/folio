@@ -370,15 +370,11 @@ const tableRemovals: Record<string, Step> = {
 };
 
 describe("removing what ends a pending join", () => {
-  /**
-   * Each step a tracked batch; the texts once accepted. A step in `noops`
-   * finds nothing left to do: every operation in it reports so.
-   */
+  /** Each step a tracked batch; the texts once accepted. */
   const replay = async (
     markdown: string,
     steps: Step[],
     session?: HeadlessReviewerSession,
-    noops: ReadonlySet<Step> = new Set(),
   ) => {
     const reviewer = await open(markdown, session);
     const before = textsOf(reviewer.snapshot().blocks);
@@ -395,7 +391,7 @@ describe("removing what ends a pending join", () => {
         apply(reviewer, "tracked-changes", step(id)).skipped.map(
           ({ reason }) => reason,
         ),
-      ).toEqual(noops.has(step) ? step(id).map(() => "noopOperation") : []);
+      ).toEqual([]);
     }
     // Rejecting every change still gives the document before back.
     expect(await rejected(reviewer, session)).toEqual(before);
@@ -408,17 +404,18 @@ describe("removing what ends a pending join", () => {
   ];
 
   for (const session of SESSIONS)
-    test(`deletes the paragraph the join runs into (${session})`, async () => {
+    test(`deletes only the paragraph the join runs into (${session})`, async () => {
+      // The joined words run on into the paragraph after it.
       expect(
         await replay(
           ["Opening.", "Joined.", "Closing."].join("\n\n"),
           joined,
           session,
         ),
-      ).toEqual(["Closing."]);
+      ).toEqual(["Opening. Closing."]);
     });
 
-  test("deleting the final join destination takes its joined words and keeps its final mark", async () => {
+  test("deleting the final join destination keeps the joined words and its final mark", async () => {
     const finalId = "10000003";
     const document = fromMarkdown("Lead.\n\nOpening.\n\nJoined.");
     const last = document.package.document.content.at(-1);
@@ -446,7 +443,10 @@ describe("removing what ends a pending join", () => {
     reopened.acceptAll();
     expect(
       reopened.snapshot().blocks.map(({ id, text }) => ({ id, text })),
-    ).toEqual([{ id: finalId, text: "Lead." }]);
+    ).toEqual([
+      { id: idOf(reviewer, "Lead."), text: "Lead." },
+      { id: finalId, text: "Opening. " },
+    ]);
   });
 
   // The rest of a batch reads the joined paragraph where its deletion left
@@ -530,21 +530,15 @@ describe("removing what ends a pending join", () => {
     });
 
     test(`lets that break go when a later batch deletes the joined words (${session})`, async () => {
-      const deleteOpening: Step = (id) => [
-        deleteBlock(id("Opening."), "opening"),
-      ];
       expect(
         await replay(
           ["Opening.", "Joined.", "Closing."].join("\n\n"),
           [
             (id) => [joinInto(id("Opening."))],
             (id) => [deleteBlock(id("Joined."), "joined")],
-            deleteOpening,
+            (id) => [deleteBlock(id("Opening."), "opening")],
           ],
           session,
-          // The deletion of the paragraph the join runs into already took the
-          // joined words.
-          new Set([deleteOpening]),
         ),
       ).toEqual(["Closing."]);
     });
@@ -553,9 +547,9 @@ describe("removing what ends a pending join", () => {
   const beforeTable = ["Opening.", "Joined.", TABLE, "Closing."].join("\n\n");
 
   for (const session of SESSIONS)
-    test(`deletes it before a table (${session})`, async () => {
+    test(`deletes it before a table, whose first cell the joined words run into (${session})`, async () => {
       expect(await replay(beforeTable, joined, session)).toEqual([
-        "Item",
+        "Opening. Item",
         "Price",
         "Widget",
         "10",
@@ -568,7 +562,7 @@ describe("removing what ends a pending join", () => {
       test(`deletes it before a table that goes (${name}, ${session})`, async () => {
         expect(
           await replay(beforeTable, [...joined, removal], session),
-        ).toEqual(["Closing."]);
+        ).toEqual(["Opening. Closing."]);
       });
 
     for (const session of SESSIONS)
@@ -805,9 +799,10 @@ describe("blocks put on either side of blocks accepting removes whole", () => {
           return accepted(reviewer, session);
         };
         const direct = await replayJoin("direct");
-        // The joined words go with the paragraph they joined.
+        // The block lands before the pending join, whose words run on into
+        // the paragraph after the deleted one.
         expect(direct[0]?.text).toBe(before.marker);
-        expect(direct.at(-1)?.text).toBe("Closing clause.");
+        expect(direct.at(-1)?.text).toBe("Opening clause. Closing clause.");
         expect(await replayJoin("tracked-changes")).toEqual(direct);
       });
     }

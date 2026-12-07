@@ -41,6 +41,10 @@ export const CANONICAL_VACUOUS_STEPS: Readonly<
   Record<string, readonly number[]>
 > = {
   "issue-2222-styled-insert-after-undefined-numbering-level.json": [2],
+  // Deleting the emptied last paragraph again removes only that paragraph,
+  // not the words a pending join runs into it: it records nothing, so the
+  // atomic batch beside it is refused.
+  "issue-4013-fb028a9dc6d43cce.json": [1],
   "undefined-numbering-level-projection.json": [1],
 };
 

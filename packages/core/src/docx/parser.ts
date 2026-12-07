@@ -686,7 +686,7 @@ export async function parseDocxWithPreviewBudget(
     // STAGE 9: Parse footnotes/endnotes (65-75%)
     // ========================================================================
     let footnotes: Footnote[] | undefined;
-    let footnoteSeparator: Footnote | undefined;
+    let noteSeparators: NoteSeparatorStories = {};
     let endnotes: Endnote[] | undefined;
 
     if (parseNotes) {
@@ -705,7 +705,7 @@ export async function parseDocxWithPreviewBudget(
         ),
       );
       footnotes = notes.footnotes;
-      footnoteSeparator = notes.footnoteSeparator;
+      noteSeparators = notes.separators;
       endnotes = notes.endnotes;
       onProgress("Parsed footnotes/endnotes", 75);
     } else {
@@ -1063,7 +1063,7 @@ export async function parseDocxWithPreviewBudget(
       ...(headers !== undefined ? { headers } : {}),
       ...(footers !== undefined ? { footers } : {}),
       ...(footnotes !== undefined ? { footnotes } : {}),
-      ...(footnoteSeparator !== undefined ? { footnoteSeparator } : {}),
+      ...noteSeparators,
       ...(endnotes !== undefined ? { endnotes } : {}),
       relationships: rels,
       media,
@@ -1651,7 +1651,7 @@ function parseNotesContent(
   unnamedIds: PackageUnnamedParagraphIds,
 ): {
   footnotes: Footnote[];
-  footnoteSeparator: Footnote | undefined;
+  separators: NoteSeparatorStories;
   endnotes: Endnote[];
 } {
   // Note parts own their relationships (word/_rels/footnotes.xml.rels); fall
@@ -1688,20 +1688,41 @@ function parseNotesContent(
   );
 
   // Separator and continuation notes never reach the editable notes. The
-  // footnote separator is kept apart, for the height of the footnote area.
+  // separator stories are kept apart, for the note areas they open.
   const footnotes = footnoteMap.getNormalFootnotes();
-  const footnoteSeparator = footnoteMap.getSeparator();
   const endnotes = endnoteMap.getNormalEndnotes();
-  previews.release(
-    footnoteMap.footnotes.filter(
-      (note) => !footnotes.includes(note) && note !== footnoteSeparator,
-    ),
-  );
-  previews.release(
-    endnoteMap.endnotes.filter((note) => !endnotes.includes(note)),
-  );
-  return { footnotes, footnoteSeparator, endnotes };
+  const footnoteSeparator = footnoteMap.getSeparator();
+  const footnoteContinuationSeparator = footnoteMap.getContinuationSeparator();
+  const endnoteSeparator = endnoteMap.getSeparator();
+  const endnoteContinuationSeparator = endnoteMap.getContinuationSeparator();
+  const separators: NoteSeparatorStories = {
+    ...(footnoteSeparator === undefined ? {} : { footnoteSeparator }),
+    ...(footnoteContinuationSeparator === undefined
+      ? {}
+      : { footnoteContinuationSeparator }),
+    ...(endnoteSeparator === undefined ? {} : { endnoteSeparator }),
+    ...(endnoteContinuationSeparator === undefined
+      ? {}
+      : { endnoteContinuationSeparator }),
+  };
+  const kept = new Set<Footnote | Endnote | undefined>([
+    ...footnotes,
+    ...endnotes,
+    ...Object.values(separators),
+  ]);
+  previews.release(footnoteMap.footnotes.filter((note) => !kept.has(note)));
+  previews.release(endnoteMap.endnotes.filter((note) => !kept.has(note)));
+  return { footnotes, separators, endnotes };
 }
+
+/** The separator stories the notes parts hold, read for layout only. */
+type NoteSeparatorStories = Pick<
+  DocxPackage,
+  | "footnoteSeparator"
+  | "footnoteContinuationSeparator"
+  | "endnoteSeparator"
+  | "endnoteContinuationSeparator"
+>;
 
 type ExtractDocumentFontNamesOptions = {
   theme: DeepReadonly<Theme> | null;

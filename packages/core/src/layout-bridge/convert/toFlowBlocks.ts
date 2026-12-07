@@ -63,7 +63,10 @@ import type {
 } from "./flowConversionShared";
 import { convertImage } from "./imageConversion";
 import { collectNoteRefs } from "./noteReferences";
-import { splitParagraphAtPageBreaks } from "./pageBreakSplitting";
+import {
+  type ParagraphBreakProjection,
+  splitParagraphAtBreaks,
+} from "./pageBreakSplitting";
 import type { ParagraphListMarker } from "./paragraphAttrs";
 import {
   convertParagraphWithListMarker,
@@ -71,7 +74,7 @@ import {
   paragraphListMarker,
 } from "./paragraphConversion";
 import { groupParagraphFrames } from "./paragraphFrames";
-import type { PageBreakRunProjection } from "./paragraphRuns";
+import type { FlowBreakRunProjection } from "./paragraphRuns";
 import {
   applySectionDocumentGrid,
   applySectionStartsToBoundaries,
@@ -230,42 +233,33 @@ export function toFlowBlocks(
   /** The marker of the last paragraph projected whole. */
   let projectedMarker: { marker: ParagraphListMarker } | undefined;
 
-  const pushParagraphProjection = (
-    node: PMNode,
-    pos: number,
-    stripLeadingLineBreak = false,
-  ): void => {
+  const pushParagraphProjection = (node: PMNode, pos: number): void => {
     const listMarker = paragraphListMarker(node, opts);
-    if (!stripLeadingLineBreak) {
-      projectedMarker = { marker: listMarker };
-      const kept = paragraphBlocks?.take(node, pos, listMarker, nextBlockId);
-      if (kept) {
-        trackedPush(kept);
-        return;
-      }
+    projectedMarker = { marker: listMarker };
+    const kept = paragraphBlocks?.take(node, pos, listMarker, nextBlockId);
+    if (kept) {
+      trackedPush(kept);
+      return;
     }
-    const pageBreaks: PageBreakRunProjection[] = [];
+    const breaks: FlowBreakRunProjection[] = [];
     const paragraph = convertParagraphWithListMarker(
       node,
       pos,
       opts,
       listMarker,
-      pageBreaks,
+      breaks,
     );
-    if (!stripLeadingLineBreak && pageBreaks.length === 0) {
+    if (breaks.length === 0) {
       paragraphBlocks?.keep(node, pos, listMarker, paragraph);
     }
 
-    if (stripLeadingLineBreak && paragraph.runs.at(0)?.kind === "lineBreak") {
-      paragraph.runs.shift();
-    }
-    const projected = splitParagraphAtPageBreaks({
-      pageBreaks,
+    const projected = splitParagraphAtBreaks({
+      breaks,
       paragraph,
       splitPageBreakAndParagraphMark:
         options.splitPageBreakAndParagraphMark === true,
     });
-    if (pageBreaks.length > 0) {
+    if (breaks.length > 0) {
       placeTextBoxAnchorsBeforePageBreaks(node, pos, projected);
     }
     for (const block of projected) {
@@ -294,7 +288,7 @@ export function toFlowBlocks(
   const placeTextBoxAnchorsBeforePageBreaks = (
     node: PMNode,
     pos: number,
-    projected: readonly (ParagraphBlock | PageBreakBlock)[],
+    projected: Readonly<ParagraphBreakProjection>,
   ): void => {
     // Anchors come in document order, so one forward sweep finds each one's
     // next page break.
@@ -316,9 +310,11 @@ export function toFlowBlocks(
       if (pageBreak?.kind === "pageBreak") {
         textBoxPageBreakByAnchorId.set(anchorId, pageBreak);
       }
-      const anchorFragment = pageBreak
-        ? projected[breakIndex - 1]
-        : projected.at(-1);
+      // The part holding the anchor is the last one starting at or before it
+      // ahead of that page break; a column break may split the paragraph too.
+      const anchorFragment = projected
+        .slice(0, breakIndex)
+        .findLast((block) => (block.pmStart ?? 0) <= anchorPos);
       if (anchorFragment?.kind === "paragraph") {
         opts.textBoxAnchorBlockIds.set(anchorId, anchorFragment.id);
       } else {
@@ -520,11 +516,10 @@ export function toFlowBlocks(
         const secProps = pmAttrs._sectionProperties;
         const hasSectionBreak = secProps !== undefined;
         const firstChild = node.firstChild;
-        const startsWithColumnBreak =
+        const isStandaloneColumnBreak =
+          node.childCount === 1 &&
           firstChild?.type.name === "hardBreak" &&
           expectHardBreakAttrs(firstChild).breakType === "column";
-        const isStandaloneColumnBreak =
-          node.childCount === 1 && startsWithColumnBreak;
         const isEmptySectionMark = paragraphHoldsOnlySectionMark(node);
         const opensSection = blocks.length === sectionStartBlockCount;
         let markerDropped = false;
@@ -537,16 +532,6 @@ export function toFlowBlocks(
             pmEnd: pos + node.nodeSize,
           };
           trackedPush(columnBreak);
-        } else if (startsWithColumnBreak && firstChild) {
-          const columnBreak: ColumnBreakBlock = {
-            kind: "columnBreak",
-            id: nextBlockId(),
-            pmStart: pos + 1,
-            pmEnd: pos + 1 + firstChild.nodeSize,
-          };
-          trackedPush(columnBreak);
-
-          pushParagraphProjection(node, pos, true);
         } else if (!isEmptySectionMark) {
           pushParagraphProjection(node, pos);
         } else if (drawsParagraphBorder(pmAttrs.borders) || opensSection) {

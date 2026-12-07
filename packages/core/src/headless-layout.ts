@@ -107,7 +107,12 @@ import {
 import { toProseDoc } from "./prosemirror/conversion/toProseDoc";
 import { needsShaping } from "./shaping/placeRun";
 import { getShaper } from "./shaping/shaper";
-import type { Document, HeaderFooter, Watermark } from "./types/document";
+import type {
+  Document,
+  Footnote,
+  HeaderFooter,
+  Watermark,
+} from "./types/document";
 import { type DocxInput, toArrayBuffer } from "./utils/docxInput";
 import { getDocumentWatermark } from "./watermark/index";
 
@@ -630,14 +635,19 @@ export const layoutDocxHeadless = async (
               ...storyOptions,
               measureBlocks,
             });
-      const footnoteSeparator =
+      const measureSeparator = (story: Footnote | undefined) =>
         footnoteContentById === undefined
           ? undefined
-          : measureFootnoteSeparatorBand(
-              document.package.footnoteSeparator,
-              contentWidth,
-              { ...storyOptions, measureBlocks },
-            );
+          : measureFootnoteSeparatorBand(story, contentWidth, {
+              ...storyOptions,
+              measureBlocks,
+            });
+      const footnoteSeparator = measureSeparator(
+        document.package.footnoteSeparator,
+      );
+      const footnoteContinuationSeparator = measureSeparator(
+        document.package.footnoteContinuationSeparator,
+      );
       // The paginator reserves each note's band on the page its reference line
       // lands on, so it needs the heights before it places a line. The separator
       // slot is added once per note-bearing page by the paginator itself.
@@ -659,6 +669,10 @@ export const layoutDocxHeadless = async (
         position: endnotePosition,
         sections: sections.map(({ properties }) => properties),
         gutterSettings: document.package.settings,
+        separatorStories: {
+          separator: document.package.endnoteSeparator,
+          continuationSeparator: document.package.endnoteContinuationSeparator,
+        },
         options: { ...storyOptions, measureBlocks },
       });
       const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
@@ -732,6 +746,7 @@ export const layoutDocxHeadless = async (
           : settleFootnoteContinuation({
               layout: settled.layout,
               contentById: footnoteContentById,
+              continuationSeparator: footnoteContinuationSeparator,
               used: { carriedHeights: undefined, trailingPages: 0 },
               relayout: (carriedHeights, trailingPages) =>
                 layoutDocument(flow.blocks, flow.measures, {

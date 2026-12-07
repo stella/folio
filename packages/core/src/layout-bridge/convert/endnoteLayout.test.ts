@@ -8,6 +8,11 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import {
+  buildRawPackage,
+  SECTION,
+  WORD_STYLES,
+} from "../../__tests__/documentShapes";
 import { buildDisplayList } from "../../display-list/build/buildDisplayList";
 import type {
   DisplayHitRegion,
@@ -508,5 +513,120 @@ describe("endnote areas", () => {
           rect.heightPx === NOTE_SEPARATOR_RULE_THICKNESS,
       ),
     ).toBe(true);
+  });
+});
+
+describe("endnote separator stories from the endnotes part", () => {
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const SINGLE =
+    '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>';
+
+  const layOutRaw = async ({
+    separatorPPr,
+    continuationPPr,
+    noteParagraphs,
+  }: {
+    separatorPPr: string;
+    continuationPPr: string;
+    noteParagraphs: number;
+  }): Promise<HeadlessLayoutResult> => {
+    const note = Array.from(
+      { length: noteParagraphs },
+      (_, index) =>
+        `<w:p><w:pPr><w:pStyle w:val="EndnoteText"/></w:pPr><w:r><w:t>Endnote line ${String(index)}</w:t></w:r></w:p>`,
+    ).join("");
+    const bytes = await buildRawPackage({
+      styles: WORD_STYLES,
+      body: `<w:p><w:r><w:t>Cited</w:t></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p>${SECTION()}`,
+      parts: [
+        {
+          path: "word/endnotes.xml",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
+          relationshipType: "endnotes",
+          relationshipId: "rIdEndnotes",
+          body:
+            `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:endnotes xmlns:w="${W}">` +
+            `<w:endnote w:type="separator" w:id="-1"><w:p>${separatorPPr}<w:r><w:separator/></w:r></w:p></w:endnote>` +
+            `<w:endnote w:type="continuationSeparator" w:id="0"><w:p>${continuationPPr}<w:r><w:continuationSeparator/></w:r></w:p></w:endnote>` +
+            `<w:endnote w:id="1">${note}</w:endnote></w:endnotes>`,
+        },
+      ],
+    });
+    const result = await layoutDocxHeadless(bytes, { pageGap: 0 });
+    if (result.isErr()) {
+      throw result.error;
+    }
+    return result.value;
+  };
+
+  /** How far below the given block's top the endnote's first fragment on a page sits. */
+  const noteOffset = (
+    laidOut: HeadlessLayoutResult,
+    pageIndex: number,
+    from: (page: Page, placed: PlacedBlock[]) => number,
+  ): number => {
+    const page = laidOut.layout.pages[pageIndex];
+    const placed = placedParagraphs(laidOut).filter(
+      (entry) => entry.page === page,
+    );
+    const note = placed.find(({ noteId }) => noteId === 1);
+    if (page === undefined || note === undefined) {
+      throw new Error("no endnote on the page");
+    }
+    return note.y - from(page, placed);
+  };
+
+  test("the area's separator keeps the space after its paragraph takes from the cascade", async () => {
+    // The styles' paragraph defaults give 8pt after.
+    const separatorTop = (_page: Page, placed: PlacedBlock[]) =>
+      placed.find(({ blockId }) => blockId === "endnote-area-0-separator")?.y ??
+      Number.NaN;
+    const inherited = await layOutRaw({
+      separatorPPr: "",
+      continuationPPr: SINGLE,
+      noteParagraphs: 1,
+    });
+    const single = await layOutRaw({
+      separatorPPr: SINGLE,
+      continuationPPr: SINGLE,
+      noteParagraphs: 1,
+    });
+
+    expect(
+      noteOffset(inherited, 0, separatorTop) -
+        noteOffset(single, 0, separatorTop),
+    ).toBeGreaterThan(ptToPx(8) - 0.01);
+  });
+
+  test("a continued page opens with the continuation separator story and its line spacing", async () => {
+    const pageTop = (page: Page) => page.margins.top;
+    const plain = await layOutRaw({
+      separatorPPr: SINGLE,
+      continuationPPr: SINGLE,
+      noteParagraphs: 80,
+    });
+    const doubled = await layOutRaw({
+      separatorPPr: SINGLE,
+      continuationPPr:
+        '<w:pPr><w:spacing w:after="0" w:line="480" w:lineRule="auto"/></w:pPr>',
+      noteParagraphs: 80,
+    });
+    const continuationHeight = (laidOut: HeadlessLayoutResult) => {
+      const fragment = laidOut.layout.pages[1]?.fragments.at(0);
+      expect(fragment?.blockId).toBe("endnote-continuation-separator");
+      return fragment !== undefined && "height" in fragment
+        ? fragment.height
+        : Number.NaN;
+    };
+
+    expect(plain.layout.pages.length).toBeGreaterThan(1);
+    expect(doubled.layout.pages.length).toBeGreaterThan(1);
+    const single = continuationHeight(plain);
+    expect(continuationHeight(doubled)).toBeCloseTo(2 * single, 5);
+    // The note resumes below the taller story.
+    expect(
+      noteOffset(doubled, 1, pageTop) - noteOffset(plain, 1, pageTop),
+    ).toBeCloseTo(single, 5);
   });
 });

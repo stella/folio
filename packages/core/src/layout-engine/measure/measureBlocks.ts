@@ -331,9 +331,16 @@ export function measureTableBlock(
         const measureWidth = keepSingleLine
           ? NO_WRAP_MEASURE_WIDTH
           : cellContentWidth;
+        const spacingBlocks = spacingRows[rowIdx]?.cells[cellIdx]?.blocks;
         const cellMeasure: TableCellMeasure = {
-          blocks: cell.blocks.map((block) =>
-            measureBlock(
+          // A nested table measures as its place in the cell resolves it: its
+          // first row opens after a row end mark (§17.3.1.9).
+          blocks: cell.blocks.map((cellBlock, blockIdx) => {
+            const block =
+              cellBlock.kind === "table"
+                ? (spacingBlocks?.[blockIdx] ?? cellBlock)
+                : cellBlock;
+            return measureBlock(
               block,
               expandedAutoWidth && block.kind !== "paragraph"
                 ? cellContentWidth
@@ -341,8 +348,8 @@ export function measureTableBlock(
               undefined,
               undefined,
               fieldValues,
-            ),
-          ),
+            );
+          }),
           width: cellWidth,
           height: 0, // Calculated below
         };

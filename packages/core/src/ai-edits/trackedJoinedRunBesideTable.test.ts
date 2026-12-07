@@ -1,10 +1,8 @@
 /**
  * A paragraph whose pending join runs it into a paragraph the batch deletes
- * goes whole with it, tracked: the deletion takes the joined words. Read so
- * beside the batch's tables, a deleted last paragraph retires no break across
- * a table put before the run, and a deleted paragraph before the run stays,
- * emptied, between that table and the next. Every input order reads the same
- * applied directly and accepted, and rejecting gives the original back.
+ * keeps its words: the deletion removes only the paragraph it names, beside
+ * the batch's tables as elsewhere. Every input order reads the same applied
+ * directly and accepted, and rejecting gives the original back.
  */
 import { expect, test } from "bun:test";
 
@@ -92,11 +90,14 @@ const replay = async (shape: Shape, order: readonly Kind[], mode: Mode) => {
   const id = (text: string) =>
     reviewer.getContent().find((entry) => entry.text.startsWith(text))?.id ??
     `missing ${text}`;
-  const apply = (operations: FolioDocumentOperation[]) =>
+  const apply = (
+    operations: FolioDocumentOperation[],
+    batchMode: Mode = mode,
+  ) =>
     reviewer.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-        mode,
+        mode: batchMode,
         atomic: false,
         operations,
       },
@@ -104,16 +105,20 @@ const replay = async (shape: Shape, order: readonly Kind[], mode: Mode) => {
     );
   const opening = id(OPENING);
   const anchor = id(ANCHOR);
-  // The join goes in the batches' mode: directly, the anchor holds its words.
+  // The join is pending in both replays: the document lists the joined
+  // paragraphs apart.
   expect(
-    apply([
-      {
-        id: "join",
-        type: "mergeBlockWithNext",
-        blockId: id(PREVIOUS),
-        separator: " ",
-      },
-    ]).skipped,
+    apply(
+      [
+        {
+          id: "join",
+          type: "mergeBlockWithNext",
+          blockId: id(PREVIOUS),
+          separator: " ",
+        },
+      ],
+      "tracked-changes",
+    ).skipped,
   ).toEqual([]);
   expect(
     apply([
@@ -162,7 +167,7 @@ const cases = Object.entries(SHAPES).flatMap(([name, shape]) =>
 );
 
 test.each(cases)(
-  "a paragraph joined into a deleted one goes with it beside a table: %s",
+  "a paragraph joined into a deleted one keeps its words beside a table: %s",
   async (_, shape, order) => {
     const direct = await replay(shape, order, "direct");
     const tracked = await replay(shape, order, "tracked-changes");

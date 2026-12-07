@@ -74,7 +74,6 @@ import {
 
 import {
   blanksGoingWhole,
-  PENDING_JOIN_SOURCES,
   pendingJoinTargets,
   sequentialGroups,
 } from "./batch-replay-order.ts";
@@ -1094,55 +1093,16 @@ type ReplayTargetsOptions = {
   reviewer: Reviewer;
   story: Story;
   operations: readonly AnyOperation[];
-  mode: Mode;
 };
 
-/** Tracked deletion at a surviving mark also takes the words joined into it. */
+/** What each operation names, read in `reviewer`. */
 const replayTargets = ({
   reviewer,
   story,
   operations,
-  mode,
 }: ReplayTargetsOptions) => {
   const rows = rowsOf(reviewer, story);
-  const targets = operations.map((operation) => replayTarget(rows, operation));
-  if (mode !== "tracked-changes") return targets;
-  const deletes = new Set(
-    operations.flatMap((operation) =>
-      operation.type === "deleteBlock" ? [blockIdOf(operation)] : [],
-    ),
-  );
-  if (deletes.size === 0) return targets;
-  const markDeleted = markDeletedIds(reviewer);
-  if (markDeleted.size === 0) return targets;
-  const joins = pendingJoinTargets({
-    rows,
-    markDeleted,
-    wordsDeleted: wordsDeletedIds(reviewer),
-  });
-  const joinedWords = new Map<string, string>();
-  const separatelyDeleted = new Set<string>();
-  for (const { id, text } of rows) {
-    const join = joins.get(id);
-    if (
-      join === undefined ||
-      join.source === PENDING_JOIN_SOURCES.GOES_WHOLE ||
-      !deletes.has(join.survivor)
-    )
-      continue;
-    if (deletes.has(id)) separatelyDeleted.add(join.survivor);
-    joinedWords.set(
-      join.survivor,
-      (joinedWords.get(join.survivor) ?? "") + text,
-    );
-  }
-  return targets.map((target, index) => {
-    const operation = operations[index];
-    if (operation?.type !== "deleteBlock") return target;
-    const id = blockIdOf(operation);
-    if (separatelyDeleted.has(id)) return target;
-    return (joinedWords.get(id) ?? "") + target;
-  });
+  return operations.map((operation) => replayTarget(rows, operation));
 };
 
 /** Operations that put new content at a block boundary. */
@@ -1198,22 +1158,19 @@ const replayInto = (
   // An operation means the same in both documents only while what it names
   // reads the same in both: tracked, a merged paragraph reads apart from the
   // next one until the join is accepted, directly it has joined already.
-  // Tracked deletions address the joined words as well.
-  const targetsBefore = (reviewer: Reviewer, mode: Mode) =>
-    replayTargets({ reviewer, story, operations, mode });
+  const targetsBefore = (reviewer: Reviewer) =>
+    replayTargets({ reviewer, story, operations });
   const directTargets =
-    shadows.parted === null ? targetsBefore(shadows.direct, "direct") : [];
+    shadows.parted === null ? targetsBefore(shadows.direct) : [];
   const trackedTargets =
-    shadows.parted === null
-      ? targetsBefore(shadows.tracked, "tracked-changes")
-      : [];
+    shadows.parted === null ? targetsBefore(shadows.tracked) : [];
   const comparingSuggested =
     shadows.suggested !== null &&
     shadows.parted === null &&
     shadows.suggestedParted === null;
   const suggestedTargets =
     comparingSuggested && shadows.suggested
-      ? targetsBefore(shadows.suggested, "suggested")
+      ? targetsBefore(shadows.suggested)
       : [];
   if (
     shadows.parted === null &&

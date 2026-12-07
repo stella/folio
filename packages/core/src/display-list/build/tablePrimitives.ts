@@ -34,6 +34,7 @@ import {
   type TableFragmentRowClip,
   tableFragmentRowClips,
 } from "../../layout-engine/measure/tableFragmentRows";
+import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
   isOutsideBand,
   tableHasFloatingCellContent,
@@ -597,8 +598,48 @@ const paintTableBody = ({
         model: { rowIndex },
       },
       () => {
+        paintRowGaps(row, rowIndex, rowYPx);
         paintRowCells(row, rowMeasure, rowIndex, rowYPx);
       },
+    );
+  };
+
+  // The table's shading fills the cell-spacing gaps under the cells' own
+  // fills; an unshaded cell is left as a hole.
+  const paintRowGaps = (row: TableRow, rowIndex: number, rowYPx: number) => {
+    if (row.gapFill === undefined) {
+      return;
+    }
+    const fill = parseDisplayColor(row.gapFill);
+    if (!fill) {
+      context.unsupported.report(
+        UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        context.pageIndex,
+        `table cell spacing fill ${row.gapFill}`,
+      );
+      return;
+    }
+    const rects = tableRowGapRects({
+      rowCount: block.rows.length,
+      rowIndex,
+      rowTops,
+      grid,
+      placements,
+      columnWidths: measure.columnWidths,
+      cellSpacing: block.cellSpacing,
+      bidi: block.bidi === true,
+    });
+    composer.push(
+      rects.map((rect): DisplayPrimitive => ({
+        kind: "rect",
+        rect: {
+          xPx: xPx + rect.x,
+          yPx: rowYPx + rect.y,
+          widthPx: rect.width,
+          heightPx: rect.height,
+        },
+        fill,
+      })),
     );
   };
 

@@ -1,9 +1,8 @@
 /**
  * Tracked deletions of paragraphs a pending join runs through, on the
- * canonical session. Where the paragraph's own mark goes too, the join runs on
- * past it and the deletion takes its words alone, as the direct deletion does.
- * Where its mark stays, it is the paragraph the join makes: the words joined
- * into it go with it, as deleting it directly once the join is accepted does.
+ * canonical session. The deletion removes only the paragraph it names, as the
+ * direct deletion does: the words joined into it stay, and the join runs on
+ * past it.
  */
 import { expect, test } from "bun:test";
 
@@ -45,8 +44,6 @@ type AcceptedOptions = {
   bytes: ArrayBuffer;
   mode: "direct" | "tracked-changes";
   deleted: string;
-  /** Whether the join is accepted before the deletion. */
-  joinsFirst?: boolean;
 };
 
 /** The words once the deletion and every other change are accepted. */
@@ -54,13 +51,11 @@ const accepted = async ({
   bytes,
   mode,
   deleted,
-  joinsFirst = false,
 }: AcceptedOptions): Promise<string> => {
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
     author: "Editor",
     session: "canonical",
   });
-  if (joinsFirst) reviewer.acceptAll();
   const { skipped } = reviewer.applyDocumentOperations(
     {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -143,16 +138,11 @@ const JOINED: Record<string, { content: BlockContent[]; deleted: string }> = {
 };
 
 test.each(Object.entries(JOINED).map(([shape, joined]) => ({ shape, joined })))(
-  "a tracked deletion of $shape takes the words joined into it",
+  "a tracked deletion of $shape keeps the words joined into it",
   async ({ joined: { content, deleted } }) => {
     const bytes = await bytesOf(content);
-    const direct = await accepted({
-      bytes,
-      mode: "direct",
-      deleted,
-      joinsFirst: true,
-    });
-    expect(direct).not.toContain("First.");
+    const direct = await accepted({ bytes, mode: "direct", deleted });
+    expect(direct).toContain("First.");
     expect(await accepted({ bytes, mode: "tracked-changes", deleted })).toBe(
       direct,
     );

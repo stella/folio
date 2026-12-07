@@ -448,7 +448,9 @@ describe("a suggested paragraph beside a pending join", () => {
     expect(
       reviewer.applyOperations(
         [{ id: "delete", type: "deleteBlock", blockId: item.id }],
-        { mode: "tracked-changes" },
+        {
+          mode: "tracked-changes",
+        },
       ).skipped,
     ).toEqual([]);
     const words = reviewer
@@ -459,7 +461,9 @@ describe("a suggested paragraph beside a pending join", () => {
     expect(
       reviewer.applyOperations(
         [{ id: "insert", type, blockId: item.id, text: "Inserted." }],
-        { mode },
+        {
+          mode,
+        },
       ).skipped,
     ).toEqual([]);
     const blocks = reviewer.snapshot().blocks;
@@ -484,10 +488,10 @@ describe("a suggested paragraph beside a pending join", () => {
 
 describe("a paragraph between a pending join and the table it reaches", () => {
   /**
-   * "Bravo." deleted and "Alpha." then merged into it, tracked, before a
-   * table: the join runs into a paragraph going whole. Accepting runs the
-   * joined words into the table's first cell, so a paragraph put before
-   * that cell goes before the whole join.
+   * "Bravo." deleted and "Alpha." merged into it, tracked and in either
+   * order, before a table: the join runs into a paragraph going whole.
+   * Accepting runs the joined words into the table's first cell, so a
+   * paragraph put before that cell goes before the whole join.
    */
   const beforeTable = async (
     order: "delete first" | "merge first" = "delete first",
@@ -534,27 +538,30 @@ describe("a paragraph between a pending join and the table it reaches", () => {
   for (const mode of ["direct", "tracked-changes", "suggested"] as const) {
     for (const anchor of ["bravo", "cell"] as const) {
       for (const session of refusedOn(anchor))
-        test(`is refused and changes nothing (${mode}, named by ${anchor}, ${session})`, async () => {
-          const target = await beforeTable("delete first", session);
-          const before = target.reviewer.snapshot();
-          const result = target.reviewer.applyOperations(
-            [
-              {
-                id: "insert",
-                type:
-                  anchor === "bravo" ? "insertAfterBlock" : "insertBeforeBlock",
-                blockId: target[anchor],
-                text: "Inserted.",
-              },
-            ],
-            { mode },
-          );
-          expect(result.applied).toEqual([]);
-          expect(result.skipped.map(({ reason }) => reason)).toEqual([
-            "pendingParagraphMarkDeletion",
-          ]);
-          expect(target.reviewer.snapshot()).toEqual(before);
-        });
+        for (const order of ["delete first", "merge first"] as const)
+          test(`is refused and changes nothing (${mode}, named by ${anchor}, ${order}, ${session})`, async () => {
+            const target = await beforeTable(order, session);
+            const before = target.reviewer.snapshot();
+            const result = target.reviewer.applyOperations(
+              [
+                {
+                  id: "insert",
+                  type:
+                    anchor === "bravo"
+                      ? "insertAfterBlock"
+                      : "insertBeforeBlock",
+                  blockId: target[anchor],
+                  text: "Inserted.",
+                },
+              ],
+              { mode },
+            );
+            expect(result.applied).toEqual([]);
+            expect(result.skipped.map(({ reason }) => reason)).toEqual([
+              "pendingParagraphMarkDeletion",
+            ]);
+            expect(target.reviewer.snapshot()).toEqual(before);
+          });
     }
   }
 
@@ -592,35 +599,6 @@ describe("a paragraph between a pending join and the table it reaches", () => {
       ).toEqual([
         { text: "Inserted.", inTable: false },
         { text: "Alpha. Cell", inTable: true },
-        { text: "Charlie.", inTable: false },
-      ]);
-    });
-
-  for (const mode of ["direct", "tracked-changes"] as const)
-    test(`after the deleted joined paragraph, stands before the table on acceptance (${mode}, canonical)`, async () => {
-      // Deleting the joined paragraph takes the words that ran into it too.
-      const { reviewer, bravo } = await beforeTable("merge first", "canonical");
-      const result = reviewer.applyOperations(
-        [
-          {
-            id: "insert",
-            type: "insertAfterBlock",
-            blockId: bravo,
-            text: "Inserted.",
-          },
-        ],
-        { mode },
-      );
-      expect(result.skipped).toEqual([]);
-      reviewer.acceptAll();
-      expect(
-        reviewer.snapshot().blocks.map(({ text, table }) => ({
-          text,
-          inTable: table !== undefined,
-        })),
-      ).toEqual([
-        { text: "Inserted.", inTable: false },
-        { text: "Cell", inTable: true },
         { text: "Charlie.", inTable: false },
       ]);
     });
