@@ -67,6 +67,8 @@ import {
   calculateTypographyMetrics,
   cjkLineHeightStyle,
   complexScriptLineHeightStyle,
+  growLineForShiftedRuns,
+  singleLineExtent,
 } from "./lineTypography";
 import {
   buildRunFontStyle,
@@ -397,6 +399,7 @@ export function measureParagraph(
       fontSize = lineFontMetrics ? line.maxTabFontSize : paragraphFontSize;
     }
     let consumedText: { fontSize: number; metrics: FontMetrics } | undefined;
+    let shifted: { above: number; below: number } | undefined;
     for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
       const run = runs[runIndex];
       if (!run || !isTextRun(run)) {
@@ -419,6 +422,14 @@ export function measureParagraph(
       });
       const scriptFontSize = lineHeightStyle.fontSize ?? DEFAULT_FONT_SIZE;
       const textMetrics = getFontMetrics(lineHeightStyle);
+      const shiftPx = run.positionPx ?? 0;
+      if (shiftPx !== 0) {
+        const extent = singleLineExtent(scriptFontSize, textMetrics);
+        shifted = {
+          above: Math.max(shifted?.above ?? 0, extent.above + shiftPx),
+          below: Math.max(shifted?.below ?? 0, extent.below - shiftPx),
+        };
+      }
       if (
         !consumedText ||
         scriptFontSize > consumedText.fontSize ||
@@ -457,7 +468,12 @@ export function measureParagraph(
           ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
           : {}),
       });
-    const typography = calculateTypographyMetrics(fontSize, spacing, metrics);
+    const typography = growLineForShiftedRuns(
+      calculateTypographyMetrics(fontSize, spacing, metrics),
+      singleLineExtent(fontSize, metrics),
+      shifted,
+      spacing,
+    );
 
     // If an inline image or stacked equation is taller than the text-based
     // line height, the line grows to fit it. The reference layout seats these inline objects
