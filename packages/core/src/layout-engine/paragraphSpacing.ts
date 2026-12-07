@@ -211,7 +211,12 @@ const resolveBlockSpacing = (context: SequenceSpacingContext): FlowBlock => {
     return resolveParagraphSequenceSpacing(block, context);
   }
   if (block.kind === "table") {
-    return resolveTableSpacing(block);
+    // Cell edges are given only for a cell's own story: a table there is
+    // nested in a cell.
+    return resolveTableSpacing(
+      block,
+      context.cellEdges === undefined ? {} : { inCell: true },
+    );
   }
   if (block.kind === "textBox") {
     return resolveTextBoxSpacing(block);
@@ -320,14 +325,24 @@ const isRowEdgeCell = (
 };
 
 type ResolveTableSpacingOptions = {
+  /** The paragraph before a table in the main document story. */
   bodyLead?: ParagraphBlock;
+  /**
+   * The table is nested in a table cell. Its first row then opens after a row
+   * end mark, as every later row does, instead of after a body lead.
+   */
+  inCell?: boolean;
   grid?: TableCellGrid;
 };
 
 /** Derive the effective paragraph spacing of every cell story in a table. */
 export const resolveTableSpacing = (
   block: TableBlock,
-  { bodyLead, grid: measuredGrid }: ResolveTableSpacingOptions = {},
+  {
+    bodyLead,
+    inCell = false,
+    grid: measuredGrid,
+  }: ResolveTableSpacingOptions = {},
 ): TableBlock => {
   const grid =
     measuredGrid ??
@@ -353,10 +368,11 @@ export const resolveTableSpacing = (
           : undefined;
       // §17.3.1.9 compares neighbours in document order across a cell edge.
       // A row's first and last cells meet a row end mark, except that the
-      // first row's first cell meets the body paragraph before the table.
+      // first row's first cell of a body table meets the body paragraph
+      // before the table, or nothing.
       let previousNeighbour: FlowBlock | undefined =
         previousCell?.blocks.at(-1);
-      if (rowIndex === 0 && index === 0) {
+      if (rowIndex === 0 && index === 0 && !inCell) {
         previousNeighbour = bodyLead;
       } else if (index === 0 && isRowEdgeCell(grid, rowIndex, cell, "start")) {
         previousNeighbour = ROW_END_MARK;
@@ -383,7 +399,7 @@ export const resolveTableSpacing = (
   });
   if (!changed) return block;
   const resolved = { ...block, rows };
-  if (bodyLead === undefined) {
+  if (bodyLead === undefined && !inCell) {
     // Derived from the table alone, so it measures as the table does.
     noteTableOrigin(resolved, block);
   }
