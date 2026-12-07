@@ -3182,6 +3182,49 @@ const takenOverBreakRetractionAsItRuns = ({
   return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
 };
 
+/** The suggestion a suggested operation's records belong to: its own id, or the one it names. */
+const suggestionIdOf = (
+  mode: FolioDocumentOperationBatch["mode"],
+  operation: FolioDocumentOperation,
+): string | undefined =>
+  mode === "suggested"
+    ? (("suggestionId" in operation ? operation.suggestionId : undefined) ??
+      operation.id)
+    : undefined;
+
+type TakenBackWholeOptions = {
+  paragraph: BlockContent | undefined;
+  author: string;
+  suggestionId: string | undefined;
+};
+
+/**
+ * Whether a tracked deletion of `paragraph` takes it back outright: the
+ * deleting author's own insertion added its break and all its words, so
+ * nothing of it stays pending, as nothing stays of a direct deletion.
+ */
+const takenBackWhole = ({
+  paragraph,
+  author,
+  suggestionId,
+}: TakenBackWholeOptions): boolean => {
+  if (paragraph?.type !== "paragraph") return false;
+  const owns = (info: {
+    author?: string | undefined;
+    suggestionId?: string | undefined;
+  }) => info.author === author && info.suggestionId === suggestionId;
+  return (
+    paragraph.pPrMark?.kind === "ins" &&
+    paragraph.pPrMark.deletion === undefined &&
+    owns(paragraph.pPrMark.info) &&
+    paragraph.content.every(
+      (item) =>
+        (item.type === "insertion" && owns(item.info)) ||
+        isCommentAnchorCarrierType(item.type),
+    )
+  );
+};
+
 /**
  * The comment threads `before` holds that `after` no longer does: a tracked
  * operation that takes back its own insertion retires the comments it leaves
@@ -7065,14 +7108,7 @@ export class CanonicalPublicOperations {
         });
       else if (resolvedOperation.mayEndContainer === true)
         deleting = finalDeletionIntentsAsItRuns(sourceDocument, story, retired);
-      // A suggested operation's records are one suggestion: its own id, or the
-      // one it names.
-      const suggestionId =
-        batch.mode === "suggested"
-          ? (("suggestionId" in operation
-              ? operation.suggestionId
-              : undefined) ?? operation.id)
-          : undefined;
+      const suggestionId = suggestionIdOf(batch.mode, operation);
       const retracting =
         operation.type === "deleteBlock" &&
         batch.mode !== "direct" &&
@@ -7527,15 +7563,28 @@ export class CanonicalPublicOperations {
     const inputOrder = new Map(
       batch.operations.map(({ id }, index) => [id, index]),
     );
+    // Tracked, a deletion removes outright only a paragraph its author's own
+    // insertion added whole.
     const batchRemovedBlockIds = new Set(
-      batch.mode === "direct"
-        ? resolved.flatMap(({ operation, keepsTablesApart }) =>
-            // One that keeps tables apart stays, emptied, between them.
-            operation.type === "deleteBlock" && keepsTablesApart !== true
-              ? [operation.blockId]
-              : [],
-          )
-        : [],
+      resolved.flatMap(({ operation, keepsTablesApart }) => {
+        if (operation.type !== "deleteBlock") return [];
+        if (batch.mode === "direct")
+          // One that keeps tables apart stays, emptied, between them.
+          return keepsTablesApart === true ? [] : [operation.blockId];
+        const located = locateParagraphThroughTextBoxes(
+          beforeBatch,
+          story,
+          operation.blockId,
+        );
+        return operation.moveId === undefined &&
+          takenBackWhole({
+            paragraph: located?.blocks[located.index],
+            author: options.author ?? "AI",
+            suggestionId: suggestionIdOf(batch.mode, operation),
+          })
+          ? [operation.blockId]
+          : [];
+      }),
     );
     const orderOf = ({ operation }: AdmittedOperation) => {
       const order = inputOrder.get(operation.id);
