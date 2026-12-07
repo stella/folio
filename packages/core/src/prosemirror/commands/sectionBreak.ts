@@ -8,7 +8,13 @@ import type { Node as PMNode } from "prosemirror-model";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
 import { TextSelection } from "prosemirror-state";
 
-import type { SectionProperties } from "../../types/document";
+import { idKey, sectionReferenceCarry } from "@stll/docx-core/ops";
+
+import type {
+  DocumentBody,
+  Paragraph,
+  SectionProperties,
+} from "../../types/document";
 import { markSectionBreakRemoval } from "../paragraphChangeTrackerMeta";
 import {
   mintSectionProperties,
@@ -208,7 +214,10 @@ export const sectionBreakSelectionIsTopLevel = (
  * paragraphs in one selection author two sections rather than share one.
  */
 const rewriteSelectedSectionRecords =
-  (rewrite: SectionRecordRewrite): Command =>
+  (
+    rewrite: SectionRecordRewrite,
+    settle: SectionRemovalSettlement = () => new Map(),
+  ): Command =>
   (state, dispatch) => {
     if (!sectionBreakSelectionIsTopLevel(state)) return false;
     const selected = selectedParagraphs(state);
@@ -267,9 +276,14 @@ const rewriteSelectedSectionRecords =
           );
         }
       }
+      const carried = settle(transaction, state.doc);
       // Removing a break is the command's purpose: the save is told so.
       dispatch(
-        markSectionBreakRemoval(transaction, state.doc).scrollIntoView(),
+        markSectionBreakRemoval(
+          transaction,
+          state.doc,
+          carried,
+        ).scrollIntoView(),
       );
     }
     return true;
@@ -292,17 +306,106 @@ export const setSectionBreakType = (breakType: SectionBreakType): Command =>
   );
 
 /**
+ * What a removal does after the records go: the records it restated, each
+ * new record mapped to the one it replaced.
+ */
+type SectionRemovalSettlement = (
+  transaction: Transaction,
+  sourceDoc: PMNode,
+) => ReadonlyMap<SectionProperties, SectionProperties>;
+
+/**
+ * The body's section records as the section model reads them: each record on
+ * the last top-level paragraph that holds it, the one whose mark ends the
+ * section, as the save reads a split's shared record. The final section's
+ * record is not part of the editor document; both sides of a comparison
+ * share one stand-in for it.
+ */
+const sectionBodyOf = (
+  doc: PMNode,
+  finalSectionProperties: SectionProperties,
+): DocumentBody => {
+  const content: Paragraph[] = [];
+  const holders = new Map<SectionProperties, number>();
+  doc.forEach((node) => {
+    if (node.type.name !== "paragraph") return;
+    const paraId: unknown = node.attrs["paraId"];
+    const properties = sectionPropertiesOf(node);
+    if (properties !== null) holders.set(properties, content.length);
+    content.push({
+      type: "paragraph",
+      content: [],
+      ...(typeof paraId === "string" ? { paraId } : {}),
+    });
+  });
+  for (const [sectionProperties, index] of holders) {
+    const paragraph = content[index];
+    if (paragraph !== undefined)
+      content[index] = { ...paragraph, sectionProperties };
+  }
+  return { content, finalSectionProperties };
+};
+
+/**
+ * A removed section's header and footer references move to the section
+ * after it that took them, by the rule direct edits follow
+ * (`sectionReferenceCarry`). Every paragraph sharing the following record
+ * takes the restated one, so a split's halves still share it.
+ *
+ * The editor document holds no final section record, so a removal right
+ * before the final section leaves that record as the document states it.
+ */
+const carrySectionReferences: SectionRemovalSettlement = (
+  transaction,
+  sourceDoc,
+) => {
+  const final: SectionProperties = {};
+  const restated = new Map<string, SectionProperties>();
+  for (const op of sectionReferenceCarry({
+    before: sectionBodyOf(sourceDoc, final),
+    after: sectionBodyOf(transaction.doc, final),
+  }))
+    if (op.endpoint.type === "paragraph" && op.properties.type === "present")
+      restated.set(idKey(op.endpoint.blockId), op.properties.value);
+  const replaced = new Map<SectionProperties, SectionProperties>();
+  if (restated.size === 0) return replaced;
+  transaction.doc.forEach((node) => {
+    const paraId: unknown = node.attrs["paraId"];
+    const current = sectionPropertiesOf(node);
+    const next =
+      typeof paraId === "string" ? restated.get(idKey(paraId)) : undefined;
+    if (current !== null && next !== undefined) replaced.set(current, next);
+  });
+  const holders: { position: number; properties: SectionProperties }[] = [];
+  transaction.doc.forEach((node, position) => {
+    const current = sectionPropertiesOf(node);
+    const next = current === null ? undefined : replaced.get(current);
+    if (next !== undefined) holders.push({ position, properties: next });
+  });
+  // An attr-only markup keeps every node's size, so the positions stay valid.
+  for (const { position, properties } of holders) {
+    const paragraph = transaction.doc.nodeAt(position);
+    if (paragraph)
+      transaction.setNodeMarkup(
+        position,
+        undefined,
+        withSectionProperties(paragraph.attrs, properties),
+      );
+  }
+  return new Map([...replaced].map(([previous, next]) => [next, previous]));
+};
+
+/**
  * Remove the section break the selection's paragraphs carry.
  *
  * The record goes, and with it the section boundary: the paragraphs it
  * governed become part of the section that follows, whose `w:sectPr` governs
- * them from then on. That is Word's own rule for deleting a section break, and
- * it is what §17.6.18 says a paragraph with no `w:sectPr` means — nothing has
- * to be merged into the following record, because the following record already
- * states the whole of the section it heads.
+ * them from then on (§17.6.18). A header or footer type that section took
+ * from the removed one (§17.10.5, §17.10.2) moves to its own record, so it
+ * keeps showing the headers and footers it showed.
  */
 export const removeSectionBreakAtSelection: Command =
-  rewriteSelectedSectionRecords(() => null);
+  rewriteSelectedSectionRecords(() => null, carrySectionReferences);
 
 /**
  * Insert a section break at the current cursor position.

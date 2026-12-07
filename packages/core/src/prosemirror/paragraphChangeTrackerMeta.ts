@@ -194,26 +194,47 @@ export function markTrackedSectionEndpointRemoval(
 /**
  * Record that `tr` removed section breaks on purpose: a command whose job is
  * to remove the break (not to delete its paragraph mark, which the tracker
- * reads for itself). Only a plain removal is recorded; a transaction that also
- * adds or replaces a record is left as it is.
+ * reads for itself). Only a plain removal is recorded, with the records it
+ * restated to keep a following section's headers and footers (`restated`,
+ * each new record mapped to the one it replaced); a transaction that adds or
+ * replaces any other record is left as it is. A reference a restated record
+ * still names is not removed.
  */
 export function markSectionBreakRemoval(
   tr: Transaction,
   sourceDoc: PMNode,
+  restated: ReadonlyMap<SectionProperties, SectionProperties> = new Map(),
 ): Transaction {
   const before = countDocumentStructure(sourceDoc).sectionRecords;
   const after = countDocumentStructure(tr.doc).sectionRecords;
-  const removed = [...before].filter((record) => !after.has(record));
-  if (
-    removed.length === 0 ||
-    [...after].some((record) => !before.has(record))
-  ) {
-    return tr;
+  const key = ({ part, type, relationshipId }: RemovedSectionReference) =>
+    `${part}:${type}:${relationshipId}`;
+  const replaced = new Set<SectionProperties>();
+  // Each reference a restated record took on, once per record that took it.
+  const carried = new Map<string, number>();
+  for (const record of after) {
+    if (before.has(record)) continue;
+    const previous = restated.get(record);
+    if (previous === undefined || !before.has(previous)) return tr;
+    replaced.add(previous);
+    const own = new Set(referencesOf([previous]).map(key));
+    for (const reference of referencesOf([record]))
+      if (!own.has(key(reference)))
+        carried.set(key(reference), (carried.get(key(reference)) ?? 0) + 1);
   }
+  const removed = [...before].filter(
+    (record) => !after.has(record) && !replaced.has(record),
+  );
+  if (removed.length === 0) return tr;
   return markTrackedSectionEndpointRemoval(tr, {
     sourceDoc,
     removedEndpointCount: removed.length,
-    removedReferences: referencesOf(removed),
+    removedReferences: referencesOf(removed).filter((reference) => {
+      const moved = carried.get(key(reference)) ?? 0;
+      if (moved === 0) return true;
+      carried.set(key(reference), moved - 1);
+      return false;
+    }),
   });
 }
 
