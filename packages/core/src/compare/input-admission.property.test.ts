@@ -147,7 +147,57 @@ type Mutation =
   | { type: "entries"; extra: number }
   | { type: "ratio"; part: PartName }
   | { type: "legacy-container" }
-  | { type: "external-reference"; target: (typeof EXTERNAL_TARGETS)[number] };
+  | { type: "external-reference"; target: (typeof EXTERNAL_TARGETS)[number] }
+  | { type: "repeated-note-relationships"; count: number; noteBytes: number }
+  | { type: "unsafe-entry-path" }
+  | { type: "large-unread-entry" };
+
+/** An entry name the unsafe one is patched over, byte for byte. */
+const SAFE_ENTRY_NAME = "zzz/zz/a.xml";
+const UNSAFE_ENTRY_NAME = "zzz/../a.xml";
+
+/**
+ * Past the per-entry read bound, within the package total. Declared, never
+ * written: the entry holds a few bytes.
+ */
+const LARGE_UNREAD_ENTRY_BYTES = 130 * 1024 * 1024;
+
+/**
+ * Incompressible bytes that keep the package-wide compression ratio of a large
+ * declared entry under its bound.
+ */
+const incompressibleBytes = (length: number): Uint8Array => {
+  const bytes = new Uint8Array(length);
+  let state = 0x9e_37_79_b9;
+  for (let index = 0; index < length; index += 1) {
+    state = (Math.imul(state, 1_664_525) + 1_013_904_223) >>> 0;
+    bytes[index] = state >>> 24;
+  }
+  return bytes;
+};
+
+/** One word of `length` letters that DEFLATE barely shrinks. */
+const noteText = (length: number): string =>
+  Array.from(incompressibleBytes(length), (byte) =>
+    String.fromCharCode(97 + (byte % 26)),
+  ).join("");
+
+/** `source` with every occurrence of the ASCII name `from` spelled `to`. */
+const withEntryRenamed = (
+  source: Uint8Array,
+  from: string,
+  to: string,
+): Uint8Array => {
+  const bytes = source.slice();
+  const fromBytes = new TextEncoder().encode(from);
+  const toBytes = new TextEncoder().encode(to);
+  for (let offset = 0; offset + fromBytes.length <= bytes.length; offset += 1) {
+    if (fromBytes.every((byte, index) => bytes[offset + index] === byte)) {
+      bytes.set(toBytes, offset);
+    }
+  }
+  return bytes;
+};
 
 /** The bytes of a package carrying `mutation`, and nothing else unusual. */
 const mutatedPackage = async (mutation: Mutation): Promise<ArrayBuffer> => {
@@ -223,6 +273,41 @@ const mutatedBytes = async (
             `<w:subDoc r:id="rId11"/></w:body>`,
         ),
       });
+    case "repeated-note-relationships":
+      return await packageOf({
+        ...parts,
+        [PARTS.footnotes]: (parts[PARTS.footnotes] ?? "").replace(
+          "</w:footnotes>",
+          `<w:footnote w:id="2">${paragraph(noteText(mutation.noteBytes))}</w:footnote></w:footnotes>`,
+        ),
+        [PARTS.documentRelationships]: (
+          parts[PARTS.documentRelationships] ?? ""
+        ).replace(
+          "</Relationships>",
+          Array.from(
+            { length: mutation.count },
+            (_unused, index) =>
+              `<Relationship Id="rIdNote${String(index)}" Type="${R}/footnotes" Target="footnotes.xml"/>`,
+          ).join("") + "</Relationships>",
+        ),
+      });
+    case "unsafe-entry-path":
+      return withEntryRenamed(
+        await packageOf({ ...parts, [SAFE_ENTRY_NAME]: "<a/>" }),
+        SAFE_ENTRY_NAME,
+        UNSAFE_ENTRY_NAME,
+      );
+    case "large-unread-entry": {
+      const zip = new ZipArchive();
+      for (const [path, xml] of Object.entries(parts)) zip.set(path, xml);
+      zip.set("word/embeddings/object1.bin", new Uint8Array(64));
+      zip.set("word/embeddings/object2.bin", incompressibleBytes(1024 * 1024));
+      return withDeclaredSize(
+        await zip.generate(),
+        "word/embeddings/object1.bin",
+        LARGE_UNREAD_ENTRY_BYTES,
+      );
+    }
   }
 };
 
@@ -255,6 +340,13 @@ const mutationArbitrary: fc.Arbitrary<Mutation> = fc.oneof(
     type: fc.constant("external-reference" as const),
     target: fc.constantFrom(...EXTERNAL_TARGETS),
   }),
+  fc.record({
+    type: fc.constant("repeated-note-relationships" as const),
+    count: fc.integer({ min: 2, max: 64 }),
+    noteBytes: fc.integer({ min: 1, max: 1024 }),
+  }),
+  fc.constant({ type: "unsafe-entry-path" } as const),
+  fc.constant({ type: "large-unread-entry" } as const),
 );
 
 const COMPARE_OPTIONS = {
@@ -391,6 +483,61 @@ describe("comparison input admission", () => {
       /^The target document could not be parsed: \S/u,
     );
   });
+
+  test("refuses an entry path outside the package as unreadable, as the parse does", async () => {
+    const hostile = await mutatedPackage({ type: "unsafe-entry-path" });
+    expect(await parseRefusal(hostile)).toBe("unreadable");
+    const compared = await compareWithControl({
+      hostile,
+      side: "base",
+      onUnverified: "refuse",
+    });
+    expect(compared.isErr()).toBe(true);
+    if (!compared.isErr()) return;
+    expect(compared.error).toMatchObject({
+      side: "base",
+      refusal: { type: "unreadable" },
+    });
+  });
+
+  /** A megabyte note parsed and compared on a loaded runner. */
+  const ADMITTED_CASE_TIMEOUT_MS = 60_000;
+
+  const ADMITTED_CASES = [
+    {
+      // Charged once per relationship, the note would pass the package total
+      // many times over; the part itself is well within it.
+      name: "many relationships naming one large notes part",
+      mutation: {
+        type: "repeated-note-relationships",
+        count: 256,
+        noteBytes: 1024 * 1024 + 64 * 1024,
+      },
+    },
+    {
+      name: "an unread entry past the per-read bound and within the total",
+      mutation: { type: "large-unread-entry" },
+    },
+  ] as const satisfies readonly { name: string; mutation: Mutation }[];
+
+  for (const { name, mutation } of ADMITTED_CASES) {
+    test(
+      `admits ${name}, as the parse does`,
+      async () => {
+        const admitted = await mutatedPackage(mutation);
+        expect(await parseRefusal(admitted)).toBe("accepted");
+        const compared = await compareWithControl({
+          hostile: admitted,
+          side: "target",
+          onUnverified: "emit",
+        });
+        if (compared.isErr()) {
+          expect(compared.error).not.toBeInstanceOf(CompareDocxParseError);
+        }
+      },
+      ADMITTED_CASE_TIMEOUT_MS,
+    );
+  }
 
   test(
     "refuses what the parse refuses, admits what it admits, within a budget and without the network",

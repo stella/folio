@@ -5,8 +5,7 @@
  */
 import { Result } from "better-result";
 
-import { ZipArchive } from "@stll/docx-core/zip";
-
+import { readDocxZip } from "../../archiveInflation";
 import { registerContentTypeParts } from "../../contentTypeRegistry";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "../../relsParser";
 import { getLocalName, NAMESPACES, type XmlElement } from "../../xmlParser";
@@ -2460,7 +2459,7 @@ const writeOutput = async ({
 
   return await Result.tryPromise({
     try: async () => {
-      const zip = await ZipArchive.read(pkg.bytes);
+      const zip = await readDocxZip(pkg.bytes);
       for (const [path, content] of parts) {
         const current = zip.entry(path);
         zip.set(

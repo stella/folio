@@ -38,6 +38,11 @@ export class DocxArchiveError extends DocxArchiveErrorBase<{
 
 export type DocxArchiveOptions = {
   maxInputBytes?: number;
+  /**
+   * Inflated bytes allowed in one entry a reader reads. Left unset, an entry
+   * nothing reads is bounded by `maxTotalBytes` only, as the unzip bounds it;
+   * set, it bounds every entry the archive declares as well.
+   */
   maxEntryBytes?: number;
   maxTotalBytes?: number;
   maxEntries?: number;
@@ -201,8 +206,12 @@ export const loadDocxArchive = async (
     });
   }
 
+  // An entry nothing reads is bounded by the package total, as the unzip
+  // bounds it; `maxEntryBytes` bounds every read. A caller that sets it bounds
+  // what the archive declares too.
   const limits: ArchiveLimits = {
-    maxEntryBytes,
+    maxEntryBytes:
+      options.maxEntryBytes === undefined ? maxTotalBytes : maxEntryBytes,
     maxTotalBytes,
     maxEntries,
     maxCompressionRatio,
@@ -215,7 +224,7 @@ export const loadDocxArchive = async (
           // unzip counts them; this leaves room for one per entry, and
           // `maxEntries` is checked on the entries below.
           maxEntries: maxEntries * 2,
-          maxEntryBytes,
+          maxEntryBytes: limits.maxEntryBytes,
           maxTotalBytes,
           maxCompressionRatio,
           compressionRatioGraceBytes: DOCX_COMPRESSION_RATIO_GRACE_BYTES,

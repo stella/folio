@@ -358,7 +358,8 @@ export type CompareDocxInputLimitError =
 /**
  * Why an input package was refused: it passed a package resource bound (entry
  * count, inflated size, compression ratio, XML depth, element count, a DTD), or
- * it does not read as a document for another reason.
+ * it does not read as a document for another reason, an entry path outside the
+ * package among them.
  */
 export type CompareDocxInputRefusal =
   { type: "limit"; error: CompareDocxInputLimitError } | { type: "unreadable" };
@@ -388,7 +389,8 @@ const inputLimitErrorIn = (
       (current instanceof DocxArchiveError &&
         !ARCHIVE_LOAD_FAILURES.has(current.reason)) ||
       current instanceof XmlResourceLimitError ||
-      current instanceof DocxSecurityError
+      (current instanceof DocxSecurityError &&
+        current.reason === "resource-limit")
     ) {
       return current;
     }

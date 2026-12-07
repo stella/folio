@@ -18,6 +18,7 @@ import { escapeXmlAttribute } from "@stll/docx-core";
 import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 import { ZipArchive, type ZipEntry } from "@stll/docx-core/zip";
 
+import { readDocxZip } from "../docx/archiveInflation";
 import {
   decodedTarget,
   keptMarkupIn,
@@ -219,7 +220,7 @@ export const readClipboardPackageParts = async ({
   ];
   // Markup naming only external targets copies its relationships alone.
   if (roots.length === 0) return { source: document, parts: new Map() };
-  const zip = buffer === undefined ? undefined : await ZipArchive.read(buffer);
+  const zip = buffer === undefined ? undefined : await readDocxZip(buffer);
   const entries = new Map(
     (zip?.entries() ?? []).map((entry) => [entry.path.toLowerCase(), entry]),
   );

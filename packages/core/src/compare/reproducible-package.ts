@@ -4,8 +4,7 @@
  * clock; restamping both makes repeated comparisons reproducible.
  */
 
-import { ZipArchive } from "@stll/docx-core/zip";
-
+import { readDocxZip } from "../docx/archiveInflation";
 import { decodeText } from "../utils/textEncoding";
 
 /** ZipArchive deflate level `repackDocx` writes DOCX parts at. */
@@ -30,7 +29,7 @@ export const withFixedPackageDates = async (
   buffer: ArrayBuffer,
   date: Date,
 ): Promise<ArrayBuffer> => {
-  const zip = await ZipArchive.read(buffer);
+  const zip = await readDocxZip(buffer);
   const coreProps = zip.entry(CORE_PROPERTIES_PATH);
   if (coreProps) {
     zip.set(

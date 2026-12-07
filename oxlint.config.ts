@@ -132,6 +132,7 @@ export default library({
     "./.oxlint-plugins/folio-geometry-owners.ts",
     "./.oxlint-plugins/folio-verbatim-capture.ts",
     "./.oxlint-plugins/folio-save-package.ts",
+    "./.oxlint-plugins/folio-docx-read-policy.ts",
     "./.oxlint-plugins/folio-ref-mirrors.ts",
     "./.oxlint-plugins/no-untranslated-jsx-literal.ts",
     "./.oxlint-plugins/folio-model-types.ts",
@@ -238,6 +239,24 @@ export default library({
         "test/__fixtures__/story-paragraphs.*.ts",
       ],
       rules: { "folio-story-paragraphs/through-text-boxes": "error" },
+    },
+    {
+      // `docx/archiveInflation` owns the archive policy every package read
+      // applies. The fixtures verify the rule.
+      files: [
+        "packages/core/src/**/*.ts",
+        "test/__fixtures__/docx-read-policy.*.ts",
+      ],
+      rules: { "folio-docx-read-policy/read-under-policy": "error" },
+    },
+    {
+      // Tests and their fixtures build and inspect packages they wrote.
+      files: [
+        "packages/core/src/**/*.test.*",
+        "packages/core/src/**/__tests__/**",
+        "packages/core/src/**/fixtures/**",
+      ],
+      rules: { "folio-docx-read-policy/read-under-policy": "off" },
     },
     {
       // Tests state the story structure they build.

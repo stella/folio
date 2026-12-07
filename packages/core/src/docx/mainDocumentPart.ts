@@ -10,6 +10,7 @@
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readDocxZip } from "./archiveInflation";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 
 const STANDARD_PATH = "word/document.xml";
@@ -206,7 +207,7 @@ export const moveMainDocumentToStandardPath = async (
 export const readPackageForSave = async (
   bytes: Uint8Array | ArrayBuffer,
 ): Promise<ZipArchive> => {
-  const zip = await ZipArchive.read(bytes);
+  const zip = await readDocxZip(bytes);
   await moveMainDocumentToStandardPath(zip);
   return zip;
 };

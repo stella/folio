@@ -144,8 +144,15 @@ const readNoteParts = async (
     const path = entryNamed(reader, relationshipTargetPath(mainPath, target));
     return path === undefined ? [] : [{ kind, path }];
   });
+  // Each part once per kind, however many relationships name it: a bounded
+  // read charges every read to the package total.
+  const unique = [
+    ...new Map(
+      declared.map((part) => [`${part.kind}\u0000${part.path}`, part]),
+    ).values(),
+  ];
   const read = await Promise.all(
-    declared.map(async ({ kind, path }) => ({
+    unique.map(async ({ kind, path }) => ({
       kind,
       path,
       xml: await reader.text(path),
