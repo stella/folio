@@ -362,12 +362,19 @@ type StoryReading = {
   chains: readonly AcceptedChain[];
   /** Every paragraph, rows a change removes included. */
   paragraphs: readonly StoryParagraph[];
+  /** Text-box shapes read as gone: see {@link emptyTextBoxesOf}. */
+  removedTextBoxes: ReadonlySet<ReadonlyInline>;
+  /** How many text boxes accepting leaves standing. */
+  standingTextBoxes: number;
 };
+
+const NO_TEXT_BOXES: ReadonlySet<ReadonlyInline> = new Set();
 
 const isShapeWithText = (node: ReadonlyInline): boolean =>
   node.type === "shape" && node.shape.textBody !== undefined;
 
 type TextBoxReading = {
+  shape: ReadonlyInline;
   blocks: readonly DeepReadonly<BlockContent>[];
   /** The shape holding the text box is inside a deletion: accepting removes it whole. */
   removed: boolean;
@@ -376,20 +383,31 @@ type TextBoxReading = {
 const textBoxesOf = (leaves: readonly ModelLeaf[]): TextBoxReading[] =>
   leaves.flatMap(({ node, removed }) =>
     node.type === "shape" && node.shape.textBody !== undefined
-      ? [{ blocks: node.shape.textBody.content, removed }]
+      ? [{ shape: node, blocks: node.shape.textBody.content, removed }]
       : [],
   );
 
+type StandsAsItsTextBoxesOptions = {
+  paragraph: ReadonlyParagraph;
+  leaves: readonly ModelLeaf[];
+  removedTextBoxes: ReadonlySet<ReadonlyInline>;
+};
+
 /**
  * A paragraph holding only text-box anchors stands as its text boxes alone,
- * unless something else of it has to stay: its section or a zero-width marker.
+ * unless something else of it has to stay: its section or a zero-width
+ * marker. One whose text boxes are all read as gone stands as itself, as
+ * removing them leaves it.
  */
-const standsAsItsTextBoxes = (
-  paragraph: ReadonlyParagraph,
-  leaves: readonly ModelLeaf[],
-): boolean =>
+const standsAsItsTextBoxes = ({
+  paragraph,
+  leaves,
+  removedTextBoxes,
+}: StandsAsItsTextBoxesOptions): boolean =>
   paragraph.sectionProperties === undefined &&
-  leaves.some(({ node }) => isShapeWithText(node)) &&
+  leaves.some(
+    ({ node }) => isShapeWithText(node) && !removedTextBoxes.has(node),
+  ) &&
   leaves.every(({ node }) => isShapeWithText(node));
 
 /**
@@ -435,7 +453,9 @@ const BLOCK_ROLES = {
  * content. A resolution that removes the paragraph hands those carriers to a
  * neighbour rather than keeping the paragraph for them.
  */
-const holdsWordsOnAcceptance = ({ leaves }: StoryParagraph): boolean =>
+const holdsWordsOnAcceptance = ({
+  leaves,
+}: Pick<StoryParagraph, "leaves">): boolean =>
   leaves.some(
     ({ node, removed }) =>
       !removed &&
@@ -497,10 +517,14 @@ const blockJoinedAfter = (
   return undefined;
 };
 
-const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
+const readStory = (
+  blocks: readonly DeepReadonly<BlockContent>[],
+  removedTextBoxes: ReadonlySet<ReadonlyInline>,
+) => {
   const chains: AcceptedChain[] = [];
   const paragraphs: StoryParagraph[] = [];
   let pending: StoryParagraph[] = [];
+  let standingTextBoxes = 0;
   const visit = (
     list: readonly DeepReadonly<BlockContent>[],
     removed: boolean,
@@ -521,7 +545,13 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
           paragraphs.push(read);
           if (removed) break;
           const textBoxes = textBoxesOf(leaves);
-          if (!standsAsItsTextBoxes(block, leaves)) {
+          if (
+            !standsAsItsTextBoxes({
+              paragraph: block,
+              leaves,
+              removedTextBoxes,
+            })
+          ) {
             pending.push(read);
             // Accepting a removed mark joins the next paragraph whether or
             // not the mark ends a section: the break goes with the mark, and
@@ -546,9 +576,13 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
             }
           }
           // A text box goes with the shape holding it: one inside a deletion
-          // leaves no block on acceptance, however its own paragraphs read.
-          for (const textBox of textBoxes)
-            visit(textBox.blocks, textBox.removed);
+          // or read as gone leaves no block on acceptance, however its own
+          // paragraphs read.
+          for (const textBox of textBoxes) {
+            const gone = textBox.removed || removedTextBoxes.has(textBox.shape);
+            if (!gone) standingTextBoxes += 1;
+            visit(textBox.blocks, gone);
+          }
           break;
         }
         case "table":
@@ -586,15 +620,20 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
   };
   visit(blocks, false);
   if (pending.length > 0) chains.push(pending);
-  return { chains, paragraphs } satisfies StoryReading;
+  return {
+    chains,
+    paragraphs,
+    removedTextBoxes,
+    standingTextBoxes,
+  } satisfies StoryReading;
 };
 
-export const readStoryOf = ({
-  document,
-  story,
-}: InlineAtomStory): StoryReading => {
+export const readStoryOf = (
+  { document, story }: InlineAtomStory,
+  removedTextBoxes = NO_TEXT_BOXES,
+): StoryReading => {
   const body = findStoryBody(readModel(document), story);
-  return readStory(body?.content ?? []);
+  return readStory(body?.content ?? [], removedTextBoxes);
 };
 
 const fieldResultRuns = (field: ReadonlyField): readonly ReadonlyRun[] =>
@@ -963,13 +1002,19 @@ type BlockLeaf = {
   leafIndex: number;
 };
 
-const pointBefore = ({ leaf, paragraph }: BlockLeaf): LivePoint => ({
+const pointBefore = ({
+  leaf,
+  paragraph,
+}: Pick<BlockLeaf, "leaf" | "paragraph">): LivePoint => ({
   paraId: paragraph.paraId,
   order: paragraph.order,
   ...leaf.before,
 });
 
-const pointAfter = ({ leaf, paragraph }: BlockLeaf): LivePoint => ({
+const pointAfter = ({
+  leaf,
+  paragraph,
+}: Pick<BlockLeaf, "leaf" | "paragraph">): LivePoint => ({
   paraId: paragraph.paraId,
   order: paragraph.order,
   ...leaf.after,
@@ -1089,6 +1134,7 @@ const pastCharacter = (
 
 type ReadBlockOptions = {
   chain: AcceptedChain;
+  removedTextBoxes: ReadonlySet<ReadonlyInline>;
   fieldResults: FieldResults;
   noteReferences: NoteReferenceReading;
 };
@@ -1096,6 +1142,7 @@ type ReadBlockOptions = {
 /** The editor's clean text of an accepted block, and its atoms, on the model. */
 const readBlock = ({
   chain,
+  removedTextBoxes,
   fieldResults,
   noteReferences,
 }: ReadBlockOptions): ModelBlock => {
@@ -1125,6 +1172,8 @@ const readBlock = ({
       if (leaf.removed) continue;
       const at = { leaf, paragraph, paragraphIndex, leafIndex };
       const { node } = leaf;
+      // Removed on its own, whatever the block reads as.
+      if (removedTextBoxes.has(node)) continue;
       const atom = supportedAtomOf(leaf);
       if (atom !== null) supported.push({ ...atom, offset: text.length, at });
       else {
@@ -1230,7 +1279,12 @@ const readBlocks = (
   noteReferences: NoteReferenceReading,
 ): ModelBlock[] =>
   reading.chains.map((chain) =>
-    readBlock({ chain, fieldResults, noteReferences }),
+    readBlock({
+      chain,
+      removedTextBoxes: reading.removedTextBoxes,
+      fieldResults,
+      noteReferences,
+    }),
   );
 
 const noteReferenceKey = ({
@@ -1380,6 +1434,36 @@ const isRemovable = (
 ): disposition is AtomActionDisposition =>
   disposition !== "deleted" && disposition !== "inserted-in-base";
 
+/**
+ * Text boxes whose paragraphs accepting leaves no content, as a comparison
+ * leaves a box whose text the revised story does not have. When the revised
+ * story holds exactly as many boxes as the reviewed one keeps without them,
+ * none of them is a box of the revised story: each shape goes with the run
+ * holding it, as an empty box left standing would be one too many.
+ */
+const emptyTextBoxesOf = (
+  reading: StoryReading,
+  originalRevisionIdSeed: number,
+): ReadonlySet<ReadonlyInline> =>
+  new Set(
+    allLeaves(reading).flatMap((leaf) => {
+      const { node } = leaf;
+      if (
+        node.type !== "shape" ||
+        !node.shape.textBody ||
+        !isRemovable(atomDisposition(leaf, originalRevisionIdSeed))
+      )
+        return [];
+      const empty = node.shape.textBody.content.every(
+        (block) =>
+          BLOCK_ROLES[block.type] === "boundary" ||
+          (block.type === "paragraph" &&
+            !holdsWordsOnAcceptance({ leaves: paragraphLeaves(block) })),
+      );
+      return empty ? [node] : [];
+    }),
+  );
+
 type InsertAction = {
   kind: "insert";
   from: LivePoint;
@@ -1522,8 +1606,15 @@ export const matchInlineAtomsOnModel = ({
 }: MatchInlineAtomsOnModelOptions): MatchInlineAtomsOnModelResult => {
   if (!Number.isSafeInteger(maxRanges) || maxRanges < 0)
     return { status: "budget-exceeded" };
-  const live = readStoryOf({ document, story });
+  const read = readStoryOf({ document, story });
   const revised = readStoryOf(target);
+  const emptyTextBoxes = emptyTextBoxesOf(read, originalRevisionIdSeed);
+  const removesTextBoxes =
+    emptyTextBoxes.size > 0 &&
+    read.standingTextBoxes - emptyTextBoxes.size === revised.standingTextBoxes;
+  const live = removesTextBoxes
+    ? readStoryOf({ document, story }, emptyTextBoxes)
+    : read;
   // An operation that brings a note reference writes its marker, which is
   // the reference's clean text. Reading both sides' references with the
   // markers the plan was written in lines that text up with the reference
@@ -1543,6 +1634,7 @@ export const matchInlineAtomsOnModel = ({
   } as const;
   if (
     !restoresNoteReferences &&
+    !removesTextBoxes &&
     !hasSupportedAtom(live) &&
     !hasSupportedAtom(revised)
   )
@@ -1572,6 +1664,28 @@ export const matchInlineAtomsOnModel = ({
     actions.push(action);
     return true;
   };
+  // A text box read as gone goes with the run holding it, which accepting
+  // leaves as the paragraph's other content, or as an empty paragraph.
+  for (const paragraph of live.paragraphs)
+    for (const leaf of paragraph.leaves) {
+      if (!live.removedTextBoxes.has(leaf.node)) continue;
+      const disposition = atomDisposition(leaf, originalRevisionIdSeed);
+      if (!isRemovable(disposition))
+        return panic("A text box read as gone is one no removal carries", {
+          disposition,
+        });
+      const at = { leaf, paragraph };
+      if (
+        !planAction({
+          kind: "delete",
+          from: pointBefore(at),
+          to: pointAfter(at),
+          disposition,
+          targetBlockId: undefined,
+        })
+      )
+        return { status: "budget-exceeded" };
+    }
   let referencedNotes: ReadonlySet<string> | undefined;
   let omittedLiveBlocks: readonly ModelBlock[] | undefined;
   let omittedTargetBlocks: readonly ModelBlock[] | undefined;
