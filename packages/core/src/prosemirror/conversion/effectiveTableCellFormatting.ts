@@ -18,6 +18,42 @@ export type TableCellMarginsAttrs = {
   right?: number;
 };
 
+/**
+ * The cell margins of OOXML's built-in `Normal Table` style, in twips: what a
+ * side renders with when no cell, row exception, table or table style states
+ * one. A package without a default table style renders with these too.
+ */
+const DEFAULT_TABLE_CELL_MARGIN_TWIPS = {
+  top: 0,
+  right: 108,
+  bottom: 0,
+  left: 108,
+} as const satisfies Required<TableCellMarginsAttrs>;
+
+type RenderedCellMarginsOptions = {
+  /** The cell's own effective margins. */
+  cell: TableCellMarginsAttrs | null | undefined;
+  /** The table's (or the row exception's) default cell margins. */
+  table: TableCellMarginsAttrs | null | undefined;
+};
+
+/**
+ * The margin each side of a cell renders with: the cell's own, else the
+ * table's, else the built-in default. Layout pads a cell by this, and a
+ * comparison of two tables reads it, so a side stated as the default and a
+ * side left to it are the same margin.
+ */
+export const renderedCellMargins = ({
+  cell,
+  table,
+}: RenderedCellMarginsOptions): Required<TableCellMarginsAttrs> => ({
+  top: cell?.top ?? table?.top ?? DEFAULT_TABLE_CELL_MARGIN_TWIPS.top,
+  right: cell?.right ?? table?.right ?? DEFAULT_TABLE_CELL_MARGIN_TWIPS.right,
+  bottom:
+    cell?.bottom ?? table?.bottom ?? DEFAULT_TABLE_CELL_MARGIN_TWIPS.bottom,
+  left: cell?.left ?? table?.left ?? DEFAULT_TABLE_CELL_MARGIN_TWIPS.left,
+});
+
 type EffectiveTableCellWidth =
   | { type: "none" }
   | {
