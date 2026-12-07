@@ -11,10 +11,11 @@
  * unedited save changes no part.
  */
 import { keepSourceRevisionIds, sourceRevisionIds } from "@stll/docx-core/ops";
-import { ZipArchive } from "@stll/docx-core/zip";
+import type { ZipArchive } from "@stll/docx-core/zip";
 
 import type { Document } from "../types/document";
 import type { ReadonlyDocument } from "../types/documentModel";
+import { readDocxZip } from "./archiveInflation";
 import { readPackageForSave } from "./mainDocumentPart";
 
 /** One part the opener rewrote: its bytes as the package held them. */
@@ -86,7 +87,7 @@ export const keepNormalizedSourceParts = async ({
   // content type still names the relocated main document.
   const [sourceZip, readZip] = await Promise.all([
     readPackageForSave(source),
-    ZipArchive.read(read),
+    readDocxZip(read),
   ]);
   const parts = new Map<string, NormalizedSourcePart>();
   for (const entry of readZip.entries()) {
@@ -130,7 +131,7 @@ export const withNormalizedSourceParts = async (
       ? undefined
       : normalizedSourceParts.get(document.originalBuffer);
   if (parts === undefined) return saved;
-  const zip = await ZipArchive.read(saved);
+  const zip = await readDocxZip(saved);
   let readZip: ZipArchive | undefined;
   let restored = 0;
   for (const [path, part] of parts) {
@@ -139,7 +140,7 @@ export const withNormalizedSourceParts = async (
     let { readDigest } = part;
     if (readDigest === undefined && document.originalBuffer !== undefined) {
       // oxlint-disable-next-line no-await-in-loop -- initialized at most once per save
-      readZip ??= await ZipArchive.read(document.originalBuffer);
+      readZip ??= await readDocxZip(document.originalBuffer);
       const readEntry = readZip.entry(path);
       if (readEntry === undefined) continue;
       // oxlint-disable-next-line no-await-in-loop -- one part at a time bounds the bytes held at once

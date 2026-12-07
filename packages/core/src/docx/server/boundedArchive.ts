@@ -12,13 +12,12 @@ import { decodeText } from "../../utils/textEncoding";
 import {
   DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
+  DOCX_MAX_ENTRIES,
+  DOCX_MAX_ENTRY_BYTES,
+  DOCX_MAX_INPUT_BYTES,
+  DOCX_MAX_TOTAL_BYTES,
   isRatioBoundedPart,
 } from "../archiveInflation";
-
-export const DOCX_MAX_ENTRY_BYTES: number = 128 * 1024 * 1024;
-export const DOCX_MAX_TOTAL_BYTES: number = 256 * 1024 * 1024;
-export const DOCX_MAX_ENTRIES = 4096;
-export const DOCX_MAX_INPUT_BYTES: number = 50 * 1024 * 1024;
 
 const DocxArchiveErrorBase: TaggedErrorClass<"DocxArchiveError"> =
   TaggedError("DocxArchiveError");
@@ -39,6 +38,11 @@ export class DocxArchiveError extends DocxArchiveErrorBase<{
 
 export type DocxArchiveOptions = {
   maxInputBytes?: number;
+  /**
+   * Inflated bytes allowed in one entry a reader reads. Left unset, an entry
+   * nothing reads is bounded by `maxTotalBytes` only, as the unzip bounds it;
+   * set, it bounds every entry the archive declares as well.
+   */
   maxEntryBytes?: number;
   maxTotalBytes?: number;
   maxEntries?: number;
@@ -202,8 +206,12 @@ export const loadDocxArchive = async (
     });
   }
 
+  // An entry nothing reads is bounded by the package total, as the unzip
+  // bounds it; `maxEntryBytes` bounds every read. A caller that sets it bounds
+  // what the archive declares too.
   const limits: ArchiveLimits = {
-    maxEntryBytes,
+    maxEntryBytes:
+      options.maxEntryBytes === undefined ? maxTotalBytes : maxEntryBytes,
     maxTotalBytes,
     maxEntries,
     maxCompressionRatio,
@@ -212,8 +220,11 @@ export const loadDocxArchive = async (
     try: async () =>
       await ZipArchive.read(bytes, {
         limits: {
-          maxEntries,
-          maxEntryBytes,
+          // Directory records count as records but not as entries, as the
+          // unzip counts them; this leaves room for one per entry, and
+          // `maxEntries` is checked on the entries below.
+          maxEntries: maxEntries * 2,
+          maxEntryBytes: limits.maxEntryBytes,
           maxTotalBytes,
           maxCompressionRatio,
           compressionRatioGraceBytes: DOCX_COMPRESSION_RATIO_GRACE_BYTES,
@@ -229,6 +240,12 @@ export const loadDocxArchive = async (
   }
   const zip = read.value;
   const archiveEntries = zip.entries();
+  if (archiveEntries.length > maxEntries) {
+    throw new DocxArchiveError({
+      message: `DOCX archive holds more than ${maxEntries} entries`,
+      reason: "too-many-entries",
+    });
+  }
 
   const xmlLimits: XmlResourceLimits = {
     ...FOLIO_XML_RESOURCE_LIMITS,

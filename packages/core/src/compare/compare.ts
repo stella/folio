@@ -105,7 +105,8 @@ import {
   CompareDocxFinalParagraphMarkError,
   CompareDocxOperationLimitError,
   type CompareDocxOptions,
-  CompareDocxParseError,
+  type CompareDocxParseError,
+  compareDocxParseError,
   CompareDocxRoundTripError,
   type CompareDocxSerializeError,
   compareDocxSerializeError,
@@ -144,12 +145,7 @@ const parseSide = async (
         author,
         ...(session === undefined ? {} : { session }),
       }),
-    catch: (cause) =>
-      new CompareDocxParseError({
-        message: `The ${side} document could not be parsed.`,
-        side,
-        cause,
-      }),
+    catch: (cause) => compareDocxParseError(side, cause),
   });
 
 const snapshotContainsUnsupportedCarrier = (
@@ -558,7 +554,13 @@ export const parseComparison = async (
   }
 
   // Notes pair by the notes they are, not by package-local ids a save renumbers.
-  const notesAligned = await alignNoteIdentities(base, target);
+  // The first read of either package, through the bounded reader the parse
+  // uses: a package past one of its bounds is refused here, before any work.
+  const aligned = await alignNoteIdentities(base, target);
+  if (aligned.isErr()) {
+    return Result.err(aligned.error);
+  }
+  const notesAligned = aligned.value;
   const baseParse = await parseSide(notesAligned.base, {
     side: "base",
     author: options.author,

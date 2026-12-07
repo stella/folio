@@ -14,8 +14,8 @@
  */
 
 import { scanStreamingXmlElements } from "@stll/docx-core/xml";
-import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readDocxZip } from "./archiveInflation";
 import { spliceXml } from "./selectiveXmlPatch";
 import {
   getLocalName,
@@ -162,7 +162,7 @@ export type EnsureUniqueControlIdsResult = {
 export const ensureUniqueControlIds = async (
   docx: Uint8Array,
 ): Promise<EnsureUniqueControlIdsResult> => {
-  const zip = await ZipArchive.read(docx);
+  const zip = await readDocxZip(docx);
   const entries = zip.entries();
   if (
     entries.some(({ path }) =>

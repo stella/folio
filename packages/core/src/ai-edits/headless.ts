@@ -36,7 +36,6 @@ import {
   suggestionOwnersInStory,
   withoutPendingSuggestions,
 } from "@stll/docx-core/ops";
-import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
   canonicalCommentBody,
@@ -86,6 +85,7 @@ import {
   type FolioDocumentOperationUndoResult,
   parseFolioDocumentOperationBatch,
 } from "../document-operations";
+import { readDocxZip } from "../docx/archiveInflation";
 import {
   CanonicalSaveRepackRefusedError,
   serializeCanonicalSave,
@@ -3979,7 +3979,7 @@ export class FolioDocxReviewer {
       if (xml === null) return null;
       const extension = media.path.split(".").at(-1)?.toLowerCase();
       if (!extension || !/^[a-z0-9]+$/u.test(extension)) return null;
-      const originalZip = await ZipArchive.read(this.originalBuffer);
+      const originalZip = await readDocxZip(this.originalBuffer);
       const existingPaths = new Set(
         originalZip.paths().map((path) => path.toLowerCase()),
       );

@@ -43,6 +43,9 @@ import { bytesToDataUrl } from "../utils/base64";
 import {
   DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
+  DOCX_MAX_ENTRIES,
+  DOCX_MAX_INPUT_BYTES,
+  DOCX_MAX_TOTAL_BYTES,
   isRatioBoundedPart,
 } from "./archiveInflation";
 import {
@@ -54,10 +57,20 @@ import { moveMainDocumentToStandardPath } from "./mainDocumentPart";
 import { detectRasterMimeType, RASTER_MIME_TYPES } from "./rasterMime";
 import { decodeXmlBytes } from "./xmlEncoding";
 
+/**
+ * Why the unzip refused a package: it passed a resource bound (size, entry
+ * count, compression ratio, a size it lied about), or it names an entry
+ * outside the package.
+ */
+export type DocxSecurityReason = "resource-limit" | "unsafe-entry-path";
+
 export class DocxSecurityError extends Error {
-  constructor(message: string) {
+  readonly reason: DocxSecurityReason;
+
+  constructor(message: string, reason: DocxSecurityReason) {
     super(message);
     this.name = "DocxSecurityError";
+    this.reason = reason;
   }
 }
 
@@ -120,12 +133,12 @@ const PRESERVABLE_MEDIA_MIME_TYPES = new Set([
 const MEBIBYTE = 1024 * 1024;
 
 const DEFAULT_UNZIP_LIMITS: DocxUnzipLimits = {
-  maxInputBytes: 50 * MEBIBYTE,
-  maxFiles: 5000,
+  maxInputBytes: DOCX_MAX_INPUT_BYTES,
+  maxFiles: DOCX_MAX_ENTRIES,
   maxXmlBytes: FOLIO_XML_RESOURCE_LIMITS.maxBytes,
   maxMediaBytes: 25 * MEBIBYTE,
   maxFontBytes: 10 * MEBIBYTE,
-  maxTotalUncompressedBytes: 250 * MEBIBYTE,
+  maxTotalUncompressedBytes: DOCX_MAX_TOTAL_BYTES,
   maxCompressionRatio: DOCX_MAX_COMPRESSION_RATIO,
   maxXmlElementsPerPart: FOLIO_XML_RESOURCE_LIMITS.maxElementsPerPart,
   maxXmlAttributesPerPart: FOLIO_XML_RESOURCE_LIMITS.maxAttributesPerPart,
@@ -311,7 +324,10 @@ export async function unzipDocx(
 ): Promise<RawDocxContent> {
   const limits = createUnzipLimits(options);
   if (buffer.byteLength > limits.maxInputBytes) {
-    throw new DocxSecurityError("DOCX file exceeds the maximum allowed size");
+    throw new DocxSecurityError(
+      "DOCX file exceeds the maximum allowed size",
+      "resource-limit",
+    );
   }
 
   const containerType = detectDocxContainerType(buffer);
@@ -320,7 +336,10 @@ export async function unzipDocx(
       ? buffer
       : await openDocxBuffer(buffer, { password: options.password });
   if (zipBuffer.byteLength > limits.maxInputBytes) {
-    throw new DocxSecurityError("DOCX file exceeds the maximum allowed size");
+    throw new DocxSecurityError(
+      "DOCX file exceeds the maximum allowed size",
+      "resource-limit",
+    );
   }
 
   const wasEncrypted = containerType === DOCX_CONTAINER_TYPES.CFB;
@@ -330,14 +349,20 @@ export async function unzipDocx(
     loaded.buffer = (await loaded.zip.generate()).slice().buffer;
   }
   if (loaded.buffer.byteLength > limits.maxInputBytes) {
-    throw new DocxSecurityError("DOCX file exceeds the maximum allowed size");
+    throw new DocxSecurityError(
+      "DOCX file exceeds the maximum allowed size",
+      "resource-limit",
+    );
   }
 
   const { zip } = loaded;
   const entries = zip.entries();
 
   if (entries.length > limits.maxFiles) {
-    throw new DocxSecurityError("DOCX file contains too many entries");
+    throw new DocxSecurityError(
+      "DOCX file contains too many entries",
+      "resource-limit",
+    );
   }
 
   const content: RawDocxContent = {
@@ -604,22 +629,31 @@ function docxErrorFor(error: ZipError): Error {
     case "declared-size-exceeded":
       return new DocxSecurityError(
         `DOCX entry inflates past its declared size: ${path}`,
+        "resource-limit",
       );
     case "compression-ratio":
       return new DocxSecurityError(
         error.path === undefined
           ? "DOCX file exceeds the maximum compression ratio"
           : `DOCX entry exceeds the maximum compression ratio: ${path}`,
+        "resource-limit",
       );
     case "too-many-entries":
-      return new DocxSecurityError("DOCX file contains too many entries");
+      return new DocxSecurityError(
+        "DOCX file contains too many entries",
+        "resource-limit",
+      );
     case "entry-too-large":
     case "total-too-large":
       return new DocxSecurityError(
         "DOCX file expands beyond the maximum allowed size",
+        "resource-limit",
       );
     case "invalid-entry-name":
-      return new DocxSecurityError("DOCX file contains an unsafe entry path");
+      return new DocxSecurityError(
+        "DOCX file contains an unsafe entry path",
+        "unsafe-entry-path",
+      );
     case "malformed":
     case "unsupported":
     case "duplicate-entry":
@@ -1006,7 +1040,10 @@ function assertEntrySize(
   maxBytes: number,
 ): void {
   if (isEntryTooLarge(declaredSize, maxBytes)) {
-    throw new DocxSecurityError(`DOCX entry exceeds maximum size: ${path}`);
+    throw new DocxSecurityError(
+      `DOCX entry exceeds maximum size: ${path}`,
+      "resource-limit",
+    );
   }
 }
 

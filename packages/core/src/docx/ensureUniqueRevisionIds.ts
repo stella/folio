@@ -17,8 +17,8 @@
  */
 
 import { scanStreamingXmlElements } from "@stll/docx-core/xml";
-import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readDocxZip } from "./archiveInflation";
 import {
   remintedDeferredCutEdits,
   revisionCutAttributes,
@@ -210,7 +210,7 @@ export type EnsureUniqueRevisionIdsResult = {
 export const ensureUniqueRevisionIds = async (
   docx: Uint8Array,
 ): Promise<EnsureUniqueRevisionIdsResult> => {
-  const zip = await ZipArchive.read(docx);
+  const zip = await readDocxZip(docx);
   const entries = zip.entries();
   if (
     entries.some(({ path }) =>

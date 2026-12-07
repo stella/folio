@@ -18,8 +18,7 @@
  */
 import { Result } from "better-result";
 
-import { ZipArchive } from "@stll/docx-core/zip";
-
+import { readDocxZip } from "../../archiveInflation";
 import type { XmlElement } from "../../xmlParser";
 import { loadPackage } from "./package";
 import { TemplatePlanError } from "./types";
@@ -748,7 +747,7 @@ export const withDeletedMarksJoined = async (
   }
   return await Result.tryPromise({
     try: async () => {
-      const zip = await ZipArchive.read(docx);
+      const zip = await readDocxZip(docx);
       for (const [path, content] of rewritten) {
         const current = zip.entry(path);
         zip.set(
@@ -957,7 +956,7 @@ export const resolveTrackedChanges = async (
   }
   return await Result.tryPromise({
     try: async () => {
-      const zip = await ZipArchive.read(docx);
+      const zip = await readDocxZip(docx);
       for (const [path, content] of rewritten) {
         const current = zip.entry(path);
         zip.set(

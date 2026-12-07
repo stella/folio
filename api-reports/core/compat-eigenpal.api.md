@@ -22,6 +22,7 @@ import { Result } from 'better-result';
 import { TaggedErrorClass } from 'better-result';
 import { TextPosition } from '@stll/docx-core/ops';
 import { Transaction } from 'prosemirror-state';
+import { XmlResourceLimitError } from '@stll/docx-core/xml/limits';
 
 // @public
 export type AIBarStatus = "idle" | "generating" | "review-ready" | "applying" | "error";
@@ -353,6 +354,17 @@ export class CompareDocxFinalParagraphMarkError extends CompareDocxFinalParagrap
 }> {}
 
 // @public
+export type CompareDocxInputLimitError = DocxArchiveError | XmlResourceLimitError | DocxSecurityError;
+
+// @public
+export type CompareDocxInputRefusal = {
+    type: "limit";
+    error: CompareDocxInputLimitError;
+} | {
+    type: "unreadable";
+};
+
+// @public
 export class CompareDocxOperationLimitError extends CompareDocxOperationLimitErrorBase<{
     message: string;
     limit: number;
@@ -372,6 +384,7 @@ export type CompareDocxOptions = {
 export class CompareDocxParseError extends CompareDocxParseErrorBase<{
     message: string;
     side: "base" | "target";
+    refusal: CompareDocxInputRefusal;
     cause: unknown;
 }> {}
 

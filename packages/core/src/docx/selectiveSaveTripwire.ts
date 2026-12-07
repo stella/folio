@@ -15,7 +15,9 @@
 
 import { panic } from "better-result";
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import type { ZipArchive } from "@stll/docx-core/zip";
+
+import { readDocxZip } from "./archiveInflation";
 
 const IGNORED_PATHS = new Set<string>(["docProps/core.xml"]);
 
@@ -46,7 +48,7 @@ type EntryBytes = {
 };
 
 async function listEntries(buffer: ArrayBuffer): Promise<LoadedEntries> {
-  const zip = await ZipArchive.read(buffer);
+  const zip = await readDocxZip(buffer);
   const paths = zip
     .paths()
     .filter((path) => !IGNORED_PATHS.has(path))

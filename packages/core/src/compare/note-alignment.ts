@@ -20,11 +20,17 @@
  * on anything it does not recognise.
  */
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import { Result } from "better-result";
 
 import { relationshipTargetPath } from "../docx/copiedPackageParts";
-import { mainDocumentPartPath } from "../docx/mainDocumentPart";
+import { writePackageParts } from "../docx/ensureParaIds";
+import {
+  mainDocumentPartPath,
+  type PackagePartReader,
+} from "../docx/mainDocumentPart";
+import { loadDocxArchive } from "../docx/server/boundedArchive";
 import { maxOf } from "../utils/extremes";
+import { type CompareDocxParseError, compareDocxParseError } from "./types";
 
 type NoteKind = "footnote" | "endnote";
 
@@ -54,17 +60,20 @@ const MAX_ALIGNED_NOTES = 500;
 /** Notes this similar (word-multiset Dice) are one note edited, not two. */
 const MIN_EDITED_NOTE_SIMILARITY = 0.4;
 
-const entryNamed = (zip: ZipArchive, path: string): string | undefined => {
+const entryNamed = (
+  reader: PackagePartReader,
+  path: string,
+): string | undefined => {
   const lower = path.replace(/^\//u, "").toLowerCase();
-  return zip.paths().find((entry) => entry.toLowerCase() === lower);
+  return reader.paths().find((entry) => entry.toLowerCase() === lower);
 };
 
 const textOf = async (
-  zip: ZipArchive,
+  reader: PackagePartReader,
   path: string,
 ): Promise<string | undefined> => {
-  const entry = entryNamed(zip, path);
-  return entry === undefined ? undefined : await zip.entry(entry)?.text();
+  const entry = entryNamed(reader, path);
+  return entry === undefined ? undefined : await reader.text(entry);
 };
 
 const relationshipsPathOf = (part: string): string => {
@@ -106,20 +115,19 @@ const parseNotes = (
   return { notes, furniture };
 };
 
+type NoteParts = {
+  mainPath: string;
+  mainXml: string;
+  parts: Map<NoteKind, NotePart>;
+};
+
 const readNoteParts = async (
-  zip: ZipArchive,
-): Promise<
-  | {
-      mainPath: string;
-      mainXml: string;
-      parts: Map<NoteKind, NotePart>;
-    }
-  | undefined
-> => {
-  const mainPath = await mainDocumentPartPath(zip);
+  reader: PackagePartReader,
+): Promise<NoteParts | undefined> => {
+  const mainPath = await mainDocumentPartPath(reader);
   if (mainPath === undefined) return undefined;
-  const mainXml = await textOf(zip, mainPath);
-  const relationships = await textOf(zip, relationshipsPathOf(mainPath));
+  const mainXml = await textOf(reader, mainPath);
+  const relationships = await textOf(reader, relationshipsPathOf(mainPath));
   if (mainXml === undefined) return undefined;
   const declared = [
     ...(relationships ?? "").matchAll(/<(?:\w+:)?Relationship\b[^>]*>/gu),
@@ -133,14 +141,21 @@ const readNoteParts = async (
       attribute(element, "TargetMode") === "External"
     )
       return [];
-    const path = entryNamed(zip, relationshipTargetPath(mainPath, target));
+    const path = entryNamed(reader, relationshipTargetPath(mainPath, target));
     return path === undefined ? [] : [{ kind, path }];
   });
+  // Each part once per kind, however many relationships name it: a bounded
+  // read charges every read to the package total.
+  const unique = [
+    ...new Map(
+      declared.map((part) => [`${part.kind}\u0000${part.path}`, part]),
+    ).values(),
+  ];
   const read = await Promise.all(
-    declared.map(async ({ kind, path }) => ({
+    unique.map(async ({ kind, path }) => ({
       kind,
       path,
-      xml: await zip.entry(path)?.text(),
+      xml: await reader.text(path),
     })),
   );
   const parts = new Map<NoteKind, NotePart>();
@@ -404,25 +419,66 @@ export type AlignedNotePackages = {
 };
 
 /**
+ * One side's note parts, read through the bounded package reader the parse
+ * uses. A package past one of its bounds refuses the comparison here, with the
+ * refusal the parse would give it; one this reading does not recognise is
+ * left for the parse to judge.
+ */
+const readSide = async (
+  bytes: ArrayBuffer,
+  side: CompareDocxParseError["side"],
+): Promise<Result<NoteParts | undefined, CompareDocxParseError>> => {
+  const read = await Result.tryPromise({
+    try: async () => {
+      const archive = await loadDocxArchive(bytes);
+      return await readNoteParts({
+        paths: () => archive.entries,
+        text: async (path) =>
+          (await archive.readEntryString(path)) ?? undefined,
+      });
+    },
+    catch: (cause) => compareDocxParseError(side, cause),
+  });
+  if (read.isOk() || read.error.refusal.type === "limit") return read;
+  return Result.ok(undefined);
+};
+
+/**
  * The two packages with the revised notes renumbered to the base notes they
  * answer to, and a base copy of each note only the revision has.
  * Either package comes back as it arrived when nothing needs to change.
+ * This is the comparison's first read of either package, so it is where a
+ * package past a resource bound is refused.
  */
 export const alignNoteIdentities = async (
   base: ArrayBuffer,
   target: ArrayBuffer,
-): Promise<AlignedNotePackages> => {
+): Promise<Result<AlignedNotePackages, CompareDocxParseError>> => {
+  const baseRead = await readSide(base, "base");
+  if (baseRead.isErr()) return Result.err(baseRead.error);
+  const targetRead = await readSide(target, "target");
+  if (targetRead.isErr()) return Result.err(targetRead.error);
+  const baseParts = baseRead.value;
+  const targetParts = targetRead.value;
+  if (baseParts === undefined || targetParts === undefined)
+    return Result.ok({ base, target });
+  return Result.ok(
+    await alignedNotePackages({ base, target, baseParts, targetParts }),
+  );
+};
+
+type AlignedNotePackagesOptions = AlignedNotePackages & {
+  baseParts: NoteParts;
+  targetParts: NoteParts;
+};
+
+const alignedNotePackages = async ({
+  base,
+  target,
+  baseParts,
+  targetParts,
+}: AlignedNotePackagesOptions): Promise<AlignedNotePackages> => {
   const unchanged = { base, target };
-  const [baseZip, targetZip] = await Promise.all([
-    ZipArchive.read(base).catch(() => undefined),
-    ZipArchive.read(target).catch(() => undefined),
-  ]);
-  if (baseZip === undefined || targetZip === undefined) return unchanged;
-  const [baseParts, targetParts] = await Promise.all([
-    readNoteParts(baseZip),
-    readNoteParts(targetZip),
-  ]);
-  if (baseParts === undefined || targetParts === undefined) return unchanged;
 
   let targetMain = targetParts.mainXml;
   const targetPartXml = new Map<string, string>();
@@ -493,14 +549,20 @@ export const alignNoteIdentities = async (
   if (targetPartXml.size === 0 && basePartXml.size === 0) return unchanged;
 
   if (targetPartXml.size > 0) {
-    targetZip.set(targetParts.mainPath, targetMain);
-    for (const [path, xml] of targetPartXml) targetZip.set(path, xml);
+    targetPartXml.set(targetParts.mainPath, targetMain);
   }
-  for (const [path, xml] of basePartXml) baseZip.set(path, xml);
-  const generate = async (zip: ZipArchive) =>
-    (await zip.generate()).slice().buffer;
-  return {
-    base: basePartXml.size > 0 ? await generate(baseZip) : base,
-    target: targetPartXml.size > 0 ? await generate(targetZip) : target,
-  };
+  // Every other entry keeps its stored bytes. A package that cannot be
+  // rewritten keeps its notes' ids, as one this does not recognise does.
+  const rewrite = async (
+    bytes: ArrayBuffer,
+    updates: ReadonlyMap<string, string>,
+  ): Promise<ArrayBuffer> =>
+    updates.size === 0
+      ? bytes
+      : (await writePackageParts(bytes, updates)).slice().buffer;
+  const written = await Result.tryPromise(async () => ({
+    base: await rewrite(base, basePartXml),
+    target: await rewrite(target, targetPartXml),
+  }));
+  return written.isOk() ? written.value : unchanged;
 };

@@ -73,9 +73,9 @@ import {
   scanStreamingXmlElements,
 } from "@stll/docx-core/xml";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
-import { ZipArchive } from "@stll/docx-core/zip";
 
 import { deterministicHexId, isValidHexId } from "../utils/hexId";
+import { readDocxZip } from "./archiveInflation";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 import {
   PACKAGE_RELATIONSHIPS_PART,
@@ -1195,7 +1195,7 @@ export const writePackageParts = async (
   // The bounded read that planned `updates` already validated `docx`
   // against the entry-count/size caps, so this parse runs on a buffer whose
   // shape is already bounded.
-  const zip = await ZipArchive.read(docx);
+  const zip = await readDocxZip(docx);
   for (const [partPath, content] of updates) {
     const sourceEntry = zip.entry(partPath);
     if (sourceEntry === undefined) {
@@ -1221,7 +1221,7 @@ export const writePackagePartsWithOriginals = async (
   originalParts: Map<string, Uint8Array<ArrayBuffer>>;
   standardMainDocumentPath: boolean;
 }> => {
-  const zip = await ZipArchive.read(docx);
+  const zip = await readDocxZip(docx);
   const standardMainDocumentPath = zip.entry("word/document.xml") !== undefined;
   const originalParts = new Map<string, Uint8Array<ArrayBuffer>>();
   for (const [partPath, content] of updates) {

@@ -1,8 +1,9 @@
 import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 import { createHash } from "node:crypto";
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import type { ZipArchive } from "@stll/docx-core/zip";
 
+import { readDocxZip } from "../archiveInflation";
 import type { DocxArchiveOptions } from "./boundedArchive";
 import { loadDocxArchive } from "./boundedArchive";
 import {
@@ -267,7 +268,7 @@ const applyReplacements = async ({
 }: ApplyReplacementsOptions): Promise<Uint8Array> => {
   let zip: ZipArchive;
   try {
-    zip = await ZipArchive.read(bytes);
+    zip = await readDocxZip(bytes);
   } catch (cause) {
     throw new FolioDocxXmlPatchApplicationError({
       message: "The evaluated package could not be loaded for replacement.",

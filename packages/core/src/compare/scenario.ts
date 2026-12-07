@@ -32,7 +32,8 @@ import type {
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import type { FolioContentFormatRange } from "./content-types";
 import {
-  CompareDocxParseError,
+  type CompareDocxParseError,
+  compareDocxParseError,
   type CompareDocxSerializeError,
   compareDocxSerializeError,
 } from "./types";
@@ -342,12 +343,7 @@ export const applyEditScript = async (
 > => {
   const parsed = await Result.tryPromise({
     try: async () => await FolioDocxReviewer.fromBuffer(base),
-    catch: (cause) =>
-      new CompareDocxParseError({
-        message: "The edit script's base document could not be parsed.",
-        side: "base",
-        cause,
-      }),
+    catch: (cause) => compareDocxParseError("base", cause),
   });
   if (parsed.isErr()) {
     return Result.err(parsed.error);
