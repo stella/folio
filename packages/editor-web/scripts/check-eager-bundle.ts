@@ -233,6 +233,12 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
       // document must not load it.
       if (source.includes("node_modules/dompurify/") && input.bytesInOutput > 0)
         throw new Error(`${packageName} loaded DOMPurify eagerly`);
+      // The default dialogs, menus, popovers and selects load on first use;
+      // mounting the editor must not load the primitives they wrap.
+      if (source.includes("node_modules/@base-ui/") && input.bytesInOutput > 0)
+        throw new Error(
+          `${packageName} loaded @base-ui/react eagerly (${source})`,
+        );
       if (source.startsWith("packages/docx-core/src/ops/"))
         metrics.docxOps += input.bytesInOutput;
     }

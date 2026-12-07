@@ -331,10 +331,82 @@ export const paintFootnoteBlocks = ({
 };
 
 /**
- * A header or footer story. Blocks that Word takes out of the flow (a floating
- * table, an anchored image, a positioned text box) contribute no height, and
- * they are reported rather than painted: their position resolves against page
- * and margin anchors the display list producer does not carry.
+ * The height a header or footer block takes in its story's flow. A floating
+ * table, an anchored image and a positioned text box are out of the flow and
+ * take none, and neither does a block whose measure does not match it.
+ */
+const headerFooterFlowHeightPx = (
+  block: FlowBlock,
+  measure: Measure,
+): number => {
+  if (block.kind === "paragraph" && measure.kind === "paragraph") {
+    return measure.totalHeight;
+  }
+  if (block.kind === "table" && measure.kind === "table") {
+    return block.floating ? 0 : measure.totalHeight;
+  }
+  if (block.kind === "image" && measure.kind === "image") {
+    return isAnchoredImage(block) ? 0 : measure.height;
+  }
+  if (block.kind === "textBox" && measure.kind === "textBox") {
+    return isPositionedTextBox(block) ? 0 : measure.height;
+  }
+  return 0;
+};
+
+/** A picture run its paragraph anchors (`wp:anchor`) rather than holds inline. */
+const isAnchoredPictureRun = (
+  run: ParagraphBlock["runs"][number],
+): run is ImageRun =>
+  run.kind === "image" &&
+  (isFloatingImageRun(run) || run.position !== undefined);
+
+/**
+ * The behind-text pictures (`wp:anchor` with `behindDoc="1"`) a header or
+ * footer story anchors. They are the bottom of the story's layer: the caller
+ * paints them before the text of either story.
+ */
+export const paintHeaderFooterBehindPictures = ({
+  composer,
+  blocks,
+  measures,
+  yPx,
+  page,
+  context,
+  label,
+}: PaintHeaderFooterStoryOptions): void => {
+  let cursorYPx = yPx;
+  for (const [index, block] of blocks.entries()) {
+    const measure = measures[index];
+    if (measure === undefined) {
+      continue;
+    }
+    if (block.kind === "paragraph") {
+      for (const run of block.runs) {
+        if (isAnchoredPictureRun(run) && run.wrapType === "behind") {
+          paintHeaderFooterFloatingImage({
+            composer,
+            run,
+            block,
+            paragraphYPx: cursorYPx,
+            page,
+            context,
+            label,
+          });
+        }
+      }
+    }
+    cursorYPx += headerFooterFlowHeightPx(block, measure);
+  }
+};
+
+/**
+ * A header or footer story: its text and its in-front pictures, while
+ * {@link paintHeaderFooterBehindPictures} paints its behind-text ones. Blocks
+ * out of the flow (a floating table, an anchored image, a positioned text box)
+ * contribute no height, and they are reported rather than painted: their
+ * position resolves against page and margin anchors the display list producer
+ * does not carry.
  */
 export const paintHeaderFooterBlocks = ({
   composer,
@@ -367,6 +439,8 @@ export const paintHeaderFooterBlocks = ({
       );
       continue;
     }
+    const blockYPx = cursorYPx;
+    cursorYPx += headerFooterFlowHeightPx(block, measure);
 
     switch (block.kind) {
       case "paragraph": {
@@ -378,36 +452,25 @@ export const paintHeaderFooterBlocks = ({
           block,
           measure,
           xPx,
-          yPx: cursorYPx + explicitSpaceBeforePx(block),
+          yPx: blockYPx + explicitSpaceBeforePx(block),
           widthPx,
           context,
           label,
           construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
         for (const run of block.runs) {
-          if (
-            run.kind !== "image" ||
-            (!isFloatingImageRun(run) && run.position === undefined)
-          ) {
-            continue;
+          if (isAnchoredPictureRun(run) && run.wrapType !== "behind") {
+            paintHeaderFooterFloatingImage({
+              composer,
+              run,
+              block,
+              paragraphYPx: blockYPx,
+              page,
+              context,
+              label,
+            });
           }
-          if (run.wrapType === "behind") {
-            reportOutOfFlow(
-              `paragraph ${String(block.id)} anchors a behind-text picture that requires the page-underlay paint phase`,
-            );
-            continue;
-          }
-          paintHeaderFooterFloatingImage({
-            composer,
-            run,
-            block,
-            paragraphYPx: cursorYPx,
-            page,
-            context,
-            label,
-          });
         }
-        cursorYPx += measure.totalHeight;
         continue;
       }
       case "table": {
@@ -425,13 +488,12 @@ export const paintHeaderFooterBlocks = ({
           block,
           measure,
           xPx: xPx + inlineTableOffsetPx(block, measure.totalWidth, widthPx),
-          yPx: cursorYPx,
+          yPx: blockYPx,
           widthPx,
           context,
           label,
           construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
-        cursorYPx += measure.totalHeight;
         continue;
       }
       case "image": {
@@ -449,13 +511,12 @@ export const paintHeaderFooterBlocks = ({
           block,
           measure,
           xPx,
-          yPx: cursorYPx,
+          yPx: blockYPx,
           widthPx,
           context,
           label,
           construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
-        cursorYPx += measure.height;
         continue;
       }
       case "textBox": {
@@ -473,13 +534,12 @@ export const paintHeaderFooterBlocks = ({
           block,
           measure,
           xPx,
-          yPx: cursorYPx,
+          yPx: blockYPx,
           widthPx,
           context,
           label,
           construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
-        cursorYPx += measure.height;
         continue;
       }
       case "pageBreak":

@@ -667,6 +667,100 @@ describe("header and footer stories", () => {
     }, fakeMeasure);
   });
 
+  const PIXEL_PNG =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  /** A story paragraph of text that anchors one picture reaching into the body. */
+  const anchoringStory = (
+    id: string,
+    text: string,
+    wrapType: "behind" | "inFront",
+  ): HeaderFooterContent =>
+    storyBlocks([
+      {
+        kind: "paragraph",
+        id,
+        runs: [
+          { kind: "text", text },
+          {
+            kind: "image",
+            src: PIXEL_PNG,
+            width: 400,
+            height: 300,
+            wrapType,
+            position: {
+              horizontal: { relativeTo: "column", posOffset: 0 },
+              vertical: { relativeTo: "paragraph", posOffset: 0 },
+            },
+          },
+        ],
+      },
+    ]);
+
+  const paintIndex = (
+    list: DisplayList,
+    match: (primitive: DisplayPrimitive) => boolean,
+  ): number => flatten(list.pages.at(0)?.primitives ?? []).findIndex(match);
+
+  const glyphIndex = (list: DisplayList, text: string): number =>
+    paintIndex(
+      list,
+      (primitive) => primitive.kind === "glyphRun" && primitive.text === text,
+    );
+
+  test("header and footer stories, in-front pictures included, paint under the body", () => {
+    withFakeTextMeasure(() => {
+      const list = buildDisplayList({
+        ...footnoteBearingLayout(),
+        pageBorders: { ...BORDERS, zOrder: "front" },
+        headerContent: anchoringStory("h", "Header", "inFront"),
+        footerContent: storyContent("f", "Footer"),
+        footnoteContentById: new Map([
+          [FOOTNOTE_ID, footnoteContent(FOOTNOTE_ID, "Note")],
+        ]),
+      });
+      const headerPicture = paintIndex(
+        list,
+        (primitive) => primitive.kind === "image",
+      );
+      const body = glyphIndex(list, "Body");
+
+      expect(headerPicture).toBeGreaterThan(glyphIndex(list, "Header"));
+      expect(headerPicture).toBeLessThan(body);
+      expect(glyphIndex(list, "Footer")).toBeLessThan(body);
+      // The note band belongs to the main document and stays over the layer,
+      // and a front page border still paints over everything.
+      expect(glyphIndex(list, "Note")).toBeGreaterThan(body);
+      expect(
+        paintIndex(list, (primitive) => primitive.kind === "line"),
+      ).toBeGreaterThan(glyphIndex(list, "Note"));
+    }, fakeMeasure);
+  });
+
+  test("a behind-text story picture paints under its story's text and is not reported", () => {
+    withFakeTextMeasure(() => {
+      const list = buildDisplayList({
+        ...buildLayout([para("body", "Body")]),
+        documentFeatures: { pageBorders: false, watermark: false },
+        headerContent: storyContent("h", "Header"),
+        footerContent: anchoringStory("f", "Footer", "behind"),
+      });
+      const footerPicture = paintIndex(
+        list,
+        (primitive) => primitive.kind === "image",
+      );
+
+      expect(footerPicture).toBeGreaterThanOrEqual(0);
+      // Behind-text ink of both stories goes under the text of either.
+      expect(footerPicture).toBeLessThan(glyphIndex(list, "Header"));
+      expect(footerPicture).toBeLessThan(glyphIndex(list, "Footer"));
+      expect(glyphIndex(list, "Footer")).toBeLessThan(glyphIndex(list, "Body"));
+      expect(constructsOf(list)).not.toContain(
+        UNSUPPORTED_CONSTRUCT.headerFooterContent,
+      );
+    }, fakeMeasure);
+  });
+
   test("a page that names header parts nobody supplied reports them", () => {
     withFakeTextMeasure(() => {
       const list = buildDisplayList(
