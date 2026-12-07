@@ -886,6 +886,9 @@ export function measureParagraph(
 
       currentLine.width += tabWidth;
       currentLine.trailingWhitespaceWidth = 0;
+      // The tab holds its stop, so spaces before it neither stretch nor
+      // shrink when the line is justified; only later spaces can.
+      currentLine.regularSpaceWidth = 0;
       currentLine.toRun = runIndex;
       currentLine.toChar = 1;
       continue;

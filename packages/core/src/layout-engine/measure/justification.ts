@@ -66,7 +66,10 @@ export function resolveJustifyFitStrategy(
     profile.hasTabRuns &&
     (block.attrs?.indent?.hanging ?? 0) > 0
   ) {
-    return { type: "width", ratio: JUSTIFY_SHRINK_TOLERANCE_RATIO };
+    // A literal `w:tab` into a hanging indent is a hand-made label: the text
+    // after it fits like a numbered item's body (`w:suff` tab), shrinking or
+    // stretching only the spaces past the tab.
+    return { type: "space", ratio: JUSTIFY_SPACE_CONTRACTION_RATIO };
   }
   if (!isFirstLine && profile.hasTabRuns && !hasTabStops) {
     return {
