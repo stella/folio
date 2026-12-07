@@ -2154,6 +2154,81 @@ describe("measureParagraph justified shrink tolerance", () => {
     },
   );
 
+  test.each([
+    { overflow: 0.9, keeps: true },
+    { overflow: 1.5, keeps: false },
+  ])(
+    "weighs shrink against stretch after a literal tab into a hanging indent overflowing by $overflow px",
+    ({ overflow, keeps }) => {
+      withFakeTextMeasure(
+        () => {
+          const measure = measureParagraph(
+            {
+              kind: "paragraph",
+              id: "justified-literal-hanging-tab-shrink-or-stretch",
+              runs: [
+                { kind: "tab" },
+                { kind: "text", text: "a a a a a a a b c" },
+              ],
+              attrs: {
+                alignment: "justify",
+                indent: { left: 36, hanging: 36 },
+              },
+            },
+            114,
+          );
+
+          expect(measure.lines[0]?.toRun).toBe(1);
+          expect(measure.lines[0]?.toChar).toBe(keeps ? 16 : 14);
+        },
+        {
+          charWidth: (char) => {
+            if (char === " ") return 1;
+            if (char === "b") return 1 + overflow;
+            return 10;
+          },
+        },
+      );
+    },
+  );
+
+  test("does not shrink spaces before a tab to fit text after it", () => {
+    withFakeTextMeasure(
+      () => {
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "justified-spaces-before-tab",
+            // Nine spaces before the tab could absorb the 2 px overflow of
+            // "ccc"; the single space after it cannot.
+            runs: [
+              { kind: "text", text: "a a a a a a a a a" },
+              { kind: "tab" },
+              { kind: "text", text: "bbbbbbbbbb ccc" },
+            ],
+            attrs: {
+              alignment: "justify",
+              indent: { left: 36, hanging: 36 },
+            },
+          },
+          200,
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[1]?.fromRun).toBe(2);
+        expect(measure.lines[1]?.fromChar).toBe(11);
+      },
+      {
+        charWidth: (char) => {
+          if (char === " ") return 3;
+          if (char === "b") return 10;
+          if (char === "c") return 21;
+          return 1;
+        },
+      },
+    );
+  });
+
   test("bases full-hanging list continuation shrink on measured spaces", () => {
     withFakeTextMeasure(
       () => {

@@ -562,3 +562,117 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
     });
   });
 });
+
+describe("measureParagraph — tab to a default stop past the line end", () => {
+  test("moves the tab to the next line and advances it from there", () => {
+    withFakeTextMeasure(
+      () => {
+        // 195 px of text leaves the next 48 px default stop (240 px) past
+        // the 200 px line; the tab restarts at 48 px on the next line.
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "default-tab-past-line-end",
+            runs: [
+              { kind: "text", text: "a".repeat(39) },
+              { kind: "tab" },
+              { kind: "text", text: "bb" },
+            ],
+            attrs: { defaultTabStopTwips: 720 },
+          },
+          200,
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[0]?.toRun).toBe(0);
+        expect(measure.lines[1]?.fromRun).toBe(1);
+        expect(measure.lines[1]?.width).toBe(58);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("moves a closing tab with nothing after it to its own line", () => {
+    withFakeTextMeasure(
+      () => {
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "closing-default-tab-past-line-end",
+            runs: [{ kind: "text", text: "a".repeat(39) }, { kind: "tab" }],
+            attrs: { defaultTabStopTwips: 720 },
+          },
+          200,
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[0]?.width).toBe(195);
+        expect(measure.lines[1]?.fromRun).toBe(1);
+        expect(measure.lines[1]?.width).toBe(48);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("moves a tab past the right indent to the next line", () => {
+    withFakeTextMeasure(
+      () => {
+        // The right indent ends the line at 180 px; the 192 px stop lies
+        // inside the content box but past the line.
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "default-tab-past-right-indent",
+            runs: [
+              { kind: "text", text: "a".repeat(34) },
+              { kind: "tab" },
+              { kind: "text", text: "bb" },
+            ],
+            attrs: { defaultTabStopTwips: 720, indent: { right: 20 } },
+          },
+          200,
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[1]?.fromRun).toBe(1);
+        expect(measure.lines[1]?.width).toBe(58);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("lands a wrapped trailing tab on the first authored stop", () => {
+    withFakeTextMeasure(
+      () => {
+        // Center and end stops fill the line; past the end stop only the
+        // default grid remains, beyond the line, so the third tab wraps and
+        // centers "22" on the 100 px stop of the next line.
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "wrapped-tab-to-center-stop",
+            runs: [
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "text", text: "22" },
+            ],
+            attrs: {
+              defaultTabStopTwips: 720,
+              tabs: [
+                { val: "center", pos: 1500 },
+                { val: "end", pos: 3000 },
+              ],
+            },
+          },
+          200,
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[1]?.fromRun).toBe(2);
+        expect(measure.lines[1]?.width).toBe(105);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+});

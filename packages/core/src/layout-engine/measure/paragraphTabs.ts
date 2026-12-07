@@ -92,6 +92,24 @@ export function hasPriorTabOnLine(runs: Run[], tabIndex: number): boolean {
   return false;
 }
 
+/**
+ * Whether a tab to a default stop cannot reach it on the current line: the
+ * next stop on the `w:defaultTabStop` grid lies past the line's right edge.
+ * Such a tab moves to the next line instead of shrinking to the margin.
+ * Authored `w:tab` stops keep their own handling.
+ */
+export function defaultTabStopPastLineEnd(
+  tab: { alignment: string; explicit?: boolean },
+  stopX: number,
+  lineRightEdgeX: number,
+): boolean {
+  return (
+    (tab.alignment === "start" || tab.alignment === "default") &&
+    tab.explicit !== true &&
+    stopX > lineRightEdgeX + WIDTH_TOLERANCE
+  );
+}
+
 export function canClampTabToRightEdge(
   alignment: string,
   currentLineWidth: number,
