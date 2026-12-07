@@ -78,7 +78,16 @@ const storyOf = (
     : document.package.footers
   )?.get(relationshipId);
 
-/** Whether the story is one empty paragraph with no properties and no watermark. */
+/** Zero-width markers a page does not show: a bookmark's ends. */
+const UNSEEN_MARKERS: ReadonlySet<string> = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+]);
+
+/**
+ * Whether the story is one paragraph with no properties, no watermark and
+ * nothing a page shows.
+ */
 const isBlankStory = (
   document: Document,
   kind: HeaderFooterKind,
@@ -95,7 +104,7 @@ const isBlankStory = (
   const paragraph = story.content.at(0);
   return (
     paragraph?.type === "paragraph" &&
-    paragraph.content.length === 0 &&
+    paragraph.content.every(({ type }) => UNSEEN_MARKERS.has(type)) &&
     Object.entries(paragraph).every(
       ([field, value]) => value === undefined || IDENTITY_FIELDS.has(field),
     )

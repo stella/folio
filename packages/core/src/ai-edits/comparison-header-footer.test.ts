@@ -7,7 +7,11 @@ import { parseRelationships, RELATIONSHIP_TYPES } from "../docx/relsParser";
 import { createDocx } from "../docx/rezip";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import { createEmptyDocument } from "../utils/createDocument";
-import { FolioDocxReviewer, getFolioDocxComparisonAccess } from "./headless";
+import {
+  COMPARISON_STORY_CONTENT,
+  FolioDocxReviewer,
+  getFolioDocxComparisonAccess,
+} from "./headless";
 
 const SESSIONS: readonly HeadlessReviewerSession[] = ["canonical"];
 
@@ -54,15 +58,20 @@ test("comparison story imports are empty, collision-safe, and captured by saves"
   );
   const original = destination.toDocument();
   const access = getFolioDocxComparisonAccess(destination);
-  const first = await access.createComparisonHeaderFooter(source, sourceHandle);
+  const first = await access.createComparisonHeaderFooter({
+    source,
+    story: sourceHandle,
+    receives: COMPARISON_STORY_CONTENT.SOURCE,
+  });
   if (!first) throw new Error("Header import refused");
   expect(original.package.relationships?.has(first.relationshipId)).toBe(false);
   expect(destination.readStory(first)?.text).toBe("");
   const firstSave = destination.toBuffer();
-  const second = await access.createComparisonHeaderFooter(
+  const second = await access.createComparisonHeaderFooter({
     source,
-    sourceHandle,
-  );
+    story: sourceHandle,
+    receives: COMPARISON_STORY_CONTENT.SOURCE,
+  });
   if (!second) throw new Error("Second header import refused");
   expect(second.relationshipId).not.toBe(first.relationshipId);
   expect(original.package.headers?.size ?? 0).toBe(0);
@@ -92,7 +101,11 @@ test("comparison stages a new story's inherited formatting from another package"
   );
   const access = getFolioDocxComparisonAccess(destination);
   expect(
-    await access.createComparisonHeaderFooter(source, sourceHandle),
+    await access.createComparisonHeaderFooter({
+      source,
+      story: sourceHandle,
+      receives: COMPARISON_STORY_CONTENT.SOURCE,
+    }),
   ).not.toBeNull();
   const result = access.stageTargetStyles({
     source,
