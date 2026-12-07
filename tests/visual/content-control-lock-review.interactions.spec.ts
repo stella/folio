@@ -92,8 +92,8 @@ test("React: the toolbar and context menu refuse a change a lock holds", async (
   await showReviewButtons();
   await expect(accept).toBeDisabled();
   await expect(reject).toBeDisabled();
-  await expect(accept).toHaveAttribute("title", HELD);
-  await expect(reject).toHaveAttribute("title", HELD);
+  await expect(accept).toHaveAccessibleDescription(HELD);
+  await expect(reject).toHaveAccessibleDescription(HELD);
   // Close the toolbar overflow before reaching the text again.
   await page.keyboard.press("Escape");
 

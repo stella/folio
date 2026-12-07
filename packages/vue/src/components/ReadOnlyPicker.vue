@@ -3,13 +3,15 @@
   but no popup to open. Mirrors React's `ReadOnlyPicker`
   (packages/react/src/components/toolbarPrimitives.tsx). It has no value
   semantics of its own, so its name carries the value: "Select font Arial",
-  not just "Select font".
+  not just "Select font". The `ControlReasonHint` after it gives the reason;
+  it is a second root, so the caller's attributes are merged onto the
+  button explicitly.
 -->
 <template>
   <button
     type="button"
     class="folio-read-only-picker"
-    v-bind="gatedButtonAttrs(gate, label)"
+    v-bind="mergeProps(gatedButtonAttrs(gate, label), $attrs)"
     :aria-label="value === undefined ? label : `${label} ${value}`"
     @mousedown.prevent
     @click="reportGatedPress(gate, $event)"
@@ -19,15 +21,21 @@
     </slot>
     <MaterialSymbol name="arrow_drop_down" :size="14" />
   </button>
+  <ControlReasonHint :reason="gate.description" :label="label" />
 </template>
 
 <script setup lang="ts">
+import { mergeProps } from "vue";
+
+import ControlReasonHint from "./ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,
   reportGatedPress,
 } from "./toolbarReadOnly";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
+
+defineOptions({ inheritAttrs: false });
 
 defineProps<{
   gate: ReadOnlyGate;

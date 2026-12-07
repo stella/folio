@@ -2,7 +2,7 @@
  * List formatting buttons: bullet, numbered, indent, outdent.
  */
 
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { MouseEvent, ReactNode } from "react";
 
 import {
   IndentDecreaseIcon,
@@ -20,6 +20,7 @@ import {
 } from "@stll/folio-core/prosemirror";
 
 import { cn } from "../../lib/utils";
+import { ControlReasonHint } from "../../ui/control-reason-hint";
 import {
   INERT_CONTROL_CLASS,
   readOnlyButtonProps,
@@ -57,47 +58,62 @@ const btnCls = (active: boolean, inert: boolean, compact: boolean) =>
     inert && INERT_CONTROL_CLASS,
   );
 
-type ListButtonActionProps = {
-  className: string;
-  disabled: boolean;
-  onClick: ((event: MouseEvent) => void) | undefined;
-  onKeyDown?: (event: KeyboardEvent) => void;
-  title: string;
-  "aria-disabled"?: true;
-};
-
-type ListButtonActionOptions = {
+type ListButtonProps = {
   label: string;
+  /** Pressed state of a toggle; omit for a plain action. */
+  pressed?: boolean | undefined;
   active: boolean;
   compact: boolean;
   onClick: (() => void) | undefined;
   /** Nothing to act on, editable or not: stays natively disabled. */
   unavailable: boolean;
   readOnlyGate: ReadOnlyGate | null | undefined;
+  children: ReactNode;
 };
 
-const listButtonActionProps = ({
+const preventMouseDownDefault = (event: MouseEvent) => event.preventDefault();
+
+function ListButton({
   label,
+  pressed,
   active,
   compact,
   onClick,
   unavailable,
   readOnlyGate,
-}: ListButtonActionOptions): ListButtonActionProps => {
-  if (!unavailable && readOnlyGate) {
-    return {
-      ...readOnlyButtonProps(readOnlyGate, label),
-      className: btnCls(active, true, compact),
-      disabled: false,
-    };
-  }
-  return {
-    className: btnCls(active, unavailable, compact),
-    disabled: unavailable,
-    onClick,
-    title: label,
-  };
-};
+  children,
+}: ListButtonProps): JSX.Element {
+  const gate = unavailable ? null : (readOnlyGate ?? null);
+  const gated = gate === null ? null : readOnlyButtonProps(gate);
+  // One shape in every state: a button that becomes gated (or editable)
+  // under focus must stay the same element, so the hint is a sibling that
+  // comes and goes beside it. The name hint (`title`) only while ungated.
+  const stateProps =
+    gated === null
+      ? { disabled: unavailable, onClick, title: label }
+      : {
+          "aria-disabled": gated["aria-disabled"],
+          onClick: gated.onClick,
+          onKeyDown: gated.onKeyDown,
+        };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={label}
+        aria-pressed={pressed}
+        className={btnCls(active, gated !== null || unavailable, compact)}
+        onMouseDown={preventMouseDownDefault}
+        {...stateProps}
+      >
+        {children}
+      </button>
+      {gated !== null && (
+        <ControlReasonHint reason={gated.disabledReason} label={label} />
+      )}
+    </>
+  );
+}
 
 export function ListButtons({
   listState,
@@ -121,74 +137,54 @@ export function ListButtons({
       role="group"
       aria-label={t("listFormatting")}
     >
-      <button
-        aria-label={t("bulletList")}
-        aria-pressed={isBullet}
-        {...listButtonActionProps({
-          label: t("bulletList"),
-          active: isBullet,
-          compact,
-          onClick: onBulletList,
-          unavailable: false,
-          readOnlyGate,
-        })}
-        onMouseDown={(e) => e.preventDefault()}
-        type="button"
+      <ListButton
+        label={t("bulletList")}
+        pressed={isBullet}
+        active={isBullet}
+        compact={compact}
+        onClick={onBulletList}
+        unavailable={false}
+        readOnlyGate={readOnlyGate}
       >
         <ListIcon size={ICON_SIZE} />
-      </button>
-      <button
-        aria-label={t("numberedList")}
-        aria-pressed={isNumbered}
-        {...listButtonActionProps({
-          label: t("numberedList"),
-          active: isNumbered,
-          compact,
-          onClick: onNumberedList,
-          unavailable: false,
-          readOnlyGate,
-        })}
-        onMouseDown={(e) => e.preventDefault()}
-        type="button"
+      </ListButton>
+      <ListButton
+        label={t("numberedList")}
+        pressed={isNumbered}
+        active={isNumbered}
+        compact={compact}
+        onClick={onNumberedList}
+        unavailable={false}
+        readOnlyGate={readOnlyGate}
       >
         <ListOrderedIcon size={ICON_SIZE} />
-      </button>
+      </ListButton>
       {showIndentButtons && (
         <>
           <span
             className="mx-1.5 h-5 w-px bg-[var(--doc-border)]"
             role="separator"
           />
-          <button
-            aria-label={t("decreaseIndent")}
-            {...listButtonActionProps({
-              label: t("decreaseIndent"),
-              active: false,
-              compact,
-              onClick: onOutdent,
-              unavailable: !canOutdent,
-              readOnlyGate,
-            })}
-            onMouseDown={(e) => e.preventDefault()}
-            type="button"
+          <ListButton
+            label={t("decreaseIndent")}
+            active={false}
+            compact={compact}
+            onClick={onOutdent}
+            unavailable={!canOutdent}
+            readOnlyGate={readOnlyGate}
           >
             <IndentDecreaseIcon size={ICON_SIZE} />
-          </button>
-          <button
-            aria-label={t("increaseIndent")}
-            {...listButtonActionProps({
-              label: t("increaseIndent"),
-              active: false,
-              compact,
-              onClick: onIndent,
-              unavailable: false,
-              readOnlyGate,
-            })}
-            onMouseDown={(e) => e.preventDefault()}
-            type="button"
+          </ListButton>
+          <ListButton
+            label={t("increaseIndent")}
+            active={false}
+            compact={compact}
+            onClick={onIndent}
+            unavailable={false}
+            readOnlyGate={readOnlyGate}
           >
             <IndentIncreaseIcon size={ICON_SIZE} />
-          </button>
+          </ListButton>
         </>
       )}
     </div>

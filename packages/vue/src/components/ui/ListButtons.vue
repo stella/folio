@@ -18,6 +18,11 @@
     >
       <MaterialSymbol name="format_list_bulleted" :size="20" />
     </button>
+    <ControlReasonHint
+      v-if="readOnlyGate"
+      :reason="readOnlyGate.description"
+      :label="t('bulletList')"
+    />
     <button
       type="button"
       class="docx-list-btns__btn"
@@ -31,6 +36,11 @@
     >
       <MaterialSymbol name="format_list_numbered" :size="20" />
     </button>
+    <ControlReasonHint
+      v-if="readOnlyGate"
+      :reason="readOnlyGate.description"
+      :label="t('numberedList')"
+    />
     <template v-if="showIndentButtons">
       <!-- With nothing to outdent the control stays natively disabled,
            editable or not. -->
@@ -49,6 +59,11 @@
       >
         <MaterialSymbol name="format_indent_decrease" :size="20" />
       </button>
+      <ControlReasonHint
+        v-if="canOutdent && readOnlyGate"
+        :reason="readOnlyGate.description"
+        :label="t('decreaseIndent')"
+      />
       <button
         type="button"
         class="docx-list-btns__btn"
@@ -58,6 +73,11 @@
       >
         <MaterialSymbol name="format_indent_increase" :size="20" />
       </button>
+      <ControlReasonHint
+        v-if="readOnlyGate"
+        :reason="readOnlyGate.description"
+        :label="t('increaseIndent')"
+      />
     </template>
   </span>
 </template>
@@ -73,6 +93,7 @@ export { createDefaultListState } from "../../utils/listState";
 <script setup lang="ts">
 import { useTranslation } from "../../i18n";
 import type { ListState } from "../../utils/listState";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,

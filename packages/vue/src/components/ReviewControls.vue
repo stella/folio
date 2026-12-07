@@ -32,6 +32,7 @@
         trackChangesOn ? t("trackingOn") : t("trackingOff")
       }}</span>
     </button>
+    <ControlReasonHint v-if="gate" :reason="gate.description" />
 
     <Popover
       :open="isOpen"
@@ -89,6 +90,7 @@ import type {
 
 import { useTranslation } from "../i18n";
 import { useFolioUI } from "../ui/folio-ui";
+import ControlReasonHint from "./ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   reportGatedPress,

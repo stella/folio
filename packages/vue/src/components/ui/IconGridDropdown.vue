@@ -28,6 +28,11 @@
         <MaterialSymbol :name="triggerIcon" :size="20" />
         <MaterialSymbol name="arrow_drop_down" :size="14" />
       </button>
+      <ControlReasonHint
+        v-if="readOnlyGate"
+        :reason="readOnlyGate.description"
+        :label="tooltipContent"
+      />
     </template>
     <template #panel>
       <div class="docx-icon-grid__panel">
@@ -49,6 +54,7 @@
 
 <script setup lang="ts" generic="T extends string">
 import { useFolioUI } from "../../ui/folio-ui";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,

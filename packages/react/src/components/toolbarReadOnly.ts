@@ -45,27 +45,23 @@ export const INERT_CONTROL_CLASS =
 
 type GatedButtonProps = {
   "aria-disabled": true;
-  title: string;
+  disabledReason: string;
   onClick: (event: MouseEvent) => void;
   onKeyDown: (event: KeyboardEvent) => void;
 };
 
 /**
- * Native `<button>` attributes for an edit control while read-only. The
- * tooltip keeps the control's own title (name, shortcut) on the first line and
- * gives the reason on the second. One press is one attempt: the second click
- * of a double-click is not reported again, and Enter or Space is refused at
- * keydown (so no click follows) once per press, however long it is held.
+ * Attributes of an edit control while read-only. The reason is
+ * `disabledReason`, never a `title`: an injected Button renders it as its
+ * tooltip and accessible description; a native button renders a
+ * `ControlReasonHint` after itself. One press is one attempt: the second
+ * click of a double-click is not reported again, and Enter or Space is
+ * refused at keydown (so no click follows) once per press, however long it is
+ * held.
  */
-export const readOnlyButtonProps = (
-  gate: ReadOnlyGate,
-  title: string | undefined,
-): GatedButtonProps => ({
+export const readOnlyButtonProps = (gate: ReadOnlyGate): GatedButtonProps => ({
   "aria-disabled": true,
-  title:
-    title === undefined || title === ""
-      ? gate.description
-      : `${title}\n${gate.description}`,
+  disabledReason: gate.description,
   onClick: (event) => {
     if (event.detail > 1) return;
     gate.onEditAttempt();

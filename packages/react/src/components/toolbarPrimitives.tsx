@@ -21,6 +21,7 @@ import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import type { TableAction } from "@stll/folio-core/utils/tableOperations";
 
 import { cn } from "../lib/utils";
+import { ControlReasonHint } from "../ui/control-reason-hint";
 import {
   INERT_CONTROL_CLASS,
   readOnlyButtonProps,
@@ -28,7 +29,6 @@ import {
 } from "./toolbarReadOnly";
 import type { FontOption } from "./ui/FontPicker";
 import type { ListState } from "./ui/ListButtons";
-import { Tooltip } from "./ui/Tooltip";
 
 // ============================================================================
 // TYPES
@@ -262,15 +262,23 @@ export type ToolbarButtonProps = ToolbarButtonPassThroughProps & {
    * toggle exposes `aria-pressed`.
    */
   active?: boolean | undefined;
-  /** Whether the button is disabled */
+  /** Nothing to act on: natively disabled, with no reason to give. */
   disabled?: boolean | undefined;
+  /**
+   * Why the button cannot act though it has something to act on (a locked
+   * content control holds the change). It stays focusable (`aria-disabled`),
+   * a press does nothing, and the reason is its accessible description and
+   * hint. Ignored while `disabled`; wins over `readOnlyGate`, since editing
+   * would not make it usable either.
+   */
+  disabledReason?: string | undefined;
   /**
    * The read-only gate of an edit control. Ignored while `disabled`: a control
    * with nothing to act on stays natively disabled, since editing would not
    * make it usable either.
    */
   readOnlyGate?: ReadOnlyGate | null | undefined;
-  /** Button title/tooltip */
+  /** The button's name or shortcut ("Bold (Ctrl+B)"); never a reason. */
   title?: string | undefined;
   /** Click handler */
   onClick?: (() => void) | undefined;
@@ -312,6 +320,7 @@ export type ToolbarGroupProps = {
 export function ToolbarButton({
   active,
   disabled = false,
+  disabledReason,
   readOnlyGate,
   title,
   onClick,
@@ -335,43 +344,53 @@ export function ToolbarButton({
     onMouseDown?.(e);
   };
 
-  const gate = disabled ? null : (readOnlyGate ?? null);
-  const gated = gate === null ? null : readOnlyButtonProps(gate, title);
-  const tooltip = gated?.title ?? title;
+  const gate =
+    disabled || disabledReason !== undefined ? null : (readOnlyGate ?? null);
+  const gated = gate === null ? null : readOnlyButtonProps(gate);
+  const reason = disabled
+    ? undefined
+    : (disabledReason ?? gated?.disabledReason);
+  const inert = disabled || reason !== undefined;
+  // The name hint only while the button can explain itself otherwise; a
+  // gated button says why through its ControlReasonHint instead.
+  const nameHint = reason === undefined && title ? { title } : {};
 
-  const button = (
-    <button
-      {...passThrough}
-      type="button"
-      className={cn(
-        "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
-        "transition-colors duration-100",
-        "antialiased",
-        "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
-        active &&
-          "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
-        (disabled || gated !== null) && INERT_CONTROL_CLASS,
-        className,
+  // One shape in every state: a button that becomes gated (or editable)
+  // under focus must stay the same element, so the hint is a sibling that
+  // comes and goes beside it.
+  return (
+    <>
+      <button
+        {...passThrough}
+        {...nameHint}
+        type="button"
+        className={cn(
+          "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+          "transition-colors duration-100",
+          "antialiased",
+          "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
+          active &&
+            "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
+          inert && INERT_CONTROL_CLASS,
+          className,
+        )}
+        onMouseDown={handleMouseDown}
+        onClick={gated?.onClick ?? (inert ? undefined : onClick)}
+        onKeyDown={gated?.onKeyDown ?? passThrough.onKeyDown}
+        onDoubleClick={inert ? undefined : onDoubleClick}
+        disabled={disabled}
+        aria-disabled={reason === undefined ? undefined : true}
+        aria-pressed={active}
+        aria-label={ariaLabel || title}
+        data-testid={resolvedTestId}
+      >
+        {children}
+      </button>
+      {reason !== undefined && (
+        <ControlReasonHint reason={reason} label={title} />
       )}
-      onMouseDown={handleMouseDown}
-      onClick={gated?.onClick ?? (disabled ? undefined : onClick)}
-      onKeyDown={gated?.onKeyDown ?? passThrough.onKeyDown}
-      onDoubleClick={disabled || gated ? undefined : onDoubleClick}
-      disabled={disabled}
-      aria-disabled={gated?.["aria-disabled"]}
-      aria-pressed={active}
-      aria-label={ariaLabel || title}
-      data-testid={resolvedTestId}
-    >
-      {children}
-    </button>
+    </>
   );
-
-  if (tooltip) {
-    return <Tooltip content={tooltip}>{button}</Tooltip>;
-  }
-
-  return button;
 }
 
 type ReadOnlyPickerProps = {

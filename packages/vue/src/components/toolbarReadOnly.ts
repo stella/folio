@@ -39,31 +39,21 @@ export const useReadOnlyGate = (
   });
 };
 
-/**
- * The tooltip of a gated control: its own title (name, shortcut) on the first
- * line, the reason on the second.
- */
-export const gatedTitle = (
-  gate: ReadOnlyGate,
-  title: string | undefined,
-): string =>
-  title === undefined || title === ""
-    ? gate.description
-    : `${title}\n${gate.description}`;
-
 type GatedButtonAttrs =
   | { title: string | undefined }
   | {
-      title: string;
+      "aria-label": string | undefined;
       "aria-disabled": "true";
       onKeydown: (event: KeyboardEvent) => void;
     };
 
 /**
- * Attributes of a button that is gated while `gate` is set: its tooltip,
- * `aria-disabled`, and the keyboard press. Enter or Space is refused at
- * keydown, so no click follows, and reports once per press however long it
- * is held.
+ * Attributes of a button that is gated while `gate` is set: `aria-disabled`,
+ * the keyboard press, and its name. While gated it carries no `title`: the
+ * reason is a `ControlReasonHint` rendered right after the button (with
+ * `title` as the hint's label line), and `title` becomes the `aria-label` so
+ * the button keeps its name. Enter or Space is refused at keydown, so no
+ * click follows, and reports once per press however long it is held.
  */
 export const gatedButtonAttrs = (
   gate: ReadOnlyGate | null,
@@ -72,7 +62,7 @@ export const gatedButtonAttrs = (
   gate === null
     ? { title }
     : {
-        title: gatedTitle(gate, title),
+        "aria-label": title,
         "aria-disabled": "true",
         onKeydown: (event) => {
           if (isButtonActivationKey(event)) {

@@ -23,6 +23,11 @@
       >
         <MaterialSymbol name="line_weight" :size="20" />
       </button>
+      <ControlReasonHint
+        v-if="readOnlyGate"
+        :reason="readOnlyGate.description"
+        :label="'Border width'"
+      />
     </template>
     <template #panel>
       <div class="docx-tbwidth__panel">
@@ -46,6 +51,7 @@
 
 <script setup lang="ts">
 import { useFolioUI } from "../../ui/folio-ui";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,
