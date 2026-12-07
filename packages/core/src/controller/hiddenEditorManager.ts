@@ -15,6 +15,7 @@ import {
   EditorState as PMEditorState,
   Plugin as PMPlugin,
   Selection as PMSelection,
+  TextSelection,
 } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 import type { DirectEditorProps, MarkViewConstructor } from "prosemirror-view";
@@ -88,6 +89,7 @@ import {
   getCanonicalHistoryDirection,
 } from "../prosemirror/canonicalCommands";
 import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange";
+import { caretWordAt } from "../prosemirror/caretWord";
 import { registerClipboardIntentHandler } from "../prosemirror/clipboardIntent";
 import { pasteWithoutFormatting } from "../prosemirror/commands/pastePlainText";
 import {
@@ -969,12 +971,48 @@ export const createHiddenEditorManager = (
       );
     syncCanonicalMode();
     editorSession.session.breakUndoGroup();
-    if (
+    const caretFormats =
       intents.length > 0 &&
       intents.every(
         (intent) => intent.type === "formatRun" && intent.from === intent.to,
+      );
+    // A run format picked at a caret strictly inside a word formats the
+    // whole word as one change, from the formatting at the caret; the caret
+    // stays. A highlight is a pen for the text typed next, and an armed
+    // format waiting at the caret keeps arming.
+    const word =
+      caretFormats && view.state.storedMarks === null
+        ? caretWordAt(view.state)
+        : null;
+    if (
+      word !== null &&
+      intents.every(
+        (intent) =>
+          intent.type === "formatRun" && !("highlight" in intent.patch),
       )
-    )
+    ) {
+      const caret = view.state.selection.from;
+      const prepared = prepareCanonicalCommands(
+        editorSession.session,
+        view.state,
+        intents.map((intent) => ({ ...intent, ...word })),
+      );
+      if (prepared.isErr()) {
+        if (prepared.error.reason !== "noChange")
+          refuse(prepared.error.message, prepared.error.ground);
+        return false;
+      }
+      const published = publishCommit(prepared.value);
+      const after = view.state.selection;
+      if (published && !(after.empty && after.from === caret))
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(view.state.doc, caret),
+          ),
+        );
+      return published;
+    }
+    if (caretFormats)
       return command(
         view.state,
         (transaction) => {
