@@ -6,6 +6,7 @@ import {
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import type {
   BlockId,
+  FieldFormulaPart,
   FieldRun,
   FlowBlock,
   Page,
@@ -14,6 +15,7 @@ import type { NumberFormat } from "../types/document";
 import { maxOf } from "../utils/extremes";
 import { evaluateField } from "./evaluateField";
 import type { FieldContext } from "./fieldContext";
+import { evaluateFieldFormula } from "./formulaField";
 
 /** Layout-derived inputs shared by every field, regardless of its position. */
 export type SharedFieldInputs = {
@@ -100,6 +102,7 @@ export function resolveFieldValues(
         fallback: run.fallback ?? "",
         instanceId: run.pmStart,
         ...(run.fldLock ? { locked: true } : {}),
+        ...(run.formula === undefined ? {} : { formula: run.formula }),
       },
     );
     values.set(run.pmStart, value);
@@ -153,6 +156,13 @@ export function buildHeaderFooterFieldValues(
       continue;
     }
     const parsed = parseFieldInstruction(run.instruction || run.fieldType);
+    if (run.formula !== undefined && !run.fldLock) {
+      values.set(
+        run.pmStart,
+        widestFormulaValue(run.formula, context, pageCount, run.fallback ?? ""),
+      );
+      continue;
+    }
     const fieldContext: FieldContext = {
       ...context,
       ...(parsed.type === "PAGE"
@@ -178,6 +188,36 @@ export function buildHeaderFooterFieldValues(
     );
   }
   return values;
+}
+
+/**
+ * A page formula's value is not monotonic in the page number
+ * (`{ = { NUMPAGES } - { PAGE } }` is widest on page 1), so its header/footer
+ * width is reserved at the widest value it takes on any page.
+ */
+function widestFormulaValue(
+  formula: readonly FieldFormulaPart[],
+  context: FieldContext,
+  pageCount: number,
+  fallback: string,
+): string {
+  let widest: string | undefined;
+  let widestScore = -1;
+  for (let page = 1; page <= Math.max(pageCount, 1); page += 1) {
+    const value = evaluateFieldFormula(formula, {
+      ...context,
+      pageNumber: page,
+    });
+    if (value === undefined) {
+      continue;
+    }
+    const score = formattedPageWidthScore(value);
+    if (score > widestScore) {
+      widest = value;
+      widestScore = score;
+    }
+  }
+  return widest ?? fallback;
 }
 
 function widestSectionPageCount(

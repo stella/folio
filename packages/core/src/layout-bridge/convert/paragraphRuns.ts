@@ -7,6 +7,7 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import { sharedMathRunFontSize } from "../../docx/mathToMathml";
+import { fieldFormulaFromCode } from "../../fields/formulaField";
 import { getFontAlternate } from "../../fonts/fontAlternates";
 import { hasAutomaticTextSpacingCandidates } from "../../layout-engine/measure/automaticTextSpacing";
 import type {
@@ -489,10 +490,18 @@ export function paragraphToRuns(
         extractedFieldFormatting,
         paraDefaults,
       );
+      // An `=` formula's nested operand fields are only told apart from its
+      // own text by the source code runs, valid while the instruction is.
+      const formula =
+        attrs.instruction.trimStart().startsWith("=") &&
+        attrs._docxFieldCode?.instruction === attrs.instruction
+          ? fieldFormulaFromCode(attrs._docxFieldCode.runs)
+          : undefined;
       const run: FieldRun = {
         kind: "field",
         fieldType: mappedType,
         instruction: attrs.instruction,
+        ...(formula === undefined ? {} : { formula }),
         fallback:
           _options.numberedRefResults?.get(child) ?? attrs.displayText ?? "",
         ...(attrs.fldLock ? { fldLock: true } : {}),

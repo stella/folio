@@ -1013,6 +1013,33 @@ describe("model ranges", () => {
     },
   );
 
+  test("an = formula over page fields paints this page's value", () => {
+    withFakeTextMeasure(() => {
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "p",
+        runs: [
+          {
+            kind: "field",
+            fieldType: "OTHER",
+            instruction: " = NUMPAGES + PAGE ",
+            fallback: "9",
+            formula: [
+              { kind: "text", text: " = " },
+              { kind: "field", instruction: " NUMPAGES " },
+              { kind: "text", text: " + " },
+              { kind: "field", instruction: " PAGE " },
+            ],
+            pmStart: 2,
+            pmEnd: 3,
+          },
+        ],
+      };
+      const runs = glyphRuns(buildDisplayList(buildLayout([block])));
+      expect(runs.at(0)?.text).toBe("2");
+    }, fakeMeasure);
+  });
+
   test("a substituted field value carries none: the model holds the field, not the digits", () => {
     withFakeTextMeasure(() => {
       const block: ParagraphBlock = {

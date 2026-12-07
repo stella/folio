@@ -1566,6 +1566,7 @@ function resolveFieldText(
       fallback,
       ...(run.pmStart === undefined ? {} : { instanceId: run.pmStart }),
       ...(run.fldLock ? { locked: true } : {}),
+      ...(run.formula === undefined ? {} : { formula: run.formula }),
     },
   );
 }

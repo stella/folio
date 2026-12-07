@@ -17,6 +17,7 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
+import { evaluateFieldFormula } from "../../fields/formulaField";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -214,9 +215,19 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
  * Field text, resolved without a clock. `evaluateFieldInstruction` needs a
  * `now`, which a pure builder cannot supply, so the cached `w:fldSimple` result
  * Word already wrote wins; only the two pagination fields, whose values the
- * layout itself carries, are recomputed.
+ * layout itself carries, and `=` formulas over them are recomputed.
  */
 const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
+  if (run.formula !== undefined) {
+    return (
+      evaluateFieldFormula(run.formula, {
+        pageNumber: context.pageNumber,
+        totalPages: context.totalPages,
+      }) ??
+      run.fallback ??
+      ""
+    );
+  }
   if (run.fieldType === "PAGE") {
     return String(context.pageNumber);
   }
