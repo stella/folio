@@ -237,7 +237,6 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
     return view;
   });
   const editedParagraph = page.locator(".layout-paragraph").first();
-  await editedParagraph.scrollIntoViewIfNeeded();
   await editedParagraph.click();
   await page.keyboard.type(insertedText);
   await expect(editedParagraph).toContainText(insertedText);
@@ -258,7 +257,6 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
   expect(folioEdit).toEqual({ edited: true, sameView: true });
 
   const paragraph = page.locator(".layout-paragraph").first();
-  await paragraph.scrollIntoViewIfNeeded();
   await paragraph.click();
   await paragraph.click({ button: "right" });
   const menu = page.locator('[role="menu"][aria-label="Text editing menu"]');
