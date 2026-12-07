@@ -1,5 +1,43 @@
 # @stll/docx-core
 
+## 0.54.0
+
+### Minor Changes
+
+- [#4251](https://github.com/stella/folio/pull/4251) [`4f5a474`](https://github.com/stella/folio/commit/4f5a4744649d9f91264d5ffc134225b4ea2e5725) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Move the DOCX archive policy (entry, size and ratio bounds, and the repair of an end record cut off after its entry counts) into `@stll/docx-core/zip` (`readDocxZip`, `readDocxPackage`, `readDocxPackageDirectory`), and read every package through it: parse, bounded archive, comparison, package validation, metadata privacy and the CLI now admit the same packages. The CLI therefore holds a package to 4,096 entries (it read up to 10,000) and repairs a truncated end record as the editor does. A compound file without an encrypted package, such as a legacy `.doc`, is refused as `DOCX_LEGACY_FORMAT` (and `legacy-container` in conformance reports) rather than as password-protected.
+
+### Patch Changes
+
+- [#4253](https://github.com/stella/folio/pull/4253) [`e042b55`](https://github.com/stella/folio/commit/e042b55bc70fb240d0c9b6ec63e522a6463509a0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep joins of insertions nested in an accepted insertion from reaching past an edge it joins to nothing, so batched and one-by-one review agree.
+
+- [#4247](https://github.com/stella/folio/pull/4247) [`f3afdb5`](https://github.com/stella/folio/commit/f3afdb5b41fd9d48c1e62d3b72b04b2fa0cbeed6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Order a batch with one access read per operation, and read a story for comment anchors and range ends only when a deleted paragraph holds one, so deleting many paragraphs no longer slows with the cube of their count.
+
+- [#4224](https://github.com/stella/folio/pull/4224) [`972535a`](https://github.com/stella/folio/commit/972535af0094e9411e9a5a6a66f01a6800b6ea46) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire a comment whose range covers only deleted words and proofing, permission or custom XML range marks.
+
+- [#4265](https://github.com/stella/folio/pull/4265) [`78490ce`](https://github.com/stella/folio/commit/78490ce4eed6a398ce934e44ee962e768c1714a3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Retire a pending insertion's join across rejected content when only later unjoined insertions lie beyond it, so every review order of a run agrees.
+
+- [#4262](https://github.com/stella/folio/pull/4262) [`e8865a5`](https://github.com/stella/folio/commit/e8865a5ab1ebc6d2d9fb3b82edc341e2ff67f11b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Answer whether a tracked paragraph deletion or hyperlink edit creates ids held elsewhere from the package key index instead of a census of the whole package, so each costs what it touches.
+
+- [#4228](https://github.com/stella/folio/pull/4228) [`d445dc8`](https://github.com/stella/folio/commit/d445dc8fa8a77eac5af026b971a6650e70292cf9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A page's footnote area now opens with the height of the document's `w:separator` footnote story: its line and the spacing its paragraph takes from the styles, such as the space after of the Normal style. The body above the notes ends where that story needs it to, and the separator rule crosses the middle of the story's line. A document without a separator story keeps the previous 12px separator band.
+
+- [#4279](https://github.com/stella/folio/pull/4279) [`868b24c`](https://github.com/stella/folio/commit/868b24c716cc1d6d2ef983bbfde93ec4da2ff99a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A document that sets `w:doNotUseHTMLParagraphAutoSpacing` now keeps each paragraph's stated `w:before` and `w:after` where `w:beforeAutospacing` or `w:afterAutospacing` is set, in the body, tables, headers, footers and notes, instead of replacing them with automatic spacing. The setting is read into `DocumentSettings.doNotUseHTMLParagraphAutoSpacing`.
+
+- [#4266](https://github.com/stella/folio/pull/4266) [`c681ddb`](https://github.com/stella/folio/commit/c681ddbb0718fbc43340b578f2009c372bb5851b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Name markers kept by a rejected insertion beside a pending insertion holding a seam that waits on it, so every review order of a run places them alike.
+
+- [#4237](https://github.com/stella/folio/pull/4237) [`d149a4d`](https://github.com/stella/folio/commit/d149a4d1f553ec0384c07a1a513761f6fedcf501) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a range marker kept beside a pending deletion inside the deleted record's piece once that deletion is rejected, in any review order.
+
+- [#4258](https://github.com/stella/folio/pull/4258) [`415efcd`](https://github.com/stella/folio/commit/415efcd7d845ac33adcc2f06ece0814e246c5054) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A section's `w:pgMar/@w:gutter` now joins the margin it binds, so the text area is narrower by the gutter: the left margin, the right one under `w:rtlGutter`, or the top one when the document sets `w:gutterAtTop`. Under `w:mirrorMargins` the gutter stays on the inside edge of facing pages.
+
+- [#4254](https://github.com/stella/folio/pull/4254) [`0253e54`](https://github.com/stella/folio/commit/0253e54e4a675a9d4e9f5e1a61d8d91a7dc263e2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Hand a rejected insertion's kept-marker piece and handed join on to the change across its place, so every review decision gives one document in any order.
+
+- [#4199](https://github.com/stella/folio/pull/4199) [`0aae6bb`](https://github.com/stella/folio/commit/0aae6bb4fdadb3f5c77047bdaf11a95a6991e4ec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep standalone range markers before a table when rejecting an inserted paragraph.
+
+- [#4204](https://github.com/stella/folio/pull/4204) [`3f22196`](https://github.com/stella/folio/commit/3f22196a40bffc057dcba08f2c0b1c503417e47a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Removing a section break, by the Remove Section Break command or by a direct edit that joins or deletes across it, keeps the headers and footers the following section showed: each `w:headerReference` or `w:footerReference` type it took from the removed section moves to its own `w:sectPr`, and a type it states stays its own (ECMA-376 §17.10.5, §17.10.2).
+
+- [#4215](https://github.com/stella/folio/pull/4215) [`f602257`](https://github.com/stella/folio/commit/f602257828eaeb5ece37a1068e81978f82b5e149) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting a tracked join or deletion across a section break now keeps the headers and footers the following section showed, as the same edit made directly does: each `w:headerReference` or `w:footerReference` type it took from the removed section moves to its own `w:sectPr`. Rejecting it restores every section as it was. The editor's Remove Section Break command follows the same rule for a following section that ends at a paragraph.
+
+- [#4296](https://github.com/stella/folio/pull/4296) [`36c3487`](https://github.com/stella/folio/commit/36c34879d8e2f993cfcd187d0ef419147f21cfe2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Table operations, the document contract check and editor intent id pools ask the package key index which revision and control ids are taken instead of listing every identity in the package per operation.
+
 ## 0.53.0
 
 ### Minor Changes
