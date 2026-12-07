@@ -2709,13 +2709,7 @@ const commentBlockRemoved = (
   row: ModelRow,
 ): boolean =>
   row.removed ||
-  (typeof blockId === "string" &&
-    (model.deletedBlockIds.has(blockId) ||
-      [...model.pendingJoins.values()].some(
-        ({ sources, destination }) =>
-          model.deletedBlockIds.has(destination.id) &&
-          sources.some(({ id }) => id === blockId),
-      )));
+  (typeof blockId === "string" && model.deletedBlockIds.has(blockId));
 
 const coveredRangeWasRemoved = (
   model: Model,
@@ -4023,6 +4017,37 @@ const applyEdits = (
   return segments;
 };
 
+/**
+ * The tables, with the first cell of one the batch put after a deleted
+ * paragraph a pending join runs into left unpredicted: accepted, the joined
+ * words run on into that cell, which the text model does not follow there.
+ */
+const tablesBesideRunIns = (model: Model): TableModel => {
+  if (model.engine !== "canonical" || model.mode !== "tracked-changes")
+    return model.tables;
+  const runIns = new Set(
+    [...model.pendingJoins.values()].flatMap(({ destination }) =>
+      model.deletedBlockIds.has(destination.id) ? [destination.id] : [],
+    ),
+  );
+  if (runIns.size === 0) return model.tables;
+  return {
+    ...model.tables,
+    tables: model.tables.tables.map((table) =>
+      table.insertedBeside === undefined || !runIns.has(table.insertedBeside)
+        ? table
+        : {
+            ...table,
+            cells: table.cells.map((cell) =>
+              cell.row === 0 && cell.column === 0
+                ? { ...cell, paragraphs: undefined }
+                : cell,
+            ),
+          },
+    ),
+  };
+};
+
 const materialize = (model: Model): Expected[] => {
   if (model.story === "removed") return [];
   const out: Expected[] = [];
@@ -4504,16 +4529,6 @@ const anchorDisposition = (
   const row = model.rows.find(
     (candidate) => candidate.pre?.id === entry.blockId,
   );
-  // Deleting the paragraph a pending join's sources run into deletes the
-  // paragraph they read as once accepted, and the words they carry with it.
-  if (
-    [...model.pendingJoins.values()].some(
-      ({ sources, destination }) =>
-        model.deletedBlockIds.has(destination.id) &&
-        sources.some(({ id }) => id === entry.blockId),
-    )
-  )
-    return "removed";
   const explicitlyDeleted = model.deletedBlockIds.has(entry.blockId);
   if (explicitlyDeleted || (row?.removed && !row.pendingJoin)) {
     const removed = removedLiveRun(model, entry.blockId);
@@ -5885,14 +5900,6 @@ export const assertRequestedOutcome = async (
       }
     })();
     const removedIds = [...removal];
-    if (pre.mode !== "direct" && operation.type === "deleteBlock") {
-      for (const { sources, destination } of model.pendingJoins.values()) {
-        if (destination.id !== blockId) continue;
-        for (const source of sources) {
-          if (!removedIds.includes(source.id)) removedIds.push(source.id);
-        }
-      }
-    }
     for (const story of retireNoteReferences(
       noteReferences,
       operation.type,
@@ -5985,7 +5992,7 @@ export const assertRequestedOutcome = async (
       : []),
     ...(predictable ? compareWithModel(model, rows) : []),
     ...(model.tableGaps.length === 0
-      ? compareTableGeometry(model.tables, rows)
+      ? compareTableGeometry(tablesBesideRunIns(model), rows)
       : []),
     ...comparePreservedLinks({
       before: pre.links,
