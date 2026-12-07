@@ -325,24 +325,22 @@ const sectionBodyOf = (
   doc: PMNode,
   finalSectionProperties: SectionProperties,
 ): DocumentBody => {
-  const content: Paragraph[] = [];
+  const read: { paraId: unknown; properties: SectionProperties | null }[] = [];
   const holders = new Map<SectionProperties, number>();
   doc.forEach((node) => {
     if (node.type.name !== "paragraph") return;
-    const paraId: unknown = node.attrs["paraId"];
     const properties = sectionPropertiesOf(node);
-    if (properties !== null) holders.set(properties, content.length);
-    content.push({
-      type: "paragraph",
-      content: [],
-      ...(typeof paraId === "string" ? { paraId } : {}),
-    });
+    if (properties !== null) holders.set(properties, read.length);
+    read.push({ paraId: node.attrs["paraId"], properties });
   });
-  for (const [sectionProperties, index] of holders) {
-    const paragraph = content[index];
-    if (paragraph !== undefined)
-      content[index] = { ...paragraph, sectionProperties };
-  }
+  const content = read.map(({ paraId, properties }, index): Paragraph => {
+    const paragraph: Paragraph = { type: "paragraph", content: [] };
+    if (typeof paraId === "string") paragraph.paraId = paraId;
+    // A split's halves share one record; the last of them holds it.
+    if (properties !== null && holders.get(properties) === index)
+      paragraph.sectionProperties = properties;
+    return paragraph;
+  });
   return { content, finalSectionProperties };
 };
 
