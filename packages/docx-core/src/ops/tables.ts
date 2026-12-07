@@ -30,11 +30,11 @@ import { freshenIdentities } from "./identity";
 import {
   collides,
   countIds,
-  countKeys,
   identityKeysIn,
+  identityKeysOutside,
   idKey,
   isParaId,
-  packageIdentityKeys,
+  type KeyMembership,
   packageParagraphIds,
   paragraphIdsIn,
 } from "./ids";
@@ -324,12 +324,10 @@ const commitBlocks = ({
       message: "A paragraph id is already used in the package.",
     });
   }
-  const records = countKeys(packageIdentityKeys(document.package));
-  for (const key of identityKeysIn(before))
-    records.set(key, (records.get(key) ?? 1) - 1);
+  const records = identityKeysOutside(document.package, before);
   const incoming = identityKeysIn(blocks);
   if (
-    incoming.some((key) => (records.get(key) ?? 0) > 0) ||
+    incoming.some((key) => records.has(key)) ||
     new Set(incoming).size !== incoming.length
   ) {
     return refuse({
@@ -659,9 +657,13 @@ export const applyTableOp = (
       const tableIndex = anchor.index + (op.at.type === "after" ? 1 : 0);
       blocks[tableIndex] = table;
       if (preceding !== undefined) {
-        const outside = new Set(packageIdentityKeys(document.package));
-        for (const key of identityKeysIn(anchor.paragraph)) outside.delete(key);
-        for (const key of identityKeysIn(table)) outside.add(key);
+        const elsewhere = identityKeysOutside(document.package, [
+          anchor.paragraph,
+        ]);
+        const inTable = new Set(identityKeysIn(table));
+        const outside: KeyMembership = {
+          has: (key) => inTable.has(key) || elsewhere.has(key),
+        };
         const fresh = freshenIdentities({
           before: [anchor.paragraph],
           after: [

@@ -1009,6 +1009,20 @@ const keyIndex = (
 export const packageIdentityKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
   keyIndex(sharedIdentityCensus, ownIdentityKeys, storiesOf);
 
+/**
+ * The revision and control ids a package's records carry outside `inside`,
+ * asked per key of the package's key index rather than read from a census of
+ * the whole package.
+ */
+export const identityKeysOutside = (
+  pkg: DocxPackage,
+  inside: unknown,
+  index: Pick<IdentityKeyIndex, "count"> = packageIdentityKeyIndex(pkg),
+): KeyMembership => {
+  const own = countKeys(identityKeysIn(inside));
+  return { has: (key) => index.count(key) > (own.get(key) ?? 0) };
+};
+
 /** How many of a package's pending cut references reserve each id. */
 export const packageReservedKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
   keyIndex(sharedReservedCensus, ownReservedKeys, (pkg) => pkg);

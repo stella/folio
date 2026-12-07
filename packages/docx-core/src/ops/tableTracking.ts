@@ -22,9 +22,9 @@ import { freshenIdentities } from "./identity";
 import {
   IDENTITY_SPACES,
   identityKeysIn,
+  identityKeysOutside,
   idKey,
   type KeyMembership,
-  packageIdentityKeys,
   slotKey,
 } from "./ids";
 import { childNodes, type InlineNode } from "./leaves";
@@ -307,23 +307,31 @@ export const trackTableRows = ({
       });
     for (const paragraph of owned) carriesMove.add(paragraph);
   }
-  const outside = new Set(packageIdentityKeys(document.package));
-  if (
+  const elsewhere = identityKeysOutside(
+    document.package,
     op.type === DOCUMENT_OP_TYPES.DELETE_ROW ||
-    op.type === DOCUMENT_OP_TYPES.DELETE_TABLE ||
-    op.type === DOCUMENT_OP_TYPES.MERGE_CELLS
-  ) {
-    for (const key of identityKeysIn(rows)) outside.delete(key);
-  }
+      op.type === DOCUMENT_OP_TYPES.DELETE_TABLE ||
+      op.type === DOCUMENT_OP_TYPES.MERGE_CELLS
+      ? rows
+      : [],
+  );
+  // The structural ids handed out below join what the package holds.
+  const handedOut = new Set<string>();
+  const outside: KeyMembership = {
+    has: (key) => handedOut.has(key) || elsewhere.has(key),
+  };
   // Reserve every structural id before assigning cell marks or inline ids.
   // Existing row identities remain unavailable to the new structural records.
-  const taken = new Set([...outside, ...identityKeysIn(rows)]);
-  const firstKey = slotKey({
-    space: IDENTITY_SPACES.REVISION,
-    id: revision.id,
-  });
-  outside.add(firstKey);
-  taken.add(firstKey);
+  const inRows = new Set(identityKeysIn(rows));
+  const taken: KeyMembership = {
+    has: (key) => inRows.has(key) || outside.has(key),
+  };
+  handedOut.add(
+    slotKey({
+      space: IDENTITY_SPACES.REVISION,
+      id: revision.id,
+    }),
+  );
   const rowStamps: RevisionStamp[] = [];
   const pool = newIds?.revision ?? [];
   let cursor = 0;
@@ -356,9 +364,7 @@ export const trackTableRows = ({
         message: `${id} cannot be a new revision id.`,
       });
     }
-    const key = slotKey({ space: IDENTITY_SPACES.REVISION, id });
-    taken.add(key);
-    outside.add(key);
+    handedOut.add(slotKey({ space: IDENTITY_SPACES.REVISION, id }));
     rowStamps.push({ ...revision, id });
   }
   const after: Paragraph[] = [];

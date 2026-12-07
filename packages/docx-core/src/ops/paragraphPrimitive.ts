@@ -7,9 +7,9 @@ import type { DocumentEditEffects } from "./edits";
 import { equalForStaleness, structurallyEqual } from "./equality";
 import {
   countIds,
-  countKeys,
   type IdentityKeyIndex,
   identityKeysIn,
+  identityKeysOutside,
   idKey,
   isParaId,
   type KeyMembership,
@@ -116,10 +116,7 @@ export const identitiesOutside = (
   index: Pick<IdentityKeyIndex, "count"> = packageIdentityKeyIndex(
     document.package,
   ),
-): KeyMembership => {
-  const inside = countKeys(identityKeysIn(before));
-  return { has: (key) => index.count(key) > (inside.get(key) ?? 0) };
-};
+): KeyMembership => identityKeysOutside(document.package, before, index);
 
 type ParagraphRecordCollisionOptions = {
   document: Document;
