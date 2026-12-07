@@ -1402,6 +1402,13 @@ type PreparedOperation = {
    */
   keepsTablesApart?: true;
   /**
+   * A deletion of a paragraph the batch puts a table right before
+   * (`lastPutBetween`): once that table lands, no paragraph stands before
+   * it, so tracked, it takes back no break before it as it runs
+   * (`takenOverBreakRetractionAsItRuns`), whichever of the two runs first.
+   */
+  followsPutTable?: true;
+  /**
    * The paragraph whose stated properties a block insertion copies, and the
    * paragraphs it inserts from a given copy. The batch runs in its execution
    * order, so the copy is read when the insertion runs: an edit of that
@@ -7113,7 +7120,8 @@ export class CanonicalPublicOperations {
         operation.type === "deleteBlock" &&
         batch.mode !== "direct" &&
         operation.moveId === undefined &&
-        resolvedOperation.keepsTablesApart !== true
+        resolvedOperation.keepsTablesApart !== true &&
+        resolvedOperation.followsPutTable !== true
           ? takenOverBreakRetractionAsItRuns({
               document: sourceDocument,
               story,
@@ -9610,9 +9618,9 @@ export class CanonicalPublicOperations {
           paragraph.start + paragraph.node.content.size + 1,
         );
       const lastBefore = lastPutBefore(previousId);
-      const followsInsertedTable =
-        keepsTablesApart ||
-        (!followed && lastBefore !== undefined && placesTable(lastBefore));
+      const followsPutTable =
+        !followed && lastBefore !== undefined && placesTable(lastBefore);
+      const followsInsertedTable = keepsTablesApart || followsPutTable;
       // A paragraph the batch puts right after the table before it runs
       // first and stands before this one when the deletion runs.
       const tableBeforeGainsFollower =
@@ -9665,9 +9673,12 @@ export class CanonicalPublicOperations {
               }),
         refusal,
       });
-      return gainsFollower && deleted.isOk()
-        ? Result.ok({ ...deleted.value, besideDeletion: true as const })
-        : deleted;
+      if (deleted.isErr()) return deleted;
+      return Result.ok({
+        ...deleted.value,
+        ...(gainsFollower ? { besideDeletion: true as const } : {}),
+        ...(followsPutTable ? { followsPutTable: true as const } : {}),
+      });
     }
     let start = 0;
     let end = clean.text.length;
