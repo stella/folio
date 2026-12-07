@@ -503,17 +503,25 @@ const getTrackedChangeGroupsFromProjectedDoc = (
           fold(rowScope.key, [carrier.id]);
           return;
         }
-        grouped.set(
-          `node:${String(pos)}:${carrier.type}:${String(carrier.id)}:${String(carrierIndex)}`,
-          {
-            id: carrier.id,
-            type: carrier.type,
-            author: carrier.author,
-            date: carrier.date,
-            text: carrier.text,
-            blockId,
-          },
-        );
+        // The boxes one tracked run held are lifted out as standalone boxes
+        // that each carry the run's revision: they list as that one change.
+        const key =
+          node.type.name === "textBox"
+            ? `textBox:${carrier.type}:${String(carrier.id)}`
+            : `node:${String(pos)}:${carrier.type}:${String(carrier.id)}:${String(carrierIndex)}`;
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.text += carrier.text;
+          return;
+        }
+        grouped.set(key, {
+          id: carrier.id,
+          type: carrier.type,
+          author: carrier.author,
+          date: carrier.date,
+          text: carrier.text,
+          blockId,
+        });
       });
     }
     if (node.type.name === "table") {

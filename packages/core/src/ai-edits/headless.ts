@@ -1412,6 +1412,13 @@ const revisionIdsCarriedByResolution = (
       ids.add(carrier.id);
       if (carrier.type === PARAGRAPH_MARK_REMOVED_BY[mode])
         markRemovers.add(carrier.id);
+      // A standalone text box carries its run's revision: resolving it so
+      // the run goes removes the box with every record inside it.
+      if (
+        node.type.name === "textBox" &&
+        carrier.type === RECORD_REMOVED_BY[mode]
+      )
+        removers.add(carrier.id);
     }
     if (node.type.name === "tableRow")
       for (const attr of ["trIns", "trDel"] as const) {
