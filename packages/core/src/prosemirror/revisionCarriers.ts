@@ -7,7 +7,9 @@ import {
   type PropertyRevisionKind,
 } from "@stll/docx-core/model";
 
+import { expectTextBoxAttrs } from "./attrs";
 import { getInlineDisplayText } from "./inlineDisplayText";
+import type { TextBoxAttrs } from "./schema/nodes";
 
 export function isPPrMarkAttr(value: unknown): value is ParagraphMarkChange {
   if (
@@ -276,6 +278,20 @@ const PARAGRAPH_MARK_KIND_CARRIERS = {
   moveFrom: "paragraphMarkDeleted",
 } as const satisfies Record<ParagraphMarkChangeKind, FolioNodeRevisionKind>;
 
+/**
+ * Which carrier a run revision around a text box reports as. A relocation's
+ * ends resolve as the insertion or deletion they are, as a mark's do.
+ */
+const TEXT_BOX_RUN_REVISION_CARRIERS = {
+  insertion: "insertion",
+  moveTo: "insertion",
+  deletion: "deletion",
+  moveFrom: "deletion",
+} as const satisfies Record<
+  NonNullable<TextBoxAttrs["_docxTrackedChange"]>["type"],
+  FolioNodeRevisionKind
+>;
+
 const isParagraphMarkChangeKind = (
   value: unknown,
 ): value is ParagraphMarkChangeKind =>
@@ -398,6 +414,24 @@ export const getFolioNodeRevisionCarriers = (
         to: nodePos + node.nodeSize,
       });
     }
+  }
+
+  if (node.type.name === "textBox") {
+    // A text box lifted out of the paragraph it was all of has no anchor
+    // left to carry the revision of the run holding it: the box does.
+    const { _docxPlacement, _docxTrackedChange } = expectTextBoxAttrs(node);
+    const metadata =
+      _docxPlacement === "standalone" && _docxTrackedChange !== undefined
+        ? propertyRevisionMetadata(_docxTrackedChange.info)
+        : null;
+    if (metadata && _docxTrackedChange !== undefined)
+      carriers.push({
+        ...metadata,
+        type: TEXT_BOX_RUN_REVISION_CARRIERS[_docxTrackedChange.type],
+        text: node.textContent,
+        from: nodePos,
+        to: nodePos + node.nodeSize,
+      });
   }
 
   if (node.type.name === "paragraph") {
