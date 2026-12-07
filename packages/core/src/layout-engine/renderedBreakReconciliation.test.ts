@@ -451,6 +451,51 @@ describe("rendered break reconciliation", () => {
     expect(decision.pageAdvance).toBe("none");
   });
 
+  test("ordinary movement satisfies a marker within a style-numbered sequence", () => {
+    const previous = paragraph(1, {
+      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+    });
+    const marker = paragraph(2, {
+      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+      renderedPageBreakBefore: true,
+      spacing: { before: 16 },
+    });
+    const decision = reconcileBreakBeforeBlock({
+      state: { type: "pageAdvance", reason: "ordinary" },
+      block: marker,
+      previousBlock: previous,
+      page: page([paragraphFragment(1)]),
+      blocksById: new Map([["1", previous]]),
+      hasExplicitPageBreak: false,
+      renderedBreakNeedsSnap: false,
+    });
+
+    expect(decision.pageAdvance).toBe("none");
+  });
+
+  test("a stated level overrides the style level when matching a sequence", () => {
+    const previous = paragraph(1, {
+      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+    });
+    const marker = paragraph(2, {
+      numPr: { kind: "levelOnly", ilvl: 4 },
+      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+      renderedPageBreakBefore: true,
+      spacing: { before: 16 },
+    });
+    const decision = reconcileBreakBeforeBlock({
+      state: { type: "pageAdvance", reason: "ordinary" },
+      block: marker,
+      previousBlock: previous,
+      page: page([paragraphFragment(1)]),
+      blocksById: new Map([["1", previous]]),
+      hasExplicitPageBreak: false,
+      renderedBreakNeedsSnap: false,
+    });
+
+    expect(decision.pageAdvance).toBe("physical");
+  });
+
   test("different tab layouts leave a cached marker authoritative", () => {
     const previous = paragraph(
       1,
@@ -707,5 +752,82 @@ describe("rendered break state transitions", () => {
         previousPage: page(),
       }),
     ).toEqual(INITIAL_RENDERED_BREAK_STATE);
+  });
+
+  test("a split paragraph with an inline cached marker records no reflow boundary", () => {
+    const block = paragraph(2, {}, [
+      { kind: "text", text: "Lorem ipsum" },
+      { kind: "renderedPageBreak" },
+      { kind: "text", text: "dolor sit amet" },
+    ]);
+    expect(
+      reconcileAfterBlock({
+        state: INITIAL_RENDERED_BREAK_STATE,
+        block,
+        pageNumberBefore: 1,
+        pageNumberAfter: 2,
+        previousPage: page([paragraphFragment(2)]),
+      }),
+    ).toEqual(INITIAL_RENDERED_BREAK_STATE);
+  });
+
+  test("an inline cached marker consumes earlier movement on its page", () => {
+    const block = paragraph(2, {}, [
+      { kind: "text", text: "Lorem ipsum" },
+      { kind: "renderedPageBreak" },
+      { kind: "text", text: "dolor sit amet" },
+    ]);
+    expect(
+      reconcileAfterBlock({
+        state: { type: "pageAdvance", reason: "reflowBoundary" },
+        block,
+        pageNumberBefore: 2,
+        pageNumberAfter: 2,
+        previousPage: page([paragraphFragment(1)]),
+      }),
+    ).toEqual(INITIAL_RENDERED_BREAK_STATE);
+  });
+
+  test("a later spaced keep-next marker keeps its spacing after an inline marker's crossing", () => {
+    const split = paragraph(1, {}, [
+      { kind: "text", text: "Lorem ipsum" },
+      { kind: "renderedPageBreak" },
+      { kind: "text", text: "dolor sit amet" },
+    ]);
+    const between = paragraph(2);
+    const heading = paragraph(3, {
+      keepNext: true,
+      renderedPageBreakBefore: true,
+      spacing: { before: 24 },
+    });
+    let state = reconcileAfterBlock({
+      state: INITIAL_RENDERED_BREAK_STATE,
+      block: split,
+      pageNumberBefore: 1,
+      pageNumberAfter: 2,
+      previousPage: page([paragraphFragment(1)]),
+    });
+    state = reconcileAfterBlock({
+      state,
+      block: between,
+      pageNumberBefore: 2,
+      pageNumberAfter: 2,
+      previousPage: page([paragraphFragment(1)]),
+    });
+    const decision = reconcileBreakBeforeBlock({
+      state,
+      block: heading,
+      previousBlock: between,
+      page: page([paragraphFragment(1, true), paragraphFragment(2)]),
+      blocksById: new Map([
+        ["1", split],
+        ["2", between],
+      ]),
+      hasExplicitPageBreak: false,
+      renderedBreakNeedsSnap: false,
+    });
+
+    expect(decision.pageAdvance).toBe("none");
+    expect(decision.suppressSpaceBefore).toBe(false);
   });
 });

@@ -458,6 +458,9 @@ export function paragraphAttrsWithListMarker(
   let changedNumberingChange:
     | (ListPropertyChange & { previousFormatting: ListPropertyFormatting })
     | undefined;
+  if (pmAttrs.numPrFromStyle) {
+    attrs.numPrFromStyle = pmAttrs.numPrFromStyle;
+  }
   if (pmAttrs.numPr) {
     attrs.numPr = pmAttrs.numPr;
 

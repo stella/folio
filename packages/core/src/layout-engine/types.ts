@@ -606,6 +606,8 @@ export type ParagraphAttrs = {
   reserveEmptyOutlineHeight?: boolean;
   // List properties
   numPr?: ParagraphNumberingOverride;
+  /** Numbering inherited from the paragraph style chain; a stated `numPr` merges over it (§17.3.1.19). */
+  numPrFromStyle?: ParagraphNumberingOverride;
   listMarker?: string; // Pre-computed marker text (e.g., "1.", "•", "a)")
   listIsBullet?: boolean;
   listMarkerHidden?: boolean; // w:vanish on numbering level rPr

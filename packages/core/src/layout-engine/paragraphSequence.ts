@@ -1,6 +1,15 @@
-import { sameStatedParagraphNumbering } from "@stll/docx-core/model";
+import {
+  mergeParagraphNumbering,
+  resolveParagraphNumbering,
+} from "@stll/docx-core/model";
 
-import type { FlowBlock } from "./types";
+import type { FlowBlock, ParagraphBlock } from "./types";
+
+/** The list a paragraph belongs to: its stated `w:numPr` over its style's (§17.3.1.19). */
+const effectiveNumbering = (block: ParagraphBlock) =>
+  resolveParagraphNumbering(
+    mergeParagraphNumbering(block.attrs?.numPrFromStyle, block.attrs?.numPr),
+  );
 
 export const continuesNumberedSequence = (
   previous: FlowBlock | undefined,
@@ -9,15 +18,14 @@ export const continuesNumberedSequence = (
   if (previous?.kind !== "paragraph" || current.kind !== "paragraph") {
     return false;
   }
-  const previousNumPr = previous.attrs?.numPr;
-  const currentNumPr = current.attrs?.numPr;
-  if (
-    previousNumPr?.kind !== "reference" ||
-    currentNumPr?.kind !== "reference"
-  ) {
-    return false;
-  }
-  return sameStatedParagraphNumbering(previousNumPr, currentNumPr);
+  const previousNumbering = effectiveNumbering(previous);
+  const currentNumbering = effectiveNumbering(current);
+  return (
+    previousNumbering.kind === "reference" &&
+    currentNumbering.kind === "reference" &&
+    previousNumbering.numId === currentNumbering.numId &&
+    previousNumbering.ilvl === currentNumbering.ilvl
+  );
 };
 
 export const continuesTabbedParagraphSequence = (
