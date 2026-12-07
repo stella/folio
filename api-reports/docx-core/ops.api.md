@@ -1143,6 +1143,9 @@ export const orderBatchOperations: <T>(operations: readonly T[], addressOf: (ope
 export const orphanRootCommentIds: (document: Document_2) => Set<number>;
 
 // @public
+export const packageHoldsRevisionId: (pkg: DocxPackage, id: number) => boolean;
+
+// @public
 export const packageParagraphIds: (pkg: DocxPackage) => string[];
 
 // @public

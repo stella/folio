@@ -371,7 +371,12 @@ export {
   type TouchedBlocks,
 } from "./types";
 
-export { idKey, packageParagraphIds, paragraphIdsIn } from "./ids";
+export {
+  idKey,
+  packageHoldsRevisionId,
+  packageParagraphIds,
+  paragraphIdsIn,
+} from "./ids";
 
 export {
   commentAnchorSequence,
