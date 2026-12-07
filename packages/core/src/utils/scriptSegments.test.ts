@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  createScriptClassifier,
   eastAsiaHintApplies,
   hasCjk,
   hasDistinctHAnsiFont,
@@ -143,6 +144,50 @@ describe("segmentByScript", () => {
     ["Hanifi Rohingya", String.fromCodePoint(0x10_d0_0)],
   ])("classifies %s as complex script", (_name, char) => {
     expect(segmentByScript(char)).toEqual([{ text: char, script: "complex" }]);
+  });
+
+  test("keeps a combining mark in its base character's segment", () => {
+    // Decomposed c with caron: the caron alone would select hAnsi.
+    expect(segmentByScript("c\u030cas", { hasHAnsiFont: true })).toEqual([
+      { text: "c\u030cas", script: "western" },
+    ]);
+    // A precomposed letter carries its marks into the hAnsi face.
+    expect(segmentByScript("a\u00e9\u0301b", { hasHAnsiFont: true })).toEqual([
+      { text: "a", script: "western" },
+      { text: "\u00e9\u0301", script: "hAnsi" },
+      { text: "b", script: "western" },
+    ]);
+    // A combining mark the hint would move stays with its Latin base.
+    expect(segmentByScript("e\u0301", { eastAsiaHint: true })).toEqual([
+      { text: "e\u0301", script: "western" },
+    ]);
+    // Variation selectors and the zero-width joiner extend a cluster too.
+    expect(segmentByScript("\u2603\ufe0f", { eastAsiaHint: true })).toEqual([
+      { text: "\u2603\ufe0f", script: "eastAsia" },
+    ]);
+    expect(segmentByScript("\u6f22\u200d", { hasHAnsiFont: true })).toEqual([
+      { text: "\u6f22\u200d", script: "eastAsia" },
+    ]);
+    // Complex-script marks keep shaping with their base.
+    expect(segmentByScript("a\u064b", { hasHAnsiFont: true })).toEqual([
+      { text: "a\u064b", script: "western" },
+    ]);
+    // A mark with no base keeps its own slot.
+    expect(segmentByScript("\u0301e", { hasHAnsiFont: true })).toEqual([
+      { text: "\u0301", script: "hAnsi" },
+      { text: "e", script: "western" },
+    ]);
+  });
+
+  test("slot checks agree with segmentation for combining sequences", () => {
+    expect(hasHAnsiSlotText("e\u0301")).toBe(false);
+    expect(hasHAnsiSlotText("\u00e9")).toBe(true);
+    expect(hasEastAsiaSlotText("e\u0301", true)).toBe(false);
+    expect(hasEastAsiaSlotText("\u2603", true)).toBe(true);
+    const classify = createScriptClassifier({ hasHAnsiFont: true });
+    expect(
+      [..."e\u0301\u00e9\u0300"].map((ch) => classify(ch.codePointAt(0)!)),
+    ).toEqual(["western", "western", "hAnsi", "hAnsi"]);
   });
 
   test("returns no segments for empty input", () => {

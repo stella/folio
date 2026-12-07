@@ -14,12 +14,12 @@
 
 import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import {
+  createScriptClassifier,
   hasComplexScript,
   hasDistinctHAnsiFont,
   hasEastAsiaSlotText,
   hasHAnsiSlotText,
   SCRIPT_CLASS,
-  scriptClassOf,
   segmentByScript,
 } from "../../utils/scriptSegments";
 import type { ScriptClass } from "../../utils/scriptSegments";
@@ -315,20 +315,16 @@ export const composeRunMeasurement = ({
   // matching `smallCapsAt`).
   const smallCapsAt =
     style.fontVariant === "small-caps" ? smallCapsMask(text) : undefined;
+  const classify = createScriptClassifier({
+    eastAsiaHint: style.eastAsiaHint,
+    hasHAnsiFont: hasDistinctHAnsiFont(style),
+  });
 
   for (const char of text) {
     // SAFETY: iterating a string yields whole code points.
     const cp = char.codePointAt(0)!;
     const isSmallCap = smallCapsAt?.[codePointIndex] ?? false;
-    const scriptedStyle = perScript
-      ? scriptStyle(
-          style,
-          scriptClassOf(cp, {
-            eastAsiaHint: style.eastAsiaHint,
-            hasHAnsiFont: hasDistinctHAnsiFont(style),
-          }),
-        )
-      : style;
+    const scriptedStyle = perScript ? scriptStyle(style, classify(cp)) : style;
     // Measured at the literal, smaller font size a synthesized small cap
     // draws at (see smallCapsCasing.ts) — not the full-size advance scaled by
     // arithmetic — so a shaping backend's own hinting agrees with what paints.
@@ -390,24 +386,22 @@ const shapedAdvances = ({
     return byIndex;
   }
   const characters = [...text];
+  const classify = createScriptClassifier();
+  // SAFETY: the array holds whole code points.
+  const scripts = characters.map((character) =>
+    classify(character.codePointAt(0)!),
+  );
   const shapingStyle = perScript
     ? scriptStyle(style, SCRIPT_CLASS.complex)
     : style;
   let start = 0;
   while (start < characters.length) {
-    // SAFETY: the array holds whole code points.
-    if (
-      scriptClassOf(characters[start]!.codePointAt(0)!) !== SCRIPT_CLASS.complex
-    ) {
+    if (scripts[start] !== SCRIPT_CLASS.complex) {
       start += 1;
       continue;
     }
     let end = start + 1;
-    while (
-      end < characters.length &&
-      // SAFETY: the array holds whole code points.
-      scriptClassOf(characters[end]!.codePointAt(0)!) === SCRIPT_CLASS.complex
-    ) {
+    while (end < characters.length && scripts[end] === SCRIPT_CLASS.complex) {
       end += 1;
     }
     const segment = characters.slice(start, end).join("");
