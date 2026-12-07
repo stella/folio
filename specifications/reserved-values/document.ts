@@ -90,6 +90,8 @@ export const DOCX_PACKAGE_RESERVED = {
   numbering: NO_RESERVED_VALUE,
   fontTable: NO_RESERVED_VALUE,
   footnotes: NO_RESERVED_VALUE,
+  // The separator story is read for layout as the part holds it.
+  footnoteSeparator: NO_RESERVED_VALUE,
   endnotes: NO_RESERVED_VALUE,
   headers: NO_RESERVED_VALUE,
   footers: NO_RESERVED_VALUE,

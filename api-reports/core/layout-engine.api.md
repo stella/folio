@@ -113,6 +113,7 @@ export function createPaginator(options: PaginatorOptions): {
     readonly pages: Page[];
     states: PageState[];
     readonly columnWidth: number;
+    readonly footnoteSeparatorHeight: number;
     readonly columns: {
         count: number;
         gap: number;
@@ -154,6 +155,9 @@ export function createPaginator(options: PaginatorOptions): {
     startSection: (input: StartSectionOptions) => void;
     setPageTopContinuation: (continuation: PageTopContinuation | undefined) => void;
 };
+
+// @public
+export const DEFAULT_FOOTNOTE_SEPARATOR_BAND: FootnoteSeparatorBand;
 
 // @public
 export const DEFAULT_TEXTBOX_MARGINS: {
@@ -231,6 +235,17 @@ export type FootnoteContent = {
     measures: Measure[];
     height: number;
 };
+
+// @public
+export type FootnoteSeparatorBand = {
+    readonly height: number;
+    readonly ruleTop: number;
+};
+
+// @public
+export const footnoteSeparatorBandOf: (page: {
+    readonly footnoteSeparator?: FootnoteSeparatorBand;
+}) => FootnoteSeparatorBand;
 
 // @public
 export type FootnoteWindow = {
@@ -485,6 +500,7 @@ export type LayoutOptions = {
     mirrorMargins?: boolean;
     footnoteReservedHeights?: Map<number, number>;
     footnoteCarriedHeights?: Map<number, number>;
+    footnoteSeparator?: FootnoteSeparatorBand;
     footnoteHeightById?: Map<number, number>;
     footnoteHeadHeightById?: Map<number, number>;
     footnoteContinuation?: {
@@ -589,6 +605,7 @@ export type Page = {
     footnoteIds?: number[];
     endnoteIds?: number[];
     footnoteReservedHeight?: number;
+    footnoteSeparator?: FootnoteSeparatorBand;
     footnoteWindows?: readonly FootnoteWindow[];
     noteSeparators?: NoteSeparatorRule[];
     columns?: ColumnLayout;
@@ -667,6 +684,7 @@ export type PaginatorOptions = {
     columns?: ColumnLayout;
     footnoteReservedHeights?: Map<number, number>;
     footnoteCarriedHeights?: Map<number, number>;
+    footnoteSeparator?: FootnoteSeparatorBand;
     sectionHeaderFooterRefs?: PageHeaderFooterRefs[];
     onNewPage?: (state: PageState) => void;
 };
