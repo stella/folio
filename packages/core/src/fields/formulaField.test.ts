@@ -144,13 +144,14 @@ describe("= formula fields over page fields", () => {
     expect(at("\\* ROMAN \\* MERGEFORMAT")).toBe("V");
     expect(at('\\# "00"')).toBe("05");
     // Unsupported formats, pictures and mixed switches keep the cached result.
+    expect(at('\\# "0.00"')).toBe("5.00");
     expect(at("\\* CardText")).toBe("C");
-    expect(at('\\# "0.00"')).toBe("C");
+    expect(at('\\# "0,00"')).toBe("C");
     expect(at("\\* roman \\# 00")).toBe("C");
     expect(at("\\h")).toBe("C");
   });
 
-  test("a formula outside the whole-number page subset keeps its cached result", () => {
+  test("a formula outside the evaluated subset keeps its cached result", () => {
     const ctx = context();
     const cached = (...code: string[]): string =>
       paint(formulaField(...code), ctx);
@@ -158,12 +159,20 @@ describe("= formula fields over page fields", () => {
     expect(cached(instr(" = NUMPAGES - 1 "))).toBe("C");
     // No page operand: the cached value is already right on every page.
     expect(cached(instr(" = 2 + 3 "))).toBe("C");
-    expect(cached(instr("= MAX("), PAGE, instr(", 2)"))).toBe("C");
-    expect(cached(instr("= "), NUMPAGES, instr(" / 2"))).toBe("C");
     expect(cached(instr("= "), NUMPAGES, instr(" % 2"))).toBe("C");
+    // A fraction with no picture to say how many decimals it shows.
     expect(cached(instr("= "), NUMPAGES, instr(" - 1.5"))).toBe("C");
-    expect(cached(instr("= "), PAGE, instr(" ^ 2 ^ 2"))).toBe("C");
     expect(cached(instr("= "), PAGE, instr(" ^ -1"))).toBe("C");
+    expect(cached(instr("= "), PAGE, instr(" / 0"))).toBe("C");
+    expect(cached(instr("= "), PAGE, instr(" ^ 2 ^ 2"))).toBe("C");
+    expect(cached(instr("= "), PAGE, instr(" , 2"))).toBe("C");
+    expect(cached(instr("= 1.2.3 + "), PAGE)).toBe("C");
+    // Functions outside the subset, a wrong argument count, table references.
+    expect(cached(instr("= ROUND("), PAGE, instr(", 0)"))).toBe("C");
+    expect(cached(instr("= MOD("), PAGE, instr(", 2)"))).toBe("C");
+    expect(cached(instr("= IF("), PAGE, instr(", 1)"))).toBe("C");
+    expect(cached(instr("= SUM(ABOVE) + "), PAGE)).toBe("C");
+    expect(cached(instr("= MAX "), PAGE)).toBe("C");
     expect(cached(instr("= ("), PAGE, instr(" + 1"))).toBe("C");
     expect(
       cached(
@@ -194,6 +203,74 @@ describe("= formula fields over page fields", () => {
         instr(" + 1"),
       ),
     ).toBe("C");
+  });
+
+  test("division and decimal constants show through a number picture", () => {
+    const at = (pageNumber: number, ...code: string[]): string =>
+      paint(formulaField(...code), context({ pageNumber, totalPages: 6 }));
+    expect(at(2, instr("= "), NUMPAGES, instr(' / 4 \\# "0.00"'))).toBe("1.50");
+    expect(at(2, instr("= "), NUMPAGES, instr(" / 3 \\# 0.0"))).toBe("2.0");
+    // A whole result needs no picture.
+    expect(at(2, instr("= "), NUMPAGES, instr(" / 2"))).toBe("3");
+    expect(at(2, instr("= "), PAGE, instr(" * 1.5"))).toBe("3");
+    expect(at(2, instr("= .5 * "), PAGE)).toBe("1");
+    // A negative exponent is a fraction.
+    expect(at(4, instr("= "), PAGE, instr(' ^ -1 \\# "0.00"'))).toBe("0.25");
+    // Rounded half away from zero to the picture's places.
+    expect(at(1, instr("= "), PAGE, instr(" / 8 \\# 0.00"))).toBe("0.13");
+    expect(at(1, instr("= -"), PAGE, instr(" / 8 \\# 0.00"))).toBe("-0.13");
+    expect(at(1, instr("= "), PAGE, instr(" * 1.005 \\# 0.00"))).toBe("1.01");
+    expect(at(2, instr("= "), NUMPAGES, instr(" / 4 \\# 0"))).toBe("2");
+    expect(at(2, instr("= ("), PAGE, instr(" + 1) / 2 \\# #.0"))).toBe("1.5");
+    // Comparisons read the values as they show.
+    expect(
+      at(1, instr("= "), PAGE, instr(" + 0.1 + 0.2 = "), PAGE, instr(" + 0.3")),
+    ).toBe("1");
+  });
+
+  test("functions over page operands", () => {
+    const at = (...code: string[]): string =>
+      paint(formulaField(...code), context({ pageNumber: 2, totalPages: 6 }));
+    expect(at(instr("= MAX("), PAGE, instr(", 5)"))).toBe("5");
+    expect(at(instr("= max ("), PAGE, instr(", 1)"))).toBe("2");
+    expect(at(instr("= MIN("), NUMPAGES, instr(", 3, 4)"))).toBe("3");
+    expect(
+      at(instr("= SUM("), PAGE, instr(", "), NUMPAGES, instr(", 1)")),
+    ).toBe("9");
+    expect(
+      at(instr("= PRODUCT("), PAGE, instr(", "), NUMPAGES, instr(")")),
+    ).toBe("12");
+    expect(
+      at(instr("= AVERAGE("), PAGE, instr(", "), NUMPAGES, instr(")")),
+    ).toBe("4");
+    expect(at(instr("= COUNT("), PAGE, instr(", "), NUMPAGES, instr(")"))).toBe(
+      "2",
+    );
+    expect(at(instr("= ABS("), PAGE, instr(" - "), NUMPAGES, instr(")"))).toBe(
+      "4",
+    );
+    expect(at(instr("= SIGN("), PAGE, instr(" - "), NUMPAGES, instr(")"))).toBe(
+      "-1",
+    );
+    expect(
+      at(instr("= IF("), PAGE, instr(" = "), NUMPAGES, instr(", 1, 0)")),
+    ).toBe("0");
+    expect(
+      at(instr("= AND("), PAGE, instr(" > 1, "), PAGE, instr(" &lt; 6)")),
+    ).toBe("1");
+    expect(
+      at(instr("= OR("), PAGE, instr(" = 1, "), PAGE, instr(" = 6)")),
+    ).toBe("0");
+    expect(at(instr("= NOT("), PAGE, instr(" = 1)"))).toBe("1");
+    expect(
+      at(
+        instr("= "),
+        NUMPAGES,
+        instr(" - MAX("),
+        PAGE,
+        instr(", 3) \\* roman"),
+      ),
+    ).toBe("iii");
   });
 
   test("PAGE in a section with a non-decimal page format has no numeric value", () => {
