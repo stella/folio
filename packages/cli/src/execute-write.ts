@@ -335,7 +335,7 @@ const unresolvable =
       code: FOLIO_CLI_ERROR_CODES.operationRejected,
       message: `${error instanceof Error ? error.message : String(error)} Nothing was written.`,
       ...(tracked && {
-        hint: "Reject that change without --tracked, or leave it out.",
+        hint: "Pass both ends of a move in one call; otherwise reject that change without --tracked, or leave it out.",
       }),
     });
 

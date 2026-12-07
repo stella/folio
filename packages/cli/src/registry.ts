@@ -233,7 +233,9 @@ const RESOLVE_CHANGES_TOOL = {
     "change in every story; exactly one of the two. Accepting keeps an insertion and drops a deletion; " +
     "rejecting does the reverse. With `tracked: true`, a rejection is itself recorded: each other author's " +
     "change is replaced by a tracked change of yours that reverses it (an insertion becomes your deletion, " +
-    "a deletion your insertion, a formatting change your change back), and your own changes are rejected.",
+    "a deletion your insertion, a formatting change your change back), and your own changes are rejected. " +
+    "Ids given together are reversed together or not at all (pass both ends of a move); with `all`, a change " +
+    "a locked content control holds stays pending and the rest are reversed.",
   argsSchema: {
     type: "object",
     properties: {

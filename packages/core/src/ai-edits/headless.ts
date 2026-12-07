@@ -32,6 +32,7 @@ import {
   sectionPropertiesAt,
   sectionResolutionPatch,
   type SequencedBatch,
+  storyBody,
   storyLacksClosingParagraph,
   type StoryParts,
   suggestedCommentOwnersInStory,
@@ -1127,6 +1128,49 @@ const headingLevel = (block: FolioAIBlock): number => block.headingLevel ?? 1;
 
 const revisionIdOf = (target: FolioReviewChange | number): number =>
   typeof target === "number" ? target : target.id;
+
+/**
+ * A revision `owners` holds that sits inside a record of `group`: a change
+ * that rejecting the record directly would remove with it.
+ */
+const ownedRevisionInside = (
+  value: unknown,
+  group: ReadonlySet<number>,
+  owners: Pick<ReadonlySet<number>, "has">,
+  inside = false,
+): number | undefined => {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = ownedRevisionInside(item, group, owners, inside);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const idOf = (record: unknown): number | undefined =>
+    typeof record === "object" &&
+    record !== null &&
+    "info" in record &&
+    typeof record.info === "object" &&
+    record.info !== null &&
+    "id" in record.info &&
+    typeof record.info.id === "number"
+      ? record.info.id
+      : undefined;
+  const own = idOf(value);
+  if (inside && own !== undefined && owners.has(own)) return own;
+  const structural =
+    "structuralChange" in value ? idOf(value.structuralChange) : undefined;
+  const enters =
+    inside ||
+    (own !== undefined && group.has(own)) ||
+    (structural !== undefined && group.has(structural));
+  for (const field of Object.values(value)) {
+    const found = ownedRevisionInside(field, group, owners, enters);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
 
 /** A change a content control's lock leaves pending. */
 const lockSkip = (id: number): FolioReviewResolutionSkip => ({
@@ -3550,44 +3594,69 @@ export class FolioDocxReviewer {
   /**
    * Attribute pending changes to another author: every record of each
    * change takes `author` and `date` (now when omitted), keeping its id and
-   * content. Pass {@link FolioReviewChange}s from {@link getChanges} or their
-   * ids. Returns `false`, changing nothing, when a change is no longer
-   * present or a content control's lock holds it. A move's range markers
-   * keep the attribution they had. Throws for a pending suggestion, which is
-   * attributed when it is accepted.
+   * content, in whichever story it sits. Pass {@link FolioReviewChange}s from
+   * {@link getChanges} or their ids. Returns `false`, changing nothing, when
+   * a change is no longer present or a content control's lock holds it. A
+   * move's range markers keep the attribution they had. Throws for a pending
+   * suggestion, which is attributed when it is accepted.
    */
   reauthorChanges(
     targets: readonly (FolioReviewChange | number)[],
     { author, date = new Date().toISOString() }: FolioReauthorInput,
   ): boolean {
-    const story = OP_STORIES.MAIN;
-    const listed = listedRevisionGroups(this.state.doc);
+    const stories = this.listStoryHandlesInternal().flatMap((handle) => {
+      const state = this.getEditableStoryState(handle);
+      if (!state) return [];
+      const story = canonicalOpStory(handle);
+      return [
+        {
+          story,
+          groups: listedRevisionGroups(state.doc),
+          owners: suggestionOwnersInStory(this.baseDocument, story),
+          members: new Set<number>(),
+        },
+      ];
+    });
+    const main = stories.find(({ story }) => story === OP_STORIES.MAIN);
     const sectionIds = new Set(
       (this.currentFinalSectionProperties()?.propertyChanges ?? []).map(
         ({ info }) => info.id,
       ),
     );
-    const members = new Set<number>();
     for (const id of targets.map(revisionIdOf)) {
-      const group = sectionIds.has(id)
-        ? [id]
-        : listed.find(({ groupIds }) => groupIds.includes(id))?.groupIds;
-      if (group === undefined) return false;
-      for (const member of group) members.add(member);
+      const entry =
+        sectionIds.has(id) && main !== undefined
+          ? { story: main, group: [id] }
+          : stories
+              .map((story) => ({
+                story,
+                group: story.groups.find(({ groupIds }) =>
+                  groupIds.includes(id),
+                )?.groupIds,
+              }))
+              .find(({ group }) => group !== undefined);
+      if (entry?.group === undefined) return false;
+      for (const member of entry.group) entry.story.members.add(member);
     }
-    const owners = suggestionOwnersInStory(this.baseDocument, story);
-    const suggested = [...members].find((id) => owners.has(id));
-    if (suggested !== undefined)
-      throw canonicalReviewerConditionRefusal(
-        CANONICAL_CONDITION.invalidRequest,
-        `Change ${String(suggested)} is a pending suggestion; accept it to attribute it.`,
-      );
-    const infos = revisionInfosIn(this.baseDocument, story, members).map(
-      ({ id }) => ({ id, author, date }),
-    );
-    const prepared = this.engine.session.prepareOperations(this.state, [
-      { type: DOCUMENT_OP_TYPES.SET_REVISION_INFO, story, infos },
-    ]);
+    const ops: DocumentOp[] = [];
+    for (const { story, owners, members } of stories) {
+      if (members.size === 0) continue;
+      const suggested = [...members].find((id) => owners.has(id));
+      if (suggested !== undefined)
+        throw canonicalReviewerConditionRefusal(
+          CANONICAL_CONDITION.invalidRequest,
+          `Change ${String(suggested)} is a pending suggestion; accept it to attribute it.`,
+        );
+      ops.push({
+        type: DOCUMENT_OP_TYPES.SET_REVISION_INFO,
+        story,
+        infos: revisionInfosIn(this.baseDocument, story, members).map(
+          ({ id }) => ({ id, author, date }),
+        ),
+      });
+    }
+    if (ops.length === 0) return true;
+    const prepared = this.engine.session.prepareOperations(this.state, ops);
     if (prepared.isErr()) {
       if (prepared.error.reason === "noChange") return true;
       if (prepared.error.ground.rule === CANONICAL_RULE.contentControlLock)
@@ -3714,7 +3783,14 @@ export class FolioDocxReviewer {
       section,
       date,
     });
-    if (outcome.resolved) return { resolved: staged.length, skipped };
+    if (outcome.resolved)
+      return {
+        resolved: staged.length,
+        skipped,
+        ...(outcome.absorbedBlocks.length === 0
+          ? {}
+          : { absorbedBlocks: outcome.absorbedBlocks }),
+      };
     if (outcome.reason === "lockHeld") skipped.push(...staged.map(lockSkip));
     return { resolved: 0, skipped };
   }
@@ -3736,6 +3812,20 @@ export class FolioDocxReviewer {
     date?: string | undefined;
   }): ReturnType<FolioDocxReviewer["resolveOnSession"]> {
     const { session } = this.engine;
+    // Pending suggestions stay staged: a change of the reviewer's own that
+    // holds one is not removed with it.
+    for (const { story, revisionIds } of rejected) {
+      const held = ownedRevisionInside(
+        storyBody(this.baseDocument, story).content,
+        new Set(revisionIds),
+        suggestionOwnersInStory(this.baseDocument, story),
+      );
+      if (held !== undefined)
+        throw canonicalReviewerConditionRefusal(
+          CANONICAL_CONDITION.invalidRequest,
+          `Change ${String(held)} is a pending suggestion inside a change being rejected; resolve the suggestion first.`,
+        );
+    }
     const plan = planCounterRevisions({
       document: this.baseDocument,
       targets,

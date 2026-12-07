@@ -16,6 +16,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { listDocxPackageIssues } from "@stll/docx-core";
+import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
   assertProperty,
@@ -23,7 +24,6 @@ import {
 } from "../../../../test/property-testing";
 import { textRun } from "../__tests__/operationBatchDocuments";
 import { createDocx } from "../docx/rezip";
-import { unzipDocx } from "../docx/unzip";
 import type { Document, Paragraph, ParagraphContent } from "../types/document";
 import { FolioDocxReviewer } from "./headless";
 
@@ -165,11 +165,29 @@ const pendingOf = (reviewer: FolioDocxReviewer) =>
     text,
   }));
 
-/** Every XML part but the main document and the save's own modified stamp. */
-const otherParts = async (buffer: ArrayBuffer) =>
-  [...(await unzipDocx(buffer)).allXml].filter(
-    ([name]) => name !== "word/document.xml" && name !== "docProps/core.xml",
-  );
+/**
+ * Every package entry but the main document, as bytes in hex, with the core
+ * properties' modified stamp, which each save sets, left out.
+ */
+const otherParts = async (buffer: ArrayBuffer) => {
+  const archive = await ZipArchive.read(buffer);
+  const parts: [string, string][] = [];
+  for (const entry of archive.entries()) {
+    if (entry.path === "word/document.xml") continue;
+    if (entry.path === "docProps/core.xml") {
+      parts.push([
+        entry.path,
+        (await entry.text()).replace(
+          /<dcterms:modified\b[^>]*>[^<]*<\/dcterms:modified>/u,
+          "",
+        ),
+      ]);
+      continue;
+    }
+    parts.push([entry.path, Buffer.from(await entry.bytes()).toString("hex")]);
+  }
+  return parts.toSorted(([left], [right]) => left.localeCompare(right));
+};
 
 /**
  * Resolve each of `ids` still listed: resolving a change can resolve a

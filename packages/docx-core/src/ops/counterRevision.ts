@@ -280,6 +280,8 @@ const moveRangeMarkersOf = (nodes: readonly InlineNode[]): Set<number> => {
  */
 type StoryMoveRanges = {
   ranges: Map<number, MoveRange>;
+  /** Selected moves no range of their kind encloses, so no pair names. */
+  unranged: number[];
   /** Marker ids the walk did not reach, such as a table row's. */
   unplaced: number[];
   /** A selected move the walk met, inside a range or not. */
@@ -291,6 +293,7 @@ const moveRangesIn = (
   targets: ReadonlySet<number>,
 ): StoryMoveRanges => {
   let selectedMove: number | undefined;
+  const unranged: number[] = [];
   const ranges = new Map<number, MoveRange>();
   const open = new Map<number, MoveRange>();
   const marker = (node: MoveRangeMarker, blockLevel: boolean): void => {
@@ -317,11 +320,14 @@ const moveRangesIn = (
     within: Iterable<MoveRange> = open.values(),
   ): void => {
     if (targets.has(id)) selectedMove ??= id;
+    let enclosed = false;
     for (const range of within)
       if (range.kind === kind) {
+        enclosed = true;
         if (targets.has(id)) range.selected = true;
         else range.unselected = true;
       }
+    if (!enclosed && targets.has(id)) unranged.push(id);
   };
   const visitInline = (nodes: readonly InlineNode[]): void => {
     for (const node of nodes) {
@@ -375,6 +381,7 @@ const moveRangesIn = (
   moveRangeMarkerIds(body.content, everywhere);
   return {
     ranges,
+    unranged,
     unplaced: [...everywhere].filter((id) => !ranges.has(id)),
     selectedMove,
   };
@@ -386,7 +393,18 @@ const moveRangesIn = (
  * reversed, or a range marked between blocks refuses.
  */
 const reversedMoveRanges = (body: DocumentBody, walk: Walk): Set<number> => {
-  const { ranges, unplaced, selectedMove } = moveRangesIn(body, walk.targets);
+  const { ranges, unranged, unplaced, selectedMove } = moveRangesIn(
+    body,
+    walk.targets,
+  );
+  // Only a move range names a move's other end; a move outside one cannot
+  // be paired, so reversing it alone would leave half a move.
+  for (const id of unranged)
+    refuse(
+      walk,
+      id,
+      `Move ${String(id)} has no move range naming its other end; resolve it without tracking.`,
+    );
   // A marker the walk does not reach (on a table row, say) belongs to a
   // range it cannot place, which may hold the move.
   if (selectedMove !== undefined && unplaced.length > 0)
@@ -400,10 +418,20 @@ const reversedMoveRanges = (body: DocumentBody, walk: Walk): Set<number> => {
       .filter(({ unselected }) => unselected)
       .map(({ name }) => name.toLowerCase()),
   );
+  const selectedEnds = new Set(
+    [...ranges.values()]
+      .filter(({ selected }) => selected)
+      .map(({ kind, name }) => `${kind}:${name.toLowerCase()}`),
+  );
   const out = new Set<number>();
   for (const [id, range] of ranges) {
     if (!range.selected) continue;
-    if (range.unselected || unselectedNames.has(range.name.toLowerCase()))
+    const otherEnd = `${range.kind === "moveFrom" ? "moveTo" : "moveFrom"}:${range.name.toLowerCase()}`;
+    if (
+      range.unselected ||
+      unselectedNames.has(range.name.toLowerCase()) ||
+      !selectedEnds.has(otherEnd)
+    )
       refuse(
         walk,
         id,
@@ -482,6 +510,20 @@ const reversedReview = (
         walk,
         id,
         `The paragraph join of change ${String(id)} carries a property change.`,
+      );
+    // Which paragraph a join keeps, and where it cuts, ride the mark; the
+    // opposite mark cannot carry them, so such a mark is resolved directly.
+    if (
+      mark.resolutionJoin !== undefined ||
+      mark.splitDate !== undefined ||
+      mark.handsOverProperties !== undefined ||
+      mark.survivor !== undefined ||
+      mark.takenOverMark !== undefined
+    )
+      refuse(
+        walk,
+        id,
+        `The paragraph mark of change ${String(id)} records how its split resolves; resolve it without tracking.`,
       );
     walk.reversed.add(id);
     review.pPrMark = reversedMark(mark, walk.info());
@@ -598,6 +640,37 @@ const planStory = (
   return { ops, reversed: walk.reversed };
 };
 
+/** The first selected revision a suggestion proposes, under a value. */
+const proposedRevision = (
+  value: unknown,
+  ids: ReadonlySet<number>,
+): number | undefined => {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = proposedRevision(item, ids);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const info = "info" in value ? value.info : undefined;
+  if (
+    typeof info === "object" &&
+    info !== null &&
+    "id" in info &&
+    typeof info.id === "number" &&
+    ids.has(info.id) &&
+    "suggestionId" in info &&
+    typeof info.suggestionId === "string"
+  )
+    return info.id;
+  for (const field of Object.values(value)) {
+    const found = proposedRevision(field, ids);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
 /** `count` revision ids no record of the package holds. */
 const freshRevisionIds = (
   document: Document,
@@ -654,10 +727,33 @@ export const planCounterRevisions = ({
   CounterRevisionPlan,
   CounterRevisionRefusal
 > => {
+  // One walk per story: two walks of one paragraph would each expect its
+  // original content.
+  const byStory = new Map<
+    string,
+    { story: OpStory; revisionIds: Set<number> }
+  >();
+  for (const { story, revisionIds } of targets) {
+    const key = JSON.stringify(story);
+    const merged = byStory.get(key) ?? { story, revisionIds: new Set() };
+    for (const id of revisionIds) merged.revisionIds.add(id);
+    byStory.set(key, merged);
+  }
+  // A proposal resolves through its suggestion, never by a reversal.
+  for (const { story, revisionIds } of byStory.values()) {
+    const proposed = proposedRevision(storyBody(document, story), revisionIds);
+    if (proposed !== undefined)
+      return Result.err(
+        new CounterRevisionRefusal({
+          message: `Change ${String(proposed)} is a pending suggestion; resolve it through its suggestion.`,
+          revisionId: proposed,
+        }),
+      );
+  }
   const run = (info: () => TrackedChangeInfo) => {
     const plans: StoryPlan[] = [];
     let refusal: CounterRevisionRefusal | undefined;
-    for (const { story, revisionIds } of targets) {
+    for (const { story, revisionIds } of byStory.values()) {
       if (revisionIds.size === 0) continue;
       const walk: Walk = {
         targets: revisionIds,

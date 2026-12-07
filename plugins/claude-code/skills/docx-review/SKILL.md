@@ -31,7 +31,10 @@ message, hint } }`; follow the `hint` when a call is refused.
 5. **Resolve only when asked.** `resolve_changes` accepts or rejects tracked
    changes by id, or all of them; do it only on the user's instruction. To
    answer another author's changes visibly, reject with `tracked: true`: each
-   rejection becomes a tracked change of yours that reverses it.
+   rejection becomes a tracked change of yours that reverses it. Ids given
+   together resolve together or not at all; with `all: true`, a change a
+   locked content control holds stays pending while the rest are reversed, so
+   name ids when every selected change must resolve together.
 
 ## Rules
 

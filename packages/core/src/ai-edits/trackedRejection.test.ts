@@ -7,9 +7,15 @@
 import { describe, expect, test } from "bun:test";
 
 import { listDocxPackageIssues } from "@stll/docx-core";
+import {
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+  planCounterRevisions,
+} from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { textRun } from "../__tests__/operationBatchDocuments";
+import { parseDocx } from "../docx/parser";
 import { RELATIONSHIP_TYPES } from "../docx/relsParser";
 import { createDocx } from "../docx/rezip";
 import { unzipDocx } from "../docx/unzip";
@@ -685,18 +691,31 @@ describe("tracked rejection", () => {
             content: [textRun("moved")],
           },
           { type: "moveToRangeEnd", id: 2 },
+          {
+            type: "moveFromRangeStart",
+            id: 4,
+            author: OTHER,
+            date: DATE,
+            name: "move9",
+          },
+          {
+            type: "moveFrom",
+            info: { id: 122, author: OTHER, date: "2026-01-03T00:00:00Z" },
+            content: [textRun("other")],
+          },
+          { type: "moveFromRangeEnd", id: 4 },
         ],
       },
     ]);
     // Rejecting one move leaves the other move in the paragraph whole.
     const single = await open(source);
-    expect(single.rejectChange(121, { mode: "tracked" })).toBe(true);
+    expect(single.rejectChanges([121, 122], { mode: "tracked" })).toBe(true);
     const saved = await single.toBuffer();
     expect(await listDocxPackageIssues(saved)).toEqual([]);
     const xml = (await unzipDocx(saved)).documentXml ?? "";
     expect(xml).toMatch(/<w:moveFromRangeStart w:id="1"/u);
     expect(xml).toMatch(/<w:moveToRangeStart w:id="2"/u);
-    expect(xml).not.toMatch(/<w:moveToRangeStart w:id="3"/u);
+    expect(xml).not.toMatch(/<w:move(To|From)RangeStart w:id="[34]"/u);
     // One end of a move alone is refused, changing nothing.
     const partial = await open(source);
     const before = partial.getChanges();
@@ -714,7 +733,97 @@ describe("tracked rejection", () => {
     expect(bothXml).toMatch(/<w:moveToRangeStart w:id="3"/u);
     expect(both.getChanges({ author: OTHER }).map(({ text }) => text)).toEqual([
       "other",
+      "other",
     ]);
+  });
+
+  test("a move no range pairs is refused", async () => {
+    const source = await docxOf([
+      {
+        paraId: "10000001",
+        content: [
+          textRun("Keep "),
+          {
+            type: "moveFrom",
+            info: { id: 131, author: OTHER, date: DATE },
+            content: [textRun("loose")],
+          },
+        ],
+      },
+    ]);
+    const reviewer = await open(source);
+    const before = reviewer.getChanges();
+    expect(before.map(({ id }) => id)).toContain(131);
+    expect(() => reviewer.rejectChange(131, { mode: "tracked" })).toThrow(
+      /no move range naming its other end/u,
+    );
+    expect(reviewer.getChanges()).toEqual(before);
+  });
+
+  test("the planner refuses a proposal", async () => {
+    const document = await parseDocx(
+      await docxOf([
+        {
+          paraId: "10000001",
+          content: [
+            {
+              type: "insertion",
+              info: { id: 133, author: OTHER, date: DATE },
+              content: [textRun("proposed")],
+            },
+          ],
+        },
+      ]),
+    );
+    // The model a suggestion leaves: the insertion names its proposal.
+    const [paragraph] = document.package.document.content;
+    const [inserted] = paragraph?.type === "paragraph" ? paragraph.content : [];
+    if (inserted?.type !== "insertion") throw new Error("no insertion");
+    inserted.info.suggestionId = "proposal-1";
+    const plan = planCounterRevisions({
+      document,
+      targets: [{ story: OP_STORIES.MAIN, revisionIds: new Set([133]) }],
+      stamp: { author: REVIEWER, date: DATE },
+    });
+    expect(plan.isErr() && plan.error.message).toMatch(/pending suggestion/u);
+  });
+
+  test("targets naming one story twice plan as one", async () => {
+    const document = await parseDocx(
+      await docxOf([
+        {
+          paraId: "10000001",
+          content: [
+            {
+              type: "insertion",
+              info: { id: 135, author: OTHER, date: DATE },
+              content: [textRun("one ")],
+            },
+            textRun("plain "),
+            {
+              type: "insertion",
+              info: { id: 136, author: OTHER, date: "2026-01-03T00:00:00Z" },
+              content: [textRun("two")],
+            },
+          ],
+        },
+      ]),
+    );
+    const plan = planCounterRevisions({
+      document,
+      targets: [
+        { story: OP_STORIES.MAIN, revisionIds: new Set([135]) },
+        { story: OP_STORIES.MAIN, revisionIds: new Set([136]) },
+      ],
+      stamp: { author: REVIEWER, date: DATE },
+    });
+    expect(plan.isOk()).toBe(true);
+    expect(
+      plan.isOk() &&
+        plan.value.ops.filter(
+          ({ type }) => type === DOCUMENT_OP_TYPES.REPLACE_INLINE,
+        ),
+    ).toHaveLength(1);
   });
 
   const movedMarks = (markDate: string) => {
@@ -973,6 +1082,113 @@ describe("tracked rejection", () => {
     const xml = (await unzipDocx(saved)).documentXml ?? "";
     expect(xml).toMatch(/<w:del w:id="\d+" w:author="Reviewing Author"/u);
     expect(xml).not.toMatch(/<w:ind\b/u);
+  });
+
+  test("a suggestion inside the reviewer's own inserted row stays staged", async () => {
+    const source = await createDocx({
+      package: {
+        document: {
+          content: [
+            {
+              type: "table",
+              rows: [
+                {
+                  type: "tableRow",
+                  structuralChange: {
+                    type: "tableRowInsertion",
+                    info: { id: 191, author: REVIEWER, date: DATE },
+                  },
+                  cells: [
+                    {
+                      type: "tableCell",
+                      content: [
+                        {
+                          type: "paragraph",
+                          paraId: "10000001",
+                          content: [textRun("Cell")],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              paraId: "10000002",
+              content: [
+                textRun("After "),
+                {
+                  type: "insertion",
+                  info: { id: 192, author: OTHER, date: DATE },
+                  content: [textRun("theirs")],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    const reviewer = await open(source);
+    const suggested = reviewer.applyOperations(
+      [
+        {
+          id: "proposal",
+          type: "replaceInBlock",
+          blockId: "10000001",
+          find: "Cell",
+          replace: "Cell text",
+        },
+      ],
+      { undefinedReferences: "refuse", mode: "suggested" },
+    );
+    expect(suggested.skipped).toEqual([]);
+    const before = reviewer.getChanges();
+    expect(() => reviewer.rejectAll({ mode: "tracked" })).toThrow(
+      /pending suggestion inside a change being rejected/u,
+    );
+    expect(reviewer.getChanges()).toEqual(before);
+  });
+
+  test("re-authoring reaches a footnote's change", async () => {
+    const source = await docxOf(
+      [
+        {
+          paraId: "10000001",
+          content: [
+            textRun("Body"),
+            { type: "run", content: [{ type: "footnoteRef", id: 1 }] },
+          ],
+        },
+      ],
+      {
+        footnotes: [
+          {
+            type: "footnote",
+            id: 1,
+            content: [
+              {
+                type: "paragraph",
+                paraId: "20000001",
+                content: [
+                  {
+                    type: "insertion",
+                    info: { id: 193, author: OTHER, date: DATE },
+                    content: [textRun("Noted")],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    );
+    const reviewer = await open(source);
+    expect(
+      reviewer.reauthorChanges([193], { author: "Third Author", date: DATE }),
+    ).toBe(true);
+    const xml = (await unzipDocx(await reviewer.toBuffer())).footnotesXml ?? "";
+    expect(xml).toMatch(/<w:ins w:id="193" w:author="Third Author"/u);
   });
 
   test("a direct rejection is unchanged", async () => {
