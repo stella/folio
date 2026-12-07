@@ -1,4 +1,10 @@
 import type { CounterFormat } from "../types/document";
+import {
+  DIGIT_SET_PERIOD,
+  formatScriptCounter,
+  MAX_LETTER_REPEATS,
+  wrapCounter,
+} from "./ooxmlCounterScripts";
 
 const ROMAN_PAIRS = [
   [1000, "M"],
@@ -22,12 +28,16 @@ const ARABIC_ABJAD_SEQUENCE = [..."أبجدهوزحطيكلمنسعفصقرشت�
 const ZERO_WIDTH_NON_JOINER = "\u200c";
 const MAX_REPEATED_COUNTER_LENGTH = 1024;
 
+/**
+ * Roman numerals; thousands repeat `M` (`MMMM` for 4000), and values past
+ * 32767 start again from `I`.
+ */
 const toRoman = (value: number): string => {
-  if (value <= 0 || value > 3999) {
+  if (value <= 0) {
     return String(value);
   }
 
-  let remaining = value;
+  let remaining = wrapCounter(value, DIGIT_SET_PERIOD);
   let result = "";
   for (const [number, numeral] of ROMAN_PAIRS) {
     while (remaining >= number) {
@@ -37,6 +47,13 @@ const toRoman = (value: number): string => {
   }
   return result;
 };
+
+/** Latin letters: one letter, written once more on each pass (`z`, `aa`). */
+const toLatinLetter = (value: number): string =>
+  toRepeatedSequence(
+    wrapCounter(value, LATIN_LOWER_SEQUENCE.length * MAX_LETTER_REPEATS),
+    LATIN_LOWER_SEQUENCE,
+  ) ?? "";
 
 const toRepeatedSequence = (
   value: number,
@@ -79,7 +96,16 @@ export const formatOoxmlCounter = (
   }
 
   const resolvedFormat = format ?? "decimal";
+  if (Number.isSafeInteger(value) && value >= 0) {
+    const scriptCounter = formatScriptCounter(value, resolvedFormat);
+    if (scriptCounter !== undefined) {
+      return scriptCounter;
+    }
+  }
   switch (resolvedFormat) {
+    // The script formats below reach this list only for a value
+    // `formatScriptCounter` has no spelling for, such as a negative counter
+    // or one past the largest spelled value.
     case "decimal":
     case "cardinalText":
     case "ordinalText":
@@ -151,17 +177,16 @@ export const formatOoxmlCounter = (
     case "lowerRoman":
       return toRoman(value).toLowerCase();
     case "upperLetter":
-      return (
-        toRepeatedSequence(value, LATIN_LOWER_SEQUENCE) ?? String(value)
-      ).toUpperCase();
+      return toLatinLetter(value).toUpperCase();
     case "lowerLetter":
-      return toRepeatedSequence(value, LATIN_LOWER_SEQUENCE) ?? String(value);
+      return toLatinLetter(value);
     case "ordinal":
       return toOrdinal(value);
     case "bullet":
       return "•";
     case "none":
       return "";
+    // Reached only for a value `formatScriptCounter` does not spell.
     case "decimalEnclosedParen":
       return `(${value})`;
     case "numberInDash":
