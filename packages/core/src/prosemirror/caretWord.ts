@@ -3,7 +3,7 @@ import { type EditorState, TextSelection } from "prosemirror-state";
 
 import {
   DICTIONARY_BREAK_SCRIPT,
-  getLineBreakProvider,
+  dictionaryWordBreaks,
 } from "../layout-engine/measure/lineBreakProvider";
 
 /**
@@ -46,15 +46,16 @@ const wordCharacters = (
 
 /**
  * Thai, Lao, Khmer and Myanmar write words without spaces between them, so a
- * run of word characters in those scripts holds several words. The line break
- * provider finds their boundaries by dictionary; the caret's word lies between
- * the boundaries around it, and a caret on a boundary is at a word's edge.
+ * run of word characters in those scripts holds several words. Their
+ * boundaries come from dictionary word segmentation, the same the line breaker
+ * uses; the caret's word lies between the boundaries around it, and a caret on
+ * a boundary is at a word's edge.
  */
 const dictionaryWord = (
   text: string,
   offset: number,
 ): { start: number; end: number } | null => {
-  const breaks = getLineBreakProvider().findBreaks(text);
+  const breaks = dictionaryWordBreaks(text);
   if (breaks.includes(offset)) return null;
   return {
     start: breaks.findLast((index) => index < offset) ?? 0,

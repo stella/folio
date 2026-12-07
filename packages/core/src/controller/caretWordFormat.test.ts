@@ -268,6 +268,8 @@ describe("caretWordAt", () => {
     expect(at(text, 3)).toBe("สวัสดี");
     expect(at(text, 8)).toBe("ครับ");
     expect(at(text, 6)).toBeNull();
+    // A soft hyphen inside a dictionary word does not end it.
+    expect(at("ภา\u00ADษาไทย", 3)).toBe("ภา\u00ADษา");
   });
 
   test("ends a word at spaces and punctuation", () => {

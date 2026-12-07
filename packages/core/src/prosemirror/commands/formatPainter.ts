@@ -16,7 +16,6 @@ import type { TextFormatting } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
 import { mergeTextFormatting } from "../../utils/textFormattingMerge";
 import { expectCharacterStyleMarkAttrs } from "../attrs";
-import { caretWordAt } from "../caretWord";
 import { getDocumentStyleResolver } from "../plugins/documentStyleState";
 import {
   readAuthoredRunFormatting,
@@ -678,7 +677,7 @@ function targetParagraphSegments(
  * mark type first (replace, not merge — so painting Georgia-12-bold onto
  * Arial-10 leaves only Georgia-12-bold), then lay down the captured marks.
  *
- * Best-effort: a caret outside a word, no capture, or a target-relative delta
+ * Best-effort: a collapsed selection, no capture, or a target-relative delta
  * that cannot be represented without guessing document defaults is a no-op.
  * Returns false so a keymap binding stays unclaimed; never partially mutates.
  */
@@ -686,12 +685,8 @@ export function applyFormatMarks(
   captured: CapturedTextFormatting | null,
 ): Command {
   return (state, dispatch) => {
-    // At a collapsed caret the brush paints the word the caret is inside,
-    // as a run format there formats the word.
-    const { from, to } = state.selection.empty
-      ? (caretWordAt(state) ?? state.selection)
-      : state.selection;
-    if (from === to || captured?.type !== "capturedTextFormatting") {
+    const { from, to, empty } = state.selection;
+    if (empty || captured?.type !== "capturedTextFormatting") {
       return false;
     }
 

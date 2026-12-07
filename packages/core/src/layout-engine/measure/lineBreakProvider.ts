@@ -258,6 +258,32 @@ const getSegmenter = (
   return segmenter;
 };
 
+/**
+ * The boundaries between dictionary words of scripts written without spaces
+ * (Thai, Lao, Khmer, Myanmar), as UTF-16 offsets into `text`. Only the word
+ * segmentation decides them: hyphen and punctuation breaks are not words.
+ */
+export const dictionaryWordBreaks = (
+  text: string,
+  locale?: string,
+): number[] => {
+  const segments = [
+    ...getSegmenter(wordSegmenters, "word", locale).segment(text),
+  ];
+  const breaks: number[] = [];
+  for (const [index, segment] of segments.entries()) {
+    const next = segments[index + 1];
+    if (
+      segment.isWordLike &&
+      next?.isWordLike === true &&
+      DICTIONARY_BREAK_SCRIPT.test(segment.segment + next.segment)
+    ) {
+      breaks.push(segment.index + segment.segment.length);
+    }
+  }
+  return breaks;
+};
+
 const firstCodePoint = (text: string, index: number): string | undefined => {
   if (index >= text.length) {
     return undefined;
@@ -598,21 +624,8 @@ const findUnicodeBreaks = (
     }
   }
 
-  const wordSegments = [
-    ...getSegmenter(wordSegmenters, "word", policy?.locale).segment(text),
-  ];
-
-  for (const [segmentIndex, segment] of wordSegments.entries()) {
-    const end = segment.index + segment.segment.length;
-    const nextSegment = wordSegments[segmentIndex + 1];
-
-    if (
-      segment.isWordLike &&
-      nextSegment?.isWordLike === true &&
-      DICTIONARY_BREAK_SCRIPT.test(segment.segment + nextSegment.segment)
-    ) {
-      pushBreak(breaks, text, end, policy, usesEastAsianRules);
-    }
+  for (const end of dictionaryWordBreaks(text, policy?.locale)) {
+    pushBreak(breaks, text, end, policy, usesEastAsianRules);
   }
 
   if (CJK_SCRIPT.test(text)) {

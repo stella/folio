@@ -1003,8 +1003,9 @@ export const createHiddenEditorManager = (
       );
     // A format from a collapsed caret, such as one that reaches the word
     // around it, leaves the caret where it was.
-    const caret = view.state.selection.empty
-      ? view.state.selection.from
+    const executing = view;
+    const caret = executing.state.selection.empty
+      ? executing.state.selection.from
       : undefined;
     const prepared = prepareCanonicalCommands(
       editorSession.session,
@@ -1019,15 +1020,20 @@ export const createHiddenEditorManager = (
       return false;
     }
     const published = publishCommit(prepared.value);
-    const after = view.state.selection;
+    // A publication callback may have torn the view down or replaced it.
     if (
-      published &&
-      caret !== undefined &&
-      intents.every((intent) => intent.type === "formatRun") &&
-      !(after.empty && after.from === caret)
+      !published ||
+      caret === undefined ||
+      view !== executing ||
+      !intents.every((intent) => intent.type === "formatRun")
     )
-      view.dispatch(
-        view.state.tr.setSelection(TextSelection.create(view.state.doc, caret)),
+      return published;
+    const after = executing.state.selection;
+    if (!(after.empty && after.from === caret))
+      executing.dispatch(
+        executing.state.tr.setSelection(
+          TextSelection.create(executing.state.doc, caret),
+        ),
       );
     return published;
   };
