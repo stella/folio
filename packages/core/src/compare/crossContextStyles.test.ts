@@ -10,7 +10,12 @@ import { describe, expect, test } from "bun:test";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createDocx } from "../docx/rezip";
-import type { BlockContent, Document, Style } from "../types/document";
+import type {
+  BlockContent,
+  Document,
+  Style,
+  StyleDefinitions,
+} from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 import { compareDocx } from "./compare";
 
@@ -104,4 +109,127 @@ describe("a style only the revised document defines", () => {
       expect(imported).toMatchObject({ pPr: style.pPr, rPr: style.rPr });
     },
   );
+});
+
+/**
+ * A table style sits beneath the paragraph's own style and a character style
+ * on the paragraph's formatting, so neither restates the document defaults:
+ * the base's defaults can state values (kerning, a proofing language) that
+ * the target's lack and that no style can state as absent.
+ */
+const BASE_DEFAULTS = {
+  rPr: {
+    fontSize: 22,
+    kerning: 2,
+    language: { val: "en-US", eastAsia: "en-US", bidi: "ar-SA" },
+  },
+} as const satisfies StyleDefinitions["docDefaults"];
+
+const TARGET_DEFAULTS = {
+  rPr: { fontSize: 22 },
+} as const satisfies StyleDefinitions["docDefaults"];
+
+const cell = (text: string) => ({
+  type: "tableCell" as const,
+  content: [paragraph(text)],
+});
+
+type DefaultsDocumentOptions = {
+  docDefaults: StyleDefinitions["docDefaults"];
+  styles: readonly Style[];
+  content: readonly BlockContent[];
+};
+
+const defaultsDocument = ({
+  docDefaults,
+  styles,
+  content,
+}: DefaultsDocumentOptions): Promise<ArrayBuffer> => {
+  const document: Document = createEmptyDocument();
+  document.package.styles = { docDefaults, styles: [NORMAL, ...styles] };
+  document.package.document.content = [...content];
+  return createDocx(document);
+};
+
+describe("a style the documents resolve over different document defaults", () => {
+  test("an inserted table keeps its style's conditional cell shading", async () => {
+    const result = await compareDocx(
+      await defaultsDocument({
+        docDefaults: BASE_DEFAULTS,
+        styles: [{ styleId: "Grid", type: "table", name: "Grid" }],
+        content: [paragraph("Body text.")],
+      }),
+      await defaultsDocument({
+        docDefaults: TARGET_DEFAULTS,
+        styles: [
+          {
+            styleId: "Grid",
+            type: "table",
+            name: "Grid",
+            tblStylePr: [
+              {
+                type: "firstRow",
+                rPr: { bold: true },
+                tcPr: { shading: { fill: "4472C4" } },
+              },
+            ],
+          },
+        ],
+        content: [
+          paragraph("Body text."),
+          {
+            type: "table",
+            formatting: { styleId: "Grid", look: { firstRow: true } },
+            rows: [
+              { type: "tableRow", cells: [cell("Term"), cell("Value")] },
+              { type: "tableRow", cells: [cell("Notice"), cell("30 days")] },
+            ],
+          },
+        ],
+      }),
+      OPTIONS,
+    );
+    if (result.isErr()) throw result.error;
+    expect(result.value.verification).toEqual({ status: "verified" });
+  });
+
+  test("an imported character style carries its own formatting, not the target's defaults", async () => {
+    const strong: Style = {
+      styleId: "LocalStrong",
+      type: "character",
+      name: "Local strong",
+      rPr: { bold: true },
+    };
+    const result = await compareDocx(
+      await defaultsDocument({
+        docDefaults: BASE_DEFAULTS,
+        styles: [],
+        content: [paragraph("Body text.")],
+      }),
+      await defaultsDocument({
+        docDefaults: TARGET_DEFAULTS,
+        styles: [strong],
+        content: [
+          paragraph("Body text."),
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "run",
+                formatting: { styleId: strong.styleId },
+                content: [{ type: "text", text: "Stressed." }],
+              },
+            ],
+          },
+        ],
+      }),
+      OPTIONS,
+    );
+    if (result.isErr()) throw result.error;
+    expect(result.value.verification).toEqual({ status: "verified" });
+    const imported = (await FolioDocxReviewer.fromBuffer(result.value.buffer))
+      .toDocument()
+      .package.styles?.styles.find(({ styleId }) => styleId === strong.styleId);
+    expect(imported?.rPr).toEqual({ bold: true });
+  });
 });

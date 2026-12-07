@@ -109,12 +109,13 @@ describe("referenced comparison style resources", () => {
     ]);
   });
 
-  test("materializes an imported style's effective formatting when document defaults differ", () => {
+  test("materializes an imported paragraph style's effective formatting when document defaults differ", () => {
     const sourceStyles: StyleDefinitions = {
       docDefaults: { rPr: { fontSize: 24 } },
       styles: [
         { styleId: "Normal", type: "paragraph", default: true },
-        { styleId: "TargetCharacter", type: "character" },
+        { styleId: "TargetParagraph", type: "paragraph" },
+        { styleId: "TargetCharacter", type: "character", rPr: { bold: true } },
       ],
     };
 
@@ -123,15 +124,22 @@ describe("referenced comparison style resources", () => {
       destinationStyles,
       sourceTheme: theme,
       destinationTheme: theme,
-      referencedStyleIds: ["TargetCharacter"],
+      referencedStyleIds: ["TargetParagraph", "TargetCharacter"],
     });
 
     expect(result.status).toBe("imported");
     if (result.status !== "imported") return;
-    expect(result.styles?.styles.at(-1)).toEqual({
+    const imported = new Map(
+      result.styles?.styles.map((style) => [style.styleId, style]),
+    );
+    // A paragraph style sits on the document defaults, so it carries the
+    // target's; a character style sits on the paragraph's formatting, which
+    // restating the defaults would override.
+    expect(imported.get("TargetParagraph")?.rPr).toEqual({ fontSize: 24 });
+    expect(imported.get("TargetCharacter")).toEqual({
       styleId: "TargetCharacter",
       type: "character",
-      rPr: { fontSize: 24 },
+      rPr: { bold: true },
     });
   });
 

@@ -1,6 +1,10 @@
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
-import { createStyleResolver } from "../prosemirror/styles/styleResolver";
+import {
+  createStyleResolver,
+  type ResolvedParagraphStyle,
+  type StyleResolver,
+} from "../prosemirror/styles/styleResolver";
 import type {
   ColorValue,
   ParagraphFormatting,
@@ -248,6 +252,47 @@ const materializeThemeTextFormatting = (
 type MaterializedStyleResult =
   { status: "ok"; style: Style } | { status: "unalignable" };
 
+type StyleLayersOptions = {
+  resolver: StyleResolver;
+  styleId: string;
+  type: Style["type"];
+};
+
+/**
+ * The formatting a style contributes where it applies. A paragraph style sits
+ * directly on the document defaults, so what it contributes is the cascade
+ * through them. A character style sits on the paragraph's own formatting and
+ * a table style beneath the paragraph's style: either one carrying the
+ * document defaults would restate them over a layer the result keeps from its
+ * own context, so each contributes its own (inherited) chain alone.
+ */
+const styleLayersOf = ({
+  resolver,
+  styleId,
+  type,
+}: StyleLayersOptions): ResolvedParagraphStyle => {
+  switch (type) {
+    case "paragraph":
+    case "numbering":
+      return resolver.resolveParagraphStyle(styleId);
+    case "character": {
+      const runFormatting = resolver.getStyle(styleId)?.rPr;
+      return runFormatting ? { runFormatting } : {};
+    }
+    case "table": {
+      const style = resolver.getStyle(styleId);
+      return {
+        ...(style?.pPr && { paragraphFormatting: style.pPr }),
+        ...(style?.rPr && { runFormatting: style.rPr }),
+      };
+    }
+    default: {
+      const unhandled: never = type;
+      return unhandled;
+    }
+  }
+};
+
 const materializeEffectiveStyle = ({
   style,
   styles,
@@ -263,14 +308,11 @@ const materializeEffectiveStyle = ({
   materializeThemeReferences: boolean;
 }): MaterializedStyleResult => {
   if (style.type === "numbering") return { status: "unalignable" };
-  const resolver = createStyleResolver(styles);
-  const resolved =
-    style.type === "character"
-      ? {
-          paragraphFormatting: undefined,
-          runFormatting: resolver.resolveRunStyle(style.styleId),
-        }
-      : resolver.resolveParagraphStyle(style.styleId);
+  const resolved = styleLayersOf({
+    resolver: createStyleResolver(styles),
+    styleId: style.styleId,
+    type: style.type,
+  });
   if (
     materializeThemeReferences &&
     hasThemeReference(resolved.paragraphFormatting)
@@ -964,20 +1006,16 @@ export const importReferencedStyleDefinitions = ({
   const candidateResolver = createStyleResolver(candidateStyles);
   for (const style of additions) {
     const candidateStyleId = styleIdMap.get(style.styleId) ?? style.styleId;
-    const sourceResolved =
-      style.type === "character"
-        ? {
-            paragraphFormatting: undefined,
-            runFormatting: sourceResolver.resolveRunStyle(style.styleId),
-          }
-        : sourceResolver.resolveParagraphStyle(style.styleId);
-    const candidateResolved =
-      style.type === "character"
-        ? {
-            paragraphFormatting: undefined,
-            runFormatting: candidateResolver.resolveRunStyle(candidateStyleId),
-          }
-        : candidateResolver.resolveParagraphStyle(candidateStyleId);
+    const sourceResolved = styleLayersOf({
+      resolver: sourceResolver,
+      styleId: style.styleId,
+      type: style.type,
+    });
+    const candidateResolved = styleLayersOf({
+      resolver: candidateResolver,
+      styleId: candidateStyleId,
+      type: style.type,
+    });
     const sourceRunFormatting = materializeThemeTextFormatting(
       sourceResolved.runFormatting,
       sourceTheme,
