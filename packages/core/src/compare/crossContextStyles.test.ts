@@ -135,7 +135,7 @@ const cell = (text: string) => ({
 });
 
 type DefaultsDocumentOptions = {
-  docDefaults: StyleDefinitions["docDefaults"];
+  docDefaults: NonNullable<StyleDefinitions["docDefaults"]>;
   styles: readonly Style[];
   content: readonly BlockContent[];
 };
@@ -170,7 +170,7 @@ describe("a style the documents resolve over different document defaults", () =>
               {
                 type: "firstRow",
                 rPr: { bold: true },
-                tcPr: { shading: { fill: "4472C4" } },
+                tcPr: { shading: { fill: { rgb: "4472C4" } } },
               },
             ],
           },
@@ -191,6 +191,12 @@ describe("a style the documents resolve over different document defaults", () =>
     );
     if (result.isErr()) throw result.error;
     expect(result.value.verification).toEqual({ status: "verified" });
+    const [table] = (
+      await FolioDocxReviewer.fromBuffer(result.value.buffer)
+    ).storyTables({ view: "final" });
+    expect(table?.node.firstChild?.firstChild?.attrs["backgroundColor"]).toBe(
+      "4472C4",
+    );
   });
 
   test("an imported character style carries its own formatting, not the target's defaults", async () => {
