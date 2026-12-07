@@ -3853,6 +3853,7 @@ const TABLE_REMOVAL_SCOPES = {
   insertTableColumn: null,
   mergeTableCells: null,
   splitTableCell: null,
+  deleteNote: null,
 } as const satisfies Record<
   FolioDocumentOperationType,
   TableRemovalScope | null
