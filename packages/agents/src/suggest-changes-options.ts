@@ -44,8 +44,12 @@ export type FolioSuggestChangesOptions = {
   operationTypes?: readonly FolioDocumentOperationType[];
   /** Defaults to `"optional"`. */
   reviewMeta?: FolioSuggestChangesReviewMetaPolicy;
-  /** Operations accepted per call, 1 to 200. Defaults to 50. */
-  maxOperations?: number;
+  /**
+   * Operations accepted per call: a positive integer, or
+   * {@link UNBOUNDED_OPERATIONS} for a scripted surface that applies a batch
+   * of any size whole. Defaults to 50.
+   */
+  maxOperations?: number | typeof UNBOUNDED_OPERATIONS;
   documentVersion?: FolioSuggestChangesDocumentVersionOption;
 };
 
@@ -61,7 +65,7 @@ export type ResolvedFolioSuggestChangesOptions = {
   /** Allowed types in contract order, deduplicated. */
   readonly operationTypes: readonly FolioDocumentOperationType[];
   readonly reviewMeta: FolioSuggestChangesReviewMetaPolicy;
-  readonly maxOperations: number;
+  readonly maxOperations: number | typeof UNBOUNDED_OPERATIONS;
   readonly documentVersion: FolioSuggestChangesDocumentVersionOption | null;
 };
 
@@ -75,7 +79,8 @@ export const DEFAULT_SUGGEST_CHANGES_OPERATION_TYPES: readonly FolioDocumentOper
   );
 
 export const DEFAULT_MAX_OPERATIONS_PER_CALL = 50;
-export const MAX_OPERATIONS_PER_CALL_LIMIT = 200;
+/** {@link FolioSuggestChangesOptions.maxOperations} for no per-call limit. */
+export const UNBOUNDED_OPERATIONS = "unbounded";
 
 /** Programmer misuse of {@link FolioSuggestChangesOptions}; never reaches the model. */
 export class InvalidFolioSuggestChangesOptionsError extends InvalidFolioSuggestChangesOptionsErrorBase<{
@@ -128,18 +133,17 @@ const resolveOperationTypes = (
   return FOLIO_DOCUMENT_OPERATION_TYPES.filter((type) => wanted.has(type));
 };
 
-const resolveMaxOperations = (requested: number | undefined): number => {
+const resolveMaxOperations = (
+  requested: FolioSuggestChangesOptions["maxOperations"],
+): ResolvedFolioSuggestChangesOptions["maxOperations"] => {
   if (requested === undefined) {
     return DEFAULT_MAX_OPERATIONS_PER_CALL;
   }
-  if (
-    !Number.isInteger(requested) ||
-    requested < 1 ||
-    requested > MAX_OPERATIONS_PER_CALL_LIMIT
-  ) {
+  if (requested === UNBOUNDED_OPERATIONS) return requested;
+  if (!Number.isSafeInteger(requested) || requested < 1) {
     return invalidOption(
       "maxOperations",
-      `expected an integer from 1 to ${MAX_OPERATIONS_PER_CALL_LIMIT}`,
+      `expected a positive integer or "${UNBOUNDED_OPERATIONS}"`,
     );
   }
   return requested;

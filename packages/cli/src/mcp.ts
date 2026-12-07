@@ -52,6 +52,7 @@ import {
   type ToolOutcome,
 } from "./mcp-kit";
 import {
+  FILE_SUGGEST_CHANGES_OPTIONS,
   FOLIO_FILE_TOOLS,
   type FolioFileToolSpec,
   type JsonObjectSchema,
@@ -792,7 +793,7 @@ const SUGGEST_CHANGES_EXAMPLE = {
 
 const guideOf = (tool: FolioFileToolSpec): string =>
   tool.name === "suggest_changes"
-    ? `${describeSuggestChangesCapabilities()}\nFields by operation type:\n${OPERATION_FIELDS}`
+    ? `${describeSuggestChangesCapabilities(FILE_SUGGEST_CHANGES_OPTIONS)}\nFields by operation type:\n${OPERATION_FIELDS}`
     : tool.description;
 
 const toKitTool = (

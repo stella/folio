@@ -33,6 +33,7 @@ import {
   type FolioSuggestChangesOptions,
   type ResolvedFolioSuggestChangesOptions,
   resolveSuggestChangesOptions,
+  UNBOUNDED_OPERATIONS,
 } from "./suggest-changes-options";
 import type { FolioAgentInputNormalization } from "./types";
 
@@ -324,7 +325,10 @@ const decodeSuggestChangesInput = (
   if (rawOperations.length === 0) {
     return "suggest_changes' `operations` array must not be empty.";
   }
-  if (rawOperations.length > options.maxOperations) {
+  if (
+    options.maxOperations !== UNBOUNDED_OPERATIONS &&
+    rawOperations.length > options.maxOperations
+  ) {
     return `suggest_changes' \`operations\` array has ${rawOperations.length.toLocaleString()} entries, over the ${options.maxOperations}-operation limit; batch it across multiple suggest_changes calls.`;
   }
 

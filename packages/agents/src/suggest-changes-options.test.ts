@@ -30,6 +30,7 @@ import {
   type FolioSuggestChangesOptions,
   InvalidFolioSuggestChangesOptionsError,
   resolveSuggestChangesOptions,
+  UNBOUNDED_OPERATIONS,
 } from "./suggest-changes-options";
 import {
   describeSuggestChangesCapabilities,
@@ -130,7 +131,7 @@ describe("resolveSuggestChangesOptions", () => {
       },
     },
     { label: "maxOperations 0", options: { maxOperations: 0 } },
-    { label: "maxOperations 201", options: { maxOperations: 201 } },
+    { label: "maxOperations -1", options: { maxOperations: -1 } },
     { label: "maxOperations 2.5", options: { maxOperations: 2.5 } },
     {
       label: "an empty documentVersion.current",
@@ -320,6 +321,21 @@ describe("suggest_changes schema + capability description follow operationTypes"
     const definition = suggestChangesDefinitionFor({ maxOperations: 3 });
     const operationsSchema = propertyOf(definition.inputSchema, "operations");
     expect(operationsSchema["maxItems"]).toBe(3);
+  });
+
+  test("unbounded maxOperations advertises no per-call limit and parses a batch of any size", () => {
+    const options = { maxOperations: UNBOUNDED_OPERATIONS } as const;
+    const definition = suggestChangesDefinitionFor(options);
+    const operationsSchema = propertyOf(definition.inputSchema, "operations");
+    expect(operationsSchema).not.toHaveProperty("maxItems");
+    expect(definition.description).not.toContain("operations per call");
+    const operations = Array.from({ length: 5_000 }, (_, index) => ({
+      type: "deleteBlock",
+      blockId: `b${index}`,
+    }));
+    const parsed = parseSuggestChangesInput({ operations }, options);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.operations).toHaveLength(5_000);
   });
 
   test("without options, getFolioToolDefinitions returns the same array instance as FOLIO_AGENT_TOOLS", () => {

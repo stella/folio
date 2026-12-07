@@ -383,20 +383,32 @@ const WORD_CHARACTER_AT_START = /^[\p{L}\p{M}\p{N}_]/u;
  */
 const WORD_BOUNDARY_WINDOW = 8;
 
-/** All matches for `query`, capped at {@link MAX_FIND_MATCHES}; `totalMatches` still counts every occurrence. */
+/** All matches for `query`, capped at `limit`; `totalMatches` still counts every occurrence. */
 type FindTextMatches<TMatch = FolioAgentTextMatch> = {
   matches: TMatch[];
   totalMatches: number;
 };
 
-const findTextMatches = (
-  blocks: FolioAIBlock[],
-  query: string,
-  matchCase: boolean,
-  wholeWord: boolean,
-  getTargetPage?: (target: FolioAITextRangeHandle) => number | null,
-  pageFilter?: number,
-): FindTextMatches => {
+type FindTextMatchesOptions = {
+  blocks: FolioAIBlock[];
+  query: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+  getTargetPage?:
+    ((target: FolioAITextRangeHandle) => number | null) | undefined;
+  pageFilter?: number | undefined;
+  limit: number;
+};
+
+const findTextMatches = ({
+  blocks,
+  query,
+  matchCase,
+  wholeWord,
+  getTargetPage,
+  pageFilter,
+  limit,
+}: FindTextMatchesOptions): FindTextMatches => {
   const matches: FolioAgentTextMatch[] = [];
   let totalMatches = 0;
   const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -440,7 +452,7 @@ const findTextMatches = (
         continue;
       }
       totalMatches += 1;
-      if (matches.length < MAX_FIND_MATCHES) {
+      if (matches.length < limit) {
         const contextStart = Math.max(0, at - CONTEXT_RADIUS);
         const contextEnd = Math.min(
           block.text.length,
@@ -469,13 +481,23 @@ const findTextMatches = (
   return { matches, totalMatches };
 };
 
-const findStoryTextMatches = (
-  text: string,
-  story: Exclude<FolioDocumentStoryHandle, { type: "main" }>,
-  query: string,
-  matchCase: boolean,
-  wholeWord: boolean,
-): FindTextMatches<FolioAgentStoryTextMatch> => {
+type FindStoryTextMatchesOptions = {
+  text: string;
+  story: Exclude<FolioDocumentStoryHandle, { type: "main" }>;
+  query: string;
+  matchCase: boolean;
+  wholeWord: boolean;
+  limit: number;
+};
+
+const findStoryTextMatches = ({
+  text,
+  story,
+  query,
+  matchCase,
+  wholeWord,
+  limit,
+}: FindStoryTextMatchesOptions): FindTextMatches<FolioAgentStoryTextMatch> => {
   const matches: FolioAgentStoryTextMatch[] = [];
   let totalMatches = 0;
   const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -497,7 +519,7 @@ const findStoryTextMatches = (
     ) {
       continue;
     }
-    if (matches.length < MAX_FIND_MATCHES) {
+    if (matches.length < limit) {
       matches.push({
         type: "story",
         story,
@@ -520,6 +542,7 @@ const findStoryTextMatches = (
 const findText = (
   args: unknown,
   bridge: FolioAgentBridge,
+  limit: number = MAX_FIND_MATCHES,
 ): FolioToolCallResultFor<typeof FOLIO_AGENT_TOOL_NAMES.findText> => {
   if (!isPlainObject(args)) {
     return fail("find_text expects an object with a non-empty `query` string.");
@@ -602,13 +625,14 @@ const findText = (
             "The scoped story was not found; run list_stories again.",
           );
         }
-        const found = findStoryTextMatches(
-          story.text,
-          handle,
+        const found = findStoryTextMatches({
+          text: story.text,
+          story: handle,
           query,
-          matchCase === true,
-          wholeWord === true,
-        );
+          matchCase: matchCase === true,
+          wholeWord: wholeWord === true,
+          limit,
+        });
         return ok({
           matches: found.matches,
           truncated: found.totalMatches > found.matches.length,
@@ -621,14 +645,15 @@ const findText = (
       );
     }
   }
-  const { matches, totalMatches } = findTextMatches(
+  const { matches, totalMatches } = findTextMatches({
     blocks,
     query,
-    matchCase === true,
-    wholeWord === true,
+    matchCase: matchCase === true,
+    wholeWord: wholeWord === true,
     getTargetPage,
     pageFilter,
-  );
+    limit,
+  });
   const result: FolioAgentFindTextResult = {
     matches,
     truncated: totalMatches > matches.length,
@@ -636,6 +661,16 @@ const findText = (
   };
   return ok(result);
 };
+
+/**
+ * `find_text` without its per-call cap: every match, for a host that turns
+ * the matches into operations itself rather than showing them to a model.
+ */
+export const findAllText = (
+  args: unknown,
+  bridge: FolioAgentBridge,
+): FolioToolCallResultFor<typeof FOLIO_AGENT_TOOL_NAMES.findText> =>
+  findText(args, bridge, Number.POSITIVE_INFINITY);
 
 const isCommentFilter = (value: unknown): value is FolioAgentCommentFilter =>
   value === "all" || value === "open" || value === "resolved";
@@ -1339,7 +1374,7 @@ const TOOL_HANDLERS = {
       ? ok(bridge.listStories())
       : fail("This editor surface does not support story discovery."),
   [FOLIO_AGENT_TOOL_NAMES.readStory]: readStory,
-  [FOLIO_AGENT_TOOL_NAMES.findText]: findText,
+  [FOLIO_AGENT_TOOL_NAMES.findText]: (args, bridge) => findText(args, bridge),
   [FOLIO_AGENT_TOOL_NAMES.readComments]: readComments,
   [FOLIO_AGENT_TOOL_NAMES.readChanges]: (_args, bridge) =>
     ok(bridge.getChanges()),

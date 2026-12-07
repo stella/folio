@@ -14,14 +14,12 @@
 import { Result } from "better-result";
 
 import type { FolioAgentBridge } from "@stll/folio-agents/bridge";
-import { executeFolioToolCallUntyped } from "@stll/folio-agents/execute";
+import { findAllText } from "@stll/folio-agents/execute";
 import {
-  DEFAULT_MAX_OPERATIONS_PER_CALL,
   type FolioAgentToolOptions,
-  MAX_OPERATIONS_PER_CALL_LIMIT,
+  UNBOUNDED_OPERATIONS,
 } from "@stll/folio-agents/suggest-changes-options";
 import { SUGGEST_CHANGES_OPERATION_TYPES } from "@stll/folio-agents/tools";
-import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents/types";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import type { JsonObjectSchema } from "./registry";
@@ -110,44 +108,31 @@ export type ExpandedBatch = {
   replaced: { find: string; count: number }[];
 };
 
+/**
+ * A file batch is a script's, not a model's: it applies whole, in one parse
+ * and one write, however many edits it holds.
+ */
+const maxOperations = UNBOUNDED_OPERATIONS;
+
 const invalidInput = (message: string, hint?: string): FolioCliError =>
   cliError({ code: FOLIO_CLI_ERROR_CODES.invalidInput, message, hint });
 
 type Match = { blockId: string; range: unknown };
 
+/** Every match of `query` in the story the bridge holds, uncapped. */
 const findMatches = (
   bridge: FolioAgentBridge,
   query: string,
   matchCase: boolean,
   wholeWord: boolean,
-): Result<
-  { matches: Match[]; truncated: boolean; total: number },
-  FolioCliError
-> => {
-  const found = executeFolioToolCallUntyped(
-    FOLIO_AGENT_TOOL_NAMES.findText,
-    { query, matchCase, wholeWord },
-    bridge,
-  );
+): Result<Match[], FolioCliError> => {
+  const found = findAllText({ query, matchCase, wholeWord }, bridge);
   if (!found.ok) return Result.err(invalidInput(found.error));
-  const result = isRecord(found.result) ? found.result : {};
-  const matches = (
-    Array.isArray(result["matches"]) ? result["matches"] : []
-  ).flatMap((match: unknown) =>
-    isRecord(match) &&
-    typeof match["blockId"] === "string" &&
-    isRecord(match["range"])
-      ? [{ blockId: match["blockId"], range: match["range"] }]
-      : [],
-  );
-  return Result.ok({
-    matches,
-    truncated: result["truncated"] === true,
-    total:
-      typeof result["totalMatches"] === "number"
-        ? result["totalMatches"]
-        : matches.length,
-  });
+  const matches: Match[] = [];
+  for (const match of found.result.matches)
+    if (match.type !== "story")
+      matches.push({ blockId: match.blockId, range: match.range });
+  return Result.ok(matches);
 };
 
 const checkKeys = (
@@ -199,7 +184,7 @@ const expandReplaceAll = (
     operation["wholeWord"] === true,
   );
   if (found.isErr()) return found;
-  const { matches, truncated, total } = found.value;
+  const matches = found.value;
   if (matches.length === 0) {
     return Result.err(
       cliError({
@@ -207,14 +192,6 @@ const expandReplaceAll = (
         message: `operations[${index}] (replaceAll) found no ${JSON.stringify(find)}; nothing was written.`,
         hint: "Check the spelling, matchCase and wholeWord.",
       }),
-    );
-  }
-  if (truncated) {
-    return Result.err(
-      invalidInput(
-        `operations[${index}] (replaceAll) matches ${total} times, more than one batch can change.`,
-        "Narrow find, or split the rename across calls with replaceInBlock.",
-      ),
     );
   }
   const meta = metaOf(operation);
@@ -264,9 +241,7 @@ const expandAddComment = (
   }
   const found = findMatches(bridge, quote, true, false);
   if (found.isErr()) return found;
-  const blocks = [
-    ...new Set(found.value.matches.map((match) => match.blockId)),
-  ];
+  const blocks = [...new Set(found.value.map((match) => match.blockId))];
   if (blocks.length === 0) {
     return Result.err(
       cliError({
@@ -332,23 +307,17 @@ export const expandBatchOperations = (
       comments = true;
     }
   }
-  if (!batchOperations) return Result.ok({ operations, options: {}, replaced });
-  if (expanded.length > MAX_OPERATIONS_PER_CALL_LIMIT) {
-    return Result.err(
-      invalidInput(
-        `The batch expands to ${expanded.length} edits, over the ${MAX_OPERATIONS_PER_CALL_LIMIT}-edit limit; nothing was written.`,
-        "Split it across calls.",
-      ),
-    );
-  }
+  if (!batchOperations)
+    return Result.ok({
+      operations,
+      options: { suggestChanges: { maxOperations } },
+      replaced,
+    });
   return Result.ok({
     operations: expanded,
     options: {
       suggestChanges: {
-        maxOperations: Math.max(
-          DEFAULT_MAX_OPERATIONS_PER_CALL,
-          expanded.length,
-        ),
+        maxOperations,
         ...(comments && {
           operationTypes: [
             ...SUGGEST_CHANGES_OPERATION_TYPES,
