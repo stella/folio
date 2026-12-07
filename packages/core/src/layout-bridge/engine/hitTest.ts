@@ -24,6 +24,7 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
   TableBlock,
+  TableCell,
   TableFragment,
   TableMeasure,
 } from "../../layout-engine/types";
@@ -455,19 +456,6 @@ export function hitTestTableCell(
       }
     }
 
-    const rowMeasure = tableMeasure.rows[rowIndex];
-    const row = tableBlock.rows[rowIndex];
-    if (!rowMeasure || !row) {
-      continue;
-    }
-
-    let colIndex = -1;
-    let cellLeft = 0;
-
-    if (rowMeasure.cells.length === 0 || row.cells.length === 0) {
-      continue;
-    }
-
     const cellGrid = buildTableCellGrid(
       tableBlock.rows,
       tableMeasure.columnWidths.length,
@@ -478,13 +466,32 @@ export function hitTestTableCell(
       bidi: tableBlock.bidi === true,
       cellSpacing: tableBlock.cellSpacing,
     });
-    let nearestDistance = Infinity;
-    for (let c = 0; c < row.cells.length; c++) {
-      const cell = row.cells[c];
-      if (!cell) {
-        continue;
+    // The cells this row's band shows: its own and any merged cell from an
+    // earlier row this fragment paints, which owns the click beside it.
+    const lowestOriginRow =
+      headerHeight > 0 && rowIndex < headerRowCount ? 0 : tableFragment.fromRow;
+    const candidates: {
+      cell: TableCell;
+      rowIndex: number;
+      colIndex: number;
+    }[] = [];
+    for (const gridCell of new Set(
+      cellGrid.sourceCellsByRow.get(rowIndex)?.values() ?? [],
+    )) {
+      for (let origin = rowIndex; origin >= lowestOriginRow; origin--) {
+        const colIndex = tableBlock.rows[origin]?.cells.indexOf(gridCell) ?? -1;
+        if (colIndex >= 0) {
+          candidates.push({ cell: gridCell, rowIndex: origin, colIndex });
+          break;
+        }
       }
-      const placement = cellPlacements.get(cell);
+    }
+
+    let hit: (typeof candidates)[number] | undefined;
+    let cellLeft = 0;
+    let nearestDistance = Infinity;
+    for (const candidate of candidates) {
+      const placement = cellPlacements.get(candidate.cell);
       if (!placement) {
         continue;
       }
@@ -492,7 +499,7 @@ export function hitTestTableCell(
         localX >= placement.left &&
         localX < placement.left + placement.width
       ) {
-        colIndex = c;
+        hit = candidate;
         cellLeft = placement.left;
         break;
       }
@@ -502,18 +509,19 @@ export function hitTestTableCell(
       );
       if (distance < nearestDistance) {
         nearestDistance = distance;
-        colIndex = c;
+        hit = candidate;
         cellLeft = placement.left;
       }
     }
 
-    if (colIndex === -1) {
+    if (!hit) {
       continue;
     }
-
-    const cellMeasure = rowMeasure.cells[colIndex];
-    const cell = row.cells[colIndex];
-    if (!cellMeasure || !cell) {
+    rowIndex = hit.rowIndex;
+    const colIndex = hit.colIndex;
+    const cellMeasure = tableMeasure.rows[rowIndex]?.cells[colIndex];
+    const cell = hit.cell;
+    if (!cellMeasure) {
       continue;
     }
 

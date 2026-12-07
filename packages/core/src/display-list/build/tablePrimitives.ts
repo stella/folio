@@ -31,6 +31,10 @@ import {
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
+  type TableFragmentRowClip,
+  tableFragmentRowClips,
+} from "../../layout-engine/measure/tableFragmentRows";
+import {
   isOutsideBand,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
@@ -522,7 +526,8 @@ type PaintTableBodyOptions = {
   readonly paintTextBox: PaintTextBox;
   /** What of this table the page shows, in page coordinates. */
   readonly visibleBand: VisibleBand | undefined;
-  readonly cellLineBand?: TableFragment["cellLineBand"];
+  /** What a split fragment shows of each body row (`tableFragmentRows.ts`). */
+  readonly rowClips?: readonly TableFragmentRowClip[] | undefined;
 };
 
 const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
@@ -540,7 +545,7 @@ const paintTableBody = ({
   context,
   paintTextBox,
   visibleBand,
-  cellLineBand,
+  rowClips,
 }: PaintTableBodyOptions): void => {
   const grid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const placements = buildTableCellPlacements({
@@ -607,7 +612,8 @@ const paintTableBody = ({
       visibleBand !== undefined &&
       rowIndex === firstShownRow &&
       rowYPx >= visibleBand.top;
-    const cellBands = rowIndex === fromRow ? cellLineBand?.cells : undefined;
+    const cellBands =
+      rowIndex >= fromRow ? rowClips?.[rowIndex - fromRow]?.cells : undefined;
     for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex += 1) {
       const cell = row.cells[cellIndex];
       const cellMeasure = rowMeasure.cells[cellIndex];
@@ -860,7 +866,7 @@ export const paintTableFragment = ({
       context,
       paintTextBox,
       visibleBand,
-      ...(fragment.cellLineBand ? { cellLineBand: fragment.cellLineBand } : {}),
+      rowClips: tableFragmentRowClips(fragment, measure),
     });
   };
 
