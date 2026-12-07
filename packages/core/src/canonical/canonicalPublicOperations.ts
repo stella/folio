@@ -5644,6 +5644,12 @@ const batchCommentSpans = (
 
 type BesideDeletions = {
   deleted: ReadonlySet<string>;
+  /**
+   * Tracked, the paragraphs a pending join runs into one the batch deletes,
+   * whose deletion takes their words too (`joinedWords`): accepted, they go
+   * whole with it.
+   */
+  joinedIntoDeleted: ReadonlySet<string>;
   insertedBeside: ReadonlySet<string>;
   /**
    * The blocks the batch puts a table after, those it puts one before, and
@@ -5773,9 +5779,13 @@ const deletedRunBefore = ({
     const blockAfter =
       besideDeletions.paragraphsAfter.has(id) ||
       besideDeletions.tables.after.has(id);
+    // One a pending join runs into a paragraph of the run goes with it.
+    const inRun =
+      besideDeletions.deleted.has(id) ||
+      (tracked && besideDeletions.joinedIntoDeleted.has(id));
     // A block the batch puts after the kept paragraph stands between it and
     // the run instead: the break the deletion retires is that block's.
-    if (!besideDeletions.deleted.has(id) && blockAfter)
+    if (!inRun && blockAfter)
       return tracked && deleted > 0
         ? { type: "bounded", claimFrom: position + 1 }
         : { type: "none" };
@@ -5784,10 +5794,10 @@ const deletedRunBefore = ({
       !blockAfter &&
       (besideDeletions.insertedBeside.has(id) ||
         besideDeletions.tables.before.has(id));
-    if (tracked && besideDeletions.deleted.has(id) && blockBefore)
+    if (tracked && inRun && blockBefore)
       return { type: "bounded", claimFrom: position };
     if (
-      !besideDeletions.deleted.has(id) ||
+      !inRun ||
       besideDeletions.insertedBeside.has(id) ||
       besideDeletions.tables.after.has(id) ||
       besideDeletions.tables.before.has(id)
@@ -5841,6 +5851,7 @@ const tableAnchors = (
 
 const NO_BESIDE_DELETIONS: BesideDeletions = {
   deleted: new Set(),
+  joinedIntoDeleted: new Set(),
   insertedBeside: new Set(),
   tables: {
     after: new Set(),
@@ -6508,6 +6519,29 @@ export class CanonicalPublicOperations {
       // A row the current admission pass inserts can keep the table. The
       // pass removes refused operations from `standing` before replanning.
       for (const table of addedRows) deletedRows.delete(table);
+      const tablesAfter = tableAnchors(standing, "after");
+      const paragraphsAfter = new Set(
+        standing.flatMap((operation) =>
+          operation.type === "insertAfterBlock" ? [operation.blockId] : [],
+        ),
+      );
+      // As the deletion reads them: a block put after one stops the join.
+      const joinedIntoDeleted = new Set<string>();
+      if (
+        projected.isOk() &&
+        deletionTakesJoinedWords(batch.mode ?? "tracked-changes")
+      )
+        for (const id of deletedIds) {
+          const deleted = projected.value.paragraph(id);
+          if (deleted === undefined) continue;
+          for (const joined of joinedBefore(
+            projected.value.doc,
+            deleted.start - 1,
+          )) {
+            if (tablesAfter.has(joined) || paragraphsAfter.has(joined)) break;
+            joinedIntoDeleted.add(joined);
+          }
+        }
       const firstOn = (blockId: unknown, side: "before" | "after") =>
         typeof blockId === "string"
           ? placedBy
@@ -6516,6 +6550,7 @@ export class CanonicalPublicOperations {
           : undefined;
       return {
         deleted: deletedIds,
+        joinedIntoDeleted,
         firstBetween: (before, after) => {
           const left = firstOn(before, "after");
           const right = firstOn(after, "before");
@@ -6532,7 +6567,7 @@ export class CanonicalPublicOperations {
           ),
         ),
         tables: {
-          after: tableAnchors(standing, "after"),
+          after: tablesAfter,
           before: tableAnchors(standing, "before"),
           deleted: new Set(
             standing.flatMap((operation) =>
@@ -6541,11 +6576,7 @@ export class CanonicalPublicOperations {
           ),
           deletedRows,
         },
-        paragraphsAfter: new Set(
-          standing.flatMap((operation) =>
-            operation.type === "insertAfterBlock" ? [operation.blockId] : [],
-          ),
-        ),
+        paragraphsAfter,
         landedEarlier: landedBefore(standing, false),
         blocksLandedEarlier: landedBefore(standing, true),
         placedBeside: (blockId) => placedBy.get(blockId) ?? [],
@@ -9315,6 +9346,7 @@ export class CanonicalPublicOperations {
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
+                besideDeletions.joinedIntoDeleted.has(id) ||
                 (deletedByBatch &&
                   (current.attrs["pPrMark"] == null || addedMarkGoes)))
             : deletedByBatch;
