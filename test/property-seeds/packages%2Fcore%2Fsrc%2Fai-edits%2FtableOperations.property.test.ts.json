@@ -307,6 +307,14 @@
       "digest": "f6492b27",
       "note": "Deleting both columns a wide cell spans removes it, so a later edit of it is refused (path at factor 10).",
       "date": "2026-11-27"
+    },
+    {
+      "seed": 878249543,
+      "path": "44:1:1:1:1:1:1:1:1:1:1:1:1:2:5:7:3:3:11:3:3:7:5:5:6:8:7:7:18:7:7:7:7:7:7:7:7:11:12:12:12:12:12:15:15:13:12:12:13:15:13:13:19:13:14:14",
+      "digest": "dfe71551",
+      "counterexample": "[{\"rows\":1,\"columns\":1,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"\",\"nested\":{\"rows\":3,\"columns\":2,\"cells\":[{\"row\":0,\"column\":0,\"rowSpan\":1,\"columnSpan\":2,\"text\":\"n0\"},{\"row\":1,\"column\":0,\"rowSpan\":2,\"columnSpan\":1,\"text\":\"n1\"},{\"row\":1,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n2\"},{\"row\":2,\"column\":1,\"rowSpan\":1,\"columnSpan\":1,\"text\":\"n3\"}]}}]},[{\"anchor\":363083496,\"other\":0,\"kind\":\"splitTableCell\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":15724081,\"other\":0,\"kind\":\"replaceBlock\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":0,\"other\":0,\"kind\":\"insertTableColumn\",\"position\":\"before\",\"valueCount\":undefined},{\"anchor\":559405376,\"other\":0,\"kind\":\"deleteTableColumn\",\"position\":\"before\",\"valueCount\":undefined}]]",
+      "note": "#4208: a split of a cell a column deletion only narrows left a half in the removed column, losing a replacement written there.",
+      "date": "2026-12-07"
     }
   ]
 }

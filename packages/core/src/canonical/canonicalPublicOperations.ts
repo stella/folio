@@ -672,7 +672,11 @@ const COLUMN_EDITED_CELL_SHAPE = "A column edit shifts these cells.";
  * whatever their order in the request. They name their cells by grid column
  * as the batch read the table, and a column edit moves every column after it
  * and the cells it runs through, so, as `planTableMutations` refuses them on
- * the legacy engine, they are refused in either mode.
+ * the legacy engine, they are refused in either mode. A merge before a column
+ * deletion stays: the merged cell keeps what it took and only narrows. A
+ * split does not: a cell the deletion only narrows would leave a half in the
+ * removed column, and with it what another operation wrote there, and after
+ * the deletion the split is refused already (`BatchClaims`).
  */
 const columnEditedCellShapes = <
   T extends PlannedOperation & { intents: readonly EditorIntent[] },
@@ -695,13 +699,22 @@ const columnEditedCellShapes = <
         : [];
     }),
   );
-  if (tables.size === 0) return [];
+  const columnsDeleted = new Set(
+    items.flatMap(({ plan: { address } }) =>
+      address.type === "column" && !address.insertion
+        ? [address.tablePosition]
+        : [],
+    ),
+  );
+  if (tables.size === 0 && columnsDeleted.size === 0) return [];
   return items.filter(
     ({ operation, plan: { address } }) =>
+      address.type === "cell" &&
       (operation.type === "mergeTableCells" ||
         operation.type === "splitTableCell") &&
-      address.type === "cell" &&
-      tables.has(address.tablePosition),
+      (tables.has(address.tablePosition) ||
+        (operation.type === "splitTableCell" &&
+          columnsDeleted.has(address.tablePosition))),
   );
 };
 
