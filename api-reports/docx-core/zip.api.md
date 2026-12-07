@@ -8,12 +8,6 @@ import { Result } from 'better-result';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
-export const DOCX_ARCHIVE_LIMITS: DocxArchiveLimits;
-
-// @public
-export const DOCX_COMPRESSION_RATIO_GRACE_BYTES: number;
-
-// @public
 export const DOCX_MAX_COMPRESSION_RATIO = 200;
 
 // @public

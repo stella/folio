@@ -44,8 +44,6 @@ import {
 
 export type { InflateExpectation, InflateOutcome, ZipCodec } from "./codec";
 export {
-  DOCX_ARCHIVE_LIMITS,
-  DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
   DOCX_MAX_ENTRIES,
   DOCX_MAX_ENTRY_BYTES,
@@ -461,7 +459,7 @@ export type DocxTruncatedEndRecord = "repair" | "refuse";
 
 /** How {@link readDocxPackage} bounds and repairs a package. */
 export type DocxPackageReadOptions = {
-  /** Bounds to apply; omitted fields take {@link DOCX_ARCHIVE_LIMITS}. */
+  /** Bounds to apply; omitted fields take the `DOCX_MAX_*` bounds. */
   readonly limits?: Partial<DocxArchiveLimits>;
   /**
    * `repair` (the default) rebuilds a truncated end record, as office

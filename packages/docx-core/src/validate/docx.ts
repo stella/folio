@@ -33,12 +33,12 @@ import { hasIllegalXmlCharacters } from "../serialize/xmlEscape";
 import { preservedCommentRangeMarker } from "../xml/preservedCommentRangeMarkers";
 import { readXml, type XmlElement } from "../xml/streamingXmlParser";
 import {
-  DOCX_ARCHIVE_LIMITS,
   readDocxPackage,
   type ZipArchive,
   type ZipEntry,
   ZipError,
 } from "../zip/archive";
+import { DOCX_ARCHIVE_LIMITS } from "../zip/docxPolicy";
 import { packageGraphIssues, validatePackageGraph } from "./packageGraph";
 
 export const DOCX_PACKAGE_ISSUE_CODES = {
