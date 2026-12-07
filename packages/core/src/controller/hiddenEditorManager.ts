@@ -984,35 +984,13 @@ export const createHiddenEditorManager = (
       caretFormats && view.state.storedMarks === null
         ? caretWordAt(view.state)
         : null;
-    if (
+    const formatsWord =
       word !== null &&
       intents.every(
         (intent) =>
           intent.type === "formatRun" && !("highlight" in intent.patch),
-      )
-    ) {
-      const caret = view.state.selection.from;
-      const prepared = prepareCanonicalCommands(
-        editorSession.session,
-        view.state,
-        intents.map((intent) => ({ ...intent, ...word })),
       );
-      if (prepared.isErr()) {
-        if (prepared.error.reason !== "noChange")
-          refuse(prepared.error.message, prepared.error.ground);
-        return false;
-      }
-      const published = publishCommit(prepared.value);
-      const after = view.state.selection;
-      if (published && !(after.empty && after.from === caret))
-        view.dispatch(
-          view.state.tr.setSelection(
-            TextSelection.create(view.state.doc, caret),
-          ),
-        );
-      return published;
-    }
-    if (caretFormats)
+    if (caretFormats && !formatsWord)
       return command(
         view.state,
         (transaction) => {
@@ -1023,17 +1001,41 @@ export const createHiddenEditorManager = (
         },
         view,
       );
+    // A format from a collapsed caret, such as one that reaches the word
+    // around it, leaves the caret where it was.
+    const executing = view;
+    const caret = executing.state.selection.empty
+      ? executing.state.selection.from
+      : undefined;
     const prepared = prepareCanonicalCommands(
       editorSession.session,
       view.state,
-      intents,
+      formatsWord && word !== null
+        ? intents.map((intent) => ({ ...intent, ...word }))
+        : intents,
     );
     if (prepared.isErr()) {
       if (prepared.error.reason !== "noChange")
         refuse(prepared.error.message, prepared.error.ground);
       return false;
     }
-    return publishCommit(prepared.value);
+    const published = publishCommit(prepared.value);
+    // A publication callback may have torn the view down or replaced it.
+    if (
+      !published ||
+      caret === undefined ||
+      view !== executing ||
+      !intents.every((intent) => intent.type === "formatRun")
+    )
+      return published;
+    const after = executing.state.selection;
+    if (!(after.empty && after.from === caret))
+      executing.dispatch(
+        executing.state.tr.setSelection(
+          TextSelection.create(executing.state.doc, caret),
+        ),
+      );
+    return published;
   };
   let clipboardDrag:
     | { type: "idle" }

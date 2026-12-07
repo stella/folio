@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { EditorState, TextSelection } from "prosemirror-state";
+import { isDeepStrictEqual } from "node:util";
+import { type Command, EditorState, TextSelection } from "prosemirror-state";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { caretWordAt } from "../prosemirror/caretWord";
+import { clearFormatting } from "../prosemirror/extensions/marks/markUtils";
 import { schema, singletonManager } from "../prosemirror/schema";
 import type { Document } from "../types/document";
 import {
@@ -74,10 +76,25 @@ const pressIn = (
   command: string,
   ...args: unknown[]
 ): Pressed => {
+  const factory = singletonManager.getCommand(command);
+  if (!factory) throw new Error(`Missing command ${command}`);
+  return run(mode, source(text), offset, factory(...args));
+};
+
+/**
+ * Mount a canonical editor on `documentSource`, put the caret `offset`
+ * characters into its paragraph, run `command` and read the paragraph back.
+ */
+const run = (
+  mode: "editing" | "suggesting",
+  documentSource: Document,
+  offset: number,
+  command: Command,
+): Pressed => {
   const releaseDom = acquireHarnessDom();
   const host = document.createElement("div");
   document.body.append(host);
-  const manager = createHiddenEditorManager(deps(host, source(text)));
+  const manager = createHiddenEditorManager(deps(host, documentSource));
   try {
     manager.ensureView();
     const view = manager.getView();
@@ -95,9 +112,7 @@ const pressIn = (
         TextSelection.create(view.state.doc, 1 + offset),
       ),
     );
-    const factory = singletonManager.getCommand(command);
-    if (!factory) throw new Error(`Missing command ${command}`);
-    manager.api.executeCommand(factory(...args));
+    manager.api.executeCommand(command);
     const [paragraph] =
       manager.api.getCanonicalDocument()?.package.document.content ?? [];
     const runs =
@@ -129,9 +144,8 @@ const pressIn = (
     return {
       ...result,
       undone,
-      restored:
-        JSON.stringify(manager.api.getCanonicalDocument()) ===
-        JSON.stringify(before),
+      // The same document, whatever order its keys were written back in.
+      restored: isDeepStrictEqual(manager.api.getCanonicalDocument(), before),
     };
   } finally {
     manager.destroyView();
@@ -187,6 +201,46 @@ describe("a run format at a caret inside a word", () => {
   });
 });
 
+/** "The contract ends." with "contract" bold. */
+const boldWordSource = (): Document => ({
+  package: {
+    document: {
+      content: [
+        {
+          type: "paragraph",
+          paraId: "12345678",
+          content: [
+            { type: "run", content: [{ type: "text", text: "The " }] },
+            {
+              type: "run",
+              formatting: { bold: true },
+              content: [{ type: "text", text: "contract" }],
+            },
+            { type: "run", content: [{ type: "text", text: " ends." }] },
+          ],
+        },
+      ],
+    },
+  },
+});
+
+describe("clear formatting at a caret", () => {
+  test("clears the word the caret is inside as one change", () => {
+    const cleared = run("editing", boldWordSource(), 8, clearFormatting);
+
+    expect(cleared.runs.join("")).toBe("The contract ends.");
+    expect(cleared.caret).toEqual({ from: 8, to: 8 });
+    expect(cleared.undone).toBe(true);
+    expect(cleared.restored).toBe(true);
+  });
+
+  test("leaves the word alone at its edge", () => {
+    const cleared = run("editing", boldWordSource(), 4, clearFormatting);
+
+    expect(cleared.runs.join("")).toBe("The *contract* ends.");
+  });
+});
+
 describe("caretWordAt", () => {
   const at = (text: string, offset: number) => {
     const doc = schema.node("doc", null, [
@@ -205,6 +259,17 @@ describe("caretWordAt", () => {
     expect(at("the party’s 2nd term", 7)).toBe("party’s");
     expect(at("the party’s 2nd term", 13)).toBe("2nd");
     expect(at("naïve", 2)).toBe("naïve");
+  });
+
+  test("reaches one dictionary word of a script written without spaces", () => {
+    // Two Thai words, the second starting at offset 6.
+    const text = "สวัสดีครับ";
+
+    expect(at(text, 3)).toBe("สวัสดี");
+    expect(at(text, 8)).toBe("ครับ");
+    expect(at(text, 6)).toBeNull();
+    // A soft hyphen inside a dictionary word does not end it.
+    expect(at("ภา\u00ADษาไทย", 3)).toBe("ภา\u00ADษา");
   });
 
   test("ends a word at spaces and punctuation", () => {
