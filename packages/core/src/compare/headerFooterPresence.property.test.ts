@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { coverageSample } from "../../../../test/property-coverage";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -147,15 +148,14 @@ const documentOf = (
     textParagraph("Two", true),
     textParagraph("Three", true),
   ];
+  const settings = document.package.settings ?? {};
+  settings.evenAndOddHeaders = configuration.evenAndOddHeaders;
   return {
     ...document,
     package: {
       ...document.package,
       ...(kind === "header" ? { headers: parts } : { footers: parts }),
-      settings: {
-        ...document.package.settings,
-        evenAndOddHeaders: configuration.evenAndOddHeaders,
-      },
+      settings,
       styles: {
         docDefaults: {
           rPr: { fontSize: configuration.fontSize },
@@ -254,27 +254,34 @@ const pagesOf = async (document: Document): Promise<PageView[]> => {
   });
 };
 
+/** Whether the predicate admits the configuration's empty reference. */
+const admits = (configuration: Configuration): boolean => {
+  const referenced = documentOf(configuration, true);
+  return rendersAsAbsentReference({
+    document: referenced,
+    section: referenced.package.document.finalSectionProperties ?? {},
+    slot: { kind: configuration.kind, type: configuration.type },
+    relationshipId: EMPTY,
+    styles: referenced,
+  });
+};
+
+test("the generator reaches both admitted and refused configurations", () => {
+  const decisions = new Set(
+    coverageSample(configurations, 60).map((configuration) =>
+      admits(configuration),
+    ),
+  );
+  expect([...decisions].toSorted()).toEqual([false, true]);
+});
+
 test(
   "an admitted empty reference lays out as no reference",
   async () => {
-    let admitted = 0;
-    let refused = 0;
     await fc.assert(
       fc.asyncProperty(configurations, async (configuration) => {
+        if (!admits(configuration)) return;
         const referenced = documentOf(configuration, true);
-        const final = referenced.package.document.finalSectionProperties ?? {};
-        const admits = rendersAsAbsentReference({
-          document: referenced,
-          section: final,
-          slot: { kind: configuration.kind, type: configuration.type },
-          relationshipId: EMPTY,
-          styles: referenced,
-        });
-        if (!admits) {
-          refused += 1;
-          return;
-        }
-        admitted += 1;
         const [absent, empty] = await Promise.all([
           pagesOf(documentOf(configuration, false)),
           pagesOf(referenced),
@@ -283,9 +290,6 @@ test(
       }),
       propertyConfig({ numRuns: 60 }),
     );
-    // Both branches ran, so the property is not vacuous.
-    expect(admitted).toBeGreaterThan(0);
-    expect(refused).toBeGreaterThan(0);
   },
   propertyTestTimeout(120_000),
 );
