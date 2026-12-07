@@ -787,7 +787,10 @@ type StageTargetStylesOptions = {
  * goes on to receive: the source part's content, which then crosses packages,
  * or nothing, as when the source's content is only tracked as removed.
  */
-export const COMPARISON_STORY_CONTENT = {
+export const COMPARISON_STORY_CONTENT: {
+  readonly SOURCE: "source-content";
+  readonly NONE: "nothing";
+} = {
   SOURCE: "source-content",
   NONE: "nothing",
 } as const;

@@ -17,7 +17,11 @@ import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import type { Document, SectionProperties } from "../types/document";
-import { FolioDocxReviewer, getFolioDocxComparisonAccess } from "./headless";
+import {
+  COMPARISON_STORY_CONTENT,
+  FolioDocxReviewer,
+  getFolioDocxComparisonAccess,
+} from "./headless";
 import { sourceDocumentOf } from "./snapshot";
 import { projectTableGeometry } from "./table-geometry";
 
@@ -229,7 +233,11 @@ describe("comparison staging on the canonical session", () => {
         throw new Error("The target fixture has no header.");
       const handle = await getFolioDocxComparisonAccess(
         base,
-      ).createComparisonHeaderFooter(target, header);
+      ).createComparisonHeaderFooter({
+        source: target,
+        story: header,
+        receives: COMPARISON_STORY_CONTENT.SOURCE,
+      });
       return { base, handle };
     };
     const canonical = await imported("canonical");
