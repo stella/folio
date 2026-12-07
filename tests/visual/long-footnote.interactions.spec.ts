@@ -218,11 +218,20 @@ for (const [painter, url] of [
         await bodyLinesInsideNotes(page),
         "no body line stands in a note area",
       ).toEqual([]);
-      const sheets = await page.locator(".layout-page").allTextContents();
+      // Each page's own footer slot: the footer paints under the body, so a
+      // page's whole text runs the footer into the body text after it.
+      const footers = await page
+        .locator(".layout-page")
+        .evaluateAll((sheets) =>
+          sheets.map(
+            (sheet) =>
+              sheet.querySelector(".layout-page-footer")?.textContent ?? "",
+          ),
+        );
       expect(
-        sheets.flatMap((text) => /Sheet (\d+)/u.exec(text)?.[1] ?? []),
+        footers.flatMap((text) => /Sheet (\d+)/u.exec(text)?.[1] ?? []),
         "every page keeps its own number",
-      ).toEqual(sheets.map((_, index) => String(index + 1)));
+      ).toEqual(footers.map((_, index) => String(index + 1)));
     });
   }
 }
