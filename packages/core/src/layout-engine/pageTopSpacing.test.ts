@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import type {
+  BlockId,
   FlowBlock,
   LayoutOptions,
   Measure,
@@ -71,7 +72,7 @@ function layout(
 
 function firstFragmentY(
   result: ReturnType<typeof layoutDocument>,
-  blockId: number,
+  blockId: BlockId,
 ): { page: number; y: number } {
   for (const page of result.pages) {
     const fragment = page.fragments.find(

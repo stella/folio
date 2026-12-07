@@ -629,6 +629,7 @@ export type Page = {
 export type PageBreakBlock = {
     kind: "pageBreak";
     id: BlockId;
+    startsParagraph?: boolean;
     isInsertion?: boolean;
     changeAuthor?: string;
     changeDate?: string;
