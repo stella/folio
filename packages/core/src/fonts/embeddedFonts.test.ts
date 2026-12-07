@@ -317,6 +317,97 @@ describe("getEmbeddedFontFaces", () => {
   });
 });
 
+/**
+ * A minimal sfnt with only `head` and `OS/2`, enough to state a face's weight:
+ * `usWeightClass`, the `fsSelection` bold bit and the `macStyle` bold bit.
+ */
+function makeStyledFont(style: {
+  weightClass: number;
+  fsSelectionBold?: boolean;
+  macStyleBold?: boolean;
+}): Uint8Array {
+  const headLength = 54;
+  const os2Length = 78;
+  const directoryEnd = 12 + 2 * 16;
+  const headOffset = directoryEnd;
+  const os2Offset = headOffset + 56;
+  const font = new Uint8Array(os2Offset + os2Length + 2);
+  const view = new DataView(font.buffer);
+  view.setUint32(0, 0x00010000);
+  view.setUint16(4, 2);
+  const tables = [
+    ["OS/2", os2Offset, os2Length],
+    ["head", headOffset, headLength],
+  ] as const;
+  tables.forEach(([tag, offset, length], index) => {
+    const entry = 12 + index * 16;
+    for (let char = 0; char < 4; char++) {
+      view.setUint8(entry + char, tag.charCodeAt(char));
+    }
+    view.setUint32(entry + 8, offset);
+    view.setUint32(entry + 12, length);
+  });
+  view.setUint16(headOffset + 44, style.macStyleBold ? 1 : 0);
+  view.setUint16(os2Offset + 4, style.weightClass);
+  view.setUint16(os2Offset + 62, style.fsSelectionBold ? 1 << 5 : 1 << 6);
+  return font;
+}
+
+describe("a bold slot whose face is regular", () => {
+  const fontTable = (embeds: string) => `${XML_DECLARATION}
+<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+         xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:font w:name="My Brand Sans">${embeds}</w:font>
+</w:fonts>`;
+  const REGULAR_SLOT = `<w:embedRegular r:id="rId1" w:fontKey="${GUID}"/>`;
+  const BOLD_SLOT = `<w:embedBold r:id="rId2" w:fontKey="${GUID}"/>`;
+  const regularFace = makeStyledFont({ weightClass: 400 });
+
+  const facesOf = (embeds: string, boldSlotFace: Uint8Array) =>
+    getEmbeddedFontFaces(
+      {
+        fontTableXml: fontTable(embeds),
+        fontTableRelsXml: FONT_TABLE_RELS,
+        fonts: new Map<string, ArrayBuffer>([
+          ["word/fonts/font1.odttf", deobfuscateFont(regularFace, GUID).buffer],
+          [
+            "word/fonts/font2.odttf",
+            deobfuscateFont(boldSlotFace, GUID).buffer,
+          ],
+        ]),
+      },
+      "nonce",
+    ).map(({ weight, style }) => ({ weight, style }));
+
+  test("registers as regular when it is the family's only face, so bold is synthesized", () => {
+    expect(facesOf(BOLD_SLOT, regularFace)).toEqual([
+      { weight: 400, style: "normal" },
+    ]);
+  });
+
+  test("gives way to the face in the regular slot", () => {
+    expect(facesOf(REGULAR_SLOT + BOLD_SLOT, regularFace)).toEqual([
+      { weight: 400, style: "normal" },
+    ]);
+  });
+
+  test.each([
+    ["a bold weight class", { weightClass: 700 }],
+    ["the fsSelection bold bit", { weightClass: 400, fsSelectionBold: true }],
+    ["the macStyle bold bit", { weightClass: 400, macStyleBold: true }],
+  ] as const)("a face marked bold by %s keeps the bold slot", (_, style) => {
+    const faces = facesOf(REGULAR_SLOT + BOLD_SLOT, makeStyledFont(style));
+
+    expect(faces.map(({ weight }) => weight)).toEqual([400, 700]);
+  });
+
+  test("a face whose tables cannot be read keeps the bold slot", () => {
+    const faces = facesOf(REGULAR_SLOT + BOLD_SLOT, makeFont());
+
+    expect(faces.map(({ weight }) => weight)).toEqual([400, 700]);
+  });
+});
+
 describe("extractEmbeddedFonts (buffer)", () => {
   test("end-to-end: unzips, resolves rels, de-obfuscates to a valid font, scopes the family", async () => {
     const font = makeFont();
