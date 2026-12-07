@@ -4,6 +4,7 @@ import { projectReview } from "../../../../../test/reviewProjection";
 import type {
   BlockContent,
   Document,
+  Hyperlink,
   InlineSdt,
   Paragraph,
   ParagraphContent,
@@ -35,20 +36,17 @@ const resolve = (
   return applied.value.document;
 };
 
-const link = (children: ParagraphContent[]) =>
-  ({
-    type: "hyperlink",
-    rId: "rId9",
-    href: "https://example.org",
-    children,
-  }) as const;
-
-const tab = { type: "run", content: [{ type: "tab" }] } as const;
+const link = (children: Hyperlink["children"]): Hyperlink => ({
+  type: "hyperlink",
+  rId: "rId9",
+  href: "https://example.org",
+  children,
+});
 
 const control = (id: number): InlineSdt => ({
   type: "inlineSdt",
   properties: { sdtType: "richText", id, tag: "clause" },
-  content: [tab],
+  content: [{ type: "run", content: [{ type: "tab" }] }],
 });
 
 const stamp = (id: number, second: number) => ({
@@ -116,6 +114,7 @@ const tracked = (): Document => ({
 });
 
 const IDS = [1, 2, 3, 4] as const;
+type Id = (typeof IDS)[number];
 
 const keptMarkers = (nodes: readonly InlineNode[]): ParagraphContent[] =>
   nodes.flatMap((node): ParagraphContent[] =>
@@ -230,7 +229,7 @@ test("a marker kept from an insertion that split a control goes into the control
     const expected = projected(fromSource(tracked(), decisions));
     const of = (decision: RevisionDecision) =>
       IDS.filter((id) => decisions.get(id) === decision);
-    const inTurn = (order: readonly number[]): Document => {
+    const inTurn = (order: readonly Id[]): Document => {
       let document = tracked();
       for (const id of order)
         document = resolve(
