@@ -13,6 +13,7 @@ import {
   buildTableCellPlacements,
   getTableCellSpacingInsetsY,
 } from "../../layout-engine/measure/tableCellGrid";
+import { tableRowsHeight } from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -24,6 +25,7 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
   TableBlock,
+  TableCell,
   TableFragment,
   TableMeasure,
 } from "../../layout-engine/types";
@@ -455,19 +457,6 @@ export function hitTestTableCell(
       }
     }
 
-    const rowMeasure = tableMeasure.rows[rowIndex];
-    const row = tableBlock.rows[rowIndex];
-    if (!rowMeasure || !row) {
-      continue;
-    }
-
-    let colIndex = -1;
-    let cellLeft = 0;
-
-    if (rowMeasure.cells.length === 0 || row.cells.length === 0) {
-      continue;
-    }
-
     const cellGrid = buildTableCellGrid(
       tableBlock.rows,
       tableMeasure.columnWidths.length,
@@ -478,61 +467,58 @@ export function hitTestTableCell(
       bidi: tableBlock.bidi === true,
       cellSpacing: tableBlock.cellSpacing,
     });
+    // The cells this row shows: its own and any merged cell from an earlier
+    // row this fragment paints, which owns the click beside it.
+    const lowestOriginRow =
+      headerHeight > 0 && rowIndex < headerRowCount ? 0 : tableFragment.fromRow;
+    let hit: { cell: TableCell; rowIndex: number } | undefined;
+    let cellLeft = 0;
     let nearestDistance = Infinity;
-    for (let c = 0; c < row.cells.length; c++) {
-      const cell = row.cells[c];
-      if (!cell) {
-        continue;
-      }
+    for (const cell of new Set(
+      cellGrid.sourceCellsByRow.get(rowIndex)?.values(),
+    )) {
       const placement = cellPlacements.get(cell);
-      if (!placement) {
+      const origin = tableBlock.rows.findIndex(
+        (row, r) => r >= lowestOriginRow && row.cells.includes(cell),
+      );
+      if (!placement || origin < 0 || origin > rowIndex) {
         continue;
       }
-      if (
-        localX >= placement.left &&
-        localX < placement.left + placement.width
-      ) {
-        colIndex = c;
-        cellLeft = placement.left;
-        break;
-      }
-      const distance = Math.min(
-        Math.abs(localX - placement.left),
-        Math.abs(localX - placement.left - placement.width),
-      );
+      const right = placement.left + placement.width;
+      const distance =
+        localX >= placement.left && localX < right
+          ? -1
+          : Math.min(
+              Math.abs(localX - placement.left),
+              Math.abs(localX - right),
+            );
       if (distance < nearestDistance) {
         nearestDistance = distance;
-        colIndex = c;
+        hit = { cell, rowIndex: origin };
         cellLeft = placement.left;
       }
+      if (distance < 0) {
+        break;
+      }
     }
 
-    if (colIndex === -1) {
+    if (!hit) {
+      continue;
+    }
+    rowIndex = hit.rowIndex;
+    const cell = hit.cell;
+    const colIndex = tableBlock.rows[rowIndex]?.cells.indexOf(cell) ?? -1;
+    const cellMeasure = tableMeasure.rows[rowIndex]?.cells[colIndex];
+    if (!cellMeasure) {
       continue;
     }
 
-    const cellMeasure = rowMeasure.cells[colIndex];
-    const cell = row.cells[colIndex];
-    if (!cellMeasure || !cell) {
-      continue;
-    }
-
-    // Find the cumulative row Y for the found row
-    // If the click is on a content row (not a repeated header), account for header offset
-    let rowTop = 0;
+    // The found row's top: within the repeated headers, or below them from fromRow.
     const isClickOnHeader = headerHeight > 0 && rowIndex < headerRowCount;
-    if (isClickOnHeader) {
-      // Click on a repeated header row — rowTop is within the header area
-      for (let r = 0; r < rowIndex; r++) {
-        rowTop += tableMeasure.rows[r]?.height ?? 0;
-      }
-    } else {
-      // Click on a content row — add header offset, then accumulate from fromRow
-      rowTop = headerHeight;
-      for (let r = tableFragment.fromRow; r < rowIndex; r++) {
-        rowTop += tableMeasure.rows[r]?.height ?? 0;
-      }
-    }
+    const rowTop = isClickOnHeader
+      ? tableRowsHeight(tableMeasure, 0, rowIndex)
+      : headerHeight +
+        tableRowsHeight(tableMeasure, tableFragment.fromRow, rowIndex);
 
     // Get first paragraph in cell
     let cellBlock: ParagraphBlock | undefined;

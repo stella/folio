@@ -1130,10 +1130,10 @@ export type TableFragment = FragmentBase & {
     cellLineBand?: {
         shownThrough: number;
         cut: number;
-        cells: readonly {
+        rows: readonly (readonly {
             top: number;
             bottom: number;
-        }[];
+        }[])[];
     };
 };
 

@@ -1390,27 +1390,32 @@ export type TableFragment = FragmentBase & {
   /** Number of header rows prepended to this continuation fragment (0 or undefined for first fragment). */
   headerRowCount?: number;
   /**
-   * Mid-content row break (eigenpal #698): when a single row is taller than a
-   * whole page it is split across pages between whole text lines. The visible
-   * band of the broken row is `[topClip, bottomClip)` in the row's own
-   * coordinates. `topClip` is the px already shown on the previous page (the
-   * continuation fragment starts here); `bottomClip` is where this fragment
-   * cuts the row. Undefined on fragments that break only at row boundaries.
+   * Mid-content break: a row, or the rows a vertical merge ties into one
+   * band, split across pages between whole text lines. Such a fragment holds
+   * exactly that band, and its visible part is `[topClip, bottomClip)` in the
+   * coordinates of the band, whose origin is the top of `fromRow`. `topClip`
+   * is the px already shown on the previous page (the continuation fragment
+   * starts here); `bottomClip` is where this fragment cuts the band. Undefined
+   * on fragments that break only at band boundaries. Read them per row through
+   * `tableFragmentRowClips`.
    */
   topClip?: number;
   bottomClip?: number;
   /**
    * Set when no line boundary is shared by every cell within a page: the band
    * above cuts through some cell's line, so each cell shows only the lines that
-   * end in `(shownThrough, cut]`, in the row's own coordinates. The next band
+   * end in `(shownThrough, cut]`, in the band's coordinates. The next band
    * starts at the highest line left over, so a cell can show nothing twice and
    * lose nothing, at the cost of a gap of up to one line beside a shorter cell.
    */
   cellLineBand?: {
     shownThrough: number;
     cut: number;
-    /** Each cell's visible band, by cell index, in the row's own coordinates. */
-    cells: readonly { top: number; bottom: number }[];
+    /**
+     * Each cell's visible band, by row (from `fromRow`) then cell index, in
+     * the band's coordinates.
+     */
+    rows: readonly (readonly { top: number; bottom: number }[])[];
   };
 };
 

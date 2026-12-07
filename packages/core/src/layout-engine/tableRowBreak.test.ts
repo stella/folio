@@ -20,11 +20,11 @@ import {
   resetCanvasContext,
 } from "./measure/measureContainer";
 import {
+  bandCellLineBands,
   buildTableRowBreakInfo,
   cellBandFromLines,
   getRowContinuationSkip,
   perCellRowCut,
-  rowCellLineBands,
   snapRowBreak,
 } from "./tableRowBreak";
 import type {
@@ -1503,7 +1503,7 @@ describe("a row whose cells share no line boundary within a page", () => {
         (fragment): fragment is TableFragment => fragment.kind === "table",
       );
     expect(fragments.length).toBeGreaterThan(1);
-    const lines = rowCellLineBands(block, measure, 0);
+    const lines = bandCellLineBands(block, measure, 0)[0]!;
     const shownTimes = lines.map((cell) => cell.map(() => 0));
     for (const fragment of fragments) {
       expect(fragment.height).toBeLessThanOrEqual(pageHeight);
@@ -1515,7 +1515,7 @@ describe("a row whose cells share no line boundary within a page", () => {
       };
       lines.forEach((cell, cellIndex) => {
         const shown =
-          fragment.cellLineBand?.cells[cellIndex] ??
+          fragment.cellLineBand?.rows[0]?.[cellIndex] ??
           cellBandFromLines(cell, lineBand);
         // The cell's clip stays inside the band that the page really paints.
         expect(shown.top).toBeGreaterThanOrEqual(bandTop);
@@ -1541,6 +1541,52 @@ describe("a row whose cells share no line boundary within a page", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+/**
+ * The fragments of one band hold the whole band, fit the page, follow each
+ * other without a gap or overlap, and show every cell line exactly once.
+ */
+function expectBandShownOnce(
+  block: TableBlock,
+  measure: TableMeasure,
+  fragments: readonly TableFragment[],
+): void {
+  const fromRow = fragments.at(0)?.fromRow ?? 0;
+  const toRow = fragments.at(0)?.toRow ?? 0;
+  let bandHeight = 0;
+  for (let r = fromRow; r < toRow; r++) {
+    bandHeight += measure.rows[r]?.height ?? 0;
+  }
+  const contentHeight =
+    OPTIONS.pageSize.h - OPTIONS.margins.top - OPTIONS.margins.bottom;
+  const lines = bandCellLineBands(block, measure, fromRow, toRow);
+  const shownTimes = lines.map((row) => row.map((cell) => cell.map(() => 0)));
+  let shownThrough = 0;
+  for (const fragment of fragments) {
+    expect(fragment.fromRow).toBe(fromRow);
+    expect(fragment.toRow).toBe(toRow);
+    expect(fragment.height).toBeLessThanOrEqual(contentHeight);
+    const top = fragment.topClip ?? 0;
+    const bottom = fragment.bottomClip ?? bandHeight;
+    expect(top).toBe(shownThrough);
+    shownThrough = bottom;
+    lines.forEach((row, rowOffset) =>
+      row.forEach((cell, cellIndex) => {
+        const shown = fragment.cellLineBand?.rows[rowOffset]?.[cellIndex] ?? {
+          top,
+          bottom,
+        };
+        cell.forEach((line, lineIndex) => {
+          if (line.top >= shown.top && line.bottom <= shown.bottom) {
+            shownTimes[rowOffset]![cellIndex]![lineIndex]! += 1;
+          }
+        });
+      }),
+    );
+  }
+  expect(shownThrough).toBe(bandHeight);
+  expect(shownTimes.flat(2).every((times) => times === 1)).toBe(true);
+}
 
 describe("oversized table row splits across pages (#570)", () => {
   test("starts a row with an authored leading page break on a fresh page", () => {
@@ -2141,7 +2187,7 @@ describe("oversized table row splits across pages (#570)", () => {
     expect(tallRowFragments.at(-1)?.bottomClip).toBeUndefined();
   });
 
-  test("keeps every row covered by a vertical merge unsplit", () => {
+  test("splits the rows a vertical merge ties together between whole lines", () => {
     const { block, measure } = tableWithVerticalMergeAndTallBody();
     measure.rows[1] = {
       cells: [{ blocks: [paraMeasure(15)], width: 110, height: 15 * LINE }],
@@ -2149,16 +2195,15 @@ describe("oversized table row splits across pages (#570)", () => {
     };
     measure.totalHeight += 14 * LINE;
 
-    const mergedContinuationFragments = tableFragments(block, measure).filter(
-      (fragment) => fragment.fromRow === 1,
+    const bandFragments = tableFragments(block, measure).filter(
+      (fragment) => fragment.fromRow < 2,
     );
 
-    expect(mergedContinuationFragments).toHaveLength(1);
-    expect(mergedContinuationFragments[0]?.topClip).toBeUndefined();
-    expect(mergedContinuationFragments[0]?.bottomClip).toBeUndefined();
+    expect(bandFragments.length).toBeGreaterThan(1);
+    expectBandShownOnce(block, measure, bandFragments);
   });
 
-  test("keeps an oversized vertical-merge origin unsplit", () => {
+  test("carries a merged cell's lines past the page onto the next one", () => {
     const { block, measure } = tableWithVerticalMergeAndTallBody();
     measure.rows[0] = {
       cells: [
@@ -2169,13 +2214,38 @@ describe("oversized table row splits across pages (#570)", () => {
     };
     measure.totalHeight += 14 * LINE;
 
-    const mergeOriginFragments = tableFragments(block, measure).filter(
-      (fragment) => fragment.fromRow === 0,
+    const bandFragments = tableFragments(block, measure).filter(
+      (fragment) => fragment.fromRow < 2,
     );
 
-    expect(mergeOriginFragments).toHaveLength(1);
-    expect(mergeOriginFragments[0]?.topClip).toBeUndefined();
-    expect(mergeOriginFragments[0]?.bottomClip).toBeUndefined();
+    expect(bandFragments.length).toBeGreaterThan(1);
+    expectBandShownOnce(block, measure, bandFragments);
+  });
+
+  test("keeps a cantSplit row inside a merge whole while a page holds it", () => {
+    const { block, measure } = tableWithVerticalMergeAndTallBody();
+    measure.rows[0] = {
+      cells: [
+        { blocks: [paraMeasure(8)], width: 110, height: 8 * LINE },
+        { blocks: [paraMeasure(3)], width: 110, height: 3 * LINE },
+      ],
+      height: 3 * LINE,
+    };
+    measure.rows[1] = {
+      cells: [{ blocks: [paraMeasure(5)], width: 110, height: 5 * LINE }],
+      height: 5 * LINE,
+    };
+    measure.totalHeight = 8 * LINE + 15 * LINE;
+    block.rows[1]!.cantSplit = true;
+
+    const bandFragments = tableFragments(block, measure).filter(
+      (fragment) => fragment.fromRow < 2,
+    );
+
+    // Row 0 fills half the page; row 1 cannot follow it whole, so the band
+    // breaks at the boundary between them.
+    expect(bandFragments.at(0)?.bottomClip).toBe(3 * LINE);
+    expectBandShownOnce(block, measure, bandFragments);
   });
 
   test("splits a break-permitted row after adjacent table rows", () => {

@@ -682,7 +682,7 @@ describe("renderTableFragment split-row cell content", () => {
     ]);
   });
 
-  test("applies a bottom slice only to the final row of a multi-row fragment", () => {
+  test("cuts each row of a split band in that row's own coordinates", () => {
     const paragraph = (id: string) => ({
       kind: "paragraph" as const,
       id,
@@ -751,7 +751,8 @@ describe("renderTableFragment split-row cell content", () => {
       height: 130,
       fromRow: 0,
       toRow: 2,
-      bottomClip: 30,
+      // The band of both rows, cut 30px into the second one.
+      bottomClip: 130,
       continuesOnNext: true,
     };
 
@@ -767,7 +768,7 @@ describe("renderTableFragment split-row cell content", () => {
       ) as unknown as FakeElement;
       const contents = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent);
 
-      expect(contents.at(0)?.style["clipPath"]).toBeUndefined();
+      expect(contents.at(0)?.style["clipPath"]).toBe("inset(0px 0 0px 0)");
       expect(contents.at(1)?.style["clipPath"]).toBe("inset(0px 0 70px 0)");
     });
   });

@@ -1,5 +1,4 @@
 import { paintsCssBorder } from "../../utils/borderCss";
-import { itemBefore } from "../../utils/listItems";
 import type {
   CellBorderSpec,
   TableBlock,
@@ -11,6 +10,7 @@ import {
   buildTableCellPlacements,
   type TableCellPlacements,
 } from "./tableCellGrid";
+import { tableFragmentRowClips } from "./tableFragmentRows";
 
 type TableFragmentBottomBorder = {
   readonly left: number;
@@ -39,8 +39,21 @@ export const tableFragmentBottomBorders = ({
   if (fragment.continuesOnNext !== true || fragment.bottomClip === undefined)
     return [];
 
-  const splitRow = itemBefore(block.rows, fragment.toRow);
-  if (!splitRow) return [];
+  // The cut crosses the row it ends and every merged cell covering that row.
+  const cutRow =
+    fragment.fromRow +
+    (tableFragmentRowClips(fragment, measure)?.findLastIndex(
+      (clip) => clip.bottom > 0,
+    ) ?? 0);
+  const cutCells = block.rows
+    .slice(fragment.fromRow, cutRow + 1)
+    .flatMap((row, index) =>
+      row.cells.filter(
+        (cell) =>
+          fragment.fromRow + index + Math.max(1, cell.rowSpan ?? 1) > cutRow,
+      ),
+    );
+  if (cutCells.length === 0) return [];
   const placements =
     suppliedPlacements ??
     buildTableCellPlacements({
@@ -49,7 +62,7 @@ export const tableFragmentBottomBorders = ({
       bidi: block.bidi === true,
       cellSpacing: block.cellSpacing,
     });
-  return splitRow.cells.flatMap((cell) => {
+  return cutCells.flatMap((cell) => {
     const placement = placements.get(cell);
     const border = cell.borders?.bottom;
     return placement && isVisible(border)

@@ -11,8 +11,11 @@
  * the row's cells) so the paginator can snap a break to the deepest whole line
  * that still fits. A nested table contributes the lines and row bottoms of its
  * own rows, so it continues across regions like the table that holds it.
- * Vertically-merged cells that span into a row of the top-level table are not
- * modeled here yet (a separate follow-up); each row uses its own cells' content.
+ *
+ * A vertically merged cell (`w:vMerge`, §17.4.84) ties the rows it covers into
+ * one band: the band breaks like a single row, between whole lines of every
+ * cell in it, the merged cell included, and at its inner row boundaries. All
+ * geometry of a band is relative to the top of its first row.
  */
 
 import { minOf } from "../utils/extremes";
@@ -28,6 +31,7 @@ import {
   placeTableCellBlock,
 } from "./measure/tableCellFlow";
 import { getTableCellSpacingInsetsY } from "./measure/tableCellGrid";
+import { tableRowsHeight } from "./measure/tableFragmentRows";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   resolveTableCellPadding,
@@ -169,7 +173,6 @@ function rowCellGeometries(
   measure: TableMeasure,
   rowIndex: number,
 ): CellBreakGeometry[] {
-  const rowHeight = measure.rows[rowIndex]?.height ?? 0;
   const sourceCells = block.rows[rowIndex]?.cells ?? [];
   const measuredCells = measure.rows[rowIndex]?.cells ?? [];
   const geometries: CellBreakGeometry[] = [];
@@ -179,10 +182,13 @@ function rowCellGeometries(
       continue;
     }
     const sourceCell = sourceCells[c];
+    const rowSpan = sourceCell?.rowSpan ?? 1;
+    // A merged cell aligns its content within every row it covers, as painted.
+    const rowHeight = tableRowsHeight(measure, rowIndex, rowIndex + rowSpan);
     const spacing = getTableCellSpacingInsetsY(
       block.cellSpacing,
       rowIndex,
-      sourceCell?.rowSpan ?? 1,
+      rowSpan,
       block.rows.length,
     );
     geometries.push(
@@ -198,6 +204,95 @@ function rowCellGeometries(
     );
   }
   return geometries;
+}
+
+/**
+ * The exclusive end row of the band each row belongs to: the row alone, or
+ * every row that a chain of overlapping vertical merges ties together.
+ */
+export function tableRowBandEnds(block: TableBlock): number[] {
+  const rowCount = block.rows.length;
+  const ends = Array.from({ length: rowCount }, () => rowCount);
+  let start = 0;
+  let end = 0;
+  for (let r = 0; r < rowCount; r++) {
+    if (r >= end) {
+      ends.fill(end, start, end);
+      start = r;
+      end = r + 1;
+    }
+    for (const cell of block.rows[r]?.cells ?? []) {
+      end = Math.max(
+        end,
+        Math.min(rowCount, r + Math.max(1, Math.trunc(cell.rowSpan ?? 1))),
+      );
+    }
+  }
+  ends.fill(end, start, end);
+  return ends;
+}
+
+/**
+ * Each cell's geometry in the band `[fromRow, toRow)`, by row then cell,
+ * relative to the band top.
+ */
+function bandCellGeometries(
+  block: TableBlock,
+  measure: TableMeasure,
+  fromRow: number,
+  toRow: number,
+): CellBreakGeometry[][] {
+  const rows: CellBreakGeometry[][] = [];
+  let rowTop = 0;
+  for (let r = fromRow; r < toRow; r++) {
+    const top = rowTop;
+    rows.push(
+      rowCellGeometries(block, measure, r).map((geometry) =>
+        shiftCellGeometry(geometry, top),
+      ),
+    );
+    rowTop += measure.rows[r]?.height ?? 0;
+  }
+  return rows;
+}
+
+/**
+ * What the rows inside a multi-row band add to its break geometry: each inner
+ * row boundary is a break, an exact-height row (§17.4.81) never breaks inside,
+ * and a `w:cantSplit` row (§17.4.6) stays whole while a region can hold it.
+ */
+function bandRowGeometry(
+  block: TableBlock,
+  measure: TableMeasure,
+  fromRow: number,
+  toRow: number,
+): CellBreakGeometry {
+  const geometry: CellBreakGeometry = {
+    bottoms: [],
+    renderedBreakHints: [],
+    unsafeRanges: [],
+    keepTogetherRanges: [],
+    suppressibleLeadingRanges: [],
+  };
+  if (toRow - fromRow <= 1) {
+    return geometry;
+  }
+  let rowTop = 0;
+  for (let r = fromRow; r < toRow; r++) {
+    const row = block.rows[r];
+    const band = {
+      top: rowTop,
+      bottom: rowTop + (measure.rows[r]?.height ?? 0),
+    };
+    geometry.bottoms.push(band.bottom);
+    if (row?.heightRule === "exact" || row?.isHeader === true) {
+      geometry.unsafeRanges.push(band);
+    } else if (row?.cantSplit === true) {
+      geometry.keepTogetherRanges.push(band);
+    }
+    rowTop = band.bottom;
+  }
+  return geometry;
 }
 
 /** `w:cantSplit` (§17.4.6) and header rows stay whole while a region can hold them. */
@@ -420,9 +515,16 @@ export type TableRowBreakInfo = {
   /** Cumulative y of the top of each row; `rowTops[rows.length]` is the table height. */
   rowTops: number[];
   /**
-   * Per-row sorted, de-duplicated line-bottom offsets (relative to the row top)
-   * at which a break is clean. Always includes the row's full height as the
-   * final boundary.
+   * The exclusive end row of each row's band (see {@link tableRowBandEnds}).
+   * Pagination places a band as one unit, so it only ever starts at a band's
+   * first row; the per-band arrays below are indexed by that row and are
+   * empty for the other rows of a band.
+   */
+  bandEnds: number[];
+  /**
+   * Per-band sorted, de-duplicated line-bottom offsets (relative to the band
+   * top) at which a break is clean. Always includes the band's full height as
+   * the final boundary.
    */
   breakOffsets: number[][];
   /**
@@ -430,17 +532,25 @@ export type TableRowBreakInfo = {
    * while a flow region can hold them: where to break once none can.
    */
   oversizedBreakOffsets: number[][];
-  /** Safe cached page boundaries within each row, relative to the row top. */
+  /** Safe cached page boundaries within each band, relative to the band top. */
   renderedBreakHints: RenderedRowBreakHint[][];
   /** Suppressible leading paragraph whitespace after each matching break offset. */
   continuationSkips: number[][];
 };
 
+/** Height of the band starting at `rowIndex`. */
+export const tableBandHeight = (
+  info: TableRowBreakInfo,
+  rowIndex: number,
+): number =>
+  (info.rowTops[info.bandEnds[rowIndex] ?? rowIndex + 1] ?? 0) -
+  (info.rowTops[rowIndex] ?? 0);
+
 /**
  * Height of the start of a table that a preceding `w:keepNext` paragraph
  * (§17.3.1.15) must share a page with: the leading header rows (§17.4.49) and
- * the first body row. A row that may break across pages (no `w:cantSplit`,
- * §17.4.6) needs only its first line there; an unbreakable row needs all of it.
+ * the first body band. A band that may break across pages (no `w:cantSplit`,
+ * §17.4.6) needs only its first line there; an unbreakable one needs all of it.
  */
 export function tableKeepNextOpeningHeight(
   block: TableBlock,
@@ -460,13 +570,18 @@ export function tableKeepNextOpeningHeight(
   if (!row || !sourceRow) {
     return height;
   }
-  const breakOffsets =
-    buildTableRowBreakInfo(block, measure).breakOffsets[rowIndex] ?? [];
+  const info = buildTableRowBreakInfo(block, measure);
+  const breakOffsets = info.breakOffsets[rowIndex] ?? [];
   const firstBreak = breakOffsets.at(0);
-  const rowMayBreak = sourceRow.cantSplit !== true && breakOffsets.length > 1;
-  return (
-    height + (rowMayBreak && firstBreak !== undefined ? firstBreak : row.height)
-  );
+  if (firstBreak === undefined) {
+    // A band that begins among the header rows: this row is part of it.
+    return height + row.height;
+  }
+  // A multi-row band already keeps a `w:cantSplit` row whole in its offsets.
+  const multiRow = (info.bandEnds[rowIndex] ?? rowIndex + 1) > rowIndex + 1;
+  const mayBreak =
+    breakOffsets.length > 1 && (multiRow || sourceRow.cantSplit !== true);
+  return height + (mayBreak ? firstBreak : tableBandHeight(info, rowIndex));
 }
 
 /** Build break geometry for a table from its block + measure. */
@@ -482,38 +597,58 @@ export function buildTableRowBreakInfo(
     acc += measure.rows[r]?.height ?? 0;
   }
   rowTops.push(acc);
+  const bandEnds = tableRowBandEnds(block);
 
   const breakOffsets: number[][] = [];
   const oversizedBreakOffsets: number[][] = [];
   const renderedBreakHints: RenderedRowBreakHint[][] = [];
   const continuationSkips: number[][] = [];
   for (let r = 0; r < rowCount; r++) {
-    const rowHeight = measure.rows[r]?.height ?? 0;
-    const cellGeometries = rowCellGeometries(block, measure, r);
+    const bandEnd = Math.min(rowCount, bandEnds[r] ?? r + 1);
+    bandEnds[r] = bandEnd;
+    if (r > 0 && bandEnds[r - 1] === bandEnd) {
+      // An inner row of a band: the band's first row holds its geometry.
+      breakOffsets.push([]);
+      oversizedBreakOffsets.push([]);
+      renderedBreakHints.push([]);
+      continuationSkips.push([]);
+      continue;
+    }
+    const bandHeight = (rowTops[bandEnd] ?? 0) - (rowTops[r] ?? 0);
+    const cellGeometries = bandCellGeometries(
+      block,
+      measure,
+      r,
+      bandEnd,
+    ).flat();
+    const geometries = [
+      ...cellGeometries,
+      bandRowGeometry(block, measure, r, bandEnd),
+    ];
     const offsets = new Set<number>();
-    offsets.add(rowHeight); // a row boundary is always a clean break
-    for (const geometry of cellGeometries) {
+    offsets.add(bandHeight); // a band boundary is always a clean break
+    for (const geometry of geometries) {
       for (const b of geometry.bottoms) {
-        if (b > 0 && b < rowHeight) {
+        if (b > 0 && b < bandHeight) {
           offsets.add(b);
         }
       }
     }
     const unsafeRanges = mergeBreakRanges(
-      cellGeometries.flatMap((geometry) => geometry.unsafeRanges),
+      geometries.flatMap((geometry) => geometry.unsafeRanges),
     );
     const keepTogetherRanges = mergeBreakRanges(
-      cellGeometries.flatMap((geometry) => geometry.keepTogetherRanges),
+      geometries.flatMap((geometry) => geometry.keepTogetherRanges),
     );
     const lineSafeOffsets = [...offsets]
       .filter(
         (offset) =>
-          offset === rowHeight || !isInsideMergedRanges(offset, unsafeRanges),
+          offset === bandHeight || !isInsideMergedRanges(offset, unsafeRanges),
       )
       .sort((a, b) => a - b);
     const sortedOffsets = lineSafeOffsets.filter(
       (offset) =>
-        offset === rowHeight ||
+        offset === bandHeight ||
         !isInsideMergedRanges(offset, keepTogetherRanges),
     );
     breakOffsets.push(sortedOffsets);
@@ -525,7 +660,7 @@ export function buildTableRowBreakInfo(
           .filter(
             ({ offset }) =>
               offset > BREAK_OFFSET_EPSILON &&
-              offset < rowHeight - BREAK_OFFSET_EPSILON &&
+              offset < bandHeight - BREAK_OFFSET_EPSILON &&
               !isInsideMergedRanges(offset, unsafeRanges) &&
               !isInsideMergedRanges(offset, keepTogetherRanges),
           ),
@@ -547,6 +682,7 @@ export function buildTableRowBreakInfo(
 
   return {
     rowTops,
+    bandEnds,
     breakOffsets,
     oversizedBreakOffsets,
     renderedBreakHints,
@@ -554,19 +690,26 @@ export function buildTableRowBreakInfo(
   };
 }
 
-/** Each cell's whole lines and atomic blocks, relative to the row top. */
-export function rowCellLineBands(
+/** A line or atomic block's vertical extent. */
+export type LineBand = { top: number; bottom: number };
+
+/**
+ * Each cell's whole lines and atomic blocks in the band `[fromRow, toRow)`, by
+ * row then cell, relative to the band top.
+ */
+export function bandCellLineBands(
   block: TableBlock,
   measure: TableMeasure,
-  rowIndex: number,
-): { top: number; bottom: number }[][] {
-  return rowCellGeometries(block, measure, rowIndex).map((geometry) =>
-    mergeBreakRanges(geometry.unsafeRanges),
+  fromRow: number,
+  toRow = fromRow + 1,
+): LineBand[][][] {
+  return bandCellGeometries(block, measure, fromRow, toRow).map((cells) =>
+    cells.map((geometry) => mergeBreakRanges(geometry.unsafeRanges)),
   );
 }
 
 type PerCellRowCutOptions = {
-  cellLines: readonly (readonly { top: number; bottom: number }[])[];
+  cellLines: readonly (readonly LineBand[])[];
   bandTop: number;
   shownThrough: number;
   maxSlice: number;
@@ -608,11 +751,11 @@ export function perCellRowCut({
     : null;
 }
 
-/** The part of one cell a `cellLineBand` shows, in the row's own coordinates. */
+/** The part of one cell a `cellLineBand` shows, in the band's own coordinates. */
 export function cellBandFromLines(
-  lines: readonly { top: number; bottom: number }[],
+  lines: readonly LineBand[],
   { shownThrough, cut }: { shownThrough: number; cut: number },
-): { top: number; bottom: number } {
+): LineBand {
   const shown = lines.filter(
     ({ bottom }) =>
       bottom > shownThrough + BREAK_OFFSET_EPSILON &&

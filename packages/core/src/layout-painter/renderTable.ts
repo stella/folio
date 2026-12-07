@@ -41,6 +41,7 @@ import {
   type TableCellPlacements,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
+import { tableFragmentRowClips } from "../layout-engine/measure/tableFragmentRows";
 import {
   resolveTableInlineOffset,
   resolveTableInlinePlacement,
@@ -1471,6 +1472,7 @@ export function renderTableFragment(
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
+  const rowClips = tableFragmentRowClips(fragment, measure);
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
     const rowMeasure = measure.rows[rowIndex];
@@ -1488,19 +1490,11 @@ export function renderTableFragment(
       headerRowCount > 0 && fragment.continuesFromPrev
         ? false // header rows already drawn, content rows are not "first"
         : fragment.continuesFromPrev === true && rowIndex === fragment.fromRow;
-    const rowTopClip =
-      rowIndex === fragment.fromRow ? fragment.topClip : undefined;
-    const rowBottomClip =
-      rowIndex === fragment.toRow - 1 ? fragment.bottomClip : undefined;
-    const contentClip =
-      rowTopClip !== undefined || rowBottomClip !== undefined
-        ? {
-            top: rowTopClip ?? 0,
-            bottom: rowBottomClip ?? rowMeasure.height,
-          }
-        : undefined;
-    const cellBands =
-      rowIndex === fragment.fromRow ? fragment.cellLineBand?.cells : undefined;
+    const rowClip = rowClips?.[rowIndex - fragment.fromRow];
+    const contentClip = rowClip
+      ? { top: rowClip.top, bottom: rowClip.bottom }
+      : undefined;
+    const cellBands = rowClip?.cells;
 
     const rowEl = renderTableRow({
       ...(cellBands ? { cellBands } : {}),

@@ -30,6 +30,10 @@ import {
   getTableCellSpacingInsetsY,
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
+import {
+  tableFragmentRowClips,
+  tableRowsHeight,
+} from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -378,6 +382,9 @@ function charOffsetToX(
 // MAIN FUNCTIONS
 // =============================================================================
 
+/** Rounding between a band's cut and the line edge it was snapped to. */
+const CLIP_EDGE_TOLERANCE_PX = 0.01;
+
 /**
  * Convert a ProseMirror selection range to screen rectangles.
  *
@@ -575,7 +582,10 @@ export function selectionToRects(
             ? getHeaderRowsHeight(tableMeasure, hdrCount)
             : 0;
 
-        // Walk through visible rows (start after header offset)
+        // Walk through visible rows (start after header offset). A split
+        // band shifts every row up by what the previous page showed.
+        const bandShift = tableFragment.topClip ?? 0;
+        const rowClips = tableFragmentRowClips(tableFragment, tableMeasure);
         let rowY = headerOffset;
         for (
           let rowIndex = tableFragment.fromRow;
@@ -587,8 +597,7 @@ export function selectionToRects(
           if (!row || !rowMeasure) {
             continue;
           }
-          const clipTop = tableFragment.topClip ?? 0;
-          const clipBottom = tableFragment.bottomClip ?? rowMeasure.height;
+          const rowClip = rowClips?.[rowIndex - tableFragment.fromRow];
 
           for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex++) {
             const cell = row.cells[cellIndex];
@@ -617,13 +626,25 @@ export function selectionToRects(
               cell.rowSpan ?? 1,
               tableBlock.rows.length,
             );
+            // A merged cell is as tall as every row it covers.
+            const slotHeight = tableRowsHeight(
+              tableMeasure,
+              rowIndex,
+              rowIndex + Math.max(1, cell.rowSpan ?? 1),
+            );
             const contentOffsetY =
               spacing.top +
               getCellContentOffsetY(
                 cell,
                 cellMeasure,
-                Math.max(0, rowMeasure.height - spacing.top - spacing.bottom),
+                Math.max(0, slotHeight - spacing.top - spacing.bottom),
               );
+            const cellClip = rowClip?.cells?.[cellIndex] ?? rowClip;
+            const clipTop = cellClip?.top ?? 0;
+            const clipBottom = Math.min(
+              cellClip?.bottom ?? slotHeight,
+              slotHeight,
+            );
 
             // Check each paragraph in the cell
             let blockY = 0;
@@ -726,16 +747,23 @@ export function selectionToRects(
                   isFirstLine: index === 0,
                 });
                 const clippedLineY = contentOffsetY + blockY + lineY;
+                // A line the band's cut only touches belongs to the other page.
                 if (
-                  clippedLineY + line.lineHeight <= clipTop ||
-                  clippedLineY >= clipBottom
+                  clippedLineY + line.lineHeight <=
+                    clipTop + CLIP_EDGE_TOLERANCE_PX ||
+                  clippedLineY >= clipBottom - CLIP_EDGE_TOLERANCE_PX
                 ) {
                   continue;
                 }
 
                 rects.push({
                   x: lineGeometry.paintStartXPx + Math.min(startX, endX),
-                  y: tableFragment.y + rowY + clippedLineY - clipTop + pageTopY,
+                  y:
+                    tableFragment.y +
+                    rowY +
+                    clippedLineY -
+                    bandShift +
+                    pageTopY,
                   width: isEmptyLine
                     ? EMPTY_PARAGRAPH_SLIVER_WIDTH
                     : Math.max(1, Math.abs(endX - startX)),

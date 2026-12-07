@@ -2870,7 +2870,7 @@ function computePageFingerprintInternal(
         fp += `,bc:${frag.bottomClip}`;
       }
       if (frag.cellLineBand !== undefined) {
-        fp += `,clb:${frag.cellLineBand.shownThrough}:${frag.cellLineBand.cut}:${JSON.stringify(frag.cellLineBand.cells)}`;
+        fp += `,clb:${frag.cellLineBand.shownThrough}:${frag.cellLineBand.cut}:${JSON.stringify(frag.cellLineBand.rows)}`;
       }
       if (frag.continuesFromPrev) {
         fp += ",cfp";
