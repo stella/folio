@@ -10,6 +10,7 @@ import {
   measuredDeletionRange,
 } from "../canonical/canonicalSession";
 import { textCaretOf } from "../prosemirror/nativeSelection";
+import { tabIndentParagraphs } from "../prosemirror/paragraphIndentStep";
 import {
   getEditorInputTargetRange,
   handleEditorBeforeInput,
@@ -143,6 +144,8 @@ export type CanonicalStructureInput =
   | "tab"
   | "indent"
   | "outdent"
+  | "indentParagraphs"
+  | "outdentParagraphs"
   | "deleteTable";
 
 type CanonicalInputOptions = {
@@ -486,6 +489,11 @@ export const createCanonicalInputBoundary = (
         const list = view.state.selection.$from.parent.attrs["numPr"];
         if (list?.kind === "reference")
           options.structure(event.shiftKey ? "outdent" : "indent");
+        // Over several paragraphs the key indents them and keeps their text.
+        else if (tabIndentParagraphs(view.state) !== null)
+          options.structure(
+            event.shiftKey ? "outdentParagraphs" : "indentParagraphs",
+          );
         else if (!event.shiftKey) options.structure("tab");
         return true;
       }

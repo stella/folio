@@ -183,10 +183,11 @@ describe("replacing a selection across paragraphs in suggesting mode", () => {
       "cross-paragraph",
       "suggesting",
     );
-    const after = edited(before, EDITS[0] as Edit);
+    // A line break replaces the selection; Tab over paragraphs indents them.
+    const after = edited(before, EDITS[1] as Edit);
     const { $from, empty } = after.selection;
     expect(empty).toBe(true);
     expect(after.selection).toBeInstanceOf(TextSelection);
-    expect($from.nodeBefore?.type.name).toBe("tab");
+    expect($from.nodeBefore?.type.name).toBe("hardBreak");
   });
 });

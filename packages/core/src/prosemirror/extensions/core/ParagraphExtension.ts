@@ -59,6 +59,11 @@ import {
   type DirectParagraphIndentation,
   directParagraphIndentation,
 } from "../../paragraphIndentation";
+import {
+  INDENT_STEP_TWIPS,
+  type IndentStepDirection,
+  steppedIndentLeft,
+} from "../../paragraphIndentStep";
 import { recordReplacedParagraphProperties } from "../../paragraphPropertyCarry";
 import {
   directParagraphSpacing,
@@ -906,7 +911,10 @@ function makeSetLineSpacing(
     })(state, dispatch);
 }
 
-function makeIncreaseIndent(amount: number = 720): Command {
+function makeStepIndent(
+  direction: IndentStepDirection,
+  amount: number = INDENT_STEP_TWIPS,
+): Command {
   return (state, dispatch) => {
     const { $from, $to } = state.selection;
 
@@ -920,47 +928,9 @@ function makeIncreaseIndent(amount: number = 720): Command {
     state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
       if (node.type.name === "paragraph" && !seen.has(pos)) {
         seen.add(pos);
-        const currentIndent = node.attrs["indentLeft"] || 0;
         tr = tr.setNodeMarkup(pos, undefined, {
           ...node.attrs,
-          indentLeft: currentIndent + amount,
-        });
-      }
-    });
-
-    dispatch(tr.scrollIntoView());
-    return true;
-  };
-}
-
-function makeDecreaseIndent(amount: number = 720): Command {
-  return (state, dispatch) => {
-    const { $from, $to } = state.selection;
-
-    if (!dispatch) {
-      return true;
-    }
-
-    let tr = state.tr;
-    const seen = new Set<number>();
-
-    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
-      if (node.type.name === "paragraph" && !seen.has(pos)) {
-        seen.add(pos);
-        const currentIndent = node.attrs["indentLeft"] || 0;
-        const newIndent = Math.max(0, currentIndent - amount);
-        // A numbered paragraph that states no left indent reads its level's,
-        // so reaching zero there has to be stated.
-        const numbered =
-          effectiveParagraphNumberingReference(
-            paragraphNumberingSourcesFromBoundary({
-              numPr: expectParagraphAttrs(node).numPr,
-              numPrFromStyle: expectParagraphAttrs(node).numPrFromStyle,
-            }),
-          ) !== undefined;
-        tr = tr.setNodeMarkup(pos, undefined, {
-          ...node.attrs,
-          indentLeft: newIndent > 0 || numbered ? newIndent : null,
+          indentLeft: steppedIndentLeft(node, direction, amount),
         });
       }
     });
@@ -1257,34 +1227,17 @@ export const ParagraphExtension: (
           ),
         increaseIndent: (amount?: number) =>
           withCanonicalParagraphFormatting(
-            makeIncreaseIndent(amount),
+            makeStepIndent("increase", amount),
             (node) => ({
-              indentLeft:
-                (expectParagraphAttrs(node).indentLeft ?? 0) + (amount ?? 720),
+              indentLeft: steppedIndentLeft(node, "increase", amount),
             }),
           ),
         decreaseIndent: (amount?: number) =>
           withCanonicalParagraphFormatting(
-            makeDecreaseIndent(amount),
-            (node) => {
-              const attrs = expectParagraphAttrs(node);
-              const indentLeft = Math.max(
-                0,
-                (attrs.indentLeft ?? 0) - (amount ?? 720),
-              );
-              return {
-                indentLeft:
-                  indentLeft > 0 ||
-                  effectiveParagraphNumberingReference(
-                    paragraphNumberingSourcesFromBoundary({
-                      numPr: attrs.numPr,
-                      numPrFromStyle: attrs.numPrFromStyle,
-                    }),
-                  ) !== undefined
-                    ? indentLeft
-                    : null,
-              };
-            },
+            makeStepIndent("decrease", amount),
+            (node) => ({
+              indentLeft: steppedIndentLeft(node, "decrease", amount),
+            }),
           ),
         setIndentLeft: (twips: number) =>
           withCanonicalParagraphFormatting(
