@@ -196,7 +196,7 @@ const stage = async (session: HeadlessReviewerSession) => {
 describe("comparison staging on the canonical session", () => {
   test("the target's styles and final section stage on the session", async () => {
     const canonical = await stage("canonical");
-    expect(canonical.numbering).toBe("staged");
+    expect(canonical.numbering.status).toBe("staged");
     expect(canonical.styles.status).toBe("imported");
     expect(canonical.section).toBe(true);
     const packageOf = (reviewer: FolioDocxReviewer) => {
