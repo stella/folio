@@ -41,7 +41,11 @@ import {
   paragraphNumberingSourcesFromBoundary,
   removedNumberingAttr,
 } from "../../numberingAttr";
-import { tabIndent } from "../../paragraphIndentStep";
+import {
+  type IndentStepDirection,
+  tabIndent,
+  tabKeyAction,
+} from "../../paragraphIndentStep";
 import { getDocumentNumbering } from "../../plugins/documentNumbering";
 import type { ParagraphAttrs, ParagraphAttrsPatch } from "../../schema/nodes";
 import {
@@ -661,6 +665,34 @@ function insertTab(): Command {
   };
 }
 
+/**
+ * Tab (`increase`) or Shift+Tab (`decrease`) outside a table cell, by the
+ * rule the canonical input boundary also reads (`tabKeyAction`).
+ */
+function tabKey(direction: IndentStepDirection): Command {
+  const list =
+    direction === "increase" ? increaseListIndent() : decreaseListIndent();
+  const indent = tabIndent(direction);
+  const typeTab = insertTab();
+  return (state, dispatch, view) => {
+    const action = tabKeyAction(state, direction);
+    switch (action.kind) {
+      case "list":
+        // A list already at its deepest level keeps the key and its text.
+        list(state, dispatch, view);
+        return true;
+      case "indent":
+        return indent(state, dispatch, view);
+      case "plain":
+        return direction === "increase" && typeTab(state, dispatch, view);
+      default: {
+        const unreachable: never = action;
+        return unreachable;
+      }
+    }
+  };
+}
+
 // goToNextCell/goToPrevCell are imported at the top from table extension for chaining
 
 // ============================================================================
@@ -827,17 +859,8 @@ export const ListExtension: (
         setNumberingValue: (value: number) => setNumberingValue(value),
       },
       keyboardShortcuts: {
-        Tab: chainCommands(
-          goToNextCell(),
-          increaseListIndent(),
-          tabIndent("increase"),
-          insertTab(),
-        ),
-        "Shift-Tab": chainCommands(
-          goToPrevCell(),
-          decreaseListIndent(),
-          tabIndent("decrease"),
-        ),
+        Tab: chainCommands(goToNextCell(), tabKey("increase")),
+        "Shift-Tab": chainCommands(goToPrevCell(), tabKey("decrease")),
         "Shift-Enter": () => false, // Let base keymap handle this
         Enter: chainCommands(exitListOnEmptyEnter(), splitListItem()),
         // Backspace right after an autoformat puts the typed marker back.

@@ -5,9 +5,10 @@
  * the selection. A selection over two or more paragraphs is different: Tab
  * steps the left indent (`w:ind/@w:left`) of every one of them by one indent
  * step, as Increase Indent does, and keeps their text; Shift+Tab steps it
- * back. A selection holding a list paragraph is the list's: Tab never states
- * a left indent over a list level's. The keymap and the canonical input
- * boundary both ask this module, so the two agree.
+ * back. At the very start of one paragraph Tab indents its first line. A
+ * selection holding a list paragraph is the list's: Tab never states a left
+ * indent over a list level's. The keymap and the canonical input boundary
+ * both act on {@link tabKeyAction}, so the two agree.
  */
 import { panic } from "better-result";
 import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
@@ -78,19 +79,13 @@ const endsDocument = ($position: ResolvedPos): boolean => {
 };
 
 /**
- * The paragraphs Tab and Shift+Tab step, by position, or `null` when the key
- * keeps its plain meaning: a caret, a selection inside one paragraph,
- * selected cells, or a selection holding a list paragraph.
- *
- * A selection that ends at the very start of a later paragraph holds only the
- * mark before it, so that paragraph does not count, unless it is the empty
- * last paragraph of the document.
+ * The paragraphs a selection covers, by position. A selection that ends at
+ * the very start of a later paragraph holds only the mark before it, so that
+ * paragraph does not count, unless it is the empty last paragraph of the
+ * document.
  */
-export const tabIndentParagraphs = (
-  state: EditorState,
-): readonly number[] | null => {
+const coveredParagraphs = (state: EditorState): number[] => {
   const { selection, doc } = state;
-  if (selection.empty || selection instanceof CellSelection) return null;
   const positions: number[] = [];
   doc.nodesBetween(selection.from, selection.to, (node, position) => {
     if (node.type.name !== "paragraph") return true;
@@ -105,46 +100,154 @@ export const tabIndentParagraphs = (
     !($to.parent.content.size === 0 && endsDocument($to))
   )
     positions.pop();
-  if (positions.length < 2) return null;
-  return positions.some((position) => {
-    const paragraph = doc.nodeAt(position);
-    return paragraph !== null && isNumbered(paragraph);
-  })
-    ? null
-    : positions;
+  return positions;
 };
 
-/** The canonical edits of a Tab or Shift+Tab indent step, if it applies. */
+/** The indent attributes one Tab or Shift+Tab writes on one paragraph. */
+type TabIndentPatch = {
+  readonly indentLeft?: number | null;
+  readonly indentFirstLine?: number | null;
+  readonly hangingIndent?: null;
+};
+
+/** One paragraph's indent edit, by the paragraph's position. */
+export type TabIndentEdit = {
+  readonly position: number;
+  readonly patch: TabIndentPatch;
+};
+
+/**
+ * What Tab (`increase`) or Shift+Tab (`decrease`) does at a selection outside
+ * a table cell. Both the keymap and the canonical input boundary act on it,
+ * so the two never disagree.
+ *
+ * - `list`: a covered paragraph is a list paragraph, so the list owns the
+ *   key: list paragraphs change level and other paragraphs keep their indent.
+ *   This holds wherever the selection starts, in a list paragraph or before
+ *   one.
+ * - `indent`: the key changes indents and keeps the text. Over two or more
+ *   paragraphs, each one's left indent (`w:ind/@w:left`) takes one step. At
+ *   the very start of one paragraph, Tab sets a first-line indent
+ *   (`w:ind/@w:firstLine`) of one step; when the first line already has one
+ *   step or more, or hangs, Tab steps the left indent instead. Shift+Tab
+ *   clears the paragraph's own first-line indent, and otherwise steps the left
+ *   indent back.
+ * - `plain`: anywhere else Tab types a tab character over the selection and
+ *   Shift+Tab does nothing. A caret in an empty paragraph types a tab: there
+ *   is no first line to indent yet.
+ */
+export type TabKeyAction =
+  | { readonly kind: "list" }
+  | { readonly kind: "indent"; readonly edits: readonly TabIndentEdit[] }
+  | { readonly kind: "plain" };
+
+const PLAIN: TabKeyAction = { kind: "plain" };
+const LIST: TabKeyAction = { kind: "list" };
+
+/** The first-line rule at the very start of one paragraph outside a list. */
+const firstLineEdit = (
+  paragraph: PMNode,
+  position: number,
+  direction: IndentStepDirection,
+): TabKeyAction => {
+  const attrs = expectParagraphAttrs(paragraph);
+  const firstLine = attrs.indentFirstLine ?? 0;
+  // `hangingIndent` reads as the sign of `indentFirstLine` (17.3.1.12).
+  const signed = attrs.hangingIndent === true ? -firstLine : firstLine;
+  if (direction === "increase") {
+    const patch: TabIndentPatch =
+      signed >= 0 && signed < INDENT_STEP_TWIPS
+        ? { indentFirstLine: INDENT_STEP_TWIPS, hangingIndent: null }
+        : { indentLeft: steppedIndentLeft(paragraph, "increase") };
+    return { kind: "indent", edits: [{ position, patch }] };
+  }
+  if (signed > 0)
+    return {
+      kind: "indent",
+      edits: [
+        { position, patch: { indentFirstLine: null, hangingIndent: null } },
+      ],
+    };
+  const indentLeft = steppedIndentLeft(paragraph, "decrease");
+  return indentLeft === (attrs.indentLeft ?? null)
+    ? PLAIN
+    : { kind: "indent", edits: [{ position, patch: { indentLeft } }] };
+};
+
+/** What Tab or Shift+Tab does at the selection of `state`; see {@link TabKeyAction}. */
+export const tabKeyAction = (
+  state: EditorState,
+  direction: IndentStepDirection,
+): TabKeyAction => {
+  const { selection, doc } = state;
+  const { $from } = selection;
+  if (selection instanceof CellSelection)
+    return $from.parent.type.name === "paragraph" && isNumbered($from.parent)
+      ? LIST
+      : PLAIN;
+  const caretParagraph =
+    $from.parent.type.name === "paragraph" ? [$from.before()] : [];
+  const positions = selection.empty ? caretParagraph : coveredParagraphs(state);
+  const paragraphs = positions.map(
+    (position) => doc.nodeAt(position) ?? panic(`No paragraph at ${position}.`),
+  );
+  if (paragraphs.some(isNumbered)) return LIST;
+  if (positions.length > 1)
+    return {
+      kind: "indent",
+      edits: positions.map((position, index) => ({
+        position,
+        patch: {
+          indentLeft: steppedIndentLeft(
+            paragraphs[index] ?? panic(`No paragraph at ${position}.`),
+            direction,
+          ),
+        },
+      })),
+    };
+  const [position] = positions;
+  const [paragraph] = paragraphs;
+  if (
+    position === undefined ||
+    paragraph === undefined ||
+    $from.parentOffset !== 0 ||
+    (selection.empty && paragraph.content.size === 0)
+  )
+    return PLAIN;
+  return firstLineEdit(paragraph, position, direction);
+};
+
+/** The canonical edits of a Tab or Shift+Tab indent, if the key indents. */
 export const tabIndentIntents = (
   state: EditorState,
   direction: IndentStepDirection,
-): CanonicalCommandIntent[] | undefined =>
-  tabIndentParagraphs(state)?.map((position) => {
-    const paragraph =
-      state.doc.nodeAt(position) ?? panic(`No paragraph at ${position}.`);
-    return {
-      type: "formatParagraph",
-      at: position + 1,
-      patch: { indentLeft: steppedIndentLeft(paragraph, direction) },
-    };
-  });
+): CanonicalCommandIntent[] | undefined => {
+  const action = tabKeyAction(state, direction);
+  return action.kind === "indent"
+    ? action.edits.map(({ position, patch }) => ({
+        type: "formatParagraph",
+        at: position + 1,
+        patch,
+      }))
+    : undefined;
+};
 
-/** Tab (`increase`) or Shift+Tab (`decrease`) over selected paragraphs. */
+/** Tab (`increase`) or Shift+Tab (`decrease`) when the key indents. */
 export const tabIndent = (direction: IndentStepDirection): Command =>
   withCanonicalCommand(
     (state, dispatch) => {
-      const positions = tabIndentParagraphs(state);
-      if (positions === null) return false;
+      const action = tabKeyAction(state, direction);
+      if (action.kind !== "indent") return false;
       if (dispatch) {
         const tr = state.tr;
         // Suggesting, each indent is a tracked paragraph property change.
         const revision = makeRevisionInfo(state);
-        for (const position of positions) {
+        for (const { position, patch } of action.edits) {
           const paragraph =
             tr.doc.nodeAt(position) ?? panic(`No paragraph at ${position}.`);
           tr.setNodeMarkup(position, undefined, {
             ...paragraph.attrs,
-            indentLeft: steppedIndentLeft(paragraph, direction),
+            ...patch,
           });
           if (revision)
             recordReplacedParagraphProperties({

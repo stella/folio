@@ -1033,8 +1033,8 @@ export const prepareCanonicalCommands = (
  * Backspace and Delete at a paragraph's edge join it with its neighbour
  * (Backspace first takes the paragraph out of its list or clears its
  * indent), Tab and Shift+Tab change a list paragraph's level or step the
- * left indent of several selected paragraphs, and Tab, a line break and a
- * page break go in as atoms. Over selected cells, each is
+ * left indent of several selected paragraphs (or the first line of one at
+ * its start), and Tab, a line break and a page break go in as atoms. Over selected cells, each is
  * cleared and the edit happens in the first. A table's deletion is the
  * caller's: it runs the table command.
  */
@@ -1154,7 +1154,9 @@ export const prepareCanonicalStructure = (
         type === "indentParagraphs" ? "increase" : "decrease",
       );
       return intents === undefined
-        ? noChange("Indenting by Tab requires a selection over paragraphs.")
+        ? noChange(
+            "Indenting by Tab requires a selection over paragraphs or a paragraph start.",
+          )
         : prepareCanonicalCommands(session, state, intents, story);
     }
     case "tab":

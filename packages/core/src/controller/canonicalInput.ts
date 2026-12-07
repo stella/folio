@@ -10,7 +10,7 @@ import {
   measuredDeletionRange,
 } from "../canonical/canonicalSession";
 import { textCaretOf } from "../prosemirror/nativeSelection";
-import { tabIndentParagraphs } from "../prosemirror/paragraphIndentStep";
+import { tabKeyAction } from "../prosemirror/paragraphIndentStep";
 import {
   getEditorInputTargetRange,
   handleEditorBeforeInput,
@@ -486,11 +486,14 @@ export const createCanonicalInputBoundary = (
         options.structure !== undefined
       ) {
         event.preventDefault();
-        const list = view.state.selection.$from.parent.attrs["numPr"];
-        if (list?.kind === "reference")
+        // The keymap reads the same rule, so the two paths agree.
+        const action = tabKeyAction(
+          view.state,
+          event.shiftKey ? "decrease" : "increase",
+        );
+        if (action.kind === "list")
           options.structure(event.shiftKey ? "outdent" : "indent");
-        // Over several paragraphs the key indents them and keeps their text.
-        else if (tabIndentParagraphs(view.state) !== null)
+        else if (action.kind === "indent")
           options.structure(
             event.shiftKey ? "outdentParagraphs" : "indentParagraphs",
           );
