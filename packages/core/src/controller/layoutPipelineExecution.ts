@@ -71,6 +71,7 @@ import {
   recordMarkupViewIncomplete,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
+import { resolveLineBreakRules } from "../layout-engine/lineBreakRulesCompatibility";
 import {
   labelMeasureCachesFontSet,
   syncMeasureCachesToFontSet,
@@ -643,8 +644,9 @@ function runLayoutPipelineMeasured<THfPMs>(
     if (document?.package.settings?.splitPageBreakAndParagraphMark === true) {
       flowOpts.splitPageBreakAndParagraphMark = true;
     }
-    if (document?.package.settings?.lineBreakRules) {
-      flowOpts.lineBreakRules = document.package.settings.lineBreakRules;
+    const lineBreakRules = resolveLineBreakRules(document?.package.settings);
+    if (lineBreakRules) {
+      flowOpts.lineBreakRules = lineBreakRules;
     }
     const documentSettings = document?.package.settings;
     const justificationCompatibility = resolveJustificationCompatibility(

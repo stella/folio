@@ -76,6 +76,7 @@ import {
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
 import { keepNextOverflowForCompatibility } from "./layout-engine/keepNextCompatibility";
+import { resolveLineBreakRules } from "./layout-engine/lineBreakRulesCompatibility";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
@@ -236,8 +237,9 @@ const buildFlowOptions = (
   if (settings?.defaultTabStop !== undefined) {
     options.defaultTabStopTwips = settings.defaultTabStop;
   }
-  if (settings?.lineBreakRules) {
-    options.lineBreakRules = settings.lineBreakRules;
+  const lineBreakRules = resolveLineBreakRules(settings);
+  if (lineBreakRules) {
+    options.lineBreakRules = lineBreakRules;
   }
   if (settings?.autoHyphenation === true) {
     options.automaticHyphenation = {

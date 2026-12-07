@@ -82,6 +82,10 @@ import {
 } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
 import {
+  openWordBreaks,
+  paragraphNoBreakSpaceJoins,
+} from "./noBreakSpaceJoins";
+import {
   canonicalLineWidth,
   DEFAULT_FONT_SIZE,
   DEFAULT_LINE_HEIGHT_MULTIPLIER,
@@ -353,9 +357,14 @@ export function measureParagraph(
     };
   }
 
+  const noBreakSpaceJoins = paragraphNoBreakSpaceJoins(
+    block,
+    options?.fieldValues,
+  );
   const trailingGlueWidths = computeTrailingGlueWidths(
     block,
     options?.fieldValues,
+    noBreakSpaceJoins,
   );
   const protectedCrossRunGlueWidths = computeProtectedCrossRunGlueWidths(block);
   const followingTextLeads = computeFollowingTextLeads(
@@ -1066,7 +1075,8 @@ export function measureParagraph(
       const fieldTail = fallback.at(-1);
       const rawFieldGlueWidth =
         fieldTail !== undefined &&
-        !isBreakBetween(fieldTail, followingTextLeads[runIndex])
+        (!isBreakBetween(fieldTail, followingTextLeads[runIndex]) ||
+          noBreakSpaceJoins?.closed(runIndex, fallback.length) === true)
           ? (trailingGlueWidths[runIndex] ?? 0)
           : 0;
       const fieldGlueWidth =
@@ -1181,7 +1191,11 @@ export function measureParagraph(
       }
 
       // Find word break points for wrapping
-      const wordBreaks = findWordBreaks(text, breakPolicy);
+      const wordBreaks = openWordBreaks(
+        findWordBreaks(text, breakPolicy),
+        noBreakSpaceJoins,
+        runIndex,
+      );
 
       // Process text word by word
       let charIndex =
@@ -1477,12 +1491,19 @@ export function measureParagraph(
         // split is not stranded on the next line (eigenpal/docx-editor#991).
         const wordTail = word.at(-1);
         const protectedGlueWidth = protectedCrossRunGlueWidths[runIndex] ?? 0;
+        // Spaces that join a no-break space in the next run are inside the
+        // cluster, not trailing whitespace that may hang past the line end.
+        const tailJoinsNext =
+          isRunTail &&
+          noBreakSpaceJoins?.closed(runIndex, text.length) === true;
         const rawGlueWidth =
           isRunTail &&
           wordTail !== undefined &&
           (!isBreakBetween(wordTail, followingTextLeads[runIndex]) ||
+            tailJoinsNext ||
             protectedGlueWidth > 0)
-            ? Math.max(trailingGlueWidths[runIndex] ?? 0, protectedGlueWidth)
+            ? Math.max(trailingGlueWidths[runIndex] ?? 0, protectedGlueWidth) +
+              (tailJoinsNext ? fullWordWidth - wordWidth : 0)
             : 0;
         const glueWidth =
           rawGlueWidth > 0 &&
