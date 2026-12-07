@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { OP_STORIES } from "@stll/docx-core/ops";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -397,7 +398,9 @@ const plainListPlain = (): Document => ({
         paragraphBlock(0, "Plain"),
         {
           ...paragraphBlock(1, "Listed"),
-          formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+          },
         },
         paragraphBlock(2, "Tail"),
       ],
