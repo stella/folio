@@ -569,6 +569,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Syncing",
       "table": {
         "borderColor": "Border color",
+        "borderWidth": "Border width",
+        "borders": "Borders",
         "cellFillColor": "Cell fill color",
         "deleteTable": "Delete table",
         "mergeCells": "Merge cells",
@@ -1242,6 +1244,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Wird synchronisiert",
       "table": {
         "borderColor": "Rahmenfarbe",
+        "borderWidth": "Rahmenbreite",
+        "borders": "Rahmen",
         "cellFillColor": "Zellfüllfarbe",
         "deleteTable": "Tabelle löschen",
         "mergeCells": "Zellen verbinden",
@@ -1915,6 +1919,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Synchronisation",
       "table": {
         "borderColor": "Couleur de bordure",
+        "borderWidth": "Largeur de bordure",
+        "borders": "Bordures",
         "cellFillColor": "Couleur de remplissage de cellule",
         "deleteTable": "Supprimer le tableau",
         "mergeCells": "Fusionner les cellules",
@@ -2588,6 +2594,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Sincronizando",
       "table": {
         "borderColor": "Color del borde",
+        "borderWidth": "Ancho del borde",
+        "borders": "Bordes",
         "cellFillColor": "Color de relleno de celda",
         "deleteTable": "Eliminar tabla",
         "mergeCells": "Combinar celdas",
@@ -3261,6 +3269,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Synchronizuji",
       "table": {
         "borderColor": "Barva ohraničení",
+        "borderWidth": "Šířka ohraničení",
+        "borders": "Ohraničení",
         "cellFillColor": "Barva výplně buňky",
         "deleteTable": "Odstranit tabulku",
         "mergeCells": "Sloučit buňky",
@@ -3934,6 +3944,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "جارٍ المزامنة",
       "table": {
         "borderColor": "لون الحد",
+        "borderWidth": "عرض الحد",
+        "borders": "الحدود",
         "cellFillColor": "لون تعبئة الخلية",
         "deleteTable": "حذف الجدول",
         "mergeCells": "دمج الخلايا",
@@ -4607,6 +4619,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Sünkroonimine",
       "table": {
         "borderColor": "Äärise värv",
+        "borderWidth": "Äärise laius",
+        "borders": "Äärised",
         "cellFillColor": "Lahtri täitevärv",
         "deleteTable": "Kustuta tabel",
         "mergeCells": "Ühenda lahtrid",
@@ -5280,6 +5294,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "מסנכרן",
       "table": {
         "borderColor": "צבע גבול",
+        "borderWidth": "רוחב גבול",
+        "borders": "גבולות",
         "cellFillColor": "צבע מילוי תא",
         "deleteTable": "מחק טבלה",
         "mergeCells": "מזג תאים",
@@ -5953,6 +5969,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "सिंक हो रहा है",
       "table": {
         "borderColor": "बॉर्डर का रंग",
+        "borderWidth": "बॉर्डर की चौड़ाई",
+        "borders": "बॉर्डर",
         "cellFillColor": "कक्ष का भरण रंग",
         "deleteTable": "तालिका हटाएँ",
         "mergeCells": "कक्ष मर्ज करें",
@@ -6626,6 +6644,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Szinkronizálás",
       "table": {
         "borderColor": "Szegély színe",
+        "borderWidth": "Szegély szélessége",
+        "borders": "Szegélyek",
         "cellFillColor": "Cella kitöltőszíne",
         "deleteTable": "Táblázat törlése",
         "mergeCells": "Cellák egyesítése",
@@ -7299,6 +7319,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Sincronizzazione",
       "table": {
         "borderColor": "Colore bordo",
+        "borderWidth": "Larghezza bordo",
+        "borders": "Bordi",
         "cellFillColor": "Colore di riempimento cella",
         "deleteTable": "Elimina tabella",
         "mergeCells": "Unisci celle",
@@ -7972,6 +7994,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Sinchronizuojama",
       "table": {
         "borderColor": "Kraštinės spalva",
+        "borderWidth": "Kraštinės plotis",
+        "borders": "Kraštinės",
         "cellFillColor": "Langelio užpildo spalva",
         "deleteTable": "Naikinti lentelę",
         "mergeCells": "Sujungti langelius",
@@ -8645,6 +8669,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Sinhronizē",
       "table": {
         "borderColor": "Apmales krāsa",
+        "borderWidth": "Apmales platums",
+        "borders": "Apmales",
         "cellFillColor": "Šūnas aizpildījuma krāsa",
         "deleteTable": "Dzēst tabulu",
         "mergeCells": "Sapludināt šūnas",
@@ -9318,6 +9344,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Synchronizowanie",
       "table": {
         "borderColor": "Kolor obramowania",
+        "borderWidth": "Szerokość obramowania",
+        "borders": "Obramowanie",
         "cellFillColor": "Kolor wypełnienia komórki",
         "deleteTable": "Usuń tabelę",
         "mergeCells": "Scal komórki",
@@ -9991,6 +10019,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Sincronizando",
       "table": {
         "borderColor": "Cor da borda",
+        "borderWidth": "Largura da borda",
+        "borders": "Bordas",
         "cellFillColor": "Cor de preenchimento da célula",
         "deleteTable": "Excluir tabela",
         "mergeCells": "Mesclar células",
@@ -10664,6 +10694,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Synchronizuje sa",
       "table": {
         "borderColor": "Farba orámovania",
+        "borderWidth": "Šírka orámovania",
+        "borders": "Orámovanie",
         "cellFillColor": "Farba výplne bunky",
         "deleteTable": "Odstrániť tabuľku",
         "mergeCells": "Zlúčiť bunky",
@@ -11337,6 +11369,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "Eşitleniyor",
       "table": {
         "borderColor": "Kenarlık rengi",
+        "borderWidth": "Kenarlık genişliği",
+        "borders": "Kenarlıklar",
         "cellFillColor": "Hücre dolgu rengi",
         "deleteTable": "Tabloyu sil",
         "mergeCells": "Hücreleri birleştir",
@@ -12010,6 +12044,8 @@ export const CATALOGS: Readonly<Record<FolioLocale, FolioMessages>> = {
       "syncing": "正在同步",
       "table": {
         "borderColor": "边框颜色",
+        "borderWidth": "边框宽度",
+        "borders": "边框",
         "cellFillColor": "单元格填充颜色",
         "deleteTable": "删除表格",
         "mergeCells": "合并单元格",

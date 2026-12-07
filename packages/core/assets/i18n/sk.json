@@ -558,6 +558,8 @@
     "syncing": "Synchronizuje sa",
     "table": {
       "borderColor": "Farba orámovania",
+      "borderWidth": "Šírka orámovania",
+      "borders": "Orámovanie",
       "cellFillColor": "Farba výplne bunky",
       "deleteTable": "Odstrániť tabuľku",
       "mergeCells": "Zlúčiť bunky",

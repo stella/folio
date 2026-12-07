@@ -15,7 +15,7 @@
       <button
         type="button"
         class="docx-tbwidth__btn"
-        v-bind="gatedButtonAttrs(readOnlyGate, 'Border width')"
+        v-bind="gatedButtonAttrs(readOnlyGate, t('table.borderWidth'))"
         :aria-haspopup="readOnlyGate ? undefined : 'true'"
         @click.prevent="
           readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
@@ -25,7 +25,7 @@
         <ControlReasonHint
           v-if="readOnlyGate"
           :reason="readOnlyGate.description"
-          :label="'Border width'"
+          :label="t('table.borderWidth')"
         />
       </button>
     </template>
@@ -50,6 +50,7 @@
 </template>
 
 <script setup lang="ts">
+import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
 import ControlReasonHint from "../ControlReasonHint.vue";
 import {
@@ -63,6 +64,7 @@ import MaterialSymbol from "./MaterialSymbol.vue";
 // Resolve Popover from the FolioUI injection provider so a host override
 // takes effect here too (previously a static import).
 const { Popover } = useFolioUI();
+const { t } = useTranslation();
 
 const props = withDefaults(
   defineProps<{ readOnlyGate?: ReadOnlyGate | null }>(),

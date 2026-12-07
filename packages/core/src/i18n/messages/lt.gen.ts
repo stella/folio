@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Sinchronizuota",
   "Sinchronizuojama",
   "Kraštinės spalva",
+  "Kraštinės plotis",
+  "Kraštinės",
   "Langelio užpildo spalva",
   "Naikinti lentelę",
   "Sujungti langelius",

@@ -558,6 +558,8 @@
     "syncing": "Sünkroonimine",
     "table": {
       "borderColor": "Äärise värv",
+      "borderWidth": "Äärise laius",
+      "borders": "Äärised",
       "cellFillColor": "Lahtri täitevärv",
       "deleteTable": "Kustuta tabel",
       "mergeCells": "Ühenda lahtrid",

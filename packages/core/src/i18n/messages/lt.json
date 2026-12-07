@@ -558,6 +558,8 @@
     "syncing": "Sinchronizuojama",
     "table": {
       "borderColor": "Kraštinės spalva",
+      "borderWidth": "Kraštinės plotis",
+      "borders": "Kraštinės",
       "cellFillColor": "Langelio užpildo spalva",
       "deleteTable": "Naikinti lentelę",
       "mergeCells": "Sujungti langelius",

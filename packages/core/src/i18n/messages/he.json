@@ -558,6 +558,8 @@
     "syncing": "מסנכרן",
     "table": {
       "borderColor": "צבע גבול",
+      "borderWidth": "רוחב גבול",
+      "borders": "גבולות",
       "cellFillColor": "צבע מילוי תא",
       "deleteTable": "מחק טבלה",
       "mergeCells": "מזג תאים",

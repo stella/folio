@@ -558,6 +558,8 @@
     "syncing": "Sincronizzazione",
     "table": {
       "borderColor": "Colore bordo",
+      "borderWidth": "Larghezza bordo",
+      "borders": "Bordi",
       "cellFillColor": "Colore di riempimento cella",
       "deleteTable": "Elimina tabella",
       "mergeCells": "Unisci celle",

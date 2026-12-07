@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Sincronizzato",
   "Sincronizzazione",
   "Colore bordo",
+  "Larghezza bordo",
+  "Bordi",
   "Colore di riempimento cella",
   "Elimina tabella",
   "Unisci celle",

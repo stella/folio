@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "已同步",
   "正在同步",
   "边框颜色",
+  "边框宽度",
+  "边框",
   "单元格填充颜色",
   "删除表格",
   "合并单元格",

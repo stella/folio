@@ -558,6 +558,8 @@
     "syncing": "Eşitleniyor",
     "table": {
       "borderColor": "Kenarlık rengi",
+      "borderWidth": "Kenarlık genişliği",
+      "borders": "Kenarlıklar",
       "cellFillColor": "Hücre dolgu rengi",
       "deleteTable": "Tabloyu sil",
       "mergeCells": "Hücreleri birleştir",

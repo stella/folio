@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Synchronizováno",
   "Synchronizuji",
   "Barva ohraničení",
+  "Šířka ohraničení",
+  "Ohraničení",
   "Barva výplně buňky",
   "Odstranit tabulku",
   "Sloučit buňky",
