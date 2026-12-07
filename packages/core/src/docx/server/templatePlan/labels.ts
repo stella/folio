@@ -327,6 +327,8 @@ export type LabelCounter = {
     numPr: ParagraphNumberingOverride | undefined;
     /** The language the paragraph mark states itself, or null. */
     language?: string | null;
+    /** The paragraph ends a section and holds nothing else. */
+    holdsOnlySectionMark: boolean;
   }) => ParagraphLabel;
 };
 
@@ -392,7 +394,7 @@ export const createLabelCounter = ({
   };
   const styleLanguage = createStyleLanguages(styles);
   return {
-    next: ({ styleId, numPr, language = null }) => {
+    next: ({ styleId, numPr, language = null, holdsOnlySectionMark }) => {
       const fromStyle = styleNumbering(
         styleId ?? defaultStyleId,
         styles,
@@ -421,6 +423,8 @@ export const createLabelCounter = ({
         content: [],
         ...(formatting === undefined ? {} : { formatting }),
         ...(listRendering === null ? {} : { listRendering }),
+        // The mark's section record itself is not read: only that it ends one.
+        ...(holdsOnlySectionMark ? { sectionProperties: {} } : {}),
       };
       const template = listRendering?.marker ?? "";
       const advance = computeListMarker(paragraph, counters);

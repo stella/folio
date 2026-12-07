@@ -22,6 +22,7 @@ import {
 import { expectBookmarkBoundaryAttrs } from "../../prosemirror/bookmarkBoundaryAttrs";
 import { advanceVisibleListMarker } from "../../prosemirror/listMarker";
 import type { ParagraphAttrs as PMParagraphAttrs } from "../../prosemirror/schema/nodes";
+import { paragraphHoldsOnlySectionMark } from "../../prosemirror/sectionCarrier";
 import { expectTextBoxAnchorAttrs } from "../../prosemirror/textBoxAnchorAttrs";
 import { nextBlockId, twipsToPixels } from "./flowConversionShared";
 import type {
@@ -157,6 +158,8 @@ export function paragraphListMarker(
   node: PMNode,
   options: Pick<FlowConversionOptions, "listCounterStreams">,
 ): ParagraphListMarker {
+  // A paragraph that holds only its section mark is not counted.
+  if (paragraphHoldsOnlySectionMark(node)) return null;
   return advanceVisibleListMarker(
     expectParagraphAttrs(node),
     options.listCounterStreams,
@@ -184,6 +187,9 @@ export function convertParagraphWithListMarker(
     paragraphMarkFormatting: () =>
       resolveParagraphMarkFormatting(pmAttrs, options.styleResolver),
   });
+  // A paragraph that holds only its section mark shows no number, not even
+  // the one its list rendering states.
+  if (paragraphHoldsOnlySectionMark(node)) delete attrs.listMarker;
   if (options.numberingTabIgnoresIndent && attrs.listMarker !== undefined) {
     attrs.listNumberingTabIgnoresIndent = true;
   }

@@ -37,6 +37,7 @@ import {
   type ListCounterState,
 } from "../../prosemirror/listMarker";
 import { resolveNumberedRefFields } from "../../prosemirror/numberedRefFields";
+import { paragraphHoldsOnlySectionMark } from "../../prosemirror/sectionCarrier";
 import { expectTextBoxAnchorAttrs } from "../../prosemirror/textBoxAnchorAttrs";
 import { assertValidProseMirrorDocument } from "../../prosemirror/validation";
 import { createStyleEngine } from "../../style-engine";
@@ -518,16 +519,13 @@ export function toFlowBlocks(
         const pmAttrs = expectParagraphAttrs(node);
         const secProps = pmAttrs._sectionProperties;
         const hasSectionBreak = secProps !== undefined;
-        const hasListFormatting =
-          (pmAttrs.numPr !== null && pmAttrs.numPr !== undefined) ||
-          (pmAttrs.listMarker !== null && pmAttrs.listMarker !== undefined);
         const firstChild = node.firstChild;
         const startsWithColumnBreak =
           firstChild?.type.name === "hardBreak" &&
           expectHardBreakAttrs(firstChild).breakType === "column";
         const isStandaloneColumnBreak =
           node.childCount === 1 && startsWithColumnBreak;
-        const isEmptySectionMark = hasSectionBreak && node.content.size === 0;
+        const isEmptySectionMark = paragraphHoldsOnlySectionMark(node);
         const opensSection = blocks.length === sectionStartBlockCount;
         let markerDropped = false;
 
@@ -551,14 +549,11 @@ export function toFlowBlocks(
           pushParagraphProjection(node, pos, true);
         } else if (!isEmptySectionMark) {
           pushParagraphProjection(node, pos);
-        } else if (
-          hasListFormatting ||
-          drawsParagraphBorder(pmAttrs.borders) ||
-          opensSection
-        ) {
+        } else if (drawsParagraphBorder(pmAttrs.borders) || opensSection) {
           // An empty w:sectPr paragraph is only a section marker, except when
-          // it paints a number or a border rule, or when it is its section's
-          // only block and so is that section's content.
+          // it paints a border rule, or when it is its section's only block
+          // and so is that section's content. It shows no list number
+          // (`holdsOnlySectionMark`).
           pushParagraphProjection(node, pos);
           const mark = blocks.at(-1);
           if (

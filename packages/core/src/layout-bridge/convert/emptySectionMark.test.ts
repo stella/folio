@@ -2,7 +2,8 @@
  * An empty paragraph whose only role is to carry `w:pPr/w:sectPr` ends its
  * section without a line of its own. These tests pin down where that marker
  * still matters: a page break in the paragraph before it, and markers that
- * paint a number or border or that make up their whole section.
+ * paint a border or that make up their whole section. A numbered marker shows
+ * no number.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -145,13 +146,20 @@ describe("a page break before an empty section mark", () => {
 describe("an empty section mark that paints or makes up its section", () => {
   const numbered = {
     numPr: { kind: "reference", numId: 1, ilvl: 0 },
-    listMarker: "1.",
+    listMarker: "%1.",
+    listMarkerTemplate: "%1.",
+    listNumFmt: "decimal",
+  };
+  const bordered = {
+    borders: {
+      bottom: { style: "single", size: 8, color: { rgb: "000000" } },
+    },
   };
 
-  test("keeps a numbered mark after content in place despite w:pageBreakBefore", () => {
+  test("keeps a bordered mark after content in place despite w:pageBreakBefore", () => {
     const doc = schema.node("doc", { _finalSectionStart: "continuous" }, [
       text("one"),
-      sectionMark({ ...numbered, pageBreakBefore: true }),
+      sectionMark({ ...bordered, pageBreakBefore: true }),
       text("two"),
     ]);
 
@@ -165,6 +173,41 @@ describe("an empty section mark that paints or makes up its section", () => {
     ).toBeFalsy();
     expect(placementOf(laidOut, "two")?.pageIndex).toBe(0);
     expect(laidOut.layout.pages).toHaveLength(1);
+  });
+
+  test("drops a numbered mark, which shows no number and is not counted", () => {
+    const doc = schema.node("doc", { _finalSectionStart: "continuous" }, [
+      text("one", numbered),
+      sectionMark(numbered),
+      text("two", numbered),
+    ]);
+
+    const blocks = toFlowBlocks(doc);
+
+    expect(blocks.map((block) => block.kind)).toEqual([
+      "paragraph",
+      "sectionBreak",
+      "paragraph",
+    ]);
+    expect(
+      blocks.map((block) =>
+        block.kind === "paragraph" ? block.attrs?.listMarker : undefined,
+      ),
+    ).toEqual(["1.", undefined, "2."]);
+  });
+
+  test("gives a bordered numbered mark no number", () => {
+    const doc = schema.node("doc", { _finalSectionStart: "continuous" }, [
+      text("one", numbered),
+      sectionMark({ ...numbered, ...bordered }),
+      text("two", numbered),
+    ]);
+
+    expect(
+      toFlowBlocks(doc).map((block) =>
+        block.kind === "paragraph" ? block.attrs?.listMarker : block.kind,
+      ),
+    ).toEqual(["1.", undefined, "sectionBreak", "2."]);
   });
 
   test("paints a bordered mark", () => {

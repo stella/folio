@@ -12,6 +12,7 @@ import {
   BLOCK_TREE_DESCENT,
   visitBlockTreeRecords,
 } from "../docx/paragraphTraversal";
+import { holdsOnlySectionMark } from "../docx/sectionMarkNumbering";
 import { listLabelAttrsFromRendering } from "../prosemirror/listLabels";
 import {
   effectiveParagraphNumberingReference,
@@ -46,6 +47,9 @@ export function countParagraphList(
   pkg: DocxPackage | undefined,
   para: Paragraph,
 ): CountedParagraphList {
+  // A paragraph that holds only its section mark is not counted.
+  if (holdsOnlySectionMark(para))
+    return { visibleList: undefined, label: undefined };
   const inherited = ctx.paragraphNumbering(para.formatting?.styleId);
   const inheritedReference = effectiveParagraphNumberingReference({
     numPr: undefined,

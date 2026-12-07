@@ -976,6 +976,10 @@ export const analyzeStory = ({
         styleId,
         numPr: read.numPr,
         language: read.language,
+        holdsOnlySectionMark:
+          read.hasSectionBreak &&
+          read.atoms.length === 0 &&
+          read.inlineObjects === 0,
       });
       const id = `p${index}`;
       const block: DocxBlock = {
