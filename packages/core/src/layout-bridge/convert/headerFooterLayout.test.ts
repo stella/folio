@@ -784,7 +784,7 @@ describe("header/footer layout conversion", () => {
         "textBox",
         {
           width: 560,
-          height: 1100,
+          height: 300,
           displayMode: "block",
           wrapType: "topAndBottom",
         },
@@ -797,9 +797,10 @@ describe("header/footer layout conversion", () => {
       measureBlocks,
     });
 
-    expect(result?.height).toBe(1112);
-    expect(result?.marginPushBottom).toBe(1112);
-    expect(result?.visualBottom).toBe(1112);
+    // Within half the 800px sheet, so the whole story stays.
+    expect(result?.height).toBe(312);
+    expect(result?.marginPushBottom).toBe(312);
+    expect(result?.visualBottom).toBe(312);
   });
 
   test("keeps top-and-bottom block text boxes in header/footer flow", () => {
