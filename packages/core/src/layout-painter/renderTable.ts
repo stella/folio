@@ -1196,7 +1196,7 @@ function renderTableRow({
       rowTops: rowYPositions,
       grid: cellGrid,
       placements: cellPlacements,
-      columnCount: columnWidths.length,
+      columnWidths,
       cellSpacing,
       bidi,
     })) {
@@ -1207,7 +1207,7 @@ function renderTableRow({
       gapEl.style.top = `${rect.y}px`;
       gapEl.style.width = `${rect.width}px`;
       gapEl.style.height = `${rect.height}px`;
-      gapEl.style.backgroundColor = row.gapFill;
+      setAuthoredBackgroundColor(gapEl.style, row.gapFill);
       gapEl.style.pointerEvents = "none";
       rowEl.append(gapEl);
     }

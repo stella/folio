@@ -625,7 +625,7 @@ const paintTableBody = ({
       rowTops,
       grid,
       placements,
-      columnCount: measure.columnWidths.length,
+      columnWidths: measure.columnWidths,
       cellSpacing: block.cellSpacing,
       bidi: block.bidi === true,
     });

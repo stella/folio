@@ -242,7 +242,7 @@ describe("the gaps of one row", () => {
         bidi: false,
         cellSpacing: SPACING,
       }),
-      columnCount: 2,
+      columnWidths: [100, 100],
       cellSpacing: SPACING,
       bidi: false,
     });
@@ -258,6 +258,31 @@ describe("the gaps of one row", () => {
     expect(gaps.length).toBeGreaterThan(0);
     expect(Math.min(...gaps.map(({ x }) => x))).toBe(100);
     expect(Math.max(...gaps.map(({ x, width }) => x + width))).toBe(200);
+  });
+
+  test("stay inside the cells' slots when the spacing outgrows a slot", () => {
+    const rows: TableRow[] = [
+      { id: "r0", gridAfter: 1, cells: [layoutCell()] },
+    ];
+    const grid = buildTableCellGrid(rows, 2);
+    const gaps = tableRowGapRects({
+      rowCount: 1,
+      rowIndex: 0,
+      rowTops: [0, 40],
+      grid,
+      placements: buildTableCellPlacements({
+        grid,
+        columnWidths: [5, 100],
+        bidi: false,
+        cellSpacing: SPACING,
+      }),
+      columnWidths: [5, 100],
+      cellSpacing: SPACING,
+      bidi: false,
+    });
+
+    expect(Math.min(...gaps.map(({ x }) => x))).toBe(0);
+    expect(Math.max(...gaps.map(({ x, width }) => x + width))).toBe(5);
   });
 
   test("keep a cell merged down from the row above as a hole", () => {

@@ -9,7 +9,6 @@
 import type { TableCell } from "../types";
 import {
   getSourceCellAt,
-  getTableCellSpacingInsetsX,
   getTableCellSpacingInsetsY,
   type TableCellGrid,
   type TableCellPlacements,
@@ -32,7 +31,7 @@ export type TableRowGapRectsOptions = {
   readonly rowTops: readonly number[];
   readonly grid: TableCellGrid;
   readonly placements: TableCellPlacements;
-  readonly columnCount: number;
+  readonly columnWidths: readonly number[];
   readonly cellSpacing: number | undefined;
   readonly bidi: boolean;
 };
@@ -84,10 +83,15 @@ export const tableRowGapRects = ({
   rowTops,
   grid,
   placements,
-  columnCount,
+  columnWidths,
   cellSpacing,
   bidi,
 }: TableRowGapRectsOptions): TableGapRect[] => {
+  const columnOffsets = [0];
+  for (const width of columnWidths) {
+    columnOffsets.push((columnOffsets.at(-1) ?? 0) + width);
+  }
+  const tableWidth = columnOffsets.at(-1) ?? 0;
   const rowTop = rowTops[rowIndex];
   const rowBottom = rowTops[rowIndex + 1];
   const cellsByColumn = grid.sourceCellsByRow.get(rowIndex);
@@ -108,22 +112,16 @@ export const tableRowGapRects = ({
     if (!placement) {
       continue;
     }
-    const insetsX = getTableCellSpacingInsetsX(
-      cellSpacing,
-      placement.sourceColumn,
-      placement.columnSpan,
-      columnCount,
-    );
+    // The band follows the cells' grid slots, not their boxes: a box may be
+    // clamped inside a slot narrower than the spacing around it.
+    const slotStart = columnOffsets[placement.sourceColumn] ?? 0;
+    const slotEnd =
+      columnOffsets[placement.sourceColumn + placement.columnSpan] ??
+      tableWidth;
+    bandStart = Math.min(bandStart, bidi ? tableWidth - slotEnd : slotStart);
+    bandEnd = Math.max(bandEnd, bidi ? tableWidth - slotStart : slotEnd);
     const cellLeft = placement.left;
     const cellRight = placement.left + placement.width;
-    bandStart = Math.min(
-      bandStart,
-      cellLeft - (bidi ? insetsX.end : insetsX.start),
-    );
-    bandEnd = Math.max(
-      bandEnd,
-      cellRight + (bidi ? insetsX.start : insetsX.end),
-    );
 
     const startRow = cellStartRow(grid, cell, rowIndex, placement.sourceColumn);
     const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
