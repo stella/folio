@@ -56,6 +56,7 @@ import type { DeepReadonly } from "../../types/documentModel";
 import { emuToPixels } from "../../utils/units";
 import { ALT_CHUNK_CONTENT } from "./flowConversionShared";
 import type { MeasureBlocksFn } from "./footnoteLayout";
+import { limitHeaderFooterStory } from "./headerFooterStoryLimit";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
 import { toFlowBlocks } from "./toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./toFlowBlocks";
@@ -1054,42 +1055,50 @@ function finalizeHeaderFooterContent(
     metrics.section,
   );
   const measuredBlocks = options.measureBlocks(blocksForMeasure, contentWidth);
-  const measures = reserveHeaderFooterFullWidthWrapBands({
+  const limited = limitHeaderFooterStory({
     blocks,
-    measures: measuredBlocks,
-    contentWidth,
-    metrics,
+    measuredBlocks: blocksForMeasure,
+    measures: reserveHeaderFooterFullWidthWrapBands({
+      blocks,
+      measures: measuredBlocks,
+      contentWidth,
+      metrics,
+    }),
+    flowHeightOf: getHeaderFooterFlowMeasureHeight,
+    pageHeight: metrics.pageSize.h,
   });
+  const storyBlocks = limited.blocks;
+  const measures = limited.measures;
   let flowHeight = 0;
   for (let i = 0; i < measures.length; i++) {
     const m = measures[i];
-    const b = blocks[i];
+    const b = storyBlocks[i];
     if (!m || !b) {
       continue;
     }
     flowHeight += getHeaderFooterFlowMeasureHeight(b, m);
   }
   const { visualTop, visualBottom } = calculateHeaderFooterVisualBounds(
-    blocks,
+    storyBlocks,
     measures,
     flowHeight,
     metrics,
   );
   const { top: marginPushTop, bottom: marginPushBottom } =
     calculateHeaderFooterMarginPushBounds(
-      blocks,
+      storyBlocks,
       measures,
       flowHeight,
       metrics,
     );
   const bodyTopClearance = calculateHeaderFooterBodyTopClearance(
-    blocks,
+    storyBlocks,
     flowHeight,
     metrics,
   );
 
   return {
-    blocks,
+    blocks: storyBlocks,
     measures,
     height: flowHeight,
     visualTop,
@@ -1097,7 +1106,7 @@ function finalizeHeaderFooterContent(
     marginPushTop,
     marginPushBottom,
     ...(bodyTopClearance !== undefined ? { bodyTopClearance } : {}),
-    textSig: computeHeaderFooterTextSig(blocks),
+    textSig: computeHeaderFooterTextSig(storyBlocks),
     ...(options.rId ? { rId: options.rId } : {}),
   };
 }

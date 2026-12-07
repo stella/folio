@@ -148,28 +148,19 @@ const XML_DECLARATION =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
 /**
- * The ids of comments that need a `commentsExtended.xml` entry: a reply, a
- * reply's parent (the thread root), or any comment carrying a resolved state.
- * A plain top-level comment set yields an empty set, so no part is written.
+ * The ids of comments that need a `commentsExtended.xml` entry. A plain
+ * top-level comment set (no reply, no resolved state) yields an empty set, so
+ * no part is written. Once any comment is a reply, a reply's parent or carries
+ * a resolved state, the part exists and EVERY comment gets its own
+ * `w15:commentEx`: a comment without one leaves a reader to infer its thread
+ * from its range, so a new comment on the exact range of a thread would read
+ * back as a reply in that thread.
  */
 export function threadedCommentIds(comments: readonly Comment[]): Set<number> {
-  const replyParents = new Set<number>();
-  for (const comment of comments) {
-    if (comment.parentId !== undefined) {
-      replyParents.add(comment.parentId);
-    }
-  }
-  const ids = new Set<number>();
-  for (const comment of comments) {
-    if (
-      comment.parentId !== undefined ||
-      replyParents.has(comment.id) ||
-      comment.done !== undefined
-    ) {
-      ids.add(comment.id);
-    }
-  }
-  return ids;
+  const needsPart = comments.some(
+    (comment) => comment.parentId !== undefined || comment.done !== undefined,
+  );
+  return new Set(needsPart ? comments.map(({ id }) => id) : []);
 }
 
 const commentPlainText = (comment: Comment): string => {
@@ -207,7 +198,7 @@ export type CommentPartPlan = {
   readonly byId: ReadonlyMap<number, Comment>;
   /** The `w14:paraId` each comment is threaded by, minted where the model had none. */
   readonly threadParaIdById: ReadonlyMap<number, string>;
-  /** The comments needing a `commentsExtended.xml` entry: replies, their parents, resolved comments. */
+  /** The comments needing a `commentsExtended.xml` entry (see {@link threadedCommentIds}). */
   readonly threadedIds: ReadonlySet<number>;
 };
 
@@ -317,11 +308,11 @@ type CommentExtendedEntry = {
 };
 
 /**
- * Build the `commentsExtended.xml` entries for the comments that participate in
- * a thread or carry a resolved state. Returns `null` when no comment needs an
- * entry (no replies, no parents-of-replies, no `done` state) so callers can
- * leave any existing part untouched — a plain top-level comment set gets no
- * `commentsExtended.xml`, matching how Word omits it.
+ * Build the `commentsExtended.xml` entries, one per comment once any comment
+ * is threaded or resolved (see {@link threadedCommentIds}). Returns `null` when
+ * no comment needs an entry (no replies, no `done` state) so callers can leave
+ * any existing part untouched: a plain top-level comment set gets no
+ * `commentsExtended.xml`.
  *
  * A `w15:commentEx` keys on the comment's thread paraId; a reply's
  * `w15:paraIdParent` on its parent's. Both come from the plan, so a reply and
