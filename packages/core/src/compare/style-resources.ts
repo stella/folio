@@ -42,6 +42,45 @@ export type ImportReferencedStyleDefinitionsResult =
     }
   | { status: "unalignable"; detail: string };
 
+type ThemeFontSlot = "ascii" | "hAnsi" | "eastAsia" | "cs";
+
+/** Why a source style's formatting cannot be stated in the destination. */
+export type StyleMaterializationRefusal =
+  | { type: "numbering-style" }
+  | { type: "theme-shading" }
+  | { type: "theme-paragraph-formatting"; property: string }
+  | { type: "unresolved-theme-color"; property: "color" | "underline" }
+  | { type: "unresolved-theme-font"; slot: ThemeFontSlot; themeRef: string }
+  | {
+      type: "unstated-property";
+      layer: "paragraph" | "run";
+      /** `null` when the layer itself is present on one side only. */
+      property: string | null;
+    };
+
+const describeStyleRefusal = (refusal: StyleMaterializationRefusal): string => {
+  switch (refusal.type) {
+    case "numbering-style":
+      return "a numbering style has no materialized form";
+    case "theme-shading":
+      return "its shading names a theme colour";
+    case "theme-paragraph-formatting":
+      return `paragraph property ${refusal.property} names the theme`;
+    case "unresolved-theme-color":
+      return `the theme defines no ${refusal.property} colour it names`;
+    case "unresolved-theme-font":
+      return `the theme defines no ${refusal.slot} font for ${refusal.themeRef}`;
+    case "unstated-property":
+      return refusal.property === null
+        ? `its ${refusal.layer} formatting is present on one side only`
+        : `${refusal.layer} property ${refusal.property} resolves differently in the base`;
+    default: {
+      const unhandled: never = refusal;
+      return unhandled;
+    }
+  }
+};
+
 const styleDependencies = ({
   basedOn,
   link,
@@ -108,8 +147,6 @@ const materializeThemeColor = (
   return { ...plain, rgb };
 };
 
-type ThemeFontSlot = "ascii" | "hAnsi" | "eastAsia" | "cs";
-
 const languageForThemeFontSlot = ({
   formatting,
   slot,
@@ -158,7 +195,7 @@ const resolveThemeFontForFormatting = ({
 
 type MaterializedTextFormattingResult =
   | { status: "ok"; formatting: DeepReadonly<TextFormatting> | undefined }
-  | { status: "unalignable" };
+  | { status: "unalignable"; refusal: StyleMaterializationRefusal };
 
 const materializeThemeTextFormatting = (
   formatting: DeepReadonly<TextFormatting> | undefined,
@@ -167,15 +204,25 @@ const materializeThemeTextFormatting = (
 ): MaterializedTextFormattingResult => {
   if (!formatting) return { status: "ok", formatting };
   if (!materializeThemeReferences) return { status: "ok", formatting };
-  if (hasThemeReference(formatting.shading)) return { status: "unalignable" };
+  if (hasThemeReference(formatting.shading)) {
+    return { status: "unalignable", refusal: { type: "theme-shading" } };
+  }
   const color = materializeThemeColor(formatting.color, theme);
-  if (formatting.color?.themeColor && !color) return { status: "unalignable" };
+  if (formatting.color?.themeColor && !color) {
+    return {
+      status: "unalignable",
+      refusal: { type: "unresolved-theme-color", property: "color" },
+    };
+  }
   const underlineColor = materializeThemeColor(
     formatting.underline?.color,
     theme,
   );
   if (formatting.underline?.color?.themeColor && !underlineColor) {
-    return { status: "unalignable" };
+    return {
+      status: "unalignable",
+      refusal: { type: "unresolved-theme-color", property: "underline" },
+    };
   }
   const {
     asciiTheme: _asciiTheme,
@@ -217,13 +264,23 @@ const materializeThemeTextFormatting = (
         themeRef: themeFonts.csTheme,
       })
     : null;
-  if (
-    (themeFonts?.asciiTheme && !resolvedAscii) ||
-    (themeFonts?.hAnsiTheme && !resolvedHAnsi) ||
-    (themeFonts?.eastAsiaTheme && !resolvedEastAsia) ||
-    (themeFonts?.csTheme && !resolvedCs)
-  ) {
-    return { status: "unalignable" };
+  const unresolvedFont = (
+    [
+      ["ascii", themeFonts?.asciiTheme, resolvedAscii],
+      ["hAnsi", themeFonts?.hAnsiTheme, resolvedHAnsi],
+      ["eastAsia", themeFonts?.eastAsiaTheme, resolvedEastAsia],
+      ["cs", themeFonts?.csTheme, resolvedCs],
+    ] as const
+  ).find(([, themeRef, resolved]) => themeRef && !resolved);
+  if (unresolvedFont?.[1]) {
+    return {
+      status: "unalignable",
+      refusal: {
+        type: "unresolved-theme-font",
+        slot: unresolvedFont[0],
+        themeRef: unresolvedFont[1],
+      },
+    };
   }
   return {
     status: "ok",
@@ -249,8 +306,29 @@ const materializeThemeTextFormatting = (
   };
 };
 
+type StyleRefusalResult = {
+  status: "unalignable";
+  refusal: StyleMaterializationRefusal;
+};
+
 type MaterializedStyleResult =
-  { status: "ok"; style: Style } | { status: "unalignable" };
+  { status: "ok"; style: Style } | StyleRefusalResult;
+
+/** A refusal for the first paragraph property that names the theme. */
+const themeParagraphRefusal = (
+  formatting: DeepReadonly<ParagraphFormatting> | undefined,
+): StyleRefusalResult | null => {
+  const property = Object.entries(formatting ?? {}).find(
+    ([key, value]) =>
+      key.toLowerCase().includes("theme") || hasThemeReference(value),
+  )?.[0];
+  return property === undefined
+    ? null
+    : {
+        status: "unalignable",
+        refusal: { type: "theme-paragraph-formatting", property },
+      };
+};
 
 type StyleLayersOptions = {
   resolver: StyleResolver;
@@ -307,18 +385,18 @@ const materializeEffectiveStyle = ({
   theme: DeepReadonly<Theme> | undefined;
   materializeThemeReferences: boolean;
 }): MaterializedStyleResult => {
-  if (style.type === "numbering") return { status: "unalignable" };
+  if (style.type === "numbering") {
+    return { status: "unalignable", refusal: { type: "numbering-style" } };
+  }
   const resolved = styleLayersOf({
     resolver: createStyleResolver(styles),
     styleId: style.styleId,
     type: style.type,
   });
-  if (
-    materializeThemeReferences &&
-    hasThemeReference(resolved.paragraphFormatting)
-  ) {
-    return { status: "unalignable" };
-  }
+  const themeParagraph = materializeThemeReferences
+    ? themeParagraphRefusal(resolved.paragraphFormatting)
+    : null;
+  if (themeParagraph) return themeParagraph;
   const runFormatting = materializeThemeTextFormatting(
     resolved.runFormatting,
     theme,
@@ -329,16 +407,17 @@ const materializeEffectiveStyle = ({
     NonNullable<Style["tblStylePr"]>[number]
   >[] = [];
   for (const conditional of style.tblStylePr ?? []) {
-    if (materializeThemeReferences && hasThemeReference(conditional.pPr)) {
-      return { status: "unalignable" };
-    }
+    const conditionalTheme = materializeThemeReferences
+      ? themeParagraphRefusal(conditional.pPr)
+      : null;
+    if (conditionalTheme) return conditionalTheme;
     const conditionalRunFormatting = materializeThemeTextFormatting(
       conditional.rPr,
       theme,
       materializeThemeReferences,
     );
     if (conditionalRunFormatting.status === "unalignable")
-      return { status: "unalignable" };
+      return conditionalRunFormatting;
     conditionalStyles.push({
       ...conditional,
       ...(conditionalRunFormatting.formatting && {
@@ -632,12 +711,10 @@ const materializeEffectiveDefaultParagraphStyle = ({
   const resolved = createStyleResolver(styles).resolveParagraphStyle(undefined);
   const destinationResolved =
     createStyleResolver(destinationStyles).resolveParagraphStyle(undefined);
-  if (
-    materializeThemeReferences &&
-    hasThemeReference(resolved.paragraphFormatting)
-  ) {
-    return { status: "unalignable" };
-  }
+  const themeParagraph = materializeThemeReferences
+    ? themeParagraphRefusal(resolved.paragraphFormatting)
+    : null;
+  if (themeParagraph) return themeParagraph;
   const runFormatting = materializeThemeTextFormatting(
     resolved.runFormatting,
     theme,
@@ -710,6 +787,38 @@ const effectiveDefaultParagraphFormattingMatches = ({
       rPr: destinationRunFormatting.formatting,
     })
   );
+};
+
+type LayeredFormatting = {
+  pPr?: DeepReadonly<ParagraphFormatting> | undefined;
+  rPr?: DeepReadonly<TextFormatting> | undefined;
+};
+
+/**
+ * The first property in which a materialized style's resolution differs from
+ * the one it must reproduce; `null` names a layer present on one side only.
+ */
+const differingProperty = (
+  expected: LayeredFormatting,
+  actual: LayeredFormatting,
+): StyleMaterializationRefusal | null => {
+  for (const [layer, key] of [
+    ["paragraph", "pPr"],
+    ["run", "rPr"],
+  ] as const) {
+    const left: Record<string, unknown> = expected[key] ?? {};
+    const right: Record<string, unknown> = actual[key] ?? {};
+    const property = [...new Set([...Object.keys(left), ...Object.keys(right)])]
+      .toSorted()
+      .find((name) => canonicalJson(left[name]) !== canonicalJson(right[name]));
+    if (property !== undefined) {
+      return { type: "unstated-property", layer, property };
+    }
+    if (canonicalJson(expected[key]) !== canonicalJson(actual[key])) {
+      return { type: "unstated-property", layer, property: null };
+    }
+  }
+  return null;
 };
 
 const nextAvailableStyleAlias = ({
@@ -955,7 +1064,7 @@ export const importReferencedStyleDefinitions = ({
     if (result.status === "unalignable") {
       return {
         status: "unalignable",
-        detail: `referenced style ${style.styleId} has formatting that cannot be materialized`,
+        detail: `referenced style ${style.styleId} has formatting that cannot be materialized: ${describeStyleRefusal(result.refusal)}`,
       };
     }
     materializedStyles.push(
@@ -983,8 +1092,7 @@ export const importReferencedStyleDefinitions = ({
     if (result.status === "unalignable") {
       return {
         status: "unalignable",
-        detail:
-          "default paragraph formatting cannot be isolated from the base formatting context",
+        detail: `default paragraph formatting cannot be isolated from the base formatting context: ${describeStyleRefusal(result.refusal)}`,
       };
     }
     materializedDefaultParagraphStyle = result.style;
@@ -1026,19 +1134,21 @@ export const importReferencedStyleDefinitions = ({
       destinationTheme,
       materializeThemeReferences,
     );
-    if (
-      sourceRunFormatting.status === "unalignable" ||
-      candidateRunFormatting.status === "unalignable" ||
-      (materializeThemeReferences &&
-        hasThemeReference(sourceResolved.paragraphFormatting)) ||
-      (materializeThemeReferences &&
-        hasThemeReference(candidateResolved.paragraphFormatting))
-    ) {
-      return {
-        status: "unalignable",
-        detail: `referenced style ${style.styleId} differs after materializing its formatting`,
-      };
+    const refuse = (refusal: StyleMaterializationRefusal) => ({
+      status: "unalignable" as const,
+      detail: `referenced style ${style.styleId} differs after materializing its formatting: ${describeStyleRefusal(refusal)}`,
+    });
+    if (sourceRunFormatting.status === "unalignable") {
+      return refuse(sourceRunFormatting.refusal);
     }
+    if (candidateRunFormatting.status === "unalignable") {
+      return refuse(candidateRunFormatting.refusal);
+    }
+    const themeParagraph = materializeThemeReferences
+      ? (themeParagraphRefusal(sourceResolved.paragraphFormatting) ??
+        themeParagraphRefusal(candidateResolved.paragraphFormatting))
+      : null;
+    if (themeParagraph) return refuse(themeParagraph.refusal);
     // A materialized style states the resets its source resolution implies.
     const source = {
       paragraph: sourceResolved.paragraphFormatting,
@@ -1050,18 +1160,11 @@ export const importReferencedStyleDefinitions = ({
           source,
           destination: resetBaseOf({ style, destinationStyles }),
         });
-    if (
-      canonicalJson(expected) !==
-      canonicalJson({
-        pPr: candidateResolved.paragraphFormatting,
-        rPr: candidateRunFormatting.formatting,
-      })
-    ) {
-      return {
-        status: "unalignable",
-        detail: `referenced style ${style.styleId} differs after materializing its formatting`,
-      };
-    }
+    const differing = differingProperty(expected, {
+      pPr: candidateResolved.paragraphFormatting,
+      rPr: candidateRunFormatting.formatting,
+    });
+    if (differing) return refuse(differing);
   }
   if (defaultParagraphStyleId !== undefined) {
     const sourceResolved = {
@@ -1080,25 +1183,28 @@ export const importReferencedStyleDefinitions = ({
       destinationTheme,
       materializeThemeReferences,
     );
-    if (
-      candidateRunFormatting.status === "unalignable" ||
-      (materializeThemeReferences &&
-        hasThemeReference(candidateResolved.paragraphFormatting)) ||
-      canonicalJson({
+    const refuse = (refusal: StyleMaterializationRefusal) => ({
+      status: "unalignable" as const,
+      detail: `default paragraph formatting cannot be isolated from the base formatting context: ${describeStyleRefusal(refusal)}`,
+    });
+    if (candidateRunFormatting.status === "unalignable") {
+      return refuse(candidateRunFormatting.refusal);
+    }
+    const themeParagraph = materializeThemeReferences
+      ? themeParagraphRefusal(candidateResolved.paragraphFormatting)
+      : null;
+    if (themeParagraph) return refuse(themeParagraph.refusal);
+    const differing = differingProperty(
+      {
         pPr: sourceResolved.paragraphFormatting,
         rPr: sourceRunFormatting.formatting,
-      }) !==
-        canonicalJson({
-          pPr: candidateResolved.paragraphFormatting,
-          rPr: candidateRunFormatting.formatting,
-        })
-    ) {
-      return {
-        status: "unalignable",
-        detail:
-          "default paragraph formatting cannot be isolated from the base formatting context",
-      };
-    }
+      },
+      {
+        pPr: candidateResolved.paragraphFormatting,
+        rPr: candidateRunFormatting.formatting,
+      },
+    );
+    if (differing) return refuse(differing);
   }
   return {
     status: "imported",
