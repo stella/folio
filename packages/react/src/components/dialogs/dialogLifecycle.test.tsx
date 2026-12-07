@@ -6,7 +6,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
@@ -20,6 +20,7 @@ import {
   type FolioInputProps,
   FolioUIProvider,
 } from "../../ui/folio-ui";
+import { loadDefaultPrimitives } from "../../ui/lazy-defaults";
 import { HyperlinkPopup } from "../ui/HyperlinkPopup";
 import { FindReplaceDialog } from "./FindReplaceDialog";
 import { HyperlinkDialog } from "./HyperlinkDialog";
@@ -40,6 +41,9 @@ const previousActEnvironment = Reflect.get(
   "IS_REACT_ACT_ENVIRONMENT",
 );
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// The dialogs mount here without the editor, which loads their default
+// inputs and dialog parts before a dialog opens.
+beforeAll(() => loadDefaultPrimitives());
 afterAll(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
   GlobalRegistrator.unregister();
