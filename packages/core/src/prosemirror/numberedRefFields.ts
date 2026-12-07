@@ -17,6 +17,7 @@ import {
   effectiveParagraphNumberingReference,
   paragraphNumberingSourcesFromBoundary,
 } from "./numberingAttr";
+import { paragraphHoldsOnlySectionMark } from "./sectionCarrier";
 
 const MAX_FIELD_INSTRUCTION_CHARS = 2048;
 const MAX_BOOKMARK_NAME_CHARS = 256;
@@ -168,6 +169,7 @@ function numberTargetForParagraph(
   contextStreams: NumberingContextStreams,
   streams: ListCounterStreams,
 ): NumberedTarget | null {
+  if (paragraphHoldsOnlySectionMark(node)) return null;
   const resolution = advanceVisibleListMarker(
     expectParagraphAttrs(node),
     streams,

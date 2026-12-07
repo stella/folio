@@ -37,6 +37,7 @@ import { sectionsWithOwnHeaders } from "./sourceHeaders";
 import {
   createStoryState,
   endStory,
+  type InlineAtom,
   type ParagraphRead,
   readParagraph,
   type StoryState,
@@ -908,6 +909,16 @@ type AnalyzeStoryOptions = {
 };
 
 /** Read the blocks under `container` into ids, text, labels and hashes. */
+/**
+ * An atom that is no paragraph content: zero-length text, or the atom a
+ * reading that keeps revisions gives an inserted paragraph mark. Deleted text
+ * kept on record is content, as it is to the editor and the document model.
+ */
+const isMarkOnlyAtom = (atom: InlineAtom): boolean =>
+  atom.kind === "text" &&
+  atom.text === "" &&
+  (atom.revision === undefined || atom.revision.mark === true);
+
 export const analyzeStory = ({
   container,
   resources,
@@ -976,6 +987,12 @@ export const analyzeStory = ({
         styleId,
         numPr: read.numPr,
         language: read.language,
+        holdsOnlySectionMark:
+          read.hasSectionBreak &&
+          read.inlineObjects === 0 &&
+          read.bookmarks.length === 0 &&
+          read.bookmarkEnds.length === 0 &&
+          read.atoms.every(isMarkOnlyAtom),
       });
       const id = `p${index}`;
       const block: DocxBlock = {

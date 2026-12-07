@@ -946,6 +946,11 @@ export const parseComparison = async (
     });
   }
 
+  const targetNumIds = new Set(
+    getFolioDocxComparisonAccess(targetReviewer)
+      .numberingDefinitions()
+      ?.nums.map(({ numId }) => numId) ?? [],
+  );
   const targetNumberingReferences = pairs.flatMap(({ targetSnapshot }) =>
     targetSnapshot.blocks.flatMap((block) => {
       switch (block.kind) {
@@ -953,8 +958,24 @@ export const parseComparison = async (
           return [];
         case "paragraph":
         case "heading":
-        case "listItem":
-          return block.listReference ? [block.listReference] : [];
+        case "listItem": {
+          // A paragraph that states a defined list but shows no label (one
+          // that holds only its section mark) still names that list in the
+          // destination, so the list is imported and its numId remapped.
+          const stated =
+            block.statedNumbering.kind === "reference" &&
+            targetNumIds.has(block.statedNumbering.numId)
+              ? [
+                  {
+                    numId: block.statedNumbering.numId,
+                    level: block.statedNumbering.ilvl ?? 0,
+                  },
+                ]
+              : [];
+          return block.listReference
+            ? [block.listReference, ...stated]
+            : stated;
+        }
         default: {
           const unreachable: never = block;
           return panic("Unhandled comparison block kind", {

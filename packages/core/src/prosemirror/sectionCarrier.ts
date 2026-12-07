@@ -64,6 +64,13 @@ export const sectionPropertiesOf = (
     SectionProperties | null | undefined) ?? null;
 
 /**
+ * Whether `paragraph` ends a section and holds nothing else: the editor's
+ * shape of `holdsOnlySectionMark`, which states what such a paragraph shows.
+ */
+export const paragraphHoldsOnlySectionMark = (paragraph: PMNode): boolean =>
+  sectionPropertiesOf(paragraph) !== null && paragraph.content.size === 0;
+
+/**
  * The positions of paragraphs that hold only a copy of a section record: every
  * carrier of a record but its last. The from-leg writes the record on the last
  * carrier alone (`keepTheSectionBreakOnTheLastParagraphThatCarriesIt`), so a

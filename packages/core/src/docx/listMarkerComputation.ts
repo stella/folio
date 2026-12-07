@@ -6,6 +6,7 @@ import { bulletMarkerFontName, convertBulletToUnicode } from "./bulletMarkers";
 import { resolveListTemplate } from "./listTemplate";
 import type { NumberingMap } from "./numberingParser";
 import { isNumberingReference } from "./numberingReference";
+import { holdsOnlySectionMark } from "./sectionMarkNumbering";
 
 export type ComputeListMarkerOptions = {
   numbering: NumberingMap | null;
@@ -230,7 +231,8 @@ export const computeListMarker = (
   }: ComputeListMarkerOptions,
 ): ListCounterAdvance | null => {
   const listRendering = paragraph.listRendering;
-  if (!listRendering || !numbering) {
+  // A paragraph that holds only its section mark is not counted.
+  if (!listRendering || !numbering || holdsOnlySectionMark(paragraph)) {
     return null;
   }
 

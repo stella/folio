@@ -45,6 +45,7 @@ import {
   resolveParagraphBodyRunFormatting,
   type RunStyleResolver,
 } from "../prosemirror/runStyleFormatting";
+import { paragraphHoldsOnlySectionMark } from "../prosemirror/sectionCarrier";
 import {
   deriveBlankBlockId,
   deriveBlockId,
@@ -1028,8 +1029,9 @@ const createFolioAIEditSnapshotInternal = (
     }
     usedBlockIds.add(id);
     const headingLevel = getHeadingLevel(node, builtInStyles);
+    // A paragraph that holds only its section mark shows no list label.
     const listAttrs =
-      node.type.name === "paragraph"
+      node.type.name === "paragraph" && !paragraphHoldsOnlySectionMark(node)
         ? snapshotListAttrs(expectParagraphAttrs(node), styleResolver)
         : undefined;
     const visibleList =
