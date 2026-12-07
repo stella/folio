@@ -1090,14 +1090,44 @@ const permutations = <Item>(items: readonly Item[]): Item[][] =>
         ),
       );
 
+/** Which decisions on a run's operations {@link twoBatchesLaw} checks. */
+const DECISION_SETS = {
+  /** The decisions drawn with the run. */
+  DRAWN: "drawn",
+  /** Every accept or reject decision on each operation, for recorded cases. */
+  EVERY: "every",
+} as const;
+
+type DecisionSets = (typeof DECISION_SETS)[keyof typeof DECISION_SETS];
+
+/** Every vector of `length` accept or reject decisions. */
+const everyDecision = (length: number): RevisionDecision[][] =>
+  Array.from({ length: 2 ** length }, (_unused, mask) =>
+    Array.from({ length }, (_, index) =>
+      Math.floor(mask / 2 ** index) % 2 === 0
+        ? REVISION_DECISIONS.ACCEPT
+        : REVISION_DECISIONS.REJECT,
+    ),
+  );
+
+type TwoBatchesLawOptions = {
+  orders?: ResolutionOrders;
+  decisions?: DecisionSets;
+};
+
 /**
  * Resolving a run's accepted and rejected revisions as two batches, in
  * either order, leaves the document resolving each operation's in turn does,
- * in the order the keys draw or in every order.
+ * in the order the keys draw or in every order, for the decisions drawn or
+ * for every decision on each operation. Every order is checked for the drawn
+ * decisions; every other decision in the drawn order and as two batches.
  */
 const twoBatchesLaw = (
   tally: Tally,
-  orders: ResolutionOrders = RESOLUTION_ORDERS.DRAWN,
+  {
+    orders = RESOLUTION_ORDERS.DRAWN,
+    decisions: decisionSets = DECISION_SETS.DRAWN,
+  }: TwoBatchesLawOptions = {},
 ) =>
   fc.property(
     reviewDocumentArbitrary,
@@ -1118,61 +1148,77 @@ const twoBatchesLaw = (
         stamps.push(stamp);
         current = applied.value.document;
       }
-      const perOp = stamps.map((stamp, index) => ({
-        ids: stampedIds(current, [stamp]),
-        decision: decisions[index] ?? REVISION_DECISIONS.ACCEPT,
-      }));
-      const idsDecided = (decision: RevisionDecision): number[] =>
-        perOp.flatMap((group) =>
-          group.decision === decision ? group.ids : [],
-        );
-      const accepted = idsDecided(REVISION_DECISIONS.ACCEPT);
-      const rejected = idsDecided(REVISION_DECISIONS.REJECT);
-      if (accepted.length + rejected.length === 0) return;
+      const groups = stamps.map((stamp) => stampedIds(current, [stamp]));
+      if (groups.every((ids) => ids.length === 0)) return;
+      const drawn = groups.map(
+        (_, index) => decisions[index] ?? REVISION_DECISIONS.ACCEPT,
+      );
       // A kind counts once its revisions reach the checks below.
-      for (const [index, { ids }] of perOp.entries())
+      for (const [index, ids] of groups.entries())
         if (ids.length > 0) count(tally, kinds[index] ?? "unknown");
-      if (accepted.length > 0 && rejected.length > 0) count(tally, "mixed");
-      // The operations' revisions in an order the keys draw, earlier
-      // operations' before later ones' as often as after.
-      const order = perOp
-        .map((group, index) => ({
-          group,
-          key: keys[index] ?? index,
-          index,
-        }))
-        .toSorted(
-          (left, right) => left.key - right.key || left.index - right.index,
+      const decided = new Set(
+        groups.flatMap((ids, index) => (ids.length > 0 ? [drawn[index]] : [])),
+      );
+      if (decided.size > 1) count(tally, "mixed");
+      const vectors =
+        decisionSets === DECISION_SETS.EVERY
+          ? everyDecision(groups.length)
+          : [drawn];
+      for (const vector of vectors) {
+        const perOp = groups.map((ids, index) => ({
+          ids,
+          decision: vector[index] ?? REVISION_DECISIONS.ACCEPT,
+        }));
+        const idsDecided = (decision: RevisionDecision): number[] =>
+          perOp.flatMap((group) =>
+            group.decision === decision ? group.ids : [],
+          );
+        const accepted = idsDecided(REVISION_DECISIONS.ACCEPT);
+        const rejected = idsDecided(REVISION_DECISIONS.REJECT);
+        // The operations' revisions in an order the keys draw, earlier
+        // operations' before later ones' as often as after.
+        const order = perOp
+          .map((group, index) => ({
+            group,
+            key: keys[index] ?? index,
+            index,
+          }))
+          .toSorted(
+            (left, right) => left.key - right.key || left.index - right.index,
+          )
+          .map(({ group }) => group);
+        const oneAtATime = (
+          sequence: readonly (typeof perOp)[number][],
+        ): unknown => {
+          let oneByOne = current;
+          for (const { ids, decision } of sequence) {
+            oneByOne = resolved(oneByOne, ids, decision);
+            expectSettled(oneByOne);
+          }
+          return projectedWithCuts(oneByOne);
+        };
+        const expected = oneAtATime(order);
+        if (
+          orders === RESOLUTION_ORDERS.EVERY &&
+          vector.every((decision, index) => decision === drawn[index])
         )
-        .map(({ group }) => group);
-      const oneAtATime = (
-        groups: readonly (typeof perOp)[number][],
-      ): unknown => {
-        let oneByOne = current;
-        for (const { ids, decision } of groups) {
-          oneByOne = resolved(oneByOne, ids, decision);
-          expectSettled(oneByOne);
-        }
-        return projectedWithCuts(oneByOne);
-      };
-      const expected = oneAtATime(order);
-      if (orders === RESOLUTION_ORDERS.EVERY)
-        for (const other of permutations(perOp))
-          assertExactModel(oneAtATime(other), expected);
-      const acceptedFirst = resolved(
-        resolved(current, accepted, REVISION_DECISIONS.ACCEPT),
-        rejected,
-        REVISION_DECISIONS.REJECT,
-      );
-      expectSettled(acceptedFirst);
-      assertExactModel(projectedWithCuts(acceptedFirst), expected);
-      const rejectedFirst = resolved(
-        resolved(current, rejected, REVISION_DECISIONS.REJECT),
-        accepted,
-        REVISION_DECISIONS.ACCEPT,
-      );
-      expectSettled(rejectedFirst);
-      assertExactModel(projectedWithCuts(rejectedFirst), expected);
+          for (const other of permutations(perOp))
+            assertExactModel(oneAtATime(other), expected);
+        const acceptedFirst = resolved(
+          resolved(current, accepted, REVISION_DECISIONS.ACCEPT),
+          rejected,
+          REVISION_DECISIONS.REJECT,
+        );
+        expectSettled(acceptedFirst);
+        assertExactModel(projectedWithCuts(acceptedFirst), expected);
+        const rejectedFirst = resolved(
+          resolved(current, rejected, REVISION_DECISIONS.REJECT),
+          accepted,
+          REVISION_DECISIONS.ACCEPT,
+        );
+        expectSettled(rejectedFirst);
+        assertExactModel(projectedWithCuts(rejectedFirst), expected);
+      }
     },
   );
 
@@ -2665,9 +2711,133 @@ describe("tracked operations and their resolution", () => {
   test("L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document", () => {
     // The recorded cases of the order class, every order checked: a case
     // that still depends on an order the keys did not draw fails here.
-    assertPinnedProperty(twoBatchesLaw(new Map(), RESOLUTION_ORDERS.EVERY), {
-      id: "L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document",
+    assertPinnedProperty(
+      twoBatchesLaw(new Map(), { orders: RESOLUTION_ORDERS.EVERY }),
+      {
+        id: "L3: every order of a recorded run's accepted and rejected revisions, one at a time or as two batches, gives one document",
+      },
+    );
+  });
+
+  test("L3: every decision on a recorded run's revisions, one at a time or as two batches, gives one document", () => {
+    // The recorded cases of the decision class: every accept or reject
+    // decision on each operation of the run, not only the recorded one,
+    // resolved in the drawn order and as two batches either way round, and
+    // in every order for the recorded decisions.
+    assertPinnedProperty(
+      twoBatchesLaw(new Map(), {
+        orders: RESOLUTION_ORDERS.EVERY,
+        decisions: DECISION_SETS.EVERY,
+      }),
+      {
+        id: "L3: every decision on a recorded run's revisions, one at a time or as two batches, gives one document",
+      },
+    );
+  });
+
+  test("L3: every decision on a link split around a kept bookmark gives one document in every order", () => {
+    // Two insertions open a pending link, a bookmark is inserted between
+    // their pieces and the link's rest, and a deletion takes both pieces
+    // back: every decision on each operation, resolved one at a time in
+    // every order or as two batches either way round, gives one document.
+    const at = { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 };
+    const initial = normalizeForOps({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: at.blockId,
+              content: [
+                {
+                  type: "insertion",
+                  info: { id: 1, author: "A" },
+                  content: [
+                    {
+                      type: "hyperlink",
+                      rId: "rId9",
+                      href: "https://example.org",
+                      children: [{ type: "run", content: [{ type: "tab" }] }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
     });
+    const revisions = [2, 3, 4, 5, 6].map((id, index) => ({
+      id,
+      author: "C",
+      date: `2026-03-04T05:00:0${index}Z`,
+    }));
+    const ops = [
+      { type: DOCUMENT_OP_TYPES.INSERT_TEXT, at, text: "x", runProps: {} },
+      { type: DOCUMENT_OP_TYPES.INSERT_TEXT, at, text: "x", runProps: {} },
+      {
+        type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+        at: { ...at, offset: 2 },
+        slice: {
+          content: [{ type: "bookmarkStart", id: 1, name: "_Ref1" }],
+          openStart: 0,
+          openEnd: 0,
+        },
+      },
+      {
+        type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        from: at,
+        to: { ...at, offset: 2 },
+      },
+      { type: DOCUMENT_OP_TYPES.INSERT_TEXT, at, text: "x", runProps: {} },
+    ] as const satisfies readonly DocumentOp[];
+    let tracked = initial;
+    for (const [index, op] of ops.entries()) {
+      const revision =
+        revisions.at(index) ?? panic("Each fixture operation has a revision.");
+      const result = applyDocumentOp(tracked, {
+        ...op,
+        revision,
+        newIds: { revision: [303648, 303649, 303650, 303651] },
+      });
+      if (result.isErr()) throw result.error;
+      tracked = result.value.document;
+    }
+    const groups = revisions.map((revision) => stampedIds(tracked, [revision]));
+    expect(groups.every((ids) => ids.length > 0)).toBe(true);
+    for (const vector of everyDecision(groups.length)) {
+      const decided = groups.map((ids, index) => ({
+        ids,
+        decision: vector[index] ?? REVISION_DECISIONS.ACCEPT,
+      }));
+      const idsDecided = (decision: RevisionDecision): number[] =>
+        decided.flatMap((group) =>
+          group.decision === decision ? group.ids : [],
+        );
+      const accepted = idsDecided(REVISION_DECISIONS.ACCEPT);
+      const rejected = idsDecided(REVISION_DECISIONS.REJECT);
+      const acceptedFirst = resolved(
+        resolved(tracked, accepted, REVISION_DECISIONS.ACCEPT),
+        rejected,
+        REVISION_DECISIONS.REJECT,
+      );
+      expectSettled(acceptedFirst);
+      const expected = projectedWithCuts(acceptedFirst);
+      const rejectedFirst = resolved(
+        resolved(tracked, rejected, REVISION_DECISIONS.REJECT),
+        accepted,
+        REVISION_DECISIONS.ACCEPT,
+      );
+      expectSettled(rejectedFirst);
+      assertExactModel(projectedWithCuts(rejectedFirst), expected);
+      for (const order of permutations(decided)) {
+        let oneByOne = tracked;
+        for (const { ids, decision } of order)
+          oneByOne = resolved(oneByOne, ids, decision);
+        expectSettled(oneByOne);
+        assertExactModel(projectedWithCuts(oneByOne), expected);
+      }
+    }
   });
 
   test("L3: accepting a deletion through a bookmarked link rejoins the surviving link", () => {
