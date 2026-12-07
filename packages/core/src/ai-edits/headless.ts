@@ -1530,16 +1530,28 @@ export class FolioDocxReviewer {
       canonicalJson(sourcePackage.styles?.docDefaults) ===
         canonicalJson(destinationStyles?.docDefaults) &&
       canonicalJson(sourcePackage.theme) === canonicalJson(destination.theme);
-    const resourceSnapshots = contextsMatch
-      ? snapshots
-      : importedHeaderFooterSnapshots;
+    // Across formatting contexts only a story the base lacks takes the
+    // source's default paragraph formatting as a style of its own. A style
+    // only the source defines is imported from every story, stated over the
+    // destination's defaults there: a reference the result never defines
+    // renders as the default paragraph style.
+    const defaultParagraphSnapshots = new Set(
+      contextsMatch ? snapshots : importedHeaderFooterSnapshots,
+    );
     const referencedStyleIds = new Set<string>();
     let materializeDefaultParagraphStyle = false;
-    for (const snapshot of resourceSnapshots) {
-      if (hasUnstyledParagraph(sourceDocumentOf(snapshot))) {
+    for (const snapshot of new Set([
+      ...snapshots,
+      ...importedHeaderFooterSnapshots,
+    ])) {
+      const document = sourceDocumentOf(snapshot);
+      if (
+        defaultParagraphSnapshots.has(snapshot) &&
+        hasUnstyledParagraph(document)
+      ) {
         materializeDefaultParagraphStyle = true;
       }
-      for (const styleId of collect(sourceDocumentOf(snapshot))) {
+      for (const styleId of collect(document)) {
         if (
           classifyResourceReference({
             kind: "style",
