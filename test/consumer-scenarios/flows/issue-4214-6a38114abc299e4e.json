@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "direct",
+  "seed": 1221292561,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2285564010,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "7B806329"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 235519779,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "79D25458",
+          "offset": 58
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+delete+splice of 64aadf476238c9dd",
+  "title": "Issue #4214: a split lists a text box's paragraphs after the half that holds its anchor"
+}
