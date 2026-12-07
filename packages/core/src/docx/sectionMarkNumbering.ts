@@ -13,13 +13,29 @@
  * the editor's paragraph node in `paragraphHoldsOnlySectionMark`.
  */
 
-import type { Paragraph } from "../types/document";
+import type { Paragraph, Run } from "../types/document";
 
-/** Whether `paragraph` ends a section and holds nothing but empty runs. */
+/** A run the editor keeps no node for: nothing but zero-length text. */
+const isEmptyRun = (run: Run): boolean =>
+  run.content.every((item) => item.type === "text" && item.text === "");
+
+/**
+ * Whether `paragraph` ends a section and holds nothing but empty runs, bare or
+ * in a hyperlink: the content the editor's paragraph keeps no node for.
+ */
 export const holdsOnlySectionMark = (
   paragraph: Pick<Paragraph, "sectionProperties" | "content">,
 ): boolean =>
   paragraph.sectionProperties !== undefined &&
-  paragraph.content.every(
-    (item) => item.type === "run" && item.content.length === 0,
-  );
+  paragraph.content.every((item) => {
+    switch (item.type) {
+      case "run":
+        return isEmptyRun(item);
+      case "hyperlink":
+        return item.children.every(
+          (child) => child.type === "run" && isEmptyRun(child),
+        );
+      default:
+        return false;
+    }
+  });
