@@ -390,3 +390,68 @@ describe("referenced comparison style resources", () => {
     );
   });
 });
+
+describe("theme references in a style carried across themes", () => {
+  const themeWith = ({ latin, ea }: { latin: string; ea: string }): Theme => ({
+    colorScheme: { accent1: latin === "Aptos" ? "156082" : "4472C4" },
+    fontScheme: {
+      majorFont: { latin, ea, cs: "" },
+      minorFont: { latin, ea, cs: "" },
+    },
+  });
+  const heading = {
+    styleId: "Heading",
+    type: "paragraph",
+    pPr: {
+      borders: {
+        bottom: {
+          style: "single",
+          size: 4,
+          color: { rgb: "000000", themeColor: "accent1" },
+        },
+      },
+    },
+    rPr: {
+      fontFamily: {
+        asciiTheme: "majorHAnsi",
+        hAnsiTheme: "majorHAnsi",
+        eastAsiaTheme: "majorEastAsia",
+      },
+    },
+  } as const satisfies StyleDefinitions["styles"][number];
+  const importHeading = (destinationEastAsia: string) =>
+    importReferencedStyleDefinitions({
+      sourceStyles: {
+        ...destinationStyles,
+        styles: [...destinationStyles.styles, heading],
+      },
+      destinationStyles,
+      sourceTheme: themeWith({ latin: "Aptos", ea: "" }),
+      destinationTheme: themeWith({
+        latin: "Calibri",
+        ea: destinationEastAsia,
+      }),
+      referencedStyleIds: ["Heading"],
+    });
+
+  test("keeps a font reference both themes resolve alike and states the rest", () => {
+    const result = importHeading("");
+    expect(result.status).toBe("imported");
+    if (result.status !== "imported") return;
+    const imported = result.styles?.styles.at(-1);
+    expect(imported?.rPr?.fontFamily).toEqual({
+      ascii: "Aptos",
+      hAnsi: "Aptos",
+      eastAsiaTheme: "majorEastAsia",
+    });
+    expect(imported?.pPr?.borders?.bottom?.color).toEqual({ rgb: "156082" });
+  });
+
+  test("refuses a font only the source theme leaves to the application", () => {
+    expect(importHeading("SimSun")).toEqual({
+      status: "unalignable",
+      detail:
+        "referenced style Heading has formatting that cannot be materialized: the theme defines no eastAsia font for majorEastAsia",
+    });
+  });
+});
