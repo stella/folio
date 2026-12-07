@@ -140,7 +140,12 @@ describe("a footnote too tall for the room on its page", () => {
       pages: [pageOf(1, CONTENT - SEPARATOR - 5, [1]), pageOf(2, 100)],
       contentById,
     });
-    expect(plan.pages.get(1)).toEqual({ ids: [], windows: [], height: 0 });
+    expect(plan.pages.get(1)).toEqual({
+      ids: [],
+      windows: [],
+      height: 0,
+      separator: undefined,
+    });
     expect(plan.pages.get(2)?.ids).toEqual([1]);
     expect(plan.pages.get(2)?.windows).toEqual([]);
   });
