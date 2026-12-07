@@ -23,6 +23,20 @@ import type {
 } from "./types";
 import { DEFAULT_FOOTNOTE_SEPARATOR_BAND } from "./types";
 
+/** The body column a page always keeps: one point, in CSS pixels. */
+const MIN_BODY_COLUMN_HEIGHT = 96 / 72;
+
+/**
+ * The bottom of a page's body column. Top and bottom margins (`w:pgMar`,
+ * §17.6.11), or the header and footer that push them, may together reach past
+ * the page height. The margins stay as they are and the body keeps one point
+ * below its top, so each page still holds one line and pagination ends.
+ */
+const bodyColumnBottom = (
+  pageHeight: number,
+  { top, bottom }: Pick<PageMargins, "top" | "bottom">,
+): number => Math.max(pageHeight - bottom, top + MIN_BODY_COLUMN_HEIGHT);
+
 /**
  * Current state of a page being laid out.
  */
@@ -337,7 +351,7 @@ export function createPaginator(options: PaginatorOptions): {
   const paginationStateByPage = new WeakMap<Page, PagePaginationState>();
 
   function getContentBottom(): number {
-    return pageSize.h - margins.bottom;
+    return bodyColumnBottom(pageSize.h, margins);
   }
 
   function getContentHeight(): number {
@@ -359,10 +373,6 @@ export function createPaginator(options: PaginatorOptions): {
         getPageMargins(state.page.number, state.page.logicalNumber),
       )
     );
-  }
-
-  if (getContentHeight() <= 0) {
-    panic("Paginator: page size and margins yield no content area");
   }
 
   let columnWidths = calculateColumnWidths(
@@ -390,9 +400,6 @@ export function createPaginator(options: PaginatorOptions): {
     }
     pendingPageSize = undefined;
     pendingMargins = undefined;
-    if (getContentHeight() <= 0) {
-      panic("Paginator: section page size and margins yield no content area");
-    }
     recalculateColumnWidths();
   }
 
@@ -524,7 +531,7 @@ export function createPaginator(options: PaginatorOptions): {
     // first-page-header docs (NVCA-style templates).
     const pageMargins = getPageMargins(pageNumber, logicalNumber);
     const topMargin = pageMargins.top;
-    const contentBottom = pageSize.h - pageMargins.bottom;
+    const contentBottom = bodyColumnBottom(pageSize.h, pageMargins);
 
     // Reduce content bottom by footnote reserved height for this page.
     // A multi-column retry may supply a static floor so earlier columns
@@ -972,7 +979,7 @@ export function createPaginator(options: PaginatorOptions): {
     state.page.margins = pageMargins;
     state.topMargin = pageMargins.top;
     state.cursorY += yDelta;
-    state.rawContentBottom = pageSize.h - pageMargins.bottom;
+    state.rawContentBottom = bodyColumnBottom(pageSize.h, pageMargins);
     state.contentBottom = state.rawContentBottom - state.footnoteHeight;
     columnRegionTop += yDelta;
     columnRegionMaxBottom += yDelta;
@@ -1000,7 +1007,7 @@ export function createPaginator(options: PaginatorOptions): {
       current.page.logicalNumber,
     );
     const topMargin = pageMargins.top;
-    const rawContentBottom = pageSize.h - pageMargins.bottom;
+    const rawContentBottom = bodyColumnBottom(pageSize.h, pageMargins);
     const footnoteHeightFloor =
       options.footnoteReservedHeights?.get(current.page.number) ?? 0;
     const carriedDemand =
@@ -1100,9 +1107,6 @@ export function createPaginator(options: PaginatorOptions): {
     }
     if (newMargins) {
       margins = { ...newMargins };
-    }
-    if (getContentHeight() <= 0) {
-      panic("Paginator: section page size and margins yield no content area");
     }
     recalculateColumnWidths();
     pendingPageSize = undefined;
