@@ -23,7 +23,11 @@ import type {
 import { presetDashForOutlineAttr } from "../types/documentEnumValues";
 import { cssBorderStyleForDash } from "../utils/borderCss";
 import { writePaintedRange } from "../utils/paintedPositions";
-import { setAuthoredBackgroundColor } from "./documentColors";
+import {
+  getAutomaticTextColorForBackground,
+  setAuthoredBackgroundColor,
+  setAuthoredTextColor,
+} from "./documentColors";
 import { renderParagraphFragment } from "./renderParagraph";
 import type { RenderContext } from "./renderUtils";
 
@@ -33,6 +37,43 @@ import type { RenderContext } from "./renderUtils";
 export const TEXTBOX_CLASS_NAMES = {
   textBox: "layout-textbox",
 };
+
+const HEX_STOP_COLOR_RE = /^#?([0-9a-f]{6})$/iu;
+
+/**
+ * The one colour a text box fill shows behind its text, as `#RRGGBB`: the
+ * solid `a:solidFill`, or for an `a:gradFill` the mean of its stop colours
+ * (ECMA-376 §20.1.8.33). Undefined when the box has no fill, or a stop holds
+ * a colour that is not plain hex, so the text keeps its inherited colour.
+ */
+function textBoxFillBackdrop(
+  block: Pick<TextBoxBlock, "fillColor" | "fillGradient">,
+): string | undefined {
+  if (block.fillColor) {
+    return block.fillColor;
+  }
+  const stops = block.fillGradient?.stops;
+  if (!stops || stops.length === 0) {
+    return undefined;
+  }
+  let red = 0;
+  let green = 0;
+  let blue = 0;
+  for (const stop of stops) {
+    const hex = HEX_STOP_COLOR_RE.exec(stop.color.trim())?.[1];
+    if (hex === undefined) {
+      return undefined;
+    }
+    red += Number.parseInt(hex.slice(0, 2), 16);
+    green += Number.parseInt(hex.slice(2, 4), 16);
+    blue += Number.parseInt(hex.slice(4, 6), 16);
+  }
+  const channel = (sum: number): string =>
+    Math.round(sum / stops.length)
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(red)}${channel(green)}${channel(blue)}`.toUpperCase();
+}
 
 /**
  * Options for rendering a text box fragment
@@ -127,6 +168,15 @@ export function renderTextBoxFragment(
       fragment.width,
       fragment.height,
     );
+  }
+
+  // Automatic text (`w:color w:val="auto"`, or no colour at all) takes white
+  // on a dark box fill and black on a light one, as it does on cell shading.
+  const automaticTextColor = getAutomaticTextColorForBackground(
+    textBoxFillBackdrop(block),
+  );
+  if (automaticTextColor) {
+    setAuthoredTextColor(containerEl.style, automaticTextColor);
   }
 
   // Border/outline. The node's `outlineStyle` is a DrawingML dash, not a CSS
