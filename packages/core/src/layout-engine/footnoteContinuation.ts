@@ -6,13 +6,16 @@
  * the next page's note area, ahead of that page's own notes, and the body there
  * moves up to make room. A note never breaks through a line: each page shows a
  * window of the note between two line bottoms, and widow/orphan control in the
- * note's paragraphs keeps two of their lines on each side of a break.
+ * note's paragraphs keeps two of their lines on each side of a break. A page
+ * whose area opens with the rest of a note opens it with the
+ * `w:continuationSeparator` story (§17.11.23) instead of the `w:separator` one.
  */
 
 import { measuredLineAdvance } from "./lineFlow";
 import type {
   FlowBlock,
   FootnoteContent,
+  FootnoteSeparatorBand,
   FootnoteWindow,
   Layout,
   Measure,
@@ -141,13 +144,24 @@ type PlanOptions = {
   contentById: ReadonlyMap<number, NoteContent>;
   /** Pages already added past the last body page for a note's rest. */
   trailingPages?: number;
+  /**
+   * The band of the `w:continuationSeparator` story, which opens the area of
+   * a page that continues a note; absent, such a page opens with its own band.
+   */
+  continuationSeparator?: FootnoteSeparatorBand | undefined;
 };
 
 export type FootnoteContinuationPlan = {
   /** A page number's notes and their height, for each page the plan changes. */
   pages: Map<
     number,
-    { ids: number[]; windows: FootnoteWindow[]; height: number }
+    {
+      ids: number[];
+      windows: FootnoteWindow[];
+      height: number;
+      /** The continuation band the area opens with, when it continues a note. */
+      separator: FootnoteSeparatorBand | undefined;
+    }
   >;
   /** The note demand a carried note gives a page before the body is placed. */
   carriedHeights: Map<number, number>;
@@ -231,6 +245,7 @@ export const planFootnoteContinuation = ({
   pages,
   contentById,
   trailingPages = 0,
+  continuationSeparator,
 }: PlanOptions): FootnoteContinuationPlan => {
   const plan: FootnoteContinuationPlan = {
     pages: new Map(),
@@ -240,13 +255,19 @@ export const planFootnoteContinuation = ({
   };
   const last = pages.at(-1);
   if (!last) return plan;
-  // Every page of a document opens its note area with the same story.
-  const separatorHeight = footnoteSeparatorBandOf(last).height;
+  // A page's area opens with the separator story, or with the continuation
+  // separator story when its first note is the rest of one from a page before.
+  const continuationBandFor = (
+    entries: readonly Entry[],
+  ): FootnoteSeparatorBand | undefined =>
+    (entries[0]?.from ?? 0) > 0 ? continuationSeparator : undefined;
+  const bandFor = (page: Page, entries: readonly Entry[]) =>
+    continuationBandFor(entries) ?? footnoteSeparatorBandOf(page);
 
   // Every page the rest will reach reserves its share now, so the body does
   // not have to find them one layout at a time.
   const reserveFor = (entries: readonly Entry[], fromPage: number) => {
-    let needed = separatorHeight;
+    let needed = bandFor(pages[fromPage - 1] ?? last, entries).height;
     for (const { noteId, from } of entries) {
       const height = contentById.get(noteId)?.height ?? from;
       needed += height - from + FOOTNOTE_ENTRY_MARGIN_BOTTOM;
@@ -266,9 +287,11 @@ export const planFootnoteContinuation = ({
   let carried: Entry[] = [];
   for (const page of pages) {
     const own = (page.footnoteIds ?? []).map((noteId) => ({ noteId, from: 0 }));
+    const entries = [...carried, ...own];
+    const separatorHeight = bandFor(page, entries).height;
     const fullRoom = contentHeightOf(page) - separatorHeight;
     const placed = placeEntries({
-      entries: [...carried, ...own],
+      entries,
       room: fullRoom - bodyBottomOf(page),
       fullRoom,
       contentById,
@@ -279,14 +302,16 @@ export const planFootnoteContinuation = ({
         ids: placed.ids,
         windows: placed.windows,
         height: placed.height,
+        separator: continuationBandFor(entries),
       });
     }
     carried = placed.rest;
     if (carried.length > 0) reserveFor(carried, page.number + 1);
   }
-  const fullRoom = contentHeightOf(last) - separatorHeight;
   while (carried.length > 0) {
     plan.extraPages += 1;
+    const separatorHeight = bandFor(last, carried).height;
+    const fullRoom = contentHeightOf(last) - separatorHeight;
     carried = placeEntries({
       entries: carried,
       room: fullRoom,
@@ -343,6 +368,9 @@ export const applyFootnoteContinuation = (
       footnoteReservedHeight: placed.height,
     };
     if (placed.windows.length > 0) next.footnoteWindows = placed.windows;
+    if (placed.separator !== undefined) {
+      next.footnoteSeparator = placed.separator;
+    }
     return next;
   });
 
@@ -353,6 +381,8 @@ type SettleOptions = {
   /** The layout made with `used`. */
   layout: Layout;
   contentById: ReadonlyMap<number, NoteContent>;
+  /** The band of the `w:continuationSeparator` story, when it was measured. */
+  continuationSeparator?: FootnoteSeparatorBand | undefined;
   /** What the layout was made with. */
   used: {
     carriedHeights: Map<number, number> | undefined;
@@ -373,6 +403,7 @@ type SettleOptions = {
 export const settleFootnoteContinuation = ({
   layout,
   contentById,
+  continuationSeparator,
   used,
   relayout,
 }: SettleOptions): { layout: Layout; changed: boolean } => {
@@ -391,6 +422,7 @@ export const settleFootnoteContinuation = ({
       pages: current.pages,
       contentById,
       trailingPages,
+      continuationSeparator,
     });
   // A re-layout can move a reference, so the carried notes settle over a few
   // rounds; the last plan is applied however far they got.

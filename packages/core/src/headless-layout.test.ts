@@ -916,4 +916,73 @@ describe("footnote separator story", () => {
       single.footnoteSeparator?.height ?? 0,
     );
   });
+
+  test("a page continuing a note opens its area with the continuation separator story", async () => {
+    installFixedWidthProvider();
+    const single =
+      '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>';
+    const noteParagraphs = Array.from(
+      { length: 36 },
+      (_, index) =>
+        `<w:p><w:pPr><w:pStyle w:val="FootnoteText"/><w:spacing w:after="0"/></w:pPr>` +
+        `<w:r><w:t>Note line ${String(index)}</w:t></w:r></w:p>`,
+    ).join("");
+    const layOut = async (continuationPPr: string) => {
+      const bytes = await buildRawPackage({
+        styles: WORD_STYLES,
+        body:
+          Array.from(
+            { length: 60 },
+            (_, index) =>
+              `<w:p><w:r><w:t>Body ${String(index)}</w:t></w:r>${
+                index === 20
+                  ? '<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteReference w:id="1"/></w:r>'
+                  : ""
+              }</w:p>`,
+          ).join("") + SECTION(),
+        parts: [
+          {
+            path: "word/footnotes.xml",
+            contentType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+            relationshipType: "footnotes",
+            relationshipId: "rIdFootnotes",
+            body:
+              `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="${W}">` +
+              `<w:footnote w:type="separator" w:id="-1"><w:p>${single}<w:r><w:separator/></w:r></w:p></w:footnote>` +
+              `<w:footnote w:type="continuationSeparator" w:id="0"><w:p>${continuationPPr}<w:r><w:continuationSeparator/></w:r></w:p></w:footnote>` +
+              `<w:footnote w:id="1">${noteParagraphs}</w:footnote></w:footnotes>`,
+          },
+        ],
+      });
+      const result = await layoutDocxHeadless(bytes);
+      if (result.isErr()) {
+        throw new Error("layout failed");
+      }
+      return result.value.layout.pages;
+    };
+
+    const plain = await layOut(single);
+    const spaced = await layOut(
+      '<w:pPr><w:spacing w:before="480" w:after="240" w:line="240" w:lineRule="auto"/></w:pPr>',
+    );
+    const [plainFirst, plainSecond] = plain;
+    const [spacedFirst, spacedSecond] = spaced;
+
+    // The note continues onto the second page either way.
+    expect(plainSecond?.footnoteWindows?.at(0)?.from ?? 0).toBeGreaterThan(0);
+    expect(spacedSecond?.footnoteWindows?.at(0)?.from ?? 0).toBeGreaterThan(0);
+    // The reference's page opens with the separator story in both.
+    expect(spacedFirst?.footnoteSeparator).toEqual(
+      plainFirst?.footnoteSeparator,
+    );
+    // The continued page opens with the continuation story and its spacing.
+    expect(
+      (spacedSecond?.footnoteSeparator?.height ?? 0) -
+        (plainSecond?.footnoteSeparator?.height ?? 0),
+    ).toBeCloseTo(ptToPx(36), 5);
+    expect(spacedSecond?.footnoteSeparator?.ruleTop ?? 0).toBeGreaterThan(
+      ptToPx(24) - 0.01,
+    );
+  });
 });

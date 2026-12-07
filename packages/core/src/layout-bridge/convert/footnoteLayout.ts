@@ -2,8 +2,8 @@
  * Footnote Layout Utilities
  *
  * Handles scanning for footnote references, mapping them to pages,
- * converting footnote content to measurable FlowBlocks, and computing
- * per-page footnote area heights for layout space reservation.
+ * converting footnote content to measurable FlowBlocks, and measuring the
+ * separator stories a footnote area opens with.
  */
 
 import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
@@ -27,7 +27,6 @@ import {
   DEFAULT_TEXTBOX_MARGINS as TEXTBOX_MARGINS,
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_FALLBACK_LINE_HEIGHT,
-  FOOTNOTE_SEPARATOR_HEIGHT,
   isFloatingImageRun,
   NOTE_SEPARATOR_RULE_THICKNESS,
   resolveTableWidthPx,
@@ -51,11 +50,7 @@ import type { ToFlowBlocksOptions } from "./toFlowBlocks";
 
 // Re-exported for back-compat with existing callers that imported the
 // constants from this module before they moved to `layout-engine/types`.
-export {
-  FOOTNOTE_SEPARATOR_HEIGHT,
-  FOOTNOTE_ENTRY_MARGIN_BOTTOM,
-  FOOTNOTE_FALLBACK_LINE_HEIGHT,
-};
+export { FOOTNOTE_ENTRY_MARGIN_BOTTOM, FOOTNOTE_FALLBACK_LINE_HEIGHT };
 
 /** Default footnote font size in points */
 const FOOTNOTE_FONT_SIZE = 8;
@@ -1025,38 +1020,4 @@ export function buildFootnoteContentMap(
   }
 
   return contentMap;
-}
-
-/**
- * Calculate per-page footnote reserved heights.
- * Returns Map<pageNumber, reservedHeight>.
- */
-export function calculateFootnoteReservedHeights(
-  pageFootnoteMap: Map<number, number[]>,
-  footnoteContentMap: Map<number, { height: number }>,
-): Map<number, number> {
-  const reserved = new Map<number, number>();
-
-  for (const [pageNumber, footnoteIds] of pageFootnoteMap) {
-    let totalHeight = 0;
-
-    for (const fnId of footnoteIds) {
-      const content = footnoteContentMap.get(fnId);
-      if (content) {
-        totalHeight += content.height;
-      }
-    }
-
-    if (totalHeight > 0) {
-      // Add separator + any wrapper margin so the static reservation matches
-      // what `renderFootnoteArea` actually paints. In Word-like rendering the
-      // wrapper margin is zero; paragraph spacing inside each footnote content
-      // carries the source DOCX spacing.
-      totalHeight += FOOTNOTE_SEPARATOR_HEIGHT;
-      totalHeight += footnoteIds.length * FOOTNOTE_ENTRY_MARGIN_BOTTOM;
-      reserved.set(pageNumber, totalHeight);
-    }
-  }
-
-  return reserved;
 }

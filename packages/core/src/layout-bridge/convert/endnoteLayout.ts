@@ -6,10 +6,11 @@
  * section (`sectEnd`), where they paginate as body content does: they are
  * spliced into the body's block list and the same measure and paginate path
  * places them. Each area opens with the `w:separator` endnote story, and every
- * page it continues onto opens with the `w:continuationSeparator` story. The
- * parsed model keeps only normal notes, so both stories are the ones a package
- * is written with: one paragraph, no space after, single line spacing, holding
- * the separator mark.
+ * page it continues onto opens with the `w:continuationSeparator` story, as
+ * the endnotes part holds them (§17.11.23): their paragraphs take their
+ * spacing from the cascade like any other. A part without one of them opens
+ * with the story a package is written with: one paragraph, no space after,
+ * single line spacing, holding the separator mark.
  *
  * A note's blocks carry positions in the note's own document, so they are
  * stripped of them before joining the body flow: a click, a caret or a
@@ -85,11 +86,17 @@ export type PrepareEndnoteAreasInput = {
   sections: readonly (SectionProperties | undefined)[];
   /** Which margin each section's gutter joins. */
   gutterSettings: GutterSettings | undefined;
+  /** The endnotes part's `w:separator` and `w:continuationSeparator` stories. */
+  separatorStories: {
+    separator: Endnote | undefined;
+    continuationSeparator: Endnote | undefined;
+  };
   options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn };
 };
 
 /**
- * The separator story a notes part is written with (folio writes it too):
+ * The separator story a notes part is written with (folio writes it too), for
+ * a part that holds none:
  * `<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>`
  * around the mark run, in the document's default paragraph style.
  */
@@ -154,20 +161,20 @@ export function prepareEndnoteAreas(
       input.gutterSettings,
     );
     const areaKey = `endnote-area-${String(section)}`;
-    const separator = convertSeparatorStory(
-      `${areaKey}-separator`,
-      width,
+    const separatorId = `${areaKey}-separator`;
+    const blocks: FlowBlock[] = separatorStoryBlocks(
+      separatorId,
+      input.separatorStories.separator,
       input.options,
     );
     // The separator never ends a page on its own: it travels with the first note.
-    const blocks: FlowBlock[] = [
-      {
-        ...separator.block,
-        attrs: { ...separator.block.attrs, keepNext: true },
-      },
-    ];
-    const measures: Measure[] = [separator.measure];
-    separatorBlockIds.set(String(separator.block.id), "separator");
+    for (const block of blocks) {
+      if (block.kind === "paragraph") {
+        block.attrs = { ...block.attrs, keepNext: true };
+      }
+    }
+    const measures: Measure[] = input.options.measureBlocks(blocks, width);
+    separatorBlockIds.set(separatorId, "separator");
     for (const noteId of noteIds) {
       const note = notesById.get(noteId)!; // SAFETY: filtered above
       const content = convertFootnoteToContent(
@@ -195,8 +202,9 @@ export function prepareEndnoteAreas(
     });
   }
 
-  const continuationSeparator = convertSeparatorStory(
+  const continuationSeparator = continuationSeparatorParagraph(
     "endnote-continuation-separator",
+    input.separatorStories.continuationSeparator,
     endnoteAreaWidth(input.sections.at(-1), input.gutterSettings),
     input.options,
   );
@@ -346,26 +354,50 @@ function collectingSection(
   return target;
 }
 
-/** A separator story's paragraph, converted and measured as a note's text is. */
-function convertSeparatorStory(
+/**
+ * A separator story's blocks, converted as a note's text is, the first named
+ * `id` (the paragraph whose first line the rule crosses). The default story
+ * stands in for a part without one, or with one that does not open with a
+ * paragraph.
+ */
+function separatorStoryBlocks(
   id: string,
+  story: Endnote | undefined,
+  options: ConvertFootnoteOptions,
+): [ParagraphBlock, ...FlowBlock[]] {
+  const converted = convertNoteStoryToFlowBlocks(
+    story?.content ?? SEPARATOR_STORY,
+    options,
+  ).flowBlocks.map((block) => stripFlowBlockPmAnchors(block));
+  const [first, ...rest] = converted;
+  if (first?.kind !== "paragraph") {
+    return story === undefined
+      ? [{ kind: "paragraph", id, runs: [{ kind: "text", text: "" }] }]
+      : separatorStoryBlocks(id, undefined, options);
+  }
+  return [
+    { ...first, id },
+    ...rest.map((block, index) => withId(block, `${id}-${String(index + 1)}`)),
+  ];
+}
+
+/**
+ * The paragraph a page opens with while an endnote area continues onto it:
+ * the continuation separator story's first paragraph, measured as a note's
+ * text is.
+ */
+function continuationSeparatorParagraph(
+  id: string,
+  story: Endnote | undefined,
   width: number,
   options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn },
 ): { block: ParagraphBlock; measure: ParagraphMeasure } {
-  const converted = convertNoteStoryToFlowBlocks(
-    SEPARATOR_STORY,
-    options,
-  ).flowBlocks.at(0);
-  const block: ParagraphBlock =
-    converted?.kind === "paragraph"
-      ? { ...converted, id }
-      : { kind: "paragraph", id, runs: [{ kind: "text", text: "" }] };
+  const [block] = separatorStoryBlocks(id, story, options);
   const [measure] = options.measureBlocks([block], width);
   if (measure?.kind !== "paragraph") {
     panic("An endnote separator paragraph must measure as a paragraph");
   }
-  const { pmStart: _pmStart, pmEnd: _pmEnd, ...detached } = block;
-  return { block: detached, measure };
+  return { block, measure };
 }
 
 function withId(block: FlowBlock, id: string): FlowBlock {

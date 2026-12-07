@@ -127,7 +127,10 @@ export type DocxPackage = WritableRecord & {
     fontTable?: FontTable;
     footnotes?: Footnote[];
     footnoteSeparator?: Footnote;
+    footnoteContinuationSeparator?: Footnote;
     endnotes?: Endnote[];
+    endnoteSeparator?: Endnote;
+    endnoteContinuationSeparator?: Endnote;
     headers?: Map<string, HeaderFooter>;
     footers?: Map<string, HeaderFooter>;
     relationships?: RelationshipMap | undefined;

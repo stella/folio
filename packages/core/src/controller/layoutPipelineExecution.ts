@@ -1199,6 +1199,11 @@ function runLayoutPipelineMeasured<THfPMs>(
             position: endnotePosition,
             sections: sectionPropertiesForMargins,
             gutterSettings: documentSettings,
+            separatorStories: {
+              separator: document?.package.endnoteSeparator,
+              continuationSeparator:
+                document?.package.endnoteContinuationSeparator,
+            },
             options: buildNoteOptions(),
           })
         : undefined;
@@ -1276,6 +1281,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     let pageFootnoteMap = new Map<number, number[]>();
     let footnoteContentMap = new Map<number, FootnoteContent>();
     let footnoteSeparator: FootnoteSeparatorBand | undefined;
+    let footnoteContinuationSeparator: FootnoteSeparatorBand | undefined;
 
     // Common layout options for all passes
     const buildLayoutOpts = (): Parameters<typeof layoutDocument>[2] => {
@@ -1360,6 +1366,11 @@ function runLayoutPipelineMeasured<THfPMs>(
       );
       footnoteSeparator = measureFootnoteSeparatorBand(
         document?.package.footnoteSeparator,
+        contentWidth,
+        buildNoteOptions(),
+      );
+      footnoteContinuationSeparator = measureFootnoteSeparatorBand(
+        document?.package.footnoteContinuationSeparator,
         contentWidth,
         buildNoteOptions(),
       );
@@ -1464,6 +1475,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       const settled = settleFootnoteContinuation({
         layout: newLayout,
         contentById: footnoteContentMap,
+        continuationSeparator: footnoteContinuationSeparator,
         used: {
           carriedHeights: layoutOptsUsed.footnoteCarriedHeights,
           trailingPages:
