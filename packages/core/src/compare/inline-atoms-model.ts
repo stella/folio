@@ -296,12 +296,16 @@ type StoryReading = {
 const isShapeWithText = (node: ReadonlyInline): boolean =>
   node.type === "shape" && node.shape.textBody !== undefined;
 
-const textBoxBlocksOf = (
-  leaves: readonly ModelLeaf[],
-): readonly DeepReadonly<BlockContent>[] =>
-  leaves.flatMap(({ node }) =>
+type TextBoxReading = {
+  blocks: readonly DeepReadonly<BlockContent>[];
+  /** The shape holding the text box is inside a deletion: accepting removes it whole. */
+  removed: boolean;
+};
+
+const textBoxesOf = (leaves: readonly ModelLeaf[]): TextBoxReading[] =>
+  leaves.flatMap(({ node, removed }) =>
     node.type === "shape" && node.shape.textBody !== undefined
-      ? node.shape.textBody.content
+      ? [{ blocks: node.shape.textBody.content, removed }]
       : [],
   );
 
@@ -440,7 +444,7 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
           };
           paragraphs.push(read);
           if (removed) break;
-          const textBoxes = textBoxBlocksOf(leaves);
+          const textBoxes = textBoxesOf(leaves);
           if (!standsAsItsTextBoxes(block, leaves)) {
             pending.push(read);
             // Accepting a removed mark joins the next paragraph whether or
@@ -465,7 +469,10 @@ const readStory = (blocks: readonly DeepReadonly<BlockContent>[]) => {
               pending = [];
             }
           }
-          if (textBoxes.length > 0) visit(textBoxes, false);
+          // A text box goes with the shape holding it: one inside a deletion
+          // leaves no block on acceptance, however its own paragraphs read.
+          for (const textBox of textBoxes)
+            visit(textBox.blocks, textBox.removed);
           break;
         }
         case "table":
