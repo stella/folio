@@ -1062,12 +1062,7 @@ const pastRemoved = ({
       continue;
     }
     if (!leaf.removed) return current;
-    current = pointAfter({
-      leaf,
-      paragraph,
-      paragraphIndex: paragraphAt,
-      leafIndex: leafAt,
-    });
+    current = pointAfter({ leaf, paragraph });
     leafAt += 1;
   }
 };
