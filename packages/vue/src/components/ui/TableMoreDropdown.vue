@@ -32,12 +32,12 @@
         "
       >
         <MaterialSymbol name="more_vert" :size="20" />
+        <ControlReasonHint
+          v-if="readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="t('tableAdvanced.tableOptions')"
+        />
       </button>
-      <ControlReasonHint
-        v-if="readOnlyGate"
-        :reason="readOnlyGate.description"
-        :label="t('tableAdvanced.tableOptions')"
-      />
     </template>
     <template #panel>
       <div

@@ -2,7 +2,7 @@ import { panic } from "better-result";
 
 /**
  * What a gated control says about why it cannot act, for component tests:
- * its accessible description and the hint it renders right after itself.
+ * its accessible description and the hint that shows it.
  */
 
 /** The text of the elements `aria-describedby` names. */
@@ -16,11 +16,17 @@ export const accessibleDescription = (control: HTMLElement): string =>
     )
     .join(" ");
 
-/** The hint a gated control renders right after itself. */
+/** The hint whose reason describes `control`, wherever it is teleported. */
 export const reasonHint = (control: HTMLElement): HTMLElement => {
-  const hint = control.nextElementSibling;
-  return hint instanceof HTMLElement &&
-    hint.classList.contains("folio-control-reason")
+  const hint = (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) =>
+      control.ownerDocument
+        .getElementById(id)
+        ?.closest(".folio-control-reason"),
+    )
+    .find((element) => element instanceof HTMLElement);
+  return hint instanceof HTMLElement
     ? hint
-    : panic(`Expected a reason hint after ${control.outerHTML}`);
+    : panic(`Expected a reason hint for ${control.outerHTML}`);
 };

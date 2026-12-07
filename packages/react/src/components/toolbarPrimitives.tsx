@@ -355,41 +355,39 @@ export function ToolbarButton({
   // gated button says why through its ControlReasonHint instead.
   const nameHint = reason === undefined && title ? { title } : {};
 
-  // One shape in every state: a button that becomes gated (or editable)
-  // under focus must stay the same element, so the hint is a sibling that
-  // comes and goes beside it.
+  // The hint renders inside the button (its marker; the hint itself is
+  // portaled), so the button stays one element in every state and keeps
+  // focus when it becomes gated or editable.
   return (
-    <>
-      <button
-        {...passThrough}
-        {...nameHint}
-        type="button"
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
-          "transition-colors duration-100",
-          "antialiased",
-          "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
-          active &&
-            "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
-          inert && INERT_CONTROL_CLASS,
-          className,
-        )}
-        onMouseDown={handleMouseDown}
-        onClick={gated?.onClick ?? (inert ? undefined : onClick)}
-        onKeyDown={gated?.onKeyDown ?? passThrough.onKeyDown}
-        onDoubleClick={inert ? undefined : onDoubleClick}
-        disabled={disabled}
-        aria-disabled={reason === undefined ? undefined : true}
-        aria-pressed={active}
-        aria-label={ariaLabel || title}
-        data-testid={resolvedTestId}
-      >
-        {children}
-      </button>
+    <button
+      {...passThrough}
+      {...nameHint}
+      type="button"
+      className={cn(
+        "flex h-8 w-8 shrink-0 items-center justify-center rounded-md",
+        "transition-colors duration-100",
+        "antialiased",
+        "text-[var(--doc-text-muted)] hover:bg-[var(--doc-primary-light)] hover:text-[var(--doc-text)]",
+        active &&
+          "bg-[var(--doc-primary-light)] text-[var(--doc-text)] hover:bg-[var(--doc-primary-light)]",
+        inert && INERT_CONTROL_CLASS,
+        className,
+      )}
+      onMouseDown={handleMouseDown}
+      onClick={gated?.onClick ?? (inert ? undefined : onClick)}
+      onKeyDown={gated?.onKeyDown ?? passThrough.onKeyDown}
+      onDoubleClick={inert ? undefined : onDoubleClick}
+      disabled={disabled}
+      aria-disabled={reason === undefined ? undefined : true}
+      aria-pressed={active}
+      aria-label={ariaLabel || title}
+      data-testid={resolvedTestId}
+    >
+      {children}
       {reason !== undefined && (
         <ControlReasonHint reason={reason} label={title} />
       )}
-    </>
+    </button>
   );
 }
 

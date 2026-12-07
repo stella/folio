@@ -1,12 +1,16 @@
 /**
- * A control reason hint describes the control right before it, shows on
- * hover and focus, hides on leave, blur and Escape, and its teardown leaves
- * the control's own descriptions as they were.
+ * A control reason hint describes its control, shows on hover, focus and a
+ * touch press, stays while the pointer rests on it, is dismissed by Escape,
+ * sits inside the viewport, and its teardown leaves the control's own
+ * descriptions as they were.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
-import { attachControlReasonHint } from "./controlReasonHint";
+import {
+  attachControlReasonHint,
+  placeControlReasonHint,
+} from "./controlReasonHint";
 
 let releaseDom: ReturnType<typeof acquireHarnessDom>;
 beforeAll(() => {
@@ -15,44 +19,57 @@ beforeAll(() => {
 afterAll(() => releaseDom());
 
 const REASON_ID = "reason-under-test";
+/** Longer than the grace a leaving pointer gets to reach the hint. */
+const PAST_GRACE_MS = 200;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const mousePointer = (type: string) =>
+  new PointerEvent(type, { pointerType: "mouse", bubbles: true });
+const touchPointer = (type: string) =>
+  new PointerEvent(type, { pointerType: "touch", bubbles: true });
 
 const mountControl = (describedBy: string | null) => {
-  const host = document.createElement("div");
   const control = document.createElement("button");
-  if (describedBy !== null)
+  if (describedBy !== null) {
     control.setAttribute("aria-describedby", describedBy);
+  }
   const hint = document.createElement("span");
   hint.hidden = true;
   const reason = document.createElement("span");
   reason.id = REASON_ID;
   hint.append(reason);
-  host.append(control, hint);
-  document.body.append(host);
-  return { control, hint, remove: () => host.remove() };
+  document.body.append(control, hint);
+  return {
+    control,
+    hint,
+    remove: () => {
+      control.remove();
+      hint.remove();
+    },
+  };
 };
 
-test("describes the control, shows on hover and focus, hides on leave, blur and Escape", () => {
+test("hover shows the hint, and it stays while the pointer moves onto it", async () => {
   const { control, hint, remove } = mountControl(null);
-  const detach = attachControlReasonHint(hint, REASON_ID);
-
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
   expect(control.getAttribute("aria-describedby")).toBe(REASON_ID);
-  const states: boolean[] = [];
-  const shown = () => states.push(!hint.hidden);
-  control.dispatchEvent(new PointerEvent("pointerenter"));
-  shown();
-  control.dispatchEvent(new PointerEvent("pointerleave"));
-  shown();
-  control.dispatchEvent(new FocusEvent("focusin"));
-  shown();
-  control.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-  shown();
-  control.dispatchEvent(new FocusEvent("focusin"));
-  control.dispatchEvent(new FocusEvent("focusout"));
-  shown();
-  expect(states).toEqual([true, false, true, false, false]);
+
+  control.dispatchEvent(mousePointer("pointerenter"));
+  expect(hint.hidden).toBe(false);
+  control.dispatchEvent(mousePointer("pointerleave"));
+  hint.dispatchEvent(mousePointer("pointerenter"));
+  await wait(PAST_GRACE_MS);
+  expect(hint.hidden).toBe(false);
+  hint.dispatchEvent(mousePointer("pointerleave"));
+  await wait(PAST_GRACE_MS);
+  expect(hint.hidden).toBe(true);
 
   detach();
-  control.dispatchEvent(new PointerEvent("pointerenter"));
+  control.dispatchEvent(mousePointer("pointerenter"));
   expect({
     describedBy: control.getAttribute("aria-describedby"),
     hidden: hint.hidden,
@@ -60,9 +77,57 @@ test("describes the control, shows on hover and focus, hides on leave, blur and 
   remove();
 });
 
+test("focus shows the hint; Escape anywhere and blur hide it", () => {
+  const { control, hint, remove } = mountControl(null);
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+  const states: boolean[] = [];
+  const shown = () => states.push(!hint.hidden);
+
+  control.dispatchEvent(new FocusEvent("focusin"));
+  shown();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  shown();
+  control.dispatchEvent(new FocusEvent("focusin"));
+  control.dispatchEvent(new FocusEvent("focusout"));
+  shown();
+  expect(states).toEqual([true, false, false]);
+  detach();
+  remove();
+});
+
+test("a touch press shows the hint until a press elsewhere", () => {
+  const { control, hint, remove } = mountControl(null);
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+
+  // Touch enter and leave bracket the press; they neither show nor hide.
+  control.dispatchEvent(touchPointer("pointerenter"));
+  expect(hint.hidden).toBe(true);
+  control.dispatchEvent(touchPointer("pointerdown"));
+  control.dispatchEvent(touchPointer("pointerleave"));
+  expect(hint.hidden).toBe(false);
+  hint.dispatchEvent(touchPointer("pointerdown"));
+  expect(hint.hidden).toBe(false);
+  document.body.dispatchEvent(touchPointer("pointerdown"));
+  expect(hint.hidden).toBe(true);
+  detach();
+  remove();
+});
+
 test("teardown keeps the control's own descriptions", () => {
   const own = mountControl("own-description");
-  const detachOwn = attachControlReasonHint(own.hint, REASON_ID);
+  const detachOwn = attachControlReasonHint({
+    control: own.control,
+    hint: own.hint,
+    reasonId: REASON_ID,
+  });
   expect(own.control.getAttribute("aria-describedby")).toBe(
     `own-description ${REASON_ID}`,
   );
@@ -72,7 +137,49 @@ test("teardown keeps the control's own descriptions", () => {
 
   // A description the control already named is not this hint's to remove.
   const named = mountControl(REASON_ID);
-  attachControlReasonHint(named.hint, REASON_ID)();
+  attachControlReasonHint({
+    control: named.control,
+    hint: named.hint,
+    reasonId: REASON_ID,
+  })();
   expect(named.control.getAttribute("aria-describedby")).toBe(REASON_ID);
   named.remove();
+});
+
+const rect = (left: number, top: number, width: number, height: number) => ({
+  left,
+  top,
+  bottom: top + height,
+  width,
+});
+
+test.each([
+  {
+    name: "below the control when it fits",
+    control: rect(100, 10, 30, 30),
+    expected: { left: 100, top: 44 },
+  },
+  {
+    name: "above the control when there is no room below",
+    control: rect(100, 560, 30, 30),
+    expected: { left: 100, top: 516 },
+  },
+  {
+    name: "pulled in from the right edge",
+    control: rect(780, 10, 30, 30),
+    expected: { left: 596, top: 44 },
+  },
+  {
+    name: "pulled in from the left edge",
+    control: rect(-50, 10, 30, 30),
+    expected: { left: 4, top: 44 },
+  },
+])("the hint sits $name, inside the viewport", ({ control, expected }) => {
+  expect(
+    placeControlReasonHint({
+      control,
+      hint: { width: 200, height: 40 },
+      viewport: { width: 800, height: 600 },
+    }),
+  ).toEqual(expected);
 });

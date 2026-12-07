@@ -1,43 +1,104 @@
-import { panic } from "better-result";
+import { clamp } from "../utils/units";
 
 /**
- * The hint that says why a control cannot act. Both adapters render it right
- * after the control, as its next sibling:
+ * The hint that says why a control cannot act. Both adapters render a marker
+ * inside the control and portal the hint itself to `document.body`:
  *
- *   <button aria-disabled="true" aria-label="Bold">…icon…</button>
- *   <span class="…" aria-hidden="true" hidden>        ← hint
- *     <span>Bold (Ctrl+B)</span>                      ← optional label line
- *     <span id="…">Start editing to use this</span>   ← reason
+ *   <button aria-disabled="true" aria-label="Bold" aria-describedby="r1">
+ *     …icon… <span hidden></span>                       ← marker
+ *   </button>
+ *   …
+ *   <span class="…" aria-hidden="true" hidden>          ← hint, in body
+ *     <span>Bold (Ctrl+B)</span>                        ← optional label
+ *     <span id="r1">Start editing to use this</span>    ← reason
  *   </span>
+ *
+ * Inside the control, the marker keeps the control the single element its
+ * host renders (a Vue parent's scoped styles reach only a single root). In
+ * body, the hint escapes the control's inert opacity, a scrolling toolbar's
+ * clipping and a transformed ancestor's containing block.
  *
  * The reason is the control's accessible description (`aria-describedby`),
  * read on focus whether or not the hint shows; the hint is `aria-hidden` so
- * its text is announced once, as the description. It shows on hover and on
- * focus, and Escape hides it. It sits outside the control so the control's
- * inert opacity does not fade it, and it is fixed-positioned under the
- * control so a scrolling toolbar (`overflow-x: auto`) does not clip it.
+ * its text is announced once, as the description. Per WCAG 1.4.13 it shows
+ * on hover and focus, stays while the pointer moves onto it, and Escape
+ * dismisses it. A touch press, which has no hover, shows it for a few seconds
+ * or until the next press elsewhere. It sits under the control (above it when
+ * there is no room below), inside the viewport, and follows the control while
+ * the page scrolls or resizes.
  */
 
 /** Space between the control and its hint, in CSS pixels. */
-const CONTROL_REASON_HINT_GAP_PX = 4;
+const HINT_GAP_PX = 4;
+/** Least space between the hint and the viewport's edge, in CSS pixels. */
+const VIEWPORT_MARGIN_PX = 4;
+/** How long a hint waits before hiding when the pointer leaves, so the pointer can reach it. */
+const POINTER_LEAVE_GRACE_MS = 150;
+/** How long a hint a touch press showed stays up. */
+const TOUCH_HINT_MS = 4000;
 
 const describedByTokens = (control: Element): string[] =>
   (control.getAttribute("aria-describedby") ?? "")
     .split(/\s+/u)
     .filter((token) => token !== "");
 
+const isTouch = (event: Event): boolean =>
+  "pointerType" in event && event.pointerType === "touch";
+
+const isNode = (target: EventTarget | null): target is Node =>
+  target !== null && "nodeType" in target;
+
+const isEscape = (event: Event): boolean =>
+  "key" in event && event.key === "Escape";
+
+type HintPlacementOptions = {
+  control: Pick<DOMRect, "left" | "top" | "bottom">;
+  hint: Pick<DOMRect, "width" | "height">;
+  viewport: { width: number; height: number };
+};
+
+/** Where the hint's top-left corner goes, in viewport pixels. */
+export const placeControlReasonHint = ({
+  control,
+  hint,
+  viewport,
+}: HintPlacementOptions): { left: number; top: number } => {
+  const below = control.bottom + HINT_GAP_PX;
+  const above = control.top - HINT_GAP_PX - hint.height;
+  const fitsBelow = below + hint.height <= viewport.height - VIEWPORT_MARGIN_PX;
+  const top = fitsBelow || above < VIEWPORT_MARGIN_PX ? below : above;
+  const left = clamp(
+    control.left,
+    VIEWPORT_MARGIN_PX,
+    viewport.width - hint.width - VIEWPORT_MARGIN_PX,
+  );
+  return {
+    left: Math.max(VIEWPORT_MARGIN_PX, left),
+    top: Math.max(VIEWPORT_MARGIN_PX, top),
+  };
+};
+
+type AttachControlReasonHintOptions = {
+  /** The control the hint explains. */
+  control: Element;
+  /** The hint element, portaled to the document's body. */
+  hint: HTMLElement;
+  /** The id of the element inside `hint` holding the reason. */
+  reasonId: string;
+};
+
 /**
- * Wires `hint` to the control it follows (its previous sibling) and describes
- * the control by the element `reasonId` names. Returns the teardown, which
- * removes only what this call added.
+ * Wires `hint` to `control` and describes the control by the element
+ * `reasonId` names. Returns the teardown, which removes only what this call
+ * added.
  */
-export const attachControlReasonHint = (
-  hint: HTMLElement,
-  reasonId: string,
-): (() => void) => {
-  const control =
-    hint.previousElementSibling ??
-    panic("A control reason hint renders right after its control");
+export const attachControlReasonHint = ({
+  control,
+  hint,
+  reasonId,
+}: AttachControlReasonHintOptions): (() => void) => {
+  const document = control.ownerDocument;
+  const view = document.defaultView;
 
   const tokens = describedByTokens(control);
   const added = !tokens.includes(reasonId);
@@ -45,33 +106,96 @@ export const attachControlReasonHint = (
     control.setAttribute("aria-describedby", [...tokens, reasonId].join(" "));
   }
 
-  const show = () => {
-    const rect = control.getBoundingClientRect();
-    hint.style.top = `${rect.bottom + CONTROL_REASON_HINT_GAP_PX}px`;
-    hint.style.left = `${rect.left}px`;
-    hint.hidden = false;
-  };
-  const hide = () => {
-    hint.hidden = true;
-  };
-  // The control is any element, whose listener map types `keydown` as a
-  // plain Event.
-  const hideOnEscape = (event: Event) => {
-    if ("key" in event && event.key === "Escape") hide();
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  const cancelHide = () => {
+    if (hideTimer !== null) clearTimeout(hideTimer);
+    hideTimer = null;
   };
 
-  control.addEventListener("pointerenter", show);
-  control.addEventListener("pointerleave", hide);
+  const place = () => {
+    const { left, top } = placeControlReasonHint({
+      control: control.getBoundingClientRect(),
+      hint: hint.getBoundingClientRect(),
+      viewport: {
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      },
+    });
+    hint.style.left = `${left}px`;
+    hint.style.top = `${top}px`;
+  };
+
+  const hide = () => {
+    cancelHide();
+    if (hint.hidden) return;
+    hint.hidden = true;
+    view?.removeEventListener("scroll", place, true);
+    view?.removeEventListener("resize", place);
+    document.removeEventListener("keydown", dismissOnEscape, true);
+    document.removeEventListener("pointerdown", hideOnPressElsewhere, true);
+  };
+  const hideAfter = (ms: number) => {
+    cancelHide();
+    hideTimer = setTimeout(hide, ms);
+  };
+  // Escape dismisses the hint wherever focus is, without moving the pointer.
+  const dismissOnEscape = (event: Event) => {
+    if (isEscape(event)) hide();
+  };
+  const hideOnPressElsewhere = (event: Event) => {
+    const target = event.target;
+    if (isNode(target) && (control.contains(target) || hint.contains(target))) {
+      return;
+    }
+    hide();
+  };
+
+  const show = () => {
+    cancelHide();
+    if (!hint.hidden) return;
+    hint.hidden = false;
+    place();
+    view?.addEventListener("scroll", place, true);
+    view?.addEventListener("resize", place);
+    document.addEventListener("keydown", dismissOnEscape, true);
+    document.addEventListener("pointerdown", hideOnPressElsewhere, true);
+  };
+
+  // Touch has no hover: its enter and leave bracket the press, so a touch
+  // press shows the hint for a while instead. The press itself still reaches
+  // the control and reports the attempt.
+  const onPointerEnter = (event: Event) => {
+    if (!isTouch(event)) show();
+  };
+  const onPointerLeave = (event: Event) => {
+    if (!isTouch(event)) hideAfter(POINTER_LEAVE_GRACE_MS);
+  };
+  const onPointerDown = (event: Event) => {
+    if (!isTouch(event)) return;
+    show();
+    hideAfter(TOUCH_HINT_MS);
+  };
+  const onHintPointerLeave = (event: Event) => {
+    if (!isTouch(event)) hideAfter(POINTER_LEAVE_GRACE_MS);
+  };
+
+  control.addEventListener("pointerenter", onPointerEnter);
+  control.addEventListener("pointerleave", onPointerLeave);
+  control.addEventListener("pointerdown", onPointerDown);
   control.addEventListener("focusin", show);
   control.addEventListener("focusout", hide);
-  control.addEventListener("keydown", hideOnEscape);
+  hint.addEventListener("pointerenter", cancelHide);
+  hint.addEventListener("pointerleave", onHintPointerLeave);
 
   return () => {
-    control.removeEventListener("pointerenter", show);
-    control.removeEventListener("pointerleave", hide);
+    hide();
+    control.removeEventListener("pointerenter", onPointerEnter);
+    control.removeEventListener("pointerleave", onPointerLeave);
+    control.removeEventListener("pointerdown", onPointerDown);
     control.removeEventListener("focusin", show);
     control.removeEventListener("focusout", hide);
-    control.removeEventListener("keydown", hideOnEscape);
+    hint.removeEventListener("pointerenter", cancelHide);
+    hint.removeEventListener("pointerleave", onHintPointerLeave);
     if (!added) return;
     const remaining = describedByTokens(control).filter(
       (token) => token !== reasonId,

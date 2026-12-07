@@ -85,9 +85,8 @@ function ListButton({
 }: ListButtonProps): JSX.Element {
   const gate = unavailable ? null : (readOnlyGate ?? null);
   const gated = gate === null ? null : readOnlyButtonProps(gate);
-  // One shape in every state: a button that becomes gated (or editable)
-  // under focus must stay the same element, so the hint is a sibling that
-  // comes and goes beside it. The name hint (`title`) only while ungated.
+  // The name hint (`title`) only while ungated; a gated button says why
+  // through the ControlReasonHint inside it.
   const stateProps =
     gated === null
       ? { disabled: unavailable, onClick, title: label }
@@ -97,21 +96,19 @@ function ListButton({
           onKeyDown: gated.onKeyDown,
         };
   return (
-    <>
-      <button
-        type="button"
-        aria-label={label}
-        aria-pressed={pressed}
-        className={btnCls(active, gated !== null || unavailable, compact)}
-        onMouseDown={preventMouseDownDefault}
-        {...stateProps}
-      >
-        {children}
-      </button>
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      className={btnCls(active, gated !== null || unavailable, compact)}
+      onMouseDown={preventMouseDownDefault}
+      {...stateProps}
+    >
+      {children}
       {gated !== null && (
         <ControlReasonHint reason={gated.disabledReason} label={label} />
       )}
-    </>
+    </button>
   );
 }
 

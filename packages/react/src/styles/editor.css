@@ -1335,9 +1335,9 @@
 
 /* ── Control reason hint ───────────────────────────────────────────────
    Why a gated control cannot act (see `ui/control-reason-hint.tsx`).
-   A sibling of the control, so the control's inert opacity does not fade it;
-   fixed under the control (top/left set on show), so a scrolling toolbar
-   does not clip it. Never a hit target: the pointer stays on the control. */
+   Portaled to body and fixed in the viewport (top/left set on show), so the
+   control's inert opacity, a scrolling toolbar and a transformed ancestor
+   cannot fade, clip or misplace it. The pointer may rest on it (WCAG 1.4.13). */
 .folio-control-reason {
   position: fixed;
   z-index: 10000;
@@ -1354,7 +1354,6 @@
   line-height: 1rem;
   text-align: start;
   white-space: normal;
-  pointer-events: none;
 }
 
 .folio-control-reason[hidden] {

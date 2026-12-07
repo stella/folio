@@ -22,12 +22,12 @@
         "
       >
         <MaterialSymbol name="line_weight" :size="20" />
+        <ControlReasonHint
+          v-if="readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="'Border width'"
+        />
       </button>
-      <ControlReasonHint
-        v-if="readOnlyGate"
-        :reason="readOnlyGate.description"
-        :label="'Border width'"
-      />
     </template>
     <template #panel>
       <div class="docx-tbwidth__panel">

@@ -31,8 +31,8 @@
       <span class="review-controls__toggle-label">{{
         trackChangesOn ? t("trackingOn") : t("trackingOff")
       }}</span>
+      <ControlReasonHint v-if="gate" :reason="gate.description" />
     </button>
-    <ControlReasonHint v-if="gate" :reason="gate.description" />
 
     <Popover
       :open="isOpen"

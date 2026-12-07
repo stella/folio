@@ -139,8 +139,8 @@ test("Vue: a change card's buttons refuse a change a lock holds", async ({
   const heldReject = held.getByRole("button", { name: "Reject Change" });
   await expect(heldAccept).toBeDisabled();
   await expect(heldReject).toBeDisabled();
-  await expect(heldAccept).toHaveAttribute("title", HELD);
-  await expect(heldReject).toHaveAttribute("aria-description", HELD);
+  await expect(heldAccept).toHaveAccessibleDescription(HELD);
+  await expect(heldReject).toHaveAccessibleDescription(HELD);
 
   const free = cards.filter({ hasText: "freeword" });
   await free.click();

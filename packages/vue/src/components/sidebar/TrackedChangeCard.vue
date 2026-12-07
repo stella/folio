@@ -26,39 +26,35 @@
       <div v-if="expanded" class="tc-card__actions">
         <button
           class="tc-card__icon-btn"
-          :title="
-            change.heldByLock?.accept
-              ? t('trackedChanges.heldByLock')
-              : t('acceptChange')
-          "
           :aria-label="t('acceptChange')"
-          :aria-description="
+          v-bind="
             change.heldByLock?.accept
-              ? t('trackedChanges.heldByLock')
-              : undefined
+              ? { 'aria-disabled': 'true' }
+              : { title: t('acceptChange') }
           "
-          :disabled="change.heldByLock?.accept === true"
           @click.stop="onAccept"
         >
           <MaterialSymbol name="check" :size="20" />
+          <ControlReasonHint
+            v-if="change.heldByLock?.accept"
+            :reason="t('trackedChanges.heldByLock')"
+          />
         </button>
         <button
           class="tc-card__icon-btn"
-          :title="
-            change.heldByLock?.reject
-              ? t('trackedChanges.heldByLock')
-              : t('rejectChange')
-          "
           :aria-label="t('rejectChange')"
-          :aria-description="
+          v-bind="
             change.heldByLock?.reject
-              ? t('trackedChanges.heldByLock')
-              : undefined
+              ? { 'aria-disabled': 'true' }
+              : { title: t('rejectChange') }
           "
-          :disabled="change.heldByLock?.reject === true"
           @click.stop="onReject"
         >
           <MaterialSymbol name="close" :size="20" />
+          <ControlReasonHint
+            v-if="change.heldByLock?.reject"
+            :reason="t('trackedChanges.heldByLock')"
+          />
         </button>
       </div>
     </div>
@@ -167,6 +163,7 @@ import type { PropertyRevisionCarrier } from "@stll/folio-core/prosemirror/revis
 import type { Comment } from "@stll/folio-core/types/content";
 
 import { useTranslation } from "../../i18n";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import MaterialSymbol from "../ui/MaterialSymbol.vue";
 import Avatar from "./Avatar.vue";
 import ReplyInput from "./ReplyInput.vue";
@@ -324,10 +321,11 @@ function onReject() {
   display: flex;
   border-radius: 50%;
 }
-.tc-card__icon-btn:hover:not(:disabled) {
+.tc-card__icon-btn:hover:not(:disabled):not([aria-disabled="true"]) {
   background: var(--doc-shadow-subtle);
 }
-.tc-card__icon-btn:disabled {
+.tc-card__icon-btn:disabled,
+.tc-card__icon-btn[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.4;
 }

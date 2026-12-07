@@ -27,12 +27,12 @@
       >
         <MaterialSymbol :name="triggerIcon" :size="20" />
         <MaterialSymbol name="arrow_drop_down" :size="14" />
+        <ControlReasonHint
+          v-if="readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="tooltipContent"
+        />
       </button>
-      <ControlReasonHint
-        v-if="readOnlyGate"
-        :reason="readOnlyGate.description"
-        :label="tooltipContent"
-      />
     </template>
     <template #panel>
       <div class="docx-icon-grid__panel">

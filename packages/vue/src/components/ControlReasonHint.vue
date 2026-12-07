@@ -1,15 +1,29 @@
 <!--
-  Says why the control rendered right before it cannot act: its accessible
-  description, and a hint on hover and focus. Mirrors React's
-  `ControlReasonHint` (packages/react/src/ui/control-reason-hint.tsx); the
-  wiring is core's `attachControlReasonHint`. Every gated control renders one;
-  a `title` is never the reason. The reason's id is assigned on mount, so a
-  server render carries none to mismatch.
+  Says why the control it is rendered inside cannot act: the control's
+  accessible description, and a hint on hover, focus and touch. Mirrors
+  React's `ControlReasonHint` (packages/react/src/ui/control-reason-hint.tsx);
+  the wiring is core's `attachControlReasonHint`. Only an empty marker stays
+  inside the control, so a component whose root is the control keeps a single
+  root (and its parent's scoped styles); the hint is teleported to body. Every
+  gated control renders one; a `title` is never the reason. The hint mounts
+  after the marker, into the marker's own document's body, so a server render
+  carries neither the hint nor an id to mismatch.
 -->
 <template>
-  <span ref="hintRef" class="folio-control-reason" aria-hidden="true" hidden>
-    <span v-if="label" class="folio-control-reason__label">{{ label }}</span>
-    <span ref="reasonRef">{{ reason }}</span>
+  <span ref="markerRef" hidden>
+    <Teleport v-if="body !== null" :to="body">
+      <span
+        ref="hintRef"
+        class="folio-control-reason"
+        aria-hidden="true"
+        hidden
+      >
+        <span v-if="label" class="folio-control-reason__label">{{
+          label
+        }}</span>
+        <span ref="reasonRef">{{ reason }}</span>
+      </span>
+    </Teleport>
   </span>
 </template>
 
@@ -18,7 +32,7 @@ let nextReasonId = 0;
 </script>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 
 import { attachControlReasonHint } from "@stll/folio-core/paged-layout/controlReasonHint";
 
@@ -29,20 +43,31 @@ defineProps<{
   label?: string | undefined;
 }>();
 
+const markerRef = ref<HTMLElement | null>(null);
 const hintRef = ref<HTMLElement | null>(null);
 const reasonRef = ref<HTMLElement | null>(null);
+const body = shallowRef<HTMLElement | null>(null);
 let detach: (() => void) | null = null;
+let unmounted = false;
 
-onMounted(() => {
+onMounted(async () => {
+  const marker = markerRef.value;
+  if (marker === null) return;
+  body.value = marker.ownerDocument.body;
+  await nextTick();
+  const control = marker.parentElement;
   const hint = hintRef.value;
   const reason = reasonRef.value;
-  if (hint === null || reason === null) return;
+  if (unmounted || control === null || hint === null || reason === null) {
+    return;
+  }
   nextReasonId += 1;
   reason.id = `folio-control-reason-${nextReasonId}`;
-  detach = attachControlReasonHint(hint, reason.id);
+  detach = attachControlReasonHint({ control, hint, reasonId: reason.id });
 });
 
 onBeforeUnmount(() => {
+  unmounted = true;
   detach?.();
   detach = null;
 });
@@ -65,7 +90,6 @@ onBeforeUnmount(() => {
   line-height: 16px;
   text-align: start;
   white-space: normal;
-  pointer-events: none;
 }
 .folio-control-reason[hidden] {
   display: none;

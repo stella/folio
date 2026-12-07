@@ -25,26 +25,21 @@ export function DefaultButton({
   disabledReason,
   ...props
 }: FolioButtonProps): JSX.Element {
-  // One shape in every state: a Button that becomes gated (or available)
-  // under focus must stay the same element, so the hint is a sibling that
-  // comes and goes beside it.
   return (
-    <>
-      <button
-        type="button"
-        className={cn(
-          "folio-default-button",
-          `folio-default-button--${variant}`,
-          `folio-default-button--${size}`,
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </button>
+    <button
+      type="button"
+      className={cn(
+        "folio-default-button",
+        `folio-default-button--${variant}`,
+        `folio-default-button--${size}`,
+        className,
+      )}
+      {...props}
+    >
+      {children}
       {disabledReason !== undefined && (
         <ControlReasonHint reason={disabledReason} />
       )}
-    </>
+    </button>
   );
 }

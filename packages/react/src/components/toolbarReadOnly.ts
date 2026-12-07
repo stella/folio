@@ -54,7 +54,7 @@ type GatedButtonProps = {
  * Attributes of an edit control while read-only. The reason is
  * `disabledReason`, never a `title`: an injected Button renders it as its
  * tooltip and accessible description; a native button renders a
- * `ControlReasonHint` after itself. One press is one attempt: the second
+ * `ControlReasonHint` inside itself. One press is one attempt: the second
  * click of a double-click is not reported again, and Enter or Space is
  * refused at keydown (so no click follows) once per press, however long it is
  * held.

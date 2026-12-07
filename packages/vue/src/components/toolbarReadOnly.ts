@@ -50,9 +50,9 @@ type GatedButtonAttrs =
 /**
  * Attributes of a button that is gated while `gate` is set: `aria-disabled`,
  * the keyboard press, and its name. While gated it carries no `title`: the
- * reason is a `ControlReasonHint` rendered right after the button (with
- * `title` as the hint's label line), and `title` becomes the `aria-label` so
- * the button keeps its name. Enter or Space is refused at keydown, so no
+ * reason is a `ControlReasonHint` rendered inside the button (with `title` as
+ * the hint's label line), and `title` becomes the `aria-label` so the button
+ * keeps its name. Enter or Space is refused at keydown, so no
  * click follows, and reports once per press however long it is held.
  */
 export const gatedButtonAttrs = (

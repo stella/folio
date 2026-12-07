@@ -76,6 +76,9 @@ test("each read-only reason has its own description", () => {
   expect(new Set(REASON_DESCRIPTION.values()).size).toBe(REASONS.length);
 });
 
+// Longer than the hint waits for the pointer to reach it after leaving.
+const HINT_GRACE_MS = 200;
+
 // The format painter arms its one-shot paint after the double-click window.
 const FORMAT_PAINTER_ARM_MS = 350;
 
@@ -134,6 +137,11 @@ const ACTIVE_TRACKED_CHANGE = {
   date: null,
   heldByLock: { accept: false, reject: false },
 } as const;
+// A content control's lock holds this change.
+const HELD_CHANGE = {
+  ...ACTIVE_TRACKED_CHANGE,
+  heldByLock: { accept: true, reject: true },
+} as const;
 const DISPLAY_MODE_ITEMS = [
   { value: "all-markup", label: "All Markup" },
 ] as const;
@@ -148,6 +156,7 @@ type HostProps = {
   canUndo: boolean;
   /** Host content rendered inside the bar, as a host's own fields would be. */
   hostContent: ReactNode;
+  activeTrackedChange: typeof ACTIVE_TRACKED_CHANGE | typeof HELD_CHANGE;
   recorder: Recorder;
   ref: Ref<HostHandle>;
 };
@@ -160,6 +169,7 @@ function Host({
   enableShortcuts,
   canUndo,
   hostContent,
+  activeTrackedChange,
   recorder,
   ref,
 }: HostProps) {
@@ -212,7 +222,7 @@ function Host({
       commentAuthors={NO_AUTHORS}
       visibleCommentAuthorSet={NO_VISIBLE_AUTHORS}
       setCommentAuthorVisible={record("commentAuthor")}
-      activeTrackedChange={ACTIVE_TRACKED_CHANGE}
+      activeTrackedChange={activeTrackedChange}
       handleAcceptActiveChange={record("accept")}
       handleRejectActiveChange={record("reject")}
       handlePreviousChange={record("previousChange")}
@@ -239,6 +249,7 @@ const renderToolbar = async (
     enableShortcuts = false,
     canUndo = true,
     hostContent = null,
+    activeTrackedChange = ACTIVE_TRACKED_CHANGE,
     components,
   }: RenderOptions = {},
 ): Promise<{
@@ -263,6 +274,7 @@ const renderToolbar = async (
             enableShortcuts={enableShortcuts}
             canUndo={canUndo}
             hostContent={hostContent}
+            activeTrackedChange={activeTrackedChange}
             recorder={recorder}
           />
         </FolioUIProvider>
@@ -312,13 +324,15 @@ const accessibleDescription = (control: HTMLElement): string =>
     .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
     .join(" ");
 
-/** The hint a gated control renders right after itself. */
+/** The hint whose reason describes `control`, wherever it is portaled. */
 const reasonHint = (control: HTMLElement): HTMLElement => {
-  const hint = control.nextElementSibling;
-  return hint instanceof HTMLElement &&
-    hint.classList.contains("folio-control-reason")
+  const hint = (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.closest(".folio-control-reason"))
+    .find((element) => element instanceof HTMLElement);
+  return hint instanceof HTMLElement
     ? hint
-    : panic(`Expected a reason hint after ${controlName(control)}`);
+    : panic(`Expected a reason hint for ${controlName(control)}`);
 };
 
 /** The control with the same accessible name or test id. */
@@ -466,7 +480,7 @@ test("read-only picker stand-ins name their current value and are not toggles", 
   );
 });
 
-test("a gated Track changes control explains itself, stays focusable, and does not toggle", async () => {
+test("a gated Track changes control explains itself on hover, focus and touch, stays focusable, and does not toggle", async () => {
   const description = REASON_DESCRIPTION.get("viewing-mode");
   const { toolbar, recorder } = await renderToolbar("viewing-mode");
   const toggle =
@@ -483,10 +497,18 @@ test("a gated Track changes control explains itself, stays focusable, and does n
     hidden: hint.hidden,
   }).toEqual({ disabled: false, title: null, description, hidden: true });
 
-  // Hover shows the hint; leaving hides it.
-  await act(async () => toggle.dispatchEvent(new PointerEvent("pointerenter")));
+  // Hover shows the hint. Leaving gives the pointer time to reach the hint,
+  // which keeps it up (WCAG 1.4.13); leaving the hint hides it.
+  const mousePointer = (type: string) =>
+    new PointerEvent(type, { pointerType: "mouse" });
+  await act(async () => toggle.dispatchEvent(mousePointer("pointerenter")));
   expect(hint.hidden).toBe(false);
-  await act(async () => toggle.dispatchEvent(new PointerEvent("pointerleave")));
+  await act(async () => toggle.dispatchEvent(mousePointer("pointerleave")));
+  await act(async () => hint.dispatchEvent(mousePointer("pointerenter")));
+  await wait(HINT_GRACE_MS);
+  expect(hint.hidden).toBe(false);
+  await act(async () => hint.dispatchEvent(mousePointer("pointerleave")));
+  await wait(HINT_GRACE_MS);
   expect(hint.hidden).toBe(true);
 
   // Focus shows it too, Escape dismisses it, and focus stays on the toggle.
@@ -496,17 +518,70 @@ test("a gated Track changes control explains itself, stays focusable, and does n
     hidden: hint.hidden,
   }).toEqual({ focused: true, hidden: false });
   await act(async () => {
-    toggle.dispatchEvent(
+    document.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
   });
   expect(hint.hidden).toBe(true);
+  await act(async () => toggle.blur());
+
+  // A touch press has no hover: it shows the hint and still reports.
+  await act(async () => {
+    toggle.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }),
+    );
+    toggle.dispatchEvent(mouse("click"));
+  });
+  expect({ hidden: hint.hidden, editAttempts: recorder.editAttempts }).toEqual({
+    hidden: false,
+    editAttempts: 1,
+  });
+  // The next press elsewhere hides it.
+  await act(async () => {
+    document.body.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }),
+    );
+  });
+  expect(hint.hidden).toBe(true);
+  recorder.editAttempts = 0;
 
   await activate(toggle);
   expect({
     editAttempts: recorder.editAttempts,
     actions: recorder.actions,
   }).toEqual({ editAttempts: 1, actions: [] });
+});
+
+test("accept and reject of a change a lock holds explain why and do nothing", async () => {
+  const { toolbar, recorder } = await renderToolbar(null, {
+    activeTrackedChange: HELD_CHANGE,
+  });
+  const held = catalogText("trackedChanges.heldByLock");
+  for (const name of ["Accept Change", "Reject Change"]) {
+    const control =
+      toolbar.querySelector<HTMLElement>(`[aria-label="${name}"]`) ??
+      panic(`Expected ${name}`);
+    expect({
+      name,
+      disabled: control.hasAttribute("disabled"),
+      gated: control.getAttribute("aria-disabled"),
+      title: control.getAttribute("title"),
+      description: accessibleDescription(control),
+    }).toEqual({
+      name,
+      disabled: false,
+      gated: "true",
+      title: null,
+      description: held,
+    });
+    await act(async () => control.focus());
+    expect(reasonHint(control).hidden).toBe(false);
+    await activate(control);
+  }
+  expect({
+    actions: recorder.actions,
+    editAttempts: recorder.editAttempts,
+  }).toEqual({ actions: [], editAttempts: 0 });
 });
 
 test("an injected Button gets the reason as disabledReason, never as title", async () => {
