@@ -89,7 +89,8 @@ describe("= formula fields over page fields", () => {
   test("SECTIONPAGES reads the section count and falls back without one", () => {
     const run = formulaField(instr("= "), SECTIONPAGES, instr("-1"));
     expect(paint(run, context({ sectionPages: 4 }))).toBe("3");
-    expect(paint(run, context({ sectionPages: undefined }))).toBe("C");
+    const { sectionPages: _sectionPages, ...withoutSectionPages } = context();
+    expect(paint(run, withoutSectionPages)).toBe("C");
   });
 
   test("operators follow their precedence, comparisons give 1 or 0", () => {
