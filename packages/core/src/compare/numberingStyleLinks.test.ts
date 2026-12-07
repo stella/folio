@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createDocx } from "../docx/rezip";
-import type { Document, NumberingDefinitions } from "../types/document";
+import type {
+  Document,
+  NumberingDefinitions,
+  Paragraph,
+} from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 import { compareDocx } from "./compare";
 
@@ -83,6 +87,18 @@ const documentWith = ({
         ]
       : [NORMAL],
   };
+  const listedParagraph: Paragraph = {
+    type: "paragraph",
+    paraId: "22222222",
+    textId: "22222222",
+    formatting: {
+      ...(styled ? { styleId: LINKED_STYLE } : {}),
+      numPr: { kind: "reference", numId: 7, ilvl: 0 },
+    },
+    content: [
+      { type: "run", content: [{ type: "text", text: "Listed item." }] },
+    ],
+  };
   document.package.document.content = [
     {
       type: "paragraph",
@@ -90,25 +106,7 @@ const documentWith = ({
       textId: "11111111",
       content: [{ type: "run", content: [{ type: "text", text: "Anchor." }] }],
     },
-    ...(listed
-      ? [
-          {
-            type: "paragraph" as const,
-            paraId: "22222222",
-            textId: "22222222",
-            formatting: {
-              ...(styled && { styleId: LINKED_STYLE }),
-              numPr: { kind: "reference" as const, numId: 7, ilvl: 0 },
-            },
-            content: [
-              {
-                type: "run" as const,
-                content: [{ type: "text" as const, text: "Listed item." }],
-              },
-            ],
-          },
-        ]
-      : []),
+    ...(listed ? [listedParagraph] : []),
   ];
   if (listed) document.package.numbering = structuredClone(LINKED_NUMBERING);
   return createDocx(document);
