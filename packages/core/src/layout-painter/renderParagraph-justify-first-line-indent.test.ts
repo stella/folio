@@ -1064,8 +1064,8 @@ describe("Issue #868 — justify first line to full content width on indented pa
           }) as unknown as FakeElement;
 
           expect(lineEl.style["width"]).toBe("136px");
-          expect(lineEl.style.textAlign).toBe("left");
-          expect(lineEl.style.wordSpacing).toBe("0");
+          expect(lineEl.style["textAlign"]).toBe("left");
+          expect(lineEl.style["wordSpacing"]).toBe("0");
           expect(paintedVisualSpaceContraction(lineEl)).toBeCloseTo(6);
         } finally {
           resetCanvasContext();
