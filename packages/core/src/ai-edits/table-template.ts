@@ -82,7 +82,16 @@ const PACKAGE_BOUND_MARK_NAMES: ReadonlySet<string> = new Set([
   "runPropertyChange",
 ]);
 
-type HyperlinkPortability = "strict" | "rebind-external";
+/**
+ * What crossing into another package carries. `strict` carries nothing
+ * package-bound. `comparison-story` is a header or footer a comparison
+ * recreates in the base: it rebinds the external links, and its inline atom
+ * match restores each embedded picture with a relationship of the part.
+ */
+type CrossPackageMode = "strict" | "comparison-story";
+
+/** Package-bound nodes a comparison story carries across: see {@link CrossPackageMode}. */
+const COMPARISON_STORY_NODE_NAMES: ReadonlySet<string> = new Set(["image"]);
 
 const canRebindExternalHyperlink = (mark: Mark): boolean => {
   if (mark.type.name !== "hyperlink") return false;
@@ -161,19 +170,20 @@ const losesAuthoredAttrs = (node: PMNode): boolean =>
  */
 export const tableTemplateCanCrossPackageLosslessly = (
   template: PMNode,
-  hyperlinkPortability: HyperlinkPortability = "strict",
+  mode: CrossPackageMode = "strict",
 ): boolean => {
   let portable = true;
   const inspect = (node: PMNode): boolean => {
     if (
-      PACKAGE_BOUND_NODE_NAMES.has(node.type.name) ||
+      (PACKAGE_BOUND_NODE_NAMES.has(node.type.name) &&
+        !(
+          mode === "comparison-story" &&
+          COMPARISON_STORY_NODE_NAMES.has(node.type.name)
+        )) ||
       node.marks.some(
         (mark) =>
           PACKAGE_BOUND_MARK_NAMES.has(mark.type.name) &&
-          !(
-            hyperlinkPortability === "rebind-external" &&
-            canRebindExternalHyperlink(mark)
-          ),
+          !(mode === "comparison-story" && canRebindExternalHyperlink(mark)),
       ) ||
       losesAuthoredAttrs(node)
     ) {
