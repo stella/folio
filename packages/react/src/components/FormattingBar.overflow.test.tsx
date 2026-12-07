@@ -5,11 +5,12 @@ GlobalRegistrator.register();
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 
+import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { FormattingBar } from "./FormattingBar";
 
 const previousActEnvironment = Reflect.get(
@@ -17,6 +18,9 @@ const previousActEnvironment = Reflect.get(
   "IS_REACT_ACT_ENVIRONMENT",
 );
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// The bar mounts here without the editor, which loads its default selects
+// and popovers alongside the toolbar.
+beforeAll(() => loadDefaultPrimitives());
 afterAll(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
   GlobalRegistrator.unregister();

@@ -43,6 +43,7 @@ import {
   pixelsToTwips,
   type TabContext,
   type TabStop as TabCalcStop,
+  type TabWidthResult,
 } from "../../layout-engine/measure/tabCalculator";
 import {
   countCompressibleSpaces,
@@ -1105,8 +1106,12 @@ const paintLine = ({
 
   const hasVisibleMarker =
     Boolean(block.attrs?.listMarker) && block.attrs?.listMarkerHidden !== true;
+  // On a line with a tab, the tab holds its stop (`w:tab`, ECMA-376
+  // 17.3.3.32), so the text before it keeps its natural spacing and only the
+  // spaces after the last tab take the line's slack.
+  const lastTabIndex = runs.findLastIndex((run) => run.kind === "tab");
   let shrinkableSpaces = 0;
-  for (const run of runs) {
+  for (const run of runs.slice(lastTabIndex + 1)) {
     if (run.kind === "text") {
       if (!isCollapsedEdgeRun(run)) {
         shrinkableSpaces += countCompressibleSpaces(run.text);
@@ -1118,7 +1123,7 @@ const paintLine = ({
     }
   }
 
-  const { spaceDeltaPx } = resolveJustification({
+  const { spaceDeltaPx: stretchDeltaPx } = resolveJustification({
     line,
     alignment,
     textWidthPx: geometry.textWidthPx,
@@ -1126,6 +1131,10 @@ const paintLine = ({
     paragraphEndsWithLineBreak,
     shrinkableSpaces,
   });
+  // The delta the next text run's spaces take: none before the last tab, and
+  // after it only when that tab's stop leaves the text free to stretch.
+  let spaceDeltaPx = lastTabIndex < 0 ? stretchDeltaPx : 0;
+  const closedByBreak = runs.at(-1)?.kind === "lineBreak";
 
   if (isFirstLine && hasVisibleMarker) {
     paintListMarker({
@@ -1285,7 +1294,7 @@ const paintLine = ({
         break;
       }
       case "tab": {
-        const widthPx = paintTab({
+        const { widthPx, alignment: stopAlignment } = paintTab({
           sink,
           context,
           runs,
@@ -1319,6 +1328,12 @@ const paintLine = ({
           },
         });
         layoutXPx += widthPx;
+        if (
+          index === lastTabIndex &&
+          !(closedByBreak && stopPlacesFollowingText(stopAlignment))
+        ) {
+          spaceDeltaPx = stretchDeltaPx;
+        }
         break;
       }
       case "image": {
@@ -1508,7 +1523,24 @@ type PaintTabOptions = {
 };
 
 /**
- * A tab's advance, plus its leader glyphs when the stop sets one.
+ * Whether the stop a tab reached positions the text after it (`ST_TabJc`,
+ * ECMA-376 17.18.84): a center, end or decimal stop does, so that text cannot
+ * also stretch to the line end. It holds only on a line a break closes; on a
+ * line that wraps, the text runs on past the stop and stretches as plain text.
+ */
+const stopPlacesFollowingText = (
+  alignment: TabWidthResult["alignment"],
+): boolean =>
+  alignment === "center" || alignment === "end" || alignment === "decimal";
+
+type PaintedTab = {
+  readonly widthPx: number;
+  readonly alignment: TabWidthResult["alignment"];
+};
+
+/**
+ * A tab's advance and the alignment of the stop it reached, plus its leader
+ * glyphs when the stop sets one.
  *
  * The end-aligned clamp mirrors `measureParagraph.ts:1795-1802` rather than the
  * painter's flex "right anchor": both put the trailing content flush against
@@ -1526,7 +1558,7 @@ const paintTab = ({
   paintXPx,
   baselineYPx,
   layoutRightEdgeXPx,
-}: PaintTabOptions): number => {
+}: PaintTabOptions): PaintedTab => {
   let followingWidthPx = 0;
   let followingText = "";
   for (let next = index + 1; next < runs.length; next += 1) {
@@ -1627,7 +1659,7 @@ const paintTab = ({
     }
   }
 
-  return widthPx;
+  return { widthPx, alignment: result.alignment };
 };
 
 const measureDecimalPrefixWidth = (

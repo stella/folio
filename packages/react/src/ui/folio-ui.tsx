@@ -17,19 +17,13 @@ import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import type { Select as SelectPrimitive } from "@base-ui/react/select";
 
 import { DefaultButton } from "./defaults/button";
-import { DefaultCheckbox } from "./defaults/checkbox";
-import { DefaultColorPicker } from "./defaults/color-picker";
 import { DefaultDatePickerPopover } from "./defaults/date-picker-popover";
-import { DefaultDialog } from "./defaults/dialog";
-import { DefaultInput } from "./defaults/input";
-import { DefaultMenu } from "./defaults/menu";
 import { DefaultOutlineRail } from "./defaults/outline-rail";
-import { DefaultPopover } from "./defaults/popover";
-import { DefaultSelect } from "./defaults/select";
 import {
   FolioUIOverridesContext,
   FolioUIOverridesProvider,
 } from "./folio-ui-context";
+import { lazyPart } from "./lazy-defaults";
 
 /**
  * Folio chrome (toolbars, dialogs, pickers, find/replace) renders UI primitives
@@ -48,7 +42,10 @@ import {
  *
  * Standalone folio uses {@link DEFAULT_COMPONENTS} (built on `@base-ui/react`,
  * the neutral primitive the app design system also wraps); consumers inject
- * overrides through `DocxEditor`'s `components` prop.
+ * overrides through `DocxEditor`'s `components` prop. The defaults built on
+ * `@base-ui/react` load on first use (`lazy-defaults.tsx`): until then a part
+ * suspends to the nearest Suspense boundary, and an injected component never
+ * waits for them.
  */
 
 // ============================================================================
@@ -386,13 +383,40 @@ export type FolioUIComponents = {
 
 export const DEFAULT_COMPONENTS: FolioUIComponents = {
   Button: DefaultButton,
-  Dialog: DefaultDialog,
-  Select: DefaultSelect,
-  Menu: DefaultMenu,
-  Popover: DefaultPopover,
-  Input: DefaultInput,
-  Checkbox: DefaultCheckbox,
-  ColorPicker: DefaultColorPicker,
+  Dialog: {
+    Root: lazyPart(({ DefaultDialog }) => DefaultDialog.Root),
+    Portal: lazyPart(({ DefaultDialog }) => DefaultDialog.Portal),
+    Backdrop: lazyPart(({ DefaultDialog }) => DefaultDialog.Backdrop),
+    Popup: lazyPart(({ DefaultDialog }) => DefaultDialog.Popup),
+    Title: lazyPart(({ DefaultDialog }) => DefaultDialog.Title),
+    Close: lazyPart(({ DefaultDialog }) => DefaultDialog.Close),
+  },
+  Select: {
+    Root: lazyPart(({ DefaultSelect }) => DefaultSelect.Root),
+    Trigger: lazyPart(({ DefaultSelect }) => DefaultSelect.Trigger),
+    Value: lazyPart(({ DefaultSelect }) => DefaultSelect.Value),
+    Popup: lazyPart(({ DefaultSelect }) => DefaultSelect.Popup),
+    Item: lazyPart(({ DefaultSelect }) => DefaultSelect.Item),
+  },
+  Menu: {
+    Root: lazyPart(({ DefaultMenu }) => DefaultMenu.Root),
+    Trigger: lazyPart(({ DefaultMenu }) => DefaultMenu.Trigger),
+    Popup: lazyPart(({ DefaultMenu }) => DefaultMenu.Popup),
+    Item: lazyPart(({ DefaultMenu }) => DefaultMenu.Item),
+    CheckboxItem: lazyPart(({ DefaultMenu }) => DefaultMenu.CheckboxItem),
+    Group: lazyPart(({ DefaultMenu }) => DefaultMenu.Group),
+    GroupLabel: lazyPart(({ DefaultMenu }) => DefaultMenu.GroupLabel),
+    Separator: lazyPart(({ DefaultMenu }) => DefaultMenu.Separator),
+  },
+  Popover: {
+    Root: lazyPart(({ DefaultPopover }) => DefaultPopover.Root),
+    Trigger: lazyPart(({ DefaultPopover }) => DefaultPopover.Trigger),
+    Popup: lazyPart(({ DefaultPopover }) => DefaultPopover.Popup),
+    Close: lazyPart(({ DefaultPopover }) => DefaultPopover.Close),
+  },
+  Input: lazyPart(({ DefaultInput }) => DefaultInput),
+  Checkbox: lazyPart(({ DefaultCheckbox }) => DefaultCheckbox),
+  ColorPicker: lazyPart(({ DefaultColorPicker }) => DefaultColorPicker),
   DatePickerPopover: DefaultDatePickerPopover,
   OutlineRail: DefaultOutlineRail,
 };
