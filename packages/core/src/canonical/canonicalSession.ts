@@ -157,6 +157,10 @@ import {
 } from "./canonicalInlineProjection";
 import { normalizeCanonicalListRendering } from "./canonicalListRendering";
 import {
+  CANONICAL_ADMISSION,
+  type CanonicalAdmission,
+} from "./canonicalLockGuard";
+import {
   type CanonicalMutationOps,
   DEFAULT_CANONICAL_MUTATION_OPS,
 } from "./canonicalMutationOps";
@@ -2229,20 +2233,12 @@ export const publishCanonicalProjection = ({
 };
 
 /**
- * How a change is admitted against content-control locks. An edit is judged
- * on its result. A restage rebuilds a pending suggestion recorded before the
- * save: no new edit, so a lock that arrived since does not refuse it, while
- * resolving the suggestion stays under the lock.
+ * How a session admits its own changes against content-control locks: as
+ * edits, or, for the session a comparison writes, as a comparison
+ * (`CANONICAL_ADMISSION`).
  */
-export const CANONICAL_ADMISSION: {
-  readonly edit: "edit";
-  readonly restage: "restage";
-} = {
-  edit: "edit",
-  restage: "restage",
-} as const;
-export type CanonicalAdmission =
-  (typeof CANONICAL_ADMISSION)[keyof typeof CANONICAL_ADMISSION];
+export type CanonicalSessionAdmission =
+  typeof CANONICAL_ADMISSION.edit | typeof CANONICAL_ADMISSION.comparison;
 
 type StageOptions = {
   typing?: CanonicalTyping;
@@ -2300,6 +2296,7 @@ type CanonicalSessionSeedOptions = {
   idLease?: IdLease | undefined;
   newOpId?: (() => string) | undefined;
   mutationOps?: CanonicalMutationOps | null | undefined;
+  lockAdmission?: CanonicalSessionAdmission | undefined;
 };
 
 /** How a session is created. */
@@ -2318,6 +2315,11 @@ export type CanonicalSessionOptions = {
    */
   newOpId?: () => string;
   mutationOps?: CanonicalMutationOps | null | undefined;
+  /**
+   * How the session's changes meet content-control locks. Defaults to an
+   * edit; only the session a comparison writes is opened as a comparison.
+   */
+  lockAdmission?: CanonicalSessionAdmission;
 };
 
 type CanonicalReplaceTextInput = {
@@ -2540,6 +2542,8 @@ class CanonicalSession {
     { document: Document; retired: ReadonlySet<string> } | undefined;
   /** What earlier projections converted, reused by every later one. */
   private readonly caches: StoryProjectionCaches;
+  /** How this session's changes meet content-control locks. */
+  readonly lockAdmission: CanonicalSessionAdmission;
 
   constructor({
     document,
@@ -2551,7 +2555,9 @@ class CanonicalSession {
     idLease,
     newOpId = () => crypto.randomUUID(),
     mutationOps = null,
+    lockAdmission = CANONICAL_ADMISSION.edit,
   }: CanonicalSessionSeedOptions) {
+    this.lockAdmission = lockAdmission;
     this.newOpId = newOpId;
     this.mutationOps = mutationOps;
     this.leased =
@@ -2587,7 +2593,7 @@ class CanonicalSession {
     return seedCanonicalSession(
       document,
       document.package.styles,
-      { mutationOps: this.mutationOps },
+      { mutationOps: this.mutationOps, lockAdmission: this.lockAdmission },
       this,
     );
   }
@@ -3905,6 +3911,7 @@ class CanonicalSession {
       story: OP_STORIES.MAIN,
       groups: changes,
       decision: resolution,
+      admission: this.lockAdmission,
     });
     const firstHeld = locks.held.at(0);
     if (firstHeld !== undefined && locks.held.length === changes.length)
@@ -4536,7 +4543,7 @@ class CanonicalSession {
     previousProjection,
     opId,
     typing,
-    admission = CANONICAL_ADMISSION.edit,
+    admission = this.lockAdmission,
   }: StageOptions): Result<CanonicalCommit, CanonicalSessionError> {
     const previous =
       previousProjection === undefined
@@ -4553,13 +4560,11 @@ class CanonicalSession {
     if (applied.value.inverse.length === 0)
       return noChange("The intent makes no document change.");
     // Judged on the result, so every path into the session meets one rule.
-    const locked =
-      admission === CANONICAL_ADMISSION.restage
-        ? null
-        : this.requireMutationOps().lockViolationBetween(
-            this.currentDocument,
-            applied.value.document,
-          );
+    const locked = this.requireMutationOps().lockViolationBetween({
+      before: this.currentDocument,
+      after: applied.value.document,
+      admission,
+    });
     if (locked !== null) return lockRefusal(locked);
     if (propertySourceDocument !== undefined)
       applied.value.document = preservePropertySources({
@@ -4931,7 +4936,7 @@ const withOwnPackageBytes = (document: Document): Document => {
 const seedCanonicalSession = (
   owned: Document,
   styles: DeepReadonly<StyleDefinitions> | null | undefined,
-  { idLease, newOpId, mutationOps }: CanonicalSessionOptions,
+  { idLease, newOpId, mutationOps, lockAdmission }: CanonicalSessionOptions,
   saveSource?: CanonicalSession,
 ): Result<CanonicalSession, CanonicalSessionError> => {
   const source = normalizeCanonicalSource(owned);
@@ -4969,6 +4974,7 @@ const seedCanonicalSession = (
       idLease,
       newOpId,
       mutationOps,
+      lockAdmission,
     }),
   );
 };

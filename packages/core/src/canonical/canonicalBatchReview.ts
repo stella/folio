@@ -17,7 +17,10 @@ import {
 } from "../ai-edits/read";
 import { lockedControlSpans } from "../prosemirror/lockedControls";
 import type { BlockContent, Document } from "../types/document";
-import { lockViolationBetween } from "./canonicalLockGuard";
+import {
+  type CanonicalAdmission,
+  lockViolationBetween,
+} from "./canonicalLockGuard";
 import { canonicalRevisionLocks } from "./canonicalRevisionLocks";
 import { preservePropertySources } from "./propertySourcePreservation";
 
@@ -47,6 +50,7 @@ type ResolveStoryOptions = {
   story: OpStory;
   ids: readonly number[];
   decision: RevisionDecision;
+  admission: CanonicalAdmission;
   /**
    * The document whose paragraphs a rejection gives back: their property
    * sources carry over by paragraph id, as an undo carries them, so a
@@ -66,6 +70,7 @@ const resolveStory = ({
   ids,
   decision,
   restores,
+  admission,
 }: ResolveStoryOptions): StoryResolution | undefined => {
   const read = (result: Document): StoryResolution | undefined => {
     const content = findStoryBody(result, story)?.content;
@@ -83,6 +88,7 @@ const resolveStory = ({
       story,
       groups,
       decision,
+      admission,
     }).unlocked.flat();
   }
   if (revisionIds.length === 0) return read(document);
@@ -95,7 +101,13 @@ const resolveStory = ({
     },
   ]);
   if (resolved.isErr()) return { type: "refused", error: resolved.error };
-  if (lockViolationBetween(document, resolved.value.document) !== null)
+  if (
+    lockViolationBetween({
+      before: document,
+      after: resolved.value.document,
+      admission,
+    }) !== null
+  )
     return undefined;
   return read(
     restores === undefined
@@ -116,6 +128,7 @@ type StoryPairOptions = {
   decision: RevisionDecision;
   /** The source of authored paragraph properties for both rejection results. */
   restores?: Document;
+  admission: CanonicalAdmission;
 };
 
 /**
@@ -132,6 +145,7 @@ const resolveStoryPair = ({
   story,
   decision,
   restores,
+  admission,
 }: StoryPairOptions) => {
   let beforeIds = before.ids;
   let afterIds = after.ids;
@@ -141,6 +155,7 @@ const resolveStoryPair = ({
       story,
       ids: beforeIds,
       decision,
+      admission,
       ...(restores === undefined ? {} : { restores }),
     });
     const edited = resolveStory({
@@ -148,6 +163,7 @@ const resolveStoryPair = ({
       story,
       ids: afterIds,
       decision,
+      admission,
       ...(restores === undefined ? {} : { restores }),
     });
     if (original?.type === "resolved" && edited?.type === "resolved")
@@ -179,6 +195,8 @@ type CanonicalBatchReviewOptions = {
   before: StoryVersion;
   after: StoryVersion;
   story: OpStory;
+  /** How the batch was admitted, which the resolutions it is proved by share. */
+  admission: CanonicalAdmission;
 };
 
 /** Share the same native acceptance proof with receipts and fidelity. */
@@ -186,6 +204,7 @@ export const createCanonicalBatchReview = ({
   before,
   after,
   story,
+  admission,
 }: CanonicalBatchReviewOptions) => {
   let beforeIds: RevisionIds | undefined;
   let afterIds: RevisionIds | undefined;
@@ -201,6 +220,7 @@ export const createCanonicalBatchReview = ({
       resolveStoryPair({
         story,
         decision: "accept",
+        admission,
         before: { version: before, ids: revisions("before").ordinary },
         after: { version: after, ids: revisions("after").ordinary },
       }) ?? null;
@@ -213,6 +233,7 @@ export const createCanonicalBatchReview = ({
       resolveStoryPair({
         story,
         decision: "reject",
+        admission,
         before: { version: before, ids: revisions("before").all },
         after: { version: after, ids: revisions("after").all },
         restores: before.document,

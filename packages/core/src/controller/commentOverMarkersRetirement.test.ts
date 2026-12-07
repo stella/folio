@@ -13,6 +13,7 @@ import { FolioDocxReviewer } from "../ai-edits/headless";
 import { getTrackedChangeStatsFromDoc } from "../ai-edits/read";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { createCanonicalBatchReview } from "../canonical/canonicalBatchReview";
+import { CANONICAL_ADMISSION } from "../canonical/canonicalLockGuard";
 import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import {
   type CanonicalCommit,
@@ -230,6 +231,7 @@ test("tracks retirement with two independently blocked joins", async () => {
   };
   const newBlocker = createCanonicalBatchReview({
     story: OP_STORIES.MAIN,
+    admission: CANONICAL_ADMISSION.edit,
     before: await reviewVersion(
       (await zip.generate({ compression: "store" })).buffer,
     ),

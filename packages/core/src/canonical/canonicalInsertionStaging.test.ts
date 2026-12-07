@@ -14,8 +14,8 @@ import {
   markupViewStateSources,
 } from "../prosemirror/conversion/markupViewSource";
 import { readModel } from "../types/documentModel";
+import { CANONICAL_ADMISSION } from "./canonicalLockGuard";
 import {
-  CANONICAL_ADMISSION,
   createCanonicalSession,
   publishCanonicalProjection,
 } from "./canonicalSession";

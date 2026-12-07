@@ -3,6 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import type { Document, Paragraph } from "@stll/docx-core/model";
 import * as ops from "@stll/docx-core/ops";
 
+import { CANONICAL_ADMISSION } from "./canonicalLockGuard";
 import { canonicalRevisionLocks } from "./canonicalRevisionLocks";
 
 test.each(["accept", "reject"] as const)(
@@ -21,7 +22,13 @@ test.each(["accept", "reject"] as const)(
       ],
     }));
     const classify = (document: Document) =>
-      canonicalRevisionLocks({ document, story: "main", groups, decision });
+      canonicalRevisionLocks({
+        document,
+        story: "main",
+        groups,
+        decision,
+        admission: CANONICAL_ADMISSION.edit,
+      });
     const apply = spyOn(ops, "applyDocumentOps");
     try {
       expect(

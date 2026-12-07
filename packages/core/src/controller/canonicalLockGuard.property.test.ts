@@ -15,11 +15,16 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import {
+  CANONICAL_ADMISSION,
+  contentControlLocksHold,
   controlsOf,
   controlsOfWholeDocument,
   lockViolationBetween,
 } from "../canonical/canonicalLockGuard";
 import type { Document } from "../types/document";
+
+const EDIT = CANONICAL_ADMISSION.edit;
+const ADMISSIONS = Object.values(CANONICAL_ADMISSION);
 
 // Synchronous generated edit chains use a 15-second base budget.
 setDefaultTimeout(propertyTestTimeout(15_000));
@@ -123,6 +128,7 @@ const edited = (document: Document, edit: Edit, inNote: boolean): Document => {
 
 describe("canonical lock guard", () => {
   test("reads the controls of shared blocks as the whole-document walk does, and judges edits as on fresh copies", () => {
+    let violations = 0;
     fc.assert(
       fc.property(
         fc.array(blockOf, { maxLength: 5 }),
@@ -137,17 +143,30 @@ describe("canonical lock guard", () => {
           for (const [edit, inNote] of edits) {
             const after = edited(before, edit, inNote);
             expect(controlsOf(after)).toEqual(controlsOfWholeDocument(after));
-            expect(lockViolationBetween(before, after)).toEqual(
-              lockViolationBetween(
-                structuredClone(before),
-                structuredClone(after),
-              ),
+            const violation = lockViolationBetween({
+              before,
+              after,
+              admission: EDIT,
+            });
+            expect(violation).toEqual(
+              lockViolationBetween({
+                before: structuredClone(before),
+                after: structuredClone(after),
+                admission: EDIT,
+              }),
             );
+            if (violation !== null) violations += 1;
+            // Every admission meets the locks exactly as the one predicate says.
+            for (const admission of ADMISSIONS)
+              expect(
+                lockViolationBetween({ before, after, admission }),
+              ).toEqual(contentControlLocksHold(admission) ? violation : null);
             before = after;
           }
         },
       ),
       propertyConfig({ numRuns: 300 }),
     );
+    expect(violations).toBeGreaterThan(0);
   });
 });

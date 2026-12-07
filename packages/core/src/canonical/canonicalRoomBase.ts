@@ -10,6 +10,7 @@ import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import {
   type CanonicalSession,
+  type CanonicalSessionAdmission,
   type CanonicalSessionError,
   createCanonicalSession,
 } from "./canonicalSession";
@@ -36,10 +37,15 @@ export type CanonicalDocxSession = CanonicalDocx & {
   session: CanonicalSession;
 };
 
+type OpenCanonicalDocxSessionOptions = {
+  password?: string | undefined;
+  lockAdmission?: CanonicalSessionAdmission;
+};
+
 /** Open `docx` in a canonical session, as an editor opens it. */
 export const openCanonicalDocxSession = async (
   docx: ArrayBuffer,
-  password?: string,
+  { password, lockAdmission }: OpenCanonicalDocxSessionOptions = {},
 ): Promise<
   Result<
     CanonicalDocxSession,
@@ -52,7 +58,11 @@ export const openCanonicalDocxSession = async (
   });
   if (opened.isErr()) return Result.err(opened.error);
   const { document } = opened.value;
-  const session = createCanonicalSession(document, document.package.styles);
+  const session = createCanonicalSession(
+    document,
+    document.package.styles,
+    lockAdmission === undefined ? {} : { lockAdmission },
+  );
   if (session.isErr()) return Result.err(session.error);
   return Result.ok({ ...opened.value, session: session.value });
 };

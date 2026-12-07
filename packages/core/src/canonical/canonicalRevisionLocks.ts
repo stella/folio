@@ -8,13 +8,18 @@ import {
 } from "@stll/docx-core/ops";
 
 import type { Document } from "../types/document";
-import { hasLockedControls, lockViolationBetween } from "./canonicalLockGuard";
+import {
+  type CanonicalAdmission,
+  hasLockedControls,
+  lockViolationBetween,
+} from "./canonicalLockGuard";
 
 type CanonicalRevisionLocksOptions = {
   document: Document;
   story: OpStory;
   groups: readonly (readonly number[])[];
   decision: RevisionDecision;
+  admission: CanonicalAdmission;
 };
 
 export const canonicalRevisionLocks = ({
@@ -22,6 +27,7 @@ export const canonicalRevisionLocks = ({
   story,
   groups,
   decision,
+  admission,
 }: CanonicalRevisionLocksOptions) => {
   const held: { ids: readonly number[]; violation: LockedControlViolation }[] =
     [];
@@ -40,7 +46,11 @@ export const canonicalRevisionLocks = ({
     // A non-lock refusal is propagated by staging the requested resolution.
     const violation = alone.isErr()
       ? null
-      : lockViolationBetween(document, alone.value.document);
+      : lockViolationBetween({
+          before: document,
+          after: alone.value.document,
+          admission,
+        });
     if (violation === null) unlocked.push(ids);
     else held.push({ ids, violation });
   }

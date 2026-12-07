@@ -308,16 +308,53 @@ const acceptedNewRevisions = (
 };
 
 /**
+ * How a change is admitted against content-control locks.
+ *
+ * - `edit`: judged on its result; the locks hold.
+ * - `restage`: rebuilds a pending suggestion recorded before the save. No new
+ *   edit, so a lock that arrived since does not refuse it, while resolving
+ *   the suggestion stays under the lock.
+ * - `comparison`: writes and resolves the differences two documents already
+ *   hold. The locks guard editing a document, not reporting how it differs,
+ *   so they hold none of a comparison's changes.
+ */
+export const CANONICAL_ADMISSION: {
+  readonly edit: "edit";
+  readonly restage: "restage";
+  readonly comparison: "comparison";
+} = {
+  edit: "edit",
+  restage: "restage",
+  comparison: "comparison",
+} as const;
+export type CanonicalAdmission =
+  (typeof CANONICAL_ADMISSION)[keyof typeof CANONICAL_ADMISSION];
+
+/** Whether content-control locks hold a change admitted as `admission`: the one predicate every lock check asks. */
+export const contentControlLocksHold = (
+  admission: CanonicalAdmission,
+): boolean => admission === CANONICAL_ADMISSION.edit;
+
+type LockViolationOptions = {
+  before: Document;
+  after: Document;
+  admission: CanonicalAdmission;
+};
+
+/**
  * What a change from `before` to `after` does to a locked content control,
  * judged on the result rather than the steps that produced it, so every path
  * into the session meets the same rule. A tracked change is judged as it
  * stands and once accepted: a pending deletion of a control's text edits it,
- * and one of the control removes it, when accepted.
+ * and one of the control removes it, when accepted. A change the locks do not
+ * hold (`contentControlLocksHold`) violates none.
  */
-export const lockViolationBetween = (
-  before: Document,
-  after: Document,
-): LockedControlViolation | null => {
+export const lockViolationBetween = ({
+  before,
+  after,
+  admission,
+}: LockViolationOptions): LockedControlViolation | null => {
+  if (!contentControlLocksHold(admission)) return null;
   const locked = lockedIn(before);
   if (locked.size === 0 || before === after) return null;
   const standing = violationIn(locked, after);

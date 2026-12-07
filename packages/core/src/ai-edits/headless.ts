@@ -42,6 +42,7 @@ import {
   type CanonicalCommentCommand,
   compileCanonicalComments,
 } from "../canonical/canonicalComments";
+import { CANONICAL_ADMISSION } from "../canonical/canonicalLockGuard";
 import {
   canonicalFinalSectionIndex,
   createCanonicalSectionPropertiesOperation,
@@ -56,6 +57,7 @@ import {
 import {
   type CanonicalCommit,
   type CanonicalSession,
+  type CanonicalSessionAdmission,
   CanonicalSessionError,
   createCanonicalSession,
   publishCanonicalProjection,
@@ -846,6 +848,13 @@ const comparisonAccessByReviewer = new WeakMap<
   FolioDocxReviewer,
   FolioDocxComparisonAccess
 >();
+
+type OpenForComparison = (
+  buffer: ArrayBuffer,
+  options: FolioDocxReviewerOptions,
+) => Promise<FolioDocxReviewer>;
+/** Set once, by the reviewer class as it is defined. */
+let openForComparison: OpenForComparison | undefined;
 
 const MAIN_STORY = Object.freeze({ type: "main" } as const);
 
@@ -1805,6 +1814,17 @@ export class FolioDocxReviewer {
     return FolioDocxReviewer.fromCanonicalBuffer(buffer, options);
   }
 
+  // Only `openComparisonReviewer` opens a reviewer as a comparison; the
+  // class's own surface opens every reviewer as an edit.
+  static {
+    openForComparison = (buffer, options) =>
+      FolioDocxReviewer.fromCanonicalBuffer(
+        buffer,
+        options,
+        CANONICAL_ADMISSION.comparison,
+      );
+  }
+
   /**
    * Load as a canonical editor does: the same input normalization (paragraph
    * and content control ids minted in the package), then the session over the
@@ -1818,8 +1838,12 @@ export class FolioDocxReviewer {
   private static async fromCanonicalBuffer(
     buffer: ArrayBuffer,
     options: FolioDocxReviewerOptions,
+    lockAdmission: CanonicalSessionAdmission = CANONICAL_ADMISSION.edit,
   ): Promise<FolioDocxReviewer> {
-    const opened = await openCanonicalDocxSession(buffer, options.password);
+    const opened = await openCanonicalDocxSession(buffer, {
+      password: options.password,
+      lockAdmission,
+    });
     if (opened.isErr()) throw opened.error;
     const { document: parsed, mintedParaIds, session } = opened.value;
     return new FolioDocxReviewer({
@@ -2296,6 +2320,7 @@ export class FolioDocxReviewer {
           story,
           groups: changes.map(({ groupIds }) => groupIds),
           decision: resolution,
+          admission: this.engine.session.lockAdmission,
         });
         const held = new Map(
           locks.held.flatMap(({ ids, violation }) =>
@@ -2520,7 +2545,9 @@ export class FolioDocxReviewer {
             },
           },
     );
-    const created = createCanonicalSession(document, document.package.styles);
+    const created = createCanonicalSession(document, document.package.styles, {
+      lockAdmission: this.engine.session.lockAdmission,
+    });
     if (created.isErr()) throw created.error;
     const saved = new FolioDocxReviewer({
       baseDocument: document,
@@ -3579,7 +3606,9 @@ export class FolioDocxReviewer {
     ) {
       // A rejected mark can expose a table before trailing opaque blocks.
       // Read the closing paragraph this story would gain on reopening.
-      const closed = createCanonicalSession(resolved, resolved.package.styles);
+      const closed = createCanonicalSession(resolved, resolved.package.styles, {
+        lockAdmission: this.engine.session.lockAdmission,
+      });
       if (closed.isErr()) throw closed.error;
       reviewer = new FolioDocxReviewer({
         baseDocument: readModel(closed.value.document),
@@ -3608,7 +3637,9 @@ export class FolioDocxReviewer {
     view: FolioResolvedReviewedView,
   ): FolioDocxReviewer {
     const document = readModel(session.document);
-    const created = createCanonicalSession(document, document.package.styles);
+    const created = createCanonicalSession(document, document.package.styles, {
+      lockAdmission: session.lockAdmission,
+    });
     if (created.isErr()) throw created.error;
     const copy = new FolioDocxReviewer({
       baseDocument: document,
@@ -3758,6 +3789,7 @@ export class FolioDocxReviewer {
       story: canonicalOpStory(story),
       groups,
       decision: resolution,
+      admission: this.engine.session.lockAdmission,
     });
     const firstHeld = locks.held.at(0);
     if (firstHeld !== undefined)
@@ -4205,6 +4237,17 @@ export class FolioDocxReviewer {
     return anchors;
   }
 }
+
+/**
+ * @internal A reviewer a comparison writes: its session admits every change
+ * as a comparison, which content-control locks do not hold
+ * (`CANONICAL_ADMISSION.comparison`). Every other reviewer edits under them.
+ */
+export const openComparisonReviewer: OpenForComparison = (buffer, options) =>
+  (
+    openForComparison ??
+    panic("The reviewer class defines its comparison opener as it loads")
+  )(buffer, options);
 
 /** @internal Comparison-only access to atomic and fresh reviewer projections. */
 export const getFolioDocxComparisonAccess = (

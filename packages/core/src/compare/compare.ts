@@ -3,10 +3,11 @@ import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import {
   type FolioDocumentStoryHandle,
-  FolioDocxReviewer,
+  type FolioDocxReviewer,
   type FolioNumberingLevel,
   type FolioRevisionStamp,
   getFolioDocxComparisonAccess,
+  openComparisonReviewer,
 } from "../ai-edits/headless";
 /**
  * Deterministic `.docx` compare: two packages in, one redlined package plus a
@@ -141,7 +142,7 @@ const parseSide = async (
 ): Promise<Result<FolioDocxReviewer, CompareDocxParseError>> =>
   await Result.tryPromise({
     try: async () =>
-      await FolioDocxReviewer.fromBuffer(buffer, {
+      await openComparisonReviewer(buffer, {
         author,
         ...(session === undefined ? {} : { session }),
       }),
@@ -995,7 +996,8 @@ const COMPARE_SKIP_DISPOSITION = {
   missingNumbering: "fatal",
   invalidResult: "fatal",
   pendingDeletion: "unwritable",
-  // A comparison's operations are not held to the locks (`comparisonApplying`).
+  // A comparison's session is not held to the locks
+  // (`CANONICAL_ADMISSION.comparison`), so a lock refusal here is a defect.
   contentControlLock: "fatal",
 } as const satisfies Record<FolioAIEditSkipReason, "fatal" | "unwritable">;
 
