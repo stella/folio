@@ -47,8 +47,9 @@ const BUDGETS = {
   // Record joined properties on pending property changes (+278 B React, +286 B Vue minified; +105 B React, +55 B Vue gzip; +204 B React, +205 B Vue eager ops).
   // Restore +25/+8/+20 kB landing headroom while the fuzz-fix wave lands (ratcheted weekly per #3825).
   // Break vertically merged rows across pages as one band (+1,566 B React, +1,485 B Vue minified; +732 B React, +542 B Vue gzip).
+  // Hold a header or footer to half the page height (+836 B minified per adapter; +281 B React, +294 B Vue gzip).
   react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 824_102 },
-  vue: { minified: 3_640_217, gzip: 1_137_722, docxOps: 824_045 },
+  vue: { minified: 3_640_217, gzip: 1_138_016, docxOps: 824_045 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
