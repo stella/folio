@@ -545,6 +545,23 @@ test("a gated Track changes control explains itself on hover, focus and touch, s
   expect(hint.hidden).toBe(true);
   recorder.editAttempts = 0;
 
+  // The hint is portaled, but React events bubble through portals: a press
+  // on the hint must not reach the toggle.
+  await act(async () => {
+    toggle.dispatchEvent(mousePointer("pointerenter"));
+    for (const type of ["pointerdown", "mousedown", "click"]) {
+      hint.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true }),
+      );
+    }
+  });
+  expect({ hidden: hint.hidden, editAttempts: recorder.editAttempts }).toEqual({
+    hidden: false,
+    editAttempts: 0,
+  });
+  await act(async () => toggle.dispatchEvent(mousePointer("pointerleave")));
+  await wait(HINT_GRACE_MS);
+
   await activate(toggle);
   expect({
     editAttempts: recorder.editAttempts,
