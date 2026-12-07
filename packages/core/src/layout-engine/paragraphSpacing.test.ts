@@ -369,6 +369,90 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
     });
   });
 
+  test("opens a nested table's first row after a row end mark", () => {
+    const opening = (styleId?: string) =>
+      paragraph("opening", {
+        ...(styleId === undefined ? {} : { styleId }),
+        contextualSpacing: true,
+        spacing: { before: 6 },
+      });
+    const tableWith = (first: ParagraphBlock): TableBlock => ({
+      kind: "table",
+      id: "inner",
+      rows: [
+        { id: "inner-row", cells: [{ id: "inner-cell", blocks: [first] }] },
+      ],
+    });
+    const outerWith = (inner: TableBlock): TableBlock => ({
+      kind: "table",
+      id: "outer",
+      rows: [
+        { id: "outer-row", cells: [{ id: "outer-cell", blocks: [inner] }] },
+      ],
+    });
+    const nestedOpeningBefore = (inner: TableBlock) => {
+      const outer = resolveEffectiveParagraphSpacingTree([outerWith(inner)]).at(
+        0,
+      );
+      const nested =
+        outer?.kind === "table"
+          ? outer.rows.at(0)?.cells.at(0)?.blocks.at(0)
+          : undefined;
+      const first =
+        nested?.kind === "table"
+          ? nested.rows.at(0)?.cells.at(0)?.blocks.at(0)
+          : undefined;
+      return first?.kind === "paragraph" ? first.attrs?.spacing?.before : -1;
+    };
+
+    // The row end mark is in the default style: an unstyled paragraph matches it.
+    expect(nestedOpeningBefore(tableWith(opening()))).toBe(0);
+    expect(nestedOpeningBefore(tableWith(opening("Cell")))).toBe(6);
+    // A body table with no paragraph before it meets nothing.
+    const body = resolveEffectiveParagraphSpacingTree([
+      tableWith(opening()),
+    ]).at(0);
+    const bodyFirst =
+      body?.kind === "table"
+        ? body.rows.at(0)?.cells.at(0)?.blocks.at(0)
+        : undefined;
+    expect(
+      bodyFirst?.kind === "paragraph" ? bodyFirst.attrs?.spacing?.before : -1,
+    ).toBe(6);
+  });
+
+  test("measures a nested table with its first row after a row end mark", () => {
+    withFakeTextMeasure(() => {
+      const outerHeight = (contextualSpacing: boolean) => {
+        const first = paragraph("opening", {
+          contextualSpacing,
+          spacing: { before: 6 },
+        });
+        const inner: TableBlock = {
+          kind: "table",
+          id: `inner-${String(contextualSpacing)}`,
+          rows: [
+            { id: "inner-row", cells: [{ id: "inner-cell", blocks: [first] }] },
+          ],
+        };
+        const outer: TableBlock = {
+          kind: "table",
+          id: `outer-${String(contextualSpacing)}`,
+          rows: [
+            { id: "outer-row", cells: [{ id: "outer-cell", blocks: [inner] }] },
+          ],
+        };
+        const measure = measureBlocks([outer], 220).at(0);
+        if (measure?.kind !== "table") {
+          throw new Error("Expected a measured table");
+        }
+        return measure.totalHeight;
+      };
+
+      expect(outerHeight(false) - outerHeight(true)).toBeCloseTo(6);
+    });
+  });
+
   test("resolves nested table and text-box stories with structural sharing", () => {
     const tableFirst = paragraph("table-first", {
       styleId: "Cell",

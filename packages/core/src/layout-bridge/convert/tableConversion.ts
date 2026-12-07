@@ -57,7 +57,7 @@ import { convertParagraphAttrs } from "./paragraphAttrs";
 import { convertParagraph } from "./paragraphConversion";
 import { groupParagraphFrames } from "./paragraphFrames";
 import { resolveParagraphMarkFormatting } from "./paragraphMarkFormatting";
-import type { PageBreakRunProjection } from "./paragraphRuns";
+import type { FlowBreakRunProjection } from "./paragraphRuns";
 import { inlineEffectExtentPx, resolveLinearGradientFill } from "./textBoxFill";
 
 const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
@@ -147,7 +147,7 @@ function convertTableCell(
       authoredPageBreakPosition
       ? node.firstChild
       : undefined;
-  const pageBreaks: PageBreakRunProjection[] = [];
+  const pageBreaks: FlowBreakRunProjection[] = [];
   const paragraphOptions = {
     ...options,
     paragraphContext: "tableCell",

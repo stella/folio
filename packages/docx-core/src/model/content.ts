@@ -1787,6 +1787,9 @@ export const HELD_PARAGRAPH_JOINS: {
 type HeldParagraphJoins =
   (typeof HELD_PARAGRAPH_JOINS)[keyof typeof HELD_PARAGRAPH_JOINS];
 
+/** Whether a handed join came from a change made before or after its holder. */
+type HandedJoinOrigin = "older" | "later";
+
 /** Operation-created seams only; source OOXML has no such provenance. */
 type TrackedResolutionJoins = WritableRecord & {
   /** Editor text acceptance joins only the inserted payload's plain-run seams. */
@@ -1810,6 +1813,16 @@ type TrackedResolutionJoins = WritableRecord & {
    * name its side inside the content, as deep as it says.
    */
   plainSides?: readonly ("before" | "after")[];
+  /**
+   * Sides whose join a resolution handed to this change from a seam: whether
+   * the change that recorded the seam was made before this one (`older`) or
+   * after it (`later`). An older change's join keeps the markers standing at
+   * the seam; a later one's leaves them to content made inside the record.
+   */
+  handedFrom?: WritableRecord & {
+    before?: HandedJoinOrigin;
+    after?: HandedJoinOrigin;
+  };
   /**
    * An acceptance took every record of the container this insertion stands
    * in other than pending insertions. Rejecting the last of them empties the

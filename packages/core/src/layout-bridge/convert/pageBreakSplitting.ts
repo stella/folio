@@ -1,6 +1,6 @@
 /**
- * Splits a paragraph at its page-break runs into paragraph fragments and
- * page-break blocks.
+ * Splits a paragraph at its page- and column-break runs into paragraph
+ * fragments and break blocks.
  */
 
 import { panic } from "better-result";
@@ -8,6 +8,7 @@ import type { Node as PMNode } from "prosemirror-model";
 
 import { partitionRunsAtPageBreaks } from "../../internal/pageBreakRunPartition";
 import type {
+  ColumnBreakBlock,
   PageBreakBlock,
   ParagraphAttrs,
   ParagraphBlock,
@@ -15,7 +16,7 @@ import type {
 } from "../../layout-engine/types";
 import { nextBlockId } from "./flowConversionShared";
 import { hasVisibleParagraphPayload } from "./paragraphConversion";
-import type { PageBreakRunProjection } from "./paragraphRuns";
+import type { FlowBreakRunProjection } from "./paragraphRuns";
 
 function paragraphFragmentAttrs(
   source: ParagraphAttrs | undefined,
@@ -79,8 +80,8 @@ function paragraphFragmentAttrs(
   return attrs;
 }
 
-type SplitParagraphAtPageBreaksOptions = {
-  pageBreaks: readonly PageBreakRunProjection[];
+type SplitParagraphAtBreaksOptions = {
+  breaks: readonly FlowBreakRunProjection[];
   paragraph: ParagraphBlock;
   splitPageBreakAndParagraphMark: boolean;
 };
@@ -120,9 +121,9 @@ export const countPageBreakRuns = (node: PMNode): number => {
 /** Decide leading-break eligibility from the exact projected runs consumed by layout. */
 export const hasSingleLeadingProjectedPageBreak = (
   runs: readonly Run[],
-  pageBreaks: readonly PageBreakRunProjection[],
+  pageBreaks: readonly FlowBreakRunProjection[],
 ): boolean => {
-  if (pageBreaks.length !== 1) {
+  if (pageBreaks.length !== 1 || pageBreaks[0]?.kind !== "page") {
     return false;
   }
   const partitioned = partitionRunsAtPageBreaks(runs, pageBreaks);
@@ -135,17 +136,22 @@ export const hasSingleLeadingProjectedPageBreak = (
   );
 };
 
-export function splitParagraphAtPageBreaks({
-  pageBreaks,
+/** A paragraph split at its breaks, in flow order. */
+export type ParagraphBreakProjection = (
+  ParagraphBlock | PageBreakBlock | ColumnBreakBlock
+)[];
+
+export function splitParagraphAtBreaks({
+  breaks,
   paragraph,
   splitPageBreakAndParagraphMark,
-}: SplitParagraphAtPageBreaksOptions): (ParagraphBlock | PageBreakBlock)[] {
-  if (pageBreaks.length === 0) {
+}: SplitParagraphAtBreaksOptions): ParagraphBreakProjection {
+  if (breaks.length === 0) {
     return [paragraph];
   }
 
-  const result: (ParagraphBlock | PageBreakBlock)[] = [];
-  let fragmentStart = paragraph.pmStart ?? pageBreaks[0]!.pmStart;
+  const result: ParagraphBreakProjection = [];
+  let fragmentStart = paragraph.pmStart ?? breaks[0]!.pmStart;
   let emittedParagraph = false;
 
   const appendParagraph = (
@@ -167,25 +173,35 @@ export function splitParagraphAtPageBreaks({
     emittedParagraph = true;
   };
 
-  const partitioned = partitionRunsAtPageBreaks(paragraph.runs, pageBreaks);
+  const partitioned = partitionRunsAtPageBreaks(paragraph.runs, breaks);
   if (partitioned.type === "overlap") {
-    panic("An inline layout run overlaps an explicit page-break carrier");
+    panic("An inline layout run overlaps an explicit break carrier");
   }
-  for (const { before, pageBreak } of partitioned.partitions) {
+  for (const { before, pageBreak: flowBreak } of partitioned.partitions) {
     if (before.length > 0) {
-      appendParagraph(before, fragmentStart, pageBreak.pmStart);
+      appendParagraph(before, fragmentStart, flowBreak.pmStart);
     }
-    result.push({
-      kind: "pageBreak",
-      id: nextBlockId(),
-      pmStart: pageBreak.pmStart,
-      pmEnd: pageBreak.pmEnd,
-      ...pageBreak.trackedChange,
-    });
-    fragmentStart = pageBreak.pmEnd;
+    result.push(
+      flowBreak.kind === "page"
+        ? {
+            kind: "pageBreak",
+            id: nextBlockId(),
+            pmStart: flowBreak.pmStart,
+            pmEnd: flowBreak.pmEnd,
+            ...flowBreak.trackedChange,
+          }
+        : {
+            kind: "columnBreak",
+            id: nextBlockId(),
+            pmStart: flowBreak.pmStart,
+            pmEnd: flowBreak.pmEnd,
+          },
+    );
+    fragmentStart = flowBreak.pmEnd;
   }
 
   const remainingRuns = partitioned.remaining;
+  const lastBreak = breaks.at(-1);
   let paragraphMarkCarrier: ParagraphBlock | undefined;
   if (remainingRuns.length > 0) {
     appendParagraph(
@@ -196,7 +212,8 @@ export function splitParagraphAtPageBreaks({
   } else if (
     paragraph.runs.length === 0 ||
     (splitPageBreakAndParagraphMark &&
-      pageBreaks.at(-1)?.pmEnd === (paragraph.pmEnd ?? fragmentStart) - 1)
+      lastBreak?.kind === "page" &&
+      lastBreak.pmEnd === (paragraph.pmEnd ?? fragmentStart) - 1)
   ) {
     appendParagraph([], fragmentStart, paragraph.pmEnd ?? fragmentStart);
     const carrier = result.at(-1);

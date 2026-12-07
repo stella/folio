@@ -2546,6 +2546,16 @@ const recordJoin = (
 ): number => (joins.plainSides?.includes(side) === true ? 0 : joins[side]);
 
 /**
+ * Whether a join of `joins` is one a seam recorded by a change made before
+ * its holder handed it: that change's join keeps the markers standing at the
+ * seam, where content made inside the record takes them otherwise.
+ */
+const joinHandedFromOlder = (
+  joins: NonNullable<TrackedWrapper["resolutionJoins"]>,
+): boolean =>
+  joins.handedFrom?.before === "older" || joins.handedFrom?.after === "older";
+
+/**
  * `node`, a pending removal whose content holds the piece kept markers on
  * `side` of it name, joined to them `depth` levels deep: rejecting it keeps
  * that piece, which takes them as deep as the content they were kept from
@@ -3182,6 +3192,7 @@ const PLAIN_JOIN_FIELDS: ReadonlySet<string> = new Set([
   "before",
   "after",
   "remove",
+  "handedFrom",
 ]);
 
 /**
@@ -4104,13 +4115,13 @@ const resolveList = ({
       if (acrossJoin.depth > 0 && acrossJoin.date < kept.from) return undefined;
       if (heldAcross(index, side)) return undefined;
       // Made inside the content's record at that edge, it takes the
-      // boundaries kept from inside it, unless another insertion made inside
-      // that record faces them too: they stand between the two then.
+      // boundaries kept from inside it, unless an insertion made inside that
+      // record before it faces them too: they stand between the two then.
       const sourceEdge = side === "before" ? "last" : "first";
       const receiver =
         side === "before" ? node.content.at(0) : node.content.at(-1);
       const count =
-        acrossJoin.depth > 1 ||
+        (acrossJoin.depth > 1 && acrossJoin.date < date) ||
         (join > 1 &&
           heldOutsideJoin({
             source: removedEdgeRecords[sourceEdge],
@@ -5730,7 +5741,11 @@ const resolveList = ({
           !resolution.deferredOnlyRemovals.has(joins)
         ) {
           namedPiece = oneSidedKeptPiece(joins);
-          if (namedPiece === undefined && joins.remove > 0 && kept.length > 0) {
+          if (
+            namedPiece === undefined &&
+            (joins.remove > 0 || !joinHandedFromOlder(joins)) &&
+            kept.length > 0
+          ) {
             // When both joins are recorded, a unique matching container that
             // held a kept boundary identifies the surviving piece.
             const heldBy = (
@@ -5889,10 +5904,22 @@ const resolveList = ({
           inside =
             keptOf(removalContent.slice(keptLast + 1)).length +
             keptWithinEdgeRecord(keptLast, "end").length;
+        // A rejected insertion naming its piece whose cut goes with the
+        // pieces it split, removed by this resolution too, cuts nothing
+        // across its place: as when those pieces go first, the piece its
+        // join names takes what it kept.
+        const cutRemains =
+          (joins?.remove ?? 0) > 0 &&
+          !(
+            piece !== undefined &&
+            resolution.decision === REVISION_DECISIONS.REJECT &&
+            isAddedRevision(node) &&
+            cutLevelsOnceResolved(node, index) === 0
+          );
         if (
           inside > 0 &&
           resolution.decision === REVISION_DECISIONS.REJECT &&
-          (node.resolutionJoins?.remove ?? 0) > 0
+          cutRemains
         ) {
           // Those it held stand first when the piece is before, last when after.
           const at =
@@ -5959,7 +5986,7 @@ const resolveList = ({
         const placedOneSided =
           inside > 0 &&
           piece !== undefined &&
-          (joins?.remove ?? 0) === 0 &&
+          !cutRemains &&
           resolution.decision === REVISION_DECISIONS.REJECT &&
           isAddedRevision(node) &&
           placeOneSidedKept({
@@ -6037,6 +6064,9 @@ const resolveList = ({
           joins !== undefined &&
           !placedOneSided &&
           ((joins.before === 0 && joins.after === 0) ||
+            ((joins.before === 0 || joins.after === 0) &&
+              joins.remove === 0 &&
+              !joinHandedFromOlder(joins)) ||
             pendingPiece === "insertion") &&
           resolution.decision === REVISION_DECISIONS.REJECT &&
           isAddedRevision(node)
@@ -8254,10 +8284,18 @@ const resolveList = ({
           const handoverDepth = sharedContainerCut
             ? sharedDepth
             : ordinaryDepth;
+          const seamFrom = keptJoinFrom ?? removedFrom;
           const { node, takesKept } = handJoin({
             node: occurrence.node,
             side,
             depth: Math.min(handoverDepth, joinedEdge),
+            ...(seamFrom !== undefined &&
+              isTrackedWrapper(occurrence.node) && {
+                origin:
+                  seamFrom < (occurrence.node.info.date ?? "")
+                    ? "older"
+                    : "later",
+              }),
           });
           let tookKept = false;
           // Content made after the removed insertion at the edge of the piece
@@ -9302,7 +9340,11 @@ const withoutResolvedHolderMarks = (
       !ids.has(node.info.id)
     )
       return node;
-    const { holdsParagraph, ...joins } = node.resolutionJoins;
+    const {
+      holdsParagraph,
+      handedFrom: _handedFrom,
+      ...joins
+    } = node.resolutionJoins;
     if (
       holdsParagraph === HELD_PARAGRAPH_JOINS.NONE &&
       structurallyEqual(joins, { before: 0, after: 0, remove: 0 })
