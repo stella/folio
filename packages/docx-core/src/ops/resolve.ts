@@ -2546,6 +2546,25 @@ const recordJoin = (
 ): number => (joins.plainSides?.includes(side) === true ? 0 : joins[side]);
 
 /**
+ * `node`, a pending removal whose content holds the piece kept markers on
+ * `side` of it name, joined to them `depth` levels deep: rejecting it keeps
+ * that piece, which takes them as deep as the content they were kept from
+ * was made inside it.
+ */
+const withRemovalJoinToward = (
+  node: InlineNode,
+  side: SourceOwnerSide,
+  depth: number,
+): InlineNode => {
+  if (depth === 0 || !isRemovedRevisionNode(node)) return node;
+  const joins = node.resolutionJoins ?? { before: 0, after: 0, remove: 0 };
+  if (joins[side] >= depth) return node;
+  return Object.assign({}, node, {
+    resolutionJoins: Object.assign({}, joins, { [side]: depth }),
+  });
+};
+
+/**
  * A recorded join on one side identifies the surviving piece of this cut, as
  * does a removal cut that meets no piece on its other side (see
  * {@link withPayloadEdgesClosed}).
@@ -4155,6 +4174,54 @@ const resolveList = ({
         out[previousAt] = occurrenceOf(closed, previous);
       }
     }
+    // An earlier insertion whose piece facing them lies in a pending removal
+    // leaves them at the seam (see `facing`), naming its side all the same:
+    // accepting it hands their name to that removal, as rejecting them after
+    // the acceptance names it, and rejecting the removal first leaves the
+    // piece to the insertion.
+    const facingOverRemoval = (
+      node: InlineNode | undefined,
+      side: SourceOwnerSide,
+    ): node is TrackedWrapper => {
+      if (
+        cuts ||
+        node === undefined ||
+        !isTrackedWrapper(node) ||
+        !isAddedRevision(node) ||
+        resolution.ids.has(node.info.id) ||
+        (node.info.date ?? "") >= kept.from
+      )
+        return false;
+      const joins = node.resolutionJoins;
+      if (
+        joins === undefined ||
+        joins[side] === 0 ||
+        joins.acceptance !== undefined ||
+        joins.plainSides?.includes(side) === true ||
+        holdsSeamJoin(node, side)
+      )
+        return false;
+      const edgeRecord =
+        side === "before" ? node.content.at(0) : node.content.at(-1);
+      return (
+        edgeRecord !== undefined &&
+        isRemovedRevisionNode(edgeRecord) &&
+        !resolution.ids.has(edgeRecord.info.id)
+      );
+    };
+    if (facingOverRemoval(next, "before"))
+      nameKeptPiece(
+        out.length - recordsFrom(out.length - 1, -1, kept.count),
+        out.length,
+        keptCutHolders({ after: next.info.id }),
+      );
+    const previousNode = previous?.node;
+    if (facingOverRemoval(previousNode, "after"))
+      nameKeptPiece(
+        previousAt + 1,
+        previousAt + 1 + recordsFrom(previousAt + 1, 1, kept.count),
+        keptCutHolders({ before: previousNode.info.id }),
+      );
   };
   /**
    * The boundaries a removed insertion kept, the last `kept` records `out`
@@ -5570,7 +5637,9 @@ const resolveList = ({
         // nothing does. A removal holds a piece of the record in its content:
         // they name its side, so accepting it hands them to the piece its
         // seam meets, unless a seam deferred on this content keeps them at
-        // its own place, or a join is held across.
+        // its own place, or a join is held across. It takes this content's
+        // join toward them too: rejecting it keeps its piece, which takes
+        // them as rejecting both at once does.
         const pendingPiece = placedOneSided
           ? undefined
           : pendingOneSidedPiece({ index, piece, joins, kept: kept.length });
@@ -5583,16 +5652,42 @@ const resolveList = ({
           !heldAcross(index, piece === "after" ? "before" : "after")
         ) {
           const first = out.length - kept.length;
+          const depth = joins === undefined ? 0 : recordJoin(joins, piece);
           if (piece === "before") {
-            const before = changeAtEdge(itemBefore(out, first)?.node, "end");
-            nameKeptPiece(first, first + inside, keptCutHolders({ before }));
+            const holderAt = first - 1;
+            const holder = itemBefore(out, first);
+            const before = changeAtEdge(holder?.node, "end");
+            const named = nameKeptPiece(
+              first,
+              first + inside,
+              keptCutHolders({ before }),
+            );
+            const joined =
+              named && holder !== undefined
+                ? withRemovalJoinToward(holder.node, "after", depth)
+                : undefined;
+            if (
+              holder !== undefined &&
+              joined !== undefined &&
+              joined !== holder.node
+            ) {
+              carryResolutionState(resolution, holder.node, joined);
+              out[holderAt] = occurrenceOf(joined, holder);
+            }
           } else {
-            const after = changeAtEdge(pending[index + 1], "start");
-            nameKeptPiece(
+            const holder = pending[index + 1];
+            const after = changeAtEdge(holder, "start");
+            const named = nameKeptPiece(
               out.length - inside,
               out.length,
               keptCutHolders({ after }),
             );
+            if (named && holder !== undefined)
+              pending[index + 1] = withRemovalJoinToward(
+                holder,
+                "before",
+                depth,
+              );
           }
         }
         if (
@@ -5820,6 +5915,27 @@ const resolveList = ({
               index,
             )
           : resolved.nodes;
+      // Accepted, an insertion whose content meets kept markers with a
+      // pending removal hands their name to that removal: it holds their
+      // piece now, as it does where the markers were kept after this.
+      if (
+        isAddedRevision(node) &&
+        resolution.decision === REVISION_DECISIONS.ACCEPT
+      )
+        for (const side of ["before", "after"] as const) {
+          const edge = side === "before" ? content.at(0) : content.at(-1);
+          if (
+            edge !== undefined &&
+            isRemovedRevisionNode(edge) &&
+            !resolution.ids.has(edge.info.id)
+          )
+            handKeptBeside({
+              index,
+              side,
+              from: node.info.id,
+              to: edge.info.id,
+            });
+        }
       // A kept change whose content this resolution removes leaves nothing
       // for its joins to take: it goes as a tracked change the changes it
       // held emptied goes when they are resolved first (below), and cuts
