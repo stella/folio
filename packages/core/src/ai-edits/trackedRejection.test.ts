@@ -117,8 +117,9 @@ const textOf = (content: readonly ParagraphContent[]): string =>
         case "deletion":
         case "moveFrom":
         case "moveTo":
-        case "hyperlink":
           return textOf(item.content);
+        case "hyperlink":
+          return textOf(item.children);
         default:
           return "";
       }
@@ -338,7 +339,7 @@ describe("tracked rejection", () => {
             textRun("Body"),
             {
               type: "run",
-              content: [{ type: "footnoteReference", id: 1 }],
+              content: [{ type: "footnoteRef", id: 1 }],
             },
           ],
         },
@@ -922,7 +923,8 @@ describe("tracked rejection", () => {
             info: { id: 171, author: OTHER, date: DATE },
             content: [
               {
-                ...textRun("bold"),
+                type: "run",
+                content: [{ type: "text", text: "bold" }],
                 formatting: { bold: true },
                 propertyChanges: [
                   {

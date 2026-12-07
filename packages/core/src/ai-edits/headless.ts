@@ -1010,7 +1010,10 @@ export type FolioReviewCommentReply = {
 
 /** Input for {@link FolioDocxReviewer.replyTo}. */
 /** How {@link FolioDocxReviewer.rejectChange} and `rejectAll` reject a change. */
-export const FOLIO_REJECT_MODES = {
+export const FOLIO_REJECT_MODES: Readonly<{
+  readonly DIRECT: "direct";
+  readonly TRACKED: "tracked";
+}> = Object.freeze({
   /** Remove an insertion, restore a deletion, restore the old formatting. */
   DIRECT: "direct",
   /**
@@ -1022,7 +1025,7 @@ export const FOLIO_REJECT_MODES = {
    * the document with the original change accepted.
    */
   TRACKED: "tracked",
-} as const;
+} as const);
 
 export type FolioRejectMode =
   (typeof FOLIO_REJECT_MODES)[keyof typeof FOLIO_REJECT_MODES];

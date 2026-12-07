@@ -50,7 +50,8 @@ const documentArbitrary = fc.record({
   // One bit per change, in listing order: whether it is in the subset.
   subset: fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
 });
-type GeneratedDocument = fc.Infer<typeof documentArbitrary>;
+type GeneratedDocument =
+  typeof documentArbitrary extends fc.Arbitrary<infer Value> ? Value : never;
 
 /**
  * Each generated revision is dated a second apart: two adjacent records of
