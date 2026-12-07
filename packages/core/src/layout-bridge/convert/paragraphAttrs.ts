@@ -154,6 +154,9 @@ export function paragraphAttrsWithListMarker(
       pmAttrs.alignment,
       directionIsRtl(pmAttrs.direction),
     );
+    if (pmAttrs.alignment === "distribute") {
+      attrs.stretchesFinalLine = true;
+    }
   }
 
   if (pmAttrs.outlineLevel !== undefined) {

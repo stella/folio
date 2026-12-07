@@ -719,6 +719,7 @@ export type ParagraphAttrs = {
     embeddedFontFamilyMap?: ReadonlyMap<string, string>;
     documentFontFacts?: DocumentFontFacts;
     alignment?: "left" | "center" | "right" | "justify";
+    stretchesFinalLine?: true;
     justificationCompatibility?: {
         type: "legacy";
     };
