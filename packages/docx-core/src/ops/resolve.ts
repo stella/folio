@@ -5986,7 +5986,16 @@ const resolveList = ({
         if (keptBefore !== undefined)
           exactKept.set(out.length, { ...keptBefore, piece: "after" });
       }
-      if (resolved.edges?.first !== undefined)
+      // An accepted insertion joined to nothing on a side ends there every
+      // join made inside its content: no seam reaches past that edge, as
+      // when the content is accepted after the insertion closes it.
+      const closedToRecords = (side: SourceOwnerSide): boolean =>
+        isAddedRevision(node) &&
+        resolution.decision === REVISION_DECISIONS.ACCEPT &&
+        node.resolutionJoins !== undefined &&
+        node.resolutionJoins.openSides?.includes(side) !== true &&
+        recordJoin(node.resolutionJoins, side) === 0;
+      if (resolved.edges?.first !== undefined && !closedToRecords("before"))
         recordSourceSeam(out.length, resolved.edges.first);
       if (
         isAddedRevision(node) &&
@@ -6049,7 +6058,7 @@ const resolveList = ({
         resolution.decision === REVISION_DECISIONS.ACCEPT &&
         node.resolutionJoins?.openSides === undefined;
       for (const child of content) appendSource(child, index, payload);
-      if (resolved.edges?.last !== undefined)
+      if (resolved.edges?.last !== undefined && !closedToRecords("after"))
         recordSourceSeam(out.length, resolved.edges.last);
       if (
         node.resolutionJoins === undefined ||
