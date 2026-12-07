@@ -311,6 +311,7 @@ export const TOOL_ARGUMENTS: Readonly<Record<string, Record<string, unknown>>> =
     resolve_changes: { all: true },
     sanitize_document: {},
     proofing_language: {},
+    document_properties: { set: { title: "Agreement" } },
     placeholders: {},
     numbering: {},
     fill_template: { markdown: "# Title" },

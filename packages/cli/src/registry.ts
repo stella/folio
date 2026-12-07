@@ -15,6 +15,7 @@ import {
 
 import { withBatchOperations } from "./batch-operations";
 import type { DocumentPassName } from "./document-pass";
+import { DOCUMENT_PROPERTY_NAMES } from "./document-properties";
 import { CONTENT_CONSTRUCTS } from "./fill-template";
 import { LABEL_SOURCES, NUMBERING_ACTIONS } from "./numbering";
 import type { PackageRewriteName } from "./package-rewrite";
@@ -381,6 +382,43 @@ const PROOFING_LANGUAGE_TOOL = {
   ],
 } as const satisfies FolioFileToolSpec;
 
+const DOCUMENT_PROPERTIES_TOOL = {
+  type: "packageRewrite",
+  name: "document_properties",
+  rewrite: "documentProperties",
+  description:
+    "Report the document properties: creator, lastModifiedBy, title, subject, keywords, description, created " +
+    "and modified (docProps/core.xml), company and manager (docProps/app.xml). With `set`, a string sets a " +
+    "property and null removes it; a missing part is created with its content type and package relationship. " +
+    "Properties have no tracked-change markup, so a write is always direct. created and modified are never " +
+    "written. Without a destination, reports what it would change and writes nothing.",
+  argsSchema: {
+    type: "object",
+    properties: {
+      set: {
+        type: "object",
+        properties: Object.fromEntries(
+          DOCUMENT_PROPERTY_NAMES.map((name) => [
+            name,
+            { type: ["string", "null"] },
+          ]),
+        ),
+        additionalProperties: false,
+        minProperties: 1,
+        description: "Values by property name; null removes the property.",
+      },
+    },
+    required: [],
+    additionalProperties: false,
+  },
+  commands: [
+    {
+      name: "properties",
+      summary: "Report or set document properties",
+    },
+  ],
+} as const satisfies FolioFileToolSpec;
+
 const PLACEHOLDERS_TOOL = {
   type: "documentPass",
   name: "placeholders",
@@ -669,6 +707,7 @@ export const FOLIO_FILE_TOOLS: readonly FolioFileToolSpec[] = [
   COMPARE_TOOL,
   SANITIZE_TOOL,
   PROOFING_LANGUAGE_TOOL,
+  DOCUMENT_PROPERTIES_TOOL,
   PLACEHOLDERS_TOOL,
   NUMBERING_TOOL,
   FILL_TEMPLATE_TOOL,

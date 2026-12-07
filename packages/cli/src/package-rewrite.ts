@@ -10,6 +10,7 @@ import { panic, Result } from "better-result";
 
 import { ensureParaIds, FolioDocxReviewer } from "@stll/folio-core/server";
 
+import { setDocumentProperties } from "./document-properties";
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { fillTemplate } from "./fill-template";
 import { rewriteNumbering } from "./numbering";
@@ -47,6 +48,7 @@ type PackageRewrite =
 const PACKAGE_REWRITES = {
   sanitize: { type: "package", run: sanitizePackage },
   proofingLanguage: { type: "package", run: setProofingLanguage },
+  documentProperties: { type: "package", run: setDocumentProperties },
   numbering: { type: "withDocument", run: rewriteNumbering },
   fillTemplate: { type: "withDocument", run: fillTemplate },
 } as const satisfies Record<string, PackageRewrite>;

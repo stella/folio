@@ -204,21 +204,22 @@ actor with write access to the directory.
 
 ## Preparing a document
 
-| Command             | Tool                | Does                                                        |
-| ------------------- | ------------------- | ----------------------------------------------------------- |
-| `sanitize`          | `sanitize_document` | Removes comments, revision save ids, identifying properties |
-| `lang`              | `proofing_language` | Reports or sets the proofing language                       |
-| `placeholders`      | `placeholders`      | Lists placeholders left in every story, or fills them       |
-| `literal-numbering` | `numbering`         | Writes list numbers as literal text                         |
-| `apply-numbering`   | `numbering`         | Puts paragraphs into a numbering instance                   |
-| `fill`              | `fill_template`     | Builds a document from a template and content               |
+| Command             | Tool                  | Does                                                        |
+| ------------------- | --------------------- | ----------------------------------------------------------- |
+| `sanitize`          | `sanitize_document`   | Removes comments, revision save ids, identifying properties |
+| `lang`              | `proofing_language`   | Reports or sets the proofing language                       |
+| `properties`        | `document_properties` | Reports or sets the document properties                     |
+| `placeholders`      | `placeholders`        | Lists placeholders left in every story, or fills them       |
+| `literal-numbering` | `numbering`           | Writes list numbers as literal text                         |
+| `apply-numbering`   | `numbering`           | Puts paragraphs into a numbering instance                   |
+| `fill`              | `fill_template`       | Builds a document from a template and content               |
 
 Without `--in-place` or `-o` these commands write nothing and report what a
 write would change. A write commits like any other change and is refused
 with `operation_rejected` when there is nothing to change. `sanitize`,
-`lang`, `fill`, and the numbering commands rewrite package parts directly: the
-report names the parts a write would touch, and the write rewrites only
-those (`saveStrategy: "part-rewrite"`).
+`lang`, `properties`, `fill`, and the numbering commands rewrite package
+parts directly: the report names the parts a write would touch, and the
+write rewrites only those (`saveStrategy: "part-rewrite"`).
 
 ```sh
 folio sanitize old-agreement.docx                       # report only
@@ -255,6 +256,21 @@ paragraph style, every `w:lang` a style already states, and
 missing; attributes not given keep their values. `--runs` also sets every
 `w:lang` a run or paragraph mark states in the body, headers, footers, and
 notes; runs that state none inherit the defaults.
+
+```sh
+folio properties contract.docx                            # current values
+folio properties contract.docx --set '{"title":"Sale","creator":null}' --in-place --expect-version 9f2c…
+```
+
+`properties` reports the core properties (`creator`, `lastModifiedBy`,
+`title`, `subject`, `keywords`, `description`, and the `created` and
+`modified` dates) and the `company` and `manager` extended properties.
+`--set` maps property names to a string, which sets the property, or `null`,
+which removes it. A missing `docProps/core.xml` or `docProps/app.xml` is
+created with its content-type override and package relationship; other
+elements and the prefixes a part already uses are kept. Properties have no
+tracked-change markup, so the write is direct. `created` and `modified` are
+never written.
 
 ```sh
 folio placeholders draft.docx                             # exit 11 while any remain
@@ -523,7 +539,7 @@ frequent tools, with compact schemas: `read_document`, `find_text`,
 `read_comments`, `read_changes`, `suggest_changes`, and `add_comment`. The
 rest (`get_document_outline`, `read_section`, `list_stories`, `read_story`,
 `reply_comment`, `resolve_comment`, `resolve_changes`,
-`compare_documents`, `sanitize_document`, `proofing_language`,
+`compare_documents`, `sanitize_document`, `proofing_language`, `document_properties`,
 `placeholders`, `numbering`, and `fill_template`) are reached through `list_capabilities`,
 `describe_capability` (a tool's parameter outline, short guidance and an
 example, listed tools included; `detail: "full"` for its full input schema),
