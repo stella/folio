@@ -21,8 +21,13 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
+import { buildCleanBlockText } from "@stll/folio-core/ai-edits/clean-text";
 import { sourceDocumentOf } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioContentStatedNumbering } from "@stll/folio-core/compare/content-types";
+import {
+  anchoredTextBoxId,
+  textBoxAnchorIdOf,
+} from "@stll/folio-core/prosemirror/anchoredTextBoxes";
 import { expectParagraphAttrs } from "@stll/folio-core/prosemirror/attrs";
 import {
   FOLIO_DOCUMENT_OPERATION_TYPES,
@@ -931,6 +936,11 @@ type ModelRow = {
    * paragraph a pending join of this one runs into.
    */
   firstHalfOfJoin?: { fields: Fields; listLineage: ListLineage };
+  /**
+   * A split paragraph's text-box paragraphs listed after a half other than
+   * the last: the segment whose words hold the box's anchor.
+   */
+  boxesAfterSegment?: Map<ModelRow, number>;
   removed: boolean;
   /**
    * The block ends in a paragraph mark pending deletion: a reader lists it
@@ -1059,6 +1069,8 @@ export type Model = {
   unmodelled: string[];
   /** Blocks that are paragraphs of a text box drawn in the block before them. */
   inTextBox?: ReadonlySet<string>;
+  /** Where each text-box paragraph's box is anchored in the live paragraph holding it. */
+  textBoxAnchors?: ReadonlyMap<string, TextBoxAnchor>;
   /** The live paragraphs whose opaque inline content a row owns. */
   capturedInline?: ReadonlySet<string>;
   /**
@@ -3041,6 +3053,45 @@ const suggestedJoinDestination = (
   return undefined;
 };
 
+/**
+ * A split leaves a text box's paragraphs listed after the half that holds
+ * the box's anchor. The anchor comes from the live paragraph, so the row's
+ * words must still be that paragraph's, and the split must fall clear of it.
+ */
+const placeTextBoxesBySplit = (
+  model: Model,
+  row: ModelRow,
+  offset: number,
+  consumed: number,
+): void => {
+  const boxes = textBoxRowsOf(model, row);
+  if (boxes.length === 0) return;
+  const unplaced = () =>
+    new Unmodelled(
+      `a split of block ${String(row.pre?.id)} with no proven text-box anchor`,
+    );
+  if (row.pre === undefined || row.edits.length > 0) throw unplaced();
+  const placed = row.boxesAfterSegment ?? new Map<ModelRow, number>();
+  for (const box of boxes) {
+    const anchor =
+      box.pre === undefined ? undefined : model.textBoxAnchors?.get(box.pre.id);
+    if (
+      anchor === undefined ||
+      anchor.holder !== row.pre.id ||
+      anchor.holderText !== row.pre.text ||
+      (anchor.offset >= offset && anchor.offset <= offset + consumed)
+    )
+      throw unplaced();
+    placed.set(
+      box,
+      [...row.splits.map((split) => split.offset), offset].filter(
+        (at) => at < anchor.offset,
+      ).length,
+    );
+  }
+  row.boxesAfterSegment = placed;
+};
+
 const insertBlock =
   (position: "before" | "after"): Expect =>
   (model, operation) => {
@@ -3437,6 +3488,7 @@ export const EXPECTATIONS = {
           numbering: "deriveStyle",
         }).fields,
       );
+    placeTextBoxesBySplit(model, row, offset, separator.length);
     row.splits.push({
       offset,
       consumed: separator.length,
@@ -4098,6 +4150,8 @@ const materialize = (model: Model): Expected[] => {
     out.push(entry);
     return entry;
   };
+  /** Text-box paragraphs listed after an earlier half of a split paragraph. */
+  const listedEarly = new Set<ModelRow>();
   const emit = (row: ModelRow) => {
     for (const inserted of row.before) emit(inserted);
     // A suggested row deletion leaves opaque inline paragraphs and a text
@@ -4140,6 +4194,13 @@ const materialize = (model: Model): Expected[] => {
           },
           row,
         );
+        // A text box anchored in this half is listed right after it.
+        if (index < segments.length - 1)
+          for (const [box, after] of row.boxesAfterSegment ?? [])
+            if (after === index) {
+              listedEarly.add(box);
+              emit(box);
+            }
       }
       host ??= out.at(-1);
       if (row.mergeSeparator !== undefined && host !== undefined) {
@@ -4164,7 +4225,7 @@ const materialize = (model: Model): Expected[] => {
     }
     for (const inserted of row.after) emit(inserted);
   };
-  for (const row of model.rows) emit(row);
+  for (const row of model.rows) if (!listedEarly.has(row)) emit(row);
   return out;
 };
 
@@ -5064,8 +5125,12 @@ const compareStyles = async (
  * resolve the same way on both sides. `suggested`: the live reviewer, whose
  * suggestions stay out of the package until accepted.
  */
+/** A text box's anchor: the live paragraph it is drawn in and its offset there. */
+type TextBoxAnchor = { holder: string; holderText: string; offset: number };
+
 export type Pre = {
   mode: Mode;
+  textBoxAnchors?: ReadonlyMap<string, TextBoxAnchor>;
   resolutionScope: ResolutionScope;
   noteLifetime: NoteLifetime;
   live: string;
@@ -5368,6 +5433,55 @@ const liveTextBoxParagraphIds = (
   return ids;
 };
 
+/**
+ * For each text-box paragraph, the live paragraph its box is drawn in and
+ * the reader offset of the box's anchor there: the reader lists the box's
+ * paragraphs after the paragraph holding that anchor.
+ */
+const liveTextBoxAnchors = (
+  reviewer: Reviewer,
+  story: Story,
+): Map<string, TextBoxAnchor> => {
+  const anchors = new Map<string, TextBoxAnchor>();
+  const snapshot = reviewer.snapshotStory(story);
+  if (snapshot === null) return anchors;
+  const doc = sourceDocumentOf(snapshot);
+  const byAnchorId = new Map<string, TextBoxAnchor>();
+  doc.descendants((node, position) => {
+    if (node.type.name !== "paragraph") return true;
+    const { paraId } = expectParagraphAttrs(node);
+    if (typeof paraId !== "string") return false;
+    const clean = buildCleanBlockText(node, position);
+    node.descendants((child, offset) => {
+      const anchorId = textBoxAnchorIdOf(child);
+      if (anchorId === undefined) return true;
+      const at = position + 1 + offset;
+      byAnchorId.set(anchorId, {
+        holder: paraId,
+        holderText: clean.text,
+        offset: clean.offsets.filter((before) => before < at).length,
+      });
+      return false;
+    });
+    return false;
+  });
+  doc.descendants((node) => {
+    if (node.type.name !== "textBox") return true;
+    const anchorId = anchoredTextBoxId(node);
+    const anchor =
+      anchorId === undefined ? undefined : byAnchorId.get(anchorId);
+    if (anchor === undefined) return false;
+    node.descendants((boxed) => {
+      if (boxed.type.name !== "paragraph") return true;
+      const { paraId } = expectParagraphAttrs(boxed);
+      if (typeof paraId === "string") anchors.set(paraId, anchor);
+      return true;
+    });
+    return false;
+  });
+  return anchors;
+};
+
 const capturedInlineParagraphs = (
   reviewer: Reviewer,
   story: Story,
@@ -5401,6 +5515,7 @@ export const capture = async (
     const rows = rowsOf(reviewer, story);
     return {
       mode,
+      textBoxAnchors: liveTextBoxAnchors(reviewer, story),
       resolutionScope,
       noteLifetime: { type: "not-observed" },
       capturedInline: capturedInlineParagraphs(reviewer, story),
@@ -5469,6 +5584,7 @@ export const capture = async (
       : { type: "not-observed" };
   return {
     mode,
+    textBoxAnchors: liveTextBoxAnchors(reviewer, story),
     resolutionScope,
     noteLifetime,
     live,
@@ -5648,6 +5764,8 @@ export const assertRequestedOutcome = async (
     }
   }
   model.inTextBox = pre.targets.inTextBox;
+  if (pre.textBoxAnchors !== undefined)
+    model.textBoxAnchors = pre.textBoxAnchors;
   if (pre.capturedInline !== undefined)
     model.capturedInline = pre.capturedInline;
   model.tables.inTextBox = pre.targets.inTextBox;
