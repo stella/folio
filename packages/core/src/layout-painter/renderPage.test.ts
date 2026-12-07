@@ -1204,6 +1204,96 @@ describe("header and footer rendering", () => {
     expect(image?.dataset["hfRid"]).toBe("rIdFooter");
   });
 
+  test("paints the header and footer, page-anchored pictures included, as one layer under the body", () => {
+    const pagePicture = (
+      id: string,
+      text: string,
+      wrapType: "behind" | "inFront",
+    ): ParagraphBlock => ({
+      kind: "paragraph",
+      id,
+      runs: [
+        { kind: "text", text },
+        {
+          kind: "image",
+          src: `${id}.png`,
+          width: 600,
+          height: 400,
+          wrapType,
+          position: {
+            horizontal: { relativeTo: "page", posOffset: 0 },
+            vertical: { relativeTo: "page", posOffset: 0 },
+          },
+        },
+      ],
+    });
+    const story = (block: ParagraphBlock, rId: string) => ({
+      rId,
+      blocks: [block],
+      measures: [{ kind: "paragraph" as const, lines: [], totalHeight: 12 }],
+      height: 12,
+    });
+
+    const pageElement = renderPage(
+      { ...page, fragments: [] },
+      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        document: fakeDocument,
+        pageBorders: {
+          zOrder: "back",
+          top: {
+            style: "single",
+            size: 8,
+            space: 12,
+            color: { rgb: "000000" },
+          },
+        },
+        watermark: { kind: "text", text: "DRAFT" },
+        headerContent: story(
+          pagePicture("header-banner", "Header", "inFront"),
+          "rIdHeader",
+        ),
+        footerContent: story(
+          pagePicture("footer-wash", "Footer", "behind"),
+          "rIdFooter",
+        ),
+      },
+    ) as unknown as FakeElement;
+
+    const indexOf = (match: (child: FakeElement) => boolean): number =>
+      pageElement.children.findIndex(match);
+    const ofClass = (className: string) => (child: FakeElement) =>
+      child.className.split(" ").includes(className);
+    const backBorder = indexOf(ofClass("layout-page-border"));
+    const watermark = indexOf(ofClass("layout-page-watermark"));
+    const behindPicture = indexOf((child) => child.tagName === "img");
+    const header = indexOf(ofClass("layout-page-header"));
+    const footer = indexOf(ofClass("layout-page-footer"));
+    const body = indexOf(ofClass("layout-page-content"));
+
+    expect(backBorder).toBe(0);
+    expect(watermark).toBeGreaterThan(backBorder);
+    // The footer's behind-text picture is the bottom of the layer, under the
+    // text of both stories but over the watermark.
+    expect(behindPicture).toBeGreaterThan(watermark);
+    expect(behindPicture).toBeLessThan(header);
+    expect(header).toBeLessThan(footer);
+    expect(footer).toBeLessThan(body);
+    // The header's in-front picture stays in the header slot, so the body
+    // covers it wherever the two overlap.
+    expect(pageElement.children[header]?.querySelector("img")).not.toBeNull();
+    expect(
+      pageElement.children.map((child) => child.dataset["pageLayer"]),
+    ).toEqual([
+      "backBorder",
+      "watermark",
+      "headerFooter",
+      "headerFooter",
+      "headerFooter",
+      "body",
+    ]);
+  });
+
   test("uses authored bottom margins for body bottom-margin anchors after footer clearance expands", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",

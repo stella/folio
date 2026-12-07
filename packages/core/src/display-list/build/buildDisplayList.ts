@@ -25,6 +25,11 @@ import type {
 } from "../../layout-engine/types";
 import type { BlockLookup, BlockLookupEntry } from "../../layout-painter/index";
 import {
+  PAGE_LAYERS_OVER_BODY,
+  PAGE_LAYERS_UNDER_BODY,
+  type PagePaintLayer,
+} from "../../layout-painter/pagePaintLayers";
+import {
   pageHorizontalColumns,
   paragraphInlinePictureViewport,
 } from "../../utils/paragraphInlineLayout";
@@ -406,21 +411,32 @@ const buildPage = ({
     }
   }
 
-  const { behind, headerFooter, above } = paintPageFurniture({
+  const pageFurniture = paintPageFurniture({
     page,
     furniture,
     context,
   });
 
-  // Back to front: background, a `zOrder="back"` page border, the watermark,
-  // the header and footer layer (its pictures included), behind-document
-  // floats, body fragments in `page.fragments` order, front floats, column
-  // separators, the footnote band, and last a `zOrder="front"` page border.
-  // The header and footer sit under the whole main document, so a picture
-  // anchored in one never covers body text.
+  // The page's layers in the order every page painter follows
+  // (`PAGE_PAINT_LAYERS`). The header and footer sit under the whole main
+  // document, so a picture anchored in one never covers body text.
   const composer = createPageComposer();
-  composer.push([paintPageBackground(page, pageBackground), ...behind]);
-  headerFooter(composer);
+  const paintLayer: Record<
+    Exclude<PagePaintLayer, "body">,
+    (composer: PageComposer) => void
+  > = {
+    background: (into) => {
+      into.push([paintPageBackground(page, pageBackground)]);
+    },
+    ...pageFurniture.layers,
+  };
+  for (const layer of PAGE_LAYERS_UNDER_BODY) {
+    paintLayer[layer](composer);
+  }
+
+  // The main document, back to front: behind-document floats, body fragments
+  // in `page.fragments` order, front floats, column separators and the
+  // footnote band.
   composer.push(behindFloats);
 
   // The body's own box. A click outside it is in a margin, where the caret
@@ -510,7 +526,11 @@ const buildPage = ({
   composer.push(frontFloats);
   composer.push(paintColumnSeparators(page));
   composer.push(paintFlowedNoteSeparators(page));
-  above(composer);
+  pageFurniture.footnoteBand(composer);
+
+  for (const layer of PAGE_LAYERS_OVER_BODY) {
+    paintLayer[layer](composer);
+  }
 
   return {
     pageNumber: page.number,

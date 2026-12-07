@@ -477,6 +477,33 @@ describe("renderPages watermark overlays", () => {
     ).toBeNull();
   });
 
+  test("an incremental rerender puts a new watermark under the header and footer", () => {
+    const container = fakeDocument.createElement("div");
+    const options = {
+      document: fakeDocument as unknown as Document,
+      watermarkByHeaderRId,
+    };
+
+    renderPages(makePages("h2"), container as unknown as HTMLElement, options);
+    const firstShell = container.children.at(0);
+    if (!firstShell) {
+      throw new TypeError("expected first page shell");
+    }
+    renderPages(makePages("h1"), container as unknown as HTMLElement, options);
+
+    expect(container.children.at(0)).toBe(firstShell);
+    const indexOfClass = (className: string): number =>
+      firstShell.children.findIndex((child) =>
+        child.className.split(" ").includes(className),
+      );
+    const watermark = indexOfClass("layout-page-watermark");
+    expect(watermark).toBeGreaterThanOrEqual(0);
+    expect(watermark).toBeLessThan(indexOfClass("layout-page-header"));
+    expect(indexOfClass("layout-page-footer")).toBeLessThan(
+      indexOfClass("layout-page-content"),
+    );
+  });
+
   test("repaints rendered pages when field resolution maps change", () => {
     const container = fakeDocument.createElement("div");
     const pages = makeFieldPages();

@@ -99,6 +99,7 @@ import {
   resolveAnchoredImagePosition as resolveAnchoredImagePositionShared,
 } from "./anchoredImagePosition";
 import type { BlockLookup } from "./index";
+import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
 import { paintedImageSource } from "./previewSvg";
 import { reconcileRenderedContent } from "./reconcileRenderedContent";
@@ -555,7 +556,7 @@ function syncPageMarginGuideOverlay(
  * Refresh the page-border overlay on an existing page shell so incremental
  * rerenders pick up changes to size, margins, page number, or pageBorders
  * options. Removes any stale `.layout-page-border` child before re-attaching
- * with the current z-order (back → first child, front → last child).
+ * it in the page layer its current z-order names.
  */
 function syncPageBorderOverlay(
   pageEl: HTMLElement,
@@ -573,11 +574,11 @@ function syncPageBorderOverlay(
   if (!overlay) {
     return;
   }
-  if (options.pageBorders?.zOrder === "back") {
-    pageEl.prepend(overlay);
-  } else {
-    pageEl.append(overlay);
-  }
+  insertPageLayer(
+    pageEl,
+    options.pageBorders?.zOrder === "back" ? "backBorder" : "frontBorder",
+    overlay,
+  );
 }
 
 /**
@@ -618,15 +619,7 @@ function syncPageWatermarkOverlay(
     return;
   }
 
-  const contentEl = pageEl.querySelector<HTMLElement>(
-    `:scope > .${PAGE_CLASS_NAMES.content}`,
-  );
-  if (contentEl) {
-    contentEl.before(overlay);
-    return;
-  }
-
-  pageEl.append(overlay);
+  insertPageLayer(pageEl, "watermark", overlay);
 }
 
 function floatingZonesForFragment(
@@ -1802,11 +1795,9 @@ export function renderPage(
 
   applyPageStyles(pageEl, page.size.w, page.size.h, options);
   const pageBorderEl = renderPageBorderOverlay(page, options, doc);
-  if (pageBorderEl && options.pageBorders?.zOrder === "back") {
-    pageEl.append(pageBorderEl);
-  }
+  let watermarkEl: HTMLElement | null = null;
   if (options.watermark) {
-    const watermarkEl = renderWatermarkLayer(options.watermark, page, doc, {
+    watermarkEl = renderWatermarkLayer(options.watermark, page, doc, {
       ...(options.watermarkImageSrc !== undefined
         ? { imageSrc: options.watermarkImageSrc }
         : {}),
@@ -1817,9 +1808,6 @@ export function renderPage(
         ? { documentFontFacts: options.documentFontFacts }
         : {}),
     });
-    if (watermarkEl) {
-      pageEl.append(watermarkEl);
-    }
   }
 
   // Create content area
@@ -2298,7 +2286,11 @@ export function renderPage(
     contentEl.append(fnAreaEl);
   }
 
-  pageEl.append(contentEl);
+  // Header and footer pictures and text boxes set behind text, lifted out of
+  // their clipped slots onto the page, at the bottom of the header and footer
+  // layer.
+  const headerFooterBehindEls: HTMLElement[] = [];
+  const headerFooterSlotEls: HTMLElement[] = [];
 
   // Render header area (always rendered for hover hint / double-click target)
   {
@@ -2385,14 +2377,14 @@ export function renderPage(
       headerEl.style.overflowY = "clip";
       headerEl.style.overflowClipMargin = `${HEADER_FOOTER_RULE_CLIP_MARGIN}px`;
     }
-    pageEl.append(headerEl);
-
-    moveBehindHeaderFooterElementsToPage(
-      headerEl,
-      pageEl,
-      headerDistance,
-      page.margins.left,
+    headerFooterBehindEls.push(
+      ...liftBehindHeaderFooterElements(
+        headerEl,
+        headerDistance,
+        page.margins.left,
+      ),
     );
+    headerFooterSlotEls.push(headerEl);
   }
 
   // Render footer area (always rendered for hover hint / double-click target)
@@ -2489,18 +2481,28 @@ export function renderPage(
       footerEl.style.overflowY = "clip";
       footerEl.style.overflowClipMargin = `${HEADER_FOOTER_RULE_CLIP_MARGIN}px`;
     }
-    pageEl.append(footerEl);
-    moveBehindHeaderFooterElementsToPage(
-      footerEl,
-      pageEl,
-      footerNaturalTop,
-      page.margins.left,
+    headerFooterBehindEls.push(
+      ...liftBehindHeaderFooterElements(
+        footerEl,
+        footerNaturalTop,
+        page.margins.left,
+      ),
     );
+    headerFooterSlotEls.push(footerEl);
   }
 
-  if (pageBorderEl && options.pageBorders?.zOrder !== "back") {
-    pageEl.append(pageBorderEl);
-  }
+  // The header and footer, their in-front pictures included, form one layer
+  // under the main document, so body text covers any part of them it overlaps.
+  const pageBorderBehind = options.pageBorders?.zOrder === "back";
+  appendPageLayers(pageEl, {
+    ...(pageBorderEl && pageBorderBehind ? { backBorder: [pageBorderEl] } : {}),
+    ...(pageBorderEl && !pageBorderBehind
+      ? { frontBorder: [pageBorderEl] }
+      : {}),
+    ...(watermarkEl ? { watermark: [watermarkEl] } : {}),
+    headerFooter: [...headerFooterBehindEls, ...headerFooterSlotEls],
+    body: [contentEl],
+  });
   const marginGuideEl = renderPageMarginGuideOverlay(page, options, doc);
   if (marginGuideEl) {
     pageEl.append(marginGuideEl);
@@ -2509,23 +2511,26 @@ export function renderPage(
   return pageEl;
 }
 
-function moveBehindHeaderFooterElementsToPage(
+/**
+ * The pictures and text boxes a header or footer slot holds behind its text,
+ * placed in page coordinates for the caller to paint on the page itself.
+ */
+function liftBehindHeaderFooterElements(
   slotEl: HTMLElement,
-  pageEl: HTMLElement,
   contentTop: number,
   contentLeft: number,
-): void {
+): HTMLElement[] {
   const slotKind = slotEl.className.split(" ").includes(PAGE_CLASS_NAMES.header)
     ? "header"
     : "footer";
   const slotRId = slotEl.dataset["rid"];
 
   // behindDoc images and behind text boxes (full-page letterhead backgrounds)
-  // must live on the page element, not inside the clipped HF container. Move
-  // them out so they aren't constrained by HF bounds/overflow and so body
-  // content paints above them. Descendant positions are relative to the
-  // shifted content wrapper, so add the natural HF flow origin rather than the
-  // outer slot top.
+  // must live on the page element, not inside the clipped HF container, so
+  // they aren't constrained by HF bounds/overflow and paint under the text of
+  // both stories. Descendant positions are relative to the shifted content
+  // wrapper, so add the natural HF flow origin rather than the outer slot top.
+  const lifted: HTMLElement[] = [];
   for (const element of Array.from(
     slotEl.querySelectorAll<HTMLElement>(
       'img[style*="z-index"], .layout-textbox[style*="z-index"]',
@@ -2543,10 +2548,11 @@ function moveBehindHeaderFooterElementsToPage(
       element.dataset["hfRid"] = slotRId;
     }
     // Use z-index 0 instead of -1 so the element sits above the page
-    // background but below body text content (which remains later in DOM).
+    // background, in tree order with the rest of the page's layers.
     element.style.zIndex = "0";
-    pageEl.prepend(element);
+    lifted.push(element);
   }
+  return lifted;
 }
 
 /**
