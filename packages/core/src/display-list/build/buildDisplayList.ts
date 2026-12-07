@@ -406,18 +406,22 @@ const buildPage = ({
     }
   }
 
-  const { behind, above } = paintPageFurniture({ page, furniture, context });
+  const { behind, headerFooter, above } = paintPageFurniture({
+    page,
+    furniture,
+    context,
+  });
 
-  // Back to front, as `renderPage.ts` appends: background, a `zOrder="back"`
-  // page border, the watermark, behind-document floats, body fragments in
-  // `page.fragments` order, front floats, column separators, the footnote band,
-  // the header, the footer, and last a `zOrder="front"` page border.
+  // Back to front: background, a `zOrder="back"` page border, the watermark,
+  // the header and footer layer (its pictures included), behind-document
+  // floats, body fragments in `page.fragments` order, front floats, column
+  // separators, the footnote band, and last a `zOrder="front"` page border.
+  // The header and footer sit under the whole main document, so a picture
+  // anchored in one never covers body text.
   const composer = createPageComposer();
-  composer.push([
-    paintPageBackground(page, pageBackground),
-    ...behind,
-    ...behindFloats,
-  ]);
+  composer.push([paintPageBackground(page, pageBackground), ...behind]);
+  headerFooter(composer);
+  composer.push(behindFloats);
 
   // The body's own box. A click outside it is in a margin, where the caret
   // belongs to whichever line is nearest rather than to the page.
