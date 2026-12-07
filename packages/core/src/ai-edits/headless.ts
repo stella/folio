@@ -1008,7 +1008,6 @@ export type FolioReviewCommentReply = {
   text: string;
 };
 
-/** Input for {@link FolioDocxReviewer.replyTo}. */
 /** How {@link FolioDocxReviewer.rejectChange} and `rejectAll` reject a change. */
 export const FOLIO_REJECT_MODES: Readonly<{
   readonly DIRECT: "direct";
@@ -1046,6 +1045,7 @@ export type FolioReauthorInput = {
   date?: string;
 };
 
+/** Input for {@link FolioDocxReviewer.replyTo}. */
 export type FolioReviewReplyInput = {
   /** Reply body text. */
   text: string;
