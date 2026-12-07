@@ -213,7 +213,12 @@ export function computeTabStops(context: TabContext): TabStop[] {
 export type TabFollowingContent = {
   /** Total width of the runs after the tab. Used for `end` and `center` stops. */
   followingWidth?: number;
-  /** Width of the content before the decimal separator. Used for `decimal` stops. */
+  /**
+   * Width of the content before the decimal separator. Used for `decimal`
+   * stops. Absent when the content has no decimal separator: a `decimal`
+   * stop then aligns the end of the content, as an `end` stop does
+   * (ECMA-376 §17.18.84 `ST_TabJc`).
+   */
   decimalPrefixWidth?: number;
 };
 
@@ -279,7 +284,7 @@ export function calculateTabWidth(
   } else if (nextStop.val === "end") {
     width -= following.followingWidth ?? 0;
   } else if (nextStop.val === "decimal") {
-    width -= following.decimalPrefixWidth ?? 0;
+    width -= following.decimalPrefixWidth ?? following.followingWidth ?? 0;
   } else if (nextStop.val === "bar") {
     // Bar tabs have zero width but render a vertical line
     return {
