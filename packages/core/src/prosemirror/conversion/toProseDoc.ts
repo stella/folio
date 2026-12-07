@@ -3647,6 +3647,7 @@ export function standaloneTableCellToProseMirror(
     isHeader: nodeType === "tableHeader",
     gridWidthPercent: undefined,
     conditionalStyle: undefined,
+    wholeTableStyle: undefined,
     tableBorders: undefined,
     position: {},
     calculatedRowSpan: 1,
