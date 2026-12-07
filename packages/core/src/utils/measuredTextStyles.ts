@@ -9,7 +9,23 @@
  * value, and a host page that sets the property on an ancestor
  * (`body { letter-spacing: 0.02em }`) does not reach the document text.
  */
-export const MEASURED_TEXT_STYLES = {
+export type MeasuredTextProperty =
+  | "fontWeight"
+  | "fontStyle"
+  | "fontVariant"
+  | "fontStretch"
+  | "fontFeatureSettings"
+  | "fontVariationSettings"
+  | "fontSizeAdjust"
+  | "letterSpacing"
+  | "wordSpacing"
+  | "textIndent"
+  | "textTransform"
+  | "textRendering";
+
+export const MEASURED_TEXT_STYLES: Readonly<
+  Record<MeasuredTextProperty, string>
+> = {
   fontWeight: "normal",
   fontStyle: "normal",
   fontVariant: "normal",
@@ -23,9 +39,7 @@ export const MEASURED_TEXT_STYLES = {
   textIndent: "0px",
   textTransform: "none",
   textRendering: "auto",
-} as const satisfies Partial<Record<keyof CSSStyleDeclaration, string>>;
-
-export type MeasuredTextProperty = keyof typeof MEASURED_TEXT_STYLES;
+};
 
 /** State every measured text property on `element`. */
 export const applyMeasuredTextStyles = (element: HTMLElement): void => {
