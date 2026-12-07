@@ -1,16 +1,6 @@
-import {
-  mergeParagraphNumbering,
-  resolveParagraphNumbering,
-} from "@stll/docx-core/model";
+import type { FlowBlock } from "./types";
 
-import type { FlowBlock, ParagraphBlock } from "./types";
-
-/** The list a paragraph belongs to: its stated `w:numPr` over its style's (§17.3.1.19). */
-const effectiveNumbering = (block: ParagraphBlock) =>
-  resolveParagraphNumbering(
-    mergeParagraphNumbering(block.attrs?.numPrFromStyle, block.attrs?.numPr),
-  );
-
+/** Whether `current` continues `previous`'s list: same effective `w:numId` and level. */
 export const continuesNumberedSequence = (
   previous: FlowBlock | undefined,
   current: FlowBlock,
@@ -18,11 +8,11 @@ export const continuesNumberedSequence = (
   if (previous?.kind !== "paragraph" || current.kind !== "paragraph") {
     return false;
   }
-  const previousNumbering = effectiveNumbering(previous);
-  const currentNumbering = effectiveNumbering(current);
+  const previousNumbering = previous.attrs?.listNumbering;
+  const currentNumbering = current.attrs?.listNumbering;
   return (
-    previousNumbering.kind === "reference" &&
-    currentNumbering.kind === "reference" &&
+    previousNumbering !== undefined &&
+    currentNumbering !== undefined &&
     previousNumbering.numId === currentNumbering.numId &&
     previousNumbering.ilvl === currentNumbering.ilvl
   );

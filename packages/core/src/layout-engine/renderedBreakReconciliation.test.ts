@@ -432,10 +432,10 @@ describe("rendered break reconciliation", () => {
 
   test("ordinary movement satisfies a marker within one numbered sequence", () => {
     const previous = paragraph(1, {
-      numPr: { kind: "reference", numId: 4, ilvl: 1 },
+      listNumbering: { numId: 4, ilvl: 1 },
     });
     const marker = paragraph(2, {
-      numPr: { kind: "reference", numId: 4, ilvl: 1 },
+      listNumbering: { numId: 4, ilvl: 1 },
       renderedPageBreakBefore: true,
     });
     const decision = reconcileBreakBeforeBlock({
@@ -451,12 +451,12 @@ describe("rendered break reconciliation", () => {
     expect(decision.pageAdvance).toBe("none");
   });
 
-  test("ordinary movement satisfies a marker within a style-numbered sequence", () => {
+  test("ordinary movement satisfies a marker within one resolved list", () => {
     const previous = paragraph(1, {
-      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+      listNumbering: { numId: 4, ilvl: 3 },
     });
     const marker = paragraph(2, {
-      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+      listNumbering: { numId: 4, ilvl: 3 },
       renderedPageBreakBefore: true,
       spacing: { before: 16 },
     });
@@ -473,13 +473,12 @@ describe("rendered break reconciliation", () => {
     expect(decision.pageAdvance).toBe("none");
   });
 
-  test("a stated level overrides the style level when matching a sequence", () => {
+  test("a different list level leaves a cached marker authoritative", () => {
     const previous = paragraph(1, {
-      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+      listNumbering: { numId: 4, ilvl: 3 },
     });
     const marker = paragraph(2, {
-      numPr: { kind: "levelOnly", ilvl: 4 },
-      numPrFromStyle: { kind: "reference", numId: 4, ilvl: 3 },
+      listNumbering: { numId: 4, ilvl: 4 },
       renderedPageBreakBefore: true,
       spacing: { before: 16 },
     });

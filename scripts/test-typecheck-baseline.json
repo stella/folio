@@ -1714,9 +1714,6 @@
   "packages/core/src/layout-engine/measure/tableCellFloating.test.ts": {
     "TS2379": 1
   },
-  "packages/core/src/layout-engine/measure/tableCellFlow.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/layout-engine/measure/tableFragmentBorderGeometry.property.test.ts": {
     "TS2322": 2
   },
@@ -1733,7 +1730,6 @@
     "TS2379": 1
   },
   "packages/core/src/layout-engine/paragraphSpacing.test.ts": {
-    "TS2322": 3,
     "TS2339": 3
   },
   "packages/core/src/layout-engine/performance.test.ts": {
@@ -1743,7 +1739,6 @@
     "TS2532": 1
   },
   "packages/core/src/layout-engine/renderedBreakReconciliation.test.ts": {
-    "TS2322": 2,
     "TS2741": 1
   },
   "packages/core/src/layout-engine/tableRowBreak.test.ts": {

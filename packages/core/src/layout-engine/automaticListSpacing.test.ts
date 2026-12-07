@@ -44,6 +44,7 @@ const numberedParagraph = ({
     spacing: { before: 18, after: 18 },
     ...(automaticSpacing ? { automaticSpacing } : {}),
     numPr: { kind: "reference", numId, ilvl: 0 },
+    listNumbering: { numId, ilvl: 0 },
   },
 });
 
