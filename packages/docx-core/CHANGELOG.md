@@ -1,5 +1,25 @@
 # @stll/docx-core
 
+## 0.53.0
+
+### Minor Changes
+
+- [#4166](https://github.com/stella/folio/pull/4166) [`ffff279`](https://github.com/stella/folio/commit/ffff279ca3ee4d33d6c2c7e0deae3d8b41529030) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A room's host can refuse a request before the sequencer sees it: a refused batch is rejected as `notAdmitted` (`BATCH_REJECTION_REASONS.NOT_ADMITTED`) and a refused lease call is refused as `notAdmitted` (`ID_LEASE_REFUSAL_REASONS.NOT_ADMITTED`).
+
+- [#4166](https://github.com/stella/folio/pull/4166) [`ffff279`](https://github.com/stella/folio/commit/ffff279ca3ee4d33d6c2c7e0deae3d8b41529030) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Room records validate individual grants and batches, while restoration checks lease overlap and journal replay. Sequenced batches are checked before commit, lease renewals survive new hosts, and socket failures and reconnects preserve room progress.
+
+### Patch Changes
+
+- [#4194](https://github.com/stella/folio/pull/4194) [`8272c39`](https://github.com/stella/folio/commit/8272c39d8609aa9f80178b99b57a06c23e05ecb3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove empty paragraphs beside a section break once exhausted comments retire, keeping surviving range anchors in their original gap.
+
+- [#4191](https://github.com/stella/folio/pull/4191) [`371f768`](https://github.com/stella/folio/commit/371f768f47aa2a2df0ad58a9c6e93623272a9aa0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text inserted at the start of a comment outside its range when pending deletions hide the original opening.
+
+- [#4190](https://github.com/stella/folio/pull/4190) [`c549657`](https://github.com/stella/folio/commit/c549657a2be511a28ae0d00edb45822414cefdc5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve inline range marker positions when reviewing revisions in batches or one at a time.
+
+- [#4189](https://github.com/stella/folio/pull/4189) [`ac9a46f`](https://github.com/stella/folio/commit/ac9a46f38f3f33edcd148c62bdec0a70f2c524ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep closing paragraph formatting when an earlier tracked text deletion already emptied the preceding paragraph.
+
+- [#4195](https://github.com/stella/folio/pull/4195) [`1ab3003`](https://github.com/stella/folio/commit/1ab300375c998bf9eccd020a6bee6af9c5fb5730) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the closing paragraph's formatting across deletion batches that consume an earlier pending join.
+
 ## 0.52.2
 
 ### Patch Changes
