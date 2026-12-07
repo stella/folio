@@ -328,6 +328,11 @@ const LAZY_SUMMARIES: Readonly<
       "Report the proofing languages; with `set`, write one into the defaults, styles and settings.",
     domain: "package",
   },
+  document_properties: {
+    summary:
+      "Report document properties; with `set`, write or (null) remove them directly.",
+    domain: "package",
+  },
   placeholders: {
     summary:
       "List placeholders left in every story; with `fill` and a destination, replace them.",

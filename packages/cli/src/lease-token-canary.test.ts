@@ -117,6 +117,8 @@ const argsFor = (
       return {};
     case "proofing_language":
       return { set: "cs-CZ" };
+    case "document_properties":
+      return { set: { title: "Canary sweep title" } };
     case "placeholders":
       return { fill: { client: "Acme Ltd" } };
     case "numbering":
