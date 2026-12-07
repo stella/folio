@@ -44,3 +44,44 @@ test("styling a page shell again changes none of its values on the way", () => {
   expect(style.color).toBe("var(--doc-canvas-text, #000)");
   expect([style.width, style.height]).toEqual(["816px", "1056px"]);
 });
+
+test("a host page's inherited text properties stop at the page shell", () => {
+  const releaseDom = acquireHarnessDom();
+  try {
+    const host = document.createElement("div");
+    host.style.letterSpacing = "3px";
+    host.style.wordSpacing = "5px";
+    host.style.textIndent = "2em";
+    host.style.textTransform = "uppercase";
+    host.style.fontWeight = "600";
+    host.style.fontStyle = "italic";
+    const page = document.createElement("div");
+    applyPageShellStyles(page, 816, 1056, {});
+    const run = document.createElement("span");
+    run.textContent = "measured";
+    page.append(run);
+    host.append(page);
+    document.body.append(host);
+
+    const painted = getComputedStyle(run);
+
+    expect({
+      letterSpacing: painted.letterSpacing,
+      wordSpacing: painted.wordSpacing,
+      textIndent: painted.textIndent,
+      textTransform: painted.textTransform,
+      fontWeight: painted.fontWeight,
+      fontStyle: painted.fontStyle,
+    }).toEqual({
+      letterSpacing: "0px",
+      wordSpacing: "0px",
+      textIndent: "0px",
+      textTransform: "none",
+      fontWeight: "normal",
+      fontStyle: "normal",
+    });
+    host.remove();
+  } finally {
+    releaseDom();
+  }
+});

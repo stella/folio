@@ -10,6 +10,10 @@
 
 import { DEFAULT_FONT_FAMILY } from "../layout-engine/measure/measureHelpers";
 import { resolveFontFamily } from "../utils/fontResolver";
+import {
+  MEASURED_TEXT_STYLES,
+  type MeasuredTextProperty,
+} from "../utils/measuredTextStyles";
 
 type PageShellStyleProperty =
   | "position"
@@ -22,7 +26,8 @@ type PageShellStyleProperty =
   | "boxShadow"
   | "outline"
   | "fontFamily"
-  | "fontSize";
+  | "fontSize"
+  | MeasuredTextProperty;
 
 export type PageShellStyleOptions = NonNullable<
   Parameters<typeof resolveFontFamily>[1]
@@ -54,6 +59,8 @@ export const pageShellStyles = (
   fontFamily: resolveFontFamily(DEFAULT_FONT_FAMILY, options).cssFallback,
   // Pixels, as canvas measurement uses (11pt = 11 * 96 / 72 px).
   fontSize: `${(11 * 96) / 72}px`,
+  // A host page's inherited text properties stop at the shell.
+  ...MEASURED_TEXT_STYLES,
 });
 
 /** Give `element` the shell styles, each property written once. */

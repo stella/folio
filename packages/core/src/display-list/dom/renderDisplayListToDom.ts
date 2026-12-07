@@ -39,6 +39,7 @@ import { bytesToDataUrl } from "../../utils/base64";
 import { cssString } from "../../utils/cssString";
 import { diagonalHatchGradient } from "../../utils/diagonalHatch";
 import { imageLuminanceFilter } from "../../utils/imageLuminance";
+import { applyMeasuredTextStyles } from "../../utils/measuredTextStyles";
 import { writePaintedRange } from "../../utils/paintedPositions";
 import { repeatingStrokeGradient } from "../../utils/repeatingStrokeGradient";
 import { applyTextAdvanceGaps } from "../../utils/textAdvanceGapsDom";
@@ -936,6 +937,7 @@ const renderPage = (page: DisplayPage, options: RenderPageOptions) => {
   element.style.width = px(page.widthPx);
   element.style.height = px(page.heightPx);
   element.style.overflow = "hidden";
+  applyMeasuredTextStyles(element);
   if (options.pageBackground !== undefined) {
     element.style.backgroundColor = cssColor(options.pageBackground);
   }
