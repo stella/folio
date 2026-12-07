@@ -1053,6 +1053,27 @@ const addedDeletionExamples: [AddedDeletionCase][] = [
       order: [0, 0, 0, 0, 0, 0, 0],
     },
   ],
+  // The last paragraph and one added before it deleted, a paragraph put
+  // before the added one and a table after the paragraph before them: the
+  // table lands after the put paragraph, in batch order, so the last
+  // paragraph, deleted after it, only loses its words.
+  [
+    {
+      setup: {
+        ...singleBatch,
+        before: "paragraph",
+        after: "end",
+        tableAfterPrevious: true,
+        earlier: [{ kind: "paragraph", side: "before", target: "anchor" }],
+        insertions: [
+          { kind: "paragraph", side: "before", target: "precursor" },
+        ],
+        deletionAt: 0,
+      },
+      deletesAdded: [true, false],
+      order: [0, 3, 1, 2],
+    },
+  ],
 ];
 
 test(

@@ -16,6 +16,14 @@
       "counterexample": "[{\"setup\":{\"container\":\"body\",\"before\":\"table\",\"after\":\"end\",\"tableAfterPrevious\":false,\"pendingJoin\":\"none\",\"earlier\":[{\"kind\":\"paragraph\",\"side\":\"after\",\"target\":\"anchor\"}],\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"target\":\"follower\"}],\"deletionAt\":0},\"deletesAdded\":[true,false],\"order\":[0,0,0,0,0,0,0]}]",
       "note": "The story's last paragraph, added whole earlier and deleted as a table goes before it: tracked, the deletion keeps the break before it, so the table lands between the anchor and it.",
       "date": "2026-12-07"
+    },
+    {
+      "seed": 589922176,
+      "path": "55",
+      "digest": "f88f712f",
+      "counterexample": "[{\"setup\":{\"container\":\"body\",\"before\":\"paragraph\",\"after\":\"end\",\"tableAfterPrevious\":true,\"pendingJoin\":\"none\",\"earlier\":[{\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"follower\"}],\"insertions\":[{__proto__:null,\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"precursor\"}],\"deletionAt\":1},\"deletesAdded\":[true,true],\"order\":[9,6,7,5,2,3,6]}]",
+      "note": "Directly, the last paragraph deleted after a table its batch puts in one gap with a paragraph put before the one it joined: it only loses its words.",
+      "date": "2026-12-07"
     }
   ]
 }
