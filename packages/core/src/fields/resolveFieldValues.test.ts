@@ -115,8 +115,25 @@ describe("resolveFieldValues", () => {
     expect(values.get(10)).toBe("5");
     expect(values.get(20)).toBe("7");
     expect(
-      buildHeaderFooterFieldValues(blocks, 4, new Date(2026, 0, 1)).get(10),
-    ).toBe("8");
+      buildHeaderFooterFieldValues(blocks, 6, new Date(2026, 0, 1)).get(10),
+    ).toBe("10");
+    // Reserved at the widest page: `NUMPAGES - PAGE` is widest on page 1.
+    const remaining: FieldRun = {
+      ...field(30, " = NUMPAGES - PAGE "),
+      formula: [
+        { kind: "text", text: " = " },
+        { kind: "field", instruction: " NUMPAGES " },
+        { kind: "text", text: " - " },
+        { kind: "field", instruction: " PAGE " },
+      ],
+    };
+    expect(
+      buildHeaderFooterFieldValues(
+        [para("f", [remaining])],
+        100,
+        new Date(2026, 0, 1),
+      ).get(30),
+    ).toBe("99");
   });
 
   test("evaluates PAGE from the authored logical number", () => {
