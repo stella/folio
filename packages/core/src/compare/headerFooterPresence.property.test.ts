@@ -29,6 +29,7 @@ import { selectSectionHeaderFooterRIds } from "../layout-painter/renderPage";
 import type {
   BlockContent,
   Document,
+  DocumentSettings,
   HeaderFooter,
   HeaderFooterType,
   LineSpacingRule,
@@ -148,7 +149,9 @@ const documentOf = (
     textParagraph("Two", true),
     textParagraph("Three", true),
   ];
-  const settings = document.package.settings ?? {};
+  const settings: DocumentSettings = document.package.settings ?? {
+    defaultTabStop: 720,
+  };
   settings.evenAndOddHeaders = configuration.evenAndOddHeaders;
   return {
     ...document,
