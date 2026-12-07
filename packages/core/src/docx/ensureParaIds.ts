@@ -471,13 +471,54 @@ export const storyParagraphSlots = (root: XmlElement): StoryParagraphSlot[] => {
   return slots;
 };
 
+/** An optional element-name prefix: any NCName, non-ASCII letters included. */
+const PREFIX = String.raw`(?:[^\s<>/:="'!?]+:)?`;
+const CELL_OPEN = new RegExp(String.raw`<${PREFIX}tc[\s/>]`, "u");
+const SELF_CLOSING_CELL = new RegExp(
+  String.raw`<${PREFIX}tc(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?\/>`,
+  "u",
+);
+const CELL_CLOSE = new RegExp(String.raw`<\/(${PREFIX})tc\s*>`, "gu");
+const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
+
+/**
+ * Whether every cell of a part ends in a paragraph as its source spells it,
+ * so none implies one, without parsing the part: no cell is self-closing,
+ * each closing tag follows its own prefix's paragraph close, and that prefix
+ * is declared once, so cell and paragraph share its namespace. `false` only
+ * means the part has to be parsed to tell.
+ */
+export const cellsVisiblyEndInParagraphs = (xml: string): boolean => {
+  if (SELF_CLOSING_CELL.test(xml)) return false;
+  const declared = new Map<string, boolean>();
+  for (const match of xml.matchAll(CELL_CLOSE)) {
+    const prefix = match[1] ?? "";
+    let end = match.index;
+    while (end > 0 && /\s/u.test(xml[end - 1] ?? "")) end -= 1;
+    if (!xml.endsWith(`</${prefix}p>`, end)) return false;
+    let once = declared.get(prefix);
+    if (once === undefined) {
+      const name = prefix === "" ? "xmlns" : `xmlns:${prefix.slice(0, -1)}`;
+      const declarations = xml.match(
+        new RegExp(String.raw`[\s<]${escapeRegExp(name)}\s*=`, "gu"),
+      );
+      once = (declarations?.length ?? 0) <= 1;
+      declared.set(prefix, once);
+    }
+    if (!once) return false;
+  }
+  return true;
+};
+
 /**
  * A cell must end in a paragraph. One that ends in a table, or holds none,
  * is read with the empty paragraph it implies there; that paragraph is
  * written into the part so it can carry an id as every other paragraph does.
  */
 const withImpliedCellParagraphs = (xml: string): string => {
-  if (!/<(?:[\w.-]+:)?tc[\s/>]/u.test(xml)) return xml;
+  if (!CELL_OPEN.test(xml)) return xml;
+  if (cellsVisiblyEndInParagraphs(xml)) return xml;
   const parsed = parseStreamingXmlWithSourceRanges(xml);
   if (parsed.status !== "parsed") return xml;
   const edits: { start: number; end: number; text: string }[] = [];
