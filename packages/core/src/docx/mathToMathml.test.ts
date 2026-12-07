@@ -456,3 +456,171 @@ describe("ommlToMathml — graceful degradation", () => {
     expect(ommlToMathml(omml)).not.toContain('mathvariant="normal"');
   });
 });
+
+const WORD_NS =
+  'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+function convert(body: string): string {
+  const mathml = ommlToMathml(
+    parse(`<m:oMath ${MATH_NS} ${WORD_NS}>${body}</m:oMath>`),
+  );
+  if (mathml === null) {
+    throw new Error("OMML fixture produced no MathML");
+  }
+  return mathml;
+}
+
+describe("ommlToMathml — run color and background", () => {
+  test("paints every token of a run in its w:color", () => {
+    const mathml = convert(
+      '<m:r><w:rPr><w:color w:val="c00000"/></w:rPr><m:t>x+2</m:t></m:r>',
+    );
+    expect(mathml).toContain('<mi mathcolor="#C00000">x</mi>');
+    expect(mathml).toContain('<mo mathcolor="#C00000">+</mo>');
+    expect(mathml).toContain('<mn mathcolor="#C00000">2</mn>');
+  });
+
+  test("an automatic or malformed w:color paints no color", () => {
+    expect(
+      convert('<m:r><w:rPr><w:color w:val="auto"/></w:rPr><m:t>x</m:t></m:r>'),
+    ).toContain("<mi>x</mi>");
+    expect(
+      convert('<m:r><w:rPr><w:color w:val="F00"/></w:rPr><m:t>x</m:t></m:r>'),
+    ).not.toContain("mathcolor");
+  });
+
+  test("keeps the math style beside the color", () => {
+    expect(
+      convert(
+        '<m:r><m:rPr><m:sty m:val="b"/></m:rPr>' +
+          '<w:rPr><w:color w:val="0070C0"/></w:rPr><m:t>y</m:t></m:r>',
+      ),
+    ).toContain('<mi mathvariant="bold" mathcolor="#0070C0">y</mi>');
+  });
+
+  test("highlights a run, spaces included", () => {
+    const mathml = convert(
+      '<m:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><m:t>a b</m:t></m:r>',
+    );
+    expect(mathml).toContain('<mi mathbackground="#FFFF00">a</mi>');
+    expect(mathml).toContain(
+      '<mspace width="0.2em" mathbackground="#FFFF00"/>',
+    );
+    expect(mathml).toContain('<mi mathbackground="#FFFF00">b</mi>');
+  });
+
+  test("a highlight draws over the run shading", () => {
+    expect(
+      convert(
+        '<m:r><w:rPr><w:highlight w:val="cyan"/>' +
+          '<w:shd w:val="clear" w:color="auto" w:fill="FFC000"/></w:rPr>' +
+          "<m:t>z</m:t></m:r>",
+      ),
+    ).toContain('<mi mathbackground="#00FFFF">z</mi>');
+  });
+
+  test("a highlight of none leaves the shading fill", () => {
+    expect(
+      convert(
+        '<m:r><w:rPr><w:highlight w:val="none"/>' +
+          '<w:shd w:val="clear" w:color="auto" w:fill="FFC000"/></w:rPr>' +
+          "<m:t>z</m:t></m:r>",
+      ),
+    ).toContain('<mi mathbackground="#FFC000">z</mi>');
+  });
+
+  test("solid shading shows its pattern color", () => {
+    expect(
+      convert(
+        '<m:r><w:rPr><w:shd w:val="solid" w:color="00B050" w:fill="auto"/></w:rPr>' +
+          "<m:t>z</m:t></m:r>",
+      ),
+    ).toContain('<mi mathbackground="#00B050">z</mi>');
+  });
+
+  test("nil, automatic and white shading paint no background", () => {
+    for (const shading of [
+      '<w:shd w:val="nil" w:fill="FFC000"/>',
+      '<w:shd w:val="clear" w:fill="auto"/>',
+      '<w:shd w:val="clear" w:fill="FFFFFF"/>',
+    ]) {
+      expect(
+        convert(`<m:r><w:rPr>${shading}</w:rPr><m:t>z</m:t></m:r>`),
+      ).toContain("<mi>z</mi>");
+    }
+  });
+});
+
+describe("ommlToMathml — normal-text runs", () => {
+  test("a normal-text run takes its face from w:b and w:i", () => {
+    const run = (props: string) =>
+      convert(
+        `<m:r><m:rPr><m:nor/></m:rPr><w:rPr>${props}</w:rPr><m:t>k</m:t></m:r>`,
+      );
+    expect(run("<w:b/>")).toContain('<mi mathvariant="bold">k</mi>');
+    expect(run("<w:i/>")).toContain('<mi mathvariant="italic">k</mi>');
+    expect(run("<w:b/><w:i/>")).toContain(
+      '<mi mathvariant="bold-italic">k</mi>',
+    );
+    expect(run('<w:b w:val="0"/><w:i w:val="false"/>')).toContain(
+      '<mi mathvariant="normal">k</mi>',
+    );
+  });
+
+  test("w:b on a math run leaves the math style to m:sty", () => {
+    expect(convert("<m:r><w:rPr><w:b/></w:rPr><m:t>k</m:t></m:r>")).toContain(
+      "<mi>k</mi>",
+    );
+  });
+});
+
+describe("ommlToMathml — n-ary limits and control characters", () => {
+  const nary = (properties: string) =>
+    convert(
+      `<m:nary><m:naryPr><m:chr m:val="∑"/>${properties}</m:naryPr>` +
+        "<m:sub><m:r><m:t>i</m:t></m:r></m:sub>" +
+        "<m:sup><m:r><m:t>n</m:t></m:r></m:sup>" +
+        "<m:e><m:r><m:t>a</m:t></m:r></m:e></m:nary>",
+    );
+
+  test("a hidden lower limit leaves only the upper one", () => {
+    const mathml = nary("<m:subHide/>");
+    expect(mathml).toContain("<msup><mo>∑</mo><mrow><mi>n</mi></mrow></msup>");
+    expect(mathml).not.toContain("<mi>i</mi>");
+  });
+
+  test("a hidden upper limit leaves only the lower one", () => {
+    const mathml = nary('<m:supHide m:val="1"/><m:limLoc m:val="undOvr"/>');
+    expect(mathml).toContain(
+      "<munder><mo>∑</mo><mrow><mi>i</mi></mrow></munder>",
+    );
+    expect(mathml).not.toContain("<mi>n</mi>");
+  });
+
+  test("hiding both limits leaves the bare operator", () => {
+    const mathml = nary("<m:subHide/><m:supHide/>");
+    expect(mathml).toContain("<mrow><mo>∑</mo><mrow><mi>a</mi></mrow></mrow>");
+  });
+
+  test("a switched-off hide flag keeps the limit", () => {
+    expect(nary('<m:subHide m:val="0"/>')).toContain("<msubsup><mo>∑</mo>");
+  });
+
+  test("the n-ary operator takes the color of its control properties", () => {
+    expect(
+      nary('<m:ctrlPr><w:rPr><w:color w:val="FF0000"/></w:rPr></m:ctrlPr>'),
+    ).toContain('<mo mathcolor="#FF0000">∑</mo>');
+  });
+
+  test("delimiter brackets and separators take the control color", () => {
+    const mathml = convert(
+      '<m:d><m:dPr><m:begChr m:val="["/><m:sepChr m:val=";"/>' +
+        '<m:ctrlPr><w:rPr><w:color w:val="7030A0"/></w:rPr></m:ctrlPr></m:dPr>' +
+        "<m:e><m:r><m:t>a</m:t></m:r></m:e><m:e><m:r><m:t>b</m:t></m:r></m:e></m:d>",
+    );
+    expect(mathml).toContain('<mo mathcolor="#7030A0">[</mo>');
+    expect(mathml).toContain('<mo mathcolor="#7030A0">;</mo>');
+    expect(mathml).toContain('<mo mathcolor="#7030A0">)</mo>');
+    expect(mathml).toContain("<mi>a</mi>");
+  });
+});
