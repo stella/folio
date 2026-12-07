@@ -266,6 +266,9 @@ function layoutDocumentPass(
     ...(options.footnoteCarriedHeights !== undefined
       ? { footnoteCarriedHeights: options.footnoteCarriedHeights }
       : {}),
+    ...(options.footnoteSeparator !== undefined
+      ? { footnoteSeparator: options.footnoteSeparator }
+      : {}),
     ...(options.sectionHeaderFooterRefs !== undefined
       ? { sectionHeaderFooterRefs: options.sectionHeaderFooterRefs }
       : {}),

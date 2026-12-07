@@ -18,10 +18,7 @@ import type {
   Measure,
   Page,
 } from "./types";
-import {
-  FOOTNOTE_ENTRY_MARGIN_BOTTOM,
-  FOOTNOTE_SEPARATOR_HEIGHT,
-} from "./types";
+import { FOOTNOTE_ENTRY_MARGIN_BOTTOM, footnoteSeparatorBandOf } from "./types";
 
 /** The most of a page a note may claim, keeping body beside its reference. */
 const NOTE_SHARE_OF_PAGE = 0.75;
@@ -167,6 +164,8 @@ type PlaceOptions = {
   /** What the same page would leave with no body at all. */
   fullRoom: number;
   contentById: ReadonlyMap<number, NoteContent>;
+  /** Height of the separator story the note area opens with. */
+  separatorHeight: number;
 };
 
 /** What of these notes fits a page's room, and what goes on to the next page. */
@@ -175,13 +174,14 @@ const placeEntries = ({
   room,
   fullRoom,
   contentById,
+  separatorHeight,
 }: PlaceOptions) => {
   const ids: number[] = [];
   const windows: FootnoteWindow[] = [];
   const rest: Entry[] = [];
   let left = room;
   let cut = false;
-  let height = FOOTNOTE_SEPARATOR_HEIGHT;
+  let height = separatorHeight;
   for (const { noteId, from } of entries) {
     const content = contentById.get(noteId);
     if (!content) continue;
@@ -240,11 +240,13 @@ export const planFootnoteContinuation = ({
   };
   const last = pages.at(-1);
   if (!last) return plan;
+  // Every page of a document opens its note area with the same story.
+  const separatorHeight = footnoteSeparatorBandOf(last).height;
 
   // Every page the rest will reach reserves its share now, so the body does
   // not have to find them one layout at a time.
   const reserveFor = (entries: readonly Entry[], fromPage: number) => {
-    let needed = FOOTNOTE_SEPARATOR_HEIGHT;
+    let needed = separatorHeight;
     for (const { noteId, from } of entries) {
       const height = contentById.get(noteId)?.height ?? from;
       needed += height - from + FOOTNOTE_ENTRY_MARGIN_BOTTOM;
@@ -264,12 +266,13 @@ export const planFootnoteContinuation = ({
   let carried: Entry[] = [];
   for (const page of pages) {
     const own = (page.footnoteIds ?? []).map((noteId) => ({ noteId, from: 0 }));
-    const fullRoom = contentHeightOf(page) - FOOTNOTE_SEPARATOR_HEIGHT;
+    const fullRoom = contentHeightOf(page) - separatorHeight;
     const placed = placeEntries({
       entries: [...carried, ...own],
       room: fullRoom - bodyBottomOf(page),
       fullRoom,
       contentById,
+      separatorHeight,
     });
     if (carried.length > 0 || placed.rest.length > 0) {
       plan.pages.set(page.number, {
@@ -281,7 +284,7 @@ export const planFootnoteContinuation = ({
     carried = placed.rest;
     if (carried.length > 0) reserveFor(carried, page.number + 1);
   }
-  const fullRoom = contentHeightOf(last) - FOOTNOTE_SEPARATOR_HEIGHT;
+  const fullRoom = contentHeightOf(last) - separatorHeight;
   while (carried.length > 0) {
     plan.extraPages += 1;
     carried = placeEntries({
@@ -289,6 +292,7 @@ export const planFootnoteContinuation = ({
       room: fullRoom,
       fullRoom,
       contentById,
+      separatorHeight,
     }).rest;
   }
 

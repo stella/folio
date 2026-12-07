@@ -1475,6 +1475,11 @@ export type Page = {
   /** Height reserved for the footnote area at page bottom (pixels). */
   footnoteReservedHeight?: number;
   /**
+   * The separator story the footnote area opens with, when the document's was
+   * measured; absent, {@link DEFAULT_FOOTNOTE_SEPARATOR_BAND}.
+   */
+  footnoteSeparator?: FootnoteSeparatorBand;
+  /**
    * The part of a note this page shows, for a note too tall for its page. A
    * note listed in `footnoteIds` with no window shows whole.
    */
@@ -1638,6 +1643,11 @@ export type LayoutOptions = {
    */
   footnoteCarriedHeights?: Map<number, number>;
   /**
+   * The document's measured `w:separator` footnote story. Absent, the
+   * footnote area opens with {@link DEFAULT_FOOTNOTE_SEPARATOR_BAND}.
+   */
+  footnoteSeparator?: FootnoteSeparatorBand;
+  /**
    * Footnote content heights keyed by internal footnote id (the OOXML
    * `<w:footnoteReference w:id>`). When provided, the layout engine
    * tracks footnote demand per body line: each line carrying a fn ref
@@ -1737,9 +1747,9 @@ export type DocumentPosition = {
 // =============================================================================
 
 /**
- * Height of the horizontal separator line drawn above the footnote stack.
- * Used by the paginator when reserving space and by the painter when laying
- * out the stack at the bottom of the page.
+ * Height of the horizontal separator line drawn above the footnote stack when
+ * the document gives no `w:separator` story to measure (see
+ * {@link FootnoteSeparatorBand}).
  */
 export const FOOTNOTE_SEPARATOR_HEIGHT = 12;
 
@@ -1758,6 +1768,30 @@ export const NOTE_SEPARATOR_RULE_THICKNESS = 0.5;
 
 /** Width of a `w:separator` rule as a fraction of its column. */
 export const NOTE_SEPARATOR_WIDTH_FRACTION = 0.33;
+
+/**
+ * The `w:separator` footnote story (§17.11.23) as a page's footnote area opens
+ * with it: an ordinary paragraph, so its lines and its spacing (§17.3.1.33)
+ * from the paragraph cascade decide where the first note starts.
+ */
+export type FootnoteSeparatorBand = {
+  /** Height above the first note: the story's lines and spacing. */
+  readonly height: number;
+  /** Top of the separator rule, from the top of the band. */
+  readonly ruleTop: number;
+};
+
+/** The band of a footnote area whose separator story was not measured. */
+export const DEFAULT_FOOTNOTE_SEPARATOR_BAND: FootnoteSeparatorBand = {
+  height: FOOTNOTE_SEPARATOR_HEIGHT,
+  ruleTop: (FOOTNOTE_SEPARATOR_HEIGHT - NOTE_SEPARATOR_RULE_THICKNESS) / 2,
+};
+
+/** The separator band a page's footnote area opens with. */
+export const footnoteSeparatorBandOf = (page: {
+  readonly footnoteSeparator?: FootnoteSeparatorBand;
+}): FootnoteSeparatorBand =>
+  page.footnoteSeparator ?? DEFAULT_FOOTNOTE_SEPARATOR_BAND;
 
 /**
  * Line height used when a footnote entry has no measured line height yet.

@@ -9,7 +9,7 @@ import {
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
 import { measuredLineAdvance, measuredLineRangeHeight } from "./lineFlow";
-import { createPaginator, FOOTNOTE_SEPARATOR_HEIGHT } from "./paginator";
+import { createPaginator } from "./paginator";
 import { getParagraphFragmentPmRange } from "./paragraphFragmentRange";
 import {
   collapseParagraphSpacing,
@@ -358,7 +358,9 @@ export function layoutParagraph({
             footnoteHeadHeightById,
           );
         const separator =
-          state.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+          state.footnoteDemandHeight === 0
+            ? paginator.footnoteSeparatorHeight
+            : 0;
         const headGrowth = projectedFootnoteReserveGrowth(
           state,
           headDemand + separator,
@@ -496,7 +498,7 @@ export function layoutParagraph({
       if (stateAfter.footnoteDemandHeight === 0) {
         const freshColumnFootnoteGrowth = projectedFootnoteReserveGrowth(
           stateAfter,
-          linesFnHeight + FOOTNOTE_SEPARATOR_HEIGHT,
+          linesFnHeight + paginator.footnoteSeparatorHeight,
         );
         paginator.ensureFits({
           requiredHeight:
@@ -527,7 +529,9 @@ export function layoutParagraph({
       // on on the next page.
       const placed = paginator.getCurrentState();
       const separator =
-        placed.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+        placed.footnoteDemandHeight === 0
+          ? paginator.footnoteSeparatorHeight
+          : 0;
       const room =
         placed.rawContentBottom -
         placed.cursorY -

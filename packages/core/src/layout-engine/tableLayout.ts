@@ -13,7 +13,7 @@ import {
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
-import { createPaginator, FOOTNOTE_SEPARATOR_HEIGHT } from "./paginator";
+import { createPaginator } from "./paginator";
 import type { PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
@@ -208,7 +208,7 @@ export function layoutTable({
       }
     }
     if (noteHeight > 0 && opening.footnoteDemandHeight === 0) {
-      noteHeight += FOOTNOTE_SEPARATOR_HEIGHT;
+      noteHeight += paginator.footnoteSeparatorHeight;
     }
     const available =
       paginator.getAvailableHeight() -
@@ -646,7 +646,7 @@ export function layoutTable({
         fragmentFootnoteHeight + rowFootnoteHeight;
       const separatorHeight =
         state.footnoteDemandHeight === 0 && candidateFootnoteHeight > 0
-          ? FOOTNOTE_SEPARATOR_HEIGHT
+          ? paginator.footnoteSeparatorHeight
           : 0;
       const footnoteGrowth = projectedFootnoteReserveGrowth(
         state,

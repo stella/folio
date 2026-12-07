@@ -18,6 +18,11 @@ import {
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
+  buildRawPackage,
+  SECTION,
+  WORD_STYLES,
+} from "./__tests__/documentShapes";
+import {
   EXPECTED_CANCELLED_STYLE_TOGGLES,
   findStyleToggleRun,
   makeStyleToggleDefinitions,
@@ -840,5 +845,75 @@ describe("layoutDocxHeadless automatic hyphenation", () => {
     expect(result.isErr()).toBe(false);
     expect(hyphenatedLineCount(result)).toBe(0);
     expect(hyphenationDictionaryStatus("cs")).toBe("unloaded");
+  });
+});
+
+describe("footnote separator story", () => {
+  const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  /** A footnotes part whose `w:separator` paragraph carries `separatorPPr`. */
+  const footnotesPart = (separatorPPr: string) =>
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes xmlns:w="${W}">` +
+    `<w:footnote w:type="separator" w:id="-1"><w:p>${separatorPPr}<w:r><w:separator/></w:r></w:p></w:footnote>` +
+    `<w:footnote w:type="continuationSeparator" w:id="0"><w:p>${separatorPPr}<w:r><w:continuationSeparator/></w:r></w:p></w:footnote>` +
+    `<w:footnote w:id="1"><w:p><w:pPr><w:pStyle w:val="FootnoteText"/><w:spacing w:after="0"/></w:pPr>` +
+    `<w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr><w:footnoteRef/></w:r>` +
+    `<w:r><w:t xml:space="preserve"> Note.</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+  const layoutWithSeparator = async (separatorPPr: string) => {
+    installFixedWidthProvider();
+    const bytes = await buildRawPackage({
+      styles: WORD_STYLES,
+      body:
+        `<w:p><w:r><w:t>Cited</w:t></w:r><w:r><w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>` +
+        `<w:footnoteReference w:id="1"/></w:r></w:p>${SECTION()}`,
+      parts: [
+        {
+          path: "word/footnotes.xml",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+          relationshipType: "footnotes",
+          relationshipId: "rIdFootnotes",
+          body: footnotesPart(separatorPPr),
+        },
+      ],
+    });
+    const result = await layoutDocxHeadless(bytes);
+    if (result.isErr()) {
+      throw new Error("layout failed");
+    }
+    const page = result.value.layout.pages[0];
+    if (page === undefined) {
+      throw new Error("no page");
+    }
+    return page;
+  };
+
+  test("reserves the separator paragraph's line and its space after from the cascade", async () => {
+    // The styles' paragraph defaults give 8pt after and 259/240 line spacing.
+    const inherited = await layoutWithSeparator("");
+    const single = await layoutWithSeparator(
+      '<w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>',
+    );
+
+    expect(single.footnoteSeparator?.height).toBeGreaterThan(12);
+    expect(inherited.footnoteSeparator?.height).toBeGreaterThan(
+      (single.footnoteSeparator?.height ?? 0) + ptToPx(8) - 0.01,
+    );
+    // The inherited space after lies above the first note.
+    expect(
+      (inherited.footnoteReservedHeight ?? 0) -
+        (single.footnoteReservedHeight ?? 0),
+    ).toBeGreaterThan(ptToPx(8) - 0.01);
+    expect(
+      (inherited.footnoteReservedHeight ?? 0) -
+        (single.footnoteReservedHeight ?? 0),
+    ).toBeCloseTo(
+      (inherited.footnoteSeparator?.height ?? 0) -
+        (single.footnoteSeparator?.height ?? 0),
+      5,
+    );
+    // The rule crosses the middle of the separator's first line.
+    expect(single.footnoteSeparator?.ruleTop).toBeLessThan(
+      single.footnoteSeparator?.height ?? 0,
+    );
   });
 });

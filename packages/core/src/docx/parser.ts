@@ -686,6 +686,7 @@ export async function parseDocxWithPreviewBudget(
     // STAGE 9: Parse footnotes/endnotes (65-75%)
     // ========================================================================
     let footnotes: Footnote[] | undefined;
+    let footnoteSeparator: Footnote | undefined;
     let endnotes: Endnote[] | undefined;
 
     if (parseNotes) {
@@ -704,6 +705,7 @@ export async function parseDocxWithPreviewBudget(
         ),
       );
       footnotes = notes.footnotes;
+      footnoteSeparator = notes.footnoteSeparator;
       endnotes = notes.endnotes;
       onProgress("Parsed footnotes/endnotes", 75);
     } else {
@@ -1061,6 +1063,7 @@ export async function parseDocxWithPreviewBudget(
       ...(headers !== undefined ? { headers } : {}),
       ...(footers !== undefined ? { footers } : {}),
       ...(footnotes !== undefined ? { footnotes } : {}),
+      ...(footnoteSeparator !== undefined ? { footnoteSeparator } : {}),
       ...(endnotes !== undefined ? { endnotes } : {}),
       relationships: rels,
       media,
@@ -1646,7 +1649,11 @@ function parseNotesContent(
   context: ParseContext,
   previews: PreviewLedger,
   unnamedIds: PackageUnnamedParagraphIds,
-): { footnotes: Footnote[]; endnotes: Endnote[] } {
+): {
+  footnotes: Footnote[];
+  footnoteSeparator: Footnote | undefined;
+  endnotes: Endnote[];
+} {
   // Note parts own their relationships (word/_rels/footnotes.xml.rels); fall
   // back to the document rels only when the part has none.
   const relsForNotePart = (partPath: string): RelationshipMap => {
@@ -1680,16 +1687,20 @@ function parseNotesContent(
     unnamedPartParagraphIds(unnamedIds, "word/endnotes.xml"),
   );
 
-  // Separator and continuation notes are parsed but never reach the model.
+  // Separator and continuation notes never reach the editable notes. The
+  // footnote separator is kept apart, for the height of the footnote area.
   const footnotes = footnoteMap.getNormalFootnotes();
+  const footnoteSeparator = footnoteMap.getSeparator();
   const endnotes = endnoteMap.getNormalEndnotes();
   previews.release(
-    footnoteMap.footnotes.filter((note) => !footnotes.includes(note)),
+    footnoteMap.footnotes.filter(
+      (note) => !footnotes.includes(note) && note !== footnoteSeparator,
+    ),
   );
   previews.release(
     endnoteMap.endnotes.filter((note) => !endnotes.includes(note)),
   );
-  return { footnotes, endnotes };
+  return { footnotes, footnoteSeparator, endnotes };
 }
 
 type ExtractDocumentFontNamesOptions = {
