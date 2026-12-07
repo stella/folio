@@ -2528,8 +2528,36 @@ const addComment = (
 };
 
 /** Words and marks, the finest pieces a word diff keeps unchanged. */
+const DIFF_PIECE = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+
 const diffPieces = (text: string): Set<string> =>
-  new Set(text.match(/[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []);
+  new Set(text.match(DIFF_PIECE) ?? []);
+
+/**
+ * Whether the word diff of `source` into a replacement sharing `kept` may
+ * keep whitespace in `source[start, end)`: an aligned word takes the spaces
+ * before it, and the change after it keeps the spaces it opens with, so the
+ * spaces beside a shared word may stay where the words around them go.
+ */
+const keepsSpacesBesideSharedWord = (
+  source: string,
+  kept: ReadonlySet<string>,
+  start: number,
+  end: number,
+): boolean => {
+  const touches = (from: number, to: number) =>
+    from < to && from < end && start < to;
+  for (const match of source.matchAll(DIFF_PIECE)) {
+    if (!kept.has(match[0])) continue;
+    let before = match.index;
+    while (before > 0 && /\s/u.test(source.charAt(before - 1))) before--;
+    let after = match.index + match[0].length;
+    const pieceEnd = after;
+    while (after < source.length && /\s/u.test(source.charAt(after))) after++;
+    if (touches(before, match.index) || touches(pieceEnd, after)) return true;
+  }
+  return false;
+};
 
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}\p{Pc}]/u;
 const ONE_WORD =
@@ -2606,7 +2634,8 @@ const smallestChangeKeeps = (removed: string, inserted: string): KeptEdges => {
  * writes the smallest change, which keeps the characters the old and new
  * text share at its ends (`smallestChangeKeeps`), and the comment on them. A
  * replacement sharing a word or mark with the covered text may keep that
- * piece through a word diff, and the comment on it: neither is predicted.
+ * piece through a word diff, and the comment on it, as may one sharing a
+ * word beside covered spaces keep those spaces: neither is predicted.
  * Neither is it on an engine that hands the comment to the new words.
  */
 const coveredRangeFate = (
@@ -2635,6 +2664,15 @@ const coveredRangeFate = (
       Math.min(end, edit.end),
     );
     if ([...diffPieces(covered)].some((piece) => kept.has(piece)))
+      return "ambiguous";
+    if (
+      keepsSpacesBesideSharedWord(
+        text.slice(edit.start, edit.end),
+        kept,
+        Math.max(start, edit.start) - edit.start,
+        Math.min(end, edit.end) - edit.start,
+      )
+    )
       return "ambiguous";
     const { prefix, suffix } = smallestChangeKeeps(
       text.slice(edit.start, edit.end),

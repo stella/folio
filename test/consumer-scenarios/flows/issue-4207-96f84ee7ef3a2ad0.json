@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "direct",
+  "seed": 1337506044,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1897824217,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 15,
+            "endOffset": 19,
+            "selectedTextHash": "hyizt9d"
+          },
+          "comment": {
+            "text": "Party"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3721813730,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "5E88C024",
+          "text": "Period buyer clause agreement term goods."
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1337506044",
+  "title": "Issue #4207: spaces a word diff keeps beside a shared word may hold a comment on the replaced words"
+}
