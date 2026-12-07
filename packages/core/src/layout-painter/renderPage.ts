@@ -30,11 +30,12 @@ import { hasSettledRaisedTableWrap } from "../layout-engine/measure/raisedTableW
 import { resolveTableInlineOffset } from "../layout-engine/measure/tableInlinePlacement";
 import { tableCellKeepsNoWrap } from "../layout-engine/measure/tableNoWrapWidths";
 import {
+  DEFAULT_FOOTNOTE_SEPARATOR_BAND,
   floatingTextBoxReservesBand,
   floatingTextBoxWrapsText,
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_FALLBACK_LINE_HEIGHT,
-  FOOTNOTE_SEPARATOR_HEIGHT,
+  footnoteSeparatorBandOf,
   isFloatingTextBoxBlock,
   NOTE_SEPARATOR_RULE_THICKNESS,
   NOTE_SEPARATOR_WIDTH_FRACTION,
@@ -43,6 +44,7 @@ import {
 import type {
   FlowBlock,
   FootnoteContent,
+  FootnoteSeparatorBand,
   FootnoteWindow,
   Fragment,
   HeaderFooterContent,
@@ -1446,8 +1448,9 @@ function isPositionedHeaderFooterTextBoxBlock(block: TextBoxBlock): boolean {
 export function calculateFootnoteAreaRenderHeight(
   footnotes: FootnoteRenderItem[],
   windows?: readonly FootnoteWindow[],
+  separator: FootnoteSeparatorBand = DEFAULT_FOOTNOTE_SEPARATOR_BAND,
 ): number {
-  let height = FOOTNOTE_SEPARATOR_HEIGHT;
+  let height = separator.height;
   for (const fn of footnotes) {
     const noteWindow = windowOfNote(windows, fn.noteId);
     const entryHeight = noteWindow
@@ -1512,24 +1515,24 @@ export function renderFootnoteArea(
   doc: Document,
   context?: RenderContext,
   windows?: readonly FootnoteWindow[],
+  separatorBand: FootnoteSeparatorBand = DEFAULT_FOOTNOTE_SEPARATOR_BAND,
 ): HTMLElement {
   const container = doc.createElement("div");
   container.className = "layout-footnote-area";
   container.style.width = `${contentWidth}px`;
 
-  // Separator line (33% width, Google Docs style). Margins derive from
-  // FOOTNOTE_SEPARATOR_HEIGHT so the painted separator slot matches the
-  // paginator's reservation byte-for-byte. eigenpal/docx-editor#485.
+  // Separator line (a third of the width). Margins derive from the separator
+  // band so the painted separator slot matches the paginator's reservation.
   const separator = doc.createElement("div");
-  const separatorMargin =
-    (FOOTNOTE_SEPARATOR_HEIGHT - NOTE_SEPARATOR_RULE_THICKNESS) / 2;
   applyNoteSeparatorRuleStyles(
     separator,
     contentWidth *
       footnoteAreaSeparatorWidthFraction(footnotes[0]?.noteId, windows),
   );
-  separator.style.marginTop = `${separatorMargin}px`;
-  separator.style.marginBottom = `${separatorMargin}px`;
+  separator.style.marginTop = `${separatorBand.ruleTop}px`;
+  separator.style.marginBottom = `${
+    separatorBand.height - separatorBand.ruleTop - NOTE_SEPARATOR_RULE_THICKNESS
+  }px`;
   container.append(separator);
 
   // Render each footnote
@@ -2265,6 +2268,7 @@ export function renderPage(
       doc,
       context,
       page.footnoteWindows,
+      footnoteSeparatorBandOf(page),
     );
     fnAreaEl.style.position = "absolute";
     // Position at page bottom minus bottom margin (bottom of content
@@ -2279,6 +2283,7 @@ export function renderPage(
       calculateFootnoteAreaRenderHeight(
         options.footnoteArea,
         page.footnoteWindows,
+        footnoteSeparatorBandOf(page),
       ),
     );
     const contentAreaBottom =

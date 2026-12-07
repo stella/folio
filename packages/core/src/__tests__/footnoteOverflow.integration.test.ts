@@ -12,13 +12,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { calculateFootnoteReservedHeights } from "../layout-bridge/convert/footnoteLayout";
-import { FOOTNOTE_SEPARATOR_HEIGHT as PAGINATOR_FOOTNOTE_SEPARATOR_HEIGHT } from "../layout-engine/paginator";
 import type {
   Page,
   ParagraphBlock,
   ParagraphMeasure,
 } from "../layout-engine/types";
 import {
+  FOOTNOTE_ENTRY_MARGIN_BOTTOM,
   FOOTNOTE_SEPARATOR_HEIGHT,
   NOTE_SEPARATOR_WIDTH_FRACTION,
 } from "../layout-engine/types";
@@ -250,7 +250,7 @@ describe("footnote separator height parity", () => {
       const painterHeight = calculateFootnoteAreaRenderHeight(footnotes);
       const paginatorHeight =
         heights.reduce((sum, height) => sum + height, 0) +
-        PAGINATOR_FOOTNOTE_SEPARATOR_HEIGHT;
+        FOOTNOTE_SEPARATOR_HEIGHT;
       expect(painterHeight).toBe(
         paginatorHeight + count * PAINTER_FOOTNOTE_ENTRY_MARGIN_BOTTOM,
       );
@@ -303,6 +303,35 @@ describe("footnote separator height parity", () => {
       FOOTNOTE_SEPARATOR_HEIGHT,
       5,
     );
+  });
+
+  test("painter separator slot takes the page's measured separator story", () => {
+    const fn = makeParagraphFootnote(20);
+    const footnoteSeparator = { height: 30, ruleTop: 7 };
+    const pageEl = renderPage(
+      {
+        ...basePage,
+        footnoteReservedHeight: 100,
+        footnoteSeparator,
+        fragments: [],
+      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
+      { document: fakeDocument, footnoteArea: [fn] },
+    ) as unknown as FakeElement;
+
+    const separator = findByClass(pageEl, "layout-footnote-area")?.children.at(
+      0,
+    );
+    const rule = Number.parseFloat(separator?.style["height"] ?? "0");
+    const marginTop = Number.parseFloat(separator?.style["marginTop"] ?? "0");
+    const marginBottom = Number.parseFloat(
+      separator?.style["marginBottom"] ?? "0",
+    );
+    expect(marginTop).toBe(7);
+    expect(rule + marginTop + marginBottom).toBeCloseTo(30, 5);
+    expect(
+      calculateFootnoteAreaRenderHeight([fn], undefined, footnoteSeparator),
+    ).toBe(30 + 20 + FOOTNOTE_ENTRY_MARGIN_BOTTOM);
   });
 });
 

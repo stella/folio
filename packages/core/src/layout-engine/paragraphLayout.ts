@@ -9,7 +9,7 @@ import {
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
 import { measuredLineAdvance, measuredLineRangeHeight } from "./lineFlow";
-import { createPaginator, FOOTNOTE_SEPARATOR_HEIGHT } from "./paginator";
+import { createPaginator } from "./paginator";
 import { getParagraphFragmentPmRange } from "./paragraphFragmentRange";
 import {
   collapseParagraphSpacing,
@@ -382,7 +382,9 @@ export function layoutParagraph({
             footnoteHeadHeightById,
           );
         const separator =
-          state.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+          state.footnoteDemandHeight === 0
+            ? paginator.footnoteSeparatorHeight
+            : 0;
         const headGrowth = projectedFootnoteReserveGrowth(
           state,
           headDemand + separator,
@@ -415,6 +417,22 @@ export function layoutParagraph({
     }
 
     let forceBreakAfterFragment = keepNextTailBreak;
+    // Widow/orphan control (§17.3.1.44) also forbids leaving a paragraph's
+    // first line alone at the foot of a column: when only that line fits,
+    // the paragraph starts in the next column instead. A break recorded in
+    // the file at that line (`w:lastRenderedPageBreak`) is kept as saved.
+    if (
+      hasWidowControl(block) &&
+      !forcePageBreakAfterFragment &&
+      currentLineIndex === 0 &&
+      fittingLines === 1 &&
+      lines.length > 1 &&
+      state.cursorY !== state.topMargin &&
+      !paginator.isAtFreshColumnRegion()
+    ) {
+      paginator.forceColumnBreak();
+      continue;
+    }
     if (hasWidowControl(block)) {
       const remainingAfter = lines.length - (currentLineIndex + fittingLines);
       if (fittingLines > 1 && remainingAfter === 1) {
@@ -520,7 +538,7 @@ export function layoutParagraph({
       if (stateAfter.footnoteDemandHeight === 0) {
         const freshColumnFootnoteGrowth = projectedFootnoteReserveGrowth(
           stateAfter,
-          linesFnHeight + FOOTNOTE_SEPARATOR_HEIGHT,
+          linesFnHeight + paginator.footnoteSeparatorHeight,
         );
         paginator.ensureFits({
           requiredHeight:
@@ -551,7 +569,9 @@ export function layoutParagraph({
       // on on the next page.
       const placed = paginator.getCurrentState();
       const separator =
-        placed.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+        placed.footnoteDemandHeight === 0
+          ? paginator.footnoteSeparatorHeight
+          : 0;
       const room =
         placed.rawContentBottom -
         placed.cursorY -

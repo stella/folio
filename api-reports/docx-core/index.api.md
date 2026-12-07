@@ -126,6 +126,7 @@ export type DocxPackage = WritableRecord & {
     numbering?: NumberingDefinitions | undefined;
     fontTable?: FontTable;
     footnotes?: Footnote[];
+    footnoteSeparator?: Footnote;
     endnotes?: Endnote[];
     headers?: Map<string, HeaderFooter>;
     footers?: Map<string, HeaderFooter>;

@@ -13,7 +13,7 @@
  */
 
 import {
-  FOOTNOTE_SEPARATOR_HEIGHT,
+  footnoteSeparatorBandOf,
   NOTE_SEPARATOR_RULE_THICKNESS,
 } from "../../layout-engine/types";
 import type { FootnoteContent, Page } from "../../layout-engine/types";
@@ -33,10 +33,6 @@ import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 /** `renderPage.ts:2049`: a hairline in the canvas ink colour. */
 const COLUMN_SEPARATOR_WIDTH_PX = 0.5;
-
-/** `renderFootnoteArea`: a hairline across a third of the column, centred in its 12px slot. */
-const FOOTNOTE_RULE_MARGIN_PX =
-  (FOOTNOTE_SEPARATOR_HEIGHT - NOTE_SEPARATOR_RULE_THICKNESS) / 2;
 
 export const paintPageBackground = (
   page: Page,
@@ -168,9 +164,14 @@ export const paintFootnoteArea = ({
 
   const contentHeightPx = page.size.h - page.margins.top - page.margins.bottom;
   const contentWidthPx = page.size.w - page.margins.left - page.margins.right;
+  const separatorBand = footnoteSeparatorBandOf(page);
   const bandHeightPx = Math.max(
     reservedHeightPx,
-    calculateFootnoteAreaRenderHeight(items, page.footnoteWindows),
+    calculateFootnoteAreaRenderHeight(
+      items,
+      page.footnoteWindows,
+      separatorBand,
+    ),
   );
   const areaTopPx =
     page.margins.top +
@@ -181,7 +182,7 @@ export const paintFootnoteArea = ({
       kind: "rect",
       rect: {
         xPx: page.margins.left,
-        yPx: areaTopPx + FOOTNOTE_RULE_MARGIN_PX,
+        yPx: areaTopPx + separatorBand.ruleTop,
         widthPx:
           contentWidthPx *
           footnoteAreaSeparatorWidthFraction(noteIds[0], page.footnoteWindows),
@@ -205,6 +206,7 @@ export const paintFootnoteArea = ({
     const offsetPx = calculateFootnoteAreaRenderHeight(
       items.slice(0, index),
       page.footnoteWindows,
+      separatorBand,
     );
     const story: DisplayStoryRef = { kind: "footnote", id: noteId };
     const noteWindow = noteWindowOf(noteId);

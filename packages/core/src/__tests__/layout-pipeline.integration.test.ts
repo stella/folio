@@ -874,11 +874,16 @@ describe("Layout Engine - Page Production", () => {
     });
 
     test("rendered page break reuses a page containing a paragraph continuation", () => {
-      const continued = makeParagraphBlock(
+      // Widow control off, so the paragraph may split after one line.
+      const continuedBlock = makeParagraphBlock(
         1,
         "A paragraph whose measured lines continue across the page boundary",
         23,
       );
+      const continued: ParagraphBlock = {
+        ...continuedBlock,
+        attrs: { ...continuedBlock.attrs, widowControl: false },
+      };
       const marker = {
         ...makeParagraphBlock(2, "Cached boundary", 90),
         attrs: { renderedPageBreakBefore: true },

@@ -12,6 +12,7 @@ import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagra
 import type {
   FlowBlock,
   FootnoteContent,
+  FootnoteSeparatorBand,
   Measure,
   Page,
   ParagraphBlock,
@@ -28,6 +29,7 @@ import {
   FOOTNOTE_FALLBACK_LINE_HEIGHT,
   FOOTNOTE_SEPARATOR_HEIGHT,
   isFloatingImageRun,
+  NOTE_SEPARATOR_RULE_THICKNESS,
   resolveTableWidthPx,
 } from "../../layout-engine/types";
 import type { DisplayMode } from "../../managers/EditorModeManager";
@@ -927,6 +929,59 @@ function applyFootnoteRunPresentation(run: Run): Run {
 // ============================================================================
 // 4. Build per-page footnote content and reserved heights
 // ============================================================================
+
+/** Flow height of one measured note-story block. */
+function storyBlockHeight(measure: Measure): number {
+  if (measure.kind === "paragraph" || measure.kind === "table") {
+    return measure.totalHeight;
+  }
+  return measure.kind === "image" || measure.kind === "textBox"
+    ? measure.height
+    : 0;
+}
+
+/**
+ * The `w:separator` footnote story (§17.11.23) as a page's footnote area opens
+ * with it. The separator mark sits in an ordinary paragraph, so the story's
+ * lines and the spacing its paragraphs take from the cascade (§17.3.1.33,
+ * §17.7.2) all lie above the first note. The rule is drawn across the middle
+ * of the story's first line.
+ *
+ * `undefined` for a document without a separator story: the area then opens
+ * with the default band.
+ */
+export function measureFootnoteSeparatorBand(
+  separator: Footnote | undefined,
+  contentWidth: number,
+  options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn },
+): FootnoteSeparatorBand | undefined {
+  if (separator === undefined) {
+    return undefined;
+  }
+  const { flowBlocks } = convertNoteStoryToFlowBlocks(
+    separator.content,
+    options,
+  );
+  if (flowBlocks.length === 0) {
+    return undefined;
+  }
+  const measures = options.measureBlocks(flowBlocks, contentWidth);
+  let height = 0;
+  for (const measure of measures) {
+    height += storyBlockHeight(measure);
+  }
+  const first = flowBlocks[0];
+  const firstMeasure = measures[0];
+  const firstLine =
+    firstMeasure?.kind === "paragraph" ? firstMeasure.lines[0] : undefined;
+  const lead =
+    first?.kind === "paragraph" ? (first.attrs?.spacing?.before ?? 0) : 0;
+  const ruleTop =
+    firstLine === undefined
+      ? Math.max(0, (height - NOTE_SEPARATOR_RULE_THICKNESS) / 2)
+      : lead + (firstLine.lineHeight - NOTE_SEPARATOR_RULE_THICKNESS) / 2;
+  return { height, ruleTop: Math.min(ruleTop, height) };
+}
 
 /**
  * Build footnote content for all footnotes referenced in the document.

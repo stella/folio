@@ -14,22 +14,14 @@ import {
 } from "./paragraphSpacing";
 import type {
   ColumnLayout,
+  FootnoteSeparatorBand,
   Fragment,
   Page,
   PageHeaderFooterRefs,
   PageMargins,
   SectionPageNumbering,
 } from "./types";
-import { FOOTNOTE_SEPARATOR_HEIGHT } from "./types";
-
-/**
- * Re-export the canonical footnote separator height so engine call sites can
- * continue importing it from the paginator. The single source of truth lives
- * in `layout-engine/types.ts` and is shared with the bridge (footnote stack
- * height calc) and the painter (separator margins). Mirrors
- * eigenpal/docx-editor#485.
- */
-export { FOOTNOTE_SEPARATOR_HEIGHT };
+import { DEFAULT_FOOTNOTE_SEPARATOR_BAND } from "./types";
 
 /**
  * Current state of a page being laid out.
@@ -94,6 +86,11 @@ export type PaginatorOptions = {
    * own notes add to it.
    */
   footnoteCarriedHeights?: Map<number, number>;
+  /**
+   * The measured `w:separator` footnote story each footnote area opens with.
+   * Absent, {@link DEFAULT_FOOTNOTE_SEPARATOR_BAND}.
+   */
+  footnoteSeparator?: FootnoteSeparatorBand;
   /** Header/footer refs by section index. */
   sectionHeaderFooterRefs?: PageHeaderFooterRefs[];
   /** Callback when a new page is created. */
@@ -231,6 +228,8 @@ export function createPaginator(options: PaginatorOptions): {
   states: PageState[];
   /** Column width in pixels (use getColumnWidth() for current value after updates). */
   readonly columnWidth: number;
+  /** Height the footnote separator story takes on a page that cites a note. */
+  readonly footnoteSeparatorHeight: number;
   /** Get current column layout (returns copy to prevent external mutation). */
   readonly columns: {
     count: number;
@@ -299,6 +298,8 @@ export function createPaginator(options: PaginatorOptions): {
     continuation: PageTopContinuation | undefined,
   ) => void;
 } {
+  const separatorBand =
+    options.footnoteSeparator ?? DEFAULT_FOOTNOTE_SEPARATOR_BAND;
   let pageSize = { ...options.pageSize };
   let margins = { ...options.margins };
   let columns: ColumnLayout = options.columns ?? { count: 1, gap: 0 };
@@ -534,6 +535,9 @@ export function createPaginator(options: PaginatorOptions): {
       ...(startingFootnoteHeight > 0
         ? { footnoteReservedHeight: startingFootnoteHeight }
         : {}),
+      ...(options.footnoteSeparator === undefined
+        ? {}
+        : { footnoteSeparator: options.footnoteSeparator }),
       // Set initial columns; may be overwritten by updateColumns() for continuous section breaks
       ...(columns.count > 1 ? { columns: { ...columns } } : {}),
     };
@@ -818,9 +822,8 @@ export function createPaginator(options: PaginatorOptions): {
    * `state.page.footnoteReservedHeight` (so the painter draws the fn
    * area at the correct top).
    *
-   * On the first fn added to a page, additionally reserves
-   * `FOOTNOTE_SEPARATOR_HEIGHT` for the divider line + its margins so
-   * the separator stays inside the reserved slot.
+   * On the first fn added to a page, additionally reserves the separator
+   * story's height so the separator stays inside the reserved slot.
    *
    * Caller is responsible for ensuring the line itself fits *with*
    * `additionalHeight` already accounted for; if the line should have
@@ -836,7 +839,7 @@ export function createPaginator(options: PaginatorOptions): {
     }
     const state = getCurrentState();
     const separatorOverhead =
-      state.footnoteDemandHeight === 0 ? FOOTNOTE_SEPARATOR_HEIGHT : 0;
+      state.footnoteDemandHeight === 0 ? separatorBand.height : 0;
     state.footnoteDemandHeight += additionalHeight + separatorOverhead;
     state.footnoteHeight = Math.max(
       state.footnoteHeightFloor,
@@ -1113,6 +1116,7 @@ export function createPaginator(options: PaginatorOptions): {
       const columnIndex = states.at(-1)?.columnIndex ?? 0;
       return columnWidths[columnIndex] ?? columnWidths[0] ?? getContentWidth();
     },
+    footnoteSeparatorHeight: separatorBand.height,
     /** Get current column layout (returns copy to prevent external mutation). */
     get columns(): {
       count: number;

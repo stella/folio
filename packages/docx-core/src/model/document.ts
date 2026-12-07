@@ -552,6 +552,12 @@ export type DocxPackage = WritableRecord & {
   fontTable?: FontTable;
   /** Footnotes */
   footnotes?: Footnote[];
+  /**
+   * The `w:separator` footnote (§17.11.23): the story each page's footnote
+   * area opens with. Kept apart from `footnotes`, which holds normal notes
+   * only, so it is read for layout and never edited or written back.
+   */
+  footnoteSeparator?: Footnote;
   /** Endnotes */
   endnotes?: Endnote[];
   /** Headers by relationship ID */

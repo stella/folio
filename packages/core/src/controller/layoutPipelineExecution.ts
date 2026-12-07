@@ -38,6 +38,7 @@ import {
   collectFootnoteRefs,
   computeNoteDisplayNumbers,
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
+  measureFootnoteSeparatorBand,
   remapNoteMarkerText,
 } from "../layout-bridge/convert/footnoteLayout";
 import type { MeasureBlocksFn } from "../layout-bridge/convert/footnoteLayout";
@@ -98,6 +99,7 @@ import { resolveTableIndentCompatibility } from "../layout-engine/tableIndentCom
 import type {
   FlowBlock,
   FootnoteContent,
+  FootnoteSeparatorBand,
   Layout,
   Measure,
   PageHeaderFooterRefs,
@@ -1231,6 +1233,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       return {
         ...nextLayoutOpts,
+        ...(footnoteSeparator === undefined ? {} : { footnoteSeparator }),
         footnoteHeightById,
         footnoteHeadHeightById: footnoteHeadHeights(
           footnoteContentMap,
@@ -1247,6 +1250,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     let newLayout: Layout;
     let pageFootnoteMap = new Map<number, number[]>();
     let footnoteContentMap = new Map<number, FootnoteContent>();
+    let footnoteSeparator: FootnoteSeparatorBand | undefined;
 
     // Common layout options for all passes
     const buildLayoutOpts = (): Parameters<typeof layoutDocument>[2] => {
@@ -1323,6 +1327,11 @@ function runLayoutPipelineMeasured<THfPMs>(
       footnoteContentMap = buildFootnoteContentMap(
         documentFootnotes,
         footnoteRefs,
+        contentWidth,
+        buildNoteOptions(),
+      );
+      footnoteSeparator = measureFootnoteSeparatorBand(
+        document?.package.footnoteSeparator,
         contentWidth,
         buildNoteOptions(),
       );

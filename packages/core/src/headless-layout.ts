@@ -57,6 +57,7 @@ import {
   collectFootnoteRefs,
   computeNoteDisplayNumbers,
   type ConvertFootnoteOptions,
+  measureFootnoteSeparatorBand,
   remapNoteMarkerText,
 } from "./layout-bridge/convert/footnoteLayout";
 import {
@@ -617,6 +618,14 @@ export const layoutDocxHeadless = async (
               ...storyOptions,
               measureBlocks,
             });
+      const footnoteSeparator =
+        footnoteContentById === undefined
+          ? undefined
+          : measureFootnoteSeparatorBand(
+              document.package.footnoteSeparator,
+              contentWidth,
+              { ...storyOptions, measureBlocks },
+            );
       // The paginator reserves each note's band on the page its reference line
       // lands on, so it needs the heights before it places a line. The separator
       // slot is added once per note-bearing page by the paginator itself.
@@ -672,6 +681,7 @@ export const layoutDocxHeadless = async (
         ...(footnoteHeightById.size === 0 || footnoteContentById === undefined
           ? {}
           : {
+              ...(footnoteSeparator === undefined ? {} : { footnoteSeparator }),
               footnoteHeightById,
               footnoteHeadHeightById: footnoteHeadHeights(
                 footnoteContentById,
