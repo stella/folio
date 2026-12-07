@@ -940,12 +940,29 @@ const addedDeletionsOf =
   ({ deletesAdded, order }: AddedDeletionCase): LaterOperations =>
   (setup, reviewer, anchor) => {
     const operations = operationsOf(setup, reviewer, anchor);
+    // A join tracked in the direct replay too runs into the paragraph after
+    // it. Tracked, deleting that paragraph takes the joined words with it
+    // (`deletionTakesJoinedWords`); directly it takes its own words only, so
+    // the two modes differ there by rule: such a paragraph is not deleted.
+    const content = reviewer.getContent();
+    const source =
+      setup.pendingJoin === "opening" || setup.pendingJoin === "anchor"
+        ? JOINED[setup.pendingJoin]
+        : undefined;
+    const joinsInto =
+      source === undefined
+        ? undefined
+        : content.at(
+            content.findIndex(({ text }) => text.startsWith(source)) + 1,
+          )?.id;
     for (const [index, { kind }] of setup.earlier.entries()) {
       if (kind !== "paragraph" || deletesAdded[index] !== true) continue;
+      const blockId = blockIdOf(reviewer, `Inserted earlier ${String(index)}.`);
+      if (blockId === joinsInto) continue;
       operations.push({
         id: `delete-earlier-${String(index)}`,
         type: "deleteBlock",
-        blockId: blockIdOf(reviewer, `Inserted earlier ${String(index)}.`),
+        blockId,
       });
     }
     return operations
@@ -955,10 +972,7 @@ const addedDeletionsOf =
   };
 
 const addedDeletionArbitrary: fc.Arbitrary<AddedDeletionCase> = fc.record({
-  // Without a pending join: the property above covers deletions beside one.
-  setup: caseArbitrary.map((setup) =>
-    Object.assign(setup, { pendingJoin: "none" as const }),
-  ),
+  setup: caseArbitrary,
   deletesAdded: fc.array(fc.boolean(), { minLength: 2, maxLength: 2 }),
   order: fc.array(fc.nat({ max: 9 }), { minLength: 7, maxLength: 7 }),
 });
@@ -1003,6 +1017,40 @@ const addedDeletionExamples: [AddedDeletionCase][] = [
       },
       deletesAdded: [true, false],
       order: [0, 0, 0, 0],
+    },
+  ],
+  // A pending join of the paragraph before into the deleted one, a table
+  // put after the opening paragraph, and the added last paragraph deleted:
+  // the joined paragraph goes with the deleted one, so the last one's
+  // deletion retires no break across the table.
+  [
+    {
+      setup: {
+        ...singleBatch,
+        before: "paragraph",
+        after: "end",
+        pendingJoin: "previous",
+        earlier: [{ kind: "paragraph", side: "after", target: "anchor" }],
+        insertions: [{ kind: "table", side: "after", target: "opening" }],
+        deletionAt: 0,
+      },
+      deletesAdded: [true, false],
+      order: [0, 0, 0, 0, 0, 0, 0],
+    },
+  ],
+  [
+    {
+      setup: {
+        ...singleBatch,
+        before: "paragraph",
+        after: "table",
+        pendingJoin: "previous",
+        earlier: [{ kind: "paragraph", side: "after", target: "opening" }],
+        insertions: [{ kind: "table", side: "before", target: "precursor" }],
+        deletionAt: 0,
+      },
+      deletesAdded: [true, false],
+      order: [0, 0, 0, 0, 0, 0, 0],
     },
   ],
 ];
