@@ -547,29 +547,33 @@ function backspaceExitList(): Command {
   };
 }
 
-function increaseListIndent(): Command {
-  return (state, dispatch) => {
-    const { $from, $to } = state.selection;
+/** The list paragraphs at `covered`, by position, with their attrs. */
+const listParagraphsAt = (
+  state: EditorState,
+  covered: readonly number[],
+  visit: (pos: number, attrs: ParagraphAttrs) => void,
+) => {
+  for (const pos of covered) {
+    const node = state.doc.nodeAt(pos);
+    if (node?.type.name !== "paragraph") continue;
+    const attrs = expectParagraphAttrs(node);
+    if (hasActiveListNumbering(attrs)) visit(pos, attrs);
+  }
+};
 
-    // Collect all list paragraphs in the selection range
+/** Tab over the covered list paragraphs: each one level deeper. */
+function increaseListIndent(covered: readonly number[]): Command {
+  return (state, dispatch) => {
     const positions: { pos: number; attrs: ParagraphAttrs }[] = [];
-    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
-      if (node.type.name === "paragraph") {
-        const attrs = expectParagraphAttrs(node);
-        if (!hasActiveListNumbering(attrs)) {
-          return;
-        }
-        const currentLevel =
-          effectiveParagraphNumberingReference(
-            paragraphNumberingSourcesFromBoundary({
-              numPr: attrs.numPr,
-              numPrFromStyle: attrs.numPrFromStyle,
-            }),
-          )?.ilvl ?? 0;
-        if (currentLevel < 8) {
-          positions.push({ pos, attrs });
-        }
-      }
+    listParagraphsAt(state, covered, (pos, attrs) => {
+      const currentLevel =
+        effectiveParagraphNumberingReference(
+          paragraphNumberingSourcesFromBoundary({
+            numPr: attrs.numPr,
+            numPrFromStyle: attrs.numPrFromStyle,
+          }),
+        )?.ilvl ?? 0;
+      if (currentLevel < 8) positions.push({ pos, attrs });
     });
 
     if (positions.length === 0) {
@@ -600,19 +604,12 @@ function increaseListIndent(): Command {
   };
 }
 
-function decreaseListIndent(): Command {
+/** Shift+Tab over the covered list paragraphs: each one level up, or out. */
+function decreaseListIndent(covered: readonly number[]): Command {
   return (state, dispatch) => {
-    const { $from, $to } = state.selection;
-
-    // Collect all list paragraphs in the selection range
     const positions: { pos: number; attrs: ParagraphAttrs }[] = [];
-    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
-      if (node.type.name === "paragraph") {
-        const attrs = expectParagraphAttrs(node);
-        if (hasActiveListNumbering(attrs)) {
-          positions.push({ pos, attrs });
-        }
-      }
+    listParagraphsAt(state, covered, (pos, attrs) => {
+      positions.push({ pos, attrs });
     });
 
     if (positions.length === 0) {
@@ -671,7 +668,7 @@ function insertTab(): Command {
  */
 function tabKey(direction: IndentStepDirection): Command {
   const list =
-    direction === "increase" ? increaseListIndent() : decreaseListIndent();
+    direction === "increase" ? increaseListIndent : decreaseListIndent;
   const indent = tabIndent(direction);
   const typeTab = insertTab();
   return (state, dispatch, view) => {
@@ -679,7 +676,7 @@ function tabKey(direction: IndentStepDirection): Command {
     switch (action.kind) {
       case "list":
         // A list already at its deepest level keeps the key and its text.
-        list(state, dispatch, view);
+        list(action.positions)(state, dispatch, view);
         return true;
       case "indent":
         return indent(state, dispatch, view);

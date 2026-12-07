@@ -483,6 +483,76 @@ describe("Tab over a selection that meets a list", () => {
     },
   );
 
+  test("a list paragraph at the deepest level stays while the others move, on both paths", () => {
+    const base = plainListPlain();
+    const listed = (index: number, text: string, ilvl: number): Paragraph => ({
+      ...paragraphBlock(index, text),
+      formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl }) },
+    });
+    const session = createCanonicalSession({
+      package: {
+        ...base.package,
+        document: {
+          content: [
+            paragraphBlock(0, "Plain"),
+            listed(1, "Top", 0),
+            listed(2, "Deepest", 8),
+          ],
+        },
+      },
+    }).unwrap();
+    const state = EditorState.create({ schema, doc: session.projection.doc });
+    const selected = select(
+      state,
+      { paragraph: 0, offset: 2 },
+      { paragraph: 2, offset: 2 },
+    );
+    const moved = [
+      { text: "Plain", indentLeft: null, level: null },
+      { text: "Top", level: 1 },
+      { text: "Deepest", level: 8 },
+    ];
+    const canonical = pressInSession(session, selected, "Tab");
+    expect(listParagraphs(pressInKeymap(selected, "Tab"))).toEqual(moved);
+    expect(listParagraphs(canonical.state)).toEqual(moved);
+    expect(levelsInDocument(canonical.document)).toEqual([null, 1, 8]);
+  });
+
+  test("past a list paragraph, a list paragraph the selection reaches only at its start keeps its level", () => {
+    const base = plainListPlain();
+    const listed = (index: number, text: string): Paragraph => ({
+      ...paragraphBlock(index, text),
+      formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
+    });
+    const session = createCanonicalSession({
+      package: {
+        ...base.package,
+        document: {
+          content: [
+            paragraphBlock(0, "Plain"),
+            listed(1, "First"),
+            listed(2, "Second"),
+          ],
+        },
+      },
+    }).unwrap();
+    const state = EditorState.create({ schema, doc: session.projection.doc });
+    const selected = select(
+      state,
+      { paragraph: 0, offset: 2 },
+      { paragraph: 2, offset: 0 },
+    );
+    const moved = [
+      { text: "Plain", indentLeft: null, level: null },
+      { text: "First", level: 1 },
+      { text: "Second", level: 0 },
+    ];
+    const canonical = pressInSession(session, selected, "Tab");
+    expect(listParagraphs(pressInKeymap(selected, "Tab"))).toEqual(moved);
+    expect(listParagraphs(canonical.state)).toEqual(moved);
+    expect(levelsInDocument(canonical.document)).toEqual([null, 1, 0]);
+  });
+
   test("a list paragraph the selection reaches only at its start is not the selection's", () => {
     const session = createCanonicalSession(plainListPlain()).unwrap();
     const state = EditorState.create({ schema, doc: session.projection.doc });
@@ -672,27 +742,36 @@ describe("Tab at the very start of one paragraph", () => {
     ).toBeUndefined();
   });
 
-  test("over a hanging first line, Tab steps the left indent instead", () => {
-    const doc = schema.node("doc", null, [
-      schema.node(
-        "paragraph",
-        { indentFirstLine: 360, hangingIndent: true, indentLeft: 360 },
-        [schema.text("Hanging")],
-      ),
-    ]);
-    const state = EditorState.create({
-      schema,
-      doc,
-      selection: TextSelection.create(doc, 1),
-    });
-    expect(tabKeyAction(state, "increase")).toEqual({
-      kind: "indent",
-      edits: [{ position: 0, patch: { indentLeft: 1080 } }],
-    });
-    expect(indents(pressInKeymap(state, "Tab"))).toEqual([
-      { text: "Hanging", indentFirstLine: 360, indentLeft: 1080 },
-    ]);
-  });
+  // The parser stores `w:hanging` as a negative first line beside the flag;
+  // other producers state the magnitude.
+  test.each([-360, 360])(
+    "over a hanging first line (%p), Tab steps the left indent and Shift+Tab steps it back",
+    (indentFirstLine) => {
+      const doc = schema.node("doc", null, [
+        schema.node(
+          "paragraph",
+          { indentFirstLine, hangingIndent: true, indentLeft: 360 },
+          [schema.text("Hanging")],
+        ),
+      ]);
+      const state = EditorState.create({
+        schema,
+        doc,
+        selection: TextSelection.create(doc, 1),
+      });
+      expect(tabKeyAction(state, "increase")).toEqual({
+        kind: "indent",
+        edits: [{ position: 0, patch: { indentLeft: 1080 } }],
+      });
+      expect(indents(pressInKeymap(state, "Tab"))).toEqual([
+        { text: "Hanging", indentFirstLine, indentLeft: 1080 },
+      ]);
+      expect(tabKeyAction(state, "decrease")).toEqual({
+        kind: "indent",
+        edits: [{ position: 0, patch: { indentLeft: null } }],
+      });
+    },
+  );
 
   test("elsewhere in the paragraph, Tab types a tab and Shift+Tab changes nothing", () => {
     const { session, state } = start();

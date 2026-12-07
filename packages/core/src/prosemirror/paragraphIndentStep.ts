@@ -122,9 +122,9 @@ export type TabIndentEdit = {
  * so the two never disagree.
  *
  * - `list`: a covered paragraph is a list paragraph, so the list owns the
- *   key: list paragraphs change level and other paragraphs keep their indent.
- *   This holds wherever the selection starts, in a list paragraph or before
- *   one.
+ *   key: the covered list paragraphs (`positions`) change level and other
+ *   paragraphs keep their indent. This holds wherever the selection starts,
+ *   in a list paragraph or before one.
  * - `indent`: the key changes indents and keeps the text. Over two or more
  *   paragraphs, each one's left indent (`w:ind/@w:left`) takes one step. At
  *   the very start of one paragraph, Tab sets a first-line indent
@@ -137,12 +137,11 @@ export type TabIndentEdit = {
  *   is no first line to indent yet.
  */
 export type TabKeyAction =
-  | { readonly kind: "list" }
+  | { readonly kind: "list"; readonly positions: readonly number[] }
   | { readonly kind: "indent"; readonly edits: readonly TabIndentEdit[] }
   | { readonly kind: "plain" };
 
 const PLAIN: TabKeyAction = { kind: "plain" };
-const LIST: TabKeyAction = { kind: "list" };
 
 /** The first-line rule at the very start of one paragraph outside a list. */
 const firstLineEdit = (
@@ -152,8 +151,10 @@ const firstLineEdit = (
 ): TabKeyAction => {
   const attrs = expectParagraphAttrs(paragraph);
   const firstLine = attrs.indentFirstLine ?? 0;
-  // `hangingIndent` reads as the sign of `indentFirstLine` (17.3.1.12).
-  const signed = attrs.hangingIndent === true ? -firstLine : firstLine;
+  // A hanging first line (`w:hanging`, 17.3.1.12) reads as negative, whether
+  // the flag or the sign of `indentFirstLine` states it.
+  const signed =
+    attrs.hangingIndent === true ? -Math.abs(firstLine) : firstLine;
   if (direction === "increase") {
     const patch: TabIndentPatch =
       signed >= 0 && signed < INDENT_STEP_TWIPS
@@ -181,17 +182,31 @@ export const tabKeyAction = (
 ): TabKeyAction => {
   const { selection, doc } = state;
   const { $from } = selection;
-  if (selection instanceof CellSelection)
-    return $from.parent.type.name === "paragraph" && isNumbered($from.parent)
-      ? LIST
-      : PLAIN;
+  if (selection instanceof CellSelection) {
+    if ($from.parent.type.name !== "paragraph" || !isNumbered($from.parent))
+      return PLAIN;
+    const positions: number[] = [];
+    doc.nodesBetween(selection.from, selection.to, (node, position) => {
+      if (node.type.name !== "paragraph") return true;
+      if (isNumbered(node)) positions.push(position);
+      return false;
+    });
+    return { kind: "list", positions };
+  }
   const caretParagraph =
     $from.parent.type.name === "paragraph" ? [$from.before()] : [];
   const positions = selection.empty ? caretParagraph : coveredParagraphs(state);
   const paragraphs = positions.map(
     (position) => doc.nodeAt(position) ?? panic(`No paragraph at ${position}.`),
   );
-  if (paragraphs.some(isNumbered)) return LIST;
+  if (paragraphs.some(isNumbered))
+    return {
+      kind: "list",
+      positions: positions.filter((_, index) => {
+        const paragraph = paragraphs[index];
+        return paragraph !== undefined && isNumbered(paragraph);
+      }),
+    };
   if (positions.length > 1)
     return {
       kind: "indent",
