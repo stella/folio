@@ -47,6 +47,7 @@ import {
   effectiveParagraphNumbering,
   paragraphNumberingSourcesFromBoundary,
 } from "../prosemirror/numberingAttr";
+import { tabIndentIntents } from "../prosemirror/paragraphIndentStep";
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import {
   CANONICAL_CONDITION,
@@ -1003,8 +1004,9 @@ export const prepareCanonicalCommands = (
  * the paragraph (or takes an empty list paragraph out of its list),
  * Backspace and Delete at a paragraph's edge join it with its neighbour
  * (Backspace first takes the paragraph out of its list or clears its
- * indent), Tab and Shift+Tab change a list paragraph's level, and Tab, a line
- * break and a page break go in as atoms. Over selected cells, each is
+ * indent), Tab and Shift+Tab change a list paragraph's level or step the
+ * left indent of several selected paragraphs, and Tab, a line break and a
+ * page break go in as atoms. Over selected cells, each is
  * cleared and the edit happens in the first. A table's deletion is the
  * caller's: it runs the table command.
  */
@@ -1117,6 +1119,16 @@ export const prepareCanonicalStructure = (
         ],
         story,
       );
+    case "indentParagraphs":
+    case "outdentParagraphs": {
+      const intents = tabIndentIntents(
+        state,
+        type === "indentParagraphs" ? "increase" : "decrease",
+      );
+      return intents === undefined
+        ? noChange("Indenting by Tab requires a selection over paragraphs.")
+        : prepareCanonicalCommands(session, state, intents, story);
+    }
     case "tab":
     case "lineBreak":
     case "pageBreak": {

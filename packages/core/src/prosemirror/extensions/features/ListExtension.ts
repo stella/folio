@@ -41,6 +41,7 @@ import {
   paragraphNumberingSourcesFromBoundary,
   removedNumberingAttr,
 } from "../../numberingAttr";
+import { tabIndent } from "../../paragraphIndentStep";
 import { getDocumentNumbering } from "../../plugins/documentNumbering";
 import type { ParagraphAttrs, ParagraphAttrsPatch } from "../../schema/nodes";
 import {
@@ -826,8 +827,17 @@ export const ListExtension: (
         setNumberingValue: (value: number) => setNumberingValue(value),
       },
       keyboardShortcuts: {
-        Tab: chainCommands(goToNextCell(), increaseListIndent(), insertTab()),
-        "Shift-Tab": chainCommands(goToPrevCell(), decreaseListIndent()),
+        Tab: chainCommands(
+          goToNextCell(),
+          increaseListIndent(),
+          tabIndent("increase"),
+          insertTab(),
+        ),
+        "Shift-Tab": chainCommands(
+          goToPrevCell(),
+          decreaseListIndent(),
+          tabIndent("decrease"),
+        ),
         "Shift-Enter": () => false, // Let base keymap handle this
         Enter: chainCommands(exitListOnEmptyEnter(), splitListItem()),
         // Backspace right after an autoformat puts the typed marker back.
