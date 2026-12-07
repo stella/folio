@@ -6,6 +6,7 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import { statesNoShading } from "../../docx/shadingParser";
 import { setTextBoxGroupId } from "../../layout-engine/textBoxGroup";
 import type {
   CellBorders,
@@ -403,7 +404,7 @@ function applyRowGapFills({
   for (const [index, row] of rows.entries()) {
     const exception = rowExceptionShadings[index];
     const fill =
-      exception === undefined || exception.pattern === "nil"
+      exception === undefined || statesNoShading(exception)
         ? tableFill
         : resolveShadingFill(exception, theme);
     if (fill) {
