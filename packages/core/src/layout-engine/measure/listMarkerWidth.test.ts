@@ -16,6 +16,9 @@ const DEFAULT_TAB_STOP_PX = (DEFAULT_TAB_STOP_TWIPS / 1440) * 96;
 
 const fakeMeasure = { charWidth: fixedCharWidth(10) };
 
+/** A `space` suffix at `sizePt`: 569/2048 em, whatever the marker face. */
+const spaceSuffixPx = (sizePt: number) => (569 / 2048) * ((sizePt * 96) / 72);
+
 function listBlock(overrides: ParagraphBlock["attrs"]): ParagraphBlock {
   return {
     kind: "paragraph",
@@ -43,7 +46,7 @@ describe("getListMarkerInlineWidth", () => {
   });
 
   test.each([
-    ["space", 10],
+    ["space", spaceSuffixPx(11)],
     ["nothing", 0],
   ] as const)(
     "empty marker with a %s suffix reserves the correct width",
@@ -53,7 +56,7 @@ describe("getListMarkerInlineWidth", () => {
           getListMarkerInlineWidth(
             listBlock({ listMarker: "", listMarkerSuffix: suffix }),
           ),
-        ).toBe(expectedWidth);
+        ).toBeCloseTo(expectedWidth, 9);
       }, fakeMeasure);
     },
   );
@@ -118,7 +121,7 @@ describe("getListMarkerInlineWidth", () => {
     );
   });
 
-  test('w:suff="space" → natural + one space glyph', () => {
+  test('w:suff="space" → natural width + 569/2048 em of the marker size', () => {
     withFakeTextMeasure(() => {
       const width = getListMarkerInlineWidth(
         listBlock({
@@ -126,9 +129,33 @@ describe("getListMarkerInlineWidth", () => {
           listMarkerSuffix: "space",
         }),
       );
-      // 2 chars + 1 space char = 30.
-      expect(width).toBe(30);
+      // 2 chars, then the suffix at the 11pt paragraph default.
+      expect(width).toBeCloseTo(20 + spaceSuffixPx(11), 9);
     }, fakeMeasure);
+  });
+
+  test('w:suff="space" ignores the marker face\'s own space glyph', () => {
+    withFakeTextMeasure(
+      () => {
+        const widthIn = (fontFamily: string) =>
+          getListMarkerInlineWidth(
+            listBlock({
+              listMarker: "1.",
+              listMarkerSuffix: "space",
+              listMarkerFormatting: { fontFamily, fontSize: 22 },
+            }),
+          );
+        // Markers measure 10px per glyph; only the face's space differs.
+        expect(widthIn("Courier New")).toBeCloseTo(20 + spaceSuffixPx(22), 9);
+        expect(widthIn("Wingdings")).toBeCloseTo(20 + spaceSuffixPx(22), 9);
+      },
+      {
+        charWidth: (char, font) => {
+          if (char !== " ") return 10;
+          return font.includes("Courier") ? 18 : 3;
+        },
+      },
+    );
   });
 
   test.each(["nothing", "space"] as const)(
@@ -150,7 +177,7 @@ describe("getListMarkerInlineWidth", () => {
 
   test.each([
     ["nothing", "1234", 40],
-    ["space", "1234", 50],
+    ["space", "1234", 40 + spaceSuffixPx(11)],
   ] as const)(
     'w:suff="%s" lets content-bearing marker width exceed the hanging indent',
     (listMarkerSuffix, listMarker, expectedWidth) => {
@@ -163,7 +190,7 @@ describe("getListMarkerInlineWidth", () => {
           }),
         );
 
-        expect(width).toBe(expectedWidth);
+        expect(width).toBeCloseTo(expectedWidth, 9);
       }, fakeMeasure);
     },
   );
@@ -214,7 +241,10 @@ describe("getListMarkerInlineWidth", () => {
         listMarkerSuffix: "space",
       });
 
-      expect(getListMarkerInlineWidth(block)).toBe(20);
+      expect(getListMarkerInlineWidth(block)).toBeCloseTo(
+        10 + spaceSuffixPx(11),
+        9,
+      );
       expect(getListMarkerVisualOffset(block)).toBe(-10);
     }, fakeMeasure);
   });
