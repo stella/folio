@@ -2775,29 +2775,34 @@ const retiredBreakAsItRuns = (
  * paragraph before it in `document`, the batch as it stands when the
  * deletion runs: an insertion the order ran first, right before the deleted
  * paragraph, is the paragraph it joins, as deleting it after that insertion
- * joins it.
+ * joins it. A table the order put there instead leaves its container's last
+ * paragraph no paragraph to join: it only loses its words, as deleting it
+ * after that table does.
  */
 const deletionIntentsAsItRuns = (
   document: Document,
   story: OpStory,
   intents: readonly EditorIntent[],
 ): readonly EditorIntent[] => {
-  return intents.map((intent) => {
-    if (intent.type !== "joinParagraphs") return intent;
+  return intents.flatMap((intent) => {
+    if (intent.type !== "joinParagraphs") return [intent];
     // A text box's paragraphs are named through the story drawing it.
     const here = locateParagraphThroughTextBoxes(
       document,
       story,
       intent.nextBlockId,
     );
-    const before = here?.blocks[here.index - 1];
+    if (here === undefined) return [intent];
+    const before = here.blocks[here.index - 1];
+    if (before?.type === "table" && here.index === here.blocks.length - 1)
+      return [];
     if (
       before?.type !== "paragraph" ||
       before.paraId === undefined ||
       idKey(before.paraId) === idKey(intent.blockId)
     )
-      return intent;
-    return { ...intent, blockId: before.paraId };
+      return [intent];
+    return [{ ...intent, blockId: before.paraId }];
   });
 };
 
