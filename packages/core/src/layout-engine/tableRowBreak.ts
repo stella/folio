@@ -31,6 +31,7 @@ import {
   placeTableCellBlock,
 } from "./measure/tableCellFlow";
 import { getTableCellSpacingInsetsY } from "./measure/tableCellGrid";
+import { tableRowsHeight } from "./measure/tableFragmentRows";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   resolveTableCellPadding,
@@ -166,20 +167,6 @@ function shiftCellGeometry(
   };
 }
 
-/** Height of the rows a cell starting at `rowIndex` covers. */
-const cellSlotHeight = (
-  measure: TableMeasure,
-  rowIndex: number,
-  rowSpan: number,
-): number => {
-  let height = 0;
-  const end = Math.min(measure.rows.length, rowIndex + Math.max(1, rowSpan));
-  for (let r = rowIndex; r < end; r++) {
-    height += measure.rows[r]?.height ?? 0;
-  }
-  return height;
-};
-
 /** Each measured cell's geometry in one table row, relative to the row top. */
 function rowCellGeometries(
   block: TableBlock,
@@ -197,7 +184,7 @@ function rowCellGeometries(
     const sourceCell = sourceCells[c];
     const rowSpan = sourceCell?.rowSpan ?? 1;
     // A merged cell aligns its content within every row it covers, as painted.
-    const rowHeight = cellSlotHeight(measure, rowIndex, rowSpan);
+    const rowHeight = tableRowsHeight(measure, rowIndex, rowIndex + rowSpan);
     const spacing = getTableCellSpacingInsetsY(
       block.cellSpacing,
       rowIndex,
@@ -610,10 +597,7 @@ export function buildTableRowBreakInfo(
     acc += measure.rows[r]?.height ?? 0;
   }
   rowTops.push(acc);
-  const bandEnds = tableRowBandEnds(block).slice(0, rowCount);
-  for (let r = bandEnds.length; r < rowCount; r++) {
-    bandEnds.push(r + 1);
-  }
+  const bandEnds = tableRowBandEnds(block);
 
   const breakOffsets: number[][] = [];
   const oversizedBreakOffsets: number[][] = [];

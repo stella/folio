@@ -30,7 +30,10 @@ import {
   getTableCellSpacingInsetsY,
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
-import { tableFragmentRowClips } from "../../layout-engine/measure/tableFragmentRows";
+import {
+  tableFragmentRowClips,
+  tableRowsHeight,
+} from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -624,14 +627,11 @@ export function selectionToRects(
               tableBlock.rows.length,
             );
             // A merged cell is as tall as every row it covers.
-            let slotHeight = 0;
-            for (
-              let spanned = rowIndex;
-              spanned < rowIndex + Math.max(1, cell.rowSpan ?? 1);
-              spanned++
-            ) {
-              slotHeight += tableMeasure.rows[spanned]?.height ?? 0;
-            }
+            const slotHeight = tableRowsHeight(
+              tableMeasure,
+              rowIndex,
+              rowIndex + Math.max(1, cell.rowSpan ?? 1),
+            );
             const contentOffsetY =
               spacing.top +
               getCellContentOffsetY(

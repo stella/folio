@@ -7,51 +7,53 @@
  */
 
 import type { TableFragment, TableMeasure } from "../types";
+import { bandFromOrigin, type VisibleBand } from "./tableVisibleBand";
 
-/** A vertical extent in a row's own coordinates. */
-export type TableRowExtent = { readonly top: number; readonly bottom: number };
-
-export type TableFragmentRowClip = TableRowExtent & {
+export type TableFragmentRowClip = VisibleBand & {
   /** Each cell's lines to show, by cell index, when the cut runs per cell. */
-  readonly cells?: readonly TableRowExtent[];
+  readonly cells?: readonly VisibleBand[];
+};
+
+/** Height of rows `[fromRow, toRow)`: a merged cell's slot when it starts at `fromRow`. */
+export const tableRowsHeight = (
+  measure: TableMeasure,
+  fromRow: number,
+  toRow: number,
+): number => {
+  let height = 0;
+  for (let r = fromRow; r < Math.min(toRow, measure.rows.length); r++) {
+    height += measure.rows[r]?.height ?? 0;
+  }
+  return height;
 };
 
 /**
- * Each row's visible part, indexed from `fragment.fromRow`; undefined for a
- * fragment that shows its rows whole. A row the band shows nothing of gets an
- * empty or out-of-row extent: readers paint and select nothing of it.
+ * Each row's visible part in its own coordinates, indexed from
+ * `fragment.fromRow`; undefined for a fragment that shows its rows whole. A
+ * row the band shows nothing of gets an extent outside it.
  */
 export function tableFragmentRowClips(
   fragment: TableFragment,
   measure: TableMeasure,
 ): readonly TableFragmentRowClip[] | undefined {
-  if (fragment.topClip === undefined && fragment.bottomClip === undefined) {
+  const { fromRow, toRow, topClip, bottomClip, cellLineBand } = fragment;
+  if (topClip === undefined && bottomClip === undefined) {
     return undefined;
   }
-  let bandHeight = 0;
-  for (let r = fragment.fromRow; r < fragment.toRow; r++) {
-    bandHeight += measure.rows[r]?.height ?? 0;
-  }
-  const top = fragment.topClip ?? 0;
-  const bottom = fragment.bottomClip ?? bandHeight;
+  const band = {
+    top: topClip ?? 0,
+    bottom: bottomClip ?? tableRowsHeight(measure, fromRow, toRow),
+  };
   const clips: TableFragmentRowClip[] = [];
-  let offset = 0;
-  for (let r = fragment.fromRow; r < fragment.toRow; r++) {
-    const rowOffset = offset;
-    const cells = fragment.cellLineBand?.rows[r - fragment.fromRow];
+  for (let r = fromRow; r < toRow; r++) {
+    const offset = tableRowsHeight(measure, fromRow, r);
+    const cells = cellLineBand?.rows[r - fromRow];
     clips.push({
-      top: top - rowOffset,
-      bottom: bottom - rowOffset,
-      ...(cells
-        ? {
-            cells: cells.map((cell) => ({
-              top: cell.top - rowOffset,
-              bottom: cell.bottom - rowOffset,
-            })),
-          }
-        : {}),
+      ...bandFromOrigin(band, offset),
+      ...(cells && {
+        cells: cells.map((cell) => bandFromOrigin(cell, offset)),
+      }),
     });
-    offset += measure.rows[r]?.height ?? 0;
   }
   return clips;
 }

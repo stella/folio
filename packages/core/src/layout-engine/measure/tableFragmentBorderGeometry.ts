@@ -10,6 +10,7 @@ import {
   buildTableCellPlacements,
   type TableCellPlacements,
 } from "./tableCellGrid";
+import { tableFragmentRowClips } from "./tableFragmentRows";
 
 type TableFragmentBottomBorder = {
   readonly left: number;
@@ -22,20 +23,6 @@ type TableFragmentBottomBordersOptions = {
   readonly block: TableBlock;
   readonly measure: TableMeasure;
   readonly placements?: TableCellPlacements;
-};
-
-/** The fragment row a cut at a band offset ends; a row boundary ends the row above. */
-const rowAtBandOffset = (
-  fragment: TableFragment,
-  measure: TableMeasure,
-  offset: number,
-): number => {
-  let rowBottom = 0;
-  for (let r = fragment.fromRow; r < fragment.toRow; r++) {
-    rowBottom += measure.rows[r]?.height ?? 0;
-    if (offset <= rowBottom) return r;
-  }
-  return fragment.toRow - 1;
 };
 
 const isVisible = (
@@ -52,8 +39,12 @@ export const tableFragmentBottomBorders = ({
   if (fragment.continuesOnNext !== true || fragment.bottomClip === undefined)
     return [];
 
-  // The cut crosses the row it falls in and every merged cell covering it.
-  const cutRow = rowAtBandOffset(fragment, measure, fragment.bottomClip);
+  // The cut crosses the row it ends and every merged cell covering that row.
+  const cutRow =
+    fragment.fromRow +
+    (tableFragmentRowClips(fragment, measure)?.findLastIndex(
+      (clip) => clip.bottom > 0,
+    ) ?? 0);
   const cutCells = block.rows
     .slice(fragment.fromRow, cutRow + 1)
     .flatMap((row, index) =>
