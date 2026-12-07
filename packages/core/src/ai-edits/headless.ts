@@ -27,6 +27,7 @@ import {
   reconcileDocumentPartRelationships,
   resolveSectionChange,
   resolveSectionChanges,
+  sectionPropertiesAt,
   sectionResolutionPatch,
   type SequencedBatch,
   storyLacksClosingParagraph,
@@ -42,7 +43,10 @@ import {
   type CanonicalCommentCommand,
   compileCanonicalComments,
 } from "../canonical/canonicalComments";
-import { createCanonicalSectionPropertiesOperation } from "../canonical/canonicalOperations";
+import {
+  canonicalFinalSectionIndex,
+  createCanonicalSectionPropertiesOperation,
+} from "../canonical/canonicalOperations";
 import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import { canonicalRevisionLocks } from "../canonical/canonicalRevisionLocks";
 import {
@@ -2190,12 +2194,20 @@ export class FolioDocxReviewer {
   private finalSectionOperation(
     resolve: (current: SectionProperties) => SectionProperties | null,
   ): DocumentOp | null {
-    const current = this.currentFinalSectionProperties();
-    const next = current && resolve(current);
-    if (!current || !next) return null;
+    // A body without final section properties states none, as an empty
+    // `w:sectPr` does, so a change is staged on it as on that. The patch
+    // still starts from what the operation applies to, which for such a body
+    // is the section the model derived, defaults and all.
+    const next = resolve(this.currentFinalSectionProperties() ?? {});
+    if (!next) return null;
+    const applied =
+      sectionPropertiesAt(
+        this.baseDocument,
+        canonicalFinalSectionIndex(this.baseDocument),
+      ) ?? {};
     return createCanonicalSectionPropertiesOperation(
       this.baseDocument,
-      sectionResolutionPatch({ current, next }),
+      sectionResolutionPatch({ current: applied, next }),
     );
   }
 
