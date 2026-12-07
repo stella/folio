@@ -97,6 +97,56 @@ describe.each(SESSIONS)("%s session", (session) => {
       );
     });
 
+    // A body without `w:sectPr` has every section property at its default,
+    // as an empty one does.
+    test.each(["base", "target"] as const)(
+      "tracks final section properties only the %s does not state",
+      async (bare) => {
+        const stated = documentWithFinalSection({
+          pageWidth: 11_000,
+          pageHeight: 16_000,
+          marginLeft: 1_800,
+          titlePg: true,
+        });
+        const unstated = createEmptyDocument();
+        unstated.package.document.finalSectionProperties = undefined;
+        const [baseBuffer, targetBuffer] = await Promise.all([
+          createDocx(bare === "base" ? unstated : stated),
+          createDocx(bare === "base" ? stated : unstated),
+        ]);
+        const bareXml = await (
+          await ZipArchive.read(bare === "base" ? baseBuffer : targetBuffer)
+        )
+          .entry("word/document.xml")
+          ?.text();
+        expect(bareXml).not.toContain("<w:sectPr");
+        const result = await compareDocx(baseBuffer, targetBuffer, {
+          ...OPTIONS,
+          session,
+        });
+        if (result.isErr()) throw result.error;
+        expect(result.value.verification).toEqual({ status: "verified" });
+        expect(result.value.changes).toContainEqual({
+          kind: "section-properties",
+          location: { story: { type: "main" } },
+        });
+
+        const resolvedFinalSection = async (mode: "accept" | "reject") => {
+          const reviewer = await open(result.value.buffer);
+          const outcome =
+            mode === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
+          expect(outcome.resolved).toBe(1);
+          return finalSection(await open(await reviewer.toBuffer())) ?? {};
+        };
+        expect(await resolvedFinalSection("accept")).toEqual(
+          finalSection(await open(targetBuffer)) ?? {},
+        );
+        expect(await resolvedFinalSection("reject")).toEqual(
+          finalSection(await open(baseBuffer)) ?? {},
+        );
+      },
+    );
+
     test("resolves individual final section revisions without hiding the remaining chain", async () => {
       const buffer = await createDocx(
         documentWithFinalSection({

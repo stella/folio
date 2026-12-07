@@ -462,14 +462,16 @@ const compareFinalSectionProperties = ({
   pairs: readonly ComparedStoryPair[];
   revisionFormat: "word" | "folio-exact";
 }): FinalSectionComparison => {
-  if (base === undefined || target === undefined) {
-    return base === target
-      ? { status: "same" }
-      : { status: "unsupported", detail: "final section presence differs" };
-  }
+  if (base === undefined && target === undefined) return { status: "same" };
+  // A body without final section properties and one whose `w:sectPr` states
+  // none are the same section: every property takes its default either way.
+  // So a side without one compares as an empty one, which a section change
+  // can record and resolve.
+  const comparedBase = base ?? {};
+  const comparedTarget = target ?? {};
   if (
-    base.propertyChanges !== undefined ||
-    target.propertyChanges !== undefined
+    comparedBase.propertyChanges !== undefined ||
+    comparedTarget.propertyChanges !== undefined
   ) {
     return {
       status: "unsupported",
@@ -477,8 +479,8 @@ const compareFinalSectionProperties = ({
     };
   }
   const staged = safelyStageSectionProperties({
-    current: base,
-    target,
+    current: comparedBase,
+    target: comparedTarget,
     relationshipIds: sectionRelationshipMap(pairs),
     revisionFormat,
   });
