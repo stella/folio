@@ -69,7 +69,16 @@ const PROPERTY_PARTS = {
   }
 >;
 
-export const DOCUMENT_PROPERTY_NAMES = [
+export const DOCUMENT_PROPERTY_NAMES: readonly [
+  "creator",
+  "lastModifiedBy",
+  "title",
+  "subject",
+  "keywords",
+  "description",
+  "company",
+  "manager",
+] = [
   "creator",
   "lastModifiedBy",
   "title",
