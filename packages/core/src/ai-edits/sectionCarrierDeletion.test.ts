@@ -178,16 +178,17 @@ describe("deleting the paragraph that ends a section", () => {
       });
       const notes = reviewer.getNotesAsText();
       expect(notes).toBe(reopened.getNotesAsText());
-      // Canonical retires a header or footer whose last section reference goes.
+      // Canonical retires a header or footer whose last section reference
+      // goes: the next section states its own default header.
       const savedZip = await ZipArchive.read(saved.buffer);
-      for (const { file, text } of [
-        SECTIONS_FIXTURE_PARTS.rIdHeaderOneDefault,
-        SECTIONS_FIXTURE_PARTS.rIdFooterOneDefault,
-      ]) {
-        expect(savedZip.has(`word/${file}`)).toBe(false);
-        expect(notes.includes(text)).toBe(false);
-      }
-      // This header is still referenced by the final section.
+      const { file, text } = SECTIONS_FIXTURE_PARTS.rIdHeaderOneDefault;
+      expect(savedZip.has(`word/${file}`)).toBe(false);
+      expect(notes.includes(text)).toBe(false);
+      // The next section showed the merged one's default footer and first
+      // header, so it states them now; the final section states the header.
+      const footer = SECTIONS_FIXTURE_PARTS.rIdFooterOneDefault;
+      expect(savedZip.has(`word/${footer.file}`)).toBe(true);
+      expect(notes).toContain(footer.text);
       expect(notes).toContain("Header one first.");
       expect(sectionsOf(reopened)).toEqual([
         { text: SECTIONS_FIXTURE_TEXT.oneOpens, endsSection: false },
