@@ -555,6 +555,31 @@ describe("buildDisplayList: tabs and justification", () => {
     }, fakeMeasure);
   });
 
+  test("a decimal stop ends text without a decimal separator at the stop", () => {
+    withFakeTextMeasure(() => {
+      const block = (id: string, text: string): ParagraphBlock => ({
+        kind: "paragraph",
+        id,
+        runs: [
+          { kind: "text", text: "A" },
+          { kind: "tab" },
+          { kind: "text", text },
+        ],
+        attrs: { tabs: [{ val: "decimal", pos: 2880 }] },
+      });
+      const stopPx = MARGINS.left + 192;
+      const runs = glyphRuns(
+        pagePrimitives([block("whole", "1250"), block("point", "12.5")]),
+      );
+      const whole = runs.find((run) => run.text === "1250");
+      const point = runs.find((run) => run.text === "12.5");
+
+      // "1250" ends at the stop; "12.5" puts its separator there.
+      expect(whole?.xPx).toBeCloseTo(stopPx - 4 * CHAR_WIDTH_PX, 6);
+      expect(point?.xPx).toBeCloseTo(stopPx - 2 * CHAR_WIDTH_PX, 6);
+    }, fakeMeasure);
+  });
+
   test("tab and empty-line regions carry the positions a caret resolves", () => {
     withFakeTextMeasure(() => {
       const tabbed: ParagraphBlock = {
