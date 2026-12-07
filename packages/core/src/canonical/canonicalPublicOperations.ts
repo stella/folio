@@ -2784,7 +2784,7 @@ const deletionIntentsAsItRuns = (
   story: OpStory,
   intents: readonly EditorIntent[],
 ): readonly EditorIntent[] => {
-  return intents.flatMap((intent) => {
+  return intents.flatMap((intent): EditorIntent[] => {
     if (intent.type !== "joinParagraphs") return [intent];
     // A text box's paragraphs are named through the story drawing it.
     const here = locateParagraphThroughTextBoxes(
