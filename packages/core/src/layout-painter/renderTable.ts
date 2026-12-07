@@ -45,6 +45,7 @@ import {
   tableCellAlignmentOffset,
   tableFragmentRowClips,
 } from "../layout-engine/measure/tableFragmentRows";
+import { tableRowGapRects } from "../layout-engine/measure/tableGapFill";
 import {
   resolveTableInlineOffset,
   resolveTableInlinePlacement,
@@ -121,6 +122,7 @@ export const TABLE_CLASS_NAMES = {
 
 const CELL_DIAGONAL_BORDER_CLASS = "layout-table-cell-diagonal-border";
 const CELL_BOTTOM_BORDER_CLASS = "layout-table-cell-bottom-border";
+const TABLE_GAP_CLASS = "layout-table-gap";
 
 /**
  * Quarter turn a text flow puts on cell content.
@@ -1184,6 +1186,32 @@ function renderTableRow({
 
   // Data attributes
   rowEl.dataset["rowIndex"] = String(rowIndex);
+
+  // The table's shading fills the cell-spacing gaps under the cells' own
+  // fills; an unshaded cell is left as a hole.
+  if (row.gapFill !== undefined && rowYPositions) {
+    for (const rect of tableRowGapRects({
+      rowCount: totalRows,
+      rowIndex,
+      rowTops: rowYPositions,
+      grid: cellGrid,
+      placements: cellPlacements,
+      columnCount: columnWidths.length,
+      cellSpacing,
+      bidi,
+    })) {
+      const gapEl = doc.createElement("div");
+      gapEl.className = TABLE_GAP_CLASS;
+      gapEl.style.position = "absolute";
+      gapEl.style.left = `${rect.x}px`;
+      gapEl.style.top = `${rect.y}px`;
+      gapEl.style.width = `${rect.width}px`;
+      gapEl.style.height = `${rect.height}px`;
+      gapEl.style.backgroundColor = row.gapFill;
+      gapEl.style.pointerEvents = "none";
+      rowEl.append(gapEl);
+    }
+  }
 
   for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex++) {
     const cell = row.cells[cellIndex];

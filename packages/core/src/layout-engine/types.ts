@@ -847,6 +847,11 @@ export type TableRow = {
   /** A leading authored page break in a cell advances the whole row. */
   breakBefore?: "page";
   hidden?: boolean;
+  /**
+   * The colour of this row's `w:tblCellSpacing` gaps: the table's `w:shd`, or
+   * the row's `w:tblPrEx/w:shd`. Cells keep their own fill.
+   */
+  gapFill?: string;
 };
 
 /**
