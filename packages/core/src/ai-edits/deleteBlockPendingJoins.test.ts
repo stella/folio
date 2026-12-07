@@ -10,8 +10,9 @@ import { FolioDocxReviewer } from "./headless";
 // Every three-paragraph document that starts with words, each paragraph with
 // or without words, with or without its mark pending deletion, numbered or
 // not, and each of its paragraphs deleted: a tracked or suggested deletion,
-// accepted with every other change, reads as the direct deletion does, or as
-// the one after the join where it deletes the paragraph a pending join makes.
+// accepted with every other change, reads as the direct deletion does. Either
+// removes only the paragraph it names, not the words a pending join runs
+// into it.
 
 type Shape = { words: boolean; pending: boolean; numbered: boolean };
 
@@ -85,8 +86,6 @@ type AcceptedOptions = {
   /** The paragraph deleted. */
   index: number;
   mode: "direct" | "tracked-changes" | "suggested";
-  /** Whether the earlier deletions are accepted before this one. */
-  joinsFirst?: boolean;
 };
 
 /** The document's words and list markers once everything is accepted. */
@@ -94,13 +93,11 @@ const accepted = async ({
   bytes,
   index,
   mode,
-  joinsFirst = false,
 }: AcceptedOptions): Promise<string | undefined> => {
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
     author: "Reviewer",
     session: "canonical",
   });
-  if (joinsFirst) reviewer.acceptAll();
   const held = heldBlockIds(reviewer, { deleted: undefined }, () =>
     idOf(index),
   );
@@ -135,30 +132,10 @@ test(
       const bytes = await createDocx(documentOf(shapes));
       for (const index of shapes.keys()) {
         for (const mode of ["tracked-changes", "suggested"] as const) {
-          // A tracked deletion takes the joined paragraph under its
-          // destination's id, as deleting it directly after the join does.
-          const joinsFirst =
-            mode === "tracked-changes" &&
-            shapes[index - 1]?.pending === true &&
-            shapes[index]?.pending === false;
           const reviewed = await accepted({ bytes, index, mode });
-          if (reviewed === undefined) {
-            if (joinsFirst && index === shapes.length - 1)
-              misses.push({
-                shapes,
-                index,
-                mode,
-                reason: "no deletion applied",
-              });
-            continue;
-          }
+          if (reviewed === undefined) continue;
           compared += 1;
-          const direct = await accepted({
-            bytes,
-            index,
-            mode: "direct",
-            joinsFirst,
-          });
+          const direct = await accepted({ bytes, index, mode: "direct" });
           if (reviewed !== (direct ?? ""))
             misses.push({ shapes, index, mode, reviewed, direct });
         }

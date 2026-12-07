@@ -1898,11 +1898,9 @@ export const deleteBlocks = ({
   // so does one's own that ends a section, and one's own on the last
   // paragraph before a table whose rows are all pending insertion: it has no
   // paragraph to join, and accepting both records removes it without running
-  // into the table. Not where the paragraph before it loses its own mark:
-  // accepting would run that one into the table instead.
-  const before = list[first.index - 1];
+  // into the table. A paragraph before it that loses its own mark then runs
+  // into the table, as it does when the paragraph is deleted directly.
   const beforeInsertedTable =
-    !(before?.type === "paragraph" && markGoes(before)) &&
     following?.type === "table" &&
     following.rows.length > 0 &&
     following.rows.every(

@@ -1550,10 +1550,11 @@ describe("a paragraph after one whose mark is pending deletion", () => {
           expect(editor.session.document).toEqual(original);
         });
 
-        if (text === "" && kind === "moveFrom")
-          test("tracked deletion of the empty paragraph after a move source records nothing", () => {
-            // The second paragraph is empty. The move owns the preceding
-            // mark and does not add its words to the deletion's selection.
+        if (text === "")
+          test("tracked deletion of the empty paragraph after a pending join records nothing", () => {
+            // The second paragraph is empty, and its mark ends the body. The
+            // deletion removes only that paragraph, not the words the
+            // preceding mark's pending deletion or move runs into it.
             const editor = setup(documentOf(kind, text));
             const original = editor.session.document;
             const result = editor.apply([deletion], {
@@ -1579,9 +1580,6 @@ describe("a paragraph after one whose mark is pending deletion", () => {
               accepted.apply([deletion], { mode: "tracked-changes" }).applied,
             ).toHaveLength(1);
             const direct = setup(documentOf(kind, text));
-            // Accept the pending join first so the deletion by the
-            // destination's id selects the whole joined paragraph.
-            if (kind === "del") resolvedWords(direct, "accept");
             expect(direct.apply([deletion]).applied).toHaveLength(1);
             expect(resolvedWords(accepted, "accept")).toBe(
               resolvedWords(direct, "accept"),

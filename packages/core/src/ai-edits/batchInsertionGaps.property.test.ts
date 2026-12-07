@@ -279,11 +279,6 @@ const replay = async (setup: Case) => {
   ];
   const tracked = await run(setup, "tracked-changes", operations);
   const direct = await run(setup, "direct", operations);
-  const deletedId =
-    setup.deletes === undefined || !deletes
-      ? undefined
-      : tracked.anchors[setup.deletes % tracked.anchors.length];
-  const deletedAt = tracked.before.findIndex(({ id }) => id === deletedId);
   tracked.reviewer.acceptAll();
   direct.reviewer.acceptAll();
   const accepted = labelsOf(tracked.reviewer);
@@ -302,12 +297,6 @@ const replay = async (setup: Case) => {
     accepted,
     directAccepted: labelsOf(direct.reviewer),
     expected,
-    // Deleting the paragraph a pending join runs words into takes those
-    // words too only when tracked (`deletionTakesJoinedWords`), which is not
-    // about where blocks land.
-    deletesJoinedWords: tracked.markDeleted.has(
-      tracked.before[deletedAt - 1]?.id ?? "",
-    ),
   };
 };
 
@@ -621,7 +610,7 @@ test(
         const reviewed = await replay(setup);
         // A deletion made one at a time after the insertions goes in the
         // batch, which must apply it too.
-        fc.pre(reviewed.kept.length >= 2 && !reviewed.deletesJoinedWords);
+        fc.pre(reviewed.kept.length >= 2);
         expect(reviewed.tracked.skipped).toEqual([]);
         expect(reviewed.direct.skipped).toEqual([]);
         expect(reviewed.directAccepted).toEqual(reviewed.accepted);

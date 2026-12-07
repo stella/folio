@@ -1,11 +1,10 @@
 /**
  * A tracked deletion of the paragraph a pending join runs into, right before
- * a table the same author inserted after it: the table took over the
- * paragraph's break, so its own mark is that author's pending insertion. The
- * deletion takes the joined words and records itself on that mark, so
- * accepting everything removes the paragraph, as the batch that deletes it
- * and puts the table after it does, and as deleting the joined paragraph
- * directly does. No empty paragraph stays before the table.
+ * a table the same author inserted after it, removes only that paragraph, as
+ * the batch that deletes it and puts the table after it does, and as deleting
+ * it directly does: where the table took over the paragraph's break, the
+ * deletion records itself beside that insertion. Accepted, the joined words
+ * run into the table's first cell.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -82,7 +81,7 @@ const DOCUMENTS = {
 
 describe("a tracked deletion of a joined paragraph before its author's table", () => {
   for (const [where, markdown] of Object.entries(DOCUMENTS))
-    test(`goes whole once accepted, as the batch does (${where})`, async () => {
+    test(`keeps the joined words once accepted, as the batch does (${where})`, async () => {
       const together = await open(markdown);
       expect(apply(together, [MERGE])).toEqual([]);
       expect(apply(together, [DELETE, TABLE])).toEqual([]);
@@ -95,7 +94,7 @@ describe("a tracked deletion of a joined paragraph before its author's table", (
       const result = accepted(apart);
       expect(result).toEqual(accepted(together));
       expect(result.slice(0, 4)).toEqual([
-        "[Term]",
+        "[One Term]",
         "[Value]",
         "[Period]",
         "[12 months]",

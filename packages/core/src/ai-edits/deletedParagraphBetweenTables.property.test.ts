@@ -271,10 +271,7 @@ const replay = async (
     const joined = reviewer.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-        // A join into the deleted paragraph goes in the batches' mode: the
-        // tracked deletion takes the words it runs in, as deleting the
-        // joined paragraph directly does.
-        mode: setup.pendingJoin === "previous" ? mode : "tracked-changes",
+        mode: "tracked-changes",
         operations: [
           {
             id: "join",
@@ -363,7 +360,11 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
 const anchorInsertion = (
   kind: Insertion["kind"],
   side: Insertion["side"],
-): Insertion => ({ kind, side, target: "anchor" });
+): Insertion => ({
+  kind,
+  side,
+  target: "anchor",
+});
 
 const singleBatch = {
   container: "body",
@@ -722,7 +723,7 @@ const regressions: [string, Case][] = [
     },
   ],
   // A paragraph put right before the join stands before it when the
-  // deletion runs, which retires that one's break and takes the joined words.
+  // deletion runs, which retires that one's break.
   [
     "the body's last paragraph a pending join runs into, deleted as a paragraph goes after the one before the join",
     {
@@ -940,25 +941,9 @@ const addedDeletionsOf =
   ({ deletesAdded, order }: AddedDeletionCase): LaterOperations =>
   (setup, reviewer, anchor) => {
     const operations = operationsOf(setup, reviewer, anchor);
-    // A join tracked in the direct replay too runs into the paragraph after
-    // it. Tracked, deleting that paragraph takes the joined words with it
-    // (`deletionTakesJoinedWords`); directly it takes its own words only, so
-    // the two modes differ there by rule: such a paragraph is not deleted.
-    const content = reviewer.getContent();
-    const source =
-      setup.pendingJoin === "opening" || setup.pendingJoin === "anchor"
-        ? JOINED[setup.pendingJoin]
-        : undefined;
-    const joinsInto =
-      source === undefined
-        ? undefined
-        : content.at(
-            content.findIndex(({ text }) => text.startsWith(source)) + 1,
-          )?.id;
     for (const [index, { kind }] of setup.earlier.entries()) {
       if (kind !== "paragraph" || deletesAdded[index] !== true) continue;
       const blockId = blockIdOf(reviewer, `Inserted earlier ${String(index)}.`);
-      if (blockId === joinsInto) continue;
       operations.push({
         id: `delete-earlier-${String(index)}`,
         type: "deleteBlock",

@@ -488,9 +488,9 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         physicalGaps.get(step) === position + 1 &&
         batch.applied.includes(operations[index]?.id ?? ""),
     );
-  // Tracked, deleting a paragraph takes the words a pending join runs into
-  // it, so the batch edits the paragraph whose mark the earlier merge or
-  // deletion took before that deletion.
+  // Tracked, deleting a paragraph moves where the words a pending join runs
+  // into it join, so the batch edits the paragraph whose mark the earlier
+  // merge or deletion took before that deletion.
   const joinedInto = (step: Step) =>
     mode === "tracked-changes" &&
     step.type !== "table" &&

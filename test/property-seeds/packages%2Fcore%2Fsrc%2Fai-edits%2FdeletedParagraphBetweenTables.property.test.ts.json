@@ -24,6 +24,14 @@
       "counterexample": "[{\"setup\":{\"container\":\"body\",\"before\":\"paragraph\",\"after\":\"end\",\"tableAfterPrevious\":true,\"pendingJoin\":\"none\",\"earlier\":[{\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"follower\"}],\"insertions\":[{__proto__:null,\"kind\":\"paragraph\",\"side\":\"before\",\"target\":\"precursor\"}],\"deletionAt\":1},\"deletesAdded\":[true,true],\"order\":[9,6,7,5,2,3,6]}]",
       "note": "Directly, the last paragraph deleted after a table its batch puts in one gap with a paragraph put before the one it joined: it only loses its words.",
       "date": "2026-12-07"
+    },
+    {
+      "seed": 196951209,
+      "path": "9:0:1:2:3:3:3:3:3:3:3:3:3:3",
+      "digest": "4c35b43b",
+      "counterexample": "[{\"setup\":{\"container\":\"body\",\"before\":\"paragraph\",\"after\":\"end\",\"tableAfterPrevious\":false,\"pendingJoin\":\"previous\",\"earlier\":[],\"insertions\":[{\"kind\":\"table\",\"side\":\"after\",\"target\":\"anchor\"}],\"deletionAt\":0},\"deletesAdded\":[false,false],\"order\":[0,0,0,0,0,0,0]}]",
+      "note": "The body's last paragraph a pending join runs into, deleted as a table goes after it: tracked, the deletion records itself beside the break the table took over, so accepting runs the joined words into the table as deleting it directly does.",
+      "date": "2026-12-07"
     }
   ]
 }

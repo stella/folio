@@ -277,7 +277,7 @@
     "TS2375": 1,
     "TS2379": 1,
     "TS2740": 1,
-    "TS2741": 27
+    "TS2741": 26
   },
   "packages/core/src/ai-edits/insertedMarkBeforeOpaque.test.ts": {
     "TS2322": 6,
