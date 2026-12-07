@@ -817,6 +817,29 @@ test("a change holding only a link keeps its joins through a save", () => {
   expect(serializeParagraph(reopened(xml))).toBe(xml);
 });
 
+test("where a handed join came from survives a save", () => {
+  const joins = {
+    before: 2,
+    after: 0,
+    remove: 0,
+    handedFrom: { before: "later" },
+  } as const;
+  const paragraph = {
+    type: "paragraph",
+    content: [
+      {
+        type: "insertion",
+        info: { id: 1, author: "Reviewer" },
+        resolutionJoins: joins,
+        content: [{ type: "run", content: [{ type: "text", text: "x" }] }],
+      },
+    ],
+  } satisfies Paragraph;
+  const xml = serializeParagraph(paragraph);
+  const change = reopened(xml).content[0];
+  expect(change?.type === "insertion" && change.resolutionJoins).toEqual(joins);
+});
+
 test("nested hyperlink lifting splits enclosing resolution provenance and reads it back", () => {
   const paragraph = {
     type: "paragraph",

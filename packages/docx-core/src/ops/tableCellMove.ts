@@ -673,6 +673,7 @@ const hasLocalInlineJoins = (
     remove: _remove,
     acceptance: _acceptance,
     plainSides: _plainSides,
+    handedFrom: _handedFrom,
     retainedAfter,
     retainedEnclosing,
     deferredRemove,

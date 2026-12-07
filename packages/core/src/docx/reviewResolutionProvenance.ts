@@ -81,12 +81,22 @@ const JOIN_FIELDS = {
   acceptance: true,
   openSides: true,
   plainSides: true,
+  handedFrom: true,
   emptiedHolder: true,
   holdsParagraph: true,
   holdsControlText: true,
   closedHolder: true,
   retainedEnclosing: true,
 } as const satisfies Record<RecordField<ResolutionJoins>, true>;
+type HandedFrom = NonNullable<ResolutionJoins["handedFrom"]>;
+const HANDED_FROM_FIELDS = {
+  before: true,
+  after: true,
+} as const satisfies Record<RecordField<HandedFrom>, true>;
+const HANDED_JOIN_ORIGINS = {
+  older: true,
+  later: true,
+} as const satisfies Record<NonNullable<HandedFrom["before"]>, true>;
 type EnclosingHandoff = NonNullable<
   ResolutionJoins["retainedEnclosing"]
 >[number];
@@ -239,6 +249,16 @@ const deferredRemovals = (
   return new Set(groups).size === groups.length;
 };
 
+const isHandedFrom = (value: unknown): value is HandedFrom =>
+  record(value) &&
+  Object.keys(value).length > 0 &&
+  Object.entries(value).every(
+    ([side, origin]) =>
+      Object.hasOwn(HANDED_FROM_FIELDS, side) &&
+      typeof origin === "string" &&
+      Object.hasOwn(HANDED_JOIN_ORIGINS, origin),
+  );
+
 export const isResolutionJoins = (value: unknown): value is ResolutionJoins =>
   record(value) &&
   Object.keys(value).every((key) => Object.hasOwn(JOIN_FIELDS, key)) &&
@@ -254,6 +274,7 @@ export const isResolutionJoins = (value: unknown): value is ResolutionJoins =>
   (!Object.hasOwn(value, "openSides") || isBoundaryJoins(value["openSides"])) &&
   (!Object.hasOwn(value, "plainSides") ||
     isBoundaryJoins(value["plainSides"])) &&
+  (!Object.hasOwn(value, "handedFrom") || isHandedFrom(value["handedFrom"])) &&
   (!Object.hasOwn(value, "emptiedHolder") || value["emptiedHolder"] === true) &&
   (!Object.hasOwn(value, "holdsParagraph") ||
     (typeof value["holdsParagraph"] === "string" &&
