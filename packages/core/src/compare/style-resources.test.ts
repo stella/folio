@@ -410,8 +410,13 @@ describe("theme references in a style carried across themes", () => {
           color: { rgb: "000000", themeColor: "accent1" },
         },
       },
+      shading: {
+        pattern: "clear",
+        fill: { rgb: "FFFFFF", themeColor: "accent1" },
+      },
     },
     rPr: {
+      shading: { pattern: "clear", fill: { themeColor: "accent1" } },
       fontFamily: {
         asciiTheme: "majorHAnsi",
         hAnsiTheme: "majorHAnsi",
@@ -445,6 +450,8 @@ describe("theme references in a style carried across themes", () => {
       eastAsiaTheme: "majorEastAsia",
     });
     expect(imported?.pPr?.borders?.bottom?.color).toEqual({ rgb: "156082" });
+    for (const shading of [imported?.pPr?.shading, imported?.rPr?.shading])
+      expect(shading).toEqual({ pattern: "clear", fill: { rgb: "156082" } });
   });
 
   test("refuses a font only the source theme leaves to the application", () => {

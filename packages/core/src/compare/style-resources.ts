@@ -9,6 +9,7 @@ import type {
   ColorValue,
   ParagraphFormatting,
   RecordField,
+  ShadingProperties,
   Style,
   StyleDefinitions,
   TextFormatting,
@@ -47,11 +48,10 @@ type ThemeFontSlot = "ascii" | "hAnsi" | "eastAsia" | "cs";
 /** Why a source style's formatting cannot be stated in the destination. */
 export type StyleMaterializationRefusal =
   | { type: "numbering-style" }
-  | { type: "theme-shading" }
   | { type: "theme-paragraph-formatting"; property: string }
   | {
       type: "unresolved-theme-color";
-      property: "color" | "underline" | "border";
+      property: "color" | "underline" | "border" | "shading";
     }
   | { type: "unresolved-theme-font"; slot: ThemeFontSlot; themeRef: string }
   | {
@@ -65,8 +65,6 @@ const describeStyleRefusal = (refusal: StyleMaterializationRefusal): string => {
   switch (refusal.type) {
     case "numbering-style":
       return "a numbering style has no materialized form";
-    case "theme-shading":
-      return "its shading names a theme colour";
     case "theme-paragraph-formatting":
       return `paragraph property ${refusal.property} names the theme`;
     case "unresolved-theme-color":
@@ -148,6 +146,24 @@ const materializeThemeColor = (
     ...plain
   } = color;
   return { ...plain, rgb };
+};
+
+/**
+ * Shading with its pattern and fill colours' theme references replaced by the
+ * colours they name; `undefined` when the theme resolves one it names.
+ */
+const materializeThemeShading = (
+  shading: DeepReadonly<ShadingProperties>,
+  theme: DeepReadonly<Theme> | undefined,
+): DeepReadonly<ShadingProperties> | undefined => {
+  const color = materializeThemeColor(shading.color, theme);
+  const fill = materializeThemeColor(shading.fill, theme);
+  if (
+    (shading.color?.themeColor && !color) ||
+    (shading.fill?.themeColor && !fill)
+  )
+    return undefined;
+  return { ...shading, ...(color && { color }), ...(fill && { fill }) };
 };
 
 const languageForThemeFontSlot = ({
@@ -266,8 +282,13 @@ const materializeThemeTextFormatting = ({
 }: MaterializeThemeTextFormattingOptions): MaterializedTextFormattingResult => {
   if (!formatting) return { status: "ok", formatting };
   if (!materializeThemeReferences) return { status: "ok", formatting };
-  if (hasThemeReference(formatting.shading)) {
-    return { status: "unalignable", refusal: { type: "theme-shading" } };
+  const shading =
+    formatting.shading && materializeThemeShading(formatting.shading, theme);
+  if (formatting.shading && !shading) {
+    return {
+      status: "unalignable",
+      refusal: { type: "unresolved-theme-color", property: "shading" },
+    };
   }
   const color = materializeThemeColor(formatting.color, theme);
   if (formatting.color?.themeColor && !color) {
@@ -318,6 +339,7 @@ const materializeThemeTextFormatting = ({
     formatting: {
       ...formatting,
       ...(formatting.color && color && { color }),
+      ...(shading && { shading }),
       ...(formatting.underline && {
         underline: {
           ...formatting.underline,
@@ -375,8 +397,8 @@ type MaterializeThemeParagraphFormattingOptions = {
 };
 
 /**
- * Paragraph formatting with its border colours' theme references replaced by
- * the colours they name. Any other theme reference refuses.
+ * Paragraph formatting with its border and shading colours' theme references
+ * replaced by the colours they name. Any other theme reference refuses.
  */
 const materializeThemeParagraphFormatting = ({
   formatting,
@@ -404,6 +426,16 @@ const materializeThemeParagraphFormatting = ({
       sides[side] = { ...border, color: writableCopy<ColorValue>(color) };
     }
     materialized = { ...formatting, borders: sides };
+  }
+  if (formatting.shading) {
+    const shading = materializeThemeShading(formatting.shading, theme);
+    if (!shading) {
+      return {
+        status: "unalignable",
+        refusal: { type: "unresolved-theme-color", property: "shading" },
+      };
+    }
+    materialized = { ...materialized, shading };
   }
   return (
     themeParagraphRefusal(materialized) ?? {
