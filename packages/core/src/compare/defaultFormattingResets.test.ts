@@ -103,12 +103,15 @@ describe("default formatting the source lacks", () => {
     });
   });
 
-  test("stays refused where OOXML states no absent value", () => {
+  test("stays refused where OOXML states no absent value, naming it", () => {
     for (const rPr of [
       { fontFamily: { ascii: "Cambria", hAnsi: "Cambria" } },
       { language: { val: "de-DE" } },
     ] satisfies TextFormatting[])
-      expect(importInto(stylesWith({}, rPr)).status).toBe("unalignable");
+      expect(importInto(stylesWith({}, rPr))).toEqual({
+        status: "unalignable",
+        detail: `default paragraph formatting cannot be isolated from the base formatting context: run property ${Object.keys(rPr).join()} resolves differently in the base`,
+      });
   });
 
   test(
