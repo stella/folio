@@ -251,11 +251,14 @@ type MaterializedStyleResult =
 const materializeEffectiveStyle = ({
   style,
   styles,
+  destinationStyles,
   theme,
   materializeThemeReferences,
 }: {
   style: Style;
   styles: StyleDefinitions;
+  /** Its document defaults are all a style without `basedOn` resolves over. */
+  destinationStyles: StyleDefinitions;
   theme: DeepReadonly<Theme> | undefined;
   materializeThemeReferences: boolean;
 }): MaterializedStyleResult => {
@@ -304,17 +307,22 @@ const materializeEffectiveStyle = ({
   const { basedOn: _basedOn, ...independent } = style;
   // The materialized style joins another package, so it owns its values
   // rather than sharing the source resolver's.
+  const paragraphLevel = style.type === "paragraph" || style.type === "table";
   return {
     status: "ok",
-    style: writableCopy<Style>({
-      ...independent,
-      ...((style.type === "paragraph" || style.type === "table") &&
-        resolved.paragraphFormatting && {
-          pPr: resolved.paragraphFormatting,
-        }),
-      ...(runFormatting.formatting && { rPr: runFormatting.formatting }),
-      ...(style.tblStylePr && { tblStylePr: conditionalStyles }),
-    }),
+    style: {
+      ...writableCopy<Style>({
+        ...independent,
+        ...(style.tblStylePr && { tblStylePr: conditionalStyles }),
+      }),
+      ...formattingWithResets({
+        source: {
+          paragraph: paragraphLevel ? resolved.paragraphFormatting : undefined,
+          run: runFormatting.formatting,
+        },
+        destination: resetBaseOf({ style, destinationStyles }),
+      }),
+    },
   };
 };
 
@@ -491,10 +499,79 @@ const stateResets = <Formatting>({
   resets,
   lacks,
 }: StateResetsOptions<Formatting>): void => {
-  for (const key in resets) {
+  const isField = (
+    key: string,
+  ): key is Extract<RecordField<Formatting>, string> => key in resets;
+  for (const key of Object.keys(resets).filter(isField)) {
     const reset = resets[key];
     if (reset !== null && lacks(key)) reset(formatting);
   }
+};
+
+type FormattingLayers = {
+  paragraph: DeepReadonly<ParagraphFormatting> | undefined;
+  run: DeepReadonly<TextFormatting> | undefined;
+};
+
+type ResetBaseOptions = {
+  style: Pick<Style, "type">;
+  destinationStyles: StyleDefinitions;
+};
+
+/**
+ * What a materialized style without `basedOn` resolves over in the
+ * destination: its document defaults, for a paragraph style. A character or
+ * table style sits above other styles, where a reset would override them, so
+ * it states none.
+ */
+const resetBaseOf = ({
+  style,
+  destinationStyles,
+}: ResetBaseOptions): FormattingLayers =>
+  style.type === "paragraph"
+    ? {
+        paragraph: destinationStyles.docDefaults?.pPr,
+        run: destinationStyles.docDefaults?.rPr,
+      }
+    : { paragraph: undefined, run: undefined };
+
+type WithResetsOptions = {
+  /** The formatting the materialized style must resolve to. */
+  source: FormattingLayers;
+  /** What the destination resolves beneath the style. */
+  destination: FormattingLayers;
+};
+
+/** A materialized style's own formatting: the source's, plus the resets it needs. */
+const formattingWithResets = ({
+  source,
+  destination,
+}: WithResetsOptions): Pick<Style, "pPr" | "rPr"> => {
+  const paragraphFormatting = writableCopy<ParagraphFormatting>(
+    source.paragraph ?? {},
+  );
+  stateResets({
+    formatting: paragraphFormatting,
+    resets: PARAGRAPH_RESETS,
+    lacks: (key) =>
+      source.paragraph?.[key] === undefined &&
+      destination.paragraph?.[key] !== undefined,
+  });
+  const textFormatting = writableCopy<TextFormatting>(source.run ?? {});
+  stateResets({
+    formatting: textFormatting,
+    resets: RUN_RESETS,
+    lacks: (key) =>
+      source.run?.[key] === undefined && destination.run?.[key] !== undefined,
+  });
+  return {
+    ...((source.paragraph !== undefined ||
+      Object.keys(paragraphFormatting).length > 0) && {
+      pPr: paragraphFormatting,
+    }),
+    ...((source.run !== undefined ||
+      Object.keys(textFormatting).length > 0) && { rPr: textFormatting }),
+  };
 };
 
 const materializeEffectiveDefaultParagraphStyle = ({
@@ -525,42 +602,21 @@ const materializeEffectiveDefaultParagraphStyle = ({
     materializeThemeReferences,
   );
   if (runFormatting.status === "unalignable") return runFormatting;
-  const source = {
-    paragraph: resolved.paragraphFormatting,
-    run: runFormatting.formatting,
-  };
-  const destination = {
-    paragraph: destinationResolved.paragraphFormatting,
-    run: destinationResolved.runFormatting,
-  };
-  const paragraphFormatting = writableCopy<ParagraphFormatting>(
-    source.paragraph ?? {},
-  );
-  stateResets({
-    formatting: paragraphFormatting,
-    resets: PARAGRAPH_RESETS,
-    lacks: (key) =>
-      source.paragraph?.[key] === undefined &&
-      destination.paragraph?.[key] !== undefined,
-  });
-  const textFormatting = writableCopy<TextFormatting>(source.run ?? {});
-  stateResets({
-    formatting: textFormatting,
-    resets: RUN_RESETS,
-    lacks: (key) =>
-      source.run?.[key] === undefined && destination.run?.[key] !== undefined,
-  });
   return {
     status: "ok",
     style: {
       styleId,
       type: "paragraph",
-      ...((source.paragraph !== undefined ||
-        Object.keys(paragraphFormatting).length > 0) && {
-        pPr: paragraphFormatting,
+      ...formattingWithResets({
+        source: {
+          paragraph: resolved.paragraphFormatting,
+          run: runFormatting.formatting,
+        },
+        destination: {
+          paragraph: destinationResolved.paragraphFormatting,
+          run: destinationResolved.runFormatting,
+        },
       }),
-      ...((source.run !== undefined ||
-        Object.keys(textFormatting).length > 0) && { rPr: textFormatting }),
     },
   };
 };
@@ -850,6 +906,7 @@ export const importReferencedStyleDefinitions = ({
     const result = materializeEffectiveStyle({
       style,
       styles: sourceStyles,
+      destinationStyles,
       theme: sourceTheme,
       materializeThemeReferences,
     });
@@ -937,15 +994,30 @@ export const importReferencedStyleDefinitions = ({
       (materializeThemeReferences &&
         hasThemeReference(sourceResolved.paragraphFormatting)) ||
       (materializeThemeReferences &&
-        hasThemeReference(candidateResolved.paragraphFormatting)) ||
+        hasThemeReference(candidateResolved.paragraphFormatting))
+    ) {
+      return {
+        status: "unalignable",
+        detail: `referenced style ${style.styleId} differs after materializing its formatting`,
+      };
+    }
+    // A materialized style states the resets its source resolution implies.
+    const source = {
+      paragraph: sourceResolved.paragraphFormatting,
+      run: sourceRunFormatting.formatting,
+    };
+    const expected = contextMatches
+      ? { pPr: source.paragraph, rPr: source.run }
+      : formattingWithResets({
+          source,
+          destination: resetBaseOf({ style, destinationStyles }),
+        });
+    if (
+      canonicalJson(expected) !==
       canonicalJson({
-        pPr: sourceResolved.paragraphFormatting,
-        rPr: sourceRunFormatting.formatting,
-      }) !==
-        canonicalJson({
-          pPr: candidateResolved.paragraphFormatting,
-          rPr: candidateRunFormatting.formatting,
-        })
+        pPr: candidateResolved.paragraphFormatting,
+        rPr: candidateRunFormatting.formatting,
+      })
     ) {
       return {
         status: "unalignable",
