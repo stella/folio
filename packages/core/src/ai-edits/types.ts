@@ -626,6 +626,23 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
           /** Stable paragraph anchor inside the cell to split. */
           blockId: string;
         }
+      /**
+       * Delete a footnote or endnote through its reference in the block. In
+       * tracked-changes mode the reference is deleted, and so is the note's
+       * text, by the same author: accepting removes the note, rejecting keeps
+       * both. Directly, the reference and the note go. A note another live
+       * reference still names keeps its text.
+       */
+      | {
+          id: string;
+          type: "deleteNote";
+          blockId: string;
+          /**
+           * The reference as the block's text shows it: `[^1]` for the first
+           * footnote, `[^e1]` for the first endnote.
+           */
+          marker: string;
+        }
     );
 
 /** Operations after the numbering allocator has resolved every request. */

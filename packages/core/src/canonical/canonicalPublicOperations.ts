@@ -387,6 +387,7 @@ const canonicalBatchPlan = ({
   switch (operation.type) {
     case "replaceInBlock":
     case "replaceRange":
+    case "deleteNote":
       return content({ type: "text", block, from, to });
     case "splitBlock":
       return content({ type: "split", block, from, to });
@@ -1258,6 +1259,7 @@ export const CANONICAL_PUBLIC_OPERATION_DISPOSITIONS: {
   readonly deleteTableColumn: "compile";
   readonly mergeTableCells: "compile";
   readonly splitTableCell: "compile";
+  readonly deleteNote: "compile";
 } = {
   replaceInBlock: "compile",
   replaceRange: "compile",
@@ -1280,6 +1282,7 @@ export const CANONICAL_PUBLIC_OPERATION_DISPOSITIONS: {
   deleteTableColumn: "compile",
   mergeTableCells: "compile",
   splitTableCell: "compile",
+  deleteNote: "compile",
 } as const satisfies Record<FolioDocumentOperation["type"], "compile">;
 
 /**
@@ -6073,6 +6076,7 @@ const besideEmptyControl = ({
     case "deleteTableColumn":
     case "mergeTableCells":
     case "splitTableCell":
+    case "deleteNote":
       return {
         type: "refused",
         message: "This empty content control paragraph is not in the document.",
@@ -8999,6 +9003,7 @@ export class CanonicalPublicOperations {
       case "deleteTableColumn":
       case "mergeTableCells":
       case "splitTableCell":
+      case "deleteNote":
         break;
       default: {
         const unreachable: never = operation;
@@ -9692,6 +9697,24 @@ export class CanonicalPublicOperations {
         text = operation.replace;
         break;
       }
+      case "deleteNote": {
+        // The marker names a live reference as this block reads it: a
+        // reference pending deletion reads as no marker at all.
+        const named = clean.structuralBoundaries.filter(
+          (boundary) =>
+            boundary.type === "noteReference" &&
+            clean.text.slice(
+              boundary.offset,
+              boundary.offset + boundary.length,
+            ) === operation.marker,
+        );
+        const reference = named.at(0);
+        if (reference === undefined) return refusal("missingFind");
+        if (named.length > 1) return refusal("ambiguousFind");
+        start = reference.offset;
+        end = start + operation.marker.length;
+        break;
+      }
       case "commentOnBlock":
         if (operation.quote !== undefined) {
           start = clean.text.indexOf(operation.quote);
@@ -9762,7 +9785,8 @@ export class CanonicalPublicOperations {
     const replacesText =
       operation.type === "replaceInBlock" ||
       operation.type === "replaceRange" ||
-      operation.type === "replaceBlock";
+      operation.type === "replaceBlock" ||
+      operation.type === "deleteNote";
     const references = noteReferenceSpansWithin(clean, start, end);
     if (cutsIntoNoteReference(clean, start, end))
       return refusal("protectedReference");
@@ -9818,9 +9842,10 @@ export class CanonicalPublicOperations {
     // A comparison also removes references and writes new ones as their
     // markers (turned back into references once the batch lands): its
     // replacement is one piece, and a change touching a reference takes the
-    // whole reference.
+    // whole reference. A note deletion takes exactly its reference.
     const editsReferences =
-      kept === null && replacesText && noteReferenceEditsAllowed();
+      operation.type === "deleteNote" ||
+      (kept === null && replacesText && noteReferenceEditsAllowed());
     const segments = editsReferences
       ? {
           source: [{ offset: 0, text: clean.text.slice(start, end) }],
@@ -9993,6 +10018,14 @@ export class CanonicalPublicOperations {
         intent = { type: "formatRun", from: from.value, to: to.value, patch };
         break;
       }
+      case "deleteNote":
+        intent = {
+          type: "replaceText",
+          from: from.value,
+          to: to.value,
+          text: "",
+        };
+        break;
       case "replaceInBlock":
       case "replaceRange":
       case "replaceBlock":

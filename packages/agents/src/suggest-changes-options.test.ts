@@ -98,7 +98,7 @@ describe("resolveSuggestChangesOptions", () => {
     expect(resolved.operationTypes).toEqual(
       DEFAULT_SUGGEST_CHANGES_OPERATION_TYPES,
     );
-    expect(resolved.operationTypes).toHaveLength(19);
+    expect(resolved.operationTypes).toHaveLength(20);
     expect(resolved.operationTypes).not.toContain("commentOnBlock");
     expect(resolved.operationTypes).not.toContain("insertSignatureTable");
     expect(resolved.reviewMeta).toBe("optional");

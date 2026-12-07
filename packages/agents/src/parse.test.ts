@@ -564,6 +564,7 @@ describe("parseSuggestChangesInput", () => {
         selectedTextHash: "h123",
       },
       formatting: { bold: true },
+      marker: "[^1]",
     });
     for (const type of SUGGEST_CHANGES_OPERATION_TYPES) {
       const result = parseSuggestChangesInput({

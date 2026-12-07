@@ -186,7 +186,9 @@ describe.each(SESSIONS)(
         const result = surface.apply(batch);
         const savedReviewer = await FolioDocxReviewer.fromBuffer(
           await surface.reviewer.toBuffer(),
-          { session },
+          {
+            session,
+          },
         );
         outputs.push({
           name: surface.name,
@@ -590,6 +592,12 @@ const CONTRACT_OPERATION_FIXTURES: Record<
     id: "op-split-table-cell",
     type: "splitTableCell",
     blockId: "0304003A",
+  },
+  deleteNote: {
+    id: "op-delete-note",
+    type: "deleteNote",
+    blockId: "0304003A",
+    marker: "[^e2]",
   },
 };
 

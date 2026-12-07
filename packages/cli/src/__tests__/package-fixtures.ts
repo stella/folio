@@ -45,6 +45,8 @@ export type PackageFixture = {
   numbering?: string;
   /** The children of `w:footnotes`. */
   footnotes?: string;
+  /** The children of `w:endnotes`. */
+  endnotes?: string;
   /** The main document part's content type (default: a document's). */
   mainContentType?: string;
   /** The children of `w:comments`. */
@@ -140,6 +142,15 @@ export const buildPackage = async (
         relationshipType: `${REL}/footnotes`,
       },
       (children) => wPart(w, "footnotes", children),
+    ],
+    [
+      "endnotes",
+      {
+        name: "word/endnotes.xml",
+        contentType: `${WML}.endnotes+xml`,
+        relationshipType: `${REL}/endnotes`,
+      },
+      (children) => wPart(w, "endnotes", children),
     ],
     [
       "comments",

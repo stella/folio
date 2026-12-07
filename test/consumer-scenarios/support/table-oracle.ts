@@ -824,6 +824,7 @@ const FOOTPRINT_KINDS = {
   deleteTableColumn: "column",
   mergeTableCells: "merge-cells",
   splitTableCell: "cell",
+  deleteNote: "addressed",
 } as const satisfies Record<FolioDocumentOperationType, string>;
 
 const isFootprintOperation = (

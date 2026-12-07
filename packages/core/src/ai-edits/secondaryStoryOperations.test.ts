@@ -608,6 +608,8 @@ const COMMENT_OPERATION_TYPES = new Set<FolioDocumentOperation["type"]>([
 ]);
 /** Needs a merged cell to act on; covered as the reverse of the merge. */
 const SPLIT_AFTER_MERGE = "splitTableCell";
+/** Note references stand in the body; `headlessDeleteNote.test.ts` covers it. */
+const BODY_REFERENCES_ONLY = "deleteNote";
 
 describe("every public operation has a story-dimension case", () => {
   test("no operation type is left out of the matrix", () => {
@@ -615,6 +617,7 @@ describe("every public operation has a story-dimension case", () => {
       ...OPERATION_CASES.map(({ type }) => type),
       ...COMMENT_OPERATION_TYPES,
       SPLIT_AFTER_MERGE,
+      BODY_REFERENCES_ONLY,
     ]);
     expect(
       FOLIO_DOCUMENT_OPERATION_TYPES.filter((type) => !covered.has(type)),

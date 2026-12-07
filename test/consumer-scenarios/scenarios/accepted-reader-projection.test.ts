@@ -135,6 +135,7 @@ const rebindOperation = ({
     case "insertTableColumn":
     case "deleteTableColumn":
     case "splitTableCell":
+    case "deleteNote":
       return { ...operation, blockId: blockId(operation.blockId) };
     default: {
       const unhandled: never = operation;

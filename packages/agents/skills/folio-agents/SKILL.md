@@ -187,7 +187,7 @@ stay exported for validation-only paths.
   `mergeBlockWithNext`, `setBlockParagraphProperties`, `insertTable`,
   `deleteTable`, `insertTableRow`, `deleteTableRow`,
   `insertTableColumn`, `deleteTableColumn`, `mergeTableCells`,
-  `splitTableCell`) plus comment/reply/resolve. Do not
+  `splitTableCell`, `deleteNote`) plus comment/reply/resolve. Do not
   invent an operation kind or a directive marker; if a document needs a
   structural operation the contract lacks, extend `@stll/folio-core`'s
   ai-edits engine and the contract, then the schema follows.

@@ -15,6 +15,7 @@ import type {
 
 const deletionOperations: ReadonlySet<FolioAIEditOperation["type"]> = new Set([
   "deleteBlock",
+  "deleteNote",
   "deleteTable",
   "deleteTableRow",
   "deleteTableColumn",

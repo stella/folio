@@ -741,7 +741,7 @@ const explainSkipReason = (reason: string): string => {
     return "the edit reaches inside a content control whose content is locked, or removes a control that is locked against removal (also by deleting the paragraph or text that holds it); nothing was applied. Leave that control as it is: edit only the text around it, or tell the user the document locks it.";
   }
   if (reason === "protectedReference") {
-    return "the edit would change or remove a footnote/endnote reference (a `[^1]` / `[^e1]` marker), or write a marker as text; a reference is not text. Keep every marker your `find` covers in the replacement, in order, or match only the words beside it.";
+    return "the edit would change or remove a footnote/endnote reference (a `[^1]` / `[^e1]` marker), or write a marker as text; a reference is not text. Keep every marker your `find` covers in the replacement, in order, or match only the words beside it. To remove a note, use `deleteNote` with its marker.";
   }
   if (reason === "documentNotEditable") {
     return "the document is not open for editing right now; nothing was applied or queued. Ask the user to open it for editing, then retry.";

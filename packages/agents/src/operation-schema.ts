@@ -1396,6 +1396,27 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
       required: ["id", "type", "blockId"],
       additionalProperties: false,
     },
+    {
+      type: "object",
+      description:
+        "Delete a footnote or endnote through its reference in the block. Tracked, the reference " +
+        "and the note text are deleted together: accepting removes the note, rejecting keeps it. " +
+        "Direct and tracked-changes modes only.",
+      properties: {
+        ...operationMetaProperties,
+        ...suggestionIdProperty,
+        type: { type: "string", enum: ["deleteNote"] },
+        blockId: blockIdProperty,
+        marker: {
+          type: "string",
+          pattern: "^\\[\\^e?[1-9][0-9]*\\]$",
+          description:
+            "The reference as the block text shows it: `[^1]` for the first footnote, `[^e1]` for the first endnote.",
+        },
+      },
+      required: ["id", "type", "blockId", "marker"],
+      additionalProperties: false,
+    },
   ],
 };
 

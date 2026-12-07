@@ -695,6 +695,7 @@ export const FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE: Readonly<{
     readonly deleteTableColumn: readonly string[];
     readonly mergeTableCells: readonly string[];
     readonly splitTableCell: readonly string[];
+    readonly deleteNote: readonly string[];
 }>;
 
 // @public (undocumented)
@@ -723,6 +724,7 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly deleteTableColumn: readonly ["direct", "tracked-changes", "suggested"];
     readonly mergeTableCells: readonly ["direct", "tracked-changes"];
     readonly splitTableCell: readonly ["direct", "tracked-changes"];
+    readonly deleteNote: readonly ["direct", "tracked-changes"];
 }>;
 
 // @public (undocumented)
@@ -732,7 +734,7 @@ export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly ["blockTextHash"];
 export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly ["main", "header", "footer", "footnote", "endnote"];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly ["replaceInBlock", "replaceRange", "commentOnRange", "formatRange", "insertAfterBlock", "insertBeforeBlock", "replaceBlock", "deleteBlock", "splitBlock", "mergeBlockWithNext", "setBlockParagraphProperties", "insertTable", "deleteTable", "commentOnBlock", "insertSignatureTable", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "mergeTableCells", "splitTableCell"];
+export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly ["replaceInBlock", "replaceRange", "commentOnRange", "formatRange", "insertAfterBlock", "insertBeforeBlock", "replaceBlock", "deleteBlock", "splitBlock", "mergeBlockWithNext", "setBlockParagraphProperties", "insertTable", "deleteTable", "commentOnBlock", "insertSignatureTable", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "mergeTableCells", "splitTableCell", "deleteNote"];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_PRIVACY_TRANSFORMS: readonly ["remove-attribution", "remove-timestamps", "remove-descriptive-metadata"];
@@ -1110,6 +1112,19 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     id: string;
     type: "splitTableCell";
     blockId: string;
+} |
+/**
+* Delete a footnote or endnote through its reference in the block. In
+* tracked-changes mode the reference is deleted, and so is the note's
+* text, by the same author: accepting removes the note, rejecting keeps
+* both. Directly, the reference and the note go. A note another live
+* reference still names keeps its text.
+*/
+    {
+    id: string;
+    type: "deleteNote";
+    blockId: string;
+    marker: string;
 });
 
 // @public (undocumented)
