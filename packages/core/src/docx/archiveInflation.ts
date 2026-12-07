@@ -1,10 +1,27 @@
 /**
- * Compression bounds for DOCX packages.
+ * Archive bounds for DOCX packages.
  *
  * The archive reader (`@stll/docx-core/zip`) checks every size an archive
  * declares before anything inflates, and stops each inflation at its entry's
- * declared size. The values here are the DOCX policy it is given.
+ * declared size. The values here are the DOCX policy it is given, by every
+ * reader of an input package: the unzip a parse runs and the bounded archive
+ * that normalization and comparison read through. One owner, so no reader
+ * admits a package another refuses.
  */
+
+const MEBIBYTE = 1024 * 1024;
+
+/** Default ceiling on the bytes of the package as it arrives. */
+export const DOCX_MAX_INPUT_BYTES: number = 50 * MEBIBYTE;
+
+/** Default ceiling on the entries a package holds. */
+export const DOCX_MAX_ENTRIES = 4096;
+
+/** Default ceiling on the inflated bytes of one entry. */
+export const DOCX_MAX_ENTRY_BYTES: number = 128 * MEBIBYTE;
+
+/** Default ceiling on the inflated bytes of every entry together. */
+export const DOCX_MAX_TOTAL_BYTES: number = 250 * MEBIBYTE;
 
 /**
  * Default ceiling on inflated bytes per compressed byte.

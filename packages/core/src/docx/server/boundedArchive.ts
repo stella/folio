@@ -12,13 +12,12 @@ import { decodeText } from "../../utils/textEncoding";
 import {
   DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
+  DOCX_MAX_ENTRIES,
+  DOCX_MAX_ENTRY_BYTES,
+  DOCX_MAX_INPUT_BYTES,
+  DOCX_MAX_TOTAL_BYTES,
   isRatioBoundedPart,
 } from "../archiveInflation";
-
-export const DOCX_MAX_ENTRY_BYTES: number = 128 * 1024 * 1024;
-export const DOCX_MAX_TOTAL_BYTES: number = 256 * 1024 * 1024;
-export const DOCX_MAX_ENTRIES = 4096;
-export const DOCX_MAX_INPUT_BYTES: number = 50 * 1024 * 1024;
 
 const DocxArchiveErrorBase: TaggedErrorClass<"DocxArchiveError"> =
   TaggedError("DocxArchiveError");
@@ -212,7 +211,10 @@ export const loadDocxArchive = async (
     try: async () =>
       await ZipArchive.read(bytes, {
         limits: {
-          maxEntries,
+          // Directory records count as records but not as entries, as the
+          // unzip counts them; this leaves room for one per entry, and
+          // `maxEntries` is checked on the entries below.
+          maxEntries: maxEntries * 2,
           maxEntryBytes,
           maxTotalBytes,
           maxCompressionRatio,
@@ -229,6 +231,12 @@ export const loadDocxArchive = async (
   }
   const zip = read.value;
   const archiveEntries = zip.entries();
+  if (archiveEntries.length > maxEntries) {
+    throw new DocxArchiveError({
+      message: `DOCX archive holds more than ${maxEntries} entries`,
+      reason: "too-many-entries",
+    });
+  }
 
   const xmlLimits: XmlResourceLimits = {
     ...FOLIO_XML_RESOURCE_LIMITS,

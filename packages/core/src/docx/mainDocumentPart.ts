@@ -19,8 +19,21 @@ const CONTENT_TYPES_PATH = "[content_types].xml";
 const OFFICE_DOCUMENT_TYPE = /\/officeDocument["']/u;
 const WORD_MAIN_CONTENT_TYPE = /wordprocessingml\.[a-z.]*main\+xml/iu;
 
-const entryNamed = (zip: ZipArchive, lowerPath: string) =>
-  zip.paths().find((path) => path.toLowerCase() === lowerPath);
+/** The reads that find a package's main document. */
+export type PackagePartReader = {
+  paths: () => readonly string[];
+  text: (path: string) => Promise<string | undefined>;
+};
+
+const zipPartReader = (zip: ZipArchive): PackagePartReader => ({
+  paths: () => zip.paths(),
+  text: async (path) => await zip.entry(path)?.text(),
+});
+
+const entryNamed = (
+  source: Pick<PackagePartReader, "paths">,
+  lowerPath: string,
+) => source.paths().find((path) => path.toLowerCase() === lowerPath);
 
 const relationshipsPathOf = (part: string): string => {
   const slash = part.lastIndexOf("/");
@@ -52,11 +65,11 @@ type DeclaredMainDocument = {
 };
 
 const declaredMainDocument = async (
-  zip: ZipArchive,
+  reader: PackagePartReader,
 ): Promise<DeclaredMainDocument | undefined> => {
-  const packagePath = entryNamed(zip, PACKAGE_RELATIONSHIPS_PATH);
+  const packagePath = entryNamed(reader, PACKAGE_RELATIONSHIPS_PATH);
   if (packagePath === undefined) return undefined;
-  const packageXml = await zip.entry(packagePath)?.text();
+  const packageXml = await reader.text(packagePath);
   if (packageXml === undefined) return undefined;
   const relationship = [
     ...packageXml.matchAll(/<(?:\w+:)?Relationship\b[^>]*>/gu),
@@ -70,7 +83,7 @@ const declaredMainDocument = async (
     PACKAGE_RELATIONSHIPS_PATH,
   );
   if (lowerPath === undefined) return undefined;
-  const part = entryNamed(zip, lowerPath);
+  const part = entryNamed(reader, lowerPath);
   if (part === undefined) return undefined;
   return { packagePath, packageXml, relationship, part };
 };
@@ -80,8 +93,13 @@ const declaredMainDocument = async (
  * spells it, or `undefined` when the package names no part it holds.
  */
 export const mainDocumentPartPath = async (
-  zip: ZipArchive,
-): Promise<string | undefined> => (await declaredMainDocument(zip))?.part;
+  source: ZipArchive | PackagePartReader,
+): Promise<string | undefined> =>
+  (
+    await declaredMainDocument(
+      source instanceof ZipArchive ? zipPartReader(source) : source,
+    )
+  )?.part;
 
 /**
  * Moves the main document to the standard path. Returns whether it moved.
@@ -92,7 +110,7 @@ export const moveMainDocumentToStandardPath = async (
 ): Promise<boolean> => {
   const contentTypesPath = entryNamed(zip, CONTENT_TYPES_PATH);
   if (contentTypesPath === undefined) return false;
-  const declaredMain = await declaredMainDocument(zip);
+  const declaredMain = await declaredMainDocument(zipPartReader(zip));
   if (
     declaredMain === undefined ||
     declaredMain.part.toLowerCase() === STANDARD_PATH

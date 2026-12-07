@@ -87,6 +87,8 @@ export {
   type CompareChange,
   type CompareChangeLocation,
   type CompareDocxError,
+  type CompareDocxInputLimitError,
+  type CompareDocxInputRefusal,
   type CompareDocxOptions,
   type CompareCompatibility,
   type CompareFolioRequirement,

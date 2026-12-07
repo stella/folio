@@ -17,6 +17,8 @@ const CompareDocxApplyErrorBase: TaggedErrorClass<"CompareDocxApplyError"> =
 
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
+
 import type {
   FolioDocumentStoryHandle,
   FolioNumberingLevel,
@@ -27,6 +29,8 @@ import type {
   FolioAIEditSkippedOperation,
 } from "../ai-edits/types";
 import type { WordDiffGranularity } from "../ai-edits/word-diff";
+import { DocxArchiveError } from "../docx/server/boundedArchive";
+import { DocxSecurityError } from "../docx/unzip";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
 import type { FolioContentFormatRange } from "./content-types";
 import type {
@@ -347,11 +351,88 @@ export class InvalidCompareDocxOptionsError extends InvalidCompareDocxOptionsErr
 const CompareDocxParseErrorBase: TaggedErrorClass<"CompareDocxParseError"> =
   TaggedError("CompareDocxParseError");
 
+/** A package resource bound an input passed, as the bound's own reader names it. */
+export type CompareDocxInputLimitError =
+  DocxArchiveError | XmlResourceLimitError | DocxSecurityError;
+
+/**
+ * Why an input package was refused: it passed a package resource bound (entry
+ * count, inflated size, compression ratio, XML depth, element count, a DTD), or
+ * it does not read as a document for another reason.
+ */
+export type CompareDocxInputRefusal =
+  { type: "limit"; error: CompareDocxInputLimitError } | { type: "unreadable" };
+
 export class CompareDocxParseError extends CompareDocxParseErrorBase<{
   message: string;
   side: "base" | "target";
+  refusal: CompareDocxInputRefusal;
   cause: unknown;
 }> {}
+
+/** Guard against a cause chain that loops or is pathologically deep. */
+const MAX_CAUSE_DEPTH = 16;
+
+const ARCHIVE_LOAD_FAILURES: ReadonlySet<DocxArchiveError["reason"]> = new Set([
+  "load-failed",
+  "invalid-options",
+]);
+
+/** The first package resource bound named in `cause`'s chain, outermost first. */
+const inputLimitErrorIn = (
+  cause: unknown,
+): CompareDocxInputLimitError | undefined => {
+  let current = cause;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
+    if (
+      (current instanceof DocxArchiveError &&
+        !ARCHIVE_LOAD_FAILURES.has(current.reason)) ||
+      current instanceof XmlResourceLimitError ||
+      current instanceof DocxSecurityError
+    ) {
+      return current;
+    }
+    if (!(current instanceof Error)) return undefined;
+    current = current.cause;
+  }
+  return undefined;
+};
+
+/** The innermost message in `cause`'s chain: the one that names the problem. */
+const innermostMessage = (cause: unknown): string => {
+  let message = cause instanceof Error ? cause.message : String(cause);
+  let current = cause;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH; depth += 1) {
+    if (!(current instanceof Error)) break;
+    message = current.message;
+    current = current.cause;
+  }
+  return message;
+};
+
+/**
+ * A parse failure that names what refused the package: the resource bound it
+ * passed when one did, else the reader's own reason. Every input refusal of a
+ * comparison is built here, so a caller branches on {@link CompareDocxInputRefusal}
+ * the same way whichever stage refused.
+ */
+export const compareDocxParseError = (
+  side: "base" | "target",
+  cause: unknown,
+): CompareDocxParseError => {
+  const limit = inputLimitErrorIn(cause);
+  return new CompareDocxParseError({
+    message: `The ${side} document could not be parsed: ${
+      limit === undefined ? innermostMessage(cause) : limit.message
+    }`,
+    side,
+    refusal:
+      limit === undefined
+        ? { type: "unreadable" }
+        : { type: "limit", error: limit },
+    cause,
+  });
+};
 
 /**
  * The applier refused at least one derived operation, so accepting the result

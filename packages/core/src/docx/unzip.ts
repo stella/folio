@@ -43,6 +43,9 @@ import { bytesToDataUrl } from "../utils/base64";
 import {
   DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
+  DOCX_MAX_ENTRIES,
+  DOCX_MAX_INPUT_BYTES,
+  DOCX_MAX_TOTAL_BYTES,
   isRatioBoundedPart,
 } from "./archiveInflation";
 import {
@@ -120,12 +123,12 @@ const PRESERVABLE_MEDIA_MIME_TYPES = new Set([
 const MEBIBYTE = 1024 * 1024;
 
 const DEFAULT_UNZIP_LIMITS: DocxUnzipLimits = {
-  maxInputBytes: 50 * MEBIBYTE,
-  maxFiles: 5000,
+  maxInputBytes: DOCX_MAX_INPUT_BYTES,
+  maxFiles: DOCX_MAX_ENTRIES,
   maxXmlBytes: FOLIO_XML_RESOURCE_LIMITS.maxBytes,
   maxMediaBytes: 25 * MEBIBYTE,
   maxFontBytes: 10 * MEBIBYTE,
-  maxTotalUncompressedBytes: 250 * MEBIBYTE,
+  maxTotalUncompressedBytes: DOCX_MAX_TOTAL_BYTES,
   maxCompressionRatio: DOCX_MAX_COMPRESSION_RATIO,
   maxXmlElementsPerPart: FOLIO_XML_RESOURCE_LIMITS.maxElementsPerPart,
   maxXmlAttributesPerPart: FOLIO_XML_RESOURCE_LIMITS.maxAttributesPerPart,

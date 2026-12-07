@@ -13,6 +13,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { isSequentialFolioBlockId } from "../types/block-id";
+import { DOCX_MAX_ENTRIES } from "./archiveInflation";
 import {
   collectExistingParaIds,
   ENSURE_PARA_IDS_REASONS,
@@ -20,7 +21,6 @@ import {
   EnsureParaIdsError,
 } from "./ensureParaIds";
 import { parseDocx } from "./parser";
-import { DOCX_MAX_ENTRIES } from "./server/boundedArchive";
 
 const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
