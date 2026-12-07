@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createDocx } from "../docx/rezip";
 import type {
@@ -93,7 +95,7 @@ const documentWith = ({
     textId: "22222222",
     formatting: {
       ...(styled ? { styleId: LINKED_STYLE } : {}),
-      numPr: { kind: "reference", numId: 7, ilvl: 0 },
+      numPr: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
     },
     content: [
       { type: "run", content: [{ type: "text", text: "Listed item." }] },
