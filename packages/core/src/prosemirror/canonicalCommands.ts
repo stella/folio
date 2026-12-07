@@ -92,7 +92,12 @@ export type CanonicalCommandIntent =
   | { type: "formatRun"; from: number; to: number; patch: RunPropsPatch }
   | { type: "formatParagraph"; at: number; patch: ParagraphPropsPatch }
   | { type: "toggleList"; kind: "bullet" | "decimal" }
-  | { type: "changeListLevel"; direction: "increase" | "decrease" }
+  | {
+      type: "changeListLevel";
+      direction: "increase" | "decrease";
+      /** The paragraphs to change, by position; the selection's when absent. */
+      paragraphs?: readonly number[];
+    }
   | { type: "removeList" }
   | { type: "restartNumbering"; start?: number }
   | { type: "continueNumbering" }

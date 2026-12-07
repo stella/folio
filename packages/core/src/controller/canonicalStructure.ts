@@ -49,7 +49,10 @@ import {
   effectiveParagraphNumbering,
   paragraphNumberingSourcesFromBoundary,
 } from "../prosemirror/numberingAttr";
-import { tabIndentIntents } from "../prosemirror/paragraphIndentStep";
+import {
+  tabIndentIntents,
+  tabKeyAction,
+} from "../prosemirror/paragraphIndentStep";
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import {
   CANONICAL_CONDITION,
@@ -873,10 +876,19 @@ export const prepareCanonicalCommands = (
         break;
       }
       case "changeListLevel": {
-        const positions = paragraphPositions(projection, paragraphs);
+        const named = command.paragraphs?.map(
+          (position) => state.doc.nodeAt(position)?.attrs["paraId"],
+        );
+        const targets =
+          named === undefined
+            ? paragraphs
+            : paragraphs.filter(({ paraId }) => named.includes(paraId));
+        const positions = paragraphPositions(projection, targets);
         if (positions.isErr()) return positions;
         const removed = numberingRemoval(session);
-        for (const paragraph of paragraphs) {
+        const before = intents.length;
+        let deepest = false;
+        for (const paragraph of targets) {
           const numPr = effectiveNumbering(paragraph);
           if (numPr?.kind !== "reference") continue;
           const at = {
@@ -886,8 +898,11 @@ export const prepareCanonicalCommands = (
           } as const;
           const level =
             (numPr.ilvl ?? 0) + (command.direction === "increase" ? 1 : -1);
-          if (level > 8)
-            return noChange("The list is already at its deepest level.");
+          // A paragraph at the deepest level stays; the others still move.
+          if (level > 8) {
+            deepest = true;
+            continue;
+          }
           intents.push({
             type: "formatParagraph",
             at,
@@ -907,6 +922,8 @@ export const prepareCanonicalCommands = (
             },
           });
         }
+        if (deepest && intents.length === before)
+          return noChange("The list is already at its deepest level.");
         break;
       }
       case "restartNumbering":
@@ -1033,8 +1050,8 @@ export const prepareCanonicalCommands = (
  * Backspace and Delete at a paragraph's edge join it with its neighbour
  * (Backspace first takes the paragraph out of its list or clears its
  * indent), Tab and Shift+Tab change a list paragraph's level or step the
- * left indent of several selected paragraphs, and Tab, a line break and a
- * page break go in as atoms. Over selected cells, each is
+ * left indent of several selected paragraphs (or the first line of one at
+ * its start), and Tab, a line break and a page break go in as atoms. Over selected cells, each is
  * cleared and the edit happens in the first. A table's deletion is the
  * caller's: it runs the table command.
  */
@@ -1135,18 +1152,24 @@ export const prepareCanonicalStructure = (
     case "joinForward":
       return session.prepareJoin(state, "forward", story);
     case "indent":
-    case "outdent":
+    case "outdent": {
+      const direction = type === "indent" ? "increase" : "decrease";
+      // Tab changes the level of the list paragraphs it covers, as the keymap
+      // does; a paragraph the selection only reaches at its start stays.
+      const action = tabKeyAction(state, direction);
       return prepareCanonicalCommands(
         session,
         state,
         [
           {
             type: "changeListLevel",
-            direction: type === "indent" ? "increase" : "decrease",
+            direction,
+            ...(action.kind === "list" ? { paragraphs: action.positions } : {}),
           },
         ],
         story,
       );
+    }
     case "indentParagraphs":
     case "outdentParagraphs": {
       const intents = tabIndentIntents(
@@ -1154,7 +1177,9 @@ export const prepareCanonicalStructure = (
         type === "indentParagraphs" ? "increase" : "decrease",
       );
       return intents === undefined
-        ? noChange("Indenting by Tab requires a selection over paragraphs.")
+        ? noChange(
+            "Indenting by Tab requires a selection over paragraphs or a paragraph start.",
+          )
         : prepareCanonicalCommands(session, state, intents, story);
     }
     case "tab":

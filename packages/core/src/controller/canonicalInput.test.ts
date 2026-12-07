@@ -213,7 +213,8 @@ describe("canonical input boundary", () => {
       "lineBreak",
       "pageBreak",
       "joinBackward",
-      "tab",
+      // Tab at the very start of a paragraph indents its first line.
+      "indentParagraphs",
       "split",
       "lineBreak",
       "joinBackward",
