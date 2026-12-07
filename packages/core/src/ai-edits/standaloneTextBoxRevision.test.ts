@@ -120,3 +120,115 @@ describe("a tracked run holding a text box", () => {
           ).toEqual([]);
         });
 });
+
+const reviewerOf = async (
+  content: BlockContent[],
+): Promise<FolioDocxReviewer> => {
+  const document: Document = createEmptyDocument();
+  document.package.document.content = content;
+  return FolioDocxReviewer.fromBuffer(await createDocx(document), {
+    author: "reviewer",
+  });
+};
+
+const wrapped = (
+  type: keyof typeof REVISIONS,
+  id: number,
+  content: ParagraphContent[],
+): ParagraphContent => ({
+  type,
+  info: { id, author: "author", date: "2026-12-07T12:00:00Z" },
+  content,
+});
+
+describe("two text boxes in one tracked run wrapper", () => {
+  for (const [revision, boxes] of Object.entries(REVISIONS) as [
+    keyof typeof REVISIONS,
+    (typeof REVISIONS)[keyof typeof REVISIONS],
+  ][])
+    for (const decision of ["accept", "reject"] as const)
+      test(`${revision}: is listed once and resolves on ${decision}`, async () => {
+        const reviewer = await reviewerOf([
+          {
+            type: "paragraph",
+            content: [wrapped(revision, REVISION_ID, [boxRun, boxRun])],
+          },
+          { type: "paragraph", content: [text("Closing clause.")] },
+        ]);
+        expect(
+          reviewer.getChanges().map(({ id, type }) => ({ id, type })),
+        ).toEqual([{ id: REVISION_ID, type: revision }]);
+        const resolution =
+          decision === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
+        expect(resolution).toEqual({ resolved: 1, skipped: [] });
+        expect(shapesIn(reviewer.toDocument().package.document.content)).toBe(
+          2 * boxes[decision],
+        );
+      });
+});
+
+/** A box whose one paragraph is a `contentLocked` control holding revision 8. */
+const lockedBoxRun = (revision: keyof typeof REVISIONS): ParagraphContent => ({
+  type: "run",
+  content: [
+    {
+      type: "shape",
+      shape: {
+        type: "shape",
+        shapeType: "textBox",
+        id: "42",
+        size: { width: 1_828_800, height: 914_400 },
+        textBody: {
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                {
+                  type: "inlineSdt",
+                  properties: {
+                    id: 9,
+                    sdtType: "richText",
+                    lock: "contentLocked",
+                  },
+                  content: [
+                    text("Locked "),
+                    wrapped(revision, 8, [text("clause.")]),
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  ],
+});
+
+describe("a text box whose revision removes it", () => {
+  for (const [revision, decision] of [
+    ["deletion", "accept"],
+    ["insertion", "reject"],
+  ] as const)
+    test(`${revision}: ${decision}ing it is held with the locked control's revision it would take along`, async () => {
+      const reviewer = await reviewerOf([
+        {
+          type: "paragraph",
+          content: [wrapped(revision, REVISION_ID, [lockedBoxRun(revision)])],
+        },
+        { type: "paragraph", content: [text("Closing clause.")] },
+      ]);
+      const resolution =
+        decision === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
+      expect(resolution).toMatchObject({
+        resolved: 0,
+        skipped: [
+          { id: REVISION_ID, reason: "contentControlLock" },
+          { id: 8, reason: "contentControlLock" },
+        ],
+      });
+      expect(reviewer.getChanges().map(({ id }) => id)).toEqual([
+        REVISION_ID,
+        8,
+      ]);
+    });
+});
