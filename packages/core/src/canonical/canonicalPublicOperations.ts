@@ -3049,8 +3049,6 @@ type AddedMarkBeforeTableOptions = {
   story: OpStory;
   blockId: string;
   author: string;
-  /** Whether the batch puts a block right after the paragraph `id`. */
-  gainsFollower: (id: string) => boolean;
   intents: readonly EditorIntent[];
 };
 
@@ -3113,7 +3111,6 @@ const addedMarkBeforeTableAsItRuns = ({
   story,
   blockId,
   author,
-  gainsFollower,
   intents,
 }: AddedMarkBeforeTableOptions): readonly EditorIntent[] => {
   const here = locateParagraphThroughTextBoxes(document, story, blockId);
@@ -3121,7 +3118,6 @@ const addedMarkBeforeTableAsItRuns = ({
   const index = here?.index ?? -1;
   const paragraph = blocks[index];
   const following = blocks[index + 1];
-  const previous = blocks[index - 1];
   const [only] = intents;
   if (
     following?.type === "paragraph" &&
@@ -3135,35 +3131,11 @@ const addedMarkBeforeTableAsItRuns = ({
     idKey(only.to.blockId) === idKey(blockId)
   )
     return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
-  // A paragraph before it whose mark goes would run into the table once both
-  // are accepted: the deletion then takes the words only, as it does when the
-  // table stands there first. A block the batch puts after that paragraph
-  // stands between them instead.
-  const previousJoins =
-    previous?.type === "paragraph" &&
-    !gainsFollower(previous.paraId ?? "") &&
-    (previous.pPrMark?.kind === "del" ||
-      previous.pPrMark?.kind === "moveFrom" ||
-      previous.pPrMark?.deletion !== undefined);
+  // A paragraph before it whose mark goes runs into the table once both are
+  // accepted, as it does when this one is deleted directly.
   if (!addedMarkDeletedBeforeTable(paragraph, following, author))
     return intents;
-  if (!previousJoins)
-    return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
-  const length = paragraphLength(paragraph);
-  return intents.length === 1 &&
-    only?.type === "deleteParagraphs" &&
-    only.blockIds.length === 1 &&
-    only.blockIds.every((id) => idKey(id) === idKey(paragraph.paraId)) &&
-    length > 0
-    ? [
-        {
-          type: "replaceText",
-          from: { story, blockId: paragraph.paraId, offset: 0 },
-          to: { story, blockId: paragraph.paraId, offset: length },
-          text: "",
-        },
-      ]
-    : intents;
+  return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
 };
 
 type TakenOverBreakRetractionOptions = {
@@ -7161,9 +7133,6 @@ export class CanonicalPublicOperations {
                 story,
                 blockId: operation.blockId,
                 author: options.author ?? "AI",
-                gainsFollower: (id) =>
-                  besideDeletions.tables.after.has(id) ||
-                  besideDeletions.paragraphsAfter.has(id),
                 intents: deleting,
               }),
             })

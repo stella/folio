@@ -1,11 +1,10 @@
 /**
  * A tracked deletion of the paragraph a pending join runs into, right before
- * a table the same author inserted after it, removes only that paragraph's
- * words, as the batch that deletes it and puts the table after it does. Where
- * the table took over the paragraph's break, its own mark is that author's
- * pending insertion and stays: the joined words keep a paragraph before the
- * table. Where the paragraph keeps its own break, it goes, and the joined
- * words run into the table's first cell.
+ * a table the same author inserted after it, removes only that paragraph, as
+ * the batch that deletes it and puts the table after it does, and as deleting
+ * it directly does: where the table took over the paragraph's break, the
+ * deletion records itself beside that insertion. Accepted, the joined words
+ * run into the table's first cell.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -76,18 +75,12 @@ const accepted = (reviewer: FolioDocxReviewer) => {
 };
 
 const DOCUMENTS = {
-  "ending the story": {
-    markdown: "One\n\nTwo",
-    opening: ["One ", "[Term]"],
-  },
-  "before another paragraph": {
-    markdown: "One\n\nTwo\n\nThree",
-    opening: ["[One Term]"],
-  },
+  "ending the story": "One\n\nTwo",
+  "before another paragraph": "One\n\nTwo\n\nThree",
 } as const;
 
 describe("a tracked deletion of a joined paragraph before its author's table", () => {
-  for (const [where, { markdown, opening }] of Object.entries(DOCUMENTS))
+  for (const [where, markdown] of Object.entries(DOCUMENTS))
     test(`keeps the joined words once accepted, as the batch does (${where})`, async () => {
       const together = await open(markdown);
       expect(apply(together, [MERGE])).toEqual([]);
@@ -100,8 +93,8 @@ describe("a tracked deletion of a joined paragraph before its author's table", (
 
       const result = accepted(apart);
       expect(result).toEqual(accepted(together));
-      expect(result.slice(0, opening.length + 3)).toEqual([
-        ...opening,
+      expect(result.slice(0, 4)).toEqual([
+        "[One Term]",
         "[Value]",
         "[Period]",
         "[12 months]",
