@@ -5,7 +5,6 @@ import { isAnnotationMarkerNode } from "../prosemirror/annotationMarkers";
 import { isZeroWidthAnchor } from "../prosemirror/zeroWidthAnchors";
 import {
   commentAnchorIdsForNode,
-  coveredCommentIdsInProseDoc,
   isCommentAnchorCarrier,
 } from "./comment-lifecycle";
 import { comparisonApplying } from "./note-references";
@@ -188,10 +187,19 @@ export const addRetiredCommentReceipts = ({
     ({ commentId }) => !coverage.has(commentId),
   );
   if (possiblePoints.length > 0) {
-    const rangedBefore = coveredCommentIdsInProseDoc(before.doc);
+    // Ranged content under a comment's mark; annotation markers, as in the
+    // coverage above, cover nothing.
+    const rangedBefore = new Set<number>();
     before.doc.descendants((node) => {
-      if (node.type.name !== "commentReference" && isCommentAnchorCarrier(node))
-        for (const id of commentAnchorIdsForNode(node)) rangedBefore.add(id);
+      if (isCommentAnchorCarrier(node)) {
+        if (node.type.name !== "commentReference")
+          for (const id of commentAnchorIdsForNode(node)) rangedBefore.add(id);
+      } else if (node.isInline && !isAnnotationMarkerNode(node))
+        for (const mark of node.marks) {
+          const id: unknown = mark.attrs["commentId"];
+          if (mark.type.name === "comment" && typeof id === "number")
+            rangedBefore.add(id);
+        }
       return true;
     });
     for (const candidate of possiblePoints)
