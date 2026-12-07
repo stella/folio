@@ -38,8 +38,10 @@ const entryNamed = (
   lowerPath: string,
 ) => source.paths().find((path) => path.toLowerCase() === lowerPath);
 
-const directoryOf = (part: string): string =>
-  part.slice(0, part.lastIndexOf("/") + 1);
+const directoryOf = (part: string): string => {
+  const slash = part.lastIndexOf("/");
+  return part.slice(0, slash + 1);
+};
 
 const relationshipsPathOf = (part: string): string => {
   const slash = part.lastIndexOf("/");
