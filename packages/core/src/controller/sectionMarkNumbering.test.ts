@@ -8,6 +8,8 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { Fragment } from "prosemirror-model";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { normalizeCanonicalListRendering } from "../canonical/canonicalListRendering";
 import { getCachedNumberingMap } from "../docx/numberingParser";
@@ -40,7 +42,7 @@ const NUMBERING = {
 
 const numbered = (text: string | null, sectionEnd = false): Paragraph => ({
   type: "paragraph",
-  formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+  formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
   content:
     text === null ? [] : [{ type: "run", content: [{ type: "text", text }] }],
   ...(sectionEnd ? { sectionProperties: { sectionStart: "nextPage" } } : {}),
@@ -52,8 +54,8 @@ const documentOf = (content: Paragraph[]): Document => ({
 
 /** The labels each reader gives the paragraphs, in order, without the blanks. */
 const readerLabels = async (source: Document) => {
-  const shown = (labels: readonly (string | null | undefined)[]) =>
-    labels.filter((label) => label !== undefined && label !== null);
+  const shown = (labels: readonly (string | null | undefined)[]): string[] =>
+    labels.filter((label): label is string => typeof label === "string");
   const packed = await createDocx(source);
   const parsed = await parseDocx(packed, {
     detectVariables: false,
@@ -100,7 +102,7 @@ const readerLabels = async (source: Document) => {
   };
 };
 
-const everyReader = (labels: readonly string[]) => ({
+const everyReader = (labels: string[]) => ({
   parser: labels,
   canonical: labels,
   blockManifest: labels,

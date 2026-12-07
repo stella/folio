@@ -49,8 +49,9 @@ const BUDGETS = {
   // Break vertically merged rows across pages as one band (+1,566 B React, +1,485 B Vue minified; +732 B React, +542 B Vue gzip).
   // Keep row rules and footnotes in split merged rows (+1,511 B React, +1,564 B Vue minified; +698 B React, +657 B Vue gzip).
   // Hold a header or footer to half the page height (+836 B minified per adapter; +281 B React, +294 B Vue gzip).
+  // Skip the list number of a paragraph that holds only its section mark (+24 B Vue gzip).
   react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 824_102 },
-  vue: { minified: 3_640_217, gzip: 1_138_673, docxOps: 824_045 },
+  vue: { minified: 3_640_217, gzip: 1_138_697, docxOps: 824_045 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
