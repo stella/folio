@@ -7,5 +7,15 @@
       "note": "A cell's deleted paragraph with paragraphs put before and after it and a table put before it: blocks put beside a cell's paragraph land beside its table, in both modes.",
       "date": "2026-11-26"
     }
+  ],
+  "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted": [
+    {
+      "seed": -1926872850,
+      "path": "11:1:6:6:7:6:6:6:6:6:6:6:6",
+      "digest": "cf3d38ef",
+      "counterexample": "[{\"setup\":{\"container\":\"body\",\"before\":\"table\",\"after\":\"end\",\"tableAfterPrevious\":false,\"pendingJoin\":\"none\",\"earlier\":[{\"kind\":\"paragraph\",\"side\":\"after\",\"target\":\"anchor\"}],\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"target\":\"follower\"}],\"deletionAt\":0},\"deletesAdded\":[true,false],\"order\":[0,0,0,0,0,0,0]}]",
+      "note": "The story's last paragraph, added whole earlier and deleted as a table goes before it: tracked, the deletion keeps the break before it, so the table lands between the anchor and it.",
+      "date": "2026-12-07"
+    }
   ]
 }

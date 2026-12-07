@@ -3072,6 +3072,27 @@ type AddedMarkBeforeTableOptions = {
  * or from it.
  */
 /**
+ * Whether `paragraph` holds words of the original: text no pending insertion
+ * or deletion marks. A tracked block deletion of a paragraph whose break is a
+ * pending addition takes only such words before a table, and takes a
+ * paragraph without them whole.
+ */
+const holdsOriginalWords = (paragraph: PMNode): boolean => {
+  let holds = false;
+  paragraph.descendants((node) => {
+    if (
+      node.isText &&
+      !node.marks.some(
+        ({ type }) => type.name === "insertion" || type.name === "deletion",
+      )
+    )
+      holds = true;
+    return !holds;
+  });
+  return holds;
+};
+
+/**
  * Whether a tracked deletion of `paragraph` (whose break is a pending
  * addition) records a deletion beside that addition before `following`.
  */
@@ -8450,16 +8471,6 @@ export class CanonicalPublicOperations {
     const opening = takesJoinedWords ? joined.at(-1) : undefined;
     const joinedWordsStart =
       opening === undefined ? undefined : projection.paragraph(opening)?.start;
-    let holdsOriginalWords = false;
-    paragraph.node.descendants((node) => {
-      if (
-        node.isText &&
-        !node.marks.some(
-          ({ type }) => type.name === "insertion" || type.name === "deletion",
-        )
-      )
-        holdsOriginalWords = true;
-    });
     if (
       operation.moveId === undefined &&
       !gainsFollower &&
@@ -8468,7 +8479,7 @@ export class CanonicalPublicOperations {
           // A table after it, standing or put there by the batch first.
           (after?.type.name === "table" || precedesInsertedTable) &&
           isInsertedPPrMark(paragraph.node.attrs["pPrMark"]) &&
-          holdsOriginalWords &&
+          holdsOriginalWords(paragraph.node) &&
           // Words a pending join runs into it go by the block deletion,
           // which reads the joined paragraph whole and records itself on an
           // added mark before a table its author's insertion put there.
@@ -9287,8 +9298,12 @@ export class CanonicalPublicOperations {
             const index = located?.index ?? -1;
             const sourceParagraph = blocks[index];
             const sourceFollowing = blocks[index + 1];
+            // Before a table, the deletion takes a paragraph it added whole
+            // with its mark, as it takes another author's addition's mark.
             addedMarkGoes =
               sourceFollowing?.type === "paragraph" ||
+              (sourceFollowing?.type === "table" &&
+                !holdsOriginalWords(current)) ||
               addedMarkDeletedBeforeTable(
                 sourceParagraph?.type === "paragraph"
                   ? sourceParagraph
