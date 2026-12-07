@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1337506068,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3729390054,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 634152901,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "A",
+          "styleId": "Heading2"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3665448857,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "3CEFFC83",
+          "offset": 1
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1337506068",
+  "title": "Issue #4206: a suggested split of a paragraph joining on gives its first half the properties of the paragraph the join runs into"
+}

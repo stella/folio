@@ -19,6 +19,7 @@
  */
 
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 import { sourceDocumentOf } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioContentStatedNumbering } from "@stll/folio-core/compare/content-types";
@@ -925,6 +926,11 @@ type ModelRow = {
   mergeSeparator?: string;
   /** Suggested mode: the properties a paragraph shows while its join is pending. */
   ownWhileJoinPending?: { fields: Fields; listLineage: ListLineage };
+  /**
+   * Suggested mode: the properties the first half of a split takes from the
+   * paragraph a pending join of this one runs into.
+   */
+  firstHalfOfJoin?: { fields: Fields; listLineage: ListLineage };
   removed: boolean;
   /**
    * The block ends in a paragraph mark pending deletion: a reader lists it
@@ -2965,6 +2971,34 @@ const suggestedBeforePendingJoin = (model: Model, named: ModelRow): boolean => {
   );
 };
 
+/**
+ * The paragraph whose mark a suggested join of `row` runs into, read from
+ * the live rows: the next one past those whose marks are pending deletion
+ * too. Only one the batch left as it was, in the same container, with
+ * nothing the batch put between them, says its properties.
+ */
+const suggestedJoinDestination = (
+  model: Model,
+  row: ModelRow,
+): ModelRow | undefined => {
+  if (row.pre === undefined || row.after.length > 0) return undefined;
+  for (const candidate of model.rows.slice(model.rows.indexOf(row) + 1)) {
+    if (
+      candidate.pre === undefined ||
+      candidate.removed ||
+      candidate.before.length > 0 ||
+      candidate.splits.length > 0 ||
+      candidate.mergeSeparator !== undefined ||
+      !sameParagraphContainer(row.pre, candidate.pre) ||
+      !isDeepStrictEqual(candidate.fields, fieldsOf(candidate.pre))
+    )
+      return undefined;
+    if (!model.joinSourceIds.has(candidate.pre.id)) return candidate;
+    if (candidate.after.length > 0) return undefined;
+  }
+  return undefined;
+};
+
 const insertBlock =
   (position: "before" | "after"): Expect =>
   (model, operation) => {
@@ -3324,6 +3358,26 @@ export const EXPECTATIONS = {
       ParagraphRequest | undefined;
     const second = operation["secondParagraphProperties"] as
       ParagraphRequest | undefined;
+    // A suggested split of a paragraph whose mark is pending deletion ends
+    // its first half at the mark the split adds, and that half reads, once
+    // accepted, as the joined paragraph split directly: it takes the
+    // properties of the paragraph the join runs into. The second half keeps
+    // the pending mark and the paragraph's own.
+    if (
+      model.mode === "suggested" &&
+      row.pre !== undefined &&
+      model.joinSourceIds.has(row.pre.id)
+    ) {
+      const joined = suggestedJoinDestination(model, row);
+      if (joined === undefined || first || row.splits.length > 0)
+        throw new Unmodelled(
+          `a split of block ${String(operation["blockId"])} takes the properties of the paragraph its pending join runs into`,
+        );
+      row.firstHalfOfJoin = {
+        fields: { ...joined.fields },
+        listLineage: joined.listLineage,
+      };
+    }
     if (
       (first && ("styleId" in first || "numbering" in first)) ||
       (second && ("styleId" in second || "numbering" in second))
@@ -4027,16 +4081,19 @@ const materialize = (model: Model): Expected[] => {
       // further join of this row continues, not the last block listed.
       let host: Expected | undefined;
       for (const [index, segment] of segments.entries()) {
+        const firstHalf =
+          index === 0 && segments.length > 1 ? row.firstHalfOfJoin : undefined;
         host = push(
           {
             text: segment.text,
             fields:
-              index === 0
+              firstHalf?.fields ??
+              (index === 0
                 ? shown.fields
-                : (segment.split?.second ?? shown.fields),
+                : (segment.split?.second ?? shown.fields)),
             checks: row.checks,
             formats: whole ? row.formats : [],
-            listLineage: shown.listLineage,
+            listLineage: firstHalf?.listLineage ?? shown.listLineage,
             ...(whole && row.pre ? { pre: row.pre } : {}),
           },
           row,
