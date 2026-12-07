@@ -283,16 +283,16 @@ test("a removed row's unmarked descendants do not preserve comment coverage", ()
 });
 
 test("proofing marks inside a range do not preserve comment coverage", () => {
-  const deletion = schema.marks.deletion.create({
+  const deletion = schema.mark("deletion", {
     revisionId: 11,
     author: "Reviewer",
   });
-  const comment = schema.marks.comment.create({ commentId: 3 });
+  const comment = schema.mark("comment", { commentId: 3 });
   const preserved = (xml: string) =>
     schema.node(
       "preservedXml",
       { xml, text: "", level: PRESERVED_XML_LEVELS.inline },
-      null,
+      undefined,
       [comment],
     );
   const points = (inside: PMNode) => [
