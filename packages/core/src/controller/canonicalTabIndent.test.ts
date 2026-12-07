@@ -6,6 +6,15 @@ import { EditorView } from "prosemirror-view";
 import { OP_STORIES } from "@stll/docx-core/ops";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { documentShape } from "../__tests__/documentShapes";
+import {
+  createHarnessState,
+  type EditorMode,
+  HeadlessEditorView,
+  parseShapeDocument,
+  resolveAllChanges,
+  summarizeState,
+} from "../__tests__/editorHarness";
 import {
   type CanonicalSession,
   createCanonicalSession,
@@ -708,5 +717,33 @@ describe("Tab at the very start of one paragraph", () => {
     expect(indents(pressInKeymap(state, "Tab"))).toEqual([
       { text: "\t", indentFirstLine: null, indentLeft: null },
     ]);
+  });
+
+  test("suggesting, Tab at a paragraph start is a tracked first-line indent", async () => {
+    const open = async (mode: EditorMode) => {
+      const shape = documentShape("plain-markdown");
+      const state = createHarnessState(
+        await parseShapeDocument(await shape.build()),
+        mode,
+      );
+      return state.apply(
+        state.tr.setSelection(TextSelection.create(state.doc, 1)),
+      );
+    };
+    const press = (state: EditorState) => {
+      const view = new HeadlessEditorView(state);
+      view.pressKey("Tab");
+      return view.state;
+    };
+    const before = await open("suggesting");
+    const suggesting = press(before);
+    const direct = press(await open("editing"));
+    expect(direct.doc.firstChild?.attrs["indentFirstLine"]).toBe(720);
+    expect(summarizeState(resolveAllChanges(suggesting, "reject"))).toEqual(
+      summarizeState(resolveAllChanges(before, "reject")),
+    );
+    expect(summarizeState(resolveAllChanges(suggesting, "accept"))).toEqual(
+      summarizeState(resolveAllChanges(direct, "accept")),
+    );
   });
 });
