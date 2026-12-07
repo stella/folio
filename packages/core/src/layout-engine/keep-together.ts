@@ -232,6 +232,7 @@ export type KeepNextGroupPlan = {
   lastSplittableMember: number;
 };
 
+/** What {@link planKeepNextGroup} prices a `w:keepNext` group from. */
 export type KeepNextGroupInput = {
   chain: KeepNextChain;
   /** The member the group is priced from: the chain start or a later member. */
