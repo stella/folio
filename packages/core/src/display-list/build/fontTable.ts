@@ -139,7 +139,13 @@ export class FontTable {
     const scale = fontSizePx > 0 ? 1 / fontSizePx : 0;
 
     const index = this.faces.length;
-    const embedded = this.embeddedByKey.get(key);
+    // A bold run of a family that embeds no bold face of its style is drawn
+    // from the regular one, as the measurer's own face matching does.
+    const embedded =
+      this.embeddedByKey.get(key) ??
+      (weight === CSS_BOLD_WEIGHT
+        ? this.embeddedByKey.get(faceKey(family, CSS_NORMAL_WEIGHT, isItalic))
+        : undefined);
     this.faces.push({
       family,
       weight,
