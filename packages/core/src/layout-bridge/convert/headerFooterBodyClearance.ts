@@ -4,6 +4,32 @@ import type {
   PageMargins,
 } from "../../layout-engine/types";
 
+/**
+ * A margin a story pushes: the push when it passes the authored margin,
+ * bounded by `room`. A margin the push does not pass, or that already reaches
+ * the room, stays exactly as authored.
+ */
+const pushedMargin = (authored: number, push: number, room: number): number =>
+  push <= authored || room <= authored ? authored : Math.min(push, room);
+
+/**
+ * The bottom margin a footer pushes, up to one point below the body top. A
+ * body top at the header room leaves the footer nothing to push into, so the
+ * bottom margin stays as authored rather than recomputed from the room.
+ */
+const footerMargin = (
+  authored: number,
+  push: number,
+  page: { top: number; headerRoom: number; pageHeight: number },
+): number =>
+  page.top >= page.headerRoom
+    ? authored
+    : pushedMargin(
+        authored,
+        push,
+        page.pageHeight - page.top - MIN_BODY_COLUMN_HEIGHT,
+      );
+
 export type BodyMarginClearanceOptions = {
   authoredMargins: PageMargins;
   /** The height of the page these margins belong to. */
@@ -38,18 +64,13 @@ export function bodyMarginsClearHeaderFooter({
         preparedHeader.bodyTopClearance ?? 0,
       )
     : 0;
+  // Where the body would keep only its one point above the bottom margin.
+  const headerRoom =
+    pageHeight - Math.abs(authoredMargins.bottom) - MIN_BODY_COLUMN_HEIGHT;
   const top =
     authoredMargins.top < 0
       ? -authoredMargins.top
-      : Math.max(
-          authoredMargins.top,
-          Math.min(
-            headerPush,
-            pageHeight -
-              Math.abs(authoredMargins.bottom) -
-              MIN_BODY_COLUMN_HEIGHT,
-          ),
-        );
+      : pushedMargin(authoredMargins.top, headerPush, headerRoom);
   const footerPush = preparedFooter
     ? (authoredMargins.footer ?? 0) +
       (preparedFooter.marginPushBottom ?? preparedFooter.height)
@@ -57,10 +78,11 @@ export function bodyMarginsClearHeaderFooter({
   const bottom =
     authoredMargins.bottom < 0
       ? -authoredMargins.bottom
-      : Math.max(
-          authoredMargins.bottom,
-          Math.min(footerPush, pageHeight - top - MIN_BODY_COLUMN_HEIGHT),
-        );
+      : footerMargin(authoredMargins.bottom, footerPush, {
+          top,
+          headerRoom,
+          pageHeight,
+        });
   if (top === authoredMargins.top && bottom === authoredMargins.bottom) {
     return authoredMargins;
   }
