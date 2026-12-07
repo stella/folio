@@ -26,6 +26,7 @@ import type {
   HeaderReference,
   SectionProperties,
 } from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
 
 /** folio's page geometry when a section states none (`paged-layout/sectionGeometry.ts`), in twips. */
 const DEFAULT_PAGE_MARGIN = 1440;
@@ -54,12 +55,17 @@ export type SectionReferences = {
   footerReferences: FooterReference[] | undefined;
 };
 
-/** The paragraph fields that state no formatting and no content. */
+/**
+ * The paragraph fields that state no formatting and no content. The
+ * attributes `w:p` keeps without a field of their own are its revision-session
+ * ids (`w:rsidR` and its family), which an emptied paragraph keeps.
+ */
 const IDENTITY_FIELDS: ReadonlySet<string> = new Set([
   "type",
   "content",
   "paraId",
   "textId",
+  "preservedAttributes",
 ]);
 
 const storyOf = (
@@ -265,4 +271,88 @@ export const unionReferences = ({
     union.push({ type: reference.type, rId: reference.rId });
   }
   return union;
+};
+
+/** A resolved view's final section, with the package that holds its stories. */
+export type ResolvedFinalSection = {
+  properties: SectionProperties | undefined;
+  document: Document;
+};
+
+type FinalSectionAgreementOptions = {
+  actual: ResolvedFinalSection;
+  /** What the view must reproduce, named by the result's relationship ids. */
+  expected: SectionProperties | undefined;
+};
+
+const sectionWithoutReferences = ({
+  headerReferences: _headers,
+  footerReferences: _footers,
+  propertyChanges: _changes,
+  ...rest
+}: SectionProperties): SectionProperties => rest;
+
+type ReferencesAgreementOptions = {
+  kind: HeaderFooterKind;
+  actual: ResolvedFinalSection;
+  actualReferences: readonly (HeaderReference | FooterReference)[] | undefined;
+  expectedReferences:
+    readonly (HeaderReference | FooterReference)[] | undefined;
+};
+
+const referencesAgree = ({
+  kind,
+  actual,
+  actualReferences,
+  expectedReferences,
+}: ReferencesAgreementOptions): boolean => {
+  const expectedByType = new Map(
+    (expectedReferences ?? []).map(({ type, rId }) => [type, rId]),
+  );
+  for (const { type, rId } of actualReferences ?? []) {
+    const expected = expectedByType.get(type);
+    expectedByType.delete(type);
+    if (expected === rId) continue;
+    if (expected !== undefined) return false;
+    if (
+      !rendersAsAbsentReference({
+        document: actual.document,
+        section: actual.properties ?? {},
+        slot: { kind, type },
+        relationshipId: rId,
+        styles: actual.document,
+      })
+    )
+      return false;
+  }
+  return expectedByType.size === 0;
+};
+
+/**
+ * Whether a resolved view's final section is the expected one: the same
+ * properties and references, but for a reference the view adds that names a
+ * story rendering there as none.
+ */
+export const finalSectionAgrees = ({
+  actual,
+  expected,
+}: FinalSectionAgreementOptions): boolean => {
+  const actualSection = actual.properties ?? {};
+  const expectedSection = expected ?? {};
+  return (
+    canonicalJson(sectionWithoutReferences(actualSection)) ===
+      canonicalJson(sectionWithoutReferences(expectedSection)) &&
+    referencesAgree({
+      kind: "header",
+      actual,
+      actualReferences: actualSection.headerReferences,
+      expectedReferences: expectedSection.headerReferences,
+    }) &&
+    referencesAgree({
+      kind: "footer",
+      actual,
+      actualReferences: actualSection.footerReferences,
+      expectedReferences: expectedSection.footerReferences,
+    })
+  );
 };

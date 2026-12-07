@@ -63,7 +63,10 @@ import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
-import type { SectionReferences } from "../compare/headerFooterPresence";
+import type {
+  ResolvedFinalSection,
+  SectionReferences,
+} from "../compare/headerFooterPresence";
 import { matchInlineAtomsOnModel } from "../compare/inline-atoms-model";
 import {
   type InlineProvenanceTargetOptions,
@@ -812,6 +815,10 @@ type FolioDocxComparisonAccess = {
     remappedNumIds: ReadonlyMap<number, number>,
   ) => StageTargetNumberingResult;
   finalSectionProperties: () => SectionProperties | undefined;
+  /** The final section of the document every change resolved to `view`. */
+  resolvedFinalSection: (
+    view: FolioResolvedReviewedView,
+  ) => ResolvedFinalSection;
   /** Name these header and footer parts from the final section, untracked. */
   writeFinalSectionReferences: (references: SectionReferences) => boolean;
   stageFinalSectionProperties: (options: {
@@ -2035,6 +2042,13 @@ export class FolioDocxReviewer {
       stageTargetNumbering: (target, references, remappedNumIds) =>
         this.stageTargetNumbering(target, references, remappedNumIds),
       finalSectionProperties: () => this.currentFinalSectionProperties(),
+      resolvedFinalSection: (view) => {
+        const reader = this.resolvedReader(view);
+        return {
+          properties: reader.currentFinalSectionProperties(),
+          document: reader.baseDocument,
+        };
+      },
       writeFinalSectionReferences: (references) =>
         this.writeFinalSectionReferencesOnSession(references),
       stageFinalSectionProperties: (options) =>
