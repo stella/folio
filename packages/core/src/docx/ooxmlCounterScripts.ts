@@ -443,7 +443,7 @@ const vietnameseBelowHundred = (value: number): string => {
   if (ones === 0) {
     return tensWords;
   }
-  let onesWord = VIETNAMESE_DIGIT_WORDS[ones] ?? "";
+  let onesWord: string = VIETNAMESE_DIGIT_WORDS[ones] ?? "";
   if (ones === 5) {
     onesWord = "lăm";
   } else if (ones === 1 && tens > 1) {
