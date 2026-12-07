@@ -36,7 +36,7 @@ const source = (commented: number): Document => ({
 /** Leaf walks of the body's paragraphs while every root's exhaustion is read. */
 const coverageWork = (document: Document) => {
   const walk = leaves.leafSpans;
-  const bodies = new Set(
+  const bodies = new Set<unknown>(
     document.package.document.content.map((block) =>
       block.type === "paragraph" ? block.content : undefined,
     ),
