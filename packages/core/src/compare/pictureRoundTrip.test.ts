@@ -138,6 +138,11 @@ const PICTURE_BYTES = {
   ],
 } as const;
 
+const relationshipOf = (value: string) => {
+  const rId = relationshipIdOf(value);
+  return rId === undefined ? {} : { rId };
+};
+
 // A picture of any type a package holds can be inserted by a comparison: its
 // new part is named with that type's extension, not a slice of its MIME type.
 test.each(Object.entries(PICTURE_BYTES))(
@@ -150,7 +155,7 @@ test.each(Object.entries(PICTURE_BYTES))(
           type: "drawing",
           image: {
             type: "image",
-            rId: relationshipIdOf("rId_img_typed"),
+            ...relationshipOf("rId_img_typed"),
             src: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
             size: { width: 914_400, height: 914_400 },
             wrap: { type: "inline" },
