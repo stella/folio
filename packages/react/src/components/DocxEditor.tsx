@@ -231,6 +231,7 @@ import type {
   PagedEditorRef,
 } from "../paged-editor/PagedEditor";
 import { FolioUIOverridesProvider } from "../ui/folio-ui-context";
+import { preloadDefaultPrimitives } from "../ui/lazy-defaults";
 import { containedHandler } from "../utils/contained-handler";
 import { resolveCommentCreationRange } from "./commentAnchors";
 import {
@@ -5008,6 +5009,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       overflow: "auto", // Sole scroll container — PagedEditor sizes to content
       position: "relative",
     };
+
+    // The toolbar renders the built-in selects and popovers: load them with
+    // it, so its placeholder gives way to both at once.
+    if (showToolbar && !readOnlyProp) preloadDefaultPrimitives(components);
 
     // Render loading state
     if (
