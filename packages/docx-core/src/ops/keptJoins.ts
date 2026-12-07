@@ -5,6 +5,7 @@
 
 import { panic } from "better-result";
 
+import type { Insertion } from "../model/content";
 import type { InlineNode } from "./leaves";
 import { isTrackedWrapper } from "./review";
 
@@ -14,10 +15,17 @@ import { isTrackedWrapper } from "./review";
  */
 export type HandedJoin = { node: InlineNode; takesKept: boolean };
 
+/** Whether a handed join came from a change made before or after its holder. */
+type HandedJoinOrigin = NonNullable<
+  NonNullable<NonNullable<Insertion["resolutionJoins"]>["handedFrom"]>["before"]
+>;
+
 type HandJoinOptions = {
   node: InlineNode;
   side: "before" | "after";
   depth: number;
+  /** Where a seam's join came from, recorded on the side it deepens. */
+  origin?: HandedJoinOrigin;
 };
 
 /**
@@ -38,6 +46,7 @@ export const handJoin = ({
   node,
   side,
   depth,
+  origin,
 }: HandJoinOptions): HandedJoin => {
   if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
     return panic("A blocking insertion is a pending change with joins.");
@@ -57,6 +66,13 @@ export const handJoin = ({
         {},
         joins,
         side === "before" ? { before: depth } : { after: depth },
+        origin === undefined
+          ? {}
+          : {
+              handedFrom: Object.assign({}, joins.handedFrom, {
+                [side]: origin,
+              }),
+            },
       ),
     }),
     takesKept: true,

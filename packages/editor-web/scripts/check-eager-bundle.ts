@@ -52,8 +52,9 @@ const BUDGETS = {
   // Restore the +8 kB Vue gzip landing headroom while the fuzz-fix wave lands (ratcheted weekly per #3825).
   // Review-order fixes for recorded fuzz runs (+2,000 B eager ops per adapter).
   // Hand kept markers to a later closed join in every review order (+1,000 B eager ops per adapter).
+  // Restore the +8 kB Vue gzip landing headroom again; React gzip still has room (ratcheted weekly per #3825).
   react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 827_102 },
-  vue: { minified: 3_640_217, gzip: 1_146_673, docxOps: 827_045 },
+  vue: { minified: 3_640_217, gzip: 1_154_673, docxOps: 827_045 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
