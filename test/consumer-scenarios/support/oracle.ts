@@ -1898,12 +1898,16 @@ const removeTableRows = (
   }
 };
 
-/** Removing a table region may target the destination of a pending outside join. */
+/**
+ * Removing a table region may target the destination of a pending outside
+ * join, or a live cell of a row pending deletion: accepting removes that
+ * cell already, but it still names its table, row and column.
+ */
 const tableRemovalTarget = (model: Model, blockId: unknown): ModelRow => {
   const row = model.rows.find((candidate) => candidate.pre?.id === blockId);
   if (!row)
     throw new Error(`Table removal anchor ${String(blockId)} is absent`);
-  if (row.removed)
+  if (row.removed && row.outsidePreState !== true)
     throw new Error(
       `Table removal anchor ${String(blockId)} was already removed`,
     );

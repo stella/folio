@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "unusedNumbering",
+  "mode": "tracked-changes",
+  "seed": 1683635146,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1427870358,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "accept all",
+      "seed": 1299987964
+    },
+    {
+      "action": "story batch",
+      "seed": 2499718107,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "@5",
+          "find": "months",
+          "replace": ""
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "story batch",
+      "seed": 4267342723,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "@4"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "reject one",
+      "seed": 2875788989
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1777684728,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "@5"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice of 9adc7a05e47ecd22",
+  "title": "Issue #4213: a live cell of a row pending deletion still names its table for removal"
+}
