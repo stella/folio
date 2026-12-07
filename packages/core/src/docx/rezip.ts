@@ -115,6 +115,7 @@ import {
   getDocumentSourceBaseline,
   getDocumentSourceStyles,
 } from "./headerFooterVerbatim";
+import { imageExtensionOf } from "./imageExtensions";
 import { readPackageForSave } from "./mainDocumentPart";
 import { assertValidFolioDocumentModel } from "./modelValidation";
 import { isNewDataUrlDrawing } from "./newImage";
@@ -914,16 +915,6 @@ function collectNewImages(blocks: BlockContent[]): DrawingContent[] {
 }
 
 /** Map MIME type to file extension (inverse of getContentTypeForExtension) */
-const MIME_TO_EXT: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpeg",
-  "image/gif": "gif",
-  "image/bmp": "bmp",
-  "image/tiff": "tiff",
-  "image/webp": "webp",
-  "image/svg+xml": "svg",
-};
-
 /**
  * Decode a data URL to binary ArrayBuffer and file extension.
  */
@@ -954,7 +945,7 @@ function decodeDataUrl(dataUrl: string): {
 
   return {
     data: bytes.slice().buffer,
-    extension: MIME_TO_EXT[match.groups!["mime"]!] ?? "png",
+    extension: imageExtensionOf(match.groups!["mime"]!) ?? "png",
   };
 }
 

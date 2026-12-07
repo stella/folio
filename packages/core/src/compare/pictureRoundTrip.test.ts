@@ -121,3 +121,56 @@ test.each(SESSIONS)(
     }
   },
 );
+
+/** Bytes each image type's package part has to start with to load. */
+const PICTURE_BYTES = {
+  "image/png": [
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x00,
+  ],
+  "image/x-wmf": [0xd7, 0xcd, 0xc6, 0x9a, 0x00, 0x00, 0x00, 0x00],
+  "image/x-emf": [
+    0x01,
+    ...Array.from({ length: 39 }, () => 0x00),
+    0x20,
+    0x45,
+    0x4d,
+    0x46,
+  ],
+} as const;
+
+const relationshipOf = (value: string) => {
+  const rId = relationshipIdOf(value);
+  return rId === undefined ? {} : { rId };
+};
+
+// A picture of any type a package holds can be inserted by a comparison: its
+// new part is named with that type's extension, not a slice of its MIME type.
+test.each(Object.entries(PICTURE_BYTES))(
+  "a picture a comparison inserts keeps its %s part loadable",
+  async (mimeType, bytes) => {
+    const typed: ParagraphContent = {
+      type: "run",
+      content: [
+        {
+          type: "drawing",
+          image: {
+            type: "image",
+            ...relationshipOf("rId_img_typed"),
+            src: `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`,
+            size: { width: 914_400, height: 914_400 },
+            wrap: { type: "inline" },
+          },
+        },
+      ],
+    };
+    const base = await docx([text("Alpha Beta")]);
+    const target = await docx([text("Alpha "), typed, text("Beta")]);
+    const compared = await compareDocx(base, target, OPTIONS);
+    if (compared.isErr()) throw compared.error;
+    expect(compared.value.verification).toEqual({ status: "verified" });
+    const zip = await ZipArchive.read(compared.value.buffer);
+    const media = zip.paths().filter((path) => path.startsWith("word/media/"));
+    expect(media.length).toBeGreaterThan(0);
+    for (const path of media) expect(path).toMatch(/\.[a-z0-9]+$/u);
+  },
+);

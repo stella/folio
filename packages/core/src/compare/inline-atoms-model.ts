@@ -42,6 +42,7 @@ import {
   withDrawingId,
 } from "../docx/drawingIdNormalization";
 import { rebindDrawingImageRelationship } from "../docx/drawingRelationships";
+import { imageExtensionOf } from "../docx/imageExtensions";
 import { RELATIONSHIP_TYPES } from "../docx/relsParser";
 import type {
   BlockContent,
@@ -1812,8 +1813,11 @@ const writeActions = ({
       relationshipIndex += 1;
     const id = relationshipIdOf(`rId${String(relationshipIndex)}`);
     const media = new Map(current.package.media);
-    const extension =
-      mimeType.toLowerCase() === "image/jpeg" ? "jpg" : mimeType.slice(6);
+    const extension = imageExtensionOf(mimeType);
+    if (extension === undefined) {
+      refusal ??= "A restored picture's image type has no package extension.";
+      return undefined;
+    }
     let mediaIndex = media.size + 1;
     while (media.has(`word/media/compare${String(mediaIndex)}.${extension}`))
       mediaIndex += 1;
