@@ -87,11 +87,7 @@ export type ToFlowBlocksOptions = {
    */
   defaultTabStopTwips?: number;
   /** Document-wide custom Word line-breaking settings. */
-  lineBreakRules?: {
-    noLineBreaksBefore?: { language?: string; characters: string };
-    noLineBreaksAfter?: { language?: string; characters: string };
-    useLegacyEthiopicAmharicRules?: boolean;
-  };
+  lineBreakRules?: ParagraphAttrs["lineBreakRules"];
   /** Document-generation policy for justified line fitting. */
   justificationCompatibility?: NonNullable<
     ParagraphAttrs["justificationCompatibility"]

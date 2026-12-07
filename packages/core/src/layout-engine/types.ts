@@ -552,6 +552,11 @@ export type ParagraphAttrs = {
     noLineBreaksBefore?: { language?: string; characters: string };
     noLineBreaksAfter?: { language?: string; characters: string };
     useLegacyEthiopicAmharicRules?: boolean;
+    /**
+     * Spaces touching a no-break space offer no line break
+     * (`compatibilityMode` 14 and later; see `noBreakSpaceJoins.ts`).
+     */
+    noBreakSpaceJoinsSpaces?: boolean;
   };
   /** The stated OOXML outline level (`w:outlineLvl`), heading or body text. */
   outlineLevel?: OutlineLevel;

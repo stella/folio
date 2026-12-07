@@ -12,6 +12,8 @@ import { findHyphenationBreaks, findWordBreaks } from "./lineBreaks";
 import { trimLineEndWhitespace } from "./lineFitting";
 import { measureTextWidth } from "./measureProvider";
 import type { FontStyle } from "./measureTypes";
+import { openWordBreaks } from "./noBreakSpaceJoins";
+import type { NoBreakSpaceJoins } from "./noBreakSpaceJoins";
 import {
   fieldMeasureText,
   isFieldRun,
@@ -32,6 +34,7 @@ type FieldValues = ReadonlyMap<number, string> | undefined;
 export function computeTrailingGlueWidths(
   block: ParagraphBlock,
   fieldValues: FieldValues,
+  joins?: NoBreakSpaceJoins,
 ): number[] {
   const runs = block.runs;
   const widths = Array.from({ length: runs.length }, () => 0);
@@ -56,15 +59,20 @@ export function computeTrailingGlueWidths(
       widths[index] = widths[index + 1] ?? 0;
       continue;
     }
-    if (isSpaceOrTab(text.at(0))) {
+    // A leading space ends the glued text, unless it joins a no-break space.
+    if (isSpaceOrTab(text.at(0)) && joins?.closed(index + 1, 1) !== true) {
       continue;
     }
 
     const style = runToFontStyle(nextRun);
-    const breaks = findWordBreaks(
-      text,
-      resolveEffectiveLineBreakPolicy({ attrs: block.attrs, run: nextRun })
-        .provider,
+    const breaks = openWordBreaks(
+      findWordBreaks(
+        text,
+        resolveEffectiveLineBreakPolicy({ attrs: block.attrs, run: nextRun })
+          .provider,
+      ),
+      joins,
+      index + 1,
     );
     const firstBreak = breaks.at(0);
     const leading =
