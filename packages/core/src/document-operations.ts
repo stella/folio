@@ -51,6 +51,7 @@ import {
   LINE_SPACING_RULE_VALUES,
   PARAGRAPH_ALIGNMENT_VALUES,
 } from "./types/documentEnumValues";
+import { isNoteReferenceMarker } from "./utils/noteReferenceLabels";
 
 export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
 
@@ -110,6 +111,7 @@ export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly [
   "deleteTableColumn",
   "mergeTableCells",
   "splitTableCell",
+  "deleteNote",
 ] = Object.freeze([
   "replaceInBlock",
   "replaceRange",
@@ -132,6 +134,7 @@ export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly [
   "deleteTableColumn",
   "mergeTableCells",
   "splitTableCell",
+  "deleteNote",
 ] as const satisfies readonly FolioAIEditOperation["type"][]);
 
 export const FOLIO_DOCUMENT_OPERATION_MODES: readonly [
@@ -224,6 +227,7 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
   ];
   readonly mergeTableCells: readonly ["direct", "tracked-changes"];
   readonly splitTableCell: readonly ["direct", "tracked-changes"];
+  readonly deleteNote: readonly ["direct", "tracked-changes"];
 }> = Object.freeze({
   replaceInBlock: DIRECT_TRACKED_AND_SUGGESTED_MODES,
   replaceRange: DIRECT_TRACKED_AND_SUGGESTED_MODES,
@@ -246,6 +250,7 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
   deleteTableColumn: DIRECT_TRACKED_AND_SUGGESTED_MODES,
   mergeTableCells: DIRECT_AND_TRACKED_MODES,
   splitTableCell: DIRECT_AND_TRACKED_MODES,
+  deleteNote: DIRECT_AND_TRACKED_MODES,
 } as const satisfies Readonly<
   Record<FolioDocumentOperationType, readonly FolioDocumentOperationMode[]>
 >);
@@ -1393,6 +1398,10 @@ const OPERATION_KEY_DECISIONS = {
     rowCount: true,
   },
   splitTableCell: COMMON_OPERATION_KEY_DECISIONS,
+  deleteNote: {
+    ...COMMON_OPERATION_KEY_DECISIONS,
+    marker: true,
+  },
 } as const satisfies OperationKeyDecisions;
 
 const acceptedKeys = (
@@ -1428,6 +1437,7 @@ export const FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE: Readonly<{
   readonly deleteTableColumn: readonly string[];
   readonly mergeTableCells: readonly string[];
   readonly splitTableCell: readonly string[];
+  readonly deleteNote: readonly string[];
 }> = Object.freeze({
   replaceInBlock: acceptedKeys(OPERATION_KEY_DECISIONS.replaceInBlock),
   replaceRange: acceptedKeys(OPERATION_KEY_DECISIONS.replaceRange),
@@ -1454,6 +1464,7 @@ export const FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE: Readonly<{
   deleteTableColumn: acceptedKeys(OPERATION_KEY_DECISIONS.deleteTableColumn),
   mergeTableCells: acceptedKeys(OPERATION_KEY_DECISIONS.mergeTableCells),
   splitTableCell: acceptedKeys(OPERATION_KEY_DECISIONS.splitTableCell),
+  deleteNote: acceptedKeys(OPERATION_KEY_DECISIONS.deleteNote),
 } as const satisfies Readonly<
   Record<FolioDocumentOperationType, readonly string[]>
 >);
@@ -1668,6 +1679,17 @@ const parseDocumentOperation = (
 
   if (type === "deleteTable") {
     return { ...operationMeta, id, type, blockId };
+  }
+
+  if (type === "deleteNote") {
+    const marker = readString(value, "marker", path);
+    if (!isNoteReferenceMarker(marker)) {
+      return invalidBatch(
+        `${path}.marker`,
+        "expected a note reference marker such as [^1] or [^e1]",
+      );
+    }
+    return { ...operationMeta, id, type, blockId, marker };
   }
 
   if (type === "setBlockParagraphProperties") {
@@ -2554,6 +2576,14 @@ const getPrimaryAffectedTarget = (
         story,
         anchorBlockId: operation.blockId,
         effect: "split",
+      };
+    case "deleteNote":
+      // The reference leaves the block; the note goes with it.
+      return {
+        type: "block",
+        story,
+        blockId: operation.blockId,
+        effect: "updated",
       };
   }
 };

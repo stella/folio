@@ -41,6 +41,8 @@ type Blocks = {
   first: string;
   second: string;
   third: string;
+  /** The paragraph holding the fixture's one footnote reference. */
+  noted: string;
   cell: (row: number, column: number) => string;
   /** A range over the first word of `first`, as `find_text` returns it. */
   range: unknown;
@@ -137,6 +139,9 @@ const REPLAY_CASES = {
     }),
     operation: ({ cell }) => ({ blockId: cell(1, 0) }),
   },
+  deleteNote: {
+    operation: ({ noted }) => ({ blockId: noted, marker: "[^1]" }),
+  },
 } as const satisfies Record<FolioDocumentOperationType, ReplayCase>;
 
 const REPLAY_MODES = ["tracked-changes", "direct"] as const;
@@ -184,6 +189,7 @@ const blocksOf = (
     first: byText("The supplier delivers the goods on time."),
     second: byText("The buyer pays within thirty days."),
     third: byText("Either party may terminate on notice."),
+    noted: byText("Noted[^1]"),
     cell: (row, column) =>
       cells.find(
         ({ table }) => table?.rowIndex === row && table.cellIndex === column,
@@ -196,13 +202,43 @@ const panic = (message: string): never => {
   throw new Error(message);
 };
 
-const openSession = async (mode: (typeof REPLAY_MODES)[number]) => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(
-    await createDocx(fromMarkdown(MARKDOWN)),
+/** The Markdown fixture, closed by a paragraph that references one footnote. */
+const fixtureDocx = () => {
+  const model = fromMarkdown(MARKDOWN);
+  model.package.document.content.push({
+    type: "paragraph",
+    content: [
+      {
+        type: "run",
+        content: [
+          { type: "text", text: "Noted" },
+          { type: "footnoteRef", id: 1 },
+        ],
+      },
+    ],
+  });
+  model.package.footnotes = [
     {
-      author: "Agent",
+      type: "footnote",
+      id: 1,
+      noteType: "normal",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "run", content: [{ type: "text", text: "Note." }] },
+          ],
+        },
+      ],
     },
-  );
+  ];
+  return createDocx(model);
+};
+
+const openSession = async (mode: (typeof REPLAY_MODES)[number]) => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(await fixtureDocx(), {
+    author: "Agent",
+  });
   return { reviewer, bridge: createReviewerBridge(reviewer, { mode }) };
 };
 

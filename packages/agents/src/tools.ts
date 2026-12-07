@@ -112,6 +112,8 @@ const OPERATION_TYPE_SUMMARIES = {
   mergeTableCells:
     "merge table cells from a cell block to `endBlockId`, or `rowCount` rows downward",
   splitTableCell: "split a previously merged table cell",
+  deleteNote:
+    "delete a footnote or endnote with its reference, named by its `marker` in the block text",
 } as const satisfies Record<FolioDocumentOperationType, string>;
 
 /**
@@ -317,6 +319,12 @@ const OPERATION_PROPERTY_SCHEMAS = {
     type: "string",
     description:
       "For `splitBlock`, the text at `offset` the break replaces (usually a space); for `mergeBlockWithNext`, the text the join inserts between the two halves.",
+  },
+  marker: {
+    type: "string",
+    pattern: "^\\[\\^e?[1-9][0-9]*\\]$",
+    description:
+      "Required for `deleteNote`: the note reference as the block text shows it, `[^1]` for the first footnote or `[^e1]` for the first endnote.",
   },
   moveId: {
     type: "string",

@@ -3706,6 +3706,7 @@ export const EXPECTATIONS = {
   },
   mergeTableCells: null,
   splitTableCell: null,
+  deleteNote: null,
 } as const satisfies Record<FolioDocumentOperationType, Expect | null>;
 
 /** The public operation types, for the completeness scenario. */

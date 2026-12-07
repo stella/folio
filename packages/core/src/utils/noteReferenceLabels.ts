@@ -27,6 +27,10 @@ export const noteReferenceMarker = (
   displayNumber: number,
 ): string => `[^${noteReferenceToken(kind, displayNumber)}]`;
 
+/** Whether `text` is exactly one marker, as {@link noteReferenceMarker} writes it. */
+export const isNoteReferenceMarker = (text: string): boolean =>
+  /^\[\^e?[1-9]\d*\]$/u.test(text);
+
 export type NoteReferenceNumber = {
   displayNumber: number;
   /** Whether this is the note's first reference in reading order. */

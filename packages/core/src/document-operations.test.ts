@@ -45,6 +45,7 @@ describe("document operation contract", () => {
         "deleteTableColumn",
         "mergeTableCells",
         "splitTableCell",
+        "deleteNote",
       ],
       modes: ["direct", "tracked-changes", "suggested"],
       batchModes: ["best-effort", "atomic"],
@@ -71,11 +72,34 @@ describe("document operation contract", () => {
         deleteTableColumn: ["direct", "tracked-changes", "suggested"],
         mergeTableCells: ["direct", "tracked-changes"],
         splitTableCell: ["direct", "tracked-changes"],
+        deleteNote: ["direct", "tracked-changes"],
       },
       preconditions: ["blockTextHash"],
       batchPreconditions: ["documentVersion"],
       stories: ["main", "header", "footer", "footnote", "endnote"],
     });
+  });
+
+  test("a note deletion names its reference by the marker the text shows", () => {
+    for (const marker of ["[^1]", "[^e12]"])
+      expect(
+        parseFolioDocumentOperationBatch({
+          version: 1,
+          operations: [{ id: "1", type: "deleteNote", blockId: "a", marker }],
+        }).operations,
+      ).toEqual([{ id: "1", type: "deleteNote", blockId: "a", marker }]);
+    for (const marker of ["[^0]", "[^e]", "1", "[^1] ", "[^1][^2]"])
+      expect(() =>
+        parseFolioDocumentOperationBatch({
+          version: 1,
+          operations: [{ id: "1", type: "deleteNote", blockId: "a", marker }],
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          _tag: "InvalidFolioDocumentOperationBatchError",
+          path: "$.operations[0].marker",
+        }),
+      );
   });
 
   test("preserves a batch-level document version precondition", () => {

@@ -198,18 +198,35 @@ const cases = {
     operation: { id: "table", type: "splitTableCell", blockId },
     expected: tableEffect,
   },
+  deleteNote: {
+    before: [
+      [blockId, "a 😀 b"],
+      [nextId, "tail[^1]"],
+    ],
+    operation: {
+      id: "note",
+      type: "deleteNote",
+      blockId: nextId,
+      marker: "[^1]",
+    },
+    expected: unchanged,
+  },
 } as const satisfies Record<
   Operation["type"],
   {
+    before?: readonly (readonly [string, string])[];
     operation: Operation;
     expected: readonly (readonly [string, string])[] | "unsupportedTable";
   }
 >;
 
-for (const [kind, { operation, expected }] of Object.entries(cases)) {
+for (const [kind, fixture] of Object.entries(cases)) {
+  const { operation, expected } = fixture;
   test(`pending text oracle models ${kind} or refuses table geometry explicitly`, () => {
     assert.equal(operation.type, kind);
-    const model = new Map<string, string>(unchanged);
+    const model = new Map<string, string>(
+      "before" in fixture ? fixture.before : unchanged,
+    );
     if (expected === tableEffect) {
       assert.throws(
         () => modelPendingTextEffect(operation, model),

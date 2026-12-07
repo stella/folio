@@ -48,6 +48,16 @@ export const modelPendingTextEffect = (
     case "replaceBlock":
       textByBlock.set(blockId, operation.text);
       return;
+    case "deleteNote": {
+      // The pinned fixture holds one reference, so no marker renumbers.
+      const start = text.indexOf(operation.marker);
+      assert.ok(start >= 0);
+      textByBlock.set(
+        blockId,
+        text.slice(0, start) + text.slice(start + operation.marker.length),
+      );
+      return;
+    }
     case "deleteBlock":
       textByBlock.delete(blockId);
       return;

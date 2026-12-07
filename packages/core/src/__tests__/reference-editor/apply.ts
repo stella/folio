@@ -2251,6 +2251,8 @@ const batchClaimOf = ({
       }
       return claim({ type: "tableStructure", target, axis });
     }
+    case "deleteNote":
+      return { type: "unclaimed" };
   }
 };
 
@@ -10199,6 +10201,9 @@ const resolveOperationTarget = ({
   if (primaryBlock.type === "skip") {
     return primaryBlock;
   }
+  // Note deletion exists only in the canonical session.
+  if (operation.type === "deleteNote")
+    return { type: "skip", reason: "unsupportedBlock" };
   if (
     (operation.type === "insertTable" ||
       operation.type === "insertSignatureTable") &&
