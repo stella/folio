@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "title": "Issue #4217: a range covering only a deleted word and its proofing marks retires with the word",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "p",
+            "id": 1,
+            "content": [
+              {
+                "t": "text",
+                "text": "One "
+              },
+              {
+                "t": "proofing",
+                "text": "Three"
+              }
+            ]
+          },
+          {
+            "k": "p",
+            "id": 2,
+            "content": [
+              {
+                "t": "proofing",
+                "text": "Three"
+              }
+            ]
+          },
+          {
+            "k": "p",
+            "id": 3,
+            "content": [
+              {
+                "t": "text",
+                "text": "After."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "77586cc3e36abb2e",
+  "mode": "tracked-changes",
+  "seed": 1387552353,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1067846368,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "10000002",
+            "startOffset": 0,
+            "endOffset": 5,
+            "selectedTextHash": "h3xhc4f"
+          },
+          "comment": {
+            "text": "Goods"
+          }
+        },
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "10000001",
+            "startOffset": 4,
+            "endOffset": 9,
+            "selectedTextHash": "h3xhc4f"
+          },
+          "comment": {
+            "text": "Terms"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2515764999,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "10000002",
+          "find": "Three",
+          "replace": ""
+        },
+        {
+          "type": "replaceInBlock",
+          "blockId": "10000001",
+          "find": "Three",
+          "replace": ""
+        }
+      ]
+    }
+  ],
+  "origin": "Minimized by value from the public corpus replay for issue #4217."
+}

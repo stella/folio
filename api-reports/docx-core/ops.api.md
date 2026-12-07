@@ -982,6 +982,13 @@ export const isKeptCut: (cut: unknown) => cut is KeptCut;
 export const isKeptCutPiece: (value: unknown) => value is KeptCutPiece;
 
 // @public
+export const isPreservedAnnotationMarker: (marker: {
+    readonly xml: string;
+    readonly text: string;
+    readonly foldedListNumber?: unknown;
+}) => boolean;
+
+// @public
 export function isTextOnlyRun(run: Run): boolean;
 
 // @public

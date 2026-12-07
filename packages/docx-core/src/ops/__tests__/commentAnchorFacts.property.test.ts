@@ -393,3 +393,59 @@ test("point comment presence includes source anchors inside atomic fields", () =
     }
   }
 });
+
+test("a range covering only annotation markers is exhausted", () => {
+  const marker = (xml: string): ParagraphContent => ({
+    type: "preservedInline",
+    xml,
+    text: "",
+  });
+  const exhausted = (covered: ParagraphContent[]) =>
+    isCommentExhausted({
+      type: "document",
+      document: {
+        package: {
+          document: {
+            content: [
+              {
+                type: "paragraph",
+                paraId: "00000001",
+                content: [
+                  { type: "commentRangeStart", id: 7 },
+                  ...covered,
+                  { type: "commentRangeEnd", id: 7 },
+                ],
+              },
+            ],
+            comments: [
+              { id: 7, author: "A", anchorKind: "range", content: [] },
+            ],
+          },
+        },
+      },
+      id: 7,
+    });
+  const w =
+    'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  for (const xml of [
+    `<w:proofErr ${w} w:type="spellEnd"/>`,
+    `<w:permStart ${w} w:id="1" w:edGrp="everyone"/>`,
+    `<w:permEnd ${w} w:id="1"/>`,
+    `<w:customXmlInsRangeEnd ${w} w:id="2"/>`,
+    `<s:proofErr xmlns:s="http://purl.oclc.org/ooxml/wordprocessingml/main" s:type="gramEnd"/>`,
+  ])
+    expect(exhausted([marker(xml)])).toBe(true);
+  // Markup that may hold content, or a marker's name in another namespace,
+  // still covers it.
+  for (const xml of [
+    `<w:customXml ${w} w:element="party"/>`,
+    `<o:proofErr xmlns:o="urn:example:other"/>`,
+  ])
+    expect(exhausted([marker(xml)])).toBe(false);
+  expect(
+    exhausted([
+      marker(`<w:proofErr ${w} w:type="spellStart"/>`),
+      { type: "run", content: [{ type: "text", text: "Three" }] },
+    ]),
+  ).toBe(false);
+});
