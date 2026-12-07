@@ -5,7 +5,12 @@ import {
   type Transaction,
 } from "prosemirror-state";
 
+import type { SectionProperties } from "../../types/document";
 import { BaseKeymapExtension } from "../extensions/features/BaseKeymapExtension";
+import {
+  isTrackedSectionEndpointRemovalMeta,
+  SECTION_ENDPOINT_REMOVAL_META,
+} from "../paragraphChangeTrackerMeta";
 import { schema } from "../schema";
 import {
   SECTION_BREAK_TYPES,
@@ -369,5 +374,108 @@ describe("Backspace against a section break", () => {
 
     expect(state.doc.child(0).textContent).toBe("");
     expect(sectionPropertiesOf(state.doc.child(0))).toBe(properties);
+  });
+});
+
+describe("removing a section break keeps the next section's headers and footers", () => {
+  const H1 = { type: "default" as const, rId: "rIdHeader1" };
+  const F1 = { type: "default" as const, rId: "rIdFooter1" };
+  const H2 = { type: "default" as const, rId: "rIdHeader2" };
+
+  const paragraph = (
+    paraId: string,
+    text: string,
+    sectionProperties?: SectionProperties,
+  ) =>
+    schema.node(
+      "paragraph",
+      {
+        paraId,
+        ...(sectionProperties === undefined
+          ? {}
+          : { _sectionProperties: sectionProperties }),
+      },
+      [schema.text(text)],
+    );
+
+  const removeAtFirst = (
+    ...paragraphs: ReturnType<typeof paragraph>[]
+  ): { state: EditorState; transaction: Transaction } => {
+    const doc = schema.node(
+      "doc",
+      { defaultTabStopTwips: null, watermark: null },
+      paragraphs,
+    );
+    const state = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, 1),
+    });
+    let transaction: Transaction | undefined;
+    expect(
+      removeSectionBreakAtSelection(state, (tr) => {
+        transaction = tr;
+      }),
+    ).toBe(true);
+    if (transaction === undefined) throw new Error("Nothing was dispatched.");
+    return { state: state.apply(transaction), transaction };
+  };
+
+  test("a type the next section took moves to its record; a type it states stays", () => {
+    const following: SectionProperties = {
+      sectionStart: "continuous",
+      headerReferences: [H2],
+    };
+    const { state, transaction } = removeAtFirst(
+      paragraph("00000001", "One", {
+        sectionStart: "nextPage",
+        headerReferences: [H1],
+        footerReferences: [F1],
+      }),
+      paragraph("00000002", "Two", following),
+      paragraph("00000003", "Three"),
+    );
+    expect(sectionPropertiesOf(state.doc.child(0))).toBeNull();
+    expect(sectionPropertiesOf(state.doc.child(1))).toEqual({
+      ...following,
+      footerReferences: [F1],
+    });
+    // The save is told one break went, and that only the header it named
+    // went with it: the footer lives on in the next section.
+    const meta: unknown = transaction.getMeta(SECTION_ENDPOINT_REMOVAL_META);
+    expect(isTrackedSectionEndpointRemovalMeta(meta)).toBe(true);
+    if (!isTrackedSectionEndpointRemovalMeta(meta)) return;
+    expect(
+      meta.authorization.sourceParagraphEndpointCount -
+        meta.authorization.expectedParagraphEndpointCount,
+    ).toBe(1);
+    expect(meta.authorization.removedReferences).toEqual([
+      { part: "header", type: "default", relationshipId: "rIdHeader1" },
+    ]);
+  });
+
+  test("the halves of a split next section keep sharing its restated record", () => {
+    const following: SectionProperties = { sectionStart: "continuous" };
+    const { state } = removeAtFirst(
+      paragraph("00000001", "One", { headerReferences: [H1] }),
+      paragraph("00000002", "Two", following),
+      paragraph("00000004", "Two, split", following),
+      paragraph("00000003", "Three"),
+    );
+    const restated = sectionPropertiesOf(state.doc.child(1));
+    expect(restated).toEqual({ ...following, headerReferences: [H1] });
+    expect(sectionPropertiesOf(state.doc.child(2))).toBe(restated);
+  });
+
+  test("a next section that states every type is left as it is", () => {
+    const following: SectionProperties = {
+      sectionStart: "continuous",
+      headerReferences: [H2],
+    };
+    const { state } = removeAtFirst(
+      paragraph("00000001", "One", { headerReferences: [H1] }),
+      paragraph("00000002", "Two", following),
+      paragraph("00000003", "Three"),
+    );
+    expect(sectionPropertiesOf(state.doc.child(1))).toBe(following);
   });
 });

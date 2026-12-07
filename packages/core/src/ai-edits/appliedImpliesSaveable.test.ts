@@ -217,19 +217,17 @@ const deleted =
       ...projection,
       blocks: blocks.filter((_, at) => at !== index),
     };
-    return mode === "direct"
-      ? carried(removed, index, paragraphAt(blocks, index).ends)
-      : removed;
+    return carried(removed, index, paragraphAt(blocks, index).ends);
   };
 
 /**
- * The joined paragraph ends with the second paragraph's mark. A direct join
- * across a break carries the removed section's references on, as a direct
- * deletion of the paragraph ending it does.
+ * The joined paragraph ends with the second paragraph's mark. A join across
+ * a break carries the removed section's references on, as a deletion of the
+ * paragraph ending it does, directly or once accepted.
  */
 const merged =
   (text: string): Transform =>
-  (projection, mode) => {
+  (projection) => {
     const { blocks } = projection;
     const index = indexOfText(blocks, text);
     const first = paragraphAt(blocks, index);
@@ -246,7 +244,7 @@ const merged =
         ...blocks.slice(index + 2),
       ],
     };
-    return mode === "direct" ? carried(joined, index, first.ends) : joined;
+    return carried(joined, index, first.ends);
   };
 
 /** The second half keeps the mark, and with it any break. */

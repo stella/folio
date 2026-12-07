@@ -197,6 +197,7 @@ import {
 } from "./review";
 import { isOwnRecord, type RevisionOwner } from "./revisionOwner";
 import { runsMergeable } from "./runMerge";
+import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { resolveSectionChange, sectionResolutionPatch } from "./sectionReview";
 import { identitySlots, withInlineIdentity } from "./slots";
 import { findStoryBody } from "./stories";
@@ -10311,8 +10312,38 @@ const withBelongingPropertyChanges = (
  * Resolve tracked changes by revision id, applied as the primitive
  * operations it expands to. An id no record in the story carries is
  * skipped; every record that carries one is reached.
+ *
+ * An accepted join or deletion that takes a section break leaves the section
+ * after it with the headers and footers it showed, as the same edit made
+ * directly does. A rejection puts the document back as it was before the
+ * tracked edit, so it carries nothing.
  */
 export const planRevisionResolution = (
+  options: RevisionResolutionPlanOptions,
+): Result<RevisionResolutionPlan, DocumentOpRefusal> => {
+  const planned = planRevisionResolutionSteps(options);
+  const { document, op, applyOps } = options;
+  if (
+    planned.isErr() ||
+    op.story !== OP_STORIES.MAIN ||
+    op.decision !== REVISION_DECISIONS.ACCEPT
+  )
+    return planned;
+  const { edit, receiverEffects } = planned.value;
+  const carry = sectionReferenceCarry({
+    before: document.package.document,
+    after: edit.document.package.document,
+  });
+  if (carry.length === 0) return planned;
+  const carried = applyOps(edit.document, carry);
+  if (carried.isErr()) return Result.err(carried.error);
+  return Result.ok({
+    edit: combineEdits(document, [edit, carried.value]),
+    receiverEffects,
+  });
+};
+
+const planRevisionResolutionSteps = (
   options: RevisionResolutionPlanOptions,
 ): Result<RevisionResolutionPlan, DocumentOpRefusal> => {
   const { document, applyOps } = options;
@@ -10335,7 +10366,7 @@ export const planRevisionResolution = (
   if (markup.ops.length > 0) {
     const unwrapped = applyOps(document, markup.ops);
     if (unwrapped.isErr()) return Result.err(unwrapped.error);
-    const rest = planRevisionResolution({
+    const rest = planRevisionResolutionSteps({
       ...options,
       document: unwrapped.value.document,
       op: { ...op, revisionIds: markup.ids },
