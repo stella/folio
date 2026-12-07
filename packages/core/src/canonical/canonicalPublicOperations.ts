@@ -3263,10 +3263,12 @@ const rangeCommentsAnchoredInBlock = (
   story: OpStory,
   blockId: string,
 ): number[] => {
+  const opened = rangeCommentIdsOpenedInBlock(document, story, blockId);
+  // Coverage elsewhere projects the whole editor document: skip it when no
+  // range starts here.
+  if (opened.length === 0) return [];
   const coveredElsewhere = rangeCommentIdsCoveredOutsideBlock(doc, blockId);
-  return rangeCommentIdsOpenedInBlock(document, story, blockId).filter(
-    (id) => !coveredElsewhere.has(id),
-  );
+  return opened.filter((id) => !coveredElsewhere.has(id));
 };
 
 /** The node after `$pos` past any block-level range boundaries, if any. */
