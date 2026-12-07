@@ -74,6 +74,7 @@ import {
 } from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
+import { keepNextOverflowForCompatibility } from "./layout-engine/keepNextCompatibility";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
@@ -661,6 +662,9 @@ export const layoutDocxHeadless = async (
           document.package.settings?.compatibilityMode,
         ),
         tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
+          document.package.settings?.compatibilityMode,
+        ),
+        keepNextOverflow: keepNextOverflowForCompatibility(
           document.package.settings?.compatibilityMode,
         ),
         // A note that does not fit below its reference continues on the next

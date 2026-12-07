@@ -8,6 +8,8 @@
 import { measuredLineRangeHeight } from "./lineFlow";
 import {
   collapseParagraphSpacing,
+  getParagraphSpacingAfter,
+  getParagraphSpacingBefore,
   isAuthoredEmptyParagraph,
   isEmptyParagraph,
 } from "./paragraphSpacing";
@@ -214,130 +216,174 @@ function minimumOpeningLineCount(
   return Math.min(1, lineCount);
 }
 
+/** A `w:keepNext` group (§17.3.1.15) priced where its first member would go. */
+export type KeepNextGroupPlan = {
+  /**
+   * Flow height from the cursor through the opening of what the group keeps
+   * with: see {@link planKeepNextGroup}.
+   */
+  height: number;
+  /**
+   * Index of the last member that fits whole in the room, after members that
+   * all fit whole, and that may split under its own keeps; -1 when there is
+   * none. When the group does not fit, this is the member nearest the overflow
+   * that can give its last lines to the next page.
+   */
+  lastSplittableMember: number;
+};
+
+export type KeepNextGroupInput = {
+  chain: KeepNextChain;
+  /** The member the group is priced from: the chain start or a later member. */
+  fromIndex: number;
+  blocks: FlowBlock[];
+  measures: Measure[];
+  /** Space placement leaves above the first line of `fromIndex`. */
+  lead: number;
+  /** Flow height left below the cursor in this column. */
+  room: number;
+  /** Pricing stops once the group is taller than this; defaults to `room`. */
+  limit?: number;
+  tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number;
+};
+
 /**
- * Calculate the height needed to keep consecutive paragraph boundaries from
- * breaking across pages.
+ * Price a `w:keepNext` group (§17.3.1.15) from one of its members.
  *
- * Each successor (later member or the anchor) must bring its minimum
- * unbreakable opening onto the page: see {@link minimumOpeningLineCount}. When
- * that opening is the whole paragraph, the successor is indivisible and the
- * reservation continues through it; otherwise the chain stops after the
- * opening, because a later split cannot separate it from its predecessor.
+ * `w:keepNext` holds the last line of a paragraph on the page where the next
+ * paragraph opens. Each member is priced in order:
  *
- * A table anchor contributes `tableOpeningHeight`: the part of the table
- * that must start on the same page as the paragraph before it.
+ * - A member that fits whole in the room keeps its successor's opening beside
+ *   it, so pricing continues through the successor.
+ * - A member that does not fit whole but may split (see
+ *   {@link minimumOpeningLineCount}) splits where the room ends, and its last
+ *   lines open the next page with its successor. The group ends at its
+ *   shortest opening.
+ * - A member that may not split is counted whole.
+ *
+ * The group ends at the opening of the paragraph after the last member, or of
+ * a table: `tableOpeningHeight` gives the part of a table that must start
+ * beside the paragraph before it.
  *
  * A paragraph measure's `totalHeight` already includes its own spacing before
- * and after. The chain accounts for spacing separately (collapsing each gap to
+ * and after. The group accounts for spacing separately (collapsing each gap to
  * the larger side, as the paginator does), so members contribute only their
- * line advances; otherwise every gap would be reserved twice.
+ * line advances; otherwise every gap would be counted twice.
  */
-export function calculateChainHeight(
-  chain: KeepNextChain,
-  blocks: FlowBlock[],
-  measures: Measure[],
-  incomingSpacing = 0,
-  tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number,
-): number {
-  const firstMemberIndex = chain.memberIndices.at(0);
-  if (firstMemberIndex === undefined) {
-    return 0;
-  }
-  const firstBlock = blocks[firstMemberIndex];
-  const firstMeasure = measures[firstMemberIndex];
-  if (firstBlock?.kind !== "paragraph" || firstMeasure?.kind !== "paragraph") {
-    return 0;
-  }
-
-  let totalHeight =
-    collapseParagraphSpacing({
-      before: firstBlock.attrs?.spacing?.before ?? 0,
-      after: incomingSpacing,
-    }) +
-    measuredLineRangeHeight(firstMeasure.lines, 0, firstMeasure.lines.length);
-  let trailingSpacing = firstBlock.attrs?.spacing?.after ?? 0;
-
-  const successorIndices = [...chain.memberIndices.slice(1)];
-  if (chain.anchorIndex !== -1) {
-    successorIndices.push(chain.anchorIndex);
+export function planKeepNextGroup({
+  chain,
+  fromIndex,
+  blocks,
+  measures,
+  lead,
+  room,
+  limit = room,
+  tableOpeningHeight,
+}: KeepNextGroupInput): KeepNextGroupPlan {
+  const from = chain.memberIndices.indexOf(fromIndex);
+  let total = lead;
+  let trailingSpacing = 0;
+  let fitsSoFar = true;
+  let lastSplittableMember = -1;
+  const plan = (height: number): KeepNextGroupPlan => ({
+    height,
+    lastSplittableMember,
+  });
+  if (from < 0) {
+    return plan(total);
   }
 
-  for (let index = 0; index < successorIndices.length; index++) {
-    const successorIndex = successorIndices[index];
-    if (successorIndex === undefined) {
-      continue;
+  for (const [offset, index] of chain.memberIndices.slice(from).entries()) {
+    const block = blocks[index];
+    const measure = measures[index];
+    if (block?.kind !== "paragraph" || measure?.kind !== "paragraph") {
+      return plan(total);
     }
-    const successorBlock = blocks[successorIndex];
-    const successorMeasure = measures[successorIndex];
-    if (
-      tableOpeningHeight !== undefined &&
-      successorBlock?.kind === "table" &&
-      successorMeasure?.kind === "table" &&
-      successorBlock.floating === undefined
-    ) {
-      // A table has no paragraph spacing of its own: the gap before it is the
-      // previous paragraph's space after.
-      return (
-        totalHeight +
-        trailingSpacing +
-        tableOpeningHeight(successorBlock, successorMeasure)
+    if (offset > 0) {
+      total += collapseParagraphSpacing({
+        before: getParagraphSpacingBefore(block),
+        after: trailingSpacing,
+      });
+    }
+    const lineCount = measure.lines.length;
+    const whole = measuredLineRangeHeight(measure.lines, 0, lineCount);
+    const openingLines = minimumOpeningLineCount(block, measure);
+    const splittable = openingLines < lineCount;
+    if (splittable && total + whole > room) {
+      // It splits where the room ends: its last lines go on with the next.
+      return plan(
+        total + measuredLineRangeHeight(measure.lines, 0, openingLines),
       );
     }
-    if (
-      successorBlock?.kind !== "paragraph" ||
-      successorMeasure?.kind !== "paragraph"
-    ) {
-      return totalHeight;
+    if (fitsSoFar && total + whole <= room) {
+      if (splittable) {
+        lastSplittableMember = index;
+      }
+    } else {
+      fitsSoFar = false;
     }
-
-    totalHeight += collapseParagraphSpacing({
-      before: successorBlock.attrs?.spacing?.before ?? 0,
-      after: trailingSpacing,
-    });
-    const lineCount = successorMeasure.lines.length;
-    if (lineCount === 0) {
-      return totalHeight;
+    total += whole;
+    trailingSpacing = getParagraphSpacingAfter(block);
+    if (total > limit) {
+      return plan(total);
     }
-
-    const isAnchor =
-      index === successorIndices.length - 1 && chain.anchorIndex !== -1;
-    const openingLines = minimumOpeningLineCount(
-      successorBlock,
-      successorMeasure,
-    );
-    totalHeight += measuredLineRangeHeight(
-      successorMeasure.lines,
-      0,
-      openingLines,
-    );
-    if (isAnchor || openingLines < lineCount) {
-      return totalHeight;
-    }
-
-    trailingSpacing = successorBlock.attrs?.spacing?.after ?? 0;
   }
 
-  return totalHeight;
+  const anchorBlock = blocks[chain.anchorIndex];
+  const anchorMeasure = measures[chain.anchorIndex];
+  if (
+    tableOpeningHeight !== undefined &&
+    anchorBlock?.kind === "table" &&
+    anchorMeasure?.kind === "table" &&
+    anchorBlock.floating === undefined
+  ) {
+    // A table has no paragraph spacing of its own: the gap before it is the
+    // previous paragraph's space after.
+    return plan(
+      total + trailingSpacing + tableOpeningHeight(anchorBlock, anchorMeasure),
+    );
+  }
+  if (
+    anchorBlock?.kind !== "paragraph" ||
+    anchorMeasure?.kind !== "paragraph"
+  ) {
+    return plan(total);
+  }
+  total += collapseParagraphSpacing({
+    before: getParagraphSpacingBefore(anchorBlock),
+    after: trailingSpacing,
+  });
+  return plan(
+    total +
+      measuredLineRangeHeight(
+        anchorMeasure.lines,
+        0,
+        minimumOpeningLineCount(anchorBlock, anchorMeasure),
+      ),
+  );
 }
 
 /**
- * Get the set of indices that are mid-chain (not chain starters).
- * These should skip the keepNext check since their chain starter already decided.
+ * Lines a `w:keepNext` member gives to the next page so that it opens that
+ * page with the rest of its group (compatibility mode 15), or 0.
+ *
+ * When the group priced from this member does not fit, the member nearest the
+ * overflow that fits whole and may split breaks early: two lines go over under
+ * `w:widowControl` (§17.3.1.44), otherwise one. A member before it stays
+ * whole, and a member after it moves with those lines.
  */
-export function getMidChainIndices(
-  chains: Map<number, KeepNextChain>,
-): Set<number> {
-  const midChain = new Set<number>();
-
-  for (const chain of chains.values()) {
-    // All members except the first are mid-chain
-    for (let i = 1; i < chain.memberIndices.length; i++) {
-      // SAFETY: i is bounded by chain.memberIndices.length
-      midChain.add(chain.memberIndices[i]!);
-    }
+export function keepNextTailLineCount(
+  block: ParagraphBlock,
+  index: number,
+  plan: KeepNextGroupPlan,
+  room: number,
+): number {
+  if (plan.height <= room || plan.lastSplittableMember !== index) {
+    return 0;
   }
-
-  return midChain;
+  return block.attrs?.widowControl !== false
+    ? MIN_WIDOW_CONTROL_SPLIT_LINES
+    : 1;
 }
 
 /**

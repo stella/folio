@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
-import { calculateChainHeight, computeKeepNextChains } from "./keep-together";
+import { computeKeepNextChains, planKeepNextGroup } from "./keep-together";
+import type { KeepNextChain } from "./keep-together";
 import type {
   FlowBlock,
   Measure,
@@ -92,7 +93,23 @@ const pageBlockIds = (result: ReturnType<typeof layoutDocument>): string[][] =>
     page.fragments.map((fragment) => String(fragment.blockId)),
   );
 
-describe("calculateChainHeight", () => {
+/** Height of the group priced from the chain start, `lead` above it. */
+const groupHeight = (
+  chain: KeepNextChain,
+  blocks: FlowBlock[],
+  measures: Measure[],
+  { lead = 0, room = Number.POSITIVE_INFINITY } = {},
+): number =>
+  planKeepNextGroup({
+    chain,
+    fromIndex: chain.startIndex,
+    blocks,
+    measures,
+    lead,
+    room,
+  }).height;
+
+describe("planKeepNextGroup", () => {
   test("counts each paragraph's spacing once when measures include it", () => {
     const headingSpacing = { before: 24, after: 8 };
     const anchorSpacing = { before: 8, after: 8 };
@@ -113,7 +130,7 @@ describe("calculateChainHeight", () => {
 
     // before 24 + heading line 24 + collapsed gap max(8, 8) + both anchor lines,
     // since widow control cannot split a two-line anchor
-    expect(calculateChainHeight(chain, blocks, measures)).toBe(88);
+    expect(groupHeight(chain, blocks, measures, { lead: 24 })).toBe(88);
   });
 
   test("counts a fully reserved member's spacing once", () => {
@@ -136,10 +153,10 @@ describe("calculateChainHeight", () => {
     };
 
     // 12 + 20 + max(12, 6) + 14 + max(12, 6) + 10 + 10
-    expect(calculateChainHeight(chain, blocks, measures)).toBe(90);
+    expect(groupHeight(chain, blocks, measures, { lead: 12 })).toBe(90);
   });
 
-  test("collapses the first member's spacing before with incoming spacing after", () => {
+  test("starts from the space the caller places above the first member", () => {
     const blocks: FlowBlock[] = [
       spacedParagraph("heading", { before: 6, after: 0 }, true),
       spacedParagraph("anchor", { before: 0, after: 0 }),
@@ -155,10 +172,11 @@ describe("calculateChainHeight", () => {
       anchorIndex: 1,
     };
 
-    expect(calculateChainHeight(chain, blocks, measures, 18)).toBe(48);
+    // The caller collapses before 6 with the incoming 18 after.
+    expect(groupHeight(chain, blocks, measures, { lead: 18 })).toBe(48);
   });
 
-  test("reserves only the widow-controlled opening of a splittable successor", () => {
+  test("reserves only the widow-controlled opening of a splittable successor that does not fit whole", () => {
     const blocks: FlowBlock[] = [
       paragraph("first", true),
       paragraph("splittable", true),
@@ -169,19 +187,113 @@ describe("calculateChainHeight", () => {
       paragraphMeasure(14, 14, 14, 14),
       paragraphMeasure(16),
     ];
+    const chain = {
+      startIndex: 0,
+      endIndex: 1,
+      memberIndices: [0, 1],
+      anchorIndex: 2,
+    };
 
     expect(
-      calculateChainHeight(
-        {
-          startIndex: 0,
-          endIndex: 1,
-          memberIndices: [0, 1],
-          anchorIndex: 2,
-        },
+      planKeepNextGroup({
+        chain,
+        fromIndex: 0,
         blocks,
         measures,
-      ),
-    ).toBe(52);
+        lead: 0,
+        room: 60,
+      }),
+    ).toEqual({ height: 52, lastSplittableMember: -1 });
+  });
+
+  test("continues through a splittable member that fits whole", () => {
+    const blocks: FlowBlock[] = [
+      paragraph("first", true),
+      paragraph("splittable", true),
+      paragraph("anchor"),
+    ];
+    const measures: Measure[] = [
+      paragraphMeasure(12, 12),
+      paragraphMeasure(14, 14, 14, 14),
+      paragraphMeasure(16),
+    ];
+    const chain = {
+      startIndex: 0,
+      endIndex: 1,
+      memberIndices: [0, 1],
+      anchorIndex: 2,
+    };
+
+    // 24 + 56 fit the 90 of room, and the anchor's line must follow the
+    // splittable member's last line: 96 does not fit, so that member is the
+    // one that can give its last lines to the next page.
+    expect(
+      planKeepNextGroup({
+        chain,
+        fromIndex: 0,
+        blocks,
+        measures,
+        lead: 0,
+        room: 90,
+      }),
+    ).toEqual({ height: 96, lastSplittableMember: 1 });
+  });
+
+  test("ends at the opening of a first member that cannot fit whole", () => {
+    const blocks: FlowBlock[] = [paragraph("long", true), paragraph("anchor")];
+    const measures: Measure[] = [
+      paragraphMeasure(10, 10, 10, 10, 10, 10),
+      paragraphMeasure(16),
+    ];
+    const chain = {
+      startIndex: 0,
+      endIndex: 0,
+      memberIndices: [0],
+      anchorIndex: 1,
+    };
+
+    // The member splits where the room ends and its last lines open the next
+    // page with the anchor, so the group needs only its two opening lines.
+    expect(
+      planKeepNextGroup({
+        chain,
+        fromIndex: 0,
+        blocks,
+        measures,
+        lead: 4,
+        room: 40,
+      }),
+    ).toEqual({ height: 24, lastSplittableMember: -1 });
+  });
+
+  test("prices a group from a later member", () => {
+    const blocks: FlowBlock[] = [
+      paragraph("heading", true),
+      paragraph("second", true),
+      paragraph("anchor"),
+    ];
+    const measures: Measure[] = [
+      paragraphMeasure(500),
+      paragraphMeasure(10, 10),
+      paragraphMeasure(16),
+    ];
+    const chain = {
+      startIndex: 0,
+      endIndex: 1,
+      memberIndices: [0, 1],
+      anchorIndex: 2,
+    };
+
+    expect(
+      planKeepNextGroup({
+        chain,
+        fromIndex: 1,
+        blocks,
+        measures,
+        lead: 0,
+        room: 100,
+      }).height,
+    ).toBe(36);
   });
 
   test("reserves every consecutive single-line member through the anchor", () => {
@@ -197,7 +309,7 @@ describe("calculateChainHeight", () => {
     ];
 
     expect(
-      calculateChainHeight(
+      groupHeight(
         {
           startIndex: 0,
           endIndex: 1,
@@ -229,7 +341,7 @@ describe("calculateChainHeight", () => {
     ];
 
     expect(
-      calculateChainHeight(
+      groupHeight(
         {
           startIndex: 1,
           endIndex: 1,
@@ -263,7 +375,7 @@ describe("calculateChainHeight", () => {
     ];
 
     expect(
-      calculateChainHeight(
+      groupHeight(
         {
           startIndex: 1,
           endIndex: 1,
@@ -289,7 +401,7 @@ describe("calculateChainHeight", () => {
       anchorIndex: 1,
     };
 
-    expect(calculateChainHeight(chain, blocks, measures)).toBe(53);
+    expect(groupHeight(chain, blocks, measures)).toBe(53);
   });
 
   test("reserves two lines of a widow-controlled anchor with four or more lines", () => {
@@ -305,7 +417,7 @@ describe("calculateChainHeight", () => {
       anchorIndex: 1,
     };
 
-    expect(calculateChainHeight(chain, blocks, measures)).toBe(41);
+    expect(groupHeight(chain, blocks, measures)).toBe(41);
   });
 
   test("reserves a whole keepLines anchor without widow control", () => {
@@ -323,7 +435,7 @@ describe("calculateChainHeight", () => {
       anchorIndex: 1,
     };
 
-    expect(calculateChainHeight(chain, blocks, measures)).toBe(70);
+    expect(groupHeight(chain, blocks, measures)).toBe(70);
   });
 
   test("continues through a widow-controlled member too short to split", () => {
@@ -344,7 +456,7 @@ describe("calculateChainHeight", () => {
       anchorIndex: 2,
     };
 
-    expect(calculateChainHeight(chain, blocks, measures)).toBe(60);
+    expect(groupHeight(chain, blocks, measures)).toBe(60);
   });
 });
 
@@ -584,5 +696,138 @@ describe("keepLines pagination", () => {
     const result = layoutDocument(blocks, measures, pageOptions);
 
     expect(pageBlockIds(result)).toEqual([["body", "plain"], ["plain"]]);
+  });
+});
+
+describe("keep-with-next chain overflow", () => {
+  const lines = (count: number) =>
+    paragraphMeasure(...Array.from({ length: count }, () => 25));
+  const fragmentLines = (result: ReturnType<typeof layoutDocument>) =>
+    result.pages.map((page) =>
+      page.fragments.map(
+        (fragment) =>
+          `${String(fragment.blockId)}:${"fromLine" in fragment ? fragment.fromLine : ""}-${"toLine" in fragment ? fragment.toLine : ""}`,
+      ),
+    );
+
+  test("splits a kept paragraph that cannot fit whole where it starts", () => {
+    const blocks: FlowBlock[] = [
+      paragraph("body"),
+      paragraph("first", true),
+      paragraph("second", true),
+      paragraph("third", true),
+      paragraph("anchor"),
+    ];
+    // 120 units remain: four of the first paragraph's six lines.
+    const measures: Measure[] = [
+      paragraphMeasure(780),
+      lines(6),
+      lines(6),
+      lines(6),
+      lines(2),
+    ];
+
+    for (const keepNextOverflow of ["move-chain", "split-nearest"] as const) {
+      const result = layoutDocument(blocks, measures, {
+        ...pageOptions,
+        keepNextOverflow,
+      });
+      expect(fragmentLines(result)).toEqual([
+        ["body:0-1", "first:0-4"],
+        ["first:4-6", "second:0-6", "third:0-6", "anchor:0-2"],
+      ]);
+    }
+  });
+
+  test("gives the last lines of the nearest splittable member to the next page", () => {
+    const blocks: FlowBlock[] = [
+      paragraph("body"),
+      paragraph("heading", true),
+      paragraph("second", true),
+      paragraph("third", true),
+      paragraph("anchor"),
+    ];
+    // 200 units remain: the heading and the second paragraph fit whole, the
+    // third paragraph's two opening lines do not.
+    const measures: Measure[] = [
+      paragraphMeasure(700),
+      lines(1),
+      lines(6),
+      lines(6),
+      lines(2),
+    ];
+
+    const result = layoutDocument(blocks, measures, {
+      ...pageOptions,
+      keepNextOverflow: "split-nearest",
+    });
+
+    expect(fragmentLines(result)).toEqual([
+      ["body:0-1", "heading:0-1", "second:0-4"],
+      ["second:4-6", "third:0-6", "anchor:0-2"],
+    ]);
+  });
+
+  test("moves the group whole from its first member before compatibility mode 15", () => {
+    const blocks: FlowBlock[] = [
+      paragraph("body"),
+      paragraph("heading", true),
+      paragraph("second", true),
+      paragraph("third", true),
+      paragraph("anchor"),
+    ];
+    const measures: Measure[] = [
+      paragraphMeasure(700),
+      lines(1),
+      lines(6),
+      lines(6),
+      lines(2),
+    ];
+
+    const result = layoutDocument(blocks, measures, {
+      ...pageOptions,
+      keepNextOverflow: "move-chain",
+    });
+
+    expect(fragmentLines(result)).toEqual([
+      ["body:0-1"],
+      ["heading:0-1", "second:0-6", "third:0-6", "anchor:0-2"],
+    ]);
+  });
+
+  test("starts a group taller than a page on a new page and flows it from there", () => {
+    // 40 single-line members (1000 units) cannot fit any page, and none may
+    // split, so the group leaves the body and fills the next pages.
+    const members = Array.from({ length: 40 }, (_, index) =>
+      paragraph(`kept-${index}`, true),
+    );
+    const blocks: FlowBlock[] = [
+      paragraph("body"),
+      ...members,
+      paragraph("anchor"),
+    ];
+    const measures: Measure[] = [
+      paragraphMeasure(500),
+      ...members.map(() => lines(1)),
+      lines(1),
+    ];
+
+    for (const keepNextOverflow of ["move-chain", "split-nearest"] as const) {
+      const result = layoutDocument(blocks, measures, {
+        ...pageOptions,
+        keepNextOverflow,
+      });
+      const pages = pageBlockIds(result);
+      expect(pages[0]).toEqual(["body"]);
+      expect(pages[1]).toHaveLength(36);
+      expect(pages[1]?.[0]).toBe("kept-0");
+      expect(pages[2]).toEqual([
+        "kept-36",
+        "kept-37",
+        "kept-38",
+        "kept-39",
+        "anchor",
+      ]);
+    }
   });
 });

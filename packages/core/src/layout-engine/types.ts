@@ -1605,6 +1605,13 @@ export type LayoutOptions = {
   columnBalancing?: "balanced" | "natural";
   /** Admission policy for a leading group of table header rows. */
   tableHeaderGroupStart?: "keep-together" | "allow-breaks";
+  /**
+   * How a `w:keepNext` group that does not fit leaves the page, after document
+   * compatibility settings: "split-nearest" gives the last lines of the member
+   * nearest the overflow that may split to the next page; "move-chain" (the
+   * default) moves the group whole from its first member.
+   */
+  keepNextOverflow?: "split-nearest" | "move-chain";
   /** Gap between rendered pages (for UI). */
   pageGap?: number;
   /** Default line height multiplier. */
