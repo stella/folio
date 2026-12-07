@@ -9,6 +9,7 @@ const resolveFormatting = (overrides: Partial<ResolveOptions>) =>
   resolveEffectiveTableCellFormatting({
     directFormatting: undefined,
     styleFormatting: undefined,
+    wholeTableStyleFormatting: undefined,
     tableBorders: undefined,
     position: {},
     gridWidthPercent: undefined,

@@ -7155,7 +7155,11 @@ export function tableCellAttrsToFormatting(
     } else {
       delete result.width;
     }
-    if (attrs.verticalAlign !== (orig.verticalAlign ?? undefined)) {
+    // Only what the cell states: `verticalAlign` also carries what the table
+    // style resolved to, which `_resolvedVerticalAlign` records.
+    const verticalAlignBaseline =
+      attrs._resolvedVerticalAlign ?? orig.verticalAlign ?? undefined;
+    if ((attrs.verticalAlign ?? undefined) !== verticalAlignBaseline) {
       if (attrs.verticalAlign) {
         result.verticalAlign = attrs.verticalAlign;
       } else {

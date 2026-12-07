@@ -1213,6 +1213,13 @@ export const readTableCellAttrs = (
     issues,
     TABLE_CELL_VERTICAL_ALIGNMENT_VALUES,
   );
+  optionalOneOf(
+    attrs,
+    "_resolvedVerticalAlign",
+    "tableCell.attrs._resolvedVerticalAlign",
+    issues,
+    TABLE_CELL_VERTICAL_ALIGNMENT_VALUES,
+  );
   optionalString(
     attrs,
     "backgroundColor",
