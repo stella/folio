@@ -37,6 +37,7 @@ import { createDocx } from "../docx/rezip";
 import { analyzeDocxBlocks } from "../docx/server/templatePlan/blocks";
 import { convertParagraphAttrs } from "../layout-bridge/convert/paragraphAttrs";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
+import { continuesNumberedSequence } from "../layout-engine/paragraphSequence";
 import { newContext } from "../markdown/internals";
 import { renderParagraph } from "../markdown/renderParagraph";
 import { expectParagraphAttrs } from "../prosemirror/attrs";
@@ -52,7 +53,10 @@ import {
   createListCounterState,
 } from "../prosemirror/listMarker";
 import { resolveNumberedRefFields } from "../prosemirror/numberedRefFields";
-import { paragraphNumberingSourcesFromBoundary } from "../prosemirror/numberingAttr";
+import {
+  effectiveParagraphNumberingReference,
+  paragraphNumberingSourcesFromBoundary,
+} from "../prosemirror/numberingAttr";
 import { schema } from "../prosemirror/schema";
 import type { ParagraphAttrs } from "../prosemirror/schema/nodes";
 import type {
@@ -530,6 +534,31 @@ test(
                 .filter((block) => block.kind === "paragraph")
                 .map((block) => block.attrs?.listMarker),
             ).toEqual(labels);
+            // Layout's list-sequence reader (spacing collapse, cached-break
+            // reconciliation) agrees with the owner on which list every pair
+            // of paragraphs belongs to, whichever tier states the numbering.
+            const flowParagraphs = toFlowBlocks(pm).filter(
+              (block) => block.kind === "paragraph",
+            );
+            const ownerLists = Array.from({ length: pm.childCount }, (_, i) => {
+              const attrs = expectParagraphAttrs(pm.child(i));
+              const reference = effectiveParagraphNumberingReference(
+                paragraphNumberingSourcesFromBoundary({
+                  numPr: attrs.numPr,
+                  numPrFromStyle: attrs.numPrFromStyle,
+                }),
+              );
+              return reference && `${reference.numId}:${reference.ilvl}`;
+            });
+            for (const [i, left] of flowParagraphs.entries())
+              for (const [j, right] of flowParagraphs.entries())
+                expect(
+                  continuesNumberedSequence(left, right),
+                  `layout list sequence for paragraphs ${i} and ${j}`,
+                ).toBe(
+                  ownerLists[i] !== undefined &&
+                    ownerLists[i] === ownerLists[j],
+                );
             const field = schema.node("field", {
               fieldType: "REF",
               instruction: "REF counter-target \\n",

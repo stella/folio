@@ -292,7 +292,7 @@ describe("table cell block flow", () => {
       id: "numbered",
       attrs: {
         ...plain.attrs,
-        numPr: { kind: "reference", numId: 4, ilvl: 0 },
+        listNumbering: { numId: 4, ilvl: 0 },
       },
     };
     const plainFlow = createTableCellFlowState();

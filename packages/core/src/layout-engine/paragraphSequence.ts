@@ -1,7 +1,6 @@
-import { sameStatedParagraphNumbering } from "@stll/docx-core/model";
-
 import type { FlowBlock } from "./types";
 
+/** Whether `current` continues `previous`'s list: same effective `w:numId` and level. */
 export const continuesNumberedSequence = (
   previous: FlowBlock | undefined,
   current: FlowBlock,
@@ -9,15 +8,14 @@ export const continuesNumberedSequence = (
   if (previous?.kind !== "paragraph" || current.kind !== "paragraph") {
     return false;
   }
-  const previousNumPr = previous.attrs?.numPr;
-  const currentNumPr = current.attrs?.numPr;
-  if (
-    previousNumPr?.kind !== "reference" ||
-    currentNumPr?.kind !== "reference"
-  ) {
-    return false;
-  }
-  return sameStatedParagraphNumbering(previousNumPr, currentNumPr);
+  const previousNumbering = previous.attrs?.listNumbering;
+  const currentNumbering = current.attrs?.listNumbering;
+  return (
+    previousNumbering !== undefined &&
+    currentNumbering !== undefined &&
+    previousNumbering.numId === currentNumbering.numId &&
+    previousNumbering.ilvl === currentNumbering.ilvl
+  );
 };
 
 export const continuesTabbedParagraphSequence = (

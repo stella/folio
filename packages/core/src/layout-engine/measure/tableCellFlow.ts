@@ -171,7 +171,7 @@ export const placeTableCellBlock = (
   // Numbered lists keep their automatic trailing margin at the cell edge.
   const suppressAfterAtCellEnd =
     block.attrs?.automaticSpacing?.after === true &&
-    block.attrs.numPr?.kind !== "reference";
+    block.attrs.listNumbering === undefined;
   state.trailingSpacing = {
     type: suppressAfterAtCellEnd
       ? TABLE_CELL_TRAILING_SPACING_TYPE.suppressedAtCellEnd

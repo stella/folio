@@ -1,0 +1,12 @@
+{
+  "a cached block marker that does not start a page keeps its spacing before": [
+    {
+      "seed": 1737078533,
+      "path": "8:2:3:5:5:5:5:0",
+      "digest": "22ae95af",
+      "counterexample": "[[{\"kind\":\"inline\",\"before\":0,\"lines\":2,\"markerLine\":1},{\"kind\":\"marker\",\"before\":8},{\"kind\":\"inline\",\"before\":0,\"lines\":2,\"markerLine\":1},{\"kind\":\"plain\",\"before\":0}],4]",
+      "note": "A split paragraph with an inline cached marker carried its crossing to a later spaced marker mid-page, which then dropped its spacing before.",
+      "date": "2026-12-07"
+    }
+  ]
+}

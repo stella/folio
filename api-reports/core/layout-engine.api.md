@@ -732,6 +732,10 @@ export type ParagraphAttrs = {
     suppressEmptyParagraphHeight?: boolean;
     reserveEmptyOutlineHeight?: boolean;
     numPr?: ParagraphNumberingOverride;
+    listNumbering?: {
+        numId: number;
+        ilvl: number;
+    };
     listMarker?: string;
     listIsBullet?: boolean;
     listMarkerHidden?: boolean;

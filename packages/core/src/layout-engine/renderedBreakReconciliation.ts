@@ -208,6 +208,16 @@ export const reconcileAfterBlock = ({
   if (block.kind === "paragraph" && isPaginationEmptyParagraph(block)) {
     return state;
   }
+  if (
+    block.kind === "paragraph" &&
+    block.runs.some((run) => run.kind === "renderedPageBreak")
+  ) {
+    // A `w:lastRenderedPageBreak` inside the paragraph is a marker like a
+    // leading one: it consumes the movement before it, and the paragraph's
+    // own page crossing is the boundary it records. Carrying that crossing
+    // forward would make the next marker look satisfied mid-page.
+    return INITIAL_RENDERED_BREAK_STATE;
+  }
   if (pageNumberAfter <= pageNumberBefore) {
     return state.type === "pageAdvance" && state.reason === "authoredBoundary"
       ? INITIAL_RENDERED_BREAK_STATE
