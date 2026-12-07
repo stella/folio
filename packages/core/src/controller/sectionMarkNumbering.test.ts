@@ -292,7 +292,7 @@ describe("a numbered paragraph that holds only its section mark", () => {
         },
         sectionMark(withList ? 5 : undefined),
       ];
-      if (numbered)
+      if (withList)
         document.package.numbering = {
           ...NUMBERING,
           nums: [{ numId: 5, abstractNumId: 1 }],
