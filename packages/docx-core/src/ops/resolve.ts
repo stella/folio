@@ -5215,6 +5215,7 @@ const resolveList = ({
       step: 1 | -1,
       piece: SourceOwnerSide,
       put: (position: number, node: InlineNode) => void,
+      heir?: number,
     ): void => {
       for (let position = from; ; position += step) {
         const node = at(position);
@@ -5222,6 +5223,15 @@ const resolveList = ({
         const named = keptCutPiece(node);
         if (!keptCutHeldBy(node, { side: piece, id: holder.info.id })) return;
         if (named !== piece && (named !== "both" || !takesSeam)) return;
+        if (heir !== undefined) {
+          put(
+            position,
+            withKeptCutHoldersRenamed(node, (id) =>
+              id === holder.info.id ? heir : id,
+            ),
+          );
+          continue;
+        }
         const date = keptCutFrom(node);
         if (date !== undefined) dates.push(date);
         count += keptBoundaryCount([node]);
@@ -5243,6 +5253,21 @@ const resolveList = ({
             out[position] = occurrenceOf(node, occurrence);
         },
       );
+    // A seam this insertion waited on with the one before it still waits on
+    // that one: the markers it held at the seam pass to it.
+    const left = itemBefore(out, before)?.node;
+    const heir =
+      !takesSeam &&
+      left !== undefined &&
+      isTrackedWrapper(left) &&
+      isAddedRevision(left) &&
+      !resolution.ids.has(left.info.id) &&
+      (holder.resolutionJoins?.deferredRemove ?? []).some(
+        ({ blockers, edge }) =>
+          edge === undefined && blockers.includes(left.info.id),
+      )
+        ? left.info.id
+        : undefined;
     if (!handed.after)
       take(
         (position) => pending[position],
@@ -5252,6 +5277,7 @@ const resolveList = ({
         (position, node) => {
           pending[position] = node;
         },
+        heir,
       );
     const earliest = dates.toSorted().at(0);
     return earliest === undefined ? undefined : { from: earliest, count };
@@ -7402,24 +7428,40 @@ const resolveList = ({
         step: 1,
         limit: deferred.count,
       });
-      // Or just before them, kept as of an earlier revision.
-      const before = keptRun({
-        at: (index) => (floated.has(index) ? undefined : out[index]?.node),
-        from: recorded - entry.count - 1,
-        step: -1,
-        limit: deferred.count - after.boundaries,
-      }).records;
-      if (after.records === 0 && before === 0) continue;
-      const end = recorded + after.records;
-      floating.delete(recorded);
-      exactSeams.delete(recorded);
-      recordExactSeam(end, depth);
-      if (removalSeams.has(recorded)) removalSeams.add(end);
-      floating.set(end, {
-        ...entry,
-        count: entry.count + after.records + before,
-      });
-      continue;
+      // Boundaries the removal kept from content made after the deferred
+      // ones' revision were put beside the cut, not made inside the record
+      // it split: they stand, and only the deferred ones float.
+      const ownFrom = keptFromIn(recorded - entry.count, recorded);
+      if (
+        ownFrom !== undefined &&
+        ownFrom > deferred.from &&
+        after.records > 0 &&
+        alikeDepth(
+          pieceAt(recorded - entry.count - 1, "end"),
+          pieceAt(recorded + after.records, "start"),
+        ) === 0
+      ) {
+        floating.delete(recorded);
+      } else {
+        // Or just before them, kept as of an earlier revision.
+        const before = keptRun({
+          at: (index) => (floated.has(index) ? undefined : out[index]?.node),
+          from: recorded - entry.count - 1,
+          step: -1,
+          limit: deferred.count - after.boundaries,
+        }).records;
+        if (after.records === 0 && before === 0) continue;
+        const end = recorded + after.records;
+        floating.delete(recorded);
+        exactSeams.delete(recorded);
+        recordExactSeam(end, depth);
+        if (removalSeams.has(recorded)) removalSeams.add(end);
+        floating.set(end, {
+          ...entry,
+          count: entry.count + after.records + before,
+        });
+        continue;
+      }
     }
     const leftPiece = out[recorded - 1]?.node;
     const rightPiece = out[recorded]?.node;
@@ -7479,8 +7521,27 @@ const resolveList = ({
         (kept?.count === undefined || afterRun.boundaries >= kept.count))
         ? 0
         : standingAt(recorded - 1, -1, limit - afterRun.boundaries).records;
+    // Those nearest the seam kept from content made after the revision its
+    // provenance names were put beside the cut, not made in the record it
+    // split: where the records around them are not its pieces, they stand.
+    let beside = 0;
+    if (kept !== undefined && before === 0) {
+      while (
+        beside < after &&
+        (keptFromAt(recorded + beside) ?? kept.from) > kept.from
+      )
+        beside += 1;
+      if (
+        beside === after ||
+        alikeDepth(
+          pieceAt(recorded - 1, "end"),
+          pieceAt(recorded + after, "start"),
+        ) > 0
+      )
+        beside = 0;
+    }
     const seam = recorded + after;
-    const count = after + before;
+    const count = after + before - beside;
     const left = out[seam - count - 1];
     const right = out[seam];
     // A side with no record still takes them when the seam's provenance
@@ -7631,12 +7692,10 @@ const resolveList = ({
         const step = side === "before" ? 1 : -1;
         let acrossAt = side === "before" ? seam : seam - kept.count - 1;
         let across = out[acrossAt];
-        // Markers released by this resolution have no source edge of their
-        // own. A second seam still reads the source record beyond them.
-        while (
-          across?.source === undefined &&
-          isStandingBoundary(across?.node)
-        ) {
+        // Markers standing across are leaves, no piece of what the cut
+        // split, whether this resolution released them or they stood there
+        // already: the cut reads the record beyond them.
+        while (isStandingBoundary(across?.node)) {
           acrossAt += step;
           across = out[acrossAt];
         }
@@ -7950,6 +8009,18 @@ const resolveList = ({
           !resolution.ids.has(node.info.id)
         );
       };
+      // Markers an earlier rejection kept standing just before the ones this
+      // seam kept wait on it with them when a pending insertion stands beyond.
+      if (kept !== undefined) {
+        let reach = seam - 1 - standingKept;
+        for (;;) {
+          const node = out[reach]?.node;
+          if (node === undefined || !standsInKeptCut(node)) break;
+          reach -= 1;
+        }
+        if (reach < seam - 1 - standingKept && blocking(reach))
+          standingKept = seam - 1 - reach;
+      }
       // Boundaries this seam kept that no piece took stand just before it;
       // the pieces lie beyond them and beyond any insertion standing there.
       const keptEnd = seam - 1 - standingKept;
