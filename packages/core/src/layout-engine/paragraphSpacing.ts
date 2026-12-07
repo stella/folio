@@ -286,6 +286,39 @@ const resolveTextBoxContentSpacing = (
   return changed ? resolved : blocks;
 };
 
+/**
+ * The end mark of a table row (§17.4.78 `w:tr`). It is a paragraph mark in the
+ * default paragraph style, which a flow block names by carrying no `styleId`.
+ */
+const ROW_END_MARK: ParagraphBlock = {
+  kind: "paragraph",
+  id: "row-end-mark",
+  runs: [],
+};
+
+/**
+ * Whether no cell sits between `cell` and the given end of its row: a cell
+ * merged down from a row above covers no grid column on that side.
+ */
+const isRowEdgeCell = (
+  grid: TableCellGrid,
+  rowIndex: number,
+  cell: TableBlock["rows"][number]["cells"][number],
+  side: "start" | "end",
+): boolean => {
+  const column = getSourceCellColumn(grid, cell);
+  if (column === undefined) {
+    return false;
+  }
+  const end = column + Math.max(1, Math.trunc(cell.colSpan ?? 1));
+  for (const covered of grid.occupiedColumnsByRow.get(rowIndex) ?? []) {
+    if (side === "start" ? covered < column : covered >= end) {
+      return false;
+    }
+  }
+  return true;
+};
+
 type ResolveTableSpacingOptions = {
   bodyLead?: ParagraphBlock;
   grid?: TableCellGrid;
@@ -318,12 +351,23 @@ export const resolveTableSpacing = (
         getSourceCellAt(grid, rowIndex, nextColumn - 1) === cell
           ? next
           : undefined;
+      // §17.3.1.9 compares neighbours in document order across a cell edge.
+      // A row's first and last cells meet a row end mark, except that the
+      // first row's first cell meets the body paragraph before the table.
+      let previousNeighbour: FlowBlock | undefined =
+        previousCell?.blocks.at(-1);
+      if (rowIndex === 0 && index === 0) {
+        previousNeighbour = bodyLead;
+      } else if (index === 0 && isRowEdgeCell(grid, rowIndex, cell, "start")) {
+        previousNeighbour = ROW_END_MARK;
+      }
       const blocks = resolveEffectiveParagraphSpacingTree(cell.blocks, {
-        previous:
-          rowIndex === 0 && index === 0
-            ? bodyLead
-            : previousCell?.blocks.at(-1),
-        next: nextCell?.blocks.at(0),
+        previous: previousNeighbour,
+        next:
+          index === row.cells.length - 1 &&
+          isRowEdgeCell(grid, rowIndex, cell, "end")
+            ? ROW_END_MARK
+            : nextCell?.blocks.at(0),
       });
       if (blocks === cell.blocks) {
         return cell;

@@ -212,6 +212,111 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
     expect(right.attrs?.spacing?.before).toBe(6);
   });
 
+  test("compares a row's edge paragraphs with its row end mark in the default style", () => {
+    const edge = (id: string, styleId?: string) =>
+      paragraph(id, {
+        ...(styleId === undefined ? {} : { styleId }),
+        contextualSpacing: true,
+        spacing: { before: 6, after: 8 },
+      });
+    const table: TableBlock = {
+      kind: "table",
+      id: "table",
+      rows: [
+        {
+          id: "first-row",
+          cells: [
+            { id: "a", blocks: [edge("a")] },
+            { id: "b", blocks: [edge("b")] },
+          ],
+        },
+        {
+          id: "second-row",
+          cells: [
+            { id: "c", blocks: [edge("c")] },
+            { id: "d", blocks: [edge("d", "Cell")] },
+          ],
+        },
+      ],
+    };
+
+    const resolved = resolveEffectiveParagraphSpacingTree([table]).at(0);
+    if (resolved?.kind !== "table") {
+      throw new Error("Expected table block");
+    }
+
+    expect(
+      resolved.rows.map((row) =>
+        row.cells.map((cell) => {
+          const block = cell.blocks.at(0);
+          return block?.kind === "paragraph" ? block.attrs?.spacing : undefined;
+        }),
+      ),
+    ).toEqual([
+      // No body paragraph leads the table, so its first paragraph keeps its
+      // space before; the first row's last cell meets its row end mark.
+      [
+        { before: 6, after: 0 },
+        { before: 0, after: 0 },
+      ],
+      // The row above ends in a default-style mark; a styled paragraph
+      // matches neither its unstyled neighbour nor the row end mark.
+      [
+        { before: 0, after: 8 },
+        { before: 6, after: 8 },
+      ],
+    ]);
+    expect(resolveEffectiveParagraphSpacingTree([resolved]).at(0)).toBe(
+      resolved,
+    );
+  });
+
+  test("keeps spacing beside a cell merged down from the row above", () => {
+    const unstyled = (id: string) =>
+      paragraph(id, {
+        contextualSpacing: true,
+        spacing: { before: 6, after: 8 },
+      });
+    const opening = unstyled("opening");
+    const closing = unstyled("closing");
+    const table: TableBlock = {
+      kind: "table",
+      id: "table",
+      columnWidths: [60, 60, 60],
+      rows: [
+        {
+          id: "first-row",
+          cells: [
+            { id: "merged-start", rowSpan: 2, blocks: [] },
+            { id: "middle", blocks: [] },
+            { id: "merged-end", rowSpan: 2, blocks: [] },
+          ],
+        },
+        {
+          id: "second-row",
+          cells: [{ id: "only", blocks: [opening, closing] }],
+        },
+      ],
+    };
+
+    const resolved = resolveEffectiveParagraphSpacingTree([table]).at(0);
+    if (resolved?.kind !== "table") {
+      throw new Error("Expected table block");
+    }
+
+    expect(
+      resolved.rows
+        .at(1)
+        ?.cells.at(0)
+        ?.blocks.map((block) =>
+          block.kind === "paragraph" ? block.attrs?.spacing : undefined,
+        ),
+    ).toEqual([
+      { before: 6, after: 0 },
+      { before: 0, after: 8 },
+    ]);
+  });
+
   test("resolves a table's leading contextual spacing against the current lead style", () => {
     withFakeTextMeasure(() => {
       const first = paragraph("first", {
