@@ -173,7 +173,7 @@ describe("row table property exceptions (w:tblPrEx)", () => {
       for (const [cellIndex, savedCell] of savedRow.cells.entries()) {
         const authored =
           rowIndex === 2 && cellIndex === 0
-            ? { right: { value: 50, type: "dxa" } }
+            ? { right: { value: 50, type: "dxa" as const } }
             : undefined;
         expect(savedCell.formatting?.margins).toEqual(authored);
         expect(savedCell.formatting?.borders).toBeUndefined();
