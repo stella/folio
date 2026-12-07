@@ -1,10 +1,13 @@
 /**
  * A package names its main document through the `officeDocument` relationship,
  * and nothing requires that name to be `word/document.xml`: some producers write
- * `word/document2.xml`. Every reader and writer here works at the standard path,
- * so a package opens with its main document moved there, and every save reads
- * the package it writes over through {@link readPackageForSave}, which moves it
- * the same way. Which part a package names is answered by
+ * `word/document2.xml`. The parts the main document names by relationship
+ * (styles, numbering, settings, notes, comments and the like, ECMA-376 Part 1
+ * §11.3) are not bound to their conventional names either. Every reader and
+ * writer here works at the standard paths, so a package opens with those parts
+ * moved there, and every save reads the package it writes over through
+ * {@link readPackageForSave}, which moves them the same way. Which part a
+ * package names as its main document is answered by
  * {@link mainDocumentPartPath} alone.
  */
 
@@ -34,6 +37,9 @@ const entryNamed = (
   source: Pick<PackagePartReader, "paths">,
   lowerPath: string,
 ) => source.paths().find((path) => path.toLowerCase() === lowerPath);
+
+const directoryOf = (part: string): string =>
+  part.slice(0, part.lastIndexOf("/") + 1);
 
 const relationshipsPathOf = (part: string): string => {
   const slash = part.lastIndexOf("/");
@@ -101,15 +107,89 @@ export const mainDocumentPartPath = async (
     )
   )?.part;
 
+const overrideFor = (part: string): RegExp =>
+  new RegExp(
+    String.raw`<(?:\w+:)?Override\b[^>]*PartName\s*=\s*["']/${escapeForRegExp(part)}["'][^>]*>`,
+    "iu",
+  );
+
+const RELATIONSHIP_ELEMENT = /<(?:\w+:)?Relationship\b[^>]*>/gu;
+const EXTERNAL_TARGET = /TargetMode\s*=\s*["']External["']/iu;
+
+type MovePartOptions = {
+  zip: ZipArchive;
+  contentTypes: string;
+  /** The part as the archive spells it. */
+  from: string;
+  /** Its standard path. */
+  to: string;
+};
+
 /**
- * Moves the main document to the standard path. Returns whether it moved.
- * What is not a word processing main part, a theme package say, stays put.
+ * Move one part, with its relationships, to `to`; returns the content types
+ * naming it there. Relative targets of its relationships are anchored where
+ * the part was, and a part already at `to` is replaced.
  */
-export const moveMainDocumentToStandardPath = async (
+const movePart = async ({
+  zip,
+  contentTypes,
+  from,
+  to,
+}: MovePartOptions): Promise<string | undefined> => {
+  const bytes = await zip.entry(from)?.bytes();
+  if (bytes === undefined) return undefined;
+
+  const relationshipsPath = entryNamed(
+    zip,
+    relationshipsPathOf(from).toLowerCase(),
+  );
+  const relationships =
+    relationshipsPath === undefined
+      ? undefined
+      : await zip.entry(relationshipsPath)?.text();
+  const directory = directoryOf(from);
+  const anchored =
+    relationships === undefined || directory === directoryOf(to)
+      ? relationships
+      : relationships.replaceAll(RELATIONSHIP_ELEMENT, (element) =>
+          EXTERNAL_TARGET.test(element)
+            ? element
+            : element.replace(
+                /\bTarget\s*=\s*(["'])(?!\/)([^"']+)\1/u,
+                (_match, quote: string, relative: string) => {
+                  const absolute = absolutePartPath(directory, relative);
+                  return `Target=${quote}${absolute}${quote}`;
+                },
+              ),
+        );
+
+  zip.delete(from);
+  if (relationshipsPath !== undefined) zip.delete(relationshipsPath);
+  const replaced = entryNamed(zip, to.toLowerCase());
+  if (replaced !== undefined) zip.delete(replaced);
+  const replacedRelationships = entryNamed(
+    zip,
+    relationshipsPathOf(to).toLowerCase(),
+  );
+  if (replacedRelationships !== undefined) zip.delete(replacedRelationships);
+
+  zip.set(to, bytes);
+  if (anchored !== undefined) zip.set(relationshipsPathOf(to), anchored);
+  const declared = overrideFor(from).exec(contentTypes)?.[0];
+  const withoutReplaced = contentTypes.replace(overrideFor(to), "");
+  return declared === undefined
+    ? withoutReplaced
+    : withoutReplaced.replace(
+        overrideFor(from),
+        declared.replace(/PartName\s*=\s*(["'])[^"']+\1/u, `PartName="/${to}"`),
+      );
+};
+
+/** Moves the main document to the standard path. Returns whether it moved. */
+const moveMainDocument = async (
   zip: ZipArchive,
+  contentTypesPath: string,
 ): Promise<boolean> => {
-  const contentTypesPath = entryNamed(zip, CONTENT_TYPES_PATH);
-  if (contentTypesPath === undefined) return false;
   const declaredMain = await declaredMainDocument(zipPartReader(zip));
   if (
     declaredMain === undefined ||
@@ -120,54 +200,17 @@ export const moveMainDocumentToStandardPath = async (
   if (contentTypes === undefined) return false;
   const { packagePath, packageXml, relationship, part } = declaredMain;
 
-  const override = new RegExp(
-    String.raw`<(?:\w+:)?Override\b[^>]*PartName\s*=\s*["']/${escapeForRegExp(part)}["'][^>]*>`,
-    "iu",
-  );
-  const declared = override.exec(contentTypes)?.[0];
+  const declared = overrideFor(part).exec(contentTypes)?.[0];
   if (declared === undefined || !WORD_MAIN_CONTENT_TYPE.test(declared)) {
     return false;
   }
-
-  const bytes = await zip.entry(part)?.bytes();
-  if (bytes === undefined) return false;
-
-  // What the part's relationships name is relative to where it was.
-  const relationshipsPath = entryNamed(
+  const moved = await movePart({
     zip,
-    relationshipsPathOf(part).toLowerCase(),
-  );
-  const relationships =
-    relationshipsPath === undefined
-      ? undefined
-      : await zip.entry(relationshipsPath)?.text();
-  const directory = part.slice(0, part.lastIndexOf("/") + 1);
-  const anchored =
-    relationships === undefined || directory === "word/"
-      ? relationships
-      : relationships.replaceAll(
-          /<(?:\w+:)?Relationship\b[^>]*>/gu,
-          (element) =>
-            /TargetMode\s*=\s*["']External["']/iu.test(element)
-              ? element
-              : element.replace(
-                  /\bTarget\s*=\s*(["'])(?!\/)([^"']+)\1/u,
-                  (_match, quote: string, relative: string) => {
-                    const absolute = absolutePartPath(directory, relative);
-                    return `Target=${quote}${absolute}${quote}`;
-                  },
-                ),
-        );
-
-  zip.delete(part);
-  if (relationshipsPath !== undefined) zip.delete(relationshipsPath);
-  const replaced = entryNamed(zip, STANDARD_PATH);
-  if (replaced !== undefined) zip.delete(replaced);
-  const replacedRelationships = entryNamed(zip, STANDARD_RELATIONSHIPS_PATH);
-  if (replacedRelationships !== undefined) zip.delete(replacedRelationships);
-
-  zip.set(STANDARD_PATH, bytes);
-  if (anchored !== undefined) zip.set(STANDARD_RELATIONSHIPS_PATH, anchored);
+    contentTypes,
+    from: part,
+    to: STANDARD_PATH,
+  });
+  if (moved === undefined) return false;
   zip.set(
     packagePath,
     packageXml.replace(
@@ -178,23 +221,151 @@ export const moveMainDocumentToStandardPath = async (
       ),
     ),
   );
-  const standardOverride = new RegExp(
-    String.raw`<(?:\w+:)?Override\b[^>]*PartName\s*=\s*["']/${escapeForRegExp(STANDARD_PATH)}["'][^>]*>`,
-    "iu",
-  );
-  zip.set(
-    contentTypesPath,
-    contentTypes
-      .replace(standardOverride, "")
-      .replace(
-        override,
-        declared.replace(
-          /PartName\s*=\s*(["'])[^"']+\1/u,
-          `PartName="/${STANDARD_PATH}"`,
-        ),
-      ),
-  );
+  zip.set(contentTypesPath, moved);
   return true;
+};
+
+const TRANSITIONAL_RELATIONSHIPS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
+const STRICT_RELATIONSHIPS =
+  "http://purl.oclc.org/ooxml/officeDocument/relationships/";
+const OFFICE_EXTENSION_RELATIONSHIPS = "http://schemas.microsoft.com/office/";
+
+/**
+ * The parts the main document names by relationship type (ECMA-376 Part 1,
+ * §11.3) and the path every reader and writer here finds each at. A type
+ * names its part in either the Transitional or the Strict namespace.
+ */
+const STANDARD_RELATED_PARTS: readonly {
+  readonly types: readonly string[];
+  readonly path: string;
+}[] = [
+  ...(
+    [
+      ["styles", "word/styles.xml"],
+      ["numbering", "word/numbering.xml"],
+      ["settings", "word/settings.xml"],
+      ["webSettings", "word/webSettings.xml"],
+      ["fontTable", "word/fontTable.xml"],
+      ["theme", "word/theme/theme1.xml"],
+      ["footnotes", "word/footnotes.xml"],
+      ["endnotes", "word/endnotes.xml"],
+      ["comments", "word/comments.xml"],
+    ] as const
+  ).map(([name, path]) => ({
+    types: [
+      `${TRANSITIONAL_RELATIONSHIPS}${name}`,
+      `${STRICT_RELATIONSHIPS}${name}`,
+    ],
+    path,
+  })),
+  {
+    types: [
+      `${OFFICE_EXTENSION_RELATIONSHIPS}2011/relationships/commentsExtended`,
+    ],
+    path: "word/commentsExtended.xml",
+  },
+  {
+    types: [
+      `${OFFICE_EXTENSION_RELATIONSHIPS}2016/09/relationships/commentsIds`,
+    ],
+    path: "word/commentsIds.xml",
+  },
+  {
+    types: [
+      `${OFFICE_EXTENSION_RELATIONSHIPS}2018/08/relationships/commentsExtensible`,
+    ],
+    path: "word/commentsExtensible.xml",
+  },
+  {
+    types: [`${OFFICE_EXTENSION_RELATIONSHIPS}2011/relationships/people`],
+    path: "word/people.xml",
+  },
+];
+
+const typeOf = (element: string): string | null =>
+  /\bType\s*=\s*["']([^"']+)["']/u.exec(element)?.[1] ?? null;
+
+/** A relationship target of the main document as an archive path. */
+const mainTargetPath = (target: string): string =>
+  (target.startsWith("/")
+    ? absolutePartPath("", target.slice(1))
+    : absolutePartPath(directoryOf(STANDARD_PATH), target)
+  ).slice(1);
+
+/**
+ * Moves each part the main document names by a known relationship type to
+ * its standard path. Returns whether any moved. A part stays put when another
+ * relationship of the main document already names its standard path.
+ */
+const moveRelatedParts = async (
+  zip: ZipArchive,
+  contentTypesPath: string,
+): Promise<boolean> => {
+  const relationshipsPath = entryNamed(zip, STANDARD_RELATIONSHIPS_PATH);
+  if (relationshipsPath === undefined) return false;
+  const relationships = await zip.entry(relationshipsPath)?.text();
+  let contentTypes = await zip.entry(contentTypesPath)?.text();
+  if (relationships === undefined || contentTypes === undefined) return false;
+
+  const elements = [...relationships.matchAll(RELATIONSHIP_ELEMENT)]
+    .map(([element]) => element)
+    .filter((element) => !EXTERNAL_TARGET.test(element));
+  const named = new Set(
+    elements.flatMap((element) => {
+      const target = targetOf(element);
+      return target === null ? [] : [mainTargetPath(target).toLowerCase()];
+    }),
+  );
+
+  let rewritten = relationships;
+  for (const { types, path } of STANDARD_RELATED_PARTS) {
+    const element = elements.find((candidate) =>
+      types.includes(typeOf(candidate) ?? ""),
+    );
+    const target = element === undefined ? null : targetOf(element);
+    if (element === undefined || target === null) continue;
+    const from = entryNamed(zip, mainTargetPath(target).toLowerCase());
+    if (from === undefined || from.toLowerCase() === path.toLowerCase()) {
+      continue;
+    }
+    if (named.has(path.toLowerCase())) continue;
+    // oxlint-disable-next-line no-await-in-loop -- each move rewrites the content types the next one reads
+    const moved = await movePart({ zip, contentTypes, from, to: path });
+    if (moved === undefined) continue;
+    contentTypes = moved;
+    named.add(path.toLowerCase());
+    rewritten = rewritten.replace(
+      element,
+      element.replace(
+        /\bTarget\s*=\s*(["'])[^"']+\1/u,
+        `Target="${path.slice(directoryOf(STANDARD_PATH).length)}"`,
+      ),
+    );
+  }
+  if (rewritten === relationships) return false;
+  zip.set(relationshipsPath, rewritten);
+  zip.set(contentTypesPath, contentTypes);
+  return true;
+};
+
+/**
+ * Moves the main document, and each part it names by a known relationship
+ * type, to the standard path every reader and writer here works at. Returns
+ * whether anything moved. What is not a word processing main part, a theme
+ * package say, stays put.
+ */
+export const moveToStandardPartPaths = async (
+  zip: ZipArchive,
+): Promise<boolean> => {
+  const contentTypesPath = entryNamed(zip, CONTENT_TYPES_PATH);
+  if (contentTypesPath === undefined) return false;
+  const movedMain = await moveMainDocument(zip, contentTypesPath);
+  if ((await mainDocumentPartPath(zip))?.toLowerCase() !== STANDARD_PATH) {
+    return movedMain;
+  }
+  const movedRelated = await moveRelatedParts(zip, contentTypesPath);
+  return movedMain || movedRelated;
 };
 
 /**
@@ -207,6 +378,6 @@ export const readPackageForSave = async (
   bytes: Uint8Array | ArrayBuffer,
 ): Promise<ZipArchive> => {
   const zip = await readDocxZip(bytes);
-  await moveMainDocumentToStandardPath(zip);
+  await moveToStandardPartPaths(zip);
   return zip;
 };

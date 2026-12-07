@@ -49,7 +49,7 @@ import {
   DOCX_CONTAINER_TYPES,
 } from "./encryption/containerFormat";
 import { openDocxBuffer } from "./encryption/openEncryptedDocx";
-import { moveMainDocumentToStandardPath } from "./mainDocumentPart";
+import { moveToStandardPartPaths } from "./mainDocumentPart";
 import { detectRasterMimeType, RASTER_MIME_TYPES } from "./rasterMime";
 import { decodeXmlBytes } from "./xmlEncoding";
 
@@ -329,7 +329,7 @@ export async function unzipDocx(
 
   const wasEncrypted = containerType === DOCX_CONTAINER_TYPES.CFB;
   const loaded = await loadDocxZip(zipBuffer, limits);
-  if (await moveMainDocumentToStandardPath(loaded.zip)) {
+  if (await moveToStandardPartPaths(loaded.zip)) {
     // Whatever later reads the original package reads it from here too.
     loaded.buffer = (await loaded.zip.generate()).slice().buffer;
   }
