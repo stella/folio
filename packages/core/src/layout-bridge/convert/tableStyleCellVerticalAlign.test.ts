@@ -75,10 +75,17 @@ const documentWithStyle = (styleId: string): Document => {
   };
 };
 
+/** The editor document, resolved against the fixture's own styles part. */
+const proseDocOf = (document: Document) => {
+  const { styles } = document.package;
+  if (styles === undefined) return panic("Expected a styles part");
+  return toProseDoc(document, { styles });
+};
+
 const tableBlock = (document: Document): TableBlock => {
-  const block = toFlowBlocks(
-    toProseDoc(document, { styles: document.package.styles }),
-  ).find((candidate) => candidate.kind === "table");
+  const block = toFlowBlocks(proseDocOf(document)).find(
+    (candidate) => candidate.kind === "table",
+  );
   if (block?.kind !== "table") return panic("Expected a table block");
   return block;
 };
@@ -119,11 +126,9 @@ describe("cell vertical alignment from the table style", () => {
 
   test("a style alignment stays the style's on save", () => {
     const source = documentWithStyle("Centered");
-    const saved = fromProseDoc(
-      toProseDoc(source, { styles: source.package.styles }),
-      source,
-      { stylesheetSource: { type: "package" } },
-    );
+    const saved = fromProseDoc(proseDocOf(source), source, {
+      stylesheetSource: { type: "package" },
+    });
     const table = saved.package.document.content.at(0);
     if (table?.type !== "table") return panic("The table did not save.");
 

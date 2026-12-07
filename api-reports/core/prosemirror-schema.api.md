@@ -601,6 +601,7 @@ export type TableCellAttrs = {
         type: import__stll_docx_core_model.TableWidthType;
     };
     verticalAlign?: "top" | "center" | "bottom";
+    _resolvedVerticalAlign?: "top" | "center" | "bottom";
     backgroundColor?: string;
     _resolvedBackgroundColor?: string;
     textDirection?: NonNullable<import__stll_docx_core_model.TableCellFormatting["textDirection"]>;
