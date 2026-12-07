@@ -270,6 +270,37 @@ describe("serializeCommentsExtended", () => {
     );
   });
 
+  test("gives a top-level comment beside a thread its own record without a parent", () => {
+    const root = makeComment(1);
+    root.content[0]!.paraId = "0000AAA1";
+    const reply = makeComment(2, 1);
+    reply.content[0]!.paraId = "0000BBB1";
+    // Written in the editor: no paragraph id yet, no resolved state.
+    const added = makeComment(3);
+
+    const plan = planCommentParts([root, reply, added]);
+    const xml = serializeCommentsExtended(plan);
+
+    const addedParaId = plan.threadParaIdById.get(3);
+    expect(addedParaId).toBeDefined();
+    expect(xml).toContain(`<w15:commentEx w15:paraId="${addedParaId}"/>`);
+
+    const reread = parseComments(
+      serializeComments(plan),
+      null,
+      null,
+      new Map(),
+      new Map(),
+      null,
+      xml,
+    );
+    expect(reread.map(({ id, parentId }) => [id, parentId])).toEqual([
+      [1, undefined],
+      [2, 1],
+      [3, undefined],
+    ]);
+  });
+
   test("escapes paraId/paraIdParent that carry markup instead of a real Word id", () => {
     const malicious = '12345678" w15:done="1"><script>alert(1)</script';
     const parent = makeComment(1);
