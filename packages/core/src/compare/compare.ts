@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
 import {
+  COMPARISON_STORY_CONTENT,
   type FolioDocumentStoryHandle,
   type FolioDocxReviewer,
   type FolioNumberingLevel,
@@ -827,7 +828,11 @@ export const parseComparison = async (
     ) {
       baseStory = await getFolioDocxComparisonAccess(
         reviewer,
-      ).createComparisonHeaderFooter(targetReviewer, targetStory);
+      ).createComparisonHeaderFooter({
+        source: targetReviewer,
+        story: targetStory,
+        receives: COMPARISON_STORY_CONTENT.SOURCE,
+      });
       if (baseStory) {
         targetHeaderFooterWasImported = true;
         targetHeaderFooterNeedsExternalHyperlinkRebinding = true;
@@ -851,7 +856,12 @@ export const parseComparison = async (
     ) {
       targetStory = await getFolioDocxComparisonAccess(
         targetReviewer,
-      ).createComparisonHeaderFooter(reviewer, baseStory);
+      ).createComparisonHeaderFooter({
+        source: reviewer,
+        story: baseStory,
+        // The base's content is tracked as removed; none of it crosses.
+        receives: COMPARISON_STORY_CONTENT.NONE,
+      });
       if (targetStory) {
         targetHeaderFooterNeedsExternalHyperlinkRebinding = true;
         targetSnapshots.set(

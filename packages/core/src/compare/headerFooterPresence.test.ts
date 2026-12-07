@@ -6,6 +6,7 @@ import type {
   BlockContent,
   Document,
   HeaderFooter,
+  ParagraphContent,
   SectionProperties,
 } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
@@ -186,4 +187,43 @@ describe.each(["header", "footer"] as const)("a %s", (kind) => {
     );
     expect(refusalOf(result)).toBe(REFUSED);
   });
+});
+
+// A part only the base has is tracked as removed against an empty story; none
+// of its content crosses into the other package, so content that could not
+// cross does not keep the part from comparing. A bookmark the removal leaves
+// marks nothing a page shows.
+const PACKAGE_BOUND = {
+  bookmark: [
+    { type: "bookmarkStart", id: 3, name: "Draft" },
+    { type: "run", content: [{ type: "text", text: "Draft" }] },
+    { type: "bookmarkEnd", id: 3 },
+  ],
+} as const satisfies Record<string, readonly ParagraphContent[]>;
+
+describe.each(["header", "footer"] as const)("a removed %s", (kind) => {
+  test.each(Object.entries(PACKAGE_BOUND))(
+    "holding a %s is tracked as removed",
+    async (_, content) => {
+      const base = documentWith({ kind, text: "Draft" });
+      const part = (
+        kind === "header" ? base.package.headers : base.package.footers
+      )?.get("rId_final");
+      if (part === undefined) throw new Error("expected the base's part");
+      part.content = [{ type: "paragraph", content: [...content] }];
+      const result = await compareDocx(
+        await createDocx(base),
+        await createDocx(documentWith({ kind, text: undefined })),
+        OPTIONS,
+      );
+      if (result.isErr()) throw result.error;
+      expect(result.value.verification).toEqual({ status: "verified" });
+      expect(
+        await finalPartText(
+          await resolved(result.value.buffer, "accept"),
+          kind,
+        ),
+      ).toEqual([""]);
+    },
+  );
 });
