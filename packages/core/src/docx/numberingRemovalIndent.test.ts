@@ -13,7 +13,7 @@ import { twipsToPixels } from "../utils/units";
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
-const NUMBERING = `${XML_DECL}<w:numbering xmlns:w="${W_NS}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`;
+const NUMBERING = `${XML_DECL}<w:numbering xmlns:w="${W_NS}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%1)"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1080" w:hanging="540"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
 
 const style = (id: string, basedOn: string | undefined, pPr: string) =>
   `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${id}"/>${
@@ -34,6 +34,7 @@ const STYLES = `${XML_DECL}<w:styles xmlns:w="${W_NS}"><w:style w:type="paragrap
     '<w:numPr><w:numId w:val="0"/></w:numPr><w:ind w:left="360"/>',
   ),
   style("RemovedChild", "Removed", '<w:ind w:left="200"/>'),
+  style("Renumbered", "Removed", '<w:numPr><w:numId w:val="2"/></w:numPr>'),
 ].join("")}</w:styles>`;
 
 const paragraph = (styleId: string, pPr = "") =>
@@ -103,6 +104,13 @@ describe('w:numId w:val="0" removes the indents of the numbering it removes', ()
     const indent = await indentOf("RemovedChild");
     expect(indent.left).toBeCloseTo(px(200), 6);
     expect(indent.hanging).toBe(0);
+  });
+
+  test("a style that numbers again below the removal takes its new level's indents", async () => {
+    const indent = await indentOf("Renumbered");
+    expect(indent.numbered).toBe(true);
+    expect(indent.left).toBeCloseTo(px(1080), 6);
+    expect(indent.hanging).toBeCloseTo(px(540), 6);
   });
 
   test("a paragraph's own w:ind still applies under a removing style", async () => {
