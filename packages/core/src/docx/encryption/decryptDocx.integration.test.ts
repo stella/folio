@@ -5,6 +5,7 @@
  * MIT-licensed msoffcrypto-tool test corpus (password: `Password1234_`).
  * @see https://github.com/nolze/msoffcrypto-tool/tree/master/tests/inputs
  */
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

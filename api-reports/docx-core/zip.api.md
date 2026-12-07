@@ -8,6 +8,50 @@ import { Result } from 'better-result';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
+export const DOCX_ARCHIVE_LIMITS: DocxArchiveLimits;
+
+// @public
+export const DOCX_COMPRESSION_RATIO_GRACE_BYTES: number;
+
+// @public
+export const DOCX_MAX_COMPRESSION_RATIO = 200;
+
+// @public
+export const DOCX_MAX_ENTRIES = 4096;
+
+// @public
+export const DOCX_MAX_ENTRY_BYTES: number;
+
+// @public
+export const DOCX_MAX_INPUT_BYTES: number;
+
+// @public
+export const DOCX_MAX_TOTAL_BYTES: number;
+
+// @public
+export type DocxArchiveLimits = {
+    readonly maxEntries: number;
+    readonly maxEntryBytes: number;
+    readonly maxTotalBytes: number;
+    readonly maxCompressionRatio: number;
+};
+
+// @public
+export type DocxPackageRead = {
+    readonly zip: ZipArchive;
+    readonly bytes: Uint8Array;
+};
+
+// @public
+export type DocxPackageReadOptions = {
+    readonly limits?: Partial<DocxArchiveLimits>;
+    readonly truncatedEndRecord?: DocxTruncatedEndRecord;
+};
+
+// @public
+export type DocxTruncatedEndRecord = "repair" | "refuse";
+
+// @public
 export type InflateExpectation = {
     readonly size: number;
     readonly crc32: number;
@@ -25,7 +69,19 @@ export type InflateOutcome = {
 };
 
 // @public
+export const isRatioBoundedPart: (path: string) => boolean;
+
+// @public
 export const isSafeZipPath: (path: string) => boolean;
+
+// @public
+export const readDocxPackage: (input: Uint8Array | ArrayBuffer, options?: DocxPackageReadOptions) => Promise<DocxPackageRead>;
+
+// @public
+export const readDocxPackageDirectory: (input: Uint8Array | ArrayBuffer, options?: DocxPackageReadOptions) => Result<DocxPackageRead, ZipError>;
+
+// @public
+export const readDocxZip: (input: Uint8Array | ArrayBuffer) => Promise<ZipArchive>;
 
 // @public
 export const ZIP_DEFAULT_READ_LIMITS: ZipReadLimits;

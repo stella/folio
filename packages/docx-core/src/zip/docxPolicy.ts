@@ -75,6 +75,7 @@ export type DocxArchiveLimits = {
   readonly maxCompressionRatio: number;
 };
 
+/** The bounds a DOCX read applies when it is given none. */
 export const DOCX_ARCHIVE_LIMITS: DocxArchiveLimits = {
   maxEntries: DOCX_MAX_ENTRIES,
   maxEntryBytes: DOCX_MAX_TOTAL_BYTES,

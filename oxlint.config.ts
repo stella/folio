@@ -260,6 +260,7 @@ export default library({
         "packages/core/src/**/__tests__/**",
         "packages/core/src/**/fixtures/**",
         "packages/cli/src/**/*.test.*",
+        "packages/cli/src/**/__tests__/**",
         "packages/docx-core/src/**/*.test.*",
         "packages/docx-core/src/**/__tests__/**",
       ],

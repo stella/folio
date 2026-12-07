@@ -1224,10 +1224,6 @@
     "TS2304": 4,
     "TS2593": 5
   },
-  "packages/core/src/docx/encryption/decryptDocx.integration.test.ts": {
-    "TS2304": 11,
-    "TS2593": 5
-  },
   "packages/core/src/docx/encryption/encryptionInfo.test.ts": {
     "TS2304": 5,
     "TS2593": 4,
