@@ -9,6 +9,7 @@ import { buildRawPackage, SECTION } from "../__tests__/documentShapes";
 import { layoutDocxHeadless } from "../headless-layout";
 import type { ParagraphBlock } from "../layout-engine/types";
 import { twipsToPixels } from "../utils/units";
+import { parseDocx } from "./parser";
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -34,14 +35,15 @@ const STYLES = `${XML_DECL}<w:styles xmlns:w="${W_NS}"><w:style w:type="paragrap
     '<w:numPr><w:numId w:val="0"/></w:numPr><w:ind w:left="360"/>',
   ),
   style("RemovedChild", "Removed", '<w:ind w:left="200"/>'),
+  style("Listed", "Normal", '<w:numPr><w:numId w:val="2"/></w:numPr>'),
   style("Renumbered", "Removed", '<w:numPr><w:numId w:val="2"/></w:numPr>'),
 ].join("")}</w:styles>`;
 
 const paragraph = (styleId: string, pPr = "") =>
   `<w:p><w:pPr><w:pStyle w:val="${styleId}"/>${pPr}</w:pPr><w:r><w:t>${styleId}</w:t></w:r></w:p>`;
 
-const indentOf = async (styleId: string, pPr = "") => {
-  const bytes = await buildRawPackage({
+const packageOf = (styleId: string, pPr = "") =>
+  buildRawPackage({
     styles: STYLES,
     body: `${paragraph(styleId, pPr)}${SECTION()}`,
     parts: [
@@ -55,7 +57,9 @@ const indentOf = async (styleId: string, pPr = "") => {
       },
     ],
   });
-  const result = await layoutDocxHeadless(bytes);
+
+const indentOf = async (styleId: string, pPr = "") => {
+  const result = await layoutDocxHeadless(await packageOf(styleId, pPr));
   if (result.isErr()) throw new Error("layout failed");
   const block = [...result.value.blockLookup.values()]
     .map((entry) => entry.block)
@@ -75,6 +79,15 @@ const indentOf = async (styleId: string, pPr = "") => {
 };
 
 const px = twipsToPixels;
+
+/** The indents the parser records on the paragraph, in twips. */
+const parsedIndentOf = async (styleId: string) => {
+  const document = await parseDocx(await packageOf(styleId));
+  const [block] = document.package.document.content;
+  if (block?.type !== "paragraph") throw new Error("no paragraph");
+  const { indentLeft, indentFirstLine, hangingIndent } = block.formatting ?? {};
+  return { indentLeft, indentFirstLine, hangingIndent };
+};
 
 describe('w:numId w:val="0" removes the indents of the numbering it removes', () => {
   test("a direct removal under a numbered style starts the text at the margin", async () => {
@@ -111,6 +124,12 @@ describe('w:numId w:val="0" removes the indents of the numbering it removes', ()
     expect(indent.numbered).toBe(true);
     expect(indent.left).toBeCloseTo(px(1080), 6);
     expect(indent.hanging).toBeCloseTo(px(540), 6);
+  });
+
+  test("the parser gives a style that numbers again below the removal its level's indents", async () => {
+    const renumbered = await parsedIndentOf("Renumbered");
+    expect(renumbered.indentLeft).toBe(1080);
+    expect(renumbered).toEqual(await parsedIndentOf("Listed"));
   });
 
   test("a paragraph's own w:ind still applies under a removing style", async () => {
