@@ -210,6 +210,15 @@ export function splitParagraphAtPageBreaks({
     }
   }
 
+  const [first, second] = result;
+  if (
+    first?.kind === "pageBreak" &&
+    second?.kind === "paragraph" &&
+    second.runs.length > 0
+  ) {
+    first.startsParagraph = true;
+  }
+
   const fragments = result.filter(
     (block): block is ParagraphBlock => block.kind === "paragraph",
   );

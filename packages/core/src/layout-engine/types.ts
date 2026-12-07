@@ -988,6 +988,11 @@ export type PageHeaderFooterRefs = {
 export type PageBreakBlock = {
   kind: "pageBreak";
   id: BlockId;
+  /**
+   * The break is the first content of a paragraph whose text follows it on
+   * the new page, so it starts that paragraph there like w:pageBreakBefore.
+   */
+  startsParagraph?: boolean;
   /** Revision metadata when the structural boundary is newly authored. */
   isInsertion?: boolean;
   changeAuthor?: string;
@@ -1622,6 +1627,12 @@ export type LayoutOptions = {
    * default) moves the group whole from its first member.
    */
   keepNextOverflow?: "split-nearest" | "move-chain";
+  /**
+   * Whether a paragraph that a page break starts on a new page
+   * (`w:pageBreakBefore`, or a page break before all of its content) keeps
+   * its `w:spacing/@w:before`, after applying document compatibility settings.
+   */
+  paragraphStartBreakSpacing?: "keep" | "drop";
   /** Gap between rendered pages (for UI). */
   pageGap?: number;
   /** Default line height multiplier. */

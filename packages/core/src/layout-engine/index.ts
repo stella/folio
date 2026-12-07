@@ -373,8 +373,11 @@ function layoutDocumentPass(
         // that holds nothing yet but zero-height carriers (such as the mark
         // of a paragraph that ended in a page break) already satisfies that,
         // so the paragraph starts there instead of leaving it blank.
+        const pageBreakBefore = hasPageBreakBefore(block);
         paginator.forcePageBreak({
-          coalesceBlankPage: hasPageBreakBefore(block),
+          coalesceBlankPage: pageBreakBefore,
+          dropsLeadingSpacing:
+            pageBreakBefore && options.paragraphStartBreakSpacing === "drop",
         });
       } else if (breakDecision.pageAdvance === PAGE_ADVANCE.COALESCED) {
         paginator.coalescePageBreak();
@@ -499,7 +502,13 @@ function layoutDocumentPass(
 
       case "pageBreak":
         if (breakDecision.pageAdvance === PAGE_ADVANCE.PHYSICAL) {
-          paginator.forcePageBreak();
+          // A break inside the flow drops the next page's leading spacing; one
+          // that starts its paragraph follows w:pageBreakBefore.
+          paginator.forcePageBreak({
+            dropsLeadingSpacing:
+              block.startsParagraph !== true ||
+              options.paragraphStartBreakSpacing === "drop",
+          });
         } else if (breakDecision.pageAdvance === PAGE_ADVANCE.COALESCED) {
           paginator.coalescePageBreak();
         }
