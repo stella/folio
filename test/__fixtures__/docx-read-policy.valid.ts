@@ -1,14 +1,18 @@
 /** Package reads under the DOCX archive policy. */
 
-import { ZipArchive } from "@stll/docx-core/zip";
-
 import {
-  DOCX_ZIP_READ_OPTIONS,
+  readDocxPackage,
+  readDocxPackageDirectory,
   readDocxZip,
-} from "../../packages/core/src/docx/archiveInflation";
+} from "@stll/docx-core/zip";
 
 export const packagePaths = async (bytes: ArrayBuffer): Promise<string[]> =>
   (await readDocxZip(bytes)).paths();
 
-export const packageEntries = async (bytes: ArrayBuffer): Promise<number> =>
-  (await ZipArchive.read(bytes, DOCX_ZIP_READ_OPTIONS)).entries().length;
+export const boundedPaths = async (bytes: ArrayBuffer): Promise<string[]> =>
+  (await readDocxPackage(bytes, { limits: { maxEntries: 10 } })).zip.paths();
+
+export const directoryPaths = (bytes: ArrayBuffer): string[] => {
+  const read = readDocxPackageDirectory(bytes);
+  return read.isOk() ? read.value.zip.paths() : [];
+};

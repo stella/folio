@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import {
   normalizeForOps,
@@ -11,6 +13,8 @@ import {
   prepareCanonicalDocumentInput,
   prepareCanonicalDocxInput,
 } from "../docx/canonicalSessionInput";
+import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
+import { LEGACY_CONTAINER_MESSAGE } from "../docx/encryption/errors";
 import { getParagraphText } from "../docx/paragraphParser";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
@@ -81,23 +85,50 @@ const waitForLoad = async (recorded: Recorded): Promise<void> => {
   throw new Error("The load did not settle.");
 };
 
+const ENCRYPTED_FIXTURE_PATH = join(
+  import.meta.dir,
+  "..",
+  "docx",
+  "encryption",
+  "fixtures",
+  "encrypted-agile-example.docx",
+);
+
 describe("DocumentLoaderManager", () => {
-  test.each([undefined, "provided-password"])(
-    "canonical byte loads refuse encrypted containers before ZIP normalization (%s)",
-    async (password) => {
+  const COMPOUND_CONTAINERS = [
+    {
+      name: "encrypted package",
+      bytes: () => new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH)),
+      message:
+        "Password-protected documents are unavailable in the experimental canonical session.",
+    },
+    {
+      name: "legacy container",
+      bytes: compoundFileWithoutPackage,
+      message: LEGACY_CONTAINER_MESSAGE,
+    },
+  ] as const;
+
+  test.each(
+    COMPOUND_CONTAINERS.flatMap(({ name, bytes, message }) =>
+      [undefined, "provided-password"].map((password) => ({
+        name,
+        bytes,
+        message,
+        password,
+      })),
+    ),
+  )(
+    "canonical byte loads refuse compound containers before ZIP normalization ($name)",
+    async ({ bytes, message, password }) => {
       const { callbacks, recorded } = makeCallbacks();
       callbacks.getExperimentalSession = () => "canonical";
       const manager = new DocumentLoaderManager(callbacks);
-      const compoundHeader = new Uint8Array([
-        0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1,
-      ]);
-      await manager.loadBuffer(compoundHeader, { password });
+      await manager.loadBuffer(bytes(), { password });
       expect(recorded.history.state).toBeNull();
       expect(recorded.errors).toHaveLength(1);
       expect(recorded.errors.at(0)).toBeInstanceOf(CanonicalDocxInputError);
-      expect(recorded.errors.at(0)?.message).toBe(
-        "Password-protected documents are unavailable in the experimental canonical session.",
-      );
+      expect(recorded.errors.at(0)?.message).toBe(message);
       expect(recorded.loadStates.at(-1)).toEqual({
         status: "error",
         message: recorded.errors.at(0)?.message,

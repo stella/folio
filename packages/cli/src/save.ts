@@ -186,7 +186,7 @@ const leaseForSave = async (
  * Commit an editor's serialized package as one transaction and return its
  * receipt (`fileVersion`, `backup`, `changedParts`, ...). Refuses a stale
  * `expectedVersion`, a lease another live holder keeps, bytes that do not
- * open as a document, and anything over 64 MiB, writing nothing.
+ * open as a document, and anything over `MAX_DOCUMENT_BYTES`, writing nothing.
  */
 export const saveDocumentBytes = async (
   options: SaveDocumentOptions,

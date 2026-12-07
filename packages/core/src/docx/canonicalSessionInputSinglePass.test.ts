@@ -59,7 +59,7 @@ describe("canonical package normalization", () => {
 
   test("reads the package once and writes it once, however many passes rewrite it", async () => {
     const source = await unnormalizedPackage();
-    const reads = spyOn(ZipArchive, "read");
+    const reads = spyOn(ZipArchive, "readDirectory");
     const writes = spyOn(ZipArchive.prototype, "generate");
     try {
       const prepared = await prepareCanonicalDocxSource(source);
@@ -78,7 +78,7 @@ describe("canonical package normalization", () => {
       await unnormalizedPackage(),
     );
     if (!prepared.isOk()) throw prepared.error;
-    const reads = spyOn(ZipArchive, "read");
+    const reads = spyOn(ZipArchive, "readDirectory");
     const writes = spyOn(ZipArchive.prototype, "generate");
     try {
       const again = await prepareCanonicalDocxSource(prepared.value.docx);

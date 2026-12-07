@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import { DOCX_MAX_ENTRIES, ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createEmptyDocument } from "../utils/createDocument";
@@ -312,7 +312,8 @@ describe("rewriteDocxMetadataPrivacy", () => {
   });
 
   test("counts package entries before the package is parsed", async () => {
-    const buffer = (await manyEntryArchive(5001)).slice().buffer;
+    const buffer = (await manyEntryArchive(DOCX_MAX_ENTRIES + 1)).slice()
+      .buffer;
 
     await expect(
       rewriteDocxMetadataPrivacy(buffer, {

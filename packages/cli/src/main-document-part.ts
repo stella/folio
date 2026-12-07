@@ -22,7 +22,7 @@ import {
   readXml,
   type XmlElement as ReadXmlElement,
 } from "@stll/docx-core/xml";
-import { ZipArchive, type ZipEntry } from "@stll/docx-core/zip";
+import { readDocxPackage, type ZipEntry } from "@stll/docx-core/zip";
 import { createTextReader } from "@stll/folio-core/utils/textEncoding";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
@@ -465,18 +465,19 @@ const checkRawMemberNames = (bytes: Uint8Array): Result<void, Refusal> => {
 const checkPackage = async (
   bytes: Uint8Array,
 ): Promise<Result<void, Refusal>> => {
-  const rawNames = checkRawMemberNames(bytes);
+  const read = await Result.tryPromise(() => readDocxPackage(bytes));
+  // The raw names are checked in the bytes the reader read, which may carry a
+  // repaired end record; a refused read still reports a duplicate name first.
+  const rawNames = checkRawMemberNames(read.isOk() ? read.value.bytes : bytes);
   if (rawNames.isErr()) return rawNames;
-  const zip = await Result.tryPromise({
-    try: () => ZipArchive.read(bytes),
-    catch: () => ({
-      reason: INVALID_PACKAGE_REASONS.notZip,
-      message: "it is not a readable ZIP archive.",
-    }),
-  });
-  if (zip.isErr()) return Result.err(zip.error);
+  if (read.isErr()) {
+    return refuse(
+      INVALID_PACKAGE_REASONS.notZip,
+      "it is not a readable ZIP archive.",
+    );
+  }
   const parts = new Map<string, ZipEntry>();
-  for (const entry of zip.value.entries()) {
+  for (const entry of read.value.zip.entries()) {
     const name = entry.path;
     const key = partKey(name.replace(/^\//u, ""));
     if (parts.has(key)) {

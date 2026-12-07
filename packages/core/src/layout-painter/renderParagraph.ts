@@ -3078,20 +3078,21 @@ export function renderLine(
       // font/size/style. A single-font pass over the joined prefix drifts on
       // sized/bold/italic runs (eigenpal #576) and, after the EA split, on
       // mixed CJK+Latin prefixes (eigenpal/docx-editor follow-up).
-      const decimalPrefixWidth =
-        decimalIndex !== -1
-          ? measureDecimalPrefixWidth(
-              runsForLine,
-              i,
-              decimalIndex,
-              measureText,
-              options?.context,
-            )
-          : 0;
-
+      // Text without a decimal separator states no prefix: a decimal stop
+      // aligns its end instead.
       const tabResult = calculateTabWidth(currentX, tabContext, {
         followingWidth,
-        decimalPrefixWidth,
+        ...(decimalIndex === -1
+          ? {}
+          : {
+              decimalPrefixWidth: measureDecimalPrefixWidth(
+                runsForLine,
+                i,
+                decimalIndex,
+                measureText,
+                options?.context,
+              ),
+            }),
       });
 
       // Right-tab anchor (TOC pattern): when an end-aligned tab's stop is at

@@ -18,7 +18,8 @@
  */
 import { Result } from "better-result";
 
-import { readDocxZip } from "../../archiveInflation";
+import { readDocxZip } from "@stll/docx-core/zip";
+
 import type { XmlElement } from "../../xmlParser";
 import { loadPackage } from "./package";
 import { TemplatePlanError } from "./types";

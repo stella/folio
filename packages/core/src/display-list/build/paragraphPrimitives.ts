@@ -1598,17 +1598,21 @@ const paintTab = ({
     }
   }
 
+  // Text without a decimal separator states no prefix: a decimal stop aligns
+  // its end instead. A separator that opens the text states a zero prefix.
   const decimalIndex = followingText.indexOf(".");
-  const decimalPrefixWidthPx =
-    decimalIndex === -1
-      ? 0
-      : measureDecimalPrefixWidth(runs, index, decimalIndex, context);
-
   const result = calculateTabWidth(layoutXPx, tabContext, {
     followingWidth: followingWidthPx,
-    ...(decimalPrefixWidthPx > 0
-      ? { decimalPrefixWidth: decimalPrefixWidthPx }
-      : {}),
+    ...(decimalIndex === -1
+      ? {}
+      : {
+          decimalPrefixWidth: measureDecimalPrefixWidth(
+            runs,
+            index,
+            decimalIndex,
+            context,
+          ),
+        }),
   });
 
   let widthPx = result.width;

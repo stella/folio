@@ -11,6 +11,7 @@ Object.defineProperty(navigator, "platform", {
 
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { closeHistory } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
 
@@ -71,7 +72,14 @@ afterAll(() => GlobalRegistrator.unregister());
 test.each([
   {
     kind: "encrypted",
-    bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+    bytes: new Uint8Array(
+      readFileSync(
+        new URL(
+          "../../../core/src/docx/encryption/fixtures/encrypted-agile-example.docx",
+          import.meta.url,
+        ),
+      ),
+    ),
     message:
       "Password-protected documents are unavailable in the experimental canonical session.",
   },
