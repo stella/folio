@@ -2202,6 +2202,37 @@ const placeKeptBesideRemovedPiece = ({
   const edgeRecord = atEnd ? holder.content.at(-1) : holder.content.at(0);
   const start = atEnd ? index + 1 : pieceAt + 1;
   const standing = out.slice(start, start + records);
+  // The piece across goes too: the holder's own join away from the markers
+  // continues its record beyond it, and that record holds the cut's piece.
+  // They go no deeper than that join.
+  const beyondAt = index - step;
+  const beyond = beyondAt < 0 ? undefined : out[beyondAt];
+  const farRecord = atEnd ? holder.content.at(0) : holder.content.at(-1);
+  const joinedBeyond =
+    holder.resolutionJoins?.[atEnd ? "before" : "after"] ?? 0;
+  if (
+    piece !== undefined &&
+    emptiedBy(piece, fateOf) &&
+    joinedBeyond > 0 &&
+    beyond !== undefined &&
+    farRecord !== undefined &&
+    !isTrackedWrapper(beyond) &&
+    !isStandingBoundary(beyond) &&
+    !emptiedBy(beyond, fateOf) &&
+    sameOwnFields(farRecord, beyond)
+  ) {
+    const placed = withBoundariesAtEdge(
+      beyond,
+      standing.map((node) => withKeptCutPieceConsumed(node, known)),
+      Math.min(group.depth, joinedBeyond),
+      atEnd ? "end" : "start",
+      holdAtJoinedEdge(known),
+    );
+    if (placed === undefined) return false;
+    out[beyondAt] = placed;
+    out.splice(start, records);
+    return true;
+  }
   if (
     piece === undefined ||
     edgeRecord === undefined ||
@@ -3118,6 +3149,29 @@ const cutReach = ({
       continue;
     }
     if (!piecesOfOne) break;
+    // Pieces of one deletion going with their content, one of them joined to
+    // the record beyond it: that record holds the cut's piece on its side,
+    // as it does when that piece's removal is resolved first.
+    const joinedBeyond = (side: "before" | "after"): boolean => {
+      const node = side === "before" ? near : far;
+      return (
+        isTrackedWrapper(node) &&
+        isRemovedRevisionNode(node) &&
+        resolution.ids.has(node.info.id) &&
+        removesContent(node, resolution.decision) &&
+        (node.resolutionJoins?.[side] ?? 0) > 0
+      );
+    };
+    if (joinedBeyond("after") && pastRemoved("after", farIndex)) {
+      pass("before", near);
+      nearIndex += 1;
+      continue;
+    }
+    if (joinedBeyond("before") && pastRemoved("before", nearIndex)) {
+      pass("after", far);
+      farIndex += 1;
+      continue;
+    }
     counted += 1;
     const outcome = pass("before", near);
     pass("after", far);
@@ -3484,6 +3538,35 @@ const resolveList = ({
     let afterIndex = index + 1;
     while (afterIndex < pending.length && past(pending.at(afterIndex)))
       afterIndex += 1;
+    // A removal of a piece of the cut going with this resolution, its content
+    // joined to the record beyond it, leaves that record the piece on its
+    // side: the cut reaches it, as resolving the removal first leaves it.
+    const joinedBeyond = (at: number, side: SourceOwnerSide): number => {
+      const piece = pending.at(at);
+      const step = side === "before" ? -1 : 1;
+      const beyond = at + step >= 0 ? pending.at(at + step) : undefined;
+      return !removed &&
+        piece !== undefined &&
+        isTrackedWrapper(piece) &&
+        isRemovedRevisionNode(piece) &&
+        resolution.ids.has(piece.info.id) &&
+        removesContent(piece, resolution.decision) &&
+        (piece.resolutionJoins?.[side] ?? 0) > 0 &&
+        beyond !== undefined &&
+        !isTrackedWrapper(beyond) &&
+        childNodes(beyond) !== undefined
+        ? at + step
+        : at;
+    };
+    const joinedBefore = joinedBeyond(beforeIndex, "before");
+    const joinedAfter = joinedBeyond(afterIndex, "after");
+    // Read so, the cut reaches no deeper than that record meets its piece.
+    const readBeyond = {
+      before: joinedBefore !== beforeIndex,
+      after: joinedAfter !== afterIndex,
+    };
+    beforeIndex = joinedBefore;
+    afterIndex = joinedAfter;
     let before = beforeIndex >= 0 ? pending.at(beforeIndex) : undefined;
     let after = pending.at(afterIndex);
     // Removing another piece of this change leaves its own recorded cut
@@ -3607,7 +3690,12 @@ const resolveList = ({
         resolution,
       });
     const surviving = reach(before, after);
-    if (!piecesGo) return surviving.levels;
+    if (!piecesGo)
+      return Math.min(
+        surviving.levels,
+        readBeyond.before ? surviving.before : surviving.levels,
+        readBeyond.after ? surviving.after : surviving.levels,
+      );
     // Where the pieces it cut go with it, the records left beyond them meet
     // only as far as they are alike, and no deeper than the pieces it was
     // made inside leave once they go: no level of the cut is left to join
@@ -3816,7 +3904,28 @@ const resolveList = ({
           (child) => isStandingBoundary(child) || isRemovedRevisionNode(child),
         );
       const deleted = pending[index];
-      const acrossRecord =
+      // A deleted piece joined to the record beyond it leaves that record
+      // the piece on its side: the cut still meets it there.
+      if (
+        goes === "deleted" &&
+        deleted !== undefined &&
+        isTrackedWrapper(deleted) &&
+        (deleted.resolutionJoins?.[side] ?? 0) > 0 &&
+        beyond !== undefined &&
+        !isTrackedWrapper(beyond)
+      )
+        return undefined;
+      // A deletion across accepted with this one goes too: the record its own
+      // join continues into beyond it is the piece that meets the cut there.
+      const goesWith =
+        goes === "deleted" &&
+        across !== undefined &&
+        isRemovedRevisionNode(across) &&
+        resolution.ids.has(across.info.id) &&
+        (across.resolutionJoins?.[opposite] ?? 0) > 0;
+      const joinedAcross =
+        side === "before" ? pending[index + 3] : out.at(-3)?.node;
+      const heldAcross =
         bareBoundaries &&
         across !== undefined &&
         isRemovedRevisionNode(across) &&
@@ -3825,6 +3934,7 @@ const resolveList = ({
         !sameStamp(deleted, across)
           ? recordAt(across, side === "before" ? "start" : "end")
           : across;
+      const acrossRecord = goesWith ? joinedAcross : heldAcross;
       if (
         (!alike(side, acrossRecord, side === "before" ? last : first) &&
           !(
@@ -7701,7 +7811,13 @@ const resolveList = ({
         }
         // A tracked change this resolution lifts recorded its join from its
         // content: the cut's levels start inside it.
-        const lifted = (chain: InlineNode[]): InlineNode[] => {
+        // A removal going with it at that edge, its content joined to the
+        // record beside it inside the lifted change, leaves that record the
+        // edge of the piece on `piece`'s side.
+        const lifted = (
+          chain: InlineNode[],
+          piece: SourceOwnerSide,
+        ): InlineNode[] => {
           let start = 0;
           while (start < chain.length - 1) {
             const node = chain[start];
@@ -7714,7 +7830,22 @@ const resolveList = ({
               break;
             start += 1;
           }
-          return start === 0 ? chain : chain.slice(start);
+          if (start === 0) return chain;
+          const edgeNode = chain[start];
+          const past =
+            edgeNode !== undefined &&
+            isTrackedWrapper(edgeNode) &&
+            isRemovedRevisionNode(edgeNode) &&
+            resolution.ids.has(edgeNode.info.id) &&
+            removesContent(edgeNode, resolution.decision) &&
+            (edgeNode.resolutionJoins?.[piece] ?? 0) > 0
+              ? edgeChainPastRemoved(
+                  chain,
+                  start,
+                  piece === "before" ? "end" : "start",
+                )
+              : undefined;
+          return (past ?? chain).slice(start);
         };
         const reach = (
           near: InlineNode,
@@ -7738,7 +7869,9 @@ const resolveList = ({
             near,
             side === "before" ? "end" : "start",
           );
-          const sourceEdge = cutsWrapper ? sourceChain : lifted(sourceChain);
+          const sourceEdge = cutsWrapper
+            ? sourceChain
+            : lifted(sourceChain, side);
           const { chain: nearChain, depth: reachDepth } =
             far === undefined &&
             resolution.decision === REVISION_DECISIONS.REJECT
@@ -7756,7 +7889,7 @@ const resolveList = ({
           const farChain =
             far === undefined || cutsWrapper
               ? oppositeChain
-              : lifted(oppositeChain);
+              : lifted(oppositeChain, side === "before" ? "after" : "before");
           return cutReach({
             before: side === "before" ? nearChain : farChain,
             after: side === "before" ? farChain : nearChain,

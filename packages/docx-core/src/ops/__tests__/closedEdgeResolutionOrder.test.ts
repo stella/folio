@@ -286,6 +286,30 @@ const shapes: Record<string, Shape> = {
     groups: [accept(1, 2), reject(3), accept(4)],
     left: [text("x"), link([start(1), embedded([text("b")])])],
   },
+  "markers between accepted pieces of one removal go on into the record it joins":
+    {
+      content: [
+        text("x"),
+        insertion(1, 1, [
+          deletion(3, 2, [link([text("a")])], {
+            before: 0,
+            after: 3,
+            remove: 0,
+          }),
+        ]),
+        insertion(5, 3, [end(1)], { before: 0, after: 0, remove: 5 }),
+        insertion(2, 1, [
+          deletion(4, 2, [link([text("a")])], {
+            before: 0,
+            after: 3,
+            remove: 0,
+          }),
+          link([text("aa")]),
+        ]),
+      ],
+      groups: [accept(1, 2), accept(3, 4), reject(5)],
+      left: [text("x"), link([end(1), text("aa")])],
+    },
   "markers between two accepted pieces of a removal that cut nothing stand": {
     content: [
       insertion(4, 3, [text("x")]),
