@@ -288,6 +288,24 @@ export const contentRank: (operation: ContentRankOperation, target: {
 export type CopyOriginAncestorList = NonNullable<BookmarkEnd["copyOriginAncestors"]>;
 
 // @public
+export type CounterRevisionAuthor = {
+    author: string;
+    date: string;
+};
+
+// @public (undocumented)
+export type CounterRevisionPlan = {
+    ops: DocumentOp[];
+    created: number[];
+};
+
+// @public
+export class CounterRevisionRefusal extends CounterRevisionRefusalBase<{
+    message: string;
+    revisionId: number;
+}> {}
+
+// @public
 export const createClient: (document: Document_2) => {
     enqueue: (batch: DocumentBatch) => Result<DocumentBatch, BatchRejection>;
     nextSubmission: () => DocumentBatch | undefined;
@@ -1289,6 +1307,9 @@ export const physicalOffsetAtVisibleOffset: (paragraph: Paragraph, offset: numbe
 export const physicalPositionAtEditorOffset: (document: Document_2, at: TextPosition) => TextPosition;
 
 // @public
+export const planCounterRevisions: (input: PlanCounterRevisionsOptions) => Result<CounterRevisionPlan, CounterRevisionRefusal>;
+
+// @public
 export const planTrackedDeletion: (document: Document_2, options: PlanTrackedDeletionOptions) => Result<DocumentOp[], DocumentOpRefusal>;
 
 // @public
@@ -1473,6 +1494,9 @@ export type RevisionDecision = (typeof REVISION_DECISIONS)[keyof typeof REVISION
 
 // @public
 export const revisionIdDemand: (document: Document_2, op: DocumentOp) => Result<number, DocumentOpRefusal>;
+
+// @public
+export const revisionInfosIn: (document: Document_2, story: OpStory, ids: ReadonlySet<number>) => TrackedChangeInfo[];
 
 // @public
 export const revisionSpan: (items: readonly InlineNode[], revisionIds: ReadonlySet<number>) => {

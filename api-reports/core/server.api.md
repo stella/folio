@@ -802,6 +802,12 @@ export const FOLIO_PAGE_BREAK_CLEAR_VALUES: readonly ["none", "left", "right", "
 // @public
 export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly import__stll_docx_core_model.ParagraphAlignment[];
 
+// @public
+export const FOLIO_REJECT_MODES: Readonly<{
+    readonly DIRECT: "direct";
+    readonly TRACKED: "tracked";
+}>;
+
 // @public (undocumented)
 export const FOLIO_RESOLVED_REVIEWED_VIEWS: readonly ["original", "final"];
 
@@ -1649,8 +1655,10 @@ export class FolioDocxReviewer {
     readNumberingDefinitions(story: FolioEditableDocumentStoryHandle): FolioNumberingLevel[] | null;
     readReviewedStory(options?: FolioReadReviewedStoryOptions): FolioReviewedStory | null;
     readStory(handle: FolioDocumentStoryHandle): FolioDocumentStory | null;
-    rejectAll(): FolioReviewResolution;
-    rejectChange(target: FolioReviewChange | number): boolean;
+    reauthorChanges(targets: readonly (FolioReviewChange | number)[], input: FolioReauthorInput): boolean;
+    rejectAll(options?: FolioRejectOptions): FolioReviewResolution;
+    rejectChange(target: FolioReviewChange | number, options?: FolioRejectOptions): boolean;
+    rejectChanges(targets: readonly (FolioReviewChange | number)[], options?: FolioRejectOptions): boolean;
     rejectSuggestion(suggestionId: string): boolean;
     replyTo(target: FolioReviewComment | number, input: FolioReviewReplyInput): FolioReviewCommentReply | null;
     resolveComment(commentId: string, options?: {
@@ -1802,6 +1810,24 @@ export type FolioMetadataDiff = {
 export type FolioReadReviewedStoryOptions = {
     story?: FolioEditableDocumentStoryHandle;
     view?: FolioReviewedView;
+};
+
+// @public
+export type FolioReauthorInput = {
+    author: string;
+    date?: string;
+};
+
+// @public (undocumented)
+export type FolioRejectMode = (typeof FOLIO_REJECT_MODES)[keyof typeof FOLIO_REJECT_MODES];
+
+// @public
+export type FolioRejectOptions = {
+    mode?: typeof FOLIO_REJECT_MODES.DIRECT;
+    date?: never;
+} | {
+    mode: typeof FOLIO_REJECT_MODES.TRACKED;
+    date?: string;
 };
 
 // @public (undocumented)

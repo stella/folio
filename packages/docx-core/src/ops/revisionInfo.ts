@@ -10,7 +10,11 @@ import {
   type DocumentOpRefusalReason,
 } from "./refusal";
 import { replaceStoryBody, storyBody } from "./stories";
-import { DOCUMENT_OP_TYPES, type SetRevisionInfoOp } from "./types";
+import {
+  DOCUMENT_OP_TYPES,
+  type OpStory,
+  type SetRevisionInfoOp,
+} from "./types";
 
 const refuse = (reason: DocumentOpRefusalReason, message: string) =>
   Result.err(
@@ -198,4 +202,34 @@ export const setRevisionInfo = (
     ],
     touched: { modified: [...modified], inserted: [], removed: [] },
   });
+};
+
+/**
+ * The info each of these revision ids carries in the story's blocks and its
+ * section view, first record first. An id no record carries is left out.
+ */
+export const revisionInfosIn = (
+  document: Document,
+  story: OpStory,
+  ids: ReadonlySet<number>,
+): TrackedChangeInfo[] => {
+  const body = storyBody(document, story);
+  const out = new Map<number, TrackedChangeInfo>();
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (!isRecord(value)) return;
+    for (const [key, field] of Object.entries(value)) {
+      const info = key === "info" ? revisionInfoOf(field) : undefined;
+      if (info !== undefined && ids.has(info.id) && !out.has(info.id))
+        out.set(info.id, info);
+      else visit(field);
+    }
+  };
+  visit(body.content);
+  visit(body.sections);
+  visit(body.finalSectionProperties);
+  return [...out.values()];
 };

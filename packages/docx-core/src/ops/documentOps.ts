@@ -99,6 +99,13 @@ export { mapTocBookmarkPosition } from "./tocIntent";
 export { packageResourcesOpOf } from "./packageResources";
 export { combineEditEffects, combineEdits } from "./edits";
 export { reviewFieldsOf } from "./review";
+export { revisionInfosIn } from "./revisionInfo";
+export {
+  type CounterRevisionAuthor,
+  type CounterRevisionPlan,
+  CounterRevisionRefusal,
+  planCounterRevisions,
+} from "./counterRevision";
 export { tryTrackedInsertionGroup } from "./trackedInsertionGroup";
 export {
   resolveSectionChange,

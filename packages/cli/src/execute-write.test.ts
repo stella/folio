@@ -349,6 +349,16 @@ describe("refusals leave the file untouched", () => {
       "operation_rejected",
     ],
     [
+      "tracked acceptance",
+      () =>
+        write("resolve_changes", {
+          action: "accept",
+          all: true,
+          tracked: true,
+        }),
+      "invalid_input",
+    ],
+    [
       "ids and all together",
       () =>
         write("resolve_changes", { action: "accept", all: true, ids: ["1"] }),
@@ -726,6 +736,79 @@ describe("resolve_changes", () => {
     expect((await reopen(file)).getContent().map(({ text }) => text)).toContain(
       "The buyer pays  on signing.",
     );
+  });
+});
+
+describe("resolve_changes --tracked", () => {
+  test("records each rejection as the author's reversing change", async () => {
+    (
+      await write("suggest_changes", REPLACE_FIFTY, {
+        overrides: { author: "Other Author" },
+      })
+    ).unwrap();
+    const proposed = (await reopen(file)).getChanges();
+    expect(proposed.map(({ author }) => author)).toEqual([
+      "Other Author",
+      "Other Author",
+    ]);
+    const rejected = (
+      await write("resolve_changes", {
+        action: "reject",
+        ids: proposed.map(({ id }) => String(id)),
+        tracked: true,
+      })
+    ).unwrap();
+    expect(rejected["result"]).toEqual({
+      action: "reject",
+      resolved: proposed.map(({ id }) => String(id)),
+      remaining: 2,
+    });
+    const reviewer = await reopen(file);
+    expect(
+      reviewer.getChanges().map(({ type, author, date }) => ({
+        type,
+        author,
+        date,
+      })),
+    ).toEqual([
+      { type: "insertion", author: "Reviewer", date: DATE },
+      { type: "deletion", author: "Reviewer", date: DATE },
+    ]);
+    const texts = (document: ReturnType<typeof reviewer.toResolvedDocument>) =>
+      JSON.stringify(document.package.document.content);
+    expect(texts(reviewer.toResolvedDocument("accept"))).toContain("$50 ");
+    expect(texts(reviewer.toResolvedDocument("accept"))).not.toContain("$500");
+    expect(texts(reviewer.toResolvedDocument("reject"))).toContain("$500");
+  });
+
+  test("rejecting all reverses every pending change", async () => {
+    (
+      await write("suggest_changes", REPLACE_FIFTY, {
+        overrides: { author: "Other Author" },
+      })
+    ).unwrap();
+    const rejected = (
+      await write("resolve_changes", {
+        action: "reject",
+        all: true,
+        tracked: true,
+      })
+    ).unwrap();
+    expect(rejected["result"]).toEqual({
+      action: "reject",
+      resolved: 2,
+      remaining: 2,
+    });
+    const reviewer = await reopen(file);
+    expect(reviewer.getChanges().map(({ author }) => author)).toEqual([
+      "Reviewer",
+      "Reviewer",
+    ]);
+    const accepted = JSON.stringify(
+      reviewer.toResolvedDocument("accept").package.document.content,
+    );
+    expect(accepted).toContain("$50 ");
+    expect(accepted).not.toContain("$500");
   });
 });
 
