@@ -124,12 +124,82 @@ type MatchInlineAtomsOnModelResult =
       changedTargetBlockIds: readonly string[];
       rangeCount: number;
     }
-  | {
-      status: "unalignable";
-      /** Why, when the cause is more specific than an alignment failure. */
-      detail?: string;
-    }
+  | { status: "unalignable"; refusal: InlineAtomRefusal }
   | { status: "budget-exceeded" };
+
+/**
+ * Why a reviewed story's inline atoms could not be matched to the revised
+ * story's. `block` is the index of the aligned block the matcher stopped at.
+ */
+export type InlineAtomRefusal =
+  /** The two stories read as different numbers of blocks. */
+  | { reason: "block-count"; live: number; target: number }
+  /** A note reference both keep at one offset names another note. */
+  | { reason: "note-reference-differs"; block: number }
+  /** A revised reference names a note the base package does not define. */
+  | { reason: "note-missing"; block: number }
+  /** The marker the comparison wrote for a reference has no story position. */
+  | { reason: "note-marker-unplaced"; block: number }
+  /** The marker for a reference is not text this comparison inserted. */
+  | { reason: "note-marker-not-inserted"; block: number }
+  /** The reviewed story keeps a reference the revised block does not have. */
+  | { reason: "note-reference-unmatched"; block: number }
+  /** The blocks' unsupported carriers differ even with field results omitted. */
+  | { reason: "block-topology"; block: number }
+  /** An atom to remove sits in a deletion or in a revision the base carried. */
+  | { reason: "atom-not-removable"; block: number; atom: AtomRevisionState }
+  /** A revised atom has no position in the reviewed block. */
+  | { reason: "insertion-point-missing"; block: number }
+  /** A revised field result runs past the reviewed block's text. */
+  | { reason: "field-result-unplaced"; block: number }
+  /** A revised field result is not plain text the comparison can replace. */
+  | { reason: "field-result-not-replaceable"; block: number }
+  /** A planned range collapsed once earlier edits were mapped over it. */
+  | { reason: "range-collapsed"; action: Action["kind"] }
+  /** The document model refused a planned operation. */
+  | { reason: "operation-refused"; refusal: string | undefined };
+
+/** Why an atom's leaf cannot be removed by this comparison. */
+type AtomRevisionState = "deleted" | "inserted-in-base";
+
+/** The refusal as a verification failure states it. */
+export const describeInlineAtomRefusal = (
+  refusal: InlineAtomRefusal,
+): string => {
+  const prefix = "supported inline atoms could not be aligned";
+  switch (refusal.reason) {
+    case "block-count":
+      return `${prefix}: ${String(refusal.live)} reviewed blocks against ${String(refusal.target)} revised blocks`;
+    case "note-missing":
+      return MISSING_NOTE_DETAIL;
+    case "note-reference-differs":
+      return `${prefix} at block ${String(refusal.block)}: a kept note reference names another note`;
+    case "note-marker-unplaced":
+      return `${prefix} at block ${String(refusal.block)}: a note reference marker has no story position`;
+    case "note-marker-not-inserted":
+      return `${prefix} at block ${String(refusal.block)}: a note reference marker is not inserted text`;
+    case "note-reference-unmatched":
+      return `${prefix} at block ${String(refusal.block)}: the reviewed block keeps a note reference the revised block lacks`;
+    case "block-topology":
+      return `${prefix} at block ${String(refusal.block)}: unsupported inline structure differs`;
+    case "atom-not-removable":
+      return `${prefix} at block ${String(refusal.block)}: an atom to remove is ${refusal.atom === "deleted" ? "already deleted" : "inside a revision the base carries"}`;
+    case "insertion-point-missing":
+      return `${prefix} at block ${String(refusal.block)}: a revised atom has no position in the reviewed block`;
+    case "field-result-unplaced":
+      return `${prefix} at block ${String(refusal.block)}: a revised field result runs past the reviewed text`;
+    case "field-result-not-replaceable":
+      return `${prefix} at block ${String(refusal.block)}: a revised field result is not replaceable text`;
+    case "range-collapsed":
+      return `${prefix}: a planned ${refusal.action} range collapsed under earlier edits`;
+    case "operation-refused":
+      return `inline atoms cannot be restored as document operations: ${refusal.refusal ?? "an operation was refused"}`;
+    default: {
+      const unreachable: never = refusal;
+      return unreachable;
+    }
+  }
+};
 
 type InlineNode = ParagraphContent | RunContent;
 type ReadonlyInline = DeepReadonly<InlineNode>;
@@ -1283,11 +1353,19 @@ const textRangeDisposition = ({
 const atomDisposition = (
   leaf: ModelLeaf,
   originalRevisionIdSeed: number,
-): AtomActionDisposition | null => {
-  if (leaf.removed) return null;
+): AtomActionDisposition | AtomRevisionState => {
+  if (leaf.removed) return "deleted";
   if (leaf.insertion === undefined) return "retained";
-  return leaf.insertion.id >= originalRevisionIdSeed ? "inserted" : null;
+  return leaf.insertion.id >= originalRevisionIdSeed
+    ? "inserted"
+    : "inserted-in-base";
 };
+
+/** Whether an atom's disposition is one a removal can carry. */
+const isRemovable = (
+  disposition: AtomActionDisposition | AtomRevisionState,
+): disposition is AtomActionDisposition =>
+  disposition !== "deleted" && disposition !== "inserted-in-base";
 
 type InsertAction = {
   kind: "insert";
@@ -1460,7 +1538,14 @@ export const matchInlineAtomsOnModel = ({
   const liveBlocks = readBlocks(live, "text", noteReferences);
   const targetBlocks = readBlocks(revised, "text", noteReferences);
   if (liveBlocks.length !== targetBlocks.length)
-    return { status: "unalignable" };
+    return {
+      status: "unalignable",
+      refusal: {
+        reason: "block-count",
+        live: liveBlocks.length,
+        target: targetBlocks.length,
+      },
+    };
   const paragraphs = new Map(
     live.paragraphs.map((paragraph) => [paragraph.paraId, paragraph] as const),
   );
@@ -1479,7 +1564,24 @@ export const matchInlineAtomsOnModel = ({
   let omittedTargetBlocks: readonly ModelBlock[] | undefined;
   for (const [index, fullLive] of liveBlocks.entries()) {
     const fullTarget = targetBlocks[index];
-    if (!fullTarget) return { status: "unalignable" };
+    if (!fullTarget)
+      return {
+        status: "unalignable",
+        refusal: {
+          reason: "block-count",
+          live: liveBlocks.length,
+          target: targetBlocks.length,
+        },
+      };
+    const refuse = (
+      reason: Extract<
+        InlineAtomRefusal,
+        { block: number; atom?: never }
+      >["reason"],
+    ): MatchInlineAtomsOnModelResult => ({
+      status: "unalignable",
+      refusal: { reason, block: index },
+    });
     const targetBlockId = targetBlockIdOf(target.snapshot, fullTarget);
     if (
       (fullLive.noteReferences.length > 0 ||
@@ -1500,7 +1602,7 @@ export const matchInlineAtomsOnModel = ({
             noteReferenceKey(liveReference) !== noteReferenceKey(reference) ||
             liveReference.length !== reference.length
           )
-            return { status: "unalignable" };
+            return refuse("note-reference-differs");
           continue;
         }
         // The marker is text this comparison wrote. It may only stand for a
@@ -1508,7 +1610,7 @@ export const matchInlineAtomsOnModel = ({
         // would point at nothing in the redline.
         referencedNotes ??= baseNotes ?? referencedNotesOf(live);
         if (!referencedNotes.has(noteReferenceKey(reference)))
-          return { status: "unalignable", detail: MISSING_NOTE_DETAIL };
+          return refuse("note-missing");
         const from = fullLive.offsets[reference.offset];
         const to = pastCharacter(
           fullLive,
@@ -1516,7 +1618,7 @@ export const matchInlineAtomsOnModel = ({
         );
         const written = fullLive.characters[reference.offset]?.at.leaf;
         if (from === undefined || to === undefined || written === undefined)
-          return { status: "unalignable" };
+          return refuse("note-marker-unplaced");
         const disposition = textRangeDisposition({
           paragraphs,
           from,
@@ -1528,7 +1630,7 @@ export const matchInlineAtomsOnModel = ({
           originalRevisionIdSeed,
         });
         if (disposition !== "inserted" || written.insertion === undefined)
-          return { status: "unalignable" };
+          return refuse("note-marker-not-inserted");
         if (
           !planAction({
             kind: "note-reference",
@@ -1543,7 +1645,7 @@ export const matchInlineAtomsOnModel = ({
           return { status: "budget-exceeded" };
       }
       // A reference the reviewed story keeps where the target has none.
-      if (kept.size > 0) return { status: "unalignable" };
+      if (kept.size > 0) return refuse("note-reference-unmatched");
     }
     if (fullLive.supported.length === 0 && fullTarget.supported.length === 0)
       continue;
@@ -1565,7 +1667,7 @@ export const matchInlineAtomsOnModel = ({
         !omittedTarget ||
         !sameBlockTopology(omittedLive, omittedTarget)
       )
-        return { status: "unalignable" };
+        return refuse("block-topology");
       liveBlock = omittedLive;
       targetBlock = omittedTarget;
       fieldResults = "omitted";
@@ -1607,7 +1709,15 @@ export const matchInlineAtomsOnModel = ({
           atom.at.leaf,
           originalRevisionIdSeed,
         );
-        if (disposition === null) return { status: "unalignable" };
+        if (!isRemovable(disposition))
+          return {
+            status: "unalignable",
+            refusal: {
+              reason: "atom-not-removable",
+              block: index,
+              atom: disposition,
+            },
+          };
         const field = atom.at.leaf.node;
         if (
           !planAction({
@@ -1627,7 +1737,15 @@ export const matchInlineAtomsOnModel = ({
         continue;
       }
       const disposition = atomDisposition(atom.at.leaf, originalRevisionIdSeed);
-      if (disposition === null) return { status: "unalignable" };
+      if (!isRemovable(disposition))
+        return {
+          status: "unalignable",
+          refusal: {
+            reason: "atom-not-removable",
+            block: index,
+            atom: disposition,
+          },
+        };
       if (!planAction({ kind: "delete", from, to, disposition, targetBlockId }))
         return { status: "budget-exceeded" };
     }
@@ -1646,7 +1764,7 @@ export const matchInlineAtomsOnModel = ({
           anchor.side === "before"
             ? pointBefore(anchorAtom.at)
             : pastLeaf(liveBlock.chain, anchorAtom.at);
-      if (from === undefined) return { status: "unalignable" };
+      if (from === undefined) return refuse("insertion-point-missing");
       const { resultText } = atom;
       if (
         fieldResults === "text" &&
@@ -1663,7 +1781,7 @@ export const matchInlineAtomsOnModel = ({
           liveBlock,
           atom.offset + resultText.length - 1,
         );
-        if (to === undefined) return { status: "unalignable" };
+        if (to === undefined) return refuse("field-result-unplaced");
         const textDisposition = textRangeDisposition({
           paragraphs,
           from,
@@ -1671,7 +1789,8 @@ export const matchInlineAtomsOnModel = ({
           expectedText: resultText,
           originalRevisionIdSeed,
         });
-        if (textDisposition === null) return { status: "unalignable" };
+        if (textDisposition === null)
+          return refuse("field-result-not-replaceable");
         if (
           !planAction({
             kind: "replace-text",
@@ -1980,7 +2099,10 @@ const writeActions = ({
         const from = mapPoint(edits, action.from, 1);
         const to = mapPoint(edits, action.to, -1);
         if (from.paraId !== to.paraId || from.offset >= to.offset)
-          return { status: "unalignable" };
+          return {
+            status: "unalignable",
+            refusal: { reason: "range-collapsed", action: action.kind },
+          };
         written =
           remove(
             from,
@@ -2008,7 +2130,10 @@ const writeActions = ({
         const from = mapPoint(edits, action.from, 1);
         const to = mapPoint(edits, action.to, -1);
         if (from.paraId !== to.paraId || from.offset >= to.offset)
-          return { status: "unalignable" };
+          return {
+            status: "unalignable",
+            refusal: { reason: "range-collapsed", action: action.kind },
+          };
         // The reference takes the place of the marker inside the insertion
         // that wrote it, alike in author and date. Later points map over
         // the two as over one replacement of the marker.
@@ -2051,7 +2176,10 @@ const writeActions = ({
               to.zeroWidthBefore === from.zeroWidthBefore + 1
             ))
         )
-          return { status: "unalignable" };
+          return {
+            status: "unalignable",
+            refusal: { reason: "range-collapsed", action: action.kind },
+          };
         written = remove(from, to, action.disposition);
         break;
       }
@@ -2063,7 +2191,7 @@ const writeActions = ({
     if (!written)
       return {
         status: "unalignable",
-        detail: `inline atoms cannot be restored as document operations: ${refusal ?? "an operation was refused"}`,
+        refusal: { reason: "operation-refused", refusal },
       };
     if (action.targetBlockId) changedTargetBlockIds.add(action.targetBlockId);
   }

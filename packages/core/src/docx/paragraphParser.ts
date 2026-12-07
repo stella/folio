@@ -3121,7 +3121,8 @@ export function parseParagraph(
 /**
  * Which indent groups the basedOn chain defines: `left` (w:ind left) and
  * `firstLine` (w:ind firstLine/hanging). Walks from the given style up the
- * chain; cycles are guarded. Grouping matches listAttrsFromResolvedStyle.
+ * chain, stopping at a style that removes numbering; cycles are guarded.
+ * Grouping matches listAttrsFromResolvedStyle.
  */
 function styleChainInd(
   styleId: string | undefined,
@@ -3145,7 +3146,9 @@ function styleChainInd(
       result.firstLine ||=
         p.indentFirstLine !== undefined || p.hangingIndent !== undefined;
     }
-    if (result.left && result.firstLine) {
+    // A style that removes numbering (`w:numId w:val="0"`) already resolved
+    // which of its base's indents survive; the bases above it add nothing.
+    if ((result.left && result.firstLine) || p?.numPr?.kind === "none") {
       break;
     }
     current = style.basedOn;

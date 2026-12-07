@@ -79,6 +79,7 @@ import { writePaintedRange } from "../utils/paintedPositions";
 import { getParagraphFrame } from "../utils/paragraphFrame";
 import {
   inlinePictureClipInsets,
+  justifiedFinalLineStretches,
   type PhysicalParagraphInlineLayout,
   resolveParagraphLineGeometryForBlock,
   resolvePhysicalParagraphInlineLayout,
@@ -2116,8 +2117,8 @@ type RenderLineOptions = {
   isLastLine: boolean;
   /** Whether this is the first line of the paragraph */
   isFirstLine: boolean;
-  /** Whether the paragraph ends with a line break */
-  paragraphEndsWithLineBreak: boolean;
+  /** Whether a justified final line stretches ({@link justifiedFinalLineStretches}). */
+  finalLineStretches: boolean;
   /** Tab stops from paragraph attributes */
   tabStops?: TabStop[];
   /** Render context for field substitution */
@@ -2894,11 +2895,11 @@ export function renderLine(
       ),
       options.context,
     );
-    // Underfull final lines remain ragged. A measured final-line paint plan
-    // contracts ordinary spaces only; any separately admitted hanging glyph
-    // remains outside the content edge.
-    const shouldJustify =
-      !options.isLastLine || options.paragraphEndsWithLineBreak;
+    // Underfull final lines remain ragged unless the paragraph stretches its
+    // final line. A measured final-line paint plan contracts ordinary spaces
+    // only; any separately admitted hanging glyph remains outside the content
+    // edge.
+    const shouldJustify = !options.isLastLine || options.finalLineStretches;
     const finalContractionPx =
       line.justificationPaint?.type === "space-contraction"
         ? line.justificationPaint.contractionPx
@@ -3739,9 +3740,7 @@ export function renderParagraphFragment(
   // Subtract indentation since those are applied as CSS margins on the fragment
   const availableWidth = fragment.width - indentLeft - indentRight;
 
-  // Check if paragraph ends with line break (for justify last line handling)
-  const lastRun = block.runs.at(-1);
-  const paragraphEndsWithLineBreak = lastRun?.kind === "lineBreak";
+  const finalLineStretches = justifiedFinalLineStretches(block);
 
   // Total number of lines in the paragraph (not just this fragment)
   const totalLines = measure.lines.length;
@@ -3797,7 +3796,7 @@ export function renderParagraphFragment(
       availableWidth: lineAvailableWidth - lineLeftOffset - lineRightOffset,
       isLastLine,
       isFirstLine,
-      paragraphEndsWithLineBreak,
+      finalLineStretches,
       ...(block.attrs?.tabs !== undefined
         ? { tabStops: block.attrs.tabs }
         : {}),

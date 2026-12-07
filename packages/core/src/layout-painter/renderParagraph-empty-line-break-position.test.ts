@@ -95,7 +95,7 @@ function render(measuredLine: MeasuredLine): FakeElement {
     availableWidth: 360,
     isLastLine: false,
     isFirstLine: false,
-    paragraphEndsWithLineBreak: false,
+    finalLineStretches: false,
     leftIndentPx: 0,
   }) as unknown as FakeElement;
 }
@@ -171,7 +171,7 @@ describe("blank line-break rows carry a resolvable position", () => {
         availableWidth: 360,
         isLastLine: true,
         isFirstLine: false,
-        paragraphEndsWithLineBreak: true,
+        finalLineStretches: true,
         leftIndentPx: 0,
       },
     ) as unknown as FakeElement;
@@ -213,7 +213,7 @@ describe("blank line-break rows carry a resolvable position", () => {
         availableWidth: 360,
         isLastLine: true,
         isFirstLine: false,
-        paragraphEndsWithLineBreak: true,
+        finalLineStretches: true,
         leftIndentPx: 0,
       },
     ) as unknown as FakeElement;
@@ -261,7 +261,7 @@ describe("suppressed paragraph positions", () => {
         availableWidth: 360,
         isLastLine: true,
         isFirstLine: true,
-        paragraphEndsWithLineBreak: false,
+        finalLineStretches: false,
         leftIndentPx: 0,
       },
     ) as unknown as FakeElement;

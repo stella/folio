@@ -420,6 +420,16 @@ const mirrorHorizontalAlignment = (
   return alignment;
 };
 
+/**
+ * Whether a justified paragraph stretches its final line to both edges rather
+ * than leaving it at the start edge: a paragraph that ends at a line break
+ * (`w:br`), and a distributed one (`w:jc="distribute"`, which also spreads the
+ * line that closes it).
+ */
+export const justifiedFinalLineStretches = (block: ParagraphBlock): boolean =>
+  block.runs.at(-1)?.kind === "lineBreak" ||
+  block.attrs?.stretchesFinalLine === true;
+
 /** Resolve logical OOXML paragraph sides into physical inline geometry. */
 export const resolvePhysicalParagraphInlineLayout = (
   block: ParagraphBlock,

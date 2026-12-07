@@ -95,6 +95,7 @@ import {
 } from "./headerFooterPresence";
 import { importStyleClosureWithNumbering } from "./import-style-closure";
 import { MISSING_NOTE_DETAIL, sameInlineAtoms } from "./inline-atoms";
+import { describeInlineAtomRefusal } from "./inline-atoms-model";
 import { authoredInlineProvenanceDifference } from "./inline-provenance";
 import type { TargetStyleReferences } from "./inserted-paragraph-content";
 import { alignNoteIdentities } from "./note-alignment";
@@ -1613,9 +1614,7 @@ export const applyComparison = (
           invariant: "accept-reproduces-target",
           cause: "inline-structure",
           story: pair.baseStory,
-          detail:
-            atoms.detail ??
-            "supported inline atoms could not be aligned to the revised content",
+          detail: describeInlineAtomRefusal(atoms.refusal),
         });
         break;
       case "budget-exceeded":

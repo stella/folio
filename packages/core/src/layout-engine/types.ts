@@ -542,6 +542,11 @@ export type ParagraphAttrs = {
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
   documentFontFacts?: DocumentFontFacts;
   alignment?: "left" | "center" | "right" | "justify";
+  /**
+   * `w:jc="distribute"`: a justified paragraph whose final line stretches to
+   * both edges like its other lines, instead of staying at the start edge.
+   */
+  stretchesFinalLine?: true;
   /** Document-generation policy for justified line fitting. */
   justificationCompatibility?: { type: "legacy" };
   /** East Asian first/last-character restrictions (`w:kinsoku`). */
