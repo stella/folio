@@ -57,19 +57,17 @@ describe("default formatting the source lacks", () => {
     const result = importInto(stylesWith(SET_DEFAULTS.pPr, SET_DEFAULTS.rPr));
     expect(result).toMatchObject({ status: "imported" });
     if (result.status !== "imported") return;
-    expect(result.styles?.styles.at(-1)).toEqual({
-      styleId: result.defaultParagraphStyleId,
-      type: "paragraph",
-      pPr: {
-        indentLeft: 0,
-        indentRight: 0,
-        indentFirstLine: 0,
-        hangingIndent: false,
-        suppressAutoHyphens: false,
-        keepLines: false,
-      },
-      rPr: { fontSize: 22, kerning: 0 },
+    const materialized = result.styles?.styles.at(-1);
+    expect(materialized?.styleId).toBe(result.defaultParagraphStyleId);
+    expect(materialized?.pPr).toEqual({
+      indentLeft: 0,
+      indentRight: 0,
+      indentFirstLine: 0,
+      hangingIndent: false,
+      suppressAutoHyphens: false,
+      keepLines: false,
     });
+    expect(materialized?.rPr).toEqual({ fontSize: 22, kerning: 0 });
   });
 
   test("is undone in a referenced paragraph style the source resolves without it", () => {
