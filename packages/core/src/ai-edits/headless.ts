@@ -3440,8 +3440,12 @@ export class FolioDocxReviewer {
             id,
             scope: "thread" as const,
           })),
-          ...stories.ops,
+          // The section operation names the final section by the count of
+          // section breaks before it. Resolving the stories can remove a
+          // paragraph that carries one, so it addresses the final section
+          // while that count still holds.
           ...(section ? [section] : []),
+          ...stories.ops,
         ],
       }),
     );

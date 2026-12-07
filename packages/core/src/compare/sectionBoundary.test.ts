@@ -308,6 +308,65 @@ describe("tracked section-boundary ownership", () => {
     },
   );
 
+  // The final section's revision is resolved in the same commit as the
+  // paragraph marks, one of which takes a section break with it.
+  test.each([{ removed: "base" }, { removed: "target" }] as const)(
+    "resolves a section endpoint only the $removed has alongside a changed final section",
+    async ({ removed }) => {
+      const sectioned = documentWith([
+        paragraph("00000001", "Alpha", SECTION_A),
+        paragraph("00000002", "Beta"),
+      ]);
+      const unsectioned = documentWith([paragraph("00000002", "AlphaBeta")]);
+      const withFinalSection = (
+        document: Document,
+        properties: SectionProperties,
+      ): Document => ({
+        ...document,
+        package: {
+          ...document.package,
+          document: {
+            ...document.package.document,
+            finalSectionProperties: properties,
+          },
+        },
+      });
+      const base = withFinalSection(
+        removed === "base" ? sectioned : unsectioned,
+        SECTION_B,
+      );
+      const target = withFinalSection(
+        removed === "base" ? unsectioned : sectioned,
+        FOLLOWING_SECTION,
+      );
+      const result = await compareDocx(
+        await createDocx(base),
+        await createDocx(target),
+        OPTIONS,
+      );
+      if (result.isErr()) throw result.error;
+      expect(result.value.verification).toEqual({ status: "verified" });
+      const finalSection = (reviewer: FolioDocxReviewer) =>
+        reviewer.toDocument().package.document.finalSectionProperties;
+      const [accepted, rejected] = await Promise.all([
+        reopenResolved({ buffer: result.value.buffer, mode: "accept" }),
+        reopenResolved({ buffer: result.value.buffer, mode: "reject" }),
+      ]);
+      expect(finalSection(accepted)).toMatchObject(FOLLOWING_SECTION);
+      expect(finalSection(rejected)).toMatchObject(SECTION_B);
+      const sections = (reviewer: FolioDocxReviewer) =>
+        paragraphSectionProjection(reviewer).map(
+          ({ sectionProperties }) => sectionProperties,
+        );
+      expect(sections(accepted)).toEqual(
+        sections(await FolioDocxReviewer.fromBuffer(await createDocx(target))),
+      );
+      expect(sections(rejected)).toEqual(
+        sections(await FolioDocxReviewer.fromBuffer(await createDocx(base))),
+      );
+    },
+  );
+
   test("accept removes consecutive source section endpoints and reject restores them", async () => {
     const baseDocument = documentWith([
       paragraph("00000001", "Keep"),
