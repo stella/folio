@@ -2935,6 +2935,20 @@
       "digest": "ddbc97f8",
       "note": "Every decision on the run recorded for: Rejoin the source control around its retained comment marker when reviewing multiple pieces of one insertion (#4133).",
       "date": "2026-12-07"
+    },
+    {
+      "seed": 775641971,
+      "path": "98:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:2:2:28:28:28:28:28:28:28:28:28:28:28:28:28:28:28:28:30:30:31:28:30:33:33:34:33:33:33:33:55:35:35:35:42:42:42:43:43:43:43:43:43:43:43:43:43:43:43:43:43:43:44:44:44:45:45:45:49:49:54:54:54:54:54:54:54:54:54:56:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:54:55:54:54",
+      "digest": "6a9e2f80",
+      "note": "Every decision on the run recorded for: a kept comment boundary joins the original hyperlink even when the runs at its cut have different formatting.",
+      "date": "2026-12-07"
+    },
+    {
+      "seed": 775641971,
+      "path": "98:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:2:2:28:28:28:28:28:28:28:28:28:28:28:28:28:28:28:28:30:30:31:28:30:33:33:34:33:33:33:33:55:35:35:35:42:42:42:43:43:43:43:43:43:43:43:43:43:43:43:43:43:43:49:47:47:47:47:48:48:49:49:49:53:53:29:42:55:55:55:55:55:55:55:55:55:57:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:55:56:55:55",
+      "digest": "3250d3a4",
+      "note": "Every decision on the run recorded for: a kept comment boundary follows the matching hyperlink edge when the rejected content opens with a plain run.",
+      "date": "2026-12-07"
     }
   ]
 }
