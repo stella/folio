@@ -3,6 +3,7 @@ import {
   paragraphSpacingExplicit,
 } from "@stll/docx-core/model";
 
+import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
 import {
   createStyleResolver,
   type ResolvedParagraphStyle,
@@ -592,11 +593,19 @@ type Resets<Formatting> = {
  *
  * - a toggle property (`w:b`, `w:caps`, ...) in a style combines with the
  *   other styles rather than overriding them (ECMA-376 17.7.3);
- * - absent fonts, sizes, languages and colours name the application default;
+ * - absent fonts, languages and colours name the application default;
  * - `widowControl` is off when absent in OOXML but on in folio's layout;
- * - East Asian line breaking and alignment depend on language and direction;
+ * - East Asian line breaking depends on language and direction;
  * - lists, borders, shading, tabs, frames and captured markup are structure,
  *   which no single value resets.
+ *
+ * Automatic spacing between East Asian and Latin text or digits is on when no
+ * style states it (ECMA-376 17.3.1.2, 17.3.1.3), as in folio's layout. An
+ * absent `w:sz` is `WORD_UNSPECIFIED_FONT_SIZE`, the consumer's fallback
+ * folio's layout of a package applies. The same fallback sizes an absent
+ * `w:szCs` in OOXML consumers, while folio's layout sizes complex script text
+ * by `w:sz` then: stating 10pt reads alike in both only where the style's
+ * own size is 10pt as well.
  */
 const PARAGRAPH_RESETS = {
   alignment: null,
@@ -604,8 +613,12 @@ const PARAGRAPH_RESETS = {
     formatting.bidi = false;
   },
   kinsoku: null,
-  autoSpaceDE: null,
-  autoSpaceDN: null,
+  autoSpaceDE: (formatting) => {
+    formatting.autoSpaceDE = true;
+  },
+  autoSpaceDN: (formatting) => {
+    formatting.autoSpaceDN = true;
+  },
   overflowPunctuation: null,
   spaceBefore: (formatting) => {
     formatting.spaceBefore = 0;
@@ -680,6 +693,9 @@ const PARAGRAPH_RESETS = {
   preserved: null,
 } as const satisfies Resets<ParagraphFormatting>;
 
+/** The size a style hierarchy that states none gives text, in half-points. */
+const UNSPECIFIED_HALF_POINTS = WORD_UNSPECIFIED_FONT_SIZE * 2;
+
 /** See {@link PARAGRAPH_RESETS}. */
 const RUN_RESETS = {
   bold: null,
@@ -705,8 +721,16 @@ const RUN_RESETS = {
     formatting.highlight = "none";
   },
   shading: null,
-  fontSize: null,
-  fontSizeCs: null,
+  fontSize: (formatting) => {
+    formatting.fontSize = UNSPECIFIED_HALF_POINTS;
+  },
+  fontSizeCs: (formatting) => {
+    if (
+      (formatting.fontSize ?? UNSPECIFIED_HALF_POINTS) ===
+      UNSPECIFIED_HALF_POINTS
+    )
+      formatting.fontSizeCs = UNSPECIFIED_HALF_POINTS;
+  },
   fontFamily: null,
   language: null,
   spacing: (formatting) => {

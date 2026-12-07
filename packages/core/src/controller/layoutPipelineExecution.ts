@@ -49,11 +49,9 @@ import type {
 } from "../layout-bridge/convert/headerFooterLayout";
 import { remapMarkupViewBlocks } from "../layout-bridge/convert/markupViewFlow";
 import { applyTemplatePreviewToBlocks } from "../layout-bridge/convert/templatePreviewFlow";
-import {
-  toFlowBlocks,
-  WORD_UNSPECIFIED_FONT_SIZE,
-} from "../layout-bridge/convert/toFlowBlocks";
+import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "../layout-bridge/convert/toFlowBlocks";
+import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
 import { getColumns } from "../layout-bridge/sectionColumns";
 import { layoutDocument } from "../layout-engine";
 import type { ColumnLayout, SectionLayoutConfig } from "../layout-engine";

@@ -41,6 +41,7 @@ const paragraphFormatting = fc
       lineSpacing: fc.integer({ min: 241, max: 600 }),
       indentLeft: twips,
       indentFirstLine: twips,
+      autoSpaceDE: fc.constant(false),
       keepNext: fc.constant(true),
       contextualSpacing: fc.constant(true),
     },
@@ -50,6 +51,7 @@ const paragraphFormatting = fc
 
 const runFormatting = fc.record(
   {
+    fontSize: fc.integer({ min: 12, max: 48 }),
     kerning: fc.integer({ min: 1, max: 48 }),
   },
   { requiredKeys: [] },
@@ -83,12 +85,13 @@ const PARAGRAPH_ABSENT = {
   lineSpacing: 240,
   indentLeft: 0,
   indentFirstLine: 0,
+  autoSpaceDE: true,
   keepNext: false,
   contextualSpacing: false,
 } as const satisfies ParagraphFormatting;
 
 /** What a run property shows when no layer states it. */
-const RUN_ABSENT = { kerning: 0 } as const;
+const RUN_ABSENT = { fontSize: 20, kerning: 0 } as const;
 
 const themeFont = (
   context: Theme,
@@ -118,6 +121,7 @@ const appearance = (
       ]),
     ),
     hanging: pPr.hangingIndent === true,
+    fontSize: rPr.fontSize ?? RUN_ABSENT.fontSize,
     kerning: rPr.kerning ?? RUN_ABSENT.kerning,
     ascii: themeFont(context, fonts.asciiTheme, "latin") ?? fonts.ascii,
     eastAsia: themeFont(context, fonts.eastAsiaTheme, "ea") ?? fonts.eastAsia,
@@ -209,4 +213,34 @@ describe("a style carried into another formatting context", () => {
     },
     propertyTestTimeout(10_000),
   );
+
+  test("states a complex script size only where text is 10pt in both readings", () => {
+    const importWith = (sourceRun: TextFormatting) =>
+      importReferencedStyleDefinitions({
+        sourceStyles: {
+          styles: [
+            NORMAL,
+            { styleId: "Body", type: "paragraph", rPr: sourceRun },
+          ],
+        },
+        destinationStyles: {
+          docDefaults: { rPr: { fontSize: 22, fontSizeCs: 22 } },
+          styles: [NORMAL],
+        },
+        sourceTheme: undefined,
+        destinationTheme: undefined,
+        referencedStyleIds: ["Body"],
+      });
+    const unsized = importWith({ kerning: 2 });
+    expect(unsized.status).toBe("imported");
+    if (unsized.status !== "imported") return;
+    expect(unsized.styles?.styles.at(-1)?.rPr).toMatchObject({
+      fontSize: 20,
+      fontSizeCs: 20,
+    });
+    expect(importWith({ fontSize: 28 })).toMatchObject({
+      status: "unalignable",
+      detail: expect.stringContaining("fontSizeCs"),
+    });
+  });
 });

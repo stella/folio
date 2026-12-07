@@ -34,7 +34,8 @@ import {
 import type { FlowBlock, TableBlock } from "../../layout-engine/types";
 import { fromMarkdown } from "../../markdown/fromMarkdown";
 import { ParagraphBlockCache } from "./paragraphBlockCache";
-import { toFlowBlocks, WORD_UNSPECIFIED_FONT_SIZE } from "./toFlowBlocks";
+import { toFlowBlocks } from "./toFlowBlocks";
+import { WORD_UNSPECIFIED_FONT_SIZE } from "./wordFontSize";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
 

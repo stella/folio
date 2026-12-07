@@ -64,11 +64,9 @@ import {
   convertHeaderFooterToContent,
   type HeaderFooterMetrics,
 } from "./layout-bridge/convert/headerFooterLayout";
-import {
-  toFlowBlocks,
-  WORD_UNSPECIFIED_FONT_SIZE,
-} from "./layout-bridge/convert/toFlowBlocks";
+import { toFlowBlocks } from "./layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./layout-bridge/convert/toFlowBlocks";
+import { WORD_UNSPECIFIED_FONT_SIZE } from "./layout-bridge/convert/wordFontSize";
 import {
   footnoteHeadHeights,
   settleFootnoteContinuation,
