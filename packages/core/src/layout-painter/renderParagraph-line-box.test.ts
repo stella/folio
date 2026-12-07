@@ -112,7 +112,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
 
@@ -150,7 +150,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
 
@@ -181,7 +181,7 @@ describe("renderLine box model", () => {
       availableWidth: 84,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const text = lineEl.children.at(0);
@@ -221,7 +221,7 @@ describe("renderLine box model", () => {
       availableWidth: 49,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const [text, hyphen] = lineEl.children;
@@ -268,7 +268,7 @@ describe("renderLine box model", () => {
           availableWidth: 360,
           isLastLine: true,
           isFirstLine: true,
-          paragraphEndsWithLineBreak: false,
+          finalLineStretches: false,
           leftIndentPx: 0,
         },
       ) as unknown as FakeElement;
@@ -305,7 +305,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 288,
     }) as unknown as FakeElement;
 
@@ -335,7 +335,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const [text, spaces] = lineEl.children;
@@ -377,7 +377,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
 
@@ -415,7 +415,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const [text] = lineEl.children;
@@ -449,7 +449,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const [spaces, text] = lineEl.children;
@@ -487,7 +487,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const [text] = lineEl.children;
@@ -519,7 +519,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const [text] = lineEl.children;
@@ -554,7 +554,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
 
@@ -592,7 +592,7 @@ describe("renderLine box model", () => {
       availableWidth: 200,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
 
@@ -637,7 +637,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const noteMarker = lineEl.children.at(0);
@@ -685,7 +685,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const noteMarker = lineEl.children.at(0);
@@ -721,7 +721,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const space = lineEl.children.at(0);
@@ -752,7 +752,7 @@ describe("renderLine box model", () => {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
     const textRun = lineEl.children.at(0);

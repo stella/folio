@@ -303,7 +303,7 @@ function renderMathRunOnce(
     availableWidth: 500,
     isLastLine: true,
     isFirstLine: true,
-    paragraphEndsWithLineBreak: false,
+    finalLineStretches: false,
   }) as unknown as FakeElement;
 }
 
@@ -544,7 +544,7 @@ describe("painter — OMML math run", () => {
       availableWidth: 300,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       tabStops: [{ val: "end", pos: 4500 }],
     }) as unknown as FakeElement;
 

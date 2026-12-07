@@ -285,7 +285,7 @@ describe("renderLine inline image handling", () => {
         availableWidth: 468,
         isLastLine: true,
         isFirstLine: true,
-        paragraphEndsWithLineBreak: false,
+        finalLineStretches: false,
         context: { ...context, pageNumber: 1, totalPages: 1 },
       });
       const imageEl = lineEl.children.at(0);
@@ -309,7 +309,7 @@ describe("renderLine inline image handling", () => {
             availableWidth: 468,
             isLastLine: true,
             isFirstLine: true,
-            paragraphEndsWithLineBreak: false,
+            finalLineStretches: false,
             context: { ...context, pageNumber: 1, totalPages: 1 },
           },
         );

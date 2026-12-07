@@ -144,7 +144,7 @@ describe("renderLine — decimal tab respects trailing run font", () => {
         availableWidth: 400,
         isLastLine: true,
         isFirstLine: true,
-        paragraphEndsWithLineBreak: false,
+        finalLineStretches: false,
         tabStops,
         leftIndentPx: 0,
       }) as unknown as FakeElement;
@@ -195,7 +195,7 @@ describe("renderLine — decimal tab respects trailing run font", () => {
       availableWidth: 400,
       isLastLine: true,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       tabStops,
       leftIndentPx: 0,
     }) as unknown as FakeElement;

@@ -231,7 +231,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     });
 
     expect(lineEl.style.width).toBe("100px");
@@ -276,7 +276,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     };
 
     const overfull = renderLine(
@@ -335,7 +335,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     });
 
     expect(lineEl.style.wordSpacing).toBe("0");
@@ -373,7 +373,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     });
 
     expect(lineEl.style.wordSpacing).toBe("0");
@@ -405,7 +405,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 200,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     }) as unknown as FakeElement;
 
     expect(lineEl.children.at(0)?.style.wordSpacing).toBe("-4px");
@@ -446,7 +446,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 200,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       context: {
         pageNumber: 1,
         totalPages: 1,
@@ -490,7 +490,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 300,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     }) as unknown as FakeElement;
 
     expect(lineEl.children.map((child) => child.style.wordSpacing)).toEqual([
@@ -533,7 +533,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     }) as unknown as FakeElement;
     const scaledRun = lineEl.children.at(0);
     const tab = lineEl.children.find((child) =>
@@ -577,7 +577,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 200,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       context: { pageNumber: 1, totalPages: 1, section: "body" },
     }) as unknown as FakeElement;
 
@@ -621,7 +621,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: true,
       isFirstLine: false,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     });
     const children = (lineEl as unknown as FakeElement).children;
 
@@ -660,7 +660,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       context: {
         pageNumber: 1,
         totalPages: 1,
@@ -705,7 +705,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     });
 
     expect(lineEl.style.wordSpacing).toBeUndefined();
@@ -737,7 +737,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
     });
 
     expect(lineEl.style.width).toBe("100px");
@@ -770,7 +770,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       firstLineIndentPx: 30,
     });
 
@@ -808,7 +808,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       availableWidth: 100,
       isLastLine: false,
       isFirstLine: true,
-      paragraphEndsWithLineBreak: false,
+      finalLineStretches: false,
       firstLineIndentPx: -20,
     });
 
@@ -851,7 +851,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
             availableWidth: 100,
             isLastLine: false,
             isFirstLine: true,
-            paragraphEndsWithLineBreak: false,
+            finalLineStretches: false,
             firstLineIndentPx: -36,
             leftIndentPx: 36,
           }) as unknown as FakeElement;
@@ -904,7 +904,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
             availableWidth: 100,
             isLastLine: false,
             isFirstLine: true,
-            paragraphEndsWithLineBreak: false,
+            finalLineStretches: false,
             firstLineIndentPx: -36,
             leftIndentPx: 0,
           }) as unknown as FakeElement;

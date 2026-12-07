@@ -88,7 +88,7 @@ const paintRuns = (runs: TextRun[]): FakeElement[] => {
     availableWidth: 600,
     isLastLine: true,
     isFirstLine: true,
-    paragraphEndsWithLineBreak: false,
+    finalLineStretches: false,
     tabStops: [],
     leftIndentPx: 0,
     lineRightEdgePx: 600,

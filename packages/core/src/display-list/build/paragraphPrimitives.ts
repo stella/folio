@@ -83,6 +83,7 @@ import { getParagraphFrame } from "../../utils/paragraphFrame";
 import {
   inlinePictureVisibleBounds,
   isInlinePictureRun,
+  justifiedFinalLineStretches,
   resolveParagraphLineGeometryForBlock,
   resolvePhysicalParagraphInlineLayout,
 } from "../../utils/paragraphInlineLayout";
@@ -458,7 +459,7 @@ type ResolveJustificationOptions = {
   /** The line's text room, from the geometry that places its glyphs. */
   readonly textWidthPx: number;
   readonly isLastLine: boolean;
-  readonly paragraphEndsWithLineBreak: boolean;
+  readonly finalLineStretches: boolean;
   readonly shrinkableSpaces: number;
 };
 
@@ -480,7 +481,7 @@ const resolveJustification = ({
   alignment,
   textWidthPx,
   isLastLine,
-  paragraphEndsWithLineBreak,
+  finalLineStretches,
   shrinkableSpaces,
 }: ResolveJustificationOptions): JustificationPlan => {
   if (alignment !== "justify" || shrinkableSpaces === 0) {
@@ -502,7 +503,7 @@ const resolveJustification = ({
   if (compressFinalLine) {
     return { spaceDeltaPx: -(finalContractionPx ?? 0) / shrinkableSpaces };
   }
-  if (!isLastLine || paragraphEndsWithLineBreak) {
+  if (!isLastLine || finalLineStretches) {
     if (Math.abs(overfullPx) <= WIDTH_EPSILON_PX) {
       return { spaceDeltaPx: 0 };
     }
@@ -1059,7 +1060,7 @@ type PaintLineOptions = {
   readonly isRtl: boolean;
   readonly isFirstLine: boolean;
   readonly isLastLine: boolean;
-  readonly paragraphEndsWithLineBreak: boolean;
+  readonly finalLineStretches: boolean;
   readonly markerInlineWidthPx: number;
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };
@@ -1078,7 +1079,7 @@ const paintLine = ({
   isRtl,
   isFirstLine,
   isLastLine,
-  paragraphEndsWithLineBreak,
+  finalLineStretches,
   markerInlineWidthPx,
   inlinePictureViewport,
 }: PaintLineOptions): PaintedLine => {
@@ -1139,7 +1140,7 @@ const paintLine = ({
     alignment,
     textWidthPx: geometry.textWidthPx,
     isLastLine,
-    paragraphEndsWithLineBreak,
+    finalLineStretches,
     shrinkableSpaces,
   });
   // The delta the next text run's spaces take: none before the last tab, and
@@ -1719,7 +1720,7 @@ export const paintParagraphFragment = (
 
   const { alignment, isRtl } = resolvePhysicalParagraphInlineLayout(block);
   const markerInlineWidthPx = getListMarkerInlineWidth(block);
-  const paragraphEndsWithLineBreak = block.runs.at(-1)?.kind === "lineBreak";
+  const finalLineStretches = justifiedFinalLineStretches(block);
   const totalLines = measure.lines.length;
 
   if (isRtl) {
@@ -1778,7 +1779,7 @@ export const paintParagraphFragment = (
           isRtl,
           isFirstLine,
           isLastLine: lineIndex === totalLines - 1,
-          paragraphEndsWithLineBreak,
+          finalLineStretches,
           markerInlineWidthPx,
           ...(inlinePictureViewport === undefined
             ? {}
