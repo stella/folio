@@ -395,10 +395,8 @@ describe("comparison input admission", () => {
   test(
     "refuses what the parse refuses, admits what it admits, within a budget and without the network",
     async () => {
-      const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
-        async () => {
-          throw new Error("A comparison input reached the network.");
-        },
+      const fetchSpy = spyOn(globalThis, "fetch").mockRejectedValue(
+        new Error("A comparison input reached the network."),
       );
       try {
         await assertAdmissionAgreement(fetchSpy);
