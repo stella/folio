@@ -2659,6 +2659,55 @@ describe("w:keepNext before a table", () => {
       ["t"],
     ]);
   });
+
+  /**
+   * A 270px body paragraph on a 520px page, then three four-line keepNext
+   * paragraphs that fit whole in the 250px left, then a table whose first line
+   * does not fit after them.
+   */
+  const layoutKeptParagraphsBeforeTable = (
+    keepNextOverflow: NonNullable<LayoutOptions["keepNextOverflow"]>,
+  ) => {
+    const { block, measure } = tallTable(4);
+    const layout = layoutDocument(
+      [
+        paragraphBlock("body"),
+        paragraphBlock("first", true),
+        paragraphBlock("second", true),
+        paragraphBlock("third", true),
+        block as FlowBlock,
+      ],
+      [
+        paraMeasureWithLineHeight(1, 270),
+        paraMeasure(4),
+        paraMeasure(4),
+        paraMeasure(4),
+        measure as Measure,
+      ],
+      { ...OPTIONS, pageSize: { w: 300, h: 600 }, keepNextOverflow },
+    );
+    return layout.pages.map((page) =>
+      page.fragments.map((fragment) =>
+        fragment.kind === "paragraph"
+          ? `${String(fragment.blockId)}:${fragment.fromLine}-${fragment.toLine}`
+          : String(fragment.blockId),
+      ),
+    );
+  };
+
+  test("gives the last two lines of the nearest kept paragraph to the table's page in compatibility mode 15", () => {
+    expect(layoutKeptParagraphsBeforeTable("split-nearest")).toEqual([
+      ["body:0-1", "first:0-4", "second:0-4", "third:0-2"],
+      ["third:2-4", "t"],
+    ]);
+  });
+
+  test("moves the kept paragraphs whole with the table before compatibility mode 15", () => {
+    expect(layoutKeptParagraphsBeforeTable("move-chain")).toEqual([
+      ["body:0-1"],
+      ["first:0-4", "second:0-4", "third:0-4", "t"],
+    ]);
+  });
 });
 
 describe("a row without a nested table", () => {

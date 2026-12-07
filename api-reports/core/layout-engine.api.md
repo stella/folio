@@ -50,9 +50,6 @@ export type BreakDecision = {
 };
 
 // @public
-export function calculateChainHeight(chain: KeepNextChain, blocks: FlowBlock[], measures: Measure[], incomingSpacing?: number, tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number): number;
-
-// @public
 export type CellBorders = {
     top?: CellBorderSpec;
     bottom?: CellBorderSpec;
@@ -269,9 +266,6 @@ export function getEffectivePageSize(state: SectionState): {
 export function getHeaderRowsHeight(measure: TableMeasure, headerRowCount: number): number;
 
 // @public
-export function getMidChainIndices(chains: Map<number, KeepNextChain>): Set<number>;
-
-// @public
 export const getTableRowLeadingWidth: (row: TableRow, columnWidths: readonly number[]) => number;
 
 // @public
@@ -439,6 +433,24 @@ export type KeepNextChain = {
 };
 
 // @public
+export type KeepNextGroupInput = {
+    chain: KeepNextChain;
+    fromIndex: number;
+    blocks: FlowBlock[];
+    measures: Measure[];
+    lead: number;
+    room: number;
+    limit?: number;
+    tableOpeningHeight?: (block: TableBlock, measure: TableMeasure) => number;
+};
+
+// @public
+export type KeepNextGroupPlan = {
+    height: number;
+    lastSplittableMember: number;
+};
+
+// @public
 export type Layout = {
     pageSize: {
         w: number;
@@ -476,6 +488,7 @@ export type LayoutOptions = {
     columns?: ColumnLayout;
     columnBalancing?: "balanced" | "natural";
     tableHeaderGroupStart?: "keep-together" | "allow-breaks";
+    keepNextOverflow?: "split-nearest" | "move-chain";
     pageGap?: number;
     defaultLineHeight?: number;
     headerContentHeights?: HeaderFooterContentHeights;
@@ -821,6 +834,9 @@ export type ParagraphSpacing = {
     lineUnit?: "px" | "multiplier";
     lineRule?: "auto" | "exact" | "atLeast";
 };
+
+// @public
+export function planKeepNextGroup(input: KeepNextGroupInput): KeepNextGroupPlan;
 
 // @public
 export type RenderedPageBreakRun = RunFormatting & {

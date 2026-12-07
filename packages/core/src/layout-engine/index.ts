@@ -10,11 +10,12 @@ import { reflowFootnoteColumns } from "./footnoteColumnReflow";
 import { footnoteReservationHeights } from "./footnoteContinuation";
 import { layoutImage } from "./imageLayout";
 import {
-  calculateChainHeight,
   computeKeepNextChains,
-  getMidChainIndices,
   hasPageBreakBefore,
+  keepNextTailLineCount,
+  planKeepNextGroup,
 } from "./keep-together";
+import type { KeepNextChain } from "./keep-together";
 import { RENDERED_BREAK_REFLOW_TOLERANCE_LINES } from "./layoutFlowShared";
 import { measuredLineAdvance } from "./lineFlow";
 import {
@@ -25,6 +26,8 @@ import {
 import { createPaginator } from "./paginator";
 import { layoutParagraph } from "./paragraphLayout";
 import {
+  collapseParagraphSpacing,
+  getParagraphSpacingBefore,
   paragraphsShareStyle,
   resolveEffectiveParagraphSpacingTree,
 } from "./paragraphSpacing";
@@ -67,12 +70,15 @@ export { createPaginator } from "./paginator";
 export type { PageState, PaginatorOptions, Paginator } from "./paginator";
 export {
   computeKeepNextChains,
-  calculateChainHeight,
-  getMidChainIndices,
+  planKeepNextGroup,
   hasKeepLines,
   hasPageBreakBefore,
 } from "./keep-together";
-export type { KeepNextChain } from "./keep-together";
+export type {
+  KeepNextChain,
+  KeepNextGroupInput,
+  KeepNextGroupPlan,
+} from "./keep-together";
 export { resolveSectionHeaderFooterRefs } from "./headerFooterRefs";
 export {
   scheduleSectionBreak,
@@ -277,7 +283,13 @@ function layoutDocumentPass(
 
   // Pre-compute keepNext chains for pagination decisions
   const keepNextChains = computeKeepNextChains(blocks);
-  const midChainIndices = getMidChainIndices(keepNextChains);
+  const keepNextChainByMember = new Map<number, KeepNextChain>();
+  for (const chain of keepNextChains.values()) {
+    for (const member of chain.memberIndices) {
+      keepNextChainByMember.set(member, chain);
+    }
+  }
+  const splitNearestKeptMember = options.keepNextOverflow === "split-nearest";
   const blocksById = new Map<string, FlowBlock>();
   for (const block of blocks) {
     blocksById.set(String(block.id), block);
@@ -367,22 +379,61 @@ function layoutDocumentPass(
     }
     renderedBreakState = breakDecision.state;
 
-    // Handle keepNext chains - if this is a chain start, check if chain fits
-    const chain = keepNextChains.get(i);
-    if (chain && !midChainIndices.has(i)) {
-      const chainHeight = calculateChainHeight(
-        chain,
-        blocks,
-        measures,
-        paginator.getCurrentState().trailingSpacing,
-        tableKeepNextOpeningHeight,
-      );
-      const pageBeforeChainLayout = paginator.getCurrentState().page.number;
-      paginator.ensureFits(chainHeight);
-      if (paginator.getCurrentState().page.number > pageBeforeChainLayout) {
-        // The chain moved as one unit across the cached boundary. A rendered
-        // marker immediately after it describes the page Folio just opened.
-        renderedBreakState = recordReflowBoundary(renderedBreakState, true);
+    // `w:keepNext` (§17.3.1.15): price the group from this member where it
+    // would start. A group that does not fit moves from its first member,
+    // unless (compatibility mode 15) a member may give its last lines to the
+    // next page instead.
+    const keptChain = keepNextChainByMember.get(i);
+    let keepNextTailLines = 0;
+    if (
+      keptChain &&
+      block.kind === "paragraph" &&
+      (keptChain.startIndex === i || splitNearestKeptMember)
+    ) {
+      const priceGroup = () => {
+        const state = paginator.getCurrentState();
+        const room = paginator.getAvailableHeight();
+        const lead =
+          paginator.isAtFreshColumnRegion() || breakDecision.suppressSpaceBefore
+            ? 0
+            : collapseParagraphSpacing({
+                before: getParagraphSpacingBefore(block),
+                after: state.trailingSpacing,
+              });
+        const plan = planKeepNextGroup({
+          chain: keptChain,
+          fromIndex: i,
+          blocks,
+          measures,
+          lead,
+          room,
+          limit: Math.max(room, state.contentBottom - state.topMargin),
+          tableOpeningHeight: tableKeepNextOpeningHeight,
+        });
+        return { plan, room };
+      };
+      let group = priceGroup();
+      if (
+        keptChain.startIndex === i &&
+        group.plan.height > group.room &&
+        !(splitNearestKeptMember && group.plan.lastSplittableMember >= 0)
+      ) {
+        const pageBeforeChainLayout = paginator.getCurrentState().page.number;
+        paginator.ensureFits(group.plan.height);
+        if (paginator.getCurrentState().page.number > pageBeforeChainLayout) {
+          // The chain moved as one unit across the cached boundary. A rendered
+          // marker immediately after it describes the page Folio just opened.
+          renderedBreakState = recordReflowBoundary(renderedBreakState, true);
+        }
+        group = priceGroup();
+      }
+      if (splitNearestKeptMember) {
+        keepNextTailLines = keepNextTailLineCount(
+          block,
+          i,
+          group.plan,
+          group.room,
+        );
       }
     }
 
@@ -404,6 +455,7 @@ function layoutDocumentPass(
           contentWidth: paginator.columnWidth,
           footnoteHeightById,
           footnoteHeadHeightById,
+          keepNextTailLines,
           suppressSpaceBefore:
             breakDecision.suppressSpaceBefore ||
             suppressDocumentStartAutomaticSpaceBefore,

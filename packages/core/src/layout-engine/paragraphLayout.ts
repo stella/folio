@@ -86,6 +86,11 @@ type LayoutParagraphOptions = {
    * page and continues on the next. Absent, a note moves with its line.
    */
   footnoteHeadHeightById?: Map<number, number> | undefined;
+  /**
+   * Last lines of a `w:keepNext` paragraph that open the next column with the
+   * rest of its group (see `keepNextTailLineCount`), or 0.
+   */
+  keepNextTailLines?: number;
   suppressSpaceBefore: boolean;
 };
 
@@ -117,6 +122,7 @@ export function layoutParagraph({
   contentWidth,
   footnoteHeightById,
   footnoteHeadHeightById,
+  keepNextTailLines = 0,
   suppressSpaceBefore,
 }: LayoutParagraphOptions): void {
   const lines = measure.lines;
@@ -175,6 +181,14 @@ export function layoutParagraph({
     };
   }
   let keepLinesMoveAttempted = false;
+  // The first fragment ends before the kept tail, which goes on with the next.
+  // The tail was priced where the paragraph starts, so it holds only there.
+  const keepNextBreakLine =
+    keepNextTailLines > 0 && keepNextTailLines < lines.length
+      ? lines.length - keepNextTailLines
+      : lines.length;
+  const keepNextTailRegion = paginator.getCurrentState();
+  const keepNextTailColumn = keepNextTailRegion.columnIndex;
 
   // Try to fit all lines on current page/column
   let currentLineIndex = 0;
@@ -289,6 +303,7 @@ export function layoutParagraph({
     const linesFnIds: number[] = [];
     let fittingLines = 0;
     let forcePageBreakAfterFragment = false;
+    let keepNextTailBreak = false;
     // Set when the fragment's last line keeps its page with only the head of
     // its note below it: the note fills the rest of the page.
     let noteFillsPage: { fullDemand: number } | undefined;
@@ -318,6 +333,15 @@ export function layoutParagraph({
     for (let j = currentLineIndex; j < lines.length; j++) {
       const line = lines[j]!; // SAFETY: j < lines.length
       const lineAdvance = measuredLineAdvance(line);
+      if (
+        currentLineIndex === 0 &&
+        j === keepNextBreakLine &&
+        state.page === keepNextTailRegion.page &&
+        state.columnIndex === keepNextTailColumn
+      ) {
+        keepNextTailBreak = true;
+        break;
+      }
       if (
         j > currentLineIndex &&
         line.renderedPageBreakBefore === true &&
@@ -390,7 +414,7 @@ export function layoutParagraph({
       }
     }
 
-    let forceBreakAfterFragment = false;
+    let forceBreakAfterFragment = keepNextTailBreak;
     if (hasWidowControl(block)) {
       const remainingAfter = lines.length - (currentLineIndex + fittingLines);
       if (fittingLines > 1 && remainingAfter === 1) {
