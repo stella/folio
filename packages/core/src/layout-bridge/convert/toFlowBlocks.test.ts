@@ -2222,10 +2222,11 @@ describe("toFlowBlocks paragraph formatting", () => {
     const paragraph = toFlowBlocks(doc, {
       doNotUseHTMLParagraphAutoSpacing: true,
     }).at(0);
+    if (paragraph?.kind !== "paragraph") throw new Error("no paragraph");
 
-    expect(paragraph?.attrs?.spacing?.before).toBeCloseTo(100 / 15, 6);
-    expect(paragraph?.attrs?.spacing?.after).toBe(20);
-    expect(paragraph?.attrs?.automaticSpacing).toBeUndefined();
+    expect(paragraph.attrs?.spacing?.before).toBeCloseTo(100 / 15, 6);
+    expect(paragraph.attrs?.spacing?.after).toBe(20);
+    expect(paragraph.attrs?.automaticSpacing).toBeUndefined();
   });
 
   test("an explicit spacing edit overrides imported auto-spacing (#823)", () => {
