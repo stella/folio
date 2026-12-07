@@ -7,7 +7,10 @@ import {
   getTrackedChangeGroupsForIds,
   getTrackedChangesFromDoc,
 } from "../ai-edits/read";
-import { hasLockedControls } from "../canonical/canonicalLockGuard";
+import {
+  CANONICAL_ADMISSION,
+  hasLockedControls,
+} from "../canonical/canonicalLockGuard";
 import { canonicalRevisionLocks } from "../canonical/canonicalRevisionLocks";
 import { findAIEditRevisionRange } from "../prosemirror/revisionRangeQueries";
 import { readModel } from "../types/documentModel";
@@ -77,6 +80,7 @@ export const canonicalReviewHeldRevisionIds = ({
         story,
         groups,
         decision,
+        admission: CANONICAL_ADMISSION.edit,
       }).held.flatMap((group) => group.ids),
     );
   return { accept: heldIds("accept"), reject: heldIds("reject") };

@@ -261,14 +261,16 @@ import {
   startParagraphAdmissionCursor,
 } from "./canonicalInsertionReplayIds";
 import { addJoinedParagraphReceipts } from "./canonicalJoinedReceipts";
-import { lockViolationBetween } from "./canonicalLockGuard";
-import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
-import { keepStandingRevisionReceipts } from "./canonicalRevisionReceipts";
 import {
   CANONICAL_ADMISSION,
-  type CanonicalCommit,
-  type CanonicalProjection,
-  type CanonicalSession,
+  lockViolationBetween,
+} from "./canonicalLockGuard";
+import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
+import { keepStandingRevisionReceipts } from "./canonicalRevisionReceipts";
+import type {
+  CanonicalCommit,
+  CanonicalProjection,
+  CanonicalSession,
 } from "./canonicalSession";
 import { canonicalTrackedBatchFidelityError } from "./canonicalTrackedBatchFidelity";
 import { findCommentAnchorParagraph } from "./commentAnchorParagraph";
@@ -6148,7 +6150,7 @@ export class CanonicalPublicOperations {
     const lockAdmission =
       options.restagesSuggestions === true
         ? CANONICAL_ADMISSION.restage
-        : CANONICAL_ADMISSION.edit;
+        : session.lockAdmission;
     // A suggested operation never folds into a suggestion already pending,
     // here or in the host's other stories.
     const batch =
@@ -7477,10 +7479,11 @@ export class CanonicalPublicOperations {
       }
       // An operation a content-control lock refuses is skipped on its own,
       // as the document's rule; the rest of the batch still applies.
-      const locked =
-        lockAdmission === CANONICAL_ADMISSION.restage
-          ? null
-          : lockViolationBetween(sourceDocument, nextDocument);
+      const locked = lockViolationBetween({
+        before: sourceDocument,
+        after: nextDocument,
+        admission: lockAdmission,
+      });
       if (locked !== null) {
         return declined({
           reason: CONTENT_CONTROL_LOCK,
@@ -8227,6 +8230,7 @@ export class CanonicalPublicOperations {
       const originalDocument = readModel(session.document);
       const review = createCanonicalBatchReview({
         story,
+        admission: lockAdmission,
         before: { document: originalDocument, projection: state.doc },
         after: {
           document: prepared.value.document,
