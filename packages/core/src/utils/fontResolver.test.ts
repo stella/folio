@@ -221,9 +221,13 @@ describe("fontResolver — alternate families", () => {
       expect(resolved.googleFont).toBe("Noto Serif KR");
     }
     // The measurer builds its font string from the same stack.
+    const hangulFacts = koreanSerif("81");
+    if (!hangulFacts) {
+      throw new Error("Expected document font facts");
+    }
     const fontString = buildFontString({
       fontFamily: "LedgerMyeong",
-      documentFontFacts: koreanSerif("81"),
+      documentFontFacts: hangulFacts,
     });
     expect(
       parseFontFamilyList(fontString.slice(fontString.indexOf("px ") + 3)),
