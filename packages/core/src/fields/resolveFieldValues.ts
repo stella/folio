@@ -100,6 +100,7 @@ export function resolveFieldValues(
         fallback: run.fallback ?? "",
         instanceId: run.pmStart,
         ...(run.fldLock ? { locked: true } : {}),
+        ...(run.formula === undefined ? {} : { formula: run.formula }),
       },
     );
     values.set(run.pmStart, value);
@@ -174,6 +175,7 @@ export function buildHeaderFooterFieldValues(
         fallback: run.fallback ?? "",
         instanceId: run.pmStart,
         ...(run.fldLock ? { locked: true } : {}),
+        ...(run.formula === undefined ? {} : { formula: run.formula }),
       }),
     );
   }

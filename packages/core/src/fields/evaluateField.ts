@@ -4,7 +4,9 @@ import {
   parseFieldInstruction,
 } from "../docx/fieldParser";
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
+import type { FieldFormulaPart } from "../layout-engine/types";
 import type { FieldContext } from "./fieldContext";
+import { evaluateFieldFormula } from "./formulaField";
 
 /** The `\@` date picture, or undefined. Unlike the general format switch, this
  *  must NOT match `\*` (e.g. `\* MERGEFORMAT`), which is not a date format. */
@@ -47,6 +49,8 @@ type EvaluateFieldOptions = {
   instanceId?: number;
   /** Locked fields preserve their cached result instead of recalculating. */
   locked?: boolean;
+  /** An `=` field's code with its nested fields apart (`FieldRun.formula`). */
+  formula?: readonly FieldFormulaPart[];
 };
 
 /**
@@ -65,6 +69,9 @@ export function evaluateField(
   const fallback = options.fallback ?? "";
   if (options.locked) {
     return fallback;
+  }
+  if (options.formula !== undefined) {
+    return evaluateFieldFormula(options.formula, ctx) ?? fallback;
   }
 
   switch (parsed.type) {

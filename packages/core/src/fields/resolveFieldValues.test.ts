@@ -91,6 +91,34 @@ describe("resolveFieldValues", () => {
     expect(values.get(30)).toBe("4"); // NUMPAGES = totalPages
   });
 
+  test("evaluates an = formula over nested page fields per page", () => {
+    const formula: FieldRun = {
+      ...field(10, " = PAGE + NUMPAGES "),
+      formula: [
+        { kind: "text", text: " = " },
+        { kind: "field", instruction: " PAGE " },
+        { kind: "text", text: " + " },
+        { kind: "field", instruction: " NUMPAGES " },
+      ],
+    };
+    const blocks = [
+      para("a", [formula]),
+      para("b", [{ ...formula, pmStart: 20 }]),
+    ];
+
+    const { values } = resolveFieldValues(
+      blocks,
+      [page(1, ["a"]), page(3, ["b"])],
+      shared(),
+    );
+
+    expect(values.get(10)).toBe("5");
+    expect(values.get(20)).toBe("7");
+    expect(
+      buildHeaderFooterFieldValues(blocks, 4, new Date(2026, 0, 1)).get(10),
+    ).toBe("8");
+  });
+
   test("evaluates PAGE from the authored logical number", () => {
     const blocks = [para("a", [field(10, "PAGE")])];
     const logicalPage = { ...page(1, ["a"]), logicalNumber: 13 };
