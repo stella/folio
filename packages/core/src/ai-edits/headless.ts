@@ -4586,7 +4586,7 @@ export class FolioDocxReviewer {
   ): boolean {
     const state = source.getEditableStoryState(story);
     if (!state) return false;
-    if (!tableTemplateCanCrossPackageLosslessly(state.doc, "rebind-external"))
+    if (!tableTemplateCanCrossPackageLosslessly(state.doc, "comparison-story"))
       return false;
     const snapshot = source.snapshotStory(story);
     return (
