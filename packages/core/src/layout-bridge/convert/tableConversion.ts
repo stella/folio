@@ -28,6 +28,7 @@ import {
   expectTableRowAttrs,
   expectTextBoxAttrs,
 } from "../../prosemirror/attrs";
+import { rowExceptionCellMargins } from "../../prosemirror/conversion/effectiveTableCellFormatting";
 import { rowGridOmissions } from "../../prosemirror/rowGridOmissions";
 import type { TableAttrs } from "../../prosemirror/schema/nodes";
 import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
@@ -378,8 +379,12 @@ function convertTableRow(
   if (attrs.hidden) {
     row.hidden = attrs.hidden;
   }
+  // The row's own `w:trPr/w:jc` outranks the placement its `w:tblPrEx`
+  // restates for the table; both outrank the table style's row placement.
   const effectiveJustification =
-    attrs._originalFormatting?.justification ?? attrs._resolvedJustification;
+    attrs._originalFormatting?.justification ??
+    attrs._tablePropertyExceptions?.justification ??
+    attrs._resolvedJustification;
   if (effectiveJustification) {
     row.justification = resolveTablePlacement(effectiveJustification);
   }
@@ -418,7 +423,19 @@ export function convertTable({
   // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
   node.forEach((child) => {
     if (child.type.name === "tableRow") {
-      const context = rows.length === 0 ? firstRowContext : rowContext;
+      const tableContext = rows.length === 0 ? firstRowContext : rowContext;
+      // A side a cell's `w:tcMar` leaves out falls back to the row's
+      // `w:tblPrEx/w:tblCellMar` before the table's.
+      const exceptionMargins =
+        expectTableRowAttrs(child)._tablePropertyExceptions?.cellMargins;
+      const cellMargins =
+        exceptionMargins === undefined
+          ? undefined
+          : rowExceptionCellMargins(attrs.cellMargins, exceptionMargins);
+      const context =
+        cellMargins === undefined
+          ? tableContext
+          : { ...tableContext, cellMargins };
       rows.push(convertTableRow(child, offset, options, context));
     }
     offset += child.nodeSize;
