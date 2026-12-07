@@ -295,7 +295,13 @@ describe.each(SESSIONS)("%s session", (session) => {
       ...OPTIONS,
       session,
     });
-    expect(portable.isErr()).toBe(true);
+    // Standard markup tracks the parts' text and keeps both references, which
+    // name empty parts once accepted (`headerFooterPresence.ts`).
+    if (portable.isErr()) throw portable.error;
+    expect(portable.value.verification).toEqual({ status: "verified" });
+    expect(portable.value.compatibility).toEqual({
+      status: "standard-ooxml",
+    });
     const result = await compareDocx(baseBuffer, targetBuffer, {
       ...OPTIONS,
       revisionFormat: "folio-exact",

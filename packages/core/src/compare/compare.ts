@@ -84,9 +84,14 @@ import { sectionReferenceHistory } from "../docx/sectionReferenceHistory";
 import { sameCanonicalInlinePresentation } from "../internal/compare/inline-presentation";
 import { revisionIdSeedAbove } from "../prosemirror/plugins/revisionIds";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
-import type { SectionProperties } from "../types/document";
+import type { Document, SectionProperties } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { createContentComparisonWorkSession } from "./content";
+import {
+  rendersAsAbsentReference,
+  type SectionReferences,
+  unionReferences,
+} from "./headerFooterPresence";
 import { importStyleClosureWithNumbering } from "./import-style-closure";
 import { MISSING_NOTE_DETAIL, sameInlineAtoms } from "./inline-atoms";
 import { authoredInlineProvenanceDifference } from "./inline-provenance";
@@ -336,8 +341,13 @@ export type ComparedStoryPair = {
 };
 
 type FinalSectionComparison =
-  | { status: "same" }
-  | { status: "stage"; previous: SectionProperties; target: SectionProperties }
+  | { status: "same"; references?: SectionReferences }
+  | {
+      status: "stage";
+      previous: SectionProperties;
+      target: SectionProperties;
+      references?: SectionReferences;
+    }
   | { status: "unsupported"; detail: string };
 
 const withoutSectionChangeHistory = ({
@@ -378,17 +388,89 @@ const remapSectionReferences = (
   return remapped;
 };
 
+type ReferenceAdmission = Parameters<typeof unionReferences>[0]["admits"];
+
+type WordSectionReferencesOptions = {
+  current: SectionProperties;
+  targetHeaders: SectionProperties["headerReferences"];
+  targetFooters: SectionProperties["footerReferences"];
+  admits: ReferenceAdmission | undefined;
+};
+
+/**
+ * The references a Word-format section keeps on both views. A tracked
+ * section change cannot record a reference, so they are the base's when the
+ * sides agree; with `admits`, a reference only one side states joins them
+ * where its empty counterpart renders as none (`headerFooterPresence.ts`).
+ */
+const wordSectionReferences = ({
+  current,
+  targetHeaders,
+  targetFooters,
+  admits,
+}: WordSectionReferencesOptions): SectionReferences | null => {
+  if (admits === undefined)
+    return canonicalJson(targetHeaders) ===
+      canonicalJson(current.headerReferences) &&
+      canonicalJson(targetFooters) === canonicalJson(current.footerReferences)
+      ? {
+          headerReferences: current.headerReferences,
+          footerReferences: current.footerReferences,
+        }
+      : null;
+  const headerReferences = unionReferences({
+    kind: "header",
+    base: current.headerReferences,
+    target: targetHeaders,
+    admits,
+  });
+  const footerReferences = unionReferences({
+    kind: "footer",
+    base: current.footerReferences,
+    target: targetFooters,
+    admits,
+  });
+  return headerReferences === null || footerReferences === null
+    ? null
+    : { headerReferences, footerReferences };
+};
+
+type StagedSectionProperties = {
+  previous: SectionProperties;
+  target: SectionProperties;
+  /** References to name before staging, where they differ from the base's. */
+  references?: SectionReferences;
+};
+
+const withReferences = (
+  properties: SectionProperties,
+  { headerReferences, footerReferences }: SectionReferences,
+): SectionProperties => {
+  const {
+    headerReferences: _headers,
+    footerReferences: _footers,
+    ...rest
+  } = properties;
+  return {
+    ...rest,
+    ...(headerReferences !== undefined && { headerReferences }),
+    ...(footerReferences !== undefined && { footerReferences }),
+  };
+};
+
 const safelyStageSectionProperties = ({
   current,
   target,
   relationshipIds,
   revisionFormat,
+  admits,
 }: {
   current: SectionProperties;
   target: SectionProperties;
   relationshipIds: ReadonlyMap<string, string>;
   revisionFormat: "word" | "folio-exact";
-}): { previous: SectionProperties; target: SectionProperties } | null => {
+  admits?: ReferenceAdmission;
+}): StagedSectionProperties | null => {
   const targetHeaders = remapSectionReferences(
     target.headerReferences,
     relationshipIds,
@@ -400,28 +482,39 @@ const safelyStageSectionProperties = ({
   if (
     targetHeaders === null ||
     targetFooters === null ||
-    (revisionFormat === "word" &&
-      (canonicalJson(targetHeaders) !==
-        canonicalJson(current.headerReferences) ||
-        canonicalJson(targetFooters) !==
-          canonicalJson(current.footerReferences))) ||
     target.printerSettingsRelationshipId !==
       current.printerSettingsRelationshipId
   ) {
     return null;
   }
-  const safeTarget: SectionProperties = {
-    ...withoutSectionChangeHistory(target),
-    ...(targetHeaders !== undefined && { headerReferences: targetHeaders }),
-    ...(targetFooters !== undefined && { footerReferences: targetFooters }),
-    ...(current.printerSettingsRelationshipId !== undefined && {
-      printerSettingsRelationshipId: current.printerSettingsRelationshipId,
-    }),
-  };
-  return {
-    previous: withoutSectionChangeHistory(current),
-    target: safeTarget,
-  };
+  const kept =
+    revisionFormat === "word"
+      ? wordSectionReferences({ current, targetHeaders, targetFooters, admits })
+      : { headerReferences: targetHeaders, footerReferences: targetFooters };
+  if (kept === null) return null;
+  const safeTarget = withReferences(
+    {
+      ...withoutSectionChangeHistory(target),
+      ...(current.printerSettingsRelationshipId !== undefined && {
+        printerSettingsRelationshipId: current.printerSettingsRelationshipId,
+      }),
+    },
+    kept,
+  );
+  if (revisionFormat !== "word")
+    return {
+      previous: withoutSectionChangeHistory(current),
+      target: safeTarget,
+    };
+  const previous = withReferences(withoutSectionChangeHistory(current), kept);
+  const named =
+    canonicalJson(kept.headerReferences) !==
+      canonicalJson(current.headerReferences) ||
+    canonicalJson(kept.footerReferences) !==
+      canonicalJson(current.footerReferences);
+  return named
+    ? { previous, target: safeTarget, references: kept }
+    : { previous, target: safeTarget };
 };
 
 const stageInsertedSectionProperties = ({
@@ -448,17 +541,24 @@ const stageInsertedSectionProperties = ({
   };
 };
 
+type FinalSectionComparisonOptions = {
+  base: SectionProperties | undefined;
+  target: SectionProperties | undefined;
+  /** The packages compared, each holding the empty stories made for the other's parts. */
+  baseDocument: Document;
+  targetDocument: Document;
+  pairs: readonly ComparedStoryPair[];
+  revisionFormat: "word" | "folio-exact";
+};
+
 const compareFinalSectionProperties = ({
   base,
   target,
+  baseDocument,
+  targetDocument,
   pairs,
   revisionFormat,
-}: {
-  base: SectionProperties | undefined;
-  target: SectionProperties | undefined;
-  pairs: readonly ComparedStoryPair[];
-  revisionFormat: "word" | "folio-exact";
-}): FinalSectionComparison => {
+}: FinalSectionComparisonOptions): FinalSectionComparison => {
   if (base === undefined && target === undefined) return { status: "same" };
   // A body without final section properties and one whose `w:sectPr` states
   // none are the same section: every property takes its default either way.
@@ -475,20 +575,56 @@ const compareFinalSectionProperties = ({
       detail: "input final section already carries tracked changes",
     };
   }
+  const relationshipIds = sectionRelationshipMap(pairs);
+  const targetRelationshipOf = new Map(
+    [...relationshipIds].map(([targetId, baseId]) => [baseId, targetId]),
+  );
+  // A reference only one side states names a story the comparison compared
+  // against an empty one on the other side; that side keeps the reference
+  // only where the empty story renders as none. The result carries the
+  // base's styles on both views, so the story is laid out in them.
+  const admits: ReferenceAdmission = ({ side, slot, relationshipId }) => {
+    const absent =
+      side === "base"
+        ? {
+            document: targetDocument,
+            section: comparedTarget,
+            relationshipId: targetRelationshipOf.get(relationshipId),
+          }
+        : { document: baseDocument, section: comparedBase, relationshipId };
+    return (
+      absent.relationshipId !== undefined &&
+      rendersAsAbsentReference({
+        document: absent.document,
+        section: absent.section,
+        slot,
+        relationshipId: absent.relationshipId,
+        styles: baseDocument,
+      })
+    );
+  };
   const staged = safelyStageSectionProperties({
     current: comparedBase,
     target: comparedTarget,
-    relationshipIds: sectionRelationshipMap(pairs),
+    relationshipIds,
     revisionFormat,
+    admits,
   });
   if (!staged)
     return {
       status: "unsupported",
       detail: "final section relationship references differ",
     };
+  const references =
+    staged.references === undefined ? {} : { references: staged.references };
   return canonicalJson(staged.previous) === canonicalJson(staged.target)
-    ? { status: "same" }
-    : { status: "stage", ...staged };
+    ? { status: "same", ...references }
+    : {
+        status: "stage",
+        previous: staged.previous,
+        target: staged.target,
+        ...references,
+      };
 };
 
 /** Everything the later stages need, and nothing they have to re-derive. */
@@ -816,6 +952,8 @@ export const parseComparison = async (
     base: getFolioDocxComparisonAccess(reviewer).finalSectionProperties(),
     target:
       getFolioDocxComparisonAccess(targetReviewer).finalSectionProperties(),
+    baseDocument: reviewer.toDocument(),
+    targetDocument: targetReviewer.toDocument(),
     pairs: comparisonPairs,
     revisionFormat,
   });
@@ -1134,8 +1272,13 @@ export const applyComparison = (
     (count, { plan }) => count + plan.operations.length,
     0,
   );
+  const finalSectionReferences =
+    finalSectionComparison.status === "unsupported"
+      ? undefined
+      : finalSectionComparison.references;
   const finalSectionOperationCount =
-    finalSectionComparison.status === "stage" ? 1 : 0;
+    (finalSectionComparison.status === "stage" ? 1 : 0) +
+    (finalSectionReferences === undefined ? 0 : 1);
   if (
     plannedOperationCount + finalSectionOperationCount >
     MAX_COMPARE_OPERATIONS
@@ -1160,6 +1303,11 @@ export const applyComparison = (
       story: { type: "main" },
       detail: styleImportFailure,
     });
+  // The references both views keep go first: the tracked section change
+  // records the rest of the section against them.
+  const finalSectionReferencesNamed =
+    finalSectionReferences !== undefined &&
+    comparisonAccess.writeFinalSectionReferences(finalSectionReferences);
   const finalSectionChanged =
     finalSectionComparison.status === "stage" &&
     comparisonAccess.stageFinalSectionProperties({
@@ -1206,7 +1354,10 @@ export const applyComparison = (
   if (terminalTableCarrierStaged) {
     folioRequirements.add("terminal-table-carrier");
   }
-  let documentChanged = numberingStage === "staged" || finalSectionChanged;
+  let documentChanged =
+    numberingStage === "staged" ||
+    finalSectionChanged ||
+    finalSectionReferencesNamed;
   let remainingProvenanceRanges =
     MAX_COMPARE_OPERATIONS - plannedOperationCount - finalSectionOperationCount;
   const wordDiff = createScopedWordDiffOptions({ granularity });
