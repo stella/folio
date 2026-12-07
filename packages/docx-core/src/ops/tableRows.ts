@@ -21,11 +21,10 @@ import { equalForStaleness, structurallyEqual } from "./equality";
 import {
   collides,
   countIds,
-  countKeys,
   identityKeysIn,
+  identityKeysOutside,
   idKey,
   isParaId,
-  packageIdentityKeys,
   packageParagraphIds,
   paragraphIdsIn,
 } from "./ids";
@@ -244,12 +243,13 @@ const commitRows = ({
     ...location.table,
     rows,
   });
-  const remainingRecords = countKeys(packageIdentityKeys(document.package));
-  for (const key of identityKeysIn(location.table))
-    remainingRecords.set(key, (remainingRecords.get(key) ?? 1) - 1);
+  const remainingRecords = identityKeysOutside(
+    document.package,
+    location.table,
+  );
   const incomingRecords = identityKeysIn(table);
   if (
-    incomingRecords.some((key) => (remainingRecords.get(key) ?? 0) > 0) ||
+    incomingRecords.some((key) => remainingRecords.has(key)) ||
     new Set(incomingRecords).size !== incomingRecords.length
   ) {
     return refused({

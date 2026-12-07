@@ -78,8 +78,9 @@ import {
   IDENTITY_SPACES,
   type IdentitySpace,
   idKey,
-  packageIdentityKeys,
-  packageReservedIdentityKeys,
+  type KeyMembership,
+  packageIdentityKeyIndex,
+  packageReservedKeyIndex,
   slotKey,
 } from "./ids";
 import { deleteBetween, gapAfterInserted } from "./inline";
@@ -2890,11 +2891,11 @@ const modeAfterOps = (
   mode: EditorIntentMode,
 ): EditorIntentMode => {
   if (mode.newIds === undefined) return mode;
-  const occupied = new Set(
-    packageIdentityKeys(document.package).concat(
-      packageReservedIdentityKeys(document.package),
-    ),
-  );
+  const held = packageIdentityKeyIndex(document.package);
+  const reserved = packageReservedKeyIndex(document.package);
+  const occupied: KeyMembership = {
+    has: (key) => held.has(key) || reserved.has(key),
+  };
   const revisionIds = mode.newIds.revision?.filter(
     (id) => !occupied.has(`${IDENTITY_SPACES.REVISION}:${id}`),
   );
@@ -4857,7 +4858,7 @@ const compileInStory = (
         if (
           copiedChange !== undefined &&
           currentChange !== undefined &&
-          packageIdentityKeys(document.package).includes(
+          packageIdentityKeyIndex(document.package).has(
             `${IDENTITY_SPACES.REVISION}:${currentChange.info.id}`,
           )
         )

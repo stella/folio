@@ -42,7 +42,7 @@ const DocumentOpsContractErrorBase: TaggedErrorClass<"DocumentOpsContractError">
 import { sectionsInStep, storyParagraphs, withBodyContent } from "./blocks";
 import { hasValidCopyOriginAncestorsInBlocks } from "./copyOriginAncestors";
 import { structurallyEqual } from "./equality";
-import { countKeys, packageIdentityKeys, packageParagraphIdIndex } from "./ids";
+import { packageIdentityKeyIndex, packageParagraphIdIndex } from "./ids";
 import { hasValidKeptCutsInBlocks } from "./keptCut";
 import {
   asParagraphContent,
@@ -196,9 +196,13 @@ const violation = (
   }
   const repeated = repeatedParagraphId(document);
   if (repeated !== undefined) return repeated;
-  const repeatedRecord = [
-    ...countKeys(packageIdentityKeys(document.package)),
-  ].find(([, count]) => count > 1);
+  // The key index keeps how many keys repeat as packages derive from each
+  // other; only a repeat reads every count, to name the key.
+  const records = packageIdentityKeyIndex(document.package);
+  const repeatedRecord =
+    records.repeated() === 0
+      ? undefined
+      : [...records.counts()].find(([, count]) => count > 1);
   if (repeatedRecord !== undefined) {
     return new DocumentOpsContractError({
       reason: DOCUMENT_OP_REFUSAL_REASONS.DUPLICATE_RECORD_ID,

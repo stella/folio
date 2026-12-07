@@ -2,7 +2,7 @@ import { Result } from "better-result";
 
 import type { Document } from "../model/document";
 import type { EditorIntent, EditorIntentMode } from "./editorIntent";
-import { IDENTITY_SPACES, packageIdentityKeys, slotKey } from "./ids";
+import { IDENTITY_SPACES, packageIdentityKeyIndex, slotKey } from "./ids";
 import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import { DOCUMENT_OP_TYPES, type DocumentOp, type TextPosition } from "./types";
 
@@ -26,9 +26,8 @@ export const nextCompoundMode = (
   after: Document,
 ): Result<EditorIntentMode, DocumentOpRefusal> => {
   if (mode.type !== "suggesting") return Result.ok(mode);
-  const known = new Set(packageIdentityKeys(before.package));
   const made = new Set(
-    packageIdentityKeys(after.package).filter((key) => !known.has(key)),
+    packageIdentityKeyIndex(before.package).introducedIn(after.package),
   );
   const [id, ...rest] = (mode.newIds.revision ?? []).filter(
     (candidate) =>
