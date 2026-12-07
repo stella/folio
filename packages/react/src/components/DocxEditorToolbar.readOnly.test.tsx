@@ -15,7 +15,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
@@ -24,6 +24,7 @@ import {
   READ_ONLY_REASON_MESSAGE_KEY,
 } from "@stll/folio-core/managers/EditorModeManager";
 
+import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { DocxEditorToolbar } from "./DocxEditorToolbar";
 
 const previousActEnvironment = Reflect.get(
@@ -31,6 +32,9 @@ const previousActEnvironment = Reflect.get(
   "IS_REACT_ACT_ENVIRONMENT",
 );
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+// The toolbar mounts here without the editor, which loads its default
+// selects and popovers alongside it.
+beforeAll(() => loadDefaultPrimitives());
 afterAll(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
   GlobalRegistrator.unregister();
