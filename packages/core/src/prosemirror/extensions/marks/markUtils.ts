@@ -1312,13 +1312,6 @@ const clearFormattingCommand: Command = (state, dispatch) => {
   if (!dispatch) return true;
 
   let tr = state.tr;
-  if (state.selection.empty) {
-    // Clear the paragraph's run defaults too, so EmptyParagraphFormatExtension
-    // doesn't re-derive stored marks from them right after the clear.
-    tr = saveStoredMarksToParagraph(state, tr, []);
-    tr.setStoredMarks([]);
-  }
-
   clearFormattingRanges(state).forEach(({ from, to }) => {
     state.doc.nodesBetween(from, to, (node, pos) => {
       if (node.isText && node.marks.length > 0) {
@@ -1333,7 +1326,16 @@ const clearFormattingCommand: Command = (state, dispatch) => {
     });
   });
 
-  dispatch(state.selection.empty ? tr : tr.scrollIntoView());
+  if (!state.selection.empty) {
+    dispatch(tr.scrollIntoView());
+    return true;
+  }
+  // Last, as a document step resets the stored marks: clear the paragraph's
+  // run defaults too, so EmptyParagraphFormatExtension doesn't re-derive
+  // stored marks from them right after the clear.
+  tr = saveStoredMarksToParagraph(state, tr, []);
+  tr.setStoredMarks([]);
+  dispatch(tr);
   return true;
 };
 
