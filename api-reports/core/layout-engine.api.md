@@ -176,12 +176,22 @@ export type DocumentPosition = {
 };
 
 // @public
+export type FieldFormulaPart = {
+    kind: "text";
+    text: string;
+} | {
+    kind: "field";
+    instruction: string;
+};
+
+// @public
 export type FieldRun = RunFormatting & {
     kind: "field";
     fieldType: "PAGE" | "NUMPAGES" | "DATE" | "TIME" | "OTHER";
     instruction?: string;
     fallback?: string;
     fldLock?: boolean;
+    formula?: readonly FieldFormulaPart[];
     pmStart?: number;
     pmEnd?: number;
 };
