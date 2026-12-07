@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { acquireHarnessDom } from "../../../../../test/harnessDom";
 import { LayoutPainter } from "../../layout-painter";
 import { parseFontFamilyList } from "../../utils/fontResolver";
+import { MEASURED_TEXT_STYLES } from "../../utils/measuredTextStyles";
 import { UNDERLINE_STROKES } from "../build/strokes";
 import { underlineThicknessPx } from "../build/textDecorations";
 import { releaseDisplayPageResources } from "../pageResourceOwnership";
@@ -387,6 +388,14 @@ describe("renderDisplayListToDom", () => {
     // Anchors follow the list index, not the engine's physical page number.
     expect(pages.map((page) => page.id)).toEqual(["page-0", "page-1"]);
     expect(pages.at(0)?.style.width).toBe("816px");
+  });
+
+  test("states the measured text properties on the page, so a host page's stop there", () => {
+    const [page] = renderDisplayListToDom(listOf([emptyPage([])]), {
+      doc: stubDocument(),
+    }).map(asStub);
+
+    expect(page?.style).toMatchObject(MEASURED_TEXT_STYLES);
   });
 
   test("paints every primitive kind", () => {
