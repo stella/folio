@@ -916,6 +916,33 @@ const categoryFromDocumentFacts = (
   }
 };
 
+/** `w:charset` code pages of the Korean character sets: Hangul and Johab. */
+const KOREAN_CHARSETS: ReadonlySet<string> = new Set(["81", "82"]);
+
+/**
+ * The face an unavailable serif Korean family falls back to: one whose
+ * font-table entry gives a Korean `w:charset`, `w:family` roman and no fixed
+ * `w:pitch`. Without it the stack ends in a Latin serif face, which carries no
+ * Hangul, and the platform draws the Hangul in a face of its own choosing,
+ * usually a sans one.
+ */
+const serifHangulStandIn = (
+  fontName: string,
+  documentFontFacts: DocumentFontFacts | undefined,
+): FontMapping | undefined => {
+  const font = documentFontInfoOf(fontName, documentFontFacts);
+  const charset = font?.charset?.val?.trim().toLowerCase();
+  if (
+    font?.family !== "roman" ||
+    font.pitch === "fixed" ||
+    charset === undefined ||
+    !KOREAN_CHARSETS.has(charset)
+  ) {
+    return undefined;
+  }
+  return FONT_MAPPINGS["바탕"];
+};
+
 /**
  * Romanized CJK font spellings → the native key already present in
  * FONT_MAPPINGS (port of eigenpal/docx-editor#957). Word writes either the
@@ -1116,6 +1143,24 @@ export function resolveFontFamily(
       originalFont: docxFontName,
       hasGoogleEquivalent: googleFontsEnabled && alternate.hasGoogleEquivalent,
       singleLineRatio: alternate.singleLineRatio,
+    };
+  }
+
+  const serifHangul = serifHangulStandIn(docxFontName, documentFontFacts);
+  if (serifHangul !== undefined) {
+    return {
+      googleFont: googleFontsEnabled ? serifHangul.googleFont : null,
+      cssFallback: withArabicFallback(
+        dedupeFontFamilies([
+          scopedFamily ?? docxFontName,
+          ...serifHangul.fallbackStack,
+        ])
+          .map(quoteFontName)
+          .join(", "),
+      ),
+      originalFont: docxFontName,
+      hasGoogleEquivalent: googleFontsEnabled,
+      singleLineRatio: serifHangul.singleLineRatio,
     };
   }
 

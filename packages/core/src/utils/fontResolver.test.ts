@@ -196,6 +196,63 @@ describe("fontResolver — alternate families", () => {
     ).toEqual(parseFontFamilyList(romanFallback));
   });
 
+  test("falls back to a serif Hangul face for a serif Korean font-table entry", () => {
+    const koreanSerif = (
+      val: string,
+      pitch: "fixed" | "variable" = "variable",
+    ) =>
+      buildDocumentFontFacts({
+        fonts: [
+          { name: "LedgerMyeong", family: "roman", pitch, charset: { val } },
+        ],
+      });
+    for (const val of ["81", "82"]) {
+      const resolved = resolveFontFamily("LedgerMyeong", {
+        documentFontFacts: koreanSerif(val),
+      });
+      expect(parseFontFamilyList(resolved.cssFallback)).toEqual([
+        "LedgerMyeong",
+        "Batang",
+        "바탕",
+        "Noto Serif KR",
+        "Noto Sans Arabic",
+        "serif",
+      ]);
+      expect(resolved.googleFont).toBe("Noto Serif KR");
+    }
+    // The measurer builds its font string from the same stack.
+    const fontString = buildFontString({
+      fontFamily: "LedgerMyeong",
+      documentFontFacts: koreanSerif("81"),
+    });
+    expect(
+      parseFontFamilyList(fontString.slice(fontString.indexOf("px ") + 3)),
+    ).toContain("Noto Serif KR");
+
+    // A sans, fixed-pitch or non-Korean entry keeps its class fallback.
+    const unchanged = [
+      buildDocumentFontFacts({
+        fonts: [
+          {
+            name: "LedgerMyeong",
+            family: "swiss",
+            pitch: "variable",
+            charset: { val: "81" },
+          },
+        ],
+      }),
+      koreanSerif("81", "fixed"),
+      koreanSerif("80"),
+    ];
+    for (const documentFontFacts of unchanged) {
+      expect(
+        parseFontFamilyList(
+          resolveFontFamily("LedgerMyeong", { documentFontFacts }).cssFallback,
+        ),
+      ).not.toContain("Noto Serif KR");
+    }
+  });
+
   test("tries an alternate immediately after a mapped primary", () => {
     const resolved = resolveFontFamily("Calibri", {
       alternateFontName: "Times New Roman",
