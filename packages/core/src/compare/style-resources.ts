@@ -3,6 +3,8 @@ import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import type {
   ColorValue,
+  ParagraphFormatting,
+  RecordField,
   Style,
   StyleDefinitions,
   TextFormatting,
@@ -249,11 +251,14 @@ type MaterializedStyleResult =
 const materializeEffectiveStyle = ({
   style,
   styles,
+  destinationStyles,
   theme,
   materializeThemeReferences,
 }: {
   style: Style;
   styles: StyleDefinitions;
+  /** Its document defaults are all a style without `basedOn` resolves over. */
+  destinationStyles: StyleDefinitions;
   theme: DeepReadonly<Theme> | undefined;
   materializeThemeReferences: boolean;
 }): MaterializedStyleResult => {
@@ -302,17 +307,270 @@ const materializeEffectiveStyle = ({
   const { basedOn: _basedOn, ...independent } = style;
   // The materialized style joins another package, so it owns its values
   // rather than sharing the source resolver's.
+  const paragraphLevel = style.type === "paragraph" || style.type === "table";
   return {
     status: "ok",
-    style: writableCopy<Style>({
-      ...independent,
-      ...((style.type === "paragraph" || style.type === "table") &&
-        resolved.paragraphFormatting && {
-          pPr: resolved.paragraphFormatting,
-        }),
-      ...(runFormatting.formatting && { rPr: runFormatting.formatting }),
-      ...(style.tblStylePr && { tblStylePr: conditionalStyles }),
+    style: {
+      ...writableCopy<Style>({
+        ...independent,
+        ...(style.tblStylePr && { tblStylePr: conditionalStyles }),
+      }),
+      ...formattingWithResets({
+        source: {
+          paragraph: paragraphLevel ? resolved.paragraphFormatting : undefined,
+          run: runFormatting.formatting,
+        },
+        destination: resetBaseOf({ style, destinationStyles }),
+      }),
+    },
+  };
+};
+
+/** How a style states a property's value when absent, or `null` where nothing does. */
+type Resets<Formatting> = {
+  readonly [Key in RecordField<Formatting>]-?:
+    ((formatting: Formatting) => void) | null;
+};
+
+/**
+ * What a style states to undo a default the destination's formatting context
+ * has and the source's lacks: the property's meaning when absent, in OOXML
+ * and in folio's layout alike. `null` where no value states that:
+ *
+ * - a toggle property (`w:b`, `w:caps`, ...) in a style combines with the
+ *   other styles rather than overriding them (ECMA-376 17.7.3);
+ * - absent fonts, sizes, languages and colours name the application default;
+ * - `widowControl` is off when absent in OOXML but on in folio's layout;
+ * - East Asian line breaking and alignment depend on language and direction;
+ * - lists, borders, shading, tabs, frames and captured markup are structure,
+ *   which no single value resets.
+ */
+const PARAGRAPH_RESETS = {
+  alignment: null,
+  bidi: (formatting) => {
+    formatting.bidi = false;
+  },
+  kinsoku: null,
+  autoSpaceDE: null,
+  autoSpaceDN: null,
+  overflowPunctuation: null,
+  spaceBefore: (formatting) => {
+    formatting.spaceBefore = 0;
+  },
+  spaceAfter: (formatting) => {
+    formatting.spaceAfter = 0;
+  },
+  lineSpacing: (formatting) => {
+    formatting.lineSpacing = 240;
+  },
+  lineSpacingRule: (formatting) => {
+    formatting.lineSpacingRule = "auto";
+  },
+  snapToGrid: (formatting) => {
+    formatting.snapToGrid = true;
+  },
+  beforeAutospacing: (formatting) => {
+    formatting.beforeAutospacing = false;
+  },
+  afterAutospacing: (formatting) => {
+    formatting.afterAutospacing = false;
+  },
+  spacingExplicit: null,
+  spacingPreservedAttributes: null,
+  indentLeft: (formatting) => {
+    formatting.indentLeft = 0;
+  },
+  indentRight: (formatting) => {
+    formatting.indentRight = 0;
+  },
+  // `w:firstLine` and `w:hanging` are one indent: stating either states both.
+  indentFirstLine: (formatting) => {
+    formatting.indentFirstLine = 0;
+    formatting.hangingIndent = false;
+  },
+  hangingIndent: (formatting) => {
+    formatting.hangingIndent = false;
+  },
+  indentPreservedAttributes: null,
+  borders: null,
+  shading: null,
+  tabs: null,
+  keepNext: (formatting) => {
+    formatting.keepNext = false;
+  },
+  keepLines: (formatting) => {
+    formatting.keepLines = false;
+  },
+  widowControl: null,
+  pageBreakBefore: (formatting) => {
+    formatting.pageBreakBefore = false;
+  },
+  contextualSpacing: (formatting) => {
+    formatting.contextualSpacing = false;
+  },
+  numPr: null,
+  numPrFromStyle: null,
+  numberingChangeXml: null,
+  numberingInsertionXml: null,
+  outlineLevel: null,
+  styleId: null,
+  frame: null,
+  suppressLineNumbers: (formatting) => {
+    formatting.suppressLineNumbers = false;
+  },
+  suppressAutoHyphens: (formatting) => {
+    formatting.suppressAutoHyphens = false;
+  },
+  runProperties: null,
+  runInWithNext: null,
+  preserved: null,
+} as const satisfies Resets<ParagraphFormatting>;
+
+/** See {@link PARAGRAPH_RESETS}. */
+const RUN_RESETS = {
+  bold: null,
+  boldCs: null,
+  italic: null,
+  italicCs: null,
+  underline: (formatting) => {
+    formatting.underline = { style: "none" };
+  },
+  strike: null,
+  doubleStrike: null,
+  vertAlign: (formatting) => {
+    formatting.vertAlign = "baseline";
+  },
+  smallCaps: null,
+  allCaps: null,
+  hidden: null,
+  noProof: (formatting) => {
+    formatting.noProof = false;
+  },
+  color: null,
+  highlight: (formatting) => {
+    formatting.highlight = "none";
+  },
+  shading: null,
+  fontSize: null,
+  fontSizeCs: null,
+  fontFamily: null,
+  language: null,
+  spacing: (formatting) => {
+    formatting.spacing = 0;
+  },
+  position: (formatting) => {
+    formatting.position = 0;
+  },
+  scale: (formatting) => {
+    formatting.scale = 100;
+  },
+  kerning: (formatting) => {
+    formatting.kerning = 0;
+  },
+  effect: null,
+  emphasisMark: null,
+  emboss: null,
+  imprint: null,
+  outline: null,
+  shadow: null,
+  rtl: (formatting) => {
+    formatting.rtl = false;
+  },
+  cs: (formatting) => {
+    formatting.cs = false;
+  },
+  styleId: null,
+  preserved: null,
+} as const satisfies Resets<TextFormatting>;
+
+type StateResetsOptions<Formatting> = {
+  formatting: Formatting;
+  resets: Resets<Formatting>;
+  /** Whether the destination's defaults state `key` and the source's do not. */
+  lacks: (key: RecordField<Formatting>) => boolean;
+};
+
+/**
+ * State the reset of every property the source lacks. One without a reset
+ * stays unstated, so the isolated style still differs and the caller refuses.
+ */
+const stateResets = <Formatting>({
+  formatting,
+  resets,
+  lacks,
+}: StateResetsOptions<Formatting>): void => {
+  const isField = (
+    key: string,
+  ): key is Extract<RecordField<Formatting>, string> => key in resets;
+  for (const key of Object.keys(resets).filter(isField)) {
+    const reset = resets[key];
+    if (reset !== null && lacks(key)) reset(formatting);
+  }
+};
+
+type FormattingLayers = {
+  paragraph: DeepReadonly<ParagraphFormatting> | undefined;
+  run: DeepReadonly<TextFormatting> | undefined;
+};
+
+type ResetBaseOptions = {
+  style: Pick<Style, "type">;
+  destinationStyles: StyleDefinitions;
+};
+
+/**
+ * What a materialized style without `basedOn` resolves over in the
+ * destination: its document defaults, for a paragraph style. A character or
+ * table style sits above other styles, where a reset would override them, so
+ * it states none.
+ */
+const resetBaseOf = ({
+  style,
+  destinationStyles,
+}: ResetBaseOptions): FormattingLayers =>
+  style.type === "paragraph"
+    ? {
+        paragraph: destinationStyles.docDefaults?.pPr,
+        run: destinationStyles.docDefaults?.rPr,
+      }
+    : { paragraph: undefined, run: undefined };
+
+type WithResetsOptions = {
+  /** The formatting the materialized style must resolve to. */
+  source: FormattingLayers;
+  /** What the destination resolves beneath the style. */
+  destination: FormattingLayers;
+};
+
+/** A materialized style's own formatting: the source's, plus the resets it needs. */
+const formattingWithResets = ({
+  source,
+  destination,
+}: WithResetsOptions): Pick<Style, "pPr" | "rPr"> => {
+  const paragraphFormatting = writableCopy<ParagraphFormatting>(
+    source.paragraph ?? {},
+  );
+  stateResets({
+    formatting: paragraphFormatting,
+    resets: PARAGRAPH_RESETS,
+    lacks: (key) =>
+      source.paragraph?.[key] === undefined &&
+      destination.paragraph?.[key] !== undefined,
+  });
+  const textFormatting = writableCopy<TextFormatting>(source.run ?? {});
+  stateResets({
+    formatting: textFormatting,
+    resets: RUN_RESETS,
+    lacks: (key) =>
+      source.run?.[key] === undefined && destination.run?.[key] !== undefined,
+  });
+  return {
+    ...((source.paragraph !== undefined ||
+      Object.keys(paragraphFormatting).length > 0) && {
+      pPr: paragraphFormatting,
     }),
+    ...((source.run !== undefined ||
+      Object.keys(textFormatting).length > 0) && { rPr: textFormatting }),
   };
 };
 
@@ -344,47 +602,22 @@ const materializeEffectiveDefaultParagraphStyle = ({
     materializeThemeReferences,
   );
   if (runFormatting.status === "unalignable") return runFormatting;
-  const sourceParagraphFormatting = resolved.paragraphFormatting;
-  const destinationParagraphFormatting =
-    destinationResolved.paragraphFormatting;
-  const materializedSpacing = {
-    ...(sourceParagraphFormatting?.spaceBefore === undefined &&
-      destinationParagraphFormatting?.spaceBefore !== undefined && {
-        spaceBefore: 0,
-      }),
-    ...(sourceParagraphFormatting?.spaceAfter === undefined &&
-      destinationParagraphFormatting?.spaceAfter !== undefined && {
-        spaceAfter: 0,
-      }),
-    ...(sourceParagraphFormatting?.lineSpacing === undefined &&
-      destinationParagraphFormatting?.lineSpacing !== undefined && {
-        lineSpacing: 240,
-      }),
-    ...(sourceParagraphFormatting?.lineSpacingRule === undefined &&
-      destinationParagraphFormatting?.lineSpacingRule !== undefined && {
-        lineSpacingRule: "auto" as const,
-      }),
-    ...(sourceParagraphFormatting?.beforeAutospacing === undefined &&
-      destinationParagraphFormatting?.beforeAutospacing !== undefined && {
-        beforeAutospacing: false,
-      }),
-    ...(sourceParagraphFormatting?.afterAutospacing === undefined &&
-      destinationParagraphFormatting?.afterAutospacing !== undefined && {
-        afterAutospacing: false,
-      }),
-  };
-  const paragraphFormatting =
-    sourceParagraphFormatting || Object.keys(materializedSpacing).length > 0
-      ? { ...sourceParagraphFormatting, ...materializedSpacing }
-      : undefined;
   return {
     status: "ok",
-    style: writableCopy<Style>({
+    style: {
       styleId,
       type: "paragraph",
-      ...(paragraphFormatting && { pPr: paragraphFormatting }),
-      ...(runFormatting.formatting && { rPr: runFormatting.formatting }),
-    }),
+      ...formattingWithResets({
+        source: {
+          paragraph: resolved.paragraphFormatting,
+          run: runFormatting.formatting,
+        },
+        destination: {
+          paragraph: destinationResolved.paragraphFormatting,
+          run: destinationResolved.runFormatting,
+        },
+      }),
+    },
   };
 };
 
@@ -673,6 +906,7 @@ export const importReferencedStyleDefinitions = ({
     const result = materializeEffectiveStyle({
       style,
       styles: sourceStyles,
+      destinationStyles,
       theme: sourceTheme,
       materializeThemeReferences,
     });
@@ -760,15 +994,30 @@ export const importReferencedStyleDefinitions = ({
       (materializeThemeReferences &&
         hasThemeReference(sourceResolved.paragraphFormatting)) ||
       (materializeThemeReferences &&
-        hasThemeReference(candidateResolved.paragraphFormatting)) ||
+        hasThemeReference(candidateResolved.paragraphFormatting))
+    ) {
+      return {
+        status: "unalignable",
+        detail: `referenced style ${style.styleId} differs after materializing its formatting`,
+      };
+    }
+    // A materialized style states the resets its source resolution implies.
+    const source = {
+      paragraph: sourceResolved.paragraphFormatting,
+      run: sourceRunFormatting.formatting,
+    };
+    const expected = contextMatches
+      ? { pPr: source.paragraph, rPr: source.run }
+      : formattingWithResets({
+          source,
+          destination: resetBaseOf({ style, destinationStyles }),
+        });
+    if (
+      canonicalJson(expected) !==
       canonicalJson({
-        pPr: sourceResolved.paragraphFormatting,
-        rPr: sourceRunFormatting.formatting,
-      }) !==
-        canonicalJson({
-          pPr: candidateResolved.paragraphFormatting,
-          rPr: candidateRunFormatting.formatting,
-        })
+        pPr: candidateResolved.paragraphFormatting,
+        rPr: candidateRunFormatting.formatting,
+      })
     ) {
       return {
         status: "unalignable",
