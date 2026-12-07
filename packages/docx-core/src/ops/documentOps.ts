@@ -167,6 +167,7 @@ export {
   type ParagraphContentVerdict,
   type ZeroWidthItem,
 } from "./offsets";
+export { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 export {
   planTrackedReplace,
   type PlanTrackedReplaceOptions,

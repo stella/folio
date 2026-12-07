@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -24,6 +25,7 @@ import {
   surveyReplacedAnnotations,
 } from "./replacedAnnotations";
 import { schema } from "./schema";
+import { PRESERVED_XML_LEVELS } from "./schema/nodes";
 
 describe("NON_INCLUSIVE_MARK_DISPOSITION", () => {
   test("classifies every non-inclusive mark the schema declares", () => {
@@ -278,4 +280,37 @@ test("a removed row's unmarked descendants do not preserve comment coverage", ()
       retiresStructure: (node) => node.type.name === "tableRow",
     }).keys(),
   ]).toEqual([3]);
+});
+
+test("proofing marks inside a range do not preserve comment coverage", () => {
+  const deletion = schema.marks.deletion.create({
+    revisionId: 11,
+    author: "Reviewer",
+  });
+  const comment = schema.marks.comment.create({ commentId: 3 });
+  const preserved = (xml: string) =>
+    schema.node(
+      "preservedXml",
+      { xml, text: "", level: PRESERVED_XML_LEVELS.inline },
+      null,
+      [comment],
+    );
+  const points = (inside: PMNode) => [
+    ...resolvedCommentPoints({
+      doc: schema.node("doc", null, [
+        schema.node("paragraph", null, [
+          preserved('<w:proofErr w:type="spellStart"/>'),
+          schema.text("gone", [deletion, comment]),
+          inside,
+          schema.text(" stays"),
+        ]),
+      ]),
+      removes: (node) => Boolean(deletion.isInSet(node.marks)),
+      retiresStructure: () => false,
+    }).keys(),
+  ];
+
+  expect(points(preserved('<w:proofErr w:type="spellEnd"/>'))).toEqual([3]);
+  // Markup that is not an annotation marker still holds the range.
+  expect(points(preserved('<w:customXml w:element="x"/>'))).toEqual([]);
 });

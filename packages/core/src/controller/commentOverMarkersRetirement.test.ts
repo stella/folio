@@ -153,6 +153,48 @@ test("a source comment whose range holds only a bookmark stays a point comment",
   expect(reopened.getComments()).toHaveLength(1);
 });
 
+for (const mode of ["direct", "tracked-changes"] as const) {
+  test(`a comment over only deleted words and proofing marks retires (${mode})`, async () => {
+    const zip = await ZipArchive.read(await fixture());
+    const xml = (await zip.entry("word/document.xml")?.text()) ?? "";
+    zip.set(
+      "word/document.xml",
+      xml
+        .replace(
+          '<w:bookmarkStart w:id="5" w:name="_GoBack"/>',
+          '<w:proofErr w:type="spellStart"/>',
+        )
+        .replace(
+          '<w:bookmarkEnd w:id="5"/>',
+          '<w:proofErr w:type="spellEnd"/>',
+        ),
+    );
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      (await zip.generate({ compression: "store" })).buffer,
+    );
+    const result = reviewer.applyOperations([DELETE_COMMENTED_TEXT], {
+      undefinedReferences: "refuse",
+      mode,
+    });
+    expect(result.skipped).toEqual([]);
+    if (mode === "tracked-changes") {
+      expect(result.applied).toMatchObject([
+        { id: "drop", retiredCommentIds: [0] },
+      ]);
+      const deletion = reviewer
+        .getChanges()
+        .find(({ text }) => text === "This");
+      if (deletion === undefined) throw new Error("Missing tracked deletion");
+      expect(reviewer.acceptChange(deletion)).toBe(true);
+    }
+    const reopened = await FolioDocxReviewer.fromBuffer(
+      await reviewer.toBuffer(),
+    );
+    expect(reopened.getComments()).toEqual([]);
+    expect(reopened.getContent().map(({ text }) => text)).toContain(" stays.");
+  });
+}
+
 test("tracks retirement with two independently blocked joins", async () => {
   const zip = await ZipArchive.read(await fixture());
   const source = await zip.entry("word/document.xml")?.text();

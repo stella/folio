@@ -1,6 +1,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { EditorState } from "prosemirror-state";
 
+import { isAnnotationMarkerNode } from "../prosemirror/annotationMarkers";
 import { isZeroWidthAnchor } from "../prosemirror/zeroWidthAnchors";
 import {
   commentAnchorIdsForNode,
@@ -48,6 +49,10 @@ const deletedParagraphMark = (node: PMNode): unknown => {
 };
 
 type TextSpan = { from: number; to: number };
+
+/** An inline node whose comment marks say what text a comment covers. */
+const coversText = (node: PMNode): boolean =>
+  node.isInline && !isZeroWidthAnchor(node) && !isAnnotationMarkerNode(node);
 
 type RetiredCommentReceiptsOptions = {
   before: EditorState;
@@ -153,7 +158,7 @@ export const addRetiredCommentReceipts = ({
     if (node.type.name === "commentReference") {
       for (const commentId of commentAnchorIdsForNode(node))
         recordCoverage(points, commentId, point);
-    } else if (node.isInline && !isZeroWidthAnchor(node)) {
+    } else if (coversText(node)) {
       const mark = node.marks.find(({ type }) => type.name === "deletion");
       const deletion =
         structure ??
@@ -204,8 +209,7 @@ export const addRetiredCommentReceipts = ({
     const inspected = new Set(candidates.map(({ commentId }) => commentId));
     before.doc.descendants((node, position) => {
       if (
-        !node.isInline ||
-        isZeroWidthAnchor(node) ||
+        !coversText(node) ||
         node.marks.some(({ type }) => type.name === "deletion")
       )
         return true;
