@@ -23,6 +23,8 @@ import {
   effectiveParagraphNumberingReference,
   paragraphNumberingSourcesFromBoundary,
 } from "./numberingAttr";
+import { recordReplacedParagraphProperties } from "./paragraphPropertyCarry";
+import { makeRevisionInfo, SUGGESTION_META } from "./suggestionCommands";
 
 /** One indent step: half an inch. */
 export const INDENT_STEP_TWIPS = 720;
@@ -132,15 +134,25 @@ export const tabIndent = (direction: IndentStepDirection): Command =>
       const positions = tabIndentParagraphs(state);
       if (positions === null) return false;
       if (dispatch) {
-        let tr = state.tr;
+        const tr = state.tr;
+        // Suggesting, each indent is a tracked paragraph property change.
+        const revision = makeRevisionInfo(state);
         for (const position of positions) {
           const paragraph =
             tr.doc.nodeAt(position) ?? panic(`No paragraph at ${position}.`);
-          tr = tr.setNodeMarkup(position, undefined, {
+          tr.setNodeMarkup(position, undefined, {
             ...paragraph.attrs,
             indentLeft: steppedIndentLeft(paragraph, direction),
           });
+          if (revision)
+            recordReplacedParagraphProperties({
+              tr,
+              position,
+              replaced: paragraph,
+              revision,
+            });
         }
+        if (revision) tr.setMeta(SUGGESTION_META, true);
         dispatch(tr.scrollIntoView());
       }
       return true;
