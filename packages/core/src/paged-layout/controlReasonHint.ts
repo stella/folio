@@ -26,6 +26,11 @@ import { clamp } from "../utils/units";
  * or until the next press elsewhere. It sits under the control (above it when
  * there is no room below), inside the viewport, and follows the control while
  * the page scrolls or resizes.
+ *
+ * In body the hint is outside the editor root, so on show it takes the theme
+ * it is drawn with from the control: `CONTROL_REASON_THEME` as resolved
+ * there, whether a stylesheet, a dark class or a host's inline override set
+ * it. A press on the hint keeps focus (and the hint) where it is.
  */
 
 /** Space between the control and its hint, in CSS pixels. */
@@ -36,6 +41,16 @@ const VIEWPORT_MARGIN_PX = 4;
 const POINTER_LEAVE_GRACE_MS = 150;
 /** How long a hint a touch press showed stays up. */
 const TOUCH_HINT_MS = 4000;
+
+/**
+ * What the hint is drawn with, read from the control on show. The custom
+ * properties are the ones the hint's stylesheets read.
+ */
+export const CONTROL_REASON_THEME = [
+  "--doc-text",
+  "--doc-page",
+  "font-family",
+] as const;
 
 const describedByTokens = (control: Element): string[] =>
   (control.getAttribute("aria-describedby") ?? "")
@@ -106,10 +121,28 @@ export const attachControlReasonHint = ({
     control.setAttribute("aria-describedby", [...tokens, reasonId].join(" "));
   }
 
-  let hideTimer: ReturnType<typeof setTimeout> | null = null;
-  const cancelHide = () => {
-    if (hideTimer !== null) clearTimeout(hideTimer);
-    hideTimer = null;
+  // Two timers: the grace a leaving pointer gets to reach the hint, and how
+  // long a touch press keeps it up. Focus or a returning pointer cancels only
+  // the grace; a pointer resting on the hint cancels both.
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  let touchTimer: ReturnType<typeof setTimeout> | null = null;
+  const cancelGrace = () => {
+    if (graceTimer !== null) clearTimeout(graceTimer);
+    graceTimer = null;
+  };
+  const cancelTouch = () => {
+    if (touchTimer !== null) clearTimeout(touchTimer);
+    touchTimer = null;
+  };
+
+  const applyTheme = () => {
+    const style = view?.getComputedStyle(control);
+    if (style === undefined) return;
+    for (const property of CONTROL_REASON_THEME) {
+      const value = style.getPropertyValue(property).trim();
+      if (value === "") hint.style.removeProperty(property);
+      else hint.style.setProperty(property, value);
+    }
   };
 
   const place = () => {
@@ -126,7 +159,8 @@ export const attachControlReasonHint = ({
   };
 
   const hide = () => {
-    cancelHide();
+    cancelGrace();
+    cancelTouch();
     if (hint.hidden) return;
     hint.hidden = true;
     view?.removeEventListener("scroll", place, true);
@@ -134,9 +168,9 @@ export const attachControlReasonHint = ({
     document.removeEventListener("keydown", dismissOnEscape, true);
     document.removeEventListener("pointerdown", hideOnPressElsewhere, true);
   };
-  const hideAfter = (ms: number) => {
-    cancelHide();
-    hideTimer = setTimeout(hide, ms);
+  const hideAfterGrace = () => {
+    cancelGrace();
+    graceTimer = setTimeout(hide, POINTER_LEAVE_GRACE_MS);
   };
   // Escape dismisses the hint wherever focus is, without moving the pointer.
   const dismissOnEscape = (event: Event) => {
@@ -151,8 +185,9 @@ export const attachControlReasonHint = ({
   };
 
   const show = () => {
-    cancelHide();
+    cancelGrace();
     if (!hint.hidden) return;
+    applyTheme();
     hint.hidden = false;
     place();
     view?.addEventListener("scroll", place, true);
@@ -168,24 +203,34 @@ export const attachControlReasonHint = ({
     if (!isTouch(event)) show();
   };
   const onPointerLeave = (event: Event) => {
-    if (!isTouch(event)) hideAfter(POINTER_LEAVE_GRACE_MS);
+    if (!isTouch(event)) hideAfterGrace();
   };
   const onPointerDown = (event: Event) => {
     if (!isTouch(event)) return;
     show();
-    hideAfter(TOUCH_HINT_MS);
+    cancelTouch();
+    touchTimer = setTimeout(hide, TOUCH_HINT_MS);
+  };
+  const onHintPointerEnter = (event: Event) => {
+    if (isTouch(event)) return;
+    cancelGrace();
+    cancelTouch();
   };
   const onHintPointerLeave = (event: Event) => {
-    if (!isTouch(event)) hideAfter(POINTER_LEAVE_GRACE_MS);
+    if (!isTouch(event)) hideAfterGrace();
   };
+  // A press on the hint must not move focus off the control, which would
+  // hide the hint under the pointer.
+  const keepFocus = (event: Event) => event.preventDefault();
 
   control.addEventListener("pointerenter", onPointerEnter);
   control.addEventListener("pointerleave", onPointerLeave);
   control.addEventListener("pointerdown", onPointerDown);
   control.addEventListener("focusin", show);
   control.addEventListener("focusout", hide);
-  hint.addEventListener("pointerenter", cancelHide);
+  hint.addEventListener("pointerenter", onHintPointerEnter);
   hint.addEventListener("pointerleave", onHintPointerLeave);
+  hint.addEventListener("mousedown", keepFocus);
 
   return () => {
     hide();
@@ -194,8 +239,9 @@ export const attachControlReasonHint = ({
     control.removeEventListener("pointerdown", onPointerDown);
     control.removeEventListener("focusin", show);
     control.removeEventListener("focusout", hide);
-    hint.removeEventListener("pointerenter", cancelHide);
+    hint.removeEventListener("pointerenter", onHintPointerEnter);
     hint.removeEventListener("pointerleave", onHintPointerLeave);
+    hint.removeEventListener("mousedown", keepFocus);
     if (!added) return;
     const remaining = describedByTokens(control).filter(
       (token) => token !== reasonId,

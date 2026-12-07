@@ -4,7 +4,7 @@
  * sits inside the viewport, and its teardown leaves the control's own
  * descriptions as they were.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -21,6 +21,8 @@ afterAll(() => releaseDom());
 const REASON_ID = "reason-under-test";
 /** Longer than the grace a leaving pointer gets to reach the hint. */
 const PAST_GRACE_MS = 200;
+/** How long a touch press's hint stays up. */
+const TOUCH_HINT_MS = 4000;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const mousePointer = (type: string) =>
@@ -119,6 +121,74 @@ test("a touch press shows the hint until a press elsewhere", () => {
   expect(hint.hidden).toBe(true);
   detach();
   remove();
+});
+
+test("a touch press's hint hides after a while, even if focus follows the press", () => {
+  const { control, hint, remove } = mountControl(null);
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+  jest.useFakeTimers();
+  try {
+    control.dispatchEvent(touchPointer("pointerdown"));
+    control.dispatchEvent(new FocusEvent("focusin"));
+    jest.advanceTimersByTime(TOUCH_HINT_MS);
+    expect(hint.hidden).toBe(true);
+
+    // A pointer resting on the hint keeps it up.
+    control.dispatchEvent(touchPointer("pointerdown"));
+    hint.dispatchEvent(mousePointer("pointerenter"));
+    jest.advanceTimersByTime(TOUCH_HINT_MS);
+    expect(hint.hidden).toBe(false);
+  } finally {
+    jest.useRealTimers();
+    detach();
+    remove();
+  }
+});
+
+test("a press on the hint keeps focus on the control", () => {
+  const { control, hint, remove } = mountControl(null);
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+  const press = new MouseEvent("mousedown", {
+    bubbles: true,
+    cancelable: true,
+  });
+  hint.dispatchEvent(press);
+  expect(press.defaultPrevented).toBe(true);
+  detach();
+  remove();
+});
+
+test("the hint takes the theme the control resolves", () => {
+  const { control, hint, remove } = mountControl(null);
+  // A host theme the hint, in body, does not inherit. In a browser the
+  // control inherits it from any ancestor; happy-dom does not inherit custom
+  // properties, so the theme sits on the control here.
+  const theme = document.createElement("style");
+  theme.textContent =
+    ".host-theme { --doc-text: rgb(1, 2, 3); --doc-page: rgb(4, 5, 6); }";
+  document.head.append(theme);
+  control.className = "host-theme";
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+  control.dispatchEvent(new FocusEvent("focusin"));
+  expect({
+    text: hint.style.getPropertyValue("--doc-text"),
+    page: hint.style.getPropertyValue("--doc-page"),
+  }).toEqual({ text: "rgb(1, 2, 3)", page: "rgb(4, 5, 6)" });
+  detach();
+  remove();
+  theme.remove();
 });
 
 test("teardown keeps the control's own descriptions", () => {
