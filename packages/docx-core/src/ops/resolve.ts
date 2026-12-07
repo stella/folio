@@ -4445,10 +4445,11 @@ const resolveList = ({
         after += 1;
     }
     const previous = out[before];
-    const previousFaces = facesNode(previous?.node, "after");
-    if (previousFaces) {
-      const retired = retiredFacing(previous.node, "after");
-      carryResolutionState(resolution, previous.node, retired);
+    const previousNode = previous?.node;
+    const previousFaces = facesNode(previousNode, "after");
+    if (previous !== undefined && previousFaces) {
+      const retired = retiredFacing(previousNode, "after");
+      carryResolutionState(resolution, previousNode, retired);
       out[before] = occurrenceOf(retired, previous);
     }
     const next = pending[after];
