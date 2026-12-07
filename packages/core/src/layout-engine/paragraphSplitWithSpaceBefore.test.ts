@@ -123,6 +123,51 @@ describe("paragraph split with spaceBefore", () => {
     expect(page2Second).toMatchObject({ fromLine: 0, toLine: 3 });
   });
 
+  test("widow control starts a paragraph on the next page when only its first line fits", () => {
+    const layoutOptions: LayoutOptions = {
+      pageSize: { w: 600, h: 200 },
+      margins: MARGINS,
+      pageGap: 0,
+    };
+
+    const first = makePara(0, "filler", { after: 0 }, 18, 10);
+    const second = makePara(1, "firstLineOnly", { before: 10 }, 5, 10);
+
+    const layout = layoutDocument(
+      [first.block, second.block],
+      [first.measure, second.measure],
+      layoutOptions,
+    );
+
+    const page1Second = layout.pages[0]!.fragments.find(
+      (f) => f.kind === "paragraph" && f.blockId === 1,
+    );
+    const page2Second = layout.pages[1]!.fragments.find(
+      (f) => f.kind === "paragraph" && f.blockId === 1,
+    );
+
+    expect(page1Second).toBeUndefined();
+    expect(page2Second).toMatchObject({ fromLine: 0, toLine: 5 });
+  });
+
+  test("widow control keeps a lone first line on a fresh page", () => {
+    const layoutOptions: LayoutOptions = {
+      pageSize: { w: 600, h: 10 },
+      margins: MARGINS,
+      pageGap: 0,
+    };
+
+    const only = makePara(0, "tallerThanPage", { before: 0 }, 3, 10);
+
+    const layout = layoutDocument([only.block], [only.measure], layoutOptions);
+
+    expect(layout.pages).toHaveLength(3);
+    expect(layout.pages[0]!.fragments[0]).toMatchObject({
+      fromLine: 0,
+      toLine: 1,
+    });
+  });
+
   test("multi-line paragraph splits at page boundary and fills page-end space", () => {
     // Page content area = 200 px. First paragraph fills 180 px, leaving
     // 20 px below it. Second paragraph has spaceBefore=10 and 5 lines of
@@ -138,6 +183,8 @@ describe("paragraph split with spaceBefore", () => {
 
     const first = makePara(0, "filler", { after: 0 }, 18, 10);
     const second = makePara(1, "splitMe", { before: 10 }, 5, 10);
+    // Without widow control a lone first line may stay at the page foot.
+    second.block.attrs = { ...second.block.attrs, widowControl: false };
 
     const blocks: FlowBlock[] = [first.block, second.block];
     const measures: Measure[] = [first.measure, second.measure];
@@ -180,6 +227,8 @@ describe("paragraph split with spaceBefore", () => {
     const first = makePara(0, "filler", { after: 15 }, 17, 10);
     // Second paragraph: no own space-before, 5 lines of 10 px.
     const second = makePara(1, "splitMe", { before: 0 }, 5, 10);
+    // Without widow control a lone first line may stay at the page foot.
+    second.block.attrs = { ...second.block.attrs, widowControl: false };
 
     const layout = layoutDocument(
       [first.block, second.block],

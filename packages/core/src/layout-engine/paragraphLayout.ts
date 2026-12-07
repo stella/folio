@@ -393,6 +393,22 @@ export function layoutParagraph({
     }
 
     let forceBreakAfterFragment = false;
+    // Widow/orphan control (§17.3.1.44) also forbids leaving a paragraph's
+    // first line alone at the foot of a column: when only that line fits,
+    // the paragraph starts in the next column instead. A break recorded in
+    // the file at that line (`w:lastRenderedPageBreak`) is kept as saved.
+    if (
+      hasWidowControl(block) &&
+      !forcePageBreakAfterFragment &&
+      currentLineIndex === 0 &&
+      fittingLines === 1 &&
+      lines.length > 1 &&
+      state.cursorY !== state.topMargin &&
+      !paginator.isAtFreshColumnRegion()
+    ) {
+      paginator.forceColumnBreak();
+      continue;
+    }
     if (hasWidowControl(block)) {
       const remainingAfter = lines.length - (currentLineIndex + fittingLines);
       if (fittingLines > 1 && remainingAfter === 1) {
