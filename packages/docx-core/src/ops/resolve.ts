@@ -4445,15 +4445,129 @@ const resolveList = ({
         after += 1;
     }
     const previous = out[before];
-    if (facesNode(previous?.node, "after")) {
+    const previousFaces = facesNode(previous?.node, "after");
+    if (previousFaces) {
       const retired = retiredFacing(previous.node, "after");
       carryResolutionState(resolution, previous.node, retired);
       out[before] = occurrenceOf(retired, previous);
     }
     const next = pending[after];
-    if (facesNode(next, "before"))
-      pending[after] = retiredFacing(next, "before");
+    const nextFaces = facesNode(next, "before");
+    if (nextFaces) pending[after] = retiredFacing(next, "before");
+    if (made !== "later") return handed;
+    const crossingBefore = crossingJoin({
+      index,
+      side: "after",
+      facing: previousFaces,
+    });
+    const crossedAt =
+      crossingBefore === undefined
+        ? undefined
+        : before - crossingBefore.between;
+    const crossed = crossedAt === undefined ? undefined : out[crossedAt];
+    if (
+      crossedAt !== undefined &&
+      crossed !== undefined &&
+      isTrackedWrapper(crossed.node) &&
+      crossed.node.info.id === crossingBefore?.id
+    ) {
+      const retired = withJoinRetired(crossed.node, "after", 0);
+      carryResolutionState(resolution, crossed.node, retired);
+      out[crossedAt] = occurrenceOf(retired, crossed);
+    }
+    const crossingAfter = crossingJoin({
+      index,
+      side: "before",
+      facing: nextFaces,
+    });
+    const crossingAt =
+      crossingAfter === undefined
+        ? undefined
+        : index + 1 + crossingAfter.between;
+    const crossing = crossingAt === undefined ? undefined : pending[crossingAt];
+    if (crossingAt !== undefined && crossing !== undefined)
+      pending[crossingAt] = withJoinRetired(crossing, "before", 0);
     return handed;
+  };
+  type CrossingJoinOptions = {
+    /** The rejected content's place in `nodes`. */
+    index: number;
+    /** The side of the insertion whose join faces the content. */
+    side: SourceOwnerSide;
+    /** Whether the insertion beside the content took that join as facing. */
+    facing: boolean;
+  };
+  /**
+   * The pending insertion whose join on `side` reaches the place of content
+   * a rejection removes, keeping nothing: beside it, where the join does not
+   * face it as a piece the insertion was made inside, or past insertions
+   * made after it and joined to nothing toward it, which stand inside its
+   * join. Once the content goes the join meets what lies across its place;
+   * where that is nothing but more such insertions up to the edge of the
+   * list, it meets no record, as it meets none when they are resolved first.
+   * Its revision id, and how many insertions stand between it and the
+   * content.
+   */
+  const crossingJoin = ({
+    index,
+    side,
+    facing,
+  }: CrossingJoinOptions): { id: number; between: number } | undefined => {
+    const toward = side === "before" ? "after" : "before";
+    const outward = side === "before" ? 1 : -1;
+    // The side not yet resolved reads as it stands now; the resolved side
+    // as it stood, where a change this resolution removes stops the search.
+    const standing = (at: number): InlineNode | undefined =>
+      at > index ? pending[at] : nodes[at];
+    const unresolved = (
+      candidate: InlineNode | undefined,
+    ): candidate is TrackedWrapper =>
+      candidate !== undefined &&
+      isTrackedWrapper(candidate) &&
+      isAddedRevision(candidate) &&
+      !resolution.ids.has(candidate.info.id);
+    // Markers such an insertion keeps once rejected stand at the join's
+    // place, and the join still takes them.
+    const keepsNothing = (candidate: TrackedWrapper): boolean =>
+      heldRangeBoundaries(candidate.content).length === 0;
+    let at = index + outward;
+    let earliest: string | undefined;
+    for (
+      let candidate = standing(at);
+      unresolved(candidate) &&
+      keepsNothing(candidate) &&
+      candidate.resolutionJoins?.[toward] === 0 &&
+      ((at === index + outward && facing) ||
+        candidate.resolutionJoins[side] === 0);
+      candidate = standing(at)
+    ) {
+      const when = candidate.info.date ?? "";
+      if (earliest === undefined || when < earliest) earliest = when;
+      at += outward;
+    }
+    const node = standing(at);
+    if (
+      (at === index + outward && facing) ||
+      !unresolved(node) ||
+      (node.resolutionJoins?.[side] ?? 0) === 0 ||
+      holdsSeamJoin(node, side)
+    )
+      return undefined;
+    const since = node.info.date ?? "";
+    if (earliest !== undefined && earliest <= since) return undefined;
+    let acrossAt = index - outward;
+    for (
+      let candidate = standing(acrossAt);
+      unresolved(candidate) &&
+      (candidate.info.date ?? "") > since &&
+      candidate.resolutionJoins?.[toward] === 0 &&
+      keepsNothing(candidate);
+      candidate = standing(acrossAt)
+    )
+      acrossAt -= outward;
+    return standing(acrossAt) === undefined
+      ? { id: node.info.id, between: Math.abs(at - index) - 1 }
+      : undefined;
   };
   /**
    * Whether the removed insertion at `index` holds, by its join on `side`
