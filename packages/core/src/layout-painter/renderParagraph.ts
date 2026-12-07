@@ -42,6 +42,7 @@ import { calculateTabWidth } from "../layout-engine/measure/tabCalculator";
 import type {
   TabContext,
   TabStop as TabCalcStop,
+  TabWidthResult,
 } from "../layout-engine/measure/tabCalculator";
 import {
   countCompressibleSpaces,
@@ -2092,6 +2093,95 @@ export const splitCollapsibleLineEdgeSpaces = (
   return { runs, collapsedLeadingRuns, collapsedTrailingRuns };
 };
 
+/**
+ * Which spaces of a justified line take its slack.
+ *
+ * A tab (`w:tab`, ECMA-376 17.3.3.32) holds its stop, so on a line with one
+ * the text before the last tab keeps its natural spacing and only the spaces
+ * after it stretch or shrink. The spaces between that tab and the first
+ * character after it keep their natural advance too: they sit at the stop, not
+ * between words. Both page painters read the line through this plan, so they
+ * cannot come to justify a tab line differently.
+ */
+export type JustifiedLineSpaces = {
+  /**
+   * The line's runs. On a justified line, a text run after the last tab that
+   * starts with spaces is split where its text starts.
+   */
+  readonly runs: Run[];
+  /** The line's last tab, or -1. */
+  readonly lastTabIndex: number;
+  /** The first run whose spaces take the slack: 0 on a line without a tab. */
+  readonly stretchStartIndex: number;
+  /** Whether a break (`w:br`) closes the line. */
+  readonly closedByBreak: boolean;
+};
+
+export const planJustifiedLineSpaces = (
+  sourceRuns: Run[],
+  justified: boolean,
+): JustifiedLineSpaces => {
+  const runs = [...sourceRuns];
+  const lastTabIndex = runs.findLastIndex(isTabRun);
+  const closedByBreak = runs.at(-1)?.kind === "lineBreak";
+  if (lastTabIndex < 0 || !justified) {
+    return {
+      runs,
+      lastTabIndex,
+      stretchStartIndex: lastTabIndex + 1,
+      closedByBreak,
+    };
+  }
+
+  let stretchStartIndex = runs.length;
+  for (let index = lastTabIndex + 1; index < runs.length; index++) {
+    const run = runs[index];
+    if (!run || !isTextRun(run)) {
+      stretchStartIndex = index;
+      break;
+    }
+    const textStart = [...run.text].findIndex((char) => char !== " ");
+    if (textStart === -1) {
+      continue;
+    }
+    if (textStart === 0) {
+      stretchStartIndex = index;
+      break;
+    }
+    runs.splice(index, 1, ...splitTextRunAt(run, textStart));
+    stretchStartIndex = index + 1;
+    break;
+  }
+  return { runs, lastTabIndex, stretchStartIndex, closedByBreak };
+};
+
+/**
+ * Whether the spaces of `plan.runs[index]` take the line's slack, given the
+ * alignment of the stop the last tab reached once it is painted.
+ *
+ * A center, end or decimal stop (`ST_TabJc`, ECMA-376 17.18.84) positions the
+ * text after it, so on a line a break closes that text keeps its natural
+ * spacing. On a line that wraps, the text runs on past the stop and stretches
+ * as plain text.
+ */
+export const takesJustifiedSlack = (
+  plan: JustifiedLineSpaces,
+  index: number,
+  lastTabStop: TabWidthResult["alignment"] | undefined,
+): boolean => {
+  if (index < plan.stretchStartIndex) {
+    return false;
+  }
+  if (plan.lastTabIndex < 0 || !plan.closedByBreak) {
+    return true;
+  }
+  return (
+    lastTabStop !== "center" &&
+    lastTabStop !== "end" &&
+    lastTabStop !== "decimal"
+  );
+};
+
 export const startsAfterSoftWrap = (
   block: ParagraphBlock,
   line: MeasuredLine,
@@ -2663,13 +2753,18 @@ export function renderLine(
   // Get runs for this line
   const splitRuns = splitTextRunsByEastAsia(sliceRunsForLine(block, line));
   const {
-    runs: runsForLine,
+    runs: lineEdgeRuns,
     collapsedLeadingRuns: collapsedLeadingSpaceRuns,
     collapsedTrailingRuns: collapsedTrailingSpaceRuns,
   } = splitCollapsibleLineEdgeSpaces(
     splitRuns,
     startsAfterSoftWrap(block, line),
   );
+  const justifiedSpaces = planJustifiedLineSpaces(
+    lineEdgeRuns,
+    alignment === "justify",
+  );
+  const runsForLine = justifiedSpaces.runs;
   const isCollapsedLineEdgeSpaceRun = (run: TextRun): boolean =>
     collapsedLeadingSpaceRuns.has(run) || collapsedTrailingSpaceRuns.has(run);
   const hasCollapsedLineEdgeSpaceRuns =
@@ -2720,7 +2815,22 @@ export function renderLine(
       doc,
     );
   };
+  // The per-space contraction the line's justification plans (negative
+  // stretches), and the share of it the run being painted takes: only runs
+  // `takesJustifiedSlack` admits, so on a tab line only the text after the
+  // last tab.
+  let lineSpaceContractionPx: number | undefined;
+  let lastTabStop: TabWidthResult["alignment"] | undefined;
   let visualSpaceContractionPx: number | undefined;
+  const takeSpaceContractionAt = (index: number): void => {
+    visualSpaceContractionPx = takesJustifiedSlack(
+      justifiedSpaces,
+      index,
+      lastTabStop,
+    )
+      ? lineSpaceContractionPx
+      : undefined;
+  };
   const renderLineTextRun = (run: TextRun): HTMLElement => {
     const hyperlinkDirection =
       run.hyperlink &&
@@ -2890,9 +3000,9 @@ export function renderLine(
       firstLineHangingExpansionPx;
     const overfullPx = line.width - justifyCapacityPx;
     const shrinkableSpaces = countShrinkableSpaces(
-      runsForLine.filter(
-        (run) => !isTextRun(run) || !isCollapsedLineEdgeSpaceRun(run),
-      ),
+      runsForLine
+        .slice(justifiedSpaces.stretchStartIndex)
+        .filter((run) => !isTextRun(run) || !isCollapsedLineEdgeSpaceRun(run)),
       options.context,
     );
     // Underfull final lines remain ragged unless the paragraph stretches its
@@ -2918,23 +3028,23 @@ export function renderLine(
       if (contractionPx > RIGHT_EDGE_EPSILON_PX && shrinkableSpaces > 0) {
         lineEl.style.textAlign = "left";
         lineEl.style.textAlignLast = "auto";
-        visualSpaceContractionPx = contractionPx / shrinkableSpaces;
+        lineSpaceContractionPx = contractionPx / shrinkableSpaces;
         // Keep non-text hosts (MathML, images, tabs) neutral. Text and field
         // segments opt into this contraction only where they contain counted
         // ASCII spaces.
         lineEl.style.wordSpacing = "0";
-      } else if (
-        hasTabRuns &&
-        shrinkableSpaces > 0 &&
-        -overfullPx > RIGHT_EDGE_EPSILON_PX
-      ) {
-        // CSS justification does not expand preserved spaces reliably when a
-        // line also contains an inline tab span. The layout engine has already
-        // fixed the line break, so distribute the remaining width explicitly;
-        // this is paint-only and cannot change pagination.
+      } else if (hasTabRuns) {
+        // CSS justification would stretch every space, the ones before the
+        // tab included, and does not expand preserved spaces reliably beside
+        // an inline tab span. The layout engine has already fixed the line
+        // break, so distribute the remaining width explicitly over the spaces
+        // the plan admits; this is paint-only and cannot change pagination.
         lineEl.style.textAlign = "left";
         lineEl.style.textAlignLast = "auto";
-        lineEl.style.wordSpacing = `${-overfullPx / shrinkableSpaces}px`;
+        lineEl.style.wordSpacing = "0";
+        if (shrinkableSpaces > 0 && -overfullPx > RIGHT_EDGE_EPSILON_PX) {
+          lineSpaceContractionPx = overfullPx / shrinkableSpaces;
+        }
       } else {
         // Use CSS text-align: justify with text-align-last: justify
         // This forces the browser to justify even single-line blocks
@@ -3062,6 +3172,7 @@ export function renderLine(
   // Render each run
   for (let i = 0; i < runsForLine.length; i++) {
     const run = runsForLine[i]!; // SAFETY: i < runsForLine.length
+    takeSpaceContractionAt(i);
 
     if (isTabRun(run) && tabContext && measureText) {
       // Per-run measurement (not a single-font pass over the joined string)
@@ -3094,6 +3205,9 @@ export function renderLine(
               ),
             }),
       });
+      if (i === justifiedSpaces.lastTabIndex) {
+        lastTabStop = tabResult.alignment;
+      }
 
       // Right-tab anchor (TOC pattern): when an end-aligned tab's stop is at
       // (or past) the line's right edge AND no later tab follows on this
@@ -3198,6 +3312,7 @@ export function renderLine(
           if (isTabRun(next) || isLineBreakRun(next)) {
             break;
           }
+          takeSpaceContractionAt(j);
           if (isTextRun(next)) {
             lineEl.append(...withJoiners(renderLineTextRun(next), next));
           } else if (isFieldRun(next) && options?.context) {
@@ -3325,9 +3440,9 @@ export function renderLine(
         ...(run.horizontalScale !== undefined
           ? { horizontalScale: run.horizontalScale }
           : {}),
-        ...(runContractionPx > 0
-          ? { visualSpaceContractionPx: runContractionPx }
-          : {}),
+        ...(runContractionPx === 0
+          ? {}
+          : { visualSpaceContractionPx: runContractionPx }),
       });
       currentX += trailingAutomaticSpacingOf(run);
     } else if (isImageRun(run)) {
@@ -3393,9 +3508,9 @@ export function renderLine(
         ...(run.horizontalScale !== undefined
           ? { horizontalScale: run.horizontalScale }
           : {}),
-        ...(runContractionPx > 0
-          ? { visualSpaceContractionPx: runContractionPx }
-          : {}),
+        ...(runContractionPx === 0
+          ? {}
+          : { visualSpaceContractionPx: runContractionPx }),
       });
     } else if (isMathRun(run)) {
       const runEl = renderMathRun(run, doc);
