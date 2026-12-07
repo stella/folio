@@ -173,6 +173,7 @@ import {
 import { groupedDeletionStamp, ownInsertionSlice } from "./revisionGrouping";
 import { isOwnRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
+import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
 import { findStoryBody, type StoryAddress, textBoxStoriesIn } from "./stories";
 import {
@@ -227,6 +228,15 @@ import {
 } from "./types";
 import { planWholeParagraphReplacement } from "./wholeParagraphReplacement";
 import { captureDocumentOp } from "./wire";
+
+/** Operations that can take a paragraph mark, and a section break with it. */
+const REMOVES_BLOCK_STRUCTURE: ReadonlySet<DocumentOpType> = new Set([
+  DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+  DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+  DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+  DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+  DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
+]);
 
 type SplitParagraphIntent = {
   type: "splitParagraph";
@@ -5245,18 +5255,28 @@ const compileInStory = (
               blockId: first,
             })
           : [];
+      const deletion: DocumentOp = {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story: intent.story,
+        blockIds: [...joined, ...intent.blockIds],
+        ...tracked,
+        ...(mode.type === "suggesting" && intent.move === true
+          ? { move: true as const }
+          : {}),
+      };
+      // A section break deleted with its paragraph leaves the section after
+      // it with the headers and footers it showed.
+      let carry: DocumentOp[] = [];
+      if (mode.type === "editing") {
+        const deleted = applyDocumentOp(document, deletion);
+        if (deleted.isErr()) return Result.err(deleted.error);
+        carry = sectionReferenceCarry({
+          before: document.package.document,
+          after: deleted.value.document.package.document,
+        });
+      }
       return Result.ok({
-        ops: [
-          {
-            type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-            story: intent.story,
-            blockIds: [...joined, ...intent.blockIds],
-            ...tracked,
-            ...(mode.type === "suggesting" && intent.move === true
-              ? { move: true as const }
-              : {}),
-          },
-        ],
+        ops: [deletion, ...carry],
         selection:
           mode.type === "editing"
             ? directDeletionCaret(document, intent)
@@ -6504,6 +6524,19 @@ const compileInStory = (
         current = aligned.value.document;
       }
     }
+    // A section break the edit took away leaves the section after it with
+    // the headers and footers it showed.
+    if (ops.some(({ type }) => REMOVES_BLOCK_STRUCTURE.has(type)))
+      for (const carry of sectionReferenceCarry({
+        before: document.package.document,
+        after: current.package.document,
+      })) {
+        const carried = applyDocumentOp(current, carry);
+        if (carried.isErr()) return Result.err(carried.error);
+        compact.push(carry);
+        steps.push(carried.value);
+        current = carried.value.document;
+      }
     const insertedWidth =
       intent.type === "replaceText" ? intent.text.length : 0;
     if (insertedWidth > 0) {

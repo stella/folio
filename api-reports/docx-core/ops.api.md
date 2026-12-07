@@ -1523,6 +1523,12 @@ export type SectionPropertiesState = {
 };
 
 // @public
+export const sectionReferenceCarry: (input: {
+    before: DocumentBody;
+    after: DocumentBody;
+}) => SetSectionEndpointOp[];
+
+// @public
 export const sectionRejectProperties: (input: SectionRejectPropertiesOptions) => SectionProperties;
 
 // @public

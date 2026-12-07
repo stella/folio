@@ -115,9 +115,18 @@ const saveAndReopen = async (
   });
 
 type Transform = (
-  blocks: Projected[],
+  projection: Projection,
   mode: FolioAIEditApplyMode,
-) => Projected[];
+) => Projection;
+
+const onBlocks =
+  (
+    transform: (blocks: Projected[], mode: FolioAIEditApplyMode) => Projected[],
+  ): Transform =>
+  (projection, mode) => ({
+    ...projection,
+    blocks: transform(projection.blocks, mode),
+  });
 
 /** One operation of a case and what it asks for. */
 type Step = {
@@ -143,6 +152,44 @@ const paragraphAt = (blocks: readonly Projected[], index: number) => {
 };
 
 /**
+ * A section without a header or footer reference of some type shows the
+ * previous section's (ECMA-376 Part 1 §17.10.5, §17.10.2). Removing the break
+ * that ends `removed` leaves the section after it showing what it showed:
+ * each type it took from `removed` becomes its own.
+ */
+const carried = (
+  projection: Projection,
+  from: number,
+  removed: string | null,
+): Projection => {
+  if (!removed) return projection;
+  const typeOf = (reference: string) => reference.split(":")[0];
+  const take = (ends: string) => {
+    const own = ends.split(" ").filter(Boolean);
+    const taken = removed
+      .split(" ")
+      .filter(
+        (reference) =>
+          !own.some((stated) => typeOf(stated) === typeOf(reference)),
+      );
+    return [...own, ...taken].join(" ");
+  };
+  const next = projection.blocks.findIndex(
+    (block, at) =>
+      at >= from && block.kind === "paragraph" && block.ends !== null,
+  );
+  if (next === -1) return { ...projection, final: take(projection.final) };
+  return {
+    ...projection,
+    blocks: projection.blocks.map((block, at) =>
+      at === next && block.kind === "paragraph" && block.ends !== null
+        ? { ...block, ends: take(block.ends) }
+        : block,
+    ),
+  };
+};
+
+/**
  * Removing a paragraph removes its mark, and with it any break it holds.
  *
  * A tracked deletion of the story's last paragraph retires the preceding
@@ -151,38 +198,60 @@ const paragraphAt = (blocks: readonly Projected[], index: number) => {
  */
 const deleted =
   (text: string): Transform =>
-  (blocks, mode) => {
+  (projection, mode) => {
+    const { blocks } = projection;
     const index = indexOfText(blocks, text);
     if (
       mode !== "direct" &&
       index === blocks.length - 1 &&
       blocks.at(index - 1)?.kind !== "paragraph"
     ) {
-      return blocks.map((block, at) =>
-        at === index ? { ...block, text: "" } : block,
-      );
+      return {
+        ...projection,
+        blocks: blocks.map((block, at) =>
+          at === index ? { ...block, text: "" } : block,
+        ),
+      };
     }
-    return blocks.filter((_, at) => at !== index);
+    const removed: Projection = {
+      ...projection,
+      blocks: blocks.filter((_, at) => at !== index),
+    };
+    return mode === "direct"
+      ? carried(removed, index, paragraphAt(blocks, index).ends)
+      : removed;
   };
 
-/** The joined paragraph ends with the second paragraph's mark. */
+/**
+ * The joined paragraph ends with the second paragraph's mark. A direct join
+ * across a break carries the removed section's references on, as a direct
+ * deletion of the paragraph ending it does.
+ */
 const merged =
   (text: string): Transform =>
-  (blocks) => {
+  (projection, mode) => {
+    const { blocks } = projection;
     const index = indexOfText(blocks, text);
     const first = paragraphAt(blocks, index);
     const second = paragraphAt(blocks, index + 1);
-    return [
-      ...blocks.slice(0, index),
-      { kind: "paragraph", text: first.text + second.text, ends: second.ends },
-      ...blocks.slice(index + 2),
-    ];
+    const joined: Projection = {
+      ...projection,
+      blocks: [
+        ...blocks.slice(0, index),
+        {
+          kind: "paragraph",
+          text: first.text + second.text,
+          ends: second.ends,
+        },
+        ...blocks.slice(index + 2),
+      ],
+    };
+    return mode === "direct" ? carried(joined, index, first.ends) : joined;
   };
 
 /** The second half keeps the mark, and with it any break. */
-const split =
-  (text: string, offset: number): Transform =>
-  (blocks) => {
+const split = (text: string, offset: number): Transform =>
+  onBlocks((blocks) => {
     const index = indexOfText(blocks, text);
     const block = paragraphAt(blocks, index);
     return [
@@ -195,16 +264,16 @@ const split =
       },
       ...blocks.slice(index + 1),
     ];
-  };
+  });
 
-const replaced =
-  (text: string, replacement: string): Transform =>
-  (blocks) =>
+const replaced = (text: string, replacement: string): Transform =>
+  onBlocks((blocks) =>
     blocks.map((block) =>
       block.kind === "paragraph" && block.text === text
         ? { ...block, text: replacement }
         : block,
-    );
+    ),
+  );
 
 const deleteStep = (text: string): Step => ({
   operation: (id) => ({
@@ -281,7 +350,9 @@ const CASES: Case[] = [
           type: "deleteTable",
           blockId: id(SECTIONS_FIXTURE_TEXT.cell),
         }),
-        outcome: (blocks) => blocks.filter((block) => block.kind !== "table"),
+        outcome: onBlocks((blocks) =>
+          blocks.filter((block) => block.kind !== "table"),
+        ),
       },
     ],
   },
@@ -341,7 +412,7 @@ const apply = (
   const applied = operations.filter(({ operation }) =>
     appliedIds.has(operation.id),
   );
-  let expected = original.blocks;
+  let expected = original;
   for (const { step } of applied) {
     expected = step.outcome(expected, mode);
   }
@@ -379,8 +450,7 @@ describe.each(SESSIONS)(
       for (const mode of MODES) {
         test(`${testCase.name}, ${mode}`, async () => {
           const reviewer = await open(session);
-          const { applied, expected: blocks } = apply(reviewer, testCase, mode);
-          const expected = { blocks, final: original.final };
+          const { applied, expected } = apply(reviewer, testCase, mode);
 
           if (!applied || mode === "direct") {
             expect(project(await saveAndReopen(reviewer, session))).toEqual(
@@ -441,9 +511,9 @@ describe.each(SESSIONS)(
           expect(project(await saveAndReopen(reviewer, session))).toEqual({
             blocks: [
               { kind: "paragraph", text: "Lead.", ends: null },
-              ...expected,
+              ...expected.blocks,
             ],
-            final: original.final,
+            final: expected.final,
           });
         });
       }

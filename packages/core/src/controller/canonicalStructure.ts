@@ -14,9 +14,11 @@ import {
   type EditorIntent,
   editorParagraphGroups,
   editorPositionAtPhysicalPosition,
+  idKey,
   OP_STORIES,
   type OpStory,
   physicalPositionAtEditorOffset,
+  sectionReferenceCarry,
 } from "@stll/docx-core/ops";
 
 import {
@@ -499,30 +501,56 @@ export const prepareCanonicalCommands = (
       );
     const command =
       sectionCommands.at(0) ?? panic("A section command was counted.");
-    return session.prepareOperations(
-      state,
-      paragraphs.map((paragraph) => {
-        const current = paragraph.sectionProperties;
-        const expected = currentSectionEndpoint(paragraph);
-        return {
-          type: DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
-          endpoint: {
-            type: "paragraph" as const,
-            blockId:
-              paragraph.paraId ??
-              panic("A projected paragraph needs an identity."),
-          },
-          expected,
-          properties:
-            command.type === "removeSectionBreak"
-              ? ({ type: "omitted" } as const)
-              : ({
-                  type: "present",
-                  value: { ...current, sectionStart: command.breakType },
-                } as const),
-        };
-      }),
+    const endpoints: DocumentOp[] = paragraphs.map((paragraph) => {
+      const current = paragraph.sectionProperties;
+      const expected = currentSectionEndpoint(paragraph);
+      return {
+        type: DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
+        endpoint: {
+          type: "paragraph" as const,
+          blockId:
+            paragraph.paraId ??
+            panic("A projected paragraph needs an identity."),
+        },
+        expected,
+        properties:
+          command.type === "removeSectionBreak"
+            ? ({ type: "omitted" } as const)
+            : ({
+                type: "present",
+                value: { ...current, sectionStart: command.breakType },
+              } as const),
+      };
+    });
+    if (command.type !== "removeSectionBreak")
+      return session.prepareOperations(state, endpoints);
+    // The sections after the removed breaks keep the headers and footers
+    // they showed.
+    const body = readModel(session.document).package.document;
+    const removed = new Set(
+      paragraphs.flatMap(({ paraId }) =>
+        paraId === undefined ? [] : [idKey(paraId)],
+      ),
     );
+    return session.prepareOperations(state, [
+      ...endpoints,
+      ...sectionReferenceCarry({
+        before: body,
+        after: {
+          ...body,
+          content: body.content.map((block) => {
+            if (
+              block.type !== "paragraph" ||
+              block.paraId === undefined ||
+              !removed.has(idKey(block.paraId))
+            )
+              return block;
+            const { sectionProperties: _removed, ...unsectioned } = block;
+            return unsectioned;
+          }),
+        },
+      }),
+    ]);
   }
   const paragraphs = selectedParagraphs(projection, state);
   const noteCommands = commands.filter(
