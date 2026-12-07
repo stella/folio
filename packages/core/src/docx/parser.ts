@@ -29,7 +29,7 @@ import {
   PARSE_WARNING_CODES,
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
-import { isCommentExhausted, orphanRootCommentIds } from "@stll/docx-core/ops";
+import { orphanRootCommentIds, survivingComments } from "@stll/docx-core/ops";
 import {
   MalformedXmlReferenceError,
   malformedXmlReferenceError,
@@ -1078,13 +1078,14 @@ export async function parseDocxWithPreviewBudget(
       ...(requiredFonts.length > 0 ? { requiredFonts } : {}),
     };
     const orphanedComments = orphanRootCommentIds(document);
-    for (const comment of document.package.document.comments ?? []) {
-      if (comment.parentId !== undefined || orphanedComments.has(comment.id))
-        continue;
-      comment.anchorKind = "range";
-      if (isCommentExhausted({ type: "document", document, id: comment.id }))
-        comment.anchorKind = "point";
-    }
+    const anchoredRoots = (document.package.document.comments ?? []).filter(
+      ({ id, parentId }) => parentId === undefined && !orphanedComments.has(id),
+    );
+    for (const comment of anchoredRoots) comment.anchorKind = "range";
+    // One coverage read for every root: a range root survives unless exhausted.
+    const surviving = new Set(survivingComments(document).map(({ id }) => id));
+    for (const comment of anchoredRoots)
+      if (!surviving.has(comment.id)) comment.anchorKind = "point";
     const altChunkBudget = { remainingBytes: ALT_CHUNK_PLAIN_TEXT_LIMIT_BYTES };
     await attachAltChunkPlainText(pkg.document.content, {
       relationships: rels,

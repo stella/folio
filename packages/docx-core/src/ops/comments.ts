@@ -808,15 +808,28 @@ const commentExhaustionIn = (document: Document) => {
   };
 };
 
+/**
+ * Exhaustion of the comments of one unchanged document by id, reading its
+ * coverage at most once per anchor kind however many ids are asked.
+ */
+export const commentExhaustionCheck = (
+  document: Document,
+): ((id: number) => boolean) => {
+  const comments = new Map<number, Comment>();
+  for (const comment of document.package.document.comments ?? [])
+    if (!comments.has(comment.id)) comments.set(comment.id, comment);
+  const exhausted = commentExhaustionIn(document);
+  return (id) => {
+    const comment = comments.get(id);
+    return comment !== undefined && exhausted(comment);
+  };
+};
+
 /** Whether a known range lost its content or a known point lost its anchor. */
 export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
   if (input.type === "coverage")
     return input.anchorKind === "range" && !input.survivingNonCarrierContent;
-  const { document, id } = input;
-  const comment = document.package.document.comments?.find(
-    (entry) => entry.id === id,
-  );
-  return comment !== undefined && commentExhaustionIn(document)(comment);
+  return commentExhaustionCheck(input.document)(input.id);
 };
 
 /** Root comment threads that still had coverage before an edit consumed it. */
@@ -936,13 +949,12 @@ export const survivingComments = (
   projectedRootIds: ReadonlySet<number> = new Set(),
 ): Comment[] => {
   const comments = document.package.document.comments ?? [];
+  const exhausted = commentExhaustionCheck(document);
   const exhaustedRootIds = new Set(
     comments
       .filter(
         ({ id, parentId }) =>
-          parentId === undefined &&
-          !projectedRootIds.has(id) &&
-          isCommentExhausted({ type: "document", document, id }),
+          parentId === undefined && !projectedRootIds.has(id) && exhausted(id),
       )
       .map(({ id }) => id),
   );
@@ -1561,13 +1573,10 @@ const restoresExhaustedThreads = (
   const restoredComments = (document.package.document.comments ?? []).filter(
     ({ id }) => ids.has(id),
   );
+  const exhausted = commentExhaustionCheck(document);
   const exhaustedRoots = new Set(
     restoredComments
-      .filter(
-        ({ id, parentId }) =>
-          parentId === undefined &&
-          isCommentExhausted({ type: "document", document, id }),
-      )
+      .filter(({ id, parentId }) => parentId === undefined && exhausted(id))
       .map(({ id }) => id),
   );
   return (

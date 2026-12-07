@@ -46,8 +46,8 @@ import {
   storyParagraphs,
 } from "./blocks";
 import {
+  commentExhaustionCheck,
   freshCommentId,
-  isCommentExhausted,
   linksEmptiedByRetirement,
   openSplitCommentIds,
 } from "./comments";
@@ -6169,17 +6169,15 @@ const compileInStory = (
             panic(
               "Whole-host replacement must retire its selected source paragraphs.",
             );
+          const wasExhausted = commentExhaustionCheck(document);
+          const isExhausted = commentExhaustionCheck(afterDeletion);
           const expired = (document.package.document.comments ?? [])
             .filter(
               ({ id, parentId }) =>
                 parentId === undefined &&
                 ownership.commentIds.has(id) &&
-                !isCommentExhausted({ type: "document", document, id }) &&
-                isCommentExhausted({
-                  type: "document",
-                  document: afterDeletion,
-                  id,
-                }),
+                !wasExhausted(id) &&
+                isExhausted(id),
             )
             .map(
               ({ id }) =>
@@ -6556,12 +6554,10 @@ const compileInStory = (
     // so keeping it would show a comment the reopened file no longer has.
     const beforeRetirement = current;
     const retiredIds = new Set<number>();
+    const wasExhausted = commentExhaustionCheck(document);
+    let isExhausted = commentExhaustionCheck(current);
     for (const { id, parentId } of document.package.document.comments ?? []) {
-      if (
-        parentId !== undefined ||
-        isCommentExhausted({ type: "document", document, id }) ||
-        !isCommentExhausted({ type: "document", document: current, id })
-      )
+      if (parentId !== undefined || wasExhausted(id) || !isExhausted(id))
         continue;
       const retire = {
         type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
@@ -6573,6 +6569,7 @@ const compileInStory = (
       compact.push(retire);
       steps.push(retired.value);
       current = retired.value.document;
+      isExhausted = commentExhaustionCheck(current);
       retiredIds.add(id);
     }
     for (const removal of linksEmptiedByRetirement({
