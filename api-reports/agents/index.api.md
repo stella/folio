@@ -329,7 +329,7 @@ export const folioDocumentOperationBatchSchema: FolioDocumentOperationBatchSchem
 export type FolioSuggestChangesOptions = {
     operationTypes?: readonly FolioDocumentOperationType[];
     reviewMeta?: FolioSuggestChangesReviewMetaPolicy;
-    maxOperations?: number;
+    maxOperations?: number | typeof UNBOUNDED_OPERATIONS;
     documentVersion?: FolioSuggestChangesDocumentVersionOption;
 };
 
@@ -400,6 +400,9 @@ export const toAnthropicTools: (definitions: FolioAgentToolDefinition[]) => Anth
 
 // @public
 export const toOpenAITools: (definitions: FolioAgentToolDefinition[]) => OpenAIToolDefinition[];
+
+// @public
+export const UNBOUNDED_OPERATIONS = "unbounded";
 
 // (No @packageDocumentation comment for this package)
 

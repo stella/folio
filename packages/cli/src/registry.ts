@@ -7,6 +7,10 @@
 
 import { panic } from "better-result";
 
+import {
+  type FolioSuggestChangesOptions,
+  UNBOUNDED_OPERATIONS,
+} from "@stll/folio-agents/suggest-changes-options";
 import { getFolioToolDefinitions } from "@stll/folio-agents/tools";
 import {
   FOLIO_AGENT_TOOL_NAMES,
@@ -120,8 +124,18 @@ export const toolAccess = (tool: FolioFileToolSpec): FolioToolAccess => {
   }
 };
 
+/**
+ * The file surface applies a batch of any size, as `expandBatchOperations`
+ * executes it.
+ */
+export const FILE_SUGGEST_CHANGES_OPTIONS: FolioSuggestChangesOptions = {
+  maxOperations: UNBOUNDED_OPERATIONS,
+};
+
 const agentDefinitions = new Map(
-  getFolioToolDefinitions().map((definition) => [definition.name, definition]),
+  getFolioToolDefinitions({
+    suggestChanges: FILE_SUGGEST_CHANGES_OPTIONS,
+  }).map((definition) => [definition.name, definition]),
 );
 
 const isJsonObjectSchema = (schema: unknown): schema is JsonObjectSchema =>

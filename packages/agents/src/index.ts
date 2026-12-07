@@ -40,6 +40,7 @@ export type {
 export {
   DEFAULT_SUGGEST_CHANGES_OPERATION_TYPES,
   InvalidFolioSuggestChangesOptionsError,
+  UNBOUNDED_OPERATIONS,
 } from "./suggest-changes-options";
 export {
   describeSuggestChangesCapabilities,

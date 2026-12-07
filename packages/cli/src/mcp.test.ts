@@ -164,6 +164,10 @@ describe("folio mcp", () => {
       };
       expect(Object.keys(schema.properties)).toContain("destination");
       expect(described.data?.["description"]).toContain("replaceInBlock");
+      // The file surface applies a batch of any size: its guide names no cap.
+      expect(described.data?.["description"]).not.toContain(
+        "operations per call",
+      );
       expect(listMcpTools()).toEqual(tools);
     },
     PROCESS_TEST_TIMEOUT_MS,

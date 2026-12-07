@@ -165,7 +165,7 @@ const suggestChanges: FolioSuggestChangesOptions = {
   operationTypes: ["replaceInBlock", "replaceBlock", "deleteBlock"],
   // Force `severity` and `area` on every operation for a review queue:
   reviewMeta: "required",
-  // Per-call cap, 1 to 200 (default 50):
+  // Per-call cap, any positive integer (default 50):
   maxOperations: 200,
   // Pin the batch to a host document version the model must echo back:
   documentVersion: { current: entityVersionId },

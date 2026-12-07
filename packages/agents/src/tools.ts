@@ -38,6 +38,7 @@ import {
   type FolioSuggestChangesOptions,
   type ResolvedFolioSuggestChangesOptions,
   resolveSuggestChangesOptions,
+  UNBOUNDED_OPERATIONS,
 } from "./suggest-changes-options";
 import { defineFolioAgentToolDefinition } from "./tool-contract";
 import type {
@@ -438,7 +439,9 @@ const describeResolvedCapabilities = (
     );
   }
   lines.push(
-    `Limits: at most ${resolved.maxOperations} operations per call (batch larger edits across calls); each text field at most 100,000 characters.`,
+    resolved.maxOperations === UNBOUNDED_OPERATIONS
+      ? "Limits: each text field at most 100,000 characters."
+      : `Limits: at most ${resolved.maxOperations} operations per call (batch larger edits across calls); each text field at most 100,000 characters.`,
   );
   lines.push(
     resolved.reviewMeta === "required"
@@ -486,9 +489,13 @@ const buildSuggestChangesToolDefinition = (
         }),
         operations: {
           type: "array",
-          description: `The edits to propose, applied in order. At most ${resolved.maxOperations} per call.`,
           minItems: 1,
-          maxItems: resolved.maxOperations,
+          ...(resolved.maxOperations === UNBOUNDED_OPERATIONS
+            ? { description: "The edits to propose, applied in order." }
+            : {
+                description: `The edits to propose, applied in order. At most ${resolved.maxOperations} per call.`,
+                maxItems: resolved.maxOperations,
+              }),
           items: buildSuggestChangesOperationSchema(resolved),
         },
       },
