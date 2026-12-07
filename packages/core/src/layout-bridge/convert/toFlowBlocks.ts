@@ -22,7 +22,10 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import { shiftFlowBlockPmAnchors } from "../../layout-engine/types";
-import { getPageNumbering } from "../../paged-layout/sectionGeometry";
+import {
+  getPageNumbering,
+  withGutter,
+} from "../../paged-layout/sectionGeometry";
 import {
   expectBlockSdtAttrs,
   expectHardBreakAttrs,
@@ -667,7 +670,8 @@ export function toFlowBlocks(
               secProps.marginTop !== undefined ||
               secProps.marginBottom !== undefined ||
               secProps.marginLeft !== undefined ||
-              secProps.marginRight !== undefined
+              secProps.marginRight !== undefined ||
+              secProps.gutter !== undefined
             ) {
               lastSectionMarginsTwips = {
                 top: secProps.marginTop ?? lastSectionMarginsTwips.top,
@@ -675,12 +679,18 @@ export function toFlowBlocks(
                 left: secProps.marginLeft ?? lastSectionMarginsTwips.left,
                 right: secProps.marginRight ?? lastSectionMarginsTwips.right,
               };
-              sectionBreak.margins = {
-                top: twipsToPixels(lastSectionMarginsTwips.top),
-                bottom: twipsToPixels(lastSectionMarginsTwips.bottom),
-                left: twipsToPixels(lastSectionMarginsTwips.left),
-                right: twipsToPixels(lastSectionMarginsTwips.right),
-              };
+              sectionBreak.margins = withGutter(
+                {
+                  top: twipsToPixels(lastSectionMarginsTwips.top),
+                  bottom: twipsToPixels(lastSectionMarginsTwips.bottom),
+                  left: twipsToPixels(lastSectionMarginsTwips.left),
+                  right: twipsToPixels(lastSectionMarginsTwips.right),
+                },
+                secProps,
+                options.gutterAtTop === true
+                  ? { gutterAtTop: true }
+                  : undefined,
+              );
               if (secProps.headerDistance !== undefined) {
                 sectionBreak.margins.header = twipsToPixels(
                   secProps.headerDistance,

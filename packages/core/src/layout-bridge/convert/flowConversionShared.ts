@@ -87,11 +87,7 @@ export type ToFlowBlocksOptions = {
    */
   defaultTabStopTwips?: number;
   /** Document-wide custom Word line-breaking settings. */
-  lineBreakRules?: {
-    noLineBreaksBefore?: { language?: string; characters: string };
-    noLineBreaksAfter?: { language?: string; characters: string };
-    useLegacyEthiopicAmharicRules?: boolean;
-  };
+  lineBreakRules?: ParagraphAttrs["lineBreakRules"];
   /** Document-generation policy for justified line fitting. */
   justificationCompatibility?: NonNullable<
     ParagraphAttrs["justificationCompatibility"]
@@ -104,6 +100,11 @@ export type ToFlowBlocksOptions = {
    * above ignore that opt-out; see `resolveAnchorLayoutInCellCompatibility`.
    */
   forceAnchorLayoutInCell?: boolean;
+  /**
+   * `w:gutterAtTop` (§17.15.1.50): a section break's gutter joins its top
+   * margin instead of a side margin.
+   */
+  gutterAtTop?: true;
   /** Document-wide automatic hyphenation policy. */
   automaticHyphenation?: NonNullable<ParagraphAttrs["automaticHyphenation"]>;
   /** Line pitch for the final body section, whose properties live outside the PM body. */

@@ -388,6 +388,14 @@ export type RenderedPageBreakRun = RunFormatting & {
 };
 
 /**
+ * One piece of an `=` formula field's code (ECMA-376 Part 1, 17.16.3): the
+ * formula's own instruction text, or a field nested in that code through
+ * `w:fldChar`, which is an operand of the expression.
+ */
+export type FieldFormulaPart =
+  { kind: "text"; text: string } | { kind: "field"; instruction: string };
+
+/**
  * A field run (PAGE, NUMPAGES, etc.) that gets substituted at render time.
  */
 export type FieldRun = RunFormatting & {
@@ -401,6 +409,12 @@ export type FieldRun = RunFormatting & {
   fallback?: string;
   /** Whether OOXML marked this field as locked (`w:fldLock`). */
   fldLock?: boolean;
+  /**
+   * An `=` field's code in source order, with each nested field kept apart
+   * from the formula's own text, so a nested `{ PAGE }` operand is not read
+   * as a bookmark named `PAGE`. Absent for every other field.
+   */
+  formula?: readonly FieldFormulaPart[];
   pmStart?: number;
   pmEnd?: number;
 };
@@ -552,6 +566,11 @@ export type ParagraphAttrs = {
     noLineBreaksBefore?: { language?: string; characters: string };
     noLineBreaksAfter?: { language?: string; characters: string };
     useLegacyEthiopicAmharicRules?: boolean;
+    /**
+     * Spaces touching a no-break space offer no line break
+     * (`compatibilityMode` 14 and later; see `noBreakSpaceJoins.ts`).
+     */
+    noBreakSpaceJoinsSpaces?: boolean;
   };
   /** The stated OOXML outline level (`w:outlineLvl`), heading or body text. */
   outlineLevel?: OutlineLevel;

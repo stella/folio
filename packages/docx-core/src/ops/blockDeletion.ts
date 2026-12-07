@@ -23,7 +23,7 @@ import { newlyExhaustedCommentIds } from "./comments";
 import { combineEditEffects, type DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
 import { freshenIdentities } from "./identity";
-import { identityKeysIn, idKey, packageIdentityKeys } from "./ids";
+import { idKey } from "./ids";
 import {
   asParagraphContent,
   childNodes,
@@ -43,6 +43,7 @@ import {
   paragraphLength,
 } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
+import { identitiesOutside } from "./paragraphPrimitive";
 import {
   getParagraphPropertySnapshot,
   registerStatedParagraphFormatting,
@@ -2051,17 +2052,13 @@ export const deleteBlocks = ({
       "A tracked paragraph deletion would record nothing.",
     );
   }
-  const beforeKeys = new Set(identityKeysIn(reviewed));
   const fresh = freshenIdentities({
     before: reviewed,
     after: tracked,
     newIds: op.newIds ?? {},
-    usedElsewhere: () =>
-      new Set(
-        packageIdentityKeys(document.package).filter(
-          (key) => !beforeKeys.has(key),
-        ),
-      ),
+    // Counted per key from the package's index, not a census of the package,
+    // so a deletion costs what it touches, not the document's size.
+    usedElsewhere: () => identitiesOutside(document, reviewed),
   });
   switch (fresh.kind) {
     case "needsIds":

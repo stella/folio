@@ -76,6 +76,7 @@ import {
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
 import { keepNextOverflowForCompatibility } from "./layout-engine/keepNextCompatibility";
+import { resolveLineBreakRules } from "./layout-engine/lineBreakRulesCompatibility";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
@@ -237,8 +238,12 @@ const buildFlowOptions = (
   if (settings?.defaultTabStop !== undefined) {
     options.defaultTabStopTwips = settings.defaultTabStop;
   }
-  if (settings?.lineBreakRules) {
-    options.lineBreakRules = settings.lineBreakRules;
+  const lineBreakRules = resolveLineBreakRules(settings);
+  if (lineBreakRules) {
+    options.lineBreakRules = lineBreakRules;
+  }
+  if (settings?.gutterAtTop === true) {
+    options.gutterAtTop = true;
   }
   if (settings?.autoHyphenation === true) {
     options.automaticHyphenation = {
@@ -558,7 +563,7 @@ export const layoutDocxHeadless = async (
   const firstSection = sections.at(0)?.properties;
   const finalSection = sections.at(-1)?.properties ?? firstSection;
   const pageSize = getPageSize(firstSection);
-  const margins = getMargins(firstSection);
+  const margins = getMargins(firstSection, document.package.settings);
   const contentWidth = pageSize.w - margins.left - margins.right;
   const pageContentHeight = pageSize.h - margins.top - margins.bottom;
 
@@ -647,11 +652,12 @@ export const layoutDocxHeadless = async (
         displayTexts: endnoteTexts,
         position: endnotePosition,
         sections: sections.map(({ properties }) => properties),
+        gutterSettings: document.package.settings,
         options: { ...storyOptions, measureBlocks },
       });
       const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
       const finalPageSize = getPageSize(finalSection);
-      const finalMargins = getMargins(finalSection);
+      const finalMargins = getMargins(finalSection, document.package.settings);
       const layoutOptions: LayoutOptions = {
         pageSize,
         margins,

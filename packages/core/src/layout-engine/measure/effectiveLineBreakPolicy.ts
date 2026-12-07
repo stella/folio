@@ -95,7 +95,7 @@ export const lineBreakPolicyCacheParts = (
   const rules = attrs.lineBreakRules;
   if (rules) {
     parts.push(
-      `line-break-rules:${rules.noLineBreaksBefore?.language}|${rules.noLineBreaksBefore?.characters}|${rules.noLineBreaksAfter?.language}|${rules.noLineBreaksAfter?.characters}|${rules.useLegacyEthiopicAmharicRules}`,
+      `line-break-rules:${rules.noLineBreaksBefore?.language}|${rules.noLineBreaksBefore?.characters}|${rules.noLineBreaksAfter?.language}|${rules.noLineBreaksAfter?.characters}|${rules.useLegacyEthiopicAmharicRules}|${rules.noBreakSpaceJoinsSpaces}`,
     );
   }
   return parts;

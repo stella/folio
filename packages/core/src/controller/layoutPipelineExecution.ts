@@ -71,6 +71,7 @@ import {
   recordMarkupViewIncomplete,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
+import { resolveLineBreakRules } from "../layout-engine/lineBreakRulesCompatibility";
 import {
   labelMeasureCachesFontSet,
   syncMeasureCachesToFontSet,
@@ -122,6 +123,7 @@ import {
   getMargins,
   getPageNumbering,
   getPageSize,
+  type GutterSettings,
   twipsToPixels,
 } from "../paged-layout/sectionGeometry";
 import { markupViewNotes } from "../prosemirror/markupViewNotes";
@@ -462,6 +464,7 @@ function attachAuthoredMarginsToLayoutPages(
     authoredMargins: PageMargins;
     mirrorMargins: boolean;
     sectionPropertiesForMargins: readonly (SectionProperties | undefined)[];
+    gutterSettings: GutterSettings | undefined;
   },
 ): Layout {
   let changed = false;
@@ -470,7 +473,7 @@ function attachAuthoredMarginsToLayoutPages(
       options.sectionPropertiesForMargins[page.sectionIndex ?? 0];
     const authoredMargins = mirrorPageMarginsIfNeeded(
       sectionProperties
-        ? getMargins(sectionProperties)
+        ? getMargins(sectionProperties, options.gutterSettings)
         : options.authoredMargins,
       page.number,
       options.mirrorMargins,
@@ -644,8 +647,9 @@ function runLayoutPipelineMeasured<THfPMs>(
     if (document?.package.settings?.splitPageBreakAndParagraphMark === true) {
       flowOpts.splitPageBreakAndParagraphMark = true;
     }
-    if (document?.package.settings?.lineBreakRules) {
-      flowOpts.lineBreakRules = document.package.settings.lineBreakRules;
+    const lineBreakRules = resolveLineBreakRules(document?.package.settings);
+    if (lineBreakRules) {
+      flowOpts.lineBreakRules = lineBreakRules;
     }
     const documentSettings = document?.package.settings;
     const justificationCompatibility = resolveJustificationCompatibility(
@@ -666,6 +670,9 @@ function runLayoutPipelineMeasured<THfPMs>(
       )
     ) {
       flowOpts.forceAnchorLayoutInCell = true;
+    }
+    if (documentSettings?.gutterAtTop === true) {
+      flowOpts.gutterAtTop = true;
     }
     if (documentSettings?.autoHyphenation === true) {
       flowOpts.automaticHyphenation = {
@@ -942,7 +949,9 @@ function runLayoutPipelineMeasured<THfPMs>(
           return undefined;
         }
         const properties = sectionPropertiesForMargins[index];
-        const authoredMargins = properties ? getMargins(properties) : margins;
+        const authoredMargins = properties
+          ? getMargins(properties, documentSettings)
+          : margins;
         return bodyMarginsClearHeaderFooter({
           authoredMargins,
           preparedHeader: refs.headerEven
@@ -963,7 +972,9 @@ function runLayoutPipelineMeasured<THfPMs>(
           return undefined;
         }
         const properties = sectionPropertiesForMargins[index];
-        const authoredMargins = properties ? getMargins(properties) : margins;
+        const authoredMargins = properties
+          ? getMargins(properties, documentSettings)
+          : margins;
         return bodyMarginsClearHeaderFooter({
           authoredMargins,
           preparedHeader: refs.headerFirst
@@ -1023,7 +1034,10 @@ function runLayoutPipelineMeasured<THfPMs>(
       ? {
           pageSize: getPageSize(finalSectionProperties),
           margins: bodyMarginsClearHeaderFooter({
-            authoredMargins: getMargins(finalSectionProperties),
+            authoredMargins: getMargins(
+              finalSectionProperties,
+              documentSettings,
+            ),
             preparedHeader: finalHeaderForLayout,
             preparedFooter: finalFooterForLayout,
           }),
@@ -1175,6 +1189,7 @@ function runLayoutPipelineMeasured<THfPMs>(
             displayTexts: endnoteTexts,
             position: endnotePosition,
             sections: sectionPropertiesForMargins,
+            gutterSettings: documentSettings,
             options: buildNoteOptions(),
           })
         : undefined;
@@ -1472,6 +1487,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       authoredMargins: margins,
       mirrorMargins,
       sectionPropertiesForMargins,
+      gutterSettings: documentSettings,
     });
 
     const rebuildHeaderFooterForLayout = (): void => {

@@ -91,6 +91,51 @@ describe("resolveFieldValues", () => {
     expect(values.get(30)).toBe("4"); // NUMPAGES = totalPages
   });
 
+  test("evaluates an = formula over nested page fields per page", () => {
+    const formula: FieldRun = {
+      ...field(10, " = PAGE + NUMPAGES "),
+      formula: [
+        { kind: "text", text: " = " },
+        { kind: "field", instruction: " PAGE " },
+        { kind: "text", text: " + " },
+        { kind: "field", instruction: " NUMPAGES " },
+      ],
+    };
+    const blocks = [
+      para("a", [formula]),
+      para("b", [{ ...formula, pmStart: 20 }]),
+    ];
+
+    const { values } = resolveFieldValues(
+      blocks,
+      [page(1, ["a"]), page(3, ["b"])],
+      shared(),
+    );
+
+    expect(values.get(10)).toBe("5");
+    expect(values.get(20)).toBe("7");
+    expect(
+      buildHeaderFooterFieldValues(blocks, 6, new Date(2026, 0, 1)).get(10),
+    ).toBe("10");
+    // Reserved at the widest page: `NUMPAGES - PAGE` is widest on page 1.
+    const remaining: FieldRun = {
+      ...field(30, " = NUMPAGES - PAGE "),
+      formula: [
+        { kind: "text", text: " = " },
+        { kind: "field", instruction: " NUMPAGES " },
+        { kind: "text", text: " - " },
+        { kind: "field", instruction: " PAGE " },
+      ],
+    };
+    expect(
+      buildHeaderFooterFieldValues(
+        [para("f", [remaining])],
+        100,
+        new Date(2026, 0, 1),
+      ).get(30),
+    ).toBe("99");
+  });
+
   test("evaluates PAGE from the authored logical number", () => {
     const blocks = [para("a", [field(10, "PAGE")])];
     const logicalPage = { ...page(1, ["a"]), logicalNumber: 13 };

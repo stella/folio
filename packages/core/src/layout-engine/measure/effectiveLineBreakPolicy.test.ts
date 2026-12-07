@@ -153,6 +153,7 @@ describe("lineBreakPolicyCacheParts", () => {
           noLineBreaksBefore: { language: "ja", characters: "。" },
           noLineBreaksAfter: { language: "ja", characters: "（" },
           useLegacyEthiopicAmharicRules: true,
+          noBreakSpaceJoinsSpaces: true,
         },
       }),
     ).toEqual([
@@ -160,7 +161,7 @@ describe("lineBreakPolicyCacheParts", () => {
       "overflow-punct:true",
       "suppress-auto-hyphens:false",
       "auto-hyphens:true|2|720",
-      "line-break-rules:ja|。|ja|（|true",
+      "line-break-rules:ja|。|ja|（|true|true",
     ]);
   });
 });
