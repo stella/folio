@@ -152,6 +152,66 @@ export function calculateTypographyMetrics(
 }
 
 /**
+ * The room a run of this size takes above and below the baseline in a
+ * single-spaced line: the font's single-line height split in the
+ * proportion of its ascender to its descender.
+ */
+export function singleLineExtent(
+  fontSize: number,
+  metrics: FontMetrics,
+): { above: number; below: number } {
+  const height = ptToPx(fontSize) * metrics.singleLineRatio;
+  const box = metrics.fontBoxAscent + metrics.fontBoxDescent;
+  const share = box > 0 ? metrics.fontBoxAscent / box : 0.8;
+  return { above: height * share, below: height * (1 - share) };
+}
+
+/**
+ * Grow a line for runs that `w:position` (§17.3.2.24) raises or lowers out
+ * of it. A raised run's box reaches `shift` above where it would sit, so a
+ * line whose tallest content already clears it keeps its height and one
+ * that does not grows by the overhang, above for raised text and below for
+ * lowered text. The overhang adds to the line's natural height: an
+ * `atLeast` minimum that already holds the grown line keeps its height,
+ * and an exact line height is fixed and clips instead.
+ */
+export function growLineForShiftedRuns(
+  typography: LineTypography,
+  line: { above: number; below: number },
+  shifted: { above: number; below: number } | undefined,
+  spacing: ParagraphSpacing | undefined,
+): LineTypography {
+  if (!shifted || spacing?.lineRule === "exact") {
+    return typography;
+  }
+  const above = Math.max(0, shifted.above - line.above);
+  const below = Math.max(0, shifted.below - line.below);
+  if (above === 0 && below === 0) {
+    return typography;
+  }
+  if (spacing?.lineRule === "atLeast") {
+    // The minimum's slack absorbs the overhang first; whatever it cannot
+    // hold grows the line on the side the overhang is on.
+    const natural = line.above + line.below + above + below;
+    const growth = natural - typography.lineHeight;
+    if (growth <= 0) {
+      return typography;
+    }
+    const aboveShare = (growth * above) / (above + below);
+    return {
+      ascent: typography.ascent + aboveShare,
+      descent: typography.descent + growth - aboveShare,
+      lineHeight: natural,
+    };
+  }
+  return {
+    ascent: typography.ascent + above,
+    descent: typography.descent + below,
+    lineHeight: typography.lineHeight + above + below,
+  };
+}
+
+/**
  * Word's "single line spacing" floor (≈ 1.15×) applied to empty paragraphs
  * with `auto`/`atLeast` line rules. Without this, narrow-metric fonts
  * (Arial Narrow, OS/2 ratio ≈ 1.117) collapse empty rows visibly tighter

@@ -1,0 +1,12 @@
+{
+  "a positioned run grows its line by the overhang of the shift": [
+    {
+      "seed": 628490547,
+      "path": "12:2:2",
+      "digest": "a2a7c72f",
+      "counterexample": "[{\"markerSize\":8,\"bodySize\":8,\"shiftPt\":0.5,\"spacing\":{\"line\":1,\"lineUnit\":\"multiplier\",\"lineRule\":\"auto\"}}]",
+      "note": "A raised run did not grow its single-spaced line, so the line under-reserved the room above its baseline.",
+      "date": "2026-12-07"
+    }
+  ]
+}
