@@ -71,7 +71,15 @@ const dictionaryWord = (
 export const caretWordAt = (state: EditorState): CaretWord | null => {
   const { selection } = state;
   if (!(selection instanceof TextSelection) || !selection.empty) return null;
-  const $caret = selection.$from;
+  return caretWordAround(state.doc, selection.from);
+};
+
+/** The word a caret at document position `position` is strictly inside, or null. */
+export const caretWordAround = (
+  doc: PMNode,
+  position: number,
+): CaretWord | null => {
+  const $caret = doc.resolve(position);
   if (!$caret.parent.isTextblock) return null;
   const characters = wordCharacters($caret.parent, $caret.start());
   const after = characters.findIndex(({ from }) => from === $caret.pos);
@@ -90,7 +98,7 @@ export const caretWordAt = (state: EditorState): CaretWord | null => {
   const from = characters[first]?.from;
   const to = characters[last]?.to;
   if (from === undefined || to === undefined) return null;
-  const text = state.doc.textBetween(from, to);
+  const text = doc.textBetween(from, to);
   if (!DICTIONARY_BREAK_SCRIPT.test(text)) return { from, to };
   const word = dictionaryWord(text, $caret.pos - from);
   return word === null

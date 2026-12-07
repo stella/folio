@@ -43,7 +43,7 @@ import {
   withCanonicalCommand,
 } from "../../canonicalCommands";
 import { canonicalSelectionRanges } from "../../canonicalSelectionRange";
-import { caretWordAt } from "../../caretWord";
+import { caretWordAround } from "../../caretWord";
 import {
   runShadingAttrsToShading,
   shadingToRunShadingAttrs,
@@ -1286,15 +1286,19 @@ export function textFormattingToMarks(
 }
 
 /**
- * The ranges a clear reaches: the selection, or the whole word at a collapsed
- * caret strictly inside one, as a run format there formats the word.
+ * The ranges a clear reaches, from the canonical selection ranges: a range
+ * as it is, or at a collapsed caret strictly inside a word the whole word
+ * around that caret, as a run format there formats the word.
  */
-const clearFormattingRanges = (
-  state: EditorState,
+const withCaretWord = (
+  doc: EditorState["doc"],
+  ranges: { from: number; to: number }[],
 ): { from: number; to: number }[] => {
-  if (!state.selection.empty) return canonicalSelectionRanges(state);
-  const word = caretWordAt(state);
-  return word === null ? [] : [word];
+  const [caret] = ranges;
+  if (ranges.length !== 1 || caret === undefined || caret.from !== caret.to)
+    return ranges;
+  const word = caretWordAround(doc, caret.from);
+  return word === null ? ranges : [word];
 };
 
 /**
@@ -1312,19 +1316,21 @@ const clearFormattingCommand: Command = (state, dispatch) => {
   if (!dispatch) return true;
 
   let tr = state.tr;
-  clearFormattingRanges(state).forEach(({ from, to }) => {
-    state.doc.nodesBetween(from, to, (node, pos) => {
-      if (node.isText && node.marks.length > 0) {
-        const start = Math.max(from, pos);
-        const end = Math.min(to, pos + node.nodeSize);
-        for (const mark of node.marks) {
-          if (RUN_FORMATTING_MARK_NAMES.has(mark.type.name)) {
-            tr = tr.removeMark(start, end, mark.type);
+  withCaretWord(state.doc, canonicalSelectionRanges(state)).forEach(
+    ({ from, to }) => {
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (node.isText && node.marks.length > 0) {
+          const start = Math.max(from, pos);
+          const end = Math.min(to, pos + node.nodeSize);
+          for (const mark of node.marks) {
+            if (RUN_FORMATTING_MARK_NAMES.has(mark.type.name)) {
+              tr = tr.removeMark(start, end, mark.type);
+            }
           }
         }
-      }
-    });
-  });
+      });
+    },
+  );
 
   if (!state.selection.empty) {
     dispatch(tr.scrollIntoView());
@@ -1343,21 +1349,22 @@ const clearFormattingCommand: Command = (state, dispatch) => {
 export const clearFormatting: Command = withRunFormattingLock(
   clearFormattingCommand,
   (state) =>
-    clearFormattingRanges(state).flatMap(({ from, to }) =>
-      selectRunFormattingCarrierRepresentations({
-        doc: state.doc,
-        from,
-        to,
-      }).map((representation) => ({
-        type: "formatRun" as const,
-        from: representation.from,
-        to: representation.to,
-        patch: Object.fromEntries(
-          Object.keys(marksToTextFormatting(representation.node.marks)).map(
-            (key) => [key, null],
+    withCaretWord(state.doc, canonicalSelectionRanges(state)).flatMap(
+      ({ from, to }) =>
+        selectRunFormattingCarrierRepresentations({
+          doc: state.doc,
+          from,
+          to,
+        }).map((representation) => ({
+          type: "formatRun" as const,
+          from: representation.from,
+          to: representation.to,
+          patch: Object.fromEntries(
+            Object.keys(marksToTextFormatting(representation.node.marks)).map(
+              (key) => [key, null],
+            ),
           ),
-        ),
-      })),
+        })),
     ),
 );
 
