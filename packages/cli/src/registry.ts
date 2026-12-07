@@ -128,9 +128,9 @@ export const toolAccess = (tool: FolioFileToolSpec): FolioToolAccess => {
  * The file surface applies a batch of any size, as `expandBatchOperations`
  * executes it.
  */
-export const FILE_SUGGEST_CHANGES_OPTIONS = {
+export const FILE_SUGGEST_CHANGES_OPTIONS: FolioSuggestChangesOptions = {
   maxOperations: UNBOUNDED_OPERATIONS,
-} as const satisfies FolioSuggestChangesOptions;
+};
 
 const agentDefinitions = new Map(
   getFolioToolDefinitions({
