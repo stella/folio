@@ -18,6 +18,7 @@ import type { PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   bandCellLineBands,
+  BREAK_OFFSET_EPSILON,
   buildTableRowBreakInfo,
   cellBandFromLines,
   getRowContinuationSkip,
@@ -25,6 +26,7 @@ import {
   snapOversizedRowBreak,
   snapRowBreak,
   tableBandHeight,
+  tableBandRows,
 } from "./tableRowBreak";
 import type {
   FlowBlock,
@@ -164,6 +166,11 @@ export function layoutTable({
   const bandFootnoteIds = (rowIndex: number): number[] => [
     ...new Set(rowFootnoteIds.slice(rowIndex, bandEnd(rowIndex)).flat()),
   ];
+  // An authored page break before an inner row of a band breaks the band there.
+  const bandHasInnerPageBreak = (rowIndex: number): boolean =>
+    block.rows
+      .slice(rowIndex + 1, bandEnd(rowIndex))
+      .some((row) => row.breakBefore === "page");
 
   // Detect header rows (consecutive rows at start with isHeader: true)
   const headerRowCount = countHeaderRows(block);
@@ -307,6 +314,9 @@ export function layoutTable({
     ) {
       return false;
     }
+    if (bandHasInnerPageBreak(rowIndex)) {
+      return true;
+    }
     // One offset is the band's own end, so only the cells' lines can break it.
     if (
       (breakInfo.oversizedBreakOffsets[rowIndex]?.length ?? 0) <= 1 &&
@@ -400,11 +410,51 @@ export function layoutTable({
     // current flow region; bands taller than a full region use the same path
     // repeatedly.
     if (canSplitRow(currentRowIndex)) {
-      const splitEnd = bandEnd(currentRowIndex);
-      const splitHeight = bandHeight(currentRowIndex);
+      const bandStart = currentRowIndex;
+      const splitEnd = bandEnd(bandStart);
+      const splitHeight = bandHeight(bandStart);
+      const bandRows = tableBandRows(block, breakInfo, bandStart);
+      // The inner row with `rule` that `offset` falls strictly inside.
+      const innerRowAt = (
+        offset: number,
+        rule: (row: TableBlock["rows"][number]) => boolean,
+      ) =>
+        bandRows.length > 1
+          ? bandRows.find(
+              ({ row, top, bottom }) =>
+                rule(row) &&
+                top < offset - BREAK_OFFSET_EPSILON &&
+                offset < bottom - BREAK_OFFSET_EPSILON,
+            )
+          : undefined;
+      const authoredBreaks = bandRows
+        .filter(({ row, top }) => top > 0 && row.breakBefore === "page")
+        .map(({ top }) => top);
       let consumed = 0;
       // Lines ending at or above this were shown by an earlier fragment.
       let shownThrough = 0;
+      // Footnotes of rows starting above this are on an earlier page.
+      let notedThrough = 0;
+      // The not yet placed footnotes of the band rows starting in [from, to).
+      const rowNotesFrom = (from: number, to: number, onPage: Set<number>) => {
+        const ids: number[] = [];
+        let height = 0;
+        bandRows.forEach(({ top }, index) => {
+          if (
+            top < from - BREAK_OFFSET_EPSILON ||
+            top >= to - BREAK_OFFSET_EPSILON
+          ) {
+            return;
+          }
+          for (const id of rowFootnoteIds[bandStart + index] ?? []) {
+            if (!onPage.has(id) && !ids.includes(id)) {
+              ids.push(id);
+              height += footnoteHeightById?.get(id) ?? 0;
+            }
+          }
+        });
+        return { ids, height };
+      };
       const renderedBreakHints = tableRowsHaveTrackedChanges(
         block,
         currentRowIndex,
@@ -440,10 +490,36 @@ export function layoutTable({
           sliceState,
         );
         const headerOverhead = repeatHeaderRows ? headerRowsHeight : 0;
-        const sliceAvail =
+        const isFreshPage =
+          sliceState.cursorY === sliceState.topMargin &&
+          sliceState.page.fragments.length === 0;
+        const regionAvail =
           paginator.getAvailableHeight() -
           headerOverhead -
           (consumed === 0 ? sliceState.trailingSpacing : 0);
+        // Reserve the notes of every row this region could start, so the
+        // slice leaves room for them. A fresh region too short for both still
+        // takes the slice: nothing else can place it.
+        const pageNotes = new Set(sliceState.page.footnoteIds ?? []);
+        const regionNotes = rowNotesFrom(
+          notedThrough,
+          consumed + regionAvail,
+          pageNotes,
+        );
+        const noteGrowth =
+          regionNotes.height > 0
+            ? projectedFootnoteReserveGrowth(
+                sliceState,
+                regionNotes.height +
+                  (sliceState.footnoteDemandHeight === 0
+                    ? paginator.footnoteSeparatorHeight
+                    : 0),
+              )
+            : 0;
+        const sliceAvail =
+          isFreshPage && regionAvail - noteGrowth <= 0
+            ? regionAvail
+            : regionAvail - noteGrowth;
         let slice = snapRowBreak(
           breakInfo,
           currentRowIndex,
@@ -452,10 +528,14 @@ export function layoutTable({
         );
         let forceRenderedPageBreak = false;
         let perCellCut: { cut: number; nextTop: number } | null = null;
+        // Where the band resumes when an exact-height row's box is clipped.
+        let clippedThrough: number | undefined;
+        const cellCutFrom = {
+          cellLines: bandCellLines(bandStart),
+          bandTop: consumed,
+          shownThrough: Math.max(shownThrough, consumed),
+        };
         if (slice <= 0) {
-          const isFreshPage =
-            sliceState.cursorY === sliceState.topMargin &&
-            sliceState.page.fragments.length === 0;
           if (!isFreshPage) {
             // Not even one line fits in the space left; continue in the next
             // column, or on a fresh page when this is the last column.
@@ -473,19 +553,52 @@ export function layoutTable({
             consumed,
             sliceAvail,
           );
+          // Whole lines come before w:cantSplit (§17.4.6). A cut at the edge
+          // of a protected row a region holds keeps both: the cells' lines
+          // crossing it wait for the next page.
+          const keptRow = innerRowAt(
+            consumed + slice,
+            (row) => row.cantSplit === true,
+          );
+          if (keptRow && keptRow.bottom - keptRow.top <= sliceAvail) {
+            for (const edge of [keptRow.bottom, keptRow.top]) {
+              if (
+                edge <= consumed + BREAK_OFFSET_EPSILON ||
+                edge - consumed > sliceAvail
+              ) {
+                continue;
+              }
+              const cutPlan = perCellRowCut({
+                ...cellCutFrom,
+                maxSlice: edge - consumed,
+              });
+              if (cutPlan) {
+                slice = edge - consumed;
+                perCellCut = cutPlan;
+                break;
+              }
+            }
+          }
           if (slice <= 0) {
             const from = consumed;
             const next = breakInfo.oversizedBreakOffsets[currentRowIndex]?.find(
               (o) => o > from,
             );
             slice = (next ?? splitHeight) - consumed;
-            // No boundary every cell shares fits on a page: each cell breaks
-            // at its own lines instead of the row overflowing and clipping.
-            if (slice > sliceAvail) {
+            // An exact-height row (§17.4.81) keeps its fixed box: the page
+            // clips it and the band resumes below it. Otherwise no boundary
+            // every cell shares fits on a page, so each cell breaks at its own
+            // lines instead of the row overflowing and clipping.
+            const fixedRow = innerRowAt(
+              consumed + sliceAvail,
+              (row) => row.heightRule === "exact",
+            );
+            if (slice > sliceAvail && fixedRow) {
+              slice = sliceAvail;
+              clippedThrough = fixedRow.bottom;
+            } else if (slice > sliceAvail) {
               const cutPlan = perCellRowCut({
-                cellLines: bandCellLines(currentRowIndex),
-                bandTop: consumed,
-                shownThrough: Math.max(shownThrough, consumed),
+                ...cellCutFrom,
                 maxSlice: sliceAvail,
               });
               if (cutPlan) {
@@ -494,6 +607,26 @@ export function layoutTable({
               }
             }
           }
+        }
+        // An authored page break before an inner row (§17.4.1) ends the slice
+        // there; lines crossing it wait for the next page.
+        const resumedFrom =
+          Math.max(consumed, shownThrough) + BREAK_OFFSET_EPSILON;
+        const authoredBreak = authoredBreaks.find(
+          (offset) => offset > resumedFrom,
+        );
+        if (
+          authoredBreak !== undefined &&
+          consumed + slice > authoredBreak - BREAK_OFFSET_EPSILON
+        ) {
+          slice = authoredBreak - consumed;
+          clippedThrough = undefined;
+          const breakAt = authoredBreak;
+          perCellCut = breakInfo.breakOffsets[bandStart]?.some(
+            (offset) => Math.abs(offset - breakAt) <= BREAK_OFFSET_EPSILON,
+          )
+            ? null
+            : perCellRowCut({ ...cellCutFrom, maxSlice: breakAt - consumed });
         }
         discardPassedRenderedBreakHints();
         const renderedBreakHint = renderedBreakHints[renderedBreakHintIndex];
@@ -514,9 +647,15 @@ export function layoutTable({
           sliceBottom < splitHeight
             ? getRowContinuationSkip(breakInfo, currentRowIndex, sliceBottom)
             : 0;
-        const nextConsumed = perCellCut
-          ? perCellCut.nextTop
-          : Math.min(splitHeight, sliceBottom + continuationSkip);
+        const nextConsumed =
+          clippedThrough ??
+          (perCellCut
+            ? perCellCut.nextTop
+            : Math.min(splitHeight, sliceBottom + continuationSkip));
+        const forcePageAfter =
+          forceRenderedPageBreak ||
+          (authoredBreak !== undefined &&
+            sliceBottom >= authoredBreak - BREAK_OFFSET_EPSILON);
         const reachesRowEnd = nextConsumed >= splitHeight;
         const moreAfter = !reachesRowEnd || splitEnd < rows.length;
         const fragmentHeight = headerOverhead + slice;
@@ -555,6 +694,11 @@ export function layoutTable({
             : {}),
           ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
         };
+        const sliceNotes = rowNotesFrom(notedThrough, sliceBottom, pageNotes);
+        if (sliceNotes.height > 0) {
+          paginator.addFootnoteHeight(sliceNotes.height, sliceNotes.ids);
+        }
+        notedThrough = sliceBottom;
         const sliceResult = paginator.addFragment(
           sliceFragment,
           fragmentHeight,
@@ -569,7 +713,7 @@ export function layoutTable({
         consumed = nextConsumed;
         shownThrough = perCellCut ? perCellCut.cut : consumed;
         if (consumed < splitHeight) {
-          if (forceRenderedPageBreak) {
+          if (forcePageAfter) {
             paginator.forcePageBreak();
           } else {
             const previousPageNumber = paginator.getCurrentState().page.number;
@@ -623,7 +767,10 @@ export function layoutTable({
     });
 
     for (let j = currentRowIndex; j < rows.length; j = bandEnd(j)) {
-      if (j > currentRowIndex && block.rows[j]?.breakBefore === "page") {
+      if (
+        j > currentRowIndex &&
+        (block.rows[j]?.breakBefore === "page" || bandHasInnerPageBreak(j))
+      ) {
         break;
       }
       if (
