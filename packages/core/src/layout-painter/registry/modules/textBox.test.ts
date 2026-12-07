@@ -10,6 +10,7 @@ import type {
   TextBoxFragment,
   TextBoxMeasure,
 } from "../../../layout-engine/types";
+import { AUTHORED_TEXT_COLOR_VAR } from "../../documentColors";
 import {
   cssLinearGradientAngle,
   TEXTBOX_CLASS_NAMES,
@@ -410,5 +411,96 @@ describe("textBoxModule", () => {
     expect(el.children).toHaveLength(1);
     expect(el.children.at(0)?.className).toContain("layout-table");
     expect(el.children.at(0)?.dataset["blockId"]).toBe("nested-table");
+  });
+
+  describe("automatic text colour on the box fill", () => {
+    const renderFilled = (
+      fill: Pick<TextBoxBlock, "fillColor" | "fillGradient">,
+    ): FakeElement =>
+      textBoxModule.render({
+        fragment: {
+          kind: "textBox",
+          blockId: "tb-auto",
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 100,
+        },
+        block: {
+          kind: "textBox",
+          id: "tb-auto",
+          width: 200,
+          height: 100,
+          content: [],
+          ...fill,
+        },
+        measure: {
+          kind: "textBox",
+          width: 200,
+          height: 100,
+          innerMeasures: [],
+        },
+        context: ctx,
+        doc: fakeDocument,
+      }) as unknown as FakeElement;
+
+    test("a dark solid fill paints automatic text white", () => {
+      const el = renderFilled({ fillColor: "#1F2A44" });
+
+      expect(el.style["color"]).toBe("#FFFFFF");
+      expect(el.style[AUTHORED_TEXT_COLOR_VAR]).toBe("#FFFFFF");
+    });
+
+    test("a light solid fill paints automatic text black", () => {
+      const el = renderFilled({ fillColor: "FFF2CC" });
+
+      expect(el.style["color"]).toBe("#000000");
+    });
+
+    test("a gradient fill is judged by the mean of its stops", () => {
+      const dark = renderFilled({
+        fillGradient: {
+          angle: 90,
+          scaled: false,
+          stops: [
+            { offset: 0, color: "#000000" },
+            { offset: 1, color: "#5A5A5A" },
+          ],
+        },
+      });
+      // Mean #808080: black text has the higher contrast on it.
+      const even = renderFilled({
+        fillGradient: {
+          angle: 90,
+          scaled: false,
+          stops: [
+            { offset: 0, color: "#000000" },
+            { offset: 1, color: "#FFFFFF" },
+          ],
+        },
+      });
+
+      expect(dark.style["color"]).toBe("#FFFFFF");
+      expect(even.style["color"]).toBe("#000000");
+    });
+
+    test("a box with no readable fill keeps the inherited text colour", () => {
+      expect(renderFilled({}).style["color"]).toBeUndefined();
+      expect(
+        renderFilled({ fillColor: "var(--test-fill)" }).style["color"],
+      ).toBeUndefined();
+      expect(
+        renderFilled({
+          fillGradient: {
+            angle: 0,
+            scaled: false,
+            stops: [
+              { offset: 0, color: "#000000" },
+              { offset: 1, color: "var(--test-stop)" },
+            ],
+          },
+        }).style["color"],
+      ).toBeUndefined();
+    });
   });
 });
