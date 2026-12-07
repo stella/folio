@@ -39,8 +39,28 @@ export default defineConfig({
   // server would otherwise still serve stale `@stll/folio-core` — silently
   // making the parity feedback loop measure old layout code. Excluding keeps
   // every parity run current. Normal manual dev keeps pre-bundling for speed.
+  //
+  // Excluded packages are not crawled by the dependency scanner, so their
+  // third-party imports (including ones behind lazily loaded components)
+  // would otherwise be discovered only when the browser requests them, and
+  // Vite reloads the page to swap in the re-optimized bundle — tearing the
+  // painted pages out from under the harness. Listing the package sources as
+  // scan entries prebundles every such import before the first page load.
   ...(process.env["FOLIO_PLAYGROUND_PORT"]
-    ? { optimizeDeps: { exclude: ["@stll/folio-core", "@stll/folio-react"] } }
+    ? {
+        optimizeDeps: {
+          exclude: ["@stll/folio-core", "@stll/folio-react"],
+          entries: [
+            "index.html",
+            "../core/src/**/*.{ts,tsx}",
+            "../react/src/**/*.{ts,tsx}",
+            // Negations need the same `../` prefix: `**` never matches `..`.
+            "!../{core,react}/src/**/__tests__/**",
+            "!../{core,react}/src/**/*.{test,spec,bench}.{ts,tsx}",
+            "!../{core,react}/src/**/*.d.ts",
+          ],
+        },
+      }
     : {}),
   server: {
     // Default 4200 for manual dev; the parity harness overrides this per
