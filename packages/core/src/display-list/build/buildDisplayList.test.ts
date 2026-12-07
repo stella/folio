@@ -730,6 +730,82 @@ describe("buildDisplayList: tabs and justification", () => {
       }
     }, fakeMeasure);
   });
+
+  /** Each line's glyph runs, top to bottom, keyed by baseline. */
+  const runsByLine = (
+    runs: readonly DisplayGlyphRun[],
+  ): DisplayGlyphRun[][] => {
+    const lines = new Map<number, DisplayGlyphRun[]>();
+    for (const run of runs) {
+      lines.set(run.baselineYPx, [...(lines.get(run.baselineYPx) ?? []), run]);
+    }
+    return [...lines.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([, line]) => line);
+  };
+
+  const spaceAdvances = (run: DisplayGlyphRun | undefined): number[] =>
+    [...(run?.text ?? "")].flatMap((char, index) =>
+      char === " " ? [run?.advancesPx[index] ?? 0] : [],
+    );
+
+  const endOf = (run: DisplayGlyphRun | undefined): number =>
+    (run?.xPx ?? 0) +
+    (run?.advancesPx ?? []).reduce((sum, advance) => sum + advance, 0);
+
+  test("a justified line with a tab adjusts only the spaces after its last tab", () => {
+    withFakeTextMeasure(() => {
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "tabbed-justified",
+        runs: [
+          { kind: "text", text: "Term one" },
+          { kind: "tab" },
+          { kind: "text", text: "elevenchars ".repeat(30).trim() },
+        ],
+        attrs: { alignment: "justify", tabs: [{ val: "start", pos: 1440 }] },
+      };
+      const [first] = runsByLine(glyphRuns(pagePrimitives([block])));
+      const [before, after] = first ?? [];
+
+      expect(before?.text).toBe("Term one");
+      expect(spaceAdvances(before)).toEqual([CHAR_WIDTH_PX]);
+      // The tab still reaches its stop, and the text after it fills the line.
+      expect(after?.xPx).toBeCloseTo(MARGINS.left + 96, 6);
+      expect(endOf(after)).toBeCloseTo(MARGINS.left + CONTENT_WIDTH, 6);
+      // The spaces after the tab share the whole slack equally.
+      const adjusted = spaceAdvances(after).slice(0, -1);
+      expect(adjusted.length).toBeGreaterThan(0);
+      for (const advance of adjusted) {
+        expect(advance).not.toBeCloseTo(CHAR_WIDTH_PX, 6);
+        expect(advance).toBeCloseTo(adjusted[0] ?? 0, 6);
+      }
+    }, fakeMeasure);
+  });
+
+  test("text an end stop places on a line a break closes keeps its spacing", () => {
+    withFakeTextMeasure(() => {
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "end-stop-justified",
+        runs: [
+          { kind: "text", text: "Left side" },
+          { kind: "tab" },
+          { kind: "text", text: "right part" },
+          { kind: "lineBreak" },
+          { kind: "text", text: "next line" },
+        ],
+        attrs: { alignment: "justify", tabs: [{ val: "end", pos: 5760 }] },
+      };
+      const [first] = runsByLine(glyphRuns(pagePrimitives([block])));
+      const [before, after] = first ?? [];
+
+      expect(after?.text).toBe("right part");
+      expect(spaceAdvances(before)).toEqual([CHAR_WIDTH_PX]);
+      expect(spaceAdvances(after)).toEqual([CHAR_WIDTH_PX]);
+      expect(endOf(after)).toBeCloseTo(MARGINS.left + 384, 6);
+    }, fakeMeasure);
+  });
 });
 
 describe("buildDisplayList: paint order", () => {
