@@ -152,28 +152,6 @@ const paragraphAt = (blocks: readonly Projected[], index: number) => {
 };
 
 /**
- * Removing a paragraph removes its mark, and with it any break it holds.
- *
- * A tracked deletion of the story's last paragraph retires the preceding
- * paragraph's mark and joins into the emptied last paragraph. If no paragraph
- * precedes it, accepting leaves that last paragraph empty.
- */
-const deleted = (text: string): Transform =>
-  onBlocks((blocks, mode) => {
-    const index = indexOfText(blocks, text);
-    if (
-      mode !== "direct" &&
-      index === blocks.length - 1 &&
-      blocks.at(index - 1)?.kind !== "paragraph"
-    ) {
-      return blocks.map((block, at) =>
-        at === index ? { ...block, text: "" } : block,
-      );
-    }
-    return blocks.filter((_, at) => at !== index);
-  });
-
-/**
  * A section without a header or footer reference of some type shows the
  * previous section's (ECMA-376 Part 1 §17.10.5, §17.10.2). Removing the break
  * that ends `removed` leaves the section after it showing what it showed:
@@ -212,8 +190,42 @@ const carried = (
 };
 
 /**
+ * Removing a paragraph removes its mark, and with it any break it holds.
+ *
+ * A tracked deletion of the story's last paragraph retires the preceding
+ * paragraph's mark and joins into the emptied last paragraph. If no paragraph
+ * precedes it, accepting leaves that last paragraph empty.
+ */
+const deleted =
+  (text: string): Transform =>
+  (projection, mode) => {
+    const { blocks } = projection;
+    const index = indexOfText(blocks, text);
+    if (
+      mode !== "direct" &&
+      index === blocks.length - 1 &&
+      blocks.at(index - 1)?.kind !== "paragraph"
+    ) {
+      return {
+        ...projection,
+        blocks: blocks.map((block, at) =>
+          at === index ? { ...block, text: "" } : block,
+        ),
+      };
+    }
+    const removed: Projection = {
+      ...projection,
+      blocks: blocks.filter((_, at) => at !== index),
+    };
+    return mode === "direct"
+      ? carried(removed, index, paragraphAt(blocks, index).ends)
+      : removed;
+  };
+
+/**
  * The joined paragraph ends with the second paragraph's mark. A direct join
- * across a break carries the removed section's references on.
+ * across a break carries the removed section's references on, as a direct
+ * deletion of the paragraph ending it does.
  */
 const merged =
   (text: string): Transform =>

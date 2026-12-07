@@ -5255,18 +5255,28 @@ const compileInStory = (
               blockId: first,
             })
           : [];
+      const deletion: DocumentOp = {
+        type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+        story: intent.story,
+        blockIds: [...joined, ...intent.blockIds],
+        ...tracked,
+        ...(mode.type === "suggesting" && intent.move === true
+          ? { move: true as const }
+          : {}),
+      };
+      // A section break deleted with its paragraph leaves the section after
+      // it with the headers and footers it showed.
+      let carry: DocumentOp[] = [];
+      if (mode.type === "editing") {
+        const deleted = applyDocumentOp(document, deletion);
+        if (deleted.isErr()) return Result.err(deleted.error);
+        carry = sectionReferenceCarry({
+          before: document.package.document,
+          after: deleted.value.document.package.document,
+        });
+      }
       return Result.ok({
-        ops: [
-          {
-            type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
-            story: intent.story,
-            blockIds: [...joined, ...intent.blockIds],
-            ...tracked,
-            ...(mode.type === "suggesting" && intent.move === true
-              ? { move: true as const }
-              : {}),
-          },
-        ],
+        ops: [deletion, ...carry],
         selection:
           mode.type === "editing"
             ? directDeletionCaret(document, intent)

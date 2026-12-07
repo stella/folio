@@ -232,6 +232,44 @@ test("deleting a range across a section break carries the references too", () =>
   ]);
 });
 
+test("deleting the paragraph that ends a section carries the references too", () => {
+  const document = documentOf(
+    [
+      paragraph("00000001", "First"),
+      paragraph("00000002", "Second", {
+        headerReferences: [header("default", "rIdHeader1")],
+        footerReferences: [header("first", "rIdFooter1")],
+      }),
+      paragraph("00000003", "Third"),
+    ],
+    { ...PAGE, headerReferences: [header("default", "rIdHeader3")] },
+  );
+  const compiled = compileEditorIntent(document, {
+    intent: {
+      type: "deleteParagraphs",
+      story: OP_STORIES.MAIN,
+      blockIds: ["00000002"],
+    },
+    mode: { type: "editing" },
+  });
+  if (compiled.isErr()) throw compiled.error;
+  const applied = applyDocumentOps(document, compiled.value.ops);
+  if (applied.isErr()) throw applied.error;
+  expect(sections(applied.value.document)).toEqual([
+    {
+      ...PAGE,
+      headerReferences: [header("default", "rIdHeader3")],
+      footerReferences: [header("first", "rIdFooter1")],
+    },
+  ]);
+  const undone = applyDocumentOps(
+    applied.value.document,
+    applied.value.inverse,
+  );
+  if (undone.isErr()) throw undone.error;
+  expect(undone.value.document).toEqual(document);
+});
+
 describe("sectionReferenceCarry", () => {
   const bodyOf = (
     content: BlockContent[],
