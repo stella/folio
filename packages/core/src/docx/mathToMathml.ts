@@ -30,6 +30,7 @@
 import { escapeXmlText } from "@stll/docx-core";
 import { assertXmlResourceLimits } from "@stll/docx-core/xml/limits";
 
+import { resolveHighlightColor } from "../utils/colorResolver";
 import {
   findChildByLocalName,
   findChildByNamespaceUri,
@@ -359,9 +360,16 @@ function renderRun(run: XmlElement): string {
     MATH_NAMESPACE_URIS,
     "val",
   );
+  const wordProperties = findChildByNamespaceUri(
+    run,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "rPr",
+  );
   let mathVariant: string | undefined;
   if (enablesMathStyle) {
-    mathVariant = MATH_VARIANTS.plain;
+    // `m:nor` (22.1.2.73) lays the run out as normal text, so the run's own
+    // `w:b` and `w:i` choose its face rather than `m:sty`.
+    mathVariant = normalTextVariant(wordProperties);
   } else {
     switch (styleValue) {
       case "p":
@@ -378,10 +386,192 @@ function renderRun(run: XmlElement): string {
         break;
     }
   }
-  return mathVariant === undefined
-    ? out
-    : out.replaceAll(/<(mi|mn|mo)>/gu, `<$1 mathvariant="${mathVariant}">`);
+  const color = runColor(wordProperties);
+  const background = runBackground(wordProperties);
+  const tokenAttributes =
+    (mathVariant === undefined ? "" : ` mathvariant="${mathVariant}"`) +
+    (color === undefined ? "" : ` mathcolor="${color}"`) +
+    (background === undefined ? "" : ` mathbackground="${background}"`);
+  if (!tokenAttributes) {
+    return out;
+  }
+  const styled = out.replaceAll(/<(mi|mn|mo)>/gu, `<$1${tokenAttributes}>`);
+  return background === undefined
+    ? styled
+    : styled.replaceAll(
+        MATH_SPACE,
+        `<mspace width="0.2em" mathbackground="${background}"/>`,
+      );
 }
+
+/**
+ * The face of a normal-text run from its `w:b` and `w:i` toggles
+ * (17.3.2.1, 17.3.2.16). A run that sets neither is upright.
+ */
+function normalTextVariant(wordProperties: XmlElement | null): string {
+  const bold = wordToggle(wordProperties, "b");
+  const italic = wordToggle(wordProperties, "i");
+  if (bold && italic) {
+    return MATH_VARIANTS.boldItalic;
+  }
+  if (bold) {
+    return MATH_VARIANTS.bold;
+  }
+  return italic ? MATH_VARIANTS.italic : MATH_VARIANTS.plain;
+}
+
+/**
+ * An `ST_OnOff` toggle in a run's `w:rPr`: present with no `w:val`, or with
+ * an on value, turns it on. An off value or an unknown value leaves it off.
+ */
+function wordToggle(
+  wordProperties: XmlElement | null,
+  localName: string,
+): boolean {
+  const toggle = findChildByNamespaceUri(
+    wordProperties,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    localName,
+  );
+  if (!toggle) {
+    return false;
+  }
+  const value = getAttributeByNamespaceUri(
+    toggle,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "val",
+  );
+  if (value === null) {
+    return true;
+  }
+  return MATH_ON_VALUES.has(value.toLowerCase());
+}
+
+const HEX_COLOR = /^[0-9A-Fa-f]{6}$/u;
+
+/** `#RRGGBB` for an `ST_HexColor` value; `auto` and malformed values give none. */
+function hexColor(value: string | null): string | undefined {
+  return value !== null && HEX_COLOR.test(value)
+    ? `#${value.toUpperCase()}`
+    : undefined;
+}
+
+/** The text color a run's `w:color` (17.3.2.6) names, or none for `auto`. */
+function runColor(wordProperties: XmlElement | null): string | undefined {
+  const color = findChildByNamespaceUri(
+    wordProperties,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "color",
+  );
+  return hexColor(
+    getAttributeByNamespaceUri(color, WORDPROCESSINGML_NAMESPACE_URIS, "val"),
+  );
+}
+
+/** Which `w:shd` attribute shows as the background for each plain pattern. */
+const SHADING_BACKGROUND_ATTRIBUTE: ReadonlyMap<string, "color" | "fill"> =
+  new Map([
+    ["clear", "fill"],
+    ["solid", "color"],
+  ]);
+
+/**
+ * The background a run paints behind its glyphs. A `w:highlight`
+ * (17.3.2.15) draws over the run shading, so it wins; otherwise a `w:shd`
+ * (17.3.2.32) with no pattern shows its `w:fill`, and a solid one its
+ * `w:color`. Percentage patterns, `nil` and automatic colors paint nothing
+ * here.
+ */
+function runBackground(wordProperties: XmlElement | null): string | undefined {
+  const highlight = findChildByNamespaceUri(
+    wordProperties,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "highlight",
+  );
+  const highlightColor = resolveHighlightColor(
+    getAttributeByNamespaceUri(
+      highlight,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      "val",
+    ) ?? undefined,
+  );
+  if (highlightColor) {
+    return highlightColor;
+  }
+  const shading = findChildByNamespaceUri(
+    wordProperties,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "shd",
+  );
+  if (!shading) {
+    return undefined;
+  }
+  const pattern = getAttributeByNamespaceUri(
+    shading,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "val",
+  );
+  const attribute = SHADING_BACKGROUND_ATTRIBUTE.get(pattern ?? "");
+  if (attribute === undefined) {
+    return undefined;
+  }
+  const background = hexColor(
+    getAttributeByNamespaceUri(
+      shading,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      attribute,
+    ),
+  );
+  return background === "#FFFFFF" && attribute === "fill"
+    ? undefined
+    : background;
+}
+
+/**
+ * The color of a structure's own characters (an n-ary operator, delimiter
+ * brackets and separators) from the `w:color` in the `m:ctrlPr` (22.1.2.23)
+ * of its property element.
+ */
+function controlColor(
+  properties: XmlElement | null | undefined,
+): string | undefined {
+  const control = findChildByNamespaceUri(
+    properties,
+    MATH_NAMESPACE_URIS,
+    "ctrlPr",
+  );
+  return runColor(
+    findChildByNamespaceUri(control, WORDPROCESSINGML_NAMESPACE_URIS, "rPr"),
+  );
+}
+
+/** `<mo>` for a structure character, colored by its control properties. */
+function controlOperator(character: string, color: string | undefined): string {
+  const colorAttribute = color === undefined ? "" : ` mathcolor="${color}"`;
+  return `<mo${colorAttribute}>${escapeXmlText(character)}</mo>`;
+}
+
+/**
+ * Whether an n-ary `m:subHide` (22.1.2.112) or `m:supHide` (22.1.2.114)
+ * hides that limit. Present with no `m:val` means on.
+ */
+function naryLimitHidden(
+  naryProperties: XmlElement | null | undefined,
+  localName: "subHide" | "supHide",
+): boolean {
+  const flag = findChildByNamespaceUri(
+    naryProperties,
+    MATH_NAMESPACE_URIS,
+    localName,
+  );
+  if (!flag) {
+    return false;
+  }
+  const value = getAttributeByNamespaceUri(flag, MATH_NAMESPACE_URIS, "val");
+  return value === null || MATH_ON_VALUES.has(value.toLowerCase());
+}
+
+const MATH_SPACE = '<mspace width="0.2em"/>';
 
 function tokenizeMathText(text: string): string {
   if (!text) {
@@ -405,7 +595,7 @@ function tokenizeMathText(text: string): string {
   for (const ch of text) {
     if (ch === " " || ch === "\t" || ch === "\n") {
       flush();
-      out += '<mspace width="0.2em"/>';
+      out += MATH_SPACE;
       continue;
     }
     const kind = classifyChar(ch);
@@ -513,19 +703,24 @@ function renderRadical(el: XmlElement): string {
 }
 
 function renderNary(el: XmlElement): string {
-  const sub = findChildByLocalName(el, "sub");
-  const sup = findChildByLocalName(el, "sup");
+  const naryPr = findChildByLocalName(el, "naryPr");
+  // A hidden limit keeps its source content but does not appear.
+  const sub = naryLimitHidden(naryPr, "subHide")
+    ? null
+    : findChildByLocalName(el, "sub");
+  const sup = naryLimitHidden(naryPr, "supHide")
+    ? null
+    : findChildByLocalName(el, "sup");
   const body = findChildByLocalName(el, "e");
 
   // The operator character lives in `<m:naryPr><m:chr m:val="∑"/>`. Default
   // to ∫ per OMML spec (the implicit char when chr is absent).
-  const naryPr = findChildByLocalName(el, "naryPr");
   const chrEl = naryPr ? findChildByLocalName(naryPr, "chr") : null;
   const chr = (chrEl ? getAttrValue(chrEl, "val") : null) || "∫";
   const limLocEl = naryPr ? findChildByLocalName(naryPr, "limLoc") : null;
   const limLoc = (limLocEl ? getAttrValue(limLocEl, "val") : null) || "subSup";
 
-  const opMml = `<mo>${escapeXmlText(chr)}</mo>`;
+  const opMml = controlOperator(chr, controlColor(naryPr));
   const subMml = sub ? wrapMrow(renderChildren(sub)) : "";
   const supMml = sup ? wrapMrow(renderChildren(sup)) : "";
   const bodyMml = body ? wrapMrow(renderChildren(body)) : "<mrow/>";
@@ -566,9 +761,10 @@ function renderDelimiter(el: XmlElement): string {
     (c) => c.type === "element" && getLocalName(c.name ?? "") === "e",
   );
   const parts = children.map((c) => wrapMrow(renderChildren(c)));
-  const inner = parts.join(`<mo>${escapeXmlText(sepChr)}</mo>`);
+  const color = controlColor(dPr);
+  const inner = parts.join(controlOperator(sepChr, color));
 
-  return `<mrow><mo>${escapeXmlText(begChr)}</mo>${inner}<mo>${escapeXmlText(endChr)}</mo></mrow>`;
+  return `<mrow>${controlOperator(begChr, color)}${inner}${controlOperator(endChr, color)}</mrow>`;
 }
 
 function renderMatrix(el: XmlElement): string {
