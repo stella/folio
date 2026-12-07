@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 /** What an annotation adds: run formatting, or a comment's anchor. */
 export const BATCH_ANNOTATION_KINDS: Readonly<{
   FORMATTING: "formatting";
@@ -205,34 +207,49 @@ export const orderAddressingBeforeRemoval = <T, Block>(
   ordered: readonly T[],
   accessOf: (operation: T) => BatchBlockAccess<Block>,
 ): T[] => {
-  const result = [...ordered];
-  const removesAny = (remover: T, blocks: readonly Block[]) => {
-    const { removes } = accessOf(remover);
-    return blocks.some((block) => removes.includes(block));
-  };
+  // An operation's access does not depend on where it stands, so it is read
+  // once: a batch of n operations takes n reads, not one per comparison.
+  const entries = ordered.map((operation) => ({
+    operation,
+    access: accessOf(operation),
+  }));
   // Every move takes an operation earlier, past at least one remover, so the
   // order settles; the bound only guards against a cycle.
-  for (let round = 0; round <= result.length * result.length; round += 1) {
-    const from = result.findIndex((operation, at) => {
-      const { addresses } = accessOf(operation);
-      return (
-        addresses.length > 0 &&
-        result.slice(0, at).some((earlier) => removesAny(earlier, addresses))
-      );
-    });
-    if (from < 0) return result;
-    const operation = result[from];
-    if (operation === undefined) return result;
-    const { addresses } = accessOf(operation);
-    const to = result.findIndex((candidate) =>
-      removesAny(candidate, addresses),
-    );
-    result.splice(from, 1);
-    result.splice(to, 0, operation);
+  for (let round = 0; round <= entries.length * entries.length; round += 1) {
+    const move = firstAddressingAfterRemoval(entries);
+    if (move === undefined) return entries.map(({ operation }) => operation);
+    const [entry] = entries.splice(move.from, 1);
+    if (entry === undefined) panic("A misordered operation has no entry");
+    entries.splice(move.to, 0, entry);
   }
   throw new Error(
     "A batch has no order that addresses each block before removing it",
   );
+};
+
+type AddressingMove = { from: number; to: number };
+
+/**
+ * The first operation that addresses a block an operation ahead of it
+ * removes (`from`), and where the earliest such remover stands (`to`), in
+ * one pass that keeps the earliest remover of each block seen so far.
+ */
+const firstAddressingAfterRemoval = <Block>(
+  entries: readonly { access: BatchBlockAccess<Block> }[],
+): AddressingMove | undefined => {
+  const earliestRemover = new Map<Block, number>();
+  for (const [from, { access }] of entries.entries()) {
+    let to: number | undefined;
+    for (const block of access.addresses) {
+      const remover = earliestRemover.get(block);
+      if (remover !== undefined && (to === undefined || remover < to))
+        to = remover;
+    }
+    if (to !== undefined) return { from, to };
+    for (const block of access.removes)
+      if (!earliestRemover.has(block)) earliestRemover.set(block, from);
+  }
+  return undefined;
 };
 
 /**

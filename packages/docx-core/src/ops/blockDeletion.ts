@@ -100,10 +100,13 @@ import {
   type SetSectionEndpointOp,
 } from "./types";
 
+/** Which comments a lookup names: a set, or one read only when asked. */
+type CommentIdLookup = Pick<ReadonlySet<number>, "has">;
+
 type DeletedContentOptions = {
   paragraph: Paragraph;
   stamp: RevisionStamp;
-  rangedComments: ReadonlySet<number>;
+  rangedComments: CommentIdLookup;
   noteKind?: NoteStory["kind"] | undefined;
 };
 
@@ -262,9 +265,12 @@ const commentsHeldBy = ({
   body,
   paragraphs,
 }: HeldCommentsOptions): ReadonlySet<number> => {
+  const within = commentAnchorCounts(paragraphs);
+  // Most deletions hold no anchor: the rest of the story is not read then.
+  if (within.size === 0) return new Set();
   const everywhere = commentAnchorCounts(body.content);
   return new Set(
-    [...commentAnchorCounts(paragraphs)].flatMap(([id, count]) =>
+    [...within].flatMap(([id, count]) =>
       everywhere.get(id) === count ? [id] : [],
     ),
   );
@@ -387,7 +393,7 @@ const holdsRangeBoundary = (
  */
 const pointReferenceIds = (
   nodes: readonly InlineNode[],
-  rangedComments: ReadonlySet<number>,
+  rangedComments: CommentIdLookup,
 ): ReadonlySet<number> => {
   const ids = new Set<number>();
   const visit = (items: readonly InlineNode[]): void => {
@@ -419,6 +425,16 @@ export const rangeEndIdsIn = (
     ids.add(id);
   for (const item of Object.values(value)) rangeEndIdsIn(item, ids);
   return ids;
+};
+
+/**
+ * The ids of the comments whose range ends in `value`, read the first time a
+ * comment is asked about: a deletion asks only for the comment references it
+ * takes, and most take none, so a story is not read whole for each one.
+ */
+const rangeEndIdsReadWhenAsked = (value: unknown): CommentIdLookup => {
+  let ids: ReadonlySet<number> | undefined;
+  return { has: (id) => (ids ??= rangeEndIdsIn(value)).has(id) };
 };
 
 type StandingDeletionOptions = {
@@ -1114,7 +1130,7 @@ export const deleteBlocks = ({
     );
   }
   const body = storyBody(document, op.story);
-  const rangedComments = rangeEndIdsIn(body.content);
+  const rangedComments = rangeEndIdsReadWhenAsked(body.content);
   const paragraphs = storyParagraphs(body);
   const found = [];
   for (const id of op.blockIds) {
