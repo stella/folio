@@ -29,8 +29,8 @@ const text = (value: string): ParagraphContent => ({
 });
 
 const reference: ParagraphContent = {
-  type: "run",
-  content: [{ type: "commentReference", id: COMMENT_ID }],
+  type: "commentReference",
+  id: COMMENT_ID,
 };
 
 const KEPT = "Keep this clause.";
