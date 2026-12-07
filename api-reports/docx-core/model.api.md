@@ -308,6 +308,7 @@ export type DocumentSettings = WritableRecord & {
     defaultTabStop: number;
     evenAndOddHeaders?: boolean;
     mirrorMargins?: boolean;
+    gutterAtTop?: boolean;
     adjustLineHeightInTable?: true;
     doNotUseIndentAsNumberingTabStop?: true;
     updateFields?: boolean;

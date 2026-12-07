@@ -77,6 +77,10 @@ export function parseSettings(xml: string | null): DocumentSettings {
   if (mirrorMargins !== undefined) {
     settings.mirrorMargins = mirrorMargins;
   }
+  const gutterAtTop = wordprocessingFlag("gutterAtTop");
+  if (gutterAtTop !== undefined) {
+    settings.gutterAtTop = gutterAtTop;
+  }
   const updateFields = wordprocessingFlag("updateFields");
   if (updateFields !== undefined) {
     settings.updateFields = updateFields;

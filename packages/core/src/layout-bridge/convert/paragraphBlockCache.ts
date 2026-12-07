@@ -121,6 +121,7 @@ const CONVERSION_CONSTANTS: {
     sameFields(left.tableIndentCompatibility, right.tableIndentCompatibility),
   forceAnchorLayoutInCell: (left, right) =>
     left.forceAnchorLayoutInCell === right.forceAnchorLayoutInCell,
+  gutterAtTop: (left, right) => left.gutterAtTop === right.gutterAtTop,
   automaticHyphenation: (left, right) =>
     sameFields(left.automaticHyphenation, right.automaticHyphenation),
   finalSectionDocumentGridLinePitchTwips: (left, right) =>

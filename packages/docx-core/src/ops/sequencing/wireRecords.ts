@@ -836,6 +836,7 @@ export const documentSettings: Validator = object({
   defaultTabStop: number,
   evenAndOddHeaders: optional(boolean),
   mirrorMargins: optional(boolean),
+  gutterAtTop: optional(boolean),
   adjustLineHeightInTable: optional(boolean),
   doNotUseIndentAsNumberingTabStop: optional(boolean),
   updateFields: optional(boolean),

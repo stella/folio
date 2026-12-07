@@ -859,7 +859,7 @@ export function useDocxEditor(
       body?.sections?.[0]?.properties ?? body?.finalSectionProperties ?? null;
 
     const pageSize = getPageSize(sectionProps);
-    const margins = getMargins(sectionProps);
+    const margins = getMargins(sectionProps, model?.package.settings);
     const columns = getColumns(sectionProps);
     const contentWidth = pageSize.w - margins.left - margins.right;
     hiddenEditorWidth.value = contentWidth;

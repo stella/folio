@@ -9,18 +9,22 @@ import {
   getPageSize,
   twipsToPixels,
   twipsToPxOr,
+  withGutter,
 } from "./sectionGeometry";
 
 describe("paged editor section geometry", () => {
   test("honors explicit zero body and header/footer margins", () => {
-    const margins = getMargins({
-      marginTop: 0,
-      marginRight: 0,
-      marginBottom: 0,
-      marginLeft: 0,
-      headerDistance: 0,
-      footerDistance: 0,
-    });
+    const margins = getMargins(
+      {
+        marginTop: 0,
+        marginRight: 0,
+        marginBottom: 0,
+        marginLeft: 0,
+        headerDistance: 0,
+        footerDistance: 0,
+      },
+      undefined,
+    );
 
     expect(margins).toEqual({
       top: 0,
@@ -32,8 +36,17 @@ describe("paged editor section geometry", () => {
     });
   });
 
+  test("widens a negative top margin by a top gutter and ignores a negative gutter", () => {
+    const margins = { top: -96, left: 96, right: 96 };
+
+    expect(
+      withGutter(margins, { gutter: 720 }, { gutterAtTop: true }).top,
+    ).toBe(-144);
+    expect(withGutter(margins, { gutter: -720 }, undefined)).toBe(margins);
+  });
+
   test("defaults section offsets only when they are absent", () => {
-    const margins = getMargins(null);
+    const margins = getMargins(null, undefined);
 
     expect(margins.top).toBe(DEFAULT_BODY_MARGIN_PX);
     expect(margins.header).toBe(DEFAULT_HEADER_FOOTER_DISTANCE_PX);
@@ -53,7 +66,10 @@ describe("paged editor section geometry", () => {
 
   test("preserves fractional units across page and margin geometry", () => {
     const page = getPageSize({ pageWidth: 1001, pageHeight: 2002 });
-    const margins = getMargins({ marginLeft: 101, marginRight: 202 });
+    const margins = getMargins(
+      { marginLeft: 101, marginRight: 202 },
+      undefined,
+    );
 
     expect(page.w).toBe(twipsToPixels(1001));
     expect(margins.left).toBe(twipsToPixels(101));

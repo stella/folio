@@ -30,7 +30,11 @@ import {
   type ParagraphMeasure,
   stripFlowBlockPmAnchors,
 } from "../../layout-engine/types";
-import { getMargins, getPageSize } from "../../paged-layout/sectionGeometry";
+import {
+  getMargins,
+  getPageSize,
+  type GutterSettings,
+} from "../../paged-layout/sectionGeometry";
 import type {
   BlockContent,
   Endnote,
@@ -79,6 +83,8 @@ export type PrepareEndnoteAreasInput = {
    * an area wraps to in the section it follows.
    */
   sections: readonly (SectionProperties | undefined)[];
+  /** Which margin each section's gutter joins. */
+  gutterSettings: GutterSettings | undefined;
   options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn };
 };
 
@@ -145,6 +151,7 @@ export function prepareEndnoteAreas(
       section === finalSection
         ? input.sections.at(-1)
         : input.sections[section],
+      input.gutterSettings,
     );
     const areaKey = `endnote-area-${String(section)}`;
     const separator = convertSeparatorStory(
@@ -190,7 +197,7 @@ export function prepareEndnoteAreas(
 
   const continuationSeparator = convertSeparatorStory(
     "endnote-continuation-separator",
-    endnoteAreaWidth(input.sections.at(-1)),
+    endnoteAreaWidth(input.sections.at(-1), input.gutterSettings),
     input.options,
   );
   separatorBlockIds.set(
@@ -279,9 +286,10 @@ export function resolveEndnotePosition(
 /** The first column's width in a section: what an endnote area there wraps to. */
 export function endnoteAreaWidth(
   section: SectionProperties | undefined,
+  gutterSettings: GutterSettings | undefined,
 ): number {
   const pageSize = getPageSize(section);
-  const margins = getMargins(section);
+  const margins = getMargins(section, gutterSettings);
   const [firstColumn] = calculateColumnWidths(
     pageSize.w,
     margins.left,
