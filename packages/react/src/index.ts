@@ -28,6 +28,8 @@ export type { FontOption } from "./components/ui/FontPicker";
 export type { FontDefinition } from "./paged-editor/hostFonts";
 export type {
   ColorPreset,
+  FolioButtonAvailableProps,
+  FolioButtonGatedProps,
   FolioButtonProps,
   FolioUIComponents,
   OutlineItem,
