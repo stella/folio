@@ -1389,8 +1389,15 @@ export type TableCellAttrs = {
    * through it.
    */
   _authoredWidth?: { value: number; type: TableWidthType };
-  /** Vertical alignment */
+  /** Vertical alignment the cell renders with: its own, or its table style's. */
   verticalAlign?: "top" | "center" | "bottom";
+  /**
+   * Effective vertical alignment after the table-style cascade. PM-only; never
+   * serialized. The companion to `verticalAlign` that `_resolvedBorders` is to
+   * `borders`, so a save can tell an alignment the style supplied from one the
+   * cell states.
+   */
+  _resolvedVerticalAlign?: "top" | "center" | "bottom";
   /** Background color (RGB hex) */
   backgroundColor?: string;
   /** Resolved source color. PM-only; distinguishes theme rendering from a user override. */

@@ -31,11 +31,14 @@ type EffectiveTableCellBackground =
   | { type: "none"; source: "none" | "direct" | "style" }
   | { type: "color"; source: "direct" | "style"; rgb: string };
 
+type CellVerticalAlign = NonNullable<TableCellFormatting["verticalAlign"]>;
+
 type EffectiveTableCellFormatting = Readonly<{
   width: EffectiveTableCellWidth;
   background: EffectiveTableCellBackground;
   borders: DeepReadonly<TableCellBorders> | undefined;
   margins: TableCellMarginsAttrs | undefined;
+  verticalAlign: CellVerticalAlign | undefined;
 }>;
 
 export type TableCellPosition = {
@@ -47,7 +50,10 @@ export type TableCellPosition = {
 
 type ResolveEffectiveTableCellFormattingOptions = {
   directFormatting: TableCellFormatting | undefined;
+  /** The table style's cell properties for this cell, conditional formats over the whole table's. */
   styleFormatting: DeepReadonly<TableCellFormatting> | undefined;
+  /** The table style's whole-table `w:tcPr` alone. */
+  wholeTableStyleFormatting: DeepReadonly<TableCellFormatting> | undefined;
   tableBorders: DeepReadonly<TableBorders> | undefined;
   position: TableCellPosition;
   gridWidthPercent: number | undefined;
@@ -74,6 +80,7 @@ const TABLE_BORDER_SIDES = [
 export const resolveEffectiveTableCellFormatting = ({
   directFormatting,
   styleFormatting,
+  wholeTableStyleFormatting,
   tableBorders,
   position,
   gridWidthPercent,
@@ -99,7 +106,39 @@ export const resolveEffectiveTableCellFormatting = ({
     defaultMargins,
   });
 
-  return { width, background, borders, margins };
+  const verticalAlign = resolveEffectiveVerticalAlign({
+    directFormatting,
+    styleFormatting,
+    wholeTableStyleFormatting,
+  });
+
+  return { width, background, borders, margins, verticalAlign };
+};
+
+type ResolveEffectiveVerticalAlignOptions = Pick<
+  ResolveEffectiveTableCellFormattingOptions,
+  "directFormatting" | "styleFormatting" | "wholeTableStyleFormatting"
+>;
+
+/**
+ * `w:vAlign`: the cell's own, then the table style's. A whole-table `center`
+ * or `bottom` holds for every cell of the table, conditional formats
+ * included; otherwise the strongest conditional format that states one
+ * decides, over a whole-table `top`.
+ */
+const resolveEffectiveVerticalAlign = ({
+  directFormatting,
+  styleFormatting,
+  wholeTableStyleFormatting,
+}: ResolveEffectiveVerticalAlignOptions): CellVerticalAlign | undefined => {
+  if (directFormatting?.verticalAlign !== undefined) {
+    return directFormatting.verticalAlign;
+  }
+  const wholeTable = wholeTableStyleFormatting?.verticalAlign;
+  if (wholeTable === "center" || wholeTable === "bottom") {
+    return wholeTable;
+  }
+  return styleFormatting?.verticalAlign ?? wholeTable;
 };
 
 const resolveEffectiveWidth = (

@@ -3330,6 +3330,7 @@ function convertTableRow(
         isHeader: isHeaderRow,
         gridWidthPercent: gridWidth,
         conditionalStyle: cellConditionalStyle,
+        wholeTableStyle: conditionalStyles?.wholeTable,
         tableBorders,
         position: {
           isFirstRow,
@@ -3381,6 +3382,7 @@ type ConvertTableCellOptions = {
   isHeader: boolean;
   gridWidthPercent: number | undefined;
   conditionalStyle: TableConditionalStyle | undefined;
+  wholeTableStyle: TableConditionalStyle | undefined;
   tableBorders: DeepReadonly<TableBorders> | undefined;
   position: TableCellPosition;
   calculatedRowSpan: number | undefined;
@@ -3399,6 +3401,7 @@ function convertTableCell({
   isHeader,
   gridWidthPercent,
   conditionalStyle,
+  wholeTableStyle,
   tableBorders,
   position,
   calculatedRowSpan,
@@ -3413,6 +3416,7 @@ function convertTableCell({
   const effectiveFormatting = resolveEffectiveTableCellFormatting({
     directFormatting: formatting,
     styleFormatting: conditionalStyle?.tcPr,
+    wholeTableStyleFormatting: wholeTableStyle?.tcPr,
     tableBorders,
     position,
     gridWidthPercent,
@@ -3441,8 +3445,9 @@ function convertTableCell({
       };
     }
   }
-  if (formatting?.verticalAlign) {
-    attrs.verticalAlign = formatting.verticalAlign;
+  if (effectiveFormatting.verticalAlign) {
+    attrs.verticalAlign = effectiveFormatting.verticalAlign;
+    attrs._resolvedVerticalAlign = effectiveFormatting.verticalAlign;
   }
   if (effectiveFormatting.background.type === "color") {
     attrs.backgroundColor = effectiveFormatting.background.rgb;

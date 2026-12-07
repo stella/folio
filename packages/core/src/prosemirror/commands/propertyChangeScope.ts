@@ -555,6 +555,7 @@ export function tableCellRejectAttrPatch(
         }
       : null,
     verticalAlign: previousFormatting?.verticalAlign ?? null,
+    _resolvedVerticalAlign: previousFormatting?.verticalAlign ?? null,
     backgroundColor: background,
     _resolvedBackgroundColor: background,
     textDirection: previousFormatting?.textDirection ?? null,

@@ -244,6 +244,7 @@ const effectiveAttrs = (node: PMNode): Record<string, unknown> => ({
   ...node.attrs,
   _resolvedBorders: null,
   _resolvedMargins: null,
+  _resolvedVerticalAlign: null,
   _resolvedCellMargins: null,
 });
 
