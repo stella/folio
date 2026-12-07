@@ -401,7 +401,7 @@ const materializeThemeParagraphFormatting = ({
           refusal: { type: "unresolved-theme-color", property: "border" },
         };
       }
-      sides[side] = { ...border, color: writableCopy(color) };
+      sides[side] = { ...border, color: writableCopy<ColorValue>(color) };
     }
     materialized = { ...formatting, borders: sides };
   }
