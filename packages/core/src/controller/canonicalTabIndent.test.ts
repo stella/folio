@@ -215,6 +215,25 @@ describe("Tab over a selection outside a list", () => {
     );
   });
 
+  test("a selection to the empty last paragraph, as select all makes, holds that paragraph too", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("Alpha")]),
+      schema.node("paragraph", null, [schema.text("Beta")]),
+      schema.node("paragraph"),
+    ]);
+    const all = (to: number) =>
+      tabIndentParagraphs(
+        EditorState.create({
+          schema,
+          doc,
+          selection: TextSelection.create(doc, 1, to),
+        }),
+      );
+    expect(all(doc.content.size - 1)).toEqual([0, 7, 13]);
+    // Ending at the start of a paragraph with text holds only the one before.
+    expect(all(8)).toBeNull();
+  });
+
   test("inside one paragraph, Tab still types a tab over the selection", () => {
     const { session, state } = start();
     const selected = select(
@@ -244,6 +263,42 @@ describe("Tab over a selection outside a list", () => {
     expect(paragraphs(pressInKeymap(selected, "Shift-Tab"))).toEqual(
       paragraphs(selected),
     );
+  });
+
+  test("Shift+Tab to the margin states zero over a style's indent", () => {
+    const styled = (index: number, text: string): Paragraph => ({
+      ...paragraphBlock(index, text),
+      formatting: { styleId: "Indented", indentLeft: 720 },
+    });
+    const session = createCanonicalSession({
+      package: {
+        document: { content: [styled(0, "Alpha"), styled(1, "Beta")] },
+        styles: {
+          styles: [
+            {
+              styleId: "Indented",
+              type: "paragraph",
+              name: "Indented",
+              pPr: { indentLeft: 1440 },
+            },
+          ],
+        },
+      },
+    }).unwrap();
+    const state = EditorState.create({ schema, doc: session.projection.doc });
+    const selected = select(
+      state,
+      { paragraph: 0, offset: 2 },
+      { paragraph: 1, offset: 2 },
+    );
+    const atMargin = [
+      { text: "Alpha", indentLeft: 0 },
+      { text: "Beta", indentLeft: 0 },
+    ];
+    const canonical = pressInSession(session, selected, "Shift-Tab");
+    expect(paragraphs(pressInKeymap(selected, "Shift-Tab"))).toEqual(atMargin);
+    expect(paragraphs(canonical.state)).toEqual(atMargin);
+    expect(indentsInDocument(canonical.document)).toEqual([0, 0]);
   });
 
   test("a selection holding a list paragraph is left to the list", () => {

@@ -53,12 +53,14 @@ export const steppedIndentLeft = (
   direction: IndentStepDirection,
   amount: number = INDENT_STEP_TWIPS,
 ): number | null => {
-  const current = expectParagraphAttrs(paragraph).indentLeft ?? 0;
+  const attrs = expectParagraphAttrs(paragraph);
+  const current = attrs.indentLeft ?? 0;
   if (direction === "increase") return current + amount;
   const next = Math.max(0, current - amount);
-  // A numbered paragraph that states no left indent reads its level's, so
-  // reaching zero there has to be stated.
-  return next > 0 || isNumbered(paragraph) ? next : null;
+  // A paragraph that states no left indent reads its style's or its numbering
+  // level's, so reaching zero over either has to be stated.
+  const inherited = attrs._resolvedFormatting?.indentLeft ?? 0;
+  return next > 0 || inherited > 0 || isNumbered(paragraph) ? next : null;
 };
 
 /** Whether no paragraph follows the one `$position` is in. */
