@@ -19,20 +19,16 @@ const spacingCase: fc.Arbitrary<ParagraphSpacing | undefined> = fc.oneof(
     lineUnit: "multiplier",
     lineRule: "auto",
   })),
-  fc
-    .integer({ min: 1, max: 40 })
-    .map((line): ParagraphSpacing => ({
-      line,
-      lineUnit: "px",
-      lineRule: "atLeast",
-    })),
-  fc
-    .integer({ min: 4, max: 40 })
-    .map((line): ParagraphSpacing => ({
-      line,
-      lineUnit: "px",
-      lineRule: "exact",
-    })),
+  fc.integer({ min: 1, max: 40 }).map((line): ParagraphSpacing => ({
+    line,
+    lineUnit: "px",
+    lineRule: "atLeast",
+  })),
+  fc.integer({ min: 4, max: 40 }).map((line): ParagraphSpacing => ({
+    line,
+    lineUnit: "px",
+    lineRule: "exact",
+  })),
 );
 
 const runCase = fc.record({
