@@ -19,6 +19,7 @@ export const DOCUMENT_SETTINGS_RESERVED = {
   noColumnBalance: NO_RESERVED_VALUE,
   evenAndOddHeaders: toggle("w:evenAndOddHeaders@val"),
   mirrorMargins: toggle("w:mirrorMargins@val"),
+  gutterAtTop: toggle("w:gutterAtTop@val"),
   adjustLineHeightInTable: toggle("w:adjustLineHeightInTable@val"),
   doNotUseIndentAsNumberingTabStop: toggle(
     "w:doNotUseIndentAsNumberingTabStop@val",
