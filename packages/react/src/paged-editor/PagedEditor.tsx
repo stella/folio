@@ -2231,9 +2231,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       () => getPageSize(sectionProperties),
       [sectionProperties],
     );
+    const documentSettings = document?.package.settings;
     const margins = useMemo(
-      () => getMargins(sectionProperties),
-      [sectionProperties],
+      () => getMargins(sectionProperties, documentSettings),
+      [sectionProperties, documentSettings],
     );
     const columns = useMemo(
       () => getColumns(sectionProperties),

@@ -469,6 +469,11 @@ export type DocumentSettings = WritableRecord & {
    */
   mirrorMargins?: boolean;
   /**
+   * `w:gutterAtTop` (§17.15.1.50) — every section's `w:pgMar/@w:gutter` is
+   * added to the top margin instead of a side margin.
+   */
+  gutterAtTop?: boolean;
+  /**
    * `w:adjustLineHeightInTable` (§17.15.3.1): apply the section line-grid
    * pitch to paragraphs inside table cells.
    */

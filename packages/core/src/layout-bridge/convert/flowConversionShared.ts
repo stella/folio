@@ -104,6 +104,11 @@ export type ToFlowBlocksOptions = {
    * above ignore that opt-out; see `resolveAnchorLayoutInCellCompatibility`.
    */
   forceAnchorLayoutInCell?: boolean;
+  /**
+   * `w:gutterAtTop` (§17.15.1.50): a section break's gutter joins its top
+   * margin instead of a side margin.
+   */
+  gutterAtTop?: true;
   /** Document-wide automatic hyphenation policy. */
   automaticHyphenation?: NonNullable<ParagraphAttrs["automaticHyphenation"]>;
   /** Line pitch for the final body section, whose properties live outside the PM body. */

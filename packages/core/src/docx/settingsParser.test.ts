@@ -85,6 +85,16 @@ describe("parseSettings — w:mirrorMargins (§17.15.1.57)", () => {
   });
 });
 
+describe("parseSettings — w:gutterAtTop (§17.15.1.50)", () => {
+  test("records all three states", () => {
+    expect(parseSettings(wrap(`<w:gutterAtTop/>`)).gutterAtTop).toBe(true);
+    expect(parseSettings(wrap(`<w:gutterAtTop w:val="0"/>`)).gutterAtTop).toBe(
+      false,
+    );
+    expect(parseSettings(wrap("")).gutterAtTop).toBeUndefined();
+  });
+});
+
 describe("parseSettings — w:themeFontLang (§17.15.1.88)", () => {
   test("reads eastAsia and bidi tags", () => {
     expect(
@@ -320,7 +330,12 @@ describe("parseSettings — on/off flags resolve by namespace URI", () => {
 <w:settings xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">`;
   const FOREIGN_HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="${TRANSITIONAL_NS}" xmlns:x="urn:example:foreign">`;
-  const flags = ["updateFields", "evenAndOddHeaders", "mirrorMargins"] as const;
+  const flags = [
+    "updateFields",
+    "evenAndOddHeaders",
+    "mirrorMargins",
+    "gutterAtTop",
+  ] as const;
 
   test.each(flags)(
     "%s: transitional, strict, and alternate-prefix forms are honoured",

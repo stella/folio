@@ -1,5 +1,5 @@
 import type { PageMargins, SectionPageNumbering } from "../layout-engine/types";
-import type { SectionProperties } from "../types/document";
+import type { DocumentSettings, SectionProperties } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 
 export const DEFAULT_PAGE_WIDTH_PX = 816;
@@ -45,22 +45,67 @@ export const getPageSize = (
   h: pageDimToPx(sectionProps?.pageHeight, DEFAULT_PAGE_HEIGHT_PX),
 });
 
+/** The document settings that decide which margin a section's gutter joins. */
+export type GutterSettings = Pick<DocumentSettings, "gutterAtTop">;
+
+/**
+ * Add a section's `w:pgMar/@w:gutter` (§17.6.11) to the margin it binds. The
+ * gutter is extra space for binding, so the text area loses it: it joins the
+ * left margin, the right one under `w:rtlGutter` (§17.6.16), or the top one
+ * when the document sets `w:gutterAtTop` (§17.15.1.50). A negative top margin
+ * is an exact inset measured by its magnitude, which the gutter widens too.
+ * Under `w:mirrorMargins` the paginator swaps the side margins of an even
+ * page, so a side gutter stays on the inside edge of facing pages.
+ */
+export const withGutter = <
+  T extends Pick<PageMargins, "top" | "left" | "right">,
+>(
+  margins: T,
+  sectionProps:
+    | DeepReadonly<Pick<SectionProperties, "gutter" | "rtlGutter">>
+    | null
+    | undefined,
+  settings: GutterSettings | null | undefined,
+): T => {
+  // ST_TwipsMeasure is unsigned: a negative gutter adds nothing.
+  const gutter = Math.max(0, twipsToPixels(sectionProps?.gutter ?? 0));
+  if (gutter === 0) {
+    return margins;
+  }
+  if (settings?.gutterAtTop === true) {
+    return {
+      ...margins,
+      top: margins.top < 0 ? margins.top - gutter : margins.top + gutter,
+    };
+  }
+  return sectionProps?.rtlGutter === true
+    ? { ...margins, right: margins.right + gutter }
+    : { ...margins, left: margins.left + gutter };
+};
+
+/** A section's page margins in px, its gutter included (see {@link withGutter}). */
 export const getMargins = (
   sectionProps: DeepReadonly<SectionProperties> | null | undefined,
-): PageMargins => ({
-  top: twipsToPxOr(sectionProps?.marginTop, DEFAULT_MARGINS.top),
-  right: twipsToPxOr(sectionProps?.marginRight, DEFAULT_MARGINS.right),
-  bottom: twipsToPxOr(sectionProps?.marginBottom, DEFAULT_MARGINS.bottom),
-  left: twipsToPxOr(sectionProps?.marginLeft, DEFAULT_MARGINS.left),
-  header: twipsToPxOr(
-    sectionProps?.headerDistance,
-    DEFAULT_HEADER_FOOTER_DISTANCE_PX,
-  ),
-  footer: twipsToPxOr(
-    sectionProps?.footerDistance,
-    DEFAULT_HEADER_FOOTER_DISTANCE_PX,
-  ),
-});
+  settings: GutterSettings | null | undefined,
+): PageMargins =>
+  withGutter(
+    {
+      top: twipsToPxOr(sectionProps?.marginTop, DEFAULT_MARGINS.top),
+      right: twipsToPxOr(sectionProps?.marginRight, DEFAULT_MARGINS.right),
+      bottom: twipsToPxOr(sectionProps?.marginBottom, DEFAULT_MARGINS.bottom),
+      left: twipsToPxOr(sectionProps?.marginLeft, DEFAULT_MARGINS.left),
+      header: twipsToPxOr(
+        sectionProps?.headerDistance,
+        DEFAULT_HEADER_FOOTER_DISTANCE_PX,
+      ),
+      footer: twipsToPxOr(
+        sectionProps?.footerDistance,
+        DEFAULT_HEADER_FOOTER_DISTANCE_PX,
+      ),
+    },
+    sectionProps,
+    settings,
+  );
 
 export const getPageNumbering = (
   sectionProps: SectionProperties | null | undefined,
