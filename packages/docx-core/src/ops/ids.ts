@@ -1009,6 +1009,12 @@ const keyIndex = (
 export const packageIdentityKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
   keyIndex(sharedIdentityCensus, ownIdentityKeys, storiesOf);
 
+/** Whether any record of a package carries revision id `id`. */
+export const packageHoldsRevisionId = (pkg: DocxPackage, id: number): boolean =>
+  packageIdentityKeyIndex(pkg).has(
+    slotKey({ space: IDENTITY_SPACES.REVISION, id }),
+  );
+
 /**
  * The revision and control ids a package's records carry outside `inside`,
  * asked per key of the package's key index rather than read from a census of

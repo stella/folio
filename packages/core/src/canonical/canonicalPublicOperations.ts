@@ -61,6 +61,7 @@ import {
   type OpStory,
   orderAddressingBeforeRemoval,
   orderBatchOperations,
+  packageHoldsRevisionId,
   packageResourcesOpOf,
   type ParagraphAbsorption,
   paragraphHoldsContent,
@@ -5359,6 +5360,17 @@ const compilePublicIntents = ({
     recorded.push({ revisions: appliedRevisions, folded: applied.folded });
     for (const id of appliedRevisions)
       nextRevisionId = Math.max(nextRevisionId, id + 1);
+    // A record the intent cuts in two (a pending insertion split by an edit
+    // inside it) takes one of the offered ids without being one of the
+    // intent's revisions: the next intent starts past every offered id the
+    // package now holds.
+    if (idLease === undefined && mode !== "direct")
+      for (const id of revisionIds)
+        if (
+          id >= nextRevisionId &&
+          packageHoldsRevisionId(document.package, id)
+        )
+          nextRevisionId = id + 1;
     if (mode === "direct") continue;
     if (sourceIntent.type === "joinParagraphs")
       joinedInto.set(idKey(sourceIntent.nextBlockId), sourceIntent.blockId);
