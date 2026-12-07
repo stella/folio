@@ -1019,4 +1019,63 @@ describe("Issue #868 — justify first line to full content width on indented pa
       { charWidth: fixedCharWidth(7) },
     );
   });
+
+  test("contracts an overfull first line of a hanging list against the text room past the marker", () => {
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "p-hanging-list-overfull-first-line",
+      runs: [{ kind: "text", text: "alpha beta gamma delta" }],
+      attrs: {
+        alignment: "justify",
+        listMarker: "1.",
+        indent: { left: 36, hanging: 36 },
+      },
+    };
+    // The marker and its tab fill the 36px hanging slot, so the measured
+    // first line has the same 100px of text room as the body lines. The
+    // admitted line overflows it by 6px across three spaces.
+    const line: MeasuredLine = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 0,
+      toChar: 22,
+      width: 106,
+      ascent: 10,
+      descent: 2,
+      lineHeight: 12,
+    };
+
+    withFakeTextMeasure(
+      () => {
+        const originalDocument = globalThis.document;
+        Object.defineProperty(globalThis, "document", {
+          value: fakeDocument,
+          configurable: true,
+        });
+        resetCanvasContext();
+        try {
+          const lineEl = renderLine(block, line, "justify", fakeDocument, {
+            availableWidth: 100,
+            isLastLine: false,
+            isFirstLine: true,
+            paragraphEndsWithLineBreak: false,
+            firstLineIndentPx: -36,
+            leftIndentPx: 36,
+          }) as unknown as FakeElement;
+
+          expect(lineEl.style["width"]).toBe("136px");
+          expect(lineEl.style.textAlign).toBe("left");
+          expect(lineEl.style.wordSpacing).toBe("0");
+          expect(paintedVisualSpaceContraction(lineEl)).toBeCloseTo(6);
+        } finally {
+          resetCanvasContext();
+          Object.defineProperty(globalThis, "document", {
+            value: originalDocument,
+            configurable: true,
+          });
+        }
+      },
+      { charWidth: fixedCharWidth(7) },
+    );
+  });
 });
