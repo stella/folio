@@ -35,8 +35,8 @@ const lintFixture = (fixture: string) => {
 };
 
 describe("DOCX archive read policy", () => {
-  test("rejects a package read under generic limits", () => {
-    expect(lintFixture("docx-read-policy.invalid.ts")).toBe(1);
+  test("rejects package reads outside the policy", () => {
+    expect(lintFixture("docx-read-policy.invalid.ts")).toBe(3);
   });
 
   test("accepts package reads under the DOCX policy", () => {

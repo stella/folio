@@ -1,9 +1,14 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import { ZipArchive, type ZipEntry, ZipError } from "@stll/docx-core/zip";
+import {
+  DOCX_MAX_INPUT_BYTES,
+  readDocxZip,
+  type ZipArchive,
+  type ZipEntry,
+  ZipError,
+} from "@stll/docx-core/zip";
 
 import { decodeText } from "../utils/textEncoding";
-import { DOCX_MAX_COMPRESSION_RATIO } from "./archiveInflation";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 import { parseRelationships, RELATIONSHIP_TYPES } from "./relsParser";
 import { elementToXml, getLocalName, parseXmlDocument } from "./xmlParser";
@@ -133,8 +138,6 @@ export const resolveFolioDocumentPrivacyTransforms = (
 };
 
 const XML_DECLARATION_PATTERN = /^\s*<\?xml[^?]*\?>/u;
-const MAX_INPUT_BYTES = 50 * 1024 * 1024;
-const MAX_ARCHIVE_ENTRIES = 5000;
 const MAX_CORE_PROPERTIES_BYTES = 1024 * 1024;
 const CORE_PROPERTIES_PATH_LOWER = "docprops/core.xml";
 
@@ -154,20 +157,14 @@ const findZipEntryCaseInsensitive = (
   null;
 
 const loadPrivacyArchive = async (buffer: ArrayBuffer): Promise<ZipArchive> => {
-  if (buffer.byteLength > MAX_INPUT_BYTES) {
+  if (buffer.byteLength > DOCX_MAX_INPUT_BYTES) {
     throw new FolioDocumentPrivacyArchiveError({
       message: "Document privacy input exceeded the compressed-size limit",
       reason: "input-too-large",
     });
   }
   const read = await Result.tryPromise({
-    try: async () =>
-      await ZipArchive.read(buffer, {
-        limits: {
-          maxEntries: MAX_ARCHIVE_ENTRIES,
-          maxCompressionRatio: DOCX_MAX_COMPRESSION_RATIO,
-        },
-      }),
+    try: async () => await readDocxZip(buffer),
     catch: (cause) => cause,
   });
   if (Result.isError(read)) {

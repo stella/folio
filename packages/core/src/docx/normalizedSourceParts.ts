@@ -11,11 +11,10 @@
  * unedited save changes no part.
  */
 import { keepSourceRevisionIds, sourceRevisionIds } from "@stll/docx-core/ops";
-import type { ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
 import type { Document } from "../types/document";
 import type { ReadonlyDocument } from "../types/documentModel";
-import { readDocxZip } from "./archiveInflation";
 import { readPackageForSave } from "./mainDocumentPart";
 
 /** One part the opener rewrote: its bytes as the package held them. */

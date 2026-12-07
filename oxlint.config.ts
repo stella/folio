@@ -241,20 +241,28 @@ export default library({
       rules: { "folio-story-paragraphs/through-text-boxes": "error" },
     },
     {
-      // `docx/archiveInflation` owns the archive policy every package read
-      // applies. The fixtures verify the rule.
+      // The zip module of `@stll/docx-core` owns the archive policy every
+      // package read applies. The fixtures verify the rule.
       files: [
         "packages/core/src/**/*.ts",
+        "packages/cli/src/**/*.ts",
+        "packages/docx-core/src/**/*.ts",
         "test/__fixtures__/docx-read-policy.*.ts",
       ],
       rules: { "folio-docx-read-policy/read-under-policy": "error" },
     },
     {
-      // Tests and their fixtures build and inspect packages they wrote.
+      // The policy's own readers, and tests and their fixtures, which build
+      // and inspect packages they wrote.
       files: [
+        "packages/docx-core/src/zip/**",
         "packages/core/src/**/*.test.*",
         "packages/core/src/**/__tests__/**",
         "packages/core/src/**/fixtures/**",
+        "packages/cli/src/**/*.test.*",
+        "packages/cli/src/**/__tests__/**",
+        "packages/docx-core/src/**/*.test.*",
+        "packages/docx-core/src/**/__tests__/**",
       ],
       rules: { "folio-docx-read-policy/read-under-policy": "off" },
     },

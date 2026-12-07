@@ -8,9 +8,8 @@
  * {@link mainDocumentPartPath} alone.
  */
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip, ZipArchive } from "@stll/docx-core/zip";
 
-import { readDocxZip } from "./archiveInflation";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 
 const STANDARD_PATH = "word/document.xml";

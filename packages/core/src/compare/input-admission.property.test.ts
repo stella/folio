@@ -19,6 +19,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { withDeclaredSize } from "../docx/__tests__/archiveInflationFixtures";
+import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
 import { parseDocx } from "../docx/parser";
 import { DocxArchiveError } from "../docx/server/boundedArchive";
 import { compareDocx } from "./compare";
@@ -150,7 +151,11 @@ type Mutation =
   | { type: "external-reference"; target: (typeof EXTERNAL_TARGETS)[number] }
   | { type: "repeated-note-relationships"; count: number; noteBytes: number }
   | { type: "unsafe-entry-path" }
-  | { type: "large-unread-entry" };
+  | { type: "large-unread-entry" }
+  | { type: "truncated-end-record"; removedBytes: number };
+
+/** Bytes in an end-of-central-directory record with no comment. */
+const END_RECORD_BYTES = 22;
 
 /** An entry name the unsafe one is patched over, byte for byte. */
 const SAFE_ENTRY_NAME = "zzz/zz/a.xml";
@@ -249,12 +254,9 @@ const mutatedBytes = async (
         ...parts,
         [mutation.part]: `${parts[mutation.part] ?? ""}${" ".repeat(RATIO_GRACE_BYTES + 1024)}`,
       });
-    case "legacy-container": {
-      // A compound file header, as a legacy or encrypted word processing file starts.
-      const bytes = new Uint8Array(4096);
-      bytes.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
-      return bytes;
-    }
+    case "legacy-container":
+      // A compound file that holds no encrypted package: a legacy .doc shape.
+      return compoundFileWithoutPackage();
     case "external-reference":
       return await packageOf({
         ...parts,
@@ -308,6 +310,10 @@ const mutatedBytes = async (
         LARGE_UNREAD_ENTRY_BYTES,
       );
     }
+    case "truncated-end-record": {
+      const bytes = await packageOf(parts);
+      return bytes.slice(0, bytes.byteLength - mutation.removedBytes);
+    }
   }
 };
 
@@ -347,6 +353,10 @@ const mutationArbitrary: fc.Arbitrary<Mutation> = fc.oneof(
   }),
   fc.constant({ type: "unsafe-entry-path" } as const),
   fc.constant({ type: "large-unread-entry" } as const),
+  fc.record({
+    type: fc.constant("truncated-end-record" as const),
+    removedBytes: fc.integer({ min: 1, max: END_RECORD_BYTES }),
+  }),
 );
 
 const COMPARE_OPTIONS = {
@@ -480,8 +490,25 @@ describe("comparison input admission", () => {
       refusal: { type: "unreadable" },
     });
     expect(compared.error.message).toMatch(
-      /^The target document could not be parsed: \S/u,
+      /^The target document could not be parsed: .*legacy binary \.doc/u,
     );
+  });
+
+  test("reads an end record cut off after its entry counts, as the parse does", async () => {
+    // Ten bytes keep the counts; the reader rebuilds the rest.
+    const truncated = await mutatedPackage({
+      type: "truncated-end-record",
+      removedBytes: 10,
+    });
+    expect(await parseRefusal(truncated)).toBe("accepted");
+    const compared = await compareWithControl({
+      hostile: truncated,
+      side: "base",
+      onUnverified: "refuse",
+    });
+    if (compared.isErr()) {
+      expect(compared.error).not.toBeInstanceOf(CompareDocxParseError);
+    }
   });
 
   test("refuses an entry path outside the package as unreadable, as the parse does", async () => {

@@ -5,7 +5,8 @@
  */
 import { Result } from "better-result";
 
-import { readDocxZip } from "../../archiveInflation";
+import { readDocxZip } from "@stll/docx-core/zip";
+
 import { registerContentTypeParts } from "../../contentTypeRegistry";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "../../relsParser";
 import { getLocalName, NAMESPACES, type XmlElement } from "../../xmlParser";

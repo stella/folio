@@ -36,6 +36,7 @@ import {
   suggestionOwnersInStory,
   withoutPendingSuggestions,
 } from "@stll/docx-core/ops";
+import { readDocxZip } from "@stll/docx-core/zip";
 
 import {
   canonicalCommentBody,
@@ -88,7 +89,6 @@ import {
   type FolioDocumentOperationUndoResult,
   parseFolioDocumentOperationBatch,
 } from "../document-operations";
-import { readDocxZip } from "../docx/archiveInflation";
 import {
   CanonicalSaveRepackRefusedError,
   serializeCanonicalSave,

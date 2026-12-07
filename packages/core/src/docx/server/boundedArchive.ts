@@ -6,18 +6,18 @@ import {
   FOLIO_XML_RESOURCE_LIMITS,
   type XmlResourceLimits,
 } from "@stll/docx-core/xml/limits";
-import { ZipArchive, ZipError } from "@stll/docx-core/zip";
-
-import { decodeText } from "../../utils/textEncoding";
 import {
-  DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
   DOCX_MAX_ENTRIES,
   DOCX_MAX_ENTRY_BYTES,
   DOCX_MAX_INPUT_BYTES,
   DOCX_MAX_TOTAL_BYTES,
-  isRatioBoundedPart,
-} from "../archiveInflation";
+  type DocxArchiveLimits,
+  readDocxPackage,
+  ZipError,
+} from "@stll/docx-core/zip";
+
+import { decodeText } from "../../utils/textEncoding";
 
 const DocxArchiveErrorBase: TaggedErrorClass<"DocxArchiveError"> =
   TaggedError("DocxArchiveError");
@@ -85,13 +85,6 @@ export type DocxArchive = {
   ) => Promise<Uint8Array | null>;
 };
 
-type ArchiveLimits = {
-  maxEntryBytes: number;
-  maxTotalBytes: number;
-  maxEntries: number;
-  maxCompressionRatio: number;
-};
-
 /** The archive error for a read the ZIP reader refused. */
 const archiveErrorFor = (
   error: ZipError,
@@ -100,7 +93,7 @@ const archiveErrorFor = (
     maxTotalBytes,
     maxEntries,
     maxCompressionRatio,
-  }: ArchiveLimits,
+  }: DocxArchiveLimits,
 ): DocxArchiveError => {
   const entry = error.path === undefined ? "" : ` "${error.path}"`;
   switch (error.reason) {
@@ -145,7 +138,7 @@ const archiveErrorFor = (
   }
 };
 
-const toArchiveError = (cause: unknown, limits: ArchiveLimits): unknown =>
+const toArchiveError = (cause: unknown, limits: DocxArchiveLimits): unknown =>
   cause instanceof ZipError ? archiveErrorFor(cause, limits) : cause;
 
 type ResolveByteLimitOptions = {
@@ -209,43 +202,24 @@ export const loadDocxArchive = async (
   // An entry nothing reads is bounded by the package total, as the unzip
   // bounds it; `maxEntryBytes` bounds every read. A caller that sets it bounds
   // what the archive declares too.
-  const limits: ArchiveLimits = {
+  const limits: DocxArchiveLimits = {
     maxEntryBytes:
       options.maxEntryBytes === undefined ? maxTotalBytes : maxEntryBytes,
     maxTotalBytes,
     maxEntries,
     maxCompressionRatio,
   };
+  // The DOCX archive policy, as the unzip reads it: a truncated end record is
+  // rebuilt, and entries are counted without their directory records.
   const read = await Result.tryPromise({
-    try: async () =>
-      await ZipArchive.read(bytes, {
-        limits: {
-          // Directory records count as records but not as entries, as the
-          // unzip counts them; this leaves room for one per entry, and
-          // `maxEntries` is checked on the entries below.
-          maxEntries: maxEntries * 2,
-          maxEntryBytes: limits.maxEntryBytes,
-          maxTotalBytes,
-          maxCompressionRatio,
-          compressionRatioGraceBytes: DOCX_COMPRESSION_RATIO_GRACE_BYTES,
-        },
-        // Binary parts can compress like a run of one byte; the byte limits
-        // and the archive-wide ratio bound them.
-        isCompressionRatioExempt: (path) => !isRatioBoundedPart(path),
-      }),
+    try: async () => await readDocxPackage(bytes, { limits }),
     catch: (cause) => toArchiveError(cause, limits),
   });
   if (Result.isError(read)) {
     throw read.error;
   }
-  const zip = read.value;
+  const { zip } = read.value;
   const archiveEntries = zip.entries();
-  if (archiveEntries.length > maxEntries) {
-    throw new DocxArchiveError({
-      message: `DOCX archive holds more than ${maxEntries} entries`,
-      reason: "too-many-entries",
-    });
-  }
 
   const xmlLimits: XmlResourceLimits = {
     ...FOLIO_XML_RESOURCE_LIMITS,

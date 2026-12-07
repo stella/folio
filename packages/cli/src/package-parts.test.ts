@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { buildDocx, CONTRACT_PARAGRAPHS } from "./__tests__/fixtures";
+import { FOLIO_CLI_ERROR_CODES } from "./errors";
 import {
   checkPackageIntegrity,
   diffPackages,
@@ -42,6 +43,24 @@ describe("diffPackages", () => {
       { part: "word/styles.xml", change: "removed" },
     ]);
     expect((await diffPackages(before, recompressed)).unwrap()).toEqual([]);
+  });
+
+  test("returns an integrity failure for a part that does not inflate", async () => {
+    const payload = "folio-corrupt-part-payload";
+    const before = await rewrite(await buildDocx([]), (zip) => {
+      zip.set("word/media/image1.bin", payload);
+    });
+    // A stored part whose bytes no longer match its checksum.
+    const corrupt = before.slice();
+    const at = Buffer.from(corrupt).indexOf(payload);
+    expect(at).toBeGreaterThan(0);
+    corrupt[at] = (corrupt[at] ?? 0) ^ 0xff;
+
+    const diffed = await diffPackages(before, corrupt);
+    expect(diffed.isErr()).toBe(true);
+    if (!diffed.isErr()) return;
+    expect(diffed.error.code).toBe(FOLIO_CLI_ERROR_CODES.integrityFailed);
+    expect(diffed.error.message).toContain("word/media/image1.bin");
   });
 });
 

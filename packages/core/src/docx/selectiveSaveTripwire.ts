@@ -15,9 +15,7 @@
 
 import { panic } from "better-result";
 
-import type { ZipArchive } from "@stll/docx-core/zip";
-
-import { readDocxZip } from "./archiveInflation";
+import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
 const IGNORED_PATHS = new Set<string>(["docProps/core.xml"]);
 

@@ -244,6 +244,11 @@ export const WELL_FORMED_PACKAGES: readonly {
 }[] = [
   { name: "a Transitional package", build: (valid) => Promise.resolve(valid) },
   {
+    // The shared reader rebuilds an end record cut off after its entry counts.
+    name: "a package whose end record lost its last four bytes",
+    build: (valid) => Promise.resolve(valid.slice(0, -4)),
+  },
+  {
     name: "a Strict package",
     build: (valid) =>
       rewritten(valid, async (zip) => {

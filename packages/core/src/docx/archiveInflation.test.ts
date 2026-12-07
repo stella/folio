@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { ZipArchive, ZipError } from "@stll/docx-core/zip";
+import { isRatioBoundedPart, ZipArchive, ZipError } from "@stll/docx-core/zip";
 
 import {
   archiveWithRawDeflate,
@@ -8,7 +8,6 @@ import {
   rawDeflateOfZeros,
   understatedEntryArchive,
 } from "./__tests__/archiveInflationFixtures";
-import { isRatioBoundedPart } from "./archiveInflation";
 
 const MEBIBYTE = 1024 * 1024;
 
