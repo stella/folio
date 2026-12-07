@@ -1,17 +1,19 @@
-// Every read of a package applies the DOCX archive policy that
-// `docx/archiveInflation` owns: its entry, byte and ratio bounds, and the
-// ratio exemption for binary parts. `ZipArchive.read` without options applies
-// the archive reader's generic defaults instead, which hold a binary part to
-// the ratio bound and so refuse a package the parse admitted.
+// Every read of a package applies the DOCX archive policy the zip module of
+// `@stll/docx-core` owns: its entry, byte and ratio bounds, the ratio
+// exemption for binary parts, and the repair of a truncated end record. A
+// direct `ZipArchive.read` or `ZipArchive.readDirectory` applies other bounds,
+// so it admits or refuses packages the parse does not.
 
 type AstNode = Record<string, unknown> & { type: string };
 
 type RuleContext = {
   report: (descriptor: {
     node: unknown;
-    messageId: "genericPackageRead";
+    messageId: "directPackageRead";
   }) => void;
 };
+
+const DIRECT_READS: ReadonlySet<string> = new Set(["read", "readDirectory"]);
 
 const isAstNode = (value: unknown): value is AstNode =>
   typeof value === "object" &&
@@ -22,15 +24,16 @@ const isAstNode = (value: unknown): value is AstNode =>
 const isNamed = (value: unknown, name: string): boolean =>
   isAstNode(value) && value.type === "Identifier" && value.name === name;
 
-const readsWithGenericLimits = (node: AstNode): boolean => {
+const readsArchiveDirectly = (node: AstNode): boolean => {
   const callee = node.callee;
   return (
     isAstNode(callee) &&
     callee.type === "MemberExpression" &&
     isNamed(callee.object, "ZipArchive") &&
-    isNamed(callee.property, "read") &&
-    Array.isArray(node.arguments) &&
-    node.arguments.length < 2
+    isAstNode(callee.property) &&
+    callee.property.type === "Identifier" &&
+    typeof callee.property.name === "string" &&
+    DIRECT_READS.has(callee.property.name)
   );
 };
 
@@ -41,17 +44,18 @@ export default {
       meta: {
         type: "problem",
         messages: {
-          genericPackageRead:
-            "Read a package with `readDocxZip` from `docx/archiveInflation`, or pass " +
-            "`DOCX_ZIP_READ_OPTIONS`. `ZipArchive.read` without options applies " +
-            "generic limits that refuse packages the parse admits.",
+          directPackageRead:
+            "Read a package with `readDocxZip`, `readDocxPackage` or " +
+            "`readDocxPackageDirectory` from `@stll/docx-core/zip`. They apply " +
+            "the DOCX archive policy every reader shares; `ZipArchive.read` " +
+            "applies other bounds.",
         },
       },
       create(context: RuleContext) {
         return {
           CallExpression: (node: unknown) => {
-            if (isAstNode(node) && readsWithGenericLimits(node)) {
-              context.report({ node, messageId: "genericPackageRead" });
+            if (isAstNode(node) && readsArchiveDirectly(node)) {
+              context.report({ node, messageId: "directPackageRead" });
             }
           },
         };

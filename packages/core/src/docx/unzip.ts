@@ -33,21 +33,17 @@ import {
  * - docProps/app.xml - Application properties
  */
 import {
-  ZipArchive,
-  type ZipEntry,
-  ZipError,
-  type ZipReadOptions,
-} from "@stll/docx-core/zip";
-
-import { bytesToDataUrl } from "../utils/base64";
-import {
-  DOCX_COMPRESSION_RATIO_GRACE_BYTES,
   DOCX_MAX_COMPRESSION_RATIO,
   DOCX_MAX_ENTRIES,
   DOCX_MAX_INPUT_BYTES,
   DOCX_MAX_TOTAL_BYTES,
-  isRatioBoundedPart,
-} from "./archiveInflation";
+  readDocxPackage,
+  type ZipArchive,
+  type ZipEntry,
+  ZipError,
+} from "@stll/docx-core/zip";
+
+import { bytesToDataUrl } from "../utils/base64";
 import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
@@ -198,11 +194,6 @@ type LoadedZip = {
   buffer: ArrayBuffer;
 };
 
-type CentralDirectoryInfo = {
-  offset: number;
-  size: number;
-};
-
 type ExtractedEntry =
   | {
       type: "xml";
@@ -221,12 +212,6 @@ type ExtractedEntry =
       path: string;
       content: ArrayBuffer;
     };
-
-const ZIP_END_OF_CENTRAL_DIRECTORY_SIGNATURE = 0x06_05_4b_50;
-const ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIGNATURE = 0x02_01_4b_50;
-const ZIP_END_OF_CENTRAL_DIRECTORY_SIZE = 22;
-const ZIP_END_OF_CENTRAL_DIRECTORY_WITH_COUNTS_SIZE = 12;
-const ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIZE = 46;
 
 /**
  * Raw extracted content from a DOCX file
@@ -357,13 +342,6 @@ export async function unzipDocx(
 
   const { zip } = loaded;
   const entries = zip.entries();
-
-  if (entries.length > limits.maxFiles) {
-    throw new DocxSecurityError(
-      "DOCX file contains too many entries",
-      "resource-limit",
-    );
-  }
 
   const content: RawDocxContent = {
     documentXml: null,
@@ -741,207 +719,32 @@ async function runExtractionTasks(
   return results;
 }
 
-/** Package limits as the archive reader enforces them. */
-const zipReadOptionsFor = (limits: DocxUnzipLimits): ZipReadOptions => ({
-  limits: {
-    // Directory records count as records but not as files; this bound leaves
-    // room for one per file, and `maxFiles` is checked on the files below.
-    maxEntries: limits.maxFiles * 2,
-    maxEntryBytes: limits.maxTotalUncompressedBytes,
-    maxTotalBytes: limits.maxTotalUncompressedBytes,
-    maxCompressionRatio: limits.maxCompressionRatio,
-    compressionRatioGraceBytes: DOCX_COMPRESSION_RATIO_GRACE_BYTES,
-  },
-  // Binary parts can compress like a run of one byte; the byte limits and the
-  // package-wide ratio bound them.
-  isCompressionRatioExempt: (path) => !isRatioBoundedPart(path),
-});
-
+/**
+ * The package's archive under the DOCX archive policy, which also rebuilds an
+ * end record cut off after its entry counts, as office applications do.
+ */
 async function loadDocxZip(
   buffer: ArrayBuffer,
   limits: DocxUnzipLimits,
 ): Promise<LoadedZip> {
-  const options = zipReadOptionsFor(limits);
   const read = await Result.tryPromise({
-    try: async () => await ZipArchive.read(buffer, options),
+    try: async () =>
+      await readDocxPackage(buffer, {
+        limits: {
+          maxEntries: limits.maxFiles,
+          maxEntryBytes: limits.maxTotalUncompressedBytes,
+          maxTotalBytes: limits.maxTotalUncompressedBytes,
+          maxCompressionRatio: limits.maxCompressionRatio,
+        },
+      }),
     catch: (cause) => cause,
   });
-  if (Result.isOk(read)) {
-    return { zip: read.value, buffer };
-  }
-  const error = read.error;
-  if (!(error instanceof ZipError) || error.reason !== "malformed") {
-    return rethrowRead(error);
-  }
-  const repairedBuffer = repairTruncatedEndOfCentralDirectory(
-    buffer,
-    limits.maxFiles,
-  );
-  if (!repairedBuffer) {
-    throw error;
-  }
-  const repaired = await Result.tryPromise({
-    try: async () => await ZipArchive.read(repairedBuffer, options),
-    catch: (cause) => cause,
-  });
-  if (Result.isOk(repaired)) {
-    return { zip: repaired.value, buffer: repairedBuffer };
-  }
-  throw error;
-}
-
-function repairTruncatedEndOfCentralDirectory(
-  buffer: ArrayBuffer,
-  maxFiles: number,
-): ArrayBuffer | null {
-  const bytes = new Uint8Array(buffer);
-  const view = new DataView(buffer);
-  const eocdOffset = findLastSignature(
-    view,
-    bytes.byteLength,
-    ZIP_END_OF_CENTRAL_DIRECTORY_SIGNATURE,
-  );
-  if (eocdOffset === -1) {
-    return null;
-  }
-
-  const eocdBytes = bytes.byteLength - eocdOffset;
-  if (
-    eocdBytes >= ZIP_END_OF_CENTRAL_DIRECTORY_SIZE ||
-    eocdBytes < ZIP_END_OF_CENTRAL_DIRECTORY_WITH_COUNTS_SIZE
-  ) {
-    return null;
-  }
-
-  const diskNumber = view.getUint16(eocdOffset + 4, true);
-  const centralDirectoryDisk = view.getUint16(eocdOffset + 6, true);
-  const diskEntryCount = view.getUint16(eocdOffset + 8, true);
-  const totalEntryCount = view.getUint16(eocdOffset + 10, true);
-
-  if (
-    diskNumber !== 0 ||
-    centralDirectoryDisk !== 0 ||
-    diskEntryCount !== totalEntryCount ||
-    totalEntryCount > maxFiles
-  ) {
-    return null;
-  }
-
-  const centralDirectory = findCentralDirectory(
-    view,
-    eocdOffset,
-    totalEntryCount,
-  );
-  if (!centralDirectory) {
-    return null;
-  }
-
-  const repaired = new Uint8Array(
-    eocdOffset + ZIP_END_OF_CENTRAL_DIRECTORY_SIZE,
-  );
-  repaired.set(bytes.subarray(0, eocdOffset));
-  const repairedView = new DataView(repaired.buffer);
-
-  repairedView.setUint32(
-    eocdOffset,
-    ZIP_END_OF_CENTRAL_DIRECTORY_SIGNATURE,
-    true,
-  );
-  repairedView.setUint16(eocdOffset + 4, 0, true);
-  repairedView.setUint16(eocdOffset + 6, 0, true);
-  repairedView.setUint16(eocdOffset + 8, totalEntryCount, true);
-  repairedView.setUint16(eocdOffset + 10, totalEntryCount, true);
-  repairedView.setUint32(eocdOffset + 12, centralDirectory.size, true);
-  repairedView.setUint32(eocdOffset + 16, centralDirectory.offset, true);
-  repairedView.setUint16(eocdOffset + 20, 0, true);
-
-  return repaired.buffer;
-}
-
-function findCentralDirectory(
-  view: DataView,
-  eocdOffset: number,
-  entryCount: number,
-): CentralDirectoryInfo | null {
-  for (
-    let offset = 0;
-    offset <= eocdOffset - ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIZE;
-    offset += 1
-  ) {
-    if (
-      view.getUint32(offset, true) !==
-      ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIGNATURE
-    ) {
-      continue;
-    }
-
-    const parsed = parseCentralDirectoryAt(
-      view,
-      offset,
-      eocdOffset,
-      entryCount,
-    );
-    if (parsed) {
-      return parsed;
-    }
-  }
-
-  return null;
-}
-
-function parseCentralDirectoryAt(
-  view: DataView,
-  startOffset: number,
-  eocdOffset: number,
-  entryCount: number,
-): CentralDirectoryInfo | null {
-  let offset = startOffset;
-
-  for (let index = 0; index < entryCount; index += 1) {
-    if (
-      offset + ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIZE > eocdOffset ||
-      view.getUint32(offset, true) !==
-        ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIGNATURE
-    ) {
-      return null;
-    }
-
-    const filenameLength = view.getUint16(offset + 28, true);
-    const extraLength = view.getUint16(offset + 30, true);
-    const commentLength = view.getUint16(offset + 32, true);
-    offset +=
-      ZIP_CENTRAL_DIRECTORY_FILE_HEADER_SIZE +
-      filenameLength +
-      extraLength +
-      commentLength;
-  }
-
-  if (offset !== eocdOffset) {
-    return null;
-  }
-
+  if (Result.isError(read)) return rethrowRead(read.error);
+  const { zip, bytes } = read.value;
   return {
-    offset: startOffset,
-    size: eocdOffset - startOffset,
+    zip,
+    buffer: bytes.buffer === buffer ? buffer : bytes.slice().buffer,
   };
-}
-
-function findLastSignature(
-  view: DataView,
-  byteLength: number,
-  signature: number,
-): number {
-  for (
-    let offset = byteLength - ZIP_END_OF_CENTRAL_DIRECTORY_WITH_COUNTS_SIZE;
-    offset >= 0;
-    offset -= 1
-  ) {
-    if (view.getUint32(offset, true) === signature) {
-      return offset;
-    }
-  }
-
-  return -1;
 }
 
 function createUnzipLimits(options: PartialDocxUnzipLimits): DocxUnzipLimits {

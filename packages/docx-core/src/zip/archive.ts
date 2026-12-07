@@ -12,6 +12,13 @@ import { Result } from "better-result";
 import { decodeText, encodeUtf8 } from "@stll/utf8-boundaries";
 
 import { copyBytes, platformZipCodec, type ZipCodec } from "./codec";
+import {
+  DOCX_ARCHIVE_LIMITS,
+  type DocxArchiveLimits,
+  docxZipReadLimits,
+  isRatioBoundedPart,
+  repairTruncatedEndOfCentralDirectory,
+} from "./docxPolicy";
 import { ZipError } from "./errors";
 import {
   type DosDateTime,
@@ -36,6 +43,17 @@ import {
 } from "./read";
 
 export type { InflateExpectation, InflateOutcome, ZipCodec } from "./codec";
+export {
+  DOCX_ARCHIVE_LIMITS,
+  DOCX_COMPRESSION_RATIO_GRACE_BYTES,
+  DOCX_MAX_COMPRESSION_RATIO,
+  DOCX_MAX_ENTRIES,
+  DOCX_MAX_ENTRY_BYTES,
+  DOCX_MAX_INPUT_BYTES,
+  DOCX_MAX_TOTAL_BYTES,
+  type DocxArchiveLimits,
+  isRatioBoundedPart,
+} from "./docxPolicy";
 export { ZipError, type ZipErrorReason } from "./errors";
 export { isSafeZipPath, type ZipCompression } from "./format";
 export { ZIP_DEFAULT_READ_LIMITS, type ZipReadLimits } from "./read";
@@ -437,3 +455,93 @@ export class ZipArchive {
     };
   }
 }
+
+/** How a DOCX read treats an end record cut off after its entry counts. */
+export type DocxTruncatedEndRecord = "repair" | "refuse";
+
+/** How {@link readDocxPackage} bounds and repairs a package. */
+export type DocxPackageReadOptions = {
+  /** Bounds to apply; omitted fields take {@link DOCX_ARCHIVE_LIMITS}. */
+  readonly limits?: Partial<DocxArchiveLimits>;
+  /**
+   * `repair` (the default) rebuilds a truncated end record, as office
+   * applications do; `refuse` reads the bytes as they are, for checking
+   * output a writer produced.
+   */
+  readonly truncatedEndRecord?: DocxTruncatedEndRecord;
+};
+
+/** A package's archive, and the bytes it was read from after any repair. */
+export type DocxPackageRead = {
+  readonly zip: ZipArchive;
+  readonly bytes: Uint8Array;
+};
+
+const readDocxDirectory = (
+  bytes: Uint8Array,
+  limits: DocxArchiveLimits,
+): Result<ZipArchive, ZipError> => {
+  const read = ZipArchive.readDirectory(bytes, {
+    limits: docxZipReadLimits(limits),
+    // Binary parts can compress like a run of one byte; the byte limits and
+    // the package-wide ratio bound them.
+    isCompressionRatioExempt: (path) => !isRatioBoundedPart(path),
+  });
+  if (Result.isError(read)) return read;
+  if (read.value.entries().length > limits.maxEntries) {
+    return Result.err(
+      new ZipError({
+        message: `Archive holds more than ${limits.maxEntries} entries`,
+        reason: "too-many-entries",
+      }),
+    );
+  }
+  return read;
+};
+
+/**
+ * Read a DOCX package under the DOCX archive policy, at once: the directory
+ * is read and validated now, and the entries inflate on demand. Every reader
+ * of a package reads it here, so they all admit the same packages.
+ */
+export const readDocxPackageDirectory = (
+  input: Uint8Array | ArrayBuffer,
+  options: DocxPackageReadOptions = {},
+): Result<DocxPackageRead, ZipError> => {
+  const bytes = toSourceBytes(input);
+  const limits = { ...DOCX_ARCHIVE_LIMITS, ...options.limits };
+  const read = readDocxDirectory(bytes, limits);
+  if (Result.isOk(read)) return Result.ok({ zip: read.value, bytes });
+  if (
+    read.error.reason !== "malformed" ||
+    options.truncatedEndRecord === "refuse"
+  ) {
+    return read;
+  }
+  const repaired = repairTruncatedEndOfCentralDirectory(
+    bytes,
+    docxZipReadLimits(limits).maxEntries,
+  );
+  if (repaired === undefined) return read;
+  const reread = readDocxDirectory(repaired, limits);
+  // A repair that does not read is no repair: report the original refusal.
+  return Result.isOk(reread)
+    ? Result.ok({ zip: reread.value, bytes: repaired })
+    : read;
+};
+
+/** {@link readDocxPackageDirectory}, as a promise. */
+export const readDocxPackage = (
+  input: Uint8Array | ArrayBuffer,
+  options: DocxPackageReadOptions = {},
+): Promise<DocxPackageRead> => {
+  const read = readDocxPackageDirectory(input, options);
+  return Result.isError(read)
+    ? Promise.reject(read.error)
+    : Promise.resolve(read.value);
+};
+
+/** The archive {@link readDocxPackage} reads under the default policy. */
+export const readDocxZip = async (
+  input: Uint8Array | ArrayBuffer,
+): Promise<ZipArchive> => (await readDocxPackage(input)).zip;

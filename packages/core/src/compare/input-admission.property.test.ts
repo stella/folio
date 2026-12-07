@@ -150,7 +150,11 @@ type Mutation =
   | { type: "external-reference"; target: (typeof EXTERNAL_TARGETS)[number] }
   | { type: "repeated-note-relationships"; count: number; noteBytes: number }
   | { type: "unsafe-entry-path" }
-  | { type: "large-unread-entry" };
+  | { type: "large-unread-entry" }
+  | { type: "truncated-end-record"; removedBytes: number };
+
+/** Bytes in an end-of-central-directory record with no comment. */
+const END_RECORD_BYTES = 22;
 
 /** An entry name the unsafe one is patched over, byte for byte. */
 const SAFE_ENTRY_NAME = "zzz/zz/a.xml";
@@ -308,6 +312,10 @@ const mutatedBytes = async (
         LARGE_UNREAD_ENTRY_BYTES,
       );
     }
+    case "truncated-end-record": {
+      const bytes = await packageOf(parts);
+      return bytes.slice(0, bytes.byteLength - mutation.removedBytes);
+    }
   }
 };
 
@@ -347,6 +355,10 @@ const mutationArbitrary: fc.Arbitrary<Mutation> = fc.oneof(
   }),
   fc.constant({ type: "unsafe-entry-path" } as const),
   fc.constant({ type: "large-unread-entry" } as const),
+  fc.record({
+    type: fc.constant("truncated-end-record" as const),
+    removedBytes: fc.integer({ min: 1, max: END_RECORD_BYTES }),
+  }),
 );
 
 const COMPARE_OPTIONS = {
@@ -480,8 +492,25 @@ describe("comparison input admission", () => {
       refusal: { type: "unreadable" },
     });
     expect(compared.error.message).toMatch(
-      /^The target document could not be parsed: \S/u,
+      /^The target document could not be parsed: .*legacy binary \.doc/u,
     );
+  });
+
+  test("reads an end record cut off after its entry counts, as the parse does", async () => {
+    // Ten bytes keep the counts; the reader rebuilds the rest.
+    const truncated = await mutatedPackage({
+      type: "truncated-end-record",
+      removedBytes: 10,
+    });
+    expect(await parseRefusal(truncated)).toBe("accepted");
+    const compared = await compareWithControl({
+      hostile: truncated,
+      side: "base",
+      onUnverified: "refuse",
+    });
+    if (compared.isErr()) {
+      expect(compared.error).not.toBeInstanceOf(CompareDocxParseError);
+    }
   });
 
   test("refuses an entry path outside the package as unreadable, as the parse does", async () => {

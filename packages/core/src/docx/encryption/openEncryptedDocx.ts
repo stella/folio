@@ -7,14 +7,21 @@
  */
 
 import { decryptAgileEncryptedPackage } from "./agileDecryption";
-import { readEncryptedPackageStreams } from "./compoundFile";
+import {
+  holdsEncryptedPackage,
+  readEncryptedPackageStreams,
+} from "./compoundFile";
 import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
 } from "./containerFormat";
 import { toArrayBuffer } from "./cryptoBytes";
 import { parseAgileEncryptionInfo } from "./encryptionInfo";
-import { DOCX_ENCRYPTION_ERROR_CODES, DocxEncryptionError } from "./errors";
+import {
+  DOCX_ENCRYPTION_ERROR_CODES,
+  DocxEncryptionError,
+  LEGACY_CONTAINER_MESSAGE,
+} from "./errors";
 
 export type DecryptDocxOptions = {
   /** Password for Agile-encrypted .docx files (Office 2010+). */
@@ -62,6 +69,13 @@ export const decryptDocxIfNeeded = async (
       code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
       message:
         "Unrecognized file format — expected a .docx (ZIP) or encrypted .docx (OLE/CFB)",
+    });
+  }
+
+  if (!holdsEncryptedPackage(bytes)) {
+    throw new DocxEncryptionError({
+      code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
+      message: LEGACY_CONTAINER_MESSAGE,
     });
   }
 

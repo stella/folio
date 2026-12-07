@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -13,6 +15,14 @@ import {
   FOLIO_DOCX_CONFORMANCE_REPORT_VERSION,
   validateDocxConformance,
 } from "./validateDocxConformance";
+
+const ENCRYPTED_FIXTURE_PATH = join(
+  import.meta.dir,
+  "..",
+  "encryption",
+  "fixtures",
+  "encrypted-agile-example.docx",
+);
 
 const checkStatus = (
   report: FolioDocxConformanceReport,
@@ -229,12 +239,22 @@ describe("validateDocxConformance", () => {
 
   test("reports encrypted containers as indeterminate before archive loading", async () => {
     const report = await validateDocxConformance(
-      new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      new Uint8Array(readFileSync(ENCRYPTED_FIXTURE_PATH)),
     );
 
     expect(report.status).toBe("indeterminate");
     expect(checkStatus(report, "archive-safety")).toBe("indeterminate");
     expect(checkStatus(report, "required-parts")).toBe("not-run");
+  });
+
+  test("fails a compound file without an encrypted package as a legacy container", async () => {
+    const report = await validateDocxConformance(
+      new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+    );
+
+    expect(report.status).toBe("invalid");
+    expect(checkStatus(report, "archive-safety")).toBe("failed");
+    expect(report.issues.at(0)?.code).toBe("legacy-container");
   });
 
   test("fails packages that exceed configured archive limits", async () => {

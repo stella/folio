@@ -3,6 +3,7 @@ import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
 import type { DocxConformanceClass } from "../../types/document";
 import { detectDocxConformanceClass } from "../conformance";
+import { holdsEncryptedPackage } from "../encryption/compoundFile";
 import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
@@ -64,6 +65,7 @@ export const FOLIO_DOCX_CONFORMANCE_ISSUE_CODES: readonly [
   "parser-unsupported",
   "parser-failed",
   "encrypted-container",
+  "legacy-container",
   "container-not-zip",
 ] = Object.freeze([
   "archive-load-failed",
@@ -86,6 +88,7 @@ export const FOLIO_DOCX_CONFORMANCE_ISSUE_CODES: readonly [
   "parser-unsupported",
   "parser-failed",
   "encrypted-container",
+  "legacy-container",
   "container-not-zip",
 ] as const);
 
@@ -569,6 +572,20 @@ export const validateDocxConformance = async (
 ): Promise<FolioDocxConformanceReport> => {
   const report = createMutableReport();
   const containerType = detectDocxContainerType(bytes);
+  if (
+    containerType === DOCX_CONTAINER_TYPES.CFB &&
+    !holdsEncryptedPackage(bytes)
+  ) {
+    report.checks.set("archive-safety", "failed");
+    addIssue(report, {
+      check: "archive-safety",
+      code: "legacy-container",
+      message:
+        "The input is a compound file without an encrypted OOXML package, such as a legacy binary .doc.",
+      severity: "error",
+    });
+    return finishReport(report);
+  }
   if (containerType === DOCX_CONTAINER_TYPES.CFB) {
     report.checks.set("archive-safety", "indeterminate");
     addIssue(report, {

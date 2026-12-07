@@ -1,9 +1,8 @@
 import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 import { createHash } from "node:crypto";
 
-import type { ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
-import { readDocxZip } from "../archiveInflation";
 import type { DocxArchiveOptions } from "./boundedArchive";
 import { loadDocxArchive } from "./boundedArchive";
 import {

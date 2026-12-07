@@ -186,7 +186,7 @@ describe("refusals leave the file untouched", () => {
       "invalid_document",
     ],
     [
-      "bytes over 64 MiB",
+      "bytes over the document size bound",
       () => save({ bytes: new Uint8Array(MAX_DOCUMENT_BYTES + 1) }),
       "too_large",
     ],

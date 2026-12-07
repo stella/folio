@@ -55,6 +55,19 @@ describe("decryptDocxIfNeeded — encrypted fixture integration", () => {
     }
   });
 
+  test.each([undefined, CORRECT_PASSWORD])(
+    "names a compound file without an encrypted package as a legacy format (%s)",
+    async (password) => {
+      const legacy = new Uint8Array(4096);
+      legacy.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+      await expect(
+        decryptDocxIfNeeded(legacy, { password }),
+      ).rejects.toMatchObject({
+        code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
+      });
+    },
+  );
+
   test("throws PASSWORD_INVALID for the wrong password", async () => {
     try {
       await decryptDocxIfNeeded(loadFixture(), { password: "wrong-password" });

@@ -22,7 +22,7 @@ import {
   readXml,
   type XmlElement as ReadXmlElement,
 } from "@stll/docx-core/xml";
-import { ZipArchive, type ZipEntry } from "@stll/docx-core/zip";
+import { readDocxZip, type ZipEntry } from "@stll/docx-core/zip";
 import { createTextReader } from "@stll/folio-core/utils/textEncoding";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
@@ -468,7 +468,7 @@ const checkPackage = async (
   const rawNames = checkRawMemberNames(bytes);
   if (rawNames.isErr()) return rawNames;
   const zip = await Result.tryPromise({
-    try: () => ZipArchive.read(bytes),
+    try: () => readDocxZip(bytes),
     catch: () => ({
       reason: INVALID_PACKAGE_REASONS.notZip,
       message: "it is not a readable ZIP archive.",

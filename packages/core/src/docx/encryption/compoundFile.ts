@@ -1,4 +1,3 @@
-import { decodeText } from "../../utils/textEncoding";
 /**
  * Read-only MS-CFB compound file access for encrypted OOXML packages.
  *
@@ -7,6 +6,9 @@ import { decodeText } from "../../utils/textEncoding";
  *
  * @see https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/
  */
+import { Result } from "better-result";
+
+import { decodeText } from "../../utils/textEncoding";
 import { joinBytes } from "./cryptoBytes";
 
 const HEADER_BYTES = 512;
@@ -407,6 +409,8 @@ const followMiniChain = (
 };
 
 export type CompoundFileReader = {
+  /** Whether a stream exists at the path, without reading it. */
+  hasStream: (absolutePath: string) => boolean;
   readStream: (absolutePath: string) => Uint8Array | null;
 };
 
@@ -432,6 +436,9 @@ export const openCompoundFile = (
       : new Uint8Array(0);
 
   return {
+    hasStream(absolutePath: string): boolean {
+      return resolvePath(directory, absolutePath)?.kind === ENTRY_KIND.STREAM;
+    },
     readStream(absolutePath: string): Uint8Array | null {
       const entry = resolvePath(directory, absolutePath);
       if (!entry || entry.kind !== ENTRY_KIND.STREAM) {
@@ -478,4 +485,20 @@ export const readEncryptedPackageStreams = (
     throw new Error("Compound file missing EncryptedPackage stream");
   }
   return { encryptionInfo, encryptedPackage };
+};
+
+/**
+ * Whether a compound file holds an encrypted OOXML package: both the
+ * `EncryptionInfo` and `EncryptedPackage` streams at its root. A compound file
+ * without them is another format, such as a legacy binary `.doc`.
+ */
+export const holdsEncryptedPackage = (
+  data: ArrayBuffer | Uint8Array,
+): boolean => {
+  const opened = Result.try(() => openCompoundFile(data));
+  return (
+    opened.isOk() &&
+    opened.value.hasStream("/EncryptionInfo") &&
+    opened.value.hasStream("/EncryptedPackage")
+  );
 };

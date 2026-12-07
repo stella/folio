@@ -32,7 +32,13 @@ import {
 import { hasIllegalXmlCharacters } from "../serialize/xmlEscape";
 import { preservedCommentRangeMarker } from "../xml/preservedCommentRangeMarkers";
 import { readXml, type XmlElement } from "../xml/streamingXmlParser";
-import { ZipArchive, type ZipEntry, ZipError } from "../zip/archive";
+import {
+  DOCX_ARCHIVE_LIMITS,
+  readDocxPackage,
+  type ZipArchive,
+  type ZipEntry,
+  ZipError,
+} from "../zip/archive";
 import { packageGraphIssues, validatePackageGraph } from "./packageGraph";
 
 export const DOCX_PACKAGE_ISSUE_CODES = {
@@ -63,65 +69,30 @@ export type ValidateDocumentModelResult = {
 };
 
 /**
- * Local bounds on the ZIP archive `validateDocxPackage` inflates parts from.
- * `docx-core` has no dependency on `@stll/folio-core`, so these mirror the
- * shape of `packages/core/src/docx/server/boundedArchive.ts` rather than
- * importing it: an untrusted or generator-produced buffer must be rejected
- * for entry count and declared uncompressed size before `document.xml` /
- * `document.xml.rels` are inflated, so a decompression-bomb entry or an
- * archive with an excessive part count can't force an unbounded allocation.
+ * Bytes of `document.xml` and its relationships validation inflates. The
+ * archive itself is read under the DOCX archive policy the zip module owns.
  */
-const VALIDATE_DOCX_MAX_ENTRIES = 4096;
-const VALIDATE_DOCX_MAX_ENTRY_BYTES = 128 * 1024 * 1024;
-const VALIDATE_DOCX_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
 const VALIDATE_DOCX_MAX_DOCUMENT_XML_BYTES = 32 * 1024 * 1024;
-/**
- * Inflated bytes allowed per compressed byte, for a markup or text entry and
- * for the whole archive, once either passes the grace size. Real document
- * parts stay far below this; an entry of one repeated byte sits near
- * DEFLATE's 1032:1 ceiling. Binary entries can legitimately compress that far
- * (an uncompressed bitmap of one colour), so only the archive-wide ratio and
- * the byte limits bound them.
- */
-const VALIDATE_DOCX_MAX_COMPRESSION_RATIO = 200;
-const VALIDATE_DOCX_COMPRESSION_RATIO_GRACE_BYTES = 4 * 1024 * 1024;
 
 const WORDPROCESSINGML_NAMESPACES = new Set([
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
   "http://purl.oclc.org/ooxml/wordprocessingml/main",
 ]);
 
-const RATIO_BOUNDED_EXTENSIONS: ReadonlySet<string> = new Set([
-  "xml",
-  "rels",
-  "vml",
-  "txt",
-  "htm",
-  "html",
-  "mht",
-  "mhtml",
-  "rtf",
-]);
-
-const isRatioBoundedPart = (path: string): boolean =>
-  RATIO_BOUNDED_EXTENSIONS.has(
-    path.slice(path.lastIndexOf(".") + 1).toLowerCase(),
-  );
-
 /** The archive refusal `validateDocxPackage` reports for a read limit. */
 const archiveBoundsMessage = (error: ZipError): string | null => {
   const entry = error.path === undefined ? "" : ` entry "${error.path}"`;
   switch (error.reason) {
     case "too-many-entries":
-      return `Generated DOCX holds more than ${VALIDATE_DOCX_MAX_ENTRIES} archive entries.`;
+      return `Generated DOCX holds more than ${DOCX_ARCHIVE_LIMITS.maxEntries} archive entries.`;
     case "entry-too-large":
-      return `Generated DOCX${entry} declares more than ${VALIDATE_DOCX_MAX_ENTRY_BYTES} uncompressed bytes.`;
+      return `Generated DOCX${entry} declares more than ${DOCX_ARCHIVE_LIMITS.maxEntryBytes} uncompressed bytes.`;
     case "total-too-large":
-      return `Generated DOCX declares more than ${VALIDATE_DOCX_MAX_TOTAL_BYTES} cumulative uncompressed bytes.`;
+      return `Generated DOCX declares more than ${DOCX_ARCHIVE_LIMITS.maxTotalBytes} cumulative uncompressed bytes.`;
     case "compression-ratio":
       return error.path === undefined
-        ? `Generated DOCX declares more than ${VALIDATE_DOCX_MAX_COMPRESSION_RATIO} uncompressed bytes per archive byte.`
-        : `Generated DOCX${entry} declares more than ${VALIDATE_DOCX_MAX_COMPRESSION_RATIO} uncompressed bytes per compressed byte.`;
+        ? `Generated DOCX declares more than ${DOCX_ARCHIVE_LIMITS.maxCompressionRatio} uncompressed bytes per archive byte.`
+        : `Generated DOCX${entry} declares more than ${DOCX_ARCHIVE_LIMITS.maxCompressionRatio} uncompressed bytes per compressed byte.`;
     case "declared-size-exceeded":
       return `Generated DOCX${entry} inflates past its declared size.`;
     case "corrupt-entry":
@@ -169,19 +140,13 @@ const openArchive = async (
 > => {
   const read = await Result.tryPromise({
     try: async () =>
-      await ZipArchive.read(bytes, {
-        limits: {
-          maxEntries: VALIDATE_DOCX_MAX_ENTRIES,
-          maxEntryBytes: VALIDATE_DOCX_MAX_ENTRY_BYTES,
-          maxTotalBytes: VALIDATE_DOCX_MAX_TOTAL_BYTES,
-          maxCompressionRatio: VALIDATE_DOCX_MAX_COMPRESSION_RATIO,
-          compressionRatioGraceBytes:
-            VALIDATE_DOCX_COMPRESSION_RATIO_GRACE_BYTES,
-        },
-        // Binary parts can compress like a run of one byte; the archive-wide
-        // ratio and the byte limits bound them.
-        isCompressionRatioExempt: (path) => !isRatioBoundedPart(path),
-      }),
+      (
+        await readDocxPackage(bytes, {
+          // Generated output is checked as written: a truncated end record
+          // is a writer defect, not something to repair.
+          truncatedEndRecord: "refuse",
+        })
+      ).zip,
     catch: (cause) => cause,
   });
   if (Result.isOk(read)) return { ok: true, zip: read.value };

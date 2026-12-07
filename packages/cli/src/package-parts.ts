@@ -8,7 +8,11 @@ import { Result } from "better-result";
 import path from "node:path";
 
 import { readXml, wellFormedXmlIssue } from "@stll/docx-core/xml";
-import { ZipArchive, type ZipEntry } from "@stll/docx-core/zip";
+import {
+  readDocxZip,
+  type ZipArchive,
+  type ZipEntry,
+} from "@stll/docx-core/zip";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
 import { decodeText } from "@stll/folio-core/utils/textEncoding";
 
@@ -33,7 +37,7 @@ const loadZip = (
   bytes: Uint8Array,
 ): Promise<Result<ZipArchive, FolioCliError>> =>
   Result.tryPromise({
-    try: () => ZipArchive.read(bytes),
+    try: () => readDocxZip(bytes),
     catch: (error) =>
       cliError({
         code: FOLIO_CLI_ERROR_CODES.integrityFailed,

@@ -14,7 +14,7 @@ import {
   resolveNamespaceUri,
   XML_NAMESPACE_URI,
 } from "@stll/docx-core/xml/namespaces";
-import { ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip } from "@stll/docx-core/zip";
 import { resolvePackageRelationshipTarget } from "@stll/folio-core/docx/packageParts";
 import {
   elementToXml,
@@ -380,7 +380,7 @@ export const openOoxmlPackage = async (
   bytes: Uint8Array,
 ): Promise<Result<OoxmlPackage, FolioCliError>> => {
   const zip = await Result.tryPromise({
-    try: () => ZipArchive.read(bytes),
+    try: () => readDocxZip(bytes),
     catch: (error) =>
       cliError({
         code: FOLIO_CLI_ERROR_CODES.invalidDocument,

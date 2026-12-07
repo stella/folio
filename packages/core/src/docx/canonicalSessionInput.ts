@@ -17,10 +17,12 @@ import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 
 import type { Document } from "../types/document";
 import { type DocxInput, toArrayBuffer } from "../utils/docxInput";
+import { holdsEncryptedPackage } from "./encryption/compoundFile";
 import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
 } from "./encryption/containerFormat";
+import { LEGACY_CONTAINER_MESSAGE } from "./encryption/errors";
 import {
   isDigitallySignedPackage,
   planPackageParaIds,
@@ -169,8 +171,9 @@ export const prepareCanonicalDocxSource = async (
   if (detectDocxContainerType(bytes.value) === DOCX_CONTAINER_TYPES.CFB) {
     return Result.err(
       new CanonicalDocxInputError({
-        message:
-          "Password-protected documents are unavailable in the experimental canonical session.",
+        message: holdsEncryptedPackage(bytes.value)
+          ? "Password-protected documents are unavailable in the experimental canonical session."
+          : LEGACY_CONTAINER_MESSAGE,
       }),
     );
   }

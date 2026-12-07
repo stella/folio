@@ -14,8 +14,8 @@
  */
 
 import { scanStreamingXmlElements } from "@stll/docx-core/xml";
+import { readDocxZip } from "@stll/docx-core/zip";
 
-import { readDocxZip } from "./archiveInflation";
 import { spliceXml } from "./selectiveXmlPatch";
 import {
   getLocalName,
