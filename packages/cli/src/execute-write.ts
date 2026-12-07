@@ -20,6 +20,7 @@ import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents/types";
 import type {
   FolioAIEditApplyMode,
   FolioDocxReviewer,
+  FolioRejectOptions,
 } from "@stll/folio-core/server";
 
 import { expandBatchOperations, type ExpandedBatch } from "./batch-operations";
@@ -326,6 +327,18 @@ const mutateWithAgentTool = async ({
   return Result.ok({ ...saved.value, result, receipts });
 };
 
+/** A change the reviewer refused to resolve as asked: nothing is written. */
+const unresolvable =
+  (tracked: boolean) =>
+  (error: unknown): FolioCliError =>
+    cliError({
+      code: FOLIO_CLI_ERROR_CODES.operationRejected,
+      message: `${error instanceof Error ? error.message : String(error)} Nothing was written.`,
+      ...(tracked && {
+        hint: "Reject that change without --tracked, or leave it out.",
+      }),
+    });
+
 const isResolveAction = (value: unknown): value is ResolveChangeAction =>
   value === "accept" || value === "reject";
 
@@ -334,12 +347,25 @@ const resolveChanges = async ({
   args,
   options,
 }: MutateOptions): Promise<Result<Mutation, FolioCliError>> => {
-  const { action, ids, all } = args;
+  const { action, ids, all, tracked } = args;
   if (!isResolveAction(action)) {
     return Result.err(
       invalidInput('resolve_changes needs action "accept" or "reject".'),
     );
   }
+  if (tracked !== undefined && typeof tracked !== "boolean") {
+    return Result.err(invalidInput("tracked must be true or false."));
+  }
+  if (tracked === true && action !== "reject") {
+    return Result.err(
+      invalidInput(
+        "tracked applies only to a rejection.",
+        "folio reject --id 12 --tracked, or accept without --tracked.",
+      ),
+    );
+  }
+  const rejectOptions: FolioRejectOptions =
+    tracked === true ? { mode: "tracked", date: options.date } : {};
   const idList =
     Array.isArray(ids) && ids.every((id) => typeof id === "string")
       ? ids
@@ -358,15 +384,21 @@ const resolveChanges = async ({
 
   let resolved: number | readonly string[];
   if (all === true) {
-    const resolution =
-      action === "accept" ? reviewer.acceptAll() : reviewer.rejectAll();
-    const count = resolution.resolved;
+    const resolution = Result.try({
+      try: () =>
+        action === "accept"
+          ? reviewer.acceptAll()
+          : reviewer.rejectAll(rejectOptions),
+      catch: unresolvable(tracked === true),
+    });
+    if (resolution.isErr()) return Result.err(resolution.error);
+    const count = resolution.value.resolved;
     if (count === 0) {
       return Result.err(
         cliError({
           code: FOLIO_CLI_ERROR_CODES.operationRejected,
           message:
-            resolution.skipped.length > 0
+            resolution.value.skipped.length > 0
               ? "Every pending tracked change is held by a locked content control; nothing was written."
               : "The document has no pending tracked changes; nothing was written.",
         }),
@@ -387,12 +419,20 @@ const resolveChanges = async ({
         }),
       );
     }
-    for (const id of selected) {
-      const changed =
-        action === "accept"
-          ? reviewer.acceptChange(Number(id))
-          : reviewer.rejectChange(Number(id));
-      if (!changed) {
+    // A tracked rejection reverses the changes together, so both ends of a
+    // move can be named.
+    const batches = tracked === true ? [selected] : selected.map((id) => [id]);
+    for (const batch of batches) {
+      const id = batch.join(", ");
+      const changed = Result.try({
+        try: () =>
+          action === "accept"
+            ? batch.every((one) => reviewer.acceptChange(Number(one)))
+            : reviewer.rejectChanges(batch.map(Number), rejectOptions),
+        catch: unresolvable(tracked === true),
+      });
+      if (changed.isErr()) return Result.err(changed.error);
+      if (!changed.value) {
         return Result.err(
           cliError({
             code: FOLIO_CLI_ERROR_CODES.operationRejected,

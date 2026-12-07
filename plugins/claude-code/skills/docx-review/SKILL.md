@@ -29,7 +29,9 @@ message, hint } }`; follow the `hint` when a call is refused.
 4. **Check the result.** Call `read_changes` (and `read_comments`) on the new
    `fileVersion` the change returned before proposing more.
 5. **Resolve only when asked.** `resolve_changes` accepts or rejects tracked
-   changes by id, or all of them; do it only on the user's instruction.
+   changes by id, or all of them; do it only on the user's instruction. To
+   answer another author's changes visibly, reject with `tracked: true`: each
+   rejection becomes a tracked change of yours that reverses it.
 
 ## Rules
 

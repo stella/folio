@@ -24,9 +24,11 @@ import {
   packageResourcesOpOf,
   type ParagraphAbsorption,
   pendingSuggestionIdsIn,
+  planCounterRevisions,
   reconcileDocumentPartRelationships,
   resolveSectionChange,
   resolveSectionChanges,
+  revisionInfosIn,
   sectionPropertiesAt,
   sectionResolutionPatch,
   type SequencedBatch,
@@ -1007,6 +1009,40 @@ export type FolioReviewCommentReply = {
 };
 
 /** Input for {@link FolioDocxReviewer.replyTo}. */
+/** How {@link FolioDocxReviewer.rejectChange} and `rejectAll` reject a change. */
+export const FOLIO_REJECT_MODES = {
+  /** Remove an insertion, restore a deletion, restore the old formatting. */
+  DIRECT: "direct",
+  /**
+   * Resolve the change and record its reversal as a new tracked change of
+   * the reviewer's author: an insertion becomes a deletion, a deletion an
+   * insertion, an added paragraph mark a deleted one and back, and a
+   * formatting change a change back to the old formatting. Accepting every
+   * change then gives the rejected document; rejecting the new ones gives
+   * the document with the original change accepted.
+   */
+  TRACKED: "tracked",
+} as const;
+
+export type FolioRejectMode =
+  (typeof FOLIO_REJECT_MODES)[keyof typeof FOLIO_REJECT_MODES];
+
+/** Options for {@link FolioDocxReviewer.rejectChange} and `rejectAll`. */
+export type FolioRejectOptions =
+  | { mode?: typeof FOLIO_REJECT_MODES.DIRECT; date?: never }
+  | {
+      mode: typeof FOLIO_REJECT_MODES.TRACKED;
+      /** `w:date` of the reversing changes; now when omitted. */
+      date?: string;
+    };
+
+/** Input for {@link FolioDocxReviewer.reauthorChanges}. */
+export type FolioReauthorInput = {
+  author: string;
+  /** `w:date` the changes take; now when omitted. */
+  date?: string;
+};
+
 export type FolioReviewReplyInput = {
   /** Reply body text. */
   text: string;
@@ -1088,6 +1124,13 @@ const headingLevel = (block: FolioAIBlock): number => block.headingLevel ?? 1;
 
 const revisionIdOf = (target: FolioReviewChange | number): number =>
   typeof target === "number" ? target : target.id;
+
+/** A change a content control's lock leaves pending. */
+const lockSkip = (id: number): FolioReviewResolutionSkip => ({
+  id,
+  reason: CONTENT_CONTROL_LOCK,
+  message: `Resolving change ${String(id)} changes a locked content control.`,
+});
 
 const commentPlainText = (comment: Comment): string =>
   // A comment parsed from a malformed package can omit `content`; the model
@@ -3410,9 +3453,40 @@ export class FolioDocxReviewer {
   /**
    * Reject an existing tracked change: an insertion's text is removed, a
    * deletion's text is restored. See {@link acceptChange} for targeting.
+   *
+   * With `mode: "tracked"`, the change is instead resolved and replaced by a
+   * tracked change of the reviewer's author that reverses it (see
+   * {@link FolioRejectOptions}). A change by the reviewer's own author is
+   * rejected as without the option. Throws when the change has no tracked
+   * reversal, such as a table row or section change, or a change inside
+   * another author's tracked change.
    */
-  rejectChange(target: FolioReviewChange | number): boolean {
+  rejectChange(
+    target: FolioReviewChange | number,
+    options: FolioRejectOptions = {},
+  ): boolean {
+    if (options.mode === FOLIO_REJECT_MODES.TRACKED)
+      return this.counterRejectChanges([revisionIdOf(target)], options.date);
     return this.resolveChangeOnSession(target, "reject");
+  }
+
+  /**
+   * Reject several existing tracked changes, as {@link rejectChange} rejects
+   * one. With `mode: "tracked"` they are reversed together in one step, so
+   * both ends of a move can be named; `false` then means nothing changed,
+   * because a change is no longer present or a content control's lock holds
+   * one. Without it each is rejected in turn, and `false` means at least one
+   * was not.
+   */
+  rejectChanges(
+    targets: readonly (FolioReviewChange | number)[],
+    options: FolioRejectOptions = {},
+  ): boolean {
+    if (options.mode === FOLIO_REJECT_MODES.TRACKED)
+      return this.counterRejectChanges(targets.map(revisionIdOf), options.date);
+    return targets
+      .map((target) => this.resolveChangeOnSession(target, "reject"))
+      .every(Boolean);
   }
 
   /** Convert one pending suggestion into an ordinary tracked change. */
@@ -3455,9 +3529,245 @@ export class FolioDocxReviewer {
     return this.resolveAllOnSession(this.engine.session, "accept");
   }
 
-  /** Reject every tracked change in the package. See {@link acceptAll}. */
-  rejectAll(): FolioReviewResolution {
+  /**
+   * Reject every tracked change in the package. See {@link acceptAll}.
+   *
+   * With `mode: "tracked"`, every other author's change is reversed by a
+   * tracked change of the reviewer's author, as {@link rejectChange} does,
+   * and the reviewer's own changes are rejected, in one commit. Pending
+   * suggestions stay staged. Throws, changing nothing, when any change has no
+   * tracked reversal.
+   */
+  rejectAll(options: FolioRejectOptions = {}): FolioReviewResolution {
+    if (options.mode === FOLIO_REJECT_MODES.TRACKED)
+      return this.counterRejectAll(options.date);
     return this.resolveAllOnSession(this.engine.session, "reject");
+  }
+
+  /**
+   * Attribute pending changes to another author: every record of each
+   * change takes `author` and `date` (now when omitted), keeping its id and
+   * content. Pass {@link FolioReviewChange}s from {@link getChanges} or their
+   * ids. Returns `false`, changing nothing, when a change is no longer
+   * present or a content control's lock holds it. A move's range markers
+   * keep the attribution they had. Throws for a pending suggestion, which is
+   * attributed when it is accepted.
+   */
+  reauthorChanges(
+    targets: readonly (FolioReviewChange | number)[],
+    { author, date = new Date().toISOString() }: FolioReauthorInput,
+  ): boolean {
+    const story = OP_STORIES.MAIN;
+    const listed = listedRevisionGroups(this.state.doc);
+    const sectionIds = new Set(
+      (this.currentFinalSectionProperties()?.propertyChanges ?? []).map(
+        ({ info }) => info.id,
+      ),
+    );
+    const members = new Set<number>();
+    for (const id of targets.map(revisionIdOf)) {
+      const group = sectionIds.has(id)
+        ? [id]
+        : listed.find(({ groupIds }) => groupIds.includes(id))?.groupIds;
+      if (group === undefined) return false;
+      for (const member of group) members.add(member);
+    }
+    const owners = suggestionOwnersInStory(this.baseDocument, story);
+    const suggested = [...members].find((id) => owners.has(id));
+    if (suggested !== undefined)
+      throw canonicalReviewerConditionRefusal(
+        CANONICAL_CONDITION.invalidRequest,
+        `Change ${String(suggested)} is a pending suggestion; accept it to attribute it.`,
+      );
+    const infos = revisionInfosIn(this.baseDocument, story, members).map(
+      ({ id }) => ({ id, author, date }),
+    );
+    const prepared = this.engine.session.prepareOperations(this.state, [
+      { type: DOCUMENT_OP_TYPES.SET_REVISION_INFO, story, infos },
+    ]);
+    if (prepared.isErr()) {
+      if (prepared.error.reason === "noChange") return true;
+      if (prepared.error.ground.rule === CANONICAL_RULE.contentControlLock)
+        return false;
+      throw prepared.error;
+    }
+    return this.publishOnSession(prepared.value);
+  }
+
+  /** {@link rejectChanges} in tracked mode. */
+  private counterRejectChanges(
+    ids: readonly number[],
+    date: string | undefined,
+  ): boolean {
+    const story = OP_STORIES.MAIN;
+    const listed = listedRevisionGroups(this.state.doc);
+    const changes = this.getChanges();
+    const owners = suggestionOwnersInStory(this.baseDocument, story);
+    const reversed = new Set<number>();
+    const own: number[] = [];
+    const groups: number[][] = [];
+    const seen = new Set<number>();
+    for (const id of ids) {
+      // Any id of a change names it whole, as for a direct rejection.
+      const group = listed.find(({ groupIds }) => groupIds.includes(id)) ?? {
+        id,
+        groupIds: [id],
+      };
+      const change = changes.find((entry) => entry.id === group.id);
+      if (change === undefined) return false;
+      if (seen.has(group.id)) continue;
+      seen.add(group.id);
+      if (group.groupIds.some((member) => owners.has(member)))
+        throw canonicalReviewerConditionRefusal(
+          CANONICAL_CONDITION.invalidRequest,
+          `Change ${String(id)} is a pending suggestion; reject it without tracking.`,
+        );
+      groups.push(group.groupIds);
+      for (const member of group.groupIds)
+        if (change.author === this.author) own.push(member);
+        else reversed.add(member);
+    }
+    const locks = canonicalRevisionLocks({
+      document: this.baseDocument,
+      story,
+      groups,
+      decision: "reject",
+      admission: this.engine.session.lockAdmission,
+    });
+    if (locks.held.length > 0) return false;
+    return this.commitCounterRejection({
+      targets: reversed.size === 0 ? [] : [{ story, revisionIds: reversed }],
+      rejected: own.length === 0 ? [] : [{ story, revisionIds: own }],
+      section: null,
+      date,
+    }).resolved;
+  }
+
+  /** {@link rejectAll} in tracked mode. */
+  private counterRejectAll(date: string | undefined): FolioReviewResolution {
+    const targets: { story: OpStory; revisionIds: Set<number> }[] = [];
+    const rejected: { story: OpStory; revisionIds: number[] }[] = [];
+    const skipped: FolioReviewResolutionSkip[] = [];
+    const staged: number[] = [];
+    for (const handle of this.listStoryHandlesInternal()) {
+      const state = this.getEditableStoryState(handle);
+      if (!state) continue;
+      const story = canonicalOpStory(handle);
+      const owners = suggestionOwnersInStory(this.baseDocument, story);
+      const authors = new Map(
+        getTrackedChangesFromDoc(state.doc).map(({ id, author }) => [
+          id,
+          author,
+        ]),
+      );
+      // Pending suggestions stay staged.
+      const changes = listedRevisionGroups(state.doc).filter(
+        ({ groupIds }) => !groupIds.some((id) => owners.has(id)),
+      );
+      const locks = canonicalRevisionLocks({
+        document: this.baseDocument,
+        story,
+        groups: changes.map(({ groupIds }) => groupIds),
+        decision: "reject",
+        admission: this.engine.session.lockAdmission,
+      });
+      const reversed = new Set<number>();
+      const own: number[] = [];
+      for (const { id, groupIds } of changes) {
+        if (locks.held.some(({ ids }) => ids.includes(id))) {
+          skipped.push(lockSkip(id));
+          continue;
+        }
+        staged.push(id);
+        const into = authors.get(id) === this.author ? own : null;
+        for (const member of groupIds) {
+          if (into === null) reversed.add(member);
+          else into.push(member);
+        }
+      }
+      if (reversed.size > 0) targets.push({ story, revisionIds: reversed });
+      if (own.length > 0) rejected.push({ story, revisionIds: own });
+    }
+    // The reviewer's own section changes are rejected; another author's
+    // have no tracked reversal.
+    const sectionChanges =
+      this.currentFinalSectionProperties()?.propertyChanges ?? [];
+    const foreignSection = sectionChanges.find(
+      ({ info }) => info.author !== this.author,
+    );
+    if (foreignSection !== undefined)
+      throw canonicalReviewerConditionRefusal(
+        CANONICAL_CONDITION.invalidRequest,
+        `Change ${String(foreignSection.info.id)} has no tracked reversal: resolve it without tracking.`,
+      );
+    const section = this.finalSectionOperation((current) =>
+      resolveSectionChanges(current, "reject"),
+    );
+    staged.push(...sectionChanges.map(({ info }) => info.id));
+    if (staged.length === 0) return { resolved: 0, skipped };
+    const outcome = this.commitCounterRejection({
+      targets,
+      rejected,
+      section,
+      date,
+    });
+    if (outcome.resolved) return { resolved: staged.length, skipped };
+    if (outcome.reason === "lockHeld") skipped.push(...staged.map(lockSkip));
+    return { resolved: 0, skipped };
+  }
+
+  /**
+   * One commit reversing `targets` as tracked changes of the reviewer's
+   * author and rejecting `rejected` and the final section's changes
+   * outright, notes before the body.
+   */
+  private commitCounterRejection({
+    targets,
+    rejected,
+    section,
+    date = new Date().toISOString(),
+  }: {
+    targets: readonly { story: OpStory; revisionIds: ReadonlySet<number> }[];
+    rejected: readonly { story: OpStory; revisionIds: readonly number[] }[];
+    section: DocumentOp | null;
+    date?: string | undefined;
+  }): ReturnType<FolioDocxReviewer["resolveOnSession"]> {
+    const { session } = this.engine;
+    const plan = planCounterRevisions({
+      document: this.baseDocument,
+      targets,
+      stamp: { author: this.author, date },
+      ...(session.idLease === undefined ? {} : { lease: session.idLease }),
+    });
+    if (plan.isErr())
+      throw canonicalReviewerConditionRefusal(
+        CANONICAL_CONDITION.invalidRequest,
+        plan.error.message,
+      );
+    return this.resolveOnSession(
+      session.prepareResolve(this.state, {
+        revisionIds: [],
+        resolution: "reject",
+        before: [
+          // The section operation names the final section by the section
+          // breaks before it, which resolving the stories can remove.
+          ...(section === null ? [] : [section]),
+          ...plan.value.ops,
+          ...rejected
+            .toSorted(
+              ({ story: left }, { story: right }) =>
+                Number(left === OP_STORIES.MAIN) -
+                Number(right === OP_STORIES.MAIN),
+            )
+            .map(({ story, revisionIds }) => ({
+              type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+              story,
+              revisionIds,
+              decision: "reject" as const,
+            })),
+        ],
+      }),
+    );
   }
 
   /**

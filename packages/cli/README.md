@@ -64,6 +64,21 @@ folio accept contract.docx --all --in-place --expect-version 51ab…
 folio compare signed.docx draft.docx -o redline.docx --expect-version 07de…
 ```
 
+`reject --tracked` records each rejection as a tracked change of `--author`
+(dated `--date`) instead of removing the other author's change: an insertion
+becomes a deletion, a deletion comes back as an insertion, an added paragraph
+mark becomes a deleted one and back, and a formatting change is reversed by a
+formatting change. Accepting every change then gives the rejected document;
+rejecting only the reversals gives the other author's changes accepted. Your
+own pending changes are rejected outright. A change no tracked change can
+reverse (a table row or section change, or one inside another tracked change)
+refuses the command, and nothing is written. `--tracked` with `accept` is an
+error.
+
+```sh
+folio reject contract.docx --id 12 --tracked --author "Reviewer" --in-place --expect-version 51ab…
+```
+
 `suggest --input` takes the operation batch: `{ "operations": [...] }`, or the
 bare array. The operation types and fields are those of `suggest_changes` in
 `@stll/folio-agents` (`folio suggest --help` lists them); every operation's

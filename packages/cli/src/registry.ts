@@ -231,7 +231,9 @@ const RESOLVE_CHANGES_TOOL = {
   description:
     "Accept or reject pending tracked changes. Pass the ids from `read_changes`, or `all: true` for every " +
     "change in every story; exactly one of the two. Accepting keeps an insertion and drops a deletion; " +
-    "rejecting does the reverse.",
+    "rejecting does the reverse. With `tracked: true`, a rejection is itself recorded: each other author's " +
+    "change is replaced by a tracked change of yours that reverses it (an insertion becomes your deletion, " +
+    "a deletion your insertion, a formatting change your change back), and your own changes are rejected.",
   argsSchema: {
     type: "object",
     properties: {
@@ -247,6 +249,11 @@ const RESOLVE_CHANGES_TOOL = {
         description: "Change ids from read_changes.",
       },
       all: { type: "boolean", description: "Resolve every pending change." },
+      tracked: {
+        type: "boolean",
+        description:
+          "Reject as tracked changes of your own that reverse the selected ones. Only with action reject.",
+      },
     },
     required: ["action"],
     additionalProperties: false,
