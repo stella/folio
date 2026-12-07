@@ -247,7 +247,10 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
 
     expect(
       resolved.rows.map((row) =>
-        row.cells.map((cell) => cell.blocks.at(0)?.attrs?.spacing),
+        row.cells.map((cell) => {
+          const block = cell.blocks.at(0);
+          return block?.kind === "paragraph" ? block.attrs?.spacing : undefined;
+        }),
       ),
     ).toEqual([
       // No body paragraph leads the table, so its first paragraph keeps its
@@ -305,7 +308,9 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
       resolved.rows
         .at(1)
         ?.cells.at(0)
-        ?.blocks.map((block) => block.attrs?.spacing),
+        ?.blocks.map((block) =>
+          block.kind === "paragraph" ? block.attrs?.spacing : undefined,
+        ),
     ).toEqual([
       { before: 6, after: 0 },
       { before: 0, after: 8 },
