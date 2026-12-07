@@ -245,7 +245,18 @@ const reopen = async (reviewer: FolioDocxReviewer) =>
  * The blocks a reader lists once the batches are applied, accepted and
  * saved; tracked, also once they are rejected.
  */
-const replay = async (setup: Case, mode: Mode) => {
+/** The later batch's operations, as the batch finds the blocks. */
+type LaterOperations = (
+  setup: Case,
+  reviewer: FolioDocxReviewer,
+  anchor: Anchor,
+) => FolioDocumentOperation[];
+
+const replay = async (
+  setup: Case,
+  mode: Mode,
+  later: LaterOperations = operationsOf,
+) => {
   const reviewer = await open(setup);
   const original = blocksOf(reviewer);
   const applied: string[] = [];
@@ -279,7 +290,7 @@ const replay = async (setup: Case, mode: Mode) => {
   }
   for (const operations of [
     () => insertionsOf(setup.earlier, reviewer, anchor, "earlier"),
-    () => operationsOf(setup, reviewer, anchor),
+    () => later(setup, reviewer, anchor),
   ]) {
     const result = reviewer.applyDocumentOperations(
       {
@@ -905,6 +916,115 @@ test(
         id: "a deleted paragraph beside a table reads the same applied directly and accepted",
         numRuns: 60,
         examples,
+      },
+    );
+  },
+  propertyTestTimeout(90_000),
+);
+
+/**
+ * The later batch also deletes paragraphs the earlier one added whole, in
+ * any order among its operations: tracked, deleting such a paragraph takes
+ * it whole with its pending mark, so the deleted paragraph it stood beside
+ * borders what stands past it, as it does directly (#4233).
+ */
+type AddedDeletionCase = {
+  setup: Case;
+  /** Which of the earlier batch's paragraphs the later one deletes. */
+  deletesAdded: readonly boolean[];
+  /** Sort keys giving the later batch's input order. */
+  order: readonly number[];
+};
+
+const addedDeletionsOf =
+  ({ deletesAdded, order }: AddedDeletionCase): LaterOperations =>
+  (setup, reviewer, anchor) => {
+    const operations = operationsOf(setup, reviewer, anchor);
+    for (const [index, { kind }] of setup.earlier.entries()) {
+      if (kind !== "paragraph" || deletesAdded[index] !== true) continue;
+      operations.push({
+        id: `delete-earlier-${String(index)}`,
+        type: "deleteBlock",
+        blockId: blockIdOf(reviewer, `Inserted earlier ${String(index)}.`),
+      });
+    }
+    return operations
+      .map((operation, index) => ({ operation, key: order[index] ?? 0 }))
+      .toSorted((left, right) => left.key - right.key)
+      .map(({ operation }) => operation);
+  };
+
+const addedDeletionArbitrary: fc.Arbitrary<AddedDeletionCase> = fc.record({
+  // Without a pending join: the property above covers deletions beside one.
+  setup: caseArbitrary.map((setup) =>
+    Object.assign(setup, { pendingJoin: "none" as const }),
+  ),
+  deletesAdded: fc.array(fc.boolean(), { minLength: 2, maxLength: 2 }),
+  order: fc.array(fc.nat({ max: 9 }), { minLength: 7, maxLength: 7 }),
+});
+
+const addedDeletionExamples: [AddedDeletionCase][] = [
+  // #4233: a table put after the paragraph before it and a paragraph put
+  // before the next table's cell, then that paragraph and the added one
+  // deleted: it stays, emptied, between the two tables.
+  [
+    {
+      setup: {
+        ...singleBatch,
+        before: "paragraph",
+        after: "table",
+        earlier: [
+          { kind: "table", side: "after", target: "precursor" },
+          { kind: "paragraph", side: "before", target: "follower" },
+        ],
+        insertions: [],
+        deletionAt: 0,
+      },
+      deletesAdded: [false, true],
+      order: [1, 0],
+    },
+  ],
+  // Tables put before a cell's last paragraph land after its table, before
+  // a paragraph added there that the batch deletes: tracked, that deletion
+  // takes it back outright, so the tables replay beside the table.
+  [
+    {
+      setup: {
+        ...singleBatch,
+        container: "cell",
+        before: "paragraph",
+        after: "end",
+        earlier: [{ kind: "paragraph", side: "before", target: "follower" }],
+        insertions: [
+          anchorInsertion("table", "before"),
+          anchorInsertion("table", "before"),
+        ],
+        deletionAt: 0,
+      },
+      deletesAdded: [true, false],
+      order: [0, 0, 0, 0],
+    },
+  ],
+];
+
+test(
+  "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted",
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(addedDeletionArbitrary, async (drawn) => {
+        const later = addedDeletionsOf(drawn);
+        const direct = await replay(drawn.setup, "direct", later);
+        const tracked = await replay(drawn.setup, "tracked-changes", later);
+        expect(tracked.rejected).toEqual(tracked.original);
+        fc.pre(
+          JSON.stringify(direct.applied) === JSON.stringify(tracked.applied),
+        );
+        expect(tracked.blocks).toEqual(direct.blocks);
+      }),
+      {
+        id: "a deleted paragraph beside paragraphs added earlier, deleted too, reads the same applied directly and accepted",
+        numRuns: 40,
+        examples: addedDeletionExamples,
       },
     );
   },
