@@ -23,7 +23,7 @@ export type TableCellMarginsAttrs = {
  * side renders with when no cell, row exception, table or table style states
  * one. A package without a default table style renders with these too.
  */
-export const DEFAULT_TABLE_CELL_MARGIN_TWIPS = {
+const DEFAULT_TABLE_CELL_MARGIN_TWIPS = {
   top: 0,
   right: 108,
   bottom: 0,
