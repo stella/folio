@@ -1161,6 +1161,7 @@ export type TableRow = {
     cantSplit?: boolean;
     breakBefore?: "page";
     hidden?: boolean;
+    gapFill?: string;
 };
 
 // @public
