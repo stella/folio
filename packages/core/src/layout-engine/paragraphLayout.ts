@@ -247,7 +247,11 @@ export function layoutParagraph({
             );
       const firstLineHeight =
         measuredLineAdvance(firstLine) +
-        projectedFootnoteReserveGrowth(state, firstLineDemand);
+        projectedFootnoteReserveGrowth(
+          state,
+          firstLineDemand,
+          paginator.footnoteSeparatorHeight,
+        );
       const collapsedLead = collapseParagraphSpacing({
         before: spaceBefore,
         after: state.trailingSpacing,
@@ -278,7 +282,11 @@ export function layoutParagraph({
     ) {
       const wholeHeight =
         keepLinesDemand.linesHeight +
-        projectedFootnoteReserveGrowth(state, keepLinesDemand.footnoteHeight);
+        projectedFootnoteReserveGrowth(
+          state,
+          keepLinesDemand.footnoteHeight,
+          paginator.footnoteSeparatorHeight,
+        );
       const collapsedLead = collapseParagraphSpacing({
         before: spaceBefore,
         after: state.trailingSpacing,
@@ -362,6 +370,7 @@ export function layoutParagraph({
       const footnoteGrowth = projectedFootnoteReserveGrowth(
         state,
         linesFnHeight + lineRefs.height,
+        paginator.footnoteSeparatorHeight,
       );
       const withSpacing =
         totalWithLine + firstFragmentSpaceBefore + footnoteGrowth;
@@ -381,13 +390,10 @@ export function layoutParagraph({
             footnoteHeightById,
             footnoteHeadHeightById,
           );
-        const separator =
-          state.footnoteDemandHeight === 0
-            ? paginator.footnoteSeparatorHeight
-            : 0;
         const headGrowth = projectedFootnoteReserveGrowth(
           state,
-          headDemand + separator,
+          headDemand,
+          paginator.footnoteSeparatorHeight,
         );
         if (
           totalWithLine + firstFragmentSpaceBefore + headGrowth <=
@@ -511,41 +517,24 @@ export function layoutParagraph({
     // by itself but `addFootnoteHeight` afterwards drops contentBottom
     // below cursorY, producing an overlap with the fn area.
     //
-    // Two-phase check (Codex PR #258 reviews — both edges):
-    //
-    // 1. Try without the separator overhead. The current page may
-    //    already host a footnote — in that case `addFootnoteHeight`
-    //    will *not* reserve another separator, so adding 13 px here
-    //    would force an unnecessary page advance and split the
-    //    paragraph between pages even though the line + fn still fit.
-    //
-    // 2. After the first `ensureFits`, re-read the page state. If it has
-    //    no dynamic footnote demand, the next `addFootnoteHeight` call
-    //    includes a separator. Verify that remaining growth still fits;
-    //    a retry floor may already cover some or all of it.
+    // The growth depends on the page: one that holds no note yet also
+    // reserves the separator band, and a retry floor may already cover some
+    // of it. When the first check moves on, price the lines again on the page
+    // they moved to.
     if (linesFnHeight > 0) {
-      const stateBefore = paginator.getCurrentState();
-      const firstPassFootnoteGrowth = projectedFootnoteReserveGrowth(
-        stateBefore,
-        linesFnHeight,
-      );
-      paginator.ensureFits({
-        requiredHeight:
-          effectiveSpaceBefore + linesHeight + firstPassFootnoteGrowth,
-        freshColumnHeight: linesHeight + firstPassFootnoteGrowth,
-      });
-      const stateAfter = paginator.getCurrentState();
-      if (stateAfter.footnoteDemandHeight === 0) {
-        const freshColumnFootnoteGrowth = projectedFootnoteReserveGrowth(
-          stateAfter,
-          linesFnHeight + paginator.footnoteSeparatorHeight,
+      const fitWithNotes = (): void => {
+        const growth = projectedFootnoteReserveGrowth(
+          paginator.getCurrentState(),
+          linesFnHeight,
+          paginator.footnoteSeparatorHeight,
         );
         paginator.ensureFits({
-          requiredHeight:
-            effectiveSpaceBefore + linesHeight + freshColumnFootnoteGrowth,
-          freshColumnHeight: linesHeight + freshColumnFootnoteGrowth,
+          requiredHeight: effectiveSpaceBefore + linesHeight + growth,
+          freshColumnHeight: linesHeight + growth,
         });
-      }
+      };
+      fitWithNotes();
+      fitWithNotes();
     }
 
     const result = paginator.addFragment(

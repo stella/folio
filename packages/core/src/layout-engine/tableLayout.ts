@@ -208,13 +208,14 @@ export function layoutTable({
         noteHeight += footnoteHeightById?.get(id) ?? 0;
       }
     }
-    if (noteHeight > 0 && opening.footnoteDemandHeight === 0) {
-      noteHeight += paginator.footnoteSeparatorHeight;
-    }
     const available =
       paginator.getAvailableHeight() -
       Math.max(measure.bandSkipBefore ?? 0, opening.trailingSpacing);
-    const reserveGrowth = projectedFootnoteReserveGrowth(opening, noteHeight);
+    const reserveGrowth = projectedFootnoteReserveGrowth(
+      opening,
+      noteHeight,
+      paginator.footnoteSeparatorHeight,
+    );
     if (groupHeight + reserveGrowth > available) {
       // Advance once. A group taller than a full region then breaks between
       // its rows using the ordinary row flow.
@@ -538,10 +539,8 @@ export function layoutTable({
           regionNotes.height > 0
             ? projectedFootnoteReserveGrowth(
                 sliceState,
-                regionNotes.height +
-                  (sliceState.footnoteDemandHeight === 0
-                    ? paginator.footnoteSeparatorHeight
-                    : 0),
+                regionNotes.height,
+                paginator.footnoteSeparatorHeight,
               )
             : 0;
         const sliceAvail =
@@ -825,13 +824,10 @@ export function layoutTable({
       }
       const candidateFootnoteHeight =
         fragmentFootnoteHeight + rowFootnoteHeight;
-      const separatorHeight =
-        state.footnoteDemandHeight === 0 && candidateFootnoteHeight > 0
-          ? paginator.footnoteSeparatorHeight
-          : 0;
       const footnoteGrowth = projectedFootnoteReserveGrowth(
         state,
-        candidateFootnoteHeight + separatorHeight,
+        candidateFootnoteHeight,
+        paginator.footnoteSeparatorHeight,
       );
       const totalWithRow =
         rowsHeight + rowHeight + normalHeaderOverhead + footnoteGrowth;
