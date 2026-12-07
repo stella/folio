@@ -697,9 +697,10 @@ export const sequentialGroups = ({
             operation["position"] !== "before")),
     );
   const joinedWordsAddress = (id: string) => `joined-words:${id}`;
-  // A tracked deletion takes the words running into its paragraph. A merge
-  // that addressed those words runs first, unless requested after the deletion
-  // from its blank immediate predecessor with a separator for the later join.
+  // A tracked deletion moves where the words running into its paragraph
+  // join. A merge that addressed those words runs first, unless requested
+  // after the deletion from its blank immediate predecessor with a separator
+  // for the later join.
   const joinedSourcesTakenBy = (deletion: AnyOperation): string[] => {
     if (mode !== "tracked-changes") return [];
     const id = blockIdOf(deletion);

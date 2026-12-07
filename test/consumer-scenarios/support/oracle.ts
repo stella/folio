@@ -1025,11 +1025,6 @@ export type Model = {
   sourceRows: readonly Row[];
   /** Live blocks explicitly deleted by applied operations, including pending joins. */
   deletedBlockIds: Set<string>;
-  /** Source text consumed by a canonical tracked deletion of its join destination. */
-  deletedJoinRuns: Map<
-    string,
-    { destination: string; from: number; text: string }
-  >;
   /** Live blocks whose whole text an applied replaceBlock replaced, with the new text. */
   replacedBlocks: Map<string, string>;
   /** Live paragraphs whose every word is a pending deletion (`JoinSources`). */
@@ -1425,7 +1420,6 @@ export const modelOf = (
     liveTextById: new Map(live.map(({ id, text }) => [id, text])),
     sourceRows: live,
     deletedBlockIds: new Set(),
-    deletedJoinRuns: new Map(),
     replacedBlocks: new Map(),
     deletedContentIds:
       joinSources.type === "marked"
@@ -3778,7 +3772,7 @@ type RecordJoinedDeletionOptions = {
   footprint: ReturnType<typeof sourceOperationFootprint> | undefined;
 };
 
-/** Follow the pieces that still join a tracked deletion's named paragraph. */
+/** Follow the pieces that still run into a pending join's destination. */
 const recordJoinedDeletion = ({
   model,
   operation,
@@ -3791,23 +3785,6 @@ const recordJoinedDeletion = ({
   for (const join of model.pendingJoins.values()) {
     const sources = join.deletionSources;
     if (sources === undefined) continue;
-    if (operation.type === "deleteBlock" && blockId === join.destination.id) {
-      for (const [index, { row: source, from }] of sources.entries()) {
-        model.deletedJoinRuns.set(source.id, {
-          destination: join.destination.id,
-          from,
-          text:
-            source.text +
-            sources
-              .slice(index + 1)
-              .map(({ row }) => row.text)
-              .join("") +
-            join.destination.text,
-        });
-      }
-      join.deletionSources = undefined;
-      continue;
-    }
     if (
       operation.type === "deleteBlock" &&
       sources.some(({ row, from }) => row.id === blockId && from === 0) &&
@@ -4454,25 +4431,6 @@ const quotePlacements = ({
   return starts;
 };
 
-/** Prove the accepted quote lies wholly in the consumed part of a live join. */
-const joinedDeletionTakesComment = (
-  model: Model,
-  accepted: Comment,
-  live: Comment | undefined,
-): boolean => {
-  if (live === undefined || live.blockId === null || accepted.anchor === "")
-    return false;
-  const run = model.deletedJoinRuns.get(live.blockId);
-  if (run === undefined || run.destination !== accepted.blockId) return false;
-  const starts = quotePlacements({
-    text: run.text,
-    quote: accepted.anchor,
-    first: 0,
-    limit: model.liveTextById.get(live.blockId)?.length ?? 0,
-  });
-  return starts.length > 0 && starts.every((start) => start >= run.from);
-};
-
 /** Deletion and edits on either side of a paragraph boundary can consume one range. */
 const deletionAndEditsTakeSplitComment = (
   model: Model,
@@ -4920,9 +4878,7 @@ export const compareComments = (
         ? "kept"
         : anchorDisposition(model, located, entry.anchor);
     const mustRetire =
-      (mode === "tracked-changes" &&
-        joinedDeletionTakesComment(model, entry, live)) ||
-      (mode === "direct" && deletionAndEditsTakeSplitComment(model, located));
+      mode === "direct" && deletionAndEditsTakeSplitComment(model, located);
     if (mustRetire) disposition = "removed";
     // A suggested removal stays pending and rejectable, so its comments stay.
     if (

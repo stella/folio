@@ -806,17 +806,6 @@ const overlappingCellShapes = <T extends PlannedOperation>(
   });
 };
 
-/**
- * Whether a deletion of a paragraph that a pending join runs words into
- * takes those words too (`joinedWords`): tracked it does, as the joined
- * paragraph carries the deleted one's id; a suggestion stays rejectable on
- * its own and takes only the paragraph's own words. The deletion and the
- * batch order both read this rule, so an edit of the joined words runs
- * before the deletion only when the deletion takes them.
- */
-const deletionTakesJoinedWords = (mode: FolioDocumentOperationMode): boolean =>
-  mode === "tracked-changes";
-
 type CanonicalBatchOrderOptions<
   T extends PlannedOperation & Pick<PreparedOperation, "intents">,
 > = {
@@ -1013,11 +1002,12 @@ const orderCanonicalBatch = <
       item.collapsesRunStart === true ? [collapsedRunStart(item)] : [],
     ),
   );
-  // If a deletion is requested before a tracked merge from a source already
-  // pending whole removal, the separator belongs to the join after deletion.
+  // Tracked, a merge from a source already pending whole removal into a
+  // paragraph an earlier operation deletes runs after that deletion, which
+  // the separator then joins past.
   const mergesAfterDeletion = new Map<T, T>();
   const retainedMergeSources = new Map<T, number>();
-  if (deletionTakesJoinedWords(mode))
+  if (mode === "tracked-changes")
     for (const item of items) {
       const { operation, plan } = item;
       if (
@@ -1189,22 +1179,20 @@ const orderCanonicalBatch = <
           intent.type === "joinParagraphs" &&
           intent.survivor === SPLIT_HALVES.SECOND,
       );
-    // Tracked, it takes the paragraphs a pending join runs into it too
-    // (`joinedWords`). A merge explicitly scheduled after that deletion can
-    // still address its source, which is pending and has no remaining words.
+    // Tracked, a pending join runs the paragraphs right before it into it:
+    // deleting it moves where their words join, so what addresses them runs
+    // first. A merge explicitly scheduled after that deletion can still
+    // address its source.
+    const tracked = mode === "tracked-changes";
     const joined: number[] = [];
-    if (
-      deletionTakesJoinedWords(mode) &&
-      !isDeletedPPrMark(paragraph.attrs["pPrMark"])
-    )
+    if (tracked && !isDeletedPPrMark(paragraph.attrs["pPrMark"]))
       for (const { paragraph: previous } of before) {
         if (!isDeletedPPrMark(doc.nodeAt(previous)?.attrs["pPrMark"])) break;
         if (previous !== retainedMergeSources.get(item)) joined.push(previous);
       }
     return {
       addresses:
-        deletionTakesJoinedWords(mode) &&
-        isDeletedPPrMark(paragraph.attrs["pPrMark"])
+        tracked && isDeletedPPrMark(paragraph.attrs["pPrMark"])
           ? [plan.block]
           : [],
       removes: [
@@ -1853,8 +1841,8 @@ type LastPutBetweenOptions = {
   /** The paragraph after it. */
   blockId: string;
   /**
-   * The first paragraph of a pending join into it, which a block put before
-   * it lands before (`besidePendingJoin`).
+   * The first of the paragraphs a pending deletion takes whole right before
+   * it, which a block put before it lands before.
    */
   opening?: string | undefined;
   /**
@@ -2303,10 +2291,11 @@ const lentFormatting = ({
     : formatting;
 
 /**
- * The ids of the paragraphs right before the one at `paragraphPos` whose
- * marks are pending deletion: a pending join runs them into it.
+ * The ids of the paragraphs right before the one at `paragraphPos` that a
+ * pending deletion already takes whole, nearest first: accepted, the block
+ * before them borders it.
  */
-const joinedBefore = (doc: PMNode, paragraphPos: number): string[] => {
+const goneWholeBefore = (doc: PMNode, paragraphPos: number): string[] => {
   const at = doc.resolve(paragraphPos);
   const ids: string[] = [];
   for (let index = at.index() - 1; index >= 0; index--) {
@@ -2314,7 +2303,7 @@ const joinedBefore = (doc: PMNode, paragraphPos: number): string[] => {
     const id: unknown = previous.attrs["paraId"];
     if (
       previous.type.name !== "paragraph" ||
-      !isDeletedPPrMark(previous.attrs["pPrMark"]) ||
+      !goesWholeOnAcceptance(previous) ||
       typeof id !== "string"
     )
       break;
@@ -3147,20 +3136,34 @@ const addedMarkBeforeTableAsItRuns = ({
   )
     return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
   // A paragraph before it whose mark goes would run into the table once both
-  // are accepted: the deletion then takes the words only. A block the batch
-  // puts after that paragraph stands between them instead.
+  // are accepted: the deletion then takes the words only, as it does when the
+  // table stands there first. A block the batch puts after that paragraph
+  // stands between them instead.
   const previousJoins =
     previous?.type === "paragraph" &&
     !gainsFollower(previous.paraId ?? "") &&
     (previous.pPrMark?.kind === "del" ||
       previous.pPrMark?.kind === "moveFrom" ||
       previous.pPrMark?.deletion !== undefined);
-  if (
-    previousJoins ||
-    !addedMarkDeletedBeforeTable(paragraph, following, author)
-  )
+  if (!addedMarkDeletedBeforeTable(paragraph, following, author))
     return intents;
-  return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
+  if (!previousJoins)
+    return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
+  const length = paragraphLength(paragraph);
+  return intents.length === 1 &&
+    only?.type === "deleteParagraphs" &&
+    only.blockIds.length === 1 &&
+    only.blockIds.every((id) => idKey(id) === idKey(paragraph.paraId)) &&
+    length > 0
+    ? [
+        {
+          type: "replaceText",
+          from: { story, blockId: paragraph.paraId, offset: 0 },
+          to: { story, blockId: paragraph.paraId, offset: length },
+          text: "",
+        },
+      ]
+    : intents;
 };
 
 type TakenOverBreakRetractionOptions = {
@@ -4992,13 +4995,8 @@ type ResolveBlockDeletionOptions = {
   projectionStory: OpStory;
   doc: PMNode;
   tracked: boolean;
-  /** A tracked deletion under the joined paragraph's identity. */
-  deletesJoinedWords: boolean;
-  /**
-   * The paragraphs a pending join runs into it as the batch runs, when the
-   * deletion takes their words (`joinedAsTheBatchRuns`).
-   */
-  joined: readonly string[];
+  /** Whether the tracked deletion is a suggestion. */
+  suggested: boolean;
   /**
    * Whether the batch inserts a paragraph beside this one, which no
    * paragraph follows: the insertion applies first, and the deletion then
@@ -5651,12 +5649,6 @@ const batchCommentSpans = (
 
 type BesideDeletions = {
   deleted: ReadonlySet<string>;
-  /**
-   * Tracked, the paragraphs a pending join runs into one the batch deletes,
-   * whose deletion takes their words too (`joinedWords`): accepted, they go
-   * whole with it.
-   */
-  joinedIntoDeleted: ReadonlySet<string>;
   insertedBeside: ReadonlySet<string>;
   /**
    * The blocks the batch puts a table after, those it puts one before, and
@@ -5786,13 +5778,9 @@ const deletedRunBefore = ({
     const blockAfter =
       besideDeletions.paragraphsAfter.has(id) ||
       besideDeletions.tables.after.has(id);
-    // One a pending join runs into a paragraph of the run goes with it.
-    const inRun =
-      besideDeletions.deleted.has(id) ||
-      (tracked && besideDeletions.joinedIntoDeleted.has(id));
     // A block the batch puts after the kept paragraph stands between it and
     // the run instead: the break the deletion retires is that block's.
-    if (!inRun && blockAfter)
+    if (!besideDeletions.deleted.has(id) && blockAfter)
       return tracked && deleted > 0
         ? { type: "bounded", claimFrom: position + 1 }
         : { type: "none" };
@@ -5801,10 +5789,10 @@ const deletedRunBefore = ({
       !blockAfter &&
       (besideDeletions.insertedBeside.has(id) ||
         besideDeletions.tables.before.has(id));
-    if (tracked && inRun && blockBefore)
+    if (tracked && besideDeletions.deleted.has(id) && blockBefore)
       return { type: "bounded", claimFrom: position };
     if (
-      !inRun ||
+      !besideDeletions.deleted.has(id) ||
       besideDeletions.insertedBeside.has(id) ||
       besideDeletions.tables.after.has(id) ||
       besideDeletions.tables.before.has(id)
@@ -5858,7 +5846,6 @@ const tableAnchors = (
 
 const NO_BESIDE_DELETIONS: BesideDeletions = {
   deleted: new Set(),
-  joinedIntoDeleted: new Set(),
   insertedBeside: new Set(),
   tables: {
     after: new Set(),
@@ -6532,23 +6519,6 @@ export class CanonicalPublicOperations {
           operation.type === "insertAfterBlock" ? [operation.blockId] : [],
         ),
       );
-      // As the deletion reads them: a block put after one stops the join.
-      const joinedIntoDeleted = new Set<string>();
-      if (
-        projected.isOk() &&
-        deletionTakesJoinedWords(batch.mode ?? "tracked-changes")
-      )
-        for (const id of deletedIds) {
-          const deleted = projected.value.paragraph(id);
-          if (deleted === undefined) continue;
-          for (const joined of joinedBefore(
-            projected.value.doc,
-            deleted.start - 1,
-          )) {
-            if (tablesAfter.has(joined) || paragraphsAfter.has(joined)) break;
-            joinedIntoDeleted.add(joined);
-          }
-        }
       const firstOn = (blockId: unknown, side: "before" | "after") =>
         typeof blockId === "string"
           ? placedBy
@@ -6557,7 +6527,6 @@ export class CanonicalPublicOperations {
           : undefined;
       return {
         deleted: deletedIds,
-        joinedIntoDeleted,
         firstBetween: (before, after) => {
           const left = firstOn(before, "after");
           const right = firstOn(after, "before");
@@ -8419,8 +8388,7 @@ export class CanonicalPublicOperations {
     projectionStory,
     doc,
     tracked,
-    deletesJoinedWords,
-    joined,
+    suggested,
     gainsFollower,
     keepsTablesApart,
     followsInsertedTable,
@@ -8503,14 +8471,6 @@ export class CanonicalPublicOperations {
     // Between two tables (`keepsTablesApart`), the deletion takes the words
     // and leaves the mark in every mode: directly the paragraph stays, empty,
     // and accepting the tracked deletion keeps it, so the tables stay apart.
-    // With survivor ids option C the joined paragraph a pending join makes of
-    // it carries its id: tracked, the words joined into it go too, as deleting
-    // it directly after the join leaves nothing. Explicit deletions of join
-    // sources run first, so the joint deletion reads what remains.
-    const takesJoinedWords = deletesJoinedWords;
-    const opening = takesJoinedWords ? joined.at(-1) : undefined;
-    const joinedWordsStart =
-      opening === undefined ? undefined : projection.paragraph(opening)?.start;
     if (
       operation.moveId === undefined &&
       !gainsFollower &&
@@ -8519,15 +8479,9 @@ export class CanonicalPublicOperations {
           // A table after it, standing or put there by the batch first.
           (after?.type.name === "table" || precedesInsertedTable) &&
           isInsertedPPrMark(paragraph.node.attrs["pPrMark"]) &&
-          holdsOriginalWords(paragraph.node) &&
-          // Words a pending join runs into it go by the block deletion,
-          // which reads the joined paragraph whole and records itself on an
-          // added mark before a table its author's insertion put there.
-          joinedWordsStart === undefined))
+          holdsOriginalWords(paragraph.node)))
     ) {
-      // Words a pending join runs into it go with its own, as below: a table
-      // the batch puts before it lands before the join.
-      const start = joinedWordsStart ?? paragraph.start;
+      const start = paragraph.start;
       if (start === end) return refusal("noopOperation");
       const from = projection.addressAt(start);
       const to = projection.addressAt(end);
@@ -8567,16 +8521,18 @@ export class CanonicalPublicOperations {
       !gainsFollower &&
       !previousGainsFollower &&
       noDeletedRunBefore(deletedRun);
-    // At a final join destination, the range fallback starts after the
-    // joined words. Use the block deletion to take those words while the
-    // destination still supplies the container's last mark.
+    // At a final join destination, tracked, the block deletion names the
+    // destination itself, which still supplies the container's last mark: a
+    // range from the paragraph before would read offsets the batch's edits of
+    // the joined words move.
     // The intent collects deleted marks. Move-source marks belong to
     // their paired move and their words stay under that move's review.
     // Claimed from the paragraph before the join, it runs after a paragraph
     // the batch puts right before the join and retires that one's break.
     const deletesFinalJoin =
       after === null &&
-      takesJoinedWords &&
+      tracked &&
+      !suggested &&
       previous?.source.pPrMark?.kind === "del" &&
       !isDeletedPPrMark(paragraph.node.attrs["pPrMark"]);
     if (
@@ -8592,7 +8548,6 @@ export class CanonicalPublicOperations {
           type: "deleteParagraphs",
           story: projectionStory,
           blockIds: [paragraph.blockId],
-          ...(takesJoinedWords ? { joinedWords: "deleted" as const } : {}),
         },
       ];
       // A move's source ending its block list after paragraphs the batch
@@ -8618,9 +8573,8 @@ export class CanonicalPublicOperations {
         from = previous.start;
       else if (deletesFinalJoin && previousGainsFollower)
         from =
-          neighbour(
-            doc.resolve((joinedWordsStart ?? paragraph.start) - 1).nodeBefore,
-          )?.start ?? paragraph.start;
+          neighbour(doc.resolve(paragraph.start - 1).nodeBefore)?.start ??
+          paragraph.start;
       const runCarrier =
         retiresRun &&
         (deletedRun.type === "kept" || deletedRun.type === "runStart")
@@ -8636,7 +8590,7 @@ export class CanonicalPublicOperations {
           : {
               retiresRunBreak: {
                 carrier: runCarrier,
-                block: (joinedWordsStart ?? paragraph.start) - 1,
+                block: paragraph.start - 1,
               },
             }),
         ...(after === null && !gainsFollower
@@ -8903,9 +8857,7 @@ export class CanonicalPublicOperations {
           followsTableInsertion: true,
         });
       }
-      // After a table the batch puts before a pending join into it, the
-      // joined words go with its own.
-      const start = joinedWordsStart ?? paragraph.start;
+      const start = paragraph.start;
       if (start === end) return refusal("noopOperation");
       range = { from: start, to: end };
     }
@@ -9181,22 +9133,31 @@ export class CanonicalPublicOperations {
           noteReferences,
           besideDeletions,
         }));
-    // Tracked, it takes the paragraphs a pending join runs into it as the
-    // batch runs (`joinedWords`): the block before them is the one before it.
-    const joined = deletionTakesJoinedWords(
-      options.batch.mode ?? "tracked-changes",
-    )
-      ? joinedBefore(state.doc, paragraph.start - 1)
-      : [];
-    const joinStop = joined.findIndex(
+    // Tracked, the paragraphs right before it a pending deletion takes whole
+    // go on acceptance: the block before them is the one before it.
+    const gone =
+      tracked && !suggested
+        ? goneWholeBefore(state.doc, paragraph.start - 1)
+        : [];
+    // A merge of the batch that joins one on with a separator leaves it
+    // words, as do blocks the batch puts after it.
+    const keptByMerge = new Set(
+      options.batch.operations.flatMap((other) =>
+        other.type === "mergeBlockWithNext" && (other.separator ?? "") !== ""
+          ? [other.blockId]
+          : [],
+      ),
+    );
+    const goneStop = gone.findIndex(
       (id) =>
+        keptByMerge.has(id) ||
         besideDeletions.tables.after.has(id) ||
         besideDeletions.paragraphsAfter.has(id),
     );
-    if (joinStop >= 0) joined.splice(joinStop);
-    const opening = joined.some((id) => besideDeletions.deleted.has(id))
+    if (goneStop >= 0) gone.splice(goneStop);
+    const opening = gone.some((id) => besideDeletions.deleted.has(id))
       ? undefined
-      : joined.at(-1);
+      : gone.at(-1);
     const joinStart =
       (opening === undefined
         ? undefined
@@ -9355,7 +9316,6 @@ export class CanonicalPublicOperations {
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
-                besideDeletions.joinedIntoDeleted.has(id) ||
                 (deletedByBatch &&
                   (current.attrs["pPrMark"] == null || addedMarkGoes)))
             : deletedByBatch;
@@ -9392,7 +9352,7 @@ export class CanonicalPublicOperations {
         // paragraph a permanent divider.
         lastBefore: lastPutBefore(
           after !== null &&
-            (joinStop < 0 ||
+            (goneStop < 0 ||
               isInsertedPPrMark(paragraph.node.attrs["pPrMark"])) &&
             before?.type.name === "paragraph" &&
             isDeletedPPrMark(before.attrs["pPrMark"]) &&
@@ -9697,10 +9657,7 @@ export class CanonicalPublicOperations {
         projectionStory: story,
         doc: state.doc,
         tracked,
-        deletesJoinedWords: deletionTakesJoinedWords(
-          options.batch.mode ?? "tracked-changes",
-        ),
-        joined,
+        suggested,
         gainsFollower,
         keepsTablesApart,
         followsInsertedTable,

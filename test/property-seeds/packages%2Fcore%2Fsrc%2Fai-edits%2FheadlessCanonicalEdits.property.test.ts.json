@@ -18,7 +18,7 @@
       "seed": 1569454225,
       "path": "8:4:3:3:3:3:3:3:3:4:3:3:3:7:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7:7:7:7:7:8:3:8:31:32:33:31:31:31:31:31:35:35",
       "digest": "f060157c",
-      "note": "#3461: a tracked removal of the paragraph a pending join makes takes the words joined into it, as removing it directly once the join is accepted does.",
+      "note": "#3461: a tracked removal of the paragraph a pending join runs into removes only that paragraph, as removing it directly does.",
       "date": "2026-11-22"
     },
     {

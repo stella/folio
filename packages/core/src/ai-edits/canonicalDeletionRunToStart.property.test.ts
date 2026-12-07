@@ -191,7 +191,7 @@ test(
 );
 
 test(
-  "a final deletion run treats a pending join as one paragraph for property handover",
+  "a final deletion run beside a pending join keeps the joined words under the final mark",
   async () => {
     await assertProperty(
       fc.asyncProperty(fc.boolean(), fc.boolean(), async (table, reverse) => {
@@ -219,8 +219,11 @@ test(
               ),
             ).skipped,
           ).toEqual([]);
+          // The join is pending in both replays: the document lists the
+          // joined paragraphs apart, and each deletion removes only the
+          // paragraph it names.
           expect(
-            apply(reviewer, mode, [
+            apply(reviewer, "tracked-changes", [
               {
                 id: "join",
                 type: "mergeBlockWithNext",
@@ -245,15 +248,16 @@ test(
           expect(deletion.applied).toHaveLength(deletionIds.length);
         }
         expect(tracked.acceptAll().skipped).toEqual([]);
+        expect(direct.acceptAll().skipped).toEqual([]);
         expect(blocksOf(direct).at(-1)).toEqual({
           id: idOf(final),
-          text: "",
-          directAlignment: ALIGNMENTS[start],
+          text: `P${String(start + 1)}.`,
+          directAlignment: "distribute",
         });
         expect(blocksOf(tracked)).toEqual(blocksOf(direct));
       }),
       {
-        id: "a final deletion run treats a pending join as one paragraph",
+        id: "a final deletion run beside a pending join",
         numRuns: 8,
       },
     );
@@ -294,10 +298,12 @@ test("the terminal deletion's formatting survives either order of reviewing the 
     );
     expect(deletion.skipped).toEqual([]);
     expect(deletion.applied).toHaveLength(2);
+    // The joined words stay under the final mark, with the properties the
+    // merge gave it.
     const expected = {
       id: idOf(final),
-      text: "",
-      directAlignment: ALIGNMENTS[start],
+      text: `P${String(start + 1)}.`,
+      directAlignment: "distribute",
     };
     const reopen = async (target: FolioDocxReviewer) =>
       FolioDocxReviewer.fromBuffer(await target.toBuffer(), {
@@ -340,10 +346,12 @@ test("the terminal deletion's formatting survives either order of reviewing the 
     expect(restoredBreak.rejectChange(markOn(restoredBreak, start + 1))).toBe(
       true,
     );
+    // The joined paragraph stands again with its own properties: the
+    // deletion before it took only its own paragraph.
     const restored = blocksOf(restoredBreak);
     expect(
       restored.find(({ id }) => id === idOf(start + 1))?.directAlignment,
-    ).toBe(ALIGNMENTS[start]);
+    ).toBe(ALIGNMENTS[start + 1]);
     expect(restored.at(-1)?.directAlignment).toBe(ALIGNMENTS[final]);
   }
 });
