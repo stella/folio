@@ -228,7 +228,22 @@ const resolveEffectiveMargins = ({
   return defaultMargins;
 };
 
-const cellMarginsToAttrs = (
+/**
+ * One row's default cell margins: its `w:tblPrEx/w:tblCellMar` over
+ * the table's, side by side. A side the exception leaves out keeps the
+ * table's; a cell's own `w:tcMar` still sits over the result. Returns
+ * `tableDefaults` itself when the row states no margin exception.
+ */
+export const rowExceptionCellMargins = (
+  tableDefaults: TableCellMarginsAttrs | undefined,
+  exception: DeepReadonly<CellMargins> | undefined,
+): TableCellMarginsAttrs | undefined =>
+  exception === undefined
+    ? tableDefaults
+    : { ...tableDefaults, ...cellMarginsToAttrs(exception) };
+
+/** A `w:tblCellMar` / `w:tcMar` property set as per-side twips. */
+export const cellMarginsToAttrs = (
   margins: DeepReadonly<CellMargins>,
 ): TableCellMarginsAttrs => {
   const result: TableCellMarginsAttrs = {};

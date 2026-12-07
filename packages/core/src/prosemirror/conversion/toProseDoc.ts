@@ -230,7 +230,9 @@ import {
   type ValidatedStory,
 } from "../validation";
 import {
+  cellMarginsToAttrs,
   resolveEffectiveTableCellFormatting,
+  rowExceptionCellMargins,
   type TableCellMarginsAttrs,
   type TableCellPosition,
 } from "./effectiveTableCellFormatting";
@@ -2854,23 +2856,10 @@ function convertTable(
     table.formatting?.cellMargins ??
     tableStyle?.tblPr?.cellMargins ??
     fallbackTableStyle?.tblPr?.cellMargins;
-  let cellMarginsAttr: TableCellMarginsAttrs | undefined;
-  if (tableCellMargins) {
-    const m: TableCellMarginsAttrs = {};
-    if (tableCellMargins.top?.value !== undefined) {
-      m.top = tableCellMargins.top.value;
-    }
-    if (tableCellMargins.bottom?.value !== undefined) {
-      m.bottom = tableCellMargins.bottom.value;
-    }
-    if (tableCellMargins.left?.value !== undefined) {
-      m.left = tableCellMargins.left.value;
-    }
-    if (tableCellMargins.right?.value !== undefined) {
-      m.right = tableCellMargins.right.value;
-    }
-    cellMarginsAttr = m;
-  }
+  const cellMarginsAttr =
+    tableCellMargins === undefined
+      ? undefined
+      : cellMarginsToAttrs(tableCellMargins);
 
   const attrs: TableAttrs = {};
   if (table.formatting?.styleId) {
@@ -3010,6 +2999,18 @@ function convertTable(
     const resolvedRowJustification =
       tableStyle?.trPr?.justification ??
       fallbackTableStyle?.trPr?.justification;
+    // The table properties this row restates in `w:tblPrEx` stand
+    // in for the table's own for its cells, side by side: an edge or margin
+    // the exception leaves out keeps the table's.
+    const exceptions = row.tablePropertyExceptions;
+    const rowTableBorders =
+      exceptions?.borders === undefined
+        ? resolvedTableBorders
+        : { ...resolvedTableBorders, ...exceptions.borders };
+    const rowCellMargins = rowExceptionCellMargins(
+      cellMarginsAttr,
+      exceptions?.cellMargins,
+    );
 
     return convertTableRow(
       row,
@@ -3021,13 +3022,13 @@ function convertTable(
       conditionalStyles,
       headerRows,
       look,
-      resolvedTableBorders, // Pass resolved table borders (own or from style)
+      rowTableBorders,
       rowIndex,
       totalRows,
       totalColumns,
       mapWidth,
       rowSpanMap,
-      cellMarginsAttr,
+      rowCellMargins,
       resolvedRowJustification,
     );
   });
