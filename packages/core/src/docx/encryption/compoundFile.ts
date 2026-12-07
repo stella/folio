@@ -488,7 +488,11 @@ export const readEncryptedPackageStreams = (
 };
 
 /** What a compound file holds, as far as opening an encrypted package cares. */
-export const COMPOUND_FILE_CONTENTS = {
+export const COMPOUND_FILE_CONTENTS: {
+  readonly encryptedPackage: "encrypted-package";
+  readonly otherFormat: "other-format";
+  readonly unreadable: "unreadable";
+} = {
   /** Both the `EncryptionInfo` and `EncryptedPackage` streams at its root. */
   encryptedPackage: "encrypted-package",
   /** A compound file read whole without them: a legacy binary `.doc`, say. */
