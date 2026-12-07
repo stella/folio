@@ -19,13 +19,7 @@ import { structurallyEqual } from "./equality";
 import { resolveGap } from "./gaps";
 import { freshenIdentities } from "./identity";
 import { takeParagraphIds } from "./idLease";
-import {
-  countKeys,
-  identityKeysIn,
-  idKey,
-  packageIdentityKeys,
-  reservedIdentityKeysIn,
-} from "./ids";
+import { identityKeysIn, idKey, reservedIdentityKeysIn } from "./ids";
 import {
   asParagraphContent,
   type Gap,
@@ -36,6 +30,7 @@ import {
 import { cloneModel } from "./modelClone";
 import { isTrackedChild, paragraphLength, withChildren } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
+import { identitiesOutside } from "./paragraphPrimitive";
 import { selectedParagraphRuns } from "./plan";
 import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import { findStoryBody } from "./stories";
@@ -256,14 +251,7 @@ const freshenedParagraphs = (
     before,
     after: edited.map(({ paragraph, content }) => ({ ...paragraph, content })),
     newIds: mode.newIds ?? {},
-    usedElsewhere: () => {
-      const counts = countKeys(packageIdentityKeys(document.package));
-      for (const key of identityKeysIn(before))
-        counts.set(key, (counts.get(key) ?? 1) - 1);
-      return new Set(
-        [...counts].flatMap(([key, count]) => (count > 0 ? [key] : [])),
-      );
-    },
+    usedElsewhere: () => identitiesOutside(document, before),
     reserved: new Set(reservedIdentityKeysIn(document.package)),
   });
   switch (freshened.kind) {
