@@ -24,7 +24,7 @@ import type {
 import { DEFAULT_FOOTNOTE_SEPARATOR_BAND } from "./types";
 
 /** The body column a page always keeps: one point, in CSS pixels. */
-const MIN_BODY_COLUMN_HEIGHT = 96 / 72;
+export const MIN_BODY_COLUMN_HEIGHT = 96 / 72;
 
 /**
  * The bottom of a page's body column. Top and bottom margins (`w:pgMar`,

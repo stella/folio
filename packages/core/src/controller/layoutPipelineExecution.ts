@@ -42,6 +42,7 @@ import {
   remapNoteMarkerText,
 } from "../layout-bridge/convert/footnoteLayout";
 import type { MeasureBlocksFn } from "../layout-bridge/convert/footnoteLayout";
+import { bodyMarginsClearHeaderFooter } from "../layout-bridge/convert/headerFooterBodyClearance";
 import type {
   ConvertHeaderFooterOptions,
   HeaderFooterMetrics,
@@ -343,48 +344,9 @@ export type LayoutPipelineDeps<THfPMs> = {
   altChunkMarkerText?: string;
 };
 
-type BodyMarginClearanceOptions = {
-  authoredMargins: PageMargins;
-  preparedHeader: HeaderFooterContent | undefined;
-  preparedFooter: HeaderFooterContent | undefined;
-};
-
-function bodyMarginsClearHeaderFooter({
-  authoredMargins,
-  preparedHeader,
-  preparedFooter,
-}: BodyMarginClearanceOptions): PageMargins {
-  // OOXML uses the sign to select fixed body insets that may overlap
-  // header/footer content. The distance from the page edge is its magnitude.
-  const top =
-    authoredMargins.top < 0
-      ? -authoredMargins.top
-      : Math.max(
-          authoredMargins.top,
-          preparedHeader
-            ? (authoredMargins.header ?? 0) +
-                (preparedHeader.marginPushBottom ?? preparedHeader.height)
-            : 0,
-          preparedHeader?.bodyTopClearance ?? 0,
-        );
-  const bottom =
-    authoredMargins.bottom < 0
-      ? -authoredMargins.bottom
-      : Math.max(
-          authoredMargins.bottom,
-          preparedFooter
-            ? (authoredMargins.footer ?? 0) +
-                (preparedFooter.marginPushBottom ?? preparedFooter.height)
-            : 0,
-        );
-  if (top === authoredMargins.top && bottom === authoredMargins.bottom) {
-    return authoredMargins;
-  }
-  return { ...authoredMargins, top, bottom };
-}
-
 type SectionHeaderFooterClearanceOptions = {
   authoredMargins: PageMargins;
+  pageHeight: number;
   sectionHeaderFooterRefs: PageHeaderFooterRefs[] | undefined;
   headerContentByRId: Map<string, HeaderFooterContent> | undefined;
   footerContentByRId: Map<string, HeaderFooterContent> | undefined;
@@ -394,6 +356,7 @@ function bodyBlocksClearSectionHeaderFooter(
   blocks: FlowBlock[],
   {
     authoredMargins,
+    pageHeight,
     sectionHeaderFooterRefs,
     headerContentByRId,
     footerContentByRId,
@@ -405,6 +368,7 @@ function bodyBlocksClearSectionHeaderFooter(
 
   let sectionIndex = 0;
   let currentAuthoredMargins = authoredMargins;
+  let currentPageHeight = pageHeight;
   let changed = false;
   const nextBlocks = blocks.map((block) => {
     if (block.kind !== "sectionBreak") {
@@ -412,10 +376,12 @@ function bodyBlocksClearSectionHeaderFooter(
     }
 
     currentAuthoredMargins = block.margins ?? currentAuthoredMargins;
+    currentPageHeight = block.pageSize?.h ?? currentPageHeight;
     const refs = sectionHeaderFooterRefs[sectionIndex];
     sectionIndex += 1;
     const effectiveMargins = bodyMarginsClearHeaderFooter({
       authoredMargins: currentAuthoredMargins,
+      pageHeight: currentPageHeight,
       preparedHeader: refs?.headerDefault
         ? headerContentByRId?.get(refs.headerDefault)
         : undefined,
@@ -960,6 +926,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           : margins;
         return bodyMarginsClearHeaderFooter({
           authoredMargins,
+          pageHeight: (properties ? getPageSize(properties) : pageSize).h,
           preparedHeader: refs.headerEven
             ? headerContentByRId?.get(refs.headerEven)
             : undefined,
@@ -983,6 +950,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           : margins;
         return bodyMarginsClearHeaderFooter({
           authoredMargins,
+          pageHeight: (properties ? getPageSize(properties) : pageSize).h,
           preparedHeader: refs.headerFirst
             ? headerContentByRId?.get(refs.headerFirst)
             : undefined,
@@ -995,6 +963,7 @@ function runLayoutPipelineMeasured<THfPMs>(
 
     newBlocks = bodyBlocksClearSectionHeaderFooter(newBlocks, {
       authoredMargins: margins,
+      pageHeight: pageSize.h,
       sectionHeaderFooterRefs,
       headerContentByRId,
       footerContentByRId,
@@ -1003,6 +972,7 @@ function runLayoutPipelineMeasured<THfPMs>(
 
     const initialBodyMargins = bodyMarginsClearHeaderFooter({
       authoredMargins: margins,
+      pageHeight: pageSize.h,
       preparedHeader: headerContentForRender,
       preparedFooter: footerContentForRender,
     });
@@ -1044,6 +1014,7 @@ function runLayoutPipelineMeasured<THfPMs>(
               finalSectionProperties,
               documentSettings,
             ),
+            pageHeight: getPageSize(finalSectionProperties).h,
             preparedHeader: finalHeaderForLayout,
             preparedFooter: finalFooterForLayout,
           }),
@@ -1323,6 +1294,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       } else if (hasTitlePg) {
         nextLayoutOpts.firstPageMargins = bodyMarginsClearHeaderFooter({
           authoredMargins: margins,
+          pageHeight: pageSize.h,
           preparedHeader: firstPageHeaderForRender,
           preparedFooter: firstPageFooterForRender,
         });
