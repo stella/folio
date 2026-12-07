@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isDeepStrictEqual } from "node:util";
 import { type Command, EditorState, TextSelection } from "prosemirror-state";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
@@ -143,9 +144,8 @@ const run = (
     return {
       ...result,
       undone,
-      restored:
-        JSON.stringify(manager.api.getCanonicalDocument()) ===
-        JSON.stringify(before),
+      // The same document, whatever order its keys were written back in.
+      restored: isDeepStrictEqual(manager.api.getCanonicalDocument(), before),
     };
   } finally {
     manager.destroyView();
