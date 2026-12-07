@@ -35,6 +35,7 @@ import { mergeParagraphFormatting } from "../utils/paragraphFormattingMerge";
 import { mergeStyleTextFormatting } from "../utils/textFormattingMerge";
 import { parseBorderSpec } from "./borderParser";
 import { resolveDefaultParagraphStyle } from "./defaultParagraphStyle";
+import { paragraphNumberingReferenceId } from "./numberingReference";
 import { parseParagraphProperties } from "./paragraphProperties";
 import {
   ConditionalStyleTypeSchema,
@@ -827,6 +828,34 @@ function parseDocDefaults(
 }
 
 /**
+ * The base paragraph formatting a style builds on. A style that states
+ * `w:numId w:val="0"` (ECMA-376 §17.9.18) removes the numbering its base
+ * carries, and with it the leading and first-line indents that position the
+ * removed marker: the style keeps only the `w:ind` it states itself, as a
+ * paragraph that removes its style's numbering does. The trailing indent does
+ * not position a marker and stays.
+ */
+function baseUnderNumberingRemoval(
+  base: Style["pPr"],
+  style: Style["pPr"],
+): Style["pPr"] {
+  if (
+    base === undefined ||
+    style?.numPr?.kind !== "none" ||
+    paragraphNumberingReferenceId(base.numPr) === undefined
+  ) {
+    return base;
+  }
+  const {
+    indentLeft: _indentLeft,
+    indentFirstLine: _indentFirstLine,
+    hangingIndent: _hangingIndent,
+    ...kept
+  } = base;
+  return kept;
+}
+
+/**
  * Resolve style inheritance chain
  */
 export function resolveStyleInheritance(
@@ -863,7 +892,10 @@ export function resolveStyleInheritance(
 
   // The resolved style owns its values: the merges share them with the
   // parent and the style they were read from.
-  const mergedPPr = mergeParagraphFormatting(resolvedParent.pPr, style.pPr);
+  const mergedPPr = mergeParagraphFormatting(
+    baseUnderNumberingRemoval(resolvedParent.pPr, style.pPr),
+    style.pPr,
+  );
   if (mergedPPr) {
     resolved.pPr = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
   }
