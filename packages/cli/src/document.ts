@@ -3,6 +3,7 @@ import { constants } from "node:fs";
 import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
+import { DOCX_MAX_INPUT_BYTES } from "@stll/docx-core/zip";
 import { ensureParaIds, FolioDocxReviewer } from "@stll/folio-core/server";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
@@ -23,8 +24,11 @@ export {
   type FileIdentity,
 } from "./file-system";
 
-/** Largest `.docx` the CLI opens; larger inputs are refused before reading. */
-export const MAX_DOCUMENT_BYTES: number = 64 * 1024 * 1024;
+/**
+ * Largest `.docx` the CLI opens or saves, the bound every package reader
+ * applies; larger inputs are refused before reading.
+ */
+export const MAX_DOCUMENT_BYTES: number = DOCX_MAX_INPUT_BYTES;
 
 const FILE_VERSION_PATTERN = /^[0-9a-f]{64}$/u;
 

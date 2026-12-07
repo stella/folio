@@ -1,4 +1,3 @@
-import { decodeText } from "../../utils/textEncoding";
 /**
  * Read-only MS-CFB compound file access for encrypted OOXML packages.
  *
@@ -7,6 +6,9 @@ import { decodeText } from "../../utils/textEncoding";
  *
  * @see https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/
  */
+import { Result } from "better-result";
+
+import { decodeText } from "../../utils/textEncoding";
 import { joinBytes } from "./cryptoBytes";
 
 const HEADER_BYTES = 512;
@@ -407,6 +409,8 @@ const followMiniChain = (
 };
 
 export type CompoundFileReader = {
+  /** Whether a stream exists at the path, without reading it. */
+  hasStream: (absolutePath: string) => boolean;
   readStream: (absolutePath: string) => Uint8Array | null;
 };
 
@@ -432,6 +436,9 @@ export const openCompoundFile = (
       : new Uint8Array(0);
 
   return {
+    hasStream(absolutePath: string): boolean {
+      return resolvePath(directory, absolutePath)?.kind === ENTRY_KIND.STREAM;
+    },
     readStream(absolutePath: string): Uint8Array | null {
       const entry = resolvePath(directory, absolutePath);
       if (!entry || entry.kind !== ENTRY_KIND.STREAM) {
@@ -478,4 +485,38 @@ export const readEncryptedPackageStreams = (
     throw new Error("Compound file missing EncryptedPackage stream");
   }
   return { encryptionInfo, encryptedPackage };
+};
+
+/** What a compound file holds, as far as opening an encrypted package cares. */
+export const COMPOUND_FILE_CONTENTS: {
+  readonly encryptedPackage: "encrypted-package";
+  readonly otherFormat: "other-format";
+  readonly unreadable: "unreadable";
+} = {
+  /** Both the `EncryptionInfo` and `EncryptedPackage` streams at its root. */
+  encryptedPackage: "encrypted-package",
+  /** A compound file read whole without them: a legacy binary `.doc`, say. */
+  otherFormat: "other-format",
+  /** A compound file whose header or directory does not read. */
+  unreadable: "unreadable",
+} as const;
+
+export type CompoundFileContents =
+  (typeof COMPOUND_FILE_CONTENTS)[keyof typeof COMPOUND_FILE_CONTENTS];
+
+/**
+ * What a compound file holds. A file that does not read is `unreadable`, not
+ * `otherFormat`: a damaged encrypted package is not a legacy document.
+ */
+export const compoundFileContents = (
+  data: ArrayBuffer | Uint8Array,
+): CompoundFileContents => {
+  const inspected = Result.try(() => {
+    const reader = openCompoundFile(data);
+    return reader.hasStream("/EncryptionInfo") &&
+      reader.hasStream("/EncryptedPackage")
+      ? COMPOUND_FILE_CONTENTS.encryptedPackage
+      : COMPOUND_FILE_CONTENTS.otherFormat;
+  });
+  return inspected.isOk() ? inspected.value : COMPOUND_FILE_CONTENTS.unreadable;
 };

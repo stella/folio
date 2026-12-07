@@ -4,7 +4,8 @@
  * clock; restamping both makes repeated comparisons reproducible.
  */
 
-import { readDocxZip } from "../docx/archiveInflation";
+import { readDocxZip } from "@stll/docx-core/zip";
+
 import { decodeText } from "../utils/textEncoding";
 
 /** ZipArchive deflate level `repackDocx` writes DOCX parts at. */

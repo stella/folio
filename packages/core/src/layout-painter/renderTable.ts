@@ -41,7 +41,10 @@ import {
   type TableCellPlacements,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
-import { tableFragmentRowClips } from "../layout-engine/measure/tableFragmentRows";
+import {
+  tableCellAlignmentOffset,
+  tableFragmentRowClips,
+} from "../layout-engine/measure/tableFragmentRows";
 import {
   resolveTableInlineOffset,
   resolveTableInlinePlacement,
@@ -951,13 +954,21 @@ function renderTableCell({
   const contentMovesInCell =
     contentClip === undefined &&
     (cell.verticalAlign === "center" || cell.verticalAlign === "bottom");
+  // So a clipped cell's content takes its alignment offset itself.
+  const clippedAlignOffset =
+    contentClip !== undefined && cellTextRotation === 0
+      ? tableCellAlignmentOffset(cell, cellMeasure.height, rowHeight)
+      : 0;
   const topBorderHeight =
     borderFlags.drawTop && hasVisibleBorder(cell.borders?.top)
       ? tableCellBorderWidth(cell.borders?.top)
       : 0;
   const contentBand =
     visibleBand && cellTextRotation === 0 && !contentMovesInCell
-      ? bandFromOrigin(visibleBand, padTop + topBorderHeight)
+      ? bandFromOrigin(
+          visibleBand,
+          padTop + topBorderHeight + clippedAlignOffset,
+        )
       : undefined;
   const renderedContent = renderCellContent({
     cell,
@@ -999,6 +1010,10 @@ function renderTableCell({
     );
     renderedContent.content.style.height = `${contentHeight}px`;
     renderedContent.content.style.overflow = "hidden";
+    if (clippedAlignOffset > 0) {
+      renderedContent.content.style.boxSizing = "border-box";
+      renderedContent.content.style.paddingTop = `${clippedAlignOffset}px`;
+    }
     renderedContent.content.style.clipPath = `inset(${clipTop}px 0 ${contentHeight - clipBottom}px 0)`;
   }
   cellEl.append(renderedContent.content);

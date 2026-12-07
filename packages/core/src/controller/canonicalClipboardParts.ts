@@ -16,9 +16,12 @@ import type { Slice } from "prosemirror-model";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
 import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
-import { ZipArchive, type ZipEntry } from "@stll/docx-core/zip";
+import {
+  readDocxPackageDirectory,
+  readDocxZip,
+  type ZipEntry,
+} from "@stll/docx-core/zip";
 
-import { readDocxZip } from "../docx/archiveInflation";
 import {
   decodedTarget,
   keptMarkupIn,
@@ -357,9 +360,9 @@ export const createPartCopier = ({
     if (taken !== undefined) return Result.ok(taken);
     const names = new Set<string>();
     if (destination.originalBuffer !== undefined) {
-      const zip = ZipArchive.readDirectory(destination.originalBuffer);
-      if (zip.isErr()) return Result.err({ type: "unreadable" });
-      for (const path of zip.value.paths()) names.add(path.toLowerCase());
+      const read = readDocxPackageDirectory(destination.originalBuffer);
+      if (read.isErr()) return Result.err({ type: "unreadable" });
+      for (const path of read.value.zip.paths()) names.add(path.toLowerCase());
     }
     for (const path of destination.package.media?.keys() ?? [])
       names.add(path.toLowerCase());

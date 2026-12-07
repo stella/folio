@@ -5,6 +5,7 @@
  * MIT-licensed msoffcrypto-tool test corpus (password: `Password1234_`).
  * @see https://github.com/nolze/msoffcrypto-tool/tree/master/tests/inputs
  */
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { parseDocx } from "../parser";
+import { compoundFileWithoutPackage } from "./__tests__/compoundFiles";
 import { DOCX_ENCRYPTION_ERROR_CODES, DocxEncryptionError } from "./errors";
 import { decryptDocxIfNeeded } from "./openEncryptedDocx";
 
@@ -53,6 +55,26 @@ describe("decryptDocxIfNeeded — encrypted fixture integration", () => {
         DOCX_ENCRYPTION_ERROR_CODES.PASSWORD_REQUIRED,
       );
     }
+  });
+
+  test.each([undefined, CORRECT_PASSWORD])(
+    "names a compound file without an encrypted package as a legacy format (%s)",
+    async (password) => {
+      await expect(
+        decryptDocxIfNeeded(compoundFileWithoutPackage(), { password }),
+      ).rejects.toMatchObject({
+        code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
+      });
+    },
+  );
+
+  test("reports a compound file that does not read as a failed decryption, not a legacy format", async () => {
+    const damaged = loadFixture().slice(0, 8);
+    await expect(
+      decryptDocxIfNeeded(damaged, { password: CORRECT_PASSWORD }),
+    ).rejects.toMatchObject({
+      code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
+    });
   });
 
   test("throws PASSWORD_INVALID for the wrong password", async () => {

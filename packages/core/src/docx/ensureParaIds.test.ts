@@ -8,12 +8,11 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { ZipArchive } from "@stll/docx-core/zip";
+import { DOCX_MAX_ENTRIES, ZipArchive } from "@stll/docx-core/zip";
 
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { isSequentialFolioBlockId } from "../types/block-id";
-import { DOCX_MAX_ENTRIES } from "./archiveInflation";
 import {
   collectExistingParaIds,
   ENSURE_PARA_IDS_REASONS,

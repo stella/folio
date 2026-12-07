@@ -207,4 +207,38 @@ describe("renderLine — decimal tab respects trailing run font", () => {
     expect(Number.isFinite(width)).toBe(true);
     expect(width).toBeGreaterThan(0);
   });
+
+  test("text without a decimal separator ends at the decimal stop", () => {
+    // Stop at 3000 twips = 200px; "1250" at 11pt is 4 * (14.67 / 2) px wide,
+    // so the tab spans the room left of it.
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "decimal-whole",
+      runs: [{ kind: "tab" }, { kind: "text", text: "1250", fontSize: 11 }],
+    };
+    const line: MeasuredLine = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 1,
+      toChar: 4,
+      width: 400,
+      ascent: 12,
+      descent: 3,
+      lineHeight: 15,
+    };
+    const lineEl = renderLine(block, line, undefined, fakeDocument, {
+      availableWidth: 400,
+      isLastLine: true,
+      isFirstLine: true,
+      paragraphEndsWithLineBreak: false,
+      tabStops: [{ val: "decimal", pos: 3000 }],
+      leftIndentPx: 0,
+    }) as unknown as FakeElement;
+
+    const width = Number(
+      (findTabEl(lineEl)?.style["width"] ?? "0px").replace("px", ""),
+    );
+    const textWidth = 4 * ((11 * 96) / 72 / 2);
+    expect(width).toBeCloseTo(200 - textWidth, 1);
+  });
 });

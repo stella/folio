@@ -73,9 +73,9 @@ import {
   scanStreamingXmlElements,
 } from "@stll/docx-core/xml";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
+import { readDocxZip } from "@stll/docx-core/zip";
 
 import { deterministicHexId, isValidHexId } from "../utils/hexId";
-import { readDocxZip } from "./archiveInflation";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 import {
   PACKAGE_RELATIONSHIPS_PART,

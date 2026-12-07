@@ -88,6 +88,7 @@ import type { Document, SectionProperties } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { createContentComparisonWorkSession } from "./content";
 import {
+  finalSectionAgrees,
   rendersAsAbsentReference,
   type SectionReferences,
   unionReferences,
@@ -515,6 +516,45 @@ const safelyStageSectionProperties = ({
   return named
     ? { previous, target: safeTarget, references: kept }
     : { previous, target: safeTarget };
+};
+
+type AcceptedFinalSectionOptions = {
+  base: SectionProperties | undefined;
+  target: SectionProperties;
+  relationshipIds: ReadonlyMap<string, string>;
+};
+
+/**
+ * The target's final section in the base package's names, which accepting
+ * every change must reproduce; `null` where a reference names a part the
+ * comparison did not pair. The base's printer settings stay, as staging keeps
+ * them.
+ */
+const acceptedFinalSection = ({
+  base,
+  target,
+  relationshipIds,
+}: AcceptedFinalSectionOptions): SectionProperties | null => {
+  const headerReferences = remapSectionReferences(
+    target.headerReferences,
+    relationshipIds,
+  );
+  const footerReferences = remapSectionReferences(
+    target.footerReferences,
+    relationshipIds,
+  );
+  if (headerReferences === null || footerReferences === null) return null;
+  const { printerSettingsRelationshipId: _printerSettings, ...properties } =
+    withoutSectionChangeHistory(target);
+  return withReferences(
+    {
+      ...properties,
+      ...(base?.printerSettingsRelationshipId !== undefined && {
+        printerSettingsRelationshipId: base.printerSettingsRelationshipId,
+      }),
+    },
+    { headerReferences, footerReferences },
+  );
 };
 
 const stageInsertedSectionProperties = ({
@@ -1303,6 +1343,11 @@ export const applyComparison = (
       story: { type: "main" },
       detail: styleImportFailure,
     });
+  // What each resolved view's final section must reproduce, read before any
+  // change is staged.
+  const baseFinalSection = comparisonAccess.finalSectionProperties();
+  const targetFinalSection =
+    getFolioDocxComparisonAccess(targetReviewer).finalSectionProperties();
   // The references both views keep go first: the tracked section change
   // records the rest of the section against them.
   const finalSectionReferencesNamed =
@@ -1869,6 +1914,42 @@ export const applyComparison = (
     if (geometryRejectFailure) {
       failures.push(geometryRejectFailure);
     }
+  }
+  // Each view's final section, as resolution leaves it: the staged change is
+  // what the views are checked by, not what they are trusted to hold.
+  if (finalSectionComparison.status !== "unsupported") {
+    const finalSectionChecks = [
+      {
+        invariant: "accept-reproduces-target",
+        view: "final",
+        expected: acceptedFinalSection({
+          base: baseFinalSection,
+          target: targetFinalSection ?? {},
+          relationshipIds,
+        }),
+        reproduced: "revised",
+      },
+      {
+        invariant: "reject-reproduces-base",
+        view: "original",
+        expected: baseFinalSection,
+        reproduced: "base",
+      },
+    ] as const;
+    for (const { invariant, view, expected, reproduced } of finalSectionChecks)
+      if (
+        expected === null ||
+        !finalSectionAgrees({
+          actual: comparisonAccess.resolvedFinalSection(view),
+          expected,
+        })
+      )
+        failures.push({
+          invariant,
+          cause: "section-properties",
+          story: { type: "main" },
+          detail: `the ${view === "final" ? "accepted" : "rejected"} final section differs from the ${reproduced} document's`,
+        });
   }
   const firstFolioRequirement = [...folioRequirements].at(0);
   return Result.ok({

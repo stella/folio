@@ -104,10 +104,9 @@ describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
     });
   });
 
-  test("decimal tab without a decimal point falls back to left-tab math", () => {
-    // No "." in the trailing content → `decimalPrefixWidth` is 0, so the
-    // tab advances to the stop and the line width is leading + (stop -
-    // leading) + trailing = stop + trailing.
+  test("decimal tab without a decimal point ends the text at the stop", () => {
+    // No "." in the trailing content: the stop aligns the end of "abc", so
+    // the line ends at the stop (200px from the origin).
     withFakeTextMeasure(() => {
       const block = {
         kind: "paragraph" as const,
@@ -125,9 +124,28 @@ describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
       const measure = measureParagraph(block, 400);
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
-      // Stop is 200px from origin; trailing "abc" = 15px. Total ≈ 215px.
-      expect(line?.width ?? 0).toBeGreaterThan(210);
-      expect(line?.width ?? 0).toBeLessThan(220);
+      expect(Math.abs((line?.width ?? 0) - 200)).toBeLessThanOrEqual(0.5);
+    });
+  });
+
+  test("a separator that opens the text puts the stop before it", () => {
+    withFakeTextMeasure(() => {
+      const block = {
+        kind: "paragraph" as const,
+        id: "decimal-tab-leading-point",
+        runs: [
+          { kind: "text" as const, text: "x", fontSize: 11 },
+          { kind: "tab" as const },
+          { kind: "text" as const, text: ".5", fontSize: 11 },
+        ],
+        attrs: {
+          tabs: [{ val: "decimal" as const, pos: 3000 }],
+        },
+      };
+
+      const line = measureParagraph(block, 400).lines.at(0);
+      // The stop (200px) plus ".5" (10px).
+      expect(Math.abs((line?.width ?? 0) - 210)).toBeLessThanOrEqual(0.5);
     });
   });
 });

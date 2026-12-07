@@ -476,6 +476,31 @@ describe("selection rect geometry", () => {
     expect(rects[0]?.height).toBe(20);
   });
 
+  test("selects nothing of a cell whose per-cell band shows no line", () => {
+    const { layout, block, measure } = clippedTableFixture();
+    // The cut runs through the cell's 40-60px line, so this fragment shows
+    // none of its lines.
+    layout.pages[0]!.fragments[0] = {
+      kind: "table",
+      blockId: "table",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 50,
+      fromRow: 0,
+      toRow: 1,
+      bottomClip: 50,
+      continuesOnNext: true,
+      cellLineBand: {
+        shownThrough: 40,
+        cut: 50,
+        rows: [[{ top: 50, bottom: 50 }]],
+      },
+    };
+
+    expect(selectionToRects(layout, [block], [measure], 1, 6)).toEqual([]);
+  });
+
   test("selection rect clipping advances over nested cell blocks", () => {
     const block: TableBlock = {
       kind: "table",

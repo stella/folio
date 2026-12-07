@@ -12,11 +12,28 @@ const lines = (prefix: string, count: number, lineTwips: number): string =>
       `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="${String(lineTwips)}" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="16"/></w:rPr><w:t>${prefix}${String(index).padStart(3, "0")}</w:t></w:r></w:p>`,
   ).join("");
 
+const cell = (content: string, properties = "") =>
+  `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/>${properties}</w:tcPr>${content}</w:tc>`;
+
 /**
  * One row taller than a page. 263 and 347 twips are prime, so its cells' lines
  * share no bottom before 91,261 twips, far past the bottom of any page.
  */
-const documentWith = async (left: number, right: number): Promise<Buffer> => {
+const tallRow = (left: number, right: number): string =>
+  `<w:tr>${cell(lines("A", left, 263))}${cell(lines("B", right, 347))}</w:tr>`;
+
+/**
+ * A vertically merged cell taller than a page beside four short rows: the rows
+ * break across pages as one band, and the merged cell's lines carry on.
+ */
+const mergedRows = (merged: number, side: number): string =>
+  Array.from(
+    { length: 4 },
+    (_, row) =>
+      `<w:tr>${cell(row === 0 ? lines("A", merged, 263) : "<w:p/>", `<w:vMerge${row === 0 ? ' w:val="restart"' : ""}/>`)}${cell(lines("B", side, 347).replaceAll(">B", `>B${String(row)}`))}</w:tr>`,
+  ).join("");
+
+const documentWith = async (rows: string): Promise<Buffer> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -26,11 +43,9 @@ const documentWith = async (left: number, right: number): Promise<Buffer> => {
     "_rels/.rels",
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
   );
-  const cell = (content: string) =>
-    `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc>`;
   zip.set(
     "word/document.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body><w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>${cell(lines("A", left, 263))}${cell(lines("B", right, 347))}</w:tr></w:tbl><w:p><w:r><w:t>TAIL</w:t></w:r></w:p></w:body></w:document>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body><w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid>${rows}</w:tbl><w:p><w:r><w:t>TAIL</w:t></w:r></w:p></w:body></w:document>`,
   );
   return Buffer.from(await zip.generate());
 };
@@ -49,7 +64,7 @@ const paintedLines = (page: Page): Promise<Seen[]> =>
       );
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = (node.textContent ?? "").trim();
-        if (!/^[AB]\d{3}$/u.test(text)) continue;
+        if (!/^(?:A|B\d?)\d{3}$/u.test(text)) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const box = range.getBoundingClientRect();
@@ -102,7 +117,7 @@ for (const [painter, url] of [
       name: "row-break.docx",
       mimeType:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-      buffer: await documentWith(left, right),
+      buffer: await documentWith(tallRow(left, right)),
     });
     await expect(page.locator(".layout-page").last()).toContainText("TAIL", {
       timeout: 30_000,
@@ -134,5 +149,94 @@ for (const [painter, url] of [
       painted.filter(({ visible, whole }) => visible && !whole),
       "no line is cut",
     ).toEqual([]);
+  });
+}
+
+for (const [painter, url] of [
+  ["the default painter", "/?session=canonical"],
+  ["the display-list painter", "/?session=canonical&pageRenderer=display-list"],
+] as const) {
+  test(`a vertically merged cell taller than a page shows every line once and takes a click, on ${painter}`, async ({
+    page,
+  }) => {
+    const merged = 150;
+    const side = 3;
+    await page.goto(url);
+    await page.locator("#file-input").setInputFiles({
+      name: "merged-row-break.docx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      buffer: await documentWith(mergedRows(merged, side)),
+    });
+    await expect(page.locator(".layout-page").last()).toContainText("TAIL", {
+      timeout: 30_000,
+    });
+    const painted = await paintedLines(page);
+    const mergedPages = new Set(
+      painted
+        .filter(({ text, whole }) => whole && text.startsWith("A"))
+        .map(({ page: at }) => at),
+    );
+    expect(mergedPages.size).toBeGreaterThan(1);
+    const expected = [
+      ...Array.from(
+        { length: merged },
+        (_, index) => `A${String(index).padStart(3, "0")}`,
+      ),
+      ...Array.from({ length: 4 }, (_, row) =>
+        Array.from(
+          { length: side },
+          (_, index) => `B${String(row)}${String(index).padStart(3, "0")}`,
+        ),
+      ).flat(),
+    ];
+    const shownWhole = painted.filter(({ whole }) => whole);
+    expect(
+      expected.filter((text) => !shownWhole.some((line) => line.text === text)),
+      "every line shows whole somewhere",
+    ).toEqual([]);
+    expect(
+      shownWhole
+        .map(({ text }) => text)
+        .filter((text, index, all) => all.indexOf(text) !== index),
+      "no line shows twice",
+    ).toEqual([]);
+    expect(
+      painted.filter(({ visible, whole }) => visible && !whole),
+      "no line is cut",
+    ).toEqual([]);
+
+    // A click on a merged line the next page carries lands in the merged cell.
+    const target = shownWhole.find(
+      ({ text, page: at }) =>
+        text.startsWith("A") && at === Math.max(...mergedPages),
+    );
+    if (!target) throw new TypeError("No merged line on a later page.");
+    const box = await page.evaluate((text) => {
+      const walker = document.createTreeWalker(
+        document.querySelectorAll(".layout-page")[0]?.parentElement ??
+          document.body,
+        NodeFilter.SHOW_TEXT,
+      );
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if ((node.textContent ?? "").trim() !== text) continue;
+        node.parentElement?.scrollIntoView({ block: "center" });
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const { left, top, width, height } = range.getBoundingClientRect();
+        return { x: left + width / 2, y: top + height / 2 };
+      }
+      return null;
+    }, target.text);
+    if (!box) throw new TypeError(`${target.text} is not painted.`);
+    await page.mouse.click(box.x, box.y);
+    await page.keyboard.type("Q");
+    const text = await page.evaluate(
+      () => globalThis.__folioCanonical?.snapshot()?.text ?? "",
+    );
+    expect(
+      text.match(/A\d*Q\d*/u)?.[0]?.replace("Q", ""),
+      "the typed letter lands inside the clicked merged line",
+    ).toBe(target.text);
   });
 }
