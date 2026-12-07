@@ -20,13 +20,13 @@ import { panic } from "better-result";
 
 import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import {
+  createScriptClassifier,
   hasComplexScript,
   hasDistinctHAnsiFont,
   hasEastAsiaSlotText,
   hasHAnsiSlotText,
   SCRIPT_CLASS,
   type ScriptClass,
-  scriptClassOf,
   segmentByScript,
 } from "../../utils/scriptSegments";
 import {
@@ -563,6 +563,14 @@ function canvasMeasureRun(
   // the code point the loop already measured.
   const smallCapsAt =
     smallCapsFont !== undefined ? smallCapsMask(text) : undefined;
+  const perScriptFonts =
+    eastAsiaFont !== undefined ||
+    complexScriptFont !== undefined ||
+    hAnsiFont !== undefined;
+  const classify = createScriptClassifier({
+    eastAsiaHint: style.eastAsiaHint,
+    hasHAnsiFont: hasDistinctHAnsiFont(style) && !style.forceComplexScript,
+  });
 
   // Measure each character for click positioning. Iterate whole code points so
   // an astral CJK ideograph (a surrogate pair) gets the EA font and a real
@@ -577,17 +585,12 @@ function canvasMeasureRun(
     const measured = isSmallCap
       ? char.toLocaleUpperCase()
       : applyTextTransform(char, style);
+    // Classified on every code point, small caps included, so a combining
+    // mark always sees the slot of the code point it follows.
+    const script = perScriptFonts ? classify(cp) : undefined;
     if (isSmallCap && smallCapsFont !== undefined) {
       ctx.font = smallCapsFont;
-    } else if (
-      eastAsiaFont !== undefined ||
-      complexScriptFont !== undefined ||
-      hAnsiFont !== undefined
-    ) {
-      const script = scriptClassOf(cp, {
-        eastAsiaHint: style.eastAsiaHint,
-        hasHAnsiFont: hasDistinctHAnsiFont(style) && !style.forceComplexScript,
-      });
+    } else if (script !== undefined) {
       ctx.font =
         (script === SCRIPT_CLASS.eastAsia ? eastAsiaFont : undefined) ??
         (script === SCRIPT_CLASS.hAnsi ? hAnsiFont : undefined) ??

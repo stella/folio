@@ -225,10 +225,45 @@ export function scriptClassOf(
   return SCRIPT_CLASS.western;
 }
 
+const COMBINING_MARK = /^\p{M}$/u;
+
 /**
- * True when the text contains at least one complex-script code point. Callers
- * use this to skip segmentation entirely on the common all-Latin path.
+ * True when a code point extends the cluster before it instead of starting
+ * one: a combining mark (Unicode general category M, which covers the
+ * variation selectors) or the zero-width joiner. A cluster draws in one face,
+ * so such a code point takes its base character's slot rather than its own.
  */
+function extendsCluster(cp: number): boolean {
+  return (
+    cp === 0x20_0d ||
+    (cp >= 0x03_00 && COMBINING_MARK.test(String.fromCodePoint(cp)))
+  );
+}
+
+/**
+ * Per code point slot selection that keeps a cluster in one slot: call the
+ * returned function with a text's code points in order. A code point that
+ * extends a cluster ({@link extendsCluster}) takes the slot of the code point
+ * before it; any other takes {@link scriptClassOf}. A mark at the start of
+ * the text has no base and keeps its own slot.
+ */
+export function createScriptClassifier(
+  options: ScriptSegmentationOptions = {},
+): (cp: number) => ScriptClass {
+  let previous: ScriptClass | undefined;
+  return (cp) => {
+    const own = scriptClassOf(cp, options);
+    // The mark test runs only where the slot would change, which keeps the
+    // common same-slot path free of it.
+    const script =
+      previous !== undefined && own !== previous && extendsCluster(cp)
+        ? previous
+        : own;
+    previous = script;
+    return script;
+  };
+}
+
 /**
  * True when a code point belongs to a right-to-left script.
  *
@@ -273,6 +308,10 @@ export function hasRightToLeft(text: string): boolean {
   return false;
 }
 
+/**
+ * True when the text contains at least one complex-script code point. Callers
+ * use this to skip segmentation entirely on the common all-Latin path.
+ */
 export function hasComplexScript(text: string): boolean {
   for (const ch of text) {
     // SAFETY: for...of over a string yields whole code points.
@@ -294,12 +333,10 @@ export function hasEastAsiaSlotText(
   if (!eastAsiaHint) {
     return hasCjk(text);
   }
+  const classify = createScriptClassifier({ eastAsiaHint: true });
   for (const ch of text) {
     // SAFETY: for...of over a string yields whole code points.
-    if (
-      scriptClassOf(ch.codePointAt(0)!, { eastAsiaHint: true }) ===
-      SCRIPT_CLASS.eastAsia
-    ) {
+    if (classify(ch.codePointAt(0)!) === SCRIPT_CLASS.eastAsia) {
       return true;
     }
   }
@@ -312,14 +349,10 @@ export function hasHAnsiSlotText(
   options: { eastAsiaHint?: boolean | undefined } = {},
 ): boolean {
   const { eastAsiaHint = false } = options;
+  const classify = createScriptClassifier({ eastAsiaHint, hasHAnsiFont: true });
   for (const ch of text) {
     // SAFETY: for...of over a string yields whole code points.
-    if (
-      scriptClassOf(ch.codePointAt(0)!, {
-        eastAsiaHint,
-        hasHAnsiFont: true,
-      }) === SCRIPT_CLASS.hAnsi
-    ) {
+    if (classify(ch.codePointAt(0)!) === SCRIPT_CLASS.hAnsi) {
       return true;
     }
   }
@@ -329,8 +362,10 @@ export function hasHAnsiSlotText(
 /**
  * Split text into maximal runs of one script class (CJK vs. non-CJK). Iterates
  * by code point so astral ideographs (surrogate pairs) are never split between
- * fonts. Empty input yields no segments; single-class input yields one.
- * `eastAsiaHint` is the run's effective `w:hint="eastAsia"`.
+ * fonts, and a combining mark stays in its base character's segment (see
+ * {@link createScriptClassifier}). Empty input yields no segments;
+ * single-class input yields one. `eastAsiaHint` is the run's effective
+ * `w:hint="eastAsia"`.
  */
 export function segmentByScript(
   text: string,
@@ -339,10 +374,11 @@ export function segmentByScript(
   const segments: ScriptSegment[] = [];
   let current = "";
   let currentScript: ScriptClass = SCRIPT_CLASS.western;
+  const classify = createScriptClassifier(options);
 
   for (const ch of text) {
     // SAFETY: for...of over a string yields whole code points.
-    const script = scriptClassOf(ch.codePointAt(0)!, options);
+    const script = classify(ch.codePointAt(0)!);
     if (current.length === 0) {
       current = ch;
       currentScript = script;

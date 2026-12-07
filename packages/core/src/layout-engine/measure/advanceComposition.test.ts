@@ -78,6 +78,10 @@ const STYLES = [
     },
   },
   {
+    label: "independent hAnsi",
+    style: { fontFamily: "Arial", hAnsiFontFamily: "Georgia" },
+  },
+  {
     label: "complex script",
     style: {
       fontFamily: "Arial",
@@ -107,6 +111,7 @@ const TEXTS = [
   "emoji \u{1F600} tail",
   "surrogate \u{20BB7} pair",
   "\u201cquoted\u201d 50\u00b0 \u00d7 2",
+  "cafe\u0301 \u00e9\u0300 \u65e5\u0301",
 ] as const;
 
 describe("advance composition matches the canvas backend", () => {
@@ -237,5 +242,26 @@ describe("independent hAnsi font slot in advance composition", () => {
         advanceOf,
       }),
     ).toBe(70);
+  });
+
+  test("measures a combining mark in the face of the character it follows", () => {
+    const advanceOf = advanceOfFrom((_char, font) =>
+      font.includes("HAnsi") ? 20 : 5,
+    );
+    const style: FontStyle = { fontFamily: "Ascii", hAnsiFontFamily: "HAnsi" };
+    // e + U+0301 is one cluster on the ascii face; U+00E9 + U+0300 on hAnsi.
+    expect(composeTextWidth({ text: "e\u0301", style, advanceOf })).toBe(10);
+    expect(composeTextWidth({ text: "\u00e9\u0300", style, advanceOf })).toBe(
+      40,
+    );
+    withFakeTextMeasure(() => {
+      const run = composeRunMeasurement({
+        text: "e\u0301\u00e9\u0300",
+        style,
+        metrics: getMeasureProvider().getFontMetrics({}),
+        advanceOf,
+      });
+      expect(run.charWidths).toEqual([5, 5, 20, 20]);
+    });
   });
 });
