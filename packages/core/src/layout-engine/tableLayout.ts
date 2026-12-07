@@ -253,6 +253,29 @@ export function layoutTable({
     rowIndex >= headerRowCount &&
     headerRowsHeight < getCurrentRowCapacity(state);
 
+  // A row that cannot split (`w:cantSplit`, or an exact `w:trHeight`) and
+  // that a fresh flow region holds alone, but not below the repeated header
+  // rows (§17.4.49 `w:tblHeader`). From compatibility mode 15, which is also
+  // when a leading header group starts together, the repeat is left out and
+  // the row opens the region. Earlier modes keep the repeat: a `w:cantSplit`
+  // row stays whole below it and runs past the bottom of the region, and an
+  // exact row is clipped there.
+  const repeatsWithKeptGroup = headerGroupStart === "keep-together";
+  const unsplittableRowFitsOnlyWithoutRepeat = (
+    rowIndex: number,
+    availableHeight: number,
+  ): boolean => {
+    const sourceRow = block.rows[rowIndex];
+    const height = bandHeight(rowIndex);
+    return (
+      sourceRow !== undefined &&
+      bandEnd(rowIndex) === rowIndex + 1 &&
+      (sourceRow.cantSplit === true || sourceRow.heightRule === "exact") &&
+      height <= availableHeight &&
+      height + headerRowsHeight > availableHeight
+    );
+  };
+
   const hasAdjacentPriorTableRows = (
     rowIndex: number,
     state = paginator.getCurrentState(),
@@ -335,7 +358,12 @@ export function layoutTable({
       // w:cantSplit (§17.4.6) keeps the row on one page only while a page can
       // hold it. A taller row first moves to a fresh flow region and splits
       // there; an exact w:trHeight row keeps its fixed box and never splits.
-      return oversized && rowOpensFlowRegion(rowIndex, state);
+      // A row the region holds alone stays whole below a repeated header
+      // that leaves it short; see `repeatYieldsToWholeRow`.
+      return (
+        height > getCurrentRowCapacity(state) &&
+        rowOpensFlowRegion(rowIndex, state)
+      );
     }
     if (
       !oversized &&
@@ -742,11 +770,14 @@ export function layoutTable({
       : 0;
     const availableHeight = rawAvailableHeight - pendingSpacing;
 
-    const repeatHeaderRowsForNormalFragment = shouldRepeatHeaderRows(
-      currentRowIndex,
-      0,
-      state,
-    );
+    const repeatYieldsToWholeRow =
+      repeatsWithKeptGroup &&
+      state.cursorY === state.topMargin &&
+      state.page.fragments.length === 0 &&
+      unsplittableRowFitsOnlyWithoutRepeat(currentRowIndex, availableHeight);
+    const repeatHeaderRowsForNormalFragment =
+      !repeatYieldsToWholeRow &&
+      shouldRepeatHeaderRows(currentRowIndex, 0, state);
 
     // For continuation fragments, we need space for header rows + at least one content row.
     const normalHeaderOverhead = repeatHeaderRowsForNormalFragment
