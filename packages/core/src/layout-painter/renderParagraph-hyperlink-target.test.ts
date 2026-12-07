@@ -65,7 +65,7 @@ const LINE_OPTIONS = {
   availableWidth: 600,
   isLastLine: true,
   isFirstLine: true,
-  paragraphEndsWithLineBreak: false,
+  finalLineStretches: false,
   tabStops: [],
   leftIndentPx: 0,
   lineRightEdgePx: 600,
