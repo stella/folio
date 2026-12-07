@@ -127,6 +127,7 @@ export default library({
     "./.oxlint-plugins/folio-run-record.ts",
     "./.oxlint-plugins/folio-fragment-ownership.ts",
     "./.oxlint-plugins/folio-find-navigation.ts",
+    "./.oxlint-plugins/folio-control-reason.ts",
     "./.oxlint-plugins/folio-identity-attributes.ts",
     "./.oxlint-plugins/folio-painted-text.ts",
     "./.oxlint-plugins/folio-geometry-owners.ts",
@@ -885,6 +886,18 @@ export default library({
         "test/__fixtures__/find-navigation*/**/*.ts",
       ],
       rules: { "folio-find-navigation/navigation-owner": "error" },
+    },
+    {
+      // A gated control carries its reason in `disabledReason` or a
+      // `ControlReasonHint`, never in `title`. See
+      // `.oxlint-plugins/folio-control-reason.ts` and the matching test at
+      // `scripts/control-reason-lint.test.ts`.
+      files: [
+        "packages/react/src/**/*.tsx",
+        "packages/playground/src/**/*.tsx",
+        "test/__fixtures__/control-reason.*.tsx",
+      ],
+      rules: { "folio-control-reason/reason-not-in-title": "error" },
     },
     {
       files: [
