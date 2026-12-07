@@ -231,17 +231,22 @@ describe("Tab over a selection outside a list", () => {
       schema.node("paragraph", null, [schema.text("Beta")]),
       schema.node("paragraph"),
     ]);
-    const all = (to: number) =>
-      tabIndentParagraphs(
+    const indented = (to: number) => {
+      const action = tabKeyAction(
         EditorState.create({
           schema,
           doc,
           selection: TextSelection.create(doc, 1, to),
         }),
+        "increase",
       );
-    expect(all(doc.content.size - 1)).toEqual([0, 7, 13]);
+      return action.kind === "indent"
+        ? action.edits.map(({ position }) => position)
+        : action.kind;
+    };
+    expect(indented(doc.content.size - 1)).toEqual([0, 7, 13]);
     // Ending at the start of a paragraph with text holds only the one before.
-    expect(all(8)).toBeNull();
+    expect(indented(8)).toEqual([0]);
   });
 
   test("inside one paragraph, Tab still types a tab over the selection", () => {
