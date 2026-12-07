@@ -98,6 +98,7 @@ import {
 import type { LineState, LineTypography } from "./paragraphMeasureShared";
 import {
   canClampTabToRightEdge,
+  defaultTabStopPastLineEnd,
   hasFollowingTabOnLine,
   hasPriorTabOnLine,
   measureDecimalPrefixWidthAfterTab,
@@ -848,6 +849,24 @@ export function measureParagraph(
         (isFirstLine ? firstLineOffset + markerInlineWidth : 0) +
         currentLine.availableWidth +
         currentLine.leftOffset;
+      const lineHasContent = currentLine.width > WIDTH_TOLERANCE;
+      if (
+        lineHasContent &&
+        !preservesAuthoredStop &&
+        !landsOnLeftIndent &&
+        defaultTabStopPastLineEnd(
+          tabResult,
+          contentX + tabWidth,
+          lineRightEdgeX,
+        )
+      ) {
+        // A tab whose next default stop lies past the line end moves to the
+        // next line, where it advances again from that line's start, even
+        // with nothing after it.
+        startNewLine(runIndex, 0);
+        runIndex--;
+        continue;
+      }
       if (
         !preservesAuthoredStop &&
         !landsOnLeftIndent &&
@@ -881,6 +900,11 @@ export function measureParagraph(
       ) {
         // Tab doesn't fit, start new line
         startNewLine(runIndex, 0);
+        if (lineHasContent) {
+          // Measure the tab again from the new line's start.
+          runIndex--;
+          continue;
+        }
         updateMaxTabFont(style);
       }
 
