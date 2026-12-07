@@ -64,10 +64,9 @@ function stripTocHyperlinkStyle(formatting: RunFormatting): void {
   delete formatting.underline;
 }
 
-/**
- * Convert a paragraph node to runs.
- */
+/** A `w:br w:type="page"` the projection lifts out of the paragraph's runs. */
 export type PageBreakRunProjection = {
+  kind: "page";
   pmStart: number;
   pmEnd: number;
   trackedChange?: Pick<
@@ -80,6 +79,20 @@ export type PageBreakRunProjection = {
     | "suggestionId"
   >;
 };
+
+/**
+ * A `w:br w:type="column"` (§17.18.3) the projection lifts out of the
+ * paragraph's runs: the text after it restarts in the next column.
+ */
+export type ColumnBreakRunProjection = {
+  kind: "column";
+  pmStart: number;
+  pmEnd: number;
+};
+
+/** A break that ends the paragraph's flow where it stands. */
+export type FlowBreakRunProjection =
+  PageBreakRunProjection | ColumnBreakRunProjection;
 
 const isTrackedRunMark = ({ type }: Mark): boolean =>
   type.name === "insertion" || type.name === "deletion";
@@ -116,11 +129,15 @@ const mergeProjectedInlineMarks = (
   ];
 };
 
+/**
+ * Convert a paragraph node to runs. With `flowBreaks`, page and column breaks
+ * are lifted out of the runs into that list for the caller to split at.
+ */
 export function paragraphToRuns(
   node: PMNode,
   startPos: number,
   _options: CounterFreeFlowConversionOptions,
-  pageBreaks?: PageBreakRunProjection[],
+  flowBreaks?: FlowBreakRunProjection[],
 ): Run[] {
   const runs: Run[] = [];
   const offset = startPos + 1; // +1 for opening tag
@@ -204,7 +221,8 @@ export function paragraphToRuns(
         });
         return;
       }
-      pageBreaks?.push({
+      flowBreaks?.push({
+        kind: "page",
         pmStart: childPos,
         pmEnd: childPos + child.nodeSize,
         ...(trackedChange.isInsertion
@@ -338,11 +356,22 @@ export function paragraphToRuns(
       return;
     }
     if (child.type.name === "hardBreak") {
-      if (
-        _options.paragraphContext === "tableCell" &&
-        expectHardBreakAttrs(child).breakType === "column"
-      ) {
-        return;
+      if (expectHardBreakAttrs(child).breakType === "column") {
+        if (_options.paragraphContext === "tableCell") {
+          return;
+        }
+        if (
+          flowBreaks &&
+          !extractRunFormatting(effectiveMarks, theme, fontAlternates)
+            .isDeletion
+        ) {
+          flowBreaks.push({
+            kind: "column",
+            pmStart: childPos,
+            pmEnd: childPos + child.nodeSize,
+          });
+          return;
+        }
       }
       runs.push({
         kind: "lineBreak",

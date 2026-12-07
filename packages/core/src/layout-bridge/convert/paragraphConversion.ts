@@ -38,7 +38,7 @@ import {
   resolveParagraphMarkOwnFormatting,
 } from "./paragraphMarkFormatting";
 import { paragraphToRuns } from "./paragraphRuns";
-import type { PageBreakRunProjection } from "./paragraphRuns";
+import type { FlowBreakRunProjection } from "./paragraphRuns";
 import {
   resolveEastAsiaThemeFont,
   resolveWesternThemeFont,
@@ -119,14 +119,14 @@ export function convertParagraph(
   node: PMNode,
   startPos: number,
   options: FlowConversionOptions,
-  pageBreaks?: PageBreakRunProjection[],
+  flowBreaks?: FlowBreakRunProjection[],
 ): ParagraphBlock {
   return convertParagraphWithListMarker(
     node,
     startPos,
     options,
     paragraphListMarker(node, options),
-    pageBreaks,
+    flowBreaks,
   );
 }
 
@@ -176,10 +176,10 @@ export function convertParagraphWithListMarker(
   startPos: number,
   options: CounterFreeFlowConversionOptions,
   listMarker: ParagraphListMarker,
-  pageBreaks?: PageBreakRunProjection[],
+  flowBreaks?: FlowBreakRunProjection[],
 ): ParagraphBlock {
   const pmAttrs = expectParagraphAttrs(node);
-  const runs = paragraphToRuns(node, startPos, options, pageBreaks);
+  const runs = paragraphToRuns(node, startPos, options, flowBreaks);
   const attrs = paragraphAttrsWithListMarker(pmAttrs, listMarker, {
     theme: options.theme,
     fontAlternates: options.fontAlternates,
