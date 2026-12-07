@@ -35,6 +35,7 @@ import { fromMarkdown } from "../markdown";
 import { createDocx, ensureParaIds } from "../server";
 import type { Footnote, ParagraphContent, RunContent } from "../types/document";
 import { sameInlineAtoms } from "./inline-atoms";
+import { describeInlineAtomRefusal } from "./inline-atoms-model";
 import { planStoryCompare } from "./plan";
 
 const MAIN = { type: "main" } as const;
@@ -273,7 +274,10 @@ const outcomeOf = (result: MatchResult): MatchOutcome => {
         documentChanged: result.documentChanged,
       };
     case "unalignable":
-      return { status: "unalignable", detail: result.detail };
+      return {
+        status: "unalignable",
+        detail: describeInlineAtomRefusal(result.refusal),
+      };
     case "budget-exceeded":
       return { status: "budget-exceeded" };
     default: {
@@ -717,6 +721,45 @@ describe("matchInlineAtomsOnModel", () => {
     },
     propertyTestTimeout(120_000),
   );
+
+  test("states why stories with different block counts cannot be matched", async () => {
+    const field: Segment = {
+      kind: "field",
+      form: "simple",
+      instruction: " PAGE ",
+      result: "1",
+    };
+    const base = await ingested(
+      await buildDocx([[{ kind: "text", text: "Kept." }], [field]]),
+    );
+    const target = await ingested(await buildDocx([[field]]));
+    const { outcome } = await matchOn({
+      prematched: {
+        buffer: base,
+        nextRevisionId: ORIGINAL_SEED,
+        labels: alignedNoteReferenceLabels(
+          sourceDocumentOf(
+            mainSnapshotOf(
+              await FolioDocxReviewer.fromBuffer(base.slice(0)),
+              "with-revision-census",
+            ),
+          ),
+          sourceDocumentOf(
+            mainSnapshotOf(
+              await FolioDocxReviewer.fromBuffer(target.slice(0)),
+              "with-revision-census",
+            ),
+          ),
+        ),
+      },
+      target,
+    });
+    expect(outcome).toEqual({
+      status: "unalignable",
+      detail:
+        "supported inline atoms could not be aligned: 2 reviewed blocks against 1 revised blocks",
+    });
+  });
 
   test(
     "restores atoms on a fixed sample",

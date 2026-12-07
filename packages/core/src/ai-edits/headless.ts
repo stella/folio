@@ -67,7 +67,10 @@ import type {
   ResolvedFinalSection,
   SectionReferences,
 } from "../compare/headerFooterPresence";
-import { matchInlineAtomsOnModel } from "../compare/inline-atoms-model";
+import {
+  type InlineAtomRefusal,
+  matchInlineAtomsOnModel,
+} from "../compare/inline-atoms-model";
 import {
   type InlineProvenanceTargetOptions,
   planInlineProvenance,
@@ -673,7 +676,7 @@ type StoryInlineAtomsResult =
       rangeCount: number;
       documentChanged: boolean;
     }
-  | { status: "unalignable"; detail?: string }
+  | { status: "unalignable"; refusal: InlineAtomRefusal }
   | { status: "budget-exceeded" };
 
 type StageTargetNumberingResult =
