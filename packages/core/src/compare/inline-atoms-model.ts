@@ -21,6 +21,7 @@ import {
   type DocumentOp,
   findStoryBody,
   type InsertContentOp,
+  isCommentAnchorCarrierType,
   type NewIds,
   type OpStory,
   packageResourcesOpOf,
@@ -430,12 +431,17 @@ const BLOCK_ROLES = {
 
 /**
  * Whether accepting every change leaves anything of the paragraph's own
- * content: what range boundaries and empty runs mark is no content.
+ * content: what range boundaries, comment anchors and empty runs mark is no
+ * content. A resolution that removes the paragraph hands those carriers to a
+ * neighbour rather than keeping the paragraph for them.
  */
 const holdsWordsOnAcceptance = ({ leaves }: StoryParagraph): boolean =>
   leaves.some(
     ({ node, removed }) =>
-      !removed && node.type !== "run" && !RANGE_BOUNDARY_TYPES.has(node.type),
+      !removed &&
+      node.type !== "run" &&
+      !RANGE_BOUNDARY_TYPES.has(node.type) &&
+      !isCommentAnchorCarrierType(node.type),
   );
 
 /**
