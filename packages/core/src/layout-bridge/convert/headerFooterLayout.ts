@@ -796,6 +796,7 @@ export type ConvertHeaderFooterOptions = {
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
+  doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
   justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
   tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
   automaticHyphenation?: ToFlowBlocksOptions["automaticHyphenation"];
@@ -914,6 +915,9 @@ export function convertHeaderFooterPmDocToContent(
   }
   if (options.lineBreakRules) {
     flowOptions.lineBreakRules = options.lineBreakRules;
+  }
+  if (options.doNotUseHTMLParagraphAutoSpacing) {
+    flowOptions.doNotUseHTMLParagraphAutoSpacing = true;
   }
   if (options.justificationCompatibility) {
     flowOptions.justificationCompatibility = options.justificationCompatibility;

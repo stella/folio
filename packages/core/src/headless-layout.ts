@@ -242,6 +242,9 @@ const buildFlowOptions = (
   if (lineBreakRules) {
     options.lineBreakRules = lineBreakRules;
   }
+  if (settings?.doNotUseHTMLParagraphAutoSpacing === true) {
+    options.doNotUseHTMLParagraphAutoSpacing = true;
+  }
   if (settings?.gutterAtTop === true) {
     options.gutterAtTop = true;
   }
@@ -315,6 +318,9 @@ const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
   ...(flowOptions.lineBreakRules === undefined
     ? {}
     : { lineBreakRules: flowOptions.lineBreakRules }),
+  ...(flowOptions.doNotUseHTMLParagraphAutoSpacing === undefined
+    ? {}
+    : { doNotUseHTMLParagraphAutoSpacing: true as const }),
   ...(flowOptions.automaticHyphenation === undefined
     ? {}
     : { automaticHyphenation: flowOptions.automaticHyphenation }),

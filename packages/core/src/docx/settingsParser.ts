@@ -180,6 +180,19 @@ export function parseSettings(xml: string | null): DocumentSettings {
   ) {
     settings.doNotUseIndentAsNumberingTabStop = true;
   }
+  const doNotUseHTMLParagraphAutoSpacing = wordprocessingCompat
+    ? findChildByNamespaceUri(
+        wordprocessingCompat,
+        WORDPROCESSINGML_NAMESPACE_URIS,
+        "doNotUseHTMLParagraphAutoSpacing",
+      )
+    : null;
+  if (
+    doNotUseHTMLParagraphAutoSpacing &&
+    parseBooleanElement(doNotUseHTMLParagraphAutoSpacing)
+  ) {
+    settings.doNotUseHTMLParagraphAutoSpacing = true;
+  }
   const applyBreakingRules = compat
     ? findChild(compat, "w", "applyBreakingRules")
     : null;

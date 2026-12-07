@@ -730,6 +730,8 @@ export function convertTextBoxNode(
       fontAlternates: opts.fontAlternates,
       listCounterStreams: opts.listCounterStreams,
       defaultTabStopTwips: opts.defaultTabStopTwips,
+      doNotUseHTMLParagraphAutoSpacing:
+        opts.doNotUseHTMLParagraphAutoSpacing === true,
       paragraphMarkFormatting: () =>
         resolveParagraphMarkFormatting(hostAttrs, opts.styleResolver),
     });

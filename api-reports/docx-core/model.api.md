@@ -311,6 +311,7 @@ export type DocumentSettings = WritableRecord & {
     gutterAtTop?: boolean;
     adjustLineHeightInTable?: true;
     doNotUseIndentAsNumberingTabStop?: true;
+    doNotUseHTMLParagraphAutoSpacing?: true;
     updateFields?: boolean;
     themeFontLang?: WritableRecord & {
         eastAsia?: string;

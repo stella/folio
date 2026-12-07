@@ -64,6 +64,8 @@ type ParagraphAttrsInputs = {
   theme: DeepReadonly<Theme> | null | undefined;
   fontAlternates: FontAlternates | undefined;
   defaultTabStopTwips: number | undefined;
+  /** `w:doNotUseHTMLParagraphAutoSpacing`: automatic spacing is off. */
+  doNotUseHTMLParagraphAutoSpacing: boolean;
   /**
    * Resolved paragraph-mark run properties, the base of the list marker's
    * typography. Lazy: only paragraphs that paint a marker resolve them.
@@ -144,6 +146,7 @@ export function paragraphAttrsWithListMarker(
     theme,
     fontAlternates,
     defaultTabStopTwips,
+    doNotUseHTMLParagraphAutoSpacing,
     paragraphMarkFormatting,
   }: ParagraphAttrsInputs,
 ): ParagraphAttrs {
@@ -166,22 +169,20 @@ export function paragraphAttrsWithListMarker(
   // margins (eigenpal/docx-editor#823). But only while the effective spacing
   // still matches the import baseline; any later command or style change that
   // writes a different spacing value must win over the stale auto-spacing flag.
+  // Under `w:doNotUseHTMLParagraphAutoSpacing` the flags give nothing: each
+  // side keeps its stated measurement, in a list or a table cell alike.
   const spaceBefore = pmAttrs.spaceBefore;
   const spaceAfter = pmAttrs.spaceAfter;
   const lineSpacing = pmAttrs.lineSpacing;
   if (typeof pmAttrs.snapToGrid === "boolean") {
     attrs.snapToGrid = pmAttrs.snapToGrid;
   }
-  const autoBefore = autospacingMatchesBase(
-    pmAttrs._autospacingBase,
-    "before",
-    spaceBefore,
-  );
-  const autoAfter = autospacingMatchesBase(
-    pmAttrs._autospacingBase,
-    "after",
-    spaceAfter,
-  );
+  const autoBefore =
+    !doNotUseHTMLParagraphAutoSpacing &&
+    autospacingMatchesBase(pmAttrs._autospacingBase, "before", spaceBefore);
+  const autoAfter =
+    !doNotUseHTMLParagraphAutoSpacing &&
+    autospacingMatchesBase(pmAttrs._autospacingBase, "after", spaceAfter);
   if (
     autoBefore ||
     autoAfter ||
