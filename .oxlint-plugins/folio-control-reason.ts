@@ -8,12 +8,18 @@
 // why), so any `title` beside `aria-disabled` is flagged. Native `disabled`
 // is for a control with nothing to act on, whose `title` is its name or
 // shortcut ("Undo (Ctrl+Z)"); there a `title` is flagged only when it
-// switches with state, since a title that changes is an explanation.
+// switches with state (a `?:` or `&&` in it), since a title that changes is
+// an explanation; a fallback (`title ?? defaultTitle`) is still a name.
+//
+// Attributes spread from an object literal count too, per branch of a
+// `?:` that picks the object.
 //
 // Flagged:
 //   <Button aria-disabled title={reason} />
+//   <Button aria-disabled title={`${name}\n${reason}`} />
+//   <Button {...{ "aria-disabled": true, title: reason }} />
 //   <ToolbarButton disabled={held} title={held ? heldReason : t("accept")} />
-//   <button disabled={!ready} title={reason ?? t("next")} />
+//   <button disabled={!ready} title={(held && reason) || t("next")} />
 //
 // Safe:
 //   <Button aria-disabled disabledReason={reason} />
@@ -46,29 +52,105 @@ const jsxAttribute = (attribute: unknown): JsxAttribute | null => {
     : null;
 };
 
-const STATE_DEPENDENT_EXPRESSIONS = new Set([
-  "ConditionalExpression",
-  "LogicalExpression",
-]);
+const isObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null;
 
-/** `title={a ? b : c}` or `title={a ?? b}`: a title that changes with state. */
-const isStateDependent = (value: unknown): boolean => {
-  if (
-    typeof value !== "object" ||
-    value === null ||
-    !("type" in value) ||
-    value.type !== "JSXExpressionContainer" ||
-    !("expression" in value)
-  ) {
-    return false;
+/** A property's static key (`title`, `"aria-disabled"`), or `null`. */
+const propertyKey = (property: unknown): string | null => {
+  if (!isObject(property) || !("type" in property)) return null;
+  if (property.type !== "Property" || !("key" in property)) return null;
+  if ("computed" in property && property.computed === true) return null;
+  const key = property.key;
+  if (!isObject(key) || !("type" in key)) return null;
+  if (key.type === "Identifier" && "name" in key) {
+    return typeof key.name === "string" ? key.name : null;
   }
-  const expression = value.expression;
+  if (key.type === "Literal" && "value" in key) {
+    return typeof key.value === "string" ? key.value : null;
+  }
+  return null;
+};
+
+/**
+ * The attributes a spread may set, one list per branch: an object literal
+ * gives its static keys (and `title` values), a `?:` gives each branch's,
+ * and anything else gives nothing knowable.
+ */
+const spreadBranches = (expression: unknown): JsxAttribute[][] => {
+  if (!isObject(expression) || !("type" in expression)) return [[]];
+  if (expression.type === "ParenthesizedExpression") {
+    return "expression" in expression
+      ? spreadBranches(expression.expression)
+      : [[]];
+  }
+  if (
+    expression.type === "ConditionalExpression" &&
+    "consequent" in expression &&
+    "alternate" in expression
+  ) {
+    return [
+      ...spreadBranches(expression.consequent),
+      ...spreadBranches(expression.alternate),
+    ];
+  }
+  if (expression.type !== "ObjectExpression" || !("properties" in expression)) {
+    return [[]];
+  }
+  const { properties } = expression;
+  if (!Array.isArray(properties)) return [[]];
+  return [
+    properties.flatMap((property: unknown) => {
+      const name = propertyKey(property);
+      if (name === null || !isObject(property) || !("value" in property)) {
+        return [];
+      }
+      return [{ name, value: property.value }];
+    }),
+  ];
+};
+
+/**
+ * Whether an expression picks between values by state: a `?:` or an `&&`
+ * anywhere in it. A bare fallback (`title ?? defaultTitle`) is a default
+ * name, not an explanation.
+ */
+const picksByState = (node: unknown): boolean => {
+  if (typeof node !== "object" || node === null) return false;
+  if (Array.isArray(node)) return node.some(picksByState);
+  if (!("type" in node)) return false;
+  if (node.type === "ConditionalExpression") return true;
+  if (
+    node.type === "LogicalExpression" &&
+    "operator" in node &&
+    node.operator === "&&"
+  ) {
+    return true;
+  }
+  return Object.entries(node).some(
+    ([key, value]) => key !== "parent" && picksByState(value),
+  );
+};
+
+/**
+ * `title={a ? b : c}` or `title={(a && b) || c}` (or the same as a spread
+ * property's value): a title that changes with state.
+ */
+const isStateDependent = (value: unknown): boolean =>
+  isObject(value) &&
+  "type" in value &&
+  (value.type === "JSXExpressionContainer"
+    ? "expression" in value && picksByState(value.expression)
+    : picksByState(value));
+
+/** Whether one set of attributes carries a reason in `title`. */
+const carriesReasonInTitle = (attributes: readonly JsxAttribute[]): boolean => {
+  const title = attributes.find((attribute) => attribute.name === "title");
+  if (title === undefined) return false;
+  const named = (name: string) =>
+    attributes.some((attribute) => attribute.name === name);
   return (
-    typeof expression === "object" &&
-    expression !== null &&
-    "type" in expression &&
-    typeof expression.type === "string" &&
-    STATE_DEPENDENT_EXPRESSIONS.has(expression.type)
+    named("aria-disabled") ||
+    (named("disabled") && isStateDependent(title.value))
   );
 };
 
@@ -77,24 +159,37 @@ const reasonNotInTitle = {
     type: "problem",
     messages: {
       reasonNotInTitle:
-        "A gated control must not carry its reason in `title`: it is no accessible description and shows no tooltip on focus. Pass the reason as `disabledReason` (injected Button, ToolbarButton) or render a `ControlReasonHint` after a native button, and name the control with `aria-label`.",
+        "A gated control must not carry its reason in `title`: it is no accessible description and shows no tooltip on focus. Pass the reason as `disabledReason` (injected Button, ToolbarButton) or render a `ControlReasonHint` inside a native button, and name the control with `aria-label`.",
     },
   },
   create(context) {
     return {
       JSXOpeningElement(node) {
-        let title: JsxAttribute | null = null;
-        let ariaDisabled = false;
-        let disabled = false;
+        const direct: JsxAttribute[] = [];
+        let branches: JsxAttribute[][] = [[]];
         for (const candidate of node.attributes) {
           const attribute = jsxAttribute(candidate);
-          if (attribute === null) continue;
-          if (attribute.name === "title") title = attribute;
-          if (attribute.name === "aria-disabled") ariaDisabled = true;
-          if (attribute.name === "disabled") disabled = true;
+          if (attribute !== null) {
+            direct.push(attribute);
+            continue;
+          }
+          if (
+            isObject(candidate) &&
+            "type" in candidate &&
+            candidate.type === "JSXSpreadAttribute" &&
+            "argument" in candidate
+          ) {
+            const spread = spreadBranches(candidate.argument);
+            branches = branches.flatMap((branch) =>
+              spread.map((more) => [...branch, ...more]),
+            );
+          }
         }
-        if (title === null) return;
-        if (ariaDisabled || (disabled && isStateDependent(title.value))) {
+        if (
+          branches.some((branch) =>
+            carriesReasonInTitle([...direct, ...branch]),
+          )
+        ) {
           context.report({ node: node.name, messageId: "reasonNotInTitle" });
         }
       },

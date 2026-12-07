@@ -1,5 +1,5 @@
 // Violations for scripts/control-reason-lint.test.ts: each element carries a
-// gated control's reason in `title`. The rule reports exactly four.
+// gated control's reason in `title`. The rule reports exactly six.
 type ControlProps = {
   "aria-disabled"?: boolean;
   disabled?: boolean;
@@ -22,5 +22,7 @@ export const ReasonInTitle = ({
     <button type="button" aria-disabled="true" title={`${name}\n${reason}`} />
     <Control disabled={held} title={held ? reason : name} />
     <button type="button" disabled={held} title={(held && reason) || name} />
+    <Control {...{ "aria-disabled": true, title: reason }} />
+    <Control aria-disabled {...(held ? { title: reason } : {})} />
   </>
 );
