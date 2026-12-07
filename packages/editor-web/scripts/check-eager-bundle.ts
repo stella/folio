@@ -51,8 +51,9 @@ const BUDGETS = {
   // Hold a header or footer to half the page height (+836 B minified per adapter; +281 B React, +294 B Vue gzip).
   // Restore the +8 kB Vue gzip landing headroom while the fuzz-fix wave lands (ratcheted weekly per #3825).
   // Review-order fixes for recorded fuzz runs (+2,000 B eager ops per adapter).
-  react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 826_102 },
-  vue: { minified: 3_640_217, gzip: 1_146_673, docxOps: 826_045 },
+  // Hand kept markers to a later closed join in every review order (+1,000 B eager ops per adapter).
+  react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 827_102 },
+  vue: { minified: 3_640_217, gzip: 1_146_673, docxOps: 827_045 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
