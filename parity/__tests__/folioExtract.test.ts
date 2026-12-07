@@ -5,7 +5,9 @@ import { parseUnsupportedProjectionConsoleError } from "../editorReadiness";
 import {
   CLEAN_SCREENSHOT_CSS,
   computeZoomFactor,
+  editorWaitFailure,
   FINAL_VIEW_SCREENSHOT_CSS,
+  FolioExtractError,
   formatNavigationFailure,
   formatServerStartFailure,
   isFullyClippedByAncestors,
@@ -687,5 +689,38 @@ describe("toPageGeom", () => {
     });
 
     expect(toPageGeom(rawPage).number).toBe(3);
+  });
+});
+
+describe("editor readiness wait failures", () => {
+  const timeoutMessage = "folio never painted a .layout-page element";
+
+  test("reports a genuine wait timeout with the timeout message", () => {
+    const timeout = new Error(
+      "page.waitForFunction: Timeout 90000ms exceeded.",
+    );
+    timeout.name = "TimeoutError";
+    const failure = editorWaitFailure(timeout, timeoutMessage);
+    expect(failure).toBeInstanceOf(FolioExtractError);
+    expect(failure.message).toBe(timeoutMessage);
+  });
+
+  test("keeps the cause when the page navigates during the wait", () => {
+    const failure = editorWaitFailure(
+      new Error(
+        "page.waitForFunction: Execution context was destroyed, most likely because of a navigation",
+      ),
+      timeoutMessage,
+    );
+    expect(failure).toBeInstanceOf(FolioExtractError);
+    expect(failure.message).toContain("Execution context was destroyed");
+    expect(failure.message).not.toContain(timeoutMessage);
+  });
+
+  test("passes editor failures through unchanged", () => {
+    const editorFailure = new FolioExtractError("folio editor failed: boom");
+    expect(editorWaitFailure(editorFailure, timeoutMessage)).toBe(
+      editorFailure,
+    );
   });
 });

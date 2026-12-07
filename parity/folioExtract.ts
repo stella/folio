@@ -771,6 +771,26 @@ const createEditorErrorMonitor = (): EditorErrorMonitor => {
   };
 };
 
+/** Map a failed editor readiness wait to the error the run reports. Only a
+ * genuine wait timeout gets the "never rendered" message; anything else (the
+ * page navigating or reloading mid-wait, the browser closing) keeps its own
+ * message so the cause stays visible. */
+export const editorWaitFailure = (
+  error: unknown,
+  timeoutMessage: string,
+): FolioExtractError => {
+  if (error instanceof FolioExtractError) {
+    return error;
+  }
+  if (error instanceof Error && error.name === "TimeoutError") {
+    return new FolioExtractError(timeoutMessage);
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return new FolioExtractError(
+    `folio editor readiness wait failed: ${message}`,
+  );
+};
+
 const waitForSelectorOrEditorError = async (
   page: Page,
   selector: string,
@@ -798,10 +818,7 @@ const waitForSelectorOrEditorError = async (
       throw new FolioExtractError(`folio editor failed: ${state.message}`);
     }
   } catch (error) {
-    if (error instanceof FolioExtractError) {
-      throw error;
-    }
-    throw new FolioExtractError(timeoutMessage);
+    throw editorWaitFailure(error, timeoutMessage);
   }
 };
 
