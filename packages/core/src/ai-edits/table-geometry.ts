@@ -37,10 +37,21 @@ import {
 } from "@stll/docx-core/ops";
 
 import {
+  expectTableAttrs,
+  expectTableCellAttrs,
+  expectTableRowAttrs,
+} from "../prosemirror/attrs";
+import {
   tableCellRejectAttrPatch,
   tableRejectAttrPatch,
   tableRowRejectAttrPatch,
 } from "../prosemirror/commands/propertyChangeScope";
+import {
+  cellMarginsToAttrs,
+  renderedCellMargins,
+  rowExceptionCellMargins,
+  type TableCellMarginsAttrs,
+} from "../prosemirror/conversion/effectiveTableCellFormatting";
 import {
   tableAttrsToFormatting,
   tableCellAttrsToFormatting,
@@ -318,36 +329,63 @@ const scopedValues = (
  * deliberately excluded from a tracked formatting decision. Every other
  * parsed property is serializer-supported and belongs in the complete old
  * property set Word stores in a property-change element.
+ *
+ * Default cell margins are read as the margins they render with: a package
+ * without a default table style leaves them unstated where another states the
+ * built-in ones, and both lay a cell out the same way.
  */
 const semanticFormatting = (
   formatting: TableFormatting | undefined,
 ): Record<string, unknown> => {
-  if (!formatting) {
-    return {};
-  }
   const {
     sourceXml: _sourceXml,
     gridSourceXml: _gridSourceXml,
+    cellMargins,
     ...properties
-  } = formatting;
-  return properties;
+  } = formatting ?? {};
+  return {
+    ...properties,
+    cellMargins: renderedCellMargins({
+      cell: undefined,
+      table: cellMargins && cellMarginsToAttrs(cellMargins),
+    }),
+  };
 };
 
 const formattingProjection = (
   formatting: TableFormatting | undefined,
 ): string => canonicalJson(semanticFormatting(formatting));
 
-const cellProjection = (cell: PMNode): string =>
+/** A cell's properties, its margins as the ones it renders with. */
+const cellProjection = (
+  cell: PMNode,
+  tableMargins: TableCellMarginsAttrs | undefined,
+): string =>
   canonicalJson({
     colspan: cell.attrs["colspan"],
     rowspan: cell.attrs["rowspan"],
     ...scopedAttrs(cell.attrs, CELL_SCOPED_ATTRS),
+    margins: renderedCellMargins({
+      cell: expectTableCellAttrs(cell).margins,
+      table: tableMargins,
+    }),
   });
 
-const rowProjection = (row: PMNode): string => {
+/**
+ * A row's properties and its cells'. A cell's margins fall back to the row's
+ * `w:tblPrEx/w:tblCellMar` over the table's, as layout reads them.
+ */
+const rowProjection = (
+  row: PMNode,
+  tableMargins: TableCellMarginsAttrs | undefined,
+): string => {
+  const margins = rowExceptionCellMargins(
+    tableMargins,
+    expectTableRowAttrs(row)._tablePropertyExceptions?.cellMargins,
+  );
   const cells: string[] = [];
   row.forEach((cell) => {
-    cells.push(cellProjection(cell));
+    cells.push(cellProjection(cell, margins));
   });
   return `${canonicalJson(scopedAttrs(row.attrs, ROW_SCOPED_ATTRS))}|${cells.join("|")}`;
 };
@@ -363,8 +401,9 @@ export const projectTableGeometry = (
 ): string[] =>
   tables.map(({ node }) => {
     const rows: string[] = [];
+    const { cellMargins } = expectTableAttrs(node);
     node.forEach((row) => {
-      rows.push(rowProjection(row));
+      rows.push(rowProjection(row, cellMargins));
     });
     return `${formattingProjection(TABLE_SCOPE.formattingOf(node))}#${rows.join("#")}`;
   });

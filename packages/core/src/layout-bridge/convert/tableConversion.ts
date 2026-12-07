@@ -28,7 +28,10 @@ import {
   expectTableRowAttrs,
   expectTextBoxAttrs,
 } from "../../prosemirror/attrs";
-import { rowExceptionCellMargins } from "../../prosemirror/conversion/effectiveTableCellFormatting";
+import {
+  renderedCellMargins,
+  rowExceptionCellMargins,
+} from "../../prosemirror/conversion/effectiveTableCellFormatting";
 import { rowGridOmissions } from "../../prosemirror/rowGridOmissions";
 import type { TableAttrs } from "../../prosemirror/schema/nodes";
 import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
@@ -56,13 +59,6 @@ import type { PageBreakRunProjection } from "./paragraphRuns";
 import { inlineEffectExtentPx, resolveLinearGradientFill } from "./textBoxFill";
 
 const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
-const DEFAULT_TABLE_CELL_MARGIN_TWIPS = {
-  top: 0,
-  right: 108,
-  bottom: 0,
-  left: 108,
-} as const;
-type TablePaddingSide = keyof typeof DEFAULT_TABLE_CELL_MARGIN_TWIPS;
 
 /**
  * Extract cell borders from ProseMirror attributes.
@@ -225,26 +221,15 @@ function convertTableCell(
   }
 
   // Convert cell margins (twips) to pixel padding
-  // OOXML TableNormal defaults: top=0, bottom=0, left=108 twips (~7px), right=108 twips (~7px)
-  const margins = attrs.margins;
-  const resolvePaddingSide = (
-    side: TablePaddingSide,
-    cellTwips: number | undefined,
-    tableTwips: number | undefined,
-  ): number => {
-    if (cellTwips !== undefined) {
-      return twipsToPixels(cellTwips);
-    }
-    if (tableTwips !== undefined) {
-      return twipsToPixels(tableTwips);
-    }
-    return twipsToPixels(DEFAULT_TABLE_CELL_MARGIN_TWIPS[side]);
-  };
+  const margins = renderedCellMargins({
+    cell: attrs.margins,
+    table: cellMargins,
+  });
   const padding = {
-    top: resolvePaddingSide("top", margins?.top, cellMargins?.top),
-    right: resolvePaddingSide("right", margins?.right, cellMargins?.right),
-    bottom: resolvePaddingSide("bottom", margins?.bottom, cellMargins?.bottom),
-    left: resolvePaddingSide("left", margins?.left, cellMargins?.left),
+    top: twipsToPixels(margins.top),
+    right: twipsToPixels(margins.right),
+    bottom: twipsToPixels(margins.bottom),
+    left: twipsToPixels(margins.left),
   };
 
   const cell: TableCell = {

@@ -22,6 +22,9 @@ import {
 } from "../../../../test/property-testing";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { projectTableGeometry } from "../ai-edits/table-geometry";
+import { createDocx } from "../docx/rezip";
+import type { Style, TableCell } from "../types/document";
+import { createEmptyDocument } from "../utils/createDocument";
 import {
   type BodyItem,
   buildBodySequenceDocx,
@@ -903,4 +906,80 @@ describe("table geometry round trip", () => {
     // Both the fixed-seed and generated passes round-trip a DOCX per case.
     propertyTestTimeout(90_000),
   );
+});
+
+describe("a table whose packages disagree on a default table style", () => {
+  /** The built-in `Normal Table` cell margins, stated as a style. */
+  const NORMAL_TABLE: Style = {
+    styleId: "TableNormal",
+    type: "table",
+    name: "Normal Table",
+    default: true,
+    tblPr: {
+      cellMargins: {
+        top: { value: 0, type: "dxa" },
+        left: { value: 108, type: "dxa" },
+        bottom: { value: 0, type: "dxa" },
+        right: { value: 108, type: "dxa" },
+      },
+    },
+  };
+
+  const cell = (text: string): TableCell => ({
+    type: "tableCell",
+    formatting: { width: { value: 4320, type: "dxa" } },
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "run", content: [{ type: "text", text }] }],
+      },
+    ],
+  });
+
+  type TableDocumentOptions = {
+    defaultTableStyle: "stated" | "absent";
+    owner: string;
+  };
+
+  const tableDocument = ({
+    defaultTableStyle,
+    owner,
+  }: TableDocumentOptions): Promise<ArrayBuffer> => {
+    const document = createEmptyDocument();
+    document.package.styles = {
+      styles: [
+        { styleId: "Normal", type: "paragraph", name: "Normal", default: true },
+        ...(defaultTableStyle === "stated" ? [NORMAL_TABLE] : []),
+      ],
+    };
+    document.package.document.content = [
+      {
+        type: "table",
+        columnWidths: [4320, 4320],
+        rows: [{ type: "tableRow", cells: [cell("Owner"), cell(owner)] }],
+      },
+    ];
+    return createDocx(document);
+  };
+
+  /**
+   * A package without a default table style lays its cells out with the
+   * built-in margins another package states through its default table style.
+   * The two render the same cell, so there is no margin change to make or to
+   * verify.
+   */
+  test("verifies without a margin revision", async () => {
+    const result = await compareDocx(
+      await tableDocument({ defaultTableStyle: "stated", owner: "Supplier" }),
+      await tableDocument({ defaultTableStyle: "absent", owner: "Buyer" }),
+      OPTIONS,
+    );
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(result.value.verification).toEqual({ status: "verified" });
+    expect(await documentXml(result.value.buffer)).not.toContain(
+      "w:tcPrChange",
+    );
+  });
 });
