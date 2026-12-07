@@ -106,6 +106,7 @@ export {
   sectionRejectProperties,
   sectionResolutionPatch,
 } from "./sectionReview";
+export { sectionReferenceCarry } from "./sectionReferenceCarry";
 export {
   paragraphPropertySnapshotToken,
   paragraphStatesItsFormatting,

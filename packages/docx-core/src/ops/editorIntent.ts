@@ -173,6 +173,7 @@ import {
 import { groupedDeletionStamp, ownInsertionSlice } from "./revisionGrouping";
 import { isOwnRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
+import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
 import { findStoryBody, type StoryAddress, textBoxStoriesIn } from "./stories";
 import {
@@ -227,6 +228,15 @@ import {
 } from "./types";
 import { planWholeParagraphReplacement } from "./wholeParagraphReplacement";
 import { captureDocumentOp } from "./wire";
+
+/** Operations that can take a paragraph mark, and a section break with it. */
+const REMOVES_BLOCK_STRUCTURE: ReadonlySet<DocumentOpType> = new Set([
+  DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+  DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+  DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+  DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+  DOCUMENT_OP_TYPES.SET_SECTION_ENDPOINT,
+]);
 
 type SplitParagraphIntent = {
   type: "splitParagraph";
@@ -6504,6 +6514,19 @@ const compileInStory = (
         current = aligned.value.document;
       }
     }
+    // A section break the edit took away leaves the section after it with
+    // the headers and footers it showed.
+    if (ops.some(({ type }) => REMOVES_BLOCK_STRUCTURE.has(type)))
+      for (const carry of sectionReferenceCarry({
+        before: document.package.document,
+        after: current.package.document,
+      })) {
+        const carried = applyDocumentOp(current, carry);
+        if (carried.isErr()) return Result.err(carried.error);
+        compact.push(carry);
+        steps.push(carried.value);
+        current = carried.value.document;
+      }
     const insertedWidth =
       intent.type === "replaceText" ? intent.text.length : 0;
     if (insertedWidth > 0) {
