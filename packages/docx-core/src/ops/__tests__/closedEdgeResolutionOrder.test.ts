@@ -393,6 +393,26 @@ const interruptedMarkerCut: ParagraphContent[] = [
 
 /** Seams and cuts that go on through pieces and insertions standing at them. */
 const cutShapes: Record<string, Shape> = {
+  "content made later at the edge of the piece beyond keeps a removal's boundaries outside":
+    {
+      content: [
+        clause(1, [insertion(1, 0, [text("x")], { ...NOTHING, after: 2 })]),
+        insertion(2, 1, [link([embedded([end(1)])])], {
+          ...NOTHING,
+          remove: 1,
+        }),
+        insertion(4, 3, [link([text("x")])], { ...NOTHING, after: 4 }),
+        insertion(3, 2, [link([text("x")])], {
+          before: 2,
+          after: 2,
+          remove: 2,
+        }),
+        insertion(5, 1, [link([embedded([])])], { ...NOTHING, remove: 1 }),
+        clause(9, [text("a")]),
+      ],
+      groups: [reject(1), reject(2, 5), accept(3), accept(4)],
+      left: [clause(1, []), end(1), link([text("xx")]), clause(9, [text("a")])],
+    },
   "accepting an intervening insertion keeps a range marker before it": {
     content: interruptedMarkerCut,
     groups: [reject(2), accept(3)],

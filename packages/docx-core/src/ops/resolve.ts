@@ -8186,11 +8186,21 @@ const resolveList = ({
             depth: Math.min(handoverDepth, joinedEdge),
           });
           let tookKept = false;
+          // Content made after the removed insertion at the edge of the piece
+          // beyond takes the seam's join as that piece's edge, not the
+          // boundaries the removal kept: accepting it before the removal
+          // leaves them standing beside the piece, outside it.
+          const madeAfterRemoved =
+            !handsOver &&
+            removedFrom !== undefined &&
+            isTrackedWrapper(occurrence.node) &&
+            (occurrence.node.info.date ?? "") > removedFrom;
           if (
             standingKept > 0 &&
             keptFrom !== undefined &&
             takesKept &&
-            !yieldsKept
+            !yieldsKept &&
+            !madeAfterRemoved
           ) {
             const receiverBefore = side === "after";
             const records = keptRecordsFacing(
