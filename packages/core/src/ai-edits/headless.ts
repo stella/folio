@@ -60,6 +60,7 @@ import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
+import type { SectionReferences } from "../compare/headerFooterPresence";
 import { matchInlineAtomsOnModel } from "../compare/inline-atoms-model";
 import {
   type InlineProvenanceTargetOptions,
@@ -809,6 +810,8 @@ type FolioDocxComparisonAccess = {
     remappedNumIds: ReadonlyMap<number, number>,
   ) => StageTargetNumberingResult;
   finalSectionProperties: () => SectionProperties | undefined;
+  /** Name these header and footer parts from the final section, untracked. */
+  writeFinalSectionReferences: (references: SectionReferences) => boolean;
   stageFinalSectionProperties: (options: {
     target: SectionProperties;
     previous: SectionProperties;
@@ -2008,11 +2011,31 @@ export class FolioDocxReviewer {
       stageTargetNumbering: (target, references, remappedNumIds) =>
         this.stageTargetNumbering(target, references, remappedNumIds),
       finalSectionProperties: () => this.currentFinalSectionProperties(),
+      writeFinalSectionReferences: (references) =>
+        this.writeFinalSectionReferencesOnSession(references),
       stageFinalSectionProperties: (options) =>
         this.stageFinalSectionPropertiesOnSession(options),
       stageMappedSectionBoundaries: (options) =>
         this.stageMappedSectionBoundariesOnSession(options),
     });
+  }
+
+  private writeFinalSectionReferencesOnSession({
+    headerReferences,
+    footerReferences,
+  }: SectionReferences): boolean {
+    const op = this.finalSectionOperation(
+      ({
+        headerReferences: _headers,
+        footerReferences: _footers,
+        ...current
+      }) => ({
+        ...current,
+        ...(headerReferences !== undefined && { headerReferences }),
+        ...(footerReferences !== undefined && { footerReferences }),
+      }),
+    );
+    return op ? this.commitOpsOnSession([op]) : false;
   }
 
   private stageFinalSectionPropertiesOnSession(options: {
