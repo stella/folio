@@ -39,6 +39,7 @@ import {
   usedDrawingIds,
   withDrawingId,
 } from "../docx/drawingIdNormalization";
+import { imageExtensionOf } from "../docx/imageExtensions";
 import { imageRawXmlFingerprint } from "../docx/imageRawXml";
 import {
   createNumberingIdAllocator,
@@ -1655,8 +1656,12 @@ export const prepareCanonicalPaste = ({
               }),
           });
           if (decoded.isErr()) return decoded;
-          const extension =
-            mimeType === "image/jpeg" ? "jpg" : mimeType.slice(6);
+          const extension = imageExtensionOf(mimeType);
+          if (extension === undefined)
+            return refuse(
+              "The clipboard image type has no package extension.",
+              INVALID_CLIPBOARD,
+            );
           // A part a copier stages takes its name as a picture does.
           const staged = new Set(
             [...copiedParts.keys()].map((path) => path.toLowerCase()),
