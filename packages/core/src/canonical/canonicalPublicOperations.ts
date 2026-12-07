@@ -3555,8 +3555,8 @@ const tableSideAsParagraph = (
 type GapAnchorBeforeFollowerOptions = {
   anchor: InsertionAnchor;
   projection: CanonicalProjection;
-  /** Paragraphs the batch removes outright before its insertions replay. */
-  removedBlockIds: ReadonlySet<string>;
+  /** Whether a paragraph is gone, removed outright, when the blocks replay. */
+  removed: (blockId: string) => boolean;
 };
 
 /**
@@ -3568,7 +3568,7 @@ type GapAnchorBeforeFollowerOptions = {
 const gapAnchorBeforeFollower = ({
   anchor,
   projection,
-  removedBlockIds,
+  removed,
 }: GapAnchorBeforeFollowerOptions): InsertionAnchor => {
   if (anchor.type !== "paragraph" || anchor.at.type !== "after") return anchor;
   const paragraph = projection.paragraph(anchor.at.blockId);
@@ -3594,7 +3594,7 @@ const gapAnchorBeforeFollower = ({
   const follower =
     projection.paragraphStartingAt(position) ??
     panic("An insertion lost its following paragraph.");
-  return removedBlockIds.has(follower.blockId)
+  return removed(follower.blockId)
     ? anchor
     : { type: "paragraph", at: { type: "before", blockId: follower.blockId } };
 };
@@ -7679,7 +7679,7 @@ export class CanonicalPublicOperations {
       const { at: replayAt } = gapAnchorBeforeFollower({
         anchor: { type: "paragraph", at: initial.at },
         projection: projected.value,
-        removedBlockIds: batchRemovedBlockIds,
+        removed: (id) => batchRemovedBlockIds.has(id),
       });
       if (replayAt.type !== side || replayAt.blockId !== blockId) return false;
       let previousOrder: number | undefined;
@@ -7721,16 +7721,20 @@ export class CanonicalPublicOperations {
           staysInCell: options.cellInsertions?.has(first.operation.id) === true,
         }) ?? panic("An admitted insertion lost its source placement.");
       // Beside a table, by the paragraph on that side, unless the batch
-      // removes that one first.
+      // removes that one first. A paragraph is gone too when a deletion the
+      // order ran first took it back whole, as its author's own insertion
+      // added it by the time the deletion ran.
+      const removed = (id: string) =>
+        batchRemovedBlockIds.has(id) ||
+        locateParagraphThroughTextBoxes(document, story, id) === undefined;
       const lowered = tableSideAsParagraph(place.anchor, projected.value);
       return gapAnchorBeforeFollower({
         anchor:
-          lowered.type === "paragraph" &&
-          batchRemovedBlockIds.has(lowered.at.blockId)
+          lowered.type === "paragraph" && removed(lowered.at.blockId)
             ? place.anchor
             : lowered,
         projection: projected.value,
-        removedBlockIds: batchRemovedBlockIds,
+        removed,
       });
     };
     const windows = new Map<AdmittedOperation, readonly AdmittedOperation[]>();
