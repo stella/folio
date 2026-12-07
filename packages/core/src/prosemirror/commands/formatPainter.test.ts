@@ -427,11 +427,11 @@ describe("applyFormatMarks", () => {
     expect(state.doc.toJSON()).toEqual(before);
   });
 
-  test("collapsed target selection is a no-op", () => {
+  test("a caret at a word's edge is a no-op", () => {
     let state = buildState();
     const captured = captureFormatMarks(select(state, 1, 8));
 
-    state = select(state, 10, 10);
+    state = select(state, 13, 13);
     const before = state.doc.toJSON();
     const handled = applyFormatMarks(captured)(state, (tr) => {
       state = state.apply(tr);
@@ -439,5 +439,46 @@ describe("applyFormatMarks", () => {
 
     expect(handled).toBe(false);
     expect(state.doc.toJSON()).toEqual(before);
+  });
+
+  test("a caret inside a word paints the whole word and stays", () => {
+    // "Georgia" = [1, 8), " Arial text" = [8, 19), "Arial" = [9, 14)
+    let state = EditorState.create({
+      schema,
+      doc: schema.node("doc", null, [
+        schema.node("paragraph", null, [
+          schema.text("Georgia", [
+            mark("bold"),
+            mark("fontFamily", { ascii: "Georgia", hAnsi: "Georgia" }),
+          ]),
+          schema.text(" Arial text", [
+            mark("fontFamily", { ascii: "Arial", hAnsi: "Arial" }),
+          ]),
+        ]),
+      ]),
+    });
+    const captured = captureFormatMarks(select(state, 1, 8));
+
+    state = select(state, 11, 11);
+    const handled = applyFormatMarks(captured)(state, (tr) => {
+      state = state.apply(tr);
+    });
+
+    expect(handled).toBe(true);
+    const fonts: string[] = [];
+    state.doc.descendants((node) => {
+      if (node.isText) {
+        const family = findMark(node.marks, "fontFamily")?.attrs["ascii"];
+        const bold = findMark(node.marks, "bold") ? "*" : "";
+        fonts.push(`${bold}${node.text ?? ""}:${String(family)}`);
+      }
+    });
+    expect(fonts).toEqual([
+      "*Georgia:Georgia",
+      " :Arial",
+      "*Arial:Georgia",
+      " text:Arial",
+    ]);
+    expect([state.selection.from, state.selection.to]).toEqual([11, 11]);
   });
 });

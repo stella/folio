@@ -63,7 +63,7 @@ const segmenterLocale = (locale?: string): string | undefined => {
     : undefined;
 };
 
-const DICTIONARY_BREAK_SCRIPT =
+export const DICTIONARY_BREAK_SCRIPT =
   /[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 const CJK_SCRIPT =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;

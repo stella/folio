@@ -43,6 +43,7 @@ import {
   withCanonicalCommand,
 } from "../../canonicalCommands";
 import { canonicalSelectionRanges } from "../../canonicalSelectionRange";
+import { caretWordAt } from "../../caretWord";
 import {
   runShadingAttrsToShading,
   shadingToRunShadingAttrs,
@@ -1285,47 +1286,54 @@ export function textFormattingToMarks(
 }
 
 /**
+ * The ranges a clear reaches: the selection, or the whole word at a collapsed
+ * caret strictly inside one, as a run format there formats the word.
+ */
+const clearFormattingRanges = (
+  state: EditorState,
+): { from: number; to: number }[] => {
+  if (!state.selection.empty) return canonicalSelectionRanges(state);
+  const word = caretWordAt(state);
+  return word === null ? [] : [word];
+};
+
+/**
  * Clear character formatting from the selection.
  *
  * Only the marks that carry run formatting go. A comment anchor, a hyperlink,
  * a note reference, a tracked insertion or deletion and a run's identity are
  * not formatting, and removing them deleted the comment's range, unlinked the
  * text, orphaned the note and silently resolved the revision.
+ *
+ * At a caret the format armed for the next typed text goes as well, and
+ * inside a word the word's character formatting goes with it.
  */
 const clearFormattingCommand: Command = (state, dispatch) => {
-  const { empty } = state.selection;
+  if (!dispatch) return true;
 
-  if (empty) {
-    if (dispatch) {
-      // Clear the paragraph's run defaults too, so EmptyParagraphFormatExtension
-      // doesn't re-derive stored marks from them right after the clear.
-      const tr = saveStoredMarksToParagraph(state, state.tr, []);
-      tr.setStoredMarks([]);
-      dispatch(tr);
-    }
-    return true;
+  let tr = state.tr;
+  if (state.selection.empty) {
+    // Clear the paragraph's run defaults too, so EmptyParagraphFormatExtension
+    // doesn't re-derive stored marks from them right after the clear.
+    tr = saveStoredMarksToParagraph(state, tr, []);
+    tr.setStoredMarks([]);
   }
 
-  if (dispatch) {
-    let tr = state.tr;
-
-    canonicalSelectionRanges(state).forEach(({ from, to }) => {
-      state.doc.nodesBetween(from, to, (node, pos) => {
-        if (node.isText && node.marks.length > 0) {
-          const start = Math.max(from, pos);
-          const end = Math.min(to, pos + node.nodeSize);
-          for (const mark of node.marks) {
-            if (RUN_FORMATTING_MARK_NAMES.has(mark.type.name)) {
-              tr = tr.removeMark(start, end, mark.type);
-            }
+  clearFormattingRanges(state).forEach(({ from, to }) => {
+    state.doc.nodesBetween(from, to, (node, pos) => {
+      if (node.isText && node.marks.length > 0) {
+        const start = Math.max(from, pos);
+        const end = Math.min(to, pos + node.nodeSize);
+        for (const mark of node.marks) {
+          if (RUN_FORMATTING_MARK_NAMES.has(mark.type.name)) {
+            tr = tr.removeMark(start, end, mark.type);
           }
         }
-      });
+      }
     });
+  });
 
-    dispatch(tr.scrollIntoView());
-  }
-
+  dispatch(state.selection.empty ? tr : tr.scrollIntoView());
   return true;
 };
 
@@ -1333,7 +1341,7 @@ const clearFormattingCommand: Command = (state, dispatch) => {
 export const clearFormatting: Command = withRunFormattingLock(
   clearFormattingCommand,
   (state) =>
-    canonicalSelectionRanges(state).flatMap(({ from, to }) =>
+    clearFormattingRanges(state).flatMap(({ from, to }) =>
       selectRunFormattingCarrierRepresentations({
         doc: state.doc,
         from,
