@@ -208,6 +208,26 @@ describe("parseSettings — application compatibility generation", () => {
   });
 });
 
+describe("parseSettings — automatic paragraph spacing", () => {
+  test("records only an enabled doNotUseHTMLParagraphAutoSpacing flag", () => {
+    expect(
+      parseSettings(
+        wrap(`<w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat>`),
+      ),
+    ).toMatchObject({ doNotUseHTMLParagraphAutoSpacing: true });
+    expect(
+      parseSettings(
+        wrap(
+          `<w:compat><w:doNotUseHTMLParagraphAutoSpacing w:val="false"/></w:compat>`,
+        ),
+      ),
+    ).not.toHaveProperty("doNotUseHTMLParagraphAutoSpacing");
+    expect(parseSettings(wrap(""))).not.toHaveProperty(
+      "doNotUseHTMLParagraphAutoSpacing",
+    );
+  });
+});
+
 describe("parseSettings — table line-grid compatibility", () => {
   test("records only an enabled adjustLineHeightInTable flag", () => {
     expect(

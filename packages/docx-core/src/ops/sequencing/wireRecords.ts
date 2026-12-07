@@ -839,6 +839,7 @@ export const documentSettings: Validator = object({
   gutterAtTop: optional(boolean),
   adjustLineHeightInTable: optional(boolean),
   doNotUseIndentAsNumberingTabStop: optional(boolean),
+  doNotUseHTMLParagraphAutoSpacing: optional(boolean),
   updateFields: optional(boolean),
   themeFontLang: boundedJson,
   autoHyphenation: optional(boolean),

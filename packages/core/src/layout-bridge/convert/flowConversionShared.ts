@@ -88,6 +88,11 @@ export type ToFlowBlocksOptions = {
   defaultTabStopTwips?: number;
   /** Document-wide custom Word line-breaking settings. */
   lineBreakRules?: ParagraphAttrs["lineBreakRules"];
+  /**
+   * `w:doNotUseHTMLParagraphAutoSpacing`: automatic paragraph spacing is off,
+   * and each side keeps its stated measurement.
+   */
+  doNotUseHTMLParagraphAutoSpacing?: true;
   /** Document-generation policy for justified line fitting. */
   justificationCompatibility?: NonNullable<
     ParagraphAttrs["justificationCompatibility"]

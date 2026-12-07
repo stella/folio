@@ -484,6 +484,12 @@ export type DocumentSettings = WritableRecord & {
    */
   doNotUseIndentAsNumberingTabStop?: true;
   /**
+   * `w:doNotUseHTMLParagraphAutoSpacing` (§17.15.3): `w:beforeAutospacing`
+   * and `w:afterAutospacing` give no automatic spacing, so each side keeps
+   * the `w:before`/`w:after` measurement it states.
+   */
+  doNotUseHTMLParagraphAutoSpacing?: true;
+  /**
    * `w:updateFields` (§17.15.1.93) — ask the consuming application to
    * recompute every field when the document opens. Set by generators that
    * emit a TOC or cross-references without computed results.

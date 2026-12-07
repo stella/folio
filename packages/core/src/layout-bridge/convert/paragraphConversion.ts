@@ -181,6 +181,8 @@ export function convertParagraphWithListMarker(
     theme: options.theme,
     fontAlternates: options.fontAlternates,
     defaultTabStopTwips: options.defaultTabStopTwips,
+    doNotUseHTMLParagraphAutoSpacing:
+      options.doNotUseHTMLParagraphAutoSpacing === true,
     paragraphMarkFormatting: () =>
       resolveParagraphMarkFormatting(pmAttrs, options.styleResolver),
   });

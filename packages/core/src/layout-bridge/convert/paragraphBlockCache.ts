@@ -112,6 +112,9 @@ const CONVERSION_CONSTANTS: {
     left.defaultTabStopTwips === right.defaultTabStopTwips,
   lineBreakRules: (left, right) =>
     sameFields(left.lineBreakRules, right.lineBreakRules),
+  doNotUseHTMLParagraphAutoSpacing: (left, right) =>
+    left.doNotUseHTMLParagraphAutoSpacing ===
+    right.doNotUseHTMLParagraphAutoSpacing,
   justificationCompatibility: (left, right) =>
     sameFields(
       left.justificationCompatibility,

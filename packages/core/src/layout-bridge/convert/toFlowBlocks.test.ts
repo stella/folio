@@ -2198,6 +2198,37 @@ describe("toFlowBlocks paragraph formatting", () => {
     });
   });
 
+  test("keeps the stated spacing when automatic paragraph spacing is off", () => {
+    // w:doNotUseHTMLParagraphAutoSpacing: the autospacing flags give nothing,
+    // so each side keeps the measurement it states (100 and 300 twips).
+    const doc = schema.node("doc", null, [
+      schema.node(
+        "paragraph",
+        {
+          spaceBefore: 100,
+          spaceAfter: 300,
+          _originalFormatting: {
+            beforeAutospacing: true,
+            afterAutospacing: true,
+            spaceBefore: 100,
+            spaceAfter: 300,
+          },
+          _autospacingBase: { before: 100, after: 300 },
+        },
+        [schema.text("fixed spacing")],
+      ),
+    ]);
+
+    const paragraph = toFlowBlocks(doc, {
+      doNotUseHTMLParagraphAutoSpacing: true,
+    }).at(0);
+    if (paragraph?.kind !== "paragraph") throw new Error("no paragraph");
+
+    expect(paragraph.attrs?.spacing?.before).toBeCloseTo(100 / 15, 6);
+    expect(paragraph.attrs?.spacing?.after).toBe(20);
+    expect(paragraph.attrs?.automaticSpacing).toBeUndefined();
+  });
+
   test("an explicit spacing edit overrides imported auto-spacing (#823)", () => {
     // Imported with before=0 + beforeAutospacing; the editor then set 240 twips.
     // The edit must win over the now-stale auto-spacing flag.

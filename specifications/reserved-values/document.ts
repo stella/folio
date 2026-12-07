@@ -24,6 +24,9 @@ export const DOCUMENT_SETTINGS_RESERVED = {
   doNotUseIndentAsNumberingTabStop: toggle(
     "w:doNotUseIndentAsNumberingTabStop@val",
   ),
+  doNotUseHTMLParagraphAutoSpacing: toggle(
+    "w:doNotUseHTMLParagraphAutoSpacing@val",
+  ),
   updateFields: toggle("w:updateFields@val"),
   themeFontLang: NO_RESERVED_VALUE,
   autoHyphenation: toggle("w:autoHyphenation@val"),

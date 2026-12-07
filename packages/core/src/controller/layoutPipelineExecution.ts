@@ -651,6 +651,9 @@ function runLayoutPipelineMeasured<THfPMs>(
     if (lineBreakRules) {
       flowOpts.lineBreakRules = lineBreakRules;
     }
+    if (document?.package.settings?.doNotUseHTMLParagraphAutoSpacing === true) {
+      flowOpts.doNotUseHTMLParagraphAutoSpacing = true;
+    }
     const documentSettings = document?.package.settings;
     const justificationCompatibility = resolveJustificationCompatibility(
       documentSettings?.compatibilityMode,
@@ -875,6 +878,9 @@ function runLayoutPipelineMeasured<THfPMs>(
           : {}),
         ...(flowOpts.lineBreakRules
           ? { lineBreakRules: flowOpts.lineBreakRules }
+          : {}),
+        ...(flowOpts.doNotUseHTMLParagraphAutoSpacing
+          ? { doNotUseHTMLParagraphAutoSpacing: true as const }
           : {}),
         ...(flowOpts.justificationCompatibility
           ? { justificationCompatibility: flowOpts.justificationCompatibility }
@@ -1162,6 +1168,9 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       if (flowOpts.lineBreakRules) {
         noteOptions.lineBreakRules = flowOpts.lineBreakRules;
+      }
+      if (flowOpts.doNotUseHTMLParagraphAutoSpacing) {
+        noteOptions.doNotUseHTMLParagraphAutoSpacing = true;
       }
       if (flowOpts.justificationCompatibility) {
         noteOptions.justificationCompatibility =

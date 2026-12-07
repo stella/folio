@@ -481,6 +481,7 @@ test(
                 fontAlternates: undefined,
                 listCounterStreams: layout,
                 defaultTabStopTwips: undefined,
+                doNotUseHTMLParagraphAutoSpacing: false,
                 paragraphMarkFormatting: () => undefined,
               });
               expect(
