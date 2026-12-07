@@ -772,6 +772,84 @@ describe("renderTableFragment split-row cell content", () => {
       expect(contents.at(1)?.style["clipPath"]).toBe("inset(0px 0 70px 0)");
     });
   });
+
+  test("keeps a clipped merged cell's content at its vertical alignment", () => {
+    const cell = (
+      id: string,
+      extra: Partial<TableBlock["rows"][number]["cells"][number]> = {},
+    ) => ({
+      id,
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      blocks: [
+        {
+          kind: "paragraph" as const,
+          id: `${id}-paragraph`,
+          runs: [{ kind: "text" as const, text: id }],
+        },
+      ],
+      ...extra,
+    });
+    const block: TableBlock = {
+      kind: "table",
+      id: "tbl",
+      rows: [
+        {
+          id: "row-1",
+          cells: [
+            cell("merged", { rowSpan: 2, verticalAlign: "bottom" }),
+            cell("side-1"),
+          ],
+        },
+        { id: "row-2", cells: [cell("side-2")] },
+      ],
+      columnWidths: [50, 50],
+    };
+    const measuredCell = (height: number) => ({
+      blocks: [{ kind: "paragraph" as const, lines: [], totalHeight: height }],
+      width: 50,
+      height,
+    });
+    const measure: TableMeasure = {
+      kind: "table",
+      rows: [
+        { cells: [measuredCell(40), measuredCell(100)], height: 100 },
+        { cells: [measuredCell(100)], height: 100 },
+      ],
+      columnWidths: [50, 50],
+      totalWidth: 100,
+      totalHeight: 200,
+    };
+    const fragment: TableFragment = {
+      kind: "table",
+      blockId: "tbl",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 100,
+      fromRow: 0,
+      toRow: 2,
+      // The 200px band cut at 100px: the bottom-aligned 40px sits at 160px.
+      bottomClip: 100,
+      continuesOnNext: true,
+    };
+
+    withFakeTextMeasure(() => {
+      const tableEl = renderTableFragment(
+        fragment,
+        block,
+        measure,
+        renderContext,
+        { document: fakeDocument },
+      ) as unknown as FakeElement;
+      const contents = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent);
+
+      expect(contents.map((content) => content.style["paddingTop"])).toEqual([
+        "160px",
+        undefined,
+        undefined,
+      ]);
+    });
+  });
 });
 
 describe("renderTableFragment cell paragraph spacing", () => {

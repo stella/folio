@@ -31,6 +31,7 @@ import {
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
+  tableCellAlignmentOffset,
   tableFragmentRowClips,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
@@ -137,15 +138,10 @@ function getCellContentOffsetY(
   cellMeasure: TableCellMeasure,
   rowHeight: number,
 ): number {
-  const { top: padTop } = resolveTableCellPadding(cell);
-  const spareHeight = Math.max(0, rowHeight - cellMeasure.height);
-  if (cell.verticalAlign === "bottom") {
-    return padTop + spareHeight;
-  }
-  if (cell.verticalAlign === "center") {
-    return padTop + spareHeight / 2;
-  }
-  return padTop;
+  return (
+    resolveTableCellPadding(cell).top +
+    tableCellAlignmentOffset(cell, cellMeasure.height, rowHeight)
+  );
 }
 
 function getCellContentOffsetX(cell: TableCell): number {
@@ -645,6 +641,10 @@ export function selectionToRects(
               cellClip?.bottom ?? slotHeight,
               slotHeight,
             );
+            // A cell this fragment shows no line of selects nothing here.
+            if (clipBottom - clipTop <= CLIP_EDGE_TOLERANCE_PX) {
+              continue;
+            }
 
             // Check each paragraph in the cell
             let blockY = 0;

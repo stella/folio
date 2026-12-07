@@ -1568,7 +1568,8 @@ function expectBandShownOnce(
     expect(fragment.height).toBeLessThanOrEqual(contentHeight);
     const top = fragment.topClip ?? 0;
     const bottom = fragment.bottomClip ?? bandHeight;
-    expect(top).toBe(shownThrough);
+    // A per-cell cut resumes at the highest line it carried over.
+    expect(top).toBeLessThanOrEqual(shownThrough);
     shownThrough = bottom;
     lines.forEach((row, rowOffset) =>
       row.forEach((cell, cellIndex) => {
@@ -2246,6 +2247,135 @@ describe("oversized table row splits across pages (#570)", () => {
     // breaks at the boundary between them.
     expect(bandFragments.at(0)?.bottomClip).toBe(3 * LINE);
     expectBandShownOnce(block, measure, bandFragments);
+  });
+
+  test("cuts at the edge of a cantSplit row inside a merge that a page holds", () => {
+    const { block, measure } = tableWithVerticalMergeAndTallBody();
+    for (const row of block.rows.slice(0, 2)) {
+      for (const cell of row.cells) {
+        cell.padding = { top: 0, right: 0, bottom: 0, left: 0 };
+      }
+    }
+    // The merged cell's 72-108 px line crosses the row boundary at 96 px, and
+    // its only whole-line boundary a page holds, 72 px, falls inside row 0.
+    measure.rows[0] = {
+      cells: [
+        {
+          blocks: [paraMeasureWithLineHeight(5, 36)],
+          width: 110,
+          height: 180,
+        },
+        { blocks: [paraMeasureWithLineHeight(4, 24)], width: 110, height: 96 },
+      ],
+      height: 96,
+    };
+    measure.rows[1] = {
+      cells: [
+        { blocks: [paraMeasureWithLineHeight(4, 24)], width: 110, height: 96 },
+      ],
+      height: 96,
+    };
+    measure.totalHeight = 192 + 15 * LINE;
+    block.rows[0]!.cantSplit = true;
+
+    const bandFragments = tableFragments(block, measure).filter(
+      (fragment) => fragment.fromRow < 2,
+    );
+
+    expect(bandFragments.at(0)?.bottomClip).toBe(96);
+    expect(bandFragments.at(0)?.cellLineBand?.rows[0]?.[0]).toEqual({
+      top: 0,
+      bottom: 72,
+    });
+    expectBandShownOnce(block, measure, bandFragments);
+  });
+
+  test("clips an exact-height row inside a merge that outgrows the page", () => {
+    const { block, measure } = tableWithVerticalMergeAndTallBody();
+    measure.rows[0] = {
+      cells: [
+        { blocks: [paraMeasure(9)], width: 110, height: 9 * LINE },
+        { blocks: [paraMeasure(8)], width: 110, height: 8 * LINE },
+      ],
+      height: 8 * LINE,
+    };
+    measure.totalHeight = 9 * LINE + 15 * LINE;
+    block.rows[0]!.heightRule = "exact";
+
+    const bandFragments = tableFragments(block, measure).filter(
+      (fragment) => fragment.fromRow < 2,
+    );
+
+    // The page clips the 160 px fixed box at 120 px; the band resumes below it.
+    expect(bandFragments.map((fragment) => fragment.topClip ?? 0)).toEqual([
+      0,
+      8 * LINE,
+    ]);
+    expect(bandFragments.at(0)?.bottomClip).toBe(6 * LINE);
+  });
+
+  test("breaks a merge at an authored page break before its inner row", () => {
+    const { block, measure } = tableWithVerticalMergeAndTallBody();
+    block.rows[1]!.breakBefore = "page";
+
+    const layout = layoutDocument(
+      [block as FlowBlock],
+      [measure as Measure],
+      OPTIONS,
+    );
+    const bandPlacements = layout.pages.flatMap((page, pageIndex) =>
+      page.fragments
+        .filter(
+          (fragment): fragment is TableFragment =>
+            fragment.kind === "table" && fragment.fromRow < 2,
+        )
+        .map((fragment) => ({
+          pageIndex,
+          top: fragment.topClip ?? 0,
+          bottom: fragment.bottomClip,
+        })),
+    );
+
+    expect(bandPlacements).toEqual([
+      { pageIndex: 0, top: 0, bottom: LINE },
+      { pageIndex: 1, top: LINE, bottom: undefined },
+    ]);
+  });
+
+  test("reserves the footnotes of a merge it splits on the page they start on", () => {
+    const { block, measure } = tableWithVerticalMergeAndTallBody();
+    const origin = block.rows[0]!.cells[1]!.blocks[0] as ParagraphBlock;
+    origin.runs.push({ kind: "text", text: "1", footnoteRefId: 9 });
+    measure.rows[0] = {
+      cells: [
+        { blocks: [paraMeasure(8)], width: 110, height: 8 * LINE },
+        { blocks: [paraMeasure(4)], width: 110, height: 4 * LINE },
+      ],
+      height: 4 * LINE,
+    };
+    measure.rows[1] = {
+      cells: [{ blocks: [paraMeasure(4)], width: 110, height: 4 * LINE }],
+      height: 4 * LINE,
+    };
+    measure.totalHeight = 8 * LINE + 15 * LINE;
+
+    const layout = layoutDocument([block as FlowBlock], [measure as Measure], {
+      ...OPTIONS,
+      footnoteHeightById: new Map([[9, 30]]),
+    });
+    const firstPage = layout.pages[0]!;
+    const bandStart = firstPage.fragments.find(
+      (fragment): fragment is TableFragment =>
+        fragment.kind === "table" && fragment.fromRow === 0,
+    );
+
+    expect(firstPage.footnoteIds).toEqual([9]);
+    expect(bandStart?.bottomClip).toBeDefined();
+    expect(
+      (bandStart?.height ?? 0) + (firstPage.footnoteReservedHeight ?? 0),
+    ).toBeLessThanOrEqual(
+      OPTIONS.pageSize.h - OPTIONS.margins.top - OPTIONS.margins.bottom,
+    );
   });
 
   test("splits a break-permitted row after adjacent table rows", () => {

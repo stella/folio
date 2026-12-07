@@ -6,12 +6,28 @@
  * row's own coordinates.
  */
 
-import type { TableFragment, TableMeasure } from "../types";
+import type { TableCell, TableFragment, TableMeasure } from "../types";
 import { bandFromOrigin, type VisibleBand } from "./tableVisibleBand";
 
 export type TableFragmentRowClip = VisibleBand & {
   /** Each cell's lines to show, by cell index, when the cut runs per cell. */
   readonly cells?: readonly VisibleBand[];
+};
+
+/**
+ * How far below the top of its slot a cell's content box starts: the spare
+ * height a `w:vAlign` (§17.4.84) of center or bottom puts above it.
+ */
+export const tableCellAlignmentOffset = (
+  cell: Pick<TableCell, "verticalAlign"> | undefined,
+  contentHeight: number,
+  slotHeight: number,
+): number => {
+  const spare = Math.max(0, slotHeight - contentHeight);
+  if (cell?.verticalAlign === "bottom") {
+    return spare;
+  }
+  return cell?.verticalAlign === "center" ? spare / 2 : 0;
 };
 
 /** Height of rows `[fromRow, toRow)`: a merged cell's slot when it starts at `fromRow`. */

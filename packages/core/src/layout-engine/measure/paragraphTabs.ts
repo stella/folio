@@ -132,14 +132,14 @@ export function canClampTabToRightEdge(
  * decimal-prefix measurement in the painter (`renderParagraph.ts`) so the
  * measurer and painter agree on tab advance for decimal stops.
  *
- * Returns 0 when no decimal separator appears before the next tab / line
- * break — `calculateTabWidth` treats that as "no anchor adjustment".
+ * Returns `undefined` when no decimal separator appears before the next tab
+ * or line break: `calculateTabWidth` then aligns the end of that content.
  */
 export function measureDecimalPrefixWidthAfterTab(
   runs: Run[],
   tabIndex: number,
   fieldValues?: ReadonlyMap<number, string>,
-): number {
+): number | undefined {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {
     const next = runs[i];
@@ -159,5 +159,5 @@ export function measureDecimalPrefixWidthAfterTab(
     );
     if (decimalIndex !== -1) return width;
   }
-  return 0;
+  return undefined;
 }

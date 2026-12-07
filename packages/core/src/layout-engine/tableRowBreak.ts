@@ -31,7 +31,10 @@ import {
   placeTableCellBlock,
 } from "./measure/tableCellFlow";
 import { getTableCellSpacingInsetsY } from "./measure/tableCellGrid";
-import { tableRowsHeight } from "./measure/tableFragmentRows";
+import {
+  tableCellAlignmentOffset,
+  tableRowsHeight,
+} from "./measure/tableFragmentRows";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   resolveTableCellPadding,
@@ -65,7 +68,7 @@ type CellBreakGeometry = {
   suppressibleLeadingRanges: UnsafeBreakRange[];
 };
 
-const BREAK_OFFSET_EPSILON = 0.01;
+export const BREAK_OFFSET_EPSILON = 0.01;
 
 /**
  * Sorted, disjoint form of `ranges`. Ranges that only touch stay separate:
@@ -111,21 +114,6 @@ const isInsideMergedRanges = (
   }
   return false;
 };
-
-function getVerticalAlignmentOffset(
-  cell: TableCell | undefined,
-  measure: TableCellMeasure,
-  rowHeight: number,
-): number {
-  const spareHeight = Math.max(0, rowHeight - measure.height);
-  if (cell?.verticalAlign === "bottom") {
-    return spareHeight;
-  }
-  if (cell?.verticalAlign === "center") {
-    return spareHeight / 2;
-  }
-  return 0;
-}
 
 /** A nested table can outgrow the argument count `push(...items)` allows. */
 const appendAll = <T>(target: T[], items: readonly T[]): void => {
@@ -195,9 +183,9 @@ function rowCellGeometries(
       shiftCellGeometry(
         cellBreakGeometry(sourceCell, measuredCell),
         spacing.top +
-          getVerticalAlignmentOffset(
+          tableCellAlignmentOffset(
             sourceCell,
-            measuredCell,
+            measuredCell.height,
             Math.max(0, rowHeight - spacing.top - spacing.bottom),
           ),
       ),
@@ -545,6 +533,25 @@ export const tableBandHeight = (
 ): number =>
   (info.rowTops[info.bandEnds[rowIndex] ?? rowIndex + 1] ?? 0) -
   (info.rowTops[rowIndex] ?? 0);
+
+/** A row of a band and its extent, relative to the band top. */
+export type TableBandRow = { row: TableRow; top: number; bottom: number };
+
+/** The rows of the band starting at `rowIndex`, in band coordinates. */
+export function tableBandRows(
+  block: TableBlock,
+  info: TableRowBreakInfo,
+  rowIndex: number,
+): TableBandRow[] {
+  const origin = info.rowTops[rowIndex] ?? 0;
+  return block.rows
+    .slice(rowIndex, info.bandEnds[rowIndex] ?? rowIndex + 1)
+    .map((row, index) => ({
+      row,
+      top: (info.rowTops[rowIndex + index] ?? origin) - origin,
+      bottom: (info.rowTops[rowIndex + index + 1] ?? origin) - origin,
+    }));
+}
 
 /**
  * Height of the start of a table that a preceding `w:keepNext` paragraph

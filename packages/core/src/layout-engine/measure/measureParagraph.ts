@@ -851,7 +851,7 @@ export function measureParagraph(
       };
       const tabResult = calculateTabWidth(contentX, tabContext, {
         followingWidth,
-        decimalPrefixWidth,
+        ...(decimalPrefixWidth === undefined ? {} : { decimalPrefixWidth }),
       });
       let tabWidth = tabResult.width;
       const authoredEndpoint = contentX + tabWidth + followingWidth;
