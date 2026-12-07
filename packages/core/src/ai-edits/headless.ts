@@ -182,6 +182,12 @@ import {
 } from "./comment-lifecycle";
 import { stagedFinalSectionProperties } from "./finalSectionReview";
 import {
+  detachAbstractStyleLinks,
+  detachInstanceStyleLinks,
+  type NumberingStyleLink,
+  reattachNumberingStyleLinks,
+} from "./numberingStyleLinks";
+import {
   type FolioPendingSuggestionLoadResult,
   type FolioPendingSuggestionRecord,
   FolioPendingSuggestionRegistry,
@@ -664,7 +670,14 @@ type StoryInlineAtomsResult =
   | { status: "unalignable"; detail?: string }
   | { status: "budget-exceeded" };
 
-type StageTargetNumberingResult = "unchanged" | "staged" | "conflict";
+type StageTargetNumberingResult =
+  | { status: "unchanged" }
+  | {
+      status: "staged";
+      /** Style links the staged numbering waits on the style import for. */
+      styleLinks: readonly NumberingStyleLink[];
+    }
+  | { status: "conflict" };
 
 const numberingLevelsOf = (
   numbering: NumberingDefinitions | null | undefined,
@@ -756,6 +769,8 @@ type StageTargetStylesOptions = {
   snapshots: readonly FolioAIEditSnapshot[];
   importedHeaderFooterSnapshots: readonly FolioAIEditSnapshot[];
   numberingReferenceMap?: ReadonlyMap<number, number>;
+  /** Style links the staged numbering detached, restored with the styles. */
+  numberingStyleLinks?: readonly NumberingStyleLink[];
 };
 
 type FolioDocxComparisonAccess = {
@@ -1464,6 +1479,7 @@ export class FolioDocxReviewer {
     snapshots,
     importedHeaderFooterSnapshots,
     numberingReferenceMap,
+    numberingStyleLinks = [],
   }: StageTargetStylesOptions): ImportReferencedStyleDefinitionsResult {
     const destination = this.baseDocument.package;
     const sourcePackage = source.baseDocument.package;
@@ -1524,6 +1540,14 @@ export class FolioDocxReviewer {
         }
       }
     }
+    // The styles a staged numbering definition names travel with it when both
+    // packages resolve styles in one context; otherwise its links stay off.
+    const styleLinks = [...numberingStyleLinks];
+    if (contextsMatch) {
+      for (const { styleId } of styleLinks) {
+        if (sourceStylesById.has(styleId)) referencedStyleIds.add(styleId);
+      }
+    }
     const reservedStyleIds = new Set<string>();
     if (referencedStyleIds.size > 0) {
       for (const handle of this.listStoryHandlesInternal()) {
@@ -1557,18 +1581,18 @@ export class FolioDocxReviewer {
         ...planned,
         ...numberingReferenceMap,
       ]);
-      if (
-        this.stageTargetNumbering(
-          sourcePackage.numbering,
-          remaining,
-          planned,
-        ) === "conflict"
-      ) {
+      const staged = this.stageTargetNumbering(
+        sourcePackage.numbering,
+        remaining,
+        planned,
+      );
+      if (staged.status === "conflict") {
         return {
           status: "unalignable",
           detail: "a referenced style's numbering could not be imported",
         };
       }
+      if (staged.status === "staged") styleLinks.push(...staged.styleLinks);
     }
     // A style the source names without defining it renders as the default
     // there. Kept, the reference would take the destination's definition of
@@ -1602,8 +1626,23 @@ export class FolioDocxReviewer {
       imported.status === "unalignable" || clearedStyleIds.size === 0
         ? imported
         : { ...imported, clearedStyleIds };
-    if (result.status === "imported")
-      this.stagePackageResourcesOnSession({ styles: result.styles });
+    const numbering = this.baseDocument.package.numbering;
+    const relinked =
+      result.status === "unalignable" || !numbering
+        ? numbering
+        : reattachNumberingStyleLinks(numbering, styleLinks, (styleId) => {
+            const mapped = result.styleIdMap.get(styleId);
+            return mapped !== undefined &&
+              result.styles?.styles.some((style) => style.styleId === mapped)
+              ? mapped
+              : undefined;
+          });
+    // One commit, so neither side of a link is ever staged without the other.
+    if (result.status === "imported" || relinked !== numbering)
+      this.stagePackageResourcesOnSession({
+        ...(result.status === "imported" && { styles: result.styles }),
+        ...(relinked !== numbering && { numbering: relinked }),
+      });
     return result;
   }
 
@@ -1612,8 +1651,8 @@ export class FolioDocxReviewer {
     references: readonly { numId: number; level: number }[],
     remappedNumIds: ReadonlyMap<number, number>,
   ): StageTargetNumberingResult {
-    if (references.length === 0) return "unchanged";
-    if (!target) return "conflict";
+    if (references.length === 0) return { status: "unchanged" };
+    if (!target) return { status: "conflict" };
     const current = this.baseDocument.package.numbering ?? {
       abstractNums: [],
       nums: [],
@@ -1629,6 +1668,11 @@ export class FolioDocxReviewer {
       target.abstractNums.map((entry) => [entry.abstractNumId, entry]),
     );
     const levelsByNumId = referencedNumberingLevelsByNumId({ references });
+    const definedStyleIds = new Set(
+      this.baseDocument.package.styles?.styles.map(({ styleId }) => styleId),
+    );
+    const isDefinedStyle = (styleId: string) => definedStyleIds.has(styleId);
+    const styleLinks: NumberingStyleLink[] = [];
     const importedAbstractIds = new Map<number, number>();
     const existingAbstractIds = [
       ...abstracts.keys(),
@@ -1640,9 +1684,9 @@ export class FolioDocxReviewer {
     );
     for (const numId of levelsByNumId.keys()) {
       const targetNum = targetNums.get(numId);
-      if (!targetNum) return "conflict";
+      if (!targetNum) return { status: "conflict" };
       const targetAbstract = targetAbstracts.get(targetNum.abstractNumId);
-      if (!targetAbstract) return "conflict";
+      if (!targetAbstract) return { status: "conflict" };
       const stagedNumId = remappedNumIds.get(numId) ?? numId;
       const existingNum = nums.get(stagedNumId);
       if (existingNum) {
@@ -1657,35 +1701,43 @@ export class FolioDocxReviewer {
         ) {
           continue;
         }
-        return "conflict";
+        return { status: "conflict" };
       }
       let abstractNumId = importedAbstractIds.get(targetAbstract.abstractNumId);
       if (abstractNumId === undefined) {
         abstractNumId = targetAbstract.abstractNumId;
         const collision = abstracts.get(abstractNumId);
-        if (
-          collision &&
-          canonicalJson(collision) !== canonicalJson(targetAbstract)
-        ) {
+        const sameAsCollision =
+          collision !== undefined &&
+          canonicalJson(collision) === canonicalJson(targetAbstract);
+        if (collision && !sameAsCollision) {
           abstractNumId = abstractIds.next();
         }
         importedAbstractIds.set(targetAbstract.abstractNumId, abstractNumId);
-        abstracts.set(abstractNumId, { ...targetAbstract, abstractNumId });
+        if (!sameAsCollision) {
+          const detached = detachAbstractStyleLinks(
+            { ...targetAbstract, abstractNumId },
+            isDefinedStyle,
+          );
+          styleLinks.push(...detached.links);
+          abstracts.set(abstractNumId, detached.abstract);
+        }
       }
-      nums.set(stagedNumId, {
-        ...targetNum,
-        numId: stagedNumId,
-        abstractNumId,
-      });
+      const detached = detachInstanceStyleLinks(
+        { ...targetNum, numId: stagedNumId, abstractNumId },
+        isDefinedStyle,
+      );
+      styleLinks.push(...detached.links);
+      nums.set(stagedNumId, detached.instance);
     }
-    if (nums.size === current.nums.length) return "unchanged";
+    if (nums.size === current.nums.length) return { status: "unchanged" };
     const numbering = {
       ...current,
       abstractNums: [...abstracts.values()],
       nums: [...nums.values()],
     };
     this.stagePackageResourcesOnSession({ numbering });
-    return "staged";
+    return { status: "staged", styleLinks };
   }
 
   private planTargetNumberingReferences(

@@ -36,9 +36,9 @@ export const importStyleClosureWithNumbering = ({
     numbering,
     numberingReferences,
   );
-  const numberingStage: ReturnType<typeof access.stageTargetNumbering> =
+  const staged: ReturnType<typeof access.stageTargetNumbering> =
     numberingReferenceMap === null
-      ? "conflict"
+      ? { status: "conflict" }
       : access.stageTargetNumbering(
           numbering,
           numberingReferences,
@@ -49,7 +49,11 @@ export const importStyleClosureWithNumbering = ({
     snapshots,
     importedHeaderFooterSnapshots,
     ...(numberingReferenceMap !== null && { numberingReferenceMap }),
+    ...(staged.status === "staged" && {
+      numberingStyleLinks: staged.styleLinks,
+    }),
   });
+  const numberingStage = staged.status;
   const reboundSnapshots = snapshots.map((snapshot) => {
     const styleRebound =
       styleImport.status === "unalignable"
