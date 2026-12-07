@@ -591,3 +591,66 @@ describe("where a note under widow/orphan control can be cut", () => {
     );
   });
 });
+
+describe("a page whose note area opens with the rest of a note", () => {
+  const CONTINUATION = { height: 32, ruleTop: 4 };
+
+  test("opens it with the continuation separator band", () => {
+    const pages = [pageOf(1, 600, [1]), pageOf(2, 100)];
+    const plan = planFootnoteContinuation({
+      pages,
+      contentById: new Map([[1, noteOf(40)]]),
+      continuationSeparator: CONTINUATION,
+    });
+    // The first page fits 9 lines below its body; the other 31 move on.
+    expect(plan.pages.get(1)?.windows).toEqual([
+      { noteId: 1, from: 0, to: 180 },
+    ]);
+    expect(plan.pages.get(1)?.separator).toBeUndefined();
+    expect(plan.pages.get(2)?.separator).toEqual(CONTINUATION);
+    expect(plan.pages.get(2)?.height).toBe(CONTINUATION.height + 31 * LINE);
+
+    const [first, second] = applyFootnoteContinuation(pages, plan);
+    expect(first?.footnoteSeparator).toBeUndefined();
+    expect(second?.footnoteSeparator).toEqual(CONTINUATION);
+  });
+
+  test("reserves the continuation band with the rest on the next page", () => {
+    const reserved = (continuationSeparator?: typeof CONTINUATION) =>
+      planFootnoteContinuation({
+        pages: [pageOf(1, 600, [1]), pageOf(2, 100)],
+        contentById: new Map([[1, noteOf(20)]]),
+        ...(continuationSeparator === undefined
+          ? {}
+          : { continuationSeparator }),
+      }).carriedHeights.get(2);
+    expect(reserved()).toBe(SEPARATOR + 11 * LINE);
+    expect(reserved(CONTINUATION)).toBe(CONTINUATION.height + 11 * LINE);
+  });
+
+  test("fits less of the rest under a taller continuation band", () => {
+    const secondWindow = (height: number) =>
+      planFootnoteContinuation({
+        pages: [pageOf(1, 600, [1]), pageOf(2, 500), pageOf(3, 100)],
+        contentById: new Map([[1, noteOf(60)]]),
+        continuationSeparator: { height, ruleTop: 0 },
+      }).pages.get(2)?.windows[0];
+    const short = secondWindow(SEPARATOR);
+    const tall = secondWindow(SEPARATOR + 5 * LINE);
+    expect(short?.from).toBe(180);
+    expect(tall?.from).toBe(180);
+    expect((short?.to ?? 0) - (tall?.to ?? 0)).toBe(5 * LINE);
+  });
+
+  test("a page whose own note opens its area keeps the separator band", () => {
+    // The first note waits whole for the second page, so it opens there from
+    // its start.
+    const plan = planFootnoteContinuation({
+      pages: [pageOf(1, CONTENT - SEPARATOR - 5, [1]), pageOf(2, 100)],
+      contentById: new Map([[1, noteOf(30)]]),
+      continuationSeparator: CONTINUATION,
+    });
+    expect(plan.pages.get(2)?.ids).toEqual([1]);
+    expect(plan.pages.get(2)?.separator).toBeUndefined();
+  });
+});
