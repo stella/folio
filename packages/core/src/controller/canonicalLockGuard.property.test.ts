@@ -10,6 +10,7 @@ import fc from "fast-check";
 
 import type { BlockContent, Paragraph } from "@stll/docx-core/model";
 
+import { coverageSample } from "../../../../test/property-coverage";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -126,47 +127,65 @@ const edited = (document: Document, edit: Edit, inNote: boolean): Document => {
     : documentOf(blocks, note);
 };
 
+const chains = fc.tuple(
+  fc.array(blockOf, { maxLength: 5 }),
+  fc.array(blockOf, { maxLength: 2 }),
+  fc.array(fc.tuple(editOf, fc.boolean()), {
+    minLength: 1,
+    maxLength: 8,
+  }),
+);
+
+/** Whether some edit of the chain breaks a lock. */
+const breaksALock = ([body, note, edits]: [
+  BlockContent[],
+  BlockContent[],
+  [Edit, boolean][],
+]): boolean => {
+  let before = documentOf(body, note);
+  for (const [edit, inNote] of edits) {
+    const after = edited(before, edit, inNote);
+    if (lockViolationBetween({ before, after, admission: EDIT }) !== null)
+      return true;
+    before = after;
+  }
+  return false;
+};
+
 describe("canonical lock guard", () => {
+  test("the generated chains reach edits a lock refuses", () => {
+    expect(coverageSample(chains, 100).some(breaksALock)).toBe(true);
+  });
+
   test("reads the controls of shared blocks as the whole-document walk does, and judges edits as on fresh copies", () => {
-    let violations = 0;
     fc.assert(
-      fc.property(
-        fc.array(blockOf, { maxLength: 5 }),
-        fc.array(blockOf, { maxLength: 2 }),
-        fc.array(fc.tuple(editOf, fc.boolean()), {
-          minLength: 1,
-          maxLength: 8,
-        }),
-        (body, note, edits) => {
-          let before = documentOf(body, note);
-          expect(controlsOf(before)).toEqual(controlsOfWholeDocument(before));
-          for (const [edit, inNote] of edits) {
-            const after = edited(before, edit, inNote);
-            expect(controlsOf(after)).toEqual(controlsOfWholeDocument(after));
-            const violation = lockViolationBetween({
-              before,
-              after,
+      fc.property(chains, ([body, note, edits]) => {
+        let before = documentOf(body, note);
+        expect(controlsOf(before)).toEqual(controlsOfWholeDocument(before));
+        for (const [edit, inNote] of edits) {
+          const after = edited(before, edit, inNote);
+          expect(controlsOf(after)).toEqual(controlsOfWholeDocument(after));
+          const violation = lockViolationBetween({
+            before,
+            after,
+            admission: EDIT,
+          });
+          expect(violation).toEqual(
+            lockViolationBetween({
+              before: structuredClone(before),
+              after: structuredClone(after),
               admission: EDIT,
-            });
-            expect(violation).toEqual(
-              lockViolationBetween({
-                before: structuredClone(before),
-                after: structuredClone(after),
-                admission: EDIT,
-              }),
+            }),
+          );
+          // Every admission meets the locks exactly as the one predicate says.
+          for (const admission of ADMISSIONS)
+            expect(lockViolationBetween({ before, after, admission })).toEqual(
+              contentControlLocksHold(admission) ? violation : null,
             );
-            if (violation !== null) violations += 1;
-            // Every admission meets the locks exactly as the one predicate says.
-            for (const admission of ADMISSIONS)
-              expect(
-                lockViolationBetween({ before, after, admission }),
-              ).toEqual(contentControlLocksHold(admission) ? violation : null);
-            before = after;
-          }
-        },
-      ),
+          before = after;
+        }
+      }),
       propertyConfig({ numRuns: 300 }),
     );
-    expect(violations).toBeGreaterThan(0);
   });
 });
