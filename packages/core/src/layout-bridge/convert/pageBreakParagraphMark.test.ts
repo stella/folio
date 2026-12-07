@@ -124,3 +124,72 @@ describe("a break-only paragraph mark that stays with its page break", () => {
     ).toBeGreaterThan(0);
   });
 });
+
+describe("a page break before all of a paragraph's content", () => {
+  const leadingBreakParagraph = () =>
+    schema.node("paragraph", spaced, [
+      schema.node("pageBreakRun"),
+      schema.text("Lorem ipsum"),
+    ]);
+
+  const pageBreakOf = (doc: PMNode) =>
+    toFlowBlocks(doc).find((block) => block.kind === "pageBreak");
+
+  test("marks the break as starting its paragraph", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("First page")]),
+      leadingBreakParagraph(),
+    ]);
+
+    const pageBreak = pageBreakOf(doc);
+
+    expect(pageBreak?.kind === "pageBreak" && pageBreak.startsParagraph).toBe(
+      true,
+    );
+  });
+
+  test("a break after content does not start the next paragraph", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [
+        schema.text("First page"),
+        schema.node("pageBreakRun"),
+      ]),
+      schema.node("paragraph", spaced, [schema.text("Lorem ipsum")]),
+    ]);
+
+    const pageBreak = pageBreakOf(doc);
+
+    expect(pageBreak?.kind).toBe("pageBreak");
+    expect(
+      pageBreak?.kind === "pageBreak" && pageBreak.startsParagraph === true,
+    ).toBe(false);
+  });
+
+  test("keeps or drops the paragraph's leading spacing by compatibility", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", null, [schema.text("First page")]),
+      leadingBreakParagraph(),
+    ]);
+    const secondPageTop = (spacing: "keep" | "drop") => {
+      let y: number | undefined;
+      withFakeTextMeasure(
+        () => {
+          const blocks = toFlowBlocks(doc);
+          const result = layoutDocument(
+            blocks,
+            measureBlocks(blocks, CONTENT_WIDTH),
+            { ...LAYOUT_OPTIONS, paragraphStartBreakSpacing: spacing },
+          );
+          y = result.pages[1]?.fragments.find(
+            (fragment) => fragment.kind === "paragraph",
+          )?.y;
+        },
+        { charWidth: fixedCharWidth(5) },
+      );
+      return y;
+    };
+
+    expect(secondPageTop("drop")).toBe(MARGINS.top);
+    expect(secondPageTop("keep")).toBeGreaterThan(MARGINS.top);
+  });
+});

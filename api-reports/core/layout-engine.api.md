@@ -504,6 +504,7 @@ export type LayoutOptions = {
     columnBalancing?: "balanced" | "natural";
     tableHeaderGroupStart?: "keep-together" | "allow-breaks";
     keepNextOverflow?: "split-nearest" | "move-chain";
+    paragraphStartBreakSpacing?: "keep" | "drop";
     pageGap?: number;
     defaultLineHeight?: number;
     headerContentHeights?: HeaderFooterContentHeights;

@@ -99,6 +99,13 @@ export type PaginatorOptions = {
 
 type ForcePageBreakOptions = {
   coalesceBlankPage?: boolean;
+  /**
+   * A paragraph starting at the top of the page this break opens drops its
+   * leading spacing, as on a page that overflow opened: set for a run-level
+   * `w:br w:type="page"`, and for `w:pageBreakBefore` where compatibility
+   * settings say so.
+   */
+  dropsLeadingSpacing?: boolean;
 };
 
 /**
@@ -135,6 +142,12 @@ type PagePaginationState = {
   visibleFragmentCount: number;
   /** Retargeted carriers take their final coordinates once, when the page is observed or closed. */
   carrierGeometryNeedsMaterialization: boolean;
+  /**
+   * A paragraph starting at the top of this page drops its leading spacing:
+   * the page continues the previous page's flow (overflow, a column or
+   * run-level page break), or a break that behaves so opened it.
+   */
+  dropsLeadingSpacing: boolean;
 };
 
 const isEmptyCarrier = (fragment: Fragment): boolean =>
@@ -558,6 +571,7 @@ export function createPaginator(options: PaginatorOptions): {
     paginationStateByPage.set(page, {
       visibleFragmentCount: 0,
       carrierGeometryNeedsMaterialization: false,
+      dropsLeadingSpacing: false,
     });
 
     pages.push(page);
@@ -636,11 +650,32 @@ export function createPaginator(options: PaginatorOptions): {
     return createNewPage();
   }
 
-  const isAtFreshColumnRegion = (state: PageState): boolean =>
+  const isAtFollowingColumnTop = (state: PageState): boolean =>
     isAtFollowingColumnStart(
       state.columnIndex,
       state.cursorY === columnRegionTop,
     );
+
+  const isAtFlowPageTop = (state: PageState): boolean =>
+    state.columnIndex === 0 &&
+    state.cursorY === state.topMargin &&
+    getPagePaginationState(state.page).dropsLeadingSpacing;
+
+  /**
+   * Whether a paragraph starting at the cursor drops its leading spacing: at
+   * the top of a following column, or of a page whose opening drops it (see
+   * `dropsLeadingSpacing`). Pages opened by a section break keep it.
+   */
+  const isAtFreshColumnRegion = (state: PageState): boolean =>
+    isAtFollowingColumnTop(state) || isAtFlowPageTop(state);
+
+  const advanceFlow = (state: PageState): PageState => {
+    const next = advanceColumn(state);
+    if (next.page !== state.page) {
+      getPagePaginationState(next.page).dropsLeadingSpacing = true;
+    }
+    return next;
+  };
 
   /**
    * Ensure content of given height can fit.
@@ -684,19 +719,19 @@ export function createPaginator(options: PaginatorOptions): {
           state.columnIndex < columns.count - 1 &&
           safeFreshColumnHeight <= columnCapacity
         ) {
-          state = advanceColumn(state);
+          state = advanceFlow(state);
           heightToFit = safeFreshColumnHeight;
           continue;
         }
         if (columnRegionTop > state.topMargin) {
-          return forcePageBreak();
+          return forcePageBreak({ dropsLeadingSpacing: true });
         }
         if (state.cursorY !== state.topMargin) {
-          state = advanceColumn(state);
+          state = advanceFlow(state);
         }
         return state;
       }
-      state = advanceColumn(state);
+      state = advanceFlow(state);
       heightToFit = isAtFreshColumnRegion(state)
         ? safeFreshColumnHeight
         : safeHeight;
@@ -738,7 +773,10 @@ export function createPaginator(options: PaginatorOptions): {
     let actualSpaceBefore = isSameFlowRegion
       ? effectiveSpaceBefore
       : spaceBefore;
-    if (isAtFreshColumnRegion(state)) {
+    if (
+      isAtFollowingColumnTop(state) ||
+      (fragment.kind === "paragraph" && isAtFlowPageTop(state))
+    ) {
       actualSpaceBefore = 0;
     }
 
@@ -863,6 +901,16 @@ export function createPaginator(options: PaginatorOptions): {
     }
   }
 
+  /** A reused blank page takes the opening of the break that reuses it. */
+  function markPageOpening(
+    state: PageState,
+    breakOptions: ForcePageBreakOptions,
+  ): PageState {
+    getPagePaginationState(state.page).dropsLeadingSpacing =
+      breakOptions.dropsLeadingSpacing === true;
+    return state;
+  }
+
   /**
    * Force a page break - move to a new page.
    */
@@ -879,13 +927,13 @@ export function createPaginator(options: PaginatorOptions): {
     ) {
       if (current.page.sectionIndex !== currentSectionIndex) {
         retargetCurrentBlankPage();
-        return current;
+        return markPageOpening(current, breakOptions);
       }
       if (currentPageUsesActiveLayout(current)) {
-        return current;
+        return markPageOpening(current, breakOptions);
       }
     }
-    return createNewPage();
+    return markPageOpening(createNewPage(), breakOptions);
   }
 
   function coalescePageBreak(): PageState {
@@ -989,11 +1037,12 @@ export function createPaginator(options: PaginatorOptions): {
   }
 
   /**
-   * Force a column break - move to next column or new page.
+   * Force a column break - move to next column or new page. The flow
+   * continues there, as at the top of any following column.
    */
   function forceColumnBreak(): PageState {
     const state = getCurrentState();
-    return advanceColumn(state);
+    return advanceFlow(state);
   }
 
   /**

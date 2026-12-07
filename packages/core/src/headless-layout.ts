@@ -86,6 +86,7 @@ import {
   resolveBodyTableLeadingSpacing,
   resolveEffectiveParagraphSpacingTree,
 } from "./layout-engine/paragraphSpacing";
+import { paragraphStartBreakSpacingForCompatibility } from "./layout-engine/paragraphStartBreakCompatibility";
 import { tableHeaderGroupStartForCompatibility } from "./layout-engine/tableHeaderCompatibility";
 import { FOOTNOTE_ENTRY_MARGIN_BOTTOM } from "./layout-engine/types";
 import type {
@@ -674,6 +675,9 @@ export const layoutDocxHeadless = async (
           document.package.settings?.compatibilityMode,
         ),
         keepNextOverflow: keepNextOverflowForCompatibility(
+          document.package.settings?.compatibilityMode,
+        ),
+        paragraphStartBreakSpacing: paragraphStartBreakSpacingForCompatibility(
           document.package.settings?.compatibilityMode,
         ),
         // A note that does not fit below its reference continues on the next

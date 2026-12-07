@@ -446,7 +446,7 @@ describe("paginator block spacing", () => {
     expect(result.y).toBe(10);
   });
 
-  test("preserves explicit spaceBefore at the top of a new page", () => {
+  test("drops spaceBefore at the top of a page opened by overflow", () => {
     const paginator = createPaginator({
       pageSize: { w: 100, h: 100 },
       margins: { top: 10, right: 10, bottom: 10, left: 10 },
@@ -459,6 +459,38 @@ describe("paginator block spacing", () => {
       5,
       0,
     );
+
+    expect(paginator.pages.length).toBe(2);
+    expect(result.y).toBe(10);
+  });
+
+  test("keeps spaceBefore at the top of a page opened by an explicit break", () => {
+    const paginator = createPaginator({
+      pageSize: { w: 100, h: 100 },
+      margins: { top: 10, right: 10, bottom: 10, left: 10 },
+    });
+
+    paginator.addFragment({ kind: "paragraph" } as never, 70, 0, 20);
+    paginator.forcePageBreak();
+    const result = paginator.addFragment(
+      { kind: "paragraph" } as never,
+      20,
+      5,
+      0,
+    );
+
+    expect(paginator.pages.length).toBe(2);
+    expect(result.y).toBe(15);
+  });
+
+  test("keeps the band skip of a table at the top of a page opened by overflow", () => {
+    const paginator = createPaginator({
+      pageSize: { w: 100, h: 100 },
+      margins: { top: 10, right: 10, bottom: 10, left: 10 },
+    });
+
+    paginator.addFragment({ kind: "paragraph" } as never, 70, 0, 0);
+    const result = paginator.addFragment({ kind: "table" } as never, 20, 5, 0);
 
     expect(paginator.pages.length).toBe(2);
     expect(result.y).toBe(15);
