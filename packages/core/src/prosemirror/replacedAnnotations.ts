@@ -74,6 +74,7 @@ import { isCommentExhausted } from "@stll/docx-core/ops";
 
 import { isCommentAnchorCarrier } from "../ai-edits/comment-lifecycle";
 import { minOf } from "../utils/extremes";
+import { isAnnotationMarkerNode } from "./annotationMarkers";
 import {
   expectParagraphAttrs,
   expectTableCellAttrs,
@@ -216,7 +217,12 @@ export const createResolvedCommentPointCollector = ({
         for (const marker of attrs.value.markers)
           if (marker.type === "commentRangeStart") retained.add(marker.id);
     }
-    if (!node.isInline || isCommentAnchorCarrier(node)) return true;
+    if (
+      !node.isInline ||
+      isCommentAnchorCarrier(node) ||
+      isAnnotationMarkerNode(node)
+    )
+      return true;
     const removedWithStructure = removedStructures.some(
       ({ from, to }) => position > from && position < to,
     );

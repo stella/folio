@@ -16,6 +16,7 @@ import {
   type Table,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
+import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import {
   type PreservedCommentRangeMarker,
   preservedCommentRangeMarker,
@@ -726,7 +727,8 @@ const coveredRangeIdsIn = (
     if (
       isCommentAnchor(node) ||
       isEmptyRecord(node) ||
-      (isParagraphContent(node) && isRangeBoundary(node))
+      (isParagraphContent(node) && isRangeBoundary(node)) ||
+      (node.type === "preservedInline" && isPreservedAnnotationMarker(node))
     )
       continue;
     for (const id of open) covered.add(id);

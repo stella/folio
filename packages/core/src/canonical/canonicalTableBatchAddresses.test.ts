@@ -289,6 +289,46 @@ test.each(MODES)(
 );
 
 test.each(MODES)(
+  "a split of a wide cell in a table the batch deletes a column of is refused (%s)",
+  async (mode) => {
+    const table = tableOf(2, 2);
+    const [first] = table.rows;
+    const [wide] = first?.cells ?? [];
+    if (first === undefined || wide === undefined)
+      throw new Error("The table has two columns.");
+    wide.formatting = { gridSpan: 2 };
+    first.cells = [wide];
+    const bytes = await bytesOf(table);
+    const split: FolioDocumentOperation = {
+      id: "split",
+      type: "splitTableCell",
+      blockId: cellId(0, 0),
+    };
+    const edit: FolioDocumentOperation = {
+      id: "edit",
+      type: "replaceBlock",
+      blockId: cellId(0, 0),
+      text: "kept",
+    };
+    const deletion: FolioDocumentOperation = {
+      id: "delete",
+      type: "deleteTableColumn",
+      blockId: cellId(1, 0),
+    };
+    // The deletion only narrows the wide cell; split first, it would remove
+    // the half holding the edit.
+    for (const operations of [
+      [split, edit, deletion],
+      [edit, deletion, split],
+    ]) {
+      const { applied, texts } = await accepted({ bytes, mode, operations });
+      expect(applied).toEqual(["edit", "delete"]);
+      expect(texts).toContain("kept");
+    }
+  },
+);
+
+test.each(MODES)(
   "a merge below a deleted row that starts a vertical merge is refused (%s)",
   async (mode) => {
     const table = tableOf(3, 2, (row, column) =>

@@ -19,6 +19,7 @@
  */
 
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 
 import { sourceDocumentOf } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioContentStatedNumbering } from "@stll/folio-core/compare/content-types";
@@ -925,6 +926,11 @@ type ModelRow = {
   mergeSeparator?: string;
   /** Suggested mode: the properties a paragraph shows while its join is pending. */
   ownWhileJoinPending?: { fields: Fields; listLineage: ListLineage };
+  /**
+   * Suggested mode: the properties the first half of a split takes from the
+   * paragraph a pending join of this one runs into.
+   */
+  firstHalfOfJoin?: { fields: Fields; listLineage: ListLineage };
   removed: boolean;
   /**
    * The block ends in a paragraph mark pending deletion: a reader lists it
@@ -1892,12 +1898,16 @@ const removeTableRows = (
   }
 };
 
-/** Removing a table region may target the destination of a pending outside join. */
+/**
+ * Removing a table region may target the destination of a pending outside
+ * join, or a live cell of a row pending deletion: accepting removes that
+ * cell already, but it still names its table, row and column.
+ */
 const tableRemovalTarget = (model: Model, blockId: unknown): ModelRow => {
   const row = model.rows.find((candidate) => candidate.pre?.id === blockId);
   if (!row)
     throw new Error(`Table removal anchor ${String(blockId)} is absent`);
-  if (row.removed)
+  if (row.removed && row.outsidePreState !== true)
     throw new Error(
       `Table removal anchor ${String(blockId)} was already removed`,
     );
@@ -2528,8 +2538,36 @@ const addComment = (
 };
 
 /** Words and marks, the finest pieces a word diff keeps unchanged. */
+const DIFF_PIECE = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+
 const diffPieces = (text: string): Set<string> =>
-  new Set(text.match(/[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu) ?? []);
+  new Set(text.match(DIFF_PIECE) ?? []);
+
+/**
+ * Whether the word diff of `source` into a replacement sharing `kept` may
+ * keep whitespace in `source[start, end)`: an aligned word takes the spaces
+ * before it, and the change after it keeps the spaces it opens with, so the
+ * spaces beside a shared word may stay where the words around them go.
+ */
+const keepsSpacesBesideSharedWord = (
+  source: string,
+  kept: ReadonlySet<string>,
+  start: number,
+  end: number,
+): boolean => {
+  const touches = (from: number, to: number) =>
+    from < to && from < end && start < to;
+  for (const match of source.matchAll(DIFF_PIECE)) {
+    if (!kept.has(match[0])) continue;
+    let before = match.index;
+    while (before > 0 && /\s/u.test(source.charAt(before - 1))) before--;
+    let after = match.index + match[0].length;
+    const pieceEnd = after;
+    while (after < source.length && /\s/u.test(source.charAt(after))) after++;
+    if (touches(before, match.index) || touches(pieceEnd, after)) return true;
+  }
+  return false;
+};
 
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}\p{Pc}]/u;
 const ONE_WORD =
@@ -2606,7 +2644,8 @@ const smallestChangeKeeps = (removed: string, inserted: string): KeptEdges => {
  * writes the smallest change, which keeps the characters the old and new
  * text share at its ends (`smallestChangeKeeps`), and the comment on them. A
  * replacement sharing a word or mark with the covered text may keep that
- * piece through a word diff, and the comment on it: neither is predicted.
+ * piece through a word diff, and the comment on it, as may one sharing a
+ * word beside covered spaces keep those spaces: neither is predicted.
  * Neither is it on an engine that hands the comment to the new words.
  */
 const coveredRangeFate = (
@@ -2635,6 +2674,15 @@ const coveredRangeFate = (
       Math.min(end, edit.end),
     );
     if ([...diffPieces(covered)].some((piece) => kept.has(piece)))
+      return "ambiguous";
+    if (
+      keepsSpacesBesideSharedWord(
+        text.slice(edit.start, edit.end),
+        kept,
+        Math.max(start, edit.start) - edit.start,
+        Math.min(end, edit.end) - edit.start,
+      )
+    )
       return "ambiguous";
     const { prefix, suffix } = smallestChangeKeeps(
       text.slice(edit.start, edit.end),
@@ -2963,6 +3011,34 @@ const suggestedBeforePendingJoin = (model: Model, named: ModelRow): boolean => {
   return (
     previous?.pre !== undefined && model.joinSourceIds.has(previous.pre.id)
   );
+};
+
+/**
+ * The paragraph whose mark a suggested join of `row` runs into, read from
+ * the live rows: the next one past those whose marks are pending deletion
+ * too. Only one the batch left as it was, in the same container, with
+ * nothing the batch put between them, says its properties.
+ */
+const suggestedJoinDestination = (
+  model: Model,
+  row: ModelRow,
+): ModelRow | undefined => {
+  if (row.pre === undefined || row.after.length > 0) return undefined;
+  for (const candidate of model.rows.slice(model.rows.indexOf(row) + 1)) {
+    if (
+      candidate.pre === undefined ||
+      candidate.removed ||
+      candidate.before.length > 0 ||
+      candidate.splits.length > 0 ||
+      candidate.mergeSeparator !== undefined ||
+      !sameParagraphContainer(row.pre, candidate.pre) ||
+      !isDeepStrictEqual(candidate.fields, fieldsOf(candidate.pre))
+    )
+      return undefined;
+    if (!model.joinSourceIds.has(candidate.pre.id)) return candidate;
+    if (candidate.after.length > 0) return undefined;
+  }
+  return undefined;
 };
 
 const insertBlock =
@@ -3324,6 +3400,26 @@ export const EXPECTATIONS = {
       ParagraphRequest | undefined;
     const second = operation["secondParagraphProperties"] as
       ParagraphRequest | undefined;
+    // A suggested split of a paragraph whose mark is pending deletion ends
+    // its first half at the mark the split adds, and that half reads, once
+    // accepted, as the joined paragraph split directly: it takes the
+    // properties of the paragraph the join runs into. The second half keeps
+    // the pending mark and the paragraph's own.
+    if (
+      model.mode === "suggested" &&
+      row.pre !== undefined &&
+      model.joinSourceIds.has(row.pre.id)
+    ) {
+      const joined = suggestedJoinDestination(model, row);
+      if (joined === undefined || first || row.splits.length > 0)
+        throw new Unmodelled(
+          `a split of block ${String(operation["blockId"])} takes the properties of the paragraph its pending join runs into`,
+        );
+      row.firstHalfOfJoin = {
+        fields: { ...joined.fields },
+        listLineage: joined.listLineage,
+      };
+    }
     if (
       (first && ("styleId" in first || "numbering" in first)) ||
       (second && ("styleId" in second || "numbering" in second))
@@ -4027,16 +4123,19 @@ const materialize = (model: Model): Expected[] => {
       // further join of this row continues, not the last block listed.
       let host: Expected | undefined;
       for (const [index, segment] of segments.entries()) {
+        const firstHalf =
+          index === 0 && segments.length > 1 ? row.firstHalfOfJoin : undefined;
         host = push(
           {
             text: segment.text,
             fields:
-              index === 0
+              firstHalf?.fields ??
+              (index === 0
                 ? shown.fields
-                : (segment.split?.second ?? shown.fields),
+                : (segment.split?.second ?? shown.fields)),
             checks: row.checks,
             formats: whole ? row.formats : [],
-            listLineage: shown.listLineage,
+            listLineage: firstHalf?.listLineage ?? shown.listLineage,
             ...(whole && row.pre ? { pre: row.pre } : {}),
           },
           row,

@@ -62,6 +62,7 @@ import {
   settleFootnoteContinuation,
 } from "../layout-engine/footnoteContinuation";
 import { resolveJustificationCompatibility } from "../layout-engine/justificationCompatibility";
+import { keepNextOverflowForCompatibility } from "../layout-engine/keepNextCompatibility";
 import {
   recordLayoutComplete,
   recordLayoutError,
@@ -1264,6 +1265,9 @@ function runLayoutPipelineMeasured<THfPMs>(
           document?.package.settings?.compatibilityMode,
         ),
         tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
+          document?.package.settings?.compatibilityMode,
+        ),
+        keepNextOverflow: keepNextOverflowForCompatibility(
           document?.package.settings?.compatibilityMode,
         ),
       };
