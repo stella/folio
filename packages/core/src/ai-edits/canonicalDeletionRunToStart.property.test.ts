@@ -304,7 +304,7 @@ test("the terminal deletion's formatting survives either order of reviewing the 
       id: idOf(final),
       text: `P${String(start + 1)}.`,
       directAlignment: "distribute",
-    };
+    } as const;
     const reopen = async (target: FolioDocxReviewer) =>
       FolioDocxReviewer.fromBuffer(await target.toBuffer(), {
         session: "canonical",
