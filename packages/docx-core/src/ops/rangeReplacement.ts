@@ -7,7 +7,7 @@ import {
   gapBeforeExhaustedSplitComments,
   newlyExhaustedCommentIds,
 } from "./comments";
-import { identityKeysIn, idKey, slotKey } from "./ids";
+import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
 import {
   asParagraphContent,
@@ -653,7 +653,13 @@ export const cutPieceHandoffs = ({
   after,
   story,
 }: CutPieceHandoffsOptions): ReplaceInlineOp[] => {
-  const present = new Set(identityKeysIn(storyBody(before, story).content));
+  // The census of `before` walks the whole story: read it only once a record
+  // could have been cut, which most edits never meet.
+  let present: ReadonlySet<string> | undefined;
+  const isPresent = (slot: IdentitySlot): boolean => {
+    present ??= new Set(identityKeysIn(storyBody(before, story).content));
+    return present.has(slotKey(slot));
+  };
   const paragraphs = storyParagraphs(storyBody(after, story)).map(
     ({ paragraph }) => paragraph,
   );
@@ -676,7 +682,7 @@ export const cutPieceHandoffs = ({
       children.length === 0 ||
       !children.every(isRemovedRevisionNode) ||
       source.length === 0 ||
-      !source.every((slot) => present.has(slotKey(slot)))
+      !source.every(isPresent)
     )
       continue;
     // The next record alike in fields is the piece cut off this one when it
@@ -691,7 +697,7 @@ export const cutPieceHandoffs = ({
       )?.node;
     const piece =
       next !== undefined &&
-      identitySlots(next).every((slot) => !present.has(slotKey(slot)))
+      identitySlots(next).every((slot) => !isPresent(slot))
         ? next
         : undefined;
     if (piece === undefined) continue;
