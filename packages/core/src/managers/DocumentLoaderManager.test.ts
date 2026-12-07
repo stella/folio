@@ -13,6 +13,7 @@ import {
   prepareCanonicalDocumentInput,
   prepareCanonicalDocxInput,
 } from "../docx/canonicalSessionInput";
+import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
 import { LEGACY_CONTAINER_MESSAGE } from "../docx/encryption/errors";
 import { getParagraphText } from "../docx/paragraphParser";
 import { parseDocx } from "../docx/parser";
@@ -103,8 +104,7 @@ describe("DocumentLoaderManager", () => {
     },
     {
       name: "legacy container",
-      bytes: () =>
-        new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      bytes: compoundFileWithoutPackage,
       message: LEGACY_CONTAINER_MESSAGE,
     },
   ] as const;

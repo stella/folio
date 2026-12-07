@@ -84,12 +84,6 @@ test.each([
       "Password-protected documents are unavailable in the experimental canonical session.",
   },
   {
-    kind: "legacy",
-    bytes: new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
-    message:
-      "This file is a compound file without an encrypted OOXML package, such as a legacy binary .doc; only .docx documents open.",
-  },
-  {
     kind: "malformed",
     bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
     message: "Failed to normalize paragraph IDs: Failed to parse DOCX archive",

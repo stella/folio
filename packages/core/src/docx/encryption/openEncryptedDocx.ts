@@ -8,7 +8,8 @@
 
 import { decryptAgileEncryptedPackage } from "./agileDecryption";
 import {
-  holdsEncryptedPackage,
+  COMPOUND_FILE_CONTENTS,
+  compoundFileContents,
   readEncryptedPackageStreams,
 } from "./compoundFile";
 import {
@@ -72,7 +73,7 @@ export const decryptDocxIfNeeded = async (
     });
   }
 
-  if (!holdsEncryptedPackage(bytes)) {
+  if (compoundFileContents(bytes) === COMPOUND_FILE_CONTENTS.otherFormat) {
     throw new DocxEncryptionError({
       code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
       message: LEGACY_CONTAINER_MESSAGE,

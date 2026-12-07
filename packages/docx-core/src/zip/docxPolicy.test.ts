@@ -6,6 +6,8 @@ import {
   ZipArchive,
   ZipError,
 } from "./archive";
+import { repairTruncatedEndOfCentralDirectory } from "./docxPolicy";
+import { createZipStream } from "./stream";
 
 const END_RECORD_BYTES = 22;
 
@@ -64,6 +66,21 @@ describe("readDocxPackage", () => {
     ).toBe("malformed");
   });
 
+  test("counts files, not the folder records around them, against the entry bound", async () => {
+    const bytes = new Uint8Array(
+      await new Response(
+        createZipStream([
+          { path: "word/" },
+          { path: "word/media/" },
+          { path: "word/media/nested/" },
+          { path: "word/document.xml", data: "<d/>" },
+        ]),
+      ).arrayBuffer(),
+    );
+    const read = await readDocxPackage(bytes, { limits: { maxEntries: 1 } });
+    expect(read.zip.paths()).toEqual(["word/document.xml"]);
+  });
+
   test("holds a package to its entry bound", async () => {
     expect(
       await refusal(readDocxPackage(await packageBytes(DOCX_MAX_ENTRIES))),
@@ -71,5 +88,50 @@ describe("readDocxPackage", () => {
     expect(
       await refusal(readDocxPackage(await packageBytes(DOCX_MAX_ENTRIES + 1))),
     ).toBe("too-many-entries");
+  });
+});
+
+describe("repairTruncatedEndOfCentralDirectory", () => {
+  const CENTRAL_HEADER_BYTES = 46;
+
+  /** `headers` empty central headers in a row, then an end record cut after its counts. */
+  const headerRun = (headers: number, entryCount: number): Uint8Array => {
+    const bytes = new Uint8Array(headers * CENTRAL_HEADER_BYTES + 12);
+    const view = new DataView(bytes.buffer);
+    for (let index = 0; index < headers; index += 1) {
+      view.setUint32(index * CENTRAL_HEADER_BYTES, 0x02_01_4b_50, true);
+    }
+    const end = headers * CENTRAL_HEADER_BYTES;
+    view.setUint32(end, 0x06_05_4b_50, true);
+    view.setUint16(end + 8, entryCount, true);
+    view.setUint16(end + 10, entryCount, true);
+    return bytes;
+  };
+
+  test("does work in proportion to the input, however many headers run to the end", () => {
+    // Walking every candidate start to the end would visit about 800 million
+    // headers here; one pass visits each offset once.
+    const headers = 200_000;
+    const entryCount = DOCX_MAX_ENTRIES;
+    const repaired = repairTruncatedEndOfCentralDirectory(
+      headerRun(headers, entryCount),
+      DOCX_MAX_ENTRIES,
+    );
+    expect(repaired).toBeDefined();
+    if (repaired === undefined) return;
+    const view = new DataView(repaired.buffer);
+    const end = headers * CENTRAL_HEADER_BYTES;
+    expect(view.getUint32(end + 12, true)).toBe(
+      entryCount * CENTRAL_HEADER_BYTES,
+    );
+    expect(view.getUint32(end + 16, true)).toBe(
+      end - entryCount * CENTRAL_HEADER_BYTES,
+    );
+  });
+
+  test("finds no directory when fewer headers reach the end than the counts name", () => {
+    expect(
+      repairTruncatedEndOfCentralDirectory(headerRun(100, 101), 4096),
+    ).toBeUndefined();
   });
 });

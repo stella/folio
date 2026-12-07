@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { parseDocx } from "../parser";
+import { compoundFileWithoutPackage } from "./__tests__/compoundFiles";
 import { DOCX_ENCRYPTION_ERROR_CODES, DocxEncryptionError } from "./errors";
 import { decryptDocxIfNeeded } from "./openEncryptedDocx";
 
@@ -59,15 +60,22 @@ describe("decryptDocxIfNeeded — encrypted fixture integration", () => {
   test.each([undefined, CORRECT_PASSWORD])(
     "names a compound file without an encrypted package as a legacy format (%s)",
     async (password) => {
-      const legacy = new Uint8Array(4096);
-      legacy.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
       await expect(
-        decryptDocxIfNeeded(legacy, { password }),
+        decryptDocxIfNeeded(compoundFileWithoutPackage(), { password }),
       ).rejects.toMatchObject({
         code: DOCX_ENCRYPTION_ERROR_CODES.LEGACY_FORMAT,
       });
     },
   );
+
+  test("reports a compound file that does not read as a failed decryption, not a legacy format", async () => {
+    const damaged = loadFixture().slice(0, 8);
+    await expect(
+      decryptDocxIfNeeded(damaged, { password: CORRECT_PASSWORD }),
+    ).rejects.toMatchObject({
+      code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
+    });
+  });
 
   test("throws PASSWORD_INVALID for the wrong password", async () => {
     try {

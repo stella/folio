@@ -45,6 +45,28 @@ const loadZip = (
       }),
   });
 
+/** A part's bytes, or the integrity failure of a part that does not inflate. */
+const readPart = (
+  entry: ZipEntry,
+): Promise<Result<Uint8Array, FolioCliError>> =>
+  Result.tryPromise({
+    try: () => entry.bytes(),
+    catch: (error) =>
+      cliError({
+        code: FOLIO_CLI_ERROR_CODES.integrityFailed,
+        message: `The package part ${entry.path} does not inflate: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+  });
+
+const readPartText = async (
+  entry: ZipEntry,
+): Promise<Result<string, FolioCliError>> => {
+  const read = await readPart(entry);
+  return read.isErr()
+    ? Result.err(read.error)
+    : Result.ok(decodeText(read.value, { ignoreBOM: true }));
+};
+
 const partEntries = (zip: ZipArchive): Map<string, ZipEntry> =>
   new Map(
     zip
@@ -73,8 +95,13 @@ export const diffPackages = async (
       changes.push({ part, change: "added" });
       continue;
     }
-    const [left, right] = await Promise.all([previous.bytes(), entry.bytes()]);
-    if (!sameBytes(left, right)) {
+    const [left, right] = await Promise.all([
+      readPart(previous),
+      readPart(entry),
+    ]);
+    if (left.isErr()) return Result.err(left.error);
+    if (right.isErr()) return Result.err(right.error);
+    if (!sameBytes(left.value, right.value)) {
       changes.push({ part, change: "modified" });
     }
   }
@@ -120,15 +147,17 @@ export const nextRevisionIdSeed = async (
   let highest = 0;
   for (const [part, entry] of partEntries(zip.value)) {
     if (!part.endsWith(".xml")) continue;
-    const xml = await entry
-      .bytes()
-      .then((partBytes) => decodeText(partBytes, { ignoreBOM: true }));
-    for (const prefix of prefixesBoundTo(xml, WORDPROCESSINGML_NAMESPACES)) {
+    const xml = await readPartText(entry);
+    if (xml.isErr()) return Result.err(xml.error);
+    for (const prefix of prefixesBoundTo(
+      xml.value,
+      WORDPROCESSINGML_NAMESPACES,
+    )) {
       const pattern = new RegExp(
         `\\s${escapeRegExp(prefix)}:id\\s*=\\s*"(\\d+)"`,
         "gu",
       );
-      for (const [, id] of xml.matchAll(pattern)) {
+      for (const [, id] of xml.value.matchAll(pattern)) {
         highest = Math.max(highest, Number(id));
       }
     }
@@ -218,9 +247,9 @@ const checkChangedPart = async ({
   ) {
     return null;
   }
-  const xml = await entry
-    .bytes()
-    .then((partBytes) => decodeText(partBytes, { ignoreBOM: true }));
+  const read = await readPartText(entry);
+  if (read.isErr()) return `${part} does not inflate.`;
+  const xml = read.value;
   if (
     wellFormedXmlIssue(xml, { namespaces: "require-bound-prefixes" }) !== null
   ) {
@@ -241,11 +270,17 @@ const checkChangedPart = async ({
   }
   const prefixes = prefixesBoundTo(xml, RELATIONSHIP_NAMESPACES);
   if (prefixes.size === 0) return null;
-  const relsXml = await zip
-    .entry(relationshipsPartFor(part))
-    ?.bytes()
-    .then((partBytes) => decodeText(partBytes, { ignoreBOM: true }));
-  const ids = new Set(parseRelationships(relsXml ?? "").map(({ id }) => id));
+  const relsEntry = zip.entry(relationshipsPartFor(part));
+  const relsXml =
+    relsEntry === undefined ? undefined : await readPartText(relsEntry);
+  if (relsXml?.isErr() === true) {
+    return `${relationshipsPartFor(part)} does not inflate.`;
+  }
+  const ids = new Set(
+    parseRelationships(relsXml?.isOk() === true ? relsXml.value : "").map(
+      ({ id }) => id,
+    ),
+  );
   for (const prefix of prefixes) {
     const pattern = new RegExp(
       `\\s${escapeRegExp(prefix)}:[A-Za-z]+\\s*=\\s*"([^"]*)"`,

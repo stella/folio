@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { encodeUtf16LE } from "../../utils/textEncoding";
+import { compoundFileWithoutPackage } from "../encryption/__tests__/compoundFiles";
 import { createEmptyDocx } from "../rezip";
 import type {
   FolioDocxConformanceCheckId,
@@ -248,13 +249,21 @@ describe("validateDocxConformance", () => {
   });
 
   test("fails a compound file without an encrypted package as a legacy container", async () => {
-    const report = await validateDocxConformance(
-      new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
-    );
+    const report = await validateDocxConformance(compoundFileWithoutPackage());
 
     expect(report.status).toBe("invalid");
     expect(checkStatus(report, "archive-safety")).toBe("failed");
     expect(report.issues.at(0)?.code).toBe("legacy-container");
+  });
+
+  test("leaves a compound file that does not read indeterminate, not legacy", async () => {
+    const report = await validateDocxConformance(
+      new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+    );
+
+    expect(report.status).toBe("indeterminate");
+    expect(checkStatus(report, "archive-safety")).toBe("indeterminate");
+    expect(report.issues.at(0)?.code).toBe("encrypted-container");
   });
 
   test("fails packages that exceed configured archive limits", async () => {

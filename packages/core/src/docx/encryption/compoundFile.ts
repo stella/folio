@@ -487,18 +487,32 @@ export const readEncryptedPackageStreams = (
   return { encryptionInfo, encryptedPackage };
 };
 
+/** What a compound file holds, as far as opening an encrypted package cares. */
+export const COMPOUND_FILE_CONTENTS = {
+  /** Both the `EncryptionInfo` and `EncryptedPackage` streams at its root. */
+  encryptedPackage: "encrypted-package",
+  /** A compound file read whole without them: a legacy binary `.doc`, say. */
+  otherFormat: "other-format",
+  /** A compound file whose header or directory does not read. */
+  unreadable: "unreadable",
+} as const;
+
+export type CompoundFileContents =
+  (typeof COMPOUND_FILE_CONTENTS)[keyof typeof COMPOUND_FILE_CONTENTS];
+
 /**
- * Whether a compound file holds an encrypted OOXML package: both the
- * `EncryptionInfo` and `EncryptedPackage` streams at its root. A compound file
- * without them is another format, such as a legacy binary `.doc`.
+ * What a compound file holds. A file that does not read is `unreadable`, not
+ * `otherFormat`: a damaged encrypted package is not a legacy document.
  */
-export const holdsEncryptedPackage = (
+export const compoundFileContents = (
   data: ArrayBuffer | Uint8Array,
-): boolean => {
-  const opened = Result.try(() => openCompoundFile(data));
-  return (
-    opened.isOk() &&
-    opened.value.hasStream("/EncryptionInfo") &&
-    opened.value.hasStream("/EncryptedPackage")
-  );
+): CompoundFileContents => {
+  const inspected = Result.try(() => {
+    const reader = openCompoundFile(data);
+    return reader.hasStream("/EncryptionInfo") &&
+      reader.hasStream("/EncryptedPackage")
+      ? COMPOUND_FILE_CONTENTS.encryptedPackage
+      : COMPOUND_FILE_CONTENTS.otherFormat;
+  });
+  return inspected.isOk() ? inspected.value : COMPOUND_FILE_CONTENTS.unreadable;
 };

@@ -19,6 +19,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { withDeclaredSize } from "../docx/__tests__/archiveInflationFixtures";
+import { compoundFileWithoutPackage } from "../docx/encryption/__tests__/compoundFiles";
 import { parseDocx } from "../docx/parser";
 import { DocxArchiveError } from "../docx/server/boundedArchive";
 import { compareDocx } from "./compare";
@@ -253,12 +254,9 @@ const mutatedBytes = async (
         ...parts,
         [mutation.part]: `${parts[mutation.part] ?? ""}${" ".repeat(RATIO_GRACE_BYTES + 1024)}`,
       });
-    case "legacy-container": {
-      // A compound file header, as a legacy or encrypted word processing file starts.
-      const bytes = new Uint8Array(4096);
-      bytes.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
-      return bytes;
-    }
+    case "legacy-container":
+      // A compound file that holds no encrypted package: a legacy .doc shape.
+      return compoundFileWithoutPackage();
     case "external-reference":
       return await packageOf({
         ...parts,

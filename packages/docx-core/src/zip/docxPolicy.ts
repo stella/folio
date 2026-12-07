@@ -17,7 +17,11 @@ export const DOCX_MAX_INPUT_BYTES: number = 50 * MEBIBYTE;
 /** Ceiling on the entries a package holds, directory records not counted. */
 export const DOCX_MAX_ENTRIES = 4096;
 
-/** Ceiling on the inflated bytes of one entry a reader reads. */
+/**
+ * Ceiling on the inflated bytes of one entry a bounded read inflates on
+ * demand (the server's bounded archive). The archive reader itself bounds an
+ * entry by the package total, so every reader admits the same packages.
+ */
 export const DOCX_MAX_ENTRY_BYTES: number = 128 * MEBIBYTE;
 
 /** Ceiling on the inflated bytes of every entry together. */
@@ -83,13 +87,19 @@ export const DOCX_ARCHIVE_LIMITS: DocxArchiveLimits = {
   maxCompressionRatio: DOCX_MAX_COMPRESSION_RATIO,
 };
 
+/**
+ * Directory records a package may hold besides its entries. They count as
+ * archive records but not as entries, so their allowance is separate: a read
+ * bounded to a few entries still admits the folders around them.
+ */
+const DOCX_MAX_DIRECTORY_RECORDS = DOCX_MAX_ENTRIES;
+
 /** The archive reader's limits for a DOCX read under `limits`. */
 export const docxZipReadLimits = (
   limits: DocxArchiveLimits,
 ): ZipReadLimits => ({
-  // Directory records count as records but not as entries; this leaves room
-  // for one per entry, and the entries are counted after the read.
-  maxEntries: limits.maxEntries * 2,
+  // The reader counts records; the entries are counted after the read.
+  maxEntries: limits.maxEntries + DOCX_MAX_DIRECTORY_RECORDS,
   maxEntryBytes: limits.maxEntryBytes,
   maxTotalBytes: limits.maxTotalBytes,
   maxCompressionRatio: limits.maxCompressionRatio,
@@ -105,49 +115,42 @@ const CENTRAL_DIRECTORY_HEADER_SIZE = 46;
 
 type CentralDirectoryRange = { offset: number; size: number };
 
-const centralDirectoryAt = ({
-  view,
-  start,
-  end,
-  entryCount,
-}: {
-  view: DataView;
-  start: number;
-  end: number;
-  entryCount: number;
-}): CentralDirectoryRange | undefined => {
-  let offset = start;
-  for (let index = 0; index < entryCount; index += 1) {
-    if (
-      offset + CENTRAL_DIRECTORY_HEADER_SIZE > end ||
-      view.getUint32(offset, true) !== CENTRAL_DIRECTORY_HEADER_SIGNATURE
-    ) {
-      return undefined;
-    }
-    offset +=
-      CENTRAL_DIRECTORY_HEADER_SIZE +
-      view.getUint16(offset + 28, true) +
-      view.getUint16(offset + 30, true) +
-      view.getUint16(offset + 32, true);
-  }
-  return offset === end ? { offset: start, size: end - start } : undefined;
-};
-
+/**
+ * The central directory of `entryCount` headers that ends at `end`. Offsets
+ * are scanned once, from `end` back: a header's run to `end` is one more than
+ * the run of the header after it, so each offset costs one lookup however
+ * many headers precede it. Only runs that reach `end` are remembered, and a
+ * directory needs at most `entryCount` of them; past a few times that the
+ * bytes are not a directory a repair can trust.
+ */
 const findCentralDirectory = (
   view: DataView,
   end: number,
   entryCount: number,
 ): CentralDirectoryRange | undefined => {
+  if (entryCount === 0) return undefined;
+  const maxRuns = entryCount * 4;
+  const headersToEnd = new Map<number, number>();
   for (
-    let offset = 0;
-    offset <= end - CENTRAL_DIRECTORY_HEADER_SIZE;
-    offset += 1
+    let offset = end - CENTRAL_DIRECTORY_HEADER_SIZE;
+    offset >= 0;
+    offset -= 1
   ) {
     if (view.getUint32(offset, true) !== CENTRAL_DIRECTORY_HEADER_SIGNATURE) {
       continue;
     }
-    const range = centralDirectoryAt({ view, start: offset, end, entryCount });
-    if (range !== undefined) return range;
+    const next =
+      offset +
+      CENTRAL_DIRECTORY_HEADER_SIZE +
+      view.getUint16(offset + 28, true) +
+      view.getUint16(offset + 30, true) +
+      view.getUint16(offset + 32, true);
+    const after = next === end ? 0 : headersToEnd.get(next);
+    if (after === undefined) continue;
+    const headers = after + 1;
+    if (headers === entryCount) return { offset, size: end - offset };
+    if (headersToEnd.size >= maxRuns) return undefined;
+    headersToEnd.set(offset, headers);
   }
   return undefined;
 };

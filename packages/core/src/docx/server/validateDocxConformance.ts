@@ -3,7 +3,10 @@ import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
 import type { DocxConformanceClass } from "../../types/document";
 import { detectDocxConformanceClass } from "../conformance";
-import { holdsEncryptedPackage } from "../encryption/compoundFile";
+import {
+  COMPOUND_FILE_CONTENTS,
+  compoundFileContents,
+} from "../encryption/compoundFile";
 import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
@@ -574,7 +577,7 @@ export const validateDocxConformance = async (
   const containerType = detectDocxContainerType(bytes);
   if (
     containerType === DOCX_CONTAINER_TYPES.CFB &&
-    !holdsEncryptedPackage(bytes)
+    compoundFileContents(bytes) === COMPOUND_FILE_CONTENTS.otherFormat
   ) {
     report.checks.set("archive-safety", "failed");
     addIssue(report, {
