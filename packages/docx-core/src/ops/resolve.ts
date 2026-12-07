@@ -4257,6 +4257,65 @@ const resolveList = ({
       }),
     );
   };
+  /**
+   * The boundaries a removed insertion kept, the last `kept` records `out`
+   * holds, beside a pending insertion holding a seam that waits on it, across
+   * its own place, between the removed content and what stands beyond it:
+   * the removed content was that seam's piece on their side. They stand at
+   * the seam, which takes them when the insertion goes, so they name its
+   * side as their cut's piece, and the seam meets no record on theirs.
+   */
+  const nameKeptAtWaitingSeam = (kept: number, index: number): void => {
+    const first = out.length - kept;
+    const holdsSeam = (
+      node: InlineNode | undefined,
+      facing: SourceOwnerSide,
+    ): node is TrackedWrapper =>
+      node !== undefined &&
+      isTrackedWrapper(node) &&
+      isAddedRevision(node) &&
+      !resolution.ids.has(node.info.id) &&
+      node.resolutionJoins?.[facing] === 0 &&
+      (node.resolutionJoins.deferredRemove ?? []).some(
+        ({ blockers, edge }) =>
+          edge === undefined && blockers.includes(node.info.id),
+      );
+    const closedOn = (
+      node: TrackedWrapper,
+      side: SourceOwnerSide,
+    ): InlineNode => {
+      const joins = node.resolutionJoins ?? { before: 0, after: 0, remove: 0 };
+      const plainSides = joins.plainSides ?? [];
+      return plainSides.includes(side)
+        ? node
+        : Object.assign({}, node, {
+            resolutionJoins: Object.assign({}, joins, {
+              plainSides: [...plainSides, side],
+            }),
+          });
+    };
+    const right = pending[index + 1];
+    if (
+      holdsSeam(right, "before") &&
+      nameKeptPiece(first, out.length, keptCutHolders({ after: right.info.id }))
+    )
+      pending[index + 1] = closedOn(right, "before");
+    const leftAt = first - 1;
+    const left = out[leftAt];
+    if (
+      left !== undefined &&
+      holdsSeam(left.node, "after") &&
+      nameKeptPiece(
+        first,
+        out.length,
+        keptCutHolders({ before: left.node.info.id }),
+      )
+    ) {
+      const closed = closedOn(left.node, "after");
+      carryResolutionState(resolution, left.node, closed);
+      out[leftAt] = occurrenceOf(closed, left);
+    }
+  };
   /** Update markers beside a revision when its edge passes to another. */
   const handKeptBeside = ({
     index,
@@ -5945,8 +6004,14 @@ const resolveList = ({
             boundariesOnly: records.length === 0,
             cuts: joins.remove > 0,
           });
-        if (kept.length > 0 && joins?.before === 0 && joins.after === 0)
+        if (kept.length > 0 && joins?.before === 0 && joins.after === 0) {
           nameKeptWaitedOn(joins.deferredRemove ?? [], kept.length, index);
+          if (
+            resolution.decision === REVISION_DECISIONS.REJECT &&
+            isAddedRevision(node)
+          )
+            nameKeptAtWaitingSeam(kept.length, index);
+        }
         // Those beyond the record that piece continues stand at the removed
         // content's other edge: they go into the piece there where it is a
         // piece of the record the removal's seam cut, whose other piece

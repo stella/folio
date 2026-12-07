@@ -20,9 +20,10 @@ describe("formatOoxmlCounter", () => {
     expect(formatOoxmlCounter(21, "ordinal")).toBe("21st");
     expect(formatOoxmlCounter(7, "bullet")).toBe("•");
     expect(formatOoxmlCounter(7, "none")).toBe("");
-    expect(formatOoxmlCounter(7, "decimalEnclosedParen")).toBe("(7)");
+    expect(formatOoxmlCounter(7, "decimalEnclosedParen")).toBe("⑺");
+    expect(formatOoxmlCounter(21, "decimalEnclosedParen")).toBe("(21)");
     expect(formatOoxmlCounter(7, "numberInDash")).toBe("-7-");
-    expect(formatOoxmlCounter(7, "japaneseCounting")).toBe("7");
+    expect(formatOoxmlCounter(7, "japaneseCounting")).toBe("七");
   });
 
   test("formats Arabic alphabetic counters with Word's trailing non-joiner", () => {
@@ -57,9 +58,10 @@ describe("formatOoxmlCounter", () => {
   });
 
   test("bounds repeated-letter output for hostile external counter starts", () => {
-    expect(formatOoxmlCounter(Number.MAX_SAFE_INTEGER, "lowerLetter")).toBe(
-      String(Number.MAX_SAFE_INTEGER),
-    );
+    // Latin letters start again after 30 passes (780), so the output stays short.
+    const hostile = formatOoxmlCounter(Number.MAX_SAFE_INTEGER, "lowerLetter");
+    expect(hostile.length).toBeLessThanOrEqual(30);
+    expect(hostile).toMatch(/^([a-z])\1*$/u);
     expect(formatOoxmlCounter(Number.MAX_SAFE_INTEGER, "arabicAlpha")).toBe(
       String(Number.MAX_SAFE_INTEGER),
     );

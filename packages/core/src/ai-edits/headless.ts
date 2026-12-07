@@ -782,14 +782,32 @@ type StageTargetStylesOptions = {
   numberingStyleLinks?: readonly NumberingStyleLink[];
 };
 
+/**
+ * What the empty story a comparison makes for a part only the other side has
+ * goes on to receive: the source part's content, which then crosses packages,
+ * or nothing, as when the source's content is only tracked as removed.
+ */
+export const COMPARISON_STORY_CONTENT: {
+  readonly SOURCE: "source-content";
+  readonly NONE: "nothing";
+} = {
+  SOURCE: "source-content",
+  NONE: "nothing",
+} as const;
+
+type ComparisonHeaderFooterOptions = {
+  source: FolioDocxReviewer;
+  story: FolioHeaderFooterStoryHandle;
+  receives: (typeof COMPARISON_STORY_CONTENT)[keyof typeof COMPARISON_STORY_CONTENT];
+};
+
 type FolioDocxComparisonAccess = {
   stageTerminalTableReviewCarrier: (target: PMNode) => boolean;
   stageTargetStyles: (
     options: StageTargetStylesOptions,
   ) => ImportReferencedStyleDefinitionsResult;
   createComparisonHeaderFooter: (
-    source: FolioDocxReviewer,
-    story: FolioHeaderFooterStoryHandle,
+    options: ComparisonHeaderFooterOptions,
   ) => Promise<FolioHeaderFooterStoryHandle | null>;
   matchInlineAtoms: (
     options: MatchStoryInlineAtomsOptions,
@@ -1948,8 +1966,8 @@ export class FolioDocxReviewer {
       // markup that resolves either way, so it needs no receiver.
       stageTerminalTableReviewCarrier: () => false,
       stageTargetStyles: (options) => this.stageTargetStyles(options),
-      createComparisonHeaderFooter: (source, story) =>
-        this.createComparisonHeaderFooter(source, story),
+      createComparisonHeaderFooter: (options) =>
+        this.createComparisonHeaderFooter(options),
       matchInlineAtoms: ({
         story,
         targetReviewer,
@@ -4025,13 +4043,27 @@ export class FolioDocxReviewer {
     return stories?.get(story.relationshipId);
   }
 
-  private async createComparisonHeaderFooter(
-    source: FolioDocxReviewer,
-    story: FolioHeaderFooterStoryHandle,
-  ): Promise<FolioHeaderFooterStoryHandle | null> {
+  private async createComparisonHeaderFooter({
+    source,
+    story,
+    receives,
+  }: ComparisonHeaderFooterOptions): Promise<FolioHeaderFooterStoryHandle | null> {
     const target = source.getHeaderFooterStory(story);
-    if (!target || !this.canImportHeaderFooterContent(source, story))
-      return null;
+    if (!target) return null;
+    // Only content that crosses into this package must survive the crossing:
+    // a story that receives nothing holds one empty paragraph and, at most, the
+    // picture watermark imported below.
+    switch (receives) {
+      case COMPARISON_STORY_CONTENT.SOURCE:
+        if (!this.canImportHeaderFooterContent(source, story)) return null;
+        break;
+      case COMPARISON_STORY_CONTENT.NONE:
+        break;
+      default: {
+        const unhandled: never = receives;
+        return unhandled;
+      }
+    }
     let importedWatermark: Pick<
       HeaderFooter,
       "watermark" | "rawWatermarkXml" | "watermarkBlockIndex"

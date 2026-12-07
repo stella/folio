@@ -35,6 +35,19 @@ export const DEFAULT_TAB_STOP_TWIPS = 720;
 const TWIPS_TO_PX = 96 / 1440;
 
 /**
+ * Advance of a `w:suff="space"` suffix (§17.9.25) in ems of the marker's font
+ * size. The gap after the marker is this fixed fraction whatever face the
+ * marker uses, so a monospaced or symbol bullet leaves the same gap as a
+ * proportional one at the same size.
+ */
+const SPACE_SUFFIX_EM = 569 / 2048;
+
+/** Width of a `space` suffix after a marker in `style`. */
+function spaceSuffixWidth(style: Pick<FontStyle, "fontSize">): number {
+  return SPACE_SUFFIX_EM * ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE);
+}
+
+/**
  * Marker font resolution per ECMA-376 §17.9: the numbering level's `w:rPr`
  * over the paragraph mark's run properties (`attrs.listMarkerFormatting`,
  * resolved by the bridge), then paragraph and document defaults. The text runs
@@ -120,7 +133,8 @@ export function resolveListMarkerFont(block: ParagraphBlock): {
  *  - hanging indent — body wraps at `indentLeft`, marker sits at
  *    `indentLeft - hanging`. Width is `hanging` so the marker fills the slot.
  *  - `w:suff` (§17.9.25): `nothing` → natural width, `space` → natural +
- *    one space glyph, `tab` (default) → grow to the next tab stop. A hanging
+ *    a fixed fraction of an em at the marker's size, whatever its face,
+ *    `tab` (default) → grow to the next tab stop. A hanging
  *    indent remains the minimum footprint so body text cannot enter the
  *    marker slot.
  *  - `w:tabs` on the paragraph (its style and numbering level's stops merged
@@ -154,7 +168,7 @@ export function getListMarkerInlineWidth(block: ParagraphBlock): number {
     return Math.max(hanging, markerEndOffset);
   }
   if (suffix === "space") {
-    return Math.max(hanging, markerEndOffset + measureTextWidth(" ", style));
+    return Math.max(hanging, markerEndOffset + spaceSuffixWidth(style));
   }
 
   // Default suffix is `tab`. Body text aligns at the next stop past
