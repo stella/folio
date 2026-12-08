@@ -209,6 +209,14 @@
       "digest": "0c5cddc9",
       "note": "#2891: a direct removal of a commented paragraph before an unsupported block leaves the comment in the next paragraph, as the accepted suggestion does.",
       "date": "2026-11-22"
+    },
+    {
+      "seed": -1798134765,
+      "path": "19:0:0:0:0:1:2:2:2:3:4:3:4:4:4:4:4:4:5:4:4:4:7:7:8:7:7:8:8:8:8:8:8:8:10:8:8:8:8:10:8:8:12:10:8:9:9:8:9:14:13:11:11:11:14:13:18:17:11:11:11:11:11:15:11:37:37:37",
+      "digest": "0353febe",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineSdt\",\"properties\":{\"sdtType\":\"richText\",\"id\":1,\"tag\":\"clause\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]}],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000001\"},{\"type\":\"bookmarkStart\",\"id\":90,\"name\":\"_GoBack\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[],\"formatting\":{\"styleId\":\"Heading1\"},\"paraId\":\"00000003\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineSdt\",\"properties\":{\"sdtType\":\"richText\",\"id\":1,\"tag\":\"clause\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]}],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000001\"},{\"type\":\"bookmarkStart\",\"id\":90,\"name\":\"_GoBack\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[],\"formatting\":{\"styleId\":\"Heading1\"},\"paraId\":\"00000003\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]},{\"kind\":\"deleteBlock\",\"block\":1946157038,\"word\":0,\"text\":\"revised\"}]",
+      "note": "#4384: a tracked final deletion hands the properties of the paragraph a pending join runs words into, across a block bookmark between them",
+      "date": "2026-12-08"
     }
   ],
   "suggestions beside pending joins save, restage, reject and accept as the laws say": [
