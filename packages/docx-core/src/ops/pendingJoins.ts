@@ -13,6 +13,7 @@ import type {
 import { structurallyEqual } from "./equality";
 import { leafSpans } from "./leaves";
 import { paragraphLength, paragraphLogicalText } from "./offsets";
+import { isBlockBoundary } from "./rangeBoundaries";
 import { isRemovedRevisionNode, paragraphPropertiesOf } from "./review";
 import {
   DOCUMENT_OP_TYPES,
@@ -42,7 +43,8 @@ export const joinsFollowingParagraph = ({ pPrMark }: Paragraph): boolean =>
 
 /**
  * Whether the paragraphs right before `blocks[index]`, each joined to the
- * next by a pending mark deletion, run words into it.
+ * next by a pending mark deletion, run words into it. Range boundaries
+ * between two paragraphs keep them adjacent.
  */
 export const pendingJoinsRunWordsInto = (
   blocks: readonly BlockContent[],
@@ -50,6 +52,7 @@ export const pendingJoinsRunWordsInto = (
 ): boolean => {
   for (let before = index - 1; before >= 0; before -= 1) {
     const block = blocks[before];
+    if (block !== undefined && isBlockBoundary(block)) continue;
     if (block?.type !== "paragraph" || !joinsFollowingParagraph(block))
       return false;
     if (paragraphVisibleText(block) !== "") return true;
