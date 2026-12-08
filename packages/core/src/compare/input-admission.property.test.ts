@@ -15,7 +15,7 @@ import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
-  propertyConfig,
+  assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { withDeclaredSize } from "../docx/__tests__/archiveInflationFixtures";
@@ -511,6 +511,28 @@ describe("comparison input admission", () => {
     }
   });
 
+  test("refuses a relationships part that inflates past its declared size as a bound, as the parse does", async () => {
+    // The parse reads the main document's relationships before any other
+    // part, to move parts to their standard paths.
+    const hostile = await mutatedPackage({
+      type: "declared-size",
+      part: PARTS.documentRelationships,
+      paddingBytes: 1024,
+    });
+    expect(await parseRefusal(hostile)).toBe("limit");
+    const compared = await compareWithControl({
+      hostile,
+      side: "base",
+      onUnverified: "refuse",
+    });
+    expect(compared.isErr()).toBe(true);
+    if (!compared.isErr()) return;
+    expect(compared.error).toMatchObject({
+      side: "base",
+      refusal: { type: "limit" },
+    });
+  });
+
   test("refuses an entry path outside the package as unreadable, as the parse does", async () => {
     const hostile = await mutatedPackage({ type: "unsafe-entry-path" });
     expect(await parseRefusal(hostile)).toBe("unreadable");
@@ -585,7 +607,7 @@ describe("comparison input admission", () => {
 const assertAdmissionAgreement = async (
   fetchSpy: ReturnType<typeof spyOn>,
 ): Promise<void> => {
-  await fc.assert(
+  await assertProperty(
     fc.asyncProperty(
       mutationArbitrary,
       fc.constantFrom(...SIDES),
@@ -623,6 +645,9 @@ const assertAdmissionAgreement = async (
         });
       },
     ),
-    propertyConfig({ numRuns: 40 }),
+    {
+      numRuns: 40,
+      id: "refuses what the parse refuses, admits what it admits, within a budget and without the network",
+    },
   );
 };
