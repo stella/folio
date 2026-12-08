@@ -139,6 +139,7 @@ const PARAGRAPH_MARK_FIELDS = {
   // A deletion joining past tables pending deletion. Its own attribute: a
   // reader that does not know it resolves the mark as any deleted mark.
   joinsPastTables: { type: "private", attribute: "joinsPastTables" },
+  awaitsFollower: { type: "private", attribute: "awaitsFollower" },
   // A later deletion of an added mark is its own w:del beside it.
   deletion: { type: "ooxml" },
 } as const satisfies Record<
@@ -676,6 +677,9 @@ const isParagraphMarkJoinPastTables = (
 ): value is NonNullable<ParagraphMarkChange["joinsPastTables"]> =>
   value === true || value === "awaitingTables";
 
+const isParagraphMarkFollowerWait = (value: unknown): value is true =>
+  value === true;
+
 /**
  * A paragraph mark's private review provenance: its rejection join depth
  * (null carries an owned undefined depth), the paragraph rejecting it keeps,
@@ -693,6 +697,7 @@ export const parseParagraphMarkResolutionJoin = (
   | "splitDate"
   | "handsOverProperties"
   | "joinsPastTables"
+  | "awaitsFollower"
 > => {
   const value = parseAttribute({
     node,
@@ -727,6 +732,16 @@ export const parseParagraphMarkResolutionJoin = (
           valid: isParagraphMarkJoinPastTables,
         })
       : undefined;
+  const awaitsFollower =
+    WORDPROCESSINGML_NAMESPACE_URIS.has(node.namespaceUri ?? "") &&
+    (getLocalName(node.name) === "del" ||
+      getLocalName(node.name) === "moveFrom")
+      ? parseAttribute({
+          node,
+          attribute: PARAGRAPH_MARK_FIELDS.awaitsFollower.attribute,
+          valid: isParagraphMarkFollowerWait,
+        })
+      : undefined;
   return {
     ...(value === undefined
       ? {}
@@ -742,6 +757,7 @@ export const parseParagraphMarkResolutionJoin = (
     ...(splitDate === undefined ? {} : { splitDate }),
     ...(handsOverProperties === undefined ? {} : { handsOverProperties }),
     ...(joinsPastTables === undefined ? {} : { joinsPastTables }),
+    ...(awaitsFollower === undefined ? {} : { awaitsFollower }),
   };
 };
 
@@ -780,6 +796,17 @@ const paragraphMarkJoinPastTablesOptions = (
   valid: isParagraphMarkJoinPastTables,
 });
 
+const paragraphMarkFollowerWaitOptions = (
+  mark: ParagraphMarkChange,
+): SerializeAttributeOptions => ({
+  attribute: PARAGRAPH_MARK_FIELDS.awaitsFollower.attribute,
+  value:
+    mark.kind === "del" || mark.kind === "moveFrom"
+      ? mark.awaitsFollower
+      : undefined,
+  valid: isParagraphMarkFollowerWait,
+});
+
 const paragraphMarkResolutionJoinOptions = (
   mark: ParagraphMarkChange,
 ): SerializeAttributeOptions => ({
@@ -797,7 +824,8 @@ export const serializeParagraphMarkResolutionJoin = (
   serializeAttribute(paragraphMarkSurvivorOptions(mark)) +
   serializeAttribute(paragraphMarkSplitDateOptions(mark)) +
   serializeAttribute(paragraphMarkPropertyHandoffOptions(mark)) +
-  serializeAttribute(paragraphMarkJoinPastTablesOptions(mark));
+  serializeAttribute(paragraphMarkJoinPastTablesOptions(mark)) +
+  serializeAttribute(paragraphMarkFollowerWaitOptions(mark));
 
 /** Captured paragraph properties compose the same envelopes into a parsed XML element. */
 export const paragraphMarkResolutionJoinAttributes = (
@@ -810,6 +838,7 @@ export const paragraphMarkResolutionJoinAttributes = (
     paragraphMarkSplitDateOptions(mark),
     paragraphMarkPropertyHandoffOptions(mark),
     paragraphMarkJoinPastTablesOptions(mark),
+    paragraphMarkFollowerWaitOptions(mark),
   ]) {
     const encoded = encodeAttribute(options);
     if (encoded !== undefined)
@@ -1329,6 +1358,7 @@ const PROVENANCE_VALUE_SHAPES: Readonly<Record<string, ProvenanceShape>> = {
     isParagraphMarkPropertyHandoff,
   [PARAGRAPH_MARK_FIELDS.joinsPastTables.attribute]:
     isParagraphMarkJoinPastTables,
+  [PARAGRAPH_MARK_FIELDS.awaitsFollower.attribute]: isParagraphMarkFollowerWait,
   resolvesWith: isRevisionId,
   [TABLE_GEOMETRY_CHANGE]: isTableGeometryChange,
 };

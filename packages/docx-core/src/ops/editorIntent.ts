@@ -4895,7 +4895,8 @@ const compileInStory = (
           if (pastedBreak !== undefined && paragraph.pPrMark !== undefined) {
             if (
               paragraph.pPrMark.handsOverProperties === true ||
-              paragraph.pPrMark.joinsPastTables !== undefined
+              paragraph.pPrMark.joinsPastTables !== undefined ||
+              paragraph.pPrMark.awaitsFollower !== undefined
             )
               return Result.err(
                 new DocumentOpRefusal({

@@ -518,6 +518,7 @@ const reversedReview = (
       mark.splitDate !== undefined ||
       mark.handsOverProperties !== undefined ||
       mark.joinsPastTables !== undefined ||
+      mark.awaitsFollower !== undefined ||
       mark.survivor !== undefined ||
       mark.takenOverMark !== undefined
     )

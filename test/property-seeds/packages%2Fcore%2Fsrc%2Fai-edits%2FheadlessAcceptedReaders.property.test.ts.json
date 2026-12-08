@@ -20,6 +20,14 @@
       "digest": "fd0325d7",
       "note": "A body ending in a table reads with its closing paragraph once Accept All edits it.",
       "date": "2026-11-21"
+    },
+    {
+      "seed": 1456526158,
+      "path": "29:0:0:0:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:5:5:6:5:5:5:5:5:5:6:5:5:5:5:8:9:9:9:9:9:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:10:10:9:7:7:8:10:7:7:8:7:7:7:7:7:10:7:8:14:7:7:7:7",
+      "digest": "a602487c",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000002\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":3,\"author\":\"A\"}},\"paraId\":\"00000004\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"moveFrom\",\"info\":{\"id\":4,\"author\":\"A\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]}]}],\"paraId\":\"00000005\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000002\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":3,\"author\":\"A\"}},\"paraId\":\"00000004\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"moveFrom\",\"info\":{\"id\":4,\"author\":\"A\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]}]}],\"paraId\":\"00000005\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
+      "note": "#4372: a deleted mark ending a content control waits on the removal the paragraph after the control holds, and Accept All resolves a removal with nothing to show",
+      "date": "2026-12-08"
     }
   ]
 }
