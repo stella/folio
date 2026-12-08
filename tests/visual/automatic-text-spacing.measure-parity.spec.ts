@@ -1,5 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
+import { mintListInstance } from "../../packages/core/src/docx/listNumberingInstances";
+import { NO_NUMBERING_IDS_IN_USE } from "../../packages/core/src/docx/numberingIds";
+import { pixelsToTwips } from "../../packages/core/src/layout-engine/measure/tabCalculator";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
 
@@ -7,6 +10,103 @@ declare global {
   var __folioPlayground:
     { getEditorRef: () => DocxEditorRef | null } | undefined;
 }
+
+const punctuationBounds = (paragraph: Locator) =>
+  paragraph.evaluate((element) => {
+    const firstLine = element.querySelector(".layout-line");
+    if (!firstLine) throw new TypeError("Missing first line");
+    const walker = document.createTreeWalker(firstLine, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const offset = node.textContent?.indexOf("。") ?? -1;
+      if (offset < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, offset + 1);
+      const glyph = range.getBoundingClientRect();
+      const rightEdge = element.getBoundingClientRect().right;
+      return {
+        prefixRight: glyph.left,
+        punctuationRight: glyph.right,
+        rightEdge,
+      };
+    }
+    throw new TypeError("Missing first-line punctuation");
+  });
+
+test("legacy: a justified list contracts its spaces while its punctuation hangs", async ({
+  page,
+}) => {
+  const text = `${"A ".repeat(20)}甲。`;
+  const source = createEmptyDocument({ initialText: text });
+  const first = source.package.document.content.at(0);
+  if (first?.type !== "paragraph") throw new TypeError("Expected a paragraph");
+  const numbering = mintListInstance(
+    undefined,
+    { kind: "numbered" },
+    NO_NUMBERING_IDS_IN_USE,
+  );
+  source.package.numbering = numbering.definitions;
+  const styles = source.package.styles;
+  if (!styles) throw new TypeError("Missing styles");
+  const eastAsia = "MS Mincho";
+  styles.docDefaults = {
+    ...styles.docDefaults,
+    rPr: { ...styles.docDefaults?.rPr, fontFamily: { eastAsia } },
+  };
+  first.formatting = {
+    alignment: "left",
+    numPr: { kind: "reference", numId: numbering.numId, ilvl: 0 },
+    overflowPunctuation: true,
+  };
+  const followup = "Second list line";
+  first.content = [
+    {
+      type: "run",
+      formatting: {
+        fontFamily: { ascii: "Arial", hAnsi: "Arial", eastAsia },
+        language: { eastAsia: "ja-JP" },
+      },
+      content: [{ type: "text", text }, { type: "break" }],
+    },
+    { type: "run", content: [{ type: "text", text: "Natural width" }] },
+  ];
+
+  await page.goto("/?session=canonical&file=sample.docx&pageRenderer=legacy");
+  await page.waitForSelector(".layout-page");
+  const load = () =>
+    page.evaluate(
+      (document) =>
+        globalThis.__folioPlayground?.getEditorRef()?.loadDocument(document),
+      source,
+    );
+  await load();
+  const paragraph = page.locator(".layout-page .layout-paragraph", {
+    hasText: text,
+  });
+  await expect(paragraph.locator(".layout-list-marker")).toHaveText("1.");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const natural = await punctuationBounds(paragraph);
+  const contractionPx = 2;
+  const indentRight = pixelsToTwips(
+    natural.rightEdge - natural.prefixRight + contractionPx,
+  );
+  first.formatting = { ...first.formatting, alignment: "both", indentRight };
+  first.content[1] = {
+    type: "run",
+    content: [{ type: "text", text: followup }],
+  };
+  await load();
+  const lines = paragraph.locator(".layout-line");
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toContainText(followup);
+  await expect(lines.first()).toContainText(text);
+  const painted = await punctuationBounds(paragraph);
+  const margin = painted.rightEdge - indentRight / pixelsToTwips(1);
+  expect(Math.abs(painted.prefixRight - margin)).toBeLessThan(1);
+  expect(painted.punctuationRight - margin).toBeGreaterThan(2);
+});
 
 for (const renderer of ["legacy", "display-list"]) {
   test(`${renderer}: automatic advances preserve source-boundary Range, click and caret geometry`, async ({

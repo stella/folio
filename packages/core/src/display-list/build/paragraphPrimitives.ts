@@ -83,6 +83,7 @@ import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import { getParagraphFrame } from "../../utils/paragraphFrame";
 import {
+  hangingPunctuationOverflow,
   inlinePictureVisibleBounds,
   isInlinePictureRun,
   justifiedFinalLineStretches,
@@ -490,7 +491,8 @@ const resolveJustification = ({
     return { spaceDeltaPx: 0 };
   }
 
-  const overfullPx = line.width - textWidthPx;
+  const overfullPx =
+    line.width - textWidthPx - hangingPunctuationOverflow(line, textWidthPx);
 
   const finalContractionPx =
     line.justificationPaint?.type === "space-contraction"

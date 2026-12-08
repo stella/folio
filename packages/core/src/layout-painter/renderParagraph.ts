@@ -79,6 +79,7 @@ import { itemBefore } from "../utils/listItems";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { getParagraphFrame } from "../utils/paragraphFrame";
 import {
+  hangingPunctuationOverflow,
   inlinePictureClipInsets,
   justifiedFinalLineStretches,
   type PhysicalParagraphInlineLayout,
@@ -3009,7 +3010,11 @@ export function renderLine(
       : options.availableWidth -
         firstLinePositiveIndentPx +
         firstLineHangingExpansionPx;
-    const overfullPx = line.width - justifyCapacityPx;
+    const hangingOverflowPx = hangingPunctuationOverflow(
+      line,
+      justifyCapacityPx,
+    );
+    const overfullPx = line.width - justifyCapacityPx - hangingOverflowPx;
     const shrinkableSpaces = countShrinkableSpaces(
       runsForLine
         .slice(justifiedSpaces.stretchStartIndex)
@@ -3066,7 +3071,7 @@ export function renderLine(
       const listFirstLineOffset = hasVisibleListMarker
         ? Math.max(firstLineIndentPx, -firstLineHangingExpansionPx)
         : 0;
-      lineEl.style.width = `${options.availableWidth - listFirstLineOffset}px`;
+      lineEl.style.width = `${options.availableWidth - listFirstLineOffset + hangingOverflowPx}px`;
     }
   }
 

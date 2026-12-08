@@ -118,6 +118,8 @@ export type LineState = {
   width: number;
   /** Width of collapsible ASCII whitespace at the current line tail. */
   trailingWhitespaceWidth: number;
+  /** Advance the last visible glyph may use beyond the line capacity. */
+  hangingPunctuationWidth: number;
   /** Spaces the layout may compress while justifying this line. */
   regularSpaceWidth: number;
   /** Paint plan set only when final-text contraction admits a candidate. */

@@ -380,6 +380,7 @@ export function measureParagraph(
     toChar: 0,
     width: 0,
     trailingWhitespaceWidth: 0,
+    hangingPunctuationWidth: 0,
     regularSpaceWidth: 0,
     maxFontSize: DEFAULT_FONT_SIZE,
     maxFontMetrics: null,
@@ -625,6 +626,9 @@ export function measureParagraph(
         currentLine.width - currentLine.trailingWhitespaceWidth,
       ),
       ...finalTypography,
+      ...(currentLine.hangingPunctuationWidth > 0
+        ? { hangingPunctuationWidth: currentLine.hangingPunctuationWidth }
+        : {}),
       ...(currentLine.justificationPaint !== undefined
         ? { justificationPaint: currentLine.justificationPaint }
         : {}),
@@ -691,6 +695,7 @@ export function measureParagraph(
       toChar: charIndex,
       width: 0,
       trailingWhitespaceWidth: 0,
+      hangingPunctuationWidth: 0,
       regularSpaceWidth: 0,
       maxFontSize: DEFAULT_FONT_SIZE,
       maxFontMetrics: null,
@@ -935,6 +940,7 @@ export function measureParagraph(
 
       currentLine.width += tabWidth;
       currentLine.trailingWhitespaceWidth = 0;
+      currentLine.hangingPunctuationWidth = 0;
       // The tab holds its stop, so spaces before it neither stretch nor
       // shrink when the line is justified; only later spaces can.
       currentLine.regularSpaceWidth = 0;
@@ -1049,6 +1055,7 @@ export function measureParagraph(
 
       currentLine.width += imageWidth;
       currentLine.trailingWhitespaceWidth = 0;
+      currentLine.hangingPunctuationWidth = 0;
       currentLine.toRun = runIndex;
       currentLine.toChar = 1;
       continue;
@@ -1113,6 +1120,7 @@ export function measureParagraph(
       currentLine.width += fieldWidth;
       currentLine.regularSpaceWidth += fieldSpaceWidth;
       currentLine.trailingWhitespaceWidth = 0;
+      currentLine.hangingPunctuationWidth = 0;
       currentLine.toRun = runIndex;
       currentLine.toChar = 1;
       if (fieldGlueWidth > 0) gluedRunIndex = runIndex + 1;
@@ -1155,6 +1163,7 @@ export function measureParagraph(
       }
       currentLine.width += mathWidth;
       currentLine.trailingWhitespaceWidth = 0;
+      currentLine.hangingPunctuationWidth = 0;
       currentLine.toRun = runIndex;
       currentLine.toChar = 1;
       continue;
@@ -1335,6 +1344,7 @@ export function measureParagraph(
               measureTextWidth(prefix, style) +
               hyphenWidth;
             currentLine.trailingWhitespaceWidth = 0;
+            currentLine.hangingPunctuationWidth = 0;
             currentLine.toRun = runIndex;
             currentLine.toChar = absoluteBreak;
             currentLine.discretionaryHyphen = { runIndex };
@@ -1392,6 +1402,7 @@ export function measureParagraph(
               fittingPrefix.width +
               measureTextWidth("-", fittingPrefix.hyphenStyle);
             currentLine.trailingWhitespaceWidth = 0;
+            currentLine.hangingPunctuationWidth = 0;
             currentLine.toRun = fittingPrefix.endRunIndex;
             currentLine.toChar = fittingPrefix.endChar;
             currentLine.discretionaryHyphen = {
@@ -1457,6 +1468,7 @@ export function measureParagraph(
             const chunkWidth = measureTextWidth(chunk, style);
 
             currentLine.width += chunkLeadingLetterSpacing + chunkWidth;
+            currentLine.hangingPunctuationWidth = 0;
             chunkLeadingLetterSpacing = 0;
             currentLine.trailingWhitespaceWidth =
               chunkWidth -
@@ -1576,6 +1588,9 @@ export function measureParagraph(
 
         // Add word to current line
         currentLine.width += leadingLetterSpacing + fullWordWidth;
+        if (measuredWord.length > 0) {
+          currentLine.hangingPunctuationWidth = hangingAllowance;
+        }
         const wordTrailingWhitespaceWidth = fullWordWidth - wordWidth;
         // `findWordBreaks` yields each ASCII space separately, so consecutive
         // trailing segments must accumulate until visible content follows.

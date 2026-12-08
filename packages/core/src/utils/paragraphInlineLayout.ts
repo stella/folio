@@ -17,6 +17,16 @@ import { inlineImageBoundingBox } from "./rotationBoundingBox";
 
 type ParagraphAlignment = NonNullable<ParagraphAttrs["alignment"]>;
 
+/** How much of the measured overflow can remain in the margin. */
+export const hangingPunctuationOverflow = (
+  line: MeasuredLine,
+  capacityPx: number,
+): number =>
+  Math.min(
+    line.hangingPunctuationWidth ?? 0,
+    Math.max(0, line.width - capacityPx),
+  );
+
 export type HorizontalClipViewport = {
   left: number;
   right: number;

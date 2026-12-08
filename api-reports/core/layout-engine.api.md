@@ -564,6 +564,7 @@ export type MeasuredLine = {
     toRun: number;
     toChar: number;
     width: number;
+    hangingPunctuationWidth?: number;
     ascent: number;
     descent: number;
     lineHeight: number;
