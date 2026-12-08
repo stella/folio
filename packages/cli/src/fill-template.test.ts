@@ -755,7 +755,9 @@ const MARKED_TEMPLATE: PackageFixture = {
     '<w:p><w:r><w:rPr><w:color w:val="FFFFFF"/><w:shd w:val="clear" w:color="auto" w:fill="000080"/></w:rPr><w:t>{{ref}}</w:t></w:r></w:p>' +
     '<w:p><w:r><w:rPr><w:highlight w:val="green"/></w:rPr><w:t>Drafting note</w:t></w:r></w:p>' +
     p("10000003", "Old heading", style("Heading1")),
-  styles: TEMPLATE.styles,
+  styles:
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' +
+    paragraphStyle("Heading1", '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>'),
 };
 
 const fillMarked = async (args: Record<string, unknown>) => {
