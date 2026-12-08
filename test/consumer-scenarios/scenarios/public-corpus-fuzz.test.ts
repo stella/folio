@@ -1,4 +1,5 @@
 /** Full consumer flows from pinned public documents, explicitly enabled in CI. */
+import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
@@ -17,7 +18,12 @@ import {
   recordFailure,
   relationInputs,
 } from "../support/fuzz-loop.ts";
-import { FlowError, runFlow, runFlowFile } from "../support/fuzz.ts";
+import {
+  FlowError,
+  runFlow,
+  runFlowFile,
+  vacuousSteps,
+} from "../support/fuzz.ts";
 import { assertReadersAgree, saveAndReopen } from "../support/invariants.ts";
 import {
   logRecordedFinding,
@@ -40,6 +46,53 @@ if (!ENABLED) {
     () => {},
   );
 } else {
+  test("pinned #4217: deleting commented table text (43939fe93339f58f)", async () => {
+    const run = await runFlowFile({
+      version: 1,
+      kind: "random",
+      generation: "targeted",
+      fixture:
+        "public-corpus:0058e2003402882807e50c1e66ac7e49eda88305c1aafd077d2efa9ae7d001fe",
+      mode: "tracked-changes",
+      seed: 1387552353,
+      steps: [
+        {
+          action: "suggest_changes",
+          seed: 1067846368,
+          operations: [
+            {
+              type: "commentOnRange",
+              range: {
+                type: "textRange",
+                story: "main",
+                blockId: "199F989D",
+                startOffset: 0,
+                endOffset: 5,
+                selectedTextHash: "h3xhc4f",
+              },
+              comment: { text: "Goods" },
+            },
+          ],
+        },
+        {
+          action: "story batch",
+          seed: 2515764999,
+          atomic: false,
+          operations: [
+            {
+              type: "replaceInBlock",
+              blockId: "199F989D",
+              find: "Three",
+              replace: "",
+            },
+          ],
+        },
+      ],
+      origin: "shrunk from random flow seed 1387552353",
+    });
+    assert.deepEqual(vacuousSteps(run), []);
+  });
+
   test("pinned seed 889732909: merging before an empty nested bullet", async () => {
     await runFlowFile({
       version: 1,

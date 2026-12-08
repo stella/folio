@@ -2,6 +2,7 @@
 import { panic, Result } from "better-result";
 
 import type { Document, DocumentBody, Paragraph } from "../model/document";
+import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
   gapBeforeExhaustedSplitComments,
@@ -219,7 +220,15 @@ export const pastEndedComments = (
     if (node.type === "commentRangeEnd") passed = span.after;
     else if (folded !== undefined && ancestors.includes(folded)) continue;
     else if (!isParagraphContent(node)) break;
-    else if (node.type !== "commentReference" && !isClosingMarker(node)) break;
+    else if (
+      node.type !== "commentReference" &&
+      !isClosingMarker(node) &&
+      !(
+        node.type === "preservedInline" &&
+        isPreservedClosingAnnotationMarker(node)
+      )
+    )
+      break;
   }
   return passed;
 };

@@ -165,90 +165,132 @@ describe("a replacement beside a comment's range", () => {
   }
 });
 
-test("a bookmark ending before a comment's end does not change what a replacement of the commented words takes", () => {
-  const source = commented();
-  const [block] = source.package.document.content;
-  if (block?.type !== "paragraph") throw new Error("Expected a paragraph");
-  const document: Document = {
-    package: {
-      document: {
-        ...source.package.document,
-        content: [
-          {
-            ...block,
-            content: [
-              { type: "bookmarkStart", id: 3, name: "_Ref3" },
-              ...block.content.flatMap((node): ParagraphContent[] =>
-                node.type === "commentRangeEnd"
-                  ? [{ type: "bookmarkEnd", id: 3 }, node]
-                  : [node],
-              ),
-            ],
-          },
-        ],
-      },
+test.each([
+  {
+    name: "bookmark",
+    opening: { type: "bookmarkStart", id: 3, name: "_Ref3" },
+    closing: { type: "bookmarkEnd", id: 3 },
+  },
+  {
+    name: "proofing range",
+    opening: {
+      type: "preservedInline",
+      xml: '<w:proofErr w:type="spellStart"/>',
+      text: "",
     },
-  };
-  const at = (offset: number) => ({
-    story: OP_STORIES.MAIN,
-    blockId: PARA_ID,
-    offset,
-  });
-  const intent = {
-    type: "replaceText" as const,
-    from: at(10),
-    to: at(21),
-    text: "at once",
-  };
-  const ids = allocateEditorIntentIds(document, intent);
-  const compiled = (tracked: boolean) => {
-    const result = applyDocumentOps(
-      document,
-      compileEditorIntent(document, {
-        intent,
-        mode: tracked
-          ? {
-              type: "suggesting",
-              revision: { id: ids.revisionId, author: "B", date: DATE },
-              newIds: ids.newIds,
-            }
-          : { type: "editing", newIds: ids.newIds },
-      }).unwrap().ops,
-    ).unwrap();
-    return { document: result.document, revisionIds: result.revisions };
-  };
-  const tracked = compiled(true);
-  expect(shape(tracked.document)).toBe(
-    "The goods [-on time and-]+at once+ in order.",
-  );
-  const direct = compiled(false).document;
-  expect(shape(direct)).toBe("The goods at once in order.");
-  expect(direct.package.document.comments ?? []).toEqual([]);
-  // The new words follow the bookmark's end, as they follow the comment's.
-  const [edited] = direct.package.document.content;
-  const content = edited?.type === "paragraph" ? edited.content : [];
-  const newWords = content.findIndex(
-    (node) =>
-      node.type === "run" &&
-      node.content.some(
-        (leaf) => leaf.type === "text" && leaf.text.includes("at once"),
-      ),
-  );
-  const bookmarkEnd = content.findIndex((node) => node.type === "bookmarkEnd");
-  expect(bookmarkEnd).toBeGreaterThan(-1);
-  expect(newWords).toBeGreaterThan(bookmarkEnd);
-  const resolved = (decision: RevisionDecision) =>
-    applyDocumentOps(tracked.document, [
-      {
-        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-        story: OP_STORIES.MAIN,
-        revisionIds: tracked.revisionIds,
-        decision,
+    closing: {
+      type: "preservedInline",
+      xml: '<w:proofErr w:type="spellEnd"/>',
+      text: "",
+    },
+  },
+  {
+    name: "Strict proofing range",
+    opening: {
+      type: "preservedInline",
+      xml: '<s:proofErr xmlns:s="http://purl.oclc.org/ooxml/wordprocessingml/main" s:type="gramStart"/>',
+      text: "",
+    },
+    closing: {
+      type: "preservedInline",
+      xml: '<s:proofErr xmlns:s="http://purl.oclc.org/ooxml/wordprocessingml/main" s:type="gramEnd"/>',
+      text: "",
+    },
+  },
+] as const satisfies readonly {
+  name: string;
+  opening: ParagraphContent;
+  closing: ParagraphContent;
+}[])(
+  "a $name ending before a comment's end does not extend the comment",
+  ({ opening, closing }) => {
+    const source = commented();
+    const [block] = source.package.document.content;
+    if (block?.type !== "paragraph") throw new Error("Expected a paragraph");
+    const document: Document = {
+      package: {
+        document: {
+          ...source.package.document,
+          content: [
+            {
+              ...block,
+              content: [
+                opening,
+                ...block.content.flatMap((node): ParagraphContent[] =>
+                  node.type === "commentRangeEnd" ? [closing, node] : [node],
+                ),
+              ],
+            },
+          ],
+        },
       },
-    ]).unwrap().document;
-  expect(resolved(REVISION_DECISIONS.ACCEPT)).toEqual(direct);
-  expect(resolved(REVISION_DECISIONS.REJECT)).toEqual(document);
-});
+    };
+    const at = (offset: number) => ({
+      story: OP_STORIES.MAIN,
+      blockId: PARA_ID,
+      offset,
+    });
+    const intent = {
+      type: "replaceText" as const,
+      from: at(10),
+      to: at(21),
+      text: "at once",
+    };
+    const ids = allocateEditorIntentIds(document, intent);
+    const compiled = (tracked: boolean) => {
+      const result = applyDocumentOps(
+        document,
+        compileEditorIntent(document, {
+          intent,
+          mode: tracked
+            ? {
+                type: "suggesting",
+                revision: { id: ids.revisionId, author: "B", date: DATE },
+                newIds: ids.newIds,
+              }
+            : { type: "editing", newIds: ids.newIds },
+        }).unwrap().ops,
+      ).unwrap();
+      return { document: result.document, revisionIds: result.revisions };
+    };
+    const tracked = compiled(true);
+    expect(shape(tracked.document)).toBe(
+      "The goods [-on time and-]+at once+ in order.",
+    );
+    const direct = compiled(false).document;
+    expect(shape(direct)).toBe("The goods at once in order.");
+    expect(direct.package.document.comments ?? []).toEqual([]);
+    // The new words follow the range's end, as they follow the comment's.
+    const [edited] = direct.package.document.content;
+    const content = edited?.type === "paragraph" ? edited.content : [];
+    const newWords = content.findIndex(
+      (node) =>
+        node.type === "run" &&
+        node.content.some(
+          (leaf) => leaf.type === "text" && leaf.text.includes("at once"),
+        ),
+    );
+    const rangeEnd = content.findIndex(
+      (node) =>
+        node.type === closing.type &&
+        (node.type !== "preservedInline" ||
+          (closing.type === "preservedInline" && node.xml === closing.xml)),
+    );
+    expect(rangeEnd).toBeGreaterThan(-1);
+    expect(newWords).toBeGreaterThan(rangeEnd);
+    const resolved = (decision: RevisionDecision) =>
+      applyDocumentOps(tracked.document, [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: tracked.revisionIds,
+          decision,
+        },
+      ]).unwrap().document;
+    expect(resolved(REVISION_DECISIONS.ACCEPT)).toEqual(direct);
+    expect(resolved(REVISION_DECISIONS.REJECT)).toEqual(document);
+  },
+);
 
 test("comments ending at a content control's end go with the words a replacement takes, which stays in the control", () => {
   const control = (content: ParagraphContent[]): ParagraphContent => ({
