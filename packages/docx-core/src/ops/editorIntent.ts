@@ -5854,42 +5854,45 @@ const compileInStory = (
         idKey(from.blockId) === idKey(to.blockId) &&
         from.offset < to.offset
       ) {
-        const typedGap = {
-          offset: from.offset,
-          zeroWidthBefore:
-            from.zeroWidthBefore ??
-            zeroWidthLeavesAt(paragraph.content, from.offset).length,
+        const end = {
+          offset: to.offset,
+          zeroWidthBefore: to.zeroWidthBefore ?? 0,
         };
+        // Where a tracked replacement puts its words, so a comment the
+        // range ends keeps none of them.
+        const typedAt = pastEndedComments(paragraph.content, end);
         const inPlace = ownInsertionReplacementSlice({
           items: paragraph.content,
-          from: typedGap,
-          to: { offset: to.offset, zeroWidthBefore: to.zeroWidthBefore ?? 0 },
+          from: {
+            offset: from.offset,
+            zeroWidthBefore:
+              from.zeroWidthBefore ??
+              zeroWidthLeavesAt(paragraph.content, from.offset).length,
+          },
+          to: end,
+          at: typedAt,
           stamp: mode.revision,
           content,
         });
         if (inPlace !== undefined) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it
-          // holding the words, before the words, which then go outright, so
+          // holding the words, after the words, which then go outright, so
           // the insertion stays one record with its stamp.
-          const at = { ...from, zeroWidthBefore: typedGap.zeroWidthBefore };
           const insert: InsertContentOp = {
             type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-            at,
+            at: { ...to, ...typedAt },
             slice: inPlace,
             ...(mode.newIds === undefined ? {} : { newIds: mode.newIds }),
           };
           const inserted = applyDocumentOp(document, insert);
           if (inserted.isErr()) return Result.err(inserted.error);
+          // The text stands after the range, which keeps its offsets.
           const removal = compileInStory(inserted.value.document, {
             intent: {
               type: "replaceText",
-              from: {
-                ...from,
-                offset: from.offset + text.length,
-                zeroWidthBefore: 0,
-              },
-              to: { ...to, offset: to.offset + text.length },
+              from,
+              to,
               text: "",
               ...(intent.retireCommentIds === undefined
                 ? {}
@@ -5908,10 +5911,19 @@ const compileInStory = (
               before: document,
               op: insert,
               applied: inserted.value,
-              story: at.story,
+              story: from.story,
             }),
             ...removal.value.ops,
           ];
+          const typedInto = paragraphAt(removed.value.document, from);
+          if (typedInto === undefined)
+            panic("A paragraph edited in place must stay.");
+          // The text now starts the range's offset, after every marker there.
+          const at = {
+            ...from,
+            zeroWidthBefore: zeroWidthLeavesAt(typedInto.content, from.offset)
+              .length,
+          };
           // The typed run joins the alike runs of the insertion it meets.
           const joins = joinTypedRun({
             document: removed.value.document,

@@ -87,7 +87,10 @@ const textOf = (value: unknown): string => {
   return Object.values(value).map(textOf).join("");
 };
 
-const resolveAll = (document: Document, decision: RevisionDecision) => {
+const resolvedDocument = (
+  document: Document,
+  decision: RevisionDecision,
+): Document => {
   const ids = recordsOf(contentOf(document)).flatMap(({ id }) =>
     typeof id === "number" ? [id] : [],
   );
@@ -98,7 +101,33 @@ const resolveAll = (document: Document, decision: RevisionDecision) => {
     decision,
   });
   if (resolved.isErr()) throw resolved.error;
-  return contentOf(resolved.value.document);
+  return resolved.value.document;
+};
+
+const resolveAll = (document: Document, decision: RevisionDecision) =>
+  contentOf(resolvedDocument(document, decision));
+
+/** A value's text with its comment and bookmark markers spelled out. */
+const markedText = (value: unknown): string => {
+  if (Array.isArray(value)) return value.map(markedText).join("");
+  if (typeof value !== "object" || value === null) return "";
+  const id = String(Reflect.get(value, "id"));
+  switch (Reflect.get(value, "type")) {
+    case "text":
+      return String(Reflect.get(value, "text"));
+    case "commentRangeStart":
+      return `[${id}`;
+    case "commentRangeEnd":
+      return `]${id}`;
+    case "commentReference":
+      return `^${id}`;
+    case "bookmarkStart":
+      return `{${id}`;
+    case "bookmarkEnd":
+      return `}${id}`;
+    default:
+      return Object.values(value).map(markedText).join("");
+  }
 };
 
 /** The text of every node of `type` in a value, each node's text in turn. */
@@ -141,11 +170,13 @@ const replace = ({
   from,
   to,
   text,
+  author = AUTHOR,
 }: {
   document: Document;
   from: number;
   to: number;
   text: string;
+  author?: string;
 }): Document => {
   const at = (offset: number) => ({
     story: OP_STORIES.MAIN,
@@ -163,7 +194,7 @@ const replace = ({
     intent,
     mode: {
       type: "suggesting",
-      revision: { id: ids.revisionId, author: AUTHOR, date: TYPED_AT },
+      revision: { id: ids.revisionId, author, date: TYPED_AT },
       newIds: ids.newIds,
     },
   });
@@ -448,4 +479,92 @@ describe("leaves of one's own insertion other than its plain text", () => {
       expect(textOf(resolveAll(edited, REVISION_DECISIONS.REJECT))).toBe("A .");
     },
   );
+});
+
+describe("markers at the edges of words typed over in one's own insertion", () => {
+  // A comment (1) or a bookmark (2) around, ending with, or starting with
+  // the words "alpha" inside the insertion.
+  const MARKERS = {
+    comment: {
+      start: { type: "commentRangeStart", id: 1 },
+      end: [
+        { type: "commentRangeEnd", id: 1 },
+        { type: "commentReference", id: 1 },
+      ],
+    },
+    bookmark: {
+      start: { type: "bookmarkStart", id: 2, name: "mark2" },
+      end: [{ type: "bookmarkEnd", id: 2 }],
+    },
+  } as const satisfies Record<
+    string,
+    { start: ParagraphContent; end: readonly ParagraphContent[] }
+  >;
+  const SHAPES = {
+    "around the words": {
+      words: 4,
+      inserted: (start: ParagraphContent, end: readonly ParagraphContent[]) => [
+        start,
+        run("alpha"),
+        ...end,
+        run(" gamma"),
+      ],
+    },
+    "ending with the words": {
+      words: 8,
+      inserted: (start: ParagraphContent, end: readonly ParagraphContent[]) => [
+        start,
+        run("one "),
+        run("alpha"),
+        ...end,
+        run(" gamma"),
+      ],
+    },
+    "starting with the words": {
+      words: 4,
+      inserted: (start: ParagraphContent, end: readonly ParagraphContent[]) => [
+        start,
+        run("alpha"),
+        run(" gamma"),
+        ...end,
+      ],
+    },
+  } as const;
+
+  /** The accepted text, markers spelled out, and the comments that stay. */
+  const accepted = (document: Document) => {
+    const resolved = resolvedDocument(document, REVISION_DECISIONS.ACCEPT);
+    return {
+      text: markedText(contentOf(resolved)),
+      comments: (resolved.package.document.comments ?? []).map(({ id }) => id),
+    };
+  };
+
+  for (const [kind, { start, end }] of Object.entries(MARKERS))
+    for (const [shape, { words, inserted }] of Object.entries(SHAPES))
+      test(`a ${kind} ${shape} ends as the tracked replacement does once accepted`, () => {
+        const document: Document = {
+          package: {
+            document: {
+              content: [
+                {
+                  type: "paragraph",
+                  paraId: PARA_ID,
+                  content: [
+                    run("See "),
+                    insertion({ id: 5, author: AUTHOR }, inserted(start, end)),
+                    run("."),
+                  ],
+                },
+              ],
+              comments: [{ id: 1, author: "Owner", content: [] }],
+            },
+          },
+        };
+        const range = { document, from: words, to: words + 5, text: "beta" };
+        const inPlace = replace(range);
+        expect(recordsOf(contentOf(inPlace)).map(({ id }) => id)).toEqual([5]);
+        const tracked = replace({ ...range, author: "Other" });
+        expect(accepted(inPlace)).toEqual(accepted(tracked));
+      });
 });

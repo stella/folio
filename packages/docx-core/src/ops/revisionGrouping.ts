@@ -191,25 +191,30 @@ const HOLDING_CONTAINERS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Where text typed over the range from `from` to `to` goes when the range
- * lies inside the author's own pending insertion: into that insertion at
- * the range's start, inside the links, content controls and wrappers within
- * it that hold the whole range, so the insertion is edited in place.
+ * What text typed over the range from `from` to `to` inserts at `at` when
+ * the range lies inside the author's own pending insertion: the text inside
+ * that insertion and the links, content controls and wrappers within it
+ * that hold the whole range, open into those standing beside `at`, so the
+ * insertion is edited in place. `at` is where a tracked replacement puts
+ * its words: the range's end, past the ends of comments the range reached.
  * `undefined` when the range reaches past the insertion, when a leaf of it
  * is not plain run content or stands in another record or in another
- * container within the insertion, or when `stamp` belongs to a suggestion,
- * whose records never group.
+ * container within the insertion, when the insertion stands on neither side
+ * of `at`, or when `stamp` belongs to a suggestion, whose records never
+ * group.
  */
 export const ownInsertionReplacementSlice = ({
   items,
   from,
   to,
+  at,
   stamp,
   content,
 }: {
   items: readonly ParagraphContent[];
   from: Gap;
   to: Gap;
+  at: Gap;
   stamp: RevisionStamp;
   content: readonly ParagraphContent[];
 }): InlineSlice | undefined => {
@@ -259,15 +264,14 @@ export const ownInsertionReplacementSlice = ({
       level += 1;
     return level;
   };
-  const [before, after] = leavesBeside(spans, from);
-  // The text merges into the chain the range's first leaf stands in.
-  if (shared(after) !== chain.length) return undefined;
+  const [before, after] = leavesBeside(spans, at);
+  const openStart = shared(before);
+  const openEnd = shared(after);
+  // The text merges into the insertion on one side at least: a piece of it
+  // standing alone would be a second record.
+  if (Math.max(openStart, openEnd) <= depth) return undefined;
   let wrapped: InlineNode[] = content.slice();
   for (const container of chain.toReversed())
     wrapped = [rebuildNode(container, wrapped)];
-  return {
-    openStart: shared(before),
-    openEnd: chain.length,
-    content: asParagraphContent(wrapped),
-  };
+  return { openStart, openEnd, content: asParagraphContent(wrapped) };
 };
