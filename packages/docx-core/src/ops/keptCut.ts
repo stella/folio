@@ -710,20 +710,17 @@ export const settleKeptCuts = (
     index === nodes.length - 1
       ? outside.end
       : edgeOf(nodes[index + 1], "start");
-  // The change facing a run across pending content made beside it.
+  // The change facing a run across pending content made beside it: past
+  // the list's edge, what meets the list from outside.
   const acrossBefore = (index: number): KeptCutEdge => {
     let at = index - 1;
     while (at >= 0 && isBesideContent(nodes[at])) at -= 1;
-    return at === index - 1 || at < 0
-      ? pendingBefore(index)
-      : edgeOf(nodes[at], "end");
+    return at < 0 ? outside.start : edgeOf(nodes[at], "end");
   };
   const acrossAfter = (index: number): KeptCutEdge => {
     let at = index + 1;
     while (at < nodes.length && isBesideContent(nodes[at])) at += 1;
-    return at === index + 1 || at >= nodes.length
-      ? pendingAfter(index)
-      : edgeOf(nodes[at], "start");
+    return at >= nodes.length ? outside.end : edgeOf(nodes[at], "start");
   };
   let start = 0;
   while (start < nodes.length) {
@@ -764,15 +761,17 @@ export const settleKeptCuts = (
       run.some((node) => node.type === "deletion") ||
       before !== KEPT_CUT_EDGES.NOTHING ||
       after !== KEPT_CUT_EDGES.NOTHING;
+    const across =
+      waiting && legacyPiece === undefined
+        ? { before: acrossBefore(start), after: acrossAfter(end - 1) }
+        : undefined;
     for (const [offset, node] of run.entries()) {
       let settled;
       if (legacyPiece === undefined) {
-        settled = waiting
-          ? withFacingHolders(node, { before, after }, known, {
-              before: acrossBefore(start),
-              after: acrossAfter(end - 1),
-            })
-          : withoutKeptCutsRecorded(node, known);
+        settled =
+          across === undefined
+            ? withoutKeptCutsRecorded(node, known)
+            : withFacingHolders(node, { before, after }, known, across);
       } else {
         settled = changeStandingMarkers(node, (marker) => {
           if (!carriesKeptCut(marker) || marker.keptCut === undefined)

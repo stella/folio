@@ -4642,12 +4642,15 @@ const resolveList = ({
       return marker !== undefined && keptCutHeldBy(marker, held);
     };
     if (!heldAt(besideAt + step)) return;
-    const handed = handJoin({
+    // Content refusing the join (text joining only plain runs) takes no
+    // hold: the markers keep naming the accepted insertion.
+    const { node: handed, takesKept } = handJoin({
       node: beside,
       side: markerSide,
       depth,
       origin: "older",
-    }).node;
+    });
+    if (!takesKept) return;
     const transfer = {
       side: markerSide,
       from: node.info.id,
