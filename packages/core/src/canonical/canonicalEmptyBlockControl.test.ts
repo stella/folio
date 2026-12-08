@@ -263,7 +263,7 @@ const withEmptyControl = async (
 
 const PLACES = [
   {
-    name: "first in a table cell goes beside the table",
+    name: "first in a table cell goes before it in the cell",
     input: () =>
       withEmptyControl("| H |\n|---|\n| A |\n\nAfter.", (content, control) => {
         const table = content.find((block) => block.type === "table");
@@ -315,3 +315,42 @@ for (const session of SESSIONS)
         );
         expect(texts(reopened)).toEqual([...expected]);
       });
+
+// After a control that closes its cell nothing stands to name the gap, which
+// is not the cell's start either, so the insertion is refused.
+for (const session of SESSIONS)
+  for (const mode of ["direct", "tracked-changes"] as const)
+    test(`a paragraph inserted after an empty content control that ends a table cell is refused (${session}, ${mode})`, async () => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(
+        await withEmptyControl(
+          "| H |\n|---|\n| First |\n\nAfter.",
+          (content, control) => {
+            const table = content.find((block) => block.type === "table");
+            table?.rows.at(1)?.cells.at(0)?.content.push(control);
+          },
+        ),
+        { session },
+      );
+      const before = texts(reviewer);
+      const filler = reviewer.snapshot().blocks.find(({ text }) => text === "");
+      if (filler === undefined) throw new Error("Missing the filler");
+      const result = reviewer.applyOperations(
+        [
+          {
+            id: "insert",
+            type: "insertAfterBlock",
+            blockId: filler.id,
+            text: "Second",
+          },
+        ],
+        { undefinedReferences: "refuse", mode },
+      );
+      expect(result.applied).toEqual([]);
+      expect(result.skipped).toEqual([
+        expect.objectContaining({
+          id: "insert",
+          message: expect.stringContaining("needs a block on that side"),
+        }),
+      ]);
+      expect(texts(reviewer)).toEqual(before);
+    });

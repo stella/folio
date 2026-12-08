@@ -299,6 +299,19 @@ export const FOLIO_INSERT_FORMATTING_SCOPE_JSON_SCHEMA: {
     "`allParagraphs` formats every paragraph alike, for several list items in one operation.",
 } as const satisfies FolioJsonSchema;
 
+export const FOLIO_INSERT_TABLE_PLACEMENT_JSON_SCHEMA: {
+  readonly type: "string";
+  readonly enum: readonly ["inCell", "besideTable"];
+  readonly description: string;
+} = {
+  type: "string",
+  enum: ["inCell", "besideTable"],
+  description:
+    "For an anchor inside a table cell: `inCell` (default) puts the paragraph in that cell, " +
+    "right beside the anchor; `besideTable` puts it beside the outermost table holding the cell, " +
+    "the way to add a paragraph before a table that starts the document. No effect outside tables.",
+} as const satisfies FolioJsonSchema;
+
 export const FOLIO_PARAGRAPH_NUMBERING_JSON_SCHEMA: {
   readonly oneOf: readonly [
     {
@@ -921,7 +934,8 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
     },
     {
       type: "object",
-      description: "Insert a new paragraph after the anchor block.",
+      description:
+        "Insert a new paragraph after the anchor block, in the anchor's table cell when it sits in one.",
       ...FOLIO_HARD_PAGE_BREAK_OPERATION_CONSTRAINT,
       properties: {
         ...operationMetaProperties,
@@ -963,6 +977,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         indentation: FOLIO_CLEARABLE_PARAGRAPH_INDENTATION_JSON_SCHEMA,
         lineBreakMode: { type: "string", enum: ["paragraph", "inline"] },
         formattingScope: FOLIO_INSERT_FORMATTING_SCOPE_JSON_SCHEMA,
+        tablePlacement: FOLIO_INSERT_TABLE_PLACEMENT_JSON_SCHEMA,
         numbering: FOLIO_PARAGRAPH_NUMBERING_JSON_SCHEMA,
         hardPageBreak: FOLIO_HARD_PAGE_BREAK_JSON_SCHEMA,
         moveId: {
@@ -979,7 +994,8 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
     },
     {
       type: "object",
-      description: "Insert a new paragraph before the anchor block.",
+      description:
+        "Insert a new paragraph before the anchor block, in the anchor's table cell when it sits in one.",
       ...FOLIO_HARD_PAGE_BREAK_OPERATION_CONSTRAINT,
       properties: {
         ...operationMetaProperties,
@@ -1021,6 +1037,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         indentation: FOLIO_CLEARABLE_PARAGRAPH_INDENTATION_JSON_SCHEMA,
         lineBreakMode: { type: "string", enum: ["paragraph", "inline"] },
         formattingScope: FOLIO_INSERT_FORMATTING_SCOPE_JSON_SCHEMA,
+        tablePlacement: FOLIO_INSERT_TABLE_PLACEMENT_JSON_SCHEMA,
         numbering: FOLIO_PARAGRAPH_NUMBERING_JSON_SCHEMA,
         hardPageBreak: FOLIO_HARD_PAGE_BREAK_JSON_SCHEMA,
         moveId: {

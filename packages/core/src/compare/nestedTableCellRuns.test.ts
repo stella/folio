@@ -127,3 +127,30 @@ test("a target that omits the cell's closing paragraph round-trips", async () =>
     ),
   ).toEqual({ status: "verified" });
 });
+
+/**
+ * A paragraph added before a table that opens the body names the first
+ * cell's paragraph and goes beside the table. When that cell's paragraphs
+ * are all replaced, the paragraph stays out of the cell's run.
+ */
+test("a paragraph before a table whose first cell is rewritten round-trips", async () => {
+  const opening = (first: readonly string[]): BodyItem => ({
+    kind: "table",
+    columnWidths: [2400, 2400],
+    rows: [
+      [
+        { content: first.map(paragraph) },
+        { content: [paragraph("Aggregate")] },
+      ],
+    ],
+  });
+  expect(
+    await verificationOf(
+      await buildBodySequenceDocx([
+        opening(["Each occurrence", "Per claim"]),
+        OUTRO,
+      ]),
+      await buildBodySequenceDocx([INTRO, opening(["Annual limit"]), OUTRO]),
+    ),
+  ).toEqual({ status: "verified" });
+});

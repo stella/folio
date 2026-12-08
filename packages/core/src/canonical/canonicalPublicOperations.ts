@@ -1665,6 +1665,28 @@ const placementSide = (
   }
 };
 
+type StaysInAnchorCellOptions = {
+  operation: FolioDocumentOperation;
+  doc: PMNode;
+  /** The paragraph the insertion goes beside. */
+  anchor: { start: number };
+};
+
+/**
+ * Whether `operation` puts its paragraph in the table cell `anchor` sits in,
+ * beside `anchor`: a paragraph insertion anchored in a cell does unless it
+ * asks for `tablePlacement: "besideTable"`. A table insertion goes beside the
+ * outermost table, and one anchored outside every table has no cell.
+ */
+const staysInAnchorCell = ({
+  operation,
+  doc,
+  anchor,
+}: StaysInAnchorCellOptions): boolean =>
+  isBlockInsertion(operation) &&
+  operation.tablePlacement !== "besideTable" &&
+  findOutermostTableBoundary(doc, anchor.start - 1) !== null;
+
 /**
  * Whether the block a batch puts on `side` of a block, of `placed` beside it
  * in input order, that lands furthest from it is a table: those land in that
@@ -1997,8 +2019,8 @@ type ResolveBlockInsertionOptions = {
   ) => Result<never, CanonicalPublicOperationResolutionError>;
   /** `BesideDeletions.blocksLandedEarlier`, where a gap before it stops. */
   landedEarlier?: ReadonlySet<number>;
-  /** The insertion joins the anchor's table cell (`cellInsertions`). */
-  staysInCell?: boolean;
+  /** The insertion stays in the anchor's table cell (`staysInAnchorCell`). */
+  staysInCell: boolean;
 };
 
 /**
@@ -2018,11 +2040,12 @@ const gapStartAsTheBatchRuns = (
 };
 
 /**
- * Where an insertion beside `paragraph` goes: beside the paragraph, or, for a
- * paragraph in a table cell, beside the outermost table, as the default
- * engine places it. The point names the paragraph on the far side of the
- * table; where none stands there (the table starts its container, or a table
- * or control stands beside it), it names the table itself.
+ * Where an insertion beside `paragraph` goes: beside the paragraph, in its
+ * table cell when it sits in one (`staysInCell`), or beside the outermost
+ * table holding that cell (`tablePlacement: "besideTable"`). There the point
+ * names the paragraph on the far side of the table; where none stands there
+ * (the table starts its container, or a table or control stands beside it),
+ * it names the table itself.
  */
 const blockInsertionPlace = (
   operation: BlockInsertion,
@@ -2395,10 +2418,11 @@ type Landing = { blockId: string; side: "before" | "after" } | null;
  * Where a block put beside the paragraph `operation` names lands, as the
  * batch reads it: after a paragraph, beside the one a pending join leaves
  * where the join reads the two as one (`placeAfter`, `besidePendingJoin`);
- * before one, the first the join takes in. A cell's paragraph names its
- * table, so a block put beside one lands beside the outermost table: after
- * the paragraph before it, before the one after it, or beside none. A batch
- * reads what its blocks stand beside by it, as they land.
+ * before one, the first the join takes in. A table, or a paragraph that asks
+ * for `tablePlacement: "besideTable"`, put beside a cell's paragraph lands
+ * beside the outermost table: after the paragraph before it, before the one
+ * after it, or beside none. A batch reads what its blocks stand beside by it,
+ * as they land.
  */
 type LandingBesideOptions = {
   operation: BlockInsertion | TableInsertion;
@@ -2410,8 +2434,6 @@ type LandingBesideOptions = {
    * the paragraph before that.
    */
   deleted: ReadonlySet<string>;
-  /** The insertion joins the anchor's table cell (`cellInsertions`). */
-  staysInCell: boolean;
 };
 
 const landingBeside = ({
@@ -2419,7 +2441,6 @@ const landingBeside = ({
   projection,
   noteReferences,
   deleted,
-  staysInCell,
 }: LandingBesideOptions): Landing | undefined => {
   const paragraph = projection.paragraph(operation.blockId);
   if (paragraph === undefined) return undefined;
@@ -2441,7 +2462,11 @@ const landingBeside = ({
     if (typeof previous === "string" && !deleted.has(previous))
       return { blockId: previous, side: "after" };
   }
-  const table = staysInCell
+  const table = staysInAnchorCell({
+    operation,
+    doc: projection.doc,
+    anchor: paragraph,
+  })
     ? null
     : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (table !== null) {
@@ -2638,7 +2663,7 @@ const resolveBlockInsertion = ({
           projection,
           noteReferences,
           landedEarlier,
-          staysInCell === true,
+          staysInCell,
         )
       : {
           at: { type: "containerStart", blockId: listStart.blockId } as const,
@@ -3614,8 +3639,6 @@ type InsertionGapOptions = {
   projection: CanonicalProjection;
   /** `BesidePendingJoinOptions.landedEarlier`, for the gap of a block put before. */
   landedEarlier?: ReadonlySet<number>;
-  /** The insertion joins the anchor's table cell (`cellInsertions`). */
-  staysInCell?: boolean;
 };
 
 /** The physical anchor and accepted source gap, before this batch inserts. */
@@ -3624,7 +3647,6 @@ const canonicalInsertionGap = ({
   operation,
   intents,
   projection,
-  staysInCell,
 }: InsertionGapOptions) => {
   const intent = intents.at(0);
   let anchor: InsertionAnchor;
@@ -3688,11 +3710,14 @@ const canonicalInsertionGap = ({
   if (!placesBlock(operation)) return undefined;
   const source = projection.paragraph(operation.blockId);
   if (source === undefined) panic("An insertion lost its source block.");
-  // One that joins its anchor's cell has the anchor's own gap, in the cell.
-  const sourceTable =
-    staysInCell === true
-      ? null
-      : findOutermostTableBoundary(projection.doc, source.start - 1);
+  // One that stays in its anchor's cell has the anchor's own gap, in the cell.
+  const sourceTable = staysInAnchorCell({
+    operation,
+    doc: projection.doc,
+    anchor: source,
+  })
+    ? null
+    : findOutermostTableBoundary(projection.doc, source.start - 1);
   const blockSide = operation.type === "insertBeforeBlock" ? "before" : "after";
   const gapOf = (at: number, side: "before" | "after") => {
     if (side === "before")
@@ -5949,8 +5974,10 @@ type ControlSide =
  * beside the block: the paragraph or table it inserts goes in the gap before
  * or after the block, named by the paragraph or table on that side of it,
  * or, before a block that starts its list, by the start of that list; the
- * block stays as the source wrote it. Inside a table the insertion goes
- * beside the outermost table, as beside any paragraph of a cell. The
+ * block stays as the source wrote it. Inside a table cell a paragraph goes
+ * beside the block in that cell, as beside any paragraph of a cell, unless it
+ * asks for `tablePlacement: "besideTable"`; a table goes beside the outermost
+ * table. A paragraph kept in a cell has no name beside a nested table. The
  * filler's properties are none, so an inserted paragraph inherits none.
  * Every other operation would edit the filler, which holds nothing to edit.
  */
@@ -5984,7 +6011,9 @@ const besideEmptyControl = ({
         ? { type: "none" }
         : { type: "table", blockId };
     }
-    if (beside !== null) return { type: "none" };
+    // Nothing after a block that ends its container names that gap: the
+    // container's start is the other end of it.
+    if (beside !== null || side === "after") return { type: "none" };
     // The block starts its list: the list is named by a paragraph it holds,
     // and every list ends with one.
     let named: string | undefined;
@@ -6000,35 +6029,63 @@ const besideEmptyControl = ({
     type: "refused",
     message: "An empty control needs a block on that side.",
   } as const;
+  /** Beside the paragraph `blockId` names, or the table it addresses. */
+  type Beside = {
+    blockId: string;
+    side: "before" | "after";
+    by: "paragraph" | "table";
+  };
   type Placement = {
     side: "before" | "after";
-    beside: (
-      blockId: string,
-      side: "before" | "after",
-    ) => FolioDocumentOperation;
+    beside: (at: Beside) => FolioDocumentOperation;
   };
+  const inCell =
+    outer !== null &&
+    isBlockInsertion(operation) &&
+    operation.tablePlacement !== "besideTable";
   // The insertion named by what stands on `side` of the control, put on the
   // side of it that faces the control.
   const placed = ({ side, beside }: Placement): BesideEmptyControl => {
     const facing = side === "after" ? "before" : "after";
-    if (outer !== null) {
+    if (outer !== null && !inCell) {
       const blockId = tableAddress(outer.before);
       return blockId === undefined
         ? noNeighbour
-        : { type: "beside", operation: beside(blockId, side) };
+        : {
+            type: "beside",
+            operation: beside({ blockId, side, by: "table" }),
+          };
     }
     const standing = sideOf(side);
     switch (standing.type) {
       case "paragraph":
-      case "table":
         return {
           type: "beside",
-          operation: beside(standing.blockId, facing),
+          operation: beside({
+            blockId: standing.blockId,
+            side: facing,
+            by: "paragraph",
+          }),
         };
+      case "table":
+        return inCell
+          ? noNeighbour
+          : {
+              type: "beside",
+              operation: beside({
+                blockId: standing.blockId,
+                side: facing,
+                by: "table",
+              }),
+            };
       case "listStart":
         return {
           type: "listStart",
-          operation: beside(standing.listStart.blockId, side),
+          operation: beside({
+            blockId: standing.listStart.blockId,
+            side,
+            by: "paragraph",
+          }),
           listStart: standing.listStart,
         };
       case "none":
@@ -6045,11 +6102,12 @@ const besideEmptyControl = ({
       const { precondition: _precondition, ...rest } = operation;
       return placed({
         side: operation.type === "insertAfterBlock" ? "after" : "before",
-        beside: (blockId, side) => ({
+        beside: ({ blockId, side, by }) => ({
           ...rest,
           type: side === "after" ? "insertAfterBlock" : "insertBeforeBlock",
           blockId,
           inheritFormatting: false,
+          ...(by === "table" && { tablePlacement: "besideTable" as const }),
         }),
       });
     }
@@ -6058,7 +6116,7 @@ const besideEmptyControl = ({
       const { precondition: _precondition, ...rest } = operation;
       return placed({
         side: operation.position ?? "after",
-        beside: (blockId, side) => ({ ...rest, blockId, position: side }),
+        beside: ({ blockId, side }) => ({ ...rest, blockId, position: side }),
       });
     }
     case "replaceInBlock":
@@ -6305,7 +6363,6 @@ export class CanonicalPublicOperations {
                 noteReferences: (batchNoteReferences ??=
                   collectNoteReferenceLabels(state.doc)),
                 deleted,
-                staysInCell: options.cellInsertions?.has(operation.id) === true,
               });
               return landing === undefined
                 ? []
@@ -6389,16 +6446,21 @@ export class CanonicalPublicOperations {
           ? projected.value.paragraph(operation.blockId)
           : undefined;
       if (place === undefined || !projected.isOk()) return [];
-      // One a cell's paragraph names lands beside its table, not in a gap a
-      // later insertion beside a paragraph reads.
+      // One a cell's paragraph names that goes beside its table lands there,
+      // not in a gap a later insertion beside a paragraph reads.
       const named = namedById.get(operation.id);
       const source =
         named !== undefined && placesBlock(named)
           ? projected.value.paragraph(named.blockId)
           : undefined;
       if (
+        named !== undefined &&
         source !== undefined &&
-        options.cellInsertions?.has(operation.id) !== true &&
+        !staysInAnchorCell({
+          operation: named,
+          doc: projected.value.doc,
+          anchor: source,
+        }) &&
         findOutermostTableBoundary(projected.value.doc, source.start - 1) !==
           null
       )
@@ -6661,10 +6723,7 @@ export class CanonicalPublicOperations {
         }
         if (
           batch.mode === "suggested" &&
-          (!CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type) ||
-            // A suggestion's record keeps the operation and its anchor, not
-            // the cell placement, so a restaged one would leave the cell.
-            options.cellInsertions?.has(operation.id) === true)
+          !CANONICAL_SUGGESTED_OPERATION_TYPES.has(operation.type)
         ) {
           skip(operation.id, "unsupportedMode");
           continue;
@@ -7636,7 +7695,6 @@ export class CanonicalPublicOperations {
         intents: member.intents,
         projection: projected.value,
         landedEarlier: besideDeletions.blocksLandedEarlier(member.operation.id),
-        staysInCell: options.cellInsertions?.has(member.operation.id) === true,
       });
       if (place === undefined)
         panic("A resolved block insertion lost its placement.");
@@ -7734,7 +7792,6 @@ export class CanonicalPublicOperations {
           operation: first.operation,
           intents: first.intents,
           projection: projected.value,
-          staysInCell: options.cellInsertions?.has(first.operation.id) === true,
         }) ?? panic("An admitted insertion lost its source placement.");
       // Beside a table, by the paragraph on that side, unless the batch
       // removes that one first. A paragraph is gone too when a deletion the
@@ -9379,10 +9436,15 @@ export class CanonicalPublicOperations {
             readModel(this.options.session.document).package.styles,
           ),
       });
-    const staysInCell = options.cellInsertions?.has(operation.id) === true;
+    const staysInCell = staysInAnchorCell({
+      operation,
+      doc: projection.value.doc,
+      anchor: paragraph,
+    });
     // The paragraph right after the gap a block put after `place` lands in;
-    // named by a cell's paragraph, it lands beside the table instead: before
-    // the paragraph the batch deletes there, if any (`landingBeside`).
+    // named by a cell's paragraph and not staying in its cell, it lands beside
+    // the table instead: before the paragraph the batch deletes there, if any
+    // (`landingBeside`).
     const nextAfterLanding = (place: ProjectedParagraph) =>
       staysInCell ||
       findOutermostTableBoundary(projection.value.doc, paragraph.start - 1) ===
@@ -9479,6 +9541,7 @@ export class CanonicalPublicOperations {
         mintList,
         refusal,
         skipAlike,
+        staysInCell,
       });
     if (isBlockInsertion(operation)) {
       const landedEarlier = besideDeletions.landedEarlier(operation.id);

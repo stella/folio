@@ -492,6 +492,7 @@ describe("new-list placement", () => {
         type: "insertAfterBlock",
         blockId: idOf(reviewer, "May"),
         text: "Delivery follows.",
+        tablePlacement: "besideTable",
         numbering: { kind: "newList", format: "numbered" },
       };
       const remove: FolioDocumentOperation = {

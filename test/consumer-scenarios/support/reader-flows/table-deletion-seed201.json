@@ -91,6 +91,7 @@
           "id": "op-insertAfterBlock",
           "type": "insertAfterBlock",
           "blockId": "31617F9A",
+          "tablePlacement": "besideTable",
           "text": "Agreement goods term buyer schedule notice written notice.",
           "alignment": "right"
         }
@@ -104,6 +105,7 @@
           "id": "op-insertBeforeBlock",
           "type": "insertBeforeBlock",
           "blockId": "7B806329",
+          "tablePlacement": "besideTable",
           "text": "Delivery schedule payment payment."
         }
       ]

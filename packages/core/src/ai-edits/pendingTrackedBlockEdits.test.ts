@@ -301,7 +301,7 @@ describe("suggested insertion admission uses the live anchor for every gap run",
 
   // Beside a block a tracked deletion takes whole, the canonical session
   // puts a suggested block there, as the `pendingDeletion` refusal's recovery
-  // says ("insert a new block next to it").
+  // says ("insert a new block next to it"): beside the table, for a row.
   for (const session of ["canonical"] as const)
     for (const deletion of ["deleteBlock", "deleteTableRow"] as const) {
       for (const count of [1, 2, 3]) {
@@ -341,6 +341,9 @@ describe("suggested insertion admission uses the live anchor for every gap run",
                 type,
                 blockId: target,
                 text: `Added clause ${index}.`,
+                ...(deletion === "deleteTableRow" && {
+                  tablePlacement: "besideTable" as const,
+                }),
               }));
               const result = apply(reviewer, "suggested", [
                 ...(timing === "same batch" ? [remove] : []),
@@ -422,7 +425,15 @@ describe("suggested insertion admission uses the live anchor for every gap run",
         );
         const result = apply(reviewer, "suggested", [
           { id: "delete", type: deletion, blockId: target },
-          { id: "insert", type, blockId: target, text: "Added clause." },
+          {
+            id: "insert",
+            type,
+            blockId: target,
+            text: "Added clause.",
+            ...(deletion === "deleteTableRow" && {
+              tablePlacement: "besideTable" as const,
+            }),
+          },
         ]);
         expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
           "delete",

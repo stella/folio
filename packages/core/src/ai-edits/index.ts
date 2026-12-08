@@ -97,6 +97,7 @@ export type {
   FolioAIInlineFormatting,
   FolioAIInlineFormattingPatch,
   FolioAIInsertFormattingScope,
+  FolioAIInsertTablePlacement,
   FolioAIParagraphSpacing,
   FolioAISignatureParty,
   FolioAITextRangeHandle,

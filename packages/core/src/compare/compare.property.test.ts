@@ -1152,11 +1152,10 @@ describe("compareDocx", () => {
     expect(rejected).toEqual(baseProjection);
   });
 
-  test("a paragraph inserted on a cell anchor lands beside the table it grew", async () => {
-    // The second counterexample the change-count property found. An insertion
-    // anchored in a cell writes its paragraph beside the table, so a script that
-    // also changes that table's row count produces body changes the table's own
-    // budget does not cover.
+  test("a paragraph inserted on a cell anchor lands in the cell of the table it grew", async () => {
+    // The second counterexample the change-count property found: paragraphs
+    // anchored in cells of a table whose row count the script also changes.
+    // Each stays in its anchor's cell and reads as one insertion.
     const base = readFixture("upstream-with-tables.docx");
     const baseBlocks = await blocksOf(base);
     const script: EditScript = [
@@ -1199,12 +1198,12 @@ describe("compareDocx", () => {
       targetBlocks
         .filter(({ table }) => table === undefined)
         .map(({ text }) => text),
-    ).toEqual([
-      "Document with tables:",
-      "Anchored in the third cell.",
-      "Anchored in the fourth cell.",
-      "End of document.",
-    ]);
+    ).toEqual(["Document with tables:", "End of document."]);
+    expect(
+      targetBlocks
+        .filter(({ text }) => text.startsWith("Anchored in"))
+        .map(({ table }) => table?.tableIndex),
+    ).toEqual([0, 0]);
 
     const { changes } = await compareOrThrow(base, scripted.value.buffer);
     expect(kindsOf(changes).filter((kind) => kind === "insert")).toHaveLength(

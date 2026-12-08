@@ -91,30 +91,25 @@ const changes = (reviewer: FolioDocxReviewer) =>
 const content = (reviewer: FolioDocxReviewer) =>
   reviewer.getContent().map(({ kind, text }) => ({ kind, text }));
 
-// In the body the anchor's own mark is the inserted one and the last new
-// paragraph holds the mark the anchor had, with a pending change of the
-// anchor's properties. In a cell the new paragraphs' marks are the inserted
-// ones, and the session rejoins the second paragraph's insertion, which the
-// split made of the first's, into it. Either way the first inserted mark
-// joins two paragraphs.
+// The new paragraphs stay in the anchor's container, a cell included: the
+// anchor's own mark is the inserted one and the last new paragraph holds the
+// mark the anchor had, with a pending change of the anchor's properties. The
+// first inserted mark joins two paragraphs.
+const AFTER_FINAL_PARAGRAPH = {
+  joinedFrom: "kept",
+  joined: "keptfirst",
+  rest: [
+    "insertion",
+    "insertion",
+    "paragraphMarkInserted",
+    "paragraphPropertiesChanged",
+  ],
+  rejoined: null,
+} as const;
+
 const EXPECTED = {
-  body: {
-    joinedFrom: "kept",
-    joined: "keptfirst",
-    rest: [
-      "insertion",
-      "insertion",
-      "paragraphMarkInserted",
-      "paragraphPropertiesChanged",
-    ],
-    rejoined: null,
-  },
-  cell: {
-    joinedFrom: "first",
-    joined: "firstsecond",
-    rest: ["insertion", "insertion", "paragraphMarkInserted"],
-    rejoined: "second",
-  },
+  body: AFTER_FINAL_PARAGRAPH,
+  cell: AFTER_FINAL_PARAGRAPH,
 } as const satisfies Record<
   Container,
   {

@@ -1,7 +1,8 @@
 /**
  * A paragraph inserted before a table that starts its container, or between
- * two tables, has no paragraph on that side to name: it goes right beside
- * the table, on both engines, direct and tracked.
+ * two tables, has no paragraph on that side to name: named by a paragraph of
+ * the table with `tablePlacement: "besideTable"`, it goes right beside the
+ * table, direct and tracked.
  */
 import { expect, test } from "bun:test";
 
@@ -67,6 +68,7 @@ for (const session of SESSIONS)
               type: item.type,
               blockId: blockId(reviewer, item.anchor),
               text: "Heading",
+              tablePlacement: "besideTable",
             },
           ],
           { undefinedReferences: "refuse", mode },
@@ -103,6 +105,7 @@ for (const session of SESSIONS)
           type: "insertBeforeBlock",
           blockId: blockId(reviewer, "H"),
           text: "Heading",
+          tablePlacement: "besideTable",
           comment: { text: "Why a heading?" },
         },
       ],

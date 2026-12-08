@@ -930,6 +930,11 @@ const withTrailingDeletionRules = ({
       }
       case "insertBeforeBlock":
       case "insertAfterBlock": {
+        // A paragraph put beside a table names a cell's paragraph but lands
+        // outside the table, so it is no part of that cell's run.
+        if (operation.tablePlacement === "besideTable") {
+          break;
+        }
         const placed = insertIndexesByAnchor.get(operation.blockId) ?? [];
         placed.push(index);
         insertIndexesByAnchor.set(operation.blockId, placed);
@@ -1152,6 +1157,9 @@ const withTrailingDeletionRules = ({
           ...(insert.lineBreakMode !== undefined && {
             lineBreakMode: insert.lineBreakMode,
           }),
+          ...(insert.tablePlacement !== undefined && {
+            tablePlacement: insert.tablePlacement,
+          }),
           ...(insert.hardPageBreak !== undefined && {
             hardPageBreak: insert.hardPageBreak,
           }),
@@ -1205,12 +1213,6 @@ export type CompareStoryPlan = {
    * operation contract describes a table by its cell texts.
    */
   tableTemplates: CompareTableTemplateRequest[];
-  /**
-   * Paragraph insertions, by operation id, that join the cell of the base
-   * paragraph they name rather than landing beside its table: a cell that
-   * gained a paragraph.
-   */
-  cellInsertions: string[];
   /**
    * Base cells the alignment put opposite a target cell. Their tables, rows
    * and cells are the ones whose `w:tblPr` / `w:trPr` / `w:tcPr` the caller
@@ -1390,7 +1392,13 @@ export const planStoryCompare = ({
   const operations: FolioAIEditOperation[] = [];
   const verificationFailures: CompareVerificationFailure[] = [];
   const tableTemplates: CompareTableTemplateRequest[] = [];
-  const cellInsertions: string[] = [];
+  // Base paragraphs in a table cell: an insertion that names one without a
+  // cell anchor goes beside the table, a block the target added around it.
+  const baseCellIds = new Set(
+    baseSnapshot.blocks.flatMap(({ id, table }) =>
+      table === undefined ? [] : [id],
+    ),
+  );
   /**
    * The anchor everything past the base document's content hangs from: its
    * last BODY-LEVEL paragraph, when it has one. Anchoring to the last block
@@ -1476,17 +1484,16 @@ export const planStoryCompare = ({
       ...paragraphProperties,
     };
     if (cellAnchor !== null) {
-      const id = nextOperationId();
       operations.push({
-        id,
+        id: nextOperationId(),
         type:
           cellAnchor.position === "before"
             ? "insertBeforeBlock"
             : "insertAfterBlock",
         blockId: cellAnchor.blockId,
+        tablePlacement: "inCell",
         ...shared,
       });
-      cellInsertions.push(id);
       return;
     }
     if (anchorId !== null) {
@@ -1494,6 +1501,9 @@ export const planStoryCompare = ({
         id: nextOperationId(),
         type: "insertBeforeBlock",
         blockId: anchorId,
+        ...(baseCellIds.has(anchorId) && {
+          tablePlacement: "besideTable" as const,
+        }),
         ...shared,
       });
       return;
@@ -1971,7 +1981,6 @@ export const planStoryCompare = ({
         operations: planned,
         verificationFailures,
         tableTemplates,
-        cellInsertions,
         tableGeometryPairings: tableGeometryPairingsOf(steps),
       };
 };

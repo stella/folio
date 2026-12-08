@@ -591,7 +591,7 @@ describe("document-terminal paragraph carrier", () => {
       }),
     ];
 
-    const { operations, cellInsertions } = planOf(base, target);
+    const { operations } = planOf(base, target);
 
     const insertions = operations.filter(
       (operation) => operation.type === "insertAfterBlock",
@@ -600,13 +600,14 @@ describe("document-terminal paragraph carrier", () => {
       expect.objectContaining({
         blockId: "a0",
         text: "Notices travel to the address named above.",
+        tablePlacement: "inCell",
       }),
       expect.objectContaining({
         blockId: "a0",
         text: "Governing law is that of the named place.",
+        tablePlacement: "inCell",
       }),
     ]);
-    expect(cellInsertions).toEqual(insertions.map(({ id }) => id));
     expect(operations).toContainEqual(
       expect.objectContaining({ type: "deleteBlock", blockId: "b0" }),
     );
@@ -650,7 +651,7 @@ describe("document-terminal paragraph carrier", () => {
       }),
     ];
 
-    const { operations, cellInsertions } = planOf(base, target);
+    const { operations } = planOf(base, target);
 
     const before = operations.find(
       (operation) => operation.type === "insertBeforeBlock",
@@ -659,10 +660,9 @@ describe("document-terminal paragraph carrier", () => {
       expect.objectContaining({
         blockId: "a1",
         text: "Notices travel to the address named above.",
+        tablePlacement: "inCell",
       }),
     );
-    if (before === undefined) throw new Error("expected an insertion");
-    expect(cellInsertions).toContain(before.id);
     expect(operations).toContainEqual(
       expect.objectContaining({
         type: "replaceBlock",
@@ -1045,4 +1045,84 @@ describe("move detection", () => {
       "insert",
     ]);
   });
+});
+
+test("a paragraph added before a table that opens the story goes beside the table", () => {
+  const { operations } = planOf(
+    [
+      cell("a", "Seller row.", 0),
+      cell("b", "Buyer row.", 1),
+      block("e", "End."),
+    ],
+    [
+      block("title", "Title."),
+      cell("ta", "Seller row.", 0),
+      cell("tb", "Buyer row.", 1),
+      block("te", "End."),
+    ],
+  );
+
+  expect(operations).toEqual([
+    expect.objectContaining({
+      type: "insertBeforeBlock",
+      blockId: "a",
+      text: "Title.",
+      tablePlacement: "besideTable",
+    }),
+  ]);
+});
+
+test("a paragraph beside a table stays out of the run of the cell it names", () => {
+  const { operations } = planOf(
+    [
+      gridCell("a1", "Seller row.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+      }),
+      gridCell("a2", "Seller notes.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+        paragraphIndex: 1,
+      }),
+      gridCell("b", "Buyer row.", {
+        rowIndex: 0,
+        cellIndex: 1,
+        gridColumnIndex: 1,
+      }),
+      block("e", "End."),
+    ],
+    [
+      block("title", "Title."),
+      gridCell("ta", "Fresh terms.", {
+        rowIndex: 0,
+        cellIndex: 0,
+        gridColumnIndex: 0,
+      }),
+      gridCell("tb", "Buyer row.", {
+        rowIndex: 0,
+        cellIndex: 1,
+        gridColumnIndex: 1,
+      }),
+      block("te", "End."),
+    ],
+  );
+
+  expect(operations.filter(({ type }) => type === "insertBeforeBlock")).toEqual(
+    [
+      expect.objectContaining({
+        blockId: "a1",
+        text: "Title.",
+        tablePlacement: "besideTable",
+      }),
+    ],
+  );
+  expect(operations).toContainEqual(
+    expect.objectContaining({
+      type: "replaceBlock",
+      blockId: "a2",
+      text: "Fresh terms.",
+    }),
+  );
 });

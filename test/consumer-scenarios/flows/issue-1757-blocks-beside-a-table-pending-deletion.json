@@ -25,6 +25,7 @@
         {
           "type": "insertBeforeBlock",
           "blockId": "7B806329",
+          "tablePlacement": "besideTable",
           "text": "Period period invoice party party term delivery written."
         },
         {

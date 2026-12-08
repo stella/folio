@@ -745,5 +745,71 @@ describe.each(SESSIONS)("%s session", (session) => {
         ]);
       },
     );
+
+    // A paragraph anchored in a cell lands in that cell, so it fills a cell
+    // the merge folds just as an edit of its paragraph would.
+    const insertion = (
+      live: FolioDocxReviewer,
+      row: number,
+      column: number,
+    ): FolioDocumentOperation => ({
+      id: "insert",
+      type: "insertAfterBlock",
+      blockId: cellBlockId(live, row, column),
+      text: "Added",
+    });
+    const sideways = (live: FolioDocxReviewer): FolioDocumentOperation => ({
+      id: "merge",
+      type: "mergeTableCells",
+      blockId: cellBlockId(live, 0, 0),
+      endBlockId: cellBlockId(live, 0, 1),
+    });
+
+    describe.each(["direct", "tracked-changes"] as const)(
+      "a paragraph inserted in a cell the merge folds (%s)",
+      (mode) => {
+        test.each([
+          ["down", 1, merge],
+          ["across", 0, sideways],
+        ] as const)(
+          "refuses a merge %s after it",
+          async (_shape, row, merging) => {
+            const { result } = await run(mode, (live) => [
+              insertion(live, row, 1),
+              merging(live),
+            ]);
+
+            expect(result.applied.map(({ id }) => id)).toEqual(["insert"]);
+            expect(result.skipped).toEqual([
+              expect.objectContaining({
+                id: "merge",
+                reason: "overlappingOperation",
+              }),
+            ]);
+          },
+        );
+
+        test.each([
+          ["down", 1, merge],
+          ["across", 0, sideways],
+        ] as const)(
+          "refuses it after a merge %s",
+          async (_shape, row, merging) => {
+            const { result } = await run(mode, (live) => [
+              merging(live),
+              insertion(live, row, 1),
+            ]);
+
+            expect(result.applied.map(({ id }) => id)).toEqual(["merge"]);
+            expect(result.skipped).toEqual([
+              expect.objectContaining({
+                id: "insert",
+                reason: "overlappingOperation",
+              }),
+            ]);
+          },
+        );
+      },
+    );
   });
 });

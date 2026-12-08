@@ -39,6 +39,15 @@ const blockIdOf = (operation: AnyOperation): string =>
 /** An offset past every one inside a block (`placement` keeps them below 10^8). */
 const AFTER_EVERY_OFFSET = 99_999_999;
 
+/**
+ * Whether an insertion anchored in a table cell goes beside the outermost
+ * table: a whole table always does, a paragraph when it asks for
+ * `tablePlacement: "besideTable"`, and otherwise stays in the cell.
+ */
+const goesBesideTable = (operation: AnyOperation): boolean =>
+  operation.type === "insertTable" ||
+  operation["tablePlacement"] === "besideTable";
+
 /** Whether an insertion goes before its anchor rather than after it. */
 const insertsBefore = (operation: AnyOperation): boolean =>
   operation.type === "insertBeforeBlock" ||
@@ -56,10 +65,10 @@ export type LandsAfter = (operation: AnyOperation) => string | undefined;
  * lands in: a block accepting removes, or a cell of a row or table it
  * removes, named from `liveRows`. Put after a block that reads as one
  * paragraph with a row that stays (`landsAfter`), it goes right after that
- * row. Beside a cell it goes beside the outermost table, at its first or
- * last row that stays; with none staying, and beside a removed block outside
- * tables, it goes before the next row that stays, the one gap the blocks
- * around the removed ones share.
+ * row. Beside a table (`goesBesideTable`) it goes beside the outermost
+ * table, at its first or last row that stays; with none staying, and beside
+ * a removed block outside tables or in a cell, it goes before the next row
+ * that stays, the one gap the blocks around the removed ones share.
  */
 const absentAnchorGap = (
   operation: AnyOperation,
@@ -77,7 +86,9 @@ const absentAnchorGap = (
     ? undefined
     : preIndex.get(landsAfter?.(operation) ?? "");
   if (follows !== undefined) return follows + 1;
-  const outer = liveRows[at]?.table?.outerTableIndex;
+  const outer = goesBesideTable(operation)
+    ? liveRows[at]?.table?.outerTableIndex
+    : undefined;
   const span =
     outer === undefined
       ? [at]
@@ -140,11 +151,15 @@ const placement = (
   if (handle) return [index, 1, handle.startOffset];
   const absentGap = absentAnchorGap(operation, preRows, liveRows, landsAfter);
   if (absentGap !== undefined) return [absentGap, 0, 0];
-  // A block added beside a table cell, a paragraph or a whole table, goes
-  // outside the table: before its first row or after its last, so every
-  // anchor in one outermost table shares a gap.
+  // A block added beside a table (`goesBesideTable`) goes outside it: before
+  // its first row or after its last, so every anchor in one outermost table
+  // shares a gap. A paragraph that stays in its cell goes next to its anchor.
   const outer = preRows[index]?.table?.outerTableIndex;
-  if (outer !== undefined && INSERTIONS.has(operation.type)) {
+  if (
+    outer !== undefined &&
+    INSERTIONS.has(operation.type) &&
+    goesBesideTable(operation)
+  ) {
     const rows = preRows.flatMap((row, at) =>
       row.table?.outerTableIndex === outer ? [at] : [],
     );

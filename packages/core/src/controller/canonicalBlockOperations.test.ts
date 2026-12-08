@@ -813,7 +813,7 @@ describe("a new list beside a dangling list reference", () => {
 });
 
 describe("an insertion beside a table cell's paragraph", () => {
-  // The legacy engine places it beside the table, not inside the cell.
+  // Both engines put it in the cell, next to the paragraph it names.
   for (const type of ["insertAfterBlock", "insertBeforeBlock"] as const)
     for (const mode of ["direct", "tracked-changes"] as const)
       test(`${type}, ${mode}`, async () => {
