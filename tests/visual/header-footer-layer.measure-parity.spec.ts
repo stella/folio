@@ -11,7 +11,7 @@ declare global {
 }
 
 const PNG =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGO4JCICAAK2APtb+CvPAAAAAElFTkSuQmCC";
 
 test("legacy: a picture in a header table paints below overlapping body text", async ({
   page,
@@ -91,6 +91,10 @@ test("legacy: a picture in a header table paints below overlapping body text", a
   const pictureSelector =
     ".layout-page-header .layout-cell-floating-images-layer img";
   await expect(page.locator(pictureSelector)).toBeVisible();
+  await expect(page.locator(pictureSelector)).toHaveJSProperty(
+    "naturalWidth",
+    1,
+  );
   await page.locator(pictureSelector).scrollIntoViewIfNeeded();
 
   const stack = await body.evaluate((text, selector) => {
