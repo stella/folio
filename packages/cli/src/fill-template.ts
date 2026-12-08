@@ -22,6 +22,7 @@ import { isNumberingReference } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
 import { parseXml } from "@stll/folio-core/docx/xmlParser";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
+import { sliceText } from "@stll/folio-core/utils/sliceText";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { maxOf, minOf } from "./extremes";
@@ -287,6 +288,8 @@ const SINGLE_LINE = 1.15;
 const TWIPS_PER_CM = 1440 / 2.54;
 /** Body blocks a missing front matter boundary's hint lists. */
 const FRONT_MATTER_SHOWN = 5;
+/** Characters of each block's text the hint shows. */
+const HINT_TEXT_GRAPHEMES = 60;
 /** Space after a table when the template's normal style states none: 6 pt. */
 const DEFAULT_SPACE_AFTER_TABLE = 120;
 const MAX_PARAGRAPH_ID = 0x7f_ff_ff_ff;
@@ -3506,10 +3509,14 @@ export const fillTemplate = async (
             block.text.trim() !== "",
         )
         .slice(0, FRONT_MATTER_SHOWN)
-        .map(
-          ({ id, text }) =>
-            `[${id}] ${JSON.stringify(text.length > 60 ? `${text.slice(0, 60)}…` : text)}`,
-        );
+        .map(({ id, text }) => {
+          const shown = sliceText({
+            text,
+            units: "graphemes",
+            end: HINT_TEXT_GRAPHEMES,
+          });
+          return `[${id}] ${JSON.stringify(shown === text ? text : `${shown}…`)}`;
+        });
       const example = opening.at(-1)?.replace(/^\[[^\]]+\] /u, "") ?? '"…"';
       return Result.err(
         invalidInput(
