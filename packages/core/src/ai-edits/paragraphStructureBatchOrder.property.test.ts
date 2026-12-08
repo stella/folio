@@ -420,12 +420,18 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   const sharedGaps = removedBlocks.flatMap((removed) => {
     // Each side is one boundary however a table names it: after the
     // paragraph before the removal or before the removed one, before the
-    // paragraph after it or after the removed one.
+    // paragraph after it or after the removed one. A table named beside
+    // another paragraph can land on a side too: put beside a paragraph a
+    // pending join runs through, it goes to the join's end.
+    const removedAt = blocks.indexOf(IDS[removed] ?? "");
+    const namesSide = (step: Extract<Step, { type: "table" }>): boolean =>
+      step.block >= removed - 1 && step.block <= removed + 1;
     const beforeTables = steps.filter(
       (step): step is Extract<Step, { type: "table" }> =>
         step.type === "table" &&
         ((step.side === "after" && step.block === removed - 1) ||
-          (step.side === "before" && step.block === removed)),
+          (step.side === "before" && step.block === removed) ||
+          (!namesSide(step) && physicalGaps.get(step) === removedAt)),
     );
     // A table put before the next paragraph can border its tracked deletion.
     // Keep that placement distinct from a table on the far side of the
@@ -444,7 +450,10 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         ((step.side === "before" &&
           step.block === removed + 1 &&
           !deletesFollower) ||
-          (step.side === "after" && step.block === removed)),
+          (step.side === "after" && step.block === removed) ||
+          (!namesSide(step) &&
+            !deletesFollower &&
+            physicalGaps.get(step) === removedAt + 1)),
     );
     return beforeTables.length === 0 || afterTables.length === 0
       ? []
@@ -488,21 +497,38 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         physicalGaps.get(step) === position + 1 &&
         batch.applied.includes(operations[index]?.id ?? ""),
     );
+  // The paragraph a pending join from `block` runs into: the next one, or
+  // past the ones whose marks go too, a paragraph already pending whole
+  // removal among them; none past a table standing in the join.
+  const joinSurvivor = (block: number): number | undefined => {
+    if (stopsJoinAfter(blocks.indexOf(IDS[block] ?? ""))) return undefined;
+    let at = block + 1;
+    while (deletedMarks.has(IDS[at] ?? "")) {
+      if (stopsJoinAfter(blocks.indexOf(IDS[at] ?? ""))) return undefined;
+      at += 1;
+    }
+    return IDS[at] === undefined ? undefined : at;
+  };
   // Tracked, deleting a paragraph moves where the words a pending join runs
   // into it join, so the batch edits the paragraph whose mark the earlier
   // merge or deletion took before that deletion.
-  const joinedInto = (step: Step) =>
-    mode === "tracked-changes" &&
-    step.type !== "table" &&
-    !stopsJoinAfter(blocks.indexOf(IDS[step.block] ?? "")) &&
-    prior.some(
-      (earlier) =>
-        (earlier.type === "merge" || earlier.type === "delete") &&
-        earlier.block === step.block,
-    ) &&
-    steps.some(
-      (other) => other.type === "delete" && other.block === step.block + 1,
-    );
+  const joinedInto = (step: Step): number | undefined => {
+    if (
+      mode !== "tracked-changes" ||
+      step.type === "table" ||
+      !prior.some(
+        (earlier) =>
+          (earlier.type === "merge" || earlier.type === "delete") &&
+          earlier.block === step.block,
+      )
+    )
+      return undefined;
+    const survivor = joinSurvivor(step.block);
+    return survivor !== undefined &&
+      steps.some((other) => other.type === "delete" && other.block === survivor)
+      ? survivor
+      : undefined;
+  };
   // The first paragraph of the pending join into `block`: tracked, deleting
   // `block` removes the join from there, so the tables in the gap before
   // that paragraph land ahead of the deletion, as they do beside the
@@ -548,8 +574,9 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
       return rankOfStep(deletion, deletionIndex) - 0.0625;
     }
     // Right before that deletion, after the tables put after it.
-    if (joinedInto(step))
-      return rankOf({ ...step, block: step.block + 1 }, ranks) + 0.375;
+    const survivor = joinedInto(step);
+    if (survivor !== undefined)
+      return rankOf({ ...step, block: survivor }, ranks) + 0.375;
     if (step.type !== "delete") return rankOf(step, ranks);
     const position = rankOf(step, ranks);
     const opening = joinOpening(position);

@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "title": "Issue #4360: paragraphs put before and after a join source: the one before copies the paragraph the join leaves as read",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 2048242606,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3247972749,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7735D914",
+          "text": "Payment invoice payment."
+        },
+        {
+          "type": "replaceBlock",
+          "blockId": "412DDC7F",
+          "text": "Term warranty supplier."
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "core batch",
+      "seed": 24853202,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "7735D914",
+            "startOffset": 0,
+            "endOffset": 7,
+            "selectedTextHash": "htenajx"
+          },
+          "comment": {
+            "text": "Goods clause clause party clause supplier."
+          }
+        },
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "7735D914",
+            "startOffset": 0,
+            "endOffset": 7,
+            "selectedTextHash": "htenajx"
+          },
+          "comment": {
+            "text": "Invoice schedule notice warranty."
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "accept one",
+      "seed": 2864325567
+    },
+    {
+      "action": "reply and resolve",
+      "seed": 2232489897
+    },
+    {
+      "action": "save and reopen",
+      "seed": 336982887
+    },
+    {
+      "action": "add_comment",
+      "seed": 2168548700
+    },
+    {
+      "action": "add_comment",
+      "seed": 3304337646
+    },
+    {
+      "action": "selective save",
+      "seed": 1344889439
+    },
+    {
+      "action": "add_comment",
+      "seed": 3176455252
+    },
+    {
+      "action": "story batch",
+      "seed": 17276902,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "5E88C024",
+          "text": "Supplier term warranty delivery invoice notice."
+        },
+        {
+          "type": "replaceInBlock",
+          "blockId": "483CD5EB",
+          "find": "happens",
+          "replace": "revised",
+          "precondition": {
+            "blockTextHash": "hf68yp1"
+          }
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "7735D914",
+          "separator": " "
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "core batch",
+      "seed": 1025183454,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7735D914",
+          "text": "Notice term notice period clause term written agreement."
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "7735D914",
+          "text": "Supplier payment schedule agreement supplier warranty written.",
+          "styleId": "Heading2"
+        }
+      ],
+      "atomic": true
+    }
+  ],
+  "origin": "random flow seed 2048242606"
+}

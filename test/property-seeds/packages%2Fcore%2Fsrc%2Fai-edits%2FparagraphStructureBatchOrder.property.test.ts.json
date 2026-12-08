@@ -181,6 +181,22 @@
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"merge\",\"block\":0,\"properties\":undefined},{\"type\":\"split\",\"block\":0,\"first\":undefined,\"second\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":0,\"side\":\"before\"},{\"type\":\"delete\",\"block\":1},{\"type\":\"table\",\"block\":1,\"side\":\"after\"},{\"type\":\"table\",\"block\":1,\"side\":\"before\"}]}]",
       "note": "#4059: Resolve a deletion between tables after separately merging and splitting a paragraph.",
       "date": "2026-12-02"
+    },
+    {
+      "seed": -1150434210,
+      "path": "198:4:4:3:3:3:3",
+      "digest": "e46d246d",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"merge\",\"block\":1,\"properties\":undefined},{\"type\":\"delete\",\"block\":2}],\"steps\":[{\"type\":\"split\",\"block\":1,\"first\":undefined,\"second\":undefined},{\"type\":\"delete\",\"block\":3}]}]",
+      "note": "#4350: a split of a paragraph whose pending join runs through one already going whole into the paragraph the batch deletes: its first half takes the properties of that paragraph as read, before the deletion moves the join.",
+      "date": "2026-12-08"
+    },
+    {
+      "seed": 173924296,
+      "path": "32:3:4:4:3:3:3:3",
+      "digest": "eb8b1d2d",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":0},{\"type\":\"merge\",\"block\":1,\"properties\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":1,\"side\":\"before\"},{\"type\":\"table\",\"block\":0,\"side\":\"before\"},{\"type\":\"table\",\"block\":2,\"side\":\"before\"}]}]",
+      "note": "tables on both sides of a blank paragraph pending whole removal, and one put before a paragraph a pending join runs into, share one gap",
+      "date": "2026-12-08"
     }
   ]
 }

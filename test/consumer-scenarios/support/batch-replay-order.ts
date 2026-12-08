@@ -409,12 +409,36 @@ export const sequentialGroups = ({
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
     if (receiver >= 0) retargeted.set(operation.id, receiver);
   }
+  /** Insertions put after a join source whose join an earlier block ends. */
+  const besideSource = new Map<string, number>();
   const place = (operation: AnyOperation): [number, number, number] => {
+    const source = besideSource.get(operation.id);
+    if (source !== undefined) return [source, 0, 0];
     const receiver = retargeted.get(operation.id);
     return receiver === undefined
       ? placement(operation, preRows, joinsInto, liveRows, landsAfter)
       : [receiver, 1, AFTER_EVERY_OFFSET];
   };
+  // A paragraph put after a join source with words lands after the join
+  // when the paragraph it leaves keeps none. A block an earlier operation put
+  // between the two ends the join there, so it lands right after the source,
+  // as one at a time (`joinAsTheBatchRuns`).
+  for (const [index, operation] of applied.entries()) {
+    if (operation.type !== "insertAfterBlock") continue;
+    const id = blockIdOf(operation);
+    const join = joinsInto.get(id);
+    const from = preRows.findIndex((row) => row.id === id);
+    const to = preRows.findIndex((row) => row.id === join?.survivor);
+    if (join === undefined || from < 0 || to < 0 || !preRows[from]?.text)
+      continue;
+    if (place(operation)[0] !== to + 1) continue;
+    const endsJoin = applied.slice(0, index).some((earlier) => {
+      if (!INSERTIONS.has(earlier.type)) return false;
+      const [gap, inside] = place(earlier);
+      return inside === 0 && gap > from + 1 && gap <= to;
+    });
+    if (endsJoin) besideSource.set(operation.id, from + 1);
+  }
   /**
    * Where the gap at `at` starts: before the blank paragraphs right before
    * it that accepting removes whole.
@@ -506,6 +530,47 @@ export const sequentialGroups = ({
         : sameContainerRows(last, anchor);
     });
   };
+  // The tables the batch removes whole, deleting them or every row, and the
+  // operation deleting each table whole.
+  const deletedTables = new Set<number>();
+  const wholeTableRemovals = new Map<number, string>();
+  const tableRemovals = applied.filter(
+    ({ type }) => type === "deleteTable" || type === "deleteTableRow",
+  );
+  if (tableRemovals.length > 0) {
+    const originalBlocks = preRows.map(({ id, table }) => ({
+      id,
+      ...(table !== undefined && { table: { ...table, paragraphIndex: 0 } }),
+    }));
+    const removedRowBlocks = new Set<string>();
+    const tablesWithRowRemovals = new Set<number>();
+    for (const operation of tableRemovals) {
+      const blockId = blockIdOf(operation);
+      const table = preRows.find(({ id }) => id === blockId)?.table;
+      if (table === undefined) continue;
+      const outer = table.outerTableIndex ?? table.tableIndex;
+      if (table.tableIndex !== outer) continue;
+      if (operation.type === "deleteTable") {
+        deletedTables.add(outer);
+        wholeTableRemovals.set(outer, operation.id);
+        continue;
+      }
+      tablesWithRowRemovals.add(outer);
+      const removed = getFolioDocumentOperationRemovedBlockIds(originalBlocks, {
+        id: operation.id,
+        type: "deleteTableRow",
+        blockId,
+      });
+      for (const id of removed) removedRowBlocks.add(id);
+    }
+    // A nested table does not determine whether its enclosing table survives.
+    for (const { id, table } of preRows) {
+      if (table === undefined || removedRowBlocks.has(id)) continue;
+      const outer = table.outerTableIndex ?? table.tableIndex;
+      if (table.tableIndex === outer) tablesWithRowRemovals.delete(outer);
+    }
+    for (const table of tablesWithRowRemovals) deletedTables.add(table);
+  }
   const retiringFinals = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
@@ -559,10 +624,25 @@ export const sequentialGroups = ({
     const lastAt = preRows.indexOf(last);
     const endsARun =
       lastAt > 0 && sameContainerRows(last, preRows.at(lastAt - 1));
+    // Applied directly, a paragraph after tables the batch removes joins the
+    // paragraph before them once they are gone, as accepting the tracked
+    // deletion leaves it.
+    const pastRemovedTables = (): boolean => {
+      if (last.table !== undefined) return false;
+      for (let at = lastAt - 1; at >= 0; at -= 1) {
+        const table = preRows[at]?.table;
+        if (table === undefined) return at < lastAt - 1;
+        if (!deletedTables.has(table.outerTableIndex ?? table.tableIndex))
+          return false;
+      }
+      return false;
+    };
     const runsLate =
       mode === "tracked-changes"
         ? !replaced || endsARun
-        : mode === "direct" && carrier.type !== "kept" && replaced && endsARun;
+        : mode === "direct" &&
+          ((carrier.type !== "kept" && replaced && endsARun) ||
+            (!replaced && pastRemovedTables()));
     const placesInRun = placesBeforeRun(last);
     // With a kept carrier, a closing suggestion and a tracked deletion at a
     // pending join into the closing blank run after the earlier deletions.
@@ -830,11 +910,13 @@ export const sequentialGroups = ({
     if (!INSERTIONS.has(operation.type) || !insertsBefore(operation)) return [];
     const named = preRows.findIndex(({ id }) => id === blockIdOf(operation));
     const [gap, inside] = place(operation);
-    if (inside !== 0 || gap < 0 || gap >= named) return [];
+    if (inside !== 0 || gap < 0 || gap > named) return [];
     const index = inputOrder.get(operation.id);
     if (index === undefined)
       throw new Error("An applied operation has no input position.");
-    return preRows.slice(gap, named).flatMap(({ id }) => {
+    // The named paragraph's own join too: the block copies the paragraph
+    // that join leaves as the batch read it.
+    return preRows.slice(gap, named + 1).flatMap(({ id }) => {
       const mark = markAddress(id);
       const retarget = firstRetarget.get(mark);
       return retarget !== undefined && index < retarget ? [mark] : [];
@@ -873,44 +955,6 @@ export const sequentialGroups = ({
       const at = byGap.get(gap) ?? [];
       at.push(operation);
       byGap.set(gap, at);
-    }
-    const deletedTables = new Set<number>();
-    const wholeTableRemovals = new Map<number, string>();
-    const tableRemovals = applied.filter(
-      ({ type }) => type === "deleteTable" || type === "deleteTableRow",
-    );
-    if (tableRemovals.length > 0) {
-      const originalBlocks = preRows.map(({ id, table }) => ({
-        id,
-        ...(table !== undefined && { table: { ...table, paragraphIndex: 0 } }),
-      }));
-      const removedRowBlocks = new Set<string>();
-      const tablesWithRowRemovals = new Set<number>();
-      for (const operation of tableRemovals) {
-        const blockId = blockIdOf(operation);
-        const table = preRows.find(({ id }) => id === blockId)?.table;
-        if (table === undefined) continue;
-        const outer = table.outerTableIndex ?? table.tableIndex;
-        if (table.tableIndex !== outer) continue;
-        if (operation.type === "deleteTable") {
-          deletedTables.add(outer);
-          wholeTableRemovals.set(outer, operation.id);
-          continue;
-        }
-        tablesWithRowRemovals.add(outer);
-        const removed = getFolioDocumentOperationRemovedBlockIds(
-          originalBlocks,
-          { id: operation.id, type: "deleteTableRow", blockId },
-        );
-        for (const id of removed) removedRowBlocks.add(id);
-      }
-      // A nested table does not determine whether its enclosing table survives.
-      for (const { id, table } of preRows) {
-        if (table === undefined || removedRowBlocks.has(id)) continue;
-        const outer = table.outerTableIndex ?? table.tableIndex;
-        if (table.tableIndex === outer) tablesWithRowRemovals.delete(outer);
-      }
-      for (const table of tablesWithRowRemovals) deletedTables.add(table);
     }
     const standingTable = (row: Row | undefined): boolean => {
       const table = row?.table;
@@ -982,6 +1026,14 @@ export const sequentialGroups = ({
       }
     }
   }
+  // A property edit edits a paragraph as the batch read it. A merge of that
+  // paragraph leaves its mark pending deletion, which refuses the edit one
+  // at a time, so the edit replays first.
+  const readAddress = (id: string) => `paragraph-read:${id}`;
+  const readBy = (operation: AnyOperation): string[] =>
+    operation.type === "setBlockParagraphProperties"
+      ? [readAddress(blockIdOf(operation))]
+      : [];
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
     addresses: group.flatMap((operation) => {
       const beforeDeletion = beforeParagraphDeletion.get(operation.id) ?? [];
@@ -1001,11 +1053,15 @@ export const sequentialGroups = ({
           : []),
         ...beforeDeletion,
         ...joinsReadBy(operation),
+        ...readBy(operation),
       ];
     }),
     removes: group.flatMap((operation) => {
       const mark = retargetedMarks.get(operation.id)?.mark;
-      return mark === undefined ? removedBy(operation) : [mark];
+      if (mark !== undefined) return [mark];
+      return operation.type === "mergeBlockWithNext"
+        ? [...removedBy(operation), readAddress(blockIdOf(operation))]
+        : removedBy(operation);
     }),
   }));
   const annotations = orderBatchOperations(
