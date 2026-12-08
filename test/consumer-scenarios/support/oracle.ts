@@ -1593,12 +1593,23 @@ const paragraphTextProjection = (model: Model, blockId: unknown) => {
     const pieces = [...ownership.sources, ownership.destination];
     if (!pieces.some(({ id }) => id === blockId)) return [];
     const ids = new Set(pieces.map(({ id }) => id));
+    const table = ownership.destination.table;
+    // The first cell's own text remains an exact suffix after a body run-in.
+    // The outside paragraphs still lack a same-container source projection.
+    const editsFirstCell =
+      ownership.destination.id === blockId &&
+      table?.rowIndex === 0 &&
+      table.cellIndex === 0 &&
+      ownership.sources.every(
+        ({ table: sourceTable }) => sourceTable === undefined,
+      );
     if (
       ids.size !== pieces.length ||
       row.pre?.text !== pieces.map(({ text }) => text).join("") ||
-      !pieces.every((piece) =>
-        sameParagraphContainer(piece, ownership.destination),
-      )
+      (!editsFirstCell &&
+        !pieces.every((piece) =>
+          sameParagraphContainer(piece, ownership.destination),
+        ))
     )
       return [];
     let offset = 0;

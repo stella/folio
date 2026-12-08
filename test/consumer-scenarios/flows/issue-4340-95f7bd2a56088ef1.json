@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "title": "Issue #4340: A comment follows its words in a cell receiving a pending body join",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1737654480,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 473983140,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "accept all",
+      "seed": 3377396702
+    },
+    {
+      "action": "story batch",
+      "seed": 658230431,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 4065597269,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 2106149062
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2610102338,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "@2",
+          "find": "Term",
+          "replace": ""
+        }
+      ]
+    }
+  ],
+  "weights": {
+    "version": 1,
+    "cells": {},
+    "operations": []
+  },
+  "origin": "shrunk from random flow seed 1737654480"
+}
