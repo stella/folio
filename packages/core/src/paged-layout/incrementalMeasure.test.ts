@@ -74,6 +74,50 @@ describe("incremental paragraph measurement", () => {
 
     expect(result).toBeNull();
   });
+
+  test("re-measures a block whose hidden content before it an edit reaches", () => {
+    // A review view starts the second block after content it hides, such as
+    // a paragraph it joins on: emptying that paragraph changes the second
+    // block's runs though the edit falls outside its range.
+    const [first, second] = makeParagraphBlocks([
+      { text: "Opening." },
+      { text: "Earlier words and the tail." },
+    ]);
+    if (!first || !second) throw new Error("Expected test blocks");
+    const firstEnd = first.pmEnd ?? 0;
+    const shift = (block: ParagraphBlock, by: number): ParagraphBlock => ({
+      ...block,
+      pmStart: (block.pmStart ?? 0) + by,
+      pmEnd: (block.pmEnd ?? 0) + by,
+      runs: block.runs.map((run) => ({
+        ...run,
+        pmStart: (run.pmStart ?? 0) + by,
+        pmEnd: (run.pmEnd ?? 0) + by,
+      })),
+    });
+    const previousBlocks = [first, shift(second, 20)];
+    const nextBlocks: FlowBlock[] = [
+      first,
+      {
+        ...shift(second, 20),
+        runs: [{ kind: "text", text: "The tail.", pmStart: 32, pmEnd: 41 }],
+      },
+    ];
+    const widths = [624, 624];
+
+    const result = tryBuildIncrementalMeasures({
+      previousBlocks,
+      previousMeasures: previousBlocks.map(fakeMeasureBlock),
+      previousBlockWidths: widths,
+      nextBlocks,
+      nextBlockWidths: widths,
+      dirtyRange: { from: firstEnd - 1, to: firstEnd + 5 },
+      measureBlock: fakeMeasureBlock,
+    });
+
+    expect(result?.measuredBlockIndexes).toEqual([0, 1]);
+    expect(result?.measures).toEqual(nextBlocks.map(fakeMeasureBlock));
+  });
 });
 
 function makeParagraphBlocks(specs: ParagraphSpec[]): ParagraphBlock[] {

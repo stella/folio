@@ -35,23 +35,47 @@ export function findDirtyBlockIndexes(
   const indexes: number[] = [];
   const dirtyFrom = Math.min(dirtyRange.from, dirtyRange.to);
   const dirtyTo = Math.max(dirtyRange.from, dirtyRange.to);
-
-  for (let i = 0; i < blocks.length; i += 1) {
-    const block = blocks[i];
-    if (!block) {
-      continue;
-    }
+  const ranges: { start: number; end: number }[] = [];
+  for (const block of blocks) {
     const blockStart = "pmStart" in block ? block.pmStart : undefined;
     const blockEnd = "pmEnd" in block ? block.pmEnd : undefined;
     if (blockStart === undefined || blockEnd === undefined) {
       return [];
     }
-    if (rangesTouch(blockStart, blockEnd, dirtyFrom, dirtyTo)) {
+    ranges.push({ start: blockStart, end: blockEnd });
+  }
+
+  for (const [i, { start, end }] of ranges.entries()) {
+    // A review view addresses a block from its first shown position to its
+    // last, so content it hides between two blocks, such as a paragraph it
+    // joins on, belongs to no block's range: an edit there may change either.
+    const previousEnd = ranges[i - 1]?.end;
+    const nextStart = ranges[i + 1]?.start;
+    if (
+      rangesTouch(start, end, dirtyFrom, dirtyTo) ||
+      insideGap(previousEnd, start, dirtyFrom, dirtyTo) ||
+      insideGap(end, nextStart, dirtyFrom, dirtyTo)
+    ) {
       indexes.push(i);
     }
   }
 
   return indexes;
+}
+
+/** Whether the dirty range reaches into the open gap between two blocks. */
+function insideGap(
+  gapStart: number | undefined,
+  gapEnd: number | undefined,
+  dirtyFrom: number,
+  dirtyTo: number,
+): boolean {
+  return (
+    gapStart !== undefined &&
+    gapEnd !== undefined &&
+    dirtyFrom < gapEnd &&
+    dirtyTo > gapStart
+  );
 }
 
 export function tryBuildIncrementalMeasures({
