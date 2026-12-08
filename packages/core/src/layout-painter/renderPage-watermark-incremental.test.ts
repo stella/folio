@@ -350,6 +350,7 @@ function makePages(firstPageHeaderRId: string): Page[] {
 function makePage(number: number, headerRId: string): Page {
   return {
     number,
+    logicalNumber: number,
     sectionPageNumber: number,
     fragments: [],
     margins: { top: 72, right: 72, bottom: 72, left: 72 },
@@ -421,6 +422,7 @@ const fieldHeaderContent: HeaderFooterContent = {
 function makeFieldPages(): Page[] {
   return Array.from({ length: 8 }, (_unused, index) => ({
     number: index + 1,
+    logicalNumber: index + 1,
     sectionPageNumber: index + 1,
     fragments: index === 0 ? [fieldFragment] : [],
     margins: { top: 72, right: 72, bottom: 72, left: 72 },
@@ -431,6 +433,7 @@ function makeFieldPages(): Page[] {
 function makeEmptyPages(): Page[] {
   return Array.from({ length: 8 }, (_unused, index) => ({
     number: index + 1,
+    logicalNumber: index + 1,
     sectionPageNumber: index + 1,
     fragments: [],
     margins: { top: 72, right: 72, bottom: 72, left: 72 },
@@ -577,6 +580,7 @@ const headingBoxFragment: TextBoxFragment = {
 function makeHeadingPages(): Page[] {
   return Array.from({ length: 8 }, (_unused, index) => ({
     number: index + 1,
+    logicalNumber: index + 1,
     sectionPageNumber: index + 1,
     fragments: index === 0 ? [headingBoxFragment] : [],
     margins: { top: 72, right: 72, bottom: 72, left: 72 },
