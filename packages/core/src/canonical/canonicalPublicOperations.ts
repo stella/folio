@@ -3727,6 +3727,7 @@ const canonicalInsertionGap = ({
     if (side === "before")
       return {
         gap: gapStartAsTheBatchRuns(projection.doc, at, landedEarlier),
+        landing: at,
       };
     const physical = insertionGap(projection.doc, at, side);
     const accepted = gapStartAsTheBatchRuns(
@@ -3734,14 +3735,15 @@ const canonicalInsertionGap = ({
       physical,
       undefined,
     );
-    if (accepted === physical) return { gap: physical };
+    if (accepted === physical) return { gap: physical, landing: physical };
     const asTheBatchRuns = gapStartAsTheBatchRuns(
       projection.doc,
       physical,
       landedEarlier,
     );
-    if (asTheBatchRuns > accepted) return { gap: asTheBatchRuns };
-    return { gap: physical, joinsGap: accepted };
+    if (asTheBatchRuns > accepted)
+      return { gap: asTheBatchRuns, landing: physical };
+    return { gap: physical, joinsGap: accepted, landing: physical };
   };
   const requestedSide = isBlockInsertion(operation)
     ? blockSide
@@ -4213,6 +4215,11 @@ const resolveTableInsertion = ({
   // one that goes whole leaves nothing of its own to run in, but passes on
   // the words of a paragraph joining into it.
   if (side === "after" && !afterEarlier && followsDeletedBreak(gap))
+    return pendingBreakRefusal();
+  // Put before `place`, the table follows the paragraph before it, whose
+  // pending break runs its words into the table's first cell the same way,
+  // unless a paragraph the batch already put in that gap stands between.
+  if (side === "before" && !landedEarlier.has(gap) && followsDeletedBreak(gap))
     return pendingBreakRefusal();
   // A pending-deleted table is at the start of this accepted gap. Use its
   // before edge so a later insertion explicitly after it can stay there.
@@ -7090,6 +7097,8 @@ export class CanonicalPublicOperations {
         id: number;
         content: ReturnType<typeof canonicalCommentBody>;
       };
+      /** Where joined-away paragraphs now live; the committed batch's by default. */
+      survivors?: Survivors;
     };
     type DeclinedOperationOptions = {
       reason: FolioAIEditSkipReason;
@@ -7111,10 +7120,53 @@ export class CanonicalPublicOperations {
      * away now lives in: an edit of its properties edits that one, as it
      * does one at a time after that operation.
      */
-    const survivorOf = new Map<string, string>();
-    /** Those whose words open the paragraph they now live in. */
-    const openingSurvivorOf = new Map<string, string>();
-    const deletionSurvivorOf = new Map<string, string>();
+    type Survivors = {
+      survivorOf: Map<string, string>;
+      /** Those whose words open the paragraph they now live in. */
+      openingSurvivorOf: Map<string, string>;
+      deletionSurvivorOf: Map<string, string>;
+    };
+    const committedSurvivors: Survivors = {
+      survivorOf: new Map(),
+      openingSurvivorOf: new Map(),
+      deletionSurvivorOf: new Map(),
+    };
+    const copySurvivors = (survivors: Survivors): Survivors => ({
+      survivorOf: new Map(survivors.survivorOf),
+      openingSurvivorOf: new Map(survivors.openingSurvivorOf),
+      deletionSurvivorOf: new Map(survivors.deletionSurvivorOf),
+    });
+    /**
+     * Record in `survivors` the paragraphs `operation` absorbed, read in
+     * `before`, the document it ran on.
+     */
+    const recordAbsorptions = (
+      survivors: Survivors,
+      operation: FolioDocumentOperation,
+      absorptions: readonly ParagraphAbsorption[],
+      before: Document,
+    ) => {
+      const { openingSurvivorOf } = survivors;
+      const survivorMaps =
+        operation.type === "deleteBlock"
+          ? [survivors.survivorOf, survivors.deletionSurvivorOf]
+          : [survivors.survivorOf];
+      for (const absorption of absorptions) {
+        const { absorbed, survivor } = absorption;
+        const opens = opensSurvivor({ document: before, story, absorption });
+        for (const map of survivorMaps) {
+          for (const [gone, kept] of map)
+            if (kept === idKey(absorbed)) map.set(gone, idKey(survivor));
+          map.set(idKey(absorbed), idKey(survivor));
+        }
+        for (const [gone, kept] of openingSurvivorOf) {
+          if (kept !== idKey(absorbed)) continue;
+          if (opens) openingSurvivorOf.set(gone, idKey(survivor));
+          else openingSurvivorOf.delete(gone);
+        }
+        if (opens) openingSurvivorOf.set(idKey(absorbed), idKey(survivor));
+      }
+    };
     // Preparation owns no session state: even comments and lock refusals are
     // facts until the batch chooses this attempt.
     const prepareOperation = ({
@@ -7128,7 +7180,9 @@ export class CanonicalPublicOperations {
       reservedBlockIds = session.reservedBlockIds,
       verifyOperation,
       commentAllocation: admittedComment,
+      survivors = committedSurvivors,
     }: PrepareOperationOptions) => {
+      const { survivorOf, openingSurvivorOf, deletionSurvivorOf } = survivors;
       const { operation } = resolvedOperation;
       // An author no save accepts is refused before it is recorded: on a
       // tracked change, or on the comment the operation makes.
@@ -7598,25 +7652,12 @@ export class CanonicalPublicOperations {
         declinedAsRun.add(operation.id);
         return;
       }
-      const survivorMaps =
-        operation.type === "deleteBlock"
-          ? [survivorOf, deletionSurvivorOf]
-          : [survivorOf];
-      for (const absorption of prepared.absorbed) {
-        const { absorbed, survivor } = absorption;
-        const opens = opensSurvivor({ document, story, absorption });
-        for (const survivors of survivorMaps) {
-          for (const [gone, kept] of survivors)
-            if (kept === idKey(absorbed)) survivors.set(gone, idKey(survivor));
-          survivors.set(idKey(absorbed), idKey(survivor));
-        }
-        for (const [gone, kept] of openingSurvivorOf) {
-          if (kept !== idKey(absorbed)) continue;
-          if (opens) openingSurvivorOf.set(gone, idKey(survivor));
-          else openingSurvivorOf.delete(gone);
-        }
-        if (opens) openingSurvivorOf.set(idKey(absorbed), idKey(survivor));
-      }
+      recordAbsorptions(
+        committedSurvivors,
+        operation,
+        prepared.absorbed,
+        document,
+      );
       const { commentId, suggestionId, revisionIds, retiredCommentIds } =
         prepared;
       normalizations.push(...adjustments);
@@ -7691,6 +7732,8 @@ export class CanonicalPublicOperations {
         ? orderOf(member) - batch.operations.length
         : orderOf(member);
     const gaps = new Map<number, AdmittedOperation[]>();
+    /** Where a member put outside its own gap's start landed, to that gap. */
+    const joinedLandings = new Map<number, number>();
     const sourceGapOf = new Map<AdmittedOperation, number>();
     for (const member of executionOrder) {
       if (!placesBlock(member.operation)) continue;
@@ -7713,6 +7756,7 @@ export class CanonicalPublicOperations {
         )
           ? joinsGap
           : place.gap;
+      if (gap !== place.landing) joinedLandings.set(place.landing, gap);
       const members = gaps.get(gap) ?? [];
       members.push(member);
       gaps.set(gap, members);
@@ -7720,6 +7764,21 @@ export class CanonicalPublicOperations {
     const indices = new Map(
       executionOrder.map((member, index) => [member, index] as const),
     );
+    // A block whose gap starts where a member of another gap landed (the
+    // walk back over blocks accepting removes stops at that member) lands
+    // right after it, in that member's gap.
+    for (const [landedAt, joinedGap] of joinedLandings) {
+      const startingThere = gaps.get(landedAt);
+      const joined = gaps.get(joinedGap);
+      if (startingThere === undefined || joined === undefined) continue;
+      gaps.delete(landedAt);
+      gaps.set(
+        joinedGap,
+        [...joined, ...startingThere].toSorted(
+          (left, right) => (indices.get(left) ?? 0) - (indices.get(right) ?? 0),
+        ),
+      );
+    }
     const intervals: { first: number; last: number }[] = [];
     const groupOf = new Map<AdmittedOperation, readonly AdmittedOperation[]>();
     for (const members of gaps.values()) {
@@ -7880,6 +7939,10 @@ export class CanonicalPublicOperations {
       };
       const paragraphWindowRejection = rejectParagraphWindow();
       const cursor = startParagraphAdmissionCursor(paragraphWindowRejection);
+      // A member admitted after one that joins a paragraph away (a direct
+      // deletion of a join's last paragraph, say) is bound to the paragraph
+      // that now holds it, as when the window commits.
+      const admissionSurvivors = copySurvivors(committedSurvivors);
       for (const member of window) {
         completed.add(member.operation.id);
         const admissionOptions = {
@@ -7887,6 +7950,7 @@ export class CanonicalPublicOperations {
           columnInsertions: admissionColumns,
           resolvedOperation: member,
           nextRevisionId: admissionRevisionId,
+          survivors: admissionSurvivors,
         };
         const nextLease = cursor.nextLease();
         let prepared = prepareOperation({
@@ -7965,6 +8029,12 @@ export class CanonicalPublicOperations {
           commentAllocation: prepared.commentAllocation,
           ids,
         });
+        recordAbsorptions(
+          admissionSurvivors,
+          member.operation,
+          prepared.absorbed,
+          admissionDocument,
+        );
         admissionDocument = prepared.document;
         admissionRevisionId = prepared.nextRevisionId;
       }

@@ -57,8 +57,9 @@ const BUDGETS = {
   // Keep markers made inside a control split across a paragraph mark in that control (+1,500 B eager ops per adapter).
   // Edit an author's own pending insertion in place (+1,859 B React, +1,832 B Vue eager ops).
   // Account for measured gated hints, page furniture layers, and hanging punctuation (+4,683 B Vue minified).
+  // Land each block a batch puts in one gap as one at a time does (+719 B Vue minified).
   react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 832_893 },
-  vue: { minified: 3_645_847, gzip: 1_154_673, docxOps: 832_846 },
+  vue: { minified: 3_646_566, gzip: 1_154_673, docxOps: 832_846 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
