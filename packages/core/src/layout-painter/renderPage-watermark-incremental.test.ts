@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import { clearAllCaches } from "../layout-engine/measure/cache";
+import { measureTextBoxBlock } from "../layout-engine/measure/measureBlocks";
 import type {
   FieldRun,
   HeaderFooterContent,
@@ -8,10 +11,15 @@ import type {
   ParagraphBlock,
   ParagraphFragment,
   ParagraphMeasure,
+  TextBoxBlock,
+  TextBoxFragment,
+  TextBoxMeasure,
 } from "../layout-engine/types";
 import type { Watermark } from "../types/document";
 import type { BlockLookup } from "./index";
 import { renderPages } from "./renderPage";
+import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
+import { TEXTBOX_CLASS_NAMES } from "./renderTextBox";
 
 let fakeElementCount = 0;
 
@@ -539,5 +547,120 @@ describe("renderPages watermark overlays", () => {
     expect(container.children.length).toBeGreaterThan(1);
     expect(container.children.at(-1)).toBe(overlay);
     expect(container.children.at(0)).not.toBe(overlay);
+  });
+});
+
+const headingBox: TextBoxBlock = {
+  kind: "textBox",
+  id: "heading-box",
+  width: 200,
+  height: 60,
+  margins: { top: 0, bottom: 0, left: 0, right: 0 },
+  content: [
+    {
+      kind: "paragraph",
+      id: "heading",
+      runs: [{ kind: "text", text: "Alpha beta gamma delta", bold: true }],
+    },
+  ],
+};
+
+const headingBoxFragment: TextBoxFragment = {
+  kind: "textBox",
+  blockId: "heading-box",
+  x: 72,
+  y: 72,
+  width: 200,
+  height: 60,
+};
+
+function makeHeadingPages(): Page[] {
+  return Array.from({ length: 8 }, (_unused, index) => ({
+    number: index + 1,
+    sectionPageNumber: index + 1,
+    fragments: index === 0 ? [headingBoxFragment] : [],
+    margins: { top: 72, right: 72, bottom: 72, left: 72 },
+    size: { w: 816, h: 1056 },
+  }));
+}
+
+/**
+ * The heading measured twice: first while its face is still loading, so the
+ * canvas answers with a wider fallback face, then after the face has loaded
+ * and the caches were dropped, as a relayout on a font load does.
+ */
+function measureHeadingAcrossFontLoad(): {
+  beforeLoad: TextBoxMeasure;
+  afterLoad: TextBoxMeasure;
+} {
+  let faceLoaded = false;
+  const measured: { beforeLoad?: TextBoxMeasure; afterLoad?: TextBoxMeasure } =
+    {};
+  withFakeTextMeasure(
+    () => {
+      measured.beforeLoad = measureTextBoxBlock(headingBox);
+      faceLoaded = true;
+      clearAllCaches();
+      measured.afterLoad = measureTextBoxBlock(headingBox);
+    },
+    { charWidth: () => (faceLoaded ? 6 : 10) },
+  );
+  const { beforeLoad, afterLoad } = measured;
+  if (!beforeLoad || !afterLoad) {
+    throw new TypeError("expected the heading to be measured");
+  }
+  return { beforeLoad, afterLoad };
+}
+
+const headingLookup = (measure: TextBoxMeasure): BlockLookup =>
+  new Map([["heading-box", { block: headingBox, measure }]]);
+
+describe("renderPages repaint after a font load", () => {
+  beforeEach(() => {
+    setGlobal("HTMLElement", FakeElement);
+    setGlobal("IntersectionObserver", FakeIntersectionObserver);
+    setGlobal("CustomEvent", FakeCustomEvent);
+    setGlobal("window", { innerHeight: 900 });
+  });
+
+  afterEach(() => {
+    restoreGlobals();
+  });
+
+  test("repaints a fixed-size text box whose lines rebreak once its face loads", () => {
+    const { beforeLoad, afterLoad } = measureHeadingAcrossFontLoad();
+    const paintedLines = (measure: TextBoxMeasure): number =>
+      measure.innerMeasures.reduce(
+        (lines, inner) =>
+          lines + (inner.kind === "paragraph" ? inner.lines.length : 0),
+        0,
+      );
+    // The fallback face is wider, so the heading wraps; the loaded face fits it.
+    expect(paintedLines(beforeLoad)).toBe(2);
+    expect(paintedLines(afterLoad)).toBe(1);
+
+    const container = fakeDocument.createElement("div");
+    const pages = makeHeadingPages();
+    renderPages(pages, container as unknown as HTMLElement, {
+      blockLookup: headingLookup(beforeLoad),
+      document: fakeDocument as unknown as Document,
+    });
+    const firstShell = container.children.at(0);
+    if (!firstShell) {
+      throw new TypeError("expected first page shell");
+    }
+    const lineCount = (): number | undefined =>
+      firstShell
+        .querySelector(`.${TEXTBOX_CLASS_NAMES.textBox}`)
+        ?.querySelectorAll(`.${PARAGRAPH_CLASS_NAMES.line}`).length;
+    expect(lineCount()).toBe(2);
+
+    renderPages(pages, container as unknown as HTMLElement, {
+      blockLookup: headingLookup(afterLoad),
+      document: fakeDocument as unknown as Document,
+    });
+
+    expect(container.children.at(0)).toBe(firstShell);
+    expect(lineCount()).toBe(1);
   });
 });
