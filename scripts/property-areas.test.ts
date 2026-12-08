@@ -17,8 +17,10 @@ import { seedFileFor } from "../test/seed-registry";
 import { subprocessBudgetBaseMs } from "../test/subprocess";
 import { parseSourceModule, walkAst } from "./lib/oxc-ast";
 import {
+  activePropertyModes,
   areaOf,
   EXTENDED_PROPERTY_SHARD_BUDGET_MS,
+  measuredForModes,
   planPropertyShards,
   propertyBatches,
   propertyFileProfile,
@@ -685,6 +687,12 @@ describe("extended property shards", () => {
   );
   const job = workflow.jobs["property-test"];
   const factor = Number(workflow.on.workflow_dispatch.inputs.factor.default);
+  const suite = job.steps.find(
+    (step: { name?: string }) => step.name === "Property test suite",
+  );
+  const modes = activePropertyModes(suite.env);
+  const measuredFor = (files: Parameters<typeof measuredForModes>[0]) =>
+    measuredForModes(files, modes);
   const overLimit = (loads: readonly number[]) =>
     loads.flatMap((load, index) =>
       load > job["timeout-minutes"] * MINUTE_MS * TIMEOUT_SHARE
@@ -696,7 +704,12 @@ describe("extended property shards", () => {
 
   test("every planned shard fits within its job's timeout", () => {
     expect(factor).toBe(10);
-    const { shards, loads } = planPropertyShards(propertyFiles(), factor);
+    const files = propertyFiles();
+    const { shards, loads } = planPropertyShards(
+      files,
+      factor,
+      measuredFor(files),
+    );
     expect(shards.length).toBeGreaterThan(1);
     expect(overLimit(loads)).toEqual([]);
     expect(overLimit([EXTENDED_PROPERTY_SHARD_BUDGET_MS])).toEqual([]);
@@ -718,7 +731,8 @@ describe("extended property shards", () => {
 
   test("every property file lands in exactly one shard, as the job selects it", () => {
     const files = propertyFiles();
-    const { shards } = planPropertyShards(files, factor);
+    const measured = measuredFor(files);
+    const { shards } = planPropertyShards(files, factor, measured);
     const planned = shards.flatMap((shard) => [...shard]);
     expect(planned.toSorted()).toEqual(
       files.map(({ file }) => file).toSorted(),
@@ -730,8 +744,41 @@ describe("extended property shards", () => {
           files.toReversed(),
           { index: position + 1, total: shards.length },
           factor,
+          measured,
         ).map(({ file }) => file),
       ).toEqual([...shard].toSorted((a, b) => a.localeCompare(b)));
+  });
+
+  test("a file whose workload the suite's modes change plans from its stated budget", () => {
+    // Timings are recorded by continuous fuzz, which sets no mode.
+    expect(modes).toEqual(["FOLIO_DOCUMENT_OPS_RANDOM"]);
+    const planStep = workflow.jobs["property-plan"].steps.find(
+      (step: { id?: string }) => step.id === "plan",
+    );
+    expect(activePropertyModes(planStep.env)).toEqual(modes);
+    const files = propertyFiles();
+    const random = files.filter(({ modes: read }) =>
+      read?.includes("FOLIO_DOCUMENT_OPS_RANDOM"),
+    );
+    expect(random.map(({ file }) => file)).toContain(
+      "packages/core/src/__tests__/documentOpsDifferential.property.test.ts",
+    );
+    const { unmeasured } = propertyShardTimings(
+      files,
+      factor,
+      measuredFor(files),
+    );
+    for (const { file } of random) expect(unmeasured).toContain(file);
+    const plain = makePropertyFile("packages/core/src/docx/p.test.ts");
+    const moded = {
+      ...makePropertyFile("packages/core/src/docx/r.test.ts"),
+      modes: ["FOLIO_DOCUMENT_OPS_RANDOM"],
+    };
+    const recorded = { [plain.file]: 1, [moded.file]: 1 };
+    expect(measuredForModes([plain, moded], modes, recorded)).toEqual({
+      [plain.file]: 1,
+    });
+    expect(measuredForModes([plain, moded], [], recorded)).toEqual(recorded);
   });
 
   test("measured files plan their per-factor time; unmeasured ones their budgets, capped at one shard", () => {
@@ -825,6 +872,12 @@ describe("continuous property shards", () => {
   const flag = (run: string | undefined, name: string) =>
     Number(new RegExp(`${name} (\\d+)`, "u").exec(run ?? "")?.[1]);
   const budgetMs = flag(stepOf(plan, "plan")?.run, "--budget") * MINUTE_MS;
+
+  test("the recording runs set no workload mode", () => {
+    for (const owner of [job, plan])
+      for (const step of owner.steps as { env?: Record<string, string> }[])
+        expect(activePropertyModes(step.env ?? {})).toEqual([]);
+  });
 
   test("the plan fits every shard within the suite step's floor limit", () => {
     expect(factor).toBe(4);

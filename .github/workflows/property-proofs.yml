@@ -41,6 +41,9 @@ jobs:
         id: plan
         run: bun scripts/property-areas.ts --all --plan
         env:
+          # The suite's workload mode: files that read it plan from their
+          # stated budgets, since recorded timings run without it.
+          FOLIO_DOCUMENT_OPS_RANDOM: "1"
           PROPERTY_TEST_NUM_RUNS_FACTOR: ${{ github.event.inputs.factor || '10' }}
 
   property-test:

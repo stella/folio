@@ -106,6 +106,39 @@ type PropertyFile = {
   packageDir: string;
   file: string;
   weightMs: number;
+  /** The workload modes from {@link PROPERTY_MODE_ENV} the file reads. */
+  modes?: readonly string[];
+};
+
+/**
+ * Environment switches that change a property file's workload. Recorded
+ * timings come from runs without them, so a run that sets one plans the files
+ * that read it from their stated budgets.
+ */
+export const PROPERTY_MODE_ENV = ["FOLIO_DOCUMENT_OPS_RANDOM"] as const;
+
+const modesOf = (text: string) =>
+  PROPERTY_MODE_ENV.filter((name) => text.includes(name));
+
+/** The modes this run sets. */
+export const activePropertyModes = (
+  env: Record<string, string | undefined> = process.env,
+) => PROPERTY_MODE_ENV.filter((name) => (env[name] ?? "") !== "");
+
+/** Recorded timings that describe this run's workload. */
+export const measuredForModes = (
+  files: readonly PropertyFile[],
+  modes: readonly string[],
+  measured: TestTimings = measuredPropertyTimings,
+): TestTimings => {
+  const changed = new Set(
+    files
+      .filter((file) => file.modes?.some((mode) => modes.includes(mode)))
+      .map(({ file }) => file),
+  );
+  return Object.fromEntries(
+    Object.entries(measured).filter(([file]) => !changed.has(file)),
+  );
 };
 
 const PROPERTY_WORKERS = 2;
@@ -321,10 +354,11 @@ export const propertyFileProfile = ({
 };
 
 const profileProperty = (file: string) => {
-  const profile = propertyFileProfile({
-    file,
-    text: readFileSync(file, "utf8"),
-  });
+  const text = readFileSync(file, "utf8");
+  const profile = {
+    ...propertyFileProfile({ file, text }),
+    modes: modesOf(text),
+  };
   if (profile.missingBudgets > 0)
     console.warn(
       `${file}: ${String(profile.missingBudgets)} missing property budget arguments; scheduling uses Bun's 5000ms default estimate.`,
@@ -360,6 +394,7 @@ export const propertyFiles = (): PropertyFile[] => {
           packageDir: `packages/${pkg}`,
           file: repoPath,
           weightMs: profile.weightMs,
+          modes: profile.modes,
         };
       })
       .toSorted((a, b) => a.file.localeCompare(b.file));
@@ -375,6 +410,7 @@ export const propertyFiles = (): PropertyFile[] => {
           packageDir: ".",
           file: path.relative(REPO_ROOT, file).replaceAll("\\", "/"),
           weightMs: profile.weightMs,
+          modes: profile.modes,
         };
       }),
   );
@@ -665,8 +701,12 @@ const main = async () => {
       `${String(changed.length)} changed files vs ${base}; ${String(selected.length)} property files in ${String(areas.length)} areas at factor ${String(factor)}${areas.length > 0 ? `: ${areas.join(", ")}` : ""}`,
     );
   }
+  const modes = activePropertyModes();
+  if (timings !== undefined && modes.length > 0)
+    panic(`--timings records the default workload; unset ${modes.join(", ")}`);
+  const measured = measuredForModes(selected, modes);
   if (all && (plan || shard !== undefined)) {
-    const planned = planPropertyShards(selected, factor, undefined, budget);
+    const planned = planPropertyShards(selected, factor, measured, budget);
     console.log(
       `Planned ${String(planned.shards.length)} property shards within ${minutes(budget)} min: ${planned.loads.map((load, index) => `${String(index + 1)}=${minutes(load)} min`).join(", ")}; ${String(planned.unmeasured.length)} unmeasured files planned from stated budgets`,
     );
@@ -686,7 +726,7 @@ const main = async () => {
       );
   }
   if (shard !== undefined) {
-    selected = shardPropertyFiles(selected, shard, factor, undefined, budget);
+    selected = shardPropertyFiles(selected, shard, factor, measured, budget);
     console.log(
       `Shard ${String(shard.index)}/${String(shard.total)}: ${String(selected.length)} property files`,
     );
