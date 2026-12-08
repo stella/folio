@@ -46,15 +46,24 @@ const firstLineCase = fc.record({
   suffix: fc.constantFrom("tab" as const, "space" as const, "nothing" as const),
   words: fc.integer({ min: 3, max: 8 }),
   overflowPx: fc.integer({ min: 1, max: 8 }),
+  hangingPunctuationWidth: fc.constantFrom(0, CHAR_PX),
 });
 
 test(
-  "an overfull justified first line gives back exactly its overflow past the measured text room",
+  "an overfull justified first line gives back the overflow its punctuation cannot hang",
   () => {
     assertProperty(
       fc.property(
         firstLineCase,
-        ({ left, indent, marker, suffix, words, overflowPx }) => {
+        ({
+          left,
+          indent,
+          marker,
+          suffix,
+          words,
+          overflowPx,
+          hangingPunctuationWidth,
+        }) => {
           withFakeTextMeasure(
             () => {
               const originalDocument = globalThis.document;
@@ -64,9 +73,12 @@ test(
               });
               resetCanvasContext();
               try {
-                const text = Array.from({ length: words }, () => "lorem").join(
-                  " ",
-                );
+                const wordsText = Array.from(
+                  { length: words },
+                  () => "lorem",
+                ).join(" ");
+                const text =
+                  hangingPunctuationWidth > 0 ? `${wordsText}。` : wordsText;
                 const block: ParagraphBlock = {
                   kind: "paragraph",
                   id: "00000001",
@@ -91,6 +103,7 @@ test(
                   toRun: 0,
                   toChar: text.length,
                   width: baseFirstLineWidth + overflowPx,
+                  hangingPunctuationWidth,
                   ascent: 10,
                   descent: 2,
                   lineHeight: 12,
@@ -106,14 +119,14 @@ test(
                     availableWidth: BODY_WIDTH_PX,
                     isLastLine: false,
                     isFirstLine: true,
-                    paragraphEndsWithLineBreak: false,
+                    finalLineStretches: false,
                     firstLineIndentPx: hanging > 0 ? -hanging : firstLine,
                     leftIndentPx: left,
                   },
                 ) as unknown as FakeElement;
 
                 expect(paintedSpaceContraction(lineEl)).toBeCloseTo(
-                  overflowPx,
+                  Math.max(0, overflowPx - hangingPunctuationWidth),
                   3,
                 );
               } finally {
@@ -130,7 +143,7 @@ test(
       ),
       {
         numRuns: 200,
-        id: "overfull justified first lines contract by their overflow",
+        id: "overfull justified first lines preserve hanging punctuation",
       },
     );
   },

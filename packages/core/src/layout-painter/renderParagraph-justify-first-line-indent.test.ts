@@ -1058,7 +1058,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
             availableWidth: 100,
             isLastLine: false,
             isFirstLine: true,
-            paragraphEndsWithLineBreak: false,
+            finalLineStretches: false,
             firstLineIndentPx: -36,
             leftIndentPx: 36,
           }) as unknown as FakeElement;
