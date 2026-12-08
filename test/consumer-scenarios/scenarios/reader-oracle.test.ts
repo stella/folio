@@ -784,6 +784,37 @@ test("a cell's paragraphs compare without their edge blanks", () => {
     assert.deepEqual(markdownViews(markdown, [cell]), view, markdown);
 });
 
+test("an empty GFM cell bullet keeps its paragraph boundary", () => {
+  const markdown = "| Item<br>- | Value |\n| --- | --- |";
+  const cell = {
+    text: "Item\n",
+    kind: "paragraph" as const,
+    cellParagraphs: [
+      { text: "Item", kind: "paragraph" as const },
+      { text: "", kind: "listItem" as const, number: "(bullet)" },
+    ],
+  };
+  const [value] = paragraphs(["Value"]);
+  assert.ok(value);
+  assert.deepEqual(
+    markdownViews(markdown, [cell, value]),
+    paragraphs(["Item\n", "Value"]),
+  );
+  assert.notDeepEqual(
+    markdownViews(markdown.replace("<br>-", ""), [cell, value]),
+    paragraphs(["Item\n", "Value"]),
+  );
+  const literalDash = {
+    ...cell,
+    text: "Item\n-",
+    cellParagraphs: paragraphs(["Item", "-"]),
+  };
+  assert.deepEqual(
+    markdownViews(markdown, [literalDash, value]),
+    paragraphs(["Item\n-", "Value"]),
+  );
+});
+
 test("a list label with words reads as the item's label", () => {
   for (const number of ["Box 1.", "Article I."]) {
     const item = [{ text: "Scope", kind: "listItem", number }] as const;

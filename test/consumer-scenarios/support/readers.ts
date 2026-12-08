@@ -339,17 +339,19 @@ type MarkdownExpectedView = BlockView & {
   bulletGlyph?: string;
 };
 
+const GFM_CELL_BULLET = /^[ \t]*-(?:[ \t]+|$)/u;
+
 const gfmCellText = (text: string, expected: MarkdownExpectedView): string => {
   if (expected.cellParagraphs === undefined)
     return expected.number === BULLET
-      ? text.trim().replace(/^-\s+/u, "")
+      ? text.trim().replace(GFM_CELL_BULLET, "")
       : text.trim();
   const lines = text.trim().split("\n");
   let offset = 0;
   for (const paragraph of expected.cellParagraphs) {
     const line = lines.at(offset);
     if (paragraph.number === BULLET && line !== undefined)
-      lines[offset] = line.replace(/^-\s+/u, "");
+      lines[offset] = line.replace(GFM_CELL_BULLET, "");
     offset += paragraph.text.split("\n").length;
   }
   return withoutParagraphEdges(lines, expected);
