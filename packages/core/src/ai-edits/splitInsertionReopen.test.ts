@@ -1,11 +1,8 @@
 /**
- * An edit inside a pending insertion leaves the insertion in stretches with
- * other content between them. The save writes each stretch as a revision of
- * its own, so the batch gives each stretch its own id when it makes it: the
- * reviewer lists, resolves, saves and reopens the same changes. On the
- * canonical engine the author's own replaced words go outright rather than
- * stay as a deletion inside the insertion, so a leading replacement leaves
- * the replacement and one stretch of the original.
+ * An edit of plain words inside the author's own pending insertion goes into
+ * that insertion: the replaced words go outright and the insertion stays one
+ * revision with its id. The reviewer lists, resolves, saves and reopens the
+ * same changes.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -79,30 +76,17 @@ const reopen = async (
 ): Promise<FolioDocxReviewer> =>
   FolioDocxReviewer.fromBuffer(await reviewer.toBuffer(), { session });
 
-/**
- * Accept the paragraph's last inserted stretch, of the original insertion or
- * its replacement; every other stretch stays pending.
- */
-const acceptLastStretch = (
-  reviewer: FolioDocxReviewer,
-  replacement: string,
-) => {
-  const pendingStretches = () =>
-    reviewer
-      .getChanges()
-      .filter(
-        ({ type, text }) =>
-          type === "insertion" &&
-          (INSERTED.includes(text) || text === replacement),
-      );
-  const stretches = pendingStretches();
-  expect(stretches.length).toBeGreaterThan(1);
-  const last = stretches.at(-1);
-  if (!last) throw new Error("no insertion stretch");
-  expect(reviewer.acceptChange(last)).toBe(true);
-  expect(pendingStretches().map(({ text }) => text)).toEqual(
-    stretches.slice(0, -1).map(({ text }) => text),
-  );
+/** Accept the paragraph's one insertion, which holds the edited words. */
+const acceptEditedInsertion = (reviewer: FolioDocxReviewer, edited: string) => {
+  const pendingInsertions = () =>
+    reviewer.getChanges().filter(({ type }) => type === "insertion");
+  const [only, ...rest] = pendingInsertions();
+  expect(rest).toEqual([]);
+  if (!only) throw new Error("no pending insertion");
+  expect(only.text).toBe(edited);
+  expect(reviewer.acceptChange(only)).toBe(true);
+  expect(pendingInsertions()).toEqual([]);
+  expect(reviewer.getContent().some(({ text }) => text === edited)).toBe(true);
   return changes(reviewer);
 };
 
@@ -119,7 +103,7 @@ describe.each(SESSIONS)(
     );
 
     test.each(CASES)(
-      "replacing its %s words %s with %s (style %s) gives each stretch its own id",
+      "replacing its %s words %s with %s (style %s) gives each change its own id",
       async (...entry) => {
         const reviewer = await build(session, entry);
         for (const current of [reviewer, await reopen(reviewer, session)]) {
@@ -130,13 +114,14 @@ describe.each(SESSIONS)(
     );
 
     test.each(CASES)(
-      "replacing its %s words %s with %s (style %s), accepting one stretch leaves the others pending",
+      "replacing its %s words %s with %s (style %s) keeps one insertion that accepts whole",
       async (...entry) => {
         const reviewer = await build(session, entry);
         const saved = await reopen(reviewer, session);
-        const [, , replacement] = entry;
-        const live = acceptLastStretch(reviewer, replacement);
-        const reopened = acceptLastStretch(saved, replacement);
+        const [, find, replace] = entry;
+        const edited = INSERTED.replace(find, replace);
+        const live = acceptEditedInsertion(reviewer, edited);
+        const reopened = acceptEditedInsertion(saved, edited);
         expect(reopened).toEqual(live);
       },
     );
