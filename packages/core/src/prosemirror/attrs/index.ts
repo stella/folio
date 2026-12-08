@@ -489,6 +489,18 @@ const readParagraphAttrsUncached = (
       message: "Expected true on a paragraph mark deleted or moved away.",
     });
   }
+  if (
+    isRecord(paragraphMark) &&
+    paragraphMark["emptiedCutPiece"] !== undefined &&
+    ((paragraphMark["kind"] !== "ins" && paragraphMark["kind"] !== "moveTo") ||
+      (paragraphMark["emptiedCutPiece"] !== "before" &&
+        paragraphMark["emptiedCutPiece"] !== "after"))
+  ) {
+    issues.push({
+      path: "paragraph.attrs.pPrMark.emptiedCutPiece",
+      message: 'Expected "before" or "after" on an added paragraph mark.',
+    });
+  }
   optionalString(attrs, "paraId", "paragraph.attrs.paraId", issues);
   optionalString(
     attrs,

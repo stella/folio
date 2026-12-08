@@ -704,6 +704,60 @@ test("a paragraph property handover survives only on a deleted mark", () => {
   );
 });
 
+test("the piece an acceptance emptied away from an added mark's cut survives only on an added mark", () => {
+  const mark = {
+    kind: "ins",
+    info: { id: 2, author: "Reviewer" },
+    resolutionJoin: 1,
+    emptiedCutPiece: "before",
+  } as const satisfies ParagraphMarkChange;
+  const attributes = serializeParagraphMarkResolutionJoin(mark);
+  expect(attributes).toContain("folio:emptiedCutPiece=");
+  for (const kind of PARAGRAPH_MARK_CHANGE_KINDS) {
+    const added = kind === "ins" || kind === "moveTo";
+    const paragraph = parseParagraph(
+      element(
+        `<w:p xmlns:w="${NAMESPACES.w}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}"><w:pPr><w:rPr><w:${kind} w:id="2" w:author="Reviewer"${attributes}/></w:rPr></w:pPr></w:p>`,
+      ),
+      null,
+      null,
+      null,
+    );
+    const expected = added
+      ? { ...mark, kind }
+      : { kind, info: mark.info, resolutionJoin: 1 };
+    assertExactModel(paragraph.pPrMark, expected);
+    const doc = toProseDoc({
+      package: { document: { content: [paragraph] } },
+    });
+    const projected = proseDocToBlocks(doc, [paragraph]).at(0);
+    if (projected?.type !== "paragraph")
+      throw new TypeError("Projected paragraph disappeared.");
+    assertExactModel(projected.pPrMark, expected);
+    const saved = serializePartElement({
+      partPath: "word/document.xml",
+      rootName: "w:document",
+      baselinePrefixes: ["w"],
+      sourceBindings: undefined,
+      body: serializeParagraph(projected),
+    });
+    expect(saved.includes("folio:emptiedCutPiece=")).toBe(added);
+    const reopened = findChild(element(saved), "w", "p");
+    if (reopened === null) throw new TypeError("Saved paragraph disappeared.");
+    assertExactModel(
+      parseParagraph(reopened, null, null, null).pPrMark,
+      expected,
+    );
+  }
+
+  const malformed = JSON.stringify({ version: 2, value: "both" });
+  const inserted = element(
+    `<w:ins xmlns:w="${NAMESPACES.w}" xmlns:folio="${FOLIO_REVIEW_HISTORY_NAMESPACE}" folio:emptiedCutPiece="${escapeXmlAttribute(malformed)}"/>`,
+  );
+  expect(parseParagraphMarkResolutionJoin(inserted)).toEqual({});
+  expect(reviewProvenanceIssue("emptiedCutPiece", malformed)).toBe("invalid");
+});
+
 test("copy-origin ancestry uses the bounded versioned private envelope", () => {
   const encoded = serializeCopyOriginAncestors([0, 2, 4]);
   expect(encoded).toBe(JSON.stringify({ version: 2, value: [0, 2, 4] }));

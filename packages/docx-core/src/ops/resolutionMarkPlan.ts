@@ -12,6 +12,8 @@ export type JoinPlan = {
   holders: ReadonlySet<string>;
   /** Paragraphs in the authored table whose receiver was pending when review began. */
   pendingReceiverTableIds?: ReadonlySet<string>;
+  /** The side whose piece of the cut was emptied away (`emptiedCutPiece`). */
+  emptiedPiece?: "before" | "after";
 };
 
 export type ResolutionReceiverEffect = {
