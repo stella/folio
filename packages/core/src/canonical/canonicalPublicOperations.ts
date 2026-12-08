@@ -2435,6 +2435,12 @@ type LandingBesideOptions = {
    * the paragraph before that.
    */
   deleted: ReadonlySet<string>;
+  /**
+   * The gaps paragraphs the batch's earlier operations put land in
+   * (`BesidePendingJoinOptions.landedEarlier`): one put inside the pending
+   * join a deleted paragraph is part of ends the join there.
+   */
+  landedEarlier: ReadonlySet<number>;
 };
 
 const landingBeside = ({
@@ -2442,6 +2448,7 @@ const landingBeside = ({
   projection,
   noteReferences,
   deleted,
+  landedEarlier,
 }: LandingBesideOptions): Landing | undefined => {
   const paragraph = projection.paragraph(operation.blockId);
   if (paragraph === undefined) return undefined;
@@ -2458,7 +2465,7 @@ const landingBeside = ({
     side === "before" &&
     deleted.has(operation.blockId)
   ) {
-    const { place } = besidePendingJoin({ ...options, side });
+    const { place } = besidePendingJoin({ ...options, side, landedEarlier });
     const previous = idOf(projection.doc.resolve(place.start - 1).nodeBefore);
     if (typeof previous === "string" && !deleted.has(previous))
       return { blockId: previous, side: "after" };
@@ -6390,24 +6397,47 @@ export class CanonicalPublicOperations {
         operation.type === "deleteBlock" ? [operation.blockId] : [],
       ),
     );
-    const landedBeside = (deleted: ReadonlySet<string>) =>
-      new Map(
-        state && projected.isOk()
-          ? batch.operations.flatMap((operation) => {
-              if (!placesBlock(operation)) return [];
-              const landing = landingBeside({
-                operation,
-                projection: projected.value,
-                noteReferences: (batchNoteReferences ??=
-                  collectNoteReferenceLabels(state.doc)),
-                deleted,
-              });
-              return landing === undefined
-                ? []
-                : [[operation.id, namedBeside(operation, landing)] as const];
-            })
-          : [],
-      );
+    const landedBeside = (deleted: ReadonlySet<string>) => {
+      const named = new Map<string, BlockInsertion | TableInsertion>();
+      if (!state || projected.isErr()) return named;
+      const projection = projected.value;
+      // The gaps the paragraphs put so far land in, in input order.
+      const gaps = new Set<number>();
+      const landedGap = (landing: Landing): number | undefined => {
+        const paragraph =
+          landing === null ? undefined : projection.paragraph(landing.blockId);
+        if (
+          landing === null ||
+          paragraph === undefined ||
+          findOutermostTableBoundary(projection.doc, paragraph.start - 1) !==
+            null
+        )
+          return undefined;
+        return landing.side === "after"
+          ? paragraph.start - 1 + paragraph.node.nodeSize
+          : insertionGap(projection.doc, paragraph.start - 1, "before");
+      };
+      for (const operation of batch.operations)
+        if (placesBlock(operation)) {
+          const landing = landingBeside({
+            operation,
+            projection,
+            noteReferences: (batchNoteReferences ??= collectNoteReferenceLabels(
+              state.doc,
+            )),
+            deleted,
+            // Read before this operation's own gap joins it.
+            landedEarlier: gaps,
+          });
+          if (landing === undefined) continue;
+          const gap = isBlockInsertion(operation)
+            ? landedGap(landing)
+            : undefined;
+          if (gap !== undefined) gaps.add(gap);
+          named.set(operation.id, namedBeside(operation, landing));
+        }
+      return named;
+    };
     let landed = landedBeside(deletedIds);
     const placementsAsLanded = () =>
       batch.operations.map(
