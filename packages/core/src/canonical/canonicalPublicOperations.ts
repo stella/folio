@@ -3126,6 +3126,8 @@ const holdsOriginalWords = (paragraph: PMNode): boolean => {
 /**
  * Whether a tracked deletion of `paragraph` (whose break is a pending
  * addition) records a deletion beside that addition before `following`.
+ * A mark that ends a section stays with its break, as the direct deletion's
+ * join leaves it (`keepsSectionBreakBeforeBlock`).
  */
 const addedMarkDeletedBeforeTable = (
   paragraph: BlockContent | undefined,
@@ -3134,6 +3136,7 @@ const addedMarkDeletedBeforeTable = (
 ): paragraph is Paragraph & { paraId: string } =>
   paragraph?.type === "paragraph" &&
   paragraph.paraId !== undefined &&
+  paragraph.sectionProperties === undefined &&
   (paragraph.pPrMark?.kind === "ins" || paragraph.pPrMark?.kind === "moveTo") &&
   paragraph.pPrMark.deletion === undefined &&
   following?.type === "table" &&
@@ -8631,52 +8634,6 @@ export class CanonicalPublicOperations {
               ...resolved,
             },
       );
-    // Before a table, tracked, the paragraph's own mark is the one deleted,
-    // which a text range cannot say: the block deletion records it, as it
-    // records a move's source, which the batch pairs before compiling.
-    // So does a deletion the paragraph after it survives, by identity: an
-    // insertion before that paragraph in the same batch leaves it in place.
-    // With no paragraph after it, one the batch inserts beside it applies
-    // first at one position: after it, that paragraph then follows it;
-    // tracked, before it, the deletion finds it by identity there too, and
-    // the inserted paragraph's own pending mark joins it. A move's halves do
-    // the same, so no mark is left on the container's final paragraph.
-    // Before a table, a paragraph whose own mark is a pending insertion and
-    // that holds words of the original keeps that mark: tracked, the deletion
-    // takes its words only, and rejecting the insertion later runs them into
-    // the table as it would have. A paragraph the insertion added whole goes
-    // with it, as the block deletion takes it. Where the block deletion can
-    // record the deletion beside that insertion, it does, as the batch runs
-    // (`addedMarkBeforeTableAsItRuns`).
-    // Between two tables (`keepsTablesApart`), the deletion takes the words
-    // and leaves the mark in every mode: directly the paragraph stays, empty,
-    // and accepting the tracked deletion keeps it, so the tables stay apart.
-    if (
-      operation.moveId === undefined &&
-      !gainsFollower &&
-      (keepsTablesApart ||
-        (tracked &&
-          // A table after it, standing or put there by the batch first.
-          (after?.type.name === "table" || precedesInsertedTable) &&
-          isInsertedPPrMark(paragraph.node.attrs["pPrMark"]) &&
-          holdsOriginalWords(paragraph.node)))
-    ) {
-      const start = paragraph.start;
-      if (start === end) return refusal("noopOperation");
-      const from = projection.addressAt(start);
-      const to = projection.addressAt(end);
-      if (from.isErr() || to.isErr())
-        return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
-      return tracking({
-        intents: [
-          { type: "replaceText", from: from.value, to: to.value, text: "" },
-        ],
-        normalizations: [],
-        from: start,
-        to: end,
-        ...(keepsTablesApart ? { keepsTablesApart: true as const } : {}),
-      });
-    }
     // Ending a section before a table or a content control, with a paragraph
     // before it, the paragraph keeps its mark and with it its section break,
     // as the direct deletion's join leaves it: tracked, the deletion takes
@@ -8701,6 +8658,54 @@ export class CanonicalPublicOperations {
       !gainsFollower &&
       !previousGainsFollower &&
       noDeletedRunBefore(deletedRun);
+    // Before a table, tracked, the paragraph's own mark is the one deleted,
+    // which a text range cannot say: the block deletion records it, as it
+    // records a move's source, which the batch pairs before compiling.
+    // So does a deletion the paragraph after it survives, by identity: an
+    // insertion before that paragraph in the same batch leaves it in place.
+    // With no paragraph after it, one the batch inserts beside it applies
+    // first at one position: after it, that paragraph then follows it;
+    // tracked, before it, the deletion finds it by identity there too, and
+    // the inserted paragraph's own pending mark joins it. A move's halves do
+    // the same, so no mark is left on the container's final paragraph.
+    // Before a table, a paragraph whose own mark is a pending insertion and
+    // that holds words of the original keeps that mark: tracked, the deletion
+    // takes its words only, and rejecting the insertion later runs them into
+    // the table as it would have. A paragraph the insertion added whole goes
+    // with it, as the block deletion takes it. One that ends a section keeps
+    // its mark as above. Where the block deletion can
+    // record the deletion beside that insertion, it does, as the batch runs
+    // (`addedMarkBeforeTableAsItRuns`).
+    // Between two tables (`keepsTablesApart`), the deletion takes the words
+    // and leaves the mark in every mode: directly the paragraph stays, empty,
+    // and accepting the tracked deletion keeps it, so the tables stay apart.
+    if (
+      operation.moveId === undefined &&
+      !gainsFollower &&
+      (keepsTablesApart ||
+        (tracked &&
+          !keepsSectionBreakBeforeBlock &&
+          // A table after it, standing or put there by the batch first.
+          (after?.type.name === "table" || precedesInsertedTable) &&
+          isInsertedPPrMark(paragraph.node.attrs["pPrMark"]) &&
+          holdsOriginalWords(paragraph.node)))
+    ) {
+      const start = paragraph.start;
+      if (start === end) return refusal("noopOperation");
+      const from = projection.addressAt(start);
+      const to = projection.addressAt(end);
+      if (from.isErr() || to.isErr())
+        return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
+      return tracking({
+        intents: [
+          { type: "replaceText", from: from.value, to: to.value, text: "" },
+        ],
+        normalizations: [],
+        from: start,
+        to: end,
+        ...(keepsTablesApart ? { keepsTablesApart: true as const } : {}),
+      });
+    }
     // At a final join destination, tracked, the block deletion names the
     // destination itself, which still supplies the container's last mark: a
     // range from the paragraph before would read offsets the batch's edits of

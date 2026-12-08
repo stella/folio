@@ -1,0 +1,127 @@
+/**
+ * Deleting a paragraph whose mark ends a section before a table, where that
+ * mark is another author's pending insertion, on the canonical session: the
+ * paragraph keeps its mark and with it its section break, as the direct
+ * deletion's join leaves it, so accepting every change gives the direct
+ * deletion's document.
+ */
+import { expect, test } from "bun:test";
+
+import { FolioDocxReviewer } from "../ai-edits/headless";
+import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import { createDocx } from "../docx/rezip";
+import type { BlockContent, Paragraph } from "../types/document";
+
+const INFO = { author: "Earlier", date: "2026-01-02T03:04:05Z" };
+
+const paragraph = (
+  paraId: string,
+  text: string,
+  fields: Partial<Paragraph> = {},
+): Paragraph => ({
+  type: "paragraph",
+  paraId,
+  content:
+    text === "" ? [] : [{ type: "run", content: [{ type: "text", text }] }],
+  ...fields,
+});
+
+const OPENING = {
+  "has no pending mark": {},
+  "has a mark pending deletion": {
+    pPrMark: { kind: "del", info: { id: 1, ...INFO } },
+  },
+} as const satisfies Record<string, Partial<Paragraph>>;
+
+const content = (opening: Partial<Paragraph>): BlockContent[] => [
+  paragraph("00000001", "Opening", opening),
+  paragraph("00000002", "Closing", {
+    pPrMark: { kind: "ins", info: { id: 2, ...INFO } },
+    sectionProperties: { pageWidth: 11906 },
+  }),
+  {
+    type: "table",
+    columnWidths: [2400],
+    rows: [
+      {
+        type: "tableRow",
+        cells: [
+          {
+            type: "tableCell",
+            content: [paragraph("00000003", "Cell")],
+          },
+        ],
+      },
+    ],
+  },
+  paragraph("00000004", "Final"),
+];
+
+/** Each paragraph's id and words, and whether it ends a section. */
+const read = (reviewer: FolioDocxReviewer) =>
+  reviewer.toDocument().package.document.content.flatMap((block) =>
+    block.type === "paragraph"
+      ? [
+          {
+            id: block.paraId,
+            text: reviewer.getContent().find(({ id }) => id === block.paraId)
+              ?.text,
+            endsSection: block.sectionProperties !== undefined,
+          },
+        ]
+      : [{ id: block.type }],
+  );
+
+const deleted = async (
+  opening: Partial<Paragraph>,
+  mode: "direct" | "tracked-changes" | "suggested",
+) => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    await createDocx({
+      package: { document: { content: content(opening) } },
+    }),
+    { author: "Editor", session: "canonical" },
+  );
+  const { skipped } = reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode,
+      operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
+    },
+    { undefinedReferences: "refuse" },
+  );
+  expect(skipped).toEqual([]);
+  return reviewer;
+};
+
+test.each(
+  Object.entries(OPENING).map(([state, opening]) => ({ state, opening })),
+)(
+  "deleting a section-ending paragraph with an added mark before a table, when the paragraph before $state, keeps that mark",
+  async ({ opening }) => {
+    const direct = await deleted(opening, "direct");
+    direct.acceptAll();
+    const expected = read(direct);
+    expect(expected).toEqual([
+      { id: "00000002", text: "Opening", endsSection: true },
+      { id: "table" },
+      { id: "00000004", text: "Final", endsSection: false },
+    ]);
+    for (const mode of ["tracked-changes", "suggested"] as const) {
+      const reviewer = await deleted(opening, mode);
+      // The added mark is not deleted: it keeps the section break.
+      expect(
+        reviewer
+          .getChanges()
+          .filter(
+            ({ type, blockId }) =>
+              type === "paragraphMarkDeleted" && blockId === "00000002",
+          ),
+      ).toEqual([]);
+      for (const { suggestionId } of reviewer.exportPendingSuggestions())
+        reviewer.acceptSuggestion(suggestionId);
+      reviewer.acceptAll();
+      expect(read(reviewer)).toEqual(expected);
+    }
+  },
+);
