@@ -5085,6 +5085,8 @@ type ResolveBlockDeletionOptions = {
   tableBeforeGainsFollower: boolean;
   /** The run of paragraphs right before this one the batch deletes. */
   deletedRun: DeletedRun;
+  /** Whether the batch deletes the paragraph with this block id. */
+  batchDeletes: (blockId: string) => boolean;
   refusal: ResolutionRefusal;
 };
 
@@ -8544,6 +8546,7 @@ export class CanonicalPublicOperations {
     tableBeforeGainsFollower,
     endsOnceAccepted,
     deletedRun,
+    batchDeletes,
     refusal,
   }: ResolveBlockDeletionOptions) {
     // A direct deletion leaves no text for a comment to cover, as the default
@@ -8573,9 +8576,15 @@ export class CanonicalPublicOperations {
     const previous = followsInsertedTable ? undefined : neighbour(before);
     // Tables pending deletion right before it, past which the paragraph
     // whose break a tracked deletion retires stands (`paragraphPastPendingTables`).
-    const pastPendingTables = followsInsertedTable
+    // One the batch deletes too goes with the tables: this paragraph then
+    // closes the list after whatever stands before them, as directly.
+    const pastTables = followsInsertedTable
       ? undefined
       : neighbour(paragraphPastPendingTables(doc.resolve(paragraph.start - 1)));
+    const pastPendingTables =
+      pastTables === undefined || batchDeletes(pastTables.blockId)
+        ? undefined
+        : pastTables;
     // A tracked deletion's comment covers the deleted paragraph's words.
     const commentFrom = projection.addressAt(paragraph.start);
     const commentTo = projection.addressAt(end);
@@ -9885,6 +9894,7 @@ export class CanonicalPublicOperations {
                 besideDeletions,
                 tracked,
               }),
+        batchDeletes: (id) => besideDeletions.deleted.has(id),
         refusal,
       });
       if (deleted.isErr()) return deleted;
