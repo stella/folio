@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Rejecting inserted bullet words keeps the empty list paragraph in a cell",
+  "title": "Issue #4357: Rejecting inserted bullet words keeps the empty list paragraph in a cell",
   "kind": "collisions",
   "generation": "targeted",
   "fixture": "tables",
