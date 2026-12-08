@@ -620,6 +620,26 @@ describe("toMarkdown — block structure", () => {
     expect(ordered).toBe("1. a\n2. b");
   });
 
+  test.each([list(0, true, "•"), list(0, false, "1.")])(
+    "prose keeps leading blanks after a $marker list item",
+    (listRendering) => {
+      for (let indent = 1; indent <= 8; indent++) {
+        const text = `${" ".repeat(indent)}Following prose`;
+        const markdown = md([
+          para([run("List item")], { listRendering }),
+          para([run(text)]),
+        ]);
+        const blocks = compileMarkdownToContent(markdown).content;
+        expect(blocks).toHaveLength(2);
+        const following = blocks.at(1);
+        expect(following?.type).toBe("paragraph");
+        if (following?.type !== "paragraph") return;
+        expect(following.formatting?.numPr).toBeUndefined();
+        expect(following.content).toEqual([run(text, {})]);
+      }
+    },
+  );
+
   test("valid numbering renders a list item without a cached projection", () => {
     const document = doc([
       {
