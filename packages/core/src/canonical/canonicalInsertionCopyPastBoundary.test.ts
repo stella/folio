@@ -94,7 +94,8 @@ const accepted = async (
   return reviewer
     .snapshot()
     .blocks.map(
-      (block) => `${block.text} ${block.statedNumbering?.kind ?? "-"}`,
+      (block) =>
+        `${block.text} ${"statedNumbering" in block ? block.statedNumbering.kind : "-"}`,
     );
 };
 
