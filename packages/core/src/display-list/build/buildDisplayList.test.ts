@@ -808,6 +808,36 @@ describe("buildDisplayList: tabs and justification", () => {
     }, fakeMeasure);
   });
 
+  test("spaces between the last tab and its text keep their natural advance", () => {
+    withFakeTextMeasure(() => {
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "tabbed-leading-spaces",
+        runs: [
+          { kind: "text", text: "Term one" },
+          { kind: "tab" },
+          { kind: "text", text: `  ${"elevenchars ".repeat(30).trim()}` },
+        ],
+        attrs: { alignment: "justify", tabs: [{ val: "start", pos: 1440 }] },
+      };
+      const [first] = runsByLine(glyphRuns(pagePrimitives([block])));
+      const [before, atStop, after] = first ?? [];
+
+      expect(spaceAdvances(before)).toEqual([CHAR_WIDTH_PX]);
+      // The spaces at the stop are their own run and keep their width.
+      expect(atStop?.text).toBe("  ");
+      expect(spaceAdvances(atStop)).toEqual([CHAR_WIDTH_PX, CHAR_WIDTH_PX]);
+      expect(after?.xPx).toBeCloseTo(MARGINS.left + 96 + 2 * CHAR_WIDTH_PX, 6);
+      expect(endOf(after)).toBeCloseTo(MARGINS.left + CONTENT_WIDTH, 6);
+      const adjusted = spaceAdvances(after).slice(0, -1);
+      expect(adjusted.length).toBeGreaterThan(0);
+      for (const advance of adjusted) {
+        expect(advance).not.toBeCloseTo(CHAR_WIDTH_PX, 6);
+        expect(advance).toBeCloseTo(adjusted[0] ?? 0, 6);
+      }
+    }, fakeMeasure);
+  });
+
   test("text an end stop places on a line a break closes keeps its spacing", () => {
     withFakeTextMeasure(() => {
       const block: ParagraphBlock = {

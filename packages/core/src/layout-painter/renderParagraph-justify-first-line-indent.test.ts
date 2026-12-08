@@ -20,8 +20,16 @@ import type {
 } from "../layout-engine/types";
 import { renderLine, renderParagraphFragment } from "./renderParagraph";
 
-function createFakeStyle(): Record<string, string> {
-  const store: Record<string, string> = {};
+type FakeStyle = Record<string, string | undefined> &
+  Partial<
+    Pick<
+      CSSStyleDeclaration,
+      "textAlign" | "textAlignLast" | "transform" | "width" | "wordSpacing"
+    >
+  >;
+
+function createFakeStyle(): FakeStyle {
+  const store: FakeStyle = {};
   return new Proxy(store, {
     get(target, prop: string) {
       if (prop === "setProperty") {
@@ -38,7 +46,7 @@ function createFakeStyle(): Record<string, string> {
       target[prop] = value;
       return true;
     },
-  }) as unknown as Record<string, string>;
+  });
 }
 
 class FakeElement {
@@ -47,7 +55,7 @@ class FakeElement {
   innerHTML = "";
   textContent = "";
   dir = "";
-  style: Record<string, string> = createFakeStyle();
+  style = createFakeStyle();
   children: FakeElement[] = [];
   classList = {
     add: (...tokens: string[]) => {
@@ -506,7 +514,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
     expect(paintedVisualSpaceContraction(lineEl)).toBeCloseTo(6);
   });
 
-  test("uses contracted scaled-run advance when resolving a following tab", () => {
+  test("a scaled run before the last tab keeps its natural advance for that tab", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",
       id: "p-final-line-scaled-tab-advance",
@@ -540,8 +548,13 @@ describe("Issue #868 — justify first line to full content width on indented pa
       child.className.includes("layout-run-tab"),
     );
 
-    expect(scaledRun?.style.width).toBe("8.5px");
-    expect(tab?.style.width).toBe("39.5px");
+    // Only the text after the last tab contracts, so the scaled run keeps its
+    // natural 50% advance and the tab is resolved from there.
+    expect(scaledRun?.style.width).toBe("10.5px");
+    expect(tab?.style.width).toBe("37.5px");
+    expect(paintedVisualSpaceContraction(lineEl.children.at(-1)!)).toBeCloseTo(
+      4,
+    );
   });
 
   test("excludes zero-scale spaces from final-list contraction", () => {
@@ -738,12 +751,92 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isLastLine: false,
       isFirstLine: true,
       finalLineStretches: false,
-    });
+    }) as unknown as FakeElement;
 
     expect(lineEl.style.width).toBe("100px");
     expect(lineEl.style.textAlign).toBe("left");
     expect(lineEl.style.textAlignLast).toBe("auto");
-    expect(lineEl.style.wordSpacing).toBe("20px");
+    expect(lineEl.style.wordSpacing).toBe("0");
+    // The text after the tab takes the whole 20px over its one space.
+    expect(lineEl.children.at(-1)?.style.wordSpacing).toBe("20px");
+    expect(paintedVisualSpaceContraction(lineEl)).toBeCloseTo(-20);
+  });
+
+  test("spaces between the last tab and its text keep their natural advance", () => {
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "p-tab-leading-spaces",
+      runs: [
+        { kind: "text", text: "a b" },
+        { kind: "tab" },
+        { kind: "text", text: "  alpha beta gamma", pmStart: 10, pmEnd: 28 },
+      ],
+      attrs: { alignment: "justify" },
+    };
+    const line: MeasuredLine = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 2,
+      toChar: 18,
+      width: 80,
+      ascent: 10,
+      descent: 3,
+      lineHeight: 14,
+    };
+
+    const lineEl = renderLine(block, line, "justify", fakeDocument, {
+      availableWidth: 100,
+      isLastLine: false,
+      isFirstLine: true,
+      finalLineStretches: false,
+    }) as unknown as FakeElement;
+    const runOf = (text: string): FakeElement | undefined =>
+      lineEl.children.find((child) => child.textContent === text);
+
+    // The text before the tab and the spaces at the tab's stop keep their
+    // spacing; the two spaces between words take the whole 20px.
+    expect(runOf("a b")?.style.wordSpacing).toBeUndefined();
+    expect(runOf("  ")?.style.wordSpacing).toBeUndefined();
+    expect(runOf("  ")?.dataset["pmEnd"]).toBe("12");
+    expect(runOf("alpha beta gamma")?.style.wordSpacing).toBe("10px");
+    expect(runOf("alpha beta gamma")?.dataset["pmStart"]).toBe("12");
+    expect(paintedVisualSpaceContraction(lineEl)).toBeCloseTo(-20);
+  });
+
+  test("text an end stop places on a line a break closes keeps its spacing", () => {
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "p-end-stop-break",
+      runs: [
+        { kind: "text", text: "a b" },
+        { kind: "tab" },
+        { kind: "text", text: "c d" },
+        { kind: "lineBreak" },
+        { kind: "text", text: "next" },
+      ],
+      attrs: { alignment: "justify" },
+    };
+    const line: MeasuredLine = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 3,
+      toChar: 0,
+      width: 60,
+      ascent: 10,
+      descent: 3,
+      lineHeight: 14,
+    };
+
+    const lineEl = renderLine(block, line, "justify", fakeDocument, {
+      availableWidth: 100,
+      isLastLine: false,
+      isFirstLine: true,
+      finalLineStretches: false,
+      tabStops: [{ val: "end", pos: 1200 }],
+    }) as unknown as FakeElement;
+
+    expect(lineEl.style.wordSpacing).toBe("0");
+    expect(paintedVisualSpaceContraction(lineEl)).toBeCloseTo(0);
   });
 
   test("does not distribute space into a positive first-line indent", () => {
@@ -778,8 +871,11 @@ describe("Issue #868 — justify first line to full content width on indented pa
     // place the first line. Explicit word spacing must use the remaining 70px
     // capacity, or it expands the text by the indent and overruns the margin.
     expect(lineEl.style.width).toBe("100px");
-    expect(lineEl.style.wordSpacing).toBeUndefined();
-    expect(lineEl.style.textAlign).toBe("justify");
+    expect(lineEl.style.wordSpacing).toBe("0");
+    expect(lineEl.style.textAlign).toBe("left");
+    expect(
+      paintedVisualSpaceContraction(lineEl as unknown as FakeElement),
+    ).toBeCloseTo(0);
   });
 
   test("includes a hanging first-line region in justified tab capacity", () => {
@@ -813,7 +909,9 @@ describe("Issue #868 — justify first line to full content width on indented pa
     });
 
     expect(lineEl.style.width).toBe("100px");
-    expect(lineEl.style.wordSpacing).toBe("10px");
+    expect(
+      paintedVisualSpaceContraction(lineEl as unknown as FakeElement),
+    ).toBeCloseTo(-10);
   });
 
   test("justifies a hanging-list marker line through the full right edge", () => {

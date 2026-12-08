@@ -71,10 +71,12 @@ import {
   getRenderableListMarkerColor,
   getRenderableTextColor,
   paragraphHasTrackedChanges,
+  planJustifiedLineSpaces,
   sliceRunsForLine,
   splitCollapsibleLineEdgeSpaces,
   splitTextRunsByEastAsia,
   startsAfterSoftWrap,
+  takesJustifiedSlack,
   UNICODE_BIDI_BY_WRAPPER_CONTROL,
 } from "../../layout-painter/renderParagraph";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
@@ -1089,11 +1091,21 @@ const paintLine = ({
   // splits a part-word part-space run so the collapsed span is a whole run.
   // Reusing it is the only way the editor and the export cannot come to
   // disagree about a space.
-  const { runs, collapsedLeadingRuns, collapsedTrailingRuns } =
-    splitCollapsibleLineEdgeSpaces(
-      splitTextRunsByEastAsia(sliceRunsForLine(block, line)),
-      startsAfterSoftWrap(block, line),
-    );
+  const {
+    runs: lineRuns,
+    collapsedLeadingRuns,
+    collapsedTrailingRuns,
+  } = splitCollapsibleLineEdgeSpaces(
+    splitTextRunsByEastAsia(sliceRunsForLine(block, line)),
+    startsAfterSoftWrap(block, line),
+  );
+  // The painter's own plan, too, decides which spaces take a justified line's
+  // slack, and splits off the spaces that sit at the last tab's stop.
+  const justifiedSpaces = planJustifiedLineSpaces(
+    lineRuns,
+    alignment === "justify",
+  );
+  const { runs } = justifiedSpaces;
   const isCollapsedEdgeRun = (run: TextRun): boolean =>
     collapsedLeadingRuns.has(run) || collapsedTrailingRuns.has(run);
 
@@ -1118,12 +1130,8 @@ const paintLine = ({
 
   const hasVisibleMarker =
     Boolean(block.attrs?.listMarker) && block.attrs?.listMarkerHidden !== true;
-  // On a line with a tab, the tab holds its stop (`w:tab`, ECMA-376
-  // 17.3.3.32), so the text before it keeps its natural spacing and only the
-  // spaces after the last tab take the line's slack.
-  const lastTabIndex = runs.findLastIndex((run) => run.kind === "tab");
   let shrinkableSpaces = 0;
-  for (const run of runs.slice(lastTabIndex + 1)) {
+  for (const run of runs.slice(justifiedSpaces.stretchStartIndex)) {
     if (run.kind === "text") {
       if (!isCollapsedEdgeRun(run)) {
         shrinkableSpaces += countCompressibleSpaces(run.text);
@@ -1135,7 +1143,7 @@ const paintLine = ({
     }
   }
 
-  const { spaceDeltaPx: stretchDeltaPx } = resolveJustification({
+  const { spaceDeltaPx: lineSpaceDeltaPx } = resolveJustification({
     line,
     alignment,
     textWidthPx: geometry.textWidthPx,
@@ -1143,10 +1151,8 @@ const paintLine = ({
     finalLineStretches,
     shrinkableSpaces,
   });
-  // The delta the next text run's spaces take: none before the last tab, and
-  // after it only when that tab's stop leaves the text free to stretch.
-  let spaceDeltaPx = lastTabIndex < 0 ? stretchDeltaPx : 0;
-  const closedByBreak = runs.at(-1)?.kind === "lineBreak";
+  // The alignment of the stop the line's last tab reached, once painted.
+  let lastTabStop: TabWidthResult["alignment"] | undefined;
 
   if (isFirstLine && hasVisibleMarker) {
     paintListMarker({
@@ -1183,6 +1189,13 @@ const paintLine = ({
   for (let index = 0; index < runs.length; index += 1) {
     // SAFETY: index < runs.length.
     const run = runs[index]!;
+    const spaceDeltaPx = takesJustifiedSlack(
+      justifiedSpaces,
+      index,
+      lastTabStop,
+    )
+      ? lineSpaceDeltaPx
+      : 0;
     switch (run.kind) {
       case "text": {
         if (run.hidden) {
@@ -1340,11 +1353,8 @@ const paintLine = ({
           },
         });
         layoutXPx += widthPx;
-        if (
-          index === lastTabIndex &&
-          !(closedByBreak && stopPlacesFollowingText(stopAlignment))
-        ) {
-          spaceDeltaPx = stretchDeltaPx;
+        if (index === justifiedSpaces.lastTabIndex) {
+          lastTabStop = stopAlignment;
         }
         break;
       }
@@ -1533,17 +1543,6 @@ type PaintTabOptions = {
   readonly baselineYPx: number;
   readonly layoutRightEdgeXPx: number;
 };
-
-/**
- * Whether the stop a tab reached positions the text after it (`ST_TabJc`,
- * ECMA-376 17.18.84): a center, end or decimal stop does, so that text cannot
- * also stretch to the line end. It holds only on a line a break closes; on a
- * line that wraps, the text runs on past the stop and stretches as plain text.
- */
-const stopPlacesFollowingText = (
-  alignment: TabWidthResult["alignment"],
-): boolean =>
-  alignment === "center" || alignment === "end" || alignment === "decimal";
 
 type PaintedTab = {
   readonly widthPx: number;

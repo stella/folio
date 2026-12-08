@@ -1769,9 +1769,6 @@
     "TS2741": 1,
     "TS4111": 23
   },
-  "packages/core/src/layout-painter/renderParagraph-justify-first-line-indent.test.ts": {
-    "TS4111": 22
-  },
   "packages/core/src/layout-painter/renderParagraph-list-hanging-indent.test.ts": {
     "TS2339": 1,
     "TS2375": 1
