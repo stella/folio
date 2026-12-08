@@ -9152,6 +9152,43 @@ const resolveList = ({
 };
 
 /** A paragraph's review fields once its property changes and mark are resolved; `undefined` when unchanged. */
+/**
+ * What a deleted mark that joins past tables pending deletion
+ * (`joinsPastTables`) meets once this resolution is applied: the paragraph
+ * it joins (`clear`), a table that stays, so the join it waited on cannot
+ * happen (`retired`), or a table whose deletion stays pending, under whose
+ * author the break then waits (`pending`). `reached` says whether this
+ * resolution resolves any of those tables' deletions.
+ */
+const tablesAwaitedByMark = (
+  blocks: readonly BlockContent[],
+  index: number,
+  { ids, decision }: Resolution,
+):
+  | { kind: "clear"; reached: boolean }
+  | { kind: "retired" }
+  | { kind: "pending"; info: ParagraphMarkChange["info"] } => {
+  let pending: ParagraphMarkChange["info"] | undefined;
+  let reached = false;
+  for (let at = index + 1; at < blocks.length; at += 1) {
+    const block = blocks[at];
+    if (block === undefined || block.type === "paragraph") break;
+    if (isBlockBoundary(block)) continue;
+    if (block.type !== "table" || block.rows.length === 0)
+      return { kind: "retired" };
+    for (const { structuralChange: change } of block.rows) {
+      if (change?.type !== "tableRowDeletion") return { kind: "retired" };
+      if (!ids.has(change.info.id)) pending ??= change.info;
+      else if (decision === REVISION_DECISIONS.REJECT)
+        return { kind: "retired" };
+      else reached = true;
+    }
+  }
+  return pending === undefined
+    ? { kind: "clear", reached }
+    : { kind: "pending", info: pending };
+};
+
 const resolveParagraphReview = (
   paragraph: Paragraph,
   { ids, decision }: Resolution,
@@ -12105,9 +12142,35 @@ const planSingleRecordResolution = (
     const mark = paragraph.pPrMark;
     const markResolved = mark !== undefined && ids.has(mark.info.id);
     const added = mark !== undefined && markWasAdded(mark.kind);
+    // A deletion joining past tables pending deletion joins once those
+    // deletions and its own are accepted, in any order: accepted first, it
+    // waits under the record of a table deletion still pending; a table
+    // deletion rejected retires it, the break staying as before.
+    // Accepted first, it waits under the author of a table deletion still
+    // pending, its own acceptance given (`awaitingTables`), and resolves
+    // with those deletions.
+    const awaited =
+      mark?.kind === "del" && mark.joinsPastTables !== undefined
+        ? tablesAwaitedByMark(
+            blockListAt(body.content, location.list),
+            location.index,
+            resolution,
+          )
+        : undefined;
+    const accepting = op.decision === REVISION_DECISIONS.ACCEPT;
     const keepsBreak =
-      markResolved && added === (op.decision === REVISION_DECISIONS.ACCEPT);
-    if (markResolved && !keepsBreak) {
+      awaited?.kind === "retired" || (markResolved && added === accepting);
+    const awaitsTables = mark?.joinsPastTables === "awaitingTables";
+    const waits =
+      markResolved && !keepsBreak && accepting && awaited?.kind === "pending";
+    const joinsNow =
+      !keepsBreak &&
+      (awaited === undefined
+        ? markResolved
+        : awaited.kind === "clear" &&
+          accepting &&
+          (markResolved || (awaitsTables && awaited.reached)));
+    if (mark !== undefined && joinsNow) {
       let depth = retiredCutDepths.get(idKey(paraId)) ?? mark.resolutionJoin;
       const blocks = blockListAt(body.content, location.list);
       // The block the paragraph's joins end at: past paragraphs whose marks
@@ -12181,6 +12244,14 @@ const planSingleRecordResolution = (
       });
     }
     let review = resolveParagraphReview(paragraph, resolution, keepsBreak);
+    if (mark !== undefined && waits && awaited?.kind === "pending") {
+      review ??= reviewFieldsOf(paragraph);
+      review.pPrMark = {
+        ...mark,
+        info: { ...awaited.info, id: mark.info.id },
+        joinsPastTables: "awaitingTables",
+      };
+    }
     if (
       mark?.takenOverMark !== undefined &&
       keptBreaks.has(mark.takenOverMark) &&

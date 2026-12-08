@@ -465,6 +465,18 @@ const readParagraphAttrsUncached = (
       message: "Expected true on a deleted paragraph mark.",
     });
   }
+  if (
+    isRecord(paragraphMark) &&
+    paragraphMark["joinsPastTables"] !== undefined &&
+    (paragraphMark["kind"] !== "del" ||
+      (paragraphMark["joinsPastTables"] !== true &&
+        paragraphMark["joinsPastTables"] !== "awaitingTables"))
+  ) {
+    issues.push({
+      path: "paragraph.attrs.pPrMark.joinsPastTables",
+      message: 'Expected true or "awaitingTables" on a deleted paragraph mark.',
+    });
+  }
   optionalString(attrs, "paraId", "paragraph.attrs.paraId", issues);
   optionalString(
     attrs,

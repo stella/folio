@@ -3316,6 +3316,33 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
 };
 
 /**
+ * The paragraph before tables pending deletion whole, every row of them,
+ * that stand right before `$pos` past range boundaries: accepting those
+ * deletions leaves it right before, so a tracked deletion of the container's
+ * last paragraph there joins it, once they are accepted too. `null` when no
+ * such table stands there.
+ */
+const paragraphPastPendingTables = ($pos: ResolvedPos): PMNode | null => {
+  let passed = false;
+  for (let index = $pos.index() - 1; index >= 0; index -= 1) {
+    const node = $pos.parent.child(index);
+    if (isBlockBoundaryNode(node)) continue;
+    if (node.type.name !== "table") {
+      return passed && node.type.name === "paragraph" ? node : null;
+    }
+    let rows = 0;
+    let deleted = 0;
+    node.forEach((row) => {
+      rows += 1;
+      if (row.attrs["trDel"] != null) deleted += 1;
+    });
+    if (rows === 0 || deleted !== rows) return null;
+    passed = true;
+  }
+  return null;
+};
+
+/**
  * What follows a join across pending paragraph deletions. A table can
  * receive the joined paragraph's content. Range boundaries hold no words.
  */
@@ -8544,6 +8571,11 @@ export class CanonicalPublicOperations {
     // A table before it, standing or put there by the batch, leaves it no
     // paragraph before it to end the list in its place.
     const previous = followsInsertedTable ? undefined : neighbour(before);
+    // Tables pending deletion right before it, past which the paragraph
+    // whose break a tracked deletion retires stands (`paragraphPastPendingTables`).
+    const pastPendingTables = followsInsertedTable
+      ? undefined
+      : neighbour(paragraphPastPendingTables(doc.resolve(paragraph.start - 1)));
     // A tracked deletion's comment covers the deleted paragraph's words.
     const commentFrom = projection.addressAt(paragraph.start);
     const commentTo = projection.addressAt(end);
@@ -8952,6 +8984,31 @@ export class CanonicalPublicOperations {
         });
       }
     }
+    // After tables other deletions take whole, every row, with a paragraph
+    // before them that has no pending mark or section break, the block
+    // deletion retires that paragraph's break in a join that waits on those
+    // deletions, as deleting it once they are accepted does.
+    else if (
+      after === null &&
+      !gainsFollower &&
+      !tableBeforeGainsFollower &&
+      operation.moveId === undefined &&
+      pastPendingTables !== undefined &&
+      pastPendingTables.source.pPrMark === undefined &&
+      pastPendingTables.source.sectionProperties === undefined
+    )
+      return tracking({
+        intents: [
+          {
+            type: "deleteParagraphs",
+            story: projectionStory,
+            blockIds: [paragraph.blockId],
+          },
+        ],
+        normalizations: [],
+        from: pastPendingTables.start,
+        to: end,
+      });
     // After a table, or as the only paragraph of its container, the
     // paragraph ends its block list for good: it keeps its mark and loses its
     // words, as a tracked deletion of the whole paragraph leaves it and as

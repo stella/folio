@@ -976,6 +976,47 @@ const terminalPropertySource = (
 };
 
 /**
+ * Whether only tables other deletions take whole, every row pending
+ * deletion under a revision other than `revisionId`, and range boundaries
+ * stand between the paragraph at `from` and the block at `to`, and that
+ * paragraph has no pending mark or section break of its own.
+ */
+const joinsPastPendingTables = ({
+  list,
+  from,
+  to,
+  revisionId,
+}: {
+  list: readonly BlockContent[];
+  from: number;
+  to: number;
+  revisionId: number;
+}): boolean => {
+  const before = list[from];
+  if (
+    before?.type !== "paragraph" ||
+    before.pPrMark !== undefined ||
+    before.sectionProperties !== undefined
+  )
+    return false;
+  const standing = list.slice(from + 1, to);
+  return (
+    standing.some((block) => block.type === "table") &&
+    standing.every(
+      (block) =>
+        isBlockBoundary(block) ||
+        (block.type === "table" &&
+          block.rows.length > 0 &&
+          block.rows.every(
+            ({ structuralChange: change }) =>
+              change?.type === "tableRowDeletion" &&
+              change.info.id !== revisionId,
+          )),
+    )
+  );
+};
+
+/**
  * Whether accepting leaves nothing of `blocks`, a container's last blocks:
  * paragraphs that keep no content once accepted, each before the last with
  * its break pending deletion, and no section break among them.
@@ -1432,6 +1473,24 @@ export const deleteBlocks = ({
             (block, index) => index < first.index && !isBlockBoundary(block),
           );
   }
+  // Tracked, tables other deletions take whole may stand between the
+  // container's last paragraph and the paragraph before them: accepting
+  // those deletions leaves that paragraph before the last one, so this
+  // deletion retires its break too, in a join that waits on theirs.
+  const pastTables =
+    terminal && op.revision !== undefined && op.move !== true
+      ? terminalPropertySource(list, previousIndex)
+      : previousIndex;
+  const joinsPastTables =
+    pastTables !== previousIndex &&
+    op.revision !== undefined &&
+    joinsPastPendingTables({
+      list,
+      from: pastTables,
+      to: first.index,
+      revisionId: op.revision.id,
+    });
+  if (joinsPastTables) previousIndex = pastTables;
   const preceding = terminal ? list[previousIndex] : undefined;
   const previous = preceding?.type === "paragraph" ? preceding : undefined;
   const standingBefore =
@@ -1444,6 +1503,9 @@ export const deleteBlocks = ({
   const selected = found.map(({ paragraph }) => paragraph);
   const affected =
     previous === undefined ? selected : [previous, ...between, ...selected];
+  /** Blocks in the replaced span that stay where they stand. */
+  const standsBetween = (block: BlockContent): boolean =>
+    isBlockBoundary(block) || (joinsPastTables && block.type === "table");
   // A section break is a property of the paragraph mark that ends the
   // section. A direct deletion that takes that mark takes the break: the
   // sections on either side become one under the properties of the section
@@ -1471,7 +1533,7 @@ export const deleteBlocks = ({
     const hasSpanBoundaries =
       startIndex >= 0 &&
       endIndex > startIndex &&
-      list.slice(startIndex + 1, endIndex).some(isBlockBoundary);
+      list.slice(startIndex + 1, endIndex).some(standsBetween);
     return (following?.type === "paragraph" && standing.length > 0) ||
       hasSpanBoundaries
       ? {
@@ -1508,10 +1570,14 @@ export const deleteBlocks = ({
       ? terminalPropertySource(list, previousIndex)
       : previousIndex;
   const formattingSource = list[formattingSourceIndex];
+  // Joining past tables pending deletion, the paragraph before them gives
+  // its properties whatever it holds, as deleting the last paragraph once
+  // those tables are gone joins it there and keeps them.
   if (
     terminal &&
     formattingSource?.type === "paragraph" &&
-    givesProperties(list, formattingSourceIndex)
+    (givesProperties(list, formattingSourceIndex) ||
+      (joinsPastTables && formattingSourceIndex === previousIndex))
   ) {
     const formatting = withMarkFormatting(
       handedOverProperties(formattingSource),
@@ -1757,15 +1823,28 @@ export const deleteBlocks = ({
   // deletion retires the break before it too, as it would had those
   // paragraphs' deletions been accepted first. A range opening its container
   // has no break before it to retire. A section-ending mark belongs to its
-  // own pending review and does not make this deletion terminal.
+  // own pending review and does not make this deletion terminal. A last
+  // break that joins past tables pending deletion (`joinsPastTables`) runs
+  // past them to what follows, as accepting their deletions leaves it.
+  const lastMark = last.paragraph.pPrMark;
+  const afterRange = list
+    .slice(last.index + 1)
+    .filter((block) => !isBlockBoundary(block));
+  const afterTables =
+    lastMark?.kind === "del" && lastMark.joinsPastTables !== undefined
+      ? afterRange.slice(
+          Math.max(
+            0,
+            afterRange.findIndex((block) => block.type !== "table"),
+          ),
+        )
+      : afterRange;
   const retiredIndex =
     !terminal &&
     first.index > 0 &&
     last.paragraph.sectionProperties === undefined &&
     markGoes(last.paragraph) &&
-    goesOnceAccepted(
-      list.slice(last.index + 1).filter((block) => !isBlockBoundary(block)),
-    )
+    goesOnceAccepted(afterTables)
       ? breakRetiredBefore(list, first.index)
       : undefined;
   const retired = retiredIndex === undefined ? undefined : list[retiredIndex];
@@ -1993,6 +2072,9 @@ export const deleteBlocks = ({
           ...(handsOverOnAcceptance && paragraph === propertySource
             ? { handsOverProperties: true as const }
             : {}),
+          ...(joinsPastTables && paragraph === previous
+            ? { joinsPastTables: true as const }
+            : {}),
         },
       };
     }
@@ -2120,11 +2202,13 @@ export const deleteBlocks = ({
           previousSource !== undefined && source !== undefined
             ? list
                 .slice(list.indexOf(previousSource) + 1, list.indexOf(source))
-                .filter(isBlockBoundary)
+                .filter(standsBetween)
             : [];
         if (gapBoundaries.length > 0) {
           if (carried === undefined) blocks.push(...gapBoundaries);
-          else carried.push(...gapBoundaries);
+          // A join carries only boundaries across: a table it waits on
+          // (`joinsPastTables`) is never carried into a paragraph.
+          else carried.push(...gapBoundaries.filter(isBlockBoundary));
         }
         if (source !== undefined && joinsNext.has(source)) {
           carried = [...(carried ?? []), ...paragraph.content];
