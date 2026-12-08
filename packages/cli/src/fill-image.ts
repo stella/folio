@@ -48,14 +48,15 @@ const u32 = (bytes: Uint8Array, at: number): number =>
 const u16 = (bytes: Uint8Array, at: number): number =>
   ((bytes[at] ?? 0) << 8) + (bytes[at + 1] ?? 0);
 
-const ascii = (bytes: Uint8Array, at: number, length: number): string =>
-  String.fromCharCode(...bytes.subarray(at, at + length));
+/** Whether the bytes at `at` spell the ASCII `tag`. */
+const spells = (bytes: Uint8Array, at: number, tag: string): boolean =>
+  [...tag].every((char, index) => bytes[at + index] === char.charCodeAt(0));
 
 const usableDpi = (dpi: number): number =>
   Number.isFinite(dpi) && dpi >= 1 ? dpi : DEFAULT_DPI;
 
 const pngMedia = (bytes: Uint8Array): ImageMedia | string => {
-  if (bytes.length < 33 || ascii(bytes, 12, 4) !== "IHDR")
+  if (bytes.length < 33 || !spells(bytes, 12, "IHDR"))
     return "the PNG has no IHDR header";
   const widthPx = u32(bytes, 16);
   const heightPx = u32(bytes, 20);
@@ -64,9 +65,8 @@ const pngMedia = (bytes: Uint8Array): ImageMedia | string => {
   // pHYs, when present, comes before the first IDAT.
   for (let at = 8; at + 8 <= bytes.length;) {
     const length = u32(bytes, at);
-    const type = ascii(bytes, at + 4, 4);
-    if (type === "IDAT" || type === "IEND") break;
-    if (type === "pHYs" && length >= 9 && bytes[at + 16] === 1) {
+    if (spells(bytes, at + 4, "IDAT") || spells(bytes, at + 4, "IEND")) break;
+    if (spells(bytes, at + 4, "pHYs") && length >= 9 && bytes[at + 16] === 1) {
       // Pixels per metre, which rounds 192 dpi to 7559: read back as whole dots per inch.
       dpiX = usableDpi(Math.round(u32(bytes, at + 8) * 0.0254));
       dpiY = usableDpi(Math.round(u32(bytes, at + 12) * 0.0254));
@@ -103,7 +103,7 @@ const jpegMedia = (bytes: Uint8Array): ImageMedia | string => {
     const length = u16(bytes, at + 2);
     if (length < 2) return "the JPEG has a malformed segment";
     const data = at + 4;
-    if (marker === 0xe0 && ascii(bytes, data, 5) === "JFIF\0") {
+    if (marker === 0xe0 && spells(bytes, data, "JFIF\0")) {
       const units = bytes[data + 7];
       const x = u16(bytes, data + 8);
       const y = u16(bytes, data + 10);

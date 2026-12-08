@@ -885,7 +885,10 @@ describe("fill_template image blocks", () => {
     const media = zip
       .entries()
       .find((entry) => entry.path === "word/media/folio-image-1.png");
-    expect(media === undefined ? null : await media.bytes()).toEqual(png);
+    if (media === undefined) throw new Error("expected the media part");
+    expect(Buffer.from(await media.bytes()).equals(Buffer.from(png))).toBe(
+      true,
+    );
     // Styles: the map's image style, the block's own, the localized caption.
     expect(document).toMatch(
       /<w:pStyle w:val="Normal"\/><w:keepNext\/>.*?<w:drawing>/u,
