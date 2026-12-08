@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "A comment keeps its unchanged suffix inside a larger paragraph edit",
+  "title": "Issue #4354: A comment keeps its unchanged suffix inside a larger paragraph edit",
   "kind": "random",
   "generation": "targeted",
   "fixture": "plain",
