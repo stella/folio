@@ -8,7 +8,7 @@
 import { Result } from "better-result";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { open, realpath, rename, rm, stat } from "node:fs/promises";
+import { mkdir, open, realpath, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { errnoCode, type FileIdentity, NO_FOLLOW, sameFile } from "./document";
@@ -84,6 +84,10 @@ export const writeOutputFile = async ({
   input,
 }: WriteOutputOptions): Promise<Result<string, FolioCliError>> => {
   const absolute = path.resolve(target);
+  // A missing output directory is created, as -o dir/page-{page}.png expects.
+  await Result.tryPromise(() =>
+    mkdir(path.dirname(absolute), { recursive: true }),
+  );
   const directory = await Result.tryPromise(() =>
     realpath(path.dirname(absolute)),
   );

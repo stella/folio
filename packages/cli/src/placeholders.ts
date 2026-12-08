@@ -35,6 +35,10 @@ export const DEFAULT_PLACEHOLDER_PATTERNS: readonly string[] = [
   String.raw`\[\.\.\.\]`,
   String.raw`\{\{\s*(?<name>[^{}]+?)\s*\}\}`,
   String.raw`\[\[\s*(?<name>[^[\]]+?)\s*\]\]`,
+  // Drafting notes: a bracketed note with its author's initials
+  // ([AB: DECIDE …]), or one led by an all-caps marker ([OVĚŘIT …]).
+  String.raw`\[\p{Lu}{2,}:[^\]]*\]`,
+  String.raw`\[(?:OVĚŘIT|ROZHODNOUT|DOPLNIT|ZKONTROLOVAT|TODO|TBD|CHECK|CONFIRM)(?=[\s:\]–-])[^\]]*\]`,
   String.raw`\bTODO\b`,
 ];
 

@@ -73,6 +73,20 @@ describe("writeOutputFile", () => {
     ]);
   });
 
+  test("creates a missing output directory", async () => {
+    const input = path.join(dir, "contract.docx");
+    await writeFile(input, "docx");
+    const target = path.join(dir, "pages", "nested", "page-1.png");
+    const written = await writeOutputFile({
+      target,
+      bytes: new TextEncoder().encode("png"),
+      overwrite: false,
+      input: await identityOf(input),
+    });
+    expect(written.isOk()).toBe(true);
+    expect(await readFile(target, "utf8")).toBe("png");
+  });
+
   test("an output directory moved after it was resolved receives nothing, nor does its replacement", async () => {
     const output = path.join(dir, "out");
     const elsewhere = path.join(dir, "elsewhere");

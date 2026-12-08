@@ -139,6 +139,26 @@ describe("placeholders", () => {
     expect(report.placeholders.map(({ text }) => text)).toEqual(["[●]"]);
   });
 
+  test("finds bracketed drafting notes by default", async () => {
+    const report = inspectPlaceholders(
+      await reviewerOf(
+        await buildPackage({
+          body: paragraph(
+            "10000001",
+            run(
+              "The fee [AB: ROZHODNOUT – cap or no cap] is due [OVĚŘIT lhůtu]; Article [2] stays, as does [EU].",
+            ),
+          ),
+        }),
+      ),
+      {},
+    ).unwrap();
+    expect(report.placeholders.map(({ text }) => text)).toEqual([
+      "[AB: ROZHODNOUT – cap or no cap]",
+      "[OVĚŘIT lhůtu]",
+    ]);
+  });
+
   describe("omission marks in a quotation", () => {
     /** Quoted omissions next to real blanks, one paragraph per quoting style. */
     const QUOTED: PackageFixture = {

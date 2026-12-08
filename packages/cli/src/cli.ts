@@ -5,6 +5,7 @@
  */
 
 import { Result } from "better-result";
+import path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { parseArgs, type ParseArgsOptionDescriptor } from "node:util";
 
@@ -20,6 +21,7 @@ import {
 import { CLI_READ_BOUNDS, executeReadTool } from "./execute-read";
 import { executeWriteTool, type WriteDestination } from "./execute-write";
 import { maxOf } from "./extremes";
+import { imagePathsBeside } from "./fill-image";
 import {
   coerceFlag,
   flagsForSchema,
@@ -380,6 +382,11 @@ const buildArguments = async ({
       args = { [command.inputArrayProperty]: parsed.value };
     } else {
       args = { ...parsed.value };
+      if (input.startsWith("@") && args["blocks"] !== undefined)
+        args["blocks"] = await imagePathsBeside(
+          args["blocks"],
+          path.dirname(path.resolve(input.slice(1))),
+        );
     }
   }
   for (const flag of generatedFlags(resolved)) {
@@ -407,7 +414,13 @@ const buildArguments = async ({
         readStdin: io.readStdin,
       });
       if (read.isErr()) return Result.err(read.error);
-      args[flag.property] = read.value;
+      args[flag.property] =
+        flag.property === "blocks" && raw.startsWith("@")
+          ? await imagePathsBeside(
+              read.value,
+              path.dirname(path.resolve(raw.slice(1))),
+            )
+          : read.value;
       continue;
     }
     const coerced = coerceFlag({ flag, raw });

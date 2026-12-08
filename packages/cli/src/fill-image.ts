@@ -4,7 +4,9 @@
  * shows it.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { stat } from "node:fs/promises";
+import path from "node:path";
 
 import { parseXml } from "@stll/folio-core/docx/xmlParser";
 
@@ -237,4 +239,41 @@ export const inlineDrawing = ({
     childElements(parseXml(xml)).at(0) ??
     panic("An inline drawing failed to parse")
   );
+};
+
+/**
+ * Image block paths read from a blocks file: a relative path names a file
+ * beside the blocks file when one is there, and is left to resolve against
+ * the current directory otherwise.
+ */
+export const imagePathsBeside = async (
+  blocks: unknown,
+  folder: string,
+): Promise<unknown> => {
+  if (!Array.isArray(blocks)) return blocks;
+  const resolved: unknown[] = [];
+  for (const block of blocks as unknown[]) {
+    const record =
+      typeof block === "object" && block !== null && !Array.isArray(block)
+        ? (block as Record<string, unknown>)
+        : undefined;
+    const file = record?.["path"];
+    if (
+      record === undefined ||
+      record["type"] !== "image" ||
+      typeof file !== "string" ||
+      path.isAbsolute(file)
+    ) {
+      resolved.push(block);
+      continue;
+    }
+    const beside = path.resolve(folder, file);
+    const found = await Result.tryPromise(() => stat(beside));
+    resolved.push(
+      found.isOk() && found.value.isFile()
+        ? { ...record, path: beside }
+        : block,
+    );
+  }
+  return resolved;
 };

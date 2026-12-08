@@ -562,13 +562,13 @@ const FILL_TEMPLATE_TOOL = {
     "(a signature block); the content replaces everything between. Content is `markdown` (headings, " +
     "paragraphs with bold and italic, lists, blockquotes, tables, [^id] footnotes) or `blocks` ({type: heading|paragraph|" +
     "numberedParagraph|quote|bullet|numbered|table, text or runs, level?, style?, bookmark?, restart?: true, " +
-    "rows?, widths? (relative column widths)}, or {type: image, path (PNG or JPEG), width? (cm), style?, alt?, " +
+    "numId? (0: none), rows?, widths? (relative column widths), indent? (cm), spaceAfter? (pt)}, or {type: image, path (PNG or JPEG), width? (cm), style?, alt?, " +
     "caption? (text or runs)}: an inline picture sized to fit the text width and height). A run is a string, {text, bold?, italic?, smallCaps?, caps?, " +
     "underline?, superscript?, subscript?}, {footnote: text or runs, bookmark?}, or {ref: bookmark, format?: " +
     "fullNumber|number|text} (a REF field to a bookmarked block, or NOTEREF to a bookmarked footnote, with the " +
-    "result filled in). `restart` starts the block's list level over in a new numbering instance. `styles` maps h1-h6, paragraph, numberedParagraph (ordered " +
+    "result filled in). A table after a numbered paragraph is indented to its text. `restart` starts the block's list level over in a new numbering instance. `styles` maps h1-h6, paragraph, numberedParagraph (ordered " +
     "items), list (bullets), quote, table, tableText (cell text; default: the table style's alignment, " +
-    "indents and spacing), footnoteText, footnoteReference, image and caption to a template style id or {style?, numId?, level?, run?} " +
+    "indents and spacing), tableHeader (header row text), footnoteText, footnoteReference, image and caption to a template style id or {style?, numId?, level?, run?} " +
     "(run: default run formatting). Tables span the text width, " +
     "with columns sized to their content or to differing Markdown delimiter dashes. `cells` writes values into a " +
     "kept form table: the cell right of the cell whose text is the label. `fields` fills {{name}} placeholders and " +
@@ -619,6 +619,11 @@ const FILL_TEMPLATE_TOOL = {
         type: "object",
         additionalProperties: { type: "string" },
         description: "Exact text to replace, with its replacement.",
+      },
+      lang: {
+        type: "string",
+        description:
+          "Language tag (cs-CZ) every inserted run and footnote states.",
       },
       unhighlight: {
         type: "boolean",

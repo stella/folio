@@ -15,6 +15,7 @@ import { SEQUENCE_CHILDREN, SETTINGS_CHILDREN } from "@stll/docx-core/schema";
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import {
   childElements,
+  createWElement,
   ensureWChild,
   isW,
   mainDocumentPart,
@@ -86,6 +87,7 @@ const STYLE_CHILDREN = [
   "tblStylePr",
 ] as const;
 const RUN_PROPERTIES = SEQUENCE_CHILDREN["run-properties"];
+const PARAGRAPH_PROPERTIES = SEQUENCE_CHILDREN["paragraph-properties"];
 
 const invalidInput = (message: string): FolioCliError =>
   cliError({ code: FOLIO_CLI_ERROR_CODES.invalidInput, message });
@@ -110,6 +112,31 @@ const settingFrom = (
   return args["runs"] === true
     ? Result.err(invalidInput("runs needs a language to set."))
     : Result.ok(null);
+};
+
+/** Whether `value` is a language tag `w:lang` takes. */
+export const isLanguageTag = (value: unknown): value is string =>
+  typeof value === "string" && LANGUAGE_TAG.test(value);
+
+/**
+ * State `tag` as the language of every run and paragraph mark under
+ * `element`, as `folio lang --runs` would after the fact.
+ */
+export const markLanguage = (element: XmlElement, tag: string): void => {
+  walkElements(element, (node) => {
+    let properties: XmlElement | undefined;
+    if (isW(node, "r")) {
+      properties = childElements(node).find((child) => isW(child, "rPr"));
+      if (properties === undefined) {
+        properties = createWElement(node, "rPr");
+        properties.elements = [];
+        node.elements = [properties, ...(node.elements ?? [])];
+      }
+    } else if (isW(node, "pPr")) {
+      properties = ensureWChild(node, "rPr", PARAGRAPH_PROPERTIES);
+    }
+    if (properties !== undefined) setWAttribute(langOf(properties), "val", tag);
+  });
 };
 
 /** Count the languages every `w:lang` (and `w:themeFontLang`) below `root` states. */

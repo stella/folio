@@ -6,7 +6,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -263,6 +263,10 @@ describe("fill_template", () => {
       markdown: "x",
     });
     expect(outcome.isErr() && outcome.error.code).toBe("invalid_input");
+    // The hint shows how the body opens, to name the last block to keep.
+    expect(outcome.isErr() && outcome.error.hint).toContain(
+      '--keep-until "Only text". The body opens with [10000001] "Only text".',
+    );
   });
 });
 
@@ -1004,5 +1008,173 @@ describe("fill_template image blocks", () => {
       blocks: [{ type: "image", path: path.join(dir, "none.png") }],
     });
     expect(missing.isErr() && missing.error.code).toBe("not_found");
+  });
+});
+
+describe("fill_template layout", () => {
+  /** The template with a numbered body style and a list level indented 720 twips. */
+  const NUMBERED_TEMPLATE: PackageFixture = {
+    ...TEMPLATE,
+    styles:
+      `${TEMPLATE.styles ?? ""}` +
+      '<w:style w:type="paragraph" w:styleId="NumberedBody"><w:name w:val="NumberedBody"/><w:pPr><w:numPr><w:numId w:val="5"/></w:numPr></w:pPr></w:style>',
+    numbering: (TEMPLATE.numbering ?? "").replace(
+      '<w:lvlText w:val="%1."/></w:lvl>',
+      '<w:lvlText w:val="%1."/><w:pPr><w:ind w:left="720" w:hanging="360"/></w:pPr></w:lvl>',
+    ),
+  };
+
+  const fillNumbered = async (args: Record<string, unknown>) => {
+    const outcome = (
+      await runPackageRewrite(
+        "fillTemplate",
+        await buildPackage(NUMBERED_TEMPLATE),
+        args,
+      )
+    ).unwrap();
+    const bytes = await outcome.bytes();
+    if (bytes === null) throw new Error("expected a document");
+    const texts = await packageTexts(bytes);
+    return {
+      texts,
+      document: texts.get("word/document.xml") ?? "",
+      reviewer: await FolioDocxReviewer.fromBuffer(bytes.slice().buffer),
+    };
+  };
+
+  test("a table after a numbered paragraph lines up with its text, leaves space after it, and can bold its header row", async () => {
+    const { document } = await fillNumbered({
+      blocks: [
+        { type: "numberedParagraph", text: "First." },
+        {
+          type: "table",
+          rows: [
+            ["a", "b"],
+            ["c", "d"],
+          ],
+          header: true,
+        },
+        { type: "numberedParagraph", text: "Second." },
+        { type: "table", rows: [["e"]], indent: 1, spaceAfter: 0 },
+        { type: "paragraph", text: "End." },
+      ],
+      styles: {
+        numberedParagraph: { style: "BodyNumbered", numId: 5 },
+        tableHeader: { run: { bold: true } },
+      },
+    });
+    const tables = [...document.matchAll(/<w:tbl>.*?<\/w:tbl>/gu)].map(
+      ([match]) => match,
+    );
+    const [first = "", second = ""] = tables;
+    // A4 with 1 in margins is 9026 twips wide; the level's text starts at 720.
+    expect(first).toContain('<w:tblW w:w="8306" w:type="dxa"/>');
+    expect(first).toContain('<w:tblInd w:w="720" w:type="dxa"/>');
+    expect(second).toContain('<w:tblInd w:w="567" w:type="dxa"/>');
+    const rows = [...first.matchAll(/<w:tr>.*?<\/w:tr>/gu)].map(
+      ([match]) => match,
+    );
+    expect(rows[0]).toContain("<w:b/>");
+    expect(rows[1]).not.toContain("<w:b/>");
+    expect(document).toMatch(
+      /<w:spacing w:before="120"\/><\/w:pPr><w:r><w:t xml:space="preserve">Second\./u,
+    );
+    expect(document).toMatch(
+      /<w:p [^>]*><w:r><w:t xml:space="preserve">End\./u,
+    );
+  });
+
+  test("numId 0 keeps a style but turns its numbering off", async () => {
+    const { document, reviewer } = await fillNumbered({
+      blocks: [
+        { type: "paragraph", style: "NumberedBody", numId: 0, text: "Plain." },
+        { type: "paragraph", style: "NumberedBody", text: "Numbered." },
+        { type: "quote", text: "Quoted." },
+      ],
+      styles: { quote: { style: "NumberedBody", numId: 0 } },
+    });
+    expect(document).toContain(
+      '<w:pStyle w:val="NumberedBody"/><w:numPr><w:ilvl w:val="0"/><w:numId w:val="0"/></w:numPr>',
+    );
+    const listed = paragraphs(reviewer).filter(({ text }) =>
+      ["Plain.", "Numbered.", "Quoted."].includes(text),
+    );
+    expect(listed.map(({ text, list }) => [text, list?.numId])).toEqual([
+      ["Plain.", undefined],
+      ["Numbered.", 5],
+      ["Quoted.", undefined],
+    ]);
+    const refused = await runPackageRewrite(
+      "fillTemplate",
+      await buildPackage(NUMBERED_TEMPLATE),
+      { blocks: [{ type: "paragraph", text: "x", numId: 99 }] },
+    );
+    expect(refused.isErr() && refused.error.code).toBe("invalid_input");
+  });
+
+  test("lang marks the inserted runs and their footnotes, not the kept ones", async () => {
+    const { document, texts } = await fillNumbered({
+      markdown: "## Facts\n\nText[^1].\n\n[^1]: A note.",
+      lang: "cs-CZ",
+    });
+    expect(document).toMatch(
+      /<w:rPr><w:lang w:val="cs-CZ"\/><\/w:rPr><w:t xml:space="preserve">Text/u,
+    );
+    expect(document).toMatch(/<w:r><w:t xml:space="preserve">Counsel/u);
+    expect(texts.get("word/footnotes.xml")).toMatch(
+      /<w:lang w:val="cs-CZ"\/><\/w:rPr><w:t xml:space="preserve">A note/u,
+    );
+    const refused = await runPackageRewrite(
+      "fillTemplate",
+      await buildPackage(NUMBERED_TEMPLATE),
+      { markdown: "x", lang: "Czech!" },
+    );
+    expect(refused.isErr() && refused.error.code).toBe("invalid_input");
+  });
+});
+
+describe("folio fill image paths", () => {
+  let dir = "";
+  let cleanup: () => Promise<void> = () => Promise.resolve();
+
+  beforeEach(async () => {
+    ({ dir, cleanup } = await makeTempDir());
+  });
+
+  afterEach(async () => {
+    await cleanup();
+  });
+
+  test("an image path in a blocks file resolves beside that file", async () => {
+    const template = path.join(dir, "template.docx");
+    await writeFile(template, await buildPackage(TEMPLATE));
+    const exhibits = path.join(dir, "exhibits");
+    await mkdir(exhibits);
+    await writeFile(
+      path.join(exhibits, "shot.png"),
+      makePng({ width: 4, height: 2 }),
+    );
+    await writeFile(
+      path.join(exhibits, "blocks.json"),
+      JSON.stringify([{ type: "image", path: "shot.png" }]),
+    );
+    const out = path.join(dir, "filing.docx");
+    const io = captureIo();
+    const code = await runFolioCli(
+      [
+        "fill",
+        template,
+        "--blocks",
+        `@${path.join(exhibits, "blocks.json")}`,
+        "-o",
+        out,
+        "--no-expect-version",
+      ],
+      io.io,
+    );
+    expect(io.stderr()).toBe("");
+    expect(code).toBe(0);
+    const texts = await packageTexts(new Uint8Array(await readFile(out)));
+    expect(texts.has("word/media/folio-image-1.png")).toBe(true);
   });
 });
