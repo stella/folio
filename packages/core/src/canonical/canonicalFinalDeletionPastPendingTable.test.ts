@@ -68,19 +68,30 @@ const deleteTable = (reviewer: FolioDocxReviewer) => [
 const DELETE_LAST: FolioDocumentOperation[] = [
   { id: "last", type: "deleteBlock", blockId: "0000000D" },
 ];
+/** The last paragraph and the one before the table, in one batch. */
+const DELETE_BOTH: FolioDocumentOperation[] = [
+  { id: "taxes", type: "deleteBlock", blockId: "0000000B" },
+  ...DELETE_LAST,
+];
 
-/** Each block's words and style, with table cells bracketed. */
-const read = (reviewer: FolioDocxReviewer): string[] =>
+/** Each paragraph's id, words and style. */
+const paragraphs = (reviewer: FolioDocxReviewer): string[] =>
   reviewer
-    .getContent()
-    .map(({ text, table }) => (table === undefined ? text : `[${text}]`));
+    .snapshot()
+    .blocks.filter((block) => block.table === undefined)
+    .map(
+      (block) =>
+        `${block.id} ${block.text} ${"styleId" in block ? (block.styleId ?? "-") : "-"}`,
+    );
 
-/** The two deletions pending: the table's by Earlier, the last paragraph's by Editor. */
-const pending = async (): Promise<ArrayBuffer | Uint8Array> => {
+/** The deletions pending: the table's by Earlier, the paragraphs' by Editor. */
+const pending = async (
+  deletion: FolioDocumentOperation[],
+): Promise<ArrayBuffer | Uint8Array> => {
   const earlier = await reviewerOf(await original(), "Earlier");
   expect(apply(earlier, deleteTable(earlier), "tracked-changes")).toEqual([]);
   const editor = await reviewerOf(await earlier.toBuffer(), "Editor");
-  expect(apply(editor, DELETE_LAST, "tracked-changes")).toEqual([]);
+  expect(apply(editor, deletion, "tracked-changes")).toEqual([]);
   return editor.toBuffer();
 };
 
@@ -89,9 +100,12 @@ type Decision = "accept" | "reject";
 /** The document once each author's changes are decided, in this order. */
 const resolved = async (
   steps: readonly (readonly [author: string, decision: Decision])[],
-  { reopen }: { reopen: boolean },
+  {
+    reopen,
+    deletion = DELETE_LAST,
+  }: { reopen: boolean; deletion?: FolioDocumentOperation[] },
 ): Promise<string[]> => {
-  let reviewer = await reviewerOf(await pending(), "Reviewer");
+  let reviewer = await reviewerOf(await pending(deletion), "Reviewer");
   for (const [author, decision] of steps) {
     for (const change of reviewer.getChanges())
       if (change.author === author) {
@@ -106,20 +120,20 @@ const resolved = async (
       reviewer = await reviewerOf(await reviewer.toBuffer(), "Reviewer");
   }
   expect(reviewer.getChanges()).toEqual([]);
-  return read(reviewer);
+  return paragraphs(reviewer);
 };
 
 /** The document the same decisions leave made directly. */
-const direct = async ({
-  table,
-  last,
-}: Record<"table" | "last", Decision>): Promise<string[]> => {
+const direct = async (
+  { table, last }: Record<"table" | "last", Decision>,
+  deletion = DELETE_LAST,
+): Promise<string[]> => {
   const reviewer = await reviewerOf(await original(), "Editor");
   if (table === "accept")
     expect(apply(reviewer, deleteTable(reviewer), "direct")).toEqual([]);
   if (last === "accept")
-    expect(apply(reviewer, DELETE_LAST, "direct")).toEqual([]);
-  return read(reviewer);
+    expect(apply(reviewer, deletion, "direct")).toEqual([]);
+  return paragraphs(reviewer);
 };
 
 const DECISIONS: readonly Record<"table" | "last", Decision>[] = [
@@ -139,28 +153,32 @@ describe("a tracked deletion of the last paragraph behind a table pending deleti
         ],
         { reopen: false },
       ),
-    ).toEqual(["Opening", "Taxes"]);
+    ).toEqual(["0000000A Opening -", "0000000D Taxes -"]);
   });
 
-  for (const { table, last } of DECISIONS)
-    for (const reopen of [false, true])
-      test(`resolves alike in either order (table ${table}ed, last ${last}ed${reopen ? ", reopened" : ""})`, async () => {
-        const tableFirst = await resolved(
-          [
-            ["Earlier", table],
-            ["Editor", last],
-          ],
-          { reopen },
-        );
-        const lastFirst = await resolved(
-          [
-            ["Editor", last],
-            ["Earlier", table],
-          ],
-          { reopen },
-        );
-        expect(lastFirst).toEqual(tableFirst);
-        if (table === "accept" || last === "reject")
-          expect(tableFirst).toEqual(await direct({ table, last }));
-      });
+  for (const [shape, deletion] of [
+    ["the last paragraph", DELETE_LAST],
+    ["it and the paragraph before the table", DELETE_BOTH],
+  ] as const)
+    for (const { table, last } of DECISIONS)
+      for (const reopen of [false, true])
+        test(`deleting ${shape} resolves alike in either order (table ${table}ed, deletion ${last}ed${reopen ? ", reopened" : ""})`, async () => {
+          const tableFirst = await resolved(
+            [
+              ["Earlier", table],
+              ["Editor", last],
+            ],
+            { reopen, deletion },
+          );
+          const lastFirst = await resolved(
+            [
+              ["Editor", last],
+              ["Earlier", table],
+            ],
+            { reopen, deletion },
+          );
+          expect(lastFirst).toEqual(tableFirst);
+          if (table === "accept" || last === "reject")
+            expect(tableFirst).toEqual(await direct({ table, last }, deletion));
+        });
 });

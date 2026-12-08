@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "direct",
+  "seed": 293416777,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 293416777,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "5CFDAD72"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 293416777,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "6FFB97E7"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "79D25458"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2718472086,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "6FFB97E7",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice of e2b618d3964b7896",
+  "title": "Issue #4271: a tracked deletion of the last paragraph behind a table pending deletion joins the paragraph before the table once both are accepted"
+}

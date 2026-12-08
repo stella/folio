@@ -1570,10 +1570,14 @@ export const deleteBlocks = ({
       ? terminalPropertySource(list, previousIndex)
       : previousIndex;
   const formattingSource = list[formattingSourceIndex];
+  // Joining past tables pending deletion, the paragraph before them gives
+  // its properties whatever it holds, as deleting the last paragraph once
+  // those tables are gone joins it there and keeps them.
   if (
     terminal &&
     formattingSource?.type === "paragraph" &&
-    givesProperties(list, formattingSourceIndex)
+    (givesProperties(list, formattingSourceIndex) ||
+      (joinsPastTables && formattingSourceIndex === previousIndex))
   ) {
     const formatting = withMarkFormatting(
       handedOverProperties(formattingSource),
@@ -1819,15 +1823,28 @@ export const deleteBlocks = ({
   // deletion retires the break before it too, as it would had those
   // paragraphs' deletions been accepted first. A range opening its container
   // has no break before it to retire. A section-ending mark belongs to its
-  // own pending review and does not make this deletion terminal.
+  // own pending review and does not make this deletion terminal. A last
+  // break that joins past tables pending deletion (`joinsPastTables`) runs
+  // past them to what follows, as accepting their deletions leaves it.
+  const lastMark = last.paragraph.pPrMark;
+  const afterRange = list
+    .slice(last.index + 1)
+    .filter((block) => !isBlockBoundary(block));
+  const afterTables =
+    lastMark?.kind === "del" && lastMark.joinsPastTables !== undefined
+      ? afterRange.slice(
+          Math.max(
+            0,
+            afterRange.findIndex((block) => block.type !== "table"),
+          ),
+        )
+      : afterRange;
   const retiredIndex =
     !terminal &&
     first.index > 0 &&
     last.paragraph.sectionProperties === undefined &&
     markGoes(last.paragraph) &&
-    goesOnceAccepted(
-      list.slice(last.index + 1).filter((block) => !isBlockBoundary(block)),
-    )
+    goesOnceAccepted(afterTables)
       ? breakRetiredBefore(list, first.index)
       : undefined;
   const retired = retiredIndex === undefined ? undefined : list[retiredIndex];
