@@ -10087,9 +10087,10 @@ const withMarkHeldKeptInside = ({
 };
 
 /**
- * What stays of `piece`, the record a rejected split cut, standing at its
- * paragraph's edge, once the pieces meet: where nothing stands across the
- * split (`across` is empty), an acceptance emptied the piece there away.
+ * What stays of `piece`, the record a rejected split cut, standing at the
+ * start of the paragraph after it, once the pieces meet: where nothing
+ * stands before the split (`across` is empty), an acceptance emptied the
+ * piece there away.
  * Empty, this piece goes too; holding only pending insertions, they are
  * marked as all an acceptance left in it, so rejecting them removes it, as
  * when the split is rejected before that acceptance.
@@ -10286,16 +10287,15 @@ const joinOps = (
               panic("An as-far-as-alike merge always returns its records."));
         merged = [...seam.left.slice(0, -1), ...met, ...seam.right.slice(1)];
       } else if (depth > 0) {
-        // The cut's piece on one side is gone: an acceptance emptied it
-        // away. The piece on the other side is all that record keeps once
-        // the pieces meet, as when the mark goes first: empty, it goes too;
+        // The cut's piece before the split is gone: an acceptance emptied
+        // it away. The piece after it is all that record keeps once the
+        // pieces meet, as when the mark goes first: empty, it goes too;
         // holding only pending insertions, rejecting them empties it away.
-        const keptLeft = keptOfEmptiedRecord(seam.left.at(-1), seam.right);
-        const keptRight = keptOfEmptiedRecord(seam.right.at(0), seam.left);
+        // A piece before an empty paragraph stays: that paragraph carries
+        // the cut on to the piece beyond it.
         merged = [
-          ...seam.left.slice(0, -1),
-          ...(keptLeft ?? []),
-          ...(keptRight ?? []),
+          ...seam.left,
+          ...(keptOfEmptiedRecord(seam.right.at(0), seam.left) ?? []),
           ...seam.right.slice(1),
         ];
       } else {
