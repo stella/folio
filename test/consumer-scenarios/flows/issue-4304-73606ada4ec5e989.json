@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "suggested",
+  "seed": 2051658032,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2803799796,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3371694269,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "3CEFFC83",
+          "offset": 1
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 2051658032",
+  "title": "Issue #4304: a suggested split of a paragraph joining on into a list item copies that item's properties as its mark states them, not the marker its pending change shows"
+}
