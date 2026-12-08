@@ -558,6 +558,8 @@
     "syncing": "正在同步",
     "table": {
       "borderColor": "边框颜色",
+      "borderWidth": "边框宽度",
+      "borders": "边框",
       "cellFillColor": "单元格填充颜色",
       "deleteTable": "删除表格",
       "mergeCells": "合并单元格",

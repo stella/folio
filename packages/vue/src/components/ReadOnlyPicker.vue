@@ -3,7 +3,9 @@
   but no popup to open. Mirrors React's `ReadOnlyPicker`
   (packages/react/src/components/toolbarPrimitives.tsx). It has no value
   semantics of its own, so its name carries the value: "Select font Arial",
-  not just "Select font".
+  not just "Select font". The `ControlReasonHint` inside it gives the
+  reason; the button stays the single root, so the caller's attributes and
+  scoped styles reach it.
 -->
 <template>
   <button
@@ -18,10 +20,12 @@
       <span class="folio-read-only-picker__value">{{ value }}</span>
     </slot>
     <MaterialSymbol name="arrow_drop_down" :size="14" />
+    <ControlReasonHint :reason="gate.description" :label="label" />
   </button>
 </template>
 
 <script setup lang="ts">
+import ControlReasonHint from "./ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,

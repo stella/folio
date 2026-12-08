@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "מסונכרן",
   "מסנכרן",
   "צבע גבול",
+  "רוחב גבול",
+  "גבולות",
   "צבע מילוי תא",
   "מחק טבלה",
   "מזג תאים",

@@ -15,13 +15,18 @@
       <button
         type="button"
         class="docx-tbp__btn"
-        v-bind="gatedButtonAttrs(readOnlyGate, 'Borders')"
+        v-bind="gatedButtonAttrs(readOnlyGate, t('table.borders'))"
         :aria-haspopup="readOnlyGate ? undefined : 'true'"
         @click.prevent="
           readOnlyGate ? reportGatedPress(readOnlyGate, $event) : toggle()
         "
       >
         <MaterialSymbol name="border_all" :size="20" />
+        <ControlReasonHint
+          v-if="readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="t('table.borders')"
+        />
       </button>
     </template>
     <template #panel>
@@ -42,7 +47,9 @@
 </template>
 
 <script setup lang="ts">
+import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,
@@ -54,6 +61,7 @@ import MaterialSymbol from "./MaterialSymbol.vue";
 // Resolve Popover from the FolioUI injection provider so a host override
 // takes effect here too (previously a static import).
 const { Popover } = useFolioUI();
+const { t } = useTranslation();
 
 export type TableBorderPreset =
   | "all"

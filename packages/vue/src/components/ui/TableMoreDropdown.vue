@@ -32,6 +32,11 @@
         "
       >
         <MaterialSymbol name="more_vert" :size="20" />
+        <ControlReasonHint
+          v-if="readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="t('tableAdvanced.tableOptions')"
+        />
       </button>
     </template>
     <template #panel>
@@ -425,6 +430,7 @@ import { reactive, ref, watch } from "vue";
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,

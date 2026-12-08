@@ -57,24 +57,35 @@ import { lazyPart } from "./lazy-defaults";
  * `size` are deliberately narrow string-literal unions: each is a subset of the
  * design-system Button's options so an external Button stays assignable as an
  * override. Native attributes are picked from `<button>` so their types match
- * exactly.
+ * exactly. A natively disabled Button can carry its name in `title`. A
+ * reason-gated Button stays focusable and sends presses to Folio. It uses
+ * `disabledReason` for its visible hint and accessible description.
  */
 export type FolioButtonProps = Pick<
   ComponentProps<"button">,
   | "onClick"
   | "onMouseDown"
+  | "onKeyDown"
   | "className"
-  | "disabled"
   | "type"
-  | "title"
   | "aria-label"
-  | "aria-disabled"
   | "aria-pressed"
   | "children"
 > & {
   variant?: "default" | "ghost";
   size?: "sm" | "xs" | "icon-xs";
-};
+} & (
+    | (Pick<ComponentProps<"button">, "disabled" | "title"> & {
+        "aria-disabled"?: never;
+        disabledReason?: never;
+      })
+    | {
+        "aria-disabled": true;
+        disabledReason: string;
+        disabled?: never;
+        title?: never;
+      }
+  );
 
 // ============================================================================
 // Dialog

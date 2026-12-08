@@ -562,6 +562,8 @@ export const messages: FolioMessages = {
     "syncing": "Syncing",
     "table": {
       "borderColor": "Border color",
+      "borderWidth": "Border width",
+      "borders": "Borders",
       "cellFillColor": "Cell fill color",
       "deleteTable": "Delete table",
       "mergeCells": "Merge cells",

@@ -92,8 +92,8 @@ test("React: the toolbar and context menu refuse a change a lock holds", async (
   await showReviewButtons();
   await expect(accept).toBeDisabled();
   await expect(reject).toBeDisabled();
-  await expect(accept).toHaveAttribute("title", HELD);
-  await expect(reject).toHaveAttribute("title", HELD);
+  await expect(accept).toHaveAccessibleDescription(HELD);
+  await expect(reject).toHaveAccessibleDescription(HELD);
   // Close the toolbar overflow before reaching the text again.
   await page.keyboard.press("Escape");
 
@@ -139,8 +139,8 @@ test("Vue: a change card's buttons refuse a change a lock holds", async ({
   const heldReject = held.getByRole("button", { name: "Reject Change" });
   await expect(heldAccept).toBeDisabled();
   await expect(heldReject).toBeDisabled();
-  await expect(heldAccept).toHaveAttribute("title", HELD);
-  await expect(heldReject).toHaveAttribute("aria-description", HELD);
+  await expect(heldAccept).toHaveAccessibleDescription(HELD);
+  await expect(heldReject).toHaveAccessibleDescription(HELD);
 
   const free = cards.filter({ hasText: "freeword" });
   await free.click();

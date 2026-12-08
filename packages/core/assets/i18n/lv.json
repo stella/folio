@@ -558,6 +558,8 @@
     "syncing": "Sinhronizē",
     "table": {
       "borderColor": "Apmales krāsa",
+      "borderWidth": "Apmales platums",
+      "borders": "Apmales",
       "cellFillColor": "Šūnas aizpildījuma krāsa",
       "deleteTable": "Dzēst tabulu",
       "mergeCells": "Sapludināt šūnas",

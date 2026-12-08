@@ -1,6 +1,7 @@
 import type { JSX } from "react/jsx-runtime";
 
 import { cn } from "../../lib/utils";
+import { ControlReasonHint } from "../control-reason-hint";
 import type { FolioButtonProps } from "../folio-ui";
 
 /**
@@ -12,13 +13,16 @@ import type { FolioButtonProps } from "../folio-ui";
  * safe fallbacks) rather than inline styles, so a caller's `className` can
  * override the defaults through the normal cascade. Consumers that want
  * polished chrome inject their own design-system Button via `DocxEditor`'s
- * `components` prop.
+ * `components` prop. A gated Button (`disabledReason`) renders its reason as a
+ * {@link ControlReasonHint}: a hint on hover and focus and the accessible
+ * description.
  */
 export function DefaultButton({
   variant = "default",
   size = "sm",
   className,
   children,
+  disabledReason,
   ...props
 }: FolioButtonProps): JSX.Element {
   return (
@@ -33,6 +37,9 @@ export function DefaultButton({
       {...props}
     >
       {children}
+      {disabledReason !== undefined && (
+        <ControlReasonHint reason={disabledReason} />
+      )}
     </button>
   );
 }

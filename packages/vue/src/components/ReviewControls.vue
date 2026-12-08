@@ -31,6 +31,7 @@
       <span class="review-controls__toggle-label">{{
         trackChangesOn ? t("trackingOn") : t("trackingOff")
       }}</span>
+      <ControlReasonHint v-if="gate" :reason="gate.description" />
     </button>
 
     <Popover
@@ -89,6 +90,7 @@ import type {
 
 import { useTranslation } from "../i18n";
 import { useFolioUI } from "../ui/folio-ui";
+import ControlReasonHint from "./ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   reportGatedPress,

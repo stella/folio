@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Eşitlendi",
   "Eşitleniyor",
   "Kenarlık rengi",
+  "Kenarlık genişliği",
+  "Kenarlıklar",
   "Hücre dolgu rengi",
   "Tabloyu sil",
   "Hücreleri birleştir",

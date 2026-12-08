@@ -17,6 +17,11 @@
       @click.prevent="press($event, 'bullet-list')"
     >
       <MaterialSymbol name="format_list_bulleted" :size="20" />
+      <ControlReasonHint
+        v-if="readOnlyGate"
+        :reason="readOnlyGate.description"
+        :label="t('bulletList')"
+      />
     </button>
     <button
       type="button"
@@ -30,6 +35,11 @@
       @click.prevent="press($event, 'numbered-list')"
     >
       <MaterialSymbol name="format_list_numbered" :size="20" />
+      <ControlReasonHint
+        v-if="readOnlyGate"
+        :reason="readOnlyGate.description"
+        :label="t('numberedList')"
+      />
     </button>
     <template v-if="showIndentButtons">
       <!-- With nothing to outdent the control stays natively disabled,
@@ -48,6 +58,11 @@
         @click.prevent="press($event, 'outdent')"
       >
         <MaterialSymbol name="format_indent_decrease" :size="20" />
+        <ControlReasonHint
+          v-if="canOutdent && readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="t('decreaseIndent')"
+        />
       </button>
       <button
         type="button"
@@ -57,6 +72,11 @@
         @click.prevent="press($event, 'indent')"
       >
         <MaterialSymbol name="format_indent_increase" :size="20" />
+        <ControlReasonHint
+          v-if="readOnlyGate"
+          :reason="readOnlyGate.description"
+          :label="t('increaseIndent')"
+        />
       </button>
     </template>
   </span>
@@ -73,6 +93,7 @@ export { createDefaultListState } from "../../utils/listState";
 <script setup lang="ts">
 import { useTranslation } from "../../i18n";
 import type { ListState } from "../../utils/listState";
+import ControlReasonHint from "../ControlReasonHint.vue";
 import {
   gatedButtonAttrs,
   type ReadOnlyGate,

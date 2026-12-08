@@ -8,6 +8,7 @@ import {
 } from "@stll/folio-core/managers/EditorModeManager";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { accessibleDescription, reasonHint } from "../../test/controlReason";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
 
 const releaseDom = acquireHarnessDom();
@@ -76,16 +77,18 @@ test("while read-only, the track-changes toggle stays reachable and reports the 
         disabled: false,
       });
       expect(toggle.getAttribute("aria-disabled")).toBe("true");
-      // The tooltip keeps the control's name and ends with the reason.
-      const [name, reasonText] = (toggle.getAttribute("title") ?? "").split(
-        "\n",
-      );
-      expect(name).toBe(toggle.getAttribute("aria-label") ?? "");
-      expect(reasonText ?? "").not.toBe("");
-      titles.add(reasonText ?? "");
+      // The reason is the accessible description and a hint, never a title.
+      const reasonText = accessibleDescription(toggle);
+      expect({
+        title: toggle.getAttribute("title"),
+        hidden: reasonHint(toggle).hidden,
+      }).toEqual({ title: null, hidden: true });
+      expect(reasonText).not.toBe("");
+      titles.add(reasonText);
 
       toggle.focus();
       expect(document.activeElement).toBe(toggle);
+      expect(reasonHint(toggle).hidden).toBe(false);
 
       toggle.click();
       // A double-click's second click is the same press.

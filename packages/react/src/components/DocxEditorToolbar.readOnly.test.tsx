@@ -24,6 +24,12 @@ import {
   READ_ONLY_REASON_MESSAGE_KEY,
 } from "@stll/folio-core/managers/EditorModeManager";
 
+import { DefaultButton } from "../ui/defaults/button";
+import {
+  type FolioButtonProps,
+  type FolioUIComponents,
+  FolioUIProvider,
+} from "../ui/folio-ui";
 import { loadDefaultPrimitives } from "../ui/lazy-defaults";
 import { DocxEditorToolbar } from "./DocxEditorToolbar";
 
@@ -69,6 +75,9 @@ const REASON_DESCRIPTION = new Map(
 test("each read-only reason has its own description", () => {
   expect(new Set(REASON_DESCRIPTION.values()).size).toBe(REASONS.length);
 });
+
+// Longer than the hint waits for the pointer to reach it after leaving.
+const HINT_GRACE_MS = 200;
 
 // The format painter arms its one-shot paint after the double-click window.
 const FORMAT_PAINTER_ARM_MS = 350;
@@ -128,6 +137,11 @@ const ACTIVE_TRACKED_CHANGE = {
   date: null,
   heldByLock: { accept: false, reject: false },
 } as const;
+// A content control's lock holds this change.
+const HELD_CHANGE = {
+  ...ACTIVE_TRACKED_CHANGE,
+  heldByLock: { accept: true, reject: true },
+} as const;
 const DISPLAY_MODE_ITEMS = [
   { value: "all-markup", label: "All Markup" },
 ] as const;
@@ -142,6 +156,7 @@ type HostProps = {
   canUndo: boolean;
   /** Host content rendered inside the bar, as a host's own fields would be. */
   hostContent: ReactNode;
+  activeTrackedChange: typeof ACTIVE_TRACKED_CHANGE | typeof HELD_CHANGE;
   recorder: Recorder;
   ref: Ref<HostHandle>;
 };
@@ -154,6 +169,7 @@ function Host({
   enableShortcuts,
   canUndo,
   hostContent,
+  activeTrackedChange,
   recorder,
   ref,
 }: HostProps) {
@@ -206,7 +222,7 @@ function Host({
       commentAuthors={NO_AUTHORS}
       visibleCommentAuthorSet={NO_VISIBLE_AUTHORS}
       setCommentAuthorVisible={record("commentAuthor")}
-      activeTrackedChange={ACTIVE_TRACKED_CHANGE}
+      activeTrackedChange={activeTrackedChange}
       handleAcceptActiveChange={record("accept")}
       handleRejectActiveChange={record("reject")}
       handlePreviousChange={record("previousChange")}
@@ -224,7 +240,7 @@ function Host({
 
 type RenderOptions = Partial<
   Omit<HostProps, "initialReason" | "recorder" | "ref">
->;
+> & { components?: Partial<FolioUIComponents> | undefined };
 
 const renderToolbar = async (
   reason: EditorReadOnlyReason | null,
@@ -233,6 +249,8 @@ const renderToolbar = async (
     enableShortcuts = false,
     canUndo = true,
     hostContent = null,
+    activeTrackedChange = ACTIVE_TRACKED_CHANGE,
+    components,
   }: RenderOptions = {},
 ): Promise<{
   toolbar: HTMLElement;
@@ -248,15 +266,18 @@ const renderToolbar = async (
   await act(async () =>
     root.render(
       <IntlProvider locale="en" timeZone="UTC" messages={MESSAGES}>
-        <Host
-          ref={handle}
-          initialReason={reason}
-          unlockOnAttempt={unlockOnAttempt}
-          enableShortcuts={enableShortcuts}
-          canUndo={canUndo}
-          hostContent={hostContent}
-          recorder={recorder}
-        />
+        <FolioUIProvider components={components}>
+          <Host
+            ref={handle}
+            initialReason={reason}
+            unlockOnAttempt={unlockOnAttempt}
+            enableShortcuts={enableShortcuts}
+            canUndo={canUndo}
+            hostContent={hostContent}
+            activeTrackedChange={activeTrackedChange}
+            recorder={recorder}
+          />
+        </FolioUIProvider>
       </IntlProvider>,
     ),
   );
@@ -293,6 +314,25 @@ const accessibleName = (control: HTMLElement): string => {
     .split(" ")
     .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
     .join(" ");
+};
+
+/** The text of the elements `aria-describedby` names, as assistive technology reads it. */
+const accessibleDescription = (control: HTMLElement): string =>
+  (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .filter((id) => id !== "")
+    .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+    .join(" ");
+
+/** The hint whose reason describes `control`, wherever it is portaled. */
+const reasonHint = (control: HTMLElement): HTMLElement => {
+  const hint = (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.closest(".folio-control-reason"))
+    .find((element) => element instanceof HTMLElement);
+  return hint instanceof HTMLElement
+    ? hint
+    : panic(`Expected a reason hint for ${controlName(control)}`);
 };
 
 /** The control with the same accessible name or test id. */
@@ -359,12 +399,13 @@ test.each(REASONS)(
         name,
         disabled: false,
       });
-      // The tooltip keeps the control's own title and ends with the reason.
-      const title = control.getAttribute("title") ?? "";
-      expect({ name, reason: title.split("\n").at(-1) }).toEqual({
+      // The reason is the accessible description and a hint, never a title.
+      expect({
         name,
-        reason: description,
-      });
+        title: control.getAttribute("title"),
+        description: accessibleDescription(control),
+        hintShown: reasonHint(control).hidden === false,
+      }).toEqual({ name, title: null, description, hintShown: false });
       // A stand-in is not a toggle, and its name carries its current value.
       const accessible = accessibleName(control);
       expect({ name, accessible: accessible === description }).toEqual({
@@ -373,10 +414,11 @@ test.each(REASONS)(
       });
 
       await act(async () => control.focus());
-      expect({ name, focused: document.activeElement === control }).toEqual({
+      expect({
         name,
-        focused: true,
-      });
+        focused: document.activeElement === control,
+        hintShown: reasonHint(control).hidden === false,
+      }).toEqual({ name, focused: true, hintShown: true });
 
       recorder.editAttempts = 0;
       recorder.refocuses = 0;
@@ -432,9 +474,156 @@ test("read-only picker stand-ins name their current value and are not toggles", 
       (control) => control.getAttribute("aria-label") === "Bold",
     ) ?? panic("Expected Bold");
   expect(bold.getAttribute("aria-pressed")).toBe("false");
-  expect(bold.getAttribute("title")).toBe(
-    `Bold (Ctrl+B)\n${REASON_DESCRIPTION.get("viewing-mode")}`,
+  // The hint keeps the control's own name and shortcut above the reason.
+  expect(reasonHint(bold).textContent).toBe(
+    `Bold (Ctrl+B)${REASON_DESCRIPTION.get("viewing-mode")}`,
   );
+});
+
+test("a gated Track changes control explains itself on hover, focus and touch, stays focusable, and does not toggle", async () => {
+  const description =
+    REASON_DESCRIPTION.get("viewing-mode") ??
+    panic("Expected the viewing reason");
+  const { toolbar, recorder } = await renderToolbar("viewing-mode");
+  const toggle =
+    gatedControls(toolbar).find(
+      (control) =>
+        control.getAttribute("aria-label") === "Toggle Track Changes",
+    ) ?? panic("Expected the Track changes toggle");
+  const hint = reasonHint(toggle);
+
+  expect({
+    disabled: toggle.hasAttribute("disabled"),
+    title: toggle.getAttribute("title"),
+    description: accessibleDescription(toggle),
+    hidden: hint.hidden,
+  }).toEqual({ disabled: false, title: null, description, hidden: true });
+
+  // Hover shows the hint. Leaving gives the pointer time to reach the hint,
+  // which keeps it up (WCAG 1.4.13); leaving the hint hides it.
+  const mousePointer = (type: string) =>
+    new PointerEvent(type, { pointerType: "mouse" });
+  await act(async () => toggle.dispatchEvent(mousePointer("pointerenter")));
+  expect(hint.hidden).toBe(false);
+  await act(async () => toggle.dispatchEvent(mousePointer("pointerleave")));
+  await act(async () => hint.dispatchEvent(mousePointer("pointerenter")));
+  await wait(HINT_GRACE_MS);
+  expect(hint.hidden).toBe(false);
+  await act(async () => hint.dispatchEvent(mousePointer("pointerleave")));
+  await wait(HINT_GRACE_MS);
+  expect(hint.hidden).toBe(true);
+
+  // Focus shows it too, Escape dismisses it, and focus stays on the toggle.
+  await act(async () => toggle.focus());
+  expect({
+    focused: document.activeElement === toggle,
+    hidden: hint.hidden,
+  }).toEqual({ focused: true, hidden: false });
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  expect(hint.hidden).toBe(true);
+  await act(async () => toggle.blur());
+
+  // A touch press has no hover: it shows the hint and still reports.
+  await act(async () => {
+    toggle.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }),
+    );
+    toggle.dispatchEvent(mouse("click"));
+  });
+  expect({ hidden: hint.hidden, editAttempts: recorder.editAttempts }).toEqual({
+    hidden: false,
+    editAttempts: 1,
+  });
+  // The next press elsewhere hides it.
+  await act(async () => {
+    document.body.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }),
+    );
+  });
+  expect(hint.hidden).toBe(true);
+  recorder.editAttempts = 0;
+
+  // The hint is portaled, but React events bubble through portals: a press
+  // on the hint must not reach the toggle.
+  await act(async () => {
+    toggle.dispatchEvent(mousePointer("pointerenter"));
+    for (const type of ["pointerdown", "mousedown", "click"]) {
+      hint.dispatchEvent(
+        new MouseEvent(type, { bubbles: true, cancelable: true }),
+      );
+    }
+  });
+  expect({ hidden: hint.hidden, editAttempts: recorder.editAttempts }).toEqual({
+    hidden: false,
+    editAttempts: 0,
+  });
+  await act(async () => toggle.dispatchEvent(mousePointer("pointerleave")));
+  await wait(HINT_GRACE_MS);
+
+  await activate(toggle);
+  expect({
+    editAttempts: recorder.editAttempts,
+    actions: recorder.actions,
+  }).toEqual({ editAttempts: 1, actions: [] });
+});
+
+test("accept and reject of a change a lock holds explain why and do nothing", async () => {
+  const { toolbar, recorder } = await renderToolbar(null, {
+    activeTrackedChange: HELD_CHANGE,
+  });
+  const held = catalogText("trackedChanges.heldByLock");
+  for (const name of ["Accept Change", "Reject Change"]) {
+    const control =
+      toolbar.querySelector<HTMLElement>(`[aria-label="${name}"]`) ??
+      panic(`Expected ${name}`);
+    expect({
+      name,
+      disabled: control.hasAttribute("disabled"),
+      gated: control.getAttribute("aria-disabled"),
+      title: control.getAttribute("title"),
+      description: accessibleDescription(control),
+    }).toEqual({
+      name,
+      disabled: false,
+      gated: "true",
+      title: null,
+      description: held,
+    });
+    await act(async () => control.focus());
+    expect(reasonHint(control).hidden).toBe(false);
+    await activate(control);
+  }
+  expect({
+    actions: recorder.actions,
+    editAttempts: recorder.editAttempts,
+  }).toEqual({ actions: [], editAttempts: 0 });
+});
+
+test("an injected Button gets the reason as disabledReason, never as title", async () => {
+  const seen: FolioButtonProps[] = [];
+  const RecordingButton = (props: FolioButtonProps) => {
+    seen.push(props);
+    return <DefaultButton {...props} />;
+  };
+  await renderToolbar("viewing-mode", {
+    components: { Button: RecordingButton },
+  });
+  const toggle =
+    seen.findLast((props) => props["aria-label"] === "Toggle Track Changes") ??
+    panic("Expected the Track changes toggle to render the injected Button");
+  expect({
+    "aria-disabled": toggle["aria-disabled"],
+    disabledReason: toggle.disabledReason,
+    title: toggle.title,
+  }).toEqual({
+    "aria-disabled": true,
+    disabledReason: REASON_DESCRIPTION.get("viewing-mode"),
+    title: undefined,
+  });
 });
 
 test("unlocking from a read-only control keeps keyboard focus on that control", async () => {

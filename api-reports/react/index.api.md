@@ -588,10 +588,18 @@ export { FolioAutocompleteState }
 export { FolioBlockId }
 
 // @public
-export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMouseDown" | "className" | "disabled" | "type" | "title" | "aria-label" | "aria-disabled" | "aria-pressed" | "children"> & {
+export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMouseDown" | "onKeyDown" | "className" | "type" | "aria-label" | "aria-pressed" | "children"> & {
     variant?: "default" | "ghost";
     size?: "sm" | "xs" | "icon-xs";
-};
+} & ((Pick<ComponentProps<"button">, "disabled" | "title"> & {
+    "aria-disabled"?: never;
+    disabledReason?: never;
+}) | {
+    "aria-disabled": true;
+    disabledReason: string;
+    disabled?: never;
+    title?: never;
+});
 
 export { FolioDerivedFields }
 

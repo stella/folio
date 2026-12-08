@@ -152,7 +152,7 @@ export function DocxEditorToolbar({
           aria-pressed={trackChangesOn}
           aria-label={t("toggleTrackChanges")}
           {...(readOnlyGate
-            ? readOnlyButtonProps(readOnlyGate, t("toggleTrackChanges"))
+            ? readOnlyButtonProps(readOnlyGate)
             : {
                 onClick: toggleTrackChanges,
                 title: t("toggleTrackChanges"),
@@ -291,30 +291,28 @@ export function DocxEditorToolbar({
         )}
         <ToolbarButton
           onClick={handleAcceptActiveChange}
-          disabled={
-            !activeTrackedChange || activeTrackedChange.heldByLock.accept
-          }
-          readOnlyGate={readOnlyGate}
-          title={
+          disabled={!activeTrackedChange}
+          disabledReason={
             activeTrackedChange?.heldByLock.accept
               ? t("trackedChanges.heldByLock")
-              : t("acceptChange")
+              : undefined
           }
+          readOnlyGate={readOnlyGate}
+          title={t("acceptChange")}
           ariaLabel={t("acceptChange")}
         >
           <CheckIcon size={16} />
         </ToolbarButton>
         <ToolbarButton
           onClick={handleRejectActiveChange}
-          disabled={
-            !activeTrackedChange || activeTrackedChange.heldByLock.reject
-          }
-          readOnlyGate={readOnlyGate}
-          title={
+          disabled={!activeTrackedChange}
+          disabledReason={
             activeTrackedChange?.heldByLock.reject
               ? t("trackedChanges.heldByLock")
-              : t("rejectChange")
+              : undefined
           }
+          readOnlyGate={readOnlyGate}
+          title={t("rejectChange")}
           ariaLabel={t("rejectChange")}
         >
           <XIcon size={16} />

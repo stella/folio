@@ -558,6 +558,8 @@
     "syncing": "جارٍ المزامنة",
     "table": {
       "borderColor": "لون الحد",
+      "borderWidth": "عرض الحد",
+      "borders": "الحدود",
       "cellFillColor": "لون تعبئة الخلية",
       "deleteTable": "حذف الجدول",
       "mergeCells": "دمج الخلايا",

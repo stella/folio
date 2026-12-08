@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Sinhronizēts",
   "Sinhronizē",
   "Apmales krāsa",
+  "Apmales platums",
+  "Apmales",
   "Šūnas aizpildījuma krāsa",
   "Dzēst tabulu",
   "Sapludināt šūnas",

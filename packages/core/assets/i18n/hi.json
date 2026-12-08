@@ -558,6 +558,8 @@
     "syncing": "सिंक हो रहा है",
     "table": {
       "borderColor": "बॉर्डर का रंग",
+      "borderWidth": "बॉर्डर की चौड़ाई",
+      "borders": "बॉर्डर",
       "cellFillColor": "कक्ष का भरण रंग",
       "deleteTable": "तालिका हटाएँ",
       "mergeCells": "कक्ष मर्ज करें",

@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Sünkroonitud",
   "Sünkroonimine",
   "Äärise värv",
+  "Äärise laius",
+  "Äärised",
   "Lahtri täitevärv",
   "Kustuta tabel",
   "Ühenda lahtrid",

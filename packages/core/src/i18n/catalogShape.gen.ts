@@ -563,6 +563,8 @@ export const CATALOG_SHAPE: CatalogShape = {
     "syncing": 0,
     "table": {
       "borderColor": 0,
+      "borderWidth": 0,
+      "borders": 0,
       "cellFillColor": 0,
       "deleteTable": 0,
       "mergeCells": 0,

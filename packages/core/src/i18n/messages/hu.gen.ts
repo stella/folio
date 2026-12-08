@@ -462,6 +462,8 @@ export const messages: FolioMessages = localeMessages([
   "Szinkronizálva",
   "Szinkronizálás",
   "Szegély színe",
+  "Szegély szélessége",
+  "Szegélyek",
   "Cella kitöltőszíne",
   "Táblázat törlése",
   "Cellák egyesítése",

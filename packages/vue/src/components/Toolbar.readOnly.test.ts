@@ -14,6 +14,7 @@ import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { keyboardPress, mouse, pointerPress } from "../../test/controlPress";
+import { accessibleDescription, reasonHint } from "../../test/controlReason";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
 import type { FolioUIComponents } from "../ui/folio-ui";
 
@@ -248,11 +249,11 @@ const allControls = (root: HTMLElement): HTMLElement[] => [
   ),
 ];
 
-/** Name, falling back to the tooltip's first line (the control's own title). */
+/** Name, falling back to the control's own title. */
 const controlName = (control: HTMLElement): string =>
   control.getAttribute("aria-label") ??
   control.getAttribute("data-testid") ??
-  control.getAttribute("title")?.split("\n")[0] ??
+  control.getAttribute("title") ??
   (control.textContent?.trim() || null) ??
   panic(`Expected a named control: ${control.outerHTML}`);
 
@@ -341,22 +342,24 @@ for (const rail of RAILS) {
           name,
           popup: false,
         });
-        // The tooltip keeps the control's own title and ends with the reason.
-        const title = control.getAttribute("title") ?? "";
-        expect({ name, reason: title.split("\n").at(-1) }).toEqual({
+        // The reason is the accessible description and a hint, never a title.
+        expect({
           name,
-          reason: description,
-        });
+          title: control.getAttribute("title"),
+          description: accessibleDescription(control),
+          hintShown: reasonHint(control).hidden === false,
+        }).toEqual({ name, title: null, description, hintShown: false });
         expect({ name, named: name !== description }).toEqual({
           name,
           named: true,
         });
 
         control.focus();
-        expect({ name, focused: document.activeElement === control }).toEqual({
+        expect({
           name,
-          focused: true,
-        });
+          focused: document.activeElement === control,
+          hintShown: reasonHint(control).hidden === false,
+        }).toEqual({ name, focused: true, hintShown: true });
 
         recorder.editAttempts = 0;
         await pointerPress(control);
@@ -398,8 +401,9 @@ test("read-only stand-ins name their current value", async () => {
     gatedControls(root).find(
       (control) => control.getAttribute("aria-label") === "Bold",
     ) ?? panic("Expected Bold");
-  expect(bold.getAttribute("title")).toBe(
-    `Bold (Ctrl+B)\n${REASON_DESCRIPTION.get("viewing-mode")}`,
+  // The hint keeps the control's own name and shortcut above the reason.
+  expect(reasonHint(bold).textContent?.trim()).toBe(
+    `Bold (Ctrl+B)${REASON_DESCRIPTION.get("viewing-mode")}`,
   );
 
   const { root: bar } = await mountRail({

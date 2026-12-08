@@ -558,6 +558,8 @@
     "syncing": "Szinkronizálás",
     "table": {
       "borderColor": "Szegély színe",
+      "borderWidth": "Szegély szélessége",
+      "borders": "Szegélyek",
       "cellFillColor": "Cella kitöltőszíne",
       "deleteTable": "Táblázat törlése",
       "mergeCells": "Cellák egyesítése",
