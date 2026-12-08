@@ -1,4 +1,7 @@
-import { paragraphNumberingReference } from "@stll/docx-core/model";
+import {
+  paragraphNumberingReference,
+  paragraphSpacingExplicit,
+} from "@stll/docx-core/model";
 
 import {
   createStyleResolver,
@@ -625,6 +628,7 @@ const PARAGRAPH_RESETS = {
   afterAutospacing: (formatting) => {
     formatting.afterAutospacing = false;
   },
+  // Derived from the stated sides: see `formattingWithResets`.
   spacingExplicit: null,
   spacingPreservedAttributes: null,
   indentLeft: (formatting) => {
@@ -807,6 +811,15 @@ const formattingWithResets = ({
       source.paragraph?.[key] === undefined &&
       destination.paragraph?.[key] !== undefined,
   });
+  // `w:firstLine` states the indent is no hanging one; merged over another
+  // layer it reads as exactly that.
+  if (paragraphFormatting.indentFirstLine !== undefined)
+    paragraphFormatting.hangingIndent ??= false;
+  // Which spacing sides a style states is read from the sides it states, so
+  // the style holds what reading it back from its package gives.
+  const spacingExplicit = paragraphSpacingExplicit(paragraphFormatting);
+  if (spacingExplicit === undefined) delete paragraphFormatting.spacingExplicit;
+  else paragraphFormatting.spacingExplicit = spacingExplicit;
   const textFormatting = writableCopy<TextFormatting>(source.run ?? {});
   stateResets({
     formatting: textFormatting,

@@ -278,6 +278,7 @@ describe("referenced comparison style resources", () => {
       pPr: {
         spaceBefore: 0,
         spaceAfter: 0,
+        spacingExplicit: { before: true, after: true },
         lineSpacing: 240,
         lineSpacingRule: "auto",
       },
