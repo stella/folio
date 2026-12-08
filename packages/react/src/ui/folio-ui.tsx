@@ -57,8 +57,9 @@ import { lazyPart } from "./lazy-defaults";
  * `size` are deliberately narrow string-literal unions: each is a subset of the
  * design-system Button's options so an external Button stays assignable as an
  * override. Native attributes are picked from `<button>` so their types match
- * exactly. A Button is either available ({@link FolioButtonAvailableProps}) or
- * gated ({@link FolioButtonGatedProps}); only a gated one has a reason.
+ * exactly. A natively disabled Button can carry its name in `title`. A
+ * reason-gated Button stays focusable and sends presses to Folio. It uses
+ * `disabledReason` for its visible hint and accessible description.
  */
 export type FolioButtonProps = Pick<
   ComponentProps<"button">,
@@ -73,35 +74,18 @@ export type FolioButtonProps = Pick<
 > & {
   variant?: "default" | "ghost";
   size?: "sm" | "xs" | "icon-xs";
-} & (FolioButtonAvailableProps | FolioButtonGatedProps);
-
-/**
- * A Button that acts on press, or that is natively `disabled` because it has
- * nothing to act on. `title` is its name or shortcut, never a reason.
- */
-export type FolioButtonAvailableProps = Pick<
-  ComponentProps<"button">,
-  "disabled" | "title"
-> & {
-  "aria-disabled"?: never;
-  disabledReason?: never;
-};
-
-/**
- * A Button that cannot act now, for a reason the reader can do something
- * about (a read-only document). It stays focusable and hoverable
- * (`aria-disabled`, never native `disabled`), and its presses still reach
- * `onClick` and `onKeyDown`, which folio wires to report the attempt instead
- * of acting, so the Button must not swallow them. The Button shows
- * `disabledReason` on hover and focus and makes it the accessible
- * description (`aria-describedby`); a `title` is never the reason.
- */
-export type FolioButtonGatedProps = {
-  "aria-disabled": true;
-  disabledReason: string;
-  disabled?: never;
-  title?: never;
-};
+} & (
+    | (Pick<ComponentProps<"button">, "disabled" | "title"> & {
+        "aria-disabled"?: never;
+        disabledReason?: never;
+      })
+    | {
+        "aria-disabled": true;
+        disabledReason: string;
+        disabled?: never;
+        title?: never;
+      }
+  );
 
 // ============================================================================
 // Dialog
