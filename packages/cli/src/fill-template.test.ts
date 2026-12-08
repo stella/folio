@@ -9,6 +9,7 @@ import {
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { ZipArchive } from "@stll/docx-core/zip";
 import {
   FolioDocxReviewer,
   type FolioDocxReviewerOptions,
@@ -16,6 +17,7 @@ import {
 
 import { DISK_SYNC_TEST_TIMEOUT_MS } from "../../../test/disk-sync-timeout";
 import { makeTempDir } from "./__tests__/fixtures";
+import { makePng } from "./__tests__/images";
 import { captureIo, dataOf } from "./__tests__/io";
 import {
   buildPackage,
@@ -244,6 +246,11 @@ describe("fill_template", () => {
       [{ markdown: "x", styles: { heading: "HeadingA" } }, "invalid_input"],
       [{ markdown: "x", keepUntil: "No such text" }, "not_found"],
       [{ blocks: [{ type: "image" }] }, "invalid_input"],
+      [
+        { blocks: [{ type: "image", path: "a.png", width: 0 }] },
+        "invalid_input",
+      ],
+      [{ blocks: [{ type: "video", path: "a.mp4" }] }, "invalid_input"],
     ] as const) {
       const outcome = await runPackageRewrite("fillTemplate", template, args);
       expect(outcome.isErr() && outcome.error.code).toBe(code);
@@ -794,5 +801,111 @@ describe("folio fill", () => {
     expect(reviewer.getContentAsText()).toContain(
       "The claimant asks for costs.",
     );
+  });
+});
+
+describe("fill_template image blocks", () => {
+  let dir = "";
+  let cleanup: () => Promise<void> = () => Promise.resolve();
+
+  beforeEach(async () => {
+    ({ dir, cleanup } = await makeTempDir());
+  });
+
+  afterEach(async () => {
+    await cleanup();
+  });
+
+  /** The template with a figure style and a Caption style whose id is localized. */
+  const FIGURE_TEMPLATE: PackageFixture = {
+    ...TEMPLATE,
+    styles:
+      `${TEMPLATE.styles ?? ""}${paragraphStyle("Figure")}` +
+      '<w:style w:type="paragraph" w:styleId="Titulek"><w:name w:val="caption"/><w:basedOn w:val="Normal"/></w:style>',
+  };
+
+  const fillImages = async (args: Record<string, unknown>) =>
+    runPackageRewrite(
+      "fillTemplate",
+      await buildPackage(FIGURE_TEMPLATE),
+      args,
+    );
+
+  test("embeds a PNG inline between paragraphs, with alt text and a caption", async () => {
+    const png = makePng({ width: 192, height: 96, dpi: 192 });
+    const screenshot = path.join(dir, "screenshot.png");
+    await writeFile(screenshot, png);
+    const outcome = (
+      await fillImages({
+        blocks: [
+          { type: "paragraph", text: "Before." },
+          {
+            type: "image",
+            path: screenshot,
+            alt: "Register <excerpt>",
+            caption: ["Figure 1: ", { text: "register", italic: true }],
+          },
+          { type: "image", path: screenshot, width: 4, style: "Figure" },
+          { type: "paragraph", text: "After." },
+        ],
+        styles: { image: "Normal" },
+      })
+    ).unwrap();
+    const bytes = await outcome.bytes();
+    if (bytes === null) throw new Error("expected a document");
+    expect(outcome.report).toMatchObject({
+      inserted: 5,
+      warnings: ["1 section break in the replaced body went with it."],
+    });
+    const texts = await packageTexts(bytes);
+    const document = texts.get("word/document.xml") ?? "";
+    const drawings = [
+      ...document.matchAll(/<w:drawing>.*?<\/w:drawing>/gu),
+    ].map(([match]) => match);
+    expect(drawings).toHaveLength(2);
+    const [first = "", second = ""] = drawings;
+    // One inch by half an inch at 192 dpi; the second is 4 cm wide.
+    expect(first).toContain('<wp:extent cx="914400" cy="457200"/>');
+    expect(second).toContain('<wp:extent cx="1440000" cy="720000"/>');
+    expect(first).toContain(
+      '<wp:docPr id="1" name="Picture 1" descr="Register &lt;excerpt&gt;"/>',
+    );
+    expect(second).toContain('<wp:docPr id="2" name="Picture 2"/>');
+    expect(first).toContain("<pic:pic");
+    const embed = /r:embed="([^"]+)"/u.exec(first)?.[1];
+    expect(second).toContain(`r:embed="${embed ?? ""}"`);
+    const rels = texts.get("word/_rels/document.xml.rels") ?? "";
+    expect(rels).toContain(
+      `Id="${embed ?? ""}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/folio-image-1.png"`,
+    );
+    expect(texts.get("[Content_Types].xml")).toContain(
+      '<Default Extension="png" ContentType="image/png"/>',
+    );
+    const zip = await ZipArchive.read(bytes);
+    const media = zip
+      .entries()
+      .find((entry) => entry.path === "word/media/folio-image-1.png");
+    expect(media === undefined ? null : await media.bytes()).toEqual(png);
+    // Styles: the map's image style, the block's own, the localized caption.
+    expect(document).toMatch(
+      /<w:pStyle w:val="Normal"\/><w:keepNext\/>.*?<w:drawing>/u,
+    );
+    expect(document).toMatch(/<w:pStyle w:val="Titulek"\/>.*?Figure 1: /u);
+    expect(document).toContain(
+      '<w:pStyle w:val="Figure"/><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/>',
+    );
+    const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice().buffer);
+    expect(reviewer.getContentAsText()).toContain("Figure 1: register");
+  });
+
+  test("refuses a file that is not a PNG or JPEG, and one that is missing", async () => {
+    const gif = path.join(dir, "picture.gif");
+    await writeFile(gif, "GIF89a not really");
+    const wrong = await fillImages({ blocks: [{ type: "image", path: gif }] });
+    expect(wrong.isErr() && wrong.error.code).toBe("invalid_input");
+    const missing = await fillImages({
+      blocks: [{ type: "image", path: path.join(dir, "none.png") }],
+    });
+    expect(missing.isErr() && missing.error.code).toBe("not_found");
   });
 });

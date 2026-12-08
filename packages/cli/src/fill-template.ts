@@ -10,6 +10,7 @@
  */
 
 import { panic, Result } from "better-result";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -24,6 +25,14 @@ import { FolioDocxReviewer } from "@stll/folio-core/server";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { maxOf, minOf } from "./extremes";
+import {
+  EMU_PER_CM,
+  fitImage,
+  IMAGE_CONTENT_TYPES,
+  type ImageMedia,
+  imageMediaOf,
+  inlineDrawing,
+} from "./fill-image";
 import {
   type CellFont,
   cellFontOf,
@@ -81,6 +90,8 @@ export const CONTENT_CONSTRUCTS: readonly [
   "tableText",
   "footnoteText",
   "footnoteReference",
+  "image",
+  "caption",
 ] = [
   "h1",
   "h2",
@@ -96,6 +107,8 @@ export const CONTENT_CONSTRUCTS: readonly [
   "tableText",
   "footnoteText",
   "footnoteReference",
+  "image",
+  "caption",
 ] as const;
 
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
@@ -116,6 +129,8 @@ const STYLE_KINDS = {
   tableText: "paragraph",
   footnoteText: "paragraph",
   footnoteReference: "character",
+  image: "paragraph",
+  caption: "paragraph",
 } as const satisfies Record<Construct, "paragraph" | "character" | "table">;
 
 const HEADING_CONSTRUCTS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
@@ -209,6 +224,16 @@ type ContentBlock =
       level: number;
       runs: InlineRun[];
     } & BlockExtras)
+  | {
+      type: "image";
+      /** The file, resolved to an absolute path. */
+      path: string;
+      /** The requested width, in centimetres. */
+      widthCm?: number;
+      style?: string;
+      alt: string;
+      caption?: InlineRun[];
+    }
   | {
       type: "table";
       rows: InlineRun[][][];
@@ -454,10 +479,49 @@ const BLOCK_TYPES = [
   "bullet",
   "numbered",
   "table",
+  "image",
 ] as const;
 
 const isBlockType = (value: unknown): value is (typeof BLOCK_TYPES)[number] =>
   BLOCK_TYPES.some((type) => type === value);
+
+/** An image block: a PNG or JPEG file, its width, style, alt text and caption. */
+const imageBlockFrom = (
+  block: Record<string, unknown>,
+  where: string,
+): Result<Extract<ContentBlock, { type: "image" }>, FolioCliError> => {
+  const { path: file, width, style, alt, caption } = block;
+  if (typeof file !== "string" || file === "")
+    return Result.err(
+      invalidInput(`${where}.path must name a PNG or JPEG file.`),
+    );
+  if (
+    width !== undefined &&
+    (typeof width !== "number" || !Number.isFinite(width) || width <= 0)
+  )
+    return Result.err(
+      invalidInput(`${where}.width must be a positive width in centimetres.`),
+    );
+  if (style !== undefined && typeof style !== "string")
+    return Result.err(invalidInput(`${where}.style must be a style id.`));
+  if (alt !== undefined && typeof alt !== "string")
+    return Result.err(invalidInput(`${where}.alt must be text.`));
+  let captionRuns: InlineRun[] | undefined;
+  if (caption !== undefined) {
+    const runs = runsFrom(caption, `${where}.caption`);
+    if (runs.isErr()) return Result.err(runs.error);
+    captionRuns = runs.value;
+  }
+  return Result.ok({
+    type: "image",
+    // A relative path is the caller's: the MCP server resolves it inside its roots first.
+    path: path.resolve(file),
+    ...(typeof width === "number" && { widthCm: width }),
+    ...(typeof style === "string" && { style }),
+    alt: typeof alt === "string" ? alt : "",
+    ...(captionRuns !== undefined && { caption: captionRuns }),
+  });
+};
 
 /** The JSON block list form of the content. */
 const blocksFromList = (
@@ -473,6 +537,12 @@ const blocksFromList = (
       return Result.err(
         invalidInput(`${where} needs a type: ${BLOCK_TYPES.join(", ")}.`),
       );
+    }
+    if (type === "image") {
+      const image = imageBlockFrom(block, where);
+      if (image.isErr()) return Result.err(image.error);
+      blocks.push(image.value);
+      continue;
     }
     if (type === "table") {
       const rows = block["rows"];
@@ -918,7 +988,7 @@ const TABLE_PARAGRAPH_LOOK = ["spacing", "ind", "jc"] as const;
 
 /** One WordprocessingML property element, by local names, to rebuild in another part. */
 type PropertyLook = {
-  name: (typeof TABLE_PARAGRAPH_LOOK)[number];
+  name: (typeof TABLE_PARAGRAPH_LOOK)[number] | "keepNext";
   attributes: Record<string, string>;
 };
 
@@ -1160,7 +1230,15 @@ type BlockBuilder = {
   /** `null` when the content has no footnotes. */
   notes: NoteSink | null;
   numbering: NumberingState;
+  /** Each image block's file and the relationship that embeds it. */
+  images: ReadonlyMap<ContentBlock, PlacedImage>;
+  /** Fresh `wp:docPr` ids. */
+  nextDrawingId: () => number;
+  /** Whether the main document is Strict OOXML. */
+  strict: boolean;
 };
+
+type PlacedImage = { media: ImageMedia; relationshipId: string };
 
 /** A construct's format with the vertical position dropped when the run states one. */
 const underRun = (format: RunFormat, run: RunFormat): RunFormat => {
@@ -1936,7 +2014,7 @@ const restartedInstance = (
  */
 const blockNumbering = (
   builder: BlockBuilder,
-  block: Exclude<ContentBlock, { type: "table" }>,
+  block: Exclude<ContentBlock, { type: "table" | "image" }>,
   style: string | undefined,
   mapped: { numId: number; level: number } | undefined,
   warnings: Set<string>,
@@ -1971,37 +2049,118 @@ const blockNumbering = (
   return mapped;
 };
 
+/**
+ * An image block's paragraph, holding the picture inline, and its caption.
+ * The paragraph takes the block's style, else the style map's `image`,
+ * else the template's normal style; single line spacing (so a fixed line
+ * height does not clip the picture) and no first line indent. The caption
+ * takes the map's `caption`, else the built-in Caption style.
+ */
+const imageElements = (
+  builder: BlockBuilder,
+  block: Extract<ContentBlock, { type: "image" }>,
+  warnings: Set<string>,
+): XmlElement[] => {
+  const placed =
+    builder.images.get(block) ?? panic("An image block was not read");
+  const styled = builder.styles.get("image") ?? {};
+  const size = fitImage({
+    media: placed.media,
+    widthCm: block.widthCm,
+    textWidth: builder.textWidth,
+    textHeight: builder.textHeight,
+  });
+  if (size.shrunk) {
+    warnings.add(
+      `An image is ${(size.cx / EMU_PER_CM).toFixed(1)} cm wide, not the ${String(block.widthCm)} cm asked, to fit the page.`,
+    );
+  }
+  const paragraph = paragraphElement(builder, {
+    style: block.style ?? styled.style,
+    numbering:
+      styled.numId === undefined
+        ? undefined
+        : { numId: styled.numId, level: styled.level ?? 0 },
+    look: [
+      ...(block.caption === undefined
+        ? []
+        : [{ name: "keepNext" as const, attributes: {} }]),
+      { name: "spacing", attributes: { line: "240", lineRule: "auto" } },
+      { name: "ind", attributes: { firstLine: "0" } },
+    ],
+    runs: [],
+    format: styled.run,
+    warnings,
+  });
+  const run = createWElement(paragraph, "r");
+  const drawing = createWElement(run, "drawing");
+  drawing.elements = [
+    inlineDrawing({
+      id: builder.nextDrawingId(),
+      relationshipId: placed.relationshipId,
+      cx: size.cx,
+      cy: size.cy,
+      alt: block.alt,
+      strict: builder.strict,
+    }),
+  ];
+  run.elements = [drawing];
+  paragraph.elements = [...(paragraph.elements ?? []), run];
+  if (block.caption === undefined) return [paragraph];
+  const captionStyled = builder.styles.get("caption");
+  const builtIn = builder.facts.styleIdsByName.get(
+    styleNameKey("paragraph", "caption"),
+  );
+  const caption = paragraphElement(builder, {
+    style:
+      captionStyled?.style ??
+      (captionStyled === undefined ? builtIn : undefined),
+    numbering:
+      captionStyled?.numId === undefined
+        ? undefined
+        : { numId: captionStyled.numId, level: captionStyled.level ?? 0 },
+    runs: block.caption,
+    format: captionStyled?.run,
+    warnings,
+  });
+  return [paragraph, caption];
+};
+
 const blockElements = (
   builder: BlockBuilder,
   block: ContentBlock,
   warnings: Set<string>,
-): XmlElement => {
+): XmlElement[] => {
   switch (block.type) {
     case "table":
       builder.tables += 1;
-      return tableElement(builder, block, warnings, builder.tables);
+      return [tableElement(builder, block, warnings, builder.tables)];
+    case "image":
+      return imageElements(builder, block, warnings);
     case "heading": {
       const styled = resolvedStyle(
         builder,
         HEADING_CONSTRUCTS[block.level - 1] ?? "h1",
         `Heading${String(block.level)}`,
       );
-      return paragraphElement(builder, {
-        style: styled.style,
-        numbering: blockNumbering(
-          builder,
-          block,
-          styled.style,
-          styled.numId === undefined
-            ? undefined
-            : { numId: styled.numId, level: styled.level ?? 0 },
+      return [
+        paragraphElement(builder, {
+          style: styled.style,
+          numbering: blockNumbering(
+            builder,
+            block,
+            styled.style,
+            styled.numId === undefined
+              ? undefined
+              : { numId: styled.numId, level: styled.level ?? 0 },
+            warnings,
+          ),
+          runs: block.runs,
+          bookmark: block.bookmark,
+          format: styled.run,
           warnings,
-        ),
-        runs: block.runs,
-        bookmark: block.bookmark,
-        format: styled.run,
-        warnings,
-      });
+        }),
+      ];
     }
     case "list": {
       const construct = block.ordered ? "numberedParagraph" : "list";
@@ -2012,22 +2171,27 @@ const blockElements = (
           `${block.ordered ? "Numbered" : "Bullet"} items have no style or numbering; map ${construct} in styles.`,
         );
       }
-      return paragraphElement(builder, {
-        style: styled.style,
-        numbering: blockNumbering(
-          builder,
-          block,
-          styled.style,
-          styled.numId === undefined
-            ? undefined
-            : { numId: styled.numId, level: (styled.level ?? 0) + block.level },
+      return [
+        paragraphElement(builder, {
+          style: styled.style,
+          numbering: blockNumbering(
+            builder,
+            block,
+            styled.style,
+            styled.numId === undefined
+              ? undefined
+              : {
+                  numId: styled.numId,
+                  level: (styled.level ?? 0) + block.level,
+                },
+            warnings,
+          ),
+          runs: block.runs,
+          bookmark: block.bookmark,
+          format: styled.run,
           warnings,
-        ),
-        runs: block.runs,
-        bookmark: block.bookmark,
-        format: styled.run,
-        warnings,
-      });
+        }),
+      ];
     }
     case "paragraph":
     case "numberedParagraph":
@@ -2042,14 +2206,16 @@ const blockElements = (
         styled.numId === undefined
           ? undefined
           : { numId: styled.numId, level: styled.level ?? 0 };
-      return paragraphElement(builder, {
-        style,
-        numbering: blockNumbering(builder, block, style, mapped, warnings),
-        runs: block.runs,
-        bookmark: block.bookmark,
-        format: styled.run,
-        warnings,
-      });
+      return [
+        paragraphElement(builder, {
+          style,
+          numbering: blockNumbering(builder, block, style, mapped, warnings),
+          runs: block.runs,
+          bookmark: block.bookmark,
+          format: styled.run,
+          warnings,
+        }),
+      ];
     }
     default: {
       const unreachable: never = block;
@@ -2302,11 +2468,16 @@ const SETTINGS_AFTER_FOOTNOTES = [
   "listSeparator",
 ];
 
+/** The runs a block shows: its text, its cells', or its caption's. */
+const blockRuns = (block: ContentBlock): readonly InlineRun[] => {
+  if (block.type === "table") return block.rows.flat(2);
+  if (block.type === "image") return block.caption ?? [];
+  return block.runs;
+};
+
 const contentHasNotes = (blocks: readonly ContentBlock[]): boolean =>
   blocks.some((block) =>
-    (block.type === "table" ? block.rows.flat(2) : block.runs).some(
-      (run) => run.kind === "footnote",
-    ),
+    blockRuns(block).some((run) => run.kind === "footnote"),
   );
 
 const w14PrefixOf = (root: XmlElement): string | undefined =>
@@ -2881,6 +3052,86 @@ const fillCells = ({
   return Result.ok(cells.size);
 };
 
+/**
+ * Read each image block's file into the package: a part under the main
+ * document's `media/` folder, typed by an extension `Default`, and an image
+ * relationship from the main document. A file named twice is embedded once.
+ */
+const placeImages = async (
+  pkg: OoxmlPackage,
+  main: string,
+  blocks: readonly ContentBlock[],
+): Promise<Result<Map<ContentBlock, PlacedImage>, FolioCliError>> => {
+  const placed = new Map<ContentBlock, PlacedImage>();
+  const byFile = new Map<string, PlacedImage>();
+  const folder = path.posix.join(path.posix.dirname(main), "media");
+  let index = 1;
+  for (const block of blocks) {
+    if (block.type !== "image") continue;
+    const known = byFile.get(block.path);
+    if (known !== undefined) {
+      placed.set(block, known);
+      continue;
+    }
+    const read = await Result.tryPromise(() => readFile(block.path));
+    if (read.isErr())
+      return Result.err(
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.notFound,
+          message: `The image ${block.path} could not be read.`,
+        }),
+      );
+    const media = imageMediaOf(new Uint8Array(read.value));
+    if (typeof media === "string")
+      return Result.err(
+        invalidInput(
+          `The image ${block.path} cannot be placed: ${media}.`,
+          "An image block takes a PNG or JPEG file.",
+        ),
+      );
+    let part = "";
+    do {
+      part = `${folder}/folio-image-${String(index)}.${media.format}`;
+      index += 1;
+    } while (pkg.find(part) !== undefined);
+    const created = pkg.createBinary(part, media.bytes);
+    if (created.isErr()) return Result.err(created.error);
+    const typed = pkg.ensureDefault(
+      media.format,
+      IMAGE_CONTENT_TYPES[media.format],
+    );
+    if (typed.isErr()) return Result.err(typed.error);
+    const related = pkg.relate(main, RELATIONSHIP_TYPES.image, part);
+    if (related.isErr()) return Result.err(related.error);
+    const image = { media, relationshipId: related.value };
+    byFile.set(block.path, image);
+    placed.set(block, image);
+  }
+  return Result.ok(placed);
+};
+
+/** Fresh `wp:docPr` ids, above every one the package's stories use. */
+const drawingIds = (
+  pkg: OoxmlPackage,
+  parts: readonly string[],
+): (() => number) => {
+  const ids: number[] = [];
+  for (const part of parts) {
+    const root = pkg.root(part);
+    if (root.isErr() || root.value === null) continue;
+    walkElements(root.value, (element) => {
+      if (localNameOf(element.name ?? "") !== "docPr") return;
+      const id = Number(element.attributes?.["id"]);
+      if (Number.isInteger(id)) ids.push(id);
+    });
+  }
+  let highest = maxOf(ids, 0);
+  return () => {
+    highest += 1;
+    return highest;
+  };
+};
+
 /** Build the document the arguments describe from the template package. */
 export const fillTemplate = async (
   pkg: OoxmlPackage,
@@ -3070,6 +3321,8 @@ export const fillTemplate = async (
   }
   const numbering = relatedRoot(pkg, main.value, RELATIONSHIP_TYPES.numbering);
   if (numbering.isErr()) return Result.err(numbering.error);
+  const images = await placeImages(pkg, main.value, blocks.value);
+  if (images.isErr()) return Result.err(images.error);
   const builder: BlockBuilder = {
     body,
     w14Prefix: w14PrefixOf(document.value ?? {}),
@@ -3087,8 +3340,11 @@ export const fillTemplate = async (
       restarted: new Map(),
       touched: false,
     },
+    images: images.value,
+    nextDrawingId: drawingIds(pkg, stories.value),
+    strict: body.namespaceUri === STRICT_WORDPROCESSINGML,
   };
-  const inserted = blocks.value.map((block) =>
+  const inserted = blocks.value.flatMap((block) =>
     blockElements(builder, block, warnings),
   );
   const rebuilt: XmlElement[] = [];

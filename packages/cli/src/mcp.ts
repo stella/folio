@@ -428,6 +428,29 @@ const runTool = async (
     args["revisedPath"] = revisedPath.value;
   }
 
+  if (tool.name === "fill_template" && Array.isArray(args["blocks"])) {
+    // An image block reads a file: it must lie inside the roots too.
+    const blocks: unknown[] = [];
+    for (const block of args["blocks"]) {
+      if (
+        !isRecord(block) ||
+        block["type"] !== "image" ||
+        typeof block["path"] !== "string"
+      ) {
+        blocks.push(block);
+        continue;
+      }
+      const imagePath = await checkWithinRoots({
+        roots: context.roots,
+        target: block["path"],
+        argument: "image path",
+      });
+      if (imagePath.isErr()) return imagePath;
+      blocks.push({ ...block, path: imagePath.value });
+    }
+    args["blocks"] = blocks;
+  }
+
   const call: FileToolCall = {
     path: filePath.value,
     fileVersion: fileVersion.value,
