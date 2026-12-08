@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
-import type { BlockContent, Paragraph } from "../types/document";
+import type { BlockContent, Paragraph, Run } from "../types/document";
 
 const INFO = { author: "Earlier", date: "2026-01-02T03:04:05Z" };
 
@@ -24,8 +24,10 @@ const paragraph = (
   ...(pPrMark === undefined ? {} : { pPrMark }),
 });
 
-const run = (text: string) =>
-  ({ type: "run", content: [{ type: "text", text }] }) as const;
+const run = (text: string): Run => ({
+  type: "run",
+  content: [{ type: "text", text }],
+});
 
 const SHAPES: Record<string, BlockContent[]> = {
   "a bookmark ending between them": [
@@ -90,8 +92,10 @@ const accepted = async (
   expect(skipped).toEqual([]);
   reviewer.acceptAll();
   return reviewer
-    .getContent()
-    .map(({ text, statedNumbering }) => `${text} ${statedNumbering.kind}`);
+    .snapshot()
+    .blocks.map(
+      (block) => `${block.text} ${block.statedNumbering?.kind ?? "-"}`,
+    );
 };
 
 test.each(Object.entries(SHAPES))(
