@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "title": "Issue #4353: a paragraph put in a cell of a table pending deletion is refused, not lost on accepting",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 701471032,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3732766988,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2525460545,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "1BF99289",
+          "text": "Supplier"
+        }
+      ],
+      "expectedRefusals": {
+        "canonical": {
+          "code": "pendingDeletion",
+          "message": "The anchor's table row or cell is pending deletion, and a paragraph put in that cell goes with it once the deletion is accepted. Reject that deletion first, or put the paragraph beside the table with tablePlacement: \"besideTable\"."
+        }
+      }
+    }
+  ],
+  "swarm": [
+    "replaceInBlock",
+    "replaceRange",
+    "formatRange",
+    "commentOnRange",
+    "insertBeforeBlock",
+    "replaceBlock",
+    "splitBlock",
+    "mergeBlockWithNext",
+    "setBlockParagraphProperties",
+    "insertTable",
+    "deleteTableRow",
+    "insertTableColumn",
+    "deleteTable"
+  ],
+  "origin": "shrunk from random flow seed 701471032"
+}
