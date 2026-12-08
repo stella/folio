@@ -88,6 +88,7 @@ import { joinParagraphSeam } from "./inline";
 import {
   changeAtEdge,
   holdsKeptCut,
+  isBesideContent,
   isRevisionId,
   KEPT_CUT_EDGES,
   keptCutFrom,
@@ -2858,6 +2859,21 @@ const besideAlikeRecord = (
     recordAt(node, edge),
   );
 
+/**
+ * Whether `node` holds at its `side` edge a container alike to the record
+ * `across` holds facing it: a piece of that record, its join there its own
+ * cut, not one handed to content made beside the record.
+ */
+const alikeAcross = (
+  node: InlineNode,
+  side: SourceOwnerSide,
+  across: InlineNode | undefined,
+): boolean =>
+  sameKeptContainer(
+    recordAt(across, side === "before" ? "end" : "start"),
+    recordAt(node, side === "before" ? "start" : "end"),
+  );
+
 const sameKeptContainer = (
   left: InlineNode | undefined,
   right: InlineNode | undefined,
@@ -3773,8 +3789,18 @@ const resolveList = ({
     node: TrackedWrapper,
     index: number,
   ): { depth: number; side?: SourceOwnerSide } | undefined => {
-    const before = itemBefore(pending, index);
-    const after = pending.at(index + 1);
+    // At a paragraph's edge, a split made after the record took its piece
+    // there: the piece left stands for both, as a split rejected first
+    // leaves them side by side.
+    const atEdge = path.length === 0;
+    const sideAt = (at: number, across: number): number | undefined => {
+      if (at >= 0 && at < pending.length) return at;
+      return atEdge ? across : undefined;
+    };
+    const beforeAt = sideAt(index - 1, index + 1);
+    const afterAt = sideAt(index + 1, index - 1);
+    const before = beforeAt === undefined ? undefined : pending[beforeAt];
+    const after = afterAt === undefined ? undefined : pending[afterAt];
     if (
       before === undefined ||
       after === undefined ||
@@ -3796,8 +3822,8 @@ const resolveList = ({
     if (depth > 0)
       return {
         depth: Math.min(
-          cutLevelsOnceResolved(before, index - 1),
-          cutLevelsOnceResolved(after, index + 1),
+          cutLevelsOnceResolved(before, beforeAt ?? index - 1),
+          cutLevelsOnceResolved(after, afterAt ?? index + 1),
         ),
       };
     // A seam one of them still waits on takes what they keep instead.
@@ -4291,9 +4317,24 @@ const resolveList = ({
     /** How many records the `count` kept boundaries nearest an edge are. */
     const recordsFrom = (from: number, step: 1 | -1, count: number): number =>
       keptRun({ at: (at) => out[at]?.node, from, step, limit: count }).records;
-    const next = pending[index + 1];
+    // Content made beside the record after the kept boundaries were, joined
+    // to nothing, leaves the join beyond it facing them: rejecting it first
+    // would leave them side by side.
+    const besideKept = (node: InlineNode | undefined): boolean =>
+      isBesideContent(node) &&
+      isTrackedWrapper(node) &&
+      !resolution.ids.has(node.info.id) &&
+      (node.info.date ?? "") > kept.from;
+    let nextAt = index + 1;
+    while (besideKept(pending[nextAt])) nextAt += 1;
+    if (facing(pending[nextAt], "before") === undefined) nextAt = index + 1;
+    let holderAt = previousAt;
+    while (besideKept(out[holderAt]?.node)) holderAt -= 1;
+    if (facing(out[holderAt]?.node, "after") === undefined)
+      holderAt = previousAt;
+    const next = pending[nextAt];
     const nextFacing = facing(next, "before");
-    const previous = out[previousAt];
+    const previous = out[holderAt];
     const previousFacing = facing(previous?.node, "after");
     if (
       next !== undefined &&
@@ -4306,11 +4347,7 @@ const resolveList = ({
         keptCutHolders({ after: changeAtEdge(next, "start") }),
       );
       if (nextFacing.made === "later")
-        pending[index + 1] = closedToward(
-          next,
-          "before",
-          nextFacing.kept.count,
-        );
+        pending[nextAt] = closedToward(next, "before", nextFacing.kept.count);
     }
     if (
       previous !== undefined &&
@@ -4335,7 +4372,7 @@ const resolveList = ({
           previousFacing.kept.count,
         );
         carryResolutionState(resolution, previous.node, closed);
-        out[previousAt] = occurrenceOf(closed, previous);
+        out[holderAt] = occurrenceOf(closed, previous);
       }
     }
     // An earlier insertion whose piece facing them lies in a pending removal
@@ -4373,6 +4410,51 @@ const resolveList = ({
         !resolution.ids.has(edgeRecord.info.id)
       );
     };
+    // Content made beside the record after them, joined to nothing toward
+    // them, that holds the record's join handed to it on its far side holds
+    // their piece: rejecting it takes them into that record.
+    const handedBeside = (
+      node: InlineNode | undefined,
+      side: SourceOwnerSide,
+      across: InlineNode | undefined,
+    ): node is TrackedWrapper => {
+      const far = side === "after" ? "before" : "after";
+      // Its content is no piece of the record across: the join there was
+      // handed to it, not its own cut.
+      return (
+        node !== undefined &&
+        !alikeAcross(node, far, across) &&
+        isTrackedWrapper(node) &&
+        isAddedRevision(node) &&
+        !resolution.ids.has(node.info.id) &&
+        (node.info.date ?? "") > kept.from &&
+        node.resolutionJoins !== undefined &&
+        node.resolutionJoins[side] === 0 &&
+        node.resolutionJoins.remove === 0 &&
+        node.resolutionJoins.handedFrom?.[far] !== undefined &&
+        recordJoin(node.resolutionJoins, far) > 0
+      );
+    };
+    const previousBeside = out[previousAt]?.node;
+    if (
+      previousFacing === undefined &&
+      handedBeside(previousBeside, "after", out[previousAt - 1]?.node)
+    )
+      nameKeptPiece(
+        previousAt + 1,
+        previousAt + 1 + recordsFrom(previousAt + 1, 1, inEdgeRecords.first),
+        keptCutHolders({ before: previousBeside.info.id }),
+      );
+    const nextBeside = pending[index + 1];
+    if (
+      nextFacing === undefined &&
+      handedBeside(nextBeside, "before", pending[index + 2])
+    )
+      nameKeptPiece(
+        out.length - recordsFrom(out.length - 1, -1, inEdgeRecords.last),
+        out.length,
+        keptCutHolders({ after: nextBeside.info.id }),
+      );
     if (facingOverRemoval(next, "before"))
       nameKeptPiece(
         out.length - recordsFrom(out.length - 1, -1, kept.count),
@@ -4524,6 +4606,109 @@ const resolveList = ({
         resolution.relocated.nodes,
       );
     }
+  };
+  /**
+   * Accepting the insertion at `index` whose join on `side` faces, across
+   * pending content made beside its record later and joined to nothing,
+   * kept markers that name it as their cut's piece: that content takes the
+   * join, as an older change's, and the markers' name. Rejecting it then
+   * takes them into the accepted piece; accepting it leaves them beyond it.
+   */
+  const handHoldAcrossBeside = (
+    index: number,
+    node: TrackedWrapper,
+    side: SourceOwnerSide,
+  ): void => {
+    const depth = node.resolutionJoins?.[side] ?? 0;
+    if (depth === 0) return;
+    const markerSide = side === "after" ? "before" : "after";
+    const besideAt = side === "after" ? index + 1 : out.length - 1;
+    const beside = side === "after" ? pending[besideAt] : out[besideAt]?.node;
+    if (
+      beside === undefined ||
+      !isBesideContent(beside) ||
+      !isTrackedWrapper(beside) ||
+      resolution.ids.has(beside.info.id) ||
+      (beside.info.date ?? "") <= (node.info.date ?? "")
+    )
+      return;
+    const step = side === "after" ? 1 : -1;
+    const at = (position: number) =>
+      side === "after" ? pending[position] : out[position]?.node;
+    const held = { side: markerSide, id: node.info.id } as const;
+    const heldAt = (position: number): boolean => {
+      const marker = at(position);
+      return marker !== undefined && keptCutHeldBy(marker, held);
+    };
+    if (!heldAt(besideAt + step)) return;
+    const handed = handJoin({
+      node: beside,
+      side: markerSide,
+      depth,
+      origin: "older",
+    }).node;
+    const transfer = {
+      side: markerSide,
+      from: node.info.id,
+      to: beside.info.id,
+    } as const;
+    for (let position = besideAt + step; heldAt(position); position += step) {
+      if (side === "after") {
+        const marker = pending[position];
+        if (marker !== undefined)
+          pending[position] = withKeptCutHolderHandedOver(
+            marker,
+            transfer,
+            resolution.relocated.nodes,
+          );
+      } else {
+        const occurrence = out[position];
+        if (occurrence !== undefined)
+          out[position] = occurrenceOf(
+            withKeptCutHolderHandedOver(
+              occurrence.node,
+              transfer,
+              resolution.relocated.nodes,
+            ),
+            occurrence,
+          );
+      }
+    }
+    if (side === "after") pending[besideAt] = handed;
+    else {
+      const occurrence = out[besideAt];
+      if (occurrence === undefined) return;
+      carryResolutionState(resolution, beside, handed);
+      out[besideAt] = occurrenceOf(handed, occurrence);
+    }
+  };
+  /**
+   * Kept markers beside the rejected insertion at `index` that name it as
+   * their cut's piece go to `beside`, pending content made after it beside
+   * its record that carries, on its far side, a join handed to it from
+   * content made inside that record: rejecting it takes them into that
+   * record, as rejecting it after this content goes does.
+   */
+  const handKeptAcrossBeside = (
+    index: number,
+    node: TrackedWrapper,
+    beside: InlineNode | undefined,
+    side: SourceOwnerSide,
+  ): void => {
+    const far = side === "after" ? "before" : "after";
+    if (
+      beside === undefined ||
+      !isTrackedWrapper(beside) ||
+      !isAddedRevision(beside) ||
+      resolution.ids.has(beside.info.id) ||
+      beside.resolutionJoins === undefined ||
+      beside.resolutionJoins[side] !== 0 ||
+      beside.resolutionJoins.remove !== 0 ||
+      recordJoin(beside.resolutionJoins, far) === 0 ||
+      (beside.info.date ?? "") <= (node.info.date ?? "")
+    )
+      return;
+    handKeptBeside({ index, side, from: node.info.id, to: beside.info.id });
   };
   /**
    * Rejecting an insertion cancels a pending insertion's join facing it:
@@ -4716,17 +4901,33 @@ const resolveList = ({
       )
         after += 1;
     }
-    const previous = out[before];
+    // Content made beside the rejected one's record after it, joined to
+    // nothing, leaves the join facing it across that content: rejecting the
+    // content first would leave them side by side.
+    const besideAfterIt = (beside: InlineNode | undefined): boolean =>
+      made === "later" &&
+      isBesideContent(beside) &&
+      isTrackedWrapper(beside) &&
+      !resolution.ids.has(beside.info.id) &&
+      (beside.info.date ?? "") > date;
+    let facingBefore = before;
+    while (besideAfterIt(out[facingBefore]?.node)) facingBefore -= 1;
+    if (!facesNode(out[facingBefore]?.node, "after")) facingBefore = before;
+    let facingAfter = after;
+    while (besideAfterIt(pending[facingAfter])) facingAfter += 1;
+    if (!facesNode(pending[facingAfter], "before")) facingAfter = after;
+    const previous = out[facingBefore];
     const previousNode = previous?.node;
     const previousFaces = facesNode(previousNode, "after");
     if (previous !== undefined && previousFaces) {
       const retired = retiredFacing(previousNode, "after");
       carryResolutionState(resolution, previousNode, retired);
-      out[before] = occurrenceOf(retired, previous);
-    }
-    const next = pending[after];
+      out[facingBefore] = occurrenceOf(retired, previous);
+    } else handKeptAcrossBeside(index, node, out[before]?.node, "after");
+    const next = pending[facingAfter];
     const nextFaces = facesNode(next, "before");
-    if (nextFaces) pending[after] = retiredFacing(next, "before");
+    if (nextFaces) pending[facingAfter] = retiredFacing(next, "before");
+    else handKeptAcrossBeside(index, node, next, "before");
     if (made !== "later") return handed;
     const crossingBefore = crossingJoin({
       index,
@@ -5108,6 +5309,77 @@ const resolveList = ({
    * across its place, as resolving that content after this rejection hands
    * it on.
    */
+  /**
+   * The join a removed insertion joined on one side only carries to kept
+   * markers on its other side that name it as their cut's piece: they stood
+   * inside the record that join belongs to, across content made beside it.
+   */
+  const heldAcrossJoin = (
+    node: TrackedWrapper,
+    joins: NonNullable<TrackedWrapper["resolutionJoins"]>,
+    before: InlineNode | undefined,
+    after: InlineNode | undefined,
+  ): number => {
+    if (
+      recordJoin(joins, "after") === 0 &&
+      after !== undefined &&
+      keptCutHeldBy(after, { side: "before", id: node.info.id })
+    )
+      return recordJoin(joins, "before");
+    if (
+      recordJoin(joins, "before") === 0 &&
+      before !== undefined &&
+      keptCutHeldBy(before, { side: "after", id: node.info.id })
+    )
+      return recordJoin(joins, "after");
+    return 0;
+  };
+  /**
+   * Removed content joined to nothing on one side whose join on the other was
+   * handed to it, from content of a record it was made beside, passes that
+   * join on to the pending piece of the record beyond it: the join is the
+   * record's, and rejecting the content leaves the two to meet.
+   */
+  const handHandedJoinOn = (
+    index: number,
+    node: TrackedWrapper,
+    joins: NonNullable<TrackedWrapper["resolutionJoins"]>,
+  ): void => {
+    const handedSide = (["before", "after"] as const).find(
+      (side) =>
+        joins[side === "before" ? "after" : "before"] === 0 &&
+        joins.handedFrom?.[side] === "older",
+    );
+    if (handedSide === undefined) return;
+    const depth = recordJoin(joins, handedSide);
+    if (depth === 0) return;
+    const receiver =
+      handedSide === "before" ? pending[index + 1] : out.at(-1)?.node;
+    if (
+      receiver === undefined ||
+      !isTrackedWrapper(receiver) ||
+      !isAddedRevision(receiver) ||
+      (resolution.ids.has(receiver.info.id) &&
+        (handedSide === "after" ||
+          resolution.decision !== REVISION_DECISIONS.REJECT)) ||
+      receiver.resolutionJoins === undefined ||
+      (receiver.info.date ?? "") > (node.info.date ?? "") ||
+      alikeAcross(
+        node,
+        handedSide,
+        handedSide === "before" ? out.at(-1)?.node : pending[index + 1],
+      )
+    )
+      return;
+    const handed = handJoin({ node: receiver, side: handedSide, depth }).node;
+    carryResolutionState(resolution, receiver, handed);
+    if (handedSide === "before") pending[index + 1] = handed;
+    else {
+      const occurrence = out.at(-1);
+      if (occurrence !== undefined)
+        out[out.length - 1] = occurrenceOf(handed, occurrence);
+    }
+  };
   const handRemovedJoinOn = (index: number): void => {
     const node = pending[index];
     if (node === undefined || !isTrackedWrapper(node)) return;
@@ -5117,7 +5389,10 @@ const resolveList = ({
       recordJoin(joins, "before"),
       recordJoin(joins, "after"),
     );
-    if (depth === 0) return;
+    if (depth === 0) {
+      handHandedJoinOn(index, node, joins);
+      return;
+    }
     const takes = (beside: InlineNode | undefined): beside is TrackedWrapper =>
       beside !== undefined &&
       isTrackedWrapper(beside) &&
@@ -5377,11 +5652,12 @@ const resolveList = ({
     before: number;
     takesSeam: boolean;
     handed: KeptRunSides;
-  }): { from: string; count: number } | undefined => {
+  }): { from: string; count: number; piece?: SourceOwnerSide } | undefined => {
     const holder = pending[index];
     if (holder === undefined || !isTrackedWrapper(holder)) return undefined;
     const dates: string[] = [];
     let count = 0;
+    const counted = { before: 0, after: 0 };
     const take = (
       at: (position: number) => InlineNode | undefined,
       from: number,
@@ -5408,6 +5684,7 @@ const resolveList = ({
         const date = keptCutFrom(node);
         if (date !== undefined) dates.push(date);
         count += keptBoundaryCount([node]);
+        counted[piece] += 1;
         put(
           position,
           withKeptCutPieceConsumed(node, resolution.relocated.nodes),
@@ -5453,7 +5730,22 @@ const resolveList = ({
         heir,
       );
     const earliest = dates.toSorted().at(0);
-    return earliest === undefined ? undefined : { from: earliest, count };
+    if (earliest === undefined) return undefined;
+    // Markers on one side only, whose holder's join across it was handed
+    // to it by content made inside the record: that record's piece beyond
+    // takes them, as it does once that content is accepted after them.
+    const joins = holder.resolutionJoins;
+    const piece = (["before", "after"] as const).find(
+      (side) =>
+        counted[side] > 0 &&
+        counted[side === "before" ? "after" : "before"] === 0 &&
+        joins !== undefined &&
+        joins.handedFrom?.[side] === "later" &&
+        recordJoin(joins, side) > 0,
+    );
+    return piece === undefined
+      ? { from: earliest, count }
+      : { from: earliest, count, piece };
   };
   /**
    * Boundaries kept from removed content just before a seam, and its depth.
@@ -6378,13 +6670,17 @@ const resolveList = ({
           const carriedJoin =
             (atNestedEdge || crossesKeptCut) &&
             joins !== undefined &&
-            joins.remove === 0 &&
             kept.length === 0 &&
             resolution.decision === REVISION_DECISIONS.REJECT &&
             isAddedRevision(node)
-              ? Math.min(
-                  recordJoin(joins, "before"),
-                  recordJoin(joins, "after"),
+              ? Math.max(
+                  joins.remove === 0
+                    ? Math.min(
+                        recordJoin(joins, "before"),
+                        recordJoin(joins, "after"),
+                      )
+                    : 0,
+                  heldAcrossJoin(node, joins, before, after),
                 )
               : 0;
           const removalCut = Math.max(
@@ -6536,6 +6832,11 @@ const resolveList = ({
         continue;
       }
       if (
+        isAddedRevision(node) &&
+        resolution.decision === REVISION_DECISIONS.ACCEPT
+      )
+        handHoldAcrossBeside(index, node, "before");
+      if (
         node.resolutionJoins === undefined ||
         node.resolutionJoins.openSides?.includes("before") === true
       ) {
@@ -6637,6 +6938,11 @@ const resolveList = ({
       for (const child of content) appendSource(child, index, payload);
       if (resolved.edges?.last !== undefined && !closedToRecords("after"))
         recordSourceSeam(out.length, resolved.edges.last);
+      if (
+        isAddedRevision(node) &&
+        resolution.decision === REVISION_DECISIONS.ACCEPT
+      )
+        handHoldAcrossBeside(index, node, "after");
       if (
         node.resolutionJoins === undefined ||
         node.resolutionJoins.openSides?.includes("after") === true
@@ -8081,7 +8387,18 @@ const resolveList = ({
         takeSeamsAmong(recorded, kept.count);
       } else {
         const depth = exactSeams.get(recorded) ?? kept.depth;
-        const piece = kept.piece;
+        // At a paragraph's edge, a split made after the cut took the piece
+        // beyond it: the piece left in the paragraph is the one they name.
+        const splitAway =
+          path.length === 0 &&
+          (kept.after === undefined) !== (kept.before === undefined);
+        const edgePiece = (): SourceOwnerSide | undefined => {
+          if (!splitAway) return undefined;
+          if (kept.after === undefined && seam === out.length) return "before";
+          if (kept.before === undefined && seam === kept.count) return "after";
+          return undefined;
+        };
+        const piece = kept.piece ?? edgePiece();
         const holderAt = piece === "after" ? seam : seam - kept.count - 1;
         const heldOccurrence = out[holderAt];
         const holder = heldOccurrence?.node;

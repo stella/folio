@@ -547,11 +547,29 @@ export const changeAtEdge = (
   );
 };
 
+/**
+ * Whether `node` is pending new content, not only boundaries, joined to
+ * nothing: made beside the
+ * records around it, so a holder across it still faces the markers beyond.
+ * Rejecting it leaves the holder at their edge; accepting it leaves plain
+ * content there, which no holder faces across.
+ */
+export const isBesideContent = (node: InlineNode | undefined): boolean =>
+  node !== undefined &&
+  isTrackedWrapper(node) &&
+  node.type === "insertion" &&
+  node.resolutionJoins !== undefined &&
+  node.resolutionJoins.before === 0 &&
+  node.resolutionJoins.after === 0 &&
+  node.resolutionJoins.remove === 0 &&
+  !node.content.every(isKeptBoundaryCarrier);
+
 /** Keep each holder only while that revision is still at the facing edge. */
 const withFacingHolders = (
   node: InlineNode,
   facing: { before: KeptCutEdge; after: KeptCutEdge },
   known: WeakMap<InlineNode, string>,
+  across: { before: KeptCutEdge; after: KeptCutEdge } = facing,
 ): InlineNode =>
   changeStandingMarkers(
     node,
@@ -562,7 +580,8 @@ const withFacingHolders = (
       if (cut === undefined || holders === undefined) return marker;
       const keep = (side: "before" | "after") =>
         facing[side] === KEPT_CUT_EDGES.UNSETTLED ||
-        facing[side] === holders[side];
+        facing[side] === holders[side] ||
+        (holders[side] !== undefined && across[side] === holders[side]);
       const before = keep("before") ? holders.before : undefined;
       const after = keep("after") ? holders.after : undefined;
       if (before === holders.before && after === holders.after) return marker;
@@ -689,6 +708,21 @@ export const settleKeptCuts = (
     index === nodes.length - 1
       ? outside.end
       : edgeOf(nodes[index + 1], "start");
+  // The change facing a run across pending content made beside it.
+  const acrossBefore = (index: number): KeptCutEdge => {
+    let at = index - 1;
+    while (at >= 0 && isBesideContent(nodes[at])) at -= 1;
+    return at === index - 1 || at < 0
+      ? pendingBefore(index)
+      : edgeOf(nodes[at], "end");
+  };
+  const acrossAfter = (index: number): KeptCutEdge => {
+    let at = index + 1;
+    while (at < nodes.length && isBesideContent(nodes[at])) at += 1;
+    return at === index + 1 || at >= nodes.length
+      ? pendingAfter(index)
+      : edgeOf(nodes[at], "start");
+  };
   let start = 0;
   while (start < nodes.length) {
     const first = nodes[start];
@@ -732,7 +766,10 @@ export const settleKeptCuts = (
       let settled;
       if (legacyPiece === undefined) {
         settled = waiting
-          ? withFacingHolders(node, { before, after }, known)
+          ? withFacingHolders(node, { before, after }, known, {
+              before: acrossBefore(start),
+              after: acrossAfter(end - 1),
+            })
           : withoutKeptCutsRecorded(node, known);
       } else {
         settled = changeStandingMarkers(node, (marker) => {
