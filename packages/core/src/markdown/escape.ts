@@ -56,12 +56,10 @@ const blankReferences = (blanks: string): string =>
 const PARAGRAPH_BREAK = "\n\n";
 
 /**
- * CommonMark strips the blanks at the start of a line, reads four of them (or
- * a tab) there as an indented code block, and takes the blanks before a line
- * ending as the hard break's own syntax, so text blanks at a paragraph's start
- * or next to an inline break would be lost, or change the block, on reading.
- * They are written as character references instead, which read back as the
- * blanks they are.
+ * CommonMark can read leading blanks as indentation inside a preceding list
+ * or as a code block. It also reads blanks before a line ending as part of a
+ * hard break. Encode text blanks at a paragraph's start or next to an inline
+ * break so they round-trip without changing the block structure.
  */
 export const protectBreakBlanks = (text: string): string =>
   text.split(PARAGRAPH_BREAK).map(protectLineBlanks).join(PARAGRAPH_BREAK);
@@ -76,12 +74,12 @@ const protectLineBlanks = (text: string): string => {
   lines.forEach((line, index) => {
     const last = index === lines.length - 1;
     const leading = /^[ \t]*/u.exec(line)?.[0] ?? "";
-    // A paragraph's own leading blanks only matter where they would indent
-    // it into a code block; a blank-only paragraph stays blank.
+    // Two spaces reach a bullet's content column. A lone space on the first
+    // line can stay literal, and a blank-only paragraph stays blank.
     const start =
       index > 0 ||
       (leading.length < line.length &&
-        (leading.includes("\t") || leading.length >= 4))
+        (leading.includes("\t") || leading.length >= 2))
         ? leading.length
         : 0;
     const end = last
