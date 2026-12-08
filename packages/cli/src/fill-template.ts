@@ -666,7 +666,7 @@ const blocksFromList = (
           return Result.err(invalidInput(`${where}.style must be a style id.`));
         if (
           numId !== undefined &&
-          (typeof numId !== "number" || !Number.isInteger(numId) || numId < 0)
+          (typeof numId !== "number" || !Number.isInteger(numId))
         )
           return Result.err(
             invalidInput(
@@ -2107,7 +2107,7 @@ const blockNumbering = (
   const effective =
     mapped ?? styleNumbering(builder.facts, builder.numbering.root, style);
   // `numId` 0 states no numbering, overriding the style's.
-  if (effective === undefined || effective.numId === 0) {
+  if (effective === undefined || !isNumberingReference(effective.numId)) {
     if (block.restart === true)
       warnings.add(
         `A block asks to restart its list but has no numbering; map its style or numbering in styles.`,
@@ -2452,7 +2452,7 @@ const checkReferences = (
         ),
       );
     }
-    if (numId !== undefined && numId !== 0 && !facts.numIds.has(numId)) {
+    if (isNumberingReference(numId) && !facts.numIds.has(numId)) {
       return Result.err(
         invalidInput(
           `styles.${construct} names numbering instance ${String(numId)}, which the template does not define.`,
@@ -2480,7 +2480,7 @@ const checkReferences = (
       block.type === "quote"
         ? block.numbering?.numId
         : undefined;
-    if (numId !== undefined && numId !== 0 && !facts.numIds.has(numId)) {
+    if (isNumberingReference(numId) && !facts.numIds.has(numId)) {
       return Result.err(
         invalidInput(
           `A block names numbering instance ${String(numId)}, which the template does not define.`,
