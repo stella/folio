@@ -55,8 +55,9 @@ const BUDGETS = {
   // Restore the +8 kB Vue gzip landing headroom again; React gzip still has room (ratcheted weekly per #3825).
   // Place markers kept between pieces of an accepted deletion in the record it joins (+1,500 B eager ops per adapter).
   // Keep markers made inside a control split across a paragraph mark in that control (+1,500 B eager ops per adapter).
-  react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 830_102 },
-  vue: { minified: 3_640_217, gzip: 1_154_673, docxOps: 830_045 },
+  // Edit an author's own pending insertion in place (+1,859 B React, +1,832 B Vue eager ops).
+  react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 831_961 },
+  vue: { minified: 3_640_217, gzip: 1_154_673, docxOps: 831_877 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
