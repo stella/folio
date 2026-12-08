@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "A comment follows its words in a cell receiving a pending body join",
+  "title": "Issue #4340: A comment follows its words in a cell receiving a pending body join",
   "kind": "random",
   "generation": "targeted",
   "fixture": "comments",
