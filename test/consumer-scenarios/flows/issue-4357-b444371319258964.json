@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "title": "Rejecting inserted bullet words keeps the empty list paragraph in a cell",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 1507323993,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2360373748,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Warranty",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        }
+      ]
+    },
+    {
+      "action": "reject one",
+      "seed": 17
+    }
+  ],
+  "origin": "Reduced from flow 696f6f817dbd0920"
+}
