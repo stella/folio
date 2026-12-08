@@ -22,8 +22,10 @@ test("legacy: a picture in a header table paints below overlapping body text", a
     "header",
     false,
   );
-  const header = source?.package.headers?.values().next().value;
-  if (!source || !header) throw new TypeError("Missing header fixture");
+  const headers = source?.package.headers;
+  const header = headers?.values().next().value;
+  if (!source || !headers || !header)
+    throw new TypeError("Missing header fixture");
   header.content = [
     {
       type: "table",
@@ -79,10 +81,27 @@ test("legacy: a picture in a header table paints below overlapping body text", a
 
   await page.goto("/?session=canonical&file=sample.docx&pageRenderer=legacy");
   await page.waitForSelector(".layout-page");
+  const { headers: _headers, relationships, ...packageData } = source.package;
   await page.evaluate(
-    (document) =>
-      globalThis.__folioPlayground?.getEditorRef()?.loadDocument(document),
-    source,
+    (document) => {
+      const { headerEntries, relationshipEntries, ...rest } = document.package;
+      return globalThis.__folioPlayground?.getEditorRef()?.loadDocument({
+        ...document,
+        package: {
+          ...rest,
+          headers: new Map(headerEntries),
+          relationships: new Map(relationshipEntries),
+        },
+      });
+    },
+    {
+      ...source,
+      package: {
+        ...packageData,
+        headerEntries: [...headers],
+        relationshipEntries: [...(relationships ?? [])],
+      },
+    },
   );
   const body = page
     .locator(".layout-page-content .layout-run-text", { hasText: bodyText })
