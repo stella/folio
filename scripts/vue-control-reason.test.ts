@@ -15,6 +15,11 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  type ControlAttribute,
+  findReasonTitle,
+  spreadBranches,
+} from "../.oxlint-plugins/folio-control-reason";
 import { scanTestTimeout } from "../test/scan-timeout";
 import { parseLikeTypeScript } from "./lib/oxc-ast";
 
@@ -37,35 +42,43 @@ const attributeName = (prop: ElementProp): string | undefined => {
     : undefined;
 };
 
-/** A `?:` or an `&&` anywhere in an expression: it picks a value by state. */
-const picksByState = (node: unknown): boolean => {
-  if (typeof node !== "object" || node === null) return false;
-  if (Array.isArray(node)) return node.some(picksByState);
-  if (!("type" in node)) return false;
-  if (node.type === "ConditionalExpression") return true;
-  if (
-    node.type === "LogicalExpression" &&
-    "operator" in node &&
-    node.operator === "&&"
-  ) {
-    return true;
+const bindingExpression = (prop: ElementProp) => {
+  if (!("exp" in prop) || !prop.exp || !("content" in prop.exp)) {
+    return undefined;
   }
-  return Object.values(node).some(picksByState);
-};
-
-/**
- * `:title="a ? b : c"` or `:title="(a && b) || c"`: a title that changes with
- * state. A bare fallback (`title ?? defaultTitle`) is a default name.
- */
-const isStateDependent = (prop: ElementProp): boolean => {
-  if (!("exp" in prop) || prop.exp === undefined) return false;
-  if (!("content" in prop.exp)) return false;
   const { program } = parseLikeTypeScript(
     "binding.ts",
     `(${prop.exp.content});`,
     "ts",
   );
-  return picksByState(program.body);
+  const statement = program.body.at(0);
+  return statement?.type === "ExpressionStatement"
+    ? statement.expression
+    : undefined;
+};
+
+type VueAttribute = ControlAttribute & { line: number };
+
+const propBranches = (prop: ElementProp): VueAttribute[][] => {
+  const name = attributeName(prop);
+  const line = prop.loc.start.line;
+  if (name !== undefined) {
+    return [
+      [
+        {
+          name,
+          value: name === "title" ? bindingExpression(prop) : undefined,
+          line,
+        },
+      ],
+    ];
+  }
+  if (!("exp" in prop) || prop.name !== "bind" || prop.arg !== undefined) {
+    return [[]];
+  }
+  return spreadBranches(bindingExpression(prop)).map((branch) =>
+    branch.map((attribute) => ({ ...attribute, line })),
+  );
 };
 
 const reasonsInTitle = (file: string, source: string): number[] => {
@@ -80,20 +93,17 @@ const reasonsInTitle = (file: string, source: string): number[] => {
   const visit = (nodes: readonly TemplateNode[]): void => {
     for (const node of nodes) {
       if (!("tagType" in node)) continue;
-      const byName = new Map(
-        node.props.flatMap((prop) => {
-          const name = attributeName(prop);
-          return name === undefined ? [] : [[name, prop] as const];
-        }),
-      );
-      const title = byName.get("title");
-      if (
-        title !== undefined &&
-        (byName.has("aria-disabled") ||
-          (byName.has("disabled") && isStateDependent(title)))
-      ) {
-        lines.push(title.loc.start.line);
+      let branches: VueAttribute[][] = [[]];
+      for (const prop of node.props) {
+        const choices = propBranches(prop);
+        branches = branches.flatMap((branch) =>
+          choices.map((choice) => [...branch, ...choice]),
+        );
       }
+      const title = branches
+        .map(findReasonTitle)
+        .find((candidate) => candidate !== undefined);
+      if (title !== undefined) lines.push(title.line);
       visit(node.children);
     }
   };
@@ -124,6 +134,8 @@ test("a reason in title on a gated control is found", () => {
     '<FolioButton aria-disabled="true" :title="`${name}\\n${reason}`" />',
     '<button :disabled="held" :title="held ? reason : t(\'accept\')" />',
     '<button disabled :title="(held && reason) || name" />',
+    "<button v-bind=\"{ 'aria-disabled': true, title: reason }\" />",
+    '<button disabled title="Bold" v-bind="{ title: held ? reason : name }" />',
   ]) {
     expect({ template, lines: reasonsInTitle("x.vue", sfc(template)) }).toEqual(
       { template, lines: [2] },
@@ -135,6 +147,7 @@ test("a name on a disabled control, a hint, or a per-state v-bind passes", () =>
   for (const template of [
     '<button :disabled="!canUndo" :title="t(\'undo\')" />',
     '<button title="Bold" />',
+    '<button disabled v-bind="{ title: held ? reason : name }" title="Bold" />',
     '<button aria-disabled="true"><ControlReasonHint :reason="reason" /></button>',
     "<button v-bind=\"held ? { 'aria-disabled': 'true' } : { title: name }\" />",
   ]) {

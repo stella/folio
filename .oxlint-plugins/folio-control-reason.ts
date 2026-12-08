@@ -29,9 +29,9 @@
 
 import type { Rule } from "@oxlint/plugins";
 
-type JsxAttribute = { name: string; value: unknown };
+export type ControlAttribute = { name: string; value: unknown };
 
-const jsxAttribute = (attribute: unknown): JsxAttribute | null => {
+const jsxAttribute = (attribute: unknown): ControlAttribute | null => {
   if (
     typeof attribute !== "object" ||
     attribute === null ||
@@ -76,7 +76,7 @@ const propertyKey = (property: unknown): string | null => {
  * gives its static keys (and `title` values), a `?:` gives each branch's,
  * and anything else gives nothing knowable.
  */
-const spreadBranches = (expression: unknown): JsxAttribute[][] => {
+export const spreadBranches = (expression: unknown): ControlAttribute[][] => {
   if (!isObject(expression) || !("type" in expression)) return [[]];
   if (expression.type === "ParenthesizedExpression") {
     return "expression" in expression
@@ -142,16 +142,18 @@ const isStateDependent = (value: unknown): boolean =>
     ? "expression" in value && picksByState(value.expression)
     : picksByState(value));
 
-/** Whether one set of attributes carries a reason in `title`. */
-const carriesReasonInTitle = (attributes: readonly JsxAttribute[]): boolean => {
-  const title = attributes.find((attribute) => attribute.name === "title");
-  if (title === undefined) return false;
+/** The effective `title` when it carries a reason. */
+export const findReasonTitle = <Attribute extends ControlAttribute>(
+  attributes: readonly Attribute[],
+): Attribute | undefined => {
+  const title = attributes.findLast((attribute) => attribute.name === "title");
+  if (title === undefined) return undefined;
   const named = (name: string) =>
     attributes.some((attribute) => attribute.name === name);
-  return (
-    named("aria-disabled") ||
+  return named("aria-disabled") ||
     (named("disabled") && isStateDependent(title.value))
-  );
+    ? title
+    : undefined;
 };
 
 const reasonNotInTitle = {
@@ -165,12 +167,11 @@ const reasonNotInTitle = {
   create(context) {
     return {
       JSXOpeningElement(node) {
-        const direct: JsxAttribute[] = [];
-        let branches: JsxAttribute[][] = [[]];
+        let branches: ControlAttribute[][] = [[]];
         for (const candidate of node.attributes) {
           const attribute = jsxAttribute(candidate);
           if (attribute !== null) {
-            direct.push(attribute);
+            for (const branch of branches) branch.push(attribute);
             continue;
           }
           if (
@@ -185,11 +186,7 @@ const reasonNotInTitle = {
             );
           }
         }
-        if (
-          branches.some((branch) =>
-            carriesReasonInTitle([...direct, ...branch]),
-          )
-        ) {
+        if (branches.some((branch) => findReasonTitle(branch) !== undefined)) {
           context.report({ node: node.name, messageId: "reasonNotInTitle" });
         }
       },

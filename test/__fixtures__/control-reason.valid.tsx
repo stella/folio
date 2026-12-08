@@ -33,6 +33,7 @@ export const ReasonOutsideTitle = ({
     <button type="button" title={name} />
     <Control disabled={!canUndo} title={name ?? reason} />
     <Control {...{ disabled: !canUndo, title: name }} />
+    <Control disabled {...{ title: gated ? reason : name }} title={name} />
     <Control
       {...(gated
         ? { "aria-disabled": true, disabledReason: reason }

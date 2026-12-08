@@ -101,6 +101,35 @@ test("focus shows the hint; Escape anywhere and blur hide it", () => {
   remove();
 });
 
+test("attachment and pointer transitions preserve active focus and hover", () => {
+  const { control, hint, remove } = mountControl(null);
+  control.focus();
+  const detach = attachControlReasonHint({
+    control,
+    hint,
+    reasonId: REASON_ID,
+  });
+  jest.useFakeTimers();
+  try {
+    expect(hint.hidden).toBe(false);
+    control.dispatchEvent(mousePointer("pointerenter"));
+    control.dispatchEvent(mousePointer("pointerleave"));
+    jest.advanceTimersByTime(PAST_GRACE_MS);
+    expect(hint.hidden).toBe(false);
+
+    hint.dispatchEvent(mousePointer("pointerenter"));
+    control.blur();
+    expect(hint.hidden).toBe(false);
+    hint.dispatchEvent(mousePointer("pointerleave"));
+    jest.advanceTimersByTime(PAST_GRACE_MS);
+    expect(hint.hidden).toBe(true);
+  } finally {
+    jest.useRealTimers();
+    detach();
+    remove();
+  }
+});
+
 test("a touch press shows the hint until a press elsewhere", () => {
   const { control, hint, remove } = mountControl(null);
   const detach = attachControlReasonHint({
@@ -252,4 +281,14 @@ test.each([
       viewport: { width: 800, height: 600 },
     }),
   ).toEqual(expected);
+});
+
+test("the hint stays inside the viewport when neither side has room", () => {
+  expect(
+    placeControlReasonHint({
+      control: rect(100, 44, 30, 32),
+      hint: { width: 200, height: 60 },
+      viewport: { width: 800, height: 120 },
+    }),
+  ).toEqual({ left: 100, top: 56 });
 });

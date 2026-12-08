@@ -46,7 +46,7 @@ const TOUCH_HINT_MS = 4000;
  * What the hint is drawn with, read from the control on show. The custom
  * properties are the ones the hint's stylesheets read.
  */
-export const CONTROL_REASON_THEME = [
+const CONTROL_REASON_THEME = [
   "--doc-text",
   "--doc-page",
   "font-family",
@@ -60,8 +60,8 @@ const describedByTokens = (control: Element): string[] =>
 const isTouch = (event: Event): boolean =>
   "pointerType" in event && event.pointerType === "touch";
 
-const isNode = (target: EventTarget | null): target is Node =>
-  target !== null && "nodeType" in target;
+const isNode = (target: unknown): target is Node =>
+  typeof target === "object" && target !== null && "nodeType" in target;
 
 const isEscape = (event: Event): boolean =>
   "key" in event && event.key === "Escape";
@@ -80,8 +80,8 @@ export const placeControlReasonHint = ({
 }: HintPlacementOptions): { left: number; top: number } => {
   const below = control.bottom + HINT_GAP_PX;
   const above = control.top - HINT_GAP_PX - hint.height;
-  const fitsBelow = below + hint.height <= viewport.height - VIEWPORT_MARGIN_PX;
-  const top = fitsBelow || above < VIEWPORT_MARGIN_PX ? below : above;
+  const maxTop = viewport.height - hint.height - VIEWPORT_MARGIN_PX;
+  const top = below <= maxTop || above < VIEWPORT_MARGIN_PX ? below : above;
   const left = clamp(
     control.left,
     VIEWPORT_MARGIN_PX,
@@ -89,7 +89,7 @@ export const placeControlReasonHint = ({
   );
   return {
     left: Math.max(VIEWPORT_MARGIN_PX, left),
-    top: Math.max(VIEWPORT_MARGIN_PX, top),
+    top: Math.max(VIEWPORT_MARGIN_PX, Math.min(top, maxTop)),
   };
 };
 
@@ -126,6 +126,8 @@ export const attachControlReasonHint = ({
   // the grace; a pointer resting on the hint cancels both.
   let graceTimer: ReturnType<typeof setTimeout> | null = null;
   let touchTimer: ReturnType<typeof setTimeout> | null = null;
+  let hoverTarget: "control" | "hint" | null = null;
+  const hasFocus = () => control.contains(document.activeElement);
   const cancelGrace = () => {
     if (graceTimer !== null) clearTimeout(graceTimer);
     graceTimer = null;
@@ -163,6 +165,7 @@ export const attachControlReasonHint = ({
     cancelTouch();
     if (hint.hidden) return;
     hint.hidden = true;
+    if (hoverTarget === "hint") hoverTarget = null;
     view?.removeEventListener("scroll", place, true);
     view?.removeEventListener("resize", place);
     document.removeEventListener("keydown", dismissOnEscape, true);
@@ -170,7 +173,10 @@ export const attachControlReasonHint = ({
   };
   const hideAfterGrace = () => {
     cancelGrace();
-    graceTimer = setTimeout(hide, POINTER_LEAVE_GRACE_MS);
+    graceTimer = setTimeout(() => {
+      graceTimer = null;
+      if (hoverTarget === null && !hasFocus()) hide();
+    }, POINTER_LEAVE_GRACE_MS);
   };
   // Escape dismisses the hint wherever focus is, without moving the pointer.
   const dismissOnEscape = (event: Event) => {
@@ -200,10 +206,14 @@ export const attachControlReasonHint = ({
   // press shows the hint for a while instead. The press itself still reaches
   // the control and reports the attempt.
   const onPointerEnter = (event: Event) => {
-    if (!isTouch(event)) show();
+    if (isTouch(event)) return;
+    hoverTarget = "control";
+    show();
   };
   const onPointerLeave = (event: Event) => {
-    if (!isTouch(event)) hideAfterGrace();
+    if (isTouch(event) || hoverTarget !== "control") return;
+    hoverTarget = null;
+    hideAfterGrace();
   };
   const onPointerDown = (event: Event) => {
     if (!isTouch(event)) return;
@@ -213,24 +223,32 @@ export const attachControlReasonHint = ({
   };
   const onHintPointerEnter = (event: Event) => {
     if (isTouch(event)) return;
+    hoverTarget = "hint";
     cancelGrace();
     cancelTouch();
   };
   const onHintPointerLeave = (event: Event) => {
-    if (!isTouch(event)) hideAfterGrace();
+    if (isTouch(event) || hoverTarget !== "hint") return;
+    hoverTarget = null;
+    hideAfterGrace();
   };
-  // A press on the hint must not move focus off the control, which would
-  // hide the hint under the pointer.
+  const onFocusOut = (event: Event) => {
+    const next = "relatedTarget" in event ? event.relatedTarget : null;
+    if (isNode(next) && control.contains(next)) return;
+    if (hoverTarget === null) hide();
+  };
+  // Keep the keyboard position on the control when the hint is pressed.
   const keepFocus = (event: Event) => event.preventDefault();
 
   control.addEventListener("pointerenter", onPointerEnter);
   control.addEventListener("pointerleave", onPointerLeave);
   control.addEventListener("pointerdown", onPointerDown);
   control.addEventListener("focusin", show);
-  control.addEventListener("focusout", hide);
+  control.addEventListener("focusout", onFocusOut);
   hint.addEventListener("pointerenter", onHintPointerEnter);
   hint.addEventListener("pointerleave", onHintPointerLeave);
   hint.addEventListener("mousedown", keepFocus);
+  if (hasFocus()) show();
 
   return () => {
     hide();
@@ -238,7 +256,7 @@ export const attachControlReasonHint = ({
     control.removeEventListener("pointerleave", onPointerLeave);
     control.removeEventListener("pointerdown", onPointerDown);
     control.removeEventListener("focusin", show);
-    control.removeEventListener("focusout", hide);
+    control.removeEventListener("focusout", onFocusOut);
     hint.removeEventListener("pointerenter", onHintPointerEnter);
     hint.removeEventListener("pointerleave", onHintPointerLeave);
     hint.removeEventListener("mousedown", keepFocus);

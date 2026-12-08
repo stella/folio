@@ -481,7 +481,9 @@ test("read-only picker stand-ins name their current value and are not toggles", 
 });
 
 test("a gated Track changes control explains itself on hover, focus and touch, stays focusable, and does not toggle", async () => {
-  const description = REASON_DESCRIPTION.get("viewing-mode");
+  const description =
+    REASON_DESCRIPTION.get("viewing-mode") ??
+    panic("Expected the viewing reason");
   const { toolbar, recorder } = await renderToolbar("viewing-mode");
   const toggle =
     gatedControls(toolbar).find(

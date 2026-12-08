@@ -46,7 +46,7 @@ describe("folio-control-reason", () => {
   test("flags a reason carried in title on a gated control", () => {
     const { exitCode, output } = lintFixture("control-reason.invalid.tsx");
     expect(exitCode).not.toBe(0);
-    expect(output.split(RULE_MARKER).length - 1).toBe(6);
+    expect(output.split(RULE_MARKER).length - 1).toBe(7);
   });
 
   test("allows disabledReason, a name on a disabled control, and typed spreads", () => {
