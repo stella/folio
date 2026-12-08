@@ -25,6 +25,7 @@
         {
           "type": "insertAfterBlock",
           "blockId": "31617F9A",
+          "tablePlacement": "besideTable",
           "text": "Supplier notice warranty party delivery invoice.",
           "alignment": "right"
         },

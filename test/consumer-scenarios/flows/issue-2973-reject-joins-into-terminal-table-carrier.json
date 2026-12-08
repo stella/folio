@@ -61,11 +61,13 @@
         {
           "type": "insertAfterBlock",
           "blockId": "@9",
+          "tablePlacement": "besideTable",
           "text": "Invoice notice buyer notice."
         },
         {
           "type": "insertAfterBlock",
           "blockId": "@10",
+          "tablePlacement": "besideTable",
           "text": "Schedule invoice written party.",
           "numbering": {
             "kind": "reference",

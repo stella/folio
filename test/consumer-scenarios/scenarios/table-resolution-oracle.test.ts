@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { fromMarkdown } from "@stll/folio-core/markdown";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "@stll/folio-core/server";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
+} from "@stll/folio-core/server";
 
 import { sequentialGroups } from "../support/batch-replay-order.ts";
 import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
@@ -56,8 +59,14 @@ describe("table operation source coordinates", () => {
     const random = createRandom(201);
     for (const type of Object.keys(GENERATORS)) {
       if (!supports(type, "tracked-changes")) continue;
-      const operation = GENERATORS[type]?.(reviewer.getContent(), random);
-      if (!operation) continue;
+      const generated = GENERATORS[type]?.(reviewer.getContent(), random);
+      if (!generated) continue;
+      // The pinned sequence puts its paragraphs beside the tables it names
+      // cells of, the placement it was recorded with.
+      const operation =
+        type === "insertAfterBlock" || type === "insertBeforeBlock"
+          ? { ...generated, tablePlacement: "besideTable" }
+          : generated;
       const pre = await capture(reviewer, "tracked-changes");
       const tableCommentIds =
         operation.type === "deleteTable"
@@ -754,4 +763,89 @@ test("suggested column deletion keeps its cells live unless it takes the whole t
       assert.deepEqual(readNonemptyTexts(rejected), original);
     }
   }
+});
+
+test("a row added before a row keeps out of the paragraph put in that row's first cell", async () => {
+  // The paragraph goes in the cell of the paragraph it names; the row goes
+  // before that whole row, the new paragraph included, whatever the order.
+  const fixture = await packDocument(
+    fromMarkdown(
+      [
+        "Opening.",
+        "",
+        "| Term | Value |",
+        "| --- | --- |",
+        "| Start | May |",
+        "| End | June |",
+        "",
+        "Closing.",
+      ].join("\n"),
+    ),
+  );
+  for (const mode of MODES)
+    for (const rowFirst of [false, true]) {
+      const reviewer = await openReviewer(fixture);
+      const pre = await capture(reviewer, mode);
+      const idOf = (text: string) => {
+        const found = pre.rows.find((candidate) => candidate.text === text);
+        assert.ok(found, text);
+        return found.id;
+      };
+      const paragraph: FolioDocumentOperation = {
+        id: "paragraph",
+        type: "insertBeforeBlock",
+        blockId: idOf("Start"),
+        text: "Added note.",
+      };
+      const newRow: FolioDocumentOperation = {
+        id: "row",
+        type: "insertTableRow",
+        blockId: idOf("Term"),
+        position: "after",
+        cellTexts: ["New one", "New two"],
+      };
+      const operations = rowFirst ? [newRow, paragraph] : [paragraph, newRow];
+      const label = `${mode}, ${rowFirst ? "row first" : "paragraph first"}`;
+      const result = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations,
+        },
+        { undefinedReferences: "refuse" },
+      );
+      assert.deepEqual(result.skipped, [], label);
+      await assertRequestedOutcome(
+        reviewer,
+        pre,
+        { applied: operations },
+        label,
+      );
+      const placed = reviewer
+        .getContent()
+        .filter(({ text }) => text !== "")
+        .map(({ text, table }) => [
+          text,
+          table === undefined
+            ? "body"
+            : `${table.rowIndex}:${table.gridColumnIndex}`,
+        ]);
+      assert.deepEqual(
+        placed,
+        [
+          ["Opening.", "body"],
+          ["Term", "0:0"],
+          ["Value", "0:1"],
+          ["New one", "1:0"],
+          ["New two", "1:1"],
+          ["Added note.", "2:0"],
+          ["Start", "2:0"],
+          ["May", "2:1"],
+          ["End", "3:0"],
+          ["June", "3:1"],
+          ["Closing.", "body"],
+        ],
+        label,
+      );
+    }
 });

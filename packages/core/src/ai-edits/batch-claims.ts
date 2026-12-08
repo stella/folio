@@ -538,6 +538,14 @@ export class BatchClaims {
         if (join !== undefined) {
           return join;
         }
+        // A paragraph anchored in a cell lands in that cell, which a merge
+        // folds just as it folds the cell's own paragraph.
+        const fold = this.folds.find(({ ranges }) =>
+          strictlyInsideAny(ranges, claim.at),
+        );
+        if (fold !== undefined) {
+          return fold.operationId;
+        }
         const following = this.conflictOfFollowing(claim.at);
         if (following !== null) {
           return following;
@@ -626,8 +634,8 @@ export class BatchClaims {
 
   /**
    * An accepted operation that claims anything inside `ranges`, the blank
-   * cells a merge folds. A block insertion anchored in a cell lands beside its
-   * table, so only the cell's own paragraph can be claimed there.
+   * cells a merge folds: the cell's own paragraph, or a paragraph inserted
+   * in the cell, which lands in it.
    */
   private claimedInside(ranges: readonly PositionRange[]): string | null {
     if (ranges.length === 0) {
@@ -637,6 +645,11 @@ export class BatchClaims {
       const entry = entries[0];
       if (entry !== undefined && insideAny(ranges, block)) {
         return entry.operationId;
+      }
+    }
+    for (const [at, operationId] of this.insertions) {
+      if (strictlyInsideAny(ranges, at)) {
+        return operationId;
       }
     }
     return null;

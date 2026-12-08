@@ -891,6 +891,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     textFormat?: "markdown";
     lineBreakMode?: "paragraph" | "inline";
     formattingScope?: FolioAIInsertFormattingScope;
+    tablePlacement?: FolioAIInsertTablePlacement;
     inheritFormatting?: boolean;
     moveId?: string;
     pageBreakBefore?: boolean;

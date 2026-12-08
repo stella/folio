@@ -264,6 +264,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     textFormat?: "markdown";
     lineBreakMode?: "paragraph" | "inline";
     formattingScope?: FolioAIInsertFormattingScope;
+    tablePlacement?: FolioAIInsertTablePlacement;
     inheritFormatting?: boolean;
     moveId?: string;
     pageBreakBefore?: boolean;
@@ -623,6 +624,9 @@ export type FolioAIInlineFormattingPatch = FolioContentInlineFormattingPatch & {
 // @public
 export type FolioAIInsertFormattingScope = "firstParagraph" | "allParagraphs";
 
+// @public
+export type FolioAIInsertTablePlacement = "inCell" | "besideTable";
+
 // @public (undocumented)
 export type FolioAIParagraphBlock = FolioContentBlock<FolioContentParagraphKind> & {
     structuralBoundaries?: readonly FolioAIBlockStructuralBoundary[];
@@ -649,7 +653,6 @@ export type FolioApplyDocumentOperationsToStoryOptions = FolioApplyDocumentOpera
     story: FolioEditableDocumentStoryHandle;
     batch: FolioDocumentOperationBatchInput;
     tableTemplates?: FolioTableTemplates;
-    cellInsertions?: ReadonlySet<string>;
     replacementBackground?: FolioReplacementBackground;
 };
 

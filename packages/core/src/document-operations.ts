@@ -1306,6 +1306,7 @@ const OPERATION_KEY_DECISIONS = {
     indentation: true,
     lineBreakMode: true,
     formattingScope: true,
+    tablePlacement: true,
     numbering: true,
     moveId: true,
     pageBreakBefore: true,
@@ -1324,6 +1325,7 @@ const OPERATION_KEY_DECISIONS = {
     indentation: true,
     lineBreakMode: true,
     formattingScope: true,
+    tablePlacement: true,
     numbering: true,
     moveId: true,
     pageBreakBefore: true,
@@ -1820,6 +1822,17 @@ const parseDocumentOperation = (
         'expected "firstParagraph" or "allParagraphs" when provided',
       );
     }
+    const tablePlacement = value["tablePlacement"];
+    if (
+      tablePlacement !== undefined &&
+      tablePlacement !== "inCell" &&
+      tablePlacement !== "besideTable"
+    ) {
+      return invalidBatch(
+        `${path}.tablePlacement`,
+        'expected "inCell" or "besideTable" when provided',
+      );
+    }
     const text = readString(value, "text", path);
     const textFormat = value["textFormat"];
     if (textFormat !== undefined && textFormat !== "markdown")
@@ -1886,6 +1899,7 @@ const parseDocumentOperation = (
       ...(indentation !== undefined && { indentation }),
       ...(lineBreakMode !== undefined && { lineBreakMode }),
       ...(formattingScope !== undefined && { formattingScope }),
+      ...(tablePlacement !== undefined && { tablePlacement }),
       ...(numbering !== undefined && { numbering }),
       ...(moveId !== undefined && { moveId }),
       ...(pageBreakBefore !== undefined && { pageBreakBefore }),
@@ -2690,13 +2704,6 @@ export type ApplyFolioDocumentOperationsOptions = {
    * copying the target document's — hands the whole thing over instead.
    */
   tableTemplates?: FolioTableTemplates;
-  /**
-   * Paragraph insertions, by operation id, that land inside the table cell of
-   * the paragraph they name instead of beside its outermost table. A
-   * comparison reproducing a cell that gained a paragraph names them; any
-   * other insertion keeps the default placement.
-   */
-  cellInsertions?: ReadonlySet<string>;
   /**
    * What a replacement in the batch does with a highlight or `w:shd` the text
    * it replaces carries. Clearing it is the authoring default; a caller that

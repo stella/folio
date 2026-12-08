@@ -193,6 +193,11 @@ const insertionsOf = (
     precursor: besideOf(reviewer, anchor, -1),
     opening: blockIdOf(reviewer, OPENING),
   };
+  // A table's cell names its table: a paragraph put beside one goes beside
+  // the table, not into the cell.
+  const tableOf = (id: string) =>
+    reviewer.getContent().find((block) => block.id === id)?.table?.tableIndex;
+  const container = tableOf(anchor.id);
   return insertions.map(({ kind, side, target }, index) => {
     const id = `${prefix}-${String(index)}`;
     const blockId = targets[target];
@@ -204,6 +209,9 @@ const insertionsOf = (
           type: side === "before" ? "insertBeforeBlock" : "insertAfterBlock",
           blockId,
           text: `${text}.`,
+          ...(tableOf(blockId) !== container && {
+            tablePlacement: "besideTable" as const,
+          }),
         };
   });
 };

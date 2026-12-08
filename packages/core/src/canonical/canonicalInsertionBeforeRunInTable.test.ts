@@ -72,6 +72,7 @@ test("a paragraph inserted before a table a pending join runs into goes before t
       type: "insertBeforeBlock",
       blockId: cell,
       text: "Clause words.",
+      tablePlacement: "besideTable",
     },
   ]);
   const accepted = reviewer.acceptAll();
@@ -112,6 +113,7 @@ test("deleting the paragraph a pending join runs into before a table runs the jo
       type: "insertBeforeBlock",
       blockId: cell,
       text: "Clause words.",
+      tablePlacement: "besideTable",
     },
   ]);
   const accepted = reviewer.acceptAll();

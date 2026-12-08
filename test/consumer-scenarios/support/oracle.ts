@@ -976,6 +976,11 @@ type ModelRow = {
    * the table's own blocks and this one, whatever the batch order.
    */
   besideTable?: boolean;
+  /**
+   * A paragraph inserted in its anchor's cell: it stays next to that anchor,
+   * inside the rows and cells the batch adds to the table around it.
+   */
+  inCell?: boolean;
   /** A block of a table row the batch deletes, rather than one emptied alone. */
   rowDeleted?: boolean;
   /** A cell paragraph of a table the batch inserts: no join runs into it. */
@@ -2896,15 +2901,28 @@ const copiedParagraph = (
 };
 
 /**
+ * The block an insertion adds: a table, a paragraph that stays in the cell of
+ * an anchor inside a table, or one put beside that table
+ * (`tablePlacement: "besideTable"`).
+ */
+type InsertedBlock = "table" | "paragraph" | "paragraphBesideTable";
+
+const insertedParagraph = (operation: Operation): InsertedBlock =>
+  operation["tablePlacement"] === "besideTable"
+    ? "paragraphBesideTable"
+    : "paragraph";
+
+/**
  * Where a block inserted next to `row` goes: next to the row itself, or, for
- * a row inside a table, next to the outermost table (the documented rule:
- * an insertion anchored in a cell lands beside the table, not in the cell).
+ * a row inside a table, a table or a paragraph put beside the table goes
+ * next to the outermost table (the documented rule). A paragraph that stays
+ * in the cell goes next to the row.
  */
 const insertionAnchor = (
   model: Model,
   row: ModelRow,
   position: "before" | "after",
-  block: "paragraph" | "table" = "table",
+  block: InsertedBlock = "table",
 ): ModelRow => {
   // A paragraph put after one that keeps no words once accepted, whose break
   // a pending join removes, follows the paragraph the join leaves, with that
@@ -2920,7 +2938,7 @@ const insertionAnchor = (
     row = pastTextBoxes(model, joined);
   }
   const table = row.pre?.table;
-  if (!table) return row;
+  if (!table || block === "paragraph") return row;
   const rows = model.rows.filter(
     (candidate) =>
       candidate.pre?.table?.outerTableIndex === table.outerTableIndex,
@@ -3100,7 +3118,19 @@ const insertBlock =
       throw new Unmodelled(
         `a suggestion after block ${String(operation["blockId"])} lands where its pending join puts it`,
       );
-    const anchor = insertionAnchor(model, named, position, "paragraph");
+    const block = insertedParagraph(operation);
+    const anchor = insertionAnchor(model, named, position, block);
+    // A paragraph put in a cell of a row pending deletion is part of that
+    // row: accepting removes it with the row, which the rows read here do
+    // not say.
+    if (
+      block === "paragraph" &&
+      anchor.pre?.table !== undefined &&
+      (anchor.wordsAcceptingDrops === true || anchor.rowDeleted === true)
+    )
+      throw new Unmodelled(
+        `a paragraph in the cell of block ${String(operation["blockId"])} goes with its row pending deletion`,
+      );
     const copied = copiedParagraph(model, named, position);
     const inherited =
       operation["inheritFormatting"] === false
@@ -3163,7 +3193,9 @@ const insertBlock =
       };
       first.listLineage = currentLineage(model, copied);
     }
-    pushBesideBlocks(model, anchor, position, rows);
+    if (block === "paragraph" && anchor.pre?.table !== undefined)
+      pushInCell(model, anchor, position, rows);
+    else pushBesideBlocks(model, anchor, position, rows);
     addComment(model, operation);
   };
 
@@ -3193,26 +3225,45 @@ const takesFinalMarkWhileSuggested = (
   return endsContainer(rows, named.pre.id);
 };
 
+type AddToTableOptions = {
+  row: ModelRow;
+  side: "before" | "after";
+  /** New rows or cells of the table. */
+  cells?: readonly ModelRow[];
+  /** New paragraphs of `row`'s own cell. */
+  paragraphs?: readonly ModelRow[];
+};
+
 /**
- * Add `cells`, new blocks of a table, to the gap on `side` of one of its
- * blocks: after any the batch put there before them, and nearer the table
- * than a block inserted beside the table.
+ * Add new blocks of a table to the gap on `side` of one of its blocks, each
+ * after any of its kind the batch put there before it. Paragraphs put in
+ * `row`'s cell stay next to `row`; rows and cells the batch adds to the
+ * table come past them; a block inserted beside the table stays outermost.
  */
-const addToTable = (
-  row: ModelRow,
-  side: "before" | "after",
-  cells: readonly ModelRow[],
-) => {
+const addToTable = ({
+  row,
+  side,
+  cells = [],
+  paragraphs = [],
+}: AddToTableOptions) => {
   const gap = row[side];
+  const inCell = [
+    ...gap.filter((entry) => entry.inCell === true),
+    ...paragraphs,
+  ];
   const beside = gap.filter((entry) => entry.besideTable === true);
   const inside = [
-    ...gap.filter((entry) => entry.besideTable !== true),
+    ...gap.filter(
+      (entry) => entry.besideTable !== true && entry.inCell !== true,
+    ),
     ...cells,
   ];
   gap.splice(
     0,
     gap.length,
-    ...(side === "after" ? [...inside, ...beside] : [...beside, ...inside]),
+    ...(side === "after"
+      ? [...inCell, ...inside, ...beside]
+      : [...beside, ...inside, ...inCell]),
   );
 };
 
@@ -3284,6 +3335,34 @@ const pushBesideBlocks = (
     ...boxed,
     ...gap.filter((row) => row.inTextBoxOf === undefined),
   );
+};
+
+/**
+ * Put `rows`, paragraphs inserted in the cell of `anchor`, in the gap on
+ * `position`'s side of it: inside the table, so nearer it than a block
+ * inserted beside the table.
+ */
+const pushInCell = (
+  model: Model,
+  anchor: ModelRow,
+  position: "before" | "after",
+  rows: readonly ModelRow[],
+) => {
+  // The gap ends at the cell's edge: a row the batch adds before this one
+  // goes past the paragraphs put in its cells.
+  const found = gapOf(model, anchor, position);
+  const { gap, bordering } = sameContainer(
+    found.bordering.pre?.table,
+    anchor.pre?.table,
+  )
+    ? found
+    : { gap: anchor[position], bordering: anchor };
+  for (const row of rows) row.inCell = true;
+  addToTable({
+    row: bordering,
+    side: gap === bordering.before ? "before" : "after",
+    paragraphs: rows,
+  });
 };
 
 const rangeOf = (
@@ -3618,7 +3697,7 @@ export const EXPECTATIONS = {
     const position = operation["position"] === "before" ? "before" : "after";
     const edge = position === "before" ? inRow[0] : inRow.at(-1);
     if (!edge) throw new Unmodelled("the anchor row has no blocks");
-    addToTable(edge, position, added);
+    addToTable({ row: edge, side: position, cells: added });
   },
   deleteTableRow: (model, operation) => {
     const anchor = tableOf(tableRemovalTarget(model, operation["blockId"]));
@@ -3665,8 +3744,10 @@ export const EXPECTATIONS = {
           ? (row.pre?.table?.gridColumnIndex ?? 0) <= column
           : (row.pre?.table?.gridColumnIndex ?? 0) < column,
       );
-      if (lastBefore) addToTable(lastBefore, "after", [cell]);
-      else if (inRow[0]) addToTable(inRow[0], "before", [cell]);
+      if (lastBefore)
+        addToTable({ row: lastBefore, side: "after", cells: [cell] });
+      else if (inRow[0])
+        addToTable({ row: inRow[0], side: "before", cells: [cell] });
     });
   },
   deleteTableColumn: (model, operation) => {
@@ -5771,7 +5852,10 @@ export const assertRequestedOutcome = async (
         row.outsidePreState === true && row.pre?.id === operation["blockId"],
     );
     if (named === undefined) return undefined;
-    const block = operation.type === "insertAfterBlock" ? "paragraph" : "table";
+    const block =
+      operation.type === "insertAfterBlock"
+        ? insertedParagraph(operation)
+        : "table";
     const anchor = insertionAnchor(model, named, "after", block);
     return anchor === named ? undefined : anchor.pre?.id;
   };

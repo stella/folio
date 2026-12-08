@@ -54,6 +54,7 @@
         {
           "type": "insertAfterBlock",
           "blockId": "@4",
+          "tablePlacement": "besideTable",
           "text": "Invoice written schedule clause period.",
           "numbering": {
             "kind": "newList",

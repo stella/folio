@@ -64,6 +64,7 @@ test("inserting before a table after deleting a comment-starting paragraph keeps
           type: "insertBeforeBlock",
           blockId: firstCell!.id,
           text: "Schedule",
+          tablePlacement: "besideTable",
         },
       ],
       { mode, undefinedReferences: "refuse" },

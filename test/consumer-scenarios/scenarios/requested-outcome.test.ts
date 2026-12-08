@@ -597,6 +597,7 @@ describe("the requested-outcome oracle", () => {
       type: "insertBeforeBlock",
       blockId: named.id,
       text: "Inserted.",
+      tablePlacement: "besideTable",
     });
 
     assert.deepEqual(
@@ -615,6 +616,44 @@ describe("the requested-outcome oracle", () => {
       ]).join("\n"),
       /directAlignment is "right", expected "center"/u,
     );
+  });
+
+  test("puts a paragraph anchored in a cell in that cell, next to the named paragraph", () => {
+    const host = row("host", "Host.", { table: location(0) });
+    const named = row("named", "Named.", { table: location(1) });
+    const putBefore = modelOf([host, named]);
+    expectOperation(putBefore, {
+      type: "insertBeforeBlock",
+      blockId: named.id,
+      text: "Inserted.",
+    });
+    const putAfter = modelOf([host, named]);
+    expectOperation(putAfter, {
+      type: "insertAfterBlock",
+      blockId: host.id,
+      text: "Inserted.",
+    });
+    for (const [model, cell] of [
+      [putBefore, 1],
+      [putAfter, 0],
+    ] as const) {
+      assert.deepEqual(
+        compareWithModel(model, [
+          host,
+          row("inserted", "Inserted.", { table: location(cell) }),
+          named,
+        ]),
+        [],
+      );
+      assert.match(
+        compareWithModel(model, [
+          row("inserted", "Inserted.", {}),
+          host,
+          named,
+        ]).join("\n"),
+        /block texts differ/u,
+      );
+    }
   });
 
   test("notices a table merge that keeps the original grid", () => {

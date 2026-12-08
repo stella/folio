@@ -19,8 +19,7 @@
  * - a paragraph put beside one whose break is pending removal lands where
  *   the same tracked insertion goes, in every mode: after the paragraph its
  *   pending join leaves (`insertionAfterPendingBreak`), or before the pending
- *   join that paragraph is part of (`insertionGap`). A paragraph named in a
- *   table cell has the new one beside its outermost table.
+ *   join that paragraph is part of (`insertionGap`), in a table cell too.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -99,10 +98,6 @@ const reads = (reviewer: Reviewer) => ({
 const words = (text: string): string =>
   text.replace(/^\[[^\]\n]*\]/gmu, "").replace(/\s+/gu, "");
 
-/** The block ids a reader lists, in reading order. */
-const blockIds = (reviewer: Reviewer): string[] =>
-  reviewer.getContent().map(({ id }) => id);
-
 /** The texts of the blocks a reader lists, in reading order. */
 const blockTexts = (reviewer: Reviewer): string[] =>
   reviewer.getContent().map(({ text }) => text);
@@ -131,7 +126,6 @@ const suggestionLaws = async (
   });
   if (operation === null) return "noOperation";
   const before = reads(reviewer);
-  const idsBefore = blockIds(reviewer);
   const insertion =
     operation.type === "insertBeforeBlock" ||
     operation.type === "insertAfterBlock"
@@ -144,43 +138,14 @@ const suggestionLaws = async (
   if (result.applied.length === 0) return "refusedOperation";
   const suggested = reads(reviewer);
   if (insertion !== null && besidePendingJoin) {
-    // Beside a paragraph, it lands where the same tracked insertion does:
-    // after the paragraph its pending join leaves, or in the gap before the
-    // pending join that paragraph is part of. For one in a table cell, it is
-    // beside the outermost table; before a table, before the pending join
-    // that runs words into its first cell.
-    const joining = new Set(
-      before.changes.flatMap(({ type, blockId }) =>
-        type === "paragraphMarkDeleted" && blockId !== null ? [blockId] : [],
-      ),
-    );
-    const content = reviewer.getContent();
-    const ids = content.map(({ id }) => id);
-    const known = new Set(idsBefore);
-    const at = ids.indexOf(insertion.blockId);
-    expect(at).toBeGreaterThanOrEqual(0);
-    const table = content[at]?.table?.outerTableIndex;
-    const inTable = (index: number) =>
-      table !== undefined && content[index]?.table?.outerTableIndex === table;
-    const step = insertion.type === "insertBeforeBlock" ? -1 : 1;
-    if (table === undefined) {
-      // The same insertion tracked applies too: a suggestion is adopted as
-      // tracked changes, so it stages only what tracking admits.
-      const tracked = await open(buffer);
-      expect(apply(tracked, operation, "tracked-changes").skipped).toEqual([]);
-      expect(blockTexts(reviewer)).toEqual(blockTexts(tracked));
-    } else {
-      let edge = at;
-      while (inTable(edge + step)) edge += step;
-      while (
-        table !== undefined &&
-        step === -1 &&
-        joining.has(ids[edge + step] ?? "")
-      )
-        edge += step;
-      const beside = ids[edge + step];
-      expect(beside !== undefined && !known.has(beside)).toBe(true);
-    }
+    // Beside a paragraph, in a table cell or not, it lands where the same
+    // tracked insertion does: after the paragraph its pending join leaves,
+    // or in the gap before the pending join that paragraph is part of. The
+    // same insertion tracked applies too: a suggestion is adopted as tracked
+    // changes, so it stages only what tracking admits.
+    const tracked = await open(buffer);
+    expect(apply(tracked, operation, "tracked-changes").skipped).toEqual([]);
+    expect(blockTexts(reviewer)).toEqual(blockTexts(tracked));
   }
   // A suggestion that applies changes what a reader sees and is recorded:
   // one that would change nothing is refused, not staged unseen.

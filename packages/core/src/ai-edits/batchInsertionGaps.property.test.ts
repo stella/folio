@@ -144,6 +144,8 @@ const operationOf = (
         type: side === "after" ? "insertAfterBlock" : "insertBeforeBlock",
         blockId,
         text: `${id} alone.`,
+        // The table's cell puts blocks beside its table.
+        tablePlacement: "besideTable",
       };
 };
 

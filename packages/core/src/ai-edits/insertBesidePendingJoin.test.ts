@@ -566,7 +566,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
   }
 
   for (const mode of ["direct", "tracked-changes"] as const)
-    test(`named by the cell, goes before the join, whose words run into the cell (${mode}, canonical)`, async () => {
+    test(`named by the cell beside its table, goes before the join, whose words run into the cell (${mode}, canonical)`, async () => {
       const { reviewer, cell } = await beforeTable("delete first", "canonical");
       expect(
         reviewer.applyOperations(
@@ -576,6 +576,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
               type: "insertBeforeBlock",
               blockId: cell,
               text: "Inserted.",
+              tablePlacement: "besideTable",
             },
           ],
           { mode },

@@ -2972,14 +2972,7 @@ describe("Folio AI edit operations", () => {
     );
   });
 
-  test("insertAfterBlock anchored inside a table cell lands after the table, not in the cell", () => {
-    // The AI sometimes anchors an `insertAfterBlock` to a
-    // paragraph that lives inside a `tableCell` (e.g. when the
-    // last visible block before the desired insertion point is a
-    // cell line). Pre-fix, the new block would be inserted inside
-    // the cell — visually invisible and structurally wrong. The
-    // resolver now escapes outward to the enclosing `table` and
-    // places the synthesized sibling adjacent to the table.
+  test("insertAfterBlock anchored inside a table cell lands in that cell, after the anchor", () => {
     const cellParagraph = schema.node(
       "paragraph",
       { listMarker: null, paraId: "cell-1", textId: null },
@@ -3026,23 +3019,20 @@ describe("Folio AI edit operations", () => {
     expect(result.skipped).toEqual([]);
     expect(result.applied).toHaveLength(1);
 
-    // Doc top-level shape: Before. | table | Inserted sibling. | After.
-    expect(view.state.doc.childCount).toBe(4);
+    // Doc top-level shape unchanged: Before. | table | After.
+    expect(view.state.doc.childCount).toBe(3);
     expect(view.state.doc.child(0).textContent).toBe("Before.");
     expect(view.state.doc.child(1).type.name).toBe("table");
-    expect(view.state.doc.child(2).type.name).toBe("paragraph");
-    expect(view.state.doc.child(2).textContent).toBe("Inserted sibling.");
-    expect(view.state.doc.child(3).textContent).toBe("After.");
+    expect(view.state.doc.child(2).textContent).toBe("After.");
 
-    // The cell itself must still hold only the original paragraph.
-    const liveTable = view.state.doc.child(1);
-    const liveRow = liveTable.child(0);
-    const liveCell = liveRow.child(0);
-    expect(liveCell.childCount).toBe(1);
+    // The cell holds the new paragraph right after the anchor.
+    const liveCell = view.state.doc.child(1).child(0).child(0);
+    expect(liveCell.childCount).toBe(2);
     expect(liveCell.child(0).textContent).toBe("Cell text.");
+    expect(liveCell.child(1).textContent).toBe("Inserted sibling.");
   });
 
-  test("insertBeforeBlock anchored inside a table cell lands before the table, not in the cell", () => {
+  test("insertBeforeBlock anchored inside a table cell lands before the table with tablePlacement besideTable", () => {
     const cellParagraph = schema.node(
       "paragraph",
       { listMarker: null, paraId: "cell-2", textId: null },
@@ -3075,6 +3065,7 @@ describe("Folio AI edit operations", () => {
           type: "insertBeforeBlock",
           blockId: "cell-2",
           text: "Pre-table sibling.",
+          tablePlacement: "besideTable",
           inheritFormatting: false,
         },
       ],
@@ -4093,6 +4084,7 @@ describe("Folio AI edit operations", () => {
           type: "insertBeforeBlock",
           blockId: "mixed-A",
           text: "Before table",
+          tablePlacement: "besideTable",
         },
       ],
       mode: "direct",
@@ -4534,6 +4526,7 @@ describe("Folio AI edit operations", () => {
           type: "insertBeforeBlock",
           blockId: "mapped-column-A",
           text: "Before table",
+          tablePlacement: "besideTable",
         },
       ],
       mode: "direct",
@@ -5112,6 +5105,7 @@ describe("Folio AI edit operations", () => {
           type: "insertBeforeBlock",
           blockId: "mapped-merge-A",
           text: "Before",
+          tablePlacement: "besideTable",
         },
       ],
       mode: "direct",
@@ -5908,6 +5902,7 @@ describe("Folio AI edit operations", () => {
           type: "insertBeforeBlock",
           blockId: "mapped-split",
           text: "Outside",
+          tablePlacement: "besideTable",
         },
       ],
       mode: "direct",

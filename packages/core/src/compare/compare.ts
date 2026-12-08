@@ -1494,9 +1494,6 @@ export const applyComparison = (
               plan.tableTemplates,
               noteReferenceLabelsOf(pair),
             ),
-            ...(plan.cellInsertions.length > 0 && {
-              cellInsertions: new Set(plan.cellInsertions),
-            }),
             // The comparison states every run's properties itself, from the target
             // document, so a replacement must not clear the background first: the
             // clear writes a run-property change that the provenance pass takes

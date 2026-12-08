@@ -27,6 +27,7 @@ import {
   FOLIO_HARD_PAGE_BREAK_JSON_SCHEMA,
   FOLIO_HARD_PAGE_BREAK_OPERATION_CONSTRAINT,
   FOLIO_INSERT_FORMATTING_SCOPE_JSON_SCHEMA,
+  FOLIO_INSERT_TABLE_PLACEMENT_JSON_SCHEMA,
   FOLIO_PARAGRAPH_NUMBERING_JSON_SCHEMA,
   FOLIO_PRECONDITION_JSON_SCHEMA,
   INLINE_FORMATTING_JSON_SCHEMA,
@@ -88,9 +89,9 @@ const OPERATION_TYPE_SUMMARIES = {
   formatRange:
     "toggle bold, italic, or underline on a `range` copied from find_text",
   insertAfterBlock:
-    "insert a new paragraph after a block, with optional direct alignment and spacing",
+    "insert a new paragraph after a block (in its table cell when it sits in one), with optional direct alignment and spacing",
   insertBeforeBlock:
-    "insert a new paragraph before a block, with optional direct alignment and spacing",
+    "insert a new paragraph before a block (in its table cell when it sits in one), with optional direct alignment and spacing",
   replaceBlock: "replace one block's entire text",
   deleteBlock: "delete one block",
   splitBlock:
@@ -225,6 +226,13 @@ const OPERATION_PROPERTY_SCHEMAS = {
       "For inserts: which paragraphs split from `text` get the operation's paragraph formatting. " +
       "`firstParagraph` (default) formats only the first; `allParagraphs` formats every " +
       "paragraph alike, for several list items in one operation.",
+  },
+  tablePlacement: {
+    ...FOLIO_INSERT_TABLE_PLACEMENT_JSON_SCHEMA,
+    description:
+      "For inserts anchored in a table cell: `inCell` (default) puts the paragraph in that cell, " +
+      "beside the anchor; `besideTable` puts it beside the outermost table, the way to add a " +
+      "paragraph before a table that starts the document.",
   },
   numbering: FOLIO_PARAGRAPH_NUMBERING_JSON_SCHEMA,
   hardPageBreak: FOLIO_HARD_PAGE_BREAK_JSON_SCHEMA,

@@ -1360,6 +1360,7 @@ describe("paragraph alignment comparison", () => {
           type,
           blockId,
           text: CELL_INSERT_TEXT,
+          tablePlacement: "besideTable",
           styleId: STYLE_ID,
           alignment: insertedDirectAlignment ?? null,
         }) as const;

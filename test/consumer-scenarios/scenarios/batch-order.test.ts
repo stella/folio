@@ -721,6 +721,7 @@ test("a row deletion replays after an insertion anchored in that row", async () 
     type: "insertBeforeBlock",
     blockId: cell.id,
     text: "Before.",
+    tablePlacement: "besideTable",
   };
   for (const mode of [...MODES, "suggested"] as const) {
     await compareWithReplay(fixture, mode, [remove, insert]);
@@ -901,6 +902,7 @@ test("blocks put beside a table from a cell replay in one gap, as the batch name
     type: "insertAfterBlock",
     blockId: cell.id,
     text: "After.",
+    tablePlacement: "besideTable",
   };
   for (const operations of [
     [table, after],

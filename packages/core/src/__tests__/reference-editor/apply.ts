@@ -10334,12 +10334,13 @@ const resolveOperationTarget = ({
     // only way to write one, so it is not refused. An insertion always changes
     // the document: there is no empty insert that would leave it as it was.
     //
-    // If the anchor lives inside a `tableCell`, the model meant
-    // "place the new block adjacent to the table", not "stuff it
-    // into the cell". Override the insertion bounds to the table's
-    // outer boundary so the synthesized sibling lands as a peer of
-    // the table at doc level.
-    const tableBoundary = findOutermostTableBoundary(doc, blockFrom);
+    // An anchor inside a `tableCell` keeps the new paragraph in that cell,
+    // unless the operation asks for `tablePlacement: "besideTable"`: then it
+    // lands as a peer of the outermost table.
+    const tableBoundary =
+      operation.tablePlacement === "besideTable"
+        ? findOutermostTableBoundary(doc, blockFrom)
+        : null;
     const side = operation.type === "insertAfterBlock" ? "after" : "before";
     // After a paragraph is after the text boxes drawn in it too: a block
     // between the two is read after the boxes once the package is saved.

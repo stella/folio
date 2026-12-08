@@ -132,6 +132,12 @@ export type FolioAIListNumbering =
 export type FolioAIInsertFormattingScope = "firstParagraph" | "allParagraphs";
 
 /**
+ * Where a paragraph insertion anchored in a table cell lands: in that cell,
+ * beside the anchor, or beside the outermost table holding the cell.
+ */
+export type FolioAIInsertTablePlacement = "inCell" | "besideTable";
+
+/**
  * The paragraph properties an operation may set. A subset of `w:pPrChange`'s
  * scope: properties a comparison can see in a block projection and an agent
  * has a reason to change.
@@ -337,6 +343,14 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
            * `hardPageBreak` apply to the first paragraph in either scope.
            */
           formattingScope?: FolioAIInsertFormattingScope;
+          /**
+           * For an anchor inside a table cell: `"inCell"` (the default) puts
+           * the paragraph in that cell, right beside the anchor;
+           * `"besideTable"` puts it beside the outermost table holding the
+           * cell, which is how a paragraph goes before a table that opens its
+           * container. No effect on an anchor outside every table.
+           */
+          tablePlacement?: FolioAIInsertTablePlacement;
           inheritFormatting?: boolean;
           /**
            * Links this insertion to the deletion that carries the same
@@ -465,7 +479,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
           /**
            * The anchor block. An anchor inside a table cell places the new
            * table beside the outermost table holding that cell, never inside
-           * the cell.
+           * the cell, as `tablePlacement: "besideTable"` places a paragraph.
            */
           blockId: string;
           /** Place the table after the anchor (default) or before it. */

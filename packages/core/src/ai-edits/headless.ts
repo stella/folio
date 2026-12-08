@@ -567,13 +567,6 @@ export type FolioApplyDocumentOperationsToStoryOptions =
      */
     tableTemplates?: FolioTableTemplates;
     /**
-     * Paragraph insertions, by operation id, that land inside the table cell of
-     * the paragraph they name instead of beside its outermost table. A
-     * comparison reproducing a cell that gained a paragraph names them; any
-     * other insertion keeps the default placement.
-     */
-    cellInsertions?: ReadonlySet<string>;
-    /**
      * What a replacement in the batch does with a highlight or `w:shd` the text
      * it replaces carries. Clearing it is the authoring default; a caller that
      * states the replacement's own run properties — `compareDocx` reproducing
@@ -607,7 +600,6 @@ type ApplyDocumentOperationsInternalOptions = {
   revisionStamp?: FolioRevisionStamp;
   wordDiff?: FolioWordDiffOptions;
   tableTemplates?: FolioTableTemplates;
-  cellInsertions?: ReadonlySet<string>;
   replacementBackground?: FolioReplacementBackground;
   undefinedReferences: FolioUndefinedReferencePolicy;
   createUndoEntry: boolean;
@@ -2592,7 +2584,6 @@ export class FolioDocxReviewer {
     revisionStamp,
     wordDiff,
     tableTemplates,
-    cellInsertions,
     replacementBackground,
     undefinedReferences,
     restagesSuggestions,
@@ -2610,7 +2601,6 @@ export class FolioDocxReviewer {
       ...(revisionStamp !== undefined && { revisionStamp }),
       ...(wordDiff !== undefined && { wordDiff }),
       ...(tableTemplates !== undefined && { tableTemplates }),
-      ...(cellInsertions !== undefined && { cellInsertions }),
       ...(replacementBackground !== undefined && { replacementBackground }),
       undefinedReferences,
       ...(restagesSuggestions === true
@@ -3029,7 +3019,6 @@ export class FolioDocxReviewer {
     revisionStamp,
     wordDiff,
     tableTemplates,
-    cellInsertions,
     replacementBackground,
     undefinedReferences,
   }: FolioApplyDocumentOperationsToStoryOptions): FolioDocumentOperationResult {
@@ -3040,7 +3029,6 @@ export class FolioDocxReviewer {
       ...(revisionStamp !== undefined && { revisionStamp }),
       ...(wordDiff !== undefined && { wordDiff }),
       ...(tableTemplates !== undefined && { tableTemplates }),
-      ...(cellInsertions !== undefined && { cellInsertions }),
       ...(replacementBackground !== undefined && { replacementBackground }),
       undefinedReferences,
     } satisfies Omit<ApplyDocumentOperationsInternalOptions, "createUndoEntry">;

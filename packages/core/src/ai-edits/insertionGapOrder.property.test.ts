@@ -117,13 +117,16 @@ const looking = (look: Look) => {
 const insertionOf = (
   { kind, look }: Insertion,
   label: string,
-  anchor: { blockId: string; after: boolean },
+  anchor: { blockId: string; after: boolean; besideTable?: boolean },
 ): FolioDocumentOperation => {
   const id = `insert-${label}`;
   const position = anchor.after ? "after" : "before";
   const beside = {
     type: anchor.after ? "insertAfterBlock" : "insertBeforeBlock",
     blockId: anchor.blockId,
+    ...(anchor.besideTable === true && {
+      tablePlacement: "besideTable" as const,
+    }),
   } as const;
   switch (kind) {
     case "paragraph":
@@ -221,7 +224,12 @@ const requestedOrder = (
 const anchorOf = (held: HeldBlockIds<Side>, side: Side) => {
   const blockId = held(side);
   if (blockId === undefined) throw new Error(`No block for ${side}`);
-  return { blockId, after: side !== "beforeNext" && side !== "beforeAnchor" };
+  return {
+    blockId,
+    after: side !== "beforeNext" && side !== "beforeAnchor",
+    // The table's cell names the table.
+    besideTable: side === "afterTable",
+  };
 };
 
 const open = async (
