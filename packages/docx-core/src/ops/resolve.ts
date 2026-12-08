@@ -10087,22 +10087,16 @@ const withMarkHeldKeptInside = ({
 };
 
 /**
- * What stays of `piece`, the record a rejected split cut, standing at the
- * start of the paragraph after it, once the pieces meet: where nothing
- * stands before the split (`across` is empty), an acceptance emptied the
- * piece there away.
- * Empty, this piece goes too; holding only pending insertions, they are
- * marked as all an acceptance left in it, so rejecting them removes it, as
- * when the split is rejected before that acceptance.
+ * What stays of `piece`, the cut's piece a rejected split leaves once an
+ * acceptance emptied the other piece away (`emptiedCutPiece`): empty, it
+ * goes too; holding only pending insertions, they are marked as all an
+ * acceptance left in it, so rejecting them removes it, as when the split
+ * is rejected before that acceptance.
  */
-const keptOfEmptiedRecord = (
-  piece: InlineNode | undefined,
-  across: readonly InlineNode[],
-): InlineNode[] | undefined => {
-  if (piece === undefined) return undefined;
+const keptOfEmptiedPiece = (piece: InlineNode | undefined): InlineNode[] => {
+  if (piece === undefined) return [];
   const children = childNodes(piece);
-  if (across.length > 0 || isTrackedWrapper(piece) || children === undefined)
-    return [piece];
+  if (isTrackedWrapper(piece) || children === undefined) return [piece];
   if (children.length === 0) return [];
   const pending = (child: InlineNode): child is TrackedWrapper =>
     isAddedRevision(child) && child.resolutionJoins !== undefined;
@@ -10123,6 +10117,55 @@ const keptOfEmptiedRecord = (
   ];
 };
 
+/**
+ * Whether resolving empties away the container at the `edge` of `nodes`:
+ * every record it holds is a change the resolution removes, or a tracked
+ * change or container it empties away in turn, and, as in
+ * {@link resolveList}, an acceptance empties it, or a rejection of
+ * insertions an acceptance left as all it held. A content control a
+ * deletion of exactly its text emptied stays.
+ */
+const emptiesEdgeContainer = ({
+  nodes,
+  edge,
+  resolution,
+}: AcceptedClosedBoundaryOptions): boolean => {
+  const goes = (node: InlineNode): boolean => {
+    if (
+      isTrackedWrapper(node) &&
+      resolution.ids.has(node.info.id) &&
+      removesContent(node, resolution.decision)
+    )
+      return true;
+    const children = childNodes(node);
+    if (
+      children === undefined ||
+      children.length === 0 ||
+      !children.every(goes)
+    )
+      return false;
+    const keepsEmptiedControl =
+      node.type === "inlineSdt" &&
+      children.some(
+        (child) =>
+          isTrackedWrapper(child) &&
+          child.resolutionJoins?.holdsControlText === true,
+      );
+    return (
+      isTrackedWrapper(node) ||
+      (resolution.decision === REVISION_DECISIONS.ACCEPT &&
+        !keepsEmptiedControl) ||
+      children.some(
+        (child) =>
+          isAddedRevision(child) &&
+          child.resolutionJoins?.emptiedHolder === true,
+      )
+    );
+  };
+  const node = edge === "first" ? nodes.at(0) : nodes.at(-1);
+  return node !== undefined && !isTrackedWrapper(node) && goes(node);
+};
+
 const joinOps = (
   document: Document,
   {
@@ -10134,6 +10177,7 @@ const joinOps = (
     depth,
     holders,
     pendingReceiverTableIds,
+    emptiedPiece,
   }: JoinPlan,
   ends: EmptiedEndsById,
   /** Table receivers a later paragraph of this resolution already ran into. */
@@ -10278,7 +10322,22 @@ const joinOps = (
       );
       const left = seam.left.at(-1);
       const right = seam.right.at(0);
-      if (depth > 0 && left !== undefined && right !== undefined) {
+      // A piece an acceptance emptied away while the break was pending
+      // joins nothing: the cut's other piece is all it keeps.
+      const gone = emptiedPiece;
+      if (depth > 0 && gone === "before") {
+        merged = [
+          ...seam.left,
+          ...keptOfEmptiedPiece(right),
+          ...seam.right.slice(1),
+        ];
+      } else if (depth > 0 && gone === "after") {
+        merged = [
+          ...seam.left.slice(0, -1),
+          ...keptOfEmptiedPiece(left),
+          ...seam.right,
+        ];
+      } else if (depth > 0 && left !== undefined && right !== undefined) {
         const folded = foldAtCut({ left, right, depth, emptied });
         const met =
           folded.length === 1
@@ -10286,18 +10345,6 @@ const joinOps = (
             : (mergeLists([left], [right], depth, { mode: "asFarAsAlike" }) ??
               panic("An as-far-as-alike merge always returns its records."));
         merged = [...seam.left.slice(0, -1), ...met, ...seam.right.slice(1)];
-      } else if (depth > 0) {
-        // The cut's piece before the split is gone: an acceptance emptied
-        // it away. The piece after it is all that record keeps once the
-        // pieces meet, as when the mark goes first: empty, it goes too;
-        // holding only pending insertions, rejecting them empties it away.
-        // A piece before an empty paragraph stays: that paragraph carries
-        // the cut on to the piece beyond it.
-        merged = [
-          ...seam.left,
-          ...(keptOfEmptiedRecord(seam.right.at(0), seam.left) ?? []),
-          ...seam.right.slice(1),
-        ];
       } else {
         merged = [...seam.left, ...seam.right];
       }
@@ -12077,6 +12124,8 @@ const planSingleRecordResolution = (
     }
   }
   const retiredCutDepths = new Map<string, number>();
+  /** Marks whose cut lost a piece to this acceptance: the side it stood on. */
+  const emptiedCutPieces = new Map<string, "before" | "after">();
   const body = storyBody(document, op.story);
   type FollowingCuts = { leadingCut: number; chainCut: number };
   const followingCutsByList = new WeakMap<
@@ -12226,6 +12275,32 @@ const planSingleRecordResolution = (
     // The pieces the chain carries the cut to stand beyond the emptied
     // paragraph, so its removed edge does not end that cut.
     if (chainCut > depth) depth = Math.min(chainCut, trailing ?? chainCut);
+    // Emptying away the piece the cut left at an edge of a pending break,
+    // as an acceptance does, leaves the other piece all the cut keeps; with
+    // both gone it joins nothing.
+    if (markWasAdded(mark.kind) && depth > 0 && next?.type === "paragraph") {
+      const gone = new Set(
+        mark.emptiedCutPiece === undefined ? [] : [mark.emptiedCutPiece],
+      );
+      if (
+        emptiesEdgeContainer({
+          nodes: paragraph.content,
+          edge: "last",
+          resolution,
+        })
+      )
+        gone.add("before");
+      if (
+        emptiesEdgeContainer({ nodes: next.content, edge: "first", resolution })
+      )
+        gone.add("after");
+      if (gone.size === 2) depth = 0;
+      else {
+        const [side] = gone;
+        if (side !== undefined && side !== mark.emptiedCutPiece)
+          emptiedCutPieces.set(idKey(paragraph.paraId ?? ""), side);
+      }
+    }
     if (depth !== mark.resolutionJoin)
       retiredCutDepths.set(idKey(paragraph.paraId ?? ""), depth);
   }
@@ -12292,6 +12367,8 @@ const planSingleRecordResolution = (
           (markResolved || (awaitsAcceptance && awaited.reached)));
     if (mark !== undefined && joinsNow) {
       let depth = retiredCutDepths.get(idKey(paraId)) ?? mark.resolutionJoin;
+      const emptiedPiece =
+        emptiedCutPieces.get(idKey(paraId)) ?? mark.emptiedCutPiece;
       const blocks = blockListAt(body.content, location.list);
       // The block the paragraph's joins end at: past paragraphs whose marks
       // this resolution takes too, as resolving them in turn reaches it.
@@ -12361,6 +12438,7 @@ const planSingleRecordResolution = (
         ...(pendingReceiverTableIds === undefined
           ? {}
           : { pendingReceiverTableIds }),
+        ...(emptiedPiece === undefined ? {} : { emptiedPiece }),
       });
     }
     let review = resolveParagraphReview(paragraph, resolution, keepsBreak);
@@ -12384,14 +12462,19 @@ const planSingleRecordResolution = (
       review.pPrMark = positional;
     }
     const retiredDepth = retiredCutDepths.get(idKey(paraId));
-    if (retiredDepth !== undefined) {
+    const emptiedPiece = emptiedCutPieces.get(idKey(paraId));
+    if (retiredDepth !== undefined || emptiedPiece !== undefined) {
       const remainingMark =
         review === undefined ? paragraph.pPrMark : review.pPrMark;
       if (remainingMark !== undefined) {
         review ??= reviewFieldsOf(paragraph);
-        review.pPrMark = Object.assign({}, remainingMark, {
-          resolutionJoin: retiredDepth,
-        });
+        const { emptiedCutPiece: _gone, ...uncut } = remainingMark;
+        review.pPrMark = Object.assign(
+          {},
+          retiredDepth === 0 ? uncut : remainingMark,
+          retiredDepth === undefined ? {} : { resolutionJoin: retiredDepth },
+          emptiedPiece === undefined ? {} : { emptiedCutPiece: emptiedPiece },
+        );
       }
     }
     if (review !== undefined) {

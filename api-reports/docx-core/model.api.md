@@ -1270,6 +1270,7 @@ export type ParagraphMarkChange = WritableRecord & {
     handsOverProperties?: true;
     joinsPastTables?: true | "awaitingTables";
     awaitsFollower?: true;
+    emptiedCutPiece?: "before" | "after" | undefined;
     survivor?: "first" | undefined;
     takenOverMark?: number | undefined;
     deletion?: ParagraphMarkDeletion | undefined;

@@ -1353,6 +1353,7 @@ export const PARAGRAPH_MARK_CHANGE_RESERVED = {
   handsOverProperties: NO_RESERVED_VALUE,
   joinsPastTables: NO_RESERVED_VALUE,
   awaitsFollower: NO_RESERVED_VALUE,
+  emptiedCutPiece: NO_RESERVED_VALUE,
   deletion: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<ParagraphMarkChange>, ReservedValueDisposition>;
 

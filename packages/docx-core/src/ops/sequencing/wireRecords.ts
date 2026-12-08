@@ -254,6 +254,7 @@ const paragraphMarkChangeShape = object({
   handsOverProperties: optional(literal(true)),
   joinsPastTables: optional(literal(true, "awaitingTables")),
   awaitsFollower: optional(literal(true)),
+  emptiedCutPiece: optional(literal("before", "after")),
   deletion: optional(object({ info: trackedChangeInfo })),
 } satisfies RecordFields<ParagraphMarkChange>);
 
@@ -264,6 +265,9 @@ export const paragraphMarkChange: Validator = (value) =>
   (value["awaitsFollower"] === undefined ||
     value["kind"] === "del" ||
     value["kind"] === "moveFrom") &&
+  (value["emptiedCutPiece"] === undefined ||
+    value["kind"] === "ins" ||
+    value["kind"] === "moveTo") &&
   paragraphMarkChangeShape(value);
 
 export const paragraphPropertyChange: Validator = object({

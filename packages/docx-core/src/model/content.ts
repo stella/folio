@@ -2615,6 +2615,16 @@ export type ParagraphMarkChange = WritableRecord & {
    */
   awaitsFollower?: true;
   /**
+   * On an added mark holding a cut (`resolutionJoin`): the side whose piece
+   * of that cut an acceptance emptied away while the break was pending,
+   * `"before"` for the record ending this paragraph, `"after"` for the one
+   * starting the next. Rejecting the break joins no piece there: the other
+   * piece is all the cut keeps, going when empty. Saved as folio's own
+   * ignorable review provenance; a reader that does not know it joins the
+   * records standing at the break.
+   */
+  emptiedCutPiece?: "before" | "after" | undefined;
+  /**
    * Which paragraph rejecting this inserted mark keeps: `"first"` when the
    * paragraph after it took over the mark this one had, so this one is the
    * paragraph that was there before. Saved as folio's own ignorable review

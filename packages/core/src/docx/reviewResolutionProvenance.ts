@@ -140,6 +140,9 @@ const PARAGRAPH_MARK_FIELDS = {
   // reader that does not know it resolves the mark as any deleted mark.
   joinsPastTables: { type: "private", attribute: "joinsPastTables" },
   awaitsFollower: { type: "private", attribute: "awaitsFollower" },
+  // The piece of an added mark's cut an acceptance emptied away. Its own
+  // attribute: a reader that does not know it joins the records standing.
+  emptiedCutPiece: { type: "private", attribute: "emptiedCutPiece" },
   // A later deletion of an added mark is its own w:del beside it.
   deletion: { type: "ooxml" },
 } as const satisfies Record<
@@ -680,6 +683,11 @@ const isParagraphMarkJoinPastTables = (
 const isParagraphMarkFollowerWait = (value: unknown): value is true =>
   value === true;
 
+const isParagraphMarkEmptiedCutPiece = (
+  value: unknown,
+): value is NonNullable<ParagraphMarkChange["emptiedCutPiece"]> =>
+  value === "before" || value === "after";
+
 /**
  * A paragraph mark's private review provenance: its rejection join depth
  * (null carries an owned undefined depth), the paragraph rejecting it keeps,
@@ -698,6 +706,7 @@ export const parseParagraphMarkResolutionJoin = (
   | "handsOverProperties"
   | "joinsPastTables"
   | "awaitsFollower"
+  | "emptiedCutPiece"
 > => {
   const value = parseAttribute({
     node,
@@ -742,6 +751,15 @@ export const parseParagraphMarkResolutionJoin = (
           valid: isParagraphMarkFollowerWait,
         })
       : undefined;
+  const emptiedCutPiece =
+    WORDPROCESSINGML_NAMESPACE_URIS.has(node.namespaceUri ?? "") &&
+    (getLocalName(node.name) === "ins" || getLocalName(node.name) === "moveTo")
+      ? parseAttribute({
+          node,
+          attribute: PARAGRAPH_MARK_FIELDS.emptiedCutPiece.attribute,
+          valid: isParagraphMarkEmptiedCutPiece,
+        })
+      : undefined;
   return {
     ...(value === undefined
       ? {}
@@ -758,6 +776,7 @@ export const parseParagraphMarkResolutionJoin = (
     ...(handsOverProperties === undefined ? {} : { handsOverProperties }),
     ...(joinsPastTables === undefined ? {} : { joinsPastTables }),
     ...(awaitsFollower === undefined ? {} : { awaitsFollower }),
+    ...(emptiedCutPiece === undefined ? {} : { emptiedCutPiece }),
   };
 };
 
@@ -807,6 +826,17 @@ const paragraphMarkFollowerWaitOptions = (
   valid: isParagraphMarkFollowerWait,
 });
 
+const paragraphMarkEmptiedCutPieceOptions = (
+  mark: ParagraphMarkChange,
+): SerializeAttributeOptions => ({
+  attribute: PARAGRAPH_MARK_FIELDS.emptiedCutPiece.attribute,
+  value:
+    mark.kind === "ins" || mark.kind === "moveTo"
+      ? mark.emptiedCutPiece
+      : undefined,
+  valid: isParagraphMarkEmptiedCutPiece,
+});
+
 const paragraphMarkResolutionJoinOptions = (
   mark: ParagraphMarkChange,
 ): SerializeAttributeOptions => ({
@@ -825,7 +855,8 @@ export const serializeParagraphMarkResolutionJoin = (
   serializeAttribute(paragraphMarkSplitDateOptions(mark)) +
   serializeAttribute(paragraphMarkPropertyHandoffOptions(mark)) +
   serializeAttribute(paragraphMarkJoinPastTablesOptions(mark)) +
-  serializeAttribute(paragraphMarkFollowerWaitOptions(mark));
+  serializeAttribute(paragraphMarkFollowerWaitOptions(mark)) +
+  serializeAttribute(paragraphMarkEmptiedCutPieceOptions(mark));
 
 /** Captured paragraph properties compose the same envelopes into a parsed XML element. */
 export const paragraphMarkResolutionJoinAttributes = (
@@ -839,6 +870,7 @@ export const paragraphMarkResolutionJoinAttributes = (
     paragraphMarkPropertyHandoffOptions(mark),
     paragraphMarkJoinPastTablesOptions(mark),
     paragraphMarkFollowerWaitOptions(mark),
+    paragraphMarkEmptiedCutPieceOptions(mark),
   ]) {
     const encoded = encodeAttribute(options);
     if (encoded !== undefined)
@@ -1359,6 +1391,8 @@ const PROVENANCE_VALUE_SHAPES: Readonly<Record<string, ProvenanceShape>> = {
   [PARAGRAPH_MARK_FIELDS.joinsPastTables.attribute]:
     isParagraphMarkJoinPastTables,
   [PARAGRAPH_MARK_FIELDS.awaitsFollower.attribute]: isParagraphMarkFollowerWait,
+  [PARAGRAPH_MARK_FIELDS.emptiedCutPiece.attribute]:
+    isParagraphMarkEmptiedCutPiece,
   resolvesWith: isRevisionId,
   [TABLE_GEOMETRY_CHANGE]: isTableGeometryChange,
 };
