@@ -140,6 +140,23 @@ export function measureSignature(measure: Measure): string {
 }
 
 /**
+ * Where the rows a repeated header paints end: a header cell that spans down
+ * into the body is repainted as tall as every row it spans.
+ */
+function repeatedHeaderRowsEnd(
+  measure: TableMeasure,
+  headerRowCount: number,
+): number {
+  let end = headerRowCount;
+  for (let index = 0; index < headerRowCount; index++) {
+    for (const cell of measure.rows[index]?.cells ?? []) {
+      end = Math.max(end, index + (cell.rowSpan ?? 1));
+    }
+  }
+  return end;
+}
+
+/**
  * The signature of the part of `measure` that `fragment` paints: the lines
  * of a paragraph fragment, the rows of a table fragment (with any repeated
  * header rows), or the whole measure of a text box or an image.
@@ -153,7 +170,12 @@ export function fragmentMeasureSignature(
     appendLines(measure.lines, fragment.fromLine, fragment.toLine, parts);
   } else if (fragment.kind === "table" && measure.kind === "table") {
     appendTable(measure, parts);
-    appendRows(measure, 0, fragment.headerRowCount ?? 0, parts);
+    appendRows(
+      measure,
+      0,
+      repeatedHeaderRowsEnd(measure, fragment.headerRowCount ?? 0),
+      parts,
+    );
     appendRows(measure, fragment.fromRow, fragment.toRow, parts);
   } else {
     appendMeasure(measure, parts);
