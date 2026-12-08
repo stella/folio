@@ -49,14 +49,15 @@ export const TIMING_SOURCES = {
     fillUnmeasured: true,
     files: () => plannedTestFiles(REPO_ROOT),
   },
-  // Extended property runs on main. A property failure does not change how
-  // long its file ran, and a shard cut off at its timeout uploads nothing, so
-  // any completed run with a shard's measurements counts.
+  // Continuous property fuzz on main, which runs every property file every
+  // two hours. A property failure does not change how long its file ran, and
+  // a shard cut off at its limit keeps the batches it finished, so any
+  // completed run with a shard's measurements counts.
   properties: {
     output: "scripts/property-test-timings.json",
-    workflow: "property-proofs.yml",
+    workflow: "continuous-fuzz.yml",
     runs: "status=completed&branch=main",
-    events: ["workflow_dispatch"],
+    events: ["schedule", "workflow_dispatch"],
     prefix: "property-timings",
     fillUnmeasured: false,
     files: () => propertyFiles().map(({ file }) => file),

@@ -729,7 +729,7 @@ describe("measured test shard balancing", () => {
     ).toEqual({ kept: 20, other: 4 });
   });
 
-  test("property timing discovery takes partial sets from completed extended runs on main", async () => {
+  test("property timing discovery takes partial sets from completed continuous fuzz runs on main", async () => {
     const urls: string[] = [];
     const fetchJson = async (url: string) => {
       urls.push(url);
@@ -760,7 +760,7 @@ describe("measured test shard balancing", () => {
       { artifactId: 73, runId: 7 },
     ]);
     expect(urls.at(0)).toContain(
-      "/workflows/property-proofs.yml/runs?status=completed&branch=main&",
+      "/workflows/continuous-fuzz.yml/runs?status=completed&branch=main&",
     );
   });
 

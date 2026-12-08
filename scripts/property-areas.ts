@@ -20,18 +20,20 @@
  *   bun scripts/property-areas.ts --all            (every property file)
  *   bun scripts/property-areas.ts --shard 1/4      (one partition of the selection)
  *   bun scripts/property-areas.ts --all --plan     (the extended shard matrix)
+ *   bun scripts/property-areas.ts --all --plan --budget 28
  *   bun scripts/property-areas.ts --all --shard 1/4 --timings <file>
- *   bun scripts/property-areas.ts --all --shard 2/6 --fixed-shards
  *
  * Shards come from the measured planner in scripts/ci-test-shard-plan.ts. A
  * file weighs its measured time per unit of factor
  * (scripts/property-test-timings.json) times the factor, or, when unmeasured,
- * its stated base budgets times the factor. `--plan` picks the fewest `--all`
- * shards whose longest planned load fits EXTENDED_PROPERTY_SHARD_BUDGET_MS;
- * `--timings` records each file's measured time per unit of factor so the
- * timing refresh can keep the plan current. `--fixed-shards` partitions
- * `--all` into exactly the requested count instead of the extended plan, for
- * a lane whose matrix size is set by its own time limit (continuous fuzz).
+ * its stated base budgets times the factor, capped at one shard. `--plan`
+ * picks the fewest `--all` shards whose longest planned load fits the shard
+ * budget (`--budget` minutes, EXTENDED_PROPERTY_SHARD_BUDGET_MS by default),
+ * and refuses a file that cannot fit one shard alone; `--all --shard` checks
+ * that its job runs exactly that plan. A planned load is the shard's serial
+ * test time, so its two batch workers only finish earlier. `--timings`
+ * records each file's measured time per unit of factor so the timing refresh
+ * can keep the plan current.
  *
  * `--base` (default `origin/main`) is diffed from its merge base with HEAD.
  * `--factor` defaults to `PROPERTY_TEST_NUM_RUNS_FACTOR`, else 5 for a change
@@ -510,12 +512,14 @@ export const EXTENDED_PROPERTY_SHARD_BUDGET_MS = 120 * 60_000;
 /**
  * Each file's planned time at a run factor: its measured time per unit of
  * factor when recorded, else its stated base budgets. An unmeasured estimate
- * never plans past one shard, so a new file runs alone until it is measured.
+ * never plans past one shard of the plan's budget, so a new file runs alone
+ * until it is measured.
  */
 export const propertyShardTimings = (
   files: readonly PropertyFile[],
   factor: number,
   measured: TestTimings = measuredPropertyTimings,
+  budget = EXTENDED_PROPERTY_SHARD_BUDGET_MS,
 ) => {
   const timings: TestTimings = {};
   const unmeasured: string[] = [];
@@ -527,10 +531,7 @@ export const propertyShardTimings = (
     const perFactor = measured[file.file];
     if (perFactor === undefined) {
       unmeasured.push(file.file);
-      timings[file.file] = Math.min(
-        Math.ceil(file.weightMs * factor),
-        EXTENDED_PROPERTY_SHARD_BUDGET_MS,
-      );
+      timings[file.file] = Math.min(Math.ceil(file.weightMs * factor), budget);
     } else timings[file.file] = Math.ceil(perFactor * factor);
   }
   return { timings, unmeasured };
@@ -542,6 +543,7 @@ export const shardPropertyFiles = (
   { index, total }: PropertyShard,
   factor = 1,
   measured: TestTimings = measuredPropertyTimings,
+  budget = EXTENDED_PROPERTY_SHARD_BUDGET_MS,
 ): PropertyFile[] => {
   if (
     !Number.isSafeInteger(total) ||
@@ -553,7 +555,7 @@ export const shardPropertyFiles = (
     return panic(
       "Property shard must be an integer index/total with 1 ≤ index ≤ total.",
     );
-  const { timings } = propertyShardTimings(files, factor, measured);
+  const { timings } = propertyShardTimings(files, factor, measured, budget);
   const assigned = assignTestShards(
     files.map(({ file }) => file),
     total,
@@ -566,13 +568,18 @@ export const shardPropertyFiles = (
 };
 
 /** The fewest `--all` shards whose longest planned load fits the budget. */
-export const planExtendedPropertyShards = (
+export const planPropertyShards = (
   files: readonly PropertyFile[],
   factor: number,
   measured: TestTimings = measuredPropertyTimings,
   budget = EXTENDED_PROPERTY_SHARD_BUDGET_MS,
 ) => {
-  const { timings, unmeasured } = propertyShardTimings(files, factor, measured);
+  const { timings, unmeasured } = propertyShardTimings(
+    files,
+    factor,
+    measured,
+    budget,
+  );
   const shards = planTestShards(
     files.map(({ file }) => file),
     timings,
@@ -589,7 +596,7 @@ const parseArgs = (argv: readonly string[]) => {
   let plan = false;
   let timings: string | undefined;
   let shard: PropertyShard | undefined;
-  let fixedShards = false;
+  let budgetMinutes: number | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--base") base = argv[++index] ?? base;
@@ -598,7 +605,7 @@ const parseArgs = (argv: readonly string[]) => {
     else if (arg === "--all") all = true;
     else if (arg === "--plan") plan = true;
     else if (arg === "--timings") timings = argv[++index];
-    else if (arg === "--fixed-shards") fixedShards = true;
+    else if (arg === "--budget") budgetMinutes = Number(argv[++index]);
     else if (arg === "--shard") {
       const parts = (argv[++index] ?? "").split("/");
       if (parts.length !== 2)
@@ -616,9 +623,16 @@ const parseArgs = (argv: readonly string[]) => {
     throw new Error("the factor must be a number ≥ 1");
   if (plan && !all) throw new Error("--plan plans the --all selection");
   if (timings === "") throw new Error("--timings needs a file");
-  if (fixedShards && (shard === undefined || plan))
-    throw new Error("--fixed-shards partitions one --shard, without --plan");
-  return { base, factor, dryRun, all, plan, timings, shard, fixedShards };
+  if (
+    budgetMinutes !== undefined &&
+    (!Number.isFinite(budgetMinutes) || budgetMinutes <= 0)
+  )
+    throw new Error("--budget needs a positive number of minutes");
+  const budget =
+    budgetMinutes === undefined
+      ? EXTENDED_PROPERTY_SHARD_BUDGET_MS
+      : Math.round(budgetMinutes * 60_000);
+  return { base, factor, dryRun, all, plan, timings, shard, budget };
 };
 
 const changedFiles = async (base: string): Promise<string[]> => {
@@ -634,8 +648,9 @@ const changedFiles = async (base: string): Promise<string[]> => {
 const minutes = (ms: number) => (ms / 60_000).toFixed(1);
 
 const main = async () => {
-  const { base, factor, dryRun, all, plan, timings, shard, fixedShards } =
-    parseArgs(process.argv.slice(2));
+  const { base, factor, dryRun, all, plan, timings, shard, budget } = parseArgs(
+    process.argv.slice(2),
+  );
   let selected: PropertyFile[];
   if (all) {
     selected = propertyFiles();
@@ -650,10 +665,10 @@ const main = async () => {
       `${String(changed.length)} changed files vs ${base}; ${String(selected.length)} property files in ${String(areas.length)} areas at factor ${String(factor)}${areas.length > 0 ? `: ${areas.join(", ")}` : ""}`,
     );
   }
-  if (all && (plan || (shard !== undefined && !fixedShards))) {
-    const planned = planExtendedPropertyShards(selected, factor);
+  if (all && (plan || shard !== undefined)) {
+    const planned = planPropertyShards(selected, factor, undefined, budget);
     console.log(
-      `Planned ${String(planned.shards.length)} property shards within ${minutes(EXTENDED_PROPERTY_SHARD_BUDGET_MS)} min: ${planned.loads.map((load, index) => `${String(index + 1)}=${minutes(load)} min`).join(", ")}; ${String(planned.unmeasured.length)} unmeasured files planned from stated budgets`,
+      `Planned ${String(planned.shards.length)} property shards within ${minutes(budget)} min: ${planned.loads.map((load, index) => `${String(index + 1)}=${minutes(load)} min`).join(", ")}; ${String(planned.unmeasured.length)} unmeasured files planned from stated budgets`,
     );
     for (const file of planned.unmeasured) console.log(`  unmeasured: ${file}`);
     if (plan) {
@@ -671,7 +686,7 @@ const main = async () => {
       );
   }
   if (shard !== undefined) {
-    selected = shardPropertyFiles(selected, shard, factor);
+    selected = shardPropertyFiles(selected, shard, factor, undefined, budget);
     console.log(
       `Shard ${String(shard.index)}/${String(shard.total)}: ${String(selected.length)} property files`,
     );
@@ -679,6 +694,13 @@ const main = async () => {
   const resultsDirectory = path.join(REPO_ROOT, "test-results");
   if (timings !== undefined) mkdirSync(resultsDirectory, { recursive: true });
   const recorded: TestTimings = {};
+  // Written after every batch, so a shard cut off at its limit keeps the
+  // measurements of the batches it finished.
+  const writeTimings = (file: string) =>
+    writeFileSync(
+      file,
+      `${JSON.stringify({ runId: process.env["GITHUB_RUN_ID"] ?? "local", timings: recorded }, null, 2)}\n`,
+    );
   if (dryRun || selected.length === 0) {
     for (const { file } of selected) console.log(`  ${file}`);
   } else {
@@ -720,6 +742,7 @@ const main = async () => {
             junitFileTimings(readFileSync(junitFile, "utf8"), packageDir),
           ))
             recorded[file] = Math.max(1, Math.round(ms / factor));
+          writeTimings(timings);
         }
         return run.exitCode;
       },
@@ -728,11 +751,7 @@ const main = async () => {
     // asynchronously, and exiting here cut a failing run's log short.
     process.exitCode = exitCodes.every((code) => code === 0) ? 0 : 1;
   }
-  if (timings !== undefined)
-    writeFileSync(
-      timings,
-      `${JSON.stringify({ runId: process.env["GITHUB_RUN_ID"] ?? "local", timings: recorded }, null, 2)}\n`,
-    );
+  if (timings !== undefined) writeTimings(timings);
 };
 
 if (import.meta.main) await main();

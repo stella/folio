@@ -38,8 +38,8 @@ jobs:
       - run: bun install --frozen-lockfile
 
       # Full-suite timings use up to five successful runs whose artifacts prove
-      # their complete planned shard set; the
-      # extended property timings from the last five extended runs on main;
+      # their complete planned shard set; property timings from the last five
+      # continuous fuzz runs on main;
       # job and step durations from each workflow's recent runs.
       - name: Download the recent timing sets
         id: measurements

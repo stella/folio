@@ -79,12 +79,12 @@ jobs:
       # id, so an unchanged main still searches new seeds each run while a
       # rerun of this run replays it). A failure logs its replay line and a
       # PROPERTY_FAILURE line the report job below turns into an issue.
-      # `--timings` records each file's measured time for the timing refresh.
+      # Continuous fuzz records the file timings this plan reads.
       - name: Property test suite
         run: |
           set -o pipefail
           mkdir -p test-results
-          bun scripts/property-areas.ts --all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" --timings "test-results/property-timings-${PROPERTY_SHARD}.json" 2>&1 | tee test-results/property-test-"${PROPERTY_SHARD}".log
+          bun scripts/property-areas.ts --all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" 2>&1 | tee test-results/property-test-"${PROPERTY_SHARD}".log
         env:
           FOLIO_DOCUMENT_OPS_RANDOM: "1"
           PROPERTY_SHARD: ${{ matrix.shard }}
@@ -106,15 +106,6 @@ jobs:
           PROPERTY_TEST_NUM_RUNS_FACTOR: "1"
           PROPERTY_TEST_SEED: "961221164"
           PROPERTY_TEST_PATH: "1:4:2:4:4:4:5:7:7:0:1:3:3:3:5:4:4:7:7:7:7:7:7:4:3:3:3:3:3"
-
-      - name: Upload per-file property timings
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: property-timings-${{ github.run_id }}-${{ matrix.shard }}
-          path: test-results/property-timings-${{ matrix.shard }}.json
-          retention-days: 14
-          if-no-files-found: ignore
 
       # The report job reads every shard's log.
       - name: Keep the log for the failure report
