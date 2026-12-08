@@ -4651,11 +4651,8 @@ const resolveList = ({
       depth,
       origin: "older",
     });
-    const besideJoins = beside.resolutionJoins ?? {
-      before: 0,
-      after: 0,
-      remove: 0,
-    };
+    const besideJoins = beside.resolutionJoins;
+    if (besideJoins === undefined) return;
     const handed = offered.takesKept
       ? offered.node
       : Object.assign({}, beside, {
