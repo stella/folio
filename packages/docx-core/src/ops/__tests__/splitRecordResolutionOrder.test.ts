@@ -4,7 +4,9 @@
  * that link, so no join of the link reaches into it, and accepting it keeps
  * it apart from the pieces in every order. A paragraph split inside an
  * insertion that itself cut a link rejoins, once that insertion is rejected,
- * only as deep as the insertion's own cut.
+ * only as deep as the insertion's own cut. A bookmark kept inside a link
+ * stays in it when text inserted inside that link before it is accepted, in
+ * every order.
  */
 import { expect, test } from "bun:test";
 
@@ -207,6 +209,54 @@ test("a split inside an insertion that cut a link rejoins only that link once bo
           type: "paragraph",
           paraId: "00000001",
           content: [link([bidi([]), bidi([text("b")])])],
+        },
+      ],
+    });
+});
+
+test("a bookmark kept in a link stays in it with text accepted inside the link, in every order", () => {
+  // A link holding a bookmark goes in; then text goes in at its start, twice.
+  const inserted = apply(documentOf([]), {
+    type: "insertContent",
+    at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
+    slice: {
+      content: [
+        link([text("a"), { type: "bookmarkStart", id: 1, name: "_Link" }]),
+      ],
+      openStart: 0,
+      openEnd: 0,
+    },
+    newIds: NEW_IDS,
+    revision: revision(1, 0),
+  });
+  const insertX = (document: Document, id: number, second: number) =>
+    apply(document, {
+      type: "insertText",
+      at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
+      text: "x",
+      newIds: NEW_IDS,
+      revision: revision(id, second),
+    });
+  const tracked = insertX(insertX(inserted, 2, 1), 3, 2);
+  const decisions = [
+    REVISION_DECISIONS.REJECT,
+    REVISION_DECISIONS.REJECT,
+    REVISION_DECISIONS.ACCEPT,
+  ] as const;
+  for (const [order, content] of everyOrder(
+    tracked,
+    [[1], [2], [3]],
+    decisions,
+  ))
+    expect({ order, content }).toEqual({
+      order,
+      content: [
+        {
+          type: "paragraph",
+          paraId: "00000001",
+          content: [
+            link([text("x"), { type: "bookmarkStart", id: 1, name: "_Link" }]),
+          ],
         },
       ],
     });

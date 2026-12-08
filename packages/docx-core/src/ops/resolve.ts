@@ -4666,9 +4666,14 @@ const resolveList = ({
           return withJoinClosed(neighbour, side, closedDepth);
         const retired = withJoinRetired(neighbour, side, reaches);
         // The join reaching past the rejected content is that content's, an
-        // older change's, now handed to the content made inside it.
+        // older change's, now handed to the content made inside it. Content
+        // beyond made after the rejected one stands beside its record, not in
+        // it: the join keeps that origin to pass it by.
         if (
           reaches === 0 ||
+          farMarker === undefined ||
+          !isTrackedWrapper(farMarker) ||
+          (farMarker.info.date ?? "") <= date ||
           !isTrackedWrapper(retired) ||
           retired.resolutionJoins === undefined
         )
