@@ -73,6 +73,7 @@ import {
   type XmlElement,
 } from "./ooxml-package";
 import { paragraphText, replaceParagraphText } from "./paragraph-text";
+import { dropRunHighlight } from "./run-highlight";
 
 /** The content constructs a style map can style. */
 export const CONTENT_CONSTRUCTS: readonly [
@@ -251,6 +252,8 @@ export type FillReport = {
   inserted: number;
   /** How many placeholders or texts each field and replacement filled. */
   fields: Record<string, number>;
+  /** Runs whose highlighting `unhighlight` removed, when it was given. */
+  unhighlighted?: number;
   warnings: string[];
 };
 
@@ -2381,12 +2384,17 @@ const sectionBreaksIn = (element: XmlElement | undefined): number => {
 
 const FIELD_PLACEHOLDER = /\{\{\s*([^{}]+?)\s*\}\}/gu;
 
-/** Fill `{{name}}` fields and exact-text replacements in every paragraph of a part. */
+/**
+ * Fill `{{name}}` fields and exact-text replacements in every paragraph of a
+ * part. With `unhighlight`, each run that held replaced text loses its
+ * highlighting, counted in `unhighlighted.runs`.
+ */
 const fillText = (
   root: XmlElement,
   fields: ReadonlyMap<string, string>,
   replacements: ReadonlyMap<string, string>,
   counts: Record<string, number>,
+  unhighlighted?: { runs: number },
 ): boolean => {
   let changed = false;
   walkElements(root, (paragraph) => {
@@ -2418,7 +2426,13 @@ const fillText = (
       }
     }
     if (edits.length === 0) return;
-    if (replaceParagraphText(paragraph, edits) > 0) changed = true;
+    const unhighlight =
+      unhighlighted === undefined
+        ? undefined
+        : (run: XmlElement): void => {
+            if (dropRunHighlight(run)) unhighlighted.runs += 1;
+          };
+    if (replaceParagraphText(paragraph, edits, unhighlight) > 0) changed = true;
     for (const { key } of edits) counts[key] = (counts[key] ?? 0) + 1;
   });
   return changed;
@@ -3144,6 +3158,7 @@ export const fillTemplate = async (
     keepUntil,
     keepFrom,
     overwriteCells,
+    unhighlight,
   } = args;
   if ((markdown === undefined) === (blockList === undefined)) {
     return Result.err(
@@ -3177,6 +3192,8 @@ export const fillTemplate = async (
   if (cells.isErr()) return Result.err(cells.error);
   if (overwriteCells !== undefined && typeof overwriteCells !== "boolean")
     return Result.err(invalidInput("overwriteCells must be true or false."));
+  if (unhighlight !== undefined && typeof unhighlight !== "boolean")
+    return Result.err(invalidInput("unhighlight must be true or false."));
 
   const main = mainDocumentPart(pkg);
   if (main.isErr()) return Result.err(main.error);
@@ -3388,11 +3405,20 @@ export const fillTemplate = async (
   }
 
   const counts: Record<string, number> = {};
+  const unhighlighted = unhighlight === true ? { runs: 0 } : undefined;
   for (const part of stories.value) {
     const root = pkg.root(part);
     if (root.isErr()) return Result.err(root.error);
     if (root.value === null) continue;
-    if (fillText(root.value, fields.value, replacements.value, counts))
+    if (
+      fillText(
+        root.value,
+        fields.value,
+        replacements.value,
+        counts,
+        unhighlighted,
+      )
+    )
       pkg.touch(part);
   }
   for (const key of [...fields.value.keys(), ...replacements.value.keys()]) {
@@ -3406,6 +3432,7 @@ export const fillTemplate = async (
     removed: removedIndexes.size,
     inserted: inserted.length,
     fields: counts,
+    ...(unhighlighted !== undefined && { unhighlighted: unhighlighted.runs }),
     warnings: [...warnings],
   });
 };

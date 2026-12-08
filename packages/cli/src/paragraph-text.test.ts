@@ -35,3 +35,14 @@ test("replaces text across runs, keeping the first run's formatting and skipping
   expect(xml).toContain('<w:b/></w:rPr><w:t xml:space="preserve">, see </w:t>');
   expect(xml).toContain("<w:delText>old </w:delText>");
 });
+
+test("reports each run a replaced match spanned, once", () => {
+  const paragraph = paragraphOf(
+    "<w:r><w:t>Dated [</w:t></w:r><w:r><w:t>●] and [●]</w:t></w:r><w:r><w:t> here</w:t></w:r>",
+  );
+  const runs: string[] = [];
+  replaceParagraphText(paragraph, [{ start: 6, end: 9, text: "8" }], (run) =>
+    runs.push(paragraphText(run)),
+  );
+  expect(runs).toEqual(["Dated [", "●] and [●]"]);
+});

@@ -747,6 +747,68 @@ describe("fill_template table fit", () => {
   });
 });
 
+/** A template whose fill-me markers are highlighted or shaded runs. */
+const MARKED_TEMPLATE: PackageFixture = {
+  body:
+    '<w:p><w:r><w:rPr><w:b/><w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve">Dated [●] December 2026</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:t xml:space="preserve">For </w:t></w:r><w:r><w:rPr><w:i/><w:shd w:val="clear" w:color="auto" w:fill="ffff00"/></w:rPr><w:t>{{party}}</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:rPr><w:color w:val="FFFFFF"/><w:shd w:val="clear" w:color="auto" w:fill="000080"/></w:rPr><w:t>{{ref}}</w:t></w:r></w:p>' +
+    '<w:p><w:r><w:rPr><w:highlight w:val="green"/></w:rPr><w:t>Drafting note</w:t></w:r></w:p>' +
+    p("10000003", "Old heading", style("Heading1")),
+  styles: TEMPLATE.styles,
+};
+
+const fillMarked = async (args: Record<string, unknown>) => {
+  const outcome = (
+    await runPackageRewrite(
+      "fillTemplate",
+      await buildPackage(MARKED_TEMPLATE),
+      {
+        markdown: "Body text.",
+        fields: { party: "Acme Ltd", ref: "A-1" },
+        replaceText: { "[●]": "8" },
+        ...args,
+      },
+    )
+  ).unwrap();
+  const bytes = await outcome.bytes();
+  if (bytes === null) throw new Error("expected a document");
+  return {
+    report: outcome.report,
+    document: (await packageTexts(bytes)).get("word/document.xml") ?? "",
+  };
+};
+
+describe("fill_template unhighlight", () => {
+  test("keeps the highlighting of replaced text by default", async () => {
+    const { report, document } = await fillMarked({});
+    expect(report).not.toHaveProperty("unhighlighted");
+    expect(document).toContain(
+      '<w:highlight w:val="yellow"/></w:rPr><w:t xml:space="preserve">Dated 8 December 2026',
+    );
+    expect(document).toContain('w:fill="ffff00"');
+  });
+
+  test("drops highlighting and highlighter shading from the runs that held replaced text only", async () => {
+    const { report, document } = await fillMarked({ unhighlight: true });
+    expect(report).toMatchObject({
+      fields: { party: 1, ref: 1, "[●]": 1 },
+      unhighlighted: 2,
+    });
+    expect(document).toContain(
+      '<w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Dated 8 December 2026',
+    );
+    expect(document).toContain(
+      '<w:rPr><w:i/></w:rPr><w:t xml:space="preserve">Acme Ltd',
+    );
+    // A dark fill behind light text is not a highlighter mark: it stays.
+    expect(document).toContain('w:fill="000080"');
+    // A run that held no replaced text keeps its highlight.
+    expect(document).toContain('<w:highlight w:val="green"/>');
+    expect(document).not.toContain("yellow");
+  });
+});
+
 describe("folio fill", () => {
   let dir = "";
   let cleanup: () => Promise<void> = () => Promise.resolve();
@@ -801,6 +863,36 @@ describe("folio fill", () => {
     expect(reviewer.getContentAsText()).toContain(
       "The claimant asks for costs.",
     );
+  });
+
+  test("--unhighlight drops the highlighting of replaced text", async () => {
+    const template = path.join(dir, "template.docx");
+    await writeFile(template, await buildPackage(MARKED_TEMPLATE));
+    const out = path.join(dir, "filled.docx");
+    const io = captureIo();
+    const code = await runFolioCli(
+      [
+        "fill",
+        template,
+        "--markdown",
+        "Body text.",
+        "--replace-text",
+        JSON.stringify({ "[●]": "8" }),
+        "--unhighlight",
+        "-o",
+        out,
+        "--no-expect-version",
+      ],
+      io.io,
+    );
+    expect(io.stderr()).toBe("");
+    expect(code).toBe(0);
+    expect(dataOf(io.stdout())["result"]).toMatchObject({
+      report: { fields: { "[●]": 1 }, unhighlighted: 1 },
+    });
+    const document =
+      (await packageTexts(await readFile(out))).get("word/document.xml") ?? "";
+    expect(document).not.toContain('w:val="yellow"');
   });
 });
 

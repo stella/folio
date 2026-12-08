@@ -572,7 +572,8 @@ const FILL_TEMPLATE_TOOL = {
     "(run: default run formatting). Tables span the text width, " +
     "with columns sized to their content or to differing Markdown delimiter dashes. `cells` writes values into a " +
     "kept form table: the cell right of the cell whose text is the label. `fields` fills {{name}} placeholders and " +
-    "`replaceText` replaces exact text, in the body, headers, footers and notes. Without a destination, " +
+    "`replaceText` replaces exact text, in the body, headers, footers and notes; `unhighlight` also drops the " +
+    "highlighting (and highlighter-colored shading) of the runs that held replaced text. Without a destination, " +
     "reports what it would keep, remove and insert.",
   argsSchema: {
     type: "object",
@@ -618,6 +619,11 @@ const FILL_TEMPLATE_TOOL = {
         type: "object",
         additionalProperties: { type: "string" },
         description: "Exact text to replace, with its replacement.",
+      },
+      unhighlight: {
+        type: "boolean",
+        description:
+          "Remove highlighting and highlighter-colored run shading from the runs that held text fields or replaceText replaced.",
       },
     },
     required: [],

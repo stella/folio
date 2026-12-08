@@ -10,7 +10,12 @@ import { childElements, isW, type XmlElement } from "./ooxml-package";
 /** Elements whose text is not the paragraph's visible text. */
 const HIDDEN_TEXT_CONTAINERS = ["del", "moveFrom", "instrText", "delText"];
 
-type TextNode = { element: XmlElement; text: string };
+type TextNode = {
+  element: XmlElement;
+  text: string;
+  /** The run (`w:r`) that holds the text, when there is one. */
+  run: XmlElement | undefined;
+};
 
 const textOf = (element: XmlElement): string =>
   (element.elements ?? [])
@@ -19,16 +24,17 @@ const textOf = (element: XmlElement): string =>
 
 const textNodes = (paragraph: XmlElement): TextNode[] => {
   const nodes: TextNode[] = [];
-  const visit = (element: XmlElement): void => {
+  const visit = (element: XmlElement, run: XmlElement | undefined): void => {
     for (const child of childElements(element)) {
       if (HIDDEN_TEXT_CONTAINERS.some((name) => isW(child, name))) continue;
       // A nested paragraph (a text box's) is its own paragraph.
       if (isW(child, "p") || isW(child, "txbxContent")) continue;
-      if (isW(child, "t")) nodes.push({ element: child, text: textOf(child) });
-      else visit(child);
+      if (isW(child, "t"))
+        nodes.push({ element: child, text: textOf(child), run });
+      else visit(child, isW(child, "r") ? child : run);
     }
   };
-  visit(paragraph);
+  visit(paragraph, undefined);
   return nodes;
 };
 
@@ -48,11 +54,13 @@ export type TextReplacement = { start: number; end: number; text: string };
 
 /**
  * Apply replacements to a paragraph's text. Overlapping replacements after
- * the first are ignored. Returns how many were applied.
+ * the first are ignored. Returns how many were applied. `onRun` sees each
+ * run that held part of a replaced match, once per match.
  */
 export const replaceParagraphText = (
   paragraph: XmlElement,
   replacements: readonly TextReplacement[],
+  onRun?: (run: XmlElement) => void,
 ): number => {
   const nodes = textNodes(paragraph);
   const starts: number[] = [];
@@ -87,6 +95,14 @@ export const replaceParagraphText = (
     if (firstNode === undefined || lastNode === undefined) continue;
     const firstStart = starts[first] ?? 0;
     const lastStart = starts[last] ?? 0;
+    if (onRun !== undefined) {
+      const runs = new Set<XmlElement>();
+      for (let index = first; index <= last; index += 1) {
+        const run = nodes[index]?.run;
+        if (run !== undefined) runs.add(run);
+      }
+      for (const run of runs) onRun(run);
+    }
     if (first === last) {
       firstNode.text =
         firstNode.text.slice(0, start - firstStart) +

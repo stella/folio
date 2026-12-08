@@ -443,7 +443,11 @@ folio fill memo.dotx --blocks @memo.json --styles @styles.json \
 `--fields` fills `{{name}}`
 placeholders by name and `--replace-text` replaces exact text, in the
 body, headers, footers, and notes, across run boundaries; the report counts
-each and warns about one that filled nothing.
+each and warns about one that filled nothing. `--unhighlight` also removes
+the highlighting a template uses as a "fill me" marker from each run that
+held replaced text: `w:highlight`, and run shading in a light highlighter
+color (yellow, green, cyan, magenta, light gray). Other formatting and
+other runs stay; the report counts the runs as `unhighlighted`.
 
 ## Rendering and preview
 
