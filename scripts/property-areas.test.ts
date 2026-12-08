@@ -945,7 +945,7 @@ describe("continuous property shards", () => {
               if (file !== undefined && measuredMinutes !== undefined)
                 measured[file] = (measuredMinutes * MINUTE_MS) / factor;
             }
-            const plan = () =>
+            const planned = () =>
               planPropertyShards(files, factor, measured, budget);
             if (
               specs.some(
@@ -954,12 +954,12 @@ describe("continuous property shards", () => {
                   measuredMinutes * MINUTE_MS > budget,
               )
             ) {
-              expect(plan).toThrow("on their own");
+              expect(planned).toThrow("on their own");
               return;
             }
-            const { shards, loads } = plan();
+            const { shards, loads } = planned();
             expect(loads.filter((load) => load > budget)).toEqual([]);
-            const placed = shards.flatMap((shard) => [...shard]);
+            const placed = shards.flatMap((shard) => Array.from(shard));
             expect(placed.toSorted()).toEqual(
               files.map(({ file }) => file).toSorted(),
             );
