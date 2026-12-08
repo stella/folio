@@ -3521,21 +3521,30 @@ export const EXPECTATIONS = {
     // A suggested split of a paragraph whose mark is pending deletion ends
     // its first half at the mark the split adds, and that half reads, once
     // accepted, as the joined paragraph split directly: it takes the
-    // properties of the paragraph the join runs into. The second half keeps
-    // the pending mark and the paragraph's own.
+    // properties of the paragraph the join runs into, as a copy of that
+    // paragraph's mark takes them: a list marker it shows only through a
+    // pending property change, such as the one the join handed it, is not
+    // among them. The second half keeps the pending mark and the
+    // paragraph's own.
     if (
       model.mode === "suggested" &&
       row.pre !== undefined &&
       model.joinSourceIds.has(row.pre.id)
     ) {
       const joined = suggestedJoinDestination(model, row);
-      if (joined === undefined || first || row.splits.length > 0)
+      const copied = joined === undefined ? undefined : liveParagraph(joined);
+      if (
+        joined === undefined ||
+        copied === undefined ||
+        first ||
+        row.splits.length > 0
+      )
         throw new Unmodelled(
           `a split of block ${String(operation["blockId"])} takes the properties of the paragraph its pending join runs into`,
         );
       row.firstHalfOfJoin = {
-        fields: { ...joined.fields },
-        listLineage: joined.listLineage,
+        fields: inheritedListFields(model, copied),
+        listLineage: currentLineage(model, joined),
       };
     }
     if (
@@ -5781,7 +5790,10 @@ export const assertRequestedOutcome = async (
         operation.type === "insertBeforeBlock" ||
         (pre.mode === "suggested" &&
           (operation.type === "deleteBlock" ||
-            operation.type === "mergeBlockWithNext")) ||
+            operation.type === "mergeBlockWithNext" ||
+            // A split of a paragraph joining on copies the numbering of
+            // the one its join runs into.
+            operation.type === "splitBlock")) ||
         "styleId" in operation ||
         "numbering" in operation ||
         [
