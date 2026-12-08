@@ -2189,7 +2189,9 @@ export const deleteBlocks = ({
             : [];
         if (gapBoundaries.length > 0) {
           if (carried === undefined) blocks.push(...gapBoundaries);
-          else carried.push(...gapBoundaries);
+          // A join carries only boundaries across: a table it waits on
+          // (`joinsPastTables`) is never carried into a paragraph.
+          else carried.push(...gapBoundaries.filter(isBlockBoundary));
         }
         if (source !== undefined && joinsNext.has(source)) {
           carried = [...(carried ?? []), ...paragraph.content];
