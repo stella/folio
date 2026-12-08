@@ -329,7 +329,9 @@ export async function unzipDocx(
 
   const wasEncrypted = containerType === DOCX_CONTAINER_TYPES.CFB;
   const loaded = await loadDocxZip(zipBuffer, limits);
-  if (await moveToStandardPartPaths(loaded.zip)) {
+  // Moving parts reads them, and a read past a bound refuses as any other
+  // read of the package does.
+  if (await moveToStandardPartPaths(loaded.zip).catch(rethrowRead)) {
     // Whatever later reads the original package reads it from here too.
     loaded.buffer = (await loaded.zip.generate()).slice().buffer;
   }

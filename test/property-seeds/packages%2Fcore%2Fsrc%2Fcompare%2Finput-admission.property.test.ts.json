@@ -1,0 +1,12 @@
+{
+  "refuses what the parse refuses, admits what it admits, within a budget and without the network": [
+    {
+      "seed": -2139718626,
+      "path": "38:1:1:1:1",
+      "digest": "1396906f",
+      "counterexample": "[{\"type\":\"declared-size\",\"part\":\"word/_rels/document.xml.rels\",\"paddingBytes\":1024},\"base\",\"refuse\"]",
+      "note": "#4310: the parse refused a relationships part inflating past its declared size as unreadable while the comparison named the bound: moving parts to their standard paths read it outside the unzip's error mapping",
+      "date": "2026-12-08"
+    }
+  ]
+}
