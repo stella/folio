@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "title": "Issue #4338: a paragraph put before a blank paragraph the batch merges with stated properties copies it as read",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "tracked-changes",
+  "seed": 1737654193,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1474313105,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 210641765,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "An"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 38310668,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "483CD5EB",
+          "separator": " ",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "483CD5EB",
+          "text": "Clause"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from dropOperation+splice+reseed of 0a91e982bc13cd0f"
+}

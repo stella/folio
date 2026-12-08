@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "title": "Issue #4272: a split and a deletion beside a deleted numbered paragraph equal their operations one at a time",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 1797766459,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 479926643,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 352044249,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "3CEFFC83",
+          "offset": 1
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from unpin+splice+splice of 9ba3826e77cdc2f3",
+  "swarm": [
+    "formatRange",
+    "commentOnRange",
+    "deleteBlock",
+    "splitBlock",
+    "mergeBlockWithNext",
+    "insertTable",
+    "insertTableRow",
+    "deleteTable"
+  ]
+}

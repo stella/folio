@@ -409,12 +409,36 @@ export const sequentialGroups = ({
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
     if (receiver >= 0) retargeted.set(operation.id, receiver);
   }
+  /** Insertions put after a join source whose join an earlier block ends. */
+  const besideSource = new Map<string, number>();
   const place = (operation: AnyOperation): [number, number, number] => {
+    const source = besideSource.get(operation.id);
+    if (source !== undefined) return [source, 0, 0];
     const receiver = retargeted.get(operation.id);
     return receiver === undefined
       ? placement(operation, preRows, joinsInto, liveRows, landsAfter)
       : [receiver, 1, AFTER_EVERY_OFFSET];
   };
+  // A paragraph put after a join source with words lands after the join
+  // when the paragraph it leaves keeps none. A block an earlier operation put
+  // between the two ends the join there, so it lands right after the source,
+  // as one at a time (`joinAsTheBatchRuns`).
+  for (const [index, operation] of applied.entries()) {
+    if (operation.type !== "insertAfterBlock") continue;
+    const id = blockIdOf(operation);
+    const join = joinsInto.get(id);
+    const from = preRows.findIndex((row) => row.id === id);
+    const to = preRows.findIndex((row) => row.id === join?.survivor);
+    if (join === undefined || from < 0 || to < 0 || !preRows[from]?.text)
+      continue;
+    if (place(operation)[0] !== to + 1) continue;
+    const endsJoin = applied.slice(0, index).some((earlier) => {
+      if (!INSERTIONS.has(earlier.type)) return false;
+      const [gap, inside] = place(earlier);
+      return inside === 0 && gap > from + 1 && gap <= to;
+    });
+    if (endsJoin) besideSource.set(operation.id, from + 1);
+  }
   /**
    * Where the gap at `at` starts: before the blank paragraphs right before
    * it that accepting removes whole.
@@ -830,11 +854,13 @@ export const sequentialGroups = ({
     if (!INSERTIONS.has(operation.type) || !insertsBefore(operation)) return [];
     const named = preRows.findIndex(({ id }) => id === blockIdOf(operation));
     const [gap, inside] = place(operation);
-    if (inside !== 0 || gap < 0 || gap >= named) return [];
+    if (inside !== 0 || gap < 0 || gap > named) return [];
     const index = inputOrder.get(operation.id);
     if (index === undefined)
       throw new Error("An applied operation has no input position.");
-    return preRows.slice(gap, named).flatMap(({ id }) => {
+    // The named paragraph's own join too: the block copies the paragraph
+    // that join leaves as the batch read it.
+    return preRows.slice(gap, named + 1).flatMap(({ id }) => {
       const mark = markAddress(id);
       const retarget = firstRetarget.get(mark);
       return retarget !== undefined && index < retarget ? [mark] : [];
@@ -982,6 +1008,18 @@ export const sequentialGroups = ({
       }
     }
   }
+  // A block put before a paragraph copies the paragraph as the batch read
+  // it, and a property edit edits it as read. A merge of that paragraph
+  // rewrites it: it writes its separator into it (so a blank paragraph going
+  // whole now keeps words and reads as one with the paragraph its join
+  // leaves), states the joined paragraph's properties and leaves its mark
+  // pending deletion. Both replay before it.
+  const readAddress = (id: string) => `paragraph-read:${id}`;
+  const readBy = (operation: AnyOperation): string[] =>
+    operation.type === "setBlockParagraphProperties" ||
+    (INSERTIONS.has(operation.type) && insertsBefore(operation))
+      ? [readAddress(blockIdOf(operation))]
+      : [];
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
     addresses: group.flatMap((operation) => {
       const beforeDeletion = beforeParagraphDeletion.get(operation.id) ?? [];
@@ -1001,11 +1039,15 @@ export const sequentialGroups = ({
           : []),
         ...beforeDeletion,
         ...joinsReadBy(operation),
+        ...readBy(operation),
       ];
     }),
     removes: group.flatMap((operation) => {
       const mark = retargetedMarks.get(operation.id)?.mark;
-      return mark === undefined ? removedBy(operation) : [mark];
+      if (mark !== undefined) return [mark];
+      return operation.type === "mergeBlockWithNext"
+        ? [...removedBy(operation), readAddress(blockIdOf(operation))]
+        : removedBy(operation);
     }),
   }));
   const annotations = orderBatchOperations(

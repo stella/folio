@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "Issue #4242: a paragraph put before a blank paragraph going whole, merged in the same batch, copies the paragraph as read",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "lists",
+  "mode": "tracked-changes",
+  "seed": 1844694308,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3044424451,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1780753111,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F",
+          "separator": " "
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Warranty"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 1844694308"
+}
