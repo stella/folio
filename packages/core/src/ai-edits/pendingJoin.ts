@@ -93,15 +93,23 @@ export type PendingJoinBoundsOptions = {
   doc: PMNode;
   paragraphPos: number;
   noteReferences: NoteReferenceLabels;
+  /**
+   * Where paragraphs start that a batch's earlier operations write words
+   * into (a merge's separator): as the batch runs they keep words, so a join
+   * runs them into the paragraph it leaves.
+   */
+  wordsWritten?: ReadonlySet<number> | undefined;
 };
 
 const keepsWords = ({
   doc,
   paragraphPos,
   noteReferences,
+  wordsWritten,
 }: PendingJoinBoundsOptions): boolean => {
   const paragraph = doc.nodeAt(paragraphPos);
   if (paragraph?.type.name !== "paragraph") return false;
+  if (wordsWritten?.has(paragraphPos) === true) return true;
   const cleanText = buildCleanBlockText(paragraph, paragraphPos, {
     fieldResults: "text",
     noteReferences,
@@ -174,13 +182,16 @@ export const joinRunsWordsInto = ({
   doc,
   paragraphPos,
   noteReferences,
+  wordsWritten,
 }: PendingJoinBoundsOptions): boolean => {
   for (
     let previous = joinedFromBefore(doc, paragraphPos);
     previous !== null;
     previous = joinedFromBefore(doc, previous)
   )
-    if (keepsWords({ doc, paragraphPos: previous, noteReferences }))
+    if (
+      keepsWords({ doc, paragraphPos: previous, noteReferences, wordsWritten })
+    )
       return true;
   return false;
 };
@@ -197,12 +208,18 @@ export const firstParagraphJoiningTable = ({
   doc,
   paragraphPos: tablePos,
   noteReferences,
+  wordsWritten,
 }: PendingJoinBoundsOptions): number | null => {
   const table = doc.nodeAt(tablePos);
   if (
     table?.type.spec["tableRole"] !== "table" ||
     runInCellPending(table) ||
-    !joinRunsWordsInto({ doc, paragraphPos: tablePos, noteReferences })
+    !joinRunsWordsInto({
+      doc,
+      paragraphPos: tablePos,
+      noteReferences,
+      wordsWritten,
+    })
   )
     return null;
   let first: number | null = null;
@@ -211,7 +228,7 @@ export const firstParagraphJoiningTable = ({
     previous !== null;
     previous = joinedFromBefore(doc, previous)
   )
-    if (joinsIn({ doc, paragraphPos: previous, noteReferences }))
+    if (joinsIn({ doc, paragraphPos: previous, noteReferences, wordsWritten }))
       first = previous;
   return first;
 };
@@ -238,7 +255,7 @@ export type PendingJoinParagraphs = { first: number; last: number };
 export const pendingJoinParagraphs = (
   options: PendingJoinBoundsOptions,
 ): PendingJoinParagraphs => {
-  const { doc, paragraphPos, noteReferences } = options;
+  const { doc, paragraphPos, noteReferences, wordsWritten } = options;
   const paragraph = doc.nodeAt(paragraphPos);
   let after = paragraphPos;
   if (
@@ -249,7 +266,7 @@ export const pendingJoinParagraphs = (
     const survivor = paragraphLeftAfter({ doc, paragraphPos });
     if (
       survivor !== null &&
-      keepsWords({ doc, paragraphPos: survivor, noteReferences })
+      keepsWords({ doc, paragraphPos: survivor, noteReferences, wordsWritten })
     ) {
       after = survivor;
     }
@@ -268,7 +285,7 @@ export const pendingJoinParagraphs = (
     )
       if (
         previous < before &&
-        joinsIn({ doc, paragraphPos: previous, noteReferences })
+        joinsIn({ doc, paragraphPos: previous, noteReferences, wordsWritten })
       )
         before = previous;
   }
@@ -302,7 +319,7 @@ export type PendingBreakInsertion =
 export const insertionAfterPendingBreak = (
   options: PendingJoinBoundsOptions,
 ): PendingBreakInsertion => {
-  const { doc, paragraphPos, noteReferences } = options;
+  const { doc, paragraphPos, noteReferences, wordsWritten } = options;
   if (!markGoesWhenAccepted(doc.nodeAt(paragraphPos)?.attrs["pPrMark"]))
     return { type: "afterParagraph" };
   if (!keepsWords(options)) {
@@ -313,7 +330,7 @@ export const insertionAfterPendingBreak = (
   }
   const survivor = paragraphLeftAfter({ doc, paragraphPos });
   return survivor === null ||
-    keepsWords({ doc, paragraphPos: survivor, noteReferences })
+    keepsWords({ doc, paragraphPos: survivor, noteReferences, wordsWritten })
     ? { type: "afterParagraph" }
     : { type: "afterJoin", survivor };
 };

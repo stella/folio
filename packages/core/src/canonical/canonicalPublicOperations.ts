@@ -360,6 +360,13 @@ const canonicalBatchPlan = ({
     insertionRun: null,
   });
   /**
+   * A merge's address, at the paragraph's break after the words it reads.
+   * With none, the break reads at the paragraph's start, so half a step past
+   * it: the merge runs before an insertion before that paragraph, as it does
+   * where the break stands after the paragraph's words.
+   */
+  const mergeAddress = from === paragraph.start ? from + 0.5 : from;
+  /**
    * The block gap an insertion at `from` lands in, as every other claim names
    * block boundaries: past the paragraph's node, or before it, when `from` is
    * a text position at its end or start.
@@ -426,13 +433,16 @@ const canonicalBatchPlan = ({
       const next =
         projection.paragraph(join.nextBlockId) ??
         panic("A resolved merge lost its second paragraph");
-      return content({
-        type: "merge",
-        block,
-        next: next.start - 1,
-        joinsNow: !tracked,
-        setsProperties: operation.mergedParagraphProperties !== undefined,
-      });
+      return content(
+        {
+          type: "merge",
+          block,
+          next: next.start - 1,
+          joinsNow: !tracked,
+          setsProperties: operation.mergedParagraphProperties !== undefined,
+        },
+        mergeAddress,
+      );
     }
     case "deleteBlock":
       return content({
@@ -2168,6 +2178,15 @@ const blockInsertionPlace = (
   };
 };
 
+/**
+ * Whether `operation` writes words into the paragraph it names: a merge's
+ * separator, written at the paragraph's end ahead of the join.
+ */
+const writesWords = (
+  operation: FolioDocumentOperation,
+): operation is FolioDocumentOperation & { blockId: string } =>
+  operation.type === "mergeBlockWithNext" && (operation.separator ?? "") !== "";
+
 /** Where an insertion beside a paragraph goes, and whose properties it copies. */
 type BesidePendingJoin = {
   place: ProjectedParagraph;
@@ -2196,11 +2215,13 @@ const placeAfter = ({
   projection,
   noteReferences,
   landedEarlier,
+  wordsWritten,
 }: PlaceAfterOptions): BesidePendingJoin => {
   const rule = insertionAfterPendingBreak({
     doc: projection.doc,
     paragraphPos: paragraph.start - 1,
     noteReferences,
+    wordsWritten,
   });
   switch (rule.type) {
     case "afterParagraph":
@@ -2276,6 +2297,11 @@ type BesidePendingJoinOptions = {
    * the join there as the batch runs (`joinAsTheBatchRuns`).
    */
   landedEarlier?: ReadonlySet<number>;
+  /**
+   * `BesideDeletions.wordsWrittenEarlier`: paragraphs that keep words as the
+   * batch runs.
+   */
+  wordsWritten?: ReadonlySet<number>;
 };
 
 /** `formatting` with no numbering of its own or from its style. */
@@ -2387,11 +2413,13 @@ const besidePendingJoin = ({
   projection,
   noteReferences,
   landedEarlier,
+  wordsWritten,
 }: BesidePendingJoinOptions): BesidePendingJoin => {
   const options = {
     doc: projection.doc,
     paragraphPos: paragraph.start - 1,
     noteReferences,
+    wordsWritten,
   };
   const join = joinAsTheBatchRuns({
     join: pendingJoinParagraphs(options),
@@ -5732,6 +5760,13 @@ type BesideDeletions = {
    * stops its gap there, as it does one at a time (`gapStartAsTheBatchRuns`).
    */
   blocksLandedEarlier: (operationId: string) => ReadonlySet<number>;
+  /**
+   * Where paragraphs start that the operations before this one, in input
+   * order, write a merge's separator into: one whose words are all pending
+   * deletion, or that has none, keeps words as the batch runs, and a pending
+   * join reads it so (`PendingJoinBoundsOptions.wordsWritten`).
+   */
+  wordsWrittenEarlier: (operationId: string) => ReadonlySet<number>;
   /** The first insertion in the gap between adjacent blocks, in input order. */
   firstBetween: (
     before: string,
@@ -5915,6 +5950,7 @@ const NO_BESIDE_DELETIONS: BesideDeletions = {
   paragraphsAfter: new Set(),
   landedEarlier: () => new Set(),
   blocksLandedEarlier: () => new Set(),
+  wordsWrittenEarlier: () => new Set(),
   firstBetween: () => undefined,
   placedBeside: () => [],
 };
@@ -6564,6 +6600,29 @@ export class CanonicalPublicOperations {
         );
       };
     };
+    const wordsWrittenBefore = (
+      standing: readonly FolioDocumentOperation[],
+    ) => {
+      let first: Map<number, number> | undefined;
+      return (operationId: string): ReadonlySet<number> => {
+        if (projected.isErr()) return new Set();
+        if (first === undefined) {
+          first = new Map();
+          for (const operation of standing) {
+            if (!writesWords(operation)) continue;
+            const paragraph = projected.value.paragraph(operation.blockId);
+            if (paragraph === undefined) continue;
+            const at = paragraph.start - 1;
+            if (!first.has(at))
+              first.set(at, placementIndex.get(operation.id) ?? 0);
+          }
+        }
+        const limit = placementIndex.get(operationId) ?? 0;
+        return new Set(
+          [...first].flatMap(([at, index]) => (index < limit ? [at] : [])),
+        );
+      };
+    };
     // A block its own paragraph refuses (gone, changed since the snapshot,
     // or not as its precondition read it) lands nowhere: the batch's
     // deletions read only the blocks that land beside them.
@@ -6675,6 +6734,7 @@ export class CanonicalPublicOperations {
         paragraphsAfter,
         landedEarlier: landedBefore(standing, false),
         blocksLandedEarlier: landedBefore(standing, true),
+        wordsWrittenEarlier: wordsWrittenBefore(standing),
         placedBeside: (blockId) => placedBy.get(blockId) ?? [],
       };
     };
@@ -9648,6 +9708,7 @@ export class CanonicalPublicOperations {
       operation.type === "insertSignatureTable"
     ) {
       const landedEarlier = besideDeletions.landedEarlier(operation.id);
+      const wordsWritten = besideDeletions.wordsWrittenEarlier(operation.id);
       // Put after the paragraph before one the direct batch deletes, it may
       // go after that one too (`movedPastDeletion`).
       const movedPast =
@@ -9664,6 +9725,7 @@ export class CanonicalPublicOperations {
                   projection: projection.value,
                   noteReferences,
                   landedEarlier,
+                  wordsWritten,
                 }).place,
               ),
               projection: projection.value,
@@ -9721,6 +9783,7 @@ export class CanonicalPublicOperations {
       });
     if (isBlockInsertion(operation)) {
       const landedEarlier = besideDeletions.landedEarlier(operation.id);
+      const wordsWritten = besideDeletions.wordsWrittenEarlier(operation.id);
       const after =
         operation.type === "insertAfterBlock"
           ? placeAfter({
@@ -9728,6 +9791,7 @@ export class CanonicalPublicOperations {
               projection: projection.value,
               noteReferences,
               landedEarlier,
+              wordsWritten,
             })
           : undefined;
       const movedPast =
@@ -9772,6 +9836,7 @@ export class CanonicalPublicOperations {
         projection: projection.value,
         noteReferences,
         landedEarlier,
+        wordsWritten,
       };
       let placed: BesidePendingJoin;
       // Moved past a deletion, it lands after the deleted paragraph but

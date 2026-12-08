@@ -1008,16 +1008,12 @@ export const sequentialGroups = ({
       }
     }
   }
-  // A block put before a paragraph copies the paragraph as the batch read
-  // it, and a property edit edits it as read. A merge of that paragraph
-  // rewrites it: it writes its separator into it (so a blank paragraph going
-  // whole now keeps words and reads as one with the paragraph its join
-  // leaves), states the joined paragraph's properties and leaves its mark
-  // pending deletion. Both replay before it.
+  // A property edit edits a paragraph as the batch read it. A merge of that
+  // paragraph leaves its mark pending deletion, which refuses the edit one
+  // at a time, so the edit replays first.
   const readAddress = (id: string) => `paragraph-read:${id}`;
   const readBy = (operation: AnyOperation): string[] =>
-    operation.type === "setBlockParagraphProperties" ||
-    (INSERTIONS.has(operation.type) && insertsBefore(operation))
+    operation.type === "setBlockParagraphProperties"
       ? [readAddress(blockIdOf(operation))]
       : [];
   const reordered = orderAddressingBeforeRemoval(groups, (group) => ({

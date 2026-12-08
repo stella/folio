@@ -5,7 +5,7 @@
   "generation": "targeted",
   "fixture": "directNumbered",
   "mode": "tracked-changes",
-  "seed": 704595863,
+  "seed": 33,
   "steps": [
     {
       "action": "core batch",
@@ -60,38 +60,6 @@
     },
     {
       "action": "core batch",
-      "seed": 4104386401,
-      "atomic": false,
-      "operations": [
-        {
-          "type": "replaceRange",
-          "range": {
-            "type": "textRange",
-            "story": "main",
-            "blockId": "5E88C024",
-            "startOffset": 0,
-            "endOffset": 1,
-            "selectedTextHash": "h377j8f"
-          },
-          "replace": "updated"
-        }
-      ]
-    },
-    {
-      "action": "story batch",
-      "seed": 1513102524,
-      "atomic": true,
-      "operations": [
-        {
-          "type": "replaceInBlock",
-          "blockId": "412DDC7F",
-          "find": "Terms",
-          "replace": "amended"
-        }
-      ]
-    },
-    {
-      "action": "core batch",
       "seed": 3216785943,
       "atomic": false,
       "operations": [
@@ -121,5 +89,5 @@
       ]
     }
   ],
-  "origin": "shrunk from random flow seed 704595863"
+  "origin": "shrunk from random flow seed 704595863; seed 33 samples the merge batch at the default relation depth"
 }
