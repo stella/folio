@@ -386,4 +386,5 @@ test("a marker kept from an insertion that split a control goes into it across a
       [5005],
     ]),
   ).toEqual([]);
-});
+  // 32 decision vectors, each in 120 orders and two batches.
+}, 30_000);
