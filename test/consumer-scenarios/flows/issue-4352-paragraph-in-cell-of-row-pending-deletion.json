@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "title": "Issue #4352: a paragraph put in a cell of a row pending deletion is refused, not lost on accepting",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "tracked-changes",
+  "seed": 701471333,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 4236720565,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "accept all",
+      "seed": 4229144265
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3597308595,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "@4"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 502071442,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@4",
+          "text": "Notice"
+        }
+      ],
+      "expectedRefusals": {
+        "canonical": {
+          "code": "pendingDeletion",
+          "message": "The anchor's table row or cell is pending deletion, and a paragraph put in that cell goes with it once the deletion is accepted. Reject that deletion first, or put the paragraph beside the table with tablePlacement: \"besideTable\"."
+        }
+      }
+    }
+  ],
+  "swarm": [
+    "formatRange",
+    "insertAfterBlock",
+    "insertBeforeBlock",
+    "replaceBlock",
+    "splitBlock",
+    "mergeBlockWithNext",
+    "setBlockParagraphProperties",
+    "commentOnBlock",
+    "insertTable",
+    "deleteTableRow"
+  ],
+  "origin": "shrunk from collisions flow seed 701471333"
+}

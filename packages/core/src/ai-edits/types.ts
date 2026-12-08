@@ -348,7 +348,9 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
            * the paragraph in that cell, right beside the anchor;
            * `"besideTable"` puts it beside the outermost table holding the
            * cell, which is how a paragraph goes before a table that opens its
-           * container. No effect on an anchor outside every table.
+           * container. No effect on an anchor outside every table. In a cell
+           * whose row or cell is pending deletion, `"inCell"` is refused
+           * (`pendingDeletion`): accepting would take the paragraph away.
            */
           tablePlacement?: FolioAIInsertTablePlacement;
           inheritFormatting?: boolean;

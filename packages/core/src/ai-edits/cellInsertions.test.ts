@@ -314,6 +314,81 @@ test("insertions before a paragraph after a pending-deleted nested table stay in
   ]);
 });
 
+/** A body table whose middle row, "Term One | One", is pending deletion. */
+const DELETED_ROW_TABLE = table([
+  [cell("Term Zero"), cell("Zero")],
+  [
+    `<w:trPr><w:del ${DELETED}/></w:trPr>` +
+      [`Term One`, "One"]
+        .map((text) =>
+          cellOf(
+            `<w:p><w:pPr><w:rPr><w:del ${DELETED}/></w:rPr></w:pPr><w:del ${DELETED}><w:r><w:delText>${text}</w:delText></w:r></w:del></w:p>`,
+          ),
+        )
+        .join(""),
+  ],
+  [cell("Term Two"), cell("Two")],
+]);
+
+// Accepting the row's deletion takes away what its cells hold, a paragraph
+// put there included, so the place the insertion asks for cannot outlast
+// review: it is refused, as text written there is, and the paragraph can go
+// beside the table instead.
+describe.each(MODES)(
+  "a paragraph anchored in a row pending deletion, %s",
+  (mode) => {
+    for (const type of ["insertBeforeBlock", "insertAfterBlock"] as const) {
+      test(`${type} in the cell is refused`, async () => {
+        const reviewer = await FolioDocxReviewer.fromBuffer(
+          await docx(`${DELETED_ROW_TABLE}${paragraph("End.")}`),
+        );
+        const before = placesOf(reviewer);
+        const blockId = reviewer
+          .snapshotStory({ type: "main" })
+          ?.blocks.find((block) => block.table?.rowIndex === 1)?.id;
+        if (blockId === undefined) throw new Error("no deleted row");
+        const result = apply({
+          reviewer,
+          mode,
+          operations: [{ id: "in", type, blockId, text: "Added" }],
+        });
+        expect(result.skipped.map(({ id, reason }) => [id, reason])).toEqual([
+          ["in", "pendingDeletion"],
+        ]);
+        expect(placesOf(reviewer)).toEqual(before);
+      });
+
+      test(`${type} beside the table applies and outlasts acceptance`, async () => {
+        const reviewer = await FolioDocxReviewer.fromBuffer(
+          await docx(`${DELETED_ROW_TABLE}${paragraph("End.")}`),
+        );
+        const blockId = reviewer
+          .snapshotStory({ type: "main" })
+          ?.blocks.find((block) => block.table?.rowIndex === 1)?.id;
+        if (blockId === undefined) throw new Error("no deleted row");
+        const result = apply({
+          reviewer,
+          mode,
+          operations: [
+            {
+              id: "beside",
+              type,
+              blockId,
+              text: "Added",
+              tablePlacement: "besideTable",
+            },
+          ],
+        });
+        expect(result.skipped).toEqual([]);
+        reviewer.acceptAll();
+        const texts = placesOf(reviewer).map(([text]) => text);
+        expect(texts).toContain("Added");
+        expect(texts).not.toContain("One");
+      });
+    }
+  },
+);
+
 // A host reads the keys each operation accepts at runtime, which is how it
 // tells a build that keeps cell-anchored paragraphs in the cell.
 test("both paragraph insertions list tablePlacement among their keys", () => {

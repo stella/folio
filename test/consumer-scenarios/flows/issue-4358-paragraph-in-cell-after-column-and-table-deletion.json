@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "title": "Issue #4358: a paragraph put in a cell of a widened table pending deletion is refused, not lost on accepting",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 1707362376,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3851057874,
+      "operations": [
+        {
+          "type": "insertTableColumn",
+          "blockId": "461701F4"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 755820721,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "@19"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 1842325721,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "6FFB97E7",
+          "text": "Payment"
+        }
+      ],
+      "expectedRefusals": {
+        "canonical": {
+          "code": "pendingDeletion",
+          "message": "The anchor's table row or cell is pending deletion, and a paragraph put in that cell goes with it once the deletion is accepted. Reject that deletion first, or put the paragraph beside the table with tablePlacement: \"besideTable\"."
+        }
+      }
+    }
+  ],
+  "origin": "shrunk from unpin+insert+splice of f2082afa73e41047"
+}
