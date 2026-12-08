@@ -420,12 +420,18 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
   const sharedGaps = removedBlocks.flatMap((removed) => {
     // Each side is one boundary however a table names it: after the
     // paragraph before the removal or before the removed one, before the
-    // paragraph after it or after the removed one.
+    // paragraph after it or after the removed one. A table named beside
+    // another paragraph can land on a side too: put beside a paragraph a
+    // pending join runs through, it goes to the join's end.
+    const removedAt = blocks.indexOf(IDS[removed] ?? "");
+    const namesSide = (step: Extract<Step, { type: "table" }>): boolean =>
+      step.block >= removed - 1 && step.block <= removed + 1;
     const beforeTables = steps.filter(
       (step): step is Extract<Step, { type: "table" }> =>
         step.type === "table" &&
         ((step.side === "after" && step.block === removed - 1) ||
-          (step.side === "before" && step.block === removed)),
+          (step.side === "before" && step.block === removed) ||
+          (!namesSide(step) && physicalGaps.get(step) === removedAt)),
     );
     // A table put before the next paragraph can border its tracked deletion.
     // Keep that placement distinct from a table on the far side of the
@@ -444,7 +450,10 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         ((step.side === "before" &&
           step.block === removed + 1 &&
           !deletesFollower) ||
-          (step.side === "after" && step.block === removed)),
+          (step.side === "after" && step.block === removed) ||
+          (!namesSide(step) &&
+            !deletesFollower &&
+            physicalGaps.get(step) === removedAt + 1)),
     );
     return beforeTables.length === 0 || afterTables.length === 0
       ? []
