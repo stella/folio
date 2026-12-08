@@ -28,19 +28,31 @@ const ANNOTATION_MARKERS: ReadonlySet<string> = new Set([
   "customXmlMoveToRangeEnd",
 ]);
 
-type PreservedAnnotationCandidate = {
+type PreservedAnnotationCandidate = Parameters<
+  typeof isPreservedAnnotationMarker
+>[0];
+
+/**
+ * Whether a captured paragraph child is a zero-width annotation marker: a
+ * position, like a bookmark, and no content a reader placed. A range that
+ * covers nothing else covers nothing.
+ */
+export const isPreservedAnnotationMarker = (marker: {
   readonly xml: string;
   readonly text: string;
   readonly foldedListNumber?: unknown;
-};
+}): boolean => annotationMarkerMatches(marker, "any");
 
-const readAnnotationMarker = (marker: PreservedAnnotationCandidate) => {
-  if (marker.text !== "" || marker.foldedListNumber !== undefined) return;
+const annotationMarkerMatches = (
+  marker: PreservedAnnotationCandidate,
+  position: "any" | "closing",
+): boolean => {
+  if (marker.text !== "" || marker.foldedListNumber !== undefined) return false;
   const parsed = readXml(marker.xml, {
     conformance: "ooxml",
     inheritedNamespaceScope: OOXML_NAMESPACE_SCOPE,
   });
-  if (parsed.status !== "parsed") return;
+  if (parsed.status !== "parsed") return false;
   const [element, ...rest] = parsed.value.elements ?? [];
   if (
     rest.length > 0 ||
@@ -49,23 +61,10 @@ const readAnnotationMarker = (marker: PreservedAnnotationCandidate) => {
     (element.elements?.length ?? 0) > 0 ||
     !isWordprocessing(element.namespaceUri)
   )
-    return;
+    return false;
   const name = element.name.slice(element.name.indexOf(":") + 1);
-  if (ANNOTATION_MARKERS.has(name)) return { name, element };
-};
-
-/** A captured range boundary contributes a position without covering text. */
-export const isPreservedAnnotationMarker = (
-  marker: PreservedAnnotationCandidate,
-): boolean => readAnnotationMarker(marker) !== undefined;
-
-/** Like native closing markers, these stay with the words that precede them. */
-export const isPreservedClosingAnnotationMarker = (
-  marker: PreservedAnnotationCandidate,
-): boolean => {
-  const annotation = readAnnotationMarker(marker);
-  if (annotation === undefined) return false;
-  const { name, element } = annotation;
+  if (!ANNOTATION_MARKERS.has(name)) return false;
+  if (position === "any") return true;
   if (name !== "proofErr") return name.endsWith("End");
   return Object.entries(element.attributes ?? {}).some(([attribute, value]) => {
     const colon = attribute.indexOf(":");
@@ -78,3 +77,8 @@ export const isPreservedClosingAnnotationMarker = (
     );
   });
 };
+
+/** Like native closing markers, these stay with the words that precede them. */
+export const isPreservedClosingAnnotationMarker = (
+  marker: PreservedAnnotationCandidate,
+): boolean => annotationMarkerMatches(marker, "closing");

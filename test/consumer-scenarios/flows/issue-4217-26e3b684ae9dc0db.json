@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Replacing text under a proofing range retires its comment on acceptance",
+  "title": "Issue #4217: Replacing text under a proofing range retires its comment on acceptance",
   "kind": "random",
   "generation": "grammar",
   "fixture": "grammar",
