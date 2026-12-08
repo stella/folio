@@ -10,10 +10,17 @@
  */
 import { expect, test } from "bun:test";
 
-import type { Document, ParagraphContent } from "../../model/document";
+import type {
+  Document,
+  Hyperlink,
+  InlineWrapper,
+  ParagraphContent,
+  Run,
+} from "../../model/document";
 import { applyDocumentOp } from "../apply";
 import {
   type DocumentOp,
+  INHERIT_RUN_PROPS,
   OP_STORIES,
   REVISION_DECISIONS,
   type RevisionDecision,
@@ -50,21 +57,21 @@ const revision = (id: number, second: number) => ({
   date: `2026-03-04T05:00:0${second}Z`,
 });
 
-const bidi = (content: ParagraphContent[]): ParagraphContent => ({
+const bidi = (content: InlineWrapper["content"]): InlineWrapper => ({
   type: "inlineWrapper",
   kind: "bidi",
   control: "embedding",
   content,
 });
 
-const link = (children: ParagraphContent[]): ParagraphContent => ({
+const link = (children: Hyperlink["children"]): Hyperlink => ({
   type: "hyperlink",
   rId: "rId9",
   href: "https://example.org",
   children,
 });
 
-const text = (value: string): ParagraphContent => ({
+const text = (value: string): Run => ({
   type: "run",
   content: [{ type: "text", text: value }],
 });
@@ -136,6 +143,7 @@ test("a link inserted inside a link stays apart from its pieces in every order",
     type: "insertText",
     at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
     text: "x",
+    runProps: INHERIT_RUN_PROPS,
     newIds: NEW_IDS,
     revision: revision(1, 0),
   });
@@ -188,6 +196,7 @@ test("a split inside an insertion that cut a link rejoins only that link once bo
     type: "insertText",
     at: { story: OP_STORIES.MAIN, blockId: "10000000", offset: 0 },
     text: "x",
+    runProps: INHERIT_RUN_PROPS,
     newIds: NEW_IDS,
     revision: revision(3, 2),
   });
@@ -234,6 +243,7 @@ test("a bookmark kept in a link stays in it with text accepted inside the link, 
       type: "insertText",
       at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
       text: "x",
+      runProps: INHERIT_RUN_PROPS,
       newIds: NEW_IDS,
       revision: revision(id, second),
     });
