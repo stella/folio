@@ -649,7 +649,7 @@ export const openOoxmlPackage = async (
         String(element.attributes?.["Extension"] ?? "").toLowerCase() === lower,
     );
     if (known) return Result.ok(undefined);
-    // Defaults come before Overrides, as Word writes them.
+    // Defaults come before Overrides, the order producers write.
     const elements = types.value.elements ?? [];
     const firstOverride = elements.findIndex((element) =>
       isElement(element, CONTENT_TYPES_NAMESPACES, "Override"),
