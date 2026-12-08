@@ -57,6 +57,7 @@ type RelationshipName =
   | "theme"
   | "settings"
   | "comments"
+  | "image"
   | "extendedProperties"
   | "coreProperties"
   | "commentsExtended"
@@ -76,6 +77,7 @@ export const RELATIONSHIP_TYPES: Readonly<Record<RelationshipName, string>> = {
   theme: `${TRANSITIONAL_RELATIONSHIP_PREFIX}theme`,
   settings: `${TRANSITIONAL_RELATIONSHIP_PREFIX}settings`,
   comments: `${TRANSITIONAL_RELATIONSHIP_PREFIX}comments`,
+  image: `${TRANSITIONAL_RELATIONSHIP_PREFIX}image`,
   extendedProperties: `${TRANSITIONAL_RELATIONSHIP_PREFIX}extended-properties`,
   coreProperties:
     "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
@@ -362,6 +364,20 @@ export type OoxmlPackage = {
     xml: string,
     contentType: string,
   ) => Result<void, FolioCliError>;
+  /**
+   * Add a new binary part, such as an image, typed by its extension's
+   * `Default` (see {@link OoxmlPackage.ensureDefault}); refused when the
+   * part exists.
+   */
+  readonly createBinary: (
+    part: string,
+    bytes: Uint8Array,
+  ) => Result<void, FolioCliError>;
+  /** Give `extension` a `Default` content type unless it has one. */
+  readonly ensureDefault: (
+    extension: string,
+    contentType: string,
+  ) => Result<void, FolioCliError>;
   /** The content type `[Content_Types].xml` gives a part, if any. */
   readonly contentType: (part: string) => string | undefined;
   /** Give a part its own content type (an `Override`). */
@@ -608,6 +624,52 @@ export const openOoxmlPackage = async (
     return setContentType(part, type);
   };
 
+  const createBinary = (
+    part: string,
+    data: Uint8Array,
+  ): Result<void, FolioCliError> => {
+    if (find(part) !== undefined)
+      return Result.err(malformed(part, "it already exists"));
+    removed.delete(part);
+    archive.set(part, data);
+    touched.add(part);
+    return Result.ok(undefined);
+  };
+
+  const ensureDefault = (
+    extension: string,
+    type: string,
+  ): Result<void, FolioCliError> => {
+    const types = contentTypesRoot();
+    if (types.isErr()) return Result.err(types.error);
+    const lower = extension.toLowerCase();
+    const known = childElements(types.value).some(
+      (element) =>
+        isElement(element, CONTENT_TYPES_NAMESPACES, "Default") &&
+        String(element.attributes?.["Extension"] ?? "").toLowerCase() === lower,
+    );
+    if (known) return Result.ok(undefined);
+    // Defaults come before Overrides, the order producers write.
+    const elements = types.value.elements ?? [];
+    const firstOverride = elements.findIndex((element) =>
+      isElement(element, CONTENT_TYPES_NAMESPACES, "Override"),
+    );
+    const created = createWElement(types.value, "Default", {
+      Extension: extension,
+      ContentType: type,
+    });
+    types.value.elements =
+      firstOverride === -1
+        ? [...elements, created]
+        : [
+            ...elements.slice(0, firstOverride),
+            created,
+            ...elements.slice(firstOverride),
+          ];
+    touch(CONTENT_TYPES_PART);
+    return Result.ok(undefined);
+  };
+
   const relate = (
     part: string,
     type: string,
@@ -685,6 +747,8 @@ export const openOoxmlPackage = async (
     removeRelationships,
     relate,
     create,
+    createBinary,
+    ensureDefault,
     contentType,
     setContentType,
     changedParts,

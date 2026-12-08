@@ -341,7 +341,8 @@ tables, and footnotes (`[^id]` with a `[^id]: text` definition, whose
 indented lines continue it). Links keep only their text. It can also be
 `--blocks`, a JSON list of `{ "type": "heading" | "paragraph" |
 "numberedParagraph" | "quote" | "bullet" | "numbered" | "table", "text" |
-"runs", "level"?, "style"?, "bookmark"?, "restart"?, "rows"? }`. A run is a
+"runs", "level"?, "style"?, "bookmark"?, "restart"?, "rows"? }`, or an image
+block (below). A run is a
 string or one of:
 
 - `{ "text", "bold"?, "italic"?, "smallCaps"?, "caps"?, "underline"?,
@@ -364,6 +365,37 @@ numbering instance of the same abstract definition (with a
 `w:startOverride`), which the later paragraphs of that level join, so each
 `(i)`, `(ii)` run can start again while the headings keep counting.
 
+An image block puts a PNG or JPEG between paragraphs:
+
+```json
+{
+  "type": "image",
+  "path": "exhibits/register.png",
+  "width": 12,
+  "alt": "Register excerpt",
+  "caption": "Figure 1: register excerpt"
+}
+```
+
+`path` is resolved against the current directory (the MCP server resolves
+it inside its allowed roots and refuses one outside them). The file goes
+into `word/media/` with an image relationship and a `[Content_Types].xml`
+default for its format, and the block becomes one paragraph holding an
+inline picture whose alt text (`descr`) is `alt`. Its size comes from the
+image's pixels at the resolution the file states (a PNG's `pHYs`, a JPEG's
+JFIF density), else 96 dpi: a screenshot taken at 2x scale with a 192 dpi
+`pHYs` shows at its on-screen size. `width` (in centimetres) sets the width
+instead. Either way the picture shrinks, keeping its aspect ratio, to the
+text width of its section and to nine tenths of its text height, so a tall
+screenshot stays on one page; a `width` that had to shrink is reported. The
+paragraph takes the block's `style`, else the `--styles` mapping for
+`image`, else the template's normal style, with single line spacing (so an
+exact line height does not clip the picture) and no first line indent.
+`caption` (text or runs) adds a paragraph after it, kept with the picture,
+styled by the `caption` mapping, else the template's built-in `caption`
+style when it has one. A file that is not a PNG or JPEG is refused
+(`invalid_input`), whatever its name.
+
 Footnotes go into the template's notes part, which is created with its
 separators when missing. They take the template's built-in `footnote text`
 and `footnote reference` styles, found by name since their ids are
@@ -372,8 +404,8 @@ localized (`Textpoznpodarou` in a Czech template), unless `--styles` maps
 ones.
 
 `--styles` maps `h1` to `h6`, `paragraph`, `numberedParagraph` (ordered
-items), `list` (bullets), `quote`, `table`, `tableText`, `footnoteText`, and
-`footnoteReference` to a style id the template defines, or to
+items), `list` (bullets), `quote`, `table`, `tableText`, `footnoteText`,
+`footnoteReference`, `image`, and `caption` to a style id the template defines, or to
 `{ "style"?, "numId"?, "level"?, "run"? }`; a list item's nesting adds to
 `level`, and `run` is direct formatting every run of the construct and its
 paragraph mark take (a run's own value wins; `false` writes the property

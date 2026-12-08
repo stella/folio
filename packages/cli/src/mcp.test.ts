@@ -475,6 +475,24 @@ describe("folio mcp", () => {
   );
 
   test(
+    "refuses a fill image block whose file lies outside the allowed root",
+    async () => {
+      const inside = await writeDocx(
+        root,
+        "fill-image.docx",
+        CONTRACT_PARAGRAPHS,
+      );
+      const image = await call("fill_template", {
+        path: inside,
+        keepUntil: "10000001",
+        blocks: [{ type: "image", path: "../outside.png" }],
+      });
+      expect(image.error?.["code"]).toBe("outside_root");
+    },
+    PROCESS_TEST_TIMEOUT_MS,
+  );
+
+  test(
     "every tool refuses a file that is not a WordprocessingML package",
     async () => {
       const valid = await buildDocx(CONTRACT_PARAGRAPHS);
