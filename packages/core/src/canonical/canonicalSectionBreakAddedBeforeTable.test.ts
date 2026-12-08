@@ -3,7 +3,8 @@
  * mark is another author's pending insertion, on the canonical session: the
  * paragraph keeps its mark and with it its section break, as the direct
  * deletion's join leaves it, so accepting every change gives the direct
- * deletion's document.
+ * deletion's document. One after a paragraph that ends a section too
+ * goes with its break in every mode.
  */
 import { expect, test } from "bun:test";
 
@@ -33,27 +34,29 @@ const OPENING = {
   },
 } as const satisfies Record<string, Partial<Paragraph>>;
 
+const TABLE: BlockContent = {
+  type: "table",
+  columnWidths: [2400],
+  rows: [
+    {
+      type: "tableRow",
+      cells: [
+        {
+          type: "tableCell",
+          content: [paragraph("00000003", "Cell")],
+        },
+      ],
+    },
+  ],
+};
+
 const content = (opening: Partial<Paragraph>): BlockContent[] => [
   paragraph("00000001", "Opening", opening),
   paragraph("00000002", "Closing", {
     pPrMark: { kind: "ins", info: { id: 2, ...INFO } },
     sectionProperties: { pageWidth: 11906 },
   }),
-  {
-    type: "table",
-    columnWidths: [2400],
-    rows: [
-      {
-        type: "tableRow",
-        cells: [
-          {
-            type: "tableCell",
-            content: [paragraph("00000003", "Cell")],
-          },
-        ],
-      },
-    ],
-  },
+  TABLE,
   paragraph("00000004", "Final"),
 ];
 
@@ -127,5 +130,62 @@ test.each(
       reviewer.acceptAll();
       expect(read(reviewer)).toEqual(expected);
     }
+  },
+);
+
+const BETWEEN = {
+  "nothing stands": [],
+  "a bookmark starts": [{ type: "bookmarkStart", id: 90, name: "Kept" }],
+} as const satisfies Record<string, BlockContent[]>;
+
+test.each(
+  Object.entries(BETWEEN).map(([between, standing]) => ({
+    between,
+    standing,
+  })),
+)(
+  "deleting a section-ending paragraph before a table after one that ends a section too, where $between between them, takes its break in every mode",
+  async ({ standing }) => {
+    const bytes = await createDocx({
+      package: {
+        document: {
+          content: [
+            paragraph("00000001", "Opening", {
+              sectionProperties: { pageWidth: 11906 },
+            }),
+            ...standing,
+            paragraph("00000002", "Closing", {
+              sectionProperties: { pageWidth: 12240 },
+            }),
+            TABLE,
+          ],
+        },
+      },
+    });
+    const results = [];
+    for (const mode of ["direct", "tracked-changes", "suggested"] as const) {
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        author: "Editor",
+        session: "canonical",
+      });
+      const { skipped } = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      expect(skipped).toEqual([]);
+      for (const { suggestionId } of reviewer.exportPendingSuggestions())
+        reviewer.acceptSuggestion(suggestionId);
+      reviewer.acceptAll();
+      results.push(read(reviewer));
+    }
+    expect(results[0]?.slice(0, 1)).toEqual([
+      { id: "00000001", text: "Opening", endsSection: true },
+    ]);
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(results[0]);
   },
 );

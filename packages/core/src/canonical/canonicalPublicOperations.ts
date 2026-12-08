@@ -8798,9 +8798,12 @@ export class CanonicalPublicOperations {
       // paragraph or a block, it goes whole, as accepting its tracked
       // deletion removes it: what stands before it keeps its own mark, and
       // with it any section break. A section break of its own is resolved by
-      // the join below. Between two tables it stays, unless the batch removes
-      // one, so they do not meet. Block-level range boundaries hold nothing:
-      // the blocks past them decide.
+      // the join below, after a paragraph that ends no section; after one
+      // that does, it goes with its mark, as accepting the tracked deletion
+      // takes it (`keepsSectionBreakBeforeBlock`). Between two tables it
+      // stays, unless the batch removes one, so they do not meet.
+      // Block-level range boundaries hold nothing: the blocks past them
+      // decide.
       const blockBefore = nodeBeforeBoundaries(
         doc.resolve(paragraph.start - 1),
       );
@@ -8812,7 +8815,8 @@ export class CanonicalPublicOperations {
         (!followsInsertedTable || precedesRemovedTable) &&
         (blockBefore === null ||
           ((!betweenTables || bordersRemovedTable) &&
-            paragraph.node.attrs["_sectionProperties"] == null))
+            (paragraph.node.attrs["_sectionProperties"] == null ||
+              previous?.node.attrs["_sectionProperties"] != null)))
       )
         return tracking({
           intents: [
