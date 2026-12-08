@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "title": "Issue #4217: Replacing text under a proofing range retires its comment on acceptance",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "mode": "tracked-changes",
+  "seed": 1387552353,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1067846368,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "10000002",
+            "startOffset": 0,
+            "endOffset": 5,
+            "selectedTextHash": "h3xhc4f"
+          },
+          "comment": {
+            "text": "Goods"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1071357310,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "10000002",
+          "find": "Three",
+          "replace": "revised"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from reseed of 8c340669870305e9",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "p",
+            "id": 2,
+            "content": [
+              {
+                "t": "proofing",
+                "text": "Three"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "a8b975a630ab48bb"
+}
