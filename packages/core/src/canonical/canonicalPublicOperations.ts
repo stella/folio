@@ -3507,11 +3507,14 @@ const insertionIntentsAsItRuns = ({
   if (at === undefined) return intents;
   let source = at.paragraph;
   // A pending deletion takes its formatting from the surviving paragraph in
-  // this block list. A table or wrapper ends the chain.
+  // this block list, past range boundaries standing between them, as the
+  // join that accepting makes crosses them. A table or wrapper ends the chain.
   if (!inheritsFrom.markDeleted && !inheritsFrom.followsAnchor) {
     let index = at.index;
     while (markGoesWhenAccepted(source.pPrMark)) {
-      const next = at.blocks[++index];
+      let next = at.blocks[++index];
+      while (next !== undefined && isBlockBoundary(next))
+        next = at.blocks[++index];
       if (next?.type !== "paragraph") break;
       source = next;
     }
