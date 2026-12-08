@@ -879,7 +879,11 @@ export const withBoundariesAtEdge = (
  * when they are alike, two pieces of one container its cut split; a record
  * beside the seam that is no such piece, as a content control after
  * pieces a rejection took away, never receives them. Matching containers
- * can hold a kept cut at their facing child edges.
+ * can hold a kept cut at their facing child edges. The one exception is a
+ * rejected added mark that split a record: markers kept from an insertion
+ * made inside that record, which name the mark as holding them, reach this
+ * already placed by the caller in the record's piece across the mark, as
+ * they belong to that record while the split is pending (reading B).
  */
 export const withSeamBoundariesInside = (
   {
