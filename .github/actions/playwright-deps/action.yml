@@ -98,6 +98,7 @@ runs:
             trap 'kill "$timer" 2>/dev/null || true; exit 0' TERM
             sleep "$ATTEMPT_SECONDS" &
             timer=$!
+            : > "$attempt_state/watchdog-ready"
             wait "$timer"
             # Once expiry starts, installer exit must not cancel escalation.
             trap '' TERM
@@ -112,6 +113,12 @@ runs:
           local watchdog=$!
           local status=0
           wait "$install" || status=$?
+          # A fast installer can exit while the watchdog is starting. Wait
+          # until its TERM handler owns the timer so no sleeper is orphaned.
+          while [ ! -f "$attempt_state/watchdog-ready" ] &&
+                kill -0 "$watchdog" 2>/dev/null; do
+            sleep 0.01
+          done
           kill "$watchdog" 2>/dev/null || true
           wait "$watchdog" 2>/dev/null || true
           if [ -f "$attempt_state/timed-out" ]; then
