@@ -1,0 +1,12 @@
+{
+  "continuous-plan-fits-budget": [
+    {
+      "seed": -1632907289,
+      "path": "0:1:0:0:3:1:1:2:2:2:2",
+      "digest": "bd3e6b86",
+      "counterexample": "[[{\"measuredMinutes\":undefined,\"statedMinutes\":8},{\"measuredMinutes\":undefined,\"statedMinutes\":1}]]",
+      "note": "An unmeasured file plans at most one shard of the plan's own budget, so a continuous plan never refuses or overloads it (#3953).",
+      "date": "2026-12-08"
+    }
+  ]
+}

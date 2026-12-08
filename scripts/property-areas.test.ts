@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -11,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { seedFileFor } from "../test/seed-registry";
 import { subprocessBudgetBaseMs } from "../test/subprocess";
 import { parseSourceModule, walkAst } from "./lib/oxc-ast";
@@ -914,6 +916,60 @@ describe("continuous property shards", () => {
     expect(shards).toEqual([new Set([stated.file]), new Set([measured.file])]);
     expect(loads).toEqual([budget, 9 * factor]);
   });
+
+  test(
+    "a plan loads no shard past its budget and places every file once, or refuses a measured file over it",
+    () => {
+      const budget = 28 * MINUTE_MS;
+      assertProperty(
+        fc.property(
+          fc.array(
+            fc.record({
+              measuredMinutes: fc.option(fc.integer({ min: 1, max: 40 }), {
+                nil: undefined,
+              }),
+              statedMinutes: fc.integer({ min: 1, max: 15 }),
+            }),
+            { minLength: 1, maxLength: 12 },
+          ),
+          (specs) => {
+            const files = specs.map(({ statedMinutes }, index) =>
+              makePropertyFile(
+                `packages/core/src/docx/p${String(index)}.test.ts`,
+                statedMinutes * MINUTE_MS,
+              ),
+            );
+            const measured: Record<string, number> = {};
+            for (const [index, { measuredMinutes }] of specs.entries()) {
+              const file = files.at(index)?.file;
+              if (file !== undefined && measuredMinutes !== undefined)
+                measured[file] = (measuredMinutes * MINUTE_MS) / factor;
+            }
+            const plan = () =>
+              planPropertyShards(files, factor, measured, budget);
+            if (
+              specs.some(
+                ({ measuredMinutes }) =>
+                  measuredMinutes !== undefined &&
+                  measuredMinutes * MINUTE_MS > budget,
+              )
+            ) {
+              expect(plan).toThrow("on their own");
+              return;
+            }
+            const { shards, loads } = plan();
+            expect(loads.filter((load) => load > budget)).toEqual([]);
+            const placed = shards.flatMap((shard) => [...shard]);
+            expect(placed.toSorted()).toEqual(
+              files.map(({ file }) => file).toSorted(),
+            );
+          },
+        ),
+        { numRuns: 100, id: "continuous-plan-fits-budget" },
+      );
+    },
+    propertyTestTimeout(5_000),
+  );
 
   test("the two heaviest files never share a shard past the budget, and a file over it is refused", () => {
     const budget = 28 * MINUTE_MS;
