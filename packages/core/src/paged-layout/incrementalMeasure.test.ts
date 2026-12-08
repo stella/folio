@@ -84,10 +84,11 @@ describe("incremental paragraph measurement", () => {
       { text: "Earlier words and the tail." },
     ]);
     if (!first || !second) throw new Error("Expected test blocks");
+    const firstEnd = first.pmEnd ?? 0;
     const shift = (block: ParagraphBlock, by: number): ParagraphBlock => ({
       ...block,
-      pmStart: block.pmStart + by,
-      pmEnd: block.pmEnd + by,
+      pmStart: (block.pmStart ?? 0) + by,
+      pmEnd: (block.pmEnd ?? 0) + by,
       runs: block.runs.map((run) => ({
         ...run,
         pmStart: (run.pmStart ?? 0) + by,
@@ -110,7 +111,7 @@ describe("incremental paragraph measurement", () => {
       previousBlockWidths: widths,
       nextBlocks,
       nextBlockWidths: widths,
-      dirtyRange: { from: first.pmEnd - 1, to: first.pmEnd + 5 },
+      dirtyRange: { from: firstEnd - 1, to: firstEnd + 5 },
       measureBlock: fakeMeasureBlock,
     });
 
