@@ -530,6 +530,47 @@ export const sequentialGroups = ({
         : sameContainerRows(last, anchor);
     });
   };
+  // The tables the batch removes whole, deleting them or every row, and the
+  // operation deleting each table whole.
+  const deletedTables = new Set<number>();
+  const wholeTableRemovals = new Map<number, string>();
+  const tableRemovals = applied.filter(
+    ({ type }) => type === "deleteTable" || type === "deleteTableRow",
+  );
+  if (tableRemovals.length > 0) {
+    const originalBlocks = preRows.map(({ id, table }) => ({
+      id,
+      ...(table !== undefined && { table: { ...table, paragraphIndex: 0 } }),
+    }));
+    const removedRowBlocks = new Set<string>();
+    const tablesWithRowRemovals = new Set<number>();
+    for (const operation of tableRemovals) {
+      const blockId = blockIdOf(operation);
+      const table = preRows.find(({ id }) => id === blockId)?.table;
+      if (table === undefined) continue;
+      const outer = table.outerTableIndex ?? table.tableIndex;
+      if (table.tableIndex !== outer) continue;
+      if (operation.type === "deleteTable") {
+        deletedTables.add(outer);
+        wholeTableRemovals.set(outer, operation.id);
+        continue;
+      }
+      tablesWithRowRemovals.add(outer);
+      const removed = getFolioDocumentOperationRemovedBlockIds(originalBlocks, {
+        id: operation.id,
+        type: "deleteTableRow",
+        blockId,
+      });
+      for (const id of removed) removedRowBlocks.add(id);
+    }
+    // A nested table does not determine whether its enclosing table survives.
+    for (const { id, table } of preRows) {
+      if (table === undefined || removedRowBlocks.has(id)) continue;
+      const outer = table.outerTableIndex ?? table.tableIndex;
+      if (table.tableIndex === outer) tablesWithRowRemovals.delete(outer);
+    }
+    for (const table of tablesWithRowRemovals) deletedTables.add(table);
+  }
   const retiringFinals = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
@@ -583,10 +624,25 @@ export const sequentialGroups = ({
     const lastAt = preRows.indexOf(last);
     const endsARun =
       lastAt > 0 && sameContainerRows(last, preRows.at(lastAt - 1));
+    // Applied directly, a paragraph after tables the batch removes joins the
+    // paragraph before them once they are gone, as accepting the tracked
+    // deletion leaves it.
+    const pastRemovedTables = (): boolean => {
+      if (last.table !== undefined) return false;
+      for (let at = lastAt - 1; at >= 0; at -= 1) {
+        const table = preRows[at]?.table;
+        if (table === undefined) return at < lastAt - 1;
+        if (!deletedTables.has(table.outerTableIndex ?? table.tableIndex))
+          return false;
+      }
+      return false;
+    };
     const runsLate =
       mode === "tracked-changes"
         ? !replaced || endsARun
-        : mode === "direct" && carrier.type !== "kept" && replaced && endsARun;
+        : mode === "direct" &&
+          ((carrier.type !== "kept" && replaced && endsARun) ||
+            (!replaced && pastRemovedTables()));
     const placesInRun = placesBeforeRun(last);
     // With a kept carrier, a closing suggestion and a tracked deletion at a
     // pending join into the closing blank run after the earlier deletions.
@@ -899,44 +955,6 @@ export const sequentialGroups = ({
       const at = byGap.get(gap) ?? [];
       at.push(operation);
       byGap.set(gap, at);
-    }
-    const deletedTables = new Set<number>();
-    const wholeTableRemovals = new Map<number, string>();
-    const tableRemovals = applied.filter(
-      ({ type }) => type === "deleteTable" || type === "deleteTableRow",
-    );
-    if (tableRemovals.length > 0) {
-      const originalBlocks = preRows.map(({ id, table }) => ({
-        id,
-        ...(table !== undefined && { table: { ...table, paragraphIndex: 0 } }),
-      }));
-      const removedRowBlocks = new Set<string>();
-      const tablesWithRowRemovals = new Set<number>();
-      for (const operation of tableRemovals) {
-        const blockId = blockIdOf(operation);
-        const table = preRows.find(({ id }) => id === blockId)?.table;
-        if (table === undefined) continue;
-        const outer = table.outerTableIndex ?? table.tableIndex;
-        if (table.tableIndex !== outer) continue;
-        if (operation.type === "deleteTable") {
-          deletedTables.add(outer);
-          wholeTableRemovals.set(outer, operation.id);
-          continue;
-        }
-        tablesWithRowRemovals.add(outer);
-        const removed = getFolioDocumentOperationRemovedBlockIds(
-          originalBlocks,
-          { id: operation.id, type: "deleteTableRow", blockId },
-        );
-        for (const id of removed) removedRowBlocks.add(id);
-      }
-      // A nested table does not determine whether its enclosing table survives.
-      for (const { id, table } of preRows) {
-        if (table === undefined || removedRowBlocks.has(id)) continue;
-        const outer = table.outerTableIndex ?? table.tableIndex;
-        if (table.tableIndex === outer) tablesWithRowRemovals.delete(outer);
-      }
-      for (const table of tablesWithRowRemovals) deletedTables.add(table);
     }
     const standingTable = (row: Row | undefined): boolean => {
       const table = row?.table;

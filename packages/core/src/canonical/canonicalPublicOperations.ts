@@ -3350,14 +3350,27 @@ const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
   return null;
 };
 
+/** Whether every row of `table` is pending deletion. */
+const pendingDeletionWhole = (table: PMNode): boolean => {
+  let rows = 0;
+  let deleted = 0;
+  table.forEach((row) => {
+    rows += 1;
+    if (row.attrs["trDel"] != null) deleted += 1;
+  });
+  return rows > 0 && deleted === rows;
+};
+
 /**
- * The paragraph before tables pending deletion whole, every row of them,
- * that stand right before `$pos` past range boundaries: accepting those
- * deletions leaves it right before, so a tracked deletion of the container's
- * last paragraph there joins it, once they are accepted too. `null` when no
- * such table stands there.
+ * The paragraph before tables that `removed` names and that stand right
+ * before `$pos` past range boundaries: once they go it stands right before,
+ * so a deletion of the container's last paragraph there joins it. `null`
+ * when no such table stands there.
  */
-const paragraphPastPendingTables = ($pos: ResolvedPos): PMNode | null => {
+const paragraphPastTables = (
+  $pos: ResolvedPos,
+  removed: (table: PMNode) => boolean,
+): PMNode | null => {
   let passed = false;
   for (let index = $pos.index() - 1; index >= 0; index -= 1) {
     const node = $pos.parent.child(index);
@@ -3365,17 +3378,26 @@ const paragraphPastPendingTables = ($pos: ResolvedPos): PMNode | null => {
     if (node.type.name !== "table") {
       return passed && node.type.name === "paragraph" ? node : null;
     }
-    let rows = 0;
-    let deleted = 0;
-    node.forEach((row) => {
-      rows += 1;
-      if (row.attrs["trDel"] != null) deleted += 1;
-    });
-    if (rows === 0 || deleted !== rows) return null;
+    if (!removed(node)) return null;
     passed = true;
   }
   return null;
 };
+
+/**
+ * `paragraphPastTables` past tables pending deletion whole, every row of
+ * them, or that the batch removes (`removedByBatch`):
+ * accepting those deletions leaves it right before, so a tracked deletion of
+ * the container's last paragraph there joins it, once they are accepted too.
+ */
+const paragraphPastPendingTables = (
+  $pos: ResolvedPos,
+  removedByBatch: (table: PMNode) => boolean = () => false,
+): PMNode | null =>
+  paragraphPastTables(
+    $pos,
+    (table) => pendingDeletionWhole(table) || removedByBatch(table),
+  );
 
 /**
  * What follows a join across pending paragraph deletions. A table can
@@ -5103,6 +5125,12 @@ type ResolveBlockDeletionOptions = {
    * paragraph after that table is the one it stands before once both go.
    */
   precedesRemovedTable: boolean;
+  /**
+   * Whether the batch removes `table` whole, deleting it or every row: a
+   * container's final paragraph's deletion runs once it is gone, or pending
+   * deletion.
+   */
+  batchRemovesTable: (table: PMNode) => boolean;
   /**
    * Whether the batch inserts a paragraph after the paragraph before this
    * one, which then stands between them when this deletion runs.
@@ -8630,6 +8658,7 @@ export class CanonicalPublicOperations {
     precedesInsertedTable,
     bordersRemovedTable,
     precedesRemovedTable,
+    batchRemovesTable,
     previousGainsFollower,
     tableBeforeGainsFollower,
     endsOnceAccepted,
@@ -8661,11 +8690,27 @@ export class CanonicalPublicOperations {
     // A table before it, standing or put there by the batch, leaves it no
     // paragraph before it to end the list in its place.
     const previous = followsInsertedTable ? undefined : neighbour(before);
-    // Tables pending deletion right before it, past which the paragraph
-    // whose break a tracked deletion retires stands (`paragraphPastPendingTables`).
+    // Tables pending deletion right before it, or that the batch removes,
+    // past which the paragraph whose break a tracked deletion retires stands
+    // (`paragraphPastPendingTables`).
     const pastPendingTables = followsInsertedTable
       ? undefined
-      : neighbour(paragraphPastPendingTables(doc.resolve(paragraph.start - 1)));
+      : neighbour(
+          paragraphPastPendingTables(
+            doc.resolve(paragraph.start - 1),
+            batchRemovesTable,
+          ),
+        );
+    // Directly, tables the batch removes are gone when it runs: the
+    // paragraph past them is the one before it then.
+    const pastDeletedTables = followsInsertedTable
+      ? undefined
+      : neighbour(
+          paragraphPastTables(
+            doc.resolve(paragraph.start - 1),
+            batchRemovesTable,
+          ),
+        );
     // A tracked deletion's comment covers the deleted paragraph's words.
     const commentFrom = projection.addressAt(paragraph.start);
     const commentTo = projection.addressAt(end);
@@ -8935,6 +8980,28 @@ export class CanonicalPublicOperations {
         : own(paragraph.start, end);
       if (cleared.isErr()) return cleared;
       const intents: EditorIntent[] = [...cleared.value];
+      // After tables the batch removes, it joins the paragraph before them,
+      // claimed from there so it runs once they are gone.
+      if (
+        previous === undefined &&
+        after === null &&
+        pastDeletedTables !== undefined &&
+        operation.moveId === undefined
+      ) {
+        intents.push({
+          type: "joinParagraphs",
+          story: projectionStory,
+          blockId: pastDeletedTables.blockId,
+          nextBlockId: paragraph.blockId,
+          survivor: directJoinSurvivor({ laterMarkRemains: true }),
+        });
+        return tracking({
+          intents,
+          normalizations: [],
+          from: pastDeletedTables.start,
+          to: end,
+        });
+      }
       // The paragraph before it takes over: before a table or a content
       // control the deleted paragraph's mark goes with it, and the one before
       // it keeps its identity (`directJoinSurvivor`), unless that mark ends a
@@ -9962,6 +10029,7 @@ export class CanonicalPublicOperations {
           (before !== null && tableWillBeRemoved(before)) ||
           (after !== null && tableWillBeRemoved(after)),
         precedesRemovedTable: after !== null && tableWillBeRemoved(after),
+        batchRemovesTable,
         // The paragraph before it is another when the deletion runs: the
         // batch puts one after it, or deletes it first.
         previousGainsFollower:
