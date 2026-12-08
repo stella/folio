@@ -4651,7 +4651,11 @@ const resolveList = ({
       depth,
       origin: "older",
     });
-    const besideJoins = beside.resolutionJoins;
+    const besideJoins = beside.resolutionJoins ?? {
+      before: 0,
+      after: 0,
+      remove: 0,
+    };
     const handed = offered.takesKept
       ? offered.node
       : Object.assign({}, beside, {
@@ -8894,14 +8898,17 @@ const resolveList = ({
           // waits on its rejection, closed toward the text, as a later
           // insertion interrupting a source cut does.
           const refused = occurrence.node;
+          const joins = isBesideContent(refused)
+            ? refused.resolutionJoins
+            : undefined;
           if (
             keptJoinHandsOver &&
-            isBesideContent(refused) &&
+            isTrackedWrapper(refused) &&
+            joins !== undefined &&
             !resolution.ids.has(refused.info.id) &&
-            (refused.resolutionJoins.acceptance !== undefined ||
-              refused.resolutionJoins.plainSides?.includes(side) === true)
+            (joins.acceptance !== undefined ||
+              joins.plainSides?.includes(side) === true)
           ) {
-            const joins = refused.resolutionJoins;
             const deferred = Object.assign({}, refused, {
               resolutionJoins: Object.assign({}, joins, {
                 plainSides: [...new Set([...(joins.plainSides ?? []), side])],
