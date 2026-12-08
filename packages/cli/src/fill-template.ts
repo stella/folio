@@ -22,6 +22,7 @@ import { isNumberingReference } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
 import { parseXml } from "@stll/folio-core/docx/xmlParser";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
+import { sliceText } from "@stll/folio-core/utils/sliceText";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { maxOf, minOf } from "./extremes";
@@ -60,12 +61,14 @@ import {
   childElements,
   cloneElement,
   createWElement,
+  ensureWChild,
   insertChildInOrder,
   isW,
   localNameOf,
   mainDocumentPart,
   type OoxmlPackage,
   RELATIONSHIP_TYPES,
+  setWAttribute,
   storyParts,
   walkElements,
   wAttribute,
@@ -73,6 +76,7 @@ import {
   type XmlElement,
 } from "./ooxml-package";
 import { paragraphText, replaceParagraphText } from "./paragraph-text";
+import { isLanguageTag, markLanguage } from "./proofing-language";
 import { dropRunHighlight } from "./run-highlight";
 
 /** The content constructs a style map can style. */
@@ -93,6 +97,7 @@ export const CONTENT_CONSTRUCTS: readonly [
   "footnoteReference",
   "image",
   "caption",
+  "tableHeader",
 ] = [
   "h1",
   "h2",
@@ -110,6 +115,7 @@ export const CONTENT_CONSTRUCTS: readonly [
   "footnoteReference",
   "image",
   "caption",
+  "tableHeader",
 ] as const;
 
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
@@ -132,6 +138,7 @@ const STYLE_KINDS = {
   footnoteReference: "character",
   image: "paragraph",
   caption: "paragraph",
+  tableHeader: "paragraph",
 } as const satisfies Record<Construct, "paragraph" | "character" | "table">;
 
 const HEADING_CONSTRUCTS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
@@ -218,6 +225,8 @@ type ContentBlock =
       type: "paragraph" | "numberedParagraph" | "quote";
       runs: InlineRun[];
       style?: string;
+      /** Numbering the block states; `numId` 0 turns its style's off. */
+      numbering?: { numId: number; level: number };
     } & BlockExtras)
   | ({
       type: "list";
@@ -241,6 +250,10 @@ type ContentBlock =
       header: boolean;
       /** Relative column widths, when the content states them. */
       widths?: readonly number[];
+      /** The indent from the margin, in centimetres. */
+      indentCm?: number;
+      /** Space after the table, in points. */
+      spaceAfterPt?: number;
     };
 
 export type FillReport = {
@@ -272,6 +285,13 @@ const DEFAULT_TEXT_HEIGHT = 13_958;
 const UNSPLIT_ROW_SHARE = 1 / 3;
 /** Single line spacing as a multiple of the font size, as common faces set it. */
 const SINGLE_LINE = 1.15;
+const TWIPS_PER_CM = 1440 / 2.54;
+/** Body blocks a missing front matter boundary's hint lists. */
+const FRONT_MATTER_SHOWN = 5;
+/** Characters of each block's text the hint shows. */
+const HINT_TEXT_GRAPHEMES = 60;
+/** Space after a table when the template's normal style states none: 6 pt. */
+const DEFAULT_SPACE_AFTER_TABLE = 120;
 const MAX_PARAGRAPH_ID = 0x7f_ff_ff_ff;
 const FIRST_PARAGRAPH_ID = 0x10_00_00_00;
 
@@ -576,6 +596,23 @@ const blocksFromList = (
           invalidInput(`${where}.widths must be positive relative widths.`),
         );
       }
+      const { indent, spaceAfter } = block;
+      if (
+        indent !== undefined &&
+        (typeof indent !== "number" || !Number.isFinite(indent) || indent < 0)
+      )
+        return Result.err(
+          invalidInput(`${where}.indent must be centimetres, 0 or more.`),
+        );
+      if (
+        spaceAfter !== undefined &&
+        (typeof spaceAfter !== "number" ||
+          !Number.isFinite(spaceAfter) ||
+          spaceAfter < 0)
+      )
+        return Result.err(
+          invalidInput(`${where}.spaceAfter must be points, 0 or more.`),
+        );
       blocks.push({
         type: "table",
         rows: parsedRows,
@@ -583,6 +620,8 @@ const blocksFromList = (
         ...(Array.isArray(widths) && {
           widths: widths.filter((width) => typeof width === "number"),
         }),
+        ...(typeof indent === "number" && { indentCm: indent }),
+        ...(typeof spaceAfter === "number" && { spaceAfterPt: spaceAfter }),
       });
       continue;
     }
@@ -622,13 +661,23 @@ const blocksFromList = (
         });
         break;
       default: {
-        const style = block["style"];
+        const { style, numId } = block;
         if (style !== undefined && typeof style !== "string")
           return Result.err(invalidInput(`${where}.style must be a style id.`));
+        if (
+          numId !== undefined &&
+          (typeof numId !== "number" || !Number.isInteger(numId))
+        )
+          return Result.err(
+            invalidInput(
+              `${where}.numId must be a numbering instance, or 0 for none.`,
+            ),
+          );
         blocks.push({
           type,
           runs: runs.value,
           ...(typeof style === "string" && { style }),
+          ...(typeof numId === "number" && { numbering: { numId, level } }),
           ...extras,
         });
       }
@@ -1239,6 +1288,8 @@ type BlockBuilder = {
   nextDrawingId: () => number;
   /** Whether the main document is Strict OOXML. */
   strict: boolean;
+  /** The text indent of the content's last paragraph when it is numbered. */
+  listIndent?: number | undefined;
 };
 
 type PlacedImage = { media: ImageMedia; relationshipId: string };
@@ -1674,7 +1725,10 @@ const tableElement = (
   block: Extract<ContentBlock, { type: "table" }>,
   warnings: Set<string>,
   ordinal: number,
+  /** The indent from the margin, in twentieths of a point. */
+  indent: number,
 ): XmlElement => {
+  const tableWidth = Math.max(builder.textWidth - indent, 1);
   const table = createWElement(builder.body, "tbl");
   const columns = maxOf(
     block.rows.map((row) => row.length),
@@ -1723,7 +1777,7 @@ const tableElement = (
       ? undefined
       : tableStyleCellMargin(builder.facts.stylesById, style);
   const margin = styleMargin ?? DEFAULT_CELL_MARGIN;
-  const fit = fitTableColumns(needs, builder.textWidth, margin, block.widths);
+  const fit = fitTableColumns(needs, tableWidth, margin, block.widths);
   const { widths } = fit;
   const label = `Table ${String(ordinal)}`;
   if (!fit.fits) {
@@ -1744,6 +1798,10 @@ const tableElement = (
   // Cell text takes the mapped table text style, or else the table style's
   // own alignment, indents and spacing, never the body text's.
   const textStyle = builder.styles.get("tableText");
+  // The header row's text takes the tableHeader mapping over tableText.
+  const headerStyle = block.header
+    ? builder.styles.get("tableHeader")
+    : undefined;
   const styleLook =
     style === undefined
       ? []
@@ -1772,7 +1830,23 @@ const tableElement = (
     insertChildInOrder(properties, element, tableProperties);
   if (style !== undefined)
     add(createWElement(properties, "tblStyle", { val: style }));
-  add(createWElement(properties, "tblW", { w: "5000", type: "pct" }));
+  if (indent > 0) {
+    // An indented table spans what is left of the text width.
+    add(
+      createWElement(properties, "tblW", {
+        w: String(tableWidth),
+        type: "dxa",
+      }),
+    );
+    add(
+      createWElement(properties, "tblInd", {
+        w: String(indent),
+        type: "dxa",
+      }),
+    );
+  } else {
+    add(createWElement(properties, "tblW", { w: "5000", type: "pct" }));
+  }
   if (style === undefined) {
     const borders = createWElement(properties, "tblBorders");
     borders.elements = [
@@ -1836,17 +1910,25 @@ const tableElement = (
           type: "dxa",
         }),
       ];
+      const cellStyle =
+        index === 0 && headerStyle !== undefined
+          ? {
+              ...textStyle,
+              ...headerStyle,
+              run: { ...textStyle?.run, ...headerStyle.run },
+            }
+          : textStyle;
       cell.elements = [
         cellProperties,
         paragraphElement(builder, {
-          style: textStyle?.style,
+          style: cellStyle?.style,
           numbering:
-            textStyle?.numId === undefined
+            cellStyle?.numId === undefined
               ? undefined
-              : { numId: textStyle.numId, level: textStyle.level ?? 0 },
-          look,
+              : { numId: cellStyle.numId, level: cellStyle.level ?? 0 },
+          look: cellStyle?.style === undefined ? look : [],
           runs: cells[column] ?? [],
-          format: textStyle?.run,
+          format: cellStyle?.run,
           warnings,
         }),
       ];
@@ -2024,12 +2106,13 @@ const blockNumbering = (
 ): { numId: number; level: number } | undefined => {
   const effective =
     mapped ?? styleNumbering(builder.facts, builder.numbering.root, style);
-  if (effective === undefined) {
+  // `numId` 0 states no numbering, overriding the style's.
+  if (effective === undefined || !isNumberingReference(effective.numId)) {
     if (block.restart === true)
       warnings.add(
         `A block asks to restart its list but has no numbering; map its style or numbering in styles.`,
       );
-    return undefined;
+    return effective;
   }
   const key = `${String(effective.numId)}:${String(effective.level)}`;
   if (block.restart === true) {
@@ -2129,15 +2212,136 @@ const imageElements = (
   return [paragraph, caption];
 };
 
+/** The left indent an `w:ind` states, in twentieths of a point. */
+const leftIndentIn = (ind: XmlElement | undefined): number | undefined => {
+  if (ind === undefined) return undefined;
+  const value = Number(wAttribute(ind, "left") ?? wAttribute(ind, "start"));
+  return Number.isFinite(value) ? value : undefined;
+};
+
+/**
+ * Where a numbered paragraph's text starts: its own indent, else its list
+ * level's, else its style's. `undefined` when it is not numbered.
+ */
+const listTextIndent = (
+  builder: BlockBuilder,
+  paragraph: XmlElement,
+): number | undefined => {
+  const properties = childElements(paragraph).find((child) =>
+    isW(child, "pPr"),
+  );
+  const own = (name: string) =>
+    childElements(properties ?? {}).find((child) => isW(child, name));
+  const styleId = wAttribute(own("pStyle") ?? {}, "val");
+  const numPr = own("numPr");
+  const numIdElement = childElements(numPr ?? {}).find((child) =>
+    isW(child, "numId"),
+  );
+  const levelElement = childElements(numPr ?? {}).find((child) =>
+    isW(child, "ilvl"),
+  );
+  const numbering =
+    numIdElement === undefined
+      ? styleNumbering(builder.facts, builder.numbering.root, styleId)
+      : {
+          numId: Number(wAttribute(numIdElement, "val")),
+          level: Number(wAttribute(levelElement ?? {}, "val") ?? 0),
+        };
+  if (numbering === undefined || !isNumberingReference(numbering.numId))
+    return undefined;
+  const level = childElements(
+    abstractDefinition(builder.numbering.root, numbering.numId) ?? {},
+  ).find(
+    (child) =>
+      isW(child, "lvl") &&
+      wAttribute(child, "ilvl") === String(numbering.level),
+  );
+  const levelProperties = childElements(level ?? {}).find((child) =>
+    isW(child, "pPr"),
+  );
+  const styleIndent =
+    styleId === undefined
+      ? undefined
+      : tableParagraphLook(builder.facts.stylesById, styleId).find(
+          ({ name }) => name === "ind",
+        );
+  return (
+    leftIndentIn(own("ind")) ??
+    leftIndentIn(
+      childElements(levelProperties ?? {}).find((child) => isW(child, "ind")),
+    ) ??
+    Number(
+      styleIndent?.attributes["left"] ?? styleIndent?.attributes["start"] ?? 0,
+    )
+  );
+};
+
+/** The space a table leaves below it: its own, else the normal style's space after, else 6 pt. */
+const spaceAfterTable = (
+  builder: BlockBuilder,
+  block: Extract<ContentBlock, { type: "table" }>,
+): number => {
+  if (block.spaceAfterPt !== undefined)
+    return Math.round(block.spaceAfterPt * 20);
+  const normal = builder.facts.defaultParagraphStyle;
+  const spacing =
+    normal === undefined
+      ? undefined
+      : tableParagraphLook(builder.facts.stylesById, normal).find(
+          ({ name }) => name === "spacing",
+        );
+  const after = Number(spacing?.attributes["after"]);
+  return Number.isFinite(after) && after > 0
+    ? after
+    : DEFAULT_SPACE_AFTER_TABLE;
+};
+
+/**
+ * Give the paragraph after a table room above it: a table has no space
+ * after of its own, so without this the paragraph sits right under it.
+ */
+const spaceAboveParagraph = (
+  builder: BlockBuilder,
+  paragraph: XmlElement,
+  space: number,
+): void => {
+  if (space <= 0) return;
+  let properties = childElements(paragraph).find((child) => isW(child, "pPr"));
+  if (properties === undefined) {
+    properties = createWElement(paragraph, "pPr");
+    properties.elements = [];
+    paragraph.elements = [properties, ...(paragraph.elements ?? [])];
+  }
+  const styleId = wAttribute(
+    childElements(properties).find((child) => isW(child, "pStyle")) ?? {},
+    "val",
+  );
+  const styleSpacing = tableParagraphLook(
+    builder.facts.stylesById,
+    styleId ?? builder.facts.defaultParagraphStyle ?? "",
+  ).find(({ name }) => name === "spacing");
+  const spacing = ensureWChild(properties, "spacing", PARAGRAPH_PROPERTIES);
+  const before = Number(
+    wAttribute(spacing, "before") ?? styleSpacing?.attributes["before"] ?? 0,
+  );
+  if (Number.isFinite(before) && before >= space) return;
+  setWAttribute(spacing, "before", String(space));
+};
+
 const blockElements = (
   builder: BlockBuilder,
   block: ContentBlock,
   warnings: Set<string>,
 ): XmlElement[] => {
   switch (block.type) {
-    case "table":
+    case "table": {
       builder.tables += 1;
-      return [tableElement(builder, block, warnings, builder.tables)];
+      const indent =
+        block.indentCm === undefined
+          ? (builder.listIndent ?? 0)
+          : Math.round(block.indentCm * TWIPS_PER_CM);
+      return [tableElement(builder, block, warnings, builder.tables, indent)];
+    }
     case "image":
       return imageElements(builder, block, warnings);
     case "heading": {
@@ -2206,9 +2410,10 @@ const blockElements = (
       );
       const style = block.style ?? styled.style;
       const mapped =
-        styled.numId === undefined
+        block.numbering ??
+        (styled.numId === undefined
           ? undefined
-          : { numId: styled.numId, level: styled.level ?? 0 };
+          : { numId: styled.numId, level: styled.level ?? 0 });
       return [
         paragraphElement(builder, {
           style,
@@ -2247,7 +2452,7 @@ const checkReferences = (
         ),
       );
     }
-    if (numId !== undefined && !facts.numIds.has(numId)) {
+    if (isNumberingReference(numId) && !facts.numIds.has(numId)) {
       return Result.err(
         invalidInput(
           `styles.${construct} names numbering instance ${String(numId)}, which the template does not define.`,
@@ -2266,6 +2471,19 @@ const checkReferences = (
       return Result.err(
         invalidInput(
           `A block names style ${JSON.stringify(block.style)}, which the template does not define.`,
+        ),
+      );
+    }
+    const numId =
+      block.type === "paragraph" ||
+      block.type === "numberedParagraph" ||
+      block.type === "quote"
+        ? block.numbering?.numId
+        : undefined;
+    if (isNumberingReference(numId) && !facts.numIds.has(numId)) {
+      return Result.err(
+        invalidInput(
+          `A block names numbering instance ${String(numId)}, which the template does not define.`,
         ),
       );
     }
@@ -3192,6 +3410,13 @@ export const fillTemplate = async (
   if (cells.isErr()) return Result.err(cells.error);
   if (overwriteCells !== undefined && typeof overwriteCells !== "boolean")
     return Result.err(invalidInput("overwriteCells must be true or false."));
+  const { lang } = args;
+  if (lang !== undefined && !isLanguageTag(lang))
+    return Result.err(
+      invalidInput(
+        `lang must be a language tag such as cs-CZ or en-GB; got ${JSON.stringify(lang)}.`,
+      ),
+    );
   if (unhighlight !== undefined && typeof unhighlight !== "boolean")
     return Result.err(invalidInput("unhighlight must be true or false."));
 
@@ -3275,10 +3500,28 @@ export const fillTemplate = async (
       return id !== undefined && headings.has(id);
     });
     if (at === -1) {
+      const opening = reviewer
+        .snapshot()
+        .blocks.filter(
+          (block) =>
+            block.kind !== "diagnostic" &&
+            block.table === undefined &&
+            block.text.trim() !== "",
+        )
+        .slice(0, FRONT_MATTER_SHOWN)
+        .map(({ id, text }) => {
+          const shown = sliceText({
+            text,
+            units: "graphemes",
+            end: HINT_TEXT_GRAPHEMES,
+          });
+          return `[${id}] ${JSON.stringify(shown === text ? text : `${shown}…`)}`;
+        });
+      const example = opening.at(-1)?.replace(/^\[[^\]]+\] /u, "") ?? '"…"';
       return Result.err(
         invalidInput(
           "The template has no heading to keep the front matter up to.",
-          "Pass keepUntil with the id or text of the last block to keep.",
+          `Pass keepUntil with the id or text of the last block to keep, for example --keep-until ${example}.${opening.length === 0 ? "" : ` The body opens with ${opening.join(", ")}.`}`,
         ),
       );
     }
@@ -3361,9 +3604,22 @@ export const fillTemplate = async (
     nextDrawingId: drawingIds(pkg, stories.value),
     strict: body.namespaceUri === STRICT_WORDPROCESSINGML,
   };
-  const inserted = blocks.value.flatMap((block) =>
-    blockElements(builder, block, warnings),
-  );
+  const inserted: XmlElement[] = [];
+  let spaceOwed = 0;
+  for (const block of blocks.value) {
+    const elements = blockElements(builder, block, warnings);
+    const first = elements.at(0);
+    if (spaceOwed > 0 && first !== undefined && isW(first, "p"))
+      spaceAboveParagraph(builder, first, spaceOwed);
+    spaceOwed = block.type === "table" ? spaceAfterTable(builder, block) : 0;
+    const last = elements.at(-1);
+    // A table after a numbered paragraph (not a heading) lines up with its text.
+    builder.listIndent =
+      block.type !== "heading" && last !== undefined && isW(last, "p")
+        ? listTextIndent(builder, last)
+        : undefined;
+    inserted.push(...elements);
+  }
   const rebuilt: XmlElement[] = [];
   for (const [index, child] of children.entries()) {
     if (index === anchor) rebuilt.push(...inserted);
@@ -3375,6 +3631,25 @@ export const fillTemplate = async (
   }
   body.elements = rebuilt;
   pkg.touch(main.value);
+  if (lang !== undefined) {
+    // The inserted runs, and the footnotes they call, state the language
+    // rather than inherit the template's defaults.
+    const noteIds = new Set<string>();
+    for (const element of inserted) {
+      markLanguage(element, lang);
+      walkElements(element, (node) => {
+        const id = isW(node, "footnoteReference")
+          ? wAttribute(node, "id")
+          : undefined;
+        if (id !== undefined) noteIds.add(id);
+      });
+    }
+    for (const note of childElements(notes?.root ?? {})) {
+      const id = wAttribute(note, "id");
+      if (isW(note, "footnote") && id !== undefined && noteIds.has(id))
+        markLanguage(note, lang);
+    }
+  }
   if (builder.numbering.touched && numbering.value !== null)
     pkg.touch(numbering.value.part);
 

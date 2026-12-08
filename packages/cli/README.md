@@ -280,7 +280,9 @@ folio placeholders draft.docx --fill @fields.json -o filled.docx --expect-versio
 `placeholders` lists the placeholders left in the body, tables, headers,
 footers, and notes: each with its story, block id, offsets, and context. The
 default patterns are `[•]`, `[●]`, `[…]`, `[...]`, `{{name}}`, `[[name]]`,
-and `TODO`; `[…]` and `[...]` inside a quotation („…“, “…”, «…», ‚…‘, "…")
+bracketed drafting notes (`[AB: …]`, initials and a colon, and `[OVĚŘIT …]`,
+`[ROZHODNOUT …]`, `[DOPLNIT …]`, `[ZKONTROLOVAT …]`, `[TODO …]`, `[TBD …]`,
+`[CHECK …]`, `[CONFIRM …]`), and `TODO`; `[…]` and `[...]` inside a quotation („…“, “…”, «…», ‚…‘, "…")
 in the same paragraph are taken as omission marks and skipped.
 `--pattern <regex>` (repeatable) replaces the defaults and matches exactly as
 given. A pattern's `name` group, or its first group, names the field that
@@ -333,7 +335,9 @@ blocks the caller keeps: everything before the first heading, or through
 the block `--keep-until` names by block id or text, plus everything from
 the block `--keep-from` names (a signature block, say). The content
 replaces the blocks between. A section break among them goes with them,
-and the report warns about it.
+and the report warns about it. A template without a heading needs
+`--keep-until`; the refusal lists the blocks the body opens with, to name
+the last one to keep.
 
 The content is `--markdown` (`@file.md` reads a file): headings, paragraphs
 with bold and italic, ordered and bullet lists with nesting, blockquotes,
@@ -341,8 +345,10 @@ tables, and footnotes (`[^id]` with a `[^id]: text` definition, whose
 indented lines continue it). Links keep only their text. It can also be
 `--blocks`, a JSON list of `{ "type": "heading" | "paragraph" |
 "numberedParagraph" | "quote" | "bullet" | "numbered" | "table", "text" |
-"runs", "level"?, "style"?, "bookmark"?, "restart"?, "rows"? }`, or an image
-block (below). A run is a
+"runs", "level"?, "style"?, "numId"?, "bookmark"?, "restart"?, "rows"?,
+"header"?, "widths"?, "indent"?, "spaceAfter"? }`, or an image block
+(below). A paragraph, numbered paragraph, or quote may state `numId` (with
+`level`); `numId: 0` keeps its style but turns the style's numbering off. A run is a
 string or one of:
 
 - `{ "text", "bold"?, "italic"?, "smallCaps"?, "caps"?, "underline"?,
@@ -377,7 +383,9 @@ An image block puts a PNG or JPEG between paragraphs:
 }
 ```
 
-`path` is resolved against the current directory (the MCP server resolves
+`path` is resolved beside the `--blocks @file.json` (or `--input @file.json`)
+that names it when the file is there, else against the current directory
+(the MCP server resolves
 it inside its allowed roots and refuses one outside them). The file goes
 into `word/media/` with an image relationship and a `[Content_Types].xml`
 default for its format, and the block becomes one paragraph holding an
@@ -404,8 +412,8 @@ localized (`Textpoznpodarou` in a Czech template), unless `--styles` maps
 ones.
 
 `--styles` maps `h1` to `h6`, `paragraph`, `numberedParagraph` (ordered
-items), `list` (bullets), `quote`, `table`, `tableText`, `footnoteText`,
-`footnoteReference`, `image`, and `caption` to a style id the template defines, or to
+items), `list` (bullets), `quote`, `table`, `tableText`, `tableHeader`,
+`footnoteText`, `footnoteReference`, `image`, and `caption` to a style id the template defines, or to
 `{ "style"?, "numId"?, "level"?, "run"? }`; a list item's nesting adds to
 `level`, and `run` is direct formatting every run of the construct and its
 paragraph mark take (a run's own value wins; `false` writes the property
@@ -423,6 +431,23 @@ off, which also cancels what the paragraph's style turns on):
 ```
 
 A style or numbering instance the template does not define is refused.
+`numId: 0` in a mapping does the same for a whole construct: the style
+without its numbering. `tableHeader` styles the text of a table's header
+row (`"header": true` in a block, every Markdown table), over `tableText`;
+`{ "tableHeader": { "run": { "bold": true } } }` bolds it. The header row
+repeats on each page the table runs onto.
+
+A table that follows a numbered paragraph (not a heading) is indented to
+that paragraph's text, from its own indent, its list level's, or its
+style's, and spans the rest of the text width; a block table's `indent`
+(centimetres) sets it instead. The paragraph after a table gets space above
+it, since a table has none after it: the table's `spaceAfter` (points), else
+the template's normal paragraph spacing after, else 6 pt.
+
+`--lang cs-CZ` writes the language into every inserted run, paragraph mark,
+and footnote, which otherwise inherit the template's defaults (`folio lang`
+changes those, and every run with `--runs`).
+
 Without a mapping, headings take `Heading1` to `Heading6` and quotes take
 `Quote` when the template defines them; a mapped style that carries its own
 numbering numbers the paragraph without a `numId`.
@@ -467,7 +492,8 @@ extension picks the format, or `--format pdf|png|html` names it.
 `--pages` takes page numbers and ranges (`1-3,5`, one-based); `--page n` is
 `--pages n`. A PDF or HTML file holds every page asked for (all by
 default). A PNG is one page (page 1 by default), and when `-o` contains
-`{page}` each page asked for (all by default) goes to its own file, so a
+`{page}` each page asked for (all by default) goes to its own file (a
+missing output directory is created), so a
 script can look at the front matter, the first-page and running headers
 and footers, and the numbering page by page. Text is measured and
 painted with the metric-compatible faces of `@stll/folio-fonts`, which the CLI
