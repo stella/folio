@@ -554,7 +554,9 @@ export const changeAtEdge = (
  * Rejecting it leaves the holder at their edge; accepting it leaves plain
  * content there, which no holder faces across.
  */
-export const isBesideContent = (node: InlineNode | undefined): boolean =>
+export const isBesideContent = (
+  node: InlineNode | undefined,
+): node is TrackedWrapper =>
   node !== undefined &&
   isTrackedWrapper(node) &&
   node.type === "insertion" &&

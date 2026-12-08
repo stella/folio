@@ -4322,7 +4322,6 @@ const resolveList = ({
     // would leave them side by side.
     const besideKept = (node: InlineNode | undefined): boolean =>
       isBesideContent(node) &&
-      isTrackedWrapper(node) &&
       !resolution.ids.has(node.info.id) &&
       (node.info.date ?? "") > kept.from;
     let nextAt = index + 1;
@@ -4907,7 +4906,6 @@ const resolveList = ({
     const besideAfterIt = (beside: InlineNode | undefined): boolean =>
       made === "later" &&
       isBesideContent(beside) &&
-      isTrackedWrapper(beside) &&
       !resolution.ids.has(beside.info.id) &&
       (beside.info.date ?? "") > date;
     let facingBefore = before;
