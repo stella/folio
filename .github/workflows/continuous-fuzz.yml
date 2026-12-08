@@ -168,11 +168,39 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # The whole property suite at factor 4 needs well over an hour of test time,
-  # so one job always hit its step limit before the later packages ran. Each
-  # shard runs a fixed, measured share of every property file.
+  # The whole property suite at factor 4 needs well over an hour of test time.
+  # The plan picks the fewest shards whose measured serial load fits 80% of the
+  # Property suite step's floor limit (--fallback 35 below), and refuses a
+  # file too long for one shard; the matrix follows it.
+  property-plan:
+    if: ${{ !inputs.long_flows && !inputs.public_corpus_flows }}
+    name: Plan the property fuzz shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      property_shards: ${{ steps.plan.outputs.property_shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        with:
+          bun-version-file: "package.json"
+
+      - run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Plan the property shards
+        id: plan
+        run: bun scripts/property-areas.ts --all --plan --budget 28
+        env:
+          PROPERTY_TEST_NUM_RUNS_FACTOR: ${{ github.event.inputs.factor || '4' }}
+
   property-fuzz:
     if: ${{ !inputs.long_flows && !inputs.public_corpus_flows }}
+    needs: property-plan
     name: Property fuzz (${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -182,7 +210,7 @@ jobs:
       fail-fast: false
       max-parallel: 3
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: ${{ fromJSON(needs.property-plan.outputs.property_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,13 +229,14 @@ jobs:
 
       # Every property, scaled up, under a salt no other run uses; a failure
       # logs its seed, replay line and fingerprint (test/property-testing.ts).
+      # `--timings` records each file's measured time for the timing refresh.
       - name: Property suite
         id: fuzz
         timeout-minutes: ${{ fromJSON(steps.fuzz-limit.outputs.minutes) }}
         run: |
           set -o pipefail
           mkdir -p test-results
-          bun scripts/property-areas.ts --all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" --fixed-shards 2>&1 | tee test-results/property-fuzz.log
+          bun scripts/property-areas.ts --all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" --budget 28 --timings "test-results/property-timings-${PROPERTY_SHARD}.json" 2>&1 | tee test-results/property-fuzz.log
         env:
           FOLIO_FUZZ_HEALTH: "1"
           PROPERTY_SHARD: ${{ matrix.shard }}
@@ -226,6 +255,15 @@ jobs:
           bun scripts/fuzz-health-check.ts test-results/property-fuzz.log
         env:
           FUZZ_STEP_OUTCOME: ${{ steps.fuzz.outcome }}
+
+      - name: Upload per-file property timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: property-timings-${{ github.run_id }}-${{ matrix.shard }}
+          path: test-results/property-timings-${{ matrix.shard }}.json
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Keep the log
         if: failure()
@@ -254,7 +292,7 @@ jobs:
   # on a branch reports in its run, not in the issue tracker.
   report:
     name: File failures by signature
-    needs: [consumer-fuzz, property-fuzz]
+    needs: [consumer-fuzz, property-plan, property-fuzz]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (failure() || github.event_name == 'schedule') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

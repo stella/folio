@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import {
   mkdirSync,
   mkdtempSync,
@@ -11,13 +12,16 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { seedFileFor } from "../test/seed-registry";
 import { subprocessBudgetBaseMs } from "../test/subprocess";
 import { parseSourceModule, walkAst } from "./lib/oxc-ast";
 import {
+  activePropertyModes,
   areaOf,
   EXTENDED_PROPERTY_SHARD_BUDGET_MS,
-  planExtendedPropertyShards,
+  measuredForModes,
+  planPropertyShards,
   propertyBatches,
   propertyFileProfile,
   propertyFiles,
@@ -683,6 +687,12 @@ describe("extended property shards", () => {
   );
   const job = workflow.jobs["property-test"];
   const factor = Number(workflow.on.workflow_dispatch.inputs.factor.default);
+  const suite = job.steps.find(
+    (step: { name?: string }) => step.name === "Property test suite",
+  );
+  const modes = activePropertyModes(suite.env);
+  const measuredFor = (files: Parameters<typeof measuredForModes>[0]) =>
+    measuredForModes(files, modes);
   const overLimit = (loads: readonly number[]) =>
     loads.flatMap((load, index) =>
       load > job["timeout-minutes"] * MINUTE_MS * TIMEOUT_SHARE
@@ -694,9 +704,11 @@ describe("extended property shards", () => {
 
   test("every planned shard fits within its job's timeout", () => {
     expect(factor).toBe(10);
-    const { shards, loads } = planExtendedPropertyShards(
-      propertyFiles(),
+    const files = propertyFiles();
+    const { shards, loads } = planPropertyShards(
+      files,
       factor,
+      measuredFor(files),
     );
     expect(shards.length).toBeGreaterThan(1);
     expect(overLimit(loads)).toEqual([]);
@@ -711,7 +723,7 @@ describe("extended property shards", () => {
     // A measured file too long for one shard fails the plan, never runs late.
     const heavy = makePropertyFile("packages/core/src/docx/heavy.test.ts");
     expect(() =>
-      planExtendedPropertyShards([heavy], factor, {
+      planPropertyShards([heavy], factor, {
         [heavy.file]: Math.ceil(limit / factor) + 1,
       }),
     ).toThrow("on their own");
@@ -719,7 +731,8 @@ describe("extended property shards", () => {
 
   test("every property file lands in exactly one shard, as the job selects it", () => {
     const files = propertyFiles();
-    const { shards } = planExtendedPropertyShards(files, factor);
+    const measured = measuredFor(files);
+    const { shards } = planPropertyShards(files, factor, measured);
     const planned = shards.flatMap((shard) => [...shard]);
     expect(planned.toSorted()).toEqual(
       files.map(({ file }) => file).toSorted(),
@@ -731,8 +744,41 @@ describe("extended property shards", () => {
           files.toReversed(),
           { index: position + 1, total: shards.length },
           factor,
+          measured,
         ).map(({ file }) => file),
       ).toEqual([...shard].toSorted((a, b) => a.localeCompare(b)));
+  });
+
+  test("a file whose workload the suite's modes change plans from its stated budget", () => {
+    // Timings are recorded by continuous fuzz, which sets no mode.
+    expect(modes).toEqual(["FOLIO_DOCUMENT_OPS_RANDOM"]);
+    const planStep = workflow.jobs["property-plan"].steps.find(
+      (step: { id?: string }) => step.id === "plan",
+    );
+    expect(activePropertyModes(planStep.env)).toEqual(modes);
+    const files = propertyFiles();
+    const random = files.filter(({ modes: read }) =>
+      read?.includes("FOLIO_DOCUMENT_OPS_RANDOM"),
+    );
+    expect(random.map(({ file }) => file)).toContain(
+      "packages/core/src/__tests__/documentOpsDifferential.property.test.ts",
+    );
+    const { unmeasured } = propertyShardTimings(
+      files,
+      factor,
+      measuredFor(files),
+    );
+    for (const { file } of random) expect(unmeasured).toContain(file);
+    const plain = makePropertyFile("packages/core/src/docx/p.test.ts");
+    const moded = {
+      ...makePropertyFile("packages/core/src/docx/r.test.ts"),
+      modes: ["FOLIO_DOCUMENT_OPS_RANDOM"],
+    };
+    const recorded = { [plain.file]: 1, [moded.file]: 1 };
+    expect(measuredForModes([plain, moded], modes, recorded)).toEqual({
+      [plain.file]: 1,
+    });
+    expect(measuredForModes([plain, moded], [], recorded)).toEqual(recorded);
   });
 
   test("measured files plan their per-factor time; unmeasured ones their budgets, capped at one shard", () => {
@@ -772,9 +818,6 @@ describe("extended property shards", () => {
     expect(job.strategy.matrix.shard).toBe(
       "${{ fromJSON(needs.property-plan.outputs.property_shards) }}",
     );
-    const suite = job.steps.find(
-      (step: { name?: string }) => step.name === "Property test suite",
-    );
     expect(suite.run).toContain(
       '--all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}"',
     );
@@ -806,6 +849,10 @@ describe("extended property shards", () => {
 });
 
 describe("continuous property shards", () => {
+  const MINUTE_MS = 60_000;
+  // As for the extended shards: checkout, install and process start run
+  // outside the measured file times, so a plan keeps a fifth of the limit free.
+  const TIMEOUT_SHARE = 0.8;
   const workflow = Bun.YAML.parse(
     readFileSync(
       path.resolve(import.meta.dir, "../.github/workflows/continuous-fuzz.yml"),
@@ -813,16 +860,78 @@ describe("continuous property shards", () => {
     ),
   );
   const job = workflow.jobs["property-fuzz"];
-  const shards: number[] = job.strategy.matrix.shard;
+  const plan = workflow.jobs["property-plan"] ?? { steps: [], outputs: {} };
+  const factor = Number(workflow.on.workflow_dispatch.inputs.factor.default);
+  const stepOf = (
+    owner: { steps: { id?: string; run?: string }[] },
+    id: string,
+  ) => owner.steps.find((step) => step.id === id);
+  const flag = (run: string | undefined, name: string) =>
+    Number(new RegExp(`${name} (\\d+)`, "u").exec(run ?? "")?.[1]);
+  const budgetMs = flag(stepOf(plan, "plan")?.run, "--budget") * MINUTE_MS;
 
-  test("the fixed matrix partitions every property file exactly once", () => {
-    expect(shards).toEqual(shards.map((_, index) => index + 1));
+  test("the recording runs set no workload mode", () => {
+    for (const owner of [job, plan])
+      for (const step of owner.steps as { env?: Record<string, string> }[])
+        expect(activePropertyModes(step.env ?? {})).toEqual([]);
+  });
+
+  test("the plan fits every shard within the suite step's floor limit", () => {
+    expect(factor).toBe(4);
+    // The step limit follows the measured p95 but never drops below its
+    // fallback, so the plan's budget keeps a fifth of the fallback free.
+    const floorMinutes = flag(stepOf(job, "fuzz-limit")?.run, "--fallback");
+    expect(budgetMs).toBeGreaterThan(0);
+    expect(budgetMs).toBeLessThanOrEqual(
+      floorMinutes * MINUTE_MS * TIMEOUT_SHARE,
+    );
+    const { shards, loads } = planPropertyShards(
+      propertyFiles(),
+      factor,
+      undefined,
+      budgetMs,
+    );
     expect(shards.length).toBeGreaterThan(1);
+    expect(loads.filter((load) => load > budgetMs)).toEqual([]);
+  });
+
+  test("the matrix follows the plan and each shard runs exactly its share", () => {
+    expect(stepOf(plan, "plan")?.run).toBe(
+      `bun scripts/property-areas.ts --all --plan --budget ${String(budgetMs / MINUTE_MS)}`,
+    );
+    expect(stepOf(plan, "plan")).toMatchObject({
+      env: {
+        PROPERTY_TEST_NUM_RUNS_FACTOR:
+          "${{ github.event.inputs.factor || '4' }}",
+      },
+    });
+    expect(plan.outputs.property_shards).toBe(
+      "${{ steps.plan.outputs.property_shards }}",
+    );
+    expect(job.needs).toBe("property-plan");
+    expect(job.strategy.matrix.shard).toBe(
+      "${{ fromJSON(needs.property-plan.outputs.property_shards) }}",
+    );
+    const suite = stepOf(job, "fuzz") as {
+      run: string;
+      env: Record<string, string>;
+    };
+    expect(suite.run).toContain(
+      `--all --shard "\${PROPERTY_SHARD}/\${PROPERTY_SHARD_COUNT}" --budget ${String(budgetMs / MINUTE_MS)} --timings`,
+    );
+    expect(suite.env.PROPERTY_TEST_NUM_RUNS_FACTOR).toBe(
+      "${{ github.event.inputs.factor || '4' }}",
+    );
     const files = propertyFiles();
-    const assigned = shards.flatMap((index) =>
-      shardPropertyFiles(files, { index, total: shards.length }, 4).map(
-        ({ file }) => file,
-      ),
+    const { shards } = planPropertyShards(files, factor, undefined, budgetMs);
+    const assigned = shards.flatMap((_, position) =>
+      shardPropertyFiles(
+        files.toReversed(),
+        { index: position + 1, total: shards.length },
+        factor,
+        undefined,
+        budgetMs,
+      ).map(({ file }) => file),
     );
     expect(assigned.toSorted()).toEqual(
       files.map(({ file }) => file).toSorted(),
@@ -830,26 +939,162 @@ describe("continuous property shards", () => {
     expect(new Set(assigned).size).toBe(files.length);
   });
 
-  test("each shard runs its share and every shard's log reaches the report", () => {
+  test("an unmeasured file plans at most one shard of the plan's own budget", () => {
+    const budget = 28 * MINUTE_MS;
+    const stated = makePropertyFile(
+      "packages/core/src/docx/stated.test.ts",
+      12 * MINUTE_MS,
+    );
+    const measured = makePropertyFile("packages/core/src/docx/m.test.ts");
+    expect(
+      propertyShardTimings(
+        [stated, measured],
+        factor,
+        { [measured.file]: 9 },
+        budget,
+      ),
+    ).toEqual({
+      timings: { [stated.file]: budget, [measured.file]: 9 * factor },
+      unmeasured: [stated.file],
+    });
+    const { shards, loads } = planPropertyShards(
+      [stated, measured],
+      factor,
+      { [measured.file]: 9 },
+      budget,
+    );
+    expect(shards).toEqual([new Set([stated.file]), new Set([measured.file])]);
+    expect(loads).toEqual([budget, 9 * factor]);
+  });
+
+  test(
+    "a plan loads no shard past its budget and places every file once, or refuses a measured file over it",
+    () => {
+      const budget = 28 * MINUTE_MS;
+      assertProperty(
+        fc.property(
+          fc.array(
+            fc.record({
+              measuredMinutes: fc.option(fc.integer({ min: 1, max: 40 }), {
+                nil: undefined,
+              }),
+              statedMinutes: fc.integer({ min: 1, max: 15 }),
+            }),
+            { minLength: 1, maxLength: 12 },
+          ),
+          (specs) => {
+            const files = specs.map(({ statedMinutes }, index) =>
+              makePropertyFile(
+                `packages/core/src/docx/p${String(index)}.test.ts`,
+                statedMinutes * MINUTE_MS,
+              ),
+            );
+            const measured: Record<string, number> = {};
+            for (const [index, { measuredMinutes }] of specs.entries()) {
+              const file = files.at(index)?.file;
+              if (file !== undefined && measuredMinutes !== undefined)
+                measured[file] = (measuredMinutes * MINUTE_MS) / factor;
+            }
+            const planned = () =>
+              planPropertyShards(files, factor, measured, budget);
+            if (
+              specs.some(
+                ({ measuredMinutes }) =>
+                  measuredMinutes !== undefined &&
+                  measuredMinutes * MINUTE_MS > budget,
+              )
+            ) {
+              expect(planned).toThrow("on their own");
+              return;
+            }
+            const { shards, loads } = planned();
+            expect(loads.filter((load) => load > budget)).toEqual([]);
+            const placed = shards.flatMap((shard) => Array.from(shard));
+            expect(placed.toSorted()).toEqual(
+              files.map(({ file }) => file).toSorted(),
+            );
+          },
+        ),
+        { numRuns: 100, id: "continuous-plan-fits-budget" },
+      );
+    },
+    propertyTestTimeout(5_000),
+  );
+
+  test("the two heaviest files never share a shard past the budget, and a file over it is refused", () => {
+    const budget = 28 * MINUTE_MS;
+    const apply = makePropertyFile("packages/docx-core/src/ops/apply.test.ts");
+    const tables = makePropertyFile(
+      "packages/docx-core/src/ops/tables.test.ts",
+    );
+    const rest = Array.from({ length: 40 }, (_, index) =>
+      makePropertyFile(`packages/core/src/docx/f${String(index)}.test.ts`),
+    );
+    const measured = {
+      [apply.file]: (21 * MINUTE_MS) / factor,
+      [tables.file]: (19 * MINUTE_MS) / factor,
+      ...Object.fromEntries(rest.map(({ file }) => [file, MINUTE_MS / factor])),
+    };
+    const { shards, loads } = planPropertyShards(
+      [apply, tables, ...rest],
+      factor,
+      measured,
+      budget,
+    );
+    expect(Math.max(...loads)).toBeLessThanOrEqual(budget);
+    expect(
+      shards.some((shard) => shard.has(apply.file) && shard.has(tables.file)),
+    ).toBe(false);
+    expect(() =>
+      planPropertyShards(
+        [apply],
+        factor,
+        { [apply.file]: budget / factor + 1 },
+        budget,
+      ),
+    ).toThrow("on their own");
+  });
+
+  test("every shard's log and timings reach the report and the refresh", () => {
     expect(job.strategy["fail-fast"]).toBe(false);
-    const suite = job.steps.find((step: { id?: string }) => step.id === "fuzz");
+    const suite = stepOf(job, "fuzz") as {
+      run: string;
+      env: Record<string, string>;
+    };
     expect(suite.run).toContain(
-      '--all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" --fixed-shards',
+      '--timings "test-results/property-timings-${PROPERTY_SHARD}.json"',
     );
     expect(suite.run).toContain("tee test-results/property-fuzz.log");
     expect(suite.env.PROPERTY_SHARD).toBe("${{ matrix.shard }}");
     expect(suite.env.PROPERTY_SHARD_COUNT).toBe("${{ strategy.job-total }}");
-    const upload = job.steps.find(
+    const uploads = job.steps.filter(
       (step: { uses?: string }) =>
         step.uses?.startsWith("actions/upload-artifact@") === true,
     );
-    expect(upload.with.name).toBe(
-      "continuous-fuzz-property-${{ matrix.shard }}",
-    );
-    expect(upload.with.path).toBe("test-results/property-fuzz.log");
-    const report = JSON.stringify(workflow.jobs["report"].steps);
-    expect(report).toContain("--artifact-root fuzz-results");
-    expect(report).toContain(
+    expect(
+      uploads.map((step: { if: string; with: Record<string, string> }) => [
+        step.if,
+        step.with.name,
+        step.with.path,
+      ]),
+    ).toEqual([
+      [
+        "always()",
+        "property-timings-${{ github.run_id }}-${{ matrix.shard }}",
+        "test-results/property-timings-${{ matrix.shard }}.json",
+      ],
+      [
+        "failure()",
+        "continuous-fuzz-property-${{ matrix.shard }}",
+        "test-results/property-fuzz.log",
+      ],
+    ]);
+    const report = workflow.jobs["report"];
+    expect(report.needs).toContain("property-plan");
+    expect(report.needs).toContain("property-fuzz");
+    const steps = JSON.stringify(report.steps);
+    expect(steps).toContain("--artifact-root fuzz-results");
+    expect(steps).toContain(
       "--log-pattern 'continuous-fuzz-property-*/property-fuzz.log'",
     );
   });
