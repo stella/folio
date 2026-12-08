@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.55.1
+
+### Patch Changes
+
+- [#4401](https://github.com/stella/folio/pull/4401) [`969b977`](https://github.com/stella/folio/commit/969b977285b11cdcdb5f074a305bfcf554e6802e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text typed beside a record that joins only plain runs when accepted no longer drops the join a kept revision of that record hands on. Rejecting the text rejoins the record's pieces around it, with the markers they keep, whichever order the revisions are resolved in.
+
 ## 0.55.0
 
 ### Minor Changes
