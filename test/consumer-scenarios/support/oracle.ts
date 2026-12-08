@@ -1593,12 +1593,22 @@ const paragraphTextProjection = (model: Model, blockId: unknown) => {
     const pieces = [...ownership.sources, ownership.destination];
     if (!pieces.some(({ id }) => id === blockId)) return [];
     const ids = new Set(pieces.map(({ id }) => id));
+    const table = ownership.destination.table;
+    // A marked body paragraph can run into the first cell of the next
+    // table. Its accepted text is still the concatenation of the live pieces.
+    const entersTable =
+      table?.rowIndex === 0 &&
+      table.cellIndex === 0 &&
+      ownership.sources.every(
+        ({ table: sourceTable }) => sourceTable === undefined,
+      );
     if (
       ids.size !== pieces.length ||
       row.pre?.text !== pieces.map(({ text }) => text).join("") ||
-      !pieces.every((piece) =>
-        sameParagraphContainer(piece, ownership.destination),
-      )
+      (!entersTable &&
+        !pieces.every((piece) =>
+          sameParagraphContainer(piece, ownership.destination),
+        ))
     )
       return [];
     let offset = 0;

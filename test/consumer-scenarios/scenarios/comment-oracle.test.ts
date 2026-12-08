@@ -230,6 +230,41 @@ test("a joined comment reads under the last paragraph once the batch deletes it"
   assert.match(compare(false, closing.id).join("\n"), /no comment/u);
 });
 
+test("a pending join into the first table cell keeps each comment with its own words", () => {
+  const source = row("A1000001", "Schedule ");
+  const cell: Row = {
+    ...row("A1000002", "Term"),
+    table: {
+      outerTableIndex: 0,
+      tableIndex: 0,
+      rowIndex: 0,
+      cellIndex: 0,
+      gridColumnIndex: 0,
+      columnSpan: 1,
+      rowSpan: 1,
+    },
+  };
+  const accepted = { ...cell, text: source.text + cell.text };
+  const model = modelOf([accepted], [source, cell]);
+  expectOperation(model, {
+    type: "replaceInBlock",
+    blockId: cell.id,
+    find: "Term",
+    replace: "",
+  });
+  assert.deepEqual(model.unmodelled, []);
+  const prefix = { id: 1, text: "keep", anchor: "Schedule", blockId: cell.id };
+  const term = { id: 2, text: "remove", anchor: "Term", blockId: cell.id };
+  const comments = [prefix, term];
+  const live = [{ ...prefix, blockId: source.id }, term];
+  const rows = [{ ...accepted, text: source.text }];
+  const compare = (after: typeof comments) =>
+    compareComments(model, comments, after, rows, live, "tracked-changes");
+  assert.deepEqual(compare([prefix]), []);
+  assert.match(compare(comments).join("\n"), /outlived/u);
+  assert.match(compare([]).join("\n"), /no comment/u);
+});
+
 test("a table removal retires the same comments whether or not the table holds merged cells", () => {
   type CellOptions = { rowIndex: number; column: number; columnSpan?: number };
   const cell = (id: string, location: CellOptions): Row => ({
