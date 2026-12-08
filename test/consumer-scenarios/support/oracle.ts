@@ -1303,6 +1303,29 @@ const ZERO_WIDTH_INLINES: ReadonlySet<string> = new Set([
   "moveToRangeEnd",
 ]);
 
+/** Whether `value` is an inline with a `type`. */
+const typedInline = (value: unknown): value is { type: string } =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "type") === "string";
+
+/**
+ * Whether accepting removes `inline` with whatever it holds: a pending
+ * deletion, a zero-width marker, or an insertion whose content is all
+ * pending removal, as words a later deletion took back are.
+ */
+const removedOnAcceptance = (inline: { type: string }): boolean => {
+  if (inline.type === "deletion" || ZERO_WIDTH_INLINES.has(inline.type))
+    return true;
+  if (inline.type !== "insertion") return false;
+  const content: unknown = Reflect.get(inline, "content");
+  return (
+    Array.isArray(content) &&
+    content.length > 0 &&
+    content.every((child) => typedInline(child) && removedOnAcceptance(child))
+  );
+};
+
 /** Paragraph marks accepting removes: a pending deletion, or a move's source. */
 const JOINING_MARK_KINDS: ReadonlySet<string> = new Set(["del", "moveFrom"]);
 
@@ -1369,10 +1392,8 @@ const markedJoinSourcesOf = async (
   visitParsedParagraphs(parsed, (paragraph) => {
     if (
       paragraph.paraId !== undefined &&
-      paragraph.content.some(({ type }) => type === "deletion") &&
-      paragraph.content.every(
-        ({ type }) => type === "deletion" || ZERO_WIDTH_INLINES.has(type),
-      )
+      paragraph.content.some(({ type }) => !ZERO_WIDTH_INLINES.has(type)) &&
+      paragraph.content.every(removedOnAcceptance)
     )
       deletedContentIds.add(paragraph.paraId);
     if (
