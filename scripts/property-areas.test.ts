@@ -818,9 +818,6 @@ describe("extended property shards", () => {
     expect(job.strategy.matrix.shard).toBe(
       "${{ fromJSON(needs.property-plan.outputs.property_shards) }}",
     );
-    const suite = job.steps.find(
-      (step: { name?: string }) => step.name === "Property test suite",
-    );
     expect(suite.run).toContain(
       '--all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}"',
     );
