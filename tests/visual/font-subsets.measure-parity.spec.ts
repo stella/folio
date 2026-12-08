@@ -153,7 +153,10 @@ for (const host of EDITOR_HOSTS) {
         ),
       ).toBe("unloaded");
 
-      await page.locator(".layout-paragraph").first().click();
+      await page
+        .locator(".layout-page-content .layout-paragraph")
+        .first()
+        .click();
       await page.keyboard.press("End");
       // Synthetic Vietnamese: the letters live only in Carlito's vietnamese
       // subset. One insertion, so one layout pass measures it before the subset

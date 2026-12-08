@@ -321,7 +321,10 @@ test.describe("inline formatting", () => {
     page,
   }) => {
     await mountFixture(page, "sample.docx");
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
 
     // Type a unique marker, then select exactly it (one ArrowLeft per char).
     // Working off a known selection makes the assertions independent of the
@@ -444,7 +447,10 @@ test.describe("lists", () => {
       page,
     }) => {
       await mountFixture(page, "sample.docx", session);
-      await page.locator(".layout-paragraph").first().click();
+      await page
+        .locator(".layout-page-content .layout-paragraph")
+        .first()
+        .click();
 
       // Imported documents may assign any numbering id to a bullet definition.
       await clickToolbarButton(page, "Bullet List");

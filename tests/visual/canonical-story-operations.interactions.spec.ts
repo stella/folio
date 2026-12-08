@@ -106,7 +106,10 @@ for (const adapter of adapters) {
     const footnote = { kind: "footnote", id: 1 } as const;
 
     // A header edit through the API while the body has focus.
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
     expect(
       await page.evaluate(
         (story) =>

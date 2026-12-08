@@ -112,7 +112,7 @@ for (const adapter of adapters) {
     if (!initialFootnote || !initialEndnote)
       throw new TypeError("Note fixture did not load.");
 
-    const body = page.locator(".layout-paragraph").first();
+    const body = page.locator(".layout-page-content .layout-paragraph").first();
     await body.click();
     await page.keyboard.press("End");
     await page.keyboard.type(" edited");
