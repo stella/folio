@@ -189,3 +189,58 @@ test.each(
     expect(results[2]).toEqual(results[0]);
   },
 );
+
+const GOES_WHOLE = {
+  "first in its container": [],
+  "after a paragraph that ends a section": [
+    paragraph("00000001", "Opening", {
+      sectionProperties: { pageWidth: 11906 },
+    }),
+  ],
+} as const satisfies Record<string, BlockContent[]>;
+
+test.each(
+  Object.entries(GOES_WHOLE).map(([place, before]) => ({ place, before })),
+)(
+  "deleting a section-ending paragraph with an added mark before a table $place takes it whole in every mode",
+  async ({ before }) => {
+    const bytes = await createDocx({
+      package: {
+        document: {
+          content: [
+            ...before,
+            paragraph("00000002", "Closing", {
+              pPrMark: { kind: "ins", info: { id: 2, ...INFO } },
+              sectionProperties: { pageWidth: 12240 },
+            }),
+            TABLE,
+            paragraph("00000004", "Final"),
+          ],
+        },
+      },
+    });
+    const results = [];
+    for (const mode of ["direct", "tracked-changes", "suggested"] as const) {
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        author: "Editor",
+        session: "canonical",
+      });
+      const { skipped } = reviewer.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      expect(skipped).toEqual([]);
+      for (const { suggestionId } of reviewer.exportPendingSuggestions())
+        reviewer.acceptSuggestion(suggestionId);
+      reviewer.acceptAll();
+      results.push(read(reviewer));
+    }
+    expect(results[0]?.some(({ id }) => id === "00000002")).toBe(false);
+    expect(results[1]).toEqual(results[0]);
+    expect(results[2]).toEqual(results[0]);
+  },
+);

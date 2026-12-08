@@ -1397,6 +1397,12 @@ type PreparedOperation = {
    */
   keepsTablesApart?: true;
   /**
+   * A tracked deletion of a paragraph that ends a section before a table or
+   * a content control and keeps its mark and break
+   * (`keepsSectionBreakBeforeBlock`): nothing as it runs takes that mark.
+   */
+  keepsSectionBreak?: true;
+  /**
    * A deletion of a paragraph the batch puts a table right before
    * (`lastPutBetween`): once that table lands, no paragraph stands before
    * it, so tracked, it takes back no break before it as it runs
@@ -3126,8 +3132,6 @@ const holdsOriginalWords = (paragraph: PMNode): boolean => {
 /**
  * Whether a tracked deletion of `paragraph` (whose break is a pending
  * addition) records a deletion beside that addition before `following`.
- * A mark that ends a section stays with its break, as the direct deletion's
- * join leaves it (`keepsSectionBreakBeforeBlock`).
  */
 const addedMarkDeletedBeforeTable = (
   paragraph: BlockContent | undefined,
@@ -3136,7 +3140,6 @@ const addedMarkDeletedBeforeTable = (
 ): paragraph is Paragraph & { paraId: string } =>
   paragraph?.type === "paragraph" &&
   paragraph.paraId !== undefined &&
-  paragraph.sectionProperties === undefined &&
   (paragraph.pPrMark?.kind === "ins" || paragraph.pPrMark?.kind === "moveTo") &&
   paragraph.pPrMark.deletion === undefined &&
   following?.type === "table" &&
@@ -7323,13 +7326,16 @@ export class CanonicalPublicOperations {
               blockId: operation.blockId,
               author: options.author ?? "AI",
               suggestionId,
-              intents: addedMarkBeforeTableAsItRuns({
-                document: sourceDocument,
-                story,
-                blockId: operation.blockId,
-                author: options.author ?? "AI",
-                intents: deleting,
-              }),
+              intents:
+                resolvedOperation.keepsSectionBreak === true
+                  ? deleting
+                  : addedMarkBeforeTableAsItRuns({
+                      document: sourceDocument,
+                      story,
+                      blockId: operation.blockId,
+                      author: options.author ?? "AI",
+                      intents: deleting,
+                    }),
             })
           : deleting;
       const joining =
@@ -8614,26 +8620,6 @@ export class CanonicalPublicOperations {
     const commentTo = projection.addressAt(end);
     if (commentFrom.isErr() || commentTo.isErr())
       return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
-    const tracking = (
-      resolved: Omit<
-        Extract<PreparedOperation, { type: "plain" }>,
-        "type" | "operation"
-      >,
-    ): Result<PreparedOperation, CanonicalPublicOperationResolutionError> =>
-      Result.ok(
-        operation.comment === undefined
-          ? { type: "plain", operation, ...resolved }
-          : {
-              type: "commented",
-              operation,
-              comment: {
-                text: operation.comment.text,
-                from: commentFrom.value,
-                to: commentTo.value,
-              },
-              ...resolved,
-            },
-      );
     // Ending a section before a table or a content control, with a paragraph
     // before it, the paragraph keeps its mark and with it its section break,
     // as the direct deletion's join leaves it: tracked, the deletion takes
@@ -8658,6 +8644,29 @@ export class CanonicalPublicOperations {
       !gainsFollower &&
       !previousGainsFollower &&
       noDeletedRunBefore(deletedRun);
+    const tracking = (
+      resolved: Omit<
+        Extract<PreparedOperation, { type: "plain" }>,
+        "type" | "operation"
+      >,
+    ): Result<PreparedOperation, CanonicalPublicOperationResolutionError> =>
+      Result.ok({
+        ...(operation.comment === undefined
+          ? { type: "plain", operation, ...resolved }
+          : {
+              type: "commented",
+              operation,
+              comment: {
+                text: operation.comment.text,
+                from: commentFrom.value,
+                to: commentTo.value,
+              },
+              ...resolved,
+            }),
+        ...(keepsSectionBreakBeforeBlock
+          ? { keepsSectionBreak: true as const }
+          : {}),
+      });
     // Before a table, tracked, the paragraph's own mark is the one deleted,
     // which a text range cannot say: the block deletion records it, as it
     // records a move's source, which the batch pairs before compiling.
