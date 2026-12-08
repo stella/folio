@@ -1,0 +1,213 @@
+/**
+ * Content that cuts a record keeps its cut whichever order its revisions are
+ * resolved in. A link inserted inside a link splits it: it is no piece of
+ * that link, so no join of the link reaches into it, and accepting it keeps
+ * it apart from the pieces in every order. A paragraph split inside an
+ * insertion that itself cut a link rejoins, once that insertion is rejected,
+ * only as deep as the insertion's own cut.
+ */
+import { expect, test } from "bun:test";
+
+import type { Document, ParagraphContent } from "../../model/document";
+import { applyDocumentOp } from "../apply";
+import {
+  type DocumentOp,
+  OP_STORIES,
+  REVISION_DECISIONS,
+  type RevisionDecision,
+} from "../types";
+
+const NEW_IDS = {
+  revision: [700, 701, 702, 703, 704, 705, 706, 707],
+  control: [800, 801, 802],
+};
+
+const apply = (document: Document, op: DocumentOp): Document => {
+  const applied = applyDocumentOp(document, op);
+  if (applied.isErr()) throw applied.error;
+  return applied.value.document;
+};
+
+const resolve = (
+  document: Document,
+  ids: readonly number[],
+  decision: RevisionDecision,
+): Document =>
+  ids.length === 0
+    ? document
+    : apply(document, {
+        type: "resolveRevision",
+        story: OP_STORIES.MAIN,
+        revisionIds: ids,
+        decision,
+      });
+
+const revision = (id: number, second: number) => ({
+  id,
+  author: "C",
+  date: `2026-03-04T05:00:0${second}Z`,
+});
+
+const bidi = (content: ParagraphContent[]): ParagraphContent => ({
+  type: "inlineWrapper",
+  kind: "bidi",
+  control: "embedding",
+  content,
+});
+
+const link = (children: ParagraphContent[]): ParagraphContent => ({
+  type: "hyperlink",
+  rId: "rId9",
+  href: "https://example.org",
+  children,
+});
+
+const text = (value: string): ParagraphContent => ({
+  type: "run",
+  content: [{ type: "text", text: value }],
+});
+
+const documentOf = (content: ParagraphContent[]): Document => ({
+  package: {
+    document: {
+      content: [{ type: "paragraph", paraId: "00000001", content }],
+    },
+  },
+});
+
+const permutations = <T>(items: readonly T[]): T[][] =>
+  items.length <= 1
+    ? [[...items]]
+    : items.flatMap((item, index) =>
+        permutations(items.filter((_, at) => at !== index)).map((rest) =>
+          [item].concat(rest),
+        ),
+      );
+
+/**
+ * The body each way of resolving `groups` with `decisions` gives: one
+ * revision group at a time in every order, and the accepted and rejected
+ * groups as two batches in either order.
+ */
+const everyOrder = (
+  tracked: Document,
+  groups: readonly (readonly number[])[],
+  decisions: readonly RevisionDecision[],
+): Map<string, unknown> => {
+  const results = new Map<string, unknown>();
+  const decided = (decision: RevisionDecision) =>
+    groups.flatMap((ids, index) => (decisions[index] === decision ? ids : []));
+  for (const order of permutations(groups.map((_, index) => index))) {
+    let document = tracked;
+    for (const index of order)
+      document = resolve(
+        document,
+        groups[index] ?? [],
+        decisions[index] ?? REVISION_DECISIONS.ACCEPT,
+      );
+    results.set(order.join(""), document.package.document.content);
+  }
+  const accepted = decided(REVISION_DECISIONS.ACCEPT);
+  const rejected = decided(REVISION_DECISIONS.REJECT);
+  results.set(
+    "accepted first",
+    resolve(
+      resolve(tracked, accepted, REVISION_DECISIONS.ACCEPT),
+      rejected,
+      REVISION_DECISIONS.REJECT,
+    ).package.document.content,
+  );
+  results.set(
+    "rejected first",
+    resolve(
+      resolve(tracked, rejected, REVISION_DECISIONS.REJECT),
+      accepted,
+      REVISION_DECISIONS.ACCEPT,
+    ).package.document.content,
+  );
+  return results;
+};
+
+test("a link inserted inside a link stays apart from its pieces in every order", () => {
+  // Text goes in at the link's start, then an empty link goes in after it.
+  const withText = apply(documentOf([link([bidi([text("a")])])]), {
+    type: "insertText",
+    at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
+    text: "x",
+    newIds: NEW_IDS,
+    revision: revision(1, 0),
+  });
+  const tracked = apply(withText, {
+    type: "insertContent",
+    at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
+    slice: { content: [link([])], openStart: 0, openEnd: 0 },
+    newIds: NEW_IDS,
+    revision: revision(2, 1),
+  });
+  const accepted = [
+    REVISION_DECISIONS.ACCEPT,
+    REVISION_DECISIONS.ACCEPT,
+  ] as const;
+  for (const [order, content] of everyOrder(tracked, [[1], [2]], accepted))
+    expect({ order, content }).toEqual({
+      order,
+      content: [
+        {
+          type: "paragraph",
+          paraId: "00000001",
+          content: [
+            link([bidi([text("x")])]),
+            link([]),
+            link([bidi([text("a")])]),
+          ],
+        },
+      ],
+    });
+});
+
+test("a split inside an insertion that cut a link rejoins only that link once both are rejected", () => {
+  // Text goes in after an empty wrapper in a link, cutting the link; a
+  // paragraph split then goes in inside that text, and more text before it.
+  const withText = apply(documentOf([link([bidi([]), bidi([text("b")])])]), {
+    type: "insertContent",
+    at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
+    slice: { content: [text("aa")], openStart: 0, openEnd: 0 },
+    newIds: NEW_IDS,
+    revision: revision(1, 0),
+  });
+  const split = apply(withText, {
+    type: "splitBlock",
+    at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
+    newBlockId: "10000000",
+    newIds: NEW_IDS,
+    revision: revision(2, 1),
+  });
+  const tracked = apply(split, {
+    type: "insertText",
+    at: { story: OP_STORIES.MAIN, blockId: "10000000", offset: 0 },
+    text: "x",
+    newIds: NEW_IDS,
+    revision: revision(3, 2),
+  });
+  const rejected = [
+    REVISION_DECISIONS.REJECT,
+    REVISION_DECISIONS.REJECT,
+    REVISION_DECISIONS.REJECT,
+  ] as const;
+  // The text's two pieces, one in each paragraph, go together.
+  for (const [order, content] of everyOrder(
+    tracked,
+    [[1, 700], [2], [3]],
+    rejected,
+  ))
+    expect({ order, content }).toEqual({
+      order,
+      content: [
+        {
+          type: "paragraph",
+          paraId: "00000001",
+          content: [link([bidi([]), bidi([text("b")])])],
+        },
+      ],
+    });
+});

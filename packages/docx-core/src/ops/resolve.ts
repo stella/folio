@@ -2835,6 +2835,29 @@ const recordAt = (
   return record;
 };
 
+/**
+ * Whether `node`, a pending insertion joined to nothing on either side,
+ * holds at `edge` a container alike to the record `piece` holds facing it:
+ * new content made beside the record `piece` is a piece of, not inside it.
+ * A join of that record handed to it would merge its container into the
+ * piece, which resolving both at once does not.
+ */
+const besideAlikeRecord = (
+  node: InlineNode | undefined,
+  edge: "start" | "end",
+  piece: InlineNode | undefined,
+): boolean =>
+  node !== undefined &&
+  isTrackedWrapper(node) &&
+  isAddedRevision(node) &&
+  node.resolutionJoins !== undefined &&
+  node.resolutionJoins.before === 0 &&
+  node.resolutionJoins.after === 0 &&
+  sameKeptContainer(
+    recordAt(piece, edge === "start" ? "end" : "start"),
+    recordAt(node, edge),
+  );
+
 const sameKeptContainer = (
   left: InlineNode | undefined,
   right: InlineNode | undefined,
@@ -4641,7 +4664,22 @@ const resolveList = ({
         const closedDepth = (neighbour.resolutionJoins?.[side] ?? 0) - 1;
         if (reaches === 0 && closedDepth > 0 && cutInsideAcross(side))
           return withJoinClosed(neighbour, side, closedDepth);
-        return withJoinRetired(neighbour, side, reaches);
+        const retired = withJoinRetired(neighbour, side, reaches);
+        // The join reaching past the rejected content is that content's, an
+        // older change's, now handed to the content made inside it.
+        if (
+          reaches === 0 ||
+          !isTrackedWrapper(retired) ||
+          retired.resolutionJoins === undefined
+        )
+          return retired;
+        return Object.assign({}, retired, {
+          resolutionJoins: Object.assign({}, retired.resolutionJoins, {
+            handedFrom: Object.assign({}, retired.resolutionJoins.handedFrom, {
+              [side]: "older",
+            }),
+          }),
+        });
       }
       handKeptBeside({
         index,
@@ -5084,6 +5122,16 @@ const resolveList = ({
     const previous = out.at(-1);
     const next = pending[index + 1];
     if (previous === undefined || next === undefined) return;
+    // Content made after it beside its record takes none of that record's
+    // join (see {@link besideAlikeRecord}).
+    const madeBesideAlike = (
+      beside: InlineNode,
+      edge: "start" | "end",
+      piece: InlineNode,
+    ): boolean =>
+      isTrackedWrapper(beside) &&
+      (beside.info.date ?? "") > (node.info.date ?? "") &&
+      besideAlikeRecord(beside, edge, piece);
     // Kept markers beyond it naming its side as their cut's piece go to a
     // pending removal across its place holding a piece of that record, with
     // the join toward them, as they do when they are kept after it goes.
@@ -5129,12 +5177,14 @@ const resolveList = ({
       next.resolutionJoins !== undefined &&
       resolution.ids.has(next.info.id);
     if (!takes(previous.node) && (takes(next) || removedWithIt)) {
+      if (madeBesideAlike(next, "start", previous.node)) return;
       const handed = handJoin({ node: next, side: "before", depth }).node;
       carryResolutionState(resolution, next, handed);
       pending[index + 1] = handed;
       return;
     }
     if (takes(previous.node) && !takes(next)) {
+      if (madeBesideAlike(previous.node, "end", next)) return;
       const handed = handJoin({
         node: previous.node,
         side: "after",
@@ -5206,8 +5256,19 @@ const resolveList = ({
   const keptJoinSeams = new Set<number>();
   /** The date of the earliest kept revision whose join recorded each seam. */
   const keptJoinDates = new Map<number, string>();
-  const recordKeptJoin = (seam: number, node: TrackedWrapper): void => {
+  /**
+   * Seams whose kept revision's join there an older change handed it: the
+   * record it joins was cut before that revision was made.
+   */
+  const keptJoinsHandedFromOlder = new Set<number>();
+  const recordKeptJoin = (
+    seam: number,
+    node: TrackedWrapper,
+    side: SourceOwnerSide,
+  ): void => {
     keptJoinSeams.add(seam);
+    if (node.resolutionJoins?.handedFrom?.[side] === "older")
+      keptJoinsHandedFromOlder.add(seam);
     const date = node.info.date ?? "";
     const known = keptJoinDates.get(seam);
     if (known === undefined || date < known) keptJoinDates.set(seam, date);
@@ -6482,7 +6543,7 @@ const resolveList = ({
         const joined = keptJoinDepth(node, index, "before");
         recordSourceSeam(out.length, joined);
         if (joined > 0) {
-          recordKeptJoin(out.length, node);
+          recordKeptJoin(out.length, node, "before");
           if (isRemovedRevisionNode(node)) ownContentAfter.add(out.length);
         }
         // Kept markers standing before it whose cut names this side take
@@ -6584,7 +6645,7 @@ const resolveList = ({
         const joined = keptJoinDepth(node, index, "after");
         recordSourceSeam(out.length, joined);
         if (joined > 0) {
-          recordKeptJoin(out.length, node);
+          recordKeptJoin(out.length, node, "after");
           if (isRemovedRevisionNode(node)) ownContentBefore.add(out.length);
         }
         const keptAfter =
@@ -8458,6 +8519,22 @@ const resolveList = ({
           });
           const joinedEdge = handsOver ? seamDepth : edgeOfPiece(index, side);
           if (joinedEdge === 0) return;
+          // New content made beside the record the join belongs to, joined to
+          // nothing, takes none of it: made after the revision that recorded
+          // the join, or after the record an older change handed it was cut.
+          if (
+            keptJoinHandsOver &&
+            keptJoinFrom !== undefined &&
+            isTrackedWrapper(occurrence.node) &&
+            ((occurrence.node.info.date ?? "") > keptJoinFrom ||
+              keptJoinsHandedFromOlder.has(recorded)) &&
+            besideAlikeRecord(
+              occurrence.node,
+              side === "before" ? "start" : "end",
+              out[side === "before" ? leftEnd : rightStart]?.node,
+            )
+          )
+            return;
           // A removed insertion whose join on one side was cancelled hands no
           // seam across it: not to the piece it was made beside there, nor to
           // content made inside it later on the side it is joined on.
@@ -11010,10 +11087,16 @@ const removedClosedBoundary = ({
     resolution.ids.has(node.info.id);
   // Content inserted after the split, or into the seam itself, is no piece
   // the split left: removing it exposes the seam rather than the piece.
+  // Content made before the split that itself cut a record is a piece the
+  // split left: removing it exposes its own cut, as deep as its removal joins.
+  const madeBeforeSplit = (node: InlineNode): boolean =>
+    splitDate !== undefined &&
+    isTrackedWrapper(node) &&
+    (node.info.date ?? "") < splitDate;
   const insideSeam = (node: InlineNode): boolean =>
     removed(node) &&
     isTrackedWrapper(node) &&
-    ((node.resolutionJoins?.remove ?? 0) > 0 ||
+    (((node.resolutionJoins?.remove ?? 0) > 0 && !madeBeforeSplit(node)) ||
       (splitDate !== undefined && (node.info.date ?? "") > splitDate));
   let current = nodes;
   let depth = 0;
@@ -11021,7 +11104,10 @@ const removedClosedBoundary = ({
     const ordered = edge === "first" ? current : current.toReversed();
     const node = ordered.find((candidate) => !insideSeam(candidate));
     if (node === undefined) return undefined;
-    if (removed(node)) return depth;
+    if (removed(node))
+      return isTrackedWrapper(node)
+        ? depth + (node.resolutionJoins?.remove ?? 0)
+        : depth;
     const children = childNodes(node);
     if (children === undefined) return undefined;
     current = children;
