@@ -922,6 +922,51 @@ describe("header/footer layout conversion", () => {
     expect(smaller?.textSig).not.toBe(larger?.textSig);
   });
 
+  test("a rebreak at the same height invalidates header/footer content", () => {
+    const header: HeaderFooter = {
+      type: "header",
+      hdrFtrType: "default",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "run",
+              content: [{ type: "text", text: "Quarterly summary" }],
+            },
+          ],
+        },
+      ],
+    };
+    const brokenAfter =
+      (toChar: number) =>
+      (blocks: FlowBlock[]): Measure[] =>
+        blocks.map(() => ({
+          kind: "paragraph",
+          lines: [0, toChar].map((fromChar, index) => ({
+            fromRun: 0,
+            fromChar,
+            toRun: 0,
+            toChar: index === 0 ? toChar : 17,
+            width: 40,
+            ascent: 8,
+            descent: 2,
+            lineHeight: 6,
+          })),
+          totalHeight: 12,
+        }));
+
+    const early = convertHeaderFooterToContent(header, 600, metrics, {
+      measureBlocks: brokenAfter(10),
+    });
+    const late = convertHeaderFooterToContent(header, 600, metrics, {
+      measureBlocks: brokenAfter(11),
+    });
+
+    expect(early?.height).toBe(late?.height);
+    expect(early?.textSig).not.toBe(late?.textSig);
+  });
+
   test("alternate fonts invalidate same-height header/footer content", () => {
     const header: HeaderFooter = {
       type: "header",

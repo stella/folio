@@ -1753,10 +1753,6 @@
   "packages/core/src/layout-painter/renderPage-pageBorders.test.ts": {
     "TS2375": 1
   },
-  "packages/core/src/layout-painter/renderPage-watermark-incremental.test.ts": {
-    "TS2322": 2,
-    "TS2741": 1
-  },
   "packages/core/src/layout-painter/renderPage.test.ts": {
     "TS2345": 4,
     "TS2769": 2,

@@ -313,6 +313,64 @@ function textBoxMeasure(width: number, height: number): TextBoxMeasure {
 }
 
 describe("render page fingerprint", () => {
+  test("changes when a paragraph rebreaks over the same lines and height", () => {
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "p1",
+      runs: [{ kind: "text", text: "one two three", pmStart: 1, pmEnd: 14 }],
+    };
+    const brokenAfter = (toChar: number, width: number): BlockLookup =>
+      new Map([
+        [
+          "p1",
+          {
+            block,
+            measure: {
+              kind: "paragraph",
+              lines: [
+                {
+                  fromRun: 0,
+                  fromChar: 0,
+                  toRun: 0,
+                  toChar,
+                  width,
+                  ascent: 8,
+                  descent: 2,
+                  lineHeight: 12,
+                },
+                {
+                  fromRun: 0,
+                  fromChar: toChar,
+                  toRun: 0,
+                  toChar: 13,
+                  width: 30,
+                  ascent: 8,
+                  descent: 2,
+                  lineHeight: 12,
+                },
+              ],
+              totalHeight: 24,
+            },
+          },
+        ],
+      ]);
+    const twoLines: Page = {
+      ...page,
+      fragments: page.fragments.map((fragment) =>
+        fragment.kind === "paragraph"
+          ? { ...fragment, fromLine: 0, toLine: 2 }
+          : fragment,
+      ),
+    };
+
+    expect(computePageFingerprint(twoLines, brokenAfter(4, 20))).not.toBe(
+      computePageFingerprint(twoLines, brokenAfter(8, 40)),
+    );
+    expect(computePageFingerprint(twoLines, brokenAfter(4, 20))).toBe(
+      computePageFingerprint(twoLines, brokenAfter(4, 20)),
+    );
+  });
+
   test("changes when a note on the page changes with the same height", () => {
     const noteWith = (text: string): FootnoteRenderItem => ({
       noteId: 1,

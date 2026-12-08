@@ -21,6 +21,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { cloneParagraphWithPropertySource } from "../../docx/paragraphPropertySource";
+import { measureSignature } from "../../layout-engine/measure/measureSignature";
 import type {
   FloatingTablePosition,
   FlowBlock,
@@ -1106,7 +1107,7 @@ function finalizeHeaderFooterContent(
     marginPushTop,
     marginPushBottom,
     ...(bodyTopClearance !== undefined ? { bodyTopClearance } : {}),
-    textSig: computeHeaderFooterTextSig(storyBlocks),
+    textSig: computeHeaderFooterTextSig(storyBlocks, measures),
     ...(options.rId ? { rId: options.rId } : {}),
   };
 }
@@ -1157,8 +1158,13 @@ function getHeaderFooterFlowMeasureHeight(
  * invalidate. JSON.stringify is moderately expensive but folio HF is
  * bounded (a handful of paragraphs, max).
  */
-function computeHeaderFooterTextSig(blocks: FlowBlock[]): string {
-  return blocks.map(blockSig).join("|");
+function computeHeaderFooterTextSig(
+  blocks: FlowBlock[],
+  measures: readonly Measure[],
+): string {
+  // The measured lines too: a face that loads after the first layout can
+  // rebreak header text without changing its height.
+  return `${blocks.map(blockSig).join("|")}#${measures.map(measureSignature).join("|")}`;
 }
 
 function blockSig(b: FlowBlock): string {

@@ -26,6 +26,10 @@ import type {
 } from "../layout-engine/measure";
 import { DEFAULT_FONT_FAMILY } from "../layout-engine/measure/measureHelpers";
 import { MIN_WRAP_SEGMENT_WIDTH } from "../layout-engine/measure/measureParagraph";
+import {
+  fragmentMeasureSignature,
+  measureSignature,
+} from "../layout-engine/measure/measureSignature";
 import { hasSettledRaisedTableWrap } from "../layout-engine/measure/raisedTableWrap";
 import { resolveTableInlineOffset } from "../layout-engine/measure/tableInlinePlacement";
 import { tableCellKeepsNoWrap } from "../layout-engine/measure/tableNoWrapWidths";
@@ -2844,6 +2848,9 @@ function computePageFingerprintInternal(
         computeAnnotationFingerprint(block, false),
       );
     }
+    for (const measure of note.content?.measures ?? []) {
+      parts.push(measureSignature(measure));
+    }
   }
 
   // Each fragment's stable properties
@@ -2882,19 +2889,10 @@ function computePageFingerprintInternal(
     if (blockLookup) {
       const entry = blockLookup.get(String(frag.blockId));
       const block = entry?.block;
-      if (frag.kind === "table" && entry?.measure.kind === "table") {
-        fp += `,cw:${entry.measure.columnWidths.join(",")}`;
-      } else if (
-        frag.kind === "paragraph" &&
-        entry?.measure.kind === "paragraph" &&
-        hasSettledRaisedTableWrap(entry.measure)
-      ) {
-        for (const line of entry.measure.lines.slice(
-          frag.fromLine,
-          frag.toLine,
-        )) {
-          fp += `,f:${line.leftOffset ?? 0},${line.rightOffset ?? 0}`;
-        }
+      // The painted lines, not just the placed box: a relayout once a face
+      // loads can rebreak text inside a fragment that keeps its geometry.
+      if (entry) {
+        fp += `,ms:${fragmentMeasureSignature(frag, entry.measure)}`;
       }
       const annotationFingerprint = block
         ? computeAnnotationFingerprint(block, options.includePmPositions)
