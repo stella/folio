@@ -384,6 +384,31 @@ export const sequentialGroups = ({
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
     if (receiver >= 0) retargeted.set(operation.id, receiver);
   }
+  // A block put after a join source accepting removes whole (absent from
+  // `preRows`) lands in the gap before the empty receiver too, the one a
+  // block put before that receiver lands in: one gap, in batch order, whichever
+  // the batch names first.
+  const putBeforeReceiver = new Set(
+    applied.filter(({ type }) => type === "insertBeforeBlock").map(blockIdOf),
+  );
+  for (const operation of applied) {
+    if (
+      operation.type !== "insertAfterBlock" &&
+      !(operation.type === "insertTable" && !insertsBefore(operation))
+    )
+      continue;
+    const id = blockIdOf(operation);
+    const join = joinsInto.get(id);
+    if (
+      join?.keepsWords !== false ||
+      join.source !== PENDING_JOIN_SOURCES.GOES_WHOLE ||
+      !putBeforeReceiver.has(join.survivor) ||
+      preRows.some((row) => row.id === id)
+    )
+      continue;
+    const receiver = preRows.findIndex((row) => row.id === join.survivor);
+    if (receiver >= 0) retargeted.set(operation.id, receiver);
+  }
   const place = (operation: AnyOperation): [number, number, number] => {
     const receiver = retargeted.get(operation.id);
     return receiver === undefined
