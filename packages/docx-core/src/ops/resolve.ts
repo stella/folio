@@ -4642,15 +4642,29 @@ const resolveList = ({
       return marker !== undefined && keptCutHeldBy(marker, held);
     };
     if (!heldAt(besideAt + step)) return;
-    // Content refusing the join (text joining only plain runs) takes no
-    // hold: the markers keep naming the accepted insertion.
-    const { node: handed, takesKept } = handJoin({
+    // Text joining only plain runs refuses the join: the seam waits on its
+    // rejection instead, closed toward the markers, as a later insertion
+    // interrupting a source cut does (see placeNamedKeptAcross).
+    const offered = handJoin({
       node: beside,
       side: markerSide,
       depth,
       origin: "older",
     });
-    if (!takesKept) return;
+    const besideJoins = beside.resolutionJoins;
+    const handed = offered.takesKept
+      ? offered.node
+      : Object.assign({}, beside, {
+          resolutionJoins: Object.assign({}, besideJoins, {
+            plainSides: [
+              ...new Set([...(besideJoins.plainSides ?? []), markerSide]),
+            ],
+            deferredRemove: canonicalDeferredGroups([
+              ...(besideJoins.deferredRemove ?? []),
+              { depth, blockers: [beside.info.id] },
+            ]),
+          }),
+        });
     const transfer = {
       side: markerSide,
       from: node.info.id,
@@ -4693,6 +4707,19 @@ const resolveList = ({
    * content made inside that record: rejecting it takes them into that
    * record, as rejecting it after this content goes does.
    */
+  /**
+   * Whether `node`, text joining only plain runs, holds on `side` a seam
+   * that waits on its own rejection: it refused the join there, closed
+   * toward that side.
+   */
+  const waitsOnOwnRejection = (
+    node: TrackedWrapper,
+    side: SourceOwnerSide,
+  ): boolean =>
+    node.resolutionJoins?.plainSides?.includes(side) === true &&
+    (node.resolutionJoins.deferredRemove ?? []).some(
+      ({ blockers }) => blockers.length === 1 && blockers[0] === node.info.id,
+    );
   const handKeptAcrossBeside = (
     index: number,
     node: TrackedWrapper,
@@ -4708,7 +4735,8 @@ const resolveList = ({
       beside.resolutionJoins === undefined ||
       beside.resolutionJoins[side] !== 0 ||
       beside.resolutionJoins.remove !== 0 ||
-      recordJoin(beside.resolutionJoins, far) === 0 ||
+      (recordJoin(beside.resolutionJoins, far) === 0 &&
+        !waitsOnOwnRejection(beside, far)) ||
       (beside.info.date ?? "") <= (node.info.date ?? "")
     )
       return;
@@ -6580,7 +6608,24 @@ const resolveList = ({
             boundariesOnly: records.length === 0,
             cuts: joins.remove > 0,
           });
-        if (kept.length > 0 && joins?.before === 0 && joins.after === 0) {
+        // A join toward text that refused it and waits on its own rejection
+        // reaches no record there: the text holds that seam.
+        const waitsBeside = (
+          beside: InlineNode | undefined,
+          facing: SourceOwnerSide,
+        ): boolean =>
+          beside !== undefined &&
+          isTrackedWrapper(beside) &&
+          !resolution.ids.has(beside.info.id) &&
+          beside.resolutionJoins?.[facing] === 0 &&
+          waitsOnOwnRejection(beside, facing === "after" ? "before" : "after");
+        if (
+          kept.length > 0 &&
+          joins !== undefined &&
+          (joins.before === 0 ||
+            waitsBeside(out[out.length - kept.length - 1]?.node, "after")) &&
+          (joins.after === 0 || waitsBeside(pending[index + 1], "before"))
+        ) {
           nameKeptWaitedOn(joins.deferredRemove ?? [], kept.length, index);
           if (
             resolution.decision === REVISION_DECISIONS.REJECT &&
@@ -8844,6 +8889,42 @@ const resolveList = ({
           const occurrence = out[index];
           if (occurrence === undefined)
             panic("A blocking insertion stands in the list.");
+          // Text typed beside the record, joined to nothing and joining only
+          // plain runs, takes no piece of a kept revision's join: the seam
+          // waits on its rejection, closed toward the text, as a later
+          // insertion interrupting a source cut does.
+          const refused = occurrence.node;
+          if (
+            keptJoinHandsOver &&
+            isBesideContent(refused) &&
+            !resolution.ids.has(refused.info.id) &&
+            (refused.resolutionJoins.acceptance !== undefined ||
+              refused.resolutionJoins.plainSides?.includes(side) === true)
+          ) {
+            const joins = refused.resolutionJoins;
+            const deferred = Object.assign({}, refused, {
+              resolutionJoins: Object.assign({}, joins, {
+                plainSides: [...new Set([...(joins.plainSides ?? []), side])],
+                deferredRemove: canonicalDeferredGroups([
+                  ...(joins.deferredRemove ?? []),
+                  { depth: seamDepth, blockers: [refused.info.id] },
+                ]),
+              }),
+            });
+            carryResolutionState(resolution, refused, deferred);
+            out[index] = occurrenceOf(deferred, occurrence);
+            handedOver.add(index);
+            const beyondAt = index + (side === "before" ? 1 : -1);
+            const beyond = out[beyondAt]?.node;
+            if (
+              beyond !== undefined &&
+              isTrackedWrapper(beyond) &&
+              isAddedRevision(beyond) &&
+              !resolution.ids.has(beyond.info.id)
+            )
+              facing(beyondAt, side);
+            return;
+          }
           const facingJoin = facingJoinAt(index, side);
           const yieldsKept =
             facingJoin === 0 &&
