@@ -679,6 +679,13 @@ const main = async () => {
   const resultsDirectory = path.join(REPO_ROOT, "test-results");
   if (timings !== undefined) mkdirSync(resultsDirectory, { recursive: true });
   const recorded: TestTimings = {};
+  // Written after every batch, so a shard cut off at its limit keeps the
+  // measurements of the batches it finished.
+  const writeTimings = (file: string) =>
+    writeFileSync(
+      file,
+      `${JSON.stringify({ runId: process.env["GITHUB_RUN_ID"] ?? "local", timings: recorded }, null, 2)}\n`,
+    );
   if (dryRun || selected.length === 0) {
     for (const { file } of selected) console.log(`  ${file}`);
   } else {
@@ -720,6 +727,7 @@ const main = async () => {
             junitFileTimings(readFileSync(junitFile, "utf8"), packageDir),
           ))
             recorded[file] = Math.max(1, Math.round(ms / factor));
+          writeTimings(timings);
         }
         return run.exitCode;
       },
@@ -728,11 +736,7 @@ const main = async () => {
     // asynchronously, and exiting here cut a failing run's log short.
     process.exitCode = exitCodes.every((code) => code === 0) ? 0 : 1;
   }
-  if (timings !== undefined)
-    writeFileSync(
-      timings,
-      `${JSON.stringify({ runId: process.env["GITHUB_RUN_ID"] ?? "local", timings: recorded }, null, 2)}\n`,
-    );
+  if (timings !== undefined) writeTimings(timings);
 };
 
 if (import.meta.main) await main();

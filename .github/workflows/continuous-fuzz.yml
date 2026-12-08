@@ -180,9 +180,9 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 8
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -207,7 +207,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p test-results
-          bun scripts/property-areas.ts --all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" --fixed-shards 2>&1 | tee test-results/property-fuzz.log
+          bun scripts/property-areas.ts --all --shard "${PROPERTY_SHARD}/${PROPERTY_SHARD_COUNT}" --fixed-shards --timings "test-results/property-timings-${PROPERTY_SHARD}.json" 2>&1 | tee test-results/property-fuzz.log
         env:
           FOLIO_FUZZ_HEALTH: "1"
           PROPERTY_SHARD: ${{ matrix.shard }}
@@ -226,6 +226,15 @@ jobs:
           bun scripts/fuzz-health-check.ts test-results/property-fuzz.log
         env:
           FUZZ_STEP_OUTCOME: ${{ steps.fuzz.outcome }}
+
+      - name: Upload per-file property timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: property-timings-${{ github.run_id }}-${{ matrix.shard }}
+          path: test-results/property-timings-${{ matrix.shard }}.json
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Keep the log
         if: failure()
