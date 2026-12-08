@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Repeated core joins before leading prose",
+  "title": "Issue #4356: Repeated core joins before leading prose",
   "kind": "random",
   "generation": "targeted",
   "fixture": "trackedChanges",

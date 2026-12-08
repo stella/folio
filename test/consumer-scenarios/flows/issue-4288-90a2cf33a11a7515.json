@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Repeated suggested joins before leading prose",
+  "title": "Issue #4288: Repeated suggested joins before leading prose",
   "kind": "random",
   "generation": "targeted",
   "fixture": "trackedChanges",
