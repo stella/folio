@@ -38,8 +38,9 @@ import type { FlowBlock } from "../../layout-engine/types";
 import type { Document } from "../../types/document";
 import type { ToFlowBlocksOptions } from "./flowConversionShared";
 import { ParagraphBlockCache } from "./paragraphBlockCache";
-import { toFlowBlocks, WORD_UNSPECIFIED_FONT_SIZE } from "./toFlowBlocks";
+import { toFlowBlocks } from "./toFlowBlocks";
 import type { RecordedConversion } from "./topLevelConversion";
+import { WORD_UNSPECIFIED_FONT_SIZE } from "./wordFontSize";
 
 setDefaultTimeout(propertyTestTimeout(160_000));
 
