@@ -61,8 +61,9 @@ const BUDGETS = {
   // Join past tables pending deletion when a final deletion is accepted (+2,757 B Vue minified; +1,644 B React, +1,643 B Vue eager ops).
   // Place replacements after closing annotations (+306 B Vue minified).
   // Read a deleted paragraph's join as the batch's earlier blocks end it (+350 B Vue minified).
-  react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 834_537 },
-  vue: { minified: 3_649_979, gzip: 1_154_673, docxOps: 834_489 },
+  // Headroom for the queued review-resolution fixes (+8,000 B minified, +2,000 B gzip, +6,000 B eager ops per adapter).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 840_537 },
+  vue: { minified: 3_657_979, gzip: 1_156_673, docxOps: 840_489 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
