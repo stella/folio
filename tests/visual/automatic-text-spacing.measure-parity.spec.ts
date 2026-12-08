@@ -63,9 +63,12 @@ test("legacy: a justified list contracts its spaces while its punctuation hangs"
     numPr: { kind: "reference", numId: numbering.numId, ilvl: 0 },
     overflowPunctuation: true,
   };
-  const followup = "Second list line";
-  const firstText = { type: "text" as const, text: prefix };
-  const secondText = { type: "text" as const, text: "Natural width" };
+  const punctuation = "。";
+  // Keep the all-caps fit strategy on both lines. Its width tolerance lets the
+  // painter exercise contraction independently of the prose stretch heuristic.
+  const followup = "SECOND LIST LINE";
+  const firstText = { type: "text" as const, text: `${prefix}${punctuation}` };
+  const secondText = { type: "text" as const, text: punctuation };
   first.content = [
     {
       type: "run",
@@ -73,9 +76,8 @@ test("legacy: a justified list contracts its spaces while its punctuation hangs"
         fontFamily: { ascii: "Arial", hAnsi: "Arial", eastAsia },
         language: { eastAsia: "ja-JP" },
       },
-      content: [firstText, { type: "break" }],
+      content: [firstText, { type: "break" }, secondText],
     },
-    { type: "run", content: [secondText] },
   ];
 
   await page.goto("/?session=canonical&file=sample.docx&pageRenderer=legacy");
@@ -94,28 +96,32 @@ test("legacy: a justified list contracts its spaces while its punctuation hangs"
   await page.evaluate(async () => {
     await document.fonts.ready;
   });
-  const natural = await lastGlyphBounds(paragraph, "甲");
+  const lines = paragraph.locator(".layout-line");
+  await expect(lines).toHaveCount(2);
+  const natural = await lastGlyphBounds(paragraph, punctuation);
+  const hangingWidth = Number(
+    await lines.last().getAttribute("data-measured-width"),
+  );
+  expect(hangingWidth).toBeGreaterThan(0);
   const contractionPx = 2;
-  // Fit against the engine's width of the same text without the punctuation.
-  // The Range below checks the painted contraction against its unadjusted edge.
+  // Measure the hanging glyph in the same run so font fallback and CJK
+  // shaping do not change between the natural-width and contracted cases.
   const indentRight = pixelsToTwips(
     natural.rightEdge -
       natural.textStart -
-      natural.measuredWidth +
+      (natural.measuredWidth - hangingWidth) +
       contractionPx,
   );
   first.formatting = { ...first.formatting, alignment: "both", indentRight };
-  firstText.text = `${prefix}。`;
   secondText.text = followup;
   await load();
-  const lines = paragraph.locator(".layout-line");
   await expect(lines).toHaveCount(2);
   await expect(lines.last()).toContainText(followup);
   await expect(lines.first()).toContainText(firstText.text);
-  const painted = await lastGlyphBounds(paragraph, "。");
+  const painted = await lastGlyphBounds(paragraph, punctuation);
   const margin = painted.rightEdge - indentRight / pixelsToTwips(1);
   expect(
-    Math.abs(natural.glyphRight - painted.glyphLeft - contractionPx),
+    Math.abs(natural.glyphLeft - painted.glyphLeft - contractionPx),
   ).toBeLessThan(1);
   expect(painted.glyphRight - margin).toBeGreaterThan(2);
 });
