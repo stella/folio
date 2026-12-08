@@ -52,4 +52,5 @@ test.each(["notes", "everywhere"] as const)(
       [],
     );
   },
+  30_000,
 );

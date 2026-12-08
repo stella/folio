@@ -6,7 +6,7 @@ import { act, createRef, useImperativeHandle, useRef } from "react";
 import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, expect, jest, spyOn, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
@@ -37,6 +37,7 @@ import {
   surroundHiddenBoundary,
   ZERO_SEARCH_TEXT_BOUNDARY_FIXTURES,
 } from "../../../../../test/findReplacementBoundaryFixtures";
+import { loadDefaultPrimitives } from "../../ui/lazy-defaults";
 import { FindReplaceDialog } from "../dialogs/FindReplaceDialog";
 import type { FindMatch } from "../dialogs/findReplaceUtils";
 import { useFindReplace as useFindDialogState } from "../dialogs/useFindReplace";
@@ -328,6 +329,7 @@ test.each(["current", "all"] as const)(
 );
 
 test("React host search changes cannot relabel the mounted dialog result", async () => {
+  await loadDefaultPrimitives();
   const fixture = createEmptyDocument({ initialText: "alpha beta" });
   const body = mountBody(fixture);
   const initialDoc = body.view.state.doc;
@@ -367,6 +369,7 @@ test("React host search changes cannot relabel the mounted dialog result", async
     Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) => button.textContent === "Replace current match",
     );
+  jest.useFakeTimers();
   try {
     await act(async () =>
       root.render(
@@ -380,7 +383,7 @@ test("React host search changes cannot relabel the mounted dialog result", async
       ),
     );
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 140));
+      jest.runOnlyPendingTimers();
     });
     expect(replaceButton()?.disabled).toBe(false);
     await act(async () => operations().handleFind("beta", options));
@@ -391,6 +394,7 @@ test("React host search changes cannot relabel the mounted dialog result", async
     expect(body.view.state.doc).toBe(initialDoc);
   } finally {
     await act(async () => root.unmount());
+    jest.useRealTimers();
     host.remove();
     body.destroy();
   }
