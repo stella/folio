@@ -198,7 +198,9 @@ A direct format that starts or ends at a tracked paragraph split can
 materialize the gap before the new mark records its cut. Joining two
 paragraphs directly can also change a tracked deletion's cut when the
 deletion reaches the seam at the end of the first paragraph or the start of
-the second. In either case both edits remain supported.
+the second. A paragraph split at a tracked split's gap, or a direct deletion
+reaching that gap, leaves one side of the new mark's cut empty in one order
+only. In each case both edits remain supported.
 
 These pairs are accepted and rebased like any other pair (`trackedOrderPair`
 names their kinds). The authority's order decides the document, and every

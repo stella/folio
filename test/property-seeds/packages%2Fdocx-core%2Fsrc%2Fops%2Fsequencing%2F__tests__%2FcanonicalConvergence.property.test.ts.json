@@ -78,6 +78,14 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"decide\",\"a\":67071,\"b\":42319,\"suggest\":false}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":49762,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":7016},{\"type\":\"submit\",\"peer\":0},{__proto__:null,\"type\":\"undo\",\"peer\":0},{__proto__:null,\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"reply\",\"a\":45000,\"b\":66863,\"suggest\":true}},{__proto__:null,\"type\":\"deliver\",\"seed\":3196},{__proto__:null,\"type\":\"deliver\",\"seed\":97336},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"deleteNote\",\"a\":347,\"b\":16289,\"suggest\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"deleteRow\",\"a\":46175,\"b\":68907,\"suggest\":true}},{__proto__:null,\"type\":\"deliver\",\"seed\":324},{__proto__:null,\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":93333,\"b\":42453,\"suggest\":true}}]]]",
       "note": "#3923: keep a pending revision decision across an independent tracked insertBlocks",
       "date": "2026-12-01"
+    },
+    {
+      "seed": 892671778,
+      "path": "2:6:4:4:4:25:25:26:25:25:25:25:26:24:24:24:24:24:24:24:24:24:24:24:24:35:36:36:23",
+      "digest": "3a37eee6",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"deleteTable\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"split\",\"a\":65481,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":269,\"b\":0,\"suggest\":true}},{\"type\":\"submit\",\"peer\":0}]]]",
+      "note": "#4289: a split or direct deletion at a tracked split's gap is a tracked-order pair",
+      "date": "2026-12-08"
     }
   ],
   "canonical sequencing same-paragraph convergence": [

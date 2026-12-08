@@ -263,6 +263,33 @@ const reachesEdge = (
   return reached > 0;
 };
 
+/**
+ * The gap a tracked paragraph split's new mark records its cut at: how many
+ * records ran across it, which rejecting the mark joins again.
+ */
+const trackedSplitGaps = (op: DocumentOp): readonly TextPosition[] =>
+  op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && op.revision !== undefined
+    ? [op.at]
+    : [];
+
+/**
+ * A concurrent split at a tracked split's gap, or a direct deletion reaching
+ * it, leaves one side of that gap empty. Applied first, it leaves the new
+ * mark no record to cut; applied after, the mark keeps the cut it made, now
+ * facing an empty paragraph.
+ */
+const atTrackedSplit = (
+  split: DocumentOp,
+  other: DocumentOp,
+): TrackedOrderPair | undefined => {
+  const gaps = trackedSplitGaps(split);
+  if (reachesEdge(gaps, other))
+    return TRACKED_ORDER_PAIRS.DELETION_AT_TRACKED_EDGE;
+  if (other.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK && reaches(gaps, [other.at]))
+    return TRACKED_ORDER_PAIRS.CUT_AT_TRACKED_CHANGE;
+  return undefined;
+};
+
 const overlappingDeletions = (left: DocumentOp, right: DocumentOp): boolean =>
   left.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
   right.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
@@ -354,6 +381,8 @@ export const trackedOrderPair = (
     return undefined;
   if (overlappingDeletions(op, over))
     return TRACKED_ORDER_PAIRS.OVERLAPPING_DELETIONS;
+  const atSplit = atTrackedSplit(op, over) ?? atTrackedSplit(over, op);
+  if (atSplit !== undefined) return atSplit;
   const opEdges = changeEdges(op, document);
   const overEdges = changeEdges(over, document);
   if (reachesEdge(opEdges, over) || reachesEdge(overEdges, op))
