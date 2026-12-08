@@ -93,6 +93,40 @@ describe("a kept range marker's cut", () => {
     expect(inner(settleKeptCuts([link("b"), holding()]))).toEqual([]);
   });
 
+  test("inside a record, a holder stays named across text typed beside the markers up to the record's edge", () => {
+    const holder: InlineNode = {
+      type: "insertion",
+      info: { id: 4, author: "C", date: "2026-03-04T05:00:02Z" },
+      content: [link("x")],
+      resolutionJoins: { before: 4, after: 0, remove: 0 },
+    };
+    const typed = (id: number): InlineNode => ({
+      type: "insertion",
+      info: { id, author: "C", date: "2026-03-04T05:00:03Z" },
+      content: [{ type: "run", content: [{ type: "text", text: "y" }] }],
+      resolutionJoins: { before: 0, after: 0, remove: 0 },
+    });
+    const held = { ...CUT, holders: { after: 4 } };
+    const cutAt = (children: InlineNode[]): ParagraphContent =>
+      ({
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children,
+      }) as ParagraphContent;
+    const inner = (nodes: readonly InlineNode[]): unknown[] =>
+      nodes.flatMap((node) =>
+        node.type === "hyperlink" ? cuts(node.children) : [],
+      );
+    const marker: InlineNode = { type: "bookmarkEnd", id: 1, keptCut: held };
+    expect(inner(settleKeptCuts([cutAt([marker, typed(5)]), holder]))).toEqual([
+      held,
+    ]);
+    expect(
+      inner(settleKeptCuts([cutAt([marker, typed(5), typed(6)]), holder])),
+    ).toEqual([held]);
+  });
+
   test("a piece stays named while the pending change meeting the markers stands at the near edge of a record beside them", () => {
     const pending: InlineNode = {
       type: "insertion",
