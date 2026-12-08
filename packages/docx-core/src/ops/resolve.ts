@@ -7489,45 +7489,50 @@ const resolveList = ({
     }
     return node;
   };
+  /**
+   * The `count` boundaries floating just before `at` grown by those kept
+   * from a later revision standing either side of them, none of them
+   * `taken`, where pieces alike stand beyond: their count and where they
+   * end. Undefined where none stand there or no such pieces do.
+   */
+  const withLaterKeptAround = (
+    at: number,
+    count: number,
+    taken: ReadonlySet<number>,
+  ): { count: number; end: number } | undefined => {
+    const keptFrom = keptFromIn(at - count, at);
+    if (keptFrom === undefined) return undefined;
+    const later = (index: number): boolean => {
+      const date = keptFromAt(index);
+      return date !== undefined && date > keptFrom && !taken.has(index);
+    };
+    let start = at - count;
+    while (later(start - 1)) start -= 1;
+    let end = at;
+    while (later(end)) end += 1;
+    return (start !== at - count || end !== at) &&
+      alikeDepth(pieceAt(start - 1, "end"), pieceAt(end, "start")) > 0
+      ? { count: end - start, end }
+      : undefined;
+  };
   const floated = new Set(
     [...floating].flatMap(([at, { count }]) =>
       Array.from({ length: count }, (_, offset) => at - count + offset),
     ),
   );
   for (const [at, entry] of [...floating]) {
-    const keptFrom = keptFromIn(at - entry.count, at);
-    if (keptFrom === undefined) continue;
-    let count = entry.count;
-    for (;;) {
-      const index = at - count - 1;
-      const date = keptFromAt(index);
-      if (date === undefined || date <= keptFrom || floated.has(index)) break;
+    const grown = withLaterKeptAround(at, entry.count, floated);
+    if (grown === undefined) continue;
+    for (let index = grown.end - grown.count; index < grown.end; index += 1)
       floated.add(index);
-      count += 1;
-    }
-    let end = at;
-    for (;;) {
-      const date = keptFromAt(end);
-      if (date === undefined || date <= keptFrom || floated.has(end)) break;
-      floated.add(end);
-      end += 1;
-    }
-    if (
-      (count !== entry.count || end !== at) &&
-      alikeDepth(pieceAt(at - count - 1, "end"), pieceAt(end, "start")) > 0
-    ) {
-      floating.delete(at);
-      floating.set(end, { ...entry, count: count + end - at });
-      const depth = exactSeams.get(at);
-      if (end !== at && depth !== undefined) {
-        exactSeams.delete(at);
-        recordExactSeam(end, depth);
-        if (removalSeams.has(at)) removalSeams.add(end);
-      }
-    } else {
-      for (let index = at - count; index < at - entry.count; index += 1)
-        floated.delete(index);
-      for (let index = at; index < end; index += 1) floated.delete(index);
+    const { end } = grown;
+    floating.delete(at);
+    floating.set(end, { ...entry, count: grown.count });
+    const depth = exactSeams.get(at);
+    if (end !== at && depth !== undefined) {
+      exactSeams.delete(at);
+      recordExactSeam(end, depth);
+      if (removalSeams.has(at)) removalSeams.add(end);
     }
   }
   /**
@@ -7713,8 +7718,14 @@ const resolveList = ({
       )
         beside = 0;
     }
-    const seam = recorded + after;
-    const count = after + before - beside;
+    // Those kept from a later revision standing beyond them stood inside
+    // the cut too, as beside the boundaries a removal floats.
+    const grown =
+      beside === 0 && after + before > 0
+        ? withLaterKeptAround(recorded + after, after + before, claimed)
+        : undefined;
+    const seam = grown?.end ?? recorded + after;
+    const count = grown?.count ?? after + before - beside;
     const left = out[seam - count - 1];
     const right = out[seam];
     // A side with no record still takes them when the seam's provenance
