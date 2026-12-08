@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "importedMoves",
+  "mode": "direct",
+  "seed": 10357178,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Invoice"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "none"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from swap+splice of 4490dc52916e7341",
+  "title": "Issue #4270: a tracked insertion before a merged paragraph copies its merged properties past a range boundary"
+}
