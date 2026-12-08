@@ -9151,7 +9151,6 @@ const resolveList = ({
   };
 };
 
-/** A paragraph's review fields once its property changes and mark are resolved; `undefined` when unchanged. */
 /**
  * What a deleted mark that joins past tables pending deletion
  * (`joinsPastTables`) meets once this resolution is applied: the paragraph
@@ -9189,6 +9188,51 @@ const tablesAwaitedByMark = (
     : { kind: "pending", info: pending };
 };
 
+/**
+ * What a mark ending a block content control, deleted or moved away, meets
+ * after the control once this resolution is applied, where the bare
+ * paragraph there holds only content pending removal: accepting that
+ * removal leaves it empty for the join to take
+ * (`emptyParagraphAfterControl`), so the join waits on it. `clear` once each
+ * of those records is accepted (`reached`: by this resolution), `retired`
+ * once one is rejected, the paragraph then keeping content and the break
+ * staying, `pending` while one stays pending, under whose author the break
+ * then waits. `undefined` where the mark ends no control or the paragraph
+ * after it holds anything else, or nothing.
+ */
+const followerAwaitedByMark = (
+  body: DocumentBody,
+  location: Pick<ParagraphLocation, "list" | "index">,
+  { ids, decision }: Resolution,
+):
+  | { kind: "clear"; reached: boolean }
+  | { kind: "retired" }
+  | { kind: "pending"; info: ParagraphMarkChange["info"] }
+  | undefined => {
+  const follower = paragraphAfterControl(body, location)?.follower;
+  const records = follower?.content.flatMap((item) =>
+    item.type === "deletion" || item.type === "moveFrom" ? [item] : [],
+  );
+  if (
+    follower === undefined ||
+    records === undefined ||
+    records.length === 0 ||
+    records.length !== follower.content.length
+  )
+    return undefined;
+  let pending: ParagraphMarkChange["info"] | undefined;
+  let reached = false;
+  for (const record of records) {
+    if (!ids.has(record.info.id)) pending ??= record.info;
+    else if (decision === REVISION_DECISIONS.REJECT) return { kind: "retired" };
+    else reached = true;
+  }
+  return pending === undefined
+    ? { kind: "clear", reached }
+    : { kind: "pending", info: pending };
+};
+
+/** A paragraph's review fields once its property changes and mark are resolved; `undefined` when unchanged. */
 const resolveParagraphReview = (
   paragraph: Paragraph,
   { ids, decision }: Resolution,
@@ -9685,6 +9729,22 @@ const withoutResolvedHolderMarks = (
  */
 const emptyParagraphAfterControl = (
   body: DocumentBody,
+  location: Pick<ParagraphLocation, "list" | "index">,
+):
+  | { blocks: readonly BlockContent[]; index: number; follower: Paragraph }
+  | undefined => {
+  const after = paragraphAfterControl(body, location);
+  return after?.follower.content.length === 0 ? after : undefined;
+};
+
+/**
+ * The bare paragraph, with no review of its own, right after the block
+ * content control that the paragraph at `location` ends, with the list
+ * holding it. `undefined` where the paragraph ends no control, or another
+ * block follows the control.
+ */
+const paragraphAfterControl = (
+  body: DocumentBody,
   { list, index }: Pick<ParagraphLocation, "list" | "index">,
 ):
   | { blocks: readonly BlockContent[]; index: number; follower: Paragraph }
@@ -9702,7 +9762,6 @@ const emptyParagraphAfterControl = (
     const follower = blocks[position + 1];
     if (follower === undefined) continue;
     return follower.type === "paragraph" &&
-      follower.content.length === 0 &&
       follower.pPrMark === undefined &&
       follower.sectionProperties === undefined &&
       follower.markPropertyChange === undefined &&
@@ -12149,18 +12208,30 @@ const planSingleRecordResolution = (
     // Accepted first, it waits under the author of a table deletion still
     // pending, its own acceptance given (`awaitingTables`), and resolves
     // with those deletions.
-    const awaited =
-      mark?.kind === "del" && mark.joinsPastTables !== undefined
-        ? tablesAwaitedByMark(
-            blockListAt(body.content, location.list),
-            location.index,
-            resolution,
-          )
-        : undefined;
+    // So does one ending a block content control while the paragraph after
+    // the control holds only content pending removal, which accepting
+    // empties for the join to take (`awaitsFollower`).
+    let awaited:
+      | ReturnType<typeof tablesAwaitedByMark>
+      | ReturnType<typeof followerAwaitedByMark>;
+    if (mark?.kind === "del" && mark.joinsPastTables !== undefined)
+      awaited = tablesAwaitedByMark(
+        blockListAt(body.content, location.list),
+        location.index,
+        resolution,
+      );
+    else if (
+      mark !== undefined &&
+      !added &&
+      (markResolved || mark.awaitsFollower === true)
+    )
+      awaited = followerAwaitedByMark(body, location, resolution);
     const accepting = op.decision === REVISION_DECISIONS.ACCEPT;
     const keepsBreak =
       awaited?.kind === "retired" || (markResolved && added === accepting);
-    const awaitsTables = mark?.joinsPastTables === "awaitingTables";
+    const awaitsAcceptance =
+      mark?.joinsPastTables === "awaitingTables" ||
+      mark?.awaitsFollower === true;
     const waits =
       markResolved && !keepsBreak && accepting && awaited?.kind === "pending";
     const joinsNow =
@@ -12169,7 +12240,7 @@ const planSingleRecordResolution = (
         ? markResolved
         : awaited.kind === "clear" &&
           accepting &&
-          (markResolved || (awaitsTables && awaited.reached)));
+          (markResolved || (awaitsAcceptance && awaited.reached)));
     if (mark !== undefined && joinsNow) {
       let depth = retiredCutDepths.get(idKey(paraId)) ?? mark.resolutionJoin;
       const blocks = blockListAt(body.content, location.list);
@@ -12249,7 +12320,9 @@ const planSingleRecordResolution = (
       review.pPrMark = {
         ...mark,
         info: { ...awaited.info, id: mark.info.id },
-        joinsPastTables: "awaitingTables",
+        ...(mark.kind === "del" && mark.joinsPastTables !== undefined
+          ? { joinsPastTables: "awaitingTables" as const }
+          : { awaitsFollower: true as const }),
       };
     }
     if (

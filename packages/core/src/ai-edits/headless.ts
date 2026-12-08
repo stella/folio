@@ -1345,6 +1345,35 @@ const numericRevisionId = (value: unknown): number | undefined =>
     ? value.revisionId
     : undefined;
 
+/**
+ * The revision ids of every record a story holds, whether a reader lists it
+ * or, holding nothing to show, it lists nowhere.
+ */
+const storyRevisionIds = (document: Document, story: OpStory): Set<number> => {
+  const ids = new Set<number>();
+  const body = storyBody(document, story);
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value as readonly unknown[]) visit(item);
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    for (const [key, field] of Object.entries(value)) {
+      if (
+        key === "info" &&
+        typeof field === "object" &&
+        field !== null &&
+        "id" in field &&
+        typeof field.id === "number"
+      )
+        ids.add(field.id);
+      else visit(field);
+    }
+  };
+  visit(body.content);
+  return ids;
+};
+
 /** What resolving each change takes with it, by revision id. */
 type CarriedByResolution = {
   /** The records it removes. */
@@ -2454,6 +2483,7 @@ export class FolioDocxReviewer {
     stagedIds: number[];
     heldSuggestionIds: Set<string>;
   } {
+    const unlistedByStory = new Map<OpStory, number[]>();
     const stories = this.listStoryHandlesInternal()
       // Notes resolve before body references can remove their stories.
       .toSorted(
@@ -2467,6 +2497,29 @@ export class FolioDocxReviewer {
         const listed = listedRevisionGroups(state.doc);
         if (listed.length === 0) return [];
         const owners = suggestionOwnersInStory(this.baseDocument, story);
+        // Records with nothing to show list as no change; resolving every
+        // change resolves them too, in the same commit, as a reader of the
+        // resolved document reads them, unless a lock holds them.
+        const listedIds = new Set(listed.flatMap(({ groupIds }) => groupIds));
+        const unlisted = [...storyRevisionIds(this.baseDocument, story)].filter(
+          (id) => !listedIds.has(id) && !owners.has(id),
+        );
+        if (unlisted.length > 0) {
+          const unlistedLocks = canonicalRevisionLocks({
+            document: this.baseDocument,
+            story,
+            groups: unlisted.map((id) => [id]),
+            decision: resolution,
+            admission: this.engine.session.lockAdmission,
+          });
+          const heldUnlisted = new Set(
+            unlistedLocks.held.flatMap(({ ids }) => ids),
+          );
+          unlistedByStory.set(
+            story,
+            unlisted.filter((id) => !heldUnlisted.has(id)),
+          );
+        }
         // Bulk acceptance leaves pending proposals staged.
         const changes = listed.flatMap(({ id, groupIds }) => {
           const suggestionId = owners.get(id) ?? null;
@@ -2539,6 +2592,8 @@ export class FolioDocxReviewer {
           }
         }
       }
+      if (revisionIds.size > 0)
+        for (const id of unlistedByStory.get(story) ?? []) revisionIds.add(id);
       if (revisionIds.size > 0)
         ops.push({
           type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,

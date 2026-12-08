@@ -1048,7 +1048,8 @@ export const nestedTableMoveSource = (
         pPrMark.survivor !== undefined ||
         pPrMark.takenOverMark !== undefined ||
         pPrMark.handsOverProperties === true ||
-        pPrMark.joinsPastTables !== undefined
+        pPrMark.joinsPastTables !== undefined ||
+        pPrMark.awaitsFollower !== undefined
       )
         return false;
       revisions.push(pPrMark.info.id);

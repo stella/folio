@@ -1269,6 +1269,7 @@ export type ParagraphMarkChange = WritableRecord & {
     splitDate?: string | undefined;
     handsOverProperties?: true;
     joinsPastTables?: true | "awaitingTables";
+    awaitsFollower?: true;
     survivor?: "first" | undefined;
     takenOverMark?: number | undefined;
     deletion?: ParagraphMarkDeletion | undefined;

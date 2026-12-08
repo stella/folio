@@ -2606,6 +2606,15 @@ export type ParagraphMarkChange = WritableRecord & {
    */
   joinsPastTables?: true | "awaitingTables";
   /**
+   * On a mark deleted or moved away that ends a block content control: its
+   * acceptance is given, and it waits, under the author of a record still
+   * pending, on the content pending removal that the paragraph after the
+   * control holds; accepting those records empties it for the join to take,
+   * and rejecting one retires the mark, keeping the break. Saved as folio's
+   * own ignorable review provenance.
+   */
+  awaitsFollower?: true;
+  /**
    * Which paragraph rejecting this inserted mark keeps: `"first"` when the
    * paragraph after it took over the mark this one had, so this one is the
    * paragraph that was there before. Saved as folio's own ignorable review
