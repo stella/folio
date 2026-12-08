@@ -182,7 +182,7 @@ const reasonNotInTitle = {
           ) {
             const spread = spreadBranches(candidate.argument);
             branches = branches.flatMap((branch) =>
-              spread.map((more) => [...branch, ...more]),
+              spread.map((more) => branch.concat(more)),
             );
           }
         }

@@ -97,7 +97,7 @@ const reasonsInTitle = (file: string, source: string): number[] => {
       for (const prop of node.props) {
         const choices = propBranches(prop);
         branches = branches.flatMap((branch) =>
-          choices.map((choice) => [...branch, ...choice]),
+          choices.map((choice) => branch.concat(choice)),
         );
       }
       const title = branches
