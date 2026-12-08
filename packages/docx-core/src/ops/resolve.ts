@@ -10086,6 +10086,42 @@ const withMarkHeldKeptInside = ({
   return { left: left.slice(0, start), right: [placed, ...right.slice(1)] };
 };
 
+/**
+ * What stays of `piece`, the record a rejected split cut, standing at its
+ * paragraph's edge, once the pieces meet: where nothing stands across the
+ * split (`across` is empty), an acceptance emptied the piece there away.
+ * Empty, this piece goes too; holding only pending insertions, they are
+ * marked as all an acceptance left in it, so rejecting them removes it, as
+ * when the split is rejected before that acceptance.
+ */
+const keptOfEmptiedRecord = (
+  piece: InlineNode | undefined,
+  across: readonly InlineNode[],
+): InlineNode[] | undefined => {
+  if (piece === undefined) return undefined;
+  const children = childNodes(piece);
+  if (across.length > 0 || isTrackedWrapper(piece) || children === undefined)
+    return [piece];
+  if (children.length === 0) return [];
+  const pending = (child: InlineNode): child is TrackedWrapper =>
+    isAddedRevision(child) && child.resolutionJoins !== undefined;
+  if (!children.every(pending)) return [piece];
+  return [
+    rebuildNode(
+      piece,
+      children.map((child) =>
+        pending(child) && child.resolutionJoins?.emptiedHolder !== true
+          ? Object.assign({}, child, {
+              resolutionJoins: Object.assign({}, child.resolutionJoins, {
+                emptiedHolder: true as const,
+              }),
+            })
+          : child,
+      ),
+    ),
+  ];
+};
+
 const joinOps = (
   document: Document,
   {
@@ -10249,6 +10285,19 @@ const joinOps = (
             : (mergeLists([left], [right], depth, { mode: "asFarAsAlike" }) ??
               panic("An as-far-as-alike merge always returns its records."));
         merged = [...seam.left.slice(0, -1), ...met, ...seam.right.slice(1)];
+      } else if (depth > 0) {
+        // The cut's piece on one side is gone: an acceptance emptied it
+        // away. The piece on the other side is all that record keeps once
+        // the pieces meet, as when the mark goes first: empty, it goes too;
+        // holding only pending insertions, rejecting them empties it away.
+        const keptLeft = keptOfEmptiedRecord(seam.left.at(-1), seam.right);
+        const keptRight = keptOfEmptiedRecord(seam.right.at(0), seam.left);
+        merged = [
+          ...seam.left.slice(0, -1),
+          ...(keptLeft ?? []),
+          ...(keptRight ?? []),
+          ...seam.right.slice(1),
+        ];
       } else {
         merged = [...seam.left, ...seam.right];
       }
