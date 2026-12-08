@@ -17,7 +17,12 @@ import {
   rebuildNode,
   sameOwnFields,
 } from "./leaves";
-import { carriesStamp, isTrackedWrapper, type TrackedWrapper } from "./review";
+import {
+  carriesStamp,
+  isRemovedRevisionNode,
+  isTrackedWrapper,
+  type TrackedWrapper,
+} from "./review";
 import { isOwnRecord } from "./revisionOwner";
 import type { InlineSlice, RevisionStamp } from "./types";
 
@@ -163,4 +168,110 @@ export const ownInsertionSlice = ({
     };
   }
   return undefined;
+};
+
+/**
+ * The leaves text typed over them replaces in place: a run's plain content.
+ * A field, drawing or note reference keeps the tracked replacement.
+ */
+const PLAIN_RUN_LEAVES: ReadonlySet<string> = new Set([
+  "text",
+  "tab",
+  "break",
+  "softHyphen",
+  "noBreakHyphen",
+  "symbol",
+]);
+
+/** Containers text typed over a range stays in when they hold the whole range. */
+const HOLDING_CONTAINERS: ReadonlySet<string> = new Set([
+  "hyperlink",
+  "inlineSdt",
+  "inlineWrapper",
+]);
+
+/**
+ * What text typed over the range from `from` to `to` inserts at `at` when
+ * the range lies inside the author's own pending insertion: the text inside
+ * that insertion and the links, content controls and wrappers within it
+ * that hold the whole range, open into those standing beside `at`, so the
+ * insertion is edited in place. `at` is where a tracked replacement puts
+ * its words: the range's end, past the ends of comments the range reached.
+ * `undefined` when the range reaches past the insertion, when a leaf of it
+ * is not plain run content or stands in another record or in another
+ * container within the insertion, when the insertion stands on neither side
+ * of `at`, or when `stamp` belongs to a suggestion, whose records never
+ * group.
+ */
+export const ownInsertionReplacementSlice = ({
+  items,
+  from,
+  to,
+  at,
+  stamp,
+  content,
+}: {
+  items: readonly ParagraphContent[];
+  from: Gap;
+  to: Gap;
+  at: Gap;
+  stamp: RevisionStamp;
+  content: readonly ParagraphContent[];
+}): InlineSlice | undefined => {
+  if (stamp.suggestionId !== undefined) return undefined;
+  const spans = leafSpans(items);
+  const selected = spans.filter(
+    ({ before, after }) =>
+      compareGaps(before, to) < 0 && compareGaps(from, after) < 0,
+  );
+  const first = selected.at(0);
+  if (first === undefined) return undefined;
+  const record = first.ancestors.findLast(isTrackedWrapper);
+  // An ordinary change of the author's: a suggestion's records never group.
+  if (
+    record?.type !== "insertion" ||
+    !isOwnRecord(record.info, { author: stamp.author })
+  )
+    return undefined;
+  const depth = first.ancestors.indexOf(record);
+  // Each leaf is plain run content whose innermost record is the insertion,
+  // and below it stand only containers the typed text can stay in, and runs.
+  const inside = selected.every(
+    ({ node, ancestors }) =>
+      PLAIN_RUN_LEAVES.has(node.type) &&
+      ancestors.at(depth) === record &&
+      !ancestors.some(isRemovedRevisionNode) &&
+      ancestors
+        .slice(depth + 1)
+        .every(
+          (ancestor) =>
+            ancestor.type === "run" || HOLDING_CONTAINERS.has(ancestor.type),
+        ),
+  );
+  if (!inside) return undefined;
+  const chain = first.ancestors.slice(0, depth + 1);
+  for (const container of first.ancestors.slice(depth + 1)) {
+    if (
+      !HOLDING_CONTAINERS.has(container.type) ||
+      !selected.every(({ ancestors }) => ancestors.includes(container))
+    )
+      break;
+    chain.push(container);
+  }
+  const shared = (side: LeafSpan | undefined) => {
+    let level = 0;
+    while (level < chain.length && side?.ancestors[level] === chain[level])
+      level += 1;
+    return level;
+  };
+  const [before, after] = leavesBeside(spans, at);
+  const openStart = shared(before);
+  const openEnd = shared(after);
+  // The text merges into the insertion on one side at least: a piece of it
+  // standing alone would be a second record.
+  if (Math.max(openStart, openEnd) <= depth) return undefined;
+  let wrapped: InlineNode[] = content.slice();
+  for (const container of chain.toReversed())
+    wrapped = [rebuildNode(container, wrapped)];
+  return { openStart, openEnd, content: asParagraphContent(wrapped) };
 };

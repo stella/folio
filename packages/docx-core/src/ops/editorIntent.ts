@@ -171,7 +171,11 @@ import {
   reviewFieldsOf,
   stampInfo,
 } from "./review";
-import { groupedDeletionStamp, ownInsertionSlice } from "./revisionGrouping";
+import {
+  groupedDeletionStamp,
+  ownInsertionReplacementSlice,
+  ownInsertionSlice,
+} from "./revisionGrouping";
 import { isOwnRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
@@ -1298,6 +1302,52 @@ const replacementCaret = (at: TextPosition, text: string): TextPosition =>
           ? {}
           : { zeroWidthBefore: at.zeroWidthBefore }),
       };
+
+type TypedRunJoins = { ops: DocumentOp[]; steps: AppliedDocumentOp[] };
+
+/**
+ * The joins of a run typed into an insertion to the alike runs it meets,
+ * its end first. Each is a seam join, so a concurrent edit beside the typed
+ * run leaves it apart rather than refusing it.
+ */
+const joinTypedRun = ({
+  document,
+  at,
+  text,
+}: {
+  document: Document;
+  at: TextPosition;
+  text: string;
+}): Result<TypedRunJoins, DocumentOpRefusal> => {
+  const joins: TypedRunJoins = { ops: [], steps: [] };
+  let current = document;
+  for (const seam of [
+    { offset: at.offset + text.length, zeroWidthBefore: 0 },
+    { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore ?? 0 },
+  ]) {
+    const typedInto = paragraphAt(current, at);
+    if (typedInto === undefined)
+      panic("A typed paragraph must exist at its seam.");
+    const depth = runSeamDepth({
+      paragraph: typedInto,
+      at: seam,
+      policy: RUN_SEAM_POLICIES.plain,
+    });
+    if (depth === 0) continue;
+    const join = {
+      type: DOCUMENT_OP_TYPES.JOIN_INLINE,
+      at: { ...at, ...seam },
+      depth,
+      ifAlike: true,
+    } as const;
+    const joined = applyDocumentOp(current, join);
+    if (joined.isErr()) return Result.err(joined.error);
+    joins.ops.push(join);
+    joins.steps.push(joined.value);
+    current = joined.value.document;
+  }
+  return Result.ok(joins);
+};
 
 /**
  * Why a join's paragraphs cannot be joined, as the join itself refuses it:
@@ -5756,36 +5806,15 @@ const compileInStory = (
               story: at.story,
             }),
           ];
-          const steps: AppliedDocumentOp[] = [inserted.value];
           // The typed run joins the alike runs of the insertion it meets.
-          let current = inserted.value.document;
-          for (const seam of [
-            { offset: at.offset + text.length, zeroWidthBefore: 0 },
-            { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore },
-          ]) {
-            const typedInto = paragraphAt(current, at);
-            if (typedInto === undefined)
-              panic("A typed paragraph must exist at its seam.");
-            const depth = runSeamDepth({
-              paragraph: typedInto,
-              at: seam,
-              policy: RUN_SEAM_POLICIES.plain,
-            });
-            if (depth === 0) continue;
-            // A seam join, so a concurrent edit beside the typed run leaves
-            // it apart rather than refusing it.
-            const join = {
-              type: DOCUMENT_OP_TYPES.JOIN_INLINE,
-              at: { ...at, ...seam },
-              depth,
-              ifAlike: true,
-            } as const;
-            const joined = applyDocumentOp(current, join);
-            if (joined.isErr()) return Result.err(joined.error);
-            ops.push(join);
-            steps.push(joined.value);
-            current = joined.value.document;
-          }
+          const joins = joinTypedRun({
+            document: inserted.value.document,
+            at,
+            text,
+          });
+          if (joins.isErr()) return Result.err(joins.error);
+          ops.push(...joins.value.ops);
+          const steps = [inserted.value, ...joins.value.steps];
           handedBack = {
             ops: [...ops],
             result: {
@@ -5818,6 +5847,94 @@ const compileInStory = (
         ];
         selection = replacementCaret(at, text);
         break;
+      }
+      if (
+        mode.type === "suggesting" &&
+        text !== "" &&
+        idKey(from.blockId) === idKey(to.blockId) &&
+        from.offset < to.offset
+      ) {
+        const end = {
+          offset: to.offset,
+          zeroWidthBefore: to.zeroWidthBefore ?? 0,
+        };
+        // Where a tracked replacement puts its words, so a comment the
+        // range ends keeps none of them.
+        const typedAt = pastEndedComments(paragraph.content, end);
+        const inPlace = ownInsertionReplacementSlice({
+          items: paragraph.content,
+          from: {
+            offset: from.offset,
+            zeroWidthBefore:
+              from.zeroWidthBefore ??
+              zeroWidthLeavesAt(paragraph.content, from.offset).length,
+          },
+          to: end,
+          at: typedAt,
+          stamp: mode.revision,
+          content,
+        });
+        if (inPlace !== undefined) {
+          // Text replacing words of the author's own pending insertion edits
+          // it in place: the text goes into it, and into the containers in it
+          // holding the words, after the words, which then go outright, so
+          // the insertion stays one record with its stamp.
+          const insert: InsertContentOp = {
+            type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+            at: { ...to, ...typedAt },
+            slice: inPlace,
+            ...(mode.newIds === undefined ? {} : { newIds: mode.newIds }),
+          };
+          const inserted = applyDocumentOp(document, insert);
+          if (inserted.isErr()) return Result.err(inserted.error);
+          // The text stands after the range, which keeps its offsets.
+          const removal = compileInStory(inserted.value.document, {
+            intent: {
+              type: "replaceText",
+              from,
+              to,
+              text: "",
+              ...(intent.retireCommentIds === undefined
+                ? {}
+                : { retireCommentIds: intent.retireCommentIds }),
+            },
+            mode,
+          });
+          if (removal.isErr()) return Result.err(removal.error);
+          const removed = applyDocumentOps(
+            inserted.value.document,
+            removal.value.ops,
+          );
+          if (removed.isErr()) return Result.err(removed.error);
+          ops = [
+            trimAppliedNewIds({
+              before: document,
+              op: insert,
+              applied: inserted.value,
+              story: from.story,
+            }),
+            ...removal.value.ops,
+          ];
+          const typedInto = paragraphAt(removed.value.document, from);
+          if (typedInto === undefined)
+            panic("A paragraph edited in place must stay.");
+          // The text now starts the range's offset, after every marker there.
+          const at = {
+            ...from,
+            zeroWidthBefore: zeroWidthLeavesAt(typedInto.content, from.offset)
+              .length,
+          };
+          // The typed run joins the alike runs of the insertion it meets.
+          const joins = joinTypedRun({
+            document: removed.value.document,
+            at,
+            text,
+          });
+          if (joins.isErr()) return Result.err(joins.error);
+          ops.push(...joins.value.ops);
+          selection = replacementCaret(at, text);
+          break;
+        }
       }
       if (mode.type === "suggesting") {
         // A deletion beside the author's own pending one continues it, and
