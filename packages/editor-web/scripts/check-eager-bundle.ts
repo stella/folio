@@ -59,8 +59,9 @@ const BUDGETS = {
   // Account for measured gated hints, page furniture layers, and hanging punctuation (+4,683 B Vue minified).
   // Land each block a batch puts in one gap as one at a time does (+719 B Vue minified).
   // Join past tables pending deletion when a final deletion is accepted (+2,757 B Vue minified; +1,644 B React, +1,643 B Vue eager ops).
+  // Place replacements after closing annotations (+306 B Vue minified).
   react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 834_537 },
-  vue: { minified: 3_649_323, gzip: 1_154_673, docxOps: 834_489 },
+  vue: { minified: 3_649_629, gzip: 1_154_673, docxOps: 834_489 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
