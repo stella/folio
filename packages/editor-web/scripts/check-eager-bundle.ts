@@ -56,9 +56,9 @@ const BUDGETS = {
   // Place markers kept between pieces of an accepted deletion in the record it joins (+1,500 B eager ops per adapter).
   // Keep markers made inside a control split across a paragraph mark in that control (+1,500 B eager ops per adapter).
   // Edit an author's own pending insertion in place (+1,859 B React, +1,832 B Vue eager ops).
-  // Preserve the hanging punctuation allowance in both painters (+199 B Vue minified).
+  // Account for measured gated hints, page furniture layers, and hanging punctuation (+4,683 B Vue minified).
   react: { minified: 3_946_361, gzip: 1_241_433, docxOps: 831_961 },
-  vue: { minified: 3_640_416, gzip: 1_154_673, docxOps: 831_877 },
+  vue: { minified: 3_644_900, gzip: 1_154_673, docxOps: 831_877 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
