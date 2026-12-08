@@ -12,6 +12,8 @@ import type {
   KeptCutHolders,
   Paragraph,
   ParagraphContent,
+  ParagraphMarkChange,
+  ParagraphMarkChangeKind,
   RecordField,
 } from "../model/document";
 import { blockListAt, storyParagraphs } from "./blocks";
@@ -772,6 +774,21 @@ type SettledParagraph = {
   content: readonly InlineNode[];
 };
 
+/** Whether a mark of this kind recorded a break being added. */
+export const markWasAdded = (kind: ParagraphMarkChangeKind): boolean =>
+  kind === "ins" || kind === "moveTo";
+
+/**
+ * Whether `mark` is an added break that split a record (`resolutionJoin`):
+ * the one kind of pending mark that holds a kept marker's piece.
+ */
+export const splitsRecord = (
+  mark: ParagraphMarkChange | undefined,
+): mark is ParagraphMarkChange =>
+  mark !== undefined &&
+  markWasAdded(mark.kind) &&
+  (mark.resolutionJoin ?? 0) > 0;
+
 /**
  * The paragraphs of `body` whose kept cuts settle, each with its settled
  * content. A pending change of the mark between two paragraphs, past any
@@ -779,7 +796,12 @@ type SettledParagraph = {
  * it can join them (see {@link joinNeighbour}), so the markers at those
  * edges wait on it, as they wait on whatever stands beside them once the
  * paragraphs are joined first. It took no seam: a piece a marker there
- * names goes with the change that took it.
+ * names goes with the change that took it. The one exception is an added
+ * mark that split a record ({@link splitsRecord}): markers kept at the
+ * paragraph's end from an insertion made inside that record, its piece
+ * before them gone, belong to the record's piece across the mark, so they
+ * name the mark as holding it and keep that name while it is pending
+ * (reading B: a marker made inside a split record belongs to that record).
  */
 export const settledParagraphKeptCuts = (
   body: DocumentBody,
@@ -795,10 +817,15 @@ export const settledParagraphKeptCuts = (
           joinNeighbour(siblings, { index, side: "before" })?.pPrMark !==
             undefined,
         ),
-        end: markEdge(
-          paragraph.pPrMark !== undefined &&
-            joinNeighbour(siblings, { index, side: "after" }) !== undefined,
-        ),
+        end:
+          splitsRecord(paragraph.pPrMark) &&
+          joinNeighbour(siblings, { index, side: "after" }) !== undefined
+            ? paragraph.pPrMark.info.id
+            : markEdge(
+                paragraph.pPrMark !== undefined &&
+                  joinNeighbour(siblings, { index, side: "after" }) !==
+                    undefined,
+              ),
       },
     });
     if (content !== paragraph.content) out.push({ paragraph, content });

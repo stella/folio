@@ -27,7 +27,6 @@ import type {
   Paragraph,
   ParagraphContent,
   ParagraphMarkChange,
-  ParagraphMarkChangeKind,
   ParagraphPropertyChange,
   Run,
   RunPropertyChange,
@@ -97,8 +96,10 @@ import {
   type KeptCutPiece,
   keptCutPiece,
   type KeptRunSides,
+  markWasAdded,
   settledParagraphKeptCuts,
   settleKeptCuts,
+  splitsRecord,
   withKeptCutBesideRemoved,
   withKeptCutHolderHandedOver,
   withKeptCutHoldersRecorded,
@@ -493,10 +494,6 @@ const joinedKeepingFirst = (
     ...(sectionProperties === undefined ? {} : { sectionProperties }),
   };
 };
-
-/** Whether a mark of this kind recorded a break being added. */
-const markWasAdded = (kind: ParagraphMarkChangeKind): boolean =>
-  kind === "ins" || kind === "moveTo";
 
 /**
  * When the split whose cut a mark's `resolutionJoin` records was made: an
@@ -9776,6 +9773,141 @@ const opensSectionBeforeTrailingBoundaries = (
   return opensSection(blocks, index, joinsBefore);
 };
 
+/**
+ * How many kept markers the resolution leaves at the end of a paragraph from
+ * its last record, `last`, which stood against the paragraph's added mark
+ * that split a record ({@link splitsRecord}): their piece before them is
+ * gone, and the record's piece across the mark is theirs. Either `last` is a
+ * rejected insertion made inside that record, its join closed before it, or
+ * a piece of the record itself that the resolution empties, leaving them.
+ * Each kept marker counted was kept from the change `from` names, or from
+ * any change (`undefined`).
+ */
+const keptAgainstMark = (
+  last: InlineNode,
+  resolution: Resolution,
+): { count: number; from?: string } => {
+  if (isTrackedWrapper(last)) {
+    const joins = last.resolutionJoins;
+    return isAddedRevision(last) &&
+      resolution.decision === REVISION_DECISIONS.REJECT &&
+      resolution.ids.has(last.info.id) &&
+      joins !== undefined &&
+      joins.remove > 0 &&
+      joins.after === 0 &&
+      joins.plainSides?.includes("before") === true &&
+      !joins.plainSides.includes("after")
+      ? { count: Number.POSITIVE_INFINITY, from: last.info.date ?? "" }
+      : { count: 0 };
+  }
+  const children = childNodes(last) ?? [];
+  const goes = (child: InlineNode): boolean =>
+    isTrackedWrapper(child) &&
+    resolution.ids.has(child.info.id) &&
+    removesContent(child, resolution.decision);
+  return children.some(goes) &&
+    children.every((child) => standsInKeptCut(child) || goes(child))
+    ? { count: Number.POSITIVE_INFINITY }
+    : { count: 0 };
+};
+
+/**
+ * `nodes`, a paragraph's resolved content, with the kept markers its
+ * `source` content leaves at its end against the paragraph's added mark (see
+ * {@link keptAgainstMark}) naming that mark as the holder of their cut's
+ * piece after them. Markers standing after the source's last record stay
+ * unnamed. The named ones go into that piece once the mark is rejected (see
+ * {@link withMarkHeldKeptInside}), as rejecting the mark first leaves them
+ * beside it.
+ */
+const withKeptNamedForMark = ({
+  source,
+  nodes,
+  mark,
+  resolution,
+}: {
+  source: readonly InlineNode[];
+  nodes: readonly InlineNode[];
+  mark: ParagraphMarkChange | undefined;
+  resolution: Resolution;
+}): readonly InlineNode[] => {
+  if (!splitsRecord(mark)) return nodes;
+  let lastAt = source.length - 1;
+  while (lastAt >= 0 && isStandingBoundary(source[lastAt])) lastAt -= 1;
+  const last = source[lastAt];
+  if (last === undefined) return nodes;
+  const { count, from } = keptAgainstMark(last, resolution);
+  const end = nodes.length - (source.length - 1 - lastAt);
+  let start = end;
+  for (let node = nodes[start - 1]; ; node = nodes[start - 1]) {
+    if (
+      end - start >= count ||
+      node === undefined ||
+      !standsInKeptCut(node) ||
+      keptCutPiece(node) !== undefined ||
+      (from !== undefined && keptCutFrom(node) !== from)
+    )
+      break;
+    start -= 1;
+  }
+  if (start === end) return nodes;
+  return [
+    ...nodes.slice(0, start),
+    ...nodes
+      .slice(start, end)
+      .map((node) =>
+        withKeptCutHoldersRecorded(
+          node,
+          { after: mark.info.id },
+          resolution.relocated.nodes,
+        ),
+      ),
+    ...nodes.slice(end),
+  ];
+};
+
+/**
+ * `left`, a paragraph's content, and `right`, the next paragraph's, with the
+ * kept markers at the end of `left` naming the rejected added mark
+ * (`markId`) as the holder of their piece moved into the start of `right`'s
+ * first record, `depth` deep (see {@link withKeptNamedForMark}). Both lists
+ * as they are when no such marker stands there or that record holds none.
+ */
+const withMarkHeldKeptInside = ({
+  left,
+  right,
+  markId,
+  depth,
+}: {
+  left: readonly InlineNode[];
+  right: readonly InlineNode[];
+  markId: number;
+  depth: number;
+}): { left: readonly InlineNode[]; right: readonly InlineNode[] } => {
+  let start = left.length;
+  for (let node = left[start - 1]; ; node = left[start - 1]) {
+    if (
+      node === undefined ||
+      !standsInKeptCut(node) ||
+      !keptCutHeldBy(node, { side: "after", id: markId })
+    )
+      break;
+    start -= 1;
+  }
+  const receiver = right.at(0);
+  if (start === left.length || receiver === undefined || depth <= 0)
+    return { left, right };
+  const known = new WeakMap<InlineNode, string>();
+  const placed = withBoundariesAtEdge(
+    receiver,
+    left.slice(start).map((node) => withKeptCutPieceConsumed(node, known)),
+    depth,
+    "start",
+  );
+  if (placed === undefined) return { left, right };
+  return { left: left.slice(0, start), right: [placed, ...right.slice(1)] };
+};
+
 const joinOps = (
   document: Document,
   {
@@ -9885,16 +10017,27 @@ const joinOps = (
     // Joining a paragraph that stands only for its pending insertions, this
     // one's insertions stand for it too, as when its mark is rejected first:
     // rejecting them all then removes the paragraph.
-    const incoming =
+    const held =
       (added && holders.has(nextId)
         ? holdingParagraph(paragraph.content)
         : undefined) ?? paragraph.content;
+    // Markers naming this added mark as holding their piece go into the
+    // record it split, across the mark, as it goes.
+    const { left: incoming, right: receiving } =
+      added && depth !== undefined
+        ? withMarkHeldKeptInside({
+            left: held,
+            right: next.content,
+            markId: revisionId,
+            depth,
+          })
+        : { left: held, right: next.content };
     const emptied = new Set<InlineNode>();
     const marked: [readonly InlineNode[], "first" | "last", boolean][] = [
       [incoming, "first", firstEnds.first],
       [incoming, "last", firstEnds.last],
-      [next.content, "first", nextEnds.first],
-      [next.content, "last", nextEnds.last],
+      [receiving, "first", nextEnds.first],
+      [receiving, "last", nextEnds.last],
     ];
     for (const [content, edge, isEmptied] of marked) {
       const record = edgeRecord(content, edge);
@@ -9903,7 +10046,7 @@ const joinOps = (
     let merged: InlineNode[];
     if (depth === undefined) {
       merged = added
-        ? mergedAtSeam(incoming, next.content, emptied)
+        ? mergedAtSeam(incoming, receiving, emptied)
         : joinParagraphSeam(paragraph.content, next.content);
     } else {
       const seam = deferSplitSeam(
@@ -9911,12 +10054,12 @@ const joinOps = (
           ? {
               ...withSeamBoundariesInside({
                 left: incoming,
-                right: next.content,
+                right: receiving,
                 depth,
               }),
               depth,
             }
-          : { left: incoming, right: next.content, depth },
+          : { left: incoming, right: receiving, depth },
       );
       const left = seam.left.at(-1);
       const right = seam.right.at(0);
@@ -11580,9 +11723,15 @@ const planSingleRecordResolution = (
       resolution.keptDeletionPaths =
         keptDeletionPaths.get(paragraph) ?? NO_BOUNDARY_PATHS;
       const resolved = resolveList({ nodes: prepared, resolution, path: [] });
+      const named = withKeptNamedForMark({
+        source: paragraph.content,
+        nodes: resolved.nodes,
+        mark: paragraph.pPrMark,
+        resolution,
+      });
       resolvedContents.set(
         idKey(paraId),
-        withoutCommentAnchors(resolved.nodes, removedCommentIds),
+        withoutCommentAnchors(named, removedCommentIds),
       );
       if (resolved.edges !== undefined)
         resolvedCutEdges.set(idKey(paraId), resolved.edges);
