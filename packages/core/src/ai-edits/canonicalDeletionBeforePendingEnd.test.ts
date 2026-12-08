@@ -15,7 +15,7 @@ type Mode = (typeof MODES)[number];
 
 const apply = (
   reviewer: FolioDocxReviewer,
-  mode: Mode,
+  mode: Mode | "direct",
   operations: readonly FolioDocumentOperation[],
 ) => {
   const { skipped } = reviewer.applyDocumentOperations(
@@ -103,3 +103,45 @@ for (const mode of MODES)
         // title as it stood before.
         if (order[2] !== 1) expect(result).toEqual(outcome(alone.reviewer));
       });
+
+for (const pendingCount of [1, 2]) {
+  test(`deleting the last paragraph keeps an insertion separate across pending deletions (count ${pendingCount})`, async () => {
+    const texts = [
+      "Kept.",
+      ...Array.from(
+        { length: pendingCount },
+        (_, index) => `Pending ${index}.`,
+      ),
+      "Last.",
+    ];
+    const bytes = await paragraphsDocx(texts.map((text) => [textRun(text)]));
+    const readAccepted = async (mode: "direct" | "tracked-changes") => {
+      const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0), {
+        session: "canonical",
+      });
+      const ids = reviewer.getContent().map(({ id }) => id);
+      const first = ids.at(0);
+      const last = ids.at(-1);
+      if (first === undefined || last === undefined)
+        throw new Error("Missing paragraphs");
+      for (const [index, blockId] of ids.slice(1, -1).entries())
+        apply(reviewer, mode, [
+          { id: `pending-${index}`, type: "deleteBlock", blockId },
+        ]);
+      apply(reviewer, mode, [
+        {
+          id: "insert",
+          type: "insertAfterBlock",
+          blockId: first,
+          text: "Inserted.",
+          styleId: "Heading2",
+        },
+        { id: "delete-last", type: "deleteBlock", blockId: last },
+      ]);
+      return outcome(reviewer).accepted;
+    };
+    const direct = await readAccepted("direct");
+    expect(direct.map(({ text }) => text)).toEqual(["Kept.", "Inserted."]);
+    expect(await readAccepted("tracked-changes")).toEqual(direct);
+  });
+}
