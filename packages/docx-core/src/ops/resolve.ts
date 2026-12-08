@@ -3614,7 +3614,8 @@ const resolveList = ({
           candidate !== node && goes(candidate) && !sameStamp(candidate, node),
       );
     // When every piece on one side goes too, the cut ends there. A later
-    // insertion leaves it reaching the list's edge.
+    // insertion leaves it reaching the list's edge, as does another piece of
+    // this change: it is no piece of the record the change cut.
     const pieceGoes = (from: number, to: number): boolean =>
       pending
         .slice(from, to)
@@ -3622,6 +3623,7 @@ const resolveList = ({
           (candidate) =>
             goes(candidate) &&
             isTrackedWrapper(candidate) &&
+            !sameStamp(candidate, node) &&
             (candidate.info.date ?? "") <= (node.info.date ?? ""),
         );
     // A going piece joined to nothing beyond it holds the whole of its side

@@ -6,7 +6,9 @@
  * insertion that itself cut a link rejoins, once that insertion is rejected,
  * only as deep as the insertion's own cut. A bookmark kept inside a link
  * stays in it when text inserted inside that link before it is accepted, in
- * every order.
+ * every order. An insertion that cut a record, with text made inside it and a
+ * later paragraph split taking the record's first piece away, rejoins that
+ * record once everything is rejected, in every order.
  */
 import { expect, test } from "bun:test";
 
@@ -266,6 +268,82 @@ test("a bookmark kept in a link stays in it with text accepted inside the link, 
           paraId: "00000001",
           content: [
             link([text("x"), { type: "bookmarkStart", id: 1, name: "_Link" }]),
+          ],
+        },
+      ],
+    });
+});
+
+test("an insertion cut across a later paragraph split rejoins its record once everything is rejected", () => {
+  // Text and a bookmark went in inside a bidi wrapper, cutting it (1, two
+  // pieces); a paragraph split then took the first piece away (2); text went
+  // in inside the insertion (3).
+  const made = (id: number, second: number) => ({
+    id,
+    author: "C",
+    date: `2026-03-04T05:00:0${second}Z`,
+  });
+  const tracked: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "10000000",
+            content: [bidi([text("a")])],
+            pPrMark: { kind: "ins", info: made(2, 1), resolutionJoin: 0 },
+          },
+          {
+            type: "paragraph",
+            paraId: "00000001",
+            content: [
+              {
+                type: "insertion",
+                info: made(1, 0),
+                content: [text("q")],
+                resolutionJoins: { before: 0, after: 0, remove: 3 },
+              },
+              {
+                type: "insertion",
+                info: made(3, 2),
+                content: [text("x")],
+                resolutionJoins: { before: 3, after: 2, remove: 2 },
+              },
+              {
+                type: "insertion",
+                info: made(4, 0),
+                content: [{ type: "bookmarkStart", id: 1, name: "_Ref1" }],
+                resolutionJoins: { before: 0, after: 0, remove: 3 },
+              },
+              bidi([text("z")]),
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const rejected = [
+    REVISION_DECISIONS.REJECT,
+    REVISION_DECISIONS.REJECT,
+    REVISION_DECISIONS.REJECT,
+  ] as const;
+  for (const [order, content] of everyOrder(
+    tracked,
+    [[1, 4], [2], [3]],
+    rejected,
+  ))
+    expect({ order, content }).toEqual({
+      order,
+      content: [
+        {
+          type: "paragraph",
+          paraId: "00000001",
+          content: [
+            bidi([
+              text("a"),
+              { type: "bookmarkStart", id: 1, name: "_Ref1" },
+              text("z"),
+            ]),
           ],
         },
       ],
