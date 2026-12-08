@@ -50,6 +50,14 @@
       "digest": "3898c9f2",
       "note": "a removed paragraph's bookmark moved to the paragraph before it, and the view's position map lost the long cell text after it",
       "date": "2026-11-27"
+    },
+    {
+      "seed": 1264132984,
+      "path": "34:124:3:3:3:3:3:3:3:3:4:5:5:5:5",
+      "digest": "0e9a502a",
+      "counterexample": "[{\"document\":{\"paragraphs\":[{\"segments\":[{\"kind\":\"insertion\",\"text\":\"deliver business deliver Dodavatel zboží in \"}],\"mark\":\"plain\",\"justified\":true,\"alignmentChange\":false},{\"segments\":[{\"kind\":\"deletion\",\"text\":\"writing deliver shall ten business ten of \"}],\"mark\":\"inserted\",\"justified\":false,\"alignmentChange\":true},{\"segments\":[{\"kind\":\"insertion\",\"text\":\"days Dodavatel writing in shall zboží ten zboží \"},{__proto__:null,\"kind\":\"deletion\",\"text\":\"business days notice kupujícího writing zboží in goods goods in deliver within \"}],\"mark\":\"plain\",\"justified\":false,\"alignmentChange\":false,\"bookmark\":\"point\"}],\"move\":null,\"table\":{\"before\":2,\"rows\":[{\"kind\":\"inserted\",\"cells\":[[{\"kind\":\"plain\",\"text\":\"the \"}],[{\"kind\":\"plain\",\"text\":\"the \"}]]}]}},\"mode\":\"editing\",\"initialView\":\"original\",\"leadingFrame\":false,\"events\":[clearTextblock(0),clearTextblock(0)]}]",
+      "note": "#4248: emptying a paragraph Original joins into the next one, across an inserted table, left that next paragraph's measure stale: the edit fell in content the view hides between two blocks (found at path 36:…, which counted the two example scenarios)",
+      "date": "2026-12-08"
     }
   ],
   "host views match accept-all and reject-all with tracked numbering and comments": [
