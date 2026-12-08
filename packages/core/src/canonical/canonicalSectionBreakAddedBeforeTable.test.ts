@@ -57,19 +57,23 @@ const content = (opening: Partial<Paragraph>): BlockContent[] => [
   paragraph("00000004", "Final"),
 ];
 
+type Read = {
+  id: string | undefined;
+  text?: string | undefined;
+  endsSection?: boolean;
+};
+
 /** Each paragraph's id and words, and whether it ends a section. */
-const read = (reviewer: FolioDocxReviewer) =>
-  reviewer.toDocument().package.document.content.flatMap((block) =>
+const read = (reviewer: FolioDocxReviewer): Read[] =>
+  reviewer.toDocument().package.document.content.map((block): Read =>
     block.type === "paragraph"
-      ? [
-          {
-            id: block.paraId,
-            text: reviewer.getContent().find(({ id }) => id === block.paraId)
-              ?.text,
-            endsSection: block.sectionProperties !== undefined,
-          },
-        ]
-      : [{ id: block.type }],
+      ? {
+          id: block.paraId,
+          text: reviewer.getContent().find(({ id }) => id === block.paraId)
+            ?.text,
+          endsSection: block.sectionProperties !== undefined,
+        }
+      : { id: block.type },
   );
 
 const deleted = async (
