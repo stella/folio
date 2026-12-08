@@ -3,6 +3,7 @@ import {
   paragraphSpacingExplicit,
 } from "@stll/docx-core/model";
 
+import { resolveEastAsiaThemeFont } from "../layout-bridge/convert/textFormattingConversion";
 import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
 import {
   createStyleResolver,
@@ -58,6 +59,7 @@ export type StyleMaterializationRefusal =
       property: "color" | "underline" | "border" | "shading";
     }
   | { type: "unresolved-theme-font"; slot: ThemeFontSlot; themeRef: string }
+  | { type: "divergent-east-asian-theme-font"; themeRef: string }
   | {
       type: "unstated-property";
       layer: "paragraph" | "run";
@@ -75,6 +77,8 @@ const describeStyleRefusal = (refusal: StyleMaterializationRefusal): string => {
       return `the theme defines no ${refusal.property} colour it names`;
     case "unresolved-theme-font":
       return `the theme defines no ${refusal.slot} font for ${refusal.themeRef}`;
+    case "divergent-east-asian-theme-font":
+      return `the theme's script and layout fonts differ for ${refusal.themeRef}`;
     case "unstated-property":
       return refusal.property === null
         ? `its ${refusal.layer} formatting is present on one side only`
@@ -329,11 +333,26 @@ const materializeThemeTextFormatting = ({
       theme: counterpartTheme,
       themeRef,
     });
-    if (resolved === counterpart) continue;
+    const sourceLayoutFont =
+      slot === "eastAsia"
+        ? resolveEastAsiaThemeFont(fontFamily, theme)
+        : resolved;
+    const destinationLayoutFont =
+      slot === "eastAsia"
+        ? resolveEastAsiaThemeFont(fontFamily, counterpartTheme)
+        : counterpart;
+    if (resolved === counterpart && sourceLayoutFont === destinationLayoutFont)
+      continue;
     if (!resolved) {
       return {
         status: "unalignable",
         refusal: { type: "unresolved-theme-font", slot, themeRef },
+      };
+    }
+    if (sourceLayoutFont !== resolved) {
+      return {
+        status: "unalignable",
+        refusal: { type: "divergent-east-asian-theme-font", themeRef },
       };
     }
     fontFamily = withStatedFont(fontFamily, slot, resolved);

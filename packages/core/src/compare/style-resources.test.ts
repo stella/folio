@@ -10,6 +10,7 @@ import type {
   Theme,
 } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
+import { resolveShadingFill } from "../utils/formatToStyle";
 import { compareDocx } from "./compare";
 import { importReferencedStyleDefinitions } from "./style-resources";
 
@@ -453,6 +454,14 @@ describe("theme references in a style carried across themes", () => {
     expect(imported?.pPr?.borders?.bottom?.color).toEqual({ rgb: "156082" });
     for (const shading of [imported?.pPr?.shading, imported?.rPr?.shading])
       expect(shading).toEqual({ pattern: "clear", fill: { rgb: "156082" } });
+    const sourceTheme = themeWith({ latin: "Aptos", ea: "" });
+    const destinationTheme = themeWith({ latin: "Calibri", ea: "" });
+    expect(resolveShadingFill(heading.pPr.shading, sourceTheme)).toBe(
+      "#156082",
+    );
+    expect(resolveShadingFill(imported?.pPr?.shading, destinationTheme)).toBe(
+      "#156082",
+    );
   });
 
   test("refuses a font only the source theme leaves to the application", () => {
@@ -460,6 +469,44 @@ describe("theme references in a style carried across themes", () => {
       status: "unalignable",
       detail:
         "referenced style Heading has formatting that cannot be materialized: the theme defines no eastAsia font for majorEastAsia",
+    });
+  });
+
+  test("checks the East Asian layout face as well as the script font", () => {
+    const sourceHeading = {
+      ...heading,
+      rPr: { ...heading.rPr, language: { eastAsia: "ja-JP" } },
+    };
+    const importJapaneseHeading = (scriptFont: string) =>
+      importReferencedStyleDefinitions({
+        sourceStyles: {
+          ...destinationStyles,
+          styles: [...destinationStyles.styles, sourceHeading],
+        },
+        destinationStyles,
+        sourceTheme: {
+          fontScheme: {
+            majorFont: { ea: "MS Mincho", fonts: { Jpan: scriptFont } },
+          },
+        },
+        destinationTheme: {
+          fontScheme: {
+            majorFont: { ea: "SimSun", fonts: { Jpan: scriptFont } },
+          },
+        },
+        referencedStyleIds: ["Heading"],
+      });
+
+    const result = importJapaneseHeading("MS Mincho");
+    expect(result.status).toBe("imported");
+    if (result.status === "imported") {
+      expect(result.styles?.styles.at(-1)?.rPr?.fontFamily).toMatchObject({
+        eastAsia: "MS Mincho",
+      });
+    }
+    expect(importJapaneseHeading("Yu Mincho")).toMatchObject({
+      status: "unalignable",
+      detail: expect.stringContaining("script and layout fonts differ"),
     });
   });
 });

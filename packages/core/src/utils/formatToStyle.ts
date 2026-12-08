@@ -637,15 +637,14 @@ export function resolveShadingFill(
 
   // Check fill (background color)
   if (shading.fill) {
-    // 'auto' fill means transparent
-    if (shading.fill.auto) {
+    if (
+      shading.fill.auto ||
+      (!shading.fill.themeColor && shading.fill.rgb === "auto")
+    ) {
       return "";
     }
-    // Check for 'auto' RGB value as well
-    if (shading.fill.rgb === "auto" || shading.fill.rgb === "FFFFFF") {
-      return "";
-    }
-    return resolveShadingColor(shading.fill, theme);
+    const fill = resolveShadingColor(shading.fill, theme);
+    return fill === "#FFFFFF" ? "" : fill;
   }
 
   // Pattern with solid typically uses the color field
