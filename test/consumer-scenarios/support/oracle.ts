@@ -1594,9 +1594,10 @@ const paragraphTextProjection = (model: Model, blockId: unknown) => {
     if (!pieces.some(({ id }) => id === blockId)) return [];
     const ids = new Set(pieces.map(({ id }) => id));
     const table = ownership.destination.table;
-    // A marked body paragraph can run into the first cell of the next
-    // table. Its accepted text is still the concatenation of the live pieces.
-    const entersTable =
+    // The first cell's own text remains an exact suffix after a body run-in.
+    // The outside paragraphs still lack a same-container source projection.
+    const editsFirstCell =
+      ownership.destination.id === blockId &&
       table?.rowIndex === 0 &&
       table.cellIndex === 0 &&
       ownership.sources.every(
@@ -1605,7 +1606,7 @@ const paragraphTextProjection = (model: Model, blockId: unknown) => {
     if (
       ids.size !== pieces.length ||
       row.pre?.text !== pieces.map(({ text }) => text).join("") ||
-      (!entersTable &&
+      (!editsFirstCell &&
         !pieces.every((piece) =>
           sameParagraphContainer(piece, ownership.destination),
         ))
