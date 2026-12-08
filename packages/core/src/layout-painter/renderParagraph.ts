@@ -79,6 +79,7 @@ import { itemBefore } from "../utils/listItems";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { getParagraphFrame } from "../utils/paragraphFrame";
 import {
+  hangingPunctuationOverflow,
   inlinePictureClipInsets,
   justifiedFinalLineStretches,
   type PhysicalParagraphInlineLayout,
@@ -2994,11 +2995,26 @@ export function renderLine(
     // Counting that region again here lets tab-bearing justified lines
     // distribute it as extra word spacing, shifting their right edge past
     // the paragraph margin by exactly the first-line indent.
-    const justifyCapacityPx =
-      options.availableWidth -
-      firstLinePositiveIndentPx +
-      firstLineHangingExpansionPx;
-    const overfullPx = line.width - justifyCapacityPx;
+    //
+    // A visible list marker sits inline in the line box, so the room left
+    // for the measured runs is the first-line width minus the marker's
+    // footprint (`getParagraphLineGeometry`'s `baseFirstLineWidth`). Without
+    // that, a first line admitted by shrinking its spaces past a hanging
+    // marker read as underfull and was painted at natural width past the
+    // right margin.
+    const justifyCapacityPx = hasVisibleListMarker
+      ? options.availableWidth -
+        firstLinePositiveIndentPx +
+        firstLineHangingPx -
+        getListMarkerInlineWidth(block)
+      : options.availableWidth -
+        firstLinePositiveIndentPx +
+        firstLineHangingExpansionPx;
+    const hangingOverflowPx = hangingPunctuationOverflow(
+      line,
+      justifyCapacityPx,
+    );
+    const overfullPx = line.width - justifyCapacityPx - hangingOverflowPx;
     const shrinkableSpaces = countShrinkableSpaces(
       runsForLine
         .slice(justifiedSpaces.stretchStartIndex)
@@ -3055,7 +3071,7 @@ export function renderLine(
       const listFirstLineOffset = hasVisibleListMarker
         ? Math.max(firstLineIndentPx, -firstLineHangingExpansionPx)
         : 0;
-      lineEl.style.width = `${options.availableWidth - listFirstLineOffset}px`;
+      lineEl.style.width = `${options.availableWidth - listFirstLineOffset + hangingOverflowPx}px`;
     }
   }
 

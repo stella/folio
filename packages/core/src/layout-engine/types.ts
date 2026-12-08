@@ -1202,6 +1202,8 @@ export type MeasuredLine = {
   toChar: number;
   /** Total width of the line in pixels. */
   width: number;
+  /** Terminal punctuation advance that may sit beyond the right edge. */
+  hangingPunctuationWidth?: number;
   /** Ascent (height above baseline) in pixels. */
   ascent: number;
   /** Descent (height below baseline) in pixels. */

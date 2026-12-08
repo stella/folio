@@ -2399,12 +2399,46 @@ describe("measureParagraph justified shrink tolerance", () => {
 
         expect(hanging.lines).toHaveLength(2);
         expect(hanging.lines.at(-1)?.width).toBe(103);
+        expect(hanging.lines.at(-1)?.hangingPunctuationWidth).toBe(1);
         expect(hanging.lines.at(-1)?.justificationPaint).toEqual({
           type: "space-contraction",
           contractionPx: 2,
         });
         expect(contained.lines).toHaveLength(3);
         expect(contained.lines.at(-1)?.justificationPaint).toBeUndefined();
+      },
+      { charWidth: fixedCharWidth(1) },
+    );
+  });
+
+  test("preserves hanging allowance through collapsed whitespace and clears it after visible content", () => {
+    withFakeTextMeasure(
+      () => {
+        const paragraph = (afterPunctuation: string): ParagraphBlock => ({
+          kind: "paragraph",
+          id: "justified-list-hanging-first-line",
+          runs: [
+            { kind: "text", text: "甲。", language: { eastAsia: "zh-CN" } },
+            { kind: "text", text: afterPunctuation },
+            { kind: "lineBreak" },
+            { kind: "text", text: "a" },
+          ],
+          attrs: {
+            alignment: "justify",
+            defaultEastAsiaFontFamily: "MS Mincho",
+            listMarker: "1.",
+            overflowPunctuation: true,
+          },
+        });
+
+        expect(
+          measureParagraph(paragraph(" "), 100).lines.at(0)
+            ?.hangingPunctuationWidth,
+        ).toBe(1);
+        expect(
+          measureParagraph(paragraph(" a"), 100).lines.at(0)
+            ?.hangingPunctuationWidth,
+        ).toBeUndefined();
       },
       { charWidth: fixedCharWidth(1) },
     );

@@ -34,6 +34,7 @@ const LINE_FIELD_READERS: {
   toRun: (line) => line.toRun,
   toChar: (line) => line.toChar,
   width: (line) => line.width,
+  hangingPunctuationWidth: (line) => line.hangingPunctuationWidth,
   ascent: (line) => line.ascent,
   descent: (line) => line.descent,
   lineHeight: (line) => line.lineHeight,

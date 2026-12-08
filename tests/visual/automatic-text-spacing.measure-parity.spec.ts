@@ -1,5 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
+import { mintListInstance } from "../../packages/core/src/docx/listNumberingInstances";
+import { NO_NUMBERING_IDS_IN_USE } from "../../packages/core/src/docx/numberingIds";
+import { pixelsToTwips } from "../../packages/core/src/layout-engine/measure/tabCalculator";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
 
@@ -7,6 +10,121 @@ declare global {
   var __folioPlayground:
     { getEditorRef: () => DocxEditorRef | null } | undefined;
 }
+
+const lastGlyphBounds = (paragraph: Locator, character: string) =>
+  paragraph.evaluate((element, glyphText) => {
+    const firstLine = element.querySelector<HTMLElement>(".layout-line");
+    const marker = firstLine?.querySelector(".layout-list-marker");
+    if (!firstLine || !marker) throw new TypeError("Missing first list line");
+    const measuredWidth = Number(firstLine.dataset["measuredWidth"]);
+    if (!Number.isFinite(measuredWidth)) throw new TypeError("Missing measure");
+    const walker = document.createTreeWalker(firstLine, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const offset = node.textContent?.indexOf(glyphText) ?? -1;
+      if (offset < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.setEnd(node, offset + 1);
+      const glyph = range.getBoundingClientRect();
+      const rightEdge = element.getBoundingClientRect().right;
+      return {
+        glyphLeft: glyph.left,
+        glyphRight: glyph.right,
+        textStart: marker.getBoundingClientRect().right,
+        measuredWidth,
+        rightEdge,
+      };
+    }
+    throw new TypeError("Missing first-line glyph");
+  }, character);
+
+test("legacy: a justified list contracts its spaces while its punctuation hangs", async ({
+  page,
+}) => {
+  const prefix = `${"A ".repeat(20)}甲`;
+  const source = createEmptyDocument({ initialText: prefix });
+  const first = source.package.document.content.at(0);
+  if (first?.type !== "paragraph") throw new TypeError("Expected a paragraph");
+  const numbering = mintListInstance(
+    undefined,
+    { kind: "numbered" },
+    NO_NUMBERING_IDS_IN_USE,
+  );
+  source.package.numbering = numbering.definitions;
+  const styles = source.package.styles;
+  if (!styles) throw new TypeError("Missing styles");
+  const eastAsia = "MS Mincho";
+  styles.docDefaults = {
+    ...styles.docDefaults,
+    rPr: { ...styles.docDefaults?.rPr, fontFamily: { eastAsia } },
+  };
+  first.formatting = {
+    alignment: "left",
+    numPr: { kind: "reference", numId: numbering.numId, ilvl: 0 },
+    overflowPunctuation: true,
+  };
+  const punctuation = "。";
+  // Keep the all-caps fit strategy on both lines. Its width tolerance lets the
+  // painter exercise contraction independently of the prose stretch heuristic.
+  const followup = "SECOND LIST LINE";
+  const firstText = { type: "text" as const, text: `${prefix}${punctuation}` };
+  const secondText = { type: "text" as const, text: punctuation };
+  first.content = [
+    {
+      type: "run",
+      formatting: {
+        fontFamily: { ascii: "Arial", hAnsi: "Arial", eastAsia },
+        language: { eastAsia: "ja-JP" },
+      },
+      content: [firstText, { type: "break" }, secondText],
+    },
+  ];
+
+  await page.goto("/?session=canonical&file=sample.docx&pageRenderer=legacy");
+  await page.waitForSelector(".layout-page");
+  const load = () =>
+    page.evaluate(
+      (document) =>
+        globalThis.__folioPlayground?.getEditorRef()?.loadDocument(document),
+      source,
+    );
+  await load();
+  const paragraph = page.locator(".layout-page .layout-paragraph", {
+    hasText: prefix,
+  });
+  await expect(paragraph.locator(".layout-list-marker")).toHaveText("1.");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  const lines = paragraph.locator(".layout-line");
+  await expect(lines).toHaveCount(2);
+  const natural = await lastGlyphBounds(paragraph, punctuation);
+  const hangingWidth = Number(
+    await lines.last().getAttribute("data-measured-width"),
+  );
+  expect(hangingWidth).toBeGreaterThan(0);
+  const contractionPx = 2;
+  // Measure the hanging glyph in the same run so font fallback and CJK
+  // shaping do not change between the natural-width and contracted cases.
+  const indentRight = pixelsToTwips(
+    natural.rightEdge -
+      natural.textStart -
+      (natural.measuredWidth - hangingWidth) +
+      contractionPx,
+  );
+  first.formatting = { ...first.formatting, alignment: "both", indentRight };
+  secondText.text = followup;
+  await load();
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toContainText(followup);
+  await expect(lines.first()).toContainText(firstText.text);
+  const painted = await lastGlyphBounds(paragraph, punctuation);
+  const margin = painted.rightEdge - indentRight / pixelsToTwips(1);
+  expect(
+    Math.abs(natural.glyphLeft - painted.glyphLeft - contractionPx),
+  ).toBeLessThan(1);
+  expect(painted.glyphRight - margin).toBeGreaterThan(2);
+});
 
 for (const renderer of ["legacy", "display-list"]) {
   test(`${renderer}: automatic advances preserve source-boundary Range, click and caret geometry`, async ({
