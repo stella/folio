@@ -27,7 +27,7 @@ import type {
   TextFormatting,
 } from "../types/document";
 import { escapeInline, inlineBreaksToHtml } from "./escape";
-import { toMarkdown } from "./index";
+import { fromMarkdown, toMarkdown } from "./index";
 import { applyMarks } from "./renderRuns";
 import type { MarkdownOptions } from "./types";
 
@@ -969,6 +969,34 @@ describe("toMarkdown — tables", () => {
     };
     expect(md([table])).toBe(
       '<table>\n  <tr>\n    <th colspan="2">Span</th>\n  </tr>\n  <tr>\n    <td>L</td>\n    <td>R</td>\n  </tr>\n</table>',
+    );
+  });
+
+  test("numbered paragraphs in a merged cell keep their labels and advance the list", () => {
+    const document = fromMarkdown("1. First\n2. Cleared\n3. Next");
+    const blocks = document.package.document.content;
+    const [first, cleared] = blocks;
+    if (first?.type !== "paragraph" || cleared?.type !== "paragraph") {
+      throw new Error("Expected list paragraphs");
+    }
+    cleared.content = [];
+    blocks.splice(0, 2, {
+      type: "table",
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              formatting: { gridSpan: 2 },
+              content: [first, cleared],
+            },
+          ],
+        },
+      ],
+    });
+    expect(toMarkdown(document)).toBe(
+      '<table>\n  <tr>\n    <th colspan="2">1. First<br>2.</th>\n  </tr>\n</table>\n\n3. Next',
     );
   });
 

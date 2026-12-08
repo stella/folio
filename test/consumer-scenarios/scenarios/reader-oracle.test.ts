@@ -366,11 +366,13 @@ test("keeps a numbered table cell label in the Markdown comparison", async () =>
 });
 
 test("reads a numbered table cell with no words as its label alone", async () => {
-  const bytes = await numberedTableDocument("decimal", "gfm", false);
-  const views = await readAll(bytes);
-  assert.ok(views.markdown.some(({ text }) => text === "3."));
-  assert.deepEqual(views.markdown, views.getContentAsMarkdown);
-  await assertReadersAgree(bytes, "empty numbered table cell reader fixture");
+  for (const rendering of ["gfm", "html"] as const) {
+    const bytes = await numberedTableDocument("decimal", rendering, false);
+    const views = await readAll(bytes);
+    assert.ok(views.markdown.some(({ text }) => text === "3."));
+    assert.deepEqual(views.markdown, views.getContentAsMarkdown);
+    await assertReadersAgree(bytes, `${rendering} empty numbered table cell`);
+  }
 });
 
 test("normalizes bullet table cells in GFM and HTML without hiding changed text", async () => {
@@ -784,8 +786,7 @@ test("a cell's paragraphs compare without their edge blanks", () => {
     assert.deepEqual(markdownViews(markdown, [cell]), view, markdown);
 });
 
-test("an empty GFM cell bullet keeps its paragraph boundary", () => {
-  const markdown = "| Item<br>- | Value |\n| --- | --- |";
+test("an empty table cell bullet keeps its paragraph boundary", () => {
   const cell = {
     text: "Item\n",
     kind: "paragraph" as const,
@@ -796,23 +797,28 @@ test("an empty GFM cell bullet keeps its paragraph boundary", () => {
   };
   const [value] = paragraphs(["Value"]);
   assert.ok(value);
-  assert.deepEqual(
-    markdownViews(markdown, [cell, value]),
-    paragraphs(["Item\n", "Value"]),
-  );
-  assert.notDeepEqual(
-    markdownViews(markdown.replace("<br>-", ""), [cell, value]),
-    paragraphs(["Item\n", "Value"]),
-  );
   const literalDash = {
     ...cell,
     text: "Item\n-",
     cellParagraphs: paragraphs(["Item", "-"]),
   };
-  assert.deepEqual(
-    markdownViews(markdown, [literalDash, value]),
-    paragraphs(["Item\n-", "Value"]),
-  );
+  for (const markdown of [
+    "| Item<br>- | Value |\n| --- | --- |",
+    "<table><tr><td>Item<br>-</td><td>Value</td></tr></table>",
+  ]) {
+    assert.deepEqual(
+      markdownViews(markdown, [cell, value]),
+      paragraphs(["Item\n", "Value"]),
+    );
+    assert.notDeepEqual(
+      markdownViews(markdown.replace("<br>-", ""), [cell, value]),
+      paragraphs(["Item\n", "Value"]),
+    );
+    assert.deepEqual(
+      markdownViews(markdown, [literalDash, value]),
+      paragraphs(["Item\n-", "Value"]),
+    );
+  }
 });
 
 test("a list label with words reads as the item's label", () => {
