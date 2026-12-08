@@ -96,6 +96,7 @@ import {
 } from "../../ai-edits/note-references";
 import {
   holdsOnlyDeletedContent,
+  inDeletedTablePart,
   isPendingDeletion,
   joinStopsAtTableAfter,
   PENDING_JOIN_INSERTION_REFUSAL,
@@ -10341,6 +10342,14 @@ const resolveOperationTarget = ({
       operation.tablePlacement === "besideTable"
         ? findOutermostTableBoundary(doc, blockFrom)
         : null;
+    // In a cell of a row or cell pending deletion, the paragraph would go
+    // with it once that deletion is accepted.
+    if (
+      operation.tablePlacement !== "besideTable" &&
+      findOutermostTableBoundary(doc, blockFrom) !== null &&
+      inDeletedTablePart(doc, blockFrom)
+    )
+      return { type: "skip", reason: "pendingDeletion" };
     const side = operation.type === "insertAfterBlock" ? "after" : "before";
     // After a paragraph is after the text boxes drawn in it too: a block
     // between the two is read after the boxes once the package is saved.

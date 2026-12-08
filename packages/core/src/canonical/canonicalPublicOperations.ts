@@ -120,6 +120,7 @@ import {
 } from "../ai-edits/note-references";
 import {
   firstParagraphJoiningTable,
+  inDeletedTablePart,
   insertionAfterPendingBreak,
   joinStopsAtTableAfter,
   PENDING_BREAK_TABLE_REFUSAL,
@@ -9145,6 +9146,21 @@ export class CanonicalPublicOperations {
     if (operation.precondition && hash !== operation.precondition.blockTextHash)
       return refusal("preconditionFailed");
     if (hash !== anchor.textHash) return refusal("changedBlock");
+    // A paragraph put in the cell of a row or cell pending deletion goes with
+    // it once that deletion is accepted, as text written there would
+    // (`pendingDeletion`): the requested place does not survive acceptance.
+    if (
+      staysInAnchorCell({
+        operation,
+        doc: projection.value.doc,
+        anchor: paragraph,
+      }) &&
+      inDeletedTablePart(projection.value.doc, paragraph.start - 1)
+    )
+      return refusal(
+        "pendingDeletion",
+        'The anchor\'s table row or cell is pending deletion, and a paragraph put in that cell goes with it once the deletion is accepted. Reject that deletion first, or put the paragraph beside the table with tablePlacement: "besideTable".',
+      );
     // A paragraph no paragraph follows, deleted directly by the same batch:
     // before it and after it are one place once it is gone, and after it,
     // the deletion keeps a paragraph to remove it by identity. A tracked

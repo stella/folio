@@ -63,6 +63,15 @@ export const isPendingDeletion = (
   ) {
     return true;
   }
+  return inDeletedTablePart(doc, blockFrom);
+};
+
+/**
+ * Whether a table row or cell holding the position `blockFrom` is pending
+ * deletion, so accepting takes away everything in it, a paragraph put there
+ * included.
+ */
+export const inDeletedTablePart = (doc: PMNode, blockFrom: number): boolean => {
   const $block = doc.resolve(blockFrom);
   for (let depth = $block.depth; depth > 0; depth -= 1) {
     const ancestor = $block.node(depth);
