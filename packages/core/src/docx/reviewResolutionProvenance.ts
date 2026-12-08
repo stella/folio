@@ -136,6 +136,9 @@ const PARAGRAPH_MARK_FIELDS = {
   // attribute: a reader that does not know it joins at the deletion's date.
   splitDate: { type: "private", attribute: "splitDate" },
   handsOverProperties: { type: "private", attribute: "handsOverProperties" },
+  // A deletion joining past tables pending deletion. Its own attribute: a
+  // reader that does not know it resolves the mark as any deleted mark.
+  joinsPastTables: { type: "private", attribute: "joinsPastTables" },
   // A later deletion of an added mark is its own w:del beside it.
   deletion: { type: "ooxml" },
 } as const satisfies Record<
@@ -668,6 +671,11 @@ const isParagraphMarkSplitDate = (
 const isParagraphMarkPropertyHandoff = (value: unknown): value is true =>
   value === true;
 
+const isParagraphMarkJoinPastTables = (
+  value: unknown,
+): value is NonNullable<ParagraphMarkChange["joinsPastTables"]> =>
+  value === true || value === "awaitingTables";
+
 /**
  * A paragraph mark's private review provenance: its rejection join depth
  * (null carries an owned undefined depth), the paragraph rejecting it keeps,
@@ -684,6 +692,7 @@ export const parseParagraphMarkResolutionJoin = (
   | "takenOverMark"
   | "splitDate"
   | "handsOverProperties"
+  | "joinsPastTables"
 > => {
   const value = parseAttribute({
     node,
@@ -709,6 +718,15 @@ export const parseParagraphMarkResolutionJoin = (
           valid: isParagraphMarkPropertyHandoff,
         })
       : undefined;
+  const joinsPastTables =
+    WORDPROCESSINGML_NAMESPACE_URIS.has(node.namespaceUri ?? "") &&
+    getLocalName(node.name) === "del"
+      ? parseAttribute({
+          node,
+          attribute: PARAGRAPH_MARK_FIELDS.joinsPastTables.attribute,
+          valid: isParagraphMarkJoinPastTables,
+        })
+      : undefined;
   return {
     ...(value === undefined
       ? {}
@@ -723,6 +741,7 @@ export const parseParagraphMarkResolutionJoin = (
       : { takenOverMark: survivor.takenOverMark }),
     ...(splitDate === undefined ? {} : { splitDate }),
     ...(handsOverProperties === undefined ? {} : { handsOverProperties }),
+    ...(joinsPastTables === undefined ? {} : { joinsPastTables }),
   };
 };
 
@@ -753,6 +772,14 @@ const paragraphMarkPropertyHandoffOptions = (
   valid: isParagraphMarkPropertyHandoff,
 });
 
+const paragraphMarkJoinPastTablesOptions = (
+  mark: ParagraphMarkChange,
+): SerializeAttributeOptions => ({
+  attribute: PARAGRAPH_MARK_FIELDS.joinsPastTables.attribute,
+  value: mark.kind === "del" ? mark.joinsPastTables : undefined,
+  valid: isParagraphMarkJoinPastTables,
+});
+
 const paragraphMarkResolutionJoinOptions = (
   mark: ParagraphMarkChange,
 ): SerializeAttributeOptions => ({
@@ -769,7 +796,8 @@ export const serializeParagraphMarkResolutionJoin = (
   serializeAttribute(paragraphMarkResolutionJoinOptions(mark)) +
   serializeAttribute(paragraphMarkSurvivorOptions(mark)) +
   serializeAttribute(paragraphMarkSplitDateOptions(mark)) +
-  serializeAttribute(paragraphMarkPropertyHandoffOptions(mark));
+  serializeAttribute(paragraphMarkPropertyHandoffOptions(mark)) +
+  serializeAttribute(paragraphMarkJoinPastTablesOptions(mark));
 
 /** Captured paragraph properties compose the same envelopes into a parsed XML element. */
 export const paragraphMarkResolutionJoinAttributes = (
@@ -781,6 +809,7 @@ export const paragraphMarkResolutionJoinAttributes = (
     paragraphMarkSurvivorOptions(mark),
     paragraphMarkSplitDateOptions(mark),
     paragraphMarkPropertyHandoffOptions(mark),
+    paragraphMarkJoinPastTablesOptions(mark),
   ]) {
     const encoded = encodeAttribute(options);
     if (encoded !== undefined)
@@ -1298,6 +1327,8 @@ const PROVENANCE_VALUE_SHAPES: Readonly<Record<string, ProvenanceShape>> = {
   [PARAGRAPH_MARK_FIELDS.splitDate.attribute]: isParagraphMarkSplitDate,
   [PARAGRAPH_MARK_FIELDS.handsOverProperties.attribute]:
     isParagraphMarkPropertyHandoff,
+  [PARAGRAPH_MARK_FIELDS.joinsPastTables.attribute]:
+    isParagraphMarkJoinPastTables,
   resolvesWith: isRevisionId,
   [TABLE_GEOMETRY_CHANGE]: isTableGeometryChange,
 };

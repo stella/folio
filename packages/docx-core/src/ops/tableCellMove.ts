@@ -1047,7 +1047,8 @@ export const nestedTableMoveSource = (
         pPrMark.splitDate !== undefined ||
         pPrMark.survivor !== undefined ||
         pPrMark.takenOverMark !== undefined ||
-        pPrMark.handsOverProperties === true
+        pPrMark.handsOverProperties === true ||
+        pPrMark.joinsPastTables !== undefined
       )
         return false;
       revisions.push(pPrMark.info.id);

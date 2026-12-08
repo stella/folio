@@ -4893,7 +4893,10 @@ const compileInStory = (
           if (copiedMarkChange !== undefined)
             review.markPropertyChange = copiedMarkChange;
           if (pastedBreak !== undefined && paragraph.pPrMark !== undefined) {
-            if (paragraph.pPrMark.handsOverProperties === true)
+            if (
+              paragraph.pPrMark.handsOverProperties === true ||
+              paragraph.pPrMark.joinsPastTables !== undefined
+            )
               return Result.err(
                 new DocumentOpRefusal({
                   reason: DOCUMENT_OP_REFUSAL_REASONS.REVISION_CONFLICT,

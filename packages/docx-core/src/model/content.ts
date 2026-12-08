@@ -2597,6 +2597,15 @@ export type ParagraphMarkChange = WritableRecord & {
    */
   handsOverProperties?: true;
   /**
+   * On a deleted mark: tables pending deletion stand between this paragraph
+   * and the one its deletion joins it to. The join waits on their deletions:
+   * accepted before them, the mark stays pending under the author of one
+   * still pending, its own acceptance given (`"awaitingTables"`), and joins
+   * once they are accepted; any of them rejected retires it, keeping the
+   * break. Saved as folio's own ignorable review provenance.
+   */
+  joinsPastTables?: true | "awaitingTables";
+  /**
    * Which paragraph rejecting this inserted mark keeps: `"first"` when the
    * paragraph after it took over the mark this one had, so this one is the
    * paragraph that was there before. Saved as folio's own ignorable review

@@ -517,6 +517,7 @@ const reversedReview = (
       mark.resolutionJoin !== undefined ||
       mark.splitDate !== undefined ||
       mark.handsOverProperties !== undefined ||
+      mark.joinsPastTables !== undefined ||
       mark.survivor !== undefined ||
       mark.takenOverMark !== undefined
     )

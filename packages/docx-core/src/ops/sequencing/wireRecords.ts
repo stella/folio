@@ -252,12 +252,14 @@ const paragraphMarkChangeShape = object({
   takenOverMark: optional(natural),
   splitDate: optional(string),
   handsOverProperties: optional(literal(true)),
+  joinsPastTables: optional(literal(true, "awaitingTables")),
   deletion: optional(object({ info: trackedChangeInfo })),
 } satisfies RecordFields<ParagraphMarkChange>);
 
 export const paragraphMarkChange: Validator = (value) =>
   isRecord(value) &&
   (value["handsOverProperties"] === undefined || value["kind"] === "del") &&
+  (value["joinsPastTables"] === undefined || value["kind"] === "del") &&
   paragraphMarkChangeShape(value);
 
 export const paragraphPropertyChange: Validator = object({
