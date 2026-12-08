@@ -11,7 +11,10 @@ forEachAdapter(
     await openCanonicalEditor(page, adapter);
     await ensureLiveView(page);
 
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
     await page.keyboard.press("End");
     await page.keyboard.type(" smoke");
 

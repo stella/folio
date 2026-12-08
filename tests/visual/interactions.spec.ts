@@ -182,7 +182,10 @@ test.describe("selection", () => {
     page,
   }) => {
     await mountFixture(page, "performance-1500-paragraphs.docx");
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
     await page.keyboard.press(`${MOD}+a`);
 
     // The selection spans the document: from its first paragraph's text to
@@ -251,7 +254,9 @@ type WrappedLine = {
 /** The first paragraph the layout wrapped, measured from the painted lines. */
 async function firstWrappedLine(page: Page): Promise<WrappedLine> {
   const wrapped = await page.evaluate(() => {
-    for (const paragraph of document.querySelectorAll(".layout-paragraph")) {
+    for (const paragraph of document.querySelectorAll(
+      ".layout-page-content .layout-paragraph",
+    )) {
       const lines = paragraph.querySelectorAll(".layout-line");
       if (lines.length < 2) continue;
       const [line, nextLine] = Array.from(lines);
@@ -454,7 +459,9 @@ test.describe("typing + undo", () => {
   }) => {
     await mountFixture(page, "sample.docx");
 
-    const paragraph = page.locator(".layout-paragraph").first();
+    const paragraph = page
+      .locator(".layout-page-content .layout-paragraph")
+      .first();
     const line = paragraph.locator(".layout-line").last();
     const visibleRun = line
       .locator(
@@ -526,7 +533,10 @@ test.describe("typing + undo", () => {
     await mountFixture(page, "sample.docx");
 
     // Place the caret in the first body paragraph.
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
     const before = await docText(page);
     expect(before).not.toContain("Qbxz");
 
@@ -548,7 +558,10 @@ test.describe("typing + undo", () => {
     page,
   }) => {
     await mountFixture(page, "sample.docx");
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
     const before = await docText(page);
     expect(before).not.toContain("Qbxz");
 
@@ -585,7 +598,10 @@ test.describe("find", () => {
     page,
   }) => {
     await mountFixture(page, "sample.docx");
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
 
     await page.keyboard.press(`${MOD}+f`);
     const dialog = page.locator('[data-testid="find-replace-dialog"]');
@@ -681,7 +697,10 @@ test.describe("insert toolbar", () => {
 
     // Place the caret in a body paragraph (outside any existing table) so the
     // insert lands in the flow, then count the table nodes before inserting.
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
     const tablesBefore = await countNodes(page, "table");
 
     // The Insert group renders only because the playground passes the opt-in
@@ -699,7 +718,10 @@ test.describe("insert toolbar", () => {
     page,
   }) => {
     await mountFixture(page, "sample.docx");
-    await page.locator(".layout-paragraph").first().click();
+    await page
+      .locator(".layout-page-content .layout-paragraph")
+      .first()
+      .click();
 
     // Move focus to the button and activate it with the keyboard (not a click):
     // mouse clicks refocus via the bar's mouse-up handler, but keyboard

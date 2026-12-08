@@ -123,7 +123,7 @@ for (const adapter of adapters) {
     await trackChanges.click();
     await expect(trackChanges).toHaveAttribute("aria-pressed", "true");
 
-    const body = page.locator(".layout-paragraph").first();
+    const body = page.locator(".layout-page-content .layout-paragraph").first();
     await body.click();
     await page.keyboard.press("End");
     await page.keyboard.type(" body tracked");

@@ -10,7 +10,9 @@ forEachAdapter(
   async (adapter, { page }) => {
     await openCanonicalEditor(page, adapter);
     await ensureLiveView(page);
-    const paragraph = page.locator(".layout-paragraph").first();
+    const paragraph = page
+      .locator(".layout-page-content .layout-paragraph")
+      .first();
     // Each shortcut acts on a selection inside the page, as a user's does.
     for (const [kind, key] of [
       ["copy", "c"],
@@ -45,7 +47,9 @@ forEachAdapter(
       });
     await openCanonicalEditor(page, adapter);
     await ensureLiveView(page);
-    const paragraph = page.locator(".layout-paragraph").first();
+    const paragraph = page
+      .locator(".layout-page-content .layout-paragraph")
+      .first();
     const word = paragraph.locator("span[data-pm-start]").first();
     // The paste leaves text for the cut to take.
     await page.evaluate(() => navigator.clipboard.writeText("Zeta"));

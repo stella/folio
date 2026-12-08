@@ -165,7 +165,9 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
       ?.getEditorRef()
       ?.getEditorRef()
       ?.getView();
-    const paragraph = document.querySelector(".layout-paragraph");
+    const paragraph = document.querySelector(
+      ".layout-page-content .layout-paragraph",
+    );
     if (!view || !paragraph) throw new Error("Folio content is unavailable");
     return { view, dom: view.dom, paragraph };
   });
@@ -197,8 +199,8 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
       sameView: folioView === identity.view,
       sameViewDom: folioView.dom === identity.dom && identity.dom.isConnected,
       sameParagraph:
-        document.querySelector(".layout-paragraph") === identity.paragraph &&
-        identity.paragraph.isConnected,
+        document.querySelector(".layout-page-content .layout-paragraph") ===
+          identity.paragraph && identity.paragraph.isConnected,
       hostCaret: getComputedStyle(hostView.dom).caretColor,
       hostColor: getComputedStyle(hostView.dom).color,
       hostOutline: getComputedStyle(hostView.dom).outlineWidth,
@@ -236,7 +238,9 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
     if (!view) throw new Error("Folio view is unavailable");
     return view;
   });
-  const editedParagraph = page.locator(".layout-paragraph").first();
+  const editedParagraph = page
+    .locator(".layout-page-content .layout-paragraph")
+    .first();
   await editedParagraph.click();
   await page.keyboard.type(insertedText);
   await expect(editedParagraph).toContainText(insertedText);
@@ -256,7 +260,9 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
   await viewBeforeEdit.dispose();
   expect(folioEdit).toEqual({ edited: true, sameView: true });
 
-  const paragraph = page.locator(".layout-paragraph").first();
+  const paragraph = page
+    .locator(".layout-page-content .layout-paragraph")
+    .first();
   await paragraph.click();
   await paragraph.click({ button: "right" });
   const menu = page.locator('[role="menu"][aria-label="Text editing menu"]');

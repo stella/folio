@@ -16,6 +16,7 @@ import type {
   HeaderFooterContent,
   Page,
 } from "../../layout-engine/types";
+import type { PagePaintLayer } from "../../layout-painter/pagePaintLayers";
 import {
   applySectionHeaderFooterOptions,
   type RenderPageOptions,
@@ -23,7 +24,6 @@ import {
 } from "../../layout-painter/renderPage";
 import type { Theme, Watermark } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
-import type { DisplayPrimitive } from "../types";
 import type { BuildContext } from "./buildContext";
 import {
   type HeaderFooterLayerStory,
@@ -217,20 +217,21 @@ const reportMissingStories = (
   }
 };
 
+/** The page paint layers furniture fills, other than the paper and the body. */
+type FurnitureLayer = Exclude<PagePaintLayer, "background" | "body">;
+
 /**
- * Furniture split by where it sits in the page's paint order, back to front:
- * `behind`, then `headerFooter`, both under the body, and `above` over it.
+ * Furniture split by where it paints, each part painted into the composer so
+ * its regions nest: the header and footer slots and the note band are stories
+ * a click can land in.
  */
 export type PageFurniturePrimitives = {
-  /** Painted first: a back page border, the watermark. */
-  readonly behind: readonly DisplayPrimitive[];
-  /**
-   * The header and footer as one layer, painted into the composer after
-   * `behind` and before the body's own behind-text pictures.
-   */
-  readonly headerFooter: (composer: PageComposer) => void;
-  /** Painted over the body, into the composer, so its regions nest. */
-  readonly above: (composer: PageComposer) => void;
+  /** By the page paint layer (`PAGE_PAINT_LAYERS`) each part belongs to. */
+  readonly layers: Readonly<
+    Record<FurnitureLayer, (composer: PageComposer) => void>
+  >;
+  /** The note band, the last of the main document's own content. */
+  readonly footnoteBand: (composer: PageComposer) => void;
 };
 
 export type PaintPageFurnitureOptions = {
@@ -296,30 +297,34 @@ export const paintPageFurniture = ({
     });
   }
 
-  // The header and footer layer and what goes over the body are painted
-  // through the composer, because the note band and the header and footer
-  // slots are stories a click can land in and their regions have to nest
-  // around what fills them.
-  const headerFooter = (composer: PageComposer): void => {
-    paintHeaderFooterLayer({ composer, page, stories, context });
-  };
-  const above = (composer: PageComposer): void => {
-    paintFootnoteArea({
-      composer,
-      page,
-      context,
-      ...(furniture.footnoteContentById === undefined
-        ? {}
-        : { contentById: furniture.footnoteContentById }),
-    });
-    if (!paintsBorderBehind) {
-      composer.push(borders);
-    }
-  };
-
   return {
-    behind: [...(paintsBorderBehind ? borders : []), ...watermark],
-    headerFooter,
-    above,
+    layers: {
+      backBorder: (composer) => {
+        if (paintsBorderBehind) {
+          composer.push(borders);
+        }
+      },
+      watermark: (composer) => {
+        composer.push(watermark);
+      },
+      headerFooter: (composer) => {
+        paintHeaderFooterLayer({ composer, page, stories, context });
+      },
+      frontBorder: (composer) => {
+        if (!paintsBorderBehind) {
+          composer.push(borders);
+        }
+      },
+    },
+    footnoteBand: (composer) => {
+      paintFootnoteArea({
+        composer,
+        page,
+        context,
+        ...(furniture.footnoteContentById === undefined
+          ? {}
+          : { contentById: furniture.footnoteContentById }),
+      });
+    },
   };
 };

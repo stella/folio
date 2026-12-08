@@ -761,6 +761,44 @@ describe("header and footer stories", () => {
     }, fakeMeasure);
   });
 
+  test("a header picture anchored to the page edge paints in the layer under the body", () => {
+    withFakeTextMeasure(() => {
+      const list = buildDisplayList({
+        ...buildLayout([para("body", "Body")]),
+        documentFeatures: { pageBorders: false, watermark: false },
+        headerContent: storyBlocks([
+          {
+            kind: "paragraph",
+            id: "h",
+            runs: [
+              { kind: "text", text: "Header" },
+              {
+                kind: "image",
+                src: PIXEL_PNG,
+                width: 816,
+                height: 1056,
+                wrapType: "inFront",
+                position: {
+                  horizontal: { relativeTo: "page", posOffset: 0 },
+                  vertical: { relativeTo: "page", posOffset: 0 },
+                },
+              },
+            ],
+          },
+        ]),
+        footerContent: storyContent("f", "Footer"),
+      });
+      const picture = paintIndex(
+        list,
+        (primitive) => primitive.kind === "image",
+      );
+
+      expect(picture).toBeGreaterThan(glyphIndex(list, "Header"));
+      expect(picture).toBeLessThan(glyphIndex(list, "Footer"));
+      expect(picture).toBeLessThan(glyphIndex(list, "Body"));
+    }, fakeMeasure);
+  });
+
   test("a page that names header parts nobody supplied reports them", () => {
     withFakeTextMeasure(() => {
       const list = buildDisplayList(

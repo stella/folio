@@ -1,8 +1,9 @@
 /**
  * Page furniture: everything on a page that is not a body fragment.
  *
- * `renderPage.ts` is the authority on the order and on the geometry, and it
- * takes most of this from `RenderPageOptions` rather than from the `Layout`:
+ * `PAGE_PAINT_LAYERS` owns the order. `renderPage.ts` is the authority on the
+ * geometry, and it takes most of this from `RenderPageOptions` rather than from
+ * the `Layout`:
  * page borders, watermarks, footnote bodies and header/footer stories all reach
  * the DOM painter as render options the layout never carried. The builder is
  * handed the same inputs, so a construct the caller supplies is painted and a
