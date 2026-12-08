@@ -8,6 +8,7 @@ import type {
   InlineSdt,
   Paragraph,
   ParagraphContent,
+  Run,
 } from "../../model/document";
 import { applyDocumentOp } from "../apply";
 import { childNodes, type InlineNode } from "../leaves";
@@ -58,8 +59,10 @@ const stamp = (id: number, second: number) => ({
   date: `2026-03-04T05:00:0${String(second)}Z`,
 });
 
-const text = (value: string) =>
-  ({ type: "run", content: [{ type: "text", text: value }] }) as const;
+const text = (value: string): Run => ({
+  type: "run",
+  content: [{ type: "text", text: value }],
+});
 
 // Insertion 1 split one control in two with a link holding `_Link`; a later
 // paragraph split (2) put the first control in a paragraph of its own, and
