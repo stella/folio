@@ -1,5 +1,57 @@
 # @stll/docx-core
 
+## 0.55.0
+
+### Minor Changes
+
+- [#4328](https://github.com/stella/folio/pull/4328) [`af383d3`](https://github.com/stella/folio/commit/af383d3449b080211bee1e1927cdda1cc0f00468) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A batch takes each operation's revision ids past every id an earlier operation wrote, including the id of a pending insertion an edit inside it cut in two. `@stll/docx-core/ops` exports `packageHoldsRevisionId`.
+
+- [#4312](https://github.com/stella/folio/pull/4312) [`e91745d`](https://github.com/stella/folio/commit/e91745d2f8e9784dabcd55a2154fe1ae2c053aca) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the `joinedWords` option of the `deleteParagraphs` editor intent: a deletion removes only the paragraphs it names. A tracked deletion of one's own inserted break before an inserted table is now recorded beside that insertion even when a pending join runs into it, so accepting runs the joined words into the table as the direct deletion does.
+
+- [#4297](https://github.com/stella/folio/pull/4297) [`9b232a1`](https://github.com/stella/folio/commit/9b232a165142a8e5fee7e2f18e49aa6e9586495c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reject tracked changes as tracked changes of your own. `rejectChange(id, { mode: "tracked" })`, `rejectChanges(ids, { mode: "tracked" })` and `rejectAll({ mode: "tracked" })` resolve another author's change and record a change by the reviewer that reverses it: an insertion becomes a deletion, a deletion an insertion, an added paragraph mark a deleted one and back, and a run, paragraph or paragraph-mark formatting change a change back. Accepting everything gives the rejected document; rejecting the reversals gives the original change accepted. A change with no tracked reversal (a table, cell or section change, one inside another tracked change, or one end of a move without the other) refuses and changes nothing. `reauthorChanges(ids, { author, date })` attributes pending changes to one author. `@stll/docx-core/ops` exports `planCounterRevisions` and `revisionInfosIn`; `folio reject --tracked` and `resolve_changes` with `tracked: true` expose the tracked rejection.
+
+### Patch Changes
+
+- [#4376](https://github.com/stella/folio/pull/4376) [`04c7b5a`](https://github.com/stella/folio/commit/04c7b5aefbf8473b71ba19e3da93e0590acf9b2e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve comment replacement boundaries alongside closing OOXML annotation markers.
+
+- [#4342](https://github.com/stella/folio/pull/4342) [`8f51bba`](https://github.com/stella/folio/commit/8f51bba98e52a61133684d5f4e0531d01a25ab1c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Opening a document and saving one read comment range coverage once per document instead of once per comment.
+
+- [#4387](https://github.com/stella/folio/pull/4387) [`d6b1b57`](https://github.com/stella/folio/commit/d6b1b57f13bbc8f558ec38fe6dc9fd09cd82d5cb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting a deleted paragraph mark that ends a block content control, while the paragraph after the control holds only content pending removal, now waits on that removal: accepting it then takes the paragraph, as accepting both at once does, and rejecting it keeps the paragraph and the break. Accept All also resolves records with nothing to show.
+
+- [#4343](https://github.com/stella/folio/pull/4343) [`d94eaba`](https://github.com/stella/folio/commit/d94eaba907f7182aa154022472159103436870f9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An edit takes the identity census of its story only when it cut a tracked record into pieces.
+
+- [#4377](https://github.com/stella/folio/pull/4377) [`62e1ac8`](https://github.com/stella/folio/commit/62e1ac841bbeee4d132180e87ee880a5dc6de931) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An insertion cut across a later paragraph split, with text made inside it, rejoins its record once everything is rejected, in every order.
+
+- [#4389](https://github.com/stella/folio/pull/4389) [`177e0f1`](https://github.com/stella/folio/commit/177e0f1cb63a3c843035576a60651b0fc1300ecf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A pending paragraph split records the piece of its cut an acceptance empties away, saved as review provenance: rejecting the split then joins no piece there, the other piece goes once empty, and records beside the pieces stay, whichever is resolved first.
+
+- [#4373](https://github.com/stella/folio/pull/4373) [`d9f3d64`](https://github.com/stella/folio/commit/d9f3d640f0c8708a89158ad253a3f8758adf6fd2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked deletion of a container's last paragraph behind tables another pending deletion takes whole now retires the break of the paragraph before those tables, in a join that waits on their deletions: accepted in any order it leaves what deleting both directly leaves, and a rejected table deletion keeps the break.
+
+- [#4323](https://github.com/stella/folio/pull/4323) [`0aa79c8`](https://github.com/stella/folio/commit/0aa79c83f79d60aadbcd85a5837b8174636edb07) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Record whether a join handed to a pending insertion came from an older or a later change, so markers kept by a rejected link go into content made inside it in every review order while an older join still keeps them at the seam.
+
+- [#4377](https://github.com/stella/folio/pull/4377) [`62e1ac8`](https://github.com/stella/folio/commit/62e1ac841bbeee4d132180e87ee880a5dc6de931) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A kept marker keeps its hold on the record it stood in across content typed beside that record and across a pending paragraph split, whichever order the revisions are resolved in.
+
+- [#4309](https://github.com/stella/folio/pull/4309) [`e2386e9`](https://github.com/stella/folio/commit/e2386e9f613e0e3a23d6e118b2366d958b03fbd7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a later insertion's join, closed to records, when rejecting the record it joined leaves an insertion made inside that record holding boundaries, so rejecting that insertion later places its kept markers inside the later insertion as every other review order does.
+
+- [#4268](https://github.com/stella/folio/pull/4268) [`f376a1e`](https://github.com/stella/folio/commit/f376a1e1ba97ccf39b9dacee641e233e34294f62) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Leave markers kept by a rejected insertion outside a later insertion that takes the seam only as the edge of the piece beyond, so every review order of a run places them alike.
+
+- [#4392](https://github.com/stella/folio/pull/4392) [`0b8b19d`](https://github.com/stella/folio/commit/0b8b19d370087bd397837314a732b949cbca05ae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejecting tracked changes in any order puts markers an earlier rejection kept beside a deferred removal seam into the record the seam joins, as rejecting them at once does.
+
+- [#4349](https://github.com/stella/folio/pull/4349) [`07e860e`](https://github.com/stella/folio/commit/07e860e573441e0967d9c1a137c6c98f3d7e99f0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a marker made inside a content control that a tracked paragraph split cut in the control once the split is rejected, whatever order the review takes.
+
+- [#4317](https://github.com/stella/folio/pull/4317) [`f933307`](https://github.com/stella/folio/commit/f933307307139bfe894f76f9813543aec46ea27e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A page whose footnote area opens with the rest of a note now opens it with the height of the document's `w:continuationSeparator` footnote story, and endnote areas open with the endnotes part's own `w:separator` and `w:continuationSeparator` stories, with the spacing their paragraphs take from the styles. A part without those stories keeps the previous separator.
+
+- [#4346](https://github.com/stella/folio/pull/4346) [`d713d6e`](https://github.com/stella/folio/commit/d713d6efd2b3b729ac2cc991e0b8302cc823774b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text typed over words of the author's own pending insertion in that insertion, editing it in place.
+
+- [#4386](https://github.com/stella/folio/pull/4386) [`0e70ced`](https://github.com/stella/folio/commit/0e70ced3e296de33e1530eab999e5a62fd3a7ee5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked deletion of a container's last paragraph now hands over the properties of a paragraph that a pending join runs words into across a range boundary, such as a bookmark between the joined paragraphs, as the direct deletion does.
+
+- [#4327](https://github.com/stella/folio/pull/4327) [`461bf10`](https://github.com/stella/folio/commit/461bf105f927a150c15d290e3ef7c616b710fe9e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a bookmark kept from an insertion that split a content control the same way in every review order: into the rejoined control, into the piece after the split at a paragraph start, or beside content standing before it.
+
+- [#4347](https://github.com/stella/folio/pull/4347) [`d777042`](https://github.com/stella/folio/commit/d7770426e38494081edfe6fb184f1e18af598022) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a marker kept between pieces of one accepted deletion in the record that deletion's content joins, whatever the review order.
+
+- [#4371](https://github.com/stella/folio/pull/4371) [`7d15e23`](https://github.com/stella/folio/commit/7d15e2311ba697f2ebc6bf88e4adef5d7798f1a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolving tracked changes keeps a link inserted inside a link apart from that link's pieces in every order, and a paragraph split inside an insertion that cut a link rejoins only as deep as that insertion's cut once both are rejected.
+
+- [#4383](https://github.com/stella/folio/pull/4383) [`cc50571`](https://github.com/stella/folio/commit/cc505716c9b904ff5e9ccbf3d8834d188ac0c36d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A paragraph split, or a direct deletion, that meets a concurrent tracked paragraph split at its gap is a tracked-order pair: peers take the sequenced order's document instead of treating the two orders as diverging.
+
 ## 0.54.0
 
 ### Minor Changes
