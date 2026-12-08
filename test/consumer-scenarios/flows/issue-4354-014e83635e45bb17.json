@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "A comment keeps its unchanged suffix inside a larger paragraph edit",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "direct",
+  "seed": 701471096,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1013600781,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Agreement supplier notice supplier agreement."
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 3157296279,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "@1",
+            "startOffset": 0,
+            "endOffset": 9,
+            "selectedTextHash": "hnqfstq"
+          },
+          "comment": {
+            "text": "Schedule"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 4037320437,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "@1",
+          "text": "Payment supplier clause period."
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "replaceRange",
+    "commentOnRange",
+    "insertBeforeBlock",
+    "replaceBlock",
+    "insertTableRow",
+    "insertTableColumn",
+    "deleteTable"
+  ],
+  "origin": "shrunk from random flow seed 701471096"
+}

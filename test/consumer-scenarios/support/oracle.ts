@@ -2581,6 +2581,7 @@ const keepsSpacesBesideSharedWord = (
 };
 
 const WORD_CHARACTER = /[\p{L}\p{N}\p{M}\p{Pc}]/u;
+const PLAIN_WORD = /^[\p{L}\p{N}\p{M}\p{Pc}]+$/u;
 const ONE_WORD =
   /^[^\p{L}\p{N}\p{M}\p{Pc}]*[\p{L}\p{N}\p{M}\p{Pc}]*[^\p{L}\p{N}\p{M}\p{Pc}]*$/u;
 
@@ -2646,6 +2647,61 @@ const smallestChangeKeeps = (removed: string, inserted: string): KeptEdges => {
   return kept;
 };
 
+/** A shared neighbouring token can separate a one-word change from a rewrite. */
+const wordsWithContext = (text: string) => {
+  const pieces = [...text.matchAll(DIFF_PIECE)];
+  return pieces.flatMap((piece, index) => {
+    const word = piece[0];
+    if (!PLAIN_WORD.test(word)) return [];
+    const start = piece.index;
+    const end = start + word.length;
+    const before = index > 0 ? pieces.at(index - 1) : undefined;
+    const after = pieces.at(index + 1);
+    if (before === undefined && after === undefined) return [];
+    const context = JSON.stringify([
+      before === undefined ? null : text.slice(before.index, start),
+      after === undefined
+        ? null
+        : text.slice(end, after.index + after[0].length),
+    ]);
+    return [{ word, start, end, context }];
+  });
+};
+
+type CoveredEdit = {
+  removed: string;
+  inserted: string;
+  start: number;
+  end: number;
+};
+
+const localWordEdgeMaySurvive = ({
+  removed,
+  inserted,
+  start,
+  end,
+}: CoveredEdit): boolean => {
+  const source = wordsWithContext(removed).filter(
+    (word) => word.start < end && start < word.end,
+  );
+  if (source.length === 0) return false;
+  const replacements = new Map<string, Set<string>>();
+  for (const { context, word } of wordsWithContext(inserted)) {
+    const words = replacements.get(context);
+    if (words === undefined) replacements.set(context, new Set([word]));
+    else words.add(word);
+  }
+  return source.some((word) =>
+    [...(replacements.get(word.context) ?? [])].some((candidate) => {
+      const { prefix, suffix } = smallestChangeKeeps(word.word, candidate);
+      return (
+        (prefix > 0 && start < word.start + prefix) ||
+        (suffix > 0 && word.end - suffix < end)
+      );
+    }),
+  );
+};
+
 /**
  * What becomes of a comment over `text[start, end)` once the edits apply.
  * A comment goes with its words: one every character of which the edits
@@ -2679,31 +2735,33 @@ const coveredRangeFate = (
   for (const edit of covering) {
     if (edit.replace === "") continue;
     if (engine !== "canonical") return "ambiguous";
+    const source = text.slice(edit.start, edit.end);
+    const startInEdit = Math.max(start, edit.start) - edit.start;
+    const endInEdit = Math.min(end, edit.end) - edit.start;
     const kept = diffPieces(edit.replace);
-    const covered = text.slice(
-      Math.max(start, edit.start),
-      Math.min(end, edit.end),
-    );
+    const covered = source.slice(startInEdit, endInEdit);
     if ([...diffPieces(covered)].some((piece) => kept.has(piece)))
       return "ambiguous";
-    if (
-      keepsSpacesBesideSharedWord(
-        text.slice(edit.start, edit.end),
-        kept,
-        Math.max(start, edit.start) - edit.start,
-        Math.min(end, edit.end) - edit.start,
-      )
-    )
+    if (keepsSpacesBesideSharedWord(source, kept, startInEdit, endInEdit))
       return "ambiguous";
-    const { prefix, suffix } = smallestChangeKeeps(
-      text.slice(edit.start, edit.end),
-      edit.replace,
-    );
+    const { prefix, suffix } = smallestChangeKeeps(source, edit.replace);
     if (
       (prefix > 0 && start < edit.start + prefix) ||
       (suffix > 0 && edit.end - suffix < end)
-    )
+    ) {
       fate = "kept";
+    } else if (
+      localWordEdgeMaySurvive({
+        removed: source,
+        inserted: edit.replace,
+        start: startInEdit,
+        end: endInEdit,
+      })
+    ) {
+      // The word alignment may leave these letters in place even when the
+      // complete replacement shares no letters at its edges.
+      return "ambiguous";
+    }
   }
   return fate;
 };
@@ -4740,8 +4798,6 @@ const anchorDisposition = (
   if (fates.some((fate) => fate !== "kept")) return "ambiguous";
   return "kept";
 };
-
-const PLAIN_WORD = /^[\p{L}\p{N}\p{M}\p{Pc}]+$/u;
 
 type WholeReplacementAnchorOptions = {
   source: string;

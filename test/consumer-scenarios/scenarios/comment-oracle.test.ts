@@ -1,17 +1,99 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { fromMarkdown } from "@stll/folio-core/markdown";
+import { createFolioAITextRangeHandle } from "@stll/folio-core/server";
+
+import { openReviewer, packDocument } from "../support/documents.ts";
 import {
+  assertRequestedOutcome,
+  capture,
   compareComments,
   expectOperation,
   modelOf,
   type Row,
+  rowsOf,
 } from "../support/oracle.ts";
 
 const row = (id: string, text: string): Row => ({
   id,
   text,
   kind: "paragraph",
+});
+
+test("a whole-paragraph rewrite keeps the anchor when a local word edit keeps its suffix", async () => {
+  const source = "Agreement supplier notice supplier agreement.";
+  const replacement = "Payment supplier clause period.";
+  const bytes = await packDocument(fromMarkdown(source));
+  for (const mode of ["direct", "tracked-changes"] as const) {
+    const reviewer = await openReviewer(bytes);
+    const [paragraph] = rowsOf(reviewer);
+    assert.ok(paragraph);
+    for (const quote of ["Agreement", "Agree"]) {
+      const range = createFolioAITextRangeHandle({
+        blockId: paragraph.id,
+        text: paragraph.text,
+        startOffset: 0,
+        endOffset: quote.length,
+      });
+      assert.ok(range);
+      const add = reviewer.applyDocumentOperations(
+        {
+          version: 1,
+          mode,
+          operations: [
+            {
+              id: "anchor",
+              type: "commentOnRange",
+              range,
+              comment: { text: quote },
+            },
+          ],
+        },
+        { undefinedReferences: "refuse" },
+      );
+      assert.equal(add.applied.length, 1);
+    }
+    const pre = await capture(reviewer, mode);
+    const edit = {
+      id: "rewrite",
+      type: "replaceBlock",
+      blockId: paragraph.id,
+      text: replacement,
+    } as const;
+    const result = reviewer.applyDocumentOperations(
+      {
+        version: 1,
+        mode,
+        operations: [edit],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    assert.equal(result.applied.length, 1);
+    const post = await capture(reviewer, mode);
+    assert.deepEqual(
+      post.comments.map(({ anchor, blockId, text }) => ({
+        anchor,
+        blockId,
+        text,
+      })),
+      [{ anchor: "Payment", blockId: paragraph.id, text: "Agreement" }],
+    );
+    await assertRequestedOutcome(reviewer, pre, { applied: [edit] }, mode);
+    const retired = pre.comments.find(({ text }) => text === "Agree");
+    assert.ok(retired);
+    const model = modelOf(pre.rows);
+    expectOperation(model, edit);
+    assert.match(
+      compareComments(
+        model,
+        pre.comments,
+        [...post.comments, retired],
+        post.rows,
+      ).join("\n"),
+      /outlived/u,
+    );
+  }
 });
 
 test("a new comment on a fully replaced range retires in the final suggestion view", () => {
