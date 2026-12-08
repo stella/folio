@@ -2332,6 +2332,8 @@ export function renderPage(
       headerEl.dataset["rid"] = options.headerContent.rId;
     }
     headerEl.style.position = "absolute";
+    // Keep positive z-indices inside the story, including table-cell floats.
+    headerEl.style.isolation = "isolate";
     headerEl.style.top = `${headerDistance + headerVisualTop}px`;
     headerEl.style.left = `${page.margins.left}px`;
     headerEl.style.right = `${page.margins.right}px`;
@@ -2429,6 +2431,7 @@ export function renderPage(
       footerEl.dataset["rid"] = options.footerContent.rId;
     }
     footerEl.style.position = "absolute";
+    footerEl.style.isolation = "isolate";
     footerEl.style.top = `${footerNaturalTop}px`;
     footerEl.style.left = `${page.margins.left}px`;
     footerEl.style.right = `${page.margins.right}px`;

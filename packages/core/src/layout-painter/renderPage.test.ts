@@ -1282,6 +1282,8 @@ describe("header and footer rendering", () => {
     // The header's in-front picture stays in the header slot, so the body
     // covers it wherever the two overlap.
     expect(pageElement.children[header]?.querySelector("img")).not.toBeNull();
+    expect(pageElement.children[header]?.style["isolation"]).toBe("isolate");
+    expect(pageElement.children[footer]?.style["isolation"]).toBe("isolate");
     expect(
       pageElement.children.map((child) => child.dataset["pageLayer"]),
     ).toEqual([
