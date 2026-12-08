@@ -5080,6 +5080,8 @@ type ResolveBlockDeletionOptions = {
    * one, which then stands between them when this deletion runs.
    */
   previousGainsFollower: boolean;
+  /** The block before this paragraph and any preceding pending whole deletions. */
+  blockBeforeJoin: PMNode | null;
   /**
    * Whether, tracked, only paragraphs that pending deletions already take
    * follow this one, so that it ends its container once accepted.
@@ -8571,6 +8573,7 @@ export class CanonicalPublicOperations {
     bordersRemovedTable,
     precedesRemovedTable,
     previousGainsFollower,
+    blockBeforeJoin,
     tableBeforeGainsFollower,
     endsOnceAccepted,
     deletedRun,
@@ -8748,13 +8751,13 @@ export class CanonicalPublicOperations {
       if (retiresRun)
         from =
           deletedRun.type === "bounded" ? deletedRun.claimFrom : previous.start;
-      // It retires the break of a paragraph the batch puts right before it.
-      else if (retiresBefore && endsOnceAccepted && previousGainsFollower)
-        from = previous.start;
-      else if (deletesFinalJoin && previousGainsFollower)
-        from =
-          neighbour(doc.resolve(paragraph.start - 1).nodeBefore)?.start ??
-          paragraph.start;
+      // Run after the insertion beside the paragraph that stays before the
+      // join. A paragraph already pending whole deletion cannot order it.
+      else if (
+        previousGainsFollower &&
+        (deletesFinalJoin || (retiresBefore && endsOnceAccepted))
+      )
+        from = neighbour(blockBeforeJoin)?.start ?? paragraph.start;
       const runCarrier =
         retiresRun &&
         (deletedRun.type === "kept" || deletedRun.type === "runStart")
@@ -9904,6 +9907,7 @@ export class CanonicalPublicOperations {
           typeof previousId === "string" &&
           (besideDeletions.paragraphsAfter.has(previousId) ||
             besideDeletions.deleted.has(previousId)),
+        blockBeforeJoin: blockBefore,
         tableBeforeGainsFollower,
         endsOnceAccepted,
         deletedRun:
