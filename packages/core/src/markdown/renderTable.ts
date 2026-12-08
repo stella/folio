@@ -33,6 +33,7 @@ import type {
   TrackedRunContent,
 } from "../types/document";
 import { decodeOoxmlSymbolCharacter } from "../utils/ooxmlSymbol";
+import { countParagraphList } from "./countParagraphList";
 import { escapeTableCell, inlineBreaksToHtml } from "./escape";
 import { registerImage } from "./images";
 import { numberNoteReference, pushWarning } from "./internals";
@@ -277,9 +278,14 @@ function renderHtmlCell(
       switch (item.type) {
         case "paragraph": {
           const inner = renderHtmlInline(ctx, pkg, item.content, item.paraId);
-          if (inner) {
-            parts.push(inner);
-          }
+          const { visibleList, label } = countParagraphList(ctx, pkg, item);
+          const marker =
+            visibleList === undefined || label === undefined
+              ? ""
+              : escapeHtml(visibleList.isBullet ? "-" : label);
+          const paragraph =
+            marker && inner ? `${marker} ${inner}` : marker || inner;
+          if (paragraph) parts.push(paragraph);
           break;
         }
         case "table": {

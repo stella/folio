@@ -339,19 +339,22 @@ type MarkdownExpectedView = BlockView & {
   bulletGlyph?: string;
 };
 
-const GFM_CELL_BULLET = /^[ \t]*-(?:[ \t]+|$)/u;
+const CELL_BULLET = /^[ \t]*-(?:[ \t]+|$)/u;
 
-const gfmCellText = (text: string, expected: MarkdownExpectedView): string => {
+const markdownCellText = (
+  text: string,
+  expected: MarkdownExpectedView,
+): string => {
   if (expected.cellParagraphs === undefined)
     return expected.number === BULLET
-      ? text.trim().replace(GFM_CELL_BULLET, "")
+      ? text.trim().replace(CELL_BULLET, "")
       : text.trim();
   const lines = text.trim().split("\n");
   let offset = 0;
   for (const paragraph of expected.cellParagraphs) {
     const line = lines.at(offset);
     if (paragraph.number === BULLET && line !== undefined)
-      lines[offset] = line.replace(GFM_CELL_BULLET, "");
+      lines[offset] = line.replace(CELL_BULLET, "");
     offset += paragraph.text.split("\n").length;
   }
   return withoutParagraphEdges(lines, expected);
@@ -528,7 +531,7 @@ export const markdownViews = (
           const text = inlineText(cell.tokens);
           if (text.length === 0) continue;
           const expected = nextExpected();
-          const comparableText = gfmCellText(text, expected);
+          const comparableText = markdownCellText(text, expected);
           views.push(view(comparableText, "paragraph", undefined, undefined));
         }
         return;
@@ -555,7 +558,7 @@ export const markdownViews = (
           const expected = nextExpected();
           views.push({
             ...tableView,
-            text: withoutParagraphEdges(tableView.text.split("\n"), expected),
+            text: markdownCellText(tableView.text, expected),
           });
         }
         return;
