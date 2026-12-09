@@ -603,31 +603,29 @@ export const plainFailureFindings = (
   const markedFiles = new Set(
     marked.map(({ record }) => testFileOf(record.marker.test)),
   );
-  const markers = failures
-    .filter(({ file }) => file === null || !markedFiles.has(file))
-    .map(({ file, title, message }) => {
-      const test = `${file ?? "unknown file"}::${title}`;
-      const marker = failureMarker({
-        test,
-        seed: 0,
-        repro:
-          file === null
-            ? `gh run view --log-failed ${runUrl ?? "<the failed run>"}`
-            : `bun test ${file} -t ${JSON.stringify(title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&"))}`,
-        failure: new Error(message),
-      });
-      // The test is what failed: one class per test, never the lane's.
-      const cause =
-        marker.cause === undefined
-          ? undefined
-          : withSignature({
-              ops: marker.cause.ops,
-              invariant: marker.cause.invariant,
-              delta: marker.cause.delta,
-              subsystem: test,
-            });
-      return cause === undefined ? marker : { ...marker, cause };
+  const markers: FailureMarker[] = [];
+  for (const { file, title, message } of failures) {
+    if (file !== null && markedFiles.has(file)) continue;
+    const test = `${file ?? "unknown file"}::${title}`;
+    const marker = failureMarker({
+      test,
+      seed: 0,
+      repro:
+        file === null
+          ? `gh run view --log-failed ${runUrl ?? "<the failed run>"}`
+          : `bun test ${file} -t ${JSON.stringify(title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&"))}`,
+      failure: new Error(message),
     });
+    // The test is what failed: one class per test, never the lane's.
+    if (marker.cause !== undefined)
+      marker.cause = withSignature({
+        ops: marker.cause.ops,
+        invariant: marker.cause.invariant,
+        delta: marker.cause.delta,
+        subsystem: test,
+      });
+    markers.push(marker);
+  }
   return collectFindings([], markers);
 };
 

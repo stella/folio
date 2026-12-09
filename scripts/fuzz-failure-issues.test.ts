@@ -1686,12 +1686,12 @@ test("a test that failed without a marker is its own class, never the lane's", (
     findings.map(({ record }) => record.marker.cause?.signature),
   );
   expect(classes.size).toBe(2);
-  const [lane] = brokenRunFindings(
+  const [broken] = brokenRunFindings(
     "continuous-fuzz",
     "https://example.test/runs/1",
   );
-  if (lane === undefined) throw new Error("A broken run files one finding.");
-  expect(classes.has(lane.record.marker.cause?.signature)).toBe(false);
+  if (broken === undefined) throw new Error("A broken run files one finding.");
+  expect(classes.has(broken.record.marker.cause?.signature)).toBe(false);
   // Another run of the same failure lands in the same class.
   const again = plainFailureFindings(
     failures,

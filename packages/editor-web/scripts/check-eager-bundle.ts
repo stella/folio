@@ -62,8 +62,9 @@ const BUDGETS = {
   // Place replacements after closing annotations (+306 B Vue minified).
   // Read a deleted paragraph's join as the batch's earlier blocks end it (+350 B Vue minified).
   // Headroom for the queued review-resolution fixes (+8,000 B minified, +2,000 B gzip, +6,000 B eager ops per adapter).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 842_221 },
-  vue: { minified: 3_660_512, gzip: 1_156_693, docxOps: 842_134 },
+  // Pass revision decisions over splits and joins of other paragraphs (+108 B Vue minified; +8 B Vue gzip; +108 B eager ops per adapter).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 842_329 },
+  vue: { minified: 3_660_620, gzip: 1_156_701, docxOps: 842_242 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
