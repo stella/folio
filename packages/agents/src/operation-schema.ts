@@ -884,8 +884,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         blockId: blockIdProperty,
         find: {
           type: "string",
-          description:
-            "The exact text to find within the block; a space matches an ordinary or no-break space.",
+          description: "The exact text to find within the block.",
         },
         replace: { type: "string", description: "The replacement text." },
         comment: commentJsonSchema,
