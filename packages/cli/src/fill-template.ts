@@ -78,46 +78,8 @@ import {
 } from "./ooxml-package";
 import { paragraphText, replaceParagraphText } from "./paragraph-text";
 import { isLanguageTag, markLanguage } from "./proofing-language";
+import { CONTENT_CONSTRUCTS } from "./registry-constants";
 import { dropRunHighlight } from "./run-highlight";
-
-/** The content constructs a style map can style. */
-export const CONTENT_CONSTRUCTS: readonly [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "paragraph",
-  "numberedParagraph",
-  "list",
-  "quote",
-  "table",
-  "tableText",
-  "footnoteText",
-  "footnoteReference",
-  "image",
-  "caption",
-  "tableHeader",
-] = [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "paragraph",
-  "numberedParagraph",
-  "list",
-  "quote",
-  "table",
-  "tableText",
-  "footnoteText",
-  "footnoteReference",
-  "image",
-  "caption",
-  "tableHeader",
-] as const;
 
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
 

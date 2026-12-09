@@ -19,12 +19,16 @@ import {
 
 import { withBatchOperations } from "./batch-operations";
 import type { DocumentPassName } from "./document-pass";
-import { DOCUMENT_PROPERTY_NAMES } from "./document-properties";
-import { CONTENT_CONSTRUCTS } from "./fill-template";
-import { LABEL_SOURCES, NUMBERING_ACTIONS } from "./numbering";
 import type { PackageRewriteName } from "./package-rewrite";
-import { DEFAULT_PLACEHOLDER_PATTERNS } from "./placeholders";
-import { DEFAULT_SANITIZE_TARGETS, SANITIZE_TARGETS } from "./sanitize";
+import {
+  CONTENT_CONSTRUCTS,
+  DEFAULT_PLACEHOLDER_PATTERNS,
+  DEFAULT_SANITIZE_TARGETS,
+  DOCUMENT_PROPERTY_NAMES,
+  LABEL_SOURCES,
+  NUMBERING_ACTIONS,
+  SANITIZE_TARGETS,
+} from "./registry-constants";
 
 export type JsonObjectSchema = {
   readonly type: "object";

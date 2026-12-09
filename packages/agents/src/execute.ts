@@ -1,22 +1,28 @@
 import { panic } from "better-result";
 
 import {
-  createFolioAITextRangeHandle,
-  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-  type FolioAIBlock,
-  type FolioAIEditNormalization,
-  type FolioAITextRangeHandle,
-  type FolioDocumentOperation,
-  type FolioDocumentOperationBatch,
-  type FolioDocumentOperationBatchPrecondition,
-  type FolioDocumentOperationReceipt,
-  type FolioDocumentStoryHandle,
-  getFolioDocumentOperationIssues,
   getFolioDocumentOutline,
+  readFolioDocumentSection,
+} from "@stll/folio-core/ai-edits/scoped-reading";
+import {
+  createFolioAITextRangeHandle,
   hashFolioAIBlockText,
   isFolioAIContentBlock,
   normalizeFolioAIBlockText,
-  readFolioDocumentSection,
+} from "@stll/folio-core/ai-edits/snapshot";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  getFolioDocumentOperationIssues,
+} from "@stll/folio-core/document-operations";
+import type {
+  FolioAIBlock,
+  FolioAIEditNormalization,
+  FolioAITextRangeHandle,
+  FolioDocumentOperation,
+  FolioDocumentOperationBatch,
+  FolioDocumentOperationBatchPrecondition,
+  FolioDocumentOperationReceipt,
+  FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
