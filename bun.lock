@@ -173,7 +173,7 @@
     },
     "packages/docx-core": {
       "name": "@stll/docx-core",
-      "version": "0.55.0",
+      "version": "0.55.1",
       "dependencies": {
         "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
