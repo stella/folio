@@ -746,6 +746,7 @@ export type CellBorderSpec = {
   style?: CssBorderStyle;
   /** Authored OOXML variants whose geometry the CSS keyword cannot express. */
   authoredStyle?:
+    | "double"
     | "thinThickSmallGap"
     | "thickThinSmallGap"
     | "thinThickLargeGap"
