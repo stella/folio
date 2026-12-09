@@ -931,6 +931,61 @@ describe("find_text edge cases", () => {
     expect(caseSensitive.totalMatches).toBe(1);
   });
 
+  test("a space in the query matches a no-break space, and a replacement keeps the block's spaces", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(readFixture());
+    const bridge = createReviewerBridge(reviewer, { mode: "direct" });
+    const target = reviewer.snapshot().blocks.at(0);
+    if (target === undefined) {
+      throw new Error("expected at least one block");
+    }
+    const text =
+      "Signed with\u00a0the supplier on 1.\u00a02. and with\u202fthe buyer.";
+    reviewer.applyOperations(
+      [{ id: "nbsp", type: "replaceBlock", blockId: target.id, text }],
+      { undefinedReferences: "refuse", mode: "direct" },
+    );
+
+    const found = expectOk(
+      executeFolioToolCall(
+        FOLIO_AGENT_TOOL_NAMES.findText,
+        { query: "with the" },
+        bridge,
+      ),
+    ) as FolioAgentFindTextResult;
+    expect(
+      found.matches.map(({ range }) =>
+        text.slice(range.startOffset, range.endOffset),
+      ),
+    ).toEqual(["with\u00a0the", "with\u202fthe"]);
+
+    const summary = expectOk(
+      executeFolioToolCall(
+        FOLIO_AGENT_TOOL_NAMES.suggestChanges,
+        {
+          operations: [
+            {
+              id: "word",
+              type: "replaceInBlock",
+              blockId: target.id,
+              find: "with the supplier on 1. 2.",
+              replace: "with the carrier on 1. 2.",
+            },
+          ],
+        },
+        bridge,
+      ),
+    ) as FolioAgentApplyOperationsSummary;
+    expect(summary.applied).toEqual([{ id: "word" }]);
+    expect(summary.normalizations.map((entry) => entry.path)).toEqual([
+      "operations[id=word].find",
+    ]);
+    expect(
+      reviewer.snapshot().blocks.find(({ id }) => id === target.id)?.text,
+    ).toBe(
+      "Signed with\u00a0the carrier on 1.\u00a02. and with\u202fthe buyer.",
+    );
+  });
+
   test("query over the length cap is rejected", async () => {
     const reviewer = await FolioDocxReviewer.fromBuffer(readFixture());
     const bridge = createReviewerBridge(reviewer);

@@ -779,7 +779,8 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
       properties: {
         query: {
           type: "string",
-          description: "Non-empty text to search for, up to 1,000 characters.",
+          description:
+            "Non-empty text to search for, up to 1,000 characters. A space matches an ordinary or no-break space.",
         },
         matchCase: {
           type: "boolean",
