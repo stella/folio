@@ -1,7 +1,13 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../test/property-testing";
 import { spaceTolerantReplacement } from "./space-equivalence";
+
+setDefaultTimeout(propertyTestTimeout(5_000));
 
 const SPACES = [" ", " ", " ", " "] as const;
 const word = fc.stringMatching(/^[a-zčřž.]{1,6}$/u);
@@ -49,6 +55,7 @@ describe("spaceTolerantReplacement", () => {
           spaceTolerantReplacement({ text, find, replace: `${added}#${find}` }),
         ).toEqual({ find: text, replace: `${added}#${text}` });
       }),
+      propertyConfig(),
     );
   });
 });
