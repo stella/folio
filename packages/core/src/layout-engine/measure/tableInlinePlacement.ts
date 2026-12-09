@@ -4,10 +4,13 @@ import { resolveTableCellPadding, type TableBlock } from "../types";
 type TableInlinePlacement =
   { alignment: "center" } | { alignment: "left" | "right"; offset: number };
 
-type LeadingEdgeTable = Pick<
+type LeadingCellTable = Pick<
   TableBlock,
-  "bidi" | "indent" | "indentCompatibility" | "justification" | "rows"
+  "bidi" | "indentCompatibility" | "rows"
 >;
+
+type LeadingEdgeTable = LeadingCellTable &
+  Pick<TableBlock, "indent" | "justification">;
 
 /**
  * Distance the leading border is pulled back so the leading cell's text lands
@@ -16,7 +19,9 @@ type LeadingEdgeTable = Pick<
  * border. Only the leading, indent-bearing edge compensates; centered and
  * trailing-edge tables are placed by their border box.
  */
-const leadingEdgeCompensation = (table: LeadingEdgeTable): number => {
+export const resolveLegacyTableLeadingCellInset = (
+  table: LeadingCellTable,
+): number => {
   if (table.indentCompatibility?.type !== "legacy") {
     return 0;
   }
@@ -39,7 +44,7 @@ export const resolveTableInlinePlacement = (
   // deciding whether the leading-edge indent applies.
   const offset =
     logicalJustification === "left"
-      ? (table.indent ?? 0) - leadingEdgeCompensation(table)
+      ? (table.indent ?? 0) - resolveLegacyTableLeadingCellInset(table)
       : 0;
   return {
     alignment: resolveTablePlacementAlignment(

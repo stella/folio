@@ -13,13 +13,17 @@
  */
 
 import type { FloatingTablePosition, FlowBlock, TableBlock } from "../types";
+import { resolveLegacyTableLeadingCellInset } from "./tableInlinePlacement";
 
 export const isTextAnchoredTable = (block: FlowBlock | undefined): boolean =>
   block?.kind === "table" && block.floating?.vertAnchor === "text";
 
 type FloatingTablePageXOptions = {
   anchor: FloatingTablePosition;
-  justification: TableBlock["justification"];
+  table: Pick<
+    TableBlock,
+    "bidi" | "indentCompatibility" | "justification" | "rows"
+  >;
   tableWidth: number;
   marginWidth: number;
   pageWidth: number;
@@ -65,7 +69,7 @@ export function resolveFloatingTableX(
  */
 export function resolveFloatingTablePageX({
   anchor,
-  justification,
+  table,
   tableWidth,
   marginWidth,
   pageWidth,
@@ -92,9 +96,19 @@ export function resolveFloatingTablePageX({
   }
   const resolvedX =
     frameLeft +
-    resolveFloatingTableX(anchor, justification, tableWidth, frameWidth);
+    resolveFloatingTableX(anchor, table.justification, tableWidth, frameWidth);
+  // With implicit leading placement in the margin frame, the legacy anchor
+  // aligns the first cell's text edge. Explicit positions place the border.
+  const leadingCellInset =
+    (anchor.horzAnchor === "margin" || anchor.horzAnchor === undefined) &&
+    anchor.tblpXSpec === undefined &&
+    anchor.tblpX === undefined &&
+    (table.justification ?? "left") === "left" &&
+    table.bidi !== true
+      ? resolveLegacyTableLeadingCellInset(table)
+      : 0;
   const maxX = Math.max(0, pageWidth - tableWidth);
-  return Math.max(0, Math.min(resolvedX, maxX));
+  return Math.max(0, Math.min(resolvedX - leadingCellInset, maxX));
 }
 
 type FloatingTableYOptions = {

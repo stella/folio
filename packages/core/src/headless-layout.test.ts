@@ -231,6 +231,46 @@ const justifiedHangingListDocx = async (): Promise<ArrayBuffer> => {
 };
 
 describe("layoutDocxHeadless", () => {
+  test.each([
+    { mode: 14, inset: 9 },
+    { mode: 15, inset: 0 },
+  ])(
+    "aligns an implicit floating table in compatibility mode $mode",
+    async ({ mode, inset }) => {
+      installFixedWidthProvider();
+      const bytes = await buildRawPackage({
+        styles: null,
+        body:
+          '<w:tbl><w:tblPr><w:tblpPr w:horzAnchor="margin" w:vertAnchor="text" w:tblpY="24"/>' +
+          '<w:tblW w:type="dxa" w:w="1800"/><w:tblCellMar><w:left w:type="dxa" w:w="135"/></w:tblCellMar>' +
+          '</w:tblPr><w:tblGrid><w:gridCol w:w="1800"/></w:tblGrid>' +
+          "<w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>" +
+          "<w:p><w:r><w:t>Anchor</w:t></w:r></w:p>" +
+          SECTION(),
+        parts: [
+          {
+            path: "word/settings.xml",
+            contentType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+            relationshipType: "settings",
+            relationshipId: "rIdSettings",
+            body:
+              `<w:settings ${WORDPROCESSING_NS}><w:compat>` +
+              `<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${mode}"/>` +
+              "</w:compat></w:settings>",
+          },
+        ],
+      });
+      const result = await layoutDocxHeadless(bytes);
+      if (result.isErr()) throw result.error;
+      const page = result.value.layout.pages.at(0);
+      const table = page?.fragments.find(
+        (fragment) => fragment.kind === "table" && fragment.isFloating,
+      );
+      expect(table?.x).toBe((page?.margins.left ?? 0) - inset);
+    },
+  );
+
   test("paginates a real package with no DOM", async () => {
     installFixedWidthProvider();
     const bytes = await Bun.file(FIXTURE).arrayBuffer();

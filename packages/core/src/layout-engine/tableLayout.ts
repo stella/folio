@@ -1021,7 +1021,7 @@ export function layoutFloatingTable(
   if (floating) {
     x = resolveFloatingTablePageX({
       anchor: floating,
-      justification: block.justification,
+      table: block,
       tableWidth,
       marginWidth: contentWidth,
       pageWidth: page.size.w,
