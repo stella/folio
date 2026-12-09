@@ -31,7 +31,10 @@ import type {
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { writableCopy } from "../types/documentModel";
-import { mergeParagraphFormatting } from "../utils/paragraphFormattingMerge";
+import {
+  mergeParagraphFormatting,
+  paragraphIndentGroups,
+} from "../utils/paragraphFormattingMerge";
 import { mergeStyleTextFormatting } from "../utils/textFormattingMerge";
 import { parseBorderSpec } from "./borderParser";
 import { resolveDefaultParagraphStyle } from "./defaultParagraphStyle";
@@ -667,6 +670,10 @@ function parseStyle(
   if (pPr) {
     const pPrResult = parseParagraphProperties(pPr, theme);
     if (pPrResult) {
+      if (style.type === "paragraph" && pPrResult.numPr?.kind === "reference") {
+        pPrResult.numberingStyleIndentOverrides =
+          paragraphIndentGroups(pPrResult);
+      }
       style.pPr = pPrResult;
     }
   }
@@ -897,7 +904,22 @@ export function resolveStyleInheritance(
     style.pPr,
   );
   if (mergedPPr) {
-    resolved.pPr = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
+    const formatting = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
+    const inheritedOverrides =
+      resolvedParent.pPr?.numberingStyleIndentOverrides;
+    if (formatting.numPr?.kind !== "reference") {
+      delete formatting.numberingStyleIndentOverrides;
+    } else if (
+      inheritedOverrides &&
+      !style.pPr?.numberingStyleIndentOverrides
+    ) {
+      const own = paragraphIndentGroups(style.pPr);
+      formatting.numberingStyleIndentOverrides = {
+        left: inheritedOverrides.left || own.left,
+        firstLine: inheritedOverrides.firstLine || own.firstLine,
+      };
+    }
+    resolved.pPr = formatting;
   }
 
   const mergedRPr = mergeStyleTextFormatting(resolvedParent.rPr, style.rPr);
@@ -1008,9 +1030,9 @@ function parseStylesFromDocument(
     }
 
     // Second pass: resolve inheritance
-    for (const [styleId, style] of styleMap) {
-      const resolved = resolveStyleInheritance(style, styleMap);
-      styleMap.set(styleId, resolved);
+    const authoredStyles = new Map(styleMap);
+    for (const [styleId, style] of authoredStyles) {
+      styleMap.set(styleId, resolveStyleInheritance(style, authoredStyles));
     }
   } catch {
     // Malformed style inheritance leaves unresolved styles in place.

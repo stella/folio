@@ -8,6 +8,7 @@ import {
 import { paragraphNumberingReference } from "../../docx/numberingReference";
 import type { ParagraphFormatting } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
+import { paragraphIndentGroups } from "../../utils/paragraphFormattingMerge";
 import { tableOfContentsStyleLevel } from "../../utils/tableOfContentsStyle";
 import { setAutospacingBaseValue } from "../autospacingBase";
 import { CLEARED_LIST_RENDERING_ATTRS } from "../listMarker";
@@ -189,7 +190,7 @@ export function listAttrsFromNumbering(
  * effective level values cannot be mistaken for authored indentation.
  */
 function listLevelIndentAttrPatch(
-  stated: DirectParagraphIndentation | undefined,
+  stated: ReturnType<typeof paragraphIndentGroups> | undefined,
   numPr: { numId: number; ilvl: number },
   numbering: NumberingMap | null | undefined,
 ): DirectParagraphIndentation {
@@ -198,13 +199,10 @@ function listLevelIndentAttrPatch(
     return {};
   }
   const patch: DirectParagraphIndentation = {};
-  if (stated?.indentLeft === undefined && level.pPr.indentLeft !== undefined) {
+  if (!stated?.left && level.pPr.indentLeft !== undefined) {
     patch.indentLeft = level.pPr.indentLeft;
   }
-  if (
-    stated?.indentFirstLine === undefined &&
-    numberingLevelHasMarkerSlot(level)
-  ) {
+  if (!stated?.firstLine && numberingLevelHasMarkerSlot(level)) {
     if (level.pPr.indentFirstLine !== undefined) {
       patch.indentFirstLine = level.pPr.indentFirstLine;
     }
@@ -245,7 +243,8 @@ function listIndentationLayers({
       ? {}
       : listLevelIndentAttrPatch(
           numberingSource === "style"
-            ? paragraphIndentationFromFormatting(style)
+            ? (style.numberingStyleIndentOverrides ??
+                paragraphIndentGroups(style))
             : undefined,
           numPr,
           numbering,

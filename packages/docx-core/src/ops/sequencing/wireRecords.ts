@@ -218,6 +218,12 @@ export const paragraphPropertyFields = {
   contextualSpacing: boolean,
   numPr: boundedJson,
   numPrFromStyle: boundedJson,
+  numberingStyleIndentOverrides: object({
+    left: boolean,
+    firstLine: boolean,
+  } satisfies RecordFields<
+    NonNullable<ParagraphFormatting["numberingStyleIndentOverrides"]>
+  >),
   numberingChangeXml: string,
   numberingInsertionXml: string,
   outlineLevel: boundedJson,

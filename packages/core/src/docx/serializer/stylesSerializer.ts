@@ -40,6 +40,21 @@ export const serializeDocumentDefaults = (
   return `<w:docDefaults>${rPrDefault}<w:pPrDefault>${pPr}</w:pPrDefault></w:docDefaults>`;
 };
 
+const serializeStyleParagraphFormatting = ({ pPr }: Style): string => {
+  const overrides = pPr?.numberingStyleIndentOverrides;
+  if (!pPr || !overrides) {
+    return serializeParagraphFormatting(pPr);
+  }
+  // Keep the indent groups below the numbering binding inherited on rebuild.
+  const authored = { ...pPr };
+  if (!overrides.left) delete authored.indentLeft;
+  if (!overrides.firstLine) {
+    delete authored.indentFirstLine;
+    delete authored.hangingIndent;
+  }
+  return serializeParagraphFormatting(authored);
+};
+
 type LatentStyles = NonNullable<StyleDefinitions["latentStyles"]>;
 
 const latentStylesAttributes = (latent: LatentStyles): string[] => {
@@ -192,7 +207,7 @@ export const serializeStyle = (
     pushOnOffElement(parts, style[name], name);
     push(name, parts.join(""));
   }
-  push("pPr", serializeParagraphFormatting(style.pPr));
+  push("pPr", serializeStyleParagraphFormatting(style));
   push("rPr", serializeTextFormatting(style.rPr));
   push("tblPr", serializeTableFormatting(style.tblPr));
   push("trPr", serializeTableRowFormatting(style.trPr));

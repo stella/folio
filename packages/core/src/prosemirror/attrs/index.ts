@@ -5091,6 +5091,7 @@ type ValidatedParagraphFormattingKey =
   | "styleId"
   | "numPr"
   | "numPrFromStyle"
+  | "numberingStyleIndentOverrides"
   | "numberingChangeXml"
   | "numberingInsertionXml"
   | "spacingExplicit"
@@ -5225,6 +5226,18 @@ const validateParagraphFormatting = (
   optionalAutospacingBase(value, `${path}._autospacingBase`, issues);
   for (const key of ["numPr", "numPrFromStyle"] as const) {
     optionalParagraphNumbering(value, key, `${path}.${key}`, issues);
+  }
+  const indentOverrides = value["numberingStyleIndentOverrides"];
+  if (
+    indentOverrides !== undefined &&
+    (!isRecord(indentOverrides) ||
+      typeof indentOverrides["left"] !== "boolean" ||
+      typeof indentOverrides["firstLine"] !== "boolean")
+  ) {
+    issues.push({
+      path: `${path}.numberingStyleIndentOverrides`,
+      message: "Expected indent override flags.",
+    });
   }
   const direction = value["direction"];
   if (

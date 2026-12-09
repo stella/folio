@@ -12,7 +12,10 @@
 
 import type { ParagraphFormatting, RecordField } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
-import type { MergedParagraphFormatting } from "../utils/paragraphFormattingMerge";
+import {
+  type MergedParagraphFormatting,
+  paragraphIndentGroups,
+} from "../utils/paragraphFormattingMerge";
 import type { ParagraphAttrs } from "./schema/nodes";
 
 /**
@@ -153,6 +156,9 @@ export const PARAGRAPH_FORMATTING_WRITE_BACK: {
   readonly numPrFromStyle: {
     readonly kind: "derived";
   };
+  readonly numberingStyleIndentOverrides: {
+    readonly kind: "derived";
+  };
   // A historical `w:numberingChange` snapshot, carried as markup. No editor
   // attr states it, so it survives through `_originalFormatting` like the
   // other captured-markup fields.
@@ -244,6 +250,7 @@ export const PARAGRAPH_FORMATTING_WRITE_BACK: {
   contextualSpacing: { kind: "style-resolved-attr", attr: "contextualSpacing" },
   numPr: { kind: "direct-provenance" },
   numPrFromStyle: { kind: "derived" },
+  numberingStyleIndentOverrides: { kind: "derived" },
   // A historical `w:numberingChange` snapshot, carried as markup. No editor
   // attr states it, so it survives through `_originalFormatting` like the
   // other captured-markup fields.
@@ -324,6 +331,17 @@ export const styleResolvedParagraphFormatting = (
     resolved.hangingIndent !== undefined
   ) {
     governed.hangingIndent = resolved.hangingIndent;
+  }
+  const overrides = resolved.numberingStyleIndentOverrides;
+  const groups = paragraphIndentGroups(resolved);
+  // Keep the binding tier only when it changes the effect of a resolved indent.
+  if (
+    overrides &&
+    ((!overrides.left && groups.left) ||
+      (!overrides.firstLine && groups.firstLine))
+  ) {
+    governed.numberingStyleIndentOverrides = overrides;
+    found = true;
   }
   return found ? governed : undefined;
 };

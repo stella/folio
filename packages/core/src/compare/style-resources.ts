@@ -696,6 +696,7 @@ const PARAGRAPH_RESETS = {
   },
   numPr: null,
   numPrFromStyle: null,
+  numberingStyleIndentOverrides: null,
   numberingChangeXml: null,
   numberingInsertionXml: null,
   outlineLevel: null,

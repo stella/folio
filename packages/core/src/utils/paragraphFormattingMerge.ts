@@ -34,9 +34,24 @@ const PARAGRAPH_REPLACE_KEYS = [
   "suppressLineNumbers",
   "suppressAutoHyphens",
   "runInWithNext",
+  "numberingStyleIndentOverrides",
 ] as const satisfies readonly (keyof ParagraphFormatting)[];
 
 type ParagraphReplaceKey = (typeof PARAGRAPH_REPLACE_KEYS)[number];
+
+export const paragraphIndentGroups = (
+  formatting:
+    | Pick<
+        ParagraphFormatting,
+        "indentLeft" | "indentFirstLine" | "hangingIndent"
+      >
+    | undefined,
+) => ({
+  left: formatting?.indentLeft !== undefined,
+  firstLine:
+    formatting?.indentFirstLine !== undefined ||
+    formatting?.hangingIndent !== undefined,
+});
 
 /**
  * A merge's own record: a merge with a source always builds a new top-level
