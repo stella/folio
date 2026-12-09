@@ -1,8 +1,12 @@
 import { measuredLineRangeHeight } from "../lineFlow";
 import type { FlowBlock, Layout, Measure, ParagraphMeasure } from "../types";
-import { isUndecoratedParagraphMark } from "./measureBlocks";
+import {
+  isUndecoratedParagraphMark,
+  type MeasureBlocksOptions,
+} from "./measureBlocks";
 import { MIN_WRAP_SEGMENT_WIDTH } from "./measureParagraph";
 import type { FloatingImageZone } from "./measureParagraph";
+import { settleTextBoxClearance } from "./textBoxClearancePages";
 
 export type RaisedTableWrapInputs = ReadonlyMap<
   FlowBlock["id"],
@@ -176,4 +180,39 @@ export function settleRaisedTableWrap({
   // An exclusion can move its own anchor to a different page. If no stable
   // arrangement is found, keep the original matched layout and measures.
   return original;
+}
+
+export type FloatingWrapInputs = Pick<
+  MeasureBlocksOptions,
+  "raisedTableWrap" | "textBoxClearancePageStarts"
+>;
+
+type SettleBodyFloatingWrapOptions = Omit<
+  SettleRaisedTableWrapOptions,
+  "measure"
+> & {
+  measure: (inputs: FloatingWrapInputs) => Measure[];
+};
+
+export function settleBodyFloatingWrap({
+  blocks,
+  measures,
+  layout,
+  measure,
+}: SettleBodyFloatingWrapOptions) {
+  return settleTextBoxClearance({
+    blocks,
+    settle: (pageStarts) => {
+      const inputs =
+        pageStarts === undefined
+          ? {}
+          : { textBoxClearancePageStarts: pageStarts };
+      return settleRaisedTableWrap({
+        blocks,
+        measures: pageStarts === undefined ? measures : measure(inputs),
+        layout,
+        measure: (raisedTableWrap) => measure({ ...inputs, raisedTableWrap }),
+      });
+    },
+  });
 }

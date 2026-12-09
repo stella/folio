@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 
+import { pixelsToEmu } from "../../utils/units";
 import { layoutDocument } from "../index";
-import type { FlowBlock, ParagraphBlock, TableBlock } from "../types";
+import type {
+  FlowBlock,
+  ParagraphBlock,
+  TableBlock,
+  TextBoxBlock,
+} from "../types";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
@@ -9,6 +15,7 @@ import {
 import { measureBlocks } from "./measureBlocks";
 import {
   hasSettledRaisedTableWrap,
+  settleBodyFloatingWrap,
   settleRaisedTableWrap,
 } from "./raisedTableWrap";
 
@@ -109,6 +116,86 @@ test("a raised table exclusion stops at a natural page break", () => {
     { charWidth: fixedCharWidth(5) },
   );
 });
+
+test.each([
+  { pageHeight: 85, expectedPage: 2, marker: false },
+  { pageHeight: 200, expectedPage: 1, marker: false },
+  { pageHeight: 85, expectedPage: 2, marker: true },
+  { pageHeight: 200, expectedPage: 1, marker: true },
+])(
+  "a paragraph clears its text box only on the anchor page ($pageHeight, marker $marker)",
+  ({ pageHeight, expectedPage, marker }) => {
+    withFakeTextMeasure(
+      () => {
+        const box: TextBoxBlock = {
+          kind: "textBox",
+          id: "annotation",
+          width: 220,
+          height: 66,
+          content: [],
+          wrapType: "square",
+          position: {
+            horizontal: { relativeTo: "margin", align: "left" },
+            vertical: { relativeTo: "paragraph", posOffset: pixelsToEmu(18) },
+          },
+        };
+        Reflect.set(box, Symbol.for("stll.textBoxAnchorBlockId"), "host");
+        // A small floating picture in the host ends above the next paragraph.
+        const markedHost: ParagraphBlock = {
+          ...paragraph("host", ["Anchor"]),
+          runs: [
+            { kind: "text", text: "Anchor" },
+            {
+              kind: "image",
+              src: "marker.png",
+              width: 10,
+              height: 4,
+              wrapType: "square",
+              displayMode: "float",
+              distLeft: 0,
+              distRight: 0,
+              position: {
+                horizontal: { relativeTo: "margin", align: "right" },
+                vertical: { relativeTo: "paragraph", posOffset: 0 },
+              },
+            },
+          ],
+        };
+        const blocks = [
+          paragraph("lead", ["First", "Second"]),
+          marker ? markedHost : paragraph("host", ["Anchor"]),
+          box,
+          paragraph("following", ["Following"]),
+        ];
+        const options = {
+          pageSize: { w: 300, h: pageHeight },
+          margins: { top: 10, bottom: 10, left: 40, right: 40 },
+        };
+        const measure = (inputs?: Parameters<typeof measureBlocks>[5]) =>
+          measureBlocks(blocks, 220, 10, undefined, undefined, inputs);
+        const { layout, measures } = settleBodyFloatingWrap({
+          blocks,
+          measures: measure(),
+          layout: (bodyMeasures) =>
+            layoutDocument(blocks, bodyMeasures, options),
+          measure,
+        });
+        const result = measures.at(-1);
+        if (result?.kind !== "paragraph") {
+          throw new Error("Missing paragraph measure");
+        }
+        const clearance = result.lines.at(0)?.floatSkipBefore ?? 0;
+        expect(clearance > 0).toBe(expectedPage === 1);
+        expect(
+          layout.pages.find((page) =>
+            page.fragments.some(({ blockId }) => blockId === "following"),
+          )?.number,
+        ).toBe(expectedPage);
+      },
+      { charWidth: fixedCharWidth(5) },
+    );
+  },
+);
 
 test("an empty paragraph that ignores table exclusions keeps its ordinary measure", () => {
   withFakeTextMeasure(() => {

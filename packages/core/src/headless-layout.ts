@@ -79,7 +79,7 @@ import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
 import { getMeasureProvider } from "./layout-engine/measure/measureProvider";
-import { settleRaisedTableWrap } from "./layout-engine/measure/raisedTableWrap";
+import { settleBodyFloatingWrap } from "./layout-engine/measure/raisedTableWrap";
 import { columnBalancingForCompatibility } from "./layout-engine/noColumnBalanceCompatibility";
 import {
   resolveBodyTableLeadingSpacing,
@@ -731,17 +731,15 @@ export const layoutDocxHeadless = async (
           ? {}
           : { noteAreas: endnoteAreas.noteAreas }),
       };
-      const settled = settleRaisedTableWrap({
+      const settled = settleBodyFloatingWrap({
         blocks,
         measures,
         layout: (bodyMeasures) => {
           const flow = spliceEndnoteAreas(blocks, bodyMeasures, endnoteAreas);
           return layoutDocument(flow.blocks, flow.measures, layoutOptions);
         },
-        measure: (raisedTableWrap) =>
-          measureBlocks(blocks, contentWidth, 0, undefined, undefined, {
-            raisedTableWrap,
-          }),
+        measure: (inputs) =>
+          measureBlocks(blocks, contentWidth, 0, undefined, undefined, inputs),
       });
       const flow = spliceEndnoteAreas(blocks, settled.measures, endnoteAreas);
       const paginated =

@@ -85,8 +85,8 @@ import {
   resetCanvasContext,
 } from "../layout-engine/measure/measureContainer";
 import {
-  type RaisedTableWrapInputs,
-  settleRaisedTableWrap,
+  type FloatingWrapInputs,
+  settleBodyFloatingWrap,
 } from "../layout-engine/measure/raisedTableWrap";
 import { forgetTableMeasures } from "../layout-engine/measure/tableMeasureMemo";
 import { columnBalancingForCompatibility } from "../layout-engine/noColumnBalanceCompatibility";
@@ -1049,9 +1049,8 @@ function runLayoutPipelineMeasured<THfPMs>(
       sectionAdvances: blockMeasureInputs.sectionAdvances,
     };
     const measureBody = (
-      inputs: {
+      inputs: FloatingWrapInputs & {
         fieldValues?: ReadonlyMap<number, string> | undefined;
-        raisedTableWrap?: RaisedTableWrapInputs;
       } = {},
     ) =>
       measureBlocks(
@@ -1193,12 +1192,12 @@ function runLayoutPipelineMeasured<THfPMs>(
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
-      const settled = settleRaisedTableWrap({
+      const settled = settleBodyFloatingWrap({
         blocks: newBlocks,
         measures: forwardMeasures,
         layout: (measures) => paginateBody(measures, nextLayoutOpts),
-        measure: (raisedTableWrap) =>
-          measureBody({ fieldValues: stabilizedFieldValues, raisedTableWrap }),
+        measure: (inputs) =>
+          measureBody({ fieldValues: stabilizedFieldValues, ...inputs }),
       });
       if (newMeasures !== settled.measures) {
         newMeasures = settled.measures;
