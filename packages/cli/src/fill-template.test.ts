@@ -1139,6 +1139,65 @@ describe("fill_template layout", () => {
     }
   });
 
+  test("defineStyles adds a paragraph style and changes one, before the content is styled", async () => {
+    const { texts, document, reviewer } = await fillNumbered({
+      blocks: [
+        { type: "paragraph", text: "Argued." },
+        { type: "paragraph", style: "Quote", text: "Quoted." },
+      ],
+      styles: { paragraph: "Argument" },
+      defineStyles: {
+        Argument: {
+          name: "Argument body",
+          spaceAfter: 12,
+          align: "justify",
+          keepLines: true,
+        },
+        Quote: {
+          basedOn: "Argument",
+          spaceBefore: 6,
+          keepNext: false,
+          run: { size: 10.5, italic: true },
+        },
+      },
+    });
+    const styles = texts.get("word/styles.xml") ?? "";
+    const styleXml = (id: string): string =>
+      new RegExp(
+        `<w:style [^>]*w:styleId="${id}"[^>]*>.*?</w:style>`,
+        "u",
+      ).exec(styles)?.[0] ?? "";
+    expect(styleXml("Argument")).toBe(
+      '<w:style w:type="paragraph" w:customStyle="1" w:styleId="Argument"><w:name w:val="Argument body"/><w:basedOn w:val="Normal"/><w:qFormat/>' +
+        '<w:pPr><w:keepLines/><w:spacing w:after="240"/><w:jc w:val="both"/></w:pPr></w:style>',
+    );
+    expect(styleXml("Quote")).toBe(
+      '<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Argument"/>' +
+        '<w:pPr><w:keepNext w:val="0"/><w:spacing w:before="120"/></w:pPr><w:rPr><w:i/><w:sz w:val="21"/><w:szCs w:val="21"/></w:rPr></w:style>',
+    );
+    expect(document).toContain(
+      '<w:pStyle w:val="Argument"/></w:pPr><w:r><w:t xml:space="preserve">Argued.',
+    );
+    expect(
+      paragraphs(reviewer).find(({ text }) => text === "Quoted.")?.style,
+    ).toBe("Quote");
+
+    for (const [defineStyles, message] of [
+      [{ Other: { basedOn: "Missing" } }, "no paragraph style"],
+      [{ TableGrid: { align: "left" } }, "table style"],
+      [{ Normal: { basedOn: "Title" } }, "its own base"],
+      [{ Other: { fontSize: 3 } }, 'has no "fontSize"'],
+      [{ Other: { run: { size: 0 } } }, "more than 0"],
+    ] as const) {
+      const refused = await runPackageRewrite(
+        "fillTemplate",
+        await buildPackage(NUMBERED_TEMPLATE),
+        { blocks: [{ type: "paragraph", text: "x" }], defineStyles },
+      );
+      expect(refused.isErr() && refused.error.message).toContain(message);
+    }
+  });
+
   test("numId 0 keeps a style but turns its numbering off", async () => {
     const { document, reviewer } = await fillNumbered({
       blocks: [

@@ -23,6 +23,7 @@ import {
   RELATIONSHIP_TYPES,
   setWAttribute,
   storyParts,
+  STYLE_CHILDREN,
   walkElements,
   wAttribute,
   type XmlElement,
@@ -62,30 +63,6 @@ const LANGUAGE_TAG =
 
 const STYLES_CHILDREN = ["docDefaults", "latentStyles", "style"] as const;
 const DOC_DEFAULTS_CHILDREN = ["rPrDefault", "pPrDefault"] as const;
-const STYLE_CHILDREN = [
-  "name",
-  "aliases",
-  "basedOn",
-  "next",
-  "link",
-  "autoRedefine",
-  "hidden",
-  "uiPriority",
-  "semiHidden",
-  "unhideWhenUsed",
-  "qFormat",
-  "locked",
-  "personal",
-  "personalCompose",
-  "personalReply",
-  "rsid",
-  "pPr",
-  "rPr",
-  "tblPr",
-  "trPr",
-  "tcPr",
-  "tblStylePr",
-] as const;
 const RUN_PROPERTIES = SEQUENCE_CHILDREN["run-properties"];
 const PARAGRAPH_PROPERTIES = SEQUENCE_CHILDREN["paragraph-properties"];
 

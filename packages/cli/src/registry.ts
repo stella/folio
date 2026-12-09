@@ -570,7 +570,8 @@ const FILL_TEMPLATE_TOOL = {
     "result filled in). A table after a numbered paragraph is indented to its text. `restart` starts the block's list level over in a new numbering instance. `styles` maps h1-h6, paragraph, numberedParagraph (ordered " +
     "items), list (bullets), quote, table, tableText (cell text; default: the table style's alignment, " +
     "indents and spacing), tableHeader (header row text), footnoteText, footnoteReference, image and caption to a template style id or {style?, numId?, level?, run?} " +
-    "(run: default run formatting). Tables span the text width, " +
+    "(run: default run formatting). `defineStyles` adds paragraph styles to the template or changes them (spacing, alignment, keep with next, font size), " +
+    "so `styles` and blocks can name them. Tables span the text width, " +
     "with columns sized to their content or to differing Markdown delimiter dashes. `cells` writes values into a " +
     "kept form table: the cell right of the cell whose text is the label. `fields` fills {{name}} placeholders and " +
     "`replaceText` replaces exact text, in the body, headers, footers and notes; `unhighlight` also drops the " +
@@ -591,6 +592,11 @@ const FILL_TEMPLATE_TOOL = {
       styles: {
         type: "object",
         description: `Style map: ${CONTENT_CONSTRUCTS.join(", ")} to a style id or {style?, numId?, level?, run?: {bold?, italic?, smallCaps?, caps?, underline?, superscript?, subscript?}}.`,
+      },
+      defineStyles: {
+        type: "object",
+        description:
+          "Paragraph styles to add to the template, or change in it, by style id, before the content is styled: {name?, basedOn? (default: the normal style), next?, spaceBefore? (pt), spaceAfter? (pt), align? (left|center|right|justify), keepNext?, keepLines?, run?: {size? (pt), bold?, italic?, smallCaps?, caps?, underline?, superscript?, subscript?}}. A changed style keeps what the definition leaves out.",
       },
       keepUntil: {
         type: "string",

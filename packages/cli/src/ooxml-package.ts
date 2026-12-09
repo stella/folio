@@ -33,6 +33,32 @@ export const WORDPROCESSINGML: ReadonlySet<string> = new Set([
   "http://purl.oclc.org/ooxml/wordprocessingml/main",
 ]);
 
+/** The children of `w:style`, in the order `CT_Style` places them. */
+export const STYLE_CHILDREN: readonly string[] = [
+  "name",
+  "aliases",
+  "basedOn",
+  "next",
+  "link",
+  "autoRedefine",
+  "hidden",
+  "uiPriority",
+  "semiHidden",
+  "unhideWhenUsed",
+  "qFormat",
+  "locked",
+  "personal",
+  "personalCompose",
+  "personalReply",
+  "rsid",
+  "pPr",
+  "rPr",
+  "tblPr",
+  "trPr",
+  "tcPr",
+  "tblStylePr",
+];
+
 const PACKAGE_RELATIONSHIPS_NAMESPACE =
   "http://schemas.openxmlformats.org/package/2006/relationships";
 const CONTENT_TYPES_NAMESPACES: ReadonlySet<string> = new Set([
