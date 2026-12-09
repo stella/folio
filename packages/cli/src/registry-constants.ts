@@ -1,10 +1,4 @@
-/**
- * Pure schema constants referenced by the CLI/MCP tool registry.
- *
- * Kept separate from the command implementations (`fill-template`, `numbering`,
- * `document-properties`, `placeholders`, `sanitize`) so loading the registry
- * for a read command does not pull in the write/rewrite module graph.
- */
+// Schema constants shared by the CLI/MCP tool registry and command modules.
 
 export const DOCUMENT_PROPERTY_NAMES: readonly [
   "creator",

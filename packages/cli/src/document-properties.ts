@@ -74,11 +74,6 @@ import {
   type DocumentPropertyName,
 } from "./registry-constants";
 
-export {
-  DOCUMENT_PROPERTY_NAMES,
-  type DocumentPropertyName,
-} from "./registry-constants";
-
 /**
  * A core property is one element of a fixed namespace, declared with
  * `prefix` when the part binds none; an extended property is in the

@@ -34,12 +34,6 @@ import {
   type SanitizeTarget,
 } from "./registry-constants";
 
-export {
-  DEFAULT_SANITIZE_TARGETS,
-  SANITIZE_TARGETS,
-  type SanitizeTarget,
-} from "./registry-constants";
-
 const isSanitizeTarget = (value: unknown): value is SanitizeTarget =>
   SANITIZE_TARGETS.some((target) => target === value);
 

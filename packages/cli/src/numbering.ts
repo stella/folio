@@ -38,8 +38,6 @@ import {
 } from "./ooxml-package";
 import { LABEL_SOURCES, NUMBERING_ACTIONS } from "./registry-constants";
 
-export { LABEL_SOURCES, NUMBERING_ACTIONS } from "./registry-constants";
-
 type LabelSource = (typeof LABEL_SOURCES)[number];
 
 /** A paragraph a numbering action changed (or, as a dry run, would change). */

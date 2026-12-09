@@ -28,8 +28,6 @@ import { sliceText } from "@stll/folio-core/utils/sliceText";
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { DEFAULT_PLACEHOLDER_PATTERNS } from "./registry-constants";
 
-export { DEFAULT_PLACEHOLDER_PATTERNS } from "./registry-constants";
-
 /**
  * The default patterns that double as the editorial omission mark in a
  * quotation (`„… […] …“`), and so are skipped there.

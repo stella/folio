@@ -81,8 +81,6 @@ import { isLanguageTag, markLanguage } from "./proofing-language";
 import { CONTENT_CONSTRUCTS } from "./registry-constants";
 import { dropRunHighlight } from "./run-highlight";
 
-export { CONTENT_CONSTRUCTS } from "./registry-constants";
-
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
 
 /** The type of style each construct maps to. */
