@@ -2,9 +2,8 @@
  * Walks that skip the subtrees holding none of the nodes they need, decided
  * once per node, answer what the walks over every node answer.
  *
- * Along a chain of edits that share every block they do not touch, the page
- * break run index gives every node the position the full walk gives it, and
- * numbered REF fields resolve to the same values.
+ * Along a chain of edits that share every block they do not touch, numbered
+ * REF fields resolve to the same values.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
@@ -21,10 +20,6 @@ import {
 } from "../prosemirror/numberedRefFields";
 import { schema } from "../prosemirror/schema";
 import type { Paragraph, ParagraphContent } from "../types/document";
-import {
-  buildPageBreakRunDescendantIndex,
-  buildPageBreakRunDescendantIndexVisitingEveryNode,
-} from "./pageBreakRunDescendantIndex";
 
 // Synchronous generated edit chains use a 15-second base budget.
 setDefaultTimeout(propertyTestTimeout(15_000));
@@ -159,11 +154,6 @@ const nodesOf = (doc: PMNode): PMNode[] => {
 
 const sameAnswers = (doc: PMNode): void => {
   const nodes = nodesOf(doc);
-  const skipping = buildPageBreakRunDescendantIndex(doc);
-  const full = buildPageBreakRunDescendantIndexVisitingEveryNode(doc);
-  expect(nodes.map((node) => skipping.firstPageBreakRunPosition(node))).toEqual(
-    nodes.map((node) => full.firstPageBreakRunPosition(node)),
-  );
   const resolved = resolveNumberedRefFields(doc);
   const reference = resolveNumberedRefFieldsVisitingEveryNode(doc);
   expect(nodes.map((node) => resolved.get(node))).toEqual(

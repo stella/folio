@@ -3189,6 +3189,8 @@ describe("toFlowBlocks hyperlink identity", () => {
 });
 
 describe("toFlowBlocks table cell formatting", () => {
+  // A `w:br w:type="page"` in a table cell does not break the page, wherever
+  // it stands in the cell: the row stays in the table's flow.
   test.each([
     { name: "ordinary", rowAttrs: null },
     {
@@ -3196,15 +3198,21 @@ describe("toFlowBlocks table cell formatting", () => {
       rowAttrs: { _originalFormatting: { cantSplit: true } },
     },
   ])(
-    "projects a leading page-break run as a $name row boundary",
+    "does not turn a leading page-break run into a $name row boundary",
     ({ rowAttrs }) => {
       const doc = schema.node("doc", null, [
         schema.node("table", null, [
           schema.node("tableRow", rowAttrs, [
             schema.node("tableCell", null, [
               schema.node("paragraph", null, [
+                schema.node("bookmarkBoundary", {
+                  type: "start",
+                  id: 7,
+                  name: "boundary",
+                }),
                 schema.node("pageBreakRun"),
                 schema.text("after"),
+                schema.node("bookmarkBoundary", { type: "end", id: 7 }),
               ]),
             ]),
           ]),
@@ -3216,37 +3224,16 @@ describe("toFlowBlocks table cell formatting", () => {
         throw new Error("Expected table block");
       }
 
-      expect(table.rows.at(0)?.breakBefore).toBe("page");
+      expect(table.rows.at(0)?.breakBefore).toBeUndefined();
+      const paragraph = table.rows.at(0)?.cells.at(0)?.blocks.at(0);
+      expect(paragraph?.kind).toBe("paragraph");
+      expect(
+        paragraph?.kind === "paragraph"
+          ? paragraph.runs.map((run) => run.kind)
+          : [],
+      ).toEqual(["text"]);
     },
   );
-
-  test("ignores a zero-width bookmark before a leading row boundary", () => {
-    const doc = schema.node("doc", null, [
-      schema.node("table", null, [
-        schema.node("tableRow", null, [
-          schema.node("tableCell", null, [
-            schema.node("paragraph", null, [
-              schema.node("bookmarkBoundary", {
-                type: "start",
-                id: 7,
-                name: "boundary",
-              }),
-              schema.node("pageBreakRun"),
-              schema.text("after"),
-              schema.node("bookmarkBoundary", { type: "end", id: 7 }),
-            ]),
-          ]),
-        ]),
-      ]),
-    ]);
-
-    const table = toFlowBlocks(doc).at(0);
-    if (table?.kind !== "table") {
-      throw new Error("Expected table block");
-    }
-
-    expect(table.rows.at(0)?.breakBefore).toBe("page");
-  });
 
   test.each([
     { name: "ordinary", rowAttrs: null, cellAttrs: null, nested: false },

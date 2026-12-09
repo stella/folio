@@ -4,7 +4,6 @@
  */
 
 import { panic } from "better-result";
-import type { Node as PMNode } from "prosemirror-model";
 
 import { partitionRunsAtPageBreaks } from "../../internal/pageBreakRunPartition";
 import type {
@@ -84,56 +83,6 @@ type SplitParagraphAtBreaksOptions = {
   breaks: readonly FlowBreakRunProjection[];
   paragraph: ParagraphBlock;
   splitPageBreakAndParagraphMark: boolean;
-};
-
-const runIsZeroWidthBoundaryMarker = (run: Run): boolean => {
-  switch (run.kind) {
-    case "text":
-      return run.text.length === 0;
-    case "field":
-      return (run.fallback ?? "").length === 0;
-    case "renderedPageBreak":
-      return true;
-    case "image":
-    case "lineBreak":
-    case "math":
-    case "tab":
-      return false;
-    default: {
-      const unsupported: never = run;
-      return unsupported;
-    }
-  }
-};
-
-/** Every page-break run under a node, nested tables and text boxes included. */
-export const countPageBreakRuns = (node: PMNode): number => {
-  let count = node.type.name === "pageBreakRun" ? 1 : 0;
-  node.descendants((descendant) => {
-    if (descendant.type.name === "pageBreakRun") {
-      count += 1;
-    }
-    return true;
-  });
-  return count;
-};
-
-/** Decide leading-break eligibility from the exact projected runs consumed by layout. */
-export const hasSingleLeadingProjectedPageBreak = (
-  runs: readonly Run[],
-  pageBreaks: readonly FlowBreakRunProjection[],
-): boolean => {
-  if (pageBreaks.length !== 1 || pageBreaks[0]?.kind !== "page") {
-    return false;
-  }
-  const partitioned = partitionRunsAtPageBreaks(runs, pageBreaks);
-  if (partitioned.type === "overlap") {
-    return false;
-  }
-  return (
-    partitioned.partitions[0]?.before.every(runIsZeroWidthBoundaryMarker) ===
-    true
-  );
 };
 
 /** A paragraph split at its breaks, in flow order. */

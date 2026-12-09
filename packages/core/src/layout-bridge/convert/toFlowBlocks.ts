@@ -8,7 +8,6 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { resolveDocumentGridLinePitch } from "../../docx/documentGrid";
-import { buildPageBreakRunDescendantIndex } from "../../internal/pageBreakRunDescendantIndex";
 import { noteTableOrigin } from "../../layout-engine/measure/tableMeasureMemo";
 import type {
   ColumnBreakBlock,
@@ -141,8 +140,6 @@ export function toFlowBlocks(
       : {}),
   };
 
-  const { firstPageBreakRunPosition } = buildPageBreakRunDescendantIndex(doc);
-
   const opts: FlowConversionOptions = {
     ...options,
     listCounters: listCounterState.counters,
@@ -155,7 +152,6 @@ export function toFlowBlocks(
       final: listCounterState,
       original: originalListCounterState,
     },
-    firstPageBreakRunPosition,
     textBoxAnchorBlockIds: new Map(),
     numberingTabIgnoresIndent:
       doc.attrs["_doNotUseIndentAsNumberingTabStop"] === true,
