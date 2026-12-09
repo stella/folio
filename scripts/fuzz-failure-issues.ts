@@ -26,6 +26,7 @@ import {
   type IssueStore,
   QUIET_LABEL,
 } from "./fuzz-issue-classes";
+import { escapeRegExp, shellQuote } from "./lib/shell-quote";
 
 export const LABEL = {
   name: "fuzz-failure",
@@ -512,6 +513,9 @@ const STARTING_LINE = /^(\S+): starting \d+ files: (.+)$/u;
 const GROUP_LINE = /^::group::(.+):$/u;
 const ERROR_ANNOTATION = /^::error file=([^,]+),.*?title=(.*?)::(.*)$/u;
 const RESULT_LINE = /^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$/u;
+// A repo test file, not a frame of a dependency Bun also annotates.
+const TEST_FILE =
+  /^(?!\.\.?\/)(?!.*node_modules\/).+\.(?:test|spec)\.[cm]?[jt]sx?$/u;
 
 const annotationText = (value: string): string =>
   value.replaceAll(/%(0D|0A|3A|2C|25)/gu, (_, code: string) =>
@@ -519,15 +523,19 @@ const annotationText = (value: string): string =>
   );
 
 /**
- * The tests a property runner log reports failed, by file and title. The file
- * comes from Bun's error annotation just before the `(fail)` line, else from
- * the file group around it and the package whose batch listed that file.
- * The summary Bun repeats after a batch adds nothing.
+ * The tests a property runner log reports failed without a FOLIO_FAILURE
+ * marker of their own, by file and title. The file comes from Bun's error
+ * annotation of a test file just before the `(fail)` line, else from the file
+ * group around it and the package whose batch listed that file. A test that
+ * logged a marker before its `(fail)` line is filed by that marker, and the
+ * summary Bun repeats after a batch adds nothing.
  */
 export const plainFailures = (log: string): PlainFailure[] => {
   const packagesOf = new Map<string, Set<string>>();
   let group: string | undefined;
   let annotation: { file: string; message: string } | undefined;
+  let marked = false;
+  const markedTitles = new Set<string>();
   const found: PlainFailure[] = [];
   for (const raw of log.split(/\r?\n/u)) {
     const text = raw.trimEnd();
@@ -545,11 +553,17 @@ export const plainFailures = (log: string): PlainFailure[] => {
     if (grouped !== null || text === "::endgroup::") {
       group = grouped?.[1];
       annotation = undefined;
+      marked = false;
+      continue;
+    }
+    if (text.startsWith("FOLIO_FAILURE ")) {
+      marked = true;
       continue;
     }
     const annotated = ERROR_ANNOTATION.exec(text);
     if (annotated !== null) {
       const [, file = "", title = "", message = ""] = annotated;
+      if (!TEST_FILE.test(file)) continue;
       annotation = {
         file,
         message: `${annotationText(title)}\n${annotationText(message)}`,
@@ -559,7 +573,8 @@ export const plainFailures = (log: string): PlainFailure[] => {
     const result = RESULT_LINE.exec(text);
     if (result === null) continue;
     const [, status, title = ""] = result;
-    if (status === "fail") {
+    if (status === "fail" && marked) markedTitles.add(title);
+    else if (status === "fail") {
       const owners = group === undefined ? undefined : packagesOf.get(group);
       const [owner] = owners?.size === 1 ? owners : [];
       const file =
@@ -574,12 +589,14 @@ export const plainFailures = (log: string): PlainFailure[] => {
       });
     }
     annotation = undefined;
+    marked = false;
   }
   const located = new Set(
     found.flatMap(({ file, title }) => (file === null ? [] : [title])),
   );
   const seen = new Set<string>();
   return found.filter(({ file, title }) => {
+    if (markedTitles.has(title)) return false;
     if (file === null && located.has(title)) return false;
     const key = `${file ?? ""}\0${title}`;
     if (seen.has(key)) return false;
@@ -588,24 +605,17 @@ export const plainFailures = (log: string): PlainFailure[] => {
   });
 };
 
-const testFileOf = (test: string): string => test.split("::")[0] ?? test;
-
 /**
- * Each test that failed in a file no marker came from is a finding of its
- * own, named by its file and title: a test failing without a marker still
- * checked something, so it is never filed as a run that checked nothing.
+ * Each test that failed without a marker is a finding of its own, named by
+ * its file and title: it still checked something, so it is never filed as a
+ * run that checked nothing.
  */
 export const plainFailureFindings = (
   failures: readonly PlainFailure[],
-  marked: readonly Finding[],
   runUrl: string | null,
 ): Finding[] => {
-  const markedFiles = new Set(
-    marked.map(({ record }) => testFileOf(record.marker.test)),
-  );
   const markers: FailureMarker[] = [];
   for (const { file, title, message } of failures) {
-    if (file !== null && markedFiles.has(file)) continue;
     const test = `${file ?? "unknown file"}::${title}`;
     const marker = failureMarker({
       test,
@@ -613,7 +623,7 @@ export const plainFailureFindings = (
       repro:
         file === null
           ? `gh run view --log-failed ${runUrl ?? "<the failed run>"}`
-          : `bun test ${file} -t ${JSON.stringify(title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&"))}`,
+          : `bun test ${shellQuote(file)} -t ${shellQuote(escapeRegExp(title))}`,
       failure: new Error(message),
     });
     // The test is what failed: one class per test, never the lane's.
@@ -1371,7 +1381,6 @@ const main = async (): Promise<void> => {
           logs
             .filter((log) => existsSync(log))
             .flatMap((log) => plainFailures(readFileSync(log, "utf8"))),
-          findings,
           options.runUrl,
         )
       : [];

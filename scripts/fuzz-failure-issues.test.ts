@@ -1642,6 +1642,7 @@ const plainFailureLog = [
   "::group::src/ops/a.property.test.ts:",
   "error: expect(received).toBe(expected)",
   "::error file=packages/docx-core/src/ops/a.property.test.ts,line=12,col=3,title=error: expect(received).toBe(expected)::Expected: false%0AReceived: true",
+  "::error file=../../../.bun/install/cache/links/fast-check@4.9.0/node_modules/fast-check/lib/fast-check.js,line=2462,col=5,title=error::wrapped",
   "(fail) controls > a restored control passes [88253.11ms]",
   "::endgroup::",
   "::group::src/ops/b.test.ts:",
@@ -1670,11 +1671,47 @@ test("a test that failed without a marker is read by its file and title", () => 
   expect(plainFailures("(pass) fine\n 1 pass\n 0 fail")).toEqual([]);
 });
 
+test("a test that logged a marker is left to it; another failing test of its file is not", () => {
+  const log = [
+    "packages/docx-core: starting 1 files: src/ops/a.property.test.ts",
+    "::group::src/ops/a.property.test.ts:",
+    "FOLIO_FAILURE {}",
+    "(fail) controls > the property converges [9.00ms]",
+    "(fail) controls > a restored control passes [8.00ms]",
+    "::endgroup::",
+    "2 tests failed:",
+    "(fail) controls > the property converges [9.00ms]",
+    "(fail) controls > a restored control passes [8.00ms]",
+  ].join("\n");
+  expect(plainFailures(log)).toEqual([
+    {
+      file: "packages/docx-core/src/ops/a.property.test.ts",
+      title: "controls > a restored control passes",
+      message: "controls > a restored control passes failed",
+    },
+  ]);
+});
+
+test("a plain failure replays with its file and title quoted for the shell", () => {
+  const [finding] = plainFailureFindings(
+    [
+      {
+        file: "packages/core/src/docx/outline.property.test.ts",
+        title: 'keeps `w:val="9"` and it\'s $HOME (once)',
+        message: "failed",
+      },
+    ],
+    null,
+  );
+  expect(finding?.record.marker.repro).toBe(
+    "bun test 'packages/core/src/docx/outline.property.test.ts' -t 'keeps `w:val=\"9\"` and it'\\''s \\$HOME \\(once\\)'",
+  );
+});
+
 test("a test that failed without a marker is its own class, never the lane's", () => {
   const failures = plainFailures(plainFailureLog);
   const findings = plainFailureFindings(
     failures,
-    [],
     "https://example.test/runs/1",
   );
   const tests = findings.map(({ record }) => record.marker.test);
@@ -1693,25 +1730,9 @@ test("a test that failed without a marker is its own class, never the lane's", (
   if (broken === undefined) throw new Error("A broken run files one finding.");
   expect(classes.has(broken.record.marker.cause?.signature)).toBe(false);
   // Another run of the same failure lands in the same class.
-  const again = plainFailureFindings(
-    failures,
-    [],
-    "https://example.test/runs/2",
-  );
+  const again = plainFailureFindings(failures, "https://example.test/runs/2");
   expect(again.map(({ record }) => record.marker.cause?.signature)).toEqual([
     ...classes,
-  ]);
-  // A file whose markers were filed is not filed again by its test names.
-  const marked = plainFailureFindings(
-    failures,
-    collectFindings(
-      [],
-      findings.slice(0, 1).map(({ record }) => record.marker),
-    ),
-    null,
-  );
-  expect(marked.map(({ record }) => record.marker.test)).toEqual([
-    "packages/docx-core/src/ops/b.test.ts::b > times out",
   ]);
 });
 
