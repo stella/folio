@@ -33,6 +33,7 @@ import path from "node:path";
 import { seedFileFor } from "../test/seed-registry";
 import { parseIssueResponse } from "./fuzz-failure-issues";
 import type { IssueStore } from "./fuzz-issue-classes";
+import { escapeRegExp, shellQuote } from "./lib/shell-quote";
 
 export type Kind = "property" | "conformance";
 
@@ -226,11 +227,6 @@ export const parseFailures = (
   }
   return [...failures.values()];
 };
-
-const shellQuote = (text: string): string =>
-  `'${text.replaceAll("'", `'\\''`)}'`;
-const escapeRegExp = (text: string): string =>
-  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The innermost test title of a `describe > test` name. */
 const lastSegment = (name: string): string =>

@@ -3,7 +3,9 @@ import fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
+  assertExamples,
   assertProperty,
+  checkExamples,
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
@@ -544,26 +546,16 @@ test("the property catches a tab that keeps the presence state that came last", 
     parseCanonicalPresence: () => undefined,
   }));
   try {
-    const result = await fc.check(
-      law(undefined, emptyCoverage()),
-      propertyConfig({
-        numRuns: 1,
-        examples: [[3, false, [...PRESENCE_REORDERED]]],
-        reporter: () => undefined,
-      }),
-    );
+    const result = await checkExamples(law(undefined, emptyCoverage()), [
+      [3, false, [...PRESENCE_REORDERED]],
+    ]);
     expect(result.failed).toBe(true);
   } finally {
     mock.module("./canonicalPresence", () => original);
   }
-  const restored = await fc.check(
-    law(undefined, emptyCoverage()),
-    propertyConfig({
-      numRuns: 1,
-      examples: [[3, false, [...PRESENCE_REORDERED]]],
-    }),
-  );
-  expect(restored.failed).toBe(false);
+  await assertExamples(law(undefined, emptyCoverage()), [
+    [3, false, [...PRESENCE_REORDERED]],
+  ]);
 });
 
 test("a leader with no journal does not lead", async () => {

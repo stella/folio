@@ -923,7 +923,7 @@
     "TS2379": 2
   },
   "packages/core/src/controller/canonicalTabRoom.property.test.ts": {
-    "TS2769": 3
+    "TS2769": 1
   },
   "packages/core/src/controller/canonicalTerminalFormatting.property.test.ts": {
     "TS2379": 1

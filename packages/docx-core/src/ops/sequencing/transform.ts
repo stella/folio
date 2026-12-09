@@ -843,7 +843,7 @@ const paragraphsOverlap = (
 ): boolean =>
   left.some((id) => right.some((other) => idKey(id) === idKey(other)));
 
-/** Whether the decision and an inline edit can cross each other unchanged. */
+/** Whether the decision and an inline edit or a paragraph split or join can cross each other unchanged. */
 const passesInlineDecision = (
   decision: DocumentOp,
   edit: DocumentOp,
@@ -880,6 +880,18 @@ const passesInlineDecision = (
     case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
       if (
         heldRevisionIds(edit.blocks).some((id) =>
+          decision.revisionIds.some((decided) => String(decided) === id),
+        )
+      )
+        return false;
+      break;
+    // A paragraph split or join changes only the paragraphs it names and the
+    // one it makes; resolving a mark changes the paragraph after it too,
+    // which the decision's effect then names.
+    case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
+    case DOCUMENT_OP_TYPES.JOIN_BLOCKS:
+      if (
+        heldRevisionIds(edit).some((id) =>
           decision.revisionIds.some((decided) => String(decided) === id),
         )
       )
