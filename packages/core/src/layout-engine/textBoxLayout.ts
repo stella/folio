@@ -9,6 +9,7 @@ import {
   bandFragmentX,
   bandTopContentY,
   isPageFrameRelativeAnchor,
+  readTextBoxAnchorBlockId,
 } from "./textBoxFlow";
 import { floatingTextBoxReservesBand } from "./types";
 import type { TextBoxBlock, TextBoxFragment, TextBoxMeasure } from "./types";
@@ -19,11 +20,6 @@ type LayoutTextBoxOptions = {
   sectionPageHeight: number;
   sectionMarginBottom: number;
 };
-
-const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
-
-const readTextBoxAnchorBlockId = (block: TextBoxBlock): unknown =>
-  Reflect.get(block, TEXT_BOX_ANCHOR_BLOCK_ID);
 
 /**
  * Layout a text box block onto pages.

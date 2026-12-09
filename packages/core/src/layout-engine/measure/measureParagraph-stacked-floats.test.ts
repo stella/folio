@@ -9,6 +9,30 @@ import { measureParagraph } from "./measureParagraph";
 const fakeMeasure = { charWidth: fixedCharWidth(5) };
 
 describe("measureParagraph skips lines past obstructing floats", () => {
+  test.each(["", " "])(
+    "keeps a blank line beside a wide side wrap (%j)",
+    (text) => {
+      withFakeTextMeasure(() => {
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "p",
+            runs: text === "" ? [] : [{ kind: "text", text }],
+          },
+          500,
+          {
+            floatingZones: [
+              { leftMargin: 0, rightMargin: 485, topY: 0, bottomY: 120 },
+            ],
+          },
+        );
+
+        expect(measure.lines).toHaveLength(1);
+        expect(measure.lines.at(0)?.floatSkipBefore).toBeUndefined();
+      }, fakeMeasure);
+    },
+  );
+
   // Regression: a float consuming nearly the full content width leaves no
   // usable horizontal segment for body text. Previously the line tried to
   // render in the ~tiny remainder, collapsing to ~1 glyph per line. Word

@@ -18,6 +18,7 @@ import {
   bandFragmentX,
   bandTopContentY,
   isPageFrameRelativeAnchor,
+  readTextBoxAnchorBlockId,
 } from "../textBoxFlow";
 import { getTextBoxGroupId } from "../textBoxGroup";
 import {
@@ -658,6 +659,37 @@ function extractFloatingZones(
     ? (contentWidth[0] ?? 0)
     : contentWidth;
   const textBoxGroupAnchors = new Map<string, number>();
+  const blockIndexById = new Map<FlowBlock["id"], number>();
+  blocks.forEach((block, blockIndex) => {
+    if (!blockIndexById.has(block.id)) {
+      blockIndexById.set(block.id, blockIndex);
+    }
+  });
+  // A `paragraph`-relative vertical offset measures from the top of the
+  // paragraph holding the anchor (ST_RelFromV), which layout also places the
+  // box from. The box block follows that paragraph in flow order, so its
+  // exclusion activates at the paragraph: the paragraph's own lines and the
+  // blocks after it share the box's frame. Other boxes anchor where they sit.
+  const textBoxAnchorIndex = (tb: TextBoxBlock, blockIndex: number): number => {
+    if (tb.position?.vertical?.relativeTo === "paragraph") {
+      const hostId = readTextBoxAnchorBlockId(tb);
+      const hostIndex =
+        typeof hostId === "string" ? blockIndexById.get(hostId) : undefined;
+      if (hostIndex !== undefined && hostIndex <= blockIndex) {
+        return hostIndex;
+      }
+    }
+    const groupId = getTextBoxGroupId(tb);
+    if (groupId === undefined) {
+      return blockIndex;
+    }
+    const groupAnchor = textBoxGroupAnchors.get(groupId);
+    if (groupAnchor !== undefined) {
+      return groupAnchor;
+    }
+    textBoxGroupAnchors.set(groupId, blockIndex);
+    return blockIndex;
+  };
   const paragraphFrameGroupSizes = new Map<string, number>();
   for (const block of blocks) {
     if (block.kind !== "textBox" || !isParagraphFrameTextBox(block)) {
@@ -1009,12 +1041,7 @@ function extractFloatingZones(
         })
       : emuToPixels(vertical?.posOffset ?? 0);
     const groupId = getTextBoxGroupId(tb);
-    const anchorBlockIndex = groupId
-      ? (textBoxGroupAnchors.get(groupId) ?? blockIndex)
-      : blockIndex;
-    if (groupId && !textBoxGroupAnchors.has(groupId)) {
-      textBoxGroupAnchors.set(groupId, blockIndex);
-    }
+    const anchorBlockIndex = textBoxAnchorIndex(tb, blockIndex);
     if (
       isParagraphFrameTextBox(tb) &&
       groupId !== undefined &&
@@ -1109,13 +1136,7 @@ function extractFloatingZones(
     if (bottomY <= 0) {
       continue;
     }
-    const groupId = getTextBoxGroupId(tb);
-    const anchorBlockIndex = groupId
-      ? (textBoxGroupAnchors.get(groupId) ?? blockIndex)
-      : blockIndex;
-    if (groupId && !textBoxGroupAnchors.has(groupId)) {
-      textBoxGroupAnchors.set(groupId, blockIndex);
-    }
+    const anchorBlockIndex = textBoxAnchorIndex(tb, blockIndex);
     zones.push({
       leftMargin: 0,
       rightMargin: 0,
@@ -1489,8 +1510,13 @@ export function measureBlocks(
     }
   }
 
-  // Group zones by effective anchor block index
+  // Group zones by effective anchor block index. A page/margin-pinned band is
+  // positioned against the page cursor; every other zone against the top of
+  // the anchor it sits at. One anchor can hold both (a paragraph holding a
+  // page-pinned picture and owning a paragraph-relative text box), so the
+  // frame is kept per zone.
   const zonesByAnchor = new Map<number, FloatingImageZone[]>();
+  const pagePinnedBandZones = new Set<FloatingImageZone>();
   for (const z of adjustedZones) {
     const existing = zonesByAnchor.get(z.anchorBlockIndex) ?? [];
     // Strip the anchor-tracking fields; the rest IS a FloatingImageZone. Spread
@@ -1501,6 +1527,9 @@ export function measureBlocks(
       isMarginRelative: _isMarginRelative,
       ...zone
     } = z;
+    if (z.fullWidthBlock && z.isMarginRelative) {
+      pagePinnedBandZones.add(zone);
+    }
     existing.push(zone);
     zonesByAnchor.set(z.anchorBlockIndex, existing);
   }
@@ -1611,7 +1640,7 @@ export function measureBlocks(
     // If so, replace active zones (old zones from previous anchors are invalid
     // after a Y reset since their topY/bottomY are in the old coordinate system).
     if (anchorIndices.has(blockIndex)) {
-      activeZones = zonesByAnchor.get(blockIndex) ?? [];
+      const anchorZones = zonesByAnchor.get(blockIndex) ?? [];
       activeTablePageRects = (tableRectsByAnchor.get(blockIndex) ?? []).map(
         (template) =>
           activateFloatingTablePageRect(
@@ -1619,8 +1648,9 @@ export function measureBlocks(
             blockContentTop + pageRelativeY,
           ),
       );
-      // Floating-image anchors open a fresh local frame (cumulativeY → 0). A
-      // page/margin-pinned band instead reserves against the page, so it
+      // Floating-image anchors open a fresh local frame (cumulativeY → 0), as
+      // do bands positioned from their paragraph or line. A page/margin-pinned
+      // band instead reserves against the page, so it
       // measures from pageRelativeY — the real page cursor, which a prior float
       // anchor has not reset. This is a no-op when no float precedes the band on
       // the page (the two cursors agree) and 0 right after a hard break, so the
@@ -1628,10 +1658,26 @@ export function measureBlocks(
       // the whole band over content that already precedes its anchor. eigenpal #694.
       const bandOnlyAnchor =
         activeTablePageRects.length === 0 &&
-        activeZones.length > 0 &&
-        activeZones.every((z) => z.fullWidthBlock);
+        anchorZones.length > 0 &&
+        anchorZones.every((zone) => pagePinnedBandZones.has(zone));
       cumulativeY =
         bandOnlyAnchor || activeTablePageRects.length > 0 ? pageRelativeY : 0;
+      // A page-pinned band sharing a local frame moves into that frame.
+      const pageFrameShift = cumulativeY - pageRelativeY;
+      activeZones = anchorZones;
+      if (pageFrameShift !== 0) {
+        activeZones = [];
+        for (const zone of anchorZones) {
+          activeZones.push(
+            pagePinnedBandZones.has(zone)
+              ? Object.assign({}, zone, {
+                  topY: zone.topY + pageFrameShift,
+                  bottomY: zone.bottomY + pageFrameShift,
+                })
+              : zone,
+          );
+        }
+      }
     }
 
     // Reported after the recovery below, so an instrumentation callback that
