@@ -1,5 +1,17 @@
 # @stll/folio-agents
 
+## 0.20.0
+
+### Minor Changes
+
+- [#4411](https://github.com/stella/folio/pull/4411) [`f4cd944`](https://github.com/stella/folio/commit/f4cd944c3747cf694a4dbb4f0472190ddb5509a2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `find_text` and `replaceInBlock` / `commentOnBlock` text match ordinary and no-break spaces alike; a replacement keeps the block's own spaces in the text it leaves unchanged.
+
+### Patch Changes
+
+- [#4417](https://github.com/stella/folio/pull/4417) [`2a038af`](https://github.com/stella/folio/commit/2a038afcce4512fbbc977500b1b6271fc13103fe) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Lazy-load heavy CLI command modules, avoid eager barrel imports on read paths, and skip the redundant paragraph-id normalization pass on read-only opens.
+- Updated dependencies [[`d275681`](https://github.com/stella/folio/commit/d27568173b459aa093713df14d5cd2850289149b), [`34f8243`](https://github.com/stella/folio/commit/34f824362b188c31ab1a547dc86e3bb9e92ba136), [`c175674`](https://github.com/stella/folio/commit/c175674308b3ba2850403be403482985735b897b), [`8e7752d`](https://github.com/stella/folio/commit/8e7752d436ccc5f5e21deed13a9cc554d6c40e94), [`3d91e1d`](https://github.com/stella/folio/commit/3d91e1d56c38a331fce338a5831ddfc435a582f1), [`0b3f6c7`](https://github.com/stella/folio/commit/0b3f6c71acf29a2a11e5ad7dd9bd5e53fc996b8e), [`1def331`](https://github.com/stella/folio/commit/1def3310cd81e642f7566e5f826a53614c5c9781)]:
+  - @stll/folio-core@0.94.1
+
 ## 0.19.0
 
 ### Minor Changes
