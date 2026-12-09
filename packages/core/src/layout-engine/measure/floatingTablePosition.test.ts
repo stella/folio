@@ -88,7 +88,7 @@ describe("resolveFloatingTablePageX", () => {
       expect(
         resolveFloatingTablePageX({
           anchor: { horzAnchor: "page", tblpXSpec: spec },
-          justification: undefined,
+          table: { rows: [] },
           tableWidth: 200,
           marginWidth: 600,
           pageWidth: 800,
@@ -104,7 +104,7 @@ describe("resolveFloatingTablePageX", () => {
     expect(
       resolveFloatingTablePageX({
         anchor: { horzAnchor: "page", tblpX: 760 },
-        justification: undefined,
+        table: { rows: [] },
         tableWidth: 200,
         marginWidth: 600,
         pageWidth: 800,
@@ -119,7 +119,7 @@ describe("resolveFloatingTablePageX", () => {
     expect(
       resolveFloatingTablePageX({
         anchor: { horzAnchor: "text", tblpX: 10 },
-        justification: undefined,
+        table: { rows: [] },
         tableWidth: 200,
         marginWidth: 800,
         pageWidth: 1_000,
@@ -131,7 +131,7 @@ describe("resolveFloatingTablePageX", () => {
     expect(
       resolveFloatingTablePageX({
         anchor: { horzAnchor: "text", tblpXSpec: "center" },
-        justification: undefined,
+        table: { rows: [] },
         tableWidth: 200,
         marginWidth: 800,
         pageWidth: 1_000,
@@ -140,5 +140,50 @@ describe("resolveFloatingTablePageX", () => {
         textFrameLeft: 550,
       }),
     ).toBe(625);
+  });
+
+  test("anchors implicit legacy margin placement to the leading cell text", () => {
+    const table = {
+      indentCompatibility: { type: "legacy" as const },
+      rows: [
+        {
+          id: "row",
+          cells: [
+            {
+              id: "cell",
+              blocks: [],
+              padding: { left: 9, right: 3, top: 0, bottom: 0 },
+            },
+          ],
+        },
+      ],
+    };
+    const geometry = {
+      tableWidth: 200,
+      marginWidth: 600,
+      pageWidth: 800,
+      marginLeft: 40,
+      textFrameWidth: 280,
+      textFrameLeft: 360,
+    };
+    const anchor = { horzAnchor: "margin" } as const;
+    expect(resolveFloatingTablePageX({ anchor, table, ...geometry })).toBe(31);
+    expect(
+      resolveFloatingTablePageX({
+        anchor,
+        table: { rows: table.rows },
+        ...geometry,
+      }),
+    ).toBe(40);
+    expect(
+      resolveFloatingTablePageX({
+        anchor: { ...anchor, tblpX: 0 },
+        table,
+        ...geometry,
+      }),
+    ).toBe(40);
+    expect(
+      resolveFloatingTablePageX({ anchor, table, ...geometry, marginLeft: 4 }),
+    ).toBe(0);
   });
 });

@@ -950,7 +950,7 @@ function extractFloatingZones(
 
     const pageX = resolveFloatingTablePageX({
       anchor: floating,
-      justification: tableBlock.justification,
+      table: tableBlock,
       tableWidth,
       marginWidth: blockPageWidth - blockMarginLeft - blockMarginRight,
       pageWidth: blockPageWidth,
