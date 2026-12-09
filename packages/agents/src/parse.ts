@@ -15,16 +15,16 @@
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
-  type FolioDocumentOperationBatch,
-  type FolioDocumentOperationBatchPrecondition,
-  type FolioDocumentOperationMode,
-  type FolioDocumentOperationType,
   InvalidFolioDocumentOperationBatchError,
   parseFolioDocumentOperationBatch,
 } from "@stll/folio-core/document-operations";
 import type {
   FolioAIComment,
   FolioAIEditOperation,
+  FolioDocumentOperationBatch,
+  FolioDocumentOperationBatchPrecondition,
+  FolioDocumentOperationMode,
+  FolioDocumentOperationType,
 } from "@stll/folio-core/server";
 
 import {

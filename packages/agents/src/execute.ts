@@ -12,16 +12,16 @@ import {
 } from "@stll/folio-core/ai-edits/snapshot";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-  type FolioDocumentOperation,
-  type FolioDocumentOperationBatch,
-  type FolioDocumentOperationBatchPrecondition,
-  type FolioDocumentOperationReceipt,
   getFolioDocumentOperationIssues,
 } from "@stll/folio-core/document-operations";
 import type {
   FolioAIBlock,
   FolioAIEditNormalization,
   FolioAITextRangeHandle,
+  FolioDocumentOperation,
+  FolioDocumentOperationBatch,
+  FolioDocumentOperationBatchPrecondition,
+  FolioDocumentOperationReceipt,
   FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 import { sliceText } from "@stll/folio-core/utils/sliceText";

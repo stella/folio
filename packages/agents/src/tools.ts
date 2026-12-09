@@ -1,10 +1,10 @@
 import {
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
-  type FolioDocumentOperationBatch,
-  type FolioDocumentOperationType,
 } from "@stll/folio-core/document-operations";
 import type {
+  FolioDocumentOperationBatch,
+  FolioDocumentOperationType,
   FolioDocumentSectionHandle,
   FolioDocumentStory,
   FolioDocumentStoryHandle,

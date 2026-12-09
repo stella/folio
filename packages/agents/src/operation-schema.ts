@@ -22,11 +22,11 @@ import {
   FOLIO_LIST_NUMBER_FORMAT_VALUES,
   FOLIO_PAGE_BREAK_CLEAR_VALUES,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
-  type FolioDocumentOperationBatch,
   InvalidFolioDocumentOperationBatchError,
   parseFolioDocumentOperationBatch,
   UnsupportedFolioDocumentOperationVersionError,
 } from "@stll/folio-core/document-operations";
+import type { FolioDocumentOperationBatch } from "@stll/folio-core/server";
 import type {
   LineSpacingRule,
   ParagraphAlignment,
