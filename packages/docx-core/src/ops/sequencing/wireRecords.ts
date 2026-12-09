@@ -219,7 +219,6 @@ export const paragraphPropertyFields = {
   numPr: boundedJson,
   numPrFromStyle: boundedJson,
   numberingStyleIndentOverrides: object({
-    styleId: string,
     left: boolean,
     firstLine: boolean,
   } satisfies RecordFields<

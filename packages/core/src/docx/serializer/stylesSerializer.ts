@@ -40,12 +40,12 @@ export const serializeDocumentDefaults = (
   return `<w:docDefaults>${rPrDefault}<w:pPrDefault>${pPr}</w:pPrDefault></w:docDefaults>`;
 };
 
-const serializeStyleParagraphFormatting = ({ styleId, pPr }: Style): string => {
+const serializeStyleParagraphFormatting = ({ pPr }: Style): string => {
   const overrides = pPr?.numberingStyleIndentOverrides;
-  if (!pPr || overrides?.styleId !== styleId) {
+  if (!pPr || !overrides) {
     return serializeParagraphFormatting(pPr);
   }
-  // A rebuilt binding style must not turn its base's indents into overrides.
+  // Keep the indent groups below the numbering binding inherited on rebuild.
   const authored = { ...pPr };
   if (!overrides.left) delete authored.indentLeft;
   if (!overrides.firstLine) {

@@ -1235,7 +1235,6 @@ export type ParagraphFormatting = WritableRecord & OwnFieldPresence<{
     numPr?: ParagraphNumberingOverride;
     numPrFromStyle?: ParagraphNumberingOverride;
     numberingStyleIndentOverrides?: {
-        readonly styleId: string;
         readonly left: boolean;
         readonly firstLine: boolean;
     };

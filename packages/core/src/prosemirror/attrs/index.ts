@@ -5231,13 +5231,12 @@ const validateParagraphFormatting = (
   if (
     indentOverrides !== undefined &&
     (!isRecord(indentOverrides) ||
-      typeof indentOverrides["styleId"] !== "string" ||
       typeof indentOverrides["left"] !== "boolean" ||
       typeof indentOverrides["firstLine"] !== "boolean")
   ) {
     issues.push({
       path: `${path}.numberingStyleIndentOverrides`,
-      message: "Expected a binding style ID and indent override flags.",
+      message: "Expected indent override flags.",
     });
   }
   const direction = value["direction"];

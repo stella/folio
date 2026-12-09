@@ -388,9 +388,8 @@ export type ParagraphFormatting = WritableRecord &
      * user changes the numbering (values diverge).
      */
     numPrFromStyle?: ParagraphNumberingOverride;
-    /** Which indent groups the style binding this numbering states itself. */
+    /** Which indent groups are stated by the numbering binding style or its descendants. */
     numberingStyleIndentOverrides?: {
-      readonly styleId: string;
       readonly left: boolean;
       readonly firstLine: boolean;
     };

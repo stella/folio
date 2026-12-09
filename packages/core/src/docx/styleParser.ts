@@ -671,10 +671,8 @@ function parseStyle(
     const pPrResult = parseParagraphProperties(pPr, theme);
     if (pPrResult) {
       if (style.type === "paragraph" && pPrResult.numPr?.kind === "reference") {
-        pPrResult.numberingStyleIndentOverrides = {
-          styleId: style.styleId,
-          ...paragraphIndentGroups(pPrResult),
-        };
+        pPrResult.numberingStyleIndentOverrides =
+          paragraphIndentGroups(pPrResult);
       }
       style.pPr = pPrResult;
     }
@@ -906,6 +904,20 @@ export function resolveStyleInheritance(
     style.pPr,
   );
   if (mergedPPr) {
+    const inheritedOverrides =
+      resolvedParent.pPr?.numberingStyleIndentOverrides;
+    if (mergedPPr.numPr?.kind !== "reference") {
+      delete mergedPPr.numberingStyleIndentOverrides;
+    } else if (
+      inheritedOverrides &&
+      !style.pPr?.numberingStyleIndentOverrides
+    ) {
+      const own = paragraphIndentGroups(style.pPr);
+      mergedPPr.numberingStyleIndentOverrides = {
+        left: inheritedOverrides.left || own.left,
+        firstLine: inheritedOverrides.firstLine || own.firstLine,
+      };
+    }
     resolved.pPr = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
   }
 
@@ -1017,9 +1029,9 @@ function parseStylesFromDocument(
     }
 
     // Second pass: resolve inheritance
-    for (const [styleId, style] of styleMap) {
-      const resolved = resolveStyleInheritance(style, styleMap);
-      styleMap.set(styleId, resolved);
+    const authoredStyles = new Map(styleMap);
+    for (const [styleId, style] of authoredStyles) {
+      styleMap.set(styleId, resolveStyleInheritance(style, authoredStyles));
     }
   } catch {
     // Malformed style inheritance leaves unresolved styles in place.

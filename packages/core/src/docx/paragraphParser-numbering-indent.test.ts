@@ -253,6 +253,13 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <w:basedOn w:val="ListParagraph"/>
     <w:pPr><w:numPr><w:numId w:val="4"/></w:numPr></w:pPr>
   </w:style>
+  <w:style w:type="paragraph" w:styleId="IndentInheritingChild">
+    <w:basedOn w:val="InheritedIndentNumbered"/>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="ChildWithOwnIndent">
+    <w:basedOn w:val="IndentInheritingChild"/>
+    <w:pPr><w:ind w:left="1134"/></w:pPr>
+  </w:style>
 </w:styles>`;
 
 function parseStyledParagraph(
@@ -324,6 +331,52 @@ describe("style-attached numbering and indentation (#765)", () => {
       numbering,
     );
     expect(reopened.formatting?.indentLeft).toBe(586);
+  });
+
+  test.each([
+    ["IndentInheritingChild", 586, 586],
+    ["ChildWithOwnIndent", undefined, 1134],
+  ] as const)(
+    "keeps the indent tier when %s inherits numbering",
+    (styleId, modelIndent, effectiveIndent) => {
+      const xml = `<w:pPr><w:pStyle w:val="${styleId}"/></w:pPr>`;
+      const reopened = parseStyles(
+        serializeStylesXml({ styles: [...styles.values()] }),
+        null,
+      );
+      for (const definitions of [styles, reopened]) {
+        expect(
+          parseStyledParagraph(xml, definitions, numbering).formatting
+            ?.indentLeft,
+        ).toBe(modelIndent);
+        const resolver = createStyleResolver({
+          styles: [...definitions.values()],
+        });
+        expect(
+          listAttrsFromResolvedStyle(
+            resolver.resolveParagraphStyle(styleId),
+            numbering,
+          )?.indentLeft,
+        ).toBe(effectiveIndent);
+      }
+    },
+  );
+
+  test("keeps an inherited indent below the numbering level after renaming a style", () => {
+    const style = styles.get("InheritedIndentNumbered");
+    if (!style) throw new Error("Expected the numbered style");
+    const reopened = parseStyles(
+      serializeStylesXml({
+        styles: [...styles.values(), { ...style, styleId: "Alias" }],
+      }),
+      null,
+    );
+    const para = parseStyledParagraph(
+      '<w:pPr><w:pStyle w:val="Alias"/></w:pPr>',
+      reopened,
+      numbering,
+    );
+    expect(para.formatting?.indentLeft).toBe(586);
   });
 
   test("numbering level ind still applies for direct (non-style) numPr", () => {

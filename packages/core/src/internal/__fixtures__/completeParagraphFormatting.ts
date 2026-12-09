@@ -52,7 +52,6 @@ export const COMPLETE_PARAGRAPH_FORMATTING: {
   numPr: paragraphNumberingReference({ numId: 7, ilvl: 1 }),
   numPrFromStyle: paragraphNumberingReference({ numId: 7, ilvl: 1 }),
   numberingStyleIndentOverrides: {
-    styleId: "BodyText",
     left: true,
     firstLine: true,
   },
