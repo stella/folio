@@ -1,5 +1,23 @@
 # @stll/folio-cli
 
+## 0.10.0
+
+### Minor Changes
+
+- [#4412](https://github.com/stella/folio/pull/4412) [`4d8e877`](https://github.com/stella/folio/commit/4d8e87789f8672493d09b4388f8adbdcabcc625c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `fill` text blocks take `spaceBefore`, `spaceAfter`, `align`, `keepNext` and `keepLines` as direct paragraph formatting, and the report warns about block properties a block type does not read.
+
+- [#4413](https://github.com/stella/folio/pull/4413) [`b7402b6`](https://github.com/stella/folio/commit/b7402b6e7ea1dc9af85fd9dd94c1e2140fa767e6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `fill` takes `defineStyles`: paragraph styles to add to the template or change in it (base, next, spacing, alignment, keep with next, keep lines, font size and run formatting) before the content is styled.
+
+### Patch Changes
+
+- [#4411](https://github.com/stella/folio/pull/4411) [`f4cd944`](https://github.com/stella/folio/commit/f4cd944c3747cf694a4dbb4f0472190ddb5509a2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `find_text` and `replaceInBlock` / `commentOnBlock` text match ordinary and no-break spaces alike; a replacement keeps the block's own spaces in the text it leaves unchanged.
+
+- [#4417](https://github.com/stella/folio/pull/4417) [`2a038af`](https://github.com/stella/folio/commit/2a038afcce4512fbbc977500b1b6271fc13103fe) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Lazy-load heavy CLI command modules, avoid eager barrel imports on read paths, and skip the redundant paragraph-id normalization pass on read-only opens.
+- Updated dependencies [[`d275681`](https://github.com/stella/folio/commit/d27568173b459aa093713df14d5cd2850289149b), [`34f8243`](https://github.com/stella/folio/commit/34f824362b188c31ab1a547dc86e3bb9e92ba136), [`74e4d19`](https://github.com/stella/folio/commit/74e4d1972f9b489d3164520d2c7fb50cedcadf33), [`f4cd944`](https://github.com/stella/folio/commit/f4cd944c3747cf694a4dbb4f0472190ddb5509a2), [`c175674`](https://github.com/stella/folio/commit/c175674308b3ba2850403be403482985735b897b), [`8e7752d`](https://github.com/stella/folio/commit/8e7752d436ccc5f5e21deed13a9cc554d6c40e94), [`2a038af`](https://github.com/stella/folio/commit/2a038afcce4512fbbc977500b1b6271fc13103fe), [`3d91e1d`](https://github.com/stella/folio/commit/3d91e1d56c38a331fce338a5831ddfc435a582f1), [`0b3f6c7`](https://github.com/stella/folio/commit/0b3f6c71acf29a2a11e5ad7dd9bd5e53fc996b8e), [`1def331`](https://github.com/stella/folio/commit/1def3310cd81e642f7566e5f826a53614c5c9781)]:
+  - @stll/folio-core@0.94.1
+  - @stll/docx-core@0.55.2
+  - @stll/folio-agents@0.20.0
+
 ## 0.9.0
 
 ### Minor Changes

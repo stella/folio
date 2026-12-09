@@ -1,5 +1,25 @@
 # @stll/folio-core
 
+## 0.94.1
+
+### Patch Changes
+
+- [#4415](https://github.com/stella/folio/pull/4415) [`d275681`](https://github.com/stella/folio/commit/d27568173b459aa093713df14d5cd2850289149b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align implicitly margin-anchored floating tables to the leading cell text in legacy compatibility modes.
+
+- [#4418](https://github.com/stella/folio/pull/4418) [`34f8243`](https://github.com/stella/folio/commit/34f824362b188c31ab1a547dc86e3bb9e92ba136) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Recompute leading paragraph clearance when an anchored text box stays on the preceding page.
+
+- [#4414](https://github.com/stella/folio/pull/4414) [`c175674`](https://github.com/stella/folio/commit/c175674308b3ba2850403be403482985735b897b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reconcile cached paragraph page breaks when a footnote area leaves less than a line of spare space.
+
+- [#4407](https://github.com/stella/folio/pull/4407) [`8e7752d`](https://github.com/stella/folio/commit/8e7752d436ccc5f5e21deed13a9cc554d6c40e94) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A text box positioned from its paragraph (`wp:positionV relativeFrom="paragraph"`) now reserves its wrap area from the top of the paragraph that holds its anchor, where it paints, so the text it wraps around paginates at the box instead of at an unrelated height. An empty paragraph whose line meets a `wrapTopAndBottom` box moves below it like any other line.
+
+- [#4409](https://github.com/stella/folio/pull/4409) [`3d91e1d`](https://github.com/stella/folio/commit/3d91e1d56c38a331fce338a5831ddfc435a582f1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply a numbering level's indentation over inherited style indents while retaining indents authored by the binding style.
+
+- [#4405](https://github.com/stella/folio/pull/4405) [`0b3f6c7`](https://github.com/stella/folio/commit/0b3f6c71acf29a2a11e5ad7dd9bd5e53fc996b8e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Lay out a `w:br w:type="page"` inside a table cell without breaking the page, including in the first cell of a row.
+
+- [#4410](https://github.com/stella/folio/pull/4410) [`1def331`](https://github.com/stella/folio/commit/1def3310cd81e642f7566e5f826a53614c5c9781) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reserve the width of both rules and their gap when measuring and painting double table borders.
+- Updated dependencies [[`74e4d19`](https://github.com/stella/folio/commit/74e4d1972f9b489d3164520d2c7fb50cedcadf33), [`3d91e1d`](https://github.com/stella/folio/commit/3d91e1d56c38a331fce338a5831ddfc435a582f1)]:
+  - @stll/docx-core@0.55.2
+
 ## 0.94.0
 
 ### Minor Changes

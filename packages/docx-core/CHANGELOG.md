@@ -1,5 +1,13 @@
 # @stll/docx-core
 
+## 0.55.2
+
+### Patch Changes
+
+- [#4403](https://github.com/stella/folio/pull/4403) [`74e4d19`](https://github.com/stella/folio/commit/74e4d1972f9b489d3164520d2c7fb50cedcadf33) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A pending revision decision now passes a concurrent paragraph split or join that touches none of the paragraphs it decides, tracked or not, so it is no longer dropped with an undone tracked split of another paragraph.
+
+- [#4409](https://github.com/stella/folio/pull/4409) [`3d91e1d`](https://github.com/stella/folio/commit/3d91e1d56c38a331fce338a5831ddfc435a582f1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply a numbering level's indentation over inherited style indents while retaining indents authored by the binding style.
+
 ## 0.55.1
 
 ### Patch Changes
