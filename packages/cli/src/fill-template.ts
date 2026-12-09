@@ -210,12 +210,31 @@ type FootnoteRun = {
 
 type InlineRun = TextRun | ReferenceRun | FootnoteRun;
 
+/** Paragraph alignments a block can state. */
+const PARAGRAPH_ALIGNMENTS = ["left", "center", "right", "justify"] as const;
+
+type ParagraphAlignment = (typeof PARAGRAPH_ALIGNMENTS)[number];
+
+/** Direct paragraph formatting a text block states over its style. */
+type ParagraphLayout = {
+  /** Space before the paragraph, in points. */
+  spaceBeforePt?: number;
+  /** Space after the paragraph, in points. */
+  spaceAfterPt?: number;
+  align?: ParagraphAlignment;
+  /** Keep the paragraph on the page of the next one (`w:keepNext`). */
+  keepNext?: boolean;
+  /** Keep the paragraph's lines on one page (`w:keepLines`). */
+  keepLines?: boolean;
+};
+
 /** What a non-table block can carry besides its runs. */
 type BlockExtras = {
   /** The name cross-references use for this block. */
   bookmark?: string;
   /** Start the block's list level over at its first number. */
   restart?: boolean;
+  layout?: ParagraphLayout;
 };
 
 /** One block of content, whatever form it arrived in. */
@@ -494,6 +513,55 @@ const noteRunsFrom = (
   return Result.ok(runs);
 };
 
+/** A length in points, 0 or more. */
+const pointsFrom = (
+  value: unknown,
+  where: string,
+): Result<number | undefined, FolioCliError> => {
+  if (value === undefined) return Result.ok(undefined);
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0)
+    return Result.err(invalidInput(`${where} must be points, 0 or more.`));
+  return Result.ok(value);
+};
+
+const isParagraphAlignment = (value: unknown): value is ParagraphAlignment =>
+  PARAGRAPH_ALIGNMENTS.some((alignment) => alignment === value);
+
+/** The paragraph formatting a text block states, if any. */
+const paragraphLayoutFrom = (
+  block: Record<string, unknown>,
+  where: string,
+): Result<ParagraphLayout | undefined, FolioCliError> => {
+  const { spaceBefore, spaceAfter, align, keepNext, keepLines } = block;
+  const before = pointsFrom(spaceBefore, `${where}.spaceBefore`);
+  if (before.isErr()) return Result.err(before.error);
+  const after = pointsFrom(spaceAfter, `${where}.spaceAfter`);
+  if (after.isErr()) return Result.err(after.error);
+  if (align !== undefined && !isParagraphAlignment(align))
+    return Result.err(
+      invalidInput(
+        `${where}.align must be ${PARAGRAPH_ALIGNMENTS.join(", ")}.`,
+      ),
+    );
+  for (const [name, value] of [
+    ["keepNext", keepNext],
+    ["keepLines", keepLines],
+  ] as const) {
+    if (value !== undefined && typeof value !== "boolean")
+      return Result.err(
+        invalidInput(`${where}.${name} must be true or false.`),
+      );
+  }
+  const layout: ParagraphLayout = {
+    ...(before.value !== undefined && { spaceBeforePt: before.value }),
+    ...(after.value !== undefined && { spaceAfterPt: after.value }),
+    ...(isParagraphAlignment(align) && { align }),
+    ...(typeof keepNext === "boolean" && { keepNext }),
+    ...(typeof keepLines === "boolean" && { keepLines }),
+  };
+  return Result.ok(Object.keys(layout).length === 0 ? undefined : layout);
+};
+
 const BLOCK_TYPES = [
   "heading",
   "paragraph",
@@ -507,6 +575,36 @@ const BLOCK_TYPES = [
 
 const isBlockType = (value: unknown): value is (typeof BLOCK_TYPES)[number] =>
   BLOCK_TYPES.some((type) => type === value);
+
+const LAYOUT_KEYS = [
+  "spaceBefore",
+  "spaceAfter",
+  "align",
+  "keepNext",
+  "keepLines",
+] as const;
+const TEXT_BLOCK_KEYS = [
+  "type",
+  "text",
+  "runs",
+  "level",
+  "bookmark",
+  "restart",
+  ...LAYOUT_KEYS,
+] as const;
+const STYLED_BLOCK_KEYS = [...TEXT_BLOCK_KEYS, "style", "numId"] as const;
+
+/** The properties each block type reads; anything else is reported. */
+const BLOCK_KEYS = {
+  heading: TEXT_BLOCK_KEYS,
+  paragraph: STYLED_BLOCK_KEYS,
+  numberedParagraph: STYLED_BLOCK_KEYS,
+  quote: STYLED_BLOCK_KEYS,
+  bullet: TEXT_BLOCK_KEYS,
+  numbered: TEXT_BLOCK_KEYS,
+  table: ["type", "rows", "header", "widths", "indent", "spaceAfter"],
+  image: ["type", "path", "width", "style", "alt", "caption"],
+} as const satisfies Record<(typeof BLOCK_TYPES)[number], readonly string[]>;
 
 /** An image block: a PNG or JPEG file, its width, style, alt text and caption. */
 const imageBlockFrom = (
@@ -549,6 +647,7 @@ const imageBlockFrom = (
 /** The JSON block list form of the content. */
 const blocksFromList = (
   value: unknown,
+  warnings: Set<string>,
 ): Result<ContentBlock[], FolioCliError> => {
   if (!Array.isArray(value))
     return Result.err(invalidInput("blocks must be a list."));
@@ -559,6 +658,13 @@ const blocksFromList = (
     if (!isRecord(block) || !isBlockType(type)) {
       return Result.err(
         invalidInput(`${where} needs a type: ${BLOCK_TYPES.join(", ")}.`),
+      );
+    }
+    const known: readonly string[] = BLOCK_KEYS[type];
+    const unknown = Object.keys(block).filter((key) => !known.includes(key));
+    if (unknown.length > 0) {
+      warnings.add(
+        `${where} (${type}) ignores ${unknown.map((key) => JSON.stringify(key)).join(", ")}; it takes ${known.filter((key) => key !== "type").join(", ")}.`,
       );
     }
     if (type === "image") {
@@ -596,7 +702,7 @@ const blocksFromList = (
           invalidInput(`${where}.widths must be positive relative widths.`),
         );
       }
-      const { indent, spaceAfter } = block;
+      const { indent } = block;
       if (
         indent !== undefined &&
         (typeof indent !== "number" || !Number.isFinite(indent) || indent < 0)
@@ -604,15 +710,8 @@ const blocksFromList = (
         return Result.err(
           invalidInput(`${where}.indent must be centimetres, 0 or more.`),
         );
-      if (
-        spaceAfter !== undefined &&
-        (typeof spaceAfter !== "number" ||
-          !Number.isFinite(spaceAfter) ||
-          spaceAfter < 0)
-      )
-        return Result.err(
-          invalidInput(`${where}.spaceAfter must be points, 0 or more.`),
-        );
+      const spaceAfter = pointsFrom(block["spaceAfter"], `${where}.spaceAfter`);
+      if (spaceAfter.isErr()) return Result.err(spaceAfter.error);
       blocks.push({
         type: "table",
         rows: parsedRows,
@@ -621,7 +720,9 @@ const blocksFromList = (
           widths: widths.filter((width) => typeof width === "number"),
         }),
         ...(typeof indent === "number" && { indentCm: indent }),
-        ...(typeof spaceAfter === "number" && { spaceAfterPt: spaceAfter }),
+        ...(spaceAfter.value !== undefined && {
+          spaceAfterPt: spaceAfter.value,
+        }),
       });
       continue;
     }
@@ -632,9 +733,12 @@ const blocksFromList = (
     const restart = block["restart"];
     if (restart !== undefined && restart !== true)
       return Result.err(invalidInput(`${where}.restart takes true.`));
+    const layout = paragraphLayoutFrom(block, where);
+    if (layout.isErr()) return Result.err(layout.error);
     const extras: BlockExtras = {
       ...(bookmark.value !== undefined && { bookmark: bookmark.value }),
       ...(restart === true && { restart: true }),
+      ...(layout.value !== undefined && { layout: layout.value }),
     };
     const level = block["level"] ?? (type === "heading" ? 1 : 0);
     if (
@@ -1040,7 +1144,7 @@ const TABLE_PARAGRAPH_LOOK = ["spacing", "ind", "jc"] as const;
 
 /** One WordprocessingML property element, by local names, to rebuild in another part. */
 type PropertyLook = {
-  name: (typeof TABLE_PARAGRAPH_LOOK)[number] | "keepNext";
+  name: (typeof TABLE_PARAGRAPH_LOOK)[number] | "keepNext" | "keepLines";
   attributes: Record<string, string>;
 };
 
@@ -2296,6 +2400,11 @@ const spaceAfterTable = (
     : DEFAULT_SPACE_AFTER_TABLE;
 };
 
+const statesSpaceBefore = (block: ContentBlock): boolean =>
+  block.type !== "table" &&
+  block.type !== "image" &&
+  block.layout?.spaceBeforePt !== undefined;
+
 /**
  * Give the paragraph after a table room above it: a table has no space
  * after of its own, so without this the paragraph sits right under it.
@@ -2326,6 +2435,61 @@ const spaceAboveParagraph = (
   );
   if (Number.isFinite(before) && before >= space) return;
   setWAttribute(spacing, "before", String(space));
+};
+
+const ON_OFF = { on: {}, off: { val: "0" } } as const;
+
+/** The direct paragraph properties a block's layout states. */
+const layoutLook = (
+  builder: BlockBuilder,
+  layout: ParagraphLayout | undefined,
+): PropertyLook[] => {
+  if (layout === undefined) return [];
+  const look: PropertyLook[] = [];
+  const { spaceBeforePt, spaceAfterPt, align, keepNext, keepLines } = layout;
+  if (keepNext !== undefined)
+    look.push({
+      name: "keepNext",
+      attributes: ON_OFF[keepNext ? "on" : "off"],
+    });
+  if (keepLines !== undefined)
+    look.push({
+      name: "keepLines",
+      attributes: ON_OFF[keepLines ? "on" : "off"],
+    });
+  if (spaceBeforePt !== undefined || spaceAfterPt !== undefined)
+    look.push({
+      name: "spacing",
+      attributes: {
+        ...(spaceBeforePt !== undefined && {
+          before: String(Math.round(spaceBeforePt * 20)),
+        }),
+        ...(spaceAfterPt !== undefined && {
+          after: String(Math.round(spaceAfterPt * 20)),
+        }),
+      },
+    });
+  if (align !== undefined)
+    look.push({ name: "jc", attributes: { val: jcValue(builder, align) } });
+  return look;
+};
+
+/** `w:jc` for an alignment, in the template's namespace profile. */
+const jcValue = (builder: BlockBuilder, align: ParagraphAlignment): string => {
+  switch (align) {
+    case "justify":
+      return "both";
+    case "center":
+      return "center";
+    case "left":
+      return builder.strict ? "start" : "left";
+    case "right":
+      return builder.strict ? "end" : "right";
+    default: {
+      const unreachable: never = align;
+      return panic("Unhandled paragraph alignment", { unreachable });
+    }
+  }
 };
 
 const blockElements = (
@@ -2362,6 +2526,7 @@ const blockElements = (
               : { numId: styled.numId, level: styled.level ?? 0 },
             warnings,
           ),
+          look: layoutLook(builder, block.layout),
           runs: block.runs,
           bookmark: block.bookmark,
           format: styled.run,
@@ -2393,6 +2558,7 @@ const blockElements = (
                 },
             warnings,
           ),
+          look: layoutLook(builder, block.layout),
           runs: block.runs,
           bookmark: block.bookmark,
           format: styled.run,
@@ -2418,6 +2584,7 @@ const blockElements = (
         paragraphElement(builder, {
           style,
           numbering: blockNumbering(builder, block, style, mapped, warnings),
+          look: layoutLook(builder, block.layout),
           runs: block.runs,
           bookmark: block.bookmark,
           format: styled.run,
@@ -3395,10 +3562,11 @@ export const fillTemplate = async (
     (typeof keepFrom !== "string" || keepFrom === "")
   )
     return Result.err(invalidInput("keepFrom must be a block id or text."));
+  const warnings = new Set<string>();
   const blocks =
     typeof markdown === "string"
       ? blocksFromMarkdown(markdown)
-      : blocksFromList(blockList);
+      : blocksFromList(blockList, warnings);
   if (blocks.isErr()) return Result.err(blocks.error);
   const styles = styleMap(args["styles"]);
   if (styles.isErr()) return Result.err(styles.error);
@@ -3547,7 +3715,6 @@ export const fillTemplate = async (
     tailStart = at;
   }
 
-  const warnings = new Set<string>();
   const removedIndexes = new Set(blockIndexes.slice(frontEnd, tailStart));
   const removedSections = [...removedIndexes].reduce(
     (count, index) => count + sectionBreaksIn(children[index]),
@@ -3609,7 +3776,13 @@ export const fillTemplate = async (
   for (const block of blocks.value) {
     const elements = blockElements(builder, block, warnings);
     const first = elements.at(0);
-    if (spaceOwed > 0 && first !== undefined && isW(first, "p"))
+    // Space a block states before itself wins over the table's.
+    if (
+      spaceOwed > 0 &&
+      first !== undefined &&
+      isW(first, "p") &&
+      !statesSpaceBefore(block)
+    )
       spaceAboveParagraph(builder, first, spaceOwed);
     spaceOwed = block.type === "table" ? spaceAfterTable(builder, block) : 0;
     const last = elements.at(-1);

@@ -1084,6 +1084,59 @@ describe("fill_template layout", () => {
     );
   });
 
+  test("a text block states spacing, alignment and keep-with-next over its style", async () => {
+    const { document } = await fillNumbered({
+      blocks: [
+        {
+          type: "paragraph",
+          text: "Spaced.",
+          spaceBefore: 0,
+          spaceAfter: 12,
+          align: "justify",
+        },
+        { type: "table", rows: [["a"]] },
+        { type: "paragraph", text: "Tight.", spaceBefore: 0, keepNext: true },
+        { type: "heading", level: 2, text: "Loose", keepNext: false },
+        { type: "bullet", text: "Item.", keepLines: true, align: "right" },
+      ],
+      styles: STYLES,
+    });
+    const pPr = (text: string): string =>
+      new RegExp(
+        `<w:pPr>((?:(?!</w:pPr>).)*)</w:pPr><w:r><w:t xml:space="preserve">${text}`,
+        "u",
+      ).exec(document)?.[1] ?? "";
+    expect(pPr("Spaced")).toContain(
+      '<w:spacing w:before="0" w:after="240"/><w:jc w:val="both"/>',
+    );
+    // The space a block states wins over the space a table leaves after it.
+    expect(pPr("Tight")).toBe('<w:keepNext/><w:spacing w:before="0"/>');
+    expect(pPr("Loose")).toContain('<w:keepNext w:val="0"/>');
+    expect(pPr("Item")).toMatch(
+      /<w:keepLines\/>.*<w:numPr>.*<\/w:numPr><w:jc w:val="right"\/>/u,
+    );
+    const report = await runPackageRewrite(
+      "fillTemplate",
+      await buildPackage(NUMBERED_TEMPLATE),
+      { blocks: [{ type: "paragraph", text: "x", spacing: 3 }] },
+    );
+    expect(report.unwrap().report.warnings).toContainEqual(
+      expect.stringContaining('blocks[0] (paragraph) ignores "spacing"'),
+    );
+    for (const block of [
+      { type: "paragraph", text: "x", spaceAfter: -1 },
+      { type: "paragraph", text: "x", align: "both" },
+      { type: "heading", text: "x", keepNext: "yes" },
+    ]) {
+      const refused = await runPackageRewrite(
+        "fillTemplate",
+        await buildPackage(NUMBERED_TEMPLATE),
+        { blocks: [block] },
+      );
+      expect(refused.isErr() && refused.error.code).toBe("invalid_input");
+    }
+  });
+
   test("numId 0 keeps a style but turns its numbering off", async () => {
     const { document, reviewer } = await fillNumbered({
       blocks: [
