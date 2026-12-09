@@ -36,16 +36,9 @@ import {
   wAttribute,
   type XmlElement,
 } from "./ooxml-package";
+import { LABEL_SOURCES, NUMBERING_ACTIONS } from "./registry-constants";
 
-export const NUMBERING_ACTIONS: readonly ["literal", "apply"] = [
-  "literal",
-  "apply",
-] as const;
-
-export const LABEL_SOURCES: readonly ["displayed", "continuous"] = [
-  "displayed",
-  "continuous",
-] as const;
+export { LABEL_SOURCES, NUMBERING_ACTIONS } from "./registry-constants";
 
 type LabelSource = (typeof LABEL_SOURCES)[number];
 

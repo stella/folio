@@ -69,27 +69,15 @@ const PROPERTY_PARTS = {
   }
 >;
 
-export const DOCUMENT_PROPERTY_NAMES: readonly [
-  "creator",
-  "lastModifiedBy",
-  "title",
-  "subject",
-  "keywords",
-  "description",
-  "company",
-  "manager",
-] = [
-  "creator",
-  "lastModifiedBy",
-  "title",
-  "subject",
-  "keywords",
-  "description",
-  "company",
-  "manager",
-] as const;
+import {
+  DOCUMENT_PROPERTY_NAMES,
+  type DocumentPropertyName,
+} from "./registry-constants";
 
-export type DocumentPropertyName = (typeof DOCUMENT_PROPERTY_NAMES)[number];
+export {
+  DOCUMENT_PROPERTY_NAMES,
+  type DocumentPropertyName,
+} from "./registry-constants";
 
 /**
  * A core property is one element of a fixed namespace, declared with

@@ -28,20 +28,17 @@ import {
   WORDPROCESSINGML,
   type XmlElement,
 } from "./ooxml-package";
+import {
+  DEFAULT_SANITIZE_TARGETS,
+  SANITIZE_TARGETS,
+  type SanitizeTarget,
+} from "./registry-constants";
 
-export const SANITIZE_TARGETS: readonly ["comments", "rsids", "properties"] = [
-  "comments",
-  "rsids",
-  "properties",
-] as const;
-
-export type SanitizeTarget = (typeof SANITIZE_TARGETS)[number];
-
-/** What `sanitize` removes when the caller names nothing. */
-export const DEFAULT_SANITIZE_TARGETS: readonly SanitizeTarget[] = [
-  "comments",
-  "rsids",
-];
+export {
+  DEFAULT_SANITIZE_TARGETS,
+  SANITIZE_TARGETS,
+  type SanitizeTarget,
+} from "./registry-constants";
 
 const isSanitizeTarget = (value: unknown): value is SanitizeTarget =>
   SANITIZE_TARGETS.some((target) => target === value);

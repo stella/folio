@@ -18,10 +18,8 @@ import {
   FOLIO_CLI_ERROR_CODES,
   type FolioCliError,
 } from "./errors";
-import { CLI_READ_BOUNDS, executeReadTool } from "./execute-read";
-import { executeWriteTool, type WriteDestination } from "./execute-write";
+import type { WriteDestination } from "./execute-write";
 import { maxOf } from "./extremes";
-import { imagePathsBeside } from "./fill-image";
 import {
   coerceFlag,
   flagsForSchema,
@@ -29,7 +27,6 @@ import {
   readInputSource,
   readTextFile,
 } from "./flags";
-import { serveFolioMcp } from "./mcp";
 import {
   failureEnvelope,
   isOutputFormat,
@@ -38,16 +35,12 @@ import {
   renderEnvelope,
   successEnvelope,
 } from "./output";
-import { runRender, runServe } from "./preview-commands";
-import { resolveAuthor, resolveTransactionDate } from "./provenance";
 import {
   findCommand,
   type FolioResolvedCommand,
   listCommands,
   toolAccess,
 } from "./registry";
-import { resolveRoots } from "./roots";
-import { parseFlushWait, runSave } from "./save";
 
 /** The process surface the command line reads from and writes to. */
 export type FolioCliIo = {
@@ -383,7 +376,9 @@ const buildArguments = async ({
     } else {
       args = { ...parsed.value };
       if (input.startsWith("@") && args["blocks"] !== undefined)
-        args["blocks"] = await imagePathsBeside(
+        args["blocks"] = await (
+          await import("./fill-image")
+        ).imagePathsBeside(
           args["blocks"],
           path.dirname(path.resolve(input.slice(1))),
         );
@@ -416,7 +411,9 @@ const buildArguments = async ({
       if (read.isErr()) return Result.err(read.error);
       args[flag.property] =
         flag.property === "blocks" && raw.startsWith("@")
-          ? await imagePathsBeside(
+          ? await (
+              await import("./fill-image")
+            ).imagePathsBeside(
               read.value,
               path.dirname(path.resolve(raw.slice(1))),
             )
@@ -523,12 +520,15 @@ const execute = async ({
   };
   const access = toolAccess(tool);
   if (access === "read") {
+    const { CLI_READ_BOUNDS, executeReadTool } = await import("./execute-read");
     return await executeReadTool(tool, call, CLI_READ_BOUNDS);
   }
   const destination = destinationFrom(values);
   if (destination.isErr()) return destination;
   if (destination.value === null) {
     if (access === "readOrWrite") {
+      const { CLI_READ_BOUNDS, executeReadTool } =
+        await import("./execute-read");
       return await executeReadTool(tool, call, CLI_READ_BOUNDS);
     }
     return Result.err(
@@ -538,6 +538,15 @@ const execute = async ({
       ),
     );
   }
+  const [
+    { resolveAuthor, resolveTransactionDate },
+    { parseFlushWait },
+    { executeWriteTool },
+  ] = await Promise.all([
+    import("./provenance"),
+    import("./save"),
+    import("./execute-write"),
+  ]);
   const author = resolveAuthor({
     explicit: stringValue(values["author"]),
     env: io.env,
@@ -685,6 +694,12 @@ const runMcp = async (
     io.stdout(MCP_HELP);
     return EXIT_CODES.ok;
   }
+  const [{ resolveRoots }, { resolveAuthor }, { serveFolioMcp }] =
+    await Promise.all([
+      import("./roots"),
+      import("./provenance"),
+      import("./mcp"),
+    ]);
   const roots = await resolveRoots(values.root ?? [io.cwd]);
   if (roots.isErr()) return fail(roots.error);
   if (io.stdio === undefined) {
@@ -733,12 +748,15 @@ export const runFolioCli = async (
     return await runMcp(rest, io);
   }
   if (name === "render") {
+    const { runRender } = await import("./preview-commands");
     return await runRender(rest, io);
   }
   if (name === "serve") {
+    const { runServe } = await import("./preview-commands");
     return await runServe(rest, io);
   }
   if (name === "save") {
+    const { runSave } = await import("./save");
     return await runSave(rest, io);
   }
   const resolved = findCommand(name);

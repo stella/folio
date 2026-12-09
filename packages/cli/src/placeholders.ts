@@ -26,21 +26,9 @@ import {
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
+import { DEFAULT_PLACEHOLDER_PATTERNS } from "./registry-constants";
 
-/** The patterns a draft's placeholders usually take. */
-export const DEFAULT_PLACEHOLDER_PATTERNS: readonly string[] = [
-  String.raw`\[•\]`,
-  String.raw`\[●\]`,
-  String.raw`\[…\]`,
-  String.raw`\[\.\.\.\]`,
-  String.raw`\{\{\s*(?<name>[^{}]+?)\s*\}\}`,
-  String.raw`\[\[\s*(?<name>[^[\]]+?)\s*\]\]`,
-  // Drafting notes: a bracketed note with its author's initials
-  // ([AB: DECIDE …]), or one led by an all-caps marker ([OVĚŘIT …]).
-  String.raw`\[\p{Lu}{2,}:[^\]]*\]`,
-  String.raw`\[(?:OVĚŘIT|ROZHODNOUT|DOPLNIT|ZKONTROLOVAT|TODO|TBD|CHECK|CONFIRM)(?=[\s:\]–-])[^\]]*\]`,
-  String.raw`\bTODO\b`,
-];
+export { DEFAULT_PLACEHOLDER_PATTERNS } from "./registry-constants";
 
 /**
  * The default patterns that double as the editorial omission mark in a

@@ -14,7 +14,7 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import {
   FOLIO_DOCUMENT_OPERATION_TYPES,
   type FolioDocumentOperationType,
-} from "@stll/folio-core/server";
+} from "@stll/folio-core/document-operations";
 
 /** Whether every operation must carry `severity` and `area`. */
 export type FolioSuggestChangesReviewMetaPolicy = "optional" | "required";

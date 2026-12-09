@@ -3,9 +3,11 @@ import {
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
   type FolioDocumentOperationBatch,
   type FolioDocumentOperationType,
-  type FolioDocumentSectionHandle,
-  type FolioDocumentStory,
-  type FolioDocumentStoryHandle,
+} from "@stll/folio-core/document-operations";
+import type {
+  FolioDocumentSectionHandle,
+  FolioDocumentStory,
+  FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
 import {

@@ -26,7 +26,7 @@ import {
   InvalidFolioDocumentOperationBatchError,
   parseFolioDocumentOperationBatch,
   UnsupportedFolioDocumentOperationVersionError,
-} from "@stll/folio-core/server";
+} from "@stll/folio-core/document-operations";
 import type {
   LineSpacingRule,
   ParagraphAlignment,
