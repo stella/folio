@@ -914,6 +914,77 @@ describe("measureBlocks", () => {
     }, fakeMeasure);
   });
 
+  test("keeps a page-pinned band in the page frame beside a paragraph-relative box", () => {
+    withFakeTextMeasure(() => {
+      const probe = measureBlock(para("probe", "probe"), 600);
+      if (probe.kind !== "paragraph") {
+        throw new Error("Expected paragraph measure");
+      }
+      const line = probe.totalHeight;
+      // The host holds a band pinned to the top of the text margin, which the
+      // leading paragraphs already clear, and owns a paragraph-relative box
+      // far below it.
+      const host: ParagraphBlock = {
+        kind: "paragraph",
+        id: "host",
+        runs: [
+          { kind: "text", text: "host" },
+          {
+            kind: "image",
+            src: "data:image/png;base64,",
+            width: 300,
+            height: 2 * line,
+            displayMode: "block",
+            wrapType: "topAndBottom",
+            position: { vertical: { relativeTo: "margin", posOffset: 0 } },
+          },
+        ],
+      };
+      const box: TextBoxBlock = {
+        kind: "textBox",
+        id: "box",
+        width: 300,
+        height: line,
+        content: [],
+        wrapType: "topAndBottom",
+        position: {
+          vertical: {
+            relativeTo: "paragraph",
+            posOffset: pixelsToEmu(20 * line),
+          },
+        },
+      };
+      Reflect.set(box, Symbol.for("stll.textBoxAnchorBlockId"), "host");
+
+      const measures = measureBlocks(
+        [
+          ...Array.from({ length: 4 }, (_, index) =>
+            para(`lead-${index}`, "lead"),
+          ),
+          host,
+          box,
+        ],
+        600,
+        96,
+        {
+          pageWidth: 792,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+        },
+      );
+      const hostMeasure = measures.at(4);
+      if (hostMeasure?.kind !== "paragraph") {
+        throw new Error("Expected paragraph measure");
+      }
+
+      expect(
+        hostMeasure.lines.map((measured) => measured.floatSkipBefore ?? 0),
+      ).toEqual(hostMeasure.lines.map(() => 0));
+    }, fakeMeasure);
+  });
+
   test("moves an empty paragraph mark below a full-width band it overlaps", () => {
     withFakeTextMeasure(() => {
       const probe = measureBlock(para("probe", "probe"), 600);

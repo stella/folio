@@ -1510,24 +1510,13 @@ export function measureBlocks(
     }
   }
 
-  // Anchors whose every zone is a page/margin-pinned band. Only these measure
-  // against the page cursor; a band positioned from its paragraph or line
-  // shares the local frame of the anchor it sits at.
-  const pagePinnedBandAnchors = new Set<number>();
-  const flowFrameAnchors = new Set<number>();
-  for (const z of adjustedZones) {
-    if (z.fullWidthBlock && z.isMarginRelative) {
-      pagePinnedBandAnchors.add(z.anchorBlockIndex);
-    } else {
-      flowFrameAnchors.add(z.anchorBlockIndex);
-    }
-  }
-  for (const anchor of flowFrameAnchors) {
-    pagePinnedBandAnchors.delete(anchor);
-  }
-
-  // Group zones by effective anchor block index
+  // Group zones by effective anchor block index. A page/margin-pinned band is
+  // positioned against the page cursor; every other zone against the top of
+  // the anchor it sits at. One anchor can hold both (a paragraph holding a
+  // page-pinned picture and owning a paragraph-relative text box), so the
+  // frame is kept per zone.
   const zonesByAnchor = new Map<number, FloatingImageZone[]>();
+  const pagePinnedBandZones = new Set<FloatingImageZone>();
   for (const z of adjustedZones) {
     const existing = zonesByAnchor.get(z.anchorBlockIndex) ?? [];
     // Strip the anchor-tracking fields; the rest IS a FloatingImageZone. Spread
@@ -1538,6 +1527,9 @@ export function measureBlocks(
       isMarginRelative: _isMarginRelative,
       ...zone
     } = z;
+    if (z.fullWidthBlock && z.isMarginRelative) {
+      pagePinnedBandZones.add(zone);
+    }
     existing.push(zone);
     zonesByAnchor.set(z.anchorBlockIndex, existing);
   }
@@ -1648,7 +1640,7 @@ export function measureBlocks(
     // If so, replace active zones (old zones from previous anchors are invalid
     // after a Y reset since their topY/bottomY are in the old coordinate system).
     if (anchorIndices.has(blockIndex)) {
-      activeZones = zonesByAnchor.get(blockIndex) ?? [];
+      const anchorZones = zonesByAnchor.get(blockIndex) ?? [];
       activeTablePageRects = (tableRectsByAnchor.get(blockIndex) ?? []).map(
         (template) =>
           activateFloatingTablePageRect(
@@ -1666,10 +1658,26 @@ export function measureBlocks(
       // the whole band over content that already precedes its anchor. eigenpal #694.
       const bandOnlyAnchor =
         activeTablePageRects.length === 0 &&
-        activeZones.length > 0 &&
-        pagePinnedBandAnchors.has(blockIndex);
+        anchorZones.length > 0 &&
+        anchorZones.every((zone) => pagePinnedBandZones.has(zone));
       cumulativeY =
         bandOnlyAnchor || activeTablePageRects.length > 0 ? pageRelativeY : 0;
+      // A page-pinned band sharing a local frame moves into that frame.
+      const pageFrameShift = cumulativeY - pageRelativeY;
+      activeZones = anchorZones;
+      if (pageFrameShift !== 0) {
+        activeZones = [];
+        for (const zone of anchorZones) {
+          activeZones.push(
+            pagePinnedBandZones.has(zone)
+              ? Object.assign({}, zone, {
+                  topY: zone.topY + pageFrameShift,
+                  bottomY: zone.bottomY + pageFrameShift,
+                })
+              : zone,
+          );
+        }
+      }
     }
 
     // Reported after the recovery below, so an instrumentation callback that
