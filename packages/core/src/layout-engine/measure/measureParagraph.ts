@@ -237,9 +237,8 @@ export function measureParagraph(
   };
 
   /**
-   * Float skip for a paragraph whose mark is its only line: like any line, it
-   * moves below a float that leaves no room beside it (a full-width
-   * `wrapTopAndBottom` band).
+   * Full-width vertical bands reserve space even for a paragraph whose mark
+   * is its only line. Side wraps affect the width available to visible text.
    */
   const emptyLineFloatSkip = (lineHeight: number): number => {
     if (!floatingZones || floatingZones.length === 0) {
@@ -248,7 +247,7 @@ export function measureParagraph(
     const clearY = findClearLineY(
       paragraphYOffset,
       lineHeight,
-      floatingZones,
+      floatingZones.filter((zone) => zone.fullWidthBlock),
       baseFirstLineWidth,
       MIN_WRAP_SEGMENT_WIDTH,
     );
