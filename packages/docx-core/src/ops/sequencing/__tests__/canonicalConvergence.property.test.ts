@@ -13,7 +13,9 @@ import fc from "fast-check";
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
 import { namedProperty } from "../../../../../../test/property-symptoms";
 import {
+  assertExamples,
   assertProperty,
+  checkExamples,
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
@@ -1686,6 +1688,33 @@ const independentAfterDropped: Scenario = [
 ];
 
 /**
+ * A peer splits the paragraph at 10000005 as a suggestion, undoes the split
+ * and then accepts a revision of another paragraph. The undo does not
+ * rebase over a concurrent replacement and is dropped, so the decision
+ * crosses the undo's inverse, the tracked split again: it decides nothing
+ * in the split paragraph and is kept.
+ */
+const decisionAfterDroppedSplit: Scenario = [
+  4,
+  [
+    edit(1, { kind: "type", a: 0, b: 0 }),
+    edit(0, { kind: "insertColumn", a: 0, b: 0 }),
+    { type: "deliver", seed: 0 },
+    edit(0, { kind: "replace", a: 37_071, b: 0 }),
+    {
+      type: "edit",
+      peer: 1,
+      seed: { kind: "split", a: 11, b: 0, suggest: true },
+    },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    { type: "submit", peer: 0 },
+    { type: "undo", peer: 1 },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    edit(1, { kind: "decide", a: 0, b: 0 }),
+  ],
+];
+
+/**
  * A direct format of 10..12 in the first paragraph's one run while another
  * peer erases 9..12 directly: the format cut the run, and the erase rebased
  * over it joins the run's pieces again, so both orders leave one run.
@@ -2521,15 +2550,9 @@ describe("canonical sequencing", () => {
           ),
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: 1,
-            examples: [[formatInsideErase]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [
+          [formatInsideErase],
+        ]);
         expect(result.failed).toBe(true);
         expect(String(result.errorInstance)).toMatch(/do not commute/u);
       } finally {
@@ -2749,15 +2772,9 @@ describe("canonical sequencing", () => {
         },
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: 1,
-            examples: [[independentAfterDropped]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [
+          [independentAfterDropped],
+        ]);
         expect(result.failed).toBe(true);
         expect(String(result.errorInstance)).toContain("dropped by");
       } finally {
@@ -2774,6 +2791,17 @@ describe("canonical sequencing", () => {
     expect(outcome.dropped).toEqual(["edit-11"]);
     expect(outcome.sequenced).toContain("edit-12");
     expect(outcome.independentDrops).toEqual([]);
+    for (const document of outcome.documents)
+      expect(equalForStaleness(document, outcome.authority)).toBe(true);
+  });
+
+  test("a decision of another paragraph is kept when an undone tracked split is dropped", () => {
+    const outcome = simulate(...decisionAfterDroppedSplit);
+    // The undo of the split is dropped; the decision after it is not.
+    expect(outcome.dropped).toEqual(["edit-15"]);
+    expect(outcome.sequenced).toContain("edit-17");
+    expect(outcome.independentDrops).toEqual([]);
+    expect(outcome.diverged).toEqual([]);
     for (const document of outcome.documents)
       expect(equalForStaleness(document, outcome.authority)).toBe(true);
   });
@@ -2797,15 +2825,9 @@ describe("canonical sequencing", () => {
         heldRevisionIds: () => [],
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: NUM_RUNS,
-            examples: [[undoAgainstRepeatedDecision]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [
+          [undoAgainstRepeatedDecision],
+        ]);
         expect(result.failed).toBe(true);
         // Caught by the commutation check, not by anything else.
         expect(String(result.errorInstance)).toMatch(/do not commute/u);
@@ -2813,14 +2835,7 @@ describe("canonical sequencing", () => {
         mock.module("../heldRevisions", () => original);
       }
       // Without the break the same scenario passes.
-      const restored = await fc.check(
-        convergence(),
-        propertyConfig({
-          numRuns: 1,
-          examples: [[undoAgainstRepeatedDecision]],
-        }),
-      );
-      expect(restored.failed).toBe(false);
+      await assertExamples(convergence(), [[undoAgainstRepeatedDecision]]);
     },
     propertyTestTimeout(180_000),
   );
@@ -2910,15 +2925,9 @@ describe("canonical sequencing", () => {
         ) => original.transformInlinePair({ ...pair, order: "after" }),
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: NUM_RUNS,
-            examples: [[sameParagraphTyping]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [
+          [sameParagraphTyping],
+        ]);
         expect(result.failed).toBe(true);
         // Caught by the commutation check, not by anything else.
         expect(String(result.errorInstance)).toMatch(/do not commute/u);
@@ -2926,11 +2935,7 @@ describe("canonical sequencing", () => {
         mock.module("../inlineTransform", () => original);
       }
       // Without the break the same scenario passes.
-      const restored = await fc.check(
-        convergence(),
-        propertyConfig({ numRuns: 1, examples: [[sameParagraphTyping]] }),
-      );
-      expect(restored.failed).toBe(false);
+      await assertExamples(convergence(), [[sameParagraphTyping]]);
     },
     propertyTestTimeout(180_000),
   );
@@ -2947,15 +2952,9 @@ describe("canonical sequencing", () => {
         trackedOrderPair: () => undefined,
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: NUM_RUNS,
-            examples: [[adjacentSuggestedErases]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [
+          [adjacentSuggestedErases],
+        ]);
         expect(result.failed).toBe(true);
         // Caught by the commutation check, not by anything else.
         expect(String(result.errorInstance)).toMatch(/do not commute/u);
@@ -2963,11 +2962,7 @@ describe("canonical sequencing", () => {
         mock.module("../trackedTransform", () => original);
       }
       // Without the break the same scenario passes.
-      const restored = await fc.check(
-        convergence(),
-        propertyConfig({ numRuns: 1, examples: [[adjacentSuggestedErases]] }),
-      );
-      expect(restored.failed).toBe(false);
+      await assertExamples(convergence(), [[adjacentSuggestedErases]]);
     },
     propertyTestTimeout(180_000),
   );
@@ -2983,15 +2978,7 @@ describe("canonical sequencing", () => {
         TABLE_EXCLUSIVE_OP_TYPES: {},
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: NUM_RUNS,
-            examples: [[concurrentRows]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [[concurrentRows]]);
         expect(result.failed).toBe(true);
         // Caught by the commutation check, not by anything else.
         expect(String(result.errorInstance)).toMatch(/do not commute/u);
@@ -2999,11 +2986,7 @@ describe("canonical sequencing", () => {
         mock.module("../envelope", () => original);
       }
       // Without the break the same scenario passes.
-      const restored = await fc.check(
-        convergence(),
-        propertyConfig({ numRuns: 1, examples: [[concurrentRows]] }),
-      );
-      expect(restored.failed).toBe(false);
+      await assertExamples(convergence(), [[concurrentRows]]);
     },
     propertyTestTimeout(180_000),
   );
@@ -3019,15 +3002,7 @@ describe("canonical sequencing", () => {
         moveCommentAnchor: ({ op }: { op: DocumentOp }) => Result.ok([op]),
       }));
       try {
-        const result = await fc.check(
-          convergence(),
-          // The break is a counterexample on purpose: report nothing.
-          propertyConfig({
-            numRuns: NUM_RUNS,
-            examples: [[commentOverErase]],
-            reporter: () => undefined,
-          }),
-        );
+        const result = await checkExamples(convergence(), [[commentOverErase]]);
         expect(result.failed).toBe(true);
         // Caught by the commutation check, not by anything else.
         expect(String(result.errorInstance)).toMatch(/do not commute/u);
@@ -3035,11 +3010,7 @@ describe("canonical sequencing", () => {
         mock.module("../commentTransform", () => original);
       }
       // Without the break the same scenario passes.
-      const restored = await fc.check(
-        convergence(),
-        propertyConfig({ numRuns: 1, examples: [[commentOverErase]] }),
-      );
-      expect(restored.failed).toBe(false);
+      await assertExamples(convergence(), [[commentOverErase]]);
     },
     propertyTestTimeout(180_000),
   );

@@ -86,6 +86,14 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"deleteTable\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"split\",\"a\":65481,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":269,\"b\":0,\"suggest\":true}},{\"type\":\"submit\",\"peer\":0}]]]",
       "note": "#4289: a split or direct deletion at a tracked split's gap is a tracked-order pair",
       "date": "2026-12-08"
+    },
+    {
+      "seed": -891216277,
+      "path": "2:4:3:4:4:4:5:2:6:1:2:3:3:5:5:5:5:5:9:4:3:4:4:4:4:4:21:27:28:28:28:28:28:28:28:28:29:29:29:29:29:31:31",
+      "digest": "29442c38",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"insertColumn\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":37071,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":11,\"b\":0,\"suggest\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"undo\",\"peer\":1},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"decide\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
+      "note": "#3953: keep a pending revision decision of another paragraph when an undone tracked split is dropped.",
+      "date": "2026-12-09"
     }
   ],
   "canonical sequencing same-paragraph convergence": [

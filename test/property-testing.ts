@@ -1044,6 +1044,52 @@ const configFor = <Ts>(
 };
 
 /**
+ * Exactly the stated cases, once each and in order: a control beside a
+ * test-only break reads fixed scenarios, so no generated case, nightly
+ * factor, per-commit seed or run budget applies to it.
+ */
+const exampleParameters = <Ts>(examples: readonly Ts[]): fc.Parameters<Ts> => ({
+  numRuns: examples.length,
+  examples: [...examples],
+  endOnFailure: true,
+});
+
+/** Check a property on exactly `examples`; the details name a failing case. */
+export function checkExamples<Ts>(
+  property: fc.IAsyncProperty<Ts>,
+  examples: readonly Ts[],
+): Promise<fc.RunDetails<Ts>>;
+export function checkExamples<Ts>(
+  property: fc.IProperty<Ts>,
+  examples: readonly Ts[],
+): fc.RunDetails<Ts>;
+export function checkExamples<Ts>(
+  property: fc.IRawProperty<Ts>,
+  examples: readonly Ts[],
+): Promise<fc.RunDetails<Ts>> | fc.RunDetails<Ts> {
+  return fc.check(property, exampleParameters(examples));
+}
+
+/**
+ * Assert a property on exactly `examples`: a failing case throws with the
+ * case and its error.
+ */
+export function assertExamples<Ts>(
+  property: fc.IAsyncProperty<Ts>,
+  examples: readonly Ts[],
+): Promise<void>;
+export function assertExamples<Ts>(
+  property: fc.IProperty<Ts>,
+  examples: readonly Ts[],
+): void;
+export function assertExamples<Ts>(
+  property: fc.IRawProperty<Ts>,
+  examples: readonly Ts[],
+): Promise<void> | void {
+  return fc.assert(property, exampleParameters(examples));
+}
+
+/**
  * `fc.assert(property, propertyConfig(params))`, after first replaying every
  * seed test/property-seeds/ pins for the calling test.
  */

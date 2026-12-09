@@ -46,6 +46,8 @@ import {
   parseIssuePages,
   parseIssueResponse,
   parseSignatureState,
+  plainFailureFindings,
+  plainFailures,
   readFindings,
   renderSignatureIssue,
   requireFindings,
@@ -1628,6 +1630,125 @@ test("a failed run without markers still files one issue per lane, and stays red
   expect(other?.record.marker.fingerprint).not.toBe(
     first?.record.marker.fingerprint,
   );
+});
+
+// The shape of a property runner log: package batches interleave, Bun
+// annotates a failure before its `(fail)` line and repeats it in a summary.
+const plainFailureLog = [
+  "packages/cli: starting 1 files: src/envelope.test.ts",
+  "packages/docx-core: starting 2 files: src/ops/a.property.test.ts, src/ops/b.test.ts",
+  "::group::src/envelope.test.ts:",
+  "(pass) envelope round-trips [1.00ms]",
+  "::group::src/ops/a.property.test.ts:",
+  "error: expect(received).toBe(expected)",
+  "::error file=packages/docx-core/src/ops/a.property.test.ts,line=12,col=3,title=error: expect(received).toBe(expected)::Expected: false%0AReceived: true",
+  "(fail) controls > a restored control passes [88253.11ms]",
+  "::endgroup::",
+  "::group::src/ops/b.test.ts:",
+  "(fail) b > times out [5000.00ms]",
+  "::endgroup::",
+  "",
+  "2 tests failed:",
+  "(fail) controls > a restored control passes [88253.11ms]",
+  "(fail) b > times out [5000.00ms]",
+].join("\n");
+
+test("a test that failed without a marker is read by its file and title", () => {
+  expect(plainFailures(plainFailureLog)).toEqual([
+    {
+      file: "packages/docx-core/src/ops/a.property.test.ts",
+      title: "controls > a restored control passes",
+      message:
+        "error: expect(received).toBe(expected)\nExpected: false\nReceived: true",
+    },
+    {
+      file: "packages/docx-core/src/ops/b.test.ts",
+      title: "b > times out",
+      message: "b > times out failed",
+    },
+  ]);
+  expect(plainFailures("(pass) fine\n 1 pass\n 0 fail")).toEqual([]);
+});
+
+test("a test that failed without a marker is its own class, never the lane's", () => {
+  const failures = plainFailures(plainFailureLog);
+  const findings = plainFailureFindings(
+    failures,
+    [],
+    "https://example.test/runs/1",
+  );
+  const tests = findings.map(({ record }) => record.marker.test);
+  expect(tests).toEqual([
+    "packages/docx-core/src/ops/a.property.test.ts::controls > a restored control passes",
+    "packages/docx-core/src/ops/b.test.ts::b > times out",
+  ]);
+  const classes = new Set(
+    findings.map(({ record }) => record.marker.cause?.signature),
+  );
+  expect(classes.size).toBe(2);
+  const [lane] = brokenRunFindings(
+    "continuous-fuzz",
+    "https://example.test/runs/1",
+  );
+  if (lane === undefined) throw new Error("A broken run files one finding.");
+  expect(classes.has(lane.record.marker.cause?.signature)).toBe(false);
+  // Another run of the same failure lands in the same class.
+  const again = plainFailureFindings(
+    failures,
+    [],
+    "https://example.test/runs/2",
+  );
+  expect(again.map(({ record }) => record.marker.cause?.signature)).toEqual([
+    ...classes,
+  ]);
+  // A file whose markers were filed is not filed again by its test names.
+  const marked = plainFailureFindings(
+    failures,
+    collectFindings(
+      [],
+      findings.slice(0, 1).map(({ record }) => record.marker),
+    ),
+    null,
+  );
+  expect(marked.map(({ record }) => record.marker.test)).toEqual([
+    "packages/docx-core/src/ops/b.test.ts::b > times out",
+  ]);
+});
+
+test("a failed run whose log names a failed test files it and does not file the lane", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "folio-plain-"));
+  try {
+    const log = path.join(root, "property-fuzz.log");
+    writeFileSync(log, plainFailureLog);
+    const run = expectExited(
+      runChild(
+        [
+          "bun",
+          "scripts/fuzz-failure-issues.ts",
+          "--dry-run",
+          "--log",
+          log,
+          "--lane",
+          "continuous-fuzz",
+          "--result",
+          "failure",
+          "--trigger",
+          "scheduled",
+          "--run-url",
+          "https://example.test/runs/1",
+        ],
+        { cwd: path.join(import.meta.dir, "..") },
+      ),
+    );
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout).toContain("controls > a restored control passes");
+    expect(run.stdout).toContain("b > times out");
+    expect(run.stdout).not.toContain(
+      "The run failed without checking anything",
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("failed runs without markers fail; malformed marker lines carry a clear location", () => {

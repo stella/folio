@@ -469,8 +469,9 @@ export const requireFindings = (findings: readonly Finding[]): void => {
 };
 
 /**
- * What a failed scheduled run with no failure markers files: it broke before it
- * checked anything, so a finding-shaped issue is the only trace it can leave.
+ * What a failed scheduled run with no failure markers and no failed test files:
+ * it broke before it checked anything, so a finding-shaped issue is the only
+ * trace it can leave.
  * One class per lane, so the same breakage updates one issue night after night.
  */
 export const brokenRunFindings = (
@@ -497,6 +498,137 @@ export const brokenRunFindings = (
     [],
     [cause === undefined ? marker : { ...marker, cause }],
   );
+};
+
+/** A test Bun reported failed (`(fail) <title>`), with no FOLIO_FAILURE marker of its own. */
+export type PlainFailure = {
+  /** Repo-relative test file, or null when the log does not say. */
+  file: string | null;
+  title: string;
+  message: string;
+};
+
+const STARTING_LINE = /^(\S+): starting \d+ files: (.+)$/u;
+const GROUP_LINE = /^::group::(.+):$/u;
+const ERROR_ANNOTATION = /^::error file=([^,]+),.*?title=(.*?)::(.*)$/u;
+const RESULT_LINE = /^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$/u;
+
+const annotationText = (value: string): string =>
+  value.replaceAll(/%(0D|0A|3A|2C|25)/gu, (_, code: string) =>
+    String.fromCodePoint(Number.parseInt(code, 16)),
+  );
+
+/**
+ * The tests a property runner log reports failed, by file and title. The file
+ * comes from Bun's error annotation just before the `(fail)` line, else from
+ * the file group around it and the package whose batch listed that file.
+ * The summary Bun repeats after a batch adds nothing.
+ */
+export const plainFailures = (log: string): PlainFailure[] => {
+  const packagesOf = new Map<string, Set<string>>();
+  let group: string | undefined;
+  let annotation: { file: string; message: string } | undefined;
+  const found: PlainFailure[] = [];
+  for (const raw of log.split(/\r?\n/u)) {
+    const text = raw.trimEnd();
+    const starting = STARTING_LINE.exec(text);
+    if (starting !== null) {
+      const [, directory = "", files = ""] = starting;
+      for (const file of files.split(", ")) {
+        const owners = packagesOf.get(file) ?? new Set<string>();
+        owners.add(directory);
+        packagesOf.set(file, owners);
+      }
+      continue;
+    }
+    const grouped = GROUP_LINE.exec(text);
+    if (grouped !== null || text === "::endgroup::") {
+      group = grouped?.[1];
+      annotation = undefined;
+      continue;
+    }
+    const annotated = ERROR_ANNOTATION.exec(text);
+    if (annotated !== null) {
+      const [, file = "", title = "", message = ""] = annotated;
+      annotation = {
+        file,
+        message: `${annotationText(title)}\n${annotationText(message)}`,
+      };
+      continue;
+    }
+    const result = RESULT_LINE.exec(text);
+    if (result === null) continue;
+    const [, status, title = ""] = result;
+    if (status === "fail") {
+      const owners = group === undefined ? undefined : packagesOf.get(group);
+      const [owner] = owners?.size === 1 ? owners : [];
+      const file =
+        annotation?.file ??
+        (owner === undefined || group === undefined
+          ? null
+          : path.posix.join(owner, group));
+      found.push({
+        file,
+        title,
+        message: annotation?.message ?? `${title} failed`,
+      });
+    }
+    annotation = undefined;
+  }
+  const located = new Set(
+    found.flatMap(({ file, title }) => (file === null ? [] : [title])),
+  );
+  const seen = new Set<string>();
+  return found.filter(({ file, title }) => {
+    if (file === null && located.has(title)) return false;
+    const key = `${file ?? ""}\0${title}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+};
+
+const testFileOf = (test: string): string => test.split("::")[0] ?? test;
+
+/**
+ * Each test that failed in a file no marker came from is a finding of its
+ * own, named by its file and title: a test failing without a marker still
+ * checked something, so it is never filed as a run that checked nothing.
+ */
+export const plainFailureFindings = (
+  failures: readonly PlainFailure[],
+  marked: readonly Finding[],
+  runUrl: string | null,
+): Finding[] => {
+  const markedFiles = new Set(
+    marked.map(({ record }) => testFileOf(record.marker.test)),
+  );
+  const markers = failures
+    .filter(({ file }) => file === null || !markedFiles.has(file))
+    .map(({ file, title, message }) => {
+      const test = `${file ?? "unknown file"}::${title}`;
+      const marker = failureMarker({
+        test,
+        seed: 0,
+        repro:
+          file === null
+            ? `gh run view --log-failed ${runUrl ?? "<the failed run>"}`
+            : `bun test ${file} -t ${JSON.stringify(title.replaceAll(/[$()*+.?[\\\]^{|}]/gu, "\\$&"))}`,
+        failure: new Error(message),
+      });
+      // The test is what failed: one class per test, never the lane's.
+      const cause =
+        marker.cause === undefined
+          ? undefined
+          : withSignature({
+              ops: marker.cause.ops,
+              invariant: marker.cause.invariant,
+              delta: marker.cause.delta,
+              subsystem: test,
+            });
+      return cause === undefined ? marker : { ...marker, cause };
+    });
+  return collectFindings([], markers);
 };
 
 // Bound free text so it cannot displace the complete replay from GitHub's body limit.
@@ -1221,13 +1353,32 @@ const main = async (): Promise<void> => {
     options.artifactRoot === null
       ? { logs: [], records: [] }
       : artifactInputs(options.artifactRoot, options.logPattern);
-  const findings = readFindings(
-    [...options.logs, ...artifacts.logs],
-    [...options.records, ...artifacts.records],
-  );
-  const broken = options.result === RUN_RESULT.failure && findings.length === 0;
-  if (broken && options.trigger === RUN_TRIGGER.mergeGroup)
+  const logs = [...options.logs, ...artifacts.logs];
+  const findings = readFindings(logs, [
+    ...options.records,
+    ...artifacts.records,
+  ]);
+  const failed = options.result === RUN_RESULT.failure;
+  if (
+    failed &&
+    findings.length === 0 &&
+    options.trigger === RUN_TRIGGER.mergeGroup
+  )
     requireFindings(findings);
+  // Tests that failed without a marker, filed by their own names. A merge
+  // group files only what its markers prove main fails with.
+  const plain =
+    failed && options.trigger !== RUN_TRIGGER.mergeGroup
+      ? plainFailureFindings(
+          logs
+            .filter((log) => existsSync(log))
+            .flatMap((log) => plainFailures(readFileSync(log, "utf8"))),
+          findings,
+          options.runUrl,
+        )
+      : [];
+  // Only a failed run with no failed test in it checked nothing.
+  const broken = failed && findings.length === 0 && plain.length === 0;
   const context: Context = {
     runUrl: options.runUrl,
     sha: options.sha,
@@ -1239,7 +1390,7 @@ const main = async (): Promise<void> => {
   const filed = await fileClasses({
     findings: broken
       ? brokenRunFindings(options.lane, options.runUrl)
-      : findings,
+      : [...findings, ...plain],
     context,
     store: options.dryRun
       ? {
