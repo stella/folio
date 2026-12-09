@@ -12,7 +12,10 @@
 
 import type { ParagraphFormatting, RecordField } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
-import type { MergedParagraphFormatting } from "../utils/paragraphFormattingMerge";
+import {
+  type MergedParagraphFormatting,
+  paragraphIndentGroups,
+} from "../utils/paragraphFormattingMerge";
 import type { ParagraphAttrs } from "./schema/nodes";
 
 /**
@@ -329,9 +332,15 @@ export const styleResolvedParagraphFormatting = (
   ) {
     governed.hangingIndent = resolved.hangingIndent;
   }
-  if (resolved.numberingStyleIndentOverrides !== undefined) {
-    governed.numberingStyleIndentOverrides =
-      resolved.numberingStyleIndentOverrides;
+  const overrides = resolved.numberingStyleIndentOverrides;
+  const groups = paragraphIndentGroups(resolved);
+  // Keep the binding tier only when it changes the effect of a resolved indent.
+  if (
+    overrides &&
+    ((!overrides.left && groups.left) ||
+      (!overrides.firstLine && groups.firstLine))
+  ) {
+    governed.numberingStyleIndentOverrides = overrides;
     found = true;
   }
   return found ? governed : undefined;
