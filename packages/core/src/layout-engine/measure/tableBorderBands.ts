@@ -24,11 +24,12 @@ const MIN_SMALL_GAP_STROKE_PX = pointsToPixels(0.25);
 
 type CompoundStyle = Extract<
   CellBorderSpec["authoredStyle"],
-  `${"thinThick" | "thickThin"}${string}`
+  "double" | `${"thinThick" | "thickThin"}${string}`
 >;
 type CompoundSegment = number | "authored" | "authoredStroke";
 
 const COMPOUND_SEGMENTS = {
+  double: ["authored", "authored", "authored"],
   thinThickSmallGap: [
     "authoredStroke",
     THIN_COMPOUND_STROKE_PX,

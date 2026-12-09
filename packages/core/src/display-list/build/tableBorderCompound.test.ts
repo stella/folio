@@ -34,6 +34,23 @@ const cases = [
   },
 ] as const;
 
+test.each([4, 24])(
+  "sizes a double table border from both rules and the gap (w:sz=%i)",
+  (size) => {
+    const border = convertCellBorderSpecToLayout({ style: "double", size });
+    const rulePx = size / 6;
+
+    expect(tableCellBorderWidth(border)).toBeCloseTo(3 * rulePx);
+    expect(tableCellBorderBands(border)).toMatchObject({
+      widthPx: 3 * rulePx,
+      bands: [
+        { offsetPx: 0, widthPx: rulePx },
+        { offsetPx: 2 * rulePx, widthPx: rulePx },
+      ],
+    });
+  },
+);
+
 test("large-gap compound table borders reverse the two stroke widths", () => {
   withFakeTextMeasure(() => {
     const pageSize = { w: 480, h: 640 };
