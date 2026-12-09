@@ -11,6 +11,16 @@
 import { emuToPixels } from "../utils/units";
 import type { ImageRunPosition } from "./types";
 
+const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
+
+/**
+ * Id of the paragraph block holding a text box's anchor, when flow conversion
+ * recorded one. A `paragraph`-relative vertical offset measures from the top
+ * of that paragraph.
+ */
+export const readTextBoxAnchorBlockId = (block: object): unknown =>
+  Reflect.get(block, TEXT_BOX_ANCHOR_BLOCK_ID);
+
 type VerticalRelativeTo = NonNullable<
   ImageRunPosition["vertical"]
 >["relativeTo"];

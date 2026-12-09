@@ -236,6 +236,25 @@ export function measureParagraph(
     }
   };
 
+  /**
+   * Float skip for a paragraph whose mark is its only line: like any line, it
+   * moves below a float that leaves no room beside it (a full-width
+   * `wrapTopAndBottom` band).
+   */
+  const emptyLineFloatSkip = (lineHeight: number): number => {
+    if (!floatingZones || floatingZones.length === 0) {
+      return 0;
+    }
+    const clearY = findClearLineY(
+      paragraphYOffset,
+      lineHeight,
+      floatingZones,
+      baseFirstLineWidth,
+      MIN_WRAP_SEGMENT_WIDTH,
+    );
+    return Math.max(0, clearY - paragraphYOffset);
+  };
+
   // Calculate first line width with floating zone adjustment
   // Estimate first line height for floating margin calculation
   const estimatedFirstLineHeight =
@@ -293,6 +312,7 @@ export function measureParagraph(
     const outlineLineHeight = attrs?.reserveEmptyOutlineHeight
       ? emptyMetrics.lineHeight * 2
       : emptyMetrics.lineHeight;
+    const floatSkip = emptyLineFloatSkip(outlineLineHeight);
     lines.push({
       fromRun: 0,
       fromChar: 0,
@@ -301,9 +321,10 @@ export function measureParagraph(
       width: 0,
       ...emptyMetrics,
       lineHeight: outlineLineHeight,
+      ...(floatSkip > 0 ? { floatSkipBefore: floatSkip } : {}),
     });
 
-    let totalHeight = outlineLineHeight;
+    let totalHeight = outlineLineHeight + floatSkip;
     if (spacing?.before) {
       totalHeight += spacing.before;
     }
@@ -333,6 +354,7 @@ export function measureParagraph(
       attrs,
     );
 
+    const floatSkip = emptyLineFloatSkip(emptyMetrics.lineHeight);
     lines.push({
       fromRun: 0,
       fromChar: 0,
@@ -340,9 +362,10 @@ export function measureParagraph(
       toChar: 0,
       width: 0,
       ...emptyMetrics,
+      ...(floatSkip > 0 ? { floatSkipBefore: floatSkip } : {}),
     });
 
-    let totalHeight = emptyMetrics.lineHeight;
+    let totalHeight = emptyMetrics.lineHeight + floatSkip;
     if (spacing?.before) {
       totalHeight += spacing.before;
     }

@@ -860,6 +860,144 @@ describe("measureBlocks", () => {
     }, fakeMeasure);
   });
 
+  test("positions a paragraph-relative band from the top of its anchor paragraph", () => {
+    withFakeTextMeasure(() => {
+      const probe = measureBlock(para("probe", "probe"), 600);
+      if (probe.kind !== "paragraph") {
+        throw new Error("Expected paragraph measure");
+      }
+      const line = probe.totalHeight;
+      // The band starts two lines below the top of its one-line anchor
+      // paragraph and is three lines tall.
+      const band: TextBoxBlock = {
+        kind: "textBox",
+        id: "band",
+        width: 300,
+        height: 3 * line,
+        content: [],
+        wrapType: "topAndBottom",
+        position: {
+          vertical: {
+            relativeTo: "paragraph",
+            posOffset: pixelsToEmu(2 * line),
+          },
+        },
+      };
+      Reflect.set(band, Symbol.for("stll.textBoxAnchorBlockId"), "host");
+
+      const measures = measureBlocks(
+        [
+          para("lead-1", "lead"),
+          para("lead-2", "lead"),
+          para("lead-3", "lead"),
+          para("host", "host"),
+          band,
+          para("above", "above"),
+          para("overlaps", "overlaps"),
+          para("below", "below"),
+        ],
+        600,
+      );
+      const skips = [5, 6, 7].map((index) => {
+        const measure = measures.at(index);
+        if (measure?.kind !== "paragraph") {
+          throw new Error("Expected paragraph measure");
+        }
+        return measure.lines.at(0)?.floatSkipBefore ?? 0;
+      });
+
+      // The line ending where the band starts keeps its place; the next one
+      // moves below the band, and the flow continues from there.
+      expect(skips[0]).toBe(0);
+      expect(skips[1]).toBeCloseTo(3 * line, 0);
+      expect(skips[2]).toBe(0);
+    }, fakeMeasure);
+  });
+
+  test("moves an empty paragraph mark below a full-width band it overlaps", () => {
+    withFakeTextMeasure(() => {
+      const probe = measureBlock(para("probe", "probe"), 600);
+      if (probe.kind !== "paragraph") {
+        throw new Error("Expected paragraph measure");
+      }
+      const line = probe.totalHeight;
+      const band: TextBoxBlock = {
+        kind: "textBox",
+        id: "band",
+        width: 300,
+        height: 3 * line,
+        content: [],
+        wrapType: "topAndBottom",
+        position: {
+          vertical: { relativeTo: "paragraph", posOffset: pixelsToEmu(line) },
+        },
+      };
+      Reflect.set(band, Symbol.for("stll.textBoxAnchorBlockId"), "host");
+
+      const measures = measureBlocks(
+        [para("host", "host"), band, para("mark", ""), para("after", "after")],
+        600,
+      );
+      const mark = measures.at(2);
+      const after = measures.at(3);
+      if (mark?.kind !== "paragraph" || after?.kind !== "paragraph") {
+        throw new Error("Expected paragraph measures");
+      }
+
+      expect(mark.lines.at(0)?.floatSkipBefore).toBeCloseTo(3 * line, 0);
+      expect(mark.totalHeight).toBeGreaterThan(3 * line);
+      expect(after.lines.at(0)?.floatSkipBefore).toBeUndefined();
+    }, fakeMeasure);
+  });
+
+  test("wraps a paragraph-relative side text box from the top of its anchor paragraph", () => {
+    withFakeTextMeasure(() => {
+      const probe = measureBlock(para("probe", "probe"), 600);
+      if (probe.kind !== "paragraph") {
+        throw new Error("Expected paragraph measure");
+      }
+      const line = probe.totalHeight;
+      const box: TextBoxBlock = {
+        kind: "textBox",
+        id: "side-box",
+        width: 200,
+        height: 2 * line,
+        content: [],
+        wrapType: "square",
+        wrapText: "bothSides",
+        position: {
+          horizontal: { relativeTo: "column", posOffset: 0 },
+          vertical: { relativeTo: "paragraph", posOffset: 0 },
+        },
+      };
+      Reflect.set(box, Symbol.for("stll.textBoxAnchorBlockId"), "host");
+
+      const measures = measureBlocks(
+        [
+          para("lead", "lead"),
+          para("host", "host"),
+          box,
+          para("beside", "beside"),
+          para("below", "below"),
+        ],
+        600,
+      );
+      const offsets = [1, 3, 4].map((index) => {
+        const measure = measures.at(index);
+        if (measure?.kind !== "paragraph") {
+          throw new Error("Expected paragraph measure");
+        }
+        return measure.lines.at(0)?.leftOffset ?? 0;
+      });
+
+      // The box's two lines of height cover its anchor paragraph's line and
+      // the next one; the line after that has the full width again.
+      expect(offsets[0]).toBeGreaterThan(200);
+      expect(offsets[1]).toBeGreaterThan(200);
+      expect(offsets[2]).toBe(0);
+    }, fakeMeasure);
+  });
+
   test("reserves positioned top-and-bottom image bands without inline image height", () => {
     withFakeTextMeasure(() => {
       const anchor: ParagraphBlock = {
