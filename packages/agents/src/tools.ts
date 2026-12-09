@@ -175,7 +175,7 @@ const OPERATION_PROPERTY_SCHEMAS = {
   find: {
     type: "string",
     description:
-      "Required for `replaceInBlock`: the exact text to find within the block, up to 100,000 characters.",
+      "Required for `replaceInBlock`: the exact text to find within the block, up to 100,000 characters. Without an exact match, a space also matches a no-break space.",
   },
   replace: {
     type: "string",
@@ -779,7 +779,8 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
       properties: {
         query: {
           type: "string",
-          description: "Non-empty text to search for, up to 1,000 characters.",
+          description:
+            "Non-empty text to search for, up to 1,000 characters. A space matches an ordinary or no-break space.",
         },
         matchCase: {
           type: "boolean",

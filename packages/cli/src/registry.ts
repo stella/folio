@@ -703,7 +703,8 @@ export const FOLIO_FILE_TOOLS: readonly FolioFileToolSpec[] = [
     commands: [
       {
         name: "suggest",
-        summary: "Apply a batch of edit operations as tracked changes",
+        summary:
+          "Apply a batch of edit operations as tracked changes, or untracked with --direct",
         inputArrayProperty: "operations",
       },
     ],
