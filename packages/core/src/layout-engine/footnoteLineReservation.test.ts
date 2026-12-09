@@ -75,6 +75,54 @@ function textRun(
 }
 
 describe("footnote line-level reservation", () => {
+  test.each([
+    { noteHeight: 30, spareHeight: 0, expectedPage: 2 },
+    { noteHeight: 30, spareHeight: 9, expectedPage: 2 },
+    { noteHeight: 30, spareHeight: 10, expectedPage: 1 },
+    { noteHeight: 0, spareHeight: 0, expectedPage: 1 },
+  ])(
+    "reconciles a cached break near a footnote area ($noteHeight, $spareHeight)",
+    ({ noteHeight, spareHeight, expectedPage }) => {
+      const lineHeight = 10;
+      const lead = makePara(
+        1,
+        [
+          textRun(1, "Lead", noteHeight > 0 ? 9 : undefined),
+          textRun(5, "Body"),
+        ],
+        4,
+        lineHeight,
+        [0, 1, 1, 1],
+        [0, 1, 1, 1],
+      );
+      const next = makePara(2, [textRun(5, "Next")], 4, lineHeight);
+      next.block.attrs = { ...next.block.attrs, renderedPageBreakBefore: true };
+      const reserved =
+        noteHeight > 0 ? noteHeight + FOOTNOTE_SEPARATOR_HEIGHT : 0;
+      const layout = layoutDocument(
+        [lead.block, next.block],
+        [lead.measure, next.measure],
+        {
+          pageSize: {
+            w: 600,
+            h:
+              lead.measure.totalHeight +
+              next.measure.totalHeight +
+              reserved +
+              spareHeight,
+          },
+          margins: MARGINS,
+          footnoteHeightById: new Map([[9, noteHeight]]),
+        },
+      );
+      expect(
+        layout.pages.find((page) =>
+          page.fragments.some(({ blockId }) => blockId === next.block.id),
+        )?.number,
+      ).toBe(expectedPage);
+    },
+  );
+
   test("reserves and records footnotes referenced inside table cells", () => {
     const paragraph: ParagraphBlock = {
       kind: "paragraph",
