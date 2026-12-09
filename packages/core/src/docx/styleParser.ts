@@ -31,7 +31,10 @@ import type {
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { writableCopy } from "../types/documentModel";
-import { mergeParagraphFormatting } from "../utils/paragraphFormattingMerge";
+import {
+  mergeParagraphFormatting,
+  paragraphIndentGroups,
+} from "../utils/paragraphFormattingMerge";
 import { mergeStyleTextFormatting } from "../utils/textFormattingMerge";
 import { parseBorderSpec } from "./borderParser";
 import { resolveDefaultParagraphStyle } from "./defaultParagraphStyle";
@@ -667,6 +670,12 @@ function parseStyle(
   if (pPr) {
     const pPrResult = parseParagraphProperties(pPr, theme);
     if (pPrResult) {
+      if (style.type === "paragraph" && pPrResult.numPr?.kind === "reference") {
+        pPrResult.numberingStyleIndentOverrides = {
+          styleId: style.styleId,
+          ...paragraphIndentGroups(pPrResult),
+        };
+      }
       style.pPr = pPrResult;
     }
   }

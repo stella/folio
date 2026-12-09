@@ -3043,25 +3043,19 @@ export function parseParagraph(
         // Per OOXML spec, direct w:ind on the paragraph overrides numbering
         // level indent — only use numbering indent as fallback.
         //
-        // When the numbering reference itself comes from the paragraph STYLE
-        // (style pPr numPr), Word gives the style chain's own w:ind
-        // precedence over the numbering level's — e.g. a "Claim" style with
-        // ind left=1134 hanging=1134 referencing a level with 360/360 lays
-        // out at 1134. Skip the level indents the style chain covers; the
-        // toProseDoc style fallback supplies the style values. Resolution is
-        // per group (left vs firstLine/hanging) so a chain that only defines
-        // `left` (e.g. ListParagraph) still takes the level's hanging —
-        // mirrors listAttrsFromResolvedStyle so the picker and the loader
-        // resolve a style identically. Direct paragraph numPr keeps the
-        // level-over-style behavior (Word's toolbar-list case).
+        // Apply the binding style's own indent groups after the level. An
+        // ancestor's indent enters the cascade before that style's level.
+        // Direct paragraph numbering applies the level over the style.
         const styleId =
           paragraph.formatting?.styleId ??
           (styles
             ? resolveDefaultParagraphStyle(styles.values())?.styleId
             : undefined);
         const styleInd = styleChainInd(styleId, styles);
-        const chainInd = numPrFromStyle
-          ? styleInd
+        const bindingInd = numPrFromStyle
+          ? ((styleId
+              ? styles?.get(styleId)?.pPr?.numberingStyleIndentOverrides
+              : undefined) ?? styleInd)
           : { left: false, firstLine: false };
         if (level.pPr) {
           if (!paragraph.formatting) {
@@ -3084,7 +3078,7 @@ export function parseParagraph(
           // authored indentation that the live paragraph never stated.
           if (
             !hasDirectLeft &&
-            !chainInd.left &&
+            !bindingInd.left &&
             level.pPr.indentLeft !== undefined &&
             (level.pPr.indentLeft !== 0 || styleInd.left)
           ) {
@@ -3092,7 +3086,7 @@ export function parseParagraph(
           }
           if (
             !hasDirectFirstLineOrHanging &&
-            !chainInd.firstLine &&
+            !bindingInd.firstLine &&
             numberingLevelHasMarkerSlot(level) &&
             (level.pPr.indentFirstLine !== 0 || styleInd.firstLine)
           ) {

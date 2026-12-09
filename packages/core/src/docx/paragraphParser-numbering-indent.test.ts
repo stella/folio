@@ -5,8 +5,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { listAttrsFromResolvedStyle } from "../prosemirror/styles/resolvedStyleAttrs";
+import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import { parseNumbering } from "./numberingParser";
 import { parseParagraph } from "./paragraphParser";
+import { serializeStylesXml } from "./serializer/stylesSerializer";
 import { parseStyles } from "./styleParser";
 import type { XmlElement } from "./xmlParser";
 import { parseXmlDocument } from "./xmlParser";
@@ -210,7 +213,17 @@ const NUMBERING_360 = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
       <w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr>
     </w:lvl>
   </w:abstractNum>
+  <w:abstractNum w:abstractNumId="12">
+    <w:lvl w:ilvl="0">
+      <w:start w:val="1"/>
+      <w:numFmt w:val="decimal"/>
+      <w:pStyle w:val="InheritedIndentNumbered"/>
+      <w:lvlText w:val="%1."/>
+      <w:pPr><w:ind w:left="586" w:hanging="432"/></w:pPr>
+    </w:lvl>
+  </w:abstractNum>
   <w:num w:numId="2"><w:abstractNumId w:val="10"/></w:num>
+  <w:num w:numId="4"><w:abstractNumId w:val="12"/></w:num>
 </w:numbering>`;
 
 // AppBody-Claim attaches numbering via the style pPr and defines its own wider
@@ -235,6 +248,10 @@ const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <w:pPr>
       <w:numPr><w:numId w:val="2"/></w:numPr>
     </w:pPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="InheritedIndentNumbered">
+    <w:basedOn w:val="ListParagraph"/>
+    <w:pPr><w:numPr><w:numId w:val="4"/></w:numPr></w:pPr>
   </w:style>
 </w:styles>`;
 
@@ -277,6 +294,36 @@ describe("style-attached numbering and indentation (#765)", () => {
     );
     expect(para.formatting?.indentLeft).toBe(360);
     expect(para.formatting?.indentFirstLine).toBe(-360);
+  });
+
+  test("a binding style's numbering level takes precedence over its base indent", () => {
+    const para = parseStyledParagraph(
+      '<w:pPr><w:pStyle w:val="InheritedIndentNumbered"/></w:pPr>',
+      styles,
+      numbering,
+    );
+    expect(para.formatting?.indentLeft).toBe(586);
+    expect(para.formatting?.indentFirstLine).toBe(-432);
+
+    const resolver = createStyleResolver({ styles: [...styles.values()] });
+    const resolved = resolver.resolveParagraphStyle("InheritedIndentNumbered");
+    expect(resolved.paragraphFormatting?.indentLeft).toBe(720);
+    expect(listAttrsFromResolvedStyle(resolved, numbering)).toMatchObject({
+      indentLeft: 586,
+      indentFirstLine: -432,
+      hangingIndent: true,
+    });
+
+    const reopenedStyles = parseStyles(
+      serializeStylesXml({ styles: [...styles.values()] }),
+      null,
+    );
+    const reopened = parseStyledParagraph(
+      '<w:pPr><w:pStyle w:val="InheritedIndentNumbered"/></w:pPr>',
+      reopenedStyles,
+      numbering,
+    );
+    expect(reopened.formatting?.indentLeft).toBe(586);
   });
 
   test("numbering level ind still applies for direct (non-style) numPr", () => {
