@@ -904,21 +904,22 @@ export function resolveStyleInheritance(
     style.pPr,
   );
   if (mergedPPr) {
+    const formatting = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
     const inheritedOverrides =
       resolvedParent.pPr?.numberingStyleIndentOverrides;
-    if (mergedPPr.numPr?.kind !== "reference") {
-      delete mergedPPr.numberingStyleIndentOverrides;
+    if (formatting.numPr?.kind !== "reference") {
+      delete formatting.numberingStyleIndentOverrides;
     } else if (
       inheritedOverrides &&
       !style.pPr?.numberingStyleIndentOverrides
     ) {
       const own = paragraphIndentGroups(style.pPr);
-      mergedPPr.numberingStyleIndentOverrides = {
+      formatting.numberingStyleIndentOverrides = {
         left: inheritedOverrides.left || own.left,
         firstLine: inheritedOverrides.firstLine || own.firstLine,
       };
     }
-    resolved.pPr = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
+    resolved.pPr = formatting;
   }
 
   const mergedRPr = mergeStyleTextFormatting(resolvedParent.rPr, style.rPr);
