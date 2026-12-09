@@ -1,22 +1,28 @@
 import { panic } from "better-result";
 
 import {
-  createFolioAITextRangeHandle,
-  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-  type FolioAIBlock,
-  type FolioAIEditNormalization,
-  type FolioAITextRangeHandle,
-  type FolioDocumentOperation,
-  type FolioDocumentOperationBatch,
-  type FolioDocumentOperationBatchPrecondition,
-  type FolioDocumentOperationReceipt,
-  type FolioDocumentStoryHandle,
-  getFolioDocumentOperationIssues,
   getFolioDocumentOutline,
+  readFolioDocumentSection,
+} from "@stll/folio-core/ai-edits/scoped-reading";
+import {
+  createFolioAITextRangeHandle,
   hashFolioAIBlockText,
   isFolioAIContentBlock,
   normalizeFolioAIBlockText,
-  readFolioDocumentSection,
+} from "@stll/folio-core/ai-edits/snapshot";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  getFolioDocumentOperationIssues,
+} from "@stll/folio-core/document-operations";
+import type {
+  FolioAIBlock,
+  FolioAIEditNormalization,
+  FolioAITextRangeHandle,
+  FolioDocumentOperation,
+  FolioDocumentOperationBatch,
+  FolioDocumentOperationBatchPrecondition,
+  FolioDocumentOperationReceipt,
+  FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
@@ -35,6 +41,10 @@ import {
   parseSuggestChangesInput,
   prepareFolioAgentDocumentOperationBatch,
 } from "./parse";
+import {
+  spaceTolerantExpression,
+  spaceTolerantReplacement,
+} from "./space-equivalence";
 import type { FolioAgentToolOptions } from "./suggest-changes-options";
 import type {
   FolioAgentToolInputByName,
@@ -411,8 +421,7 @@ const findTextMatches = ({
 }: FindTextMatchesOptions): FindTextMatches => {
   const matches: FolioAgentTextMatch[] = [];
   let totalMatches = 0;
-  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const expression = new RegExp(escapedQuery, matchCase ? "gu" : "giu");
+  const expression = spaceTolerantExpression(query, matchCase);
   for (const block of blocks) {
     let occurrence = 0;
     let blockTextHash: string | undefined;
@@ -500,8 +509,7 @@ const findStoryTextMatches = ({
 }: FindStoryTextMatchesOptions): FindTextMatches<FolioAgentStoryTextMatch> => {
   const matches: FolioAgentStoryTextMatch[] = [];
   let totalMatches = 0;
-  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const expression = new RegExp(escapedQuery, matchCase ? "gu" : "giu");
+  const expression = spaceTolerantExpression(query, matchCase);
   for (const match of text.matchAll(expression)) {
     const at = match.index;
     const matchedText = match[0];
@@ -883,6 +891,41 @@ const rejectBatch = (
 };
 
 /**
+ * The operation with its `find` (or comment `quote`) spelled as the block
+ * spells it, when it matches the block's text only once its spaces are
+ * treated alike; the operation itself otherwise.
+ */
+const withBlockSpaces = (
+  blocks: readonly FolioAIBlock[],
+  operation: FolioDocumentOperation,
+): FolioDocumentOperation => {
+  if (
+    operation.type !== "replaceInBlock" &&
+    !(operation.type === "commentOnBlock" && operation.quote !== undefined)
+  )
+    return operation;
+  const block = blocks.find(({ id }) => id === operation.blockId);
+  if (block === undefined) return operation;
+  if (operation.type === "replaceInBlock") {
+    const spelled = spaceTolerantReplacement({
+      text: block.text,
+      find: operation.find,
+      replace: operation.replace,
+    });
+    return spelled === undefined ? operation : { ...operation, ...spelled };
+  }
+  const quote = operation.quote ?? "";
+  const spelled = spaceTolerantReplacement({
+    text: block.text,
+    find: quote,
+    replace: quote,
+  });
+  return spelled === undefined
+    ? operation
+    : { ...operation, quote: spelled.find };
+};
+
+/**
  * Attach a `precondition.blockTextHash` guard to every operation before
  * handing the batch to the bridge.
  *
@@ -917,7 +960,16 @@ const applyOperations = (
 ): FolioAgentApplyOperationsSummary => {
   const snapshot = bridge.snapshot();
   const guardedOperations: FolioDocumentOperation[] = [];
-  for (const operation of operations) {
+  const spaced: FolioAgentInputNormalization[] = [];
+  for (const given of operations) {
+    const operation = withBlockSpaces(snapshot.blocks, given);
+    if (operation !== given) {
+      const field = operation.type === "commentOnBlock" ? "quote" : "find";
+      spaced.push({
+        path: `operations[id=${operation.id}].${field}`,
+        message: `\`${field}\` matched block text that differs from it only in ordinary versus no-break spaces; text the edit leaves unchanged keeps the block's spaces.`,
+      });
+    }
     if (operation.precondition !== undefined) {
       guardedOperations.push(operation);
       continue;
@@ -945,7 +997,7 @@ const applyOperations = (
         ...(existingRevisions !== undefined && { existingRevisions }),
       }),
     ),
-    normalizations,
+    [...normalizations, ...spaced],
   );
 };
 

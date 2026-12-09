@@ -1,11 +1,13 @@
 import {
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
-  type FolioDocumentOperationBatch,
-  type FolioDocumentOperationType,
-  type FolioDocumentSectionHandle,
-  type FolioDocumentStory,
-  type FolioDocumentStoryHandle,
+} from "@stll/folio-core/document-operations";
+import type {
+  FolioDocumentOperationBatch,
+  FolioDocumentOperationType,
+  FolioDocumentSectionHandle,
+  FolioDocumentStory,
+  FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
 import {
@@ -175,7 +177,7 @@ const OPERATION_PROPERTY_SCHEMAS = {
   find: {
     type: "string",
     description:
-      "Required for `replaceInBlock`: the exact text to find within the block, up to 100,000 characters.",
+      "Required for `replaceInBlock`: the exact text to find within the block, up to 100,000 characters. Without an exact match, a space also matches a no-break space.",
   },
   replace: {
     type: "string",
@@ -779,7 +781,8 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
       properties: {
         query: {
           type: "string",
-          description: "Non-empty text to search for, up to 1,000 characters.",
+          description:
+            "Non-empty text to search for, up to 1,000 characters. A space matches an ordinary or no-break space.",
         },
         matchCase: {
           type: "boolean",

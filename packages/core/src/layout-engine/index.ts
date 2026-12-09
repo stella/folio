@@ -351,19 +351,26 @@ function layoutDocumentPass(
     const firstLine =
       measure.kind === "paragraph" ? measure.lines.at(0) : undefined;
     const firstLineAdvance = firstLine ? measuredLineAdvance(firstLine) : 0;
+    const page = paginator.getCurrentState().page;
+    const availableHeight = paginator.getAvailableHeight();
     const renderedBreakNeedsSnap =
       measure.kind === "paragraph" &&
-      (!paginator.fits(measure.totalHeight) ||
-        (firstLineAdvance > 0 &&
-          paginator.getAvailableHeight() <=
-            firstLineAdvance * RENDERED_BREAK_REFLOW_TOLERANCE_LINES));
+      (availableHeight < measure.totalHeight ||
+        (firstLine !== undefined &&
+          firstLineAdvance > 0 &&
+          (availableHeight <=
+            firstLineAdvance * RENDERED_BREAK_REFLOW_TOLERANCE_LINES ||
+            // Note reservation can leave less than a line of spare space
+            // even when the paragraph fits. Preserve the cached boundary.
+            ((page.footnoteReservedHeight ?? 0) > 0 &&
+              availableHeight - measure.totalHeight < firstLine.lineHeight))));
     const hasExplicitPageBreak =
       block.kind === "pageBreak" || hasPageBreakBefore(block);
     const breakDecision = reconcileBreakBeforeBlock({
       state: renderedBreakState,
       block,
       previousBlock: blocks[i - 1],
-      page: paginator.getCurrentState().page,
+      page,
       blocksById,
       hasExplicitPageBreak,
       renderedBreakNeedsSnap,

@@ -70,6 +70,7 @@ import {
   RELATIONSHIP_TYPES,
   setWAttribute,
   storyParts,
+  STYLE_CHILDREN,
   walkElements,
   wAttribute,
   WORDPROCESSINGML,
@@ -77,46 +78,8 @@ import {
 } from "./ooxml-package";
 import { paragraphText, replaceParagraphText } from "./paragraph-text";
 import { isLanguageTag, markLanguage } from "./proofing-language";
+import { CONTENT_CONSTRUCTS } from "./registry-constants";
 import { dropRunHighlight } from "./run-highlight";
-
-/** The content constructs a style map can style. */
-export const CONTENT_CONSTRUCTS: readonly [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "paragraph",
-  "numberedParagraph",
-  "list",
-  "quote",
-  "table",
-  "tableText",
-  "footnoteText",
-  "footnoteReference",
-  "image",
-  "caption",
-  "tableHeader",
-] = [
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "paragraph",
-  "numberedParagraph",
-  "list",
-  "quote",
-  "table",
-  "tableText",
-  "footnoteText",
-  "footnoteReference",
-  "image",
-  "caption",
-  "tableHeader",
-] as const;
 
 type Construct = (typeof CONTENT_CONSTRUCTS)[number];
 
@@ -605,6 +568,85 @@ const BLOCK_KEYS = {
   table: ["type", "rows", "header", "widths", "indent", "spaceAfter"],
   image: ["type", "path", "width", "style", "alt", "caption"],
 } as const satisfies Record<(typeof BLOCK_TYPES)[number], readonly string[]>;
+
+/** A paragraph style `defineStyles` adds to the template or changes in it. */
+type StyleDefinition = {
+  name?: string;
+  basedOn?: string;
+  next?: string;
+  layout?: ParagraphLayout;
+  run?: RunFormat;
+  /** Font size, in points. */
+  sizePt?: number;
+};
+
+const STYLE_DEFINITION_KEYS = [
+  "name",
+  "basedOn",
+  "next",
+  "run",
+  ...LAYOUT_KEYS,
+] as const;
+
+const DEFINITION_SHAPE = `{ ${STYLE_DEFINITION_KEYS.join("?, ")}? } (run: { size? (pt), bold?, italic?, smallCaps?, caps?, underline?, superscript?, subscript? })`;
+
+const styleDefinitionsFrom = (
+  value: unknown,
+): Result<ReadonlyMap<string, StyleDefinition>, FolioCliError> => {
+  if (value === undefined) return Result.ok(new Map());
+  if (!isRecord(value))
+    return Result.err(
+      invalidInput("defineStyles must be an object of style definitions."),
+    );
+  const definitions = new Map<string, StyleDefinition>();
+  for (const [id, entry] of Object.entries(value)) {
+    const where = `defineStyles.${id}`;
+    if (id === "" || !isRecord(entry))
+      return Result.err(invalidInput(`${where} takes ${DEFINITION_SHAPE}.`));
+    const known: readonly string[] = STYLE_DEFINITION_KEYS;
+    const unknown = Object.keys(entry).find((key) => !known.includes(key));
+    if (unknown !== undefined)
+      return Result.err(
+        invalidInput(
+          `${where} has no ${JSON.stringify(unknown)}; it takes ${DEFINITION_SHAPE}.`,
+        ),
+      );
+    const { name, basedOn, next, run } = entry;
+    for (const [key, given] of [
+      ["name", name],
+      ["basedOn", basedOn],
+      ["next", next],
+    ] as const) {
+      if (given !== undefined && (typeof given !== "string" || given === ""))
+        return Result.err(invalidInput(`${where}.${key} must be text.`));
+    }
+    if (run !== undefined && !isRecord(run))
+      return Result.err(invalidInput(`${where}.run must be an object.`));
+    const format = isRecord(run)
+      ? runFormatFrom(run, `${where}.run`)
+      : Result.ok({});
+    if (format.isErr()) return Result.err(format.error);
+    const size = isRecord(run) ? run["size"] : undefined;
+    if (
+      size !== undefined &&
+      (typeof size !== "number" || !Number.isFinite(size) || size <= 0)
+    )
+      return Result.err(
+        invalidInput(`${where}.run.size must be points, more than 0.`),
+      );
+    const layout = paragraphLayoutFrom(entry, where);
+    if (layout.isErr()) return Result.err(layout.error);
+    definitions.set(id, {
+      ...(typeof name === "string" && { name }),
+      ...(typeof basedOn === "string" && { basedOn }),
+      ...(typeof next === "string" && { next }),
+      ...(layout.value !== undefined && { layout: layout.value }),
+      ...(Object.keys(format.value).length > 0 && { run: format.value }),
+      ...(typeof size === "number" && { sizePt: size }),
+    });
+  }
+  return Result.ok(definitions);
+};
 
 /** An image block: a PNG or JPEG file, its width, style, alt text and caption. */
 const imageBlockFrom = (
@@ -2441,7 +2483,7 @@ const ON_OFF = { on: {}, off: { val: "0" } } as const;
 
 /** The direct paragraph properties a block's layout states. */
 const layoutLook = (
-  builder: BlockBuilder,
+  strict: boolean,
   layout: ParagraphLayout | undefined,
 ): PropertyLook[] => {
   if (layout === undefined) return [];
@@ -2470,21 +2512,21 @@ const layoutLook = (
       },
     });
   if (align !== undefined)
-    look.push({ name: "jc", attributes: { val: jcValue(builder, align) } });
+    look.push({ name: "jc", attributes: { val: jcValue(strict, align) } });
   return look;
 };
 
 /** `w:jc` for an alignment, in the template's namespace profile. */
-const jcValue = (builder: BlockBuilder, align: ParagraphAlignment): string => {
+const jcValue = (strict: boolean, align: ParagraphAlignment): string => {
   switch (align) {
     case "justify":
       return "both";
     case "center":
       return "center";
     case "left":
-      return builder.strict ? "start" : "left";
+      return strict ? "start" : "left";
     case "right":
-      return builder.strict ? "end" : "right";
+      return strict ? "end" : "right";
     default: {
       const unreachable: never = align;
       return panic("Unhandled paragraph alignment", { unreachable });
@@ -2526,7 +2568,7 @@ const blockElements = (
               : { numId: styled.numId, level: styled.level ?? 0 },
             warnings,
           ),
-          look: layoutLook(builder, block.layout),
+          look: layoutLook(builder.strict, block.layout),
           runs: block.runs,
           bookmark: block.bookmark,
           format: styled.run,
@@ -2558,7 +2600,7 @@ const blockElements = (
                 },
             warnings,
           ),
-          look: layoutLook(builder, block.layout),
+          look: layoutLook(builder.strict, block.layout),
           runs: block.runs,
           bookmark: block.bookmark,
           format: styled.run,
@@ -2584,7 +2626,7 @@ const blockElements = (
         paragraphElement(builder, {
           style,
           numbering: blockNumbering(builder, block, style, mapped, warnings),
-          look: layoutLook(builder, block.layout),
+          look: layoutLook(builder.strict, block.layout),
           runs: block.runs,
           bookmark: block.bookmark,
           format: styled.run,
@@ -2962,6 +3004,175 @@ const footnotesPart = (
         }),
       )
     : Result.ok({ part, root: root.value });
+};
+
+/** Replace `parent`'s `name` child with `element`, in schema order. */
+const replaceChild = (
+  parent: XmlElement,
+  element: XmlElement,
+  order: readonly string[],
+): void => {
+  const name = localNameOf(element.name ?? "");
+  parent.elements = (parent.elements ?? []).filter(
+    (child) => !isW(child, name),
+  );
+  insertChildInOrder(parent, element, order);
+};
+
+/** Whether `ancestor` is `id` or a style `id` is based on, through `basedOn`. */
+const inheritsFrom = (
+  styles: ReadonlyMap<string, XmlElement>,
+  id: string,
+  ancestor: string,
+): boolean => {
+  const seen = new Set<string>();
+  for (
+    let current: string | undefined = id;
+    current !== undefined && !seen.has(current);
+    current = wAttribute(
+      childElements(styles.get(current) ?? {}).find((child) =>
+        isW(child, "basedOn"),
+      ) ?? {},
+      "val",
+    )
+  ) {
+    if (current === ancestor) return true;
+    seen.add(current);
+  }
+  return false;
+};
+
+/**
+ * Add each defined paragraph style to the template's styles part, or change
+ * the one it names: the properties a definition states replace the style's
+ * own, and the rest stay.
+ */
+const defineStyles = (
+  pkg: OoxmlPackage,
+  main: string,
+  definitions: ReadonlyMap<string, StyleDefinition>,
+  strict: boolean,
+): Result<void, FolioCliError> => {
+  const part = relatedRoot(pkg, main, RELATIONSHIP_TYPES.styles);
+  if (part.isErr()) return Result.err(part.error);
+  if (part.value === null)
+    return Result.err(
+      invalidInput("The template has no styles part to define styles in."),
+    );
+  const { root } = part.value;
+  const byId = new Map<string, XmlElement>();
+  let defaultStyle: string | undefined;
+  for (const style of childElements(root)) {
+    const id = isW(style, "style") ? wAttribute(style, "styleId") : undefined;
+    if (id === undefined) continue;
+    byId.set(id, style);
+    const isDefault = wAttribute(style, "default");
+    if (
+      wAttribute(style, "type") === "paragraph" &&
+      (isDefault === "1" || isDefault === "true")
+    )
+      defaultStyle = id;
+  }
+  const paragraphStyle = (id: string): boolean =>
+    wAttribute(byId.get(id) ?? {}, "type") === "paragraph";
+  for (const [id, definition] of definitions) {
+    const where = `defineStyles.${id}`;
+    let style = byId.get(id);
+    if (style !== undefined && !paragraphStyle(id))
+      return Result.err(
+        invalidInput(
+          `${where} names a ${wAttribute(style, "type") ?? "non-paragraph"} style; only paragraph styles can be defined.`,
+        ),
+      );
+    const basedOn =
+      definition.basedOn ?? (style === undefined ? defaultStyle : undefined);
+    if (basedOn !== undefined && !paragraphStyle(basedOn))
+      return Result.err(
+        invalidInput(
+          `${where}.basedOn names ${JSON.stringify(basedOn)}, which is no paragraph style of the template.`,
+        ),
+      );
+    if (basedOn !== undefined && inheritsFrom(byId, basedOn, id))
+      return Result.err(
+        invalidInput(`${where}.basedOn would make the style its own base.`),
+      );
+    const { next } = definition;
+    if (next !== undefined && next !== id && !paragraphStyle(next))
+      return Result.err(
+        invalidInput(
+          `${where}.next names ${JSON.stringify(next)}, which is no paragraph style of the template.`,
+        ),
+      );
+    if (style === undefined) {
+      style = createWElement(root, "style", {
+        type: "paragraph",
+        customStyle: "1",
+        styleId: id,
+      });
+      style.elements = [
+        createWElement(style, "name", { val: definition.name ?? id }),
+        createWElement(style, "qFormat"),
+      ];
+      root.elements = [...(root.elements ?? []), style];
+      byId.set(id, style);
+    } else if (definition.name !== undefined) {
+      replaceChild(
+        style,
+        createWElement(style, "name", { val: definition.name }),
+        STYLE_CHILDREN,
+      );
+    }
+    if (basedOn !== undefined)
+      replaceChild(
+        style,
+        createWElement(style, "basedOn", { val: basedOn }),
+        STYLE_CHILDREN,
+      );
+    if (next !== undefined)
+      replaceChild(
+        style,
+        createWElement(style, "next", { val: next }),
+        STYLE_CHILDREN,
+      );
+    const look = layoutLook(strict, definition.layout);
+    if (look.length > 0) {
+      const properties = ensureWChild(style, "pPr", STYLE_CHILDREN);
+      for (const { name, attributes } of look) {
+        if (name !== "spacing") {
+          replaceChild(
+            properties,
+            createWElement(properties, name, attributes),
+            PARAGRAPH_PROPERTIES,
+          );
+          continue;
+        }
+        // Spacing keeps the line spacing and sides the definition leaves out.
+        const spacing = ensureWChild(
+          properties,
+          "spacing",
+          PARAGRAPH_PROPERTIES,
+        );
+        for (const [side, value] of Object.entries(attributes))
+          setWAttribute(spacing, side, value);
+      }
+    }
+    const { run, sizePt } = definition;
+    const runElements = run === undefined ? [] : formatElements(style, run);
+    if (sizePt !== undefined) {
+      const halfPoints = String(Math.round(sizePt * 2));
+      runElements.push(
+        createWElement(style, "sz", { val: halfPoints }),
+        createWElement(style, "szCs", { val: halfPoints }),
+      );
+    }
+    if (runElements.length > 0) {
+      const properties = ensureWChild(style, "rPr", STYLE_CHILDREN);
+      for (const element of runElements)
+        replaceChild(properties, adopt(properties, element), RUN_PROPERTIES);
+    }
+  }
+  pkg.touch(part.value.part);
+  return Result.ok(undefined);
 };
 
 type NoteStyleOptions = {
@@ -3570,6 +3781,8 @@ export const fillTemplate = async (
   if (blocks.isErr()) return Result.err(blocks.error);
   const styles = styleMap(args["styles"]);
   if (styles.isErr()) return Result.err(styles.error);
+  const definitions = styleDefinitionsFrom(args["defineStyles"]);
+  if (definitions.isErr()) return Result.err(definitions.error);
   const fields = stringMap(args["fields"], "fields");
   if (fields.isErr()) return Result.err(fields.error);
   const replacements = stringMap(args["replaceText"], "replaceText");
@@ -3625,6 +3838,15 @@ export const fillTemplate = async (
     const root = pkg.root(part);
     return root.isOk() ? root.value : null;
   };
+  if (definitions.value.size > 0) {
+    const defined = defineStyles(
+      pkg,
+      main.value,
+      definitions.value,
+      body.namespaceUri === STRICT_WORDPROCESSINGML,
+    );
+    if (defined.isErr()) return Result.err(defined.error);
+  }
   const facts = templateFacts(
     related(RELATIONSHIP_TYPES.styles),
     related(RELATIONSHIP_TYPES.numbering),

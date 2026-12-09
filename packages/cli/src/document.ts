@@ -4,7 +4,7 @@ import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MAX_INPUT_BYTES } from "@stll/docx-core/zip";
-import { ensureParaIds, FolioDocxReviewer } from "@stll/folio-core/server";
+import { FolioDocxReviewer } from "@stll/folio-core/ai-edits/headless";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import {
@@ -180,6 +180,7 @@ export type OpenedDocument = {
 const withParagraphIds = async (
   bytes: Uint8Array<ArrayBuffer>,
 ): Promise<{ bytes: Uint8Array; mintedIds: ReadonlySet<string> | null }> => {
+  const { ensureParaIds } = await import("@stll/folio-core/docx/ensureParaIds");
   const normalized = await Result.tryPromise(() => ensureParaIds(bytes));
   return normalized.isOk()
     ? {
@@ -192,12 +193,19 @@ const withParagraphIds = async (
 /**
  * Parse a loaded file into a headless reviewer. `author` is required for a
  * reviewer that will author changes; reads pass none and never write.
+ *
+ * Read-only opens rely on `FolioDocxReviewer.fromBuffer`'s own canonical
+ * normalization pass instead of running `ensureParaIds` twice; minted ids
+ * still surface with `idStability: "positional"` (`blockIdSource: "synthetic"`).
  */
 export const openReviewer = async (
   file: LoadedFile,
   author?: string,
 ): Promise<Result<OpenedDocument, FolioCliError>> => {
-  const { bytes, mintedIds } = await withParagraphIds(file.bytes);
+  const { bytes, mintedIds } =
+    author === undefined
+      ? { bytes: file.bytes, mintedIds: null }
+      : await withParagraphIds(file.bytes);
   const reviewer = await Result.tryPromise({
     try: () =>
       FolioDocxReviewer.fromBuffer(bytes.slice().buffer, {

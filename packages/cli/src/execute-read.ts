@@ -1,10 +1,6 @@
 import { panic, Result } from "better-result";
 
 import { createReviewerBridge } from "@stll/folio-agents/bridges/reviewer";
-import {
-  compareDocxVersions,
-  formatVersionDiffForLLM,
-} from "@stll/folio-agents/compare";
 import { executeFolioToolCallUntyped } from "@stll/folio-agents/execute";
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents/types";
 import type { FolioAIBlock } from "@stll/folio-core/server";
@@ -22,9 +18,7 @@ import {
   openReviewer,
   readDocumentFile,
 } from "./document";
-import { inspectDocument } from "./document-pass";
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
-import { runPackageRewrite } from "./package-rewrite";
 import { type FolioFileToolSpec, MAX_READ_BLOCKS } from "./registry";
 
 /** One call against one file: the envelope plus the tool's own arguments. */
@@ -391,6 +385,7 @@ const inspectWithPass = async (
   if (version.isErr()) return Result.err(version.error);
   const opened = await openReviewer(file.value);
   if (opened.isErr()) return Result.err(opened.error);
+  const { inspectDocument } = await import("./document-pass");
   const result = inspectDocument(tool.pass, opened.value.reviewer, call.args);
   if (result.isErr()) return Result.err(result.error);
   const data = {
@@ -414,6 +409,7 @@ const reportPackageRewrite = async (
   if (file.isErr()) return Result.err(file.error);
   const version = checkExpectedVersion(file.value, call.fileVersion);
   if (version.isErr()) return Result.err(version.error);
+  const { runPackageRewrite } = await import("./package-rewrite");
   const outcome = await runPackageRewrite(
     tool.rewrite,
     file.value.bytes,
@@ -454,6 +450,8 @@ const compareFiles = async (
   );
   if (revisedVersion.isErr()) return Result.err(revisedVersion.error);
 
+  const { compareDocxVersions, formatVersionDiffForLLM } =
+    await import("@stll/folio-agents/compare");
   const diff = await Result.tryPromise({
     try: () =>
       compareDocxVersions(
