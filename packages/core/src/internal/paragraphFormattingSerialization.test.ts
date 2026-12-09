@@ -64,7 +64,7 @@ describe("paragraph formatting emission model", () => {
       COMPLETE_PARAGRAPH_FORMATTING,
     );
 
-    expect(Object.keys(COMPLETE_PARAGRAPH_FORMATTING).length).toBe(40);
+    expect(Object.keys(COMPLETE_PARAGRAPH_FORMATTING).length).toBe(41);
     expect(modeled).toEqual({
       propertiesXml:
         '<w:pStyle w:val="BodyText"/><w:keepNext/><w:keepLines w:val="0"/><w:pageBreakBefore w:val="0"/><w:framePr w:dropCap="drop" w:lines="2"/><w:widowControl/><w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/><w:numberingChange w:id="1" w:author="Author" w:date="2026-01-01T00:00:00Z" w:original="%1."/><w:ins w:id="2" w:author="Author" w:date="2026-01-01T00:00:00Z"/></w:numPr><w:suppressLineNumbers w:val="0"/><w:pBdr><w:bottom w:val="single" w:sz="8"/></w:pBdr><w:shd w:val="clear" w:fill="E0E0E0"/><w:tabs><w:tab w:val="left" w:pos="720" w:leader="dot"/></w:tabs><w:suppressAutoHyphens/><w:kinsoku/><w:overflowPunct w:val="0"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN/><w:bidi w:val="0"/><w:snapToGrid w:val="0"/><w:spacing w:before="0" w:after="120" w:line="240" w:lineRule="auto" w:beforeAutospacing="1" w:afterAutospacing="0" w:beforeLines="100"/><w:ind w:left="720" w:right="0" w:hanging="360" w:startChars="200"/><w:contextualSpacing/><w:jc w:val="center"/><w:outlineLvl w:val="2"/><w:cnfStyle w:val="000000000000"/>',

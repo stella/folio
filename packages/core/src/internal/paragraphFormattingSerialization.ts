@@ -101,6 +101,7 @@ type ClassifiedParagraphFormattingField =
   | "contextualSpacing"
   | "numPr"
   | "numPrFromStyle"
+  | "numberingStyleIndentOverrides"
   | "numberingChangeXml"
   | "numberingInsertionXml"
   | "outlineLevel"

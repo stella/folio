@@ -51,6 +51,11 @@ export const COMPLETE_PARAGRAPH_FORMATTING: {
   contextualSpacing: true,
   numPr: paragraphNumberingReference({ numId: 7, ilvl: 1 }),
   numPrFromStyle: paragraphNumberingReference({ numId: 7, ilvl: 1 }),
+  numberingStyleIndentOverrides: {
+    styleId: "BodyText",
+    left: true,
+    firstLine: true,
+  },
   numberingChangeXml:
     '<w:numberingChange w:id="1" w:author="Author" w:date="2026-01-01T00:00:00Z" w:original="%1."/>',
   numberingInsertionXml:
