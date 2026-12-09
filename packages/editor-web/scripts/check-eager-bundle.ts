@@ -64,8 +64,9 @@ const BUDGETS = {
   // Headroom for the queued review-resolution fixes (+8,000 B minified, +2,000 B gzip, +6,000 B eager ops per adapter).
   // Pass revision decisions over splits and joins of other paragraphs (+108 B Vue minified; +8 B Vue gzip; +108 B eager ops per adapter).
   // Reserve a paragraph-relative text box's wrap from its anchor paragraph (+577 B Vue minified; +158 B Vue gzip).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 842_329 },
-  vue: { minified: 3_661_197, gzip: 1_156_859, docxOps: 842_242 },
+  // Validate numbering indentation provenance (+68 B eager ops per adapter).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 842_397 },
+  vue: { minified: 3_661_197, gzip: 1_156_859, docxOps: 842_310 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
