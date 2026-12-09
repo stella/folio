@@ -83,6 +83,11 @@ import {
   isAutoWidthNoWrapCell,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
+import {
+  markTextBoxClearancePageStart,
+  recordTextBoxClearance,
+  type TextBoxClearancePageStarts,
+} from "./textBoxClearancePages";
 import { layoutTextBoxContent } from "./textBoxParagraphLayout";
 
 /**
@@ -98,6 +103,7 @@ export type MeasureBlocksOptions = {
   allowEndTabOverflow?: boolean;
   // Paragraph-local exclusions found from a provisional page layout.
   raisedTableWrap?: RaisedTableWrapInputs;
+  textBoxClearancePageStarts?: TextBoxClearancePageStarts;
 };
 
 /**
@@ -555,6 +561,7 @@ type FloatingZoneWithAnchor = {
   anchorBlockIndex: number;
   /** If true, zone is positioned relative to margin/page and applies to all blocks */
   isMarginRelative?: boolean;
+  paragraphTextBoxId?: FlowBlock["id"];
 } & FloatingImageZone;
 
 type FloatingTablePageRectTemplateWithAnchor = {
@@ -1089,6 +1096,9 @@ function extractFloatingZones(
       bottomY: topY + measure.height + (tb.distBottom ?? 0),
       anchorBlockIndex,
       ...(pageFrameRelative ? { isMarginRelative: true } : {}),
+      ...(vertical?.relativeTo === "paragraph"
+        ? { paragraphTextBoxId: tb.id }
+        : {}),
     });
   }
 
@@ -1517,6 +1527,7 @@ export function measureBlocks(
   // frame is kept per zone.
   const zonesByAnchor = new Map<number, FloatingImageZone[]>();
   const pagePinnedBandZones = new Set<FloatingImageZone>();
+  const paragraphTextBoxes = new Map<FloatingImageZone, FlowBlock["id"]>();
   for (const z of adjustedZones) {
     const existing = zonesByAnchor.get(z.anchorBlockIndex) ?? [];
     // Strip the anchor-tracking fields; the rest IS a FloatingImageZone. Spread
@@ -1525,8 +1536,12 @@ export function measureBlocks(
     const {
       anchorBlockIndex: _anchorBlockIndex,
       isMarginRelative: _isMarginRelative,
+      paragraphTextBoxId,
       ...zone
     } = z;
+    if (paragraphTextBoxId !== undefined) {
+      paragraphTextBoxes.set(zone, paragraphTextBoxId);
+    }
     if (z.fullWidthBlock && z.isMarginRelative) {
       pagePinnedBandZones.add(zone);
     }
@@ -1611,7 +1626,11 @@ export function measureBlocks(
     // this, the first block after the break would be measured against a stale
     // band (a phantom float-skip) while layout paints no band there, opening a
     // gap. eigenpal #694.
+    const previousPageBoxes = options?.textBoxClearancePageStarts?.get(
+      block.id,
+    );
     if (
+      previousPageBoxes !== undefined ||
       block.kind === "pageBreak" ||
       sectionAdvance === "page" ||
       hasPageBreakBefore(block)
@@ -1741,6 +1760,18 @@ export function measureBlocks(
         fieldValues,
         options,
       ));
+      if (measure.kind === "paragraph") {
+        if (previousPageBoxes !== undefined) {
+          measure = markTextBoxClearancePageStart(measure, previousPageBoxes);
+        } else if ((measure.lines.at(0)?.floatSkipBefore ?? 0) > 0) {
+          const boxIds = blockZones?.map((zone) =>
+            paragraphTextBoxes.get(zone),
+          );
+          if (boxIds?.length && boxIds.every((id) => id !== undefined)) {
+            recordTextBoxClearance(measure, boxIds);
+          }
+        }
+      }
 
       // Paragraphs clear floating exclusions internally (findClearLineY inside
       // measureParagraph). An in-flow table cannot reflow its cells around a
