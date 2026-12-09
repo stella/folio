@@ -1764,9 +1764,11 @@ export function measureBlocks(
         if (previousPageBoxes !== undefined) {
           measure = markTextBoxClearancePageStart(measure, previousPageBoxes);
         } else if ((measure.lines.at(0)?.floatSkipBefore ?? 0) > 0) {
-          const boxIds = blockZones?.map((zone) =>
-            paragraphTextBoxes.get(zone),
-          );
+          // A zone that ends above the paragraph did not move it; every zone
+          // that reaches it must be a box whose page the settle step can check.
+          const boxIds = blockZones
+            ?.filter((zone) => zone.bottomY > cumulativeY)
+            .map((zone) => paragraphTextBoxes.get(zone));
           if (boxIds?.length && boxIds.every((id) => id !== undefined)) {
             recordTextBoxClearance(measure, boxIds);
           }

@@ -118,11 +118,13 @@ test("a raised table exclusion stops at a natural page break", () => {
 });
 
 test.each([
-  { pageHeight: 85, expectedPage: 2 },
-  { pageHeight: 200, expectedPage: 1 },
+  { pageHeight: 85, expectedPage: 2, marker: false },
+  { pageHeight: 200, expectedPage: 1, marker: false },
+  { pageHeight: 85, expectedPage: 2, marker: true },
+  { pageHeight: 200, expectedPage: 1, marker: true },
 ])(
-  "a paragraph clears its text box only on the anchor page ($pageHeight)",
-  ({ pageHeight, expectedPage }) => {
+  "a paragraph clears its text box only on the anchor page ($pageHeight, marker $marker)",
+  ({ pageHeight, expectedPage, marker }) => {
     withFakeTextMeasure(
       () => {
         const box: TextBoxBlock = {
@@ -138,9 +140,30 @@ test.each([
           },
         };
         Reflect.set(box, Symbol.for("stll.textBoxAnchorBlockId"), "host");
+        // A small floating picture in the host ends above the next paragraph.
+        const markedHost: ParagraphBlock = {
+          ...paragraph("host", ["Anchor"]),
+          runs: [
+            { kind: "text", text: "Anchor" },
+            {
+              kind: "image",
+              src: "marker.png",
+              width: 10,
+              height: 4,
+              wrapType: "square",
+              displayMode: "float",
+              distLeft: 0,
+              distRight: 0,
+              position: {
+                horizontal: { relativeTo: "margin", align: "right" },
+                vertical: { relativeTo: "paragraph", posOffset: 0 },
+              },
+            },
+          ],
+        };
         const blocks = [
           paragraph("lead", ["First", "Second"]),
-          paragraph("host", ["Anchor"]),
+          marker ? markedHost : paragraph("host", ["Anchor"]),
           box,
           paragraph("following", ["Following"]),
         ];
