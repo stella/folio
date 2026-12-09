@@ -56,6 +56,21 @@ const expectProjectionWarning = (
   });
 };
 
+/** A page break folio lays out exactly says nothing on the warning channel. */
+const expectNoProjectionWarning = (
+  convert: (options: ToProseDocOptions) => unknown,
+): void => {
+  const warnings: string[] = [];
+  convert({
+    warn: (report) => {
+      warnings.push(report.code);
+    },
+  });
+  expect(warnings).not.toContain(
+    PARSE_WARNING_CODES.pageBreakProjectionApproximated,
+  );
+};
+
 const pageBreakRun = (content: readonly RunContent[] = []): Run => ({
   type: "run",
   content: [...content, { type: "break", breakType: "page" }],
@@ -196,7 +211,6 @@ const documentWithContent = (content: BlockContent[]): Document => {
 type ContainerContext = {
   name: string;
   owner: "table-cell" | "text-box";
-  supportsLeadingBreak: boolean;
   build: (paragraph: Paragraph) => Document;
 };
 
@@ -204,20 +218,17 @@ const CONTAINER_CONTEXTS = [
   {
     name: "ordinary table cell",
     owner: "table-cell",
-    supportsLeadingBreak: true,
     build: (paragraph) => documentWithContent([tableWithParagraph(paragraph)]),
   },
   {
     name: "repeating-header table cell",
     owner: "table-cell",
-    supportsLeadingBreak: true,
     build: (paragraph) =>
       documentWithContent([tableWithParagraph(paragraph, true)]),
   },
   {
     name: "nested table cell",
     owner: "table-cell",
-    supportsLeadingBreak: false,
     build: (paragraph) =>
       documentWithContent([
         {
@@ -239,30 +250,24 @@ const CONTAINER_CONTEXTS = [
   {
     name: "text box",
     owner: "text-box",
-    supportsLeadingBreak: false,
     build: (paragraph) => documentWithContent([textBoxHost([paragraph])]),
   },
   {
     name: "table nested in a text box",
     owner: "text-box",
-    supportsLeadingBreak: false,
     build: (paragraph) =>
       documentWithContent([textBoxHost([tableWithParagraph(paragraph)])]),
   },
   {
     name: "text box nested in a table cell",
-    owner: "table-cell",
-    supportsLeadingBreak: false,
+    owner: "text-box",
     build: (paragraph) =>
       documentWithContent([tableWithParagraph(textBoxHost([paragraph]))]),
   },
 ] as const satisfies readonly ContainerContext[];
 
-const CONTAINER_MESSAGES = {
-  "table-cell":
-    "An interior page break in a table cell does not paginate the cell; its row moves as a unit",
-  "text-box": "A page break inside a text box does not paginate the text box",
-} as const satisfies Record<ContainerContext["owner"], string>;
+const TEXT_BOX_MESSAGE =
+  "A page break inside a text box does not paginate the text box";
 
 describe("page-break run source-container ownership", () => {
   for (const context of CONTAINER_CONTEXTS) {
@@ -276,20 +281,23 @@ describe("page-break run source-container ownership", () => {
         const source = context.build(paragraph);
         const before = structuredClone(source.package.document.content);
 
-        if (context.supportsLeadingBreak) {
+        // A page break in a table cell does not break the page, which is how
+        // the cell lays out: nothing is approximated and the run is kept.
+        if (context.owner === "table-cell") {
           const prose = toProseDoc(source);
           let pageBreaks = 0;
           prose.descendants((node) => {
             if (node.type.name === "pageBreakRun") pageBreaks += 1;
           });
           expect(pageBreaks).toBe(1);
+          expectNoProjectionWarning((options) => toProseDoc(source, options));
           expect(source.package.document.content).toEqual(before);
           return;
         }
 
         expectProjectionWarning(
           (options) => toProseDoc(source, options),
-          CONTAINER_MESSAGES[context.owner],
+          TEXT_BOX_MESSAGE,
         );
         expect(source.package.document.content).toEqual(before);
       },
@@ -299,12 +307,10 @@ describe("page-break run source-container ownership", () => {
   test.each([
     {
       name: "only",
-      supported: true,
       content: [{ type: "break", breakType: "page" }],
     },
     {
       name: "leading",
-      supported: true,
       content: [
         { type: "break", breakType: "page" },
         { type: "text", text: "after" },
@@ -312,7 +318,6 @@ describe("page-break run source-container ownership", () => {
     },
     {
       name: "trailing",
-      supported: false,
       content: [
         { type: "text", text: "before" },
         { type: "break", breakType: "page" },
@@ -320,7 +325,6 @@ describe("page-break run source-container ownership", () => {
     },
     {
       name: "interleaved with rendered layout markers",
-      supported: false,
       content: [
         { type: "renderedPageBreak" },
         { type: "text", text: "before" },
@@ -331,11 +335,10 @@ describe("page-break run source-container ownership", () => {
     },
   ] as const satisfies readonly {
     name: string;
-    supported: boolean;
     content: readonly RunContent[];
   }[])(
-    "classifies a $name authored page break by its run position",
-    ({ content, supported }) => {
+    "approximates nothing for a $name page break in a table cell",
+    ({ content }) => {
       const source = documentWithContent([
         tableWithParagraph({
           type: "paragraph",
@@ -343,15 +346,7 @@ describe("page-break run source-container ownership", () => {
         }),
       ]);
 
-      if (supported) {
-        expect(() => toProseDoc(source)).not.toThrow();
-        return;
-      }
-
-      expectProjectionWarning(
-        (options) => toProseDoc(source, options),
-        CONTAINER_MESSAGES["table-cell"],
-      );
+      expectNoProjectionWarning((options) => toProseDoc(source, options));
     },
   );
 
@@ -402,11 +397,11 @@ describe("page-break run source-container ownership", () => {
       convert: (paragraph: Paragraph) =>
         footnoteToProseDoc([tableWithParagraph(paragraph)]),
     },
-  ])("supports a leading row boundary through $name", ({ convert }) => {
+  ])("supports a leading cell page break through $name", ({ convert }) => {
     expect(() => convert(pageBreakParagraph())).not.toThrow();
   });
 
-  test("round-trips a leading row boundary after a zero-width bookmark", () => {
+  test("round-trips a leading cell page break after a zero-width bookmark", () => {
     const source = documentWithContent([
       tableWithParagraph({
         type: "paragraph",
@@ -452,7 +447,7 @@ describe("page-break run source-container ownership", () => {
       },
     },
   ] as const satisfies readonly { name: string; content: ParagraphContent }[])(
-    "projects a leading row boundary after an $name through the full conversion pipeline",
+    "keeps a cell page break after an $name out of the row's pagination",
     ({ content }) => {
       const source = documentWithContent([
         tableWithParagraph({
@@ -471,13 +466,11 @@ describe("page-break run source-container ownership", () => {
       if (table?.kind !== "table") {
         return;
       }
-      expect(table.rows.at(0)?.breakBefore).toBe("page");
+      expect(table.rows.at(0)?.breakBefore).toBeUndefined();
     },
   );
 
-  // Word writes this constantly: a cell that opens on a page break and then
-  // carries ordinary paragraphs. The break still moves the whole row.
-  test("projects a cell whose opening paragraph is a page break and which holds more", () => {
+  test("keeps a row whose cell opens on a page-break paragraph in place", () => {
     const source = documentWithContent([
       {
         type: "table",
@@ -513,10 +506,10 @@ describe("page-break run source-container ownership", () => {
     if (table?.kind !== "table") {
       return;
     }
-    expect(table.rows.at(0)?.breakBefore).toBe("page");
+    expect(table.rows.at(0)?.breakBefore).toBeUndefined();
   });
 
-  test("approximates a break in a cell paragraph that is not the cell's first", () => {
+  test("approximates nothing for a break in a cell paragraph that is not the cell's first", () => {
     const source = documentWithContent([
       {
         type: "table",
@@ -537,10 +530,7 @@ describe("page-break run source-container ownership", () => {
       },
     ]);
 
-    expectProjectionWarning(
-      (options) => toProseDoc(source, options),
-      CONTAINER_MESSAGES["table-cell"],
-    );
+    expectNoProjectionWarning((options) => toProseDoc(source, options));
   });
 
   test("does not project a deleted leading page break as a row boundary", () => {
@@ -564,60 +554,11 @@ describe("page-break run source-container ownership", () => {
 
   test.each([
     {
-      name: "an insertion nested in a deletion",
-      content: {
-        type: "deletion",
-        info: REVISION,
-        content: [
-          {
-            type: "insertion",
-            info: { ...REVISION, id: REVISION.id + 1 },
-            content: [pageBreakRun()],
-          },
-        ],
-      } satisfies ParagraphContent,
-      expected: "page" as const,
-    },
-    {
-      name: "a deletion nested in an insertion",
-      content: {
-        type: "insertion",
-        info: REVISION,
-        content: [
-          {
-            type: "deletion",
-            info: { ...REVISION, id: REVISION.id + 1 },
-            content: [pageBreakRun()],
-          },
-        ],
-      } satisfies ParagraphContent,
-      expected: undefined,
-    },
-  ])("uses the innermost tracked state for $name", ({ content, expected }) => {
-    const source = documentWithContent([
-      tableWithParagraph({
-        type: "paragraph",
-        content: [content],
-      }),
-    ]);
-
-    const table = toFlowBlocks(toProseDoc(source)).at(0);
-
-    expect(table?.kind).toBe("table");
-    if (table?.kind !== "table") {
-      return;
-    }
-    expect(table.rows.at(0)?.breakBefore).toBe(expected);
-  });
-
-  test.each([
-    {
       name: "table cell around a text box",
       source: () =>
         documentWithContent([
           tableWithParagraph(textBoxHost([pageBreakParagraph()])),
         ]),
-      owner: "table-cell" as const,
     },
     {
       name: "text box around a table cell",
@@ -625,12 +566,11 @@ describe("page-break run source-container ownership", () => {
         documentWithContent([
           textBoxHost([tableWithParagraph(pageBreakParagraph())]),
         ]),
-      owner: "text-box" as const,
     },
-  ])("reports the outermost $name owner", ({ source, owner }) => {
+  ])("reports the text box of a $name", ({ source }) => {
     expectProjectionWarning(
       (options) => toProseDoc(source(), options),
-      CONTAINER_MESSAGES[owner],
+      TEXT_BOX_MESSAGE,
     );
   });
 
@@ -645,7 +585,7 @@ describe("page-break run source-container ownership", () => {
     expect(() => toProseDoc(source)).not.toThrow();
   });
 
-  test("reports a page break in a skipped vertical-merge continuation cell", () => {
+  test("approximates nothing for a page break in a skipped vertical-merge continuation cell", () => {
     const source = documentWithContent([
       {
         type: "table",
@@ -674,10 +614,7 @@ describe("page-break run source-container ownership", () => {
       },
     ]);
 
-    expectProjectionWarning(
-      (options) => toProseDoc(source, options),
-      "A page break inside a vertically merged table cell paginates with the merged row",
-    );
+    expectNoProjectionWarning((options) => toProseDoc(source, options));
   });
 });
 

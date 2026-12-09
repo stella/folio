@@ -844,7 +844,11 @@ export type TableRow = {
   isHeader?: boolean;
   /** `w:cantSplit`: keep this row in one flow region. */
   cantSplit?: boolean;
-  /** A leading authored page break in a cell advances the whole row. */
+  /**
+   * Start this row on a fresh page. The layout bridge never sets it from a
+   * `w:br w:type="page"` inside a cell: a page break in a table cell does not
+   * break the page.
+   */
   breakBefore?: "page";
   hidden?: boolean;
   /**

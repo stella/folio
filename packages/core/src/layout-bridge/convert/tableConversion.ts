@@ -49,15 +49,10 @@ import {
 import type { ConvertibleBorder } from "./flowBorders";
 import { nextBlockId, twipsToPixels } from "./flowConversionShared";
 import type { FlowConversionOptions } from "./flowConversionShared";
-import {
-  countPageBreakRuns,
-  hasSingleLeadingProjectedPageBreak,
-} from "./pageBreakSplitting";
 import { convertParagraphAttrs } from "./paragraphAttrs";
 import { convertParagraph } from "./paragraphConversion";
 import { groupParagraphFrames } from "./paragraphFrames";
 import { resolveParagraphMarkFormatting } from "./paragraphMarkFormatting";
-import type { FlowBreakRunProjection } from "./paragraphRuns";
 import { inlineEffectExtentPx, resolveLinearGradientFill } from "./textBoxFill";
 
 const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
@@ -107,14 +102,6 @@ function extractCellBorders(
   return Object.keys(result).length > 0 ? result : undefined;
 }
 
-/**
- * Convert a table cell node.
- */
-type ConvertedTableCell = {
-  cell: TableCell;
-  breakBefore?: "page";
-};
-
 type TableRowConversionContext = {
   cellMargins?: {
     top?: number;
@@ -125,29 +112,17 @@ type TableRowConversionContext = {
   preserveSoleHiddenMark?: true;
 };
 
+/**
+ * Convert a table cell node.
+ */
 function convertTableCell(
   node: PMNode,
   startPos: number,
   options: FlowConversionOptions,
   { cellMargins, preserveSoleHiddenMark }: TableRowConversionContext,
-): ConvertedTableCell {
+): TableCell {
   const blocks: FlowBlock[] = [];
   let offset = startPos + 1; // +1 for opening tag
-  const authoredPageBreakPosition = options.firstPageBreakRunPosition(node);
-  // The break belongs to the cell's opening paragraph; what follows it in the
-  // cell rides along, because the row moves as a unit.
-  // An interior break, or a second one, needs table-fragment ownership, which
-  // cell-local flow cannot model. The cell is then laid out whole: the run is
-  // still projected and still saved, and refusing here would stop a document
-  // Word opens from being laid out or exported at all.
-  const leadingParagraph =
-    node.firstChild?.type.name === "paragraph" &&
-    countPageBreakRuns(node) === 1 &&
-    options.firstPageBreakRunPosition(node.firstChild) ===
-      authoredPageBreakPosition
-      ? node.firstChild
-      : undefined;
-  const pageBreaks: FlowBreakRunProjection[] = [];
   const paragraphOptions = {
     ...options,
     paragraphContext: "tableCell",
@@ -155,13 +130,11 @@ function convertTableCell(
 
   const convertCellChild = (child: PMNode, childStart: number): void => {
     if (child.type.name === "paragraph") {
-      const block = convertParagraph(
-        child,
-        childStart,
-        paragraphOptions,
-        child === leadingParagraph ? pageBreaks : undefined,
-      );
-      blocks.push(block);
+      // A `w:br w:type="page"` or `w:type="column"` in a table cell does not
+      // break the page or column: the break belongs to the main story's flow,
+      // so the cell paragraph lays out as if the break were absent. No break
+      // list is passed, which drops the break runs from the cell's runs.
+      blocks.push(convertParagraph(child, childStart, paragraphOptions));
     } else if (child.type.name === "table") {
       blocks.push(convertTable({ node: child, startPos: childStart, options }));
     } else if (child.type.name === "textBox") {
@@ -263,21 +236,7 @@ function convertTableCell(
   if (attrs.noWrap) {
     cell.noWrap = true;
   }
-  // A break the projection suppressed, a deleted one above all, is no boundary.
-  if (authoredPageBreakPosition === undefined || pageBreaks.length === 0) {
-    return { cell };
-  }
-  const paragraph = blocks.at(0);
-  if (
-    paragraph?.kind !== "paragraph" ||
-    !hasSingleLeadingProjectedPageBreak(paragraph.runs, pageBreaks)
-  ) {
-    // An interior break needs table-fragment ownership, which cell-local flow
-    // cannot model. The row stays whole and the run still saves; refusing here
-    // would stop a document Word opens from being laid out at all.
-    return { cell };
-  }
-  return { cell, breakBefore: "page" };
+  return cell;
 }
 
 /**
@@ -316,18 +275,13 @@ function convertTableRow(
 ): TableRow {
   const cells: TableCell[] = [];
   let offset = startPos + 1; // +1 for opening tag
-  let breakBefore: TableRow["breakBefore"];
 
   // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
   node.forEach((child) => {
     if (child.type.name === "tableCell" || child.type.name === "tableHeader") {
       const attrs = expectTableCellAttrs(child);
       if (!attrs._omittedGridSlot) {
-        const converted = convertTableCell(child, offset, options, context);
-        if (converted.breakBefore !== undefined) {
-          breakBefore = converted.breakBefore;
-        }
-        cells.push(converted.cell);
+        cells.push(convertTableCell(child, offset, options, context));
       }
     }
     offset += child.nodeSize;
@@ -359,9 +313,6 @@ function convertTableRow(
   }
   if (attrs._originalFormatting?.cantSplit) {
     row.cantSplit = true;
-  }
-  if (breakBefore !== undefined) {
-    row.breakBefore = breakBefore;
   }
   if (attrs.hidden) {
     row.hidden = attrs.hidden;

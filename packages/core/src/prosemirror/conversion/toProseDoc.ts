@@ -57,7 +57,6 @@ import type { ParseContext } from "../../docx/parseContext";
 import { isBaselineVertAlign } from "../../docx/runParser";
 import { replayableShapeAlternateContent } from "../../docx/shapeAlternateContent";
 import { type ResolvedTableLook, resolveTableLook } from "../../docx/tableLook";
-import { isCellMergeContinuation } from "../../docx/tableParser";
 import {
   calculateRowSpans,
   type RowSpanInfo,
@@ -2784,26 +2783,6 @@ function convertTable(
     context.tableReviewGeometry === "physical"
       ? tableWithPhysicalColumns(source)
       : source;
-  for (const row of table.rows) {
-    for (const cell of row.cells) {
-      if (
-        isCellMergeContinuation(cell) &&
-        context.pageBreakRunSourceDescendants.containsPageBreakRun(cell.content)
-      ) {
-        context.warnPageBreakProjection(
-          "A page break inside a vertically merged table cell paginates with the merged row",
-        );
-        continue;
-      }
-      reportSourceContainerPageBreakRun(
-        cell.content,
-        "table-cell",
-        context.pageBreakRunSourceDescendants,
-        context.warnPageBreakProjection,
-      );
-    }
-  }
-
   // Calculate rowSpan values from vMerge
   const rowSpanMap = calculateRowSpans(table);
 
@@ -3621,12 +3600,6 @@ export function standaloneTableCellToProseMirror(
   const pageBreakRunSourceDescendants = buildPageBreakRunSourceDescendantIndex(
     cell.content,
   );
-  reportSourceContainerPageBreakRun(
-    cell.content,
-    "table-cell",
-    pageBreakRunSourceDescendants,
-    noPageBreakProjectionWarning,
-  );
   return convertTableCell({
     cell,
     styleResolver: null,
@@ -4383,56 +4356,21 @@ function reportPageBreakSourceRunContent(
   reportRunContentBesidePageBreak(run, "page-break-bearing-run", warn);
 }
 
-const PAGE_BREAK_CONTAINER_DESCRIPTIONS = {
-  "table-cell":
-    "An interior page break in a table cell does not paginate the cell; its row moves as a unit",
-  "text-box": "A page break inside a text box does not paginate the text box",
-} as const satisfies Record<"table-cell" | "text-box", string>;
-
-type PageBreakContainerOwner = keyof typeof PAGE_BREAK_CONTAINER_DESCRIPTIONS;
-
-function reportSourceContainerPageBreakRun(
+/**
+ * A page break inside a text box does not paginate the text box.
+ *
+ * A table cell needs no report: a `w:br w:type="page"` there does not break
+ * the page at all, which is how its cell lays out.
+ */
+function reportTextBoxPageBreakRun(
   content: BlockContent[],
-  owner: PageBreakContainerOwner,
   sourceDescendants: PageBreakRunSourceDescendantIndex,
   warn: PageBreakProjectionWarn,
 ): void {
   if (!sourceDescendants.containsPageBreakRun(content)) {
     return;
   }
-  if (
-    owner === "table-cell" &&
-    hasSingleLeadingTableCellPageBreak(content, sourceDescendants)
-  ) {
-    return;
-  }
-  warn(PAGE_BREAK_CONTAINER_DESCRIPTIONS[owner]);
-}
-
-/**
- * A page break opening a cell advances the whole row during pagination.
- *
- * Word writes this shape routinely and the row's own `breakBefore` projects it
- * losslessly, so what follows the break inside the cell rides along: the row
- * moves as a unit. The break has to be the cell's only one and has to open its
- * first paragraph; an interior break still requires table-fragment ownership,
- * which cell-local flow cannot model. `convertTableCell` in the layout bridge
- * decides the same question over the projected runs.
- */
-function hasSingleLeadingTableCellPageBreak(
-  content: BlockContent[],
-  sourceDescendants: PageBreakRunSourceDescendantIndex,
-): boolean {
-  const first = content.at(0);
-  if (
-    first?.type !== "paragraph" ||
-    !hasSingleLeadingParagraphPageBreak(first)
-  ) {
-    return false;
-  }
-  return !content
-    .slice(1)
-    .some((block) => sourceDescendants.blockContainsPageBreakRun(block));
+  warn("A page break inside a text box does not paginate the text box");
 }
 
 type LeadingPageBreakScan = {
@@ -6504,9 +6442,8 @@ function convertTextBox(
     hostParagraph?: TextBoxAttrs["_docxHostParagraph"];
   },
 ): PMNode {
-  reportSourceContainerPageBreakRun(
+  reportTextBoxPageBreakRun(
     textBox.content,
-    "text-box",
     options.context.pageBreakRunSourceDescendants,
     options.context.warnPageBreakProjection,
   );
