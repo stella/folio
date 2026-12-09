@@ -2,10 +2,11 @@ import type {
   DiagonalHatchPattern,
   StrokeDashCycle,
 } from "../../display-list/types";
+import { parseColorString } from "../../utils/colorResolver";
 import { pointsToPixels } from "../../utils/units";
 import type { CellBorderSpec } from "../types";
 
-const TABLE_BORDER_COLOR = /^#[\da-f]{6}$/iu;
+const TABLE_BORDER_COLOR = /^#(?:[\da-f]{3}|[\da-f]{6})$/iu;
 const BLACK = "#000000";
 const LARGE_BEVEL_WIDTH_PX = 4;
 const MAX_CHANNEL = 255;
@@ -70,16 +71,19 @@ const TABLE_BORDER_HATCH = {
 
 export type TableBorderSide = "top" | "right" | "bottom" | "left";
 
+function tableBorderColor(color = BLACK): string | undefined {
+  if (!TABLE_BORDER_COLOR.test(color)) return undefined;
+  if (color.length !== 4) return color;
+  const rgb = parseColorString(color)?.rgb;
+  return rgb ? `#${rgb}` : undefined;
+}
+
 function beveledEdge(border: CellBorderSpec | undefined) {
   // The OOXML bridge maps threeDEmboss to ridge and threeDEngrave to groove.
   if (border?.style !== "ridge" && border?.style !== "groove") return undefined;
   const width = border.width ?? 1;
-  const color = border.color ?? BLACK;
-  if (
-    !(width > 0) ||
-    !Number.isFinite(width) ||
-    !TABLE_BORDER_COLOR.test(color)
-  )
+  const color = tableBorderColor(border.color);
+  if (!(width > 0) || !Number.isFinite(width) || color === undefined)
     return undefined;
   const shoulder = width >= LARGE_BEVEL_WIDTH_PX ? 2 : 1;
   return { width, shoulder, color, recessed: border.style === "groove" };
@@ -90,12 +94,8 @@ function compoundEdge(border: CellBorderSpec | undefined) {
   if (!border || !hasCompoundTableBorderBands(style)) return undefined;
 
   const width = border.width ?? 1;
-  const color = border.color ?? BLACK;
-  if (
-    !(width > 0) ||
-    !Number.isFinite(width) ||
-    !TABLE_BORDER_COLOR.test(color)
-  )
+  const color = tableBorderColor(border.color);
+  if (!(width > 0) || !Number.isFinite(width) || color === undefined)
     return undefined;
 
   const segmentWidth = (segment: CompoundSegment): number => {
