@@ -1120,9 +1120,11 @@ describe("fill_template layout", () => {
       await buildPackage(NUMBERED_TEMPLATE),
       { blocks: [{ type: "paragraph", text: "x", spacing: 3 }] },
     );
-    expect(report.unwrap().report.warnings).toContainEqual(
-      expect.stringContaining('blocks[0] (paragraph) ignores "spacing"'),
-    );
+    expect(report.unwrap().report).toMatchObject({
+      warnings: expect.arrayContaining([
+        expect.stringContaining('blocks[0] (paragraph) ignores "spacing"'),
+      ]),
+    });
     for (const block of [
       { type: "paragraph", text: "x", spaceAfter: -1 },
       { type: "paragraph", text: "x", align: "both" },
