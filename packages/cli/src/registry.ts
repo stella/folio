@@ -561,8 +561,9 @@ const FILL_TEMPLATE_TOOL = {
     "(or through the block `keepUntil` names by id or text), and from the block `keepFrom` names to the end " +
     "(a signature block); the content replaces everything between. Content is `markdown` (headings, " +
     "paragraphs with bold and italic, lists, blockquotes, tables, [^id] footnotes) or `blocks` ({type: heading|paragraph|" +
-    "numberedParagraph|quote|bullet|numbered|table, text or runs, level?, style?, bookmark?, restart?: true, " +
-    "numId? (0: none), rows?, widths? (relative column widths), indent? (cm), spaceAfter? (pt)}, or {type: image, path (PNG or JPEG), width? (cm), style?, alt?, " +
+    "numberedParagraph|quote|bullet|numbered, text or runs, level?, style?, bookmark?, restart?: true, " +
+    "numId? (0: none), spaceBefore? (pt), spaceAfter? (pt), align? (left|center|right|justify), keepNext?, keepLines?}, " +
+    "{type: table, rows, header?, widths? (relative column widths), indent? (cm), spaceAfter? (pt)}, or {type: image, path (PNG or JPEG), width? (cm), style?, alt?, " +
     "caption? (text or runs)}: an inline picture sized to fit the text width and height). A run is a string, {text, bold?, italic?, smallCaps?, caps?, " +
     "underline?, superscript?, subscript?}, {footnote: text or runs, bookmark?}, or {ref: bookmark, format?: " +
     "fullNumber|number|text} (a REF field to a bookmarked block, or NOTEREF to a bookmarked footnote, with the " +
