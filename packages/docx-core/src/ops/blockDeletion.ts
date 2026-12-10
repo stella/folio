@@ -765,6 +765,10 @@ export const paragraphMarkOutcome = ({
     case "paragraph":
       return { kind: "join" };
     case "table":
+      // Words stay before the table: accepted, a paragraph's mark does not
+      // carry them into the table's first cell, and keeping them changes
+      // nothing about how the container ends.
+      if (holdsContent) return { kind: "keep" };
       // An accepted deletion that leaves the paragraph empty is no run-in
       // source either: it goes without crossing the table, wherever the
       // story ends, as it does before a table that can receive words. A
@@ -774,18 +778,16 @@ export const paragraphMarkOutcome = ({
         !tableRemovalIsTrackable &&
         (precededByBlock || containerStillEndsWithParagraph) &&
         !markWasAdded &&
-        !holdsContent &&
         !needsFollowingCommentHost
       )
         return { kind: "remove" };
       // A rejected insertion owns an empty paragraph, not a run-in source.
       // Its mark can go without crossing the table when no comment host is
-      // retained; existing marks and content still require a trackable boundary.
+      // retained; existing marks still require a trackable boundary.
       if (
         !tableRemovalIsTrackable &&
         (emptyInsertedTableBoundary !== "pendingReview" ||
           !markWasAdded ||
-          holdsContent ||
           needsFollowingCommentHost)
       )
         return {
@@ -794,16 +796,11 @@ export const paragraphMarkOutcome = ({
         };
       // Anchors no paragraph before takes go into the table, or, while its
       // receiver is pending, stay where they are.
-      if (!holdsContent) {
-        if (!needsFollowingCommentHost) return { kind: "remove" };
-        if (followingTableCanReceiveRunIn) return { kind: "run-in" };
-        return followingTableReceiverPending
-          ? { kind: "keep" }
-          : { kind: "remove" };
-      }
-      // Words stay before the table: accepted, a paragraph's mark does not
-      // carry them into the table's first cell.
-      return { kind: "keep" };
+      if (!needsFollowingCommentHost) return { kind: "remove" };
+      if (followingTableCanReceiveRunIn) return { kind: "run-in" };
+      return followingTableReceiverPending
+        ? { kind: "keep" }
+        : { kind: "remove" };
     case "block":
       // A resolved-away empty mark may go only while the container still
       // ends with a paragraph. Rejecting an added mark keeps standing words;

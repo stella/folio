@@ -10940,14 +10940,15 @@ const joinOps = (
     follows === "nothing" &&
     !containerFinal &&
     location.list.at(-1)?.kind === "blockSdt";
-  // Before a block, what stays decides; resolving the marks one at a time
-  // from the first joins the paragraphs before this one, whose marks this
-  // resolution resolves too, into it first, so their content counts.
+  // Before a block or a table, what stays decides; resolving the marks one
+  // at a time from the first joins the paragraphs before this one, whose
+  // marks this resolution resolves too, into it first, so their content
+  // counts.
   const joining: Paragraph[] = [];
   let joinStart = location.index;
   for (
     let index = location.index - 1;
-    follows === "block" || endsControl;
+    follows === "block" || follows === "table" || endsControl;
     index -= 1
   ) {
     const before = blocks[index];
