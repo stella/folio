@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1117110551,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3881349633,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 786112480,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "483CD5EB",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "story batch",
+      "seed": 2286243474,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "483CD5EB",
+          "text": "Written"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Notice"
+        }
+      ],
+      "atomic": false
+    }
+  ],
+  "origin": "shrunk from delete+splice+splice of f2bd64908b12c40a",
+  "title": "#4431: an insertion before a paragraph whose pending join a paragraph put earlier in the batch now ends copies that paragraph's properties"
+}

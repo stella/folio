@@ -123,6 +123,7 @@ import {
   inDeletedTablePart,
   insertionAfterPendingBreak,
   joinStopsAtTableAfter,
+  markJoinsOnFromBefore,
   PENDING_BREAK_TABLE_REFUSAL,
   PENDING_JOIN_INSERTION_REFUSAL,
   type PendingJoinParagraphs,
@@ -3594,6 +3595,31 @@ const mergeIntentsAsItRuns = ({
   return { intents: separatorAtEnd.map(boundToNext), separator };
 };
 
+/**
+ * Whether the pending join through the paragraph at `index` of `blocks`,
+ * whose break is pending removal, runs words on: it is empty or keeps words
+ * once accepted, or a paragraph before it whose break goes too keeps words, past the
+ * range boundaries between them (`joinsIn`, `joinRunsWordsInto`). Read back
+ * from after a paragraph, the join stops at a break `markJoinsOnFromBefore`
+ * does not cross, as `joinedFromBefore` reads it.
+ */
+const joinRunsWordsOn = (
+  blocks: readonly BlockContent[],
+  index: number,
+): boolean => {
+  for (let at = index; at >= 0; at -= 1) {
+    const block = blocks[at];
+    if (block === undefined || isBlockBoundary(block)) continue;
+    if (block.type !== "paragraph") return false;
+    if (at === index) {
+      // An empty paragraph runs into the one its join leaves too.
+      if (block.content.length === 0) return true;
+    } else if (!markJoinsOnFromBefore(block.pPrMark)) return false;
+    if (paragraphHoldsContentOnceAccepted(block)) return true;
+  }
+  return false;
+};
+
 type InsertionIntentsAsItRunsOptions = {
   document: Document;
   story: OpStory;
@@ -3629,15 +3655,29 @@ const insertionIntentsAsItRuns = ({
   // A pending deletion takes its formatting from the surviving paragraph in
   // this block list, past range boundaries standing between them, as the
   // join that accepting makes crosses them. A table or wrapper ends the chain.
-  if (!inheritsFrom.markDeleted && !inheritsFrom.followsAnchor) {
+  if (!inheritsFrom.followsAnchor) {
     let index = at.index;
-    while (markGoesWhenAccepted(source.pPrMark)) {
+    let reached = source;
+    while (markGoesWhenAccepted(reached.pPrMark)) {
       let next = at.blocks[++index];
       while (next !== undefined && isBlockBoundary(next))
         next = at.blocks[++index];
       if (next?.type !== "paragraph") break;
-      source = next;
+      reached = next;
     }
+    // Read where its own break was already pending removal, the copied
+    // paragraph is the one its join leaves, or itself where that one kept no
+    // words or no words join (`pendingJoinParagraphs`). As the batch runs, a
+    // paragraph an earlier operation put in a join that runs words on, which
+    // keeps words, is the one the join leaves now: the joined paragraph has
+    // its properties.
+    if (!inheritsFrom.markDeleted) source = reached;
+    else if (
+      reached !== source &&
+      paragraphHoldsContentOnceAccepted(reached) &&
+      joinRunsWordsOn(at.blocks, at.index)
+    )
+      source = reached;
   }
   const lent = lentFormatting({
     formatting: paragraphFormattingWithAuthoredIndentation(source),
