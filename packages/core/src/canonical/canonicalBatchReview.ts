@@ -171,13 +171,15 @@ const resolveStoryPair = ({
     if (original?.type !== "refused" || edited === undefined) return undefined;
 
     // Keep pre-existing standalone blockers pending on both sides. Each
-    // retry removes an ID from both selections before resolving again.
+    // retry removes an ID from both selections before resolving again. The
+    // edited side may report the blocker through a mark the batch added that
+    // resolves together with it: kept pending on both sides, it is compared
+    // as it stands, and an edited side still refused on its own is refused.
     const id = original.error.blockedParagraphMarkRevisionId;
     if (
       id === undefined ||
       (edited.type === "refused" &&
-        (edited.error.blockedParagraphMarkRevisionId !== id ||
-          edited.error.reason !== original.error.reason)) ||
+        edited.error.reason !== original.error.reason) ||
       !beforeIds.includes(id) ||
       !afterIds.includes(id) ||
       getTrackedChangeGroupsForIds(before.version.projection, [id]).at(0)
