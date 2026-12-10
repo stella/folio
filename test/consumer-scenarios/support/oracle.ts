@@ -1614,23 +1614,12 @@ const paragraphTextProjection = (model: Model, blockId: unknown) => {
     const pieces = [...ownership.sources, ownership.destination];
     if (!pieces.some(({ id }) => id === blockId)) return [];
     const ids = new Set(pieces.map(({ id }) => id));
-    const table = ownership.destination.table;
-    // The first cell's own text remains an exact suffix after a body run-in.
-    // The outside paragraphs still lack a same-container source projection.
-    const editsFirstCell =
-      ownership.destination.id === blockId &&
-      table?.rowIndex === 0 &&
-      table.cellIndex === 0 &&
-      ownership.sources.every(
-        ({ table: sourceTable }) => sourceTable === undefined,
-      );
     if (
       ids.size !== pieces.length ||
       row.pre?.text !== pieces.map(({ text }) => text).join("") ||
-      (!editsFirstCell &&
-        !pieces.every((piece) =>
-          sameParagraphContainer(piece, ownership.destination),
-        ))
+      !pieces.every((piece) =>
+        sameParagraphContainer(piece, ownership.destination),
+      )
     )
       return [];
     let offset = 0;
@@ -4199,37 +4188,6 @@ const applyEdits = (
   return segments;
 };
 
-/**
- * The tables, with the first cell of one the batch put after a deleted
- * paragraph a pending join runs into left unpredicted: accepted, the joined
- * words run on into that cell, which the text model does not follow there.
- */
-const tablesBesideRunIns = (model: Model): TableModel => {
-  if (model.engine !== "canonical" || model.mode !== "tracked-changes")
-    return model.tables;
-  const runIns = new Set(
-    [...model.pendingJoins.values()].flatMap(({ destination }) =>
-      model.deletedBlockIds.has(destination.id) ? [destination.id] : [],
-    ),
-  );
-  if (runIns.size === 0) return model.tables;
-  return {
-    ...model.tables,
-    tables: model.tables.tables.map((table) =>
-      table.insertedBeside === undefined || !runIns.has(table.insertedBeside)
-        ? table
-        : {
-            ...table,
-            cells: table.cells.map((cell) =>
-              cell.row === 0 && cell.column === 0
-                ? { ...cell, paragraphs: undefined }
-                : cell,
-            ),
-          },
-    ),
-  };
-};
-
 const materialize = (model: Model): Expected[] => {
   if (model.story === "removed") return [];
   const out: Expected[] = [];
@@ -4302,31 +4260,6 @@ const materialize = (model: Model): Expected[] => {
         host.formats = [];
         joinNext = undefined;
         return host;
-      }
-      // Accepted, on the canonical engine, a join whose next paragraph goes
-      // runs its words into the first cell of the table that follows, whose
-      // paragraph keeps its own mark and properties. Accepting settles the
-      // table's pending inserted rows before resolving paragraph marks.
-      if (
-        !inTable &&
-        model.mode !== "suggested" &&
-        model.engine === "canonical" &&
-        joinNext.container === undefined &&
-        container?.rowIndex === 0 &&
-        container.cellIndex === 0 &&
-        out.at(-1) === host
-      ) {
-        out.pop();
-        const joined: Expected = {
-          text: `${host.text}${joinNext.separator}${entry.text}`,
-          fields: entry.fields,
-          checks: entry.checks,
-          formats: [],
-          listLineage: entry.listLineage,
-        };
-        out.push(joined);
-        joinNext = undefined;
-        return joined;
       }
       host.text += joinNext.separator;
       joinNext = undefined;
@@ -6178,7 +6111,7 @@ export const assertRequestedOutcome = async (
       : []),
     ...(predictable ? compareWithModel(model, rows) : []),
     ...(model.tableGaps.length === 0
-      ? compareTableGeometry(tablesBesideRunIns(model), rows)
+      ? compareTableGeometry(model.tables, rows)
       : []),
     ...comparePreservedLinks({
       before: pre.links,

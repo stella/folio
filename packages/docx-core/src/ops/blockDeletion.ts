@@ -793,7 +793,7 @@ export const paragraphMarkOutcome = ({
           reason: DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
         };
       // Anchors no paragraph before takes go into the table, or, while its
-      // receiver is pending, stay where they are, as words would.
+      // receiver is pending, stay where they are.
       if (!holdsContent) {
         if (!needsFollowingCommentHost) return { kind: "remove" };
         if (followingTableCanReceiveRunIn) return { kind: "run-in" };
@@ -801,9 +801,9 @@ export const paragraphMarkOutcome = ({
           ? { kind: "keep" }
           : { kind: "remove" };
       }
-      return followingTableCanReceiveRunIn
-        ? { kind: "run-in" }
-        : { kind: "keep" };
+      // Words stay before the table: accepted, a paragraph's mark does not
+      // carry them into the table's first cell.
+      return { kind: "keep" };
     case "block":
       // A resolved-away empty mark may go only while the container still
       // ends with a paragraph. Rejecting an added mark keeps standing words;
