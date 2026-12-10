@@ -58,16 +58,23 @@ export type TableModel = {
 /**
  * Remove the tables a removed text box held: those the batch inserted next
  * to one of its paragraphs, and those an earlier batch put there, whose cell
- * paragraphs are among the box's.
+ * paragraphs are all the box's. A box drawn in a table's cell gives its own
+ * paragraphs that table's location, but the table holds paragraphs outside
+ * the box too, so it stays.
  */
 export const removeTextBoxTables = (
   model: TableModel,
   blockIds: readonly string[],
 ): void => {
   for (const id of blockIds) model.removedTextBoxBlocks.add(id);
-  const held = new Set(
+  const outsideBox = new Set(
     [...model.sources].flatMap(([id, { table }]) =>
-      model.removedTextBoxBlocks.has(id) ? [table] : [],
+      model.removedTextBoxBlocks.has(id) ? [] : [table],
+    ),
+  );
+  const held = new Set(
+    [...model.sources].flatMap(([, { table }]) =>
+      outsideBox.has(table) ? [] : [table],
     ),
   );
   model.tables = model.tables.filter(
