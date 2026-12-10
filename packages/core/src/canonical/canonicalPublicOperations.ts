@@ -35,7 +35,6 @@ import {
   DocumentOpRefusal,
   documentStories,
   type EditorIntent,
-  editorParagraphGroupsThroughTextBoxes,
   type FinalBreakCandidate,
   type FinalBreakCarrier,
   finalBreakCarrier,
@@ -2205,7 +2204,8 @@ const mergeHasNoWordsBefore = (doc: PMNode, position: number): boolean => {
   if (own === null || !isDeletedPPrMark(own.attrs["pPrMark"])) return false;
   for (let index = $at.index(); index >= 0; index--) {
     const block = $at.parent.child(index);
-    if (isBlockBoundaryNode(block)) continue;
+    if (isBlockBoundaryNode(block) || tableGoes(block, { mode: "accept" }))
+      continue;
     if (
       block.type.name !== "paragraph" ||
       (block !== own && !isDeletedPPrMark(block.attrs["pPrMark"]))
@@ -3444,6 +3444,40 @@ const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
   return removes ? "noneRemaining" : "standing";
 };
 
+/** A table whose every row is pending deletion: accepting removes it whole. */
+const tableGoesWhole = (block: BlockContent): boolean =>
+  block.type === "table" &&
+  block.rows.length > 0 &&
+  block.rows.every(
+    ({ structuralChange }) => structuralChange?.type === "tableRowDeletion",
+  );
+
+/**
+ * Whether no words come before the separator of a merge from the paragraph
+ * at `index` of `blocks` once accepted: its break is already pending
+ * deletion, and neither it nor a paragraph whose pending join runs into it,
+ * past range boundaries and tables accepting removes whole, keeps words.
+ */
+const noWordsBeforeSeparator = (
+  blocks: readonly BlockContent[],
+  index: number,
+): boolean => {
+  const own = blocks[index];
+  if (own?.type !== "paragraph" || own.pPrMark?.kind !== "del") return false;
+  for (let at = index; at >= 0; at -= 1) {
+    const block = blocks[at];
+    if (block === undefined || isBlockBoundary(block) || tableGoesWhole(block))
+      continue;
+    if (
+      block.type !== "paragraph" ||
+      (block !== own && block.pPrMark?.kind !== "del")
+    )
+      return true;
+    if (paragraphHoldsContentOnceAccepted(block)) return false;
+  }
+  return true;
+};
+
 type MergeIntentsAsItRunsOptions = {
   document: Document;
   story: OpStory;
@@ -3515,16 +3549,10 @@ const mergeIntentsAsItRuns = ({
   // before the separator, so it has nothing to separate and goes in not at
   // all. Written, it would be the only content the join leaves, running on
   // into whatever follows, a table's first cell among them.
-  const group = editorParagraphGroupsThroughTextBoxes(document, story).find(
-    ({ paragraphs }) => paragraphs.includes(here.paragraph),
-  )?.paragraphs;
   const omitWithoutWords =
-    mode === "tracked-changes" &&
-    here.paragraph.pPrMark?.kind === "del" &&
-    group !== undefined &&
-    group
-      .slice(0, group.indexOf(here.paragraph) + 1)
-      .every((paragraph) => !paragraphHoldsContentOnceAccepted(paragraph));
+    mode !== "direct" &&
+    siblings !== undefined &&
+    noWordsBeforeSeparator(siblings, here.index);
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -6676,7 +6704,7 @@ export class CanonicalPublicOperations {
             if (paragraph === undefined) continue;
             const at = paragraph.start - 1;
             if (
-              batch.mode === "tracked-changes" &&
+              batch.mode !== "direct" &&
               mergeHasNoWordsBefore(projected.value.doc, at)
             )
               continue;
@@ -7768,8 +7796,7 @@ export class CanonicalPublicOperations {
       // surviving words for the requested separator. The merge is satisfied
       // without emitting an edit, so it must not reject an atomic batch.
       const mergeAlreadySatisfied =
-        batch.mode === "tracked-changes" &&
-        joining.separator === "omittedWithoutWords";
+        batch.mode !== "direct" && joining.separator === "omittedWithoutWords";
       if (operationOps.length === 0 && !mergeAlreadySatisfied) {
         return declined({ reason: "noopOperation" });
       }
