@@ -2163,6 +2163,52 @@ export const BROWSER_DELETED_TABLE_SEED_431 = {
   trace: BrowserInputTrace;
 };
 
+/** Delete after a table pasted over a drag passes over a struck comment reference. */
+const BROWSER_DELETE_AFTER_TABLE_PASTE_BESIDE_REFERENCE = {
+  seed: 1796884612,
+  path: "13:6:4:2",
+  fingerprint: "cffa9919a91e600b",
+  trace: {
+    shape: "invisible-markers",
+    actions: [
+      { kind: "selectionDrag", target: "paragraphs" },
+      { kind: "pasteTable", ...BROWSER_PASTE_PAYLOADS.pasteTable },
+      { kind: "delete" },
+    ],
+  },
+} satisfies {
+  seed: number;
+  path: string;
+  fingerprint: string;
+  trace: BrowserInputTrace;
+};
+
+/** The same, with history keys and an office paste after the table. */
+const BROWSER_DELETE_AFTER_OFFICE_PASTE_BESIDE_REFERENCE = {
+  seed: 1796884612,
+  path: "13",
+  fingerprint: "f546e962e86ed50d",
+  trace: {
+    shape: "invisible-markers",
+    actions: [
+      { kind: "selectionDrag", target: "paragraphs" },
+      { kind: "undo" },
+      { kind: "pasteTable", ...BROWSER_PASTE_PAYLOADS.pasteTable },
+      {
+        kind: "historyBurst",
+        keys: ["redo", "undo", "undo", "redo", "redo"],
+      },
+      { kind: "pasteWordHtml", ...BROWSER_PASTE_PAYLOADS.pasteWordHtml },
+      { kind: "delete" },
+    ],
+  },
+} satisfies {
+  seed: number;
+  path: string;
+  fingerprint: string;
+  trace: BrowserInputTrace;
+};
+
 const BROWSER_CLOSED_LIST_AFTER_DELETION = {
   seed: 1796280129,
   path: "10",
@@ -2296,4 +2342,6 @@ export const BROWSER_INPUT_REGRESSIONS = [
   CANONICAL_REPLAY_OF_DEFAULT_FINDING_68E2257269D2DCD0,
   BROWSER_ENTER_BESIDE_STRUCK_BREAK_SEED_1795156188,
   CANONICAL_REPLAY_OF_DEFAULT_FINDING_282AA9454F604633,
+  BROWSER_DELETE_AFTER_TABLE_PASTE_BESIDE_REFERENCE,
+  BROWSER_DELETE_AFTER_OFFICE_PASTE_BESIDE_REFERENCE,
 ];
