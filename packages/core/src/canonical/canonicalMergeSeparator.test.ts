@@ -1,8 +1,8 @@
 /**
- * A merge's separator stands between the words of the two paragraphs. When
- * every paragraph after the first is pending deletion, accepting leaves no
- * words after the separator, so the canonical session writes none, as the
- * default engine does; with words after it, the separator stays.
+ * A merge's separator stands between the two paragraphs. Accepted, a tracked
+ * merge reads as the direct merge of the accepted paragraphs: one whose words
+ * are all pending deletion is an empty paragraph there, and the direct merge
+ * writes the separator before it, as before any empty paragraph.
  */
 
 import { expect, test } from "bun:test";
@@ -43,7 +43,29 @@ const accepted = (reviewer: FolioDocxReviewer) => {
   return reviewer.snapshot().blocks.map(({ text }) => text);
 };
 
-test("a merge into a paragraph of deleted words writes no separator", async () => {
+test("a merge into a paragraph of deleted words writes the separator, as directly", async () => {
+  const direct = await open();
+  expect(
+    direct.reviewer.applyOperations(
+      [
+        {
+          id: "empty",
+          type: "replaceInBlock",
+          blockId: direct.closing.id,
+          find: "Closing words.",
+          replace: "",
+        },
+        {
+          id: "merge",
+          type: "mergeBlockWithNext",
+          blockId: direct.opening.id,
+          separator: " ",
+        },
+      ],
+      { mode: "direct" },
+    ).skipped,
+  ).toEqual([]);
+  expect(accepted(direct.reviewer)).toEqual(["Opening words. "]);
   const { reviewer, opening, closing } = await open();
   expect(
     reviewer.applyOperations(
@@ -56,7 +78,7 @@ test("a merge into a paragraph of deleted words writes no separator", async () =
     if (change.type === "paragraphMarkDeleted")
       expect(reviewer.rejectChange(change)).toBe(true);
   merge(reviewer, opening.id);
-  expect(accepted(reviewer)).toEqual(["Opening words."]);
+  expect(accepted(reviewer)).toEqual(["Opening words. "]);
 });
 
 test("a merge into a paragraph with words keeps its separator", async () => {

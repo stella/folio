@@ -3408,14 +3408,24 @@ const paragraphPastPendingTables = (
 /**
  * What follows a join across pending paragraph deletions. A table can
  * receive the joined paragraph's content. Range boundaries hold no words.
+ * A paragraph accepting keeps is the one the join meets, empty or not, as
+ * the direct join meets it, unless the joined paragraph's own break is
+ * already pending removal: that join already ends in it.
  */
-const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
+const wordsAfterJoin = (
+  blocks: readonly BlockContent[],
+  breakPending: boolean,
+) => {
   let removes = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
     if (block.type !== "paragraph")
       return removes && block.type === "table" ? "inTable" : "standing";
-    if (paragraphHoldsContentOnceAccepted(block)) return "standing";
+    if (
+      paragraphHoldsContentOnceAccepted(block) ||
+      (!breakPending && !markGoesWhenAccepted(block.pPrMark))
+    )
+      return "standing";
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
   return removes ? "noneRemaining" : "standing";
@@ -3486,7 +3496,10 @@ const mergeIntentsAsItRuns = ({
   const words =
     siblings === undefined
       ? "standing"
-      : wordsAfterJoin(siblings.slice(here.index + 1));
+      : wordsAfterJoin(
+          siblings.slice(here.index + 1),
+          markGoesWhenAccepted(here.paragraph.pPrMark),
+        );
   // A tracked join can run live paragraph content into an adjacent table.
   // When the whole group is already deleted, its separator would be the
   // only content that reaches the first cell.
