@@ -5872,6 +5872,11 @@ const resolveList = ({
        */
       piece?: "before" | "after";
       /**
+       * How deep the removed content's own join reaches into `piece`: the
+       * piece holds them no deeper, whatever else the cut split.
+       */
+      pieceJoin?: number;
+      /**
        * Set where the removal's cut came only from a seam deferred on it:
        * that seam joins the pieces either side only where they are alike,
        * and only then do they take the boundaries, as resolving the
@@ -6562,6 +6567,11 @@ const resolveList = ({
               // recorded container join on one side only. The other side's
               // authored record is not part of that cut container.
               ...(piece === undefined ? {} : { piece }),
+              ...(piece !== undefined &&
+                joins !== undefined &&
+                recordJoin(joins, piece) > 0 && {
+                  pieceJoin: recordJoin(joins, piece),
+                }),
               ...(piece === undefined && enclosingCut?.side !== undefined
                 ? { piece: enclosingCut.side }
                 : {}),
@@ -8412,9 +8422,18 @@ const resolveList = ({
         };
         if (occurrence?.source === undefined) return depth;
         const held = reach(occurrence.source, across?.source);
-        return kept.through === true && held.gone === true
-          ? Math.max(held[side], reach(occurrence.node, across?.node)[side])
-          : held[side];
+        // The piece the removed content's own join names holds them as deep
+        // as that join: deeper records alike across it are other records.
+        const cap =
+          kept.piece === side && kept.pieceJoin !== undefined
+            ? kept.pieceJoin
+            : Number.POSITIVE_INFINITY;
+        return Math.min(
+          cap,
+          kept.through === true && held.gone === true
+            ? Math.max(held[side], reach(occurrence.node, across?.node)[side])
+            : held[side],
+        );
       };
       const beforeDepth = ownerDepth({
         occurrence: beforeOccurrence,
