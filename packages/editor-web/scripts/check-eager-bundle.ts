@@ -69,8 +69,9 @@ const BUDGETS = {
   // Give a rejected split back the original paragraph's properties (+12 B eager ops per adapter, +3 B Vue minified; React stays within its budget).
   // Five queued review-resolution fixes measured together (+1,122 B React, +1,111 B Vue eager ops; +1,080 B Vue minified; +279 B Vue gzip).
   // Order an insertion moved past a deleted paragraph where it was placed (+61 B Vue minified).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 843_519 },
-  vue: { minified: 3_663_641, gzip: 1_157_558, docxOps: 843_433 },
+  // Seven more queued tracked-edit fixes, measured together with the one above on main (+178 B eager ops per adapter; +781 B Vue minified; +344 B Vue gzip).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 843_697 },
+  vue: { minified: 3_664_422, gzip: 1_157_902, docxOps: 843_611 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
