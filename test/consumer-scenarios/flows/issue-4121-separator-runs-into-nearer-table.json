@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 476301935,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 3618154815,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 585748939,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [["Second", "Table"]]
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A",
+          "separator": " "
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "variant of issue-4121-merge-separator-runs-into-table",
+  "title": "#4121: with two tables put after a paragraph the batch deletes, the separator runs into the first cell of the nearer one"
+}
