@@ -9656,13 +9656,22 @@ export class CanonicalPublicOperations {
         ? goneWholeBefore(state.doc, paragraph.start - 1)
         : [];
     // A merge of the batch that joins one on with a separator leaves it
-    // words, as do blocks the batch puts after it.
+    // words, as do blocks the batch puts after it; one with no words before
+    // its separator writes none (`mergeHasNoWordsBefore`).
+    const batchMerges = batchMergesByParagraph(options.batch.operations);
     const keptByMerge = new Set(
-      options.batch.operations.flatMap((other) =>
-        other.type === "mergeBlockWithNext" && (other.separator ?? "") !== ""
-          ? [other.blockId]
-          : [],
-      ),
+      options.batch.operations.flatMap((other) => {
+        if (!writesWords(other)) return [];
+        const merged = projection.value.paragraph(other.blockId);
+        return merged !== undefined &&
+          mergeHasNoWordsBefore(
+            state.doc,
+            merged.start - 1,
+            (paraId) => batchMerges.get(idKey(paraId))?.separator,
+          )
+          ? []
+          : [other.blockId];
+      }),
     );
     const goneStop = gone.findIndex(
       (id) =>
