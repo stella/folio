@@ -9593,6 +9593,20 @@ export class CanonicalPublicOperations {
           besideDeletions.placedBeside(id).length === 0
         );
       };
+      // Tracked, a paragraph whose break a pending deletion already takes and
+      // whose words the batch deletes goes whole once accepted: keeping its
+      // break keeps nothing between the tables, so the paragraph after it
+      // borders what stands before it.
+      const goesWithItsBreak = (block: PMNode): boolean => {
+        const id = idOf(block);
+        return (
+          typeof id === "string" &&
+          block.attrs["_sectionProperties"] == null &&
+          markGoesWhenAccepted(block.attrs["pPrMark"]) &&
+          besideDeletions.deleted.has(id) &&
+          besideDeletions.placedBeside(id).length === 0
+        );
+      };
       // Block-level range boundaries hold nothing: the blocks past them
       // border it. A pending whole deletion also cannot divide the tables
       // once accepted, unless this batch puts a block in its gap.
@@ -9600,7 +9614,8 @@ export class CanonicalPublicOperations {
         before !== null &&
         (isBlockBoundaryNode(before) ||
           tableWillBeRemoved(before) ||
-          (!tracked && removedPredecessor(before)))
+          (!tracked && removedPredecessor(before)) ||
+          (tracked && goesWithItsBreak(before)))
       ) {
         beforePos -= before.nodeSize;
         before = state.doc.resolve(beforePos).nodeBefore;

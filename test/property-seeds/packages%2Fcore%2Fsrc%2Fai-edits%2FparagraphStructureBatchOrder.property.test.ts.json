@@ -213,6 +213,14 @@
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"split\",\"block\":2,\"first\":undefined,\"second\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":2,\"side\":\"after\"},{\"type\":\"delete\",\"block\":1},{\"type\":\"delete\",\"block\":2},{\"type\":\"table\",\"block\":1,\"side\":\"before\"}]}]",
       "note": "#4059: a split half added and deleted since goes whole, so the paragraph deleted between the tables around it keeps its mark",
       "date": "2026-12-10"
+    },
+    {
+      "seed": -654051526,
+      "path": "6:8:9:10",
+      "digest": "2980e420",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"merge\",\"block\":2,\"properties\":undefined},{\"type\":\"table\",\"block\":2,\"side\":\"after\"}],\"steps\":[{\"type\":\"table\",\"block\":1,\"side\":\"after\"},{\"type\":\"delete\",\"block\":3},{\"type\":\"delete\",\"block\":2}]}]",
+      "note": "#4059 family: a paragraph between two tables whose break a pending join already takes and whose words the batch deletes leaves the paragraph after it to keep the tables apart",
+      "date": "2026-12-10"
     }
   ]
 }
