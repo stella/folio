@@ -91,3 +91,23 @@ test("a merge with no words before it runs no separator into a table's first cel
     "[0:1] Value",
   ]);
 });
+
+test("a merge the batch makes later before it brings words before the separator", async () => {
+  const run = async (oneAtATime: boolean) => {
+    const { reviewer, gone } = await withGoneParagraph();
+    const lead = reviewer.getContent()[0]?.id;
+    if (lead === undefined) throw new Error("Missing fixture");
+    const operations: FolioDocumentOperation[] = [
+      { id: "l", type: "mergeBlockWithNext", blockId: lead, separator: "" },
+      { id: "m", type: "mergeBlockWithNext", blockId: gone, separator: " " },
+    ];
+    expect(
+      oneAtATime
+        ? operations.flatMap((operation) => apply(reviewer, [operation]))
+        : apply(reviewer, operations),
+    ).toEqual([]);
+    return accepted(reviewer);
+  };
+  expect(await run(false)).toEqual(["Lead words. Kept words."]);
+  expect(await run(true)).toEqual(await run(false));
+});
