@@ -43,5 +43,5 @@
     }
   ],
   "origin": "shrunk from splice of be3f267d21295696",
-  "title": "#4121: a tracked merge with no words before it writes no separator, so none runs into a table's first cell"
+  "title": "#4121: accepted, a tracked merge's separator runs on through a paragraph the batch deletes into the first cell of the table put after it"
 }

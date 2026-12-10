@@ -929,6 +929,11 @@ type ModelRow = {
   /** Split points in the pre-state text's coordinates, with what the break consumes. */
   splits: { offset: number; consumed: number; second?: Fields }[];
   mergeSeparator?: string;
+  /**
+   * A merge's separator written into this paragraph while it is pending
+   * deletion: accepted, it runs on with the join (`tablesBesideRunIns`).
+   */
+  separatorRunsOn?: string;
   /** Suggested mode: the properties a paragraph shows while its join is pending. */
   ownWhileJoinPending?: { fields: Fields; listLineage: ListLineage };
   /**
@@ -3680,6 +3685,8 @@ export const EXPECTATIONS = {
     // a story of their own: the join meets the paragraph after them.
     const next = model.rows[model.rows.indexOf(pastTextBoxes(model, row)) + 1];
     if (row.pendingDeletion || next?.pendingDeletion) {
+      if (row.pendingDeletion && typeof operation["separator"] === "string")
+        row.separatorRunsOn = operation["separator"];
       // Whether the join keeps that paragraph's pending deletion is not modelled yet.
       throw new Unmodelled("a join with a paragraph pending deletion");
     }
@@ -4202,16 +4209,29 @@ const applyEdits = (
 /**
  * The tables, with the first cell of one the batch put after a deleted
  * paragraph a pending join runs into left unpredicted: accepted, the joined
- * words run on into that cell, which the text model does not follow there.
+ * words, or a merge's separator, run on into that cell, which the text model
+ * does not follow there.
  */
 const tablesBesideRunIns = (model: Model): TableModel => {
   if (model.engine !== "canonical" || model.mode !== "tracked-changes")
     return model.tables;
-  const runIns = new Set(
-    [...model.pendingJoins.values()].flatMap(({ destination }) =>
+  const runIns = new Set([
+    ...[...model.pendingJoins.values()].flatMap(({ destination }) =>
       model.deletedBlockIds.has(destination.id) ? [destination.id] : [],
     ),
-  );
+    // A merge of the batch out of a paragraph pending deletion writes its
+    // separator there; accepted, the separator runs on the same way through
+    // a paragraph the batch deletes.
+    ...model.rows.flatMap((row) => {
+      if (row.separatorRunsOn === undefined || row.separatorRunsOn === "")
+        return [];
+      const next =
+        model.rows[model.rows.indexOf(pastTextBoxes(model, row)) + 1];
+      return next?.removed === true && next.pre !== undefined
+        ? [next.pre.id]
+        : [];
+    }),
+  ]);
   if (runIns.size === 0) return model.tables;
   return {
     ...model.tables,

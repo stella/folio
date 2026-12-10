@@ -35,6 +35,7 @@ import {
   DocumentOpRefusal,
   documentStories,
   type EditorIntent,
+  editorParagraphGroupsThroughTextBoxes,
   type FinalBreakCandidate,
   type FinalBreakCarrier,
   finalBreakCarrier,
@@ -206,7 +207,6 @@ import {
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
-  expectParagraphAttrs,
   expectRunPropertyChangeMarkAttrs,
   expectTableAttrs,
 } from "../prosemirror/attrs";
@@ -2193,86 +2193,6 @@ const writesWords = (
 ): operation is FolioDocumentOperation & { blockId: string } =>
   operation.type === "mergeBlockWithNext" && (operation.separator ?? "") !== "";
 
-/**
- * The separator of the batch's merge of a paragraph, by its id, that runs
- * after the merge being read: undefined when the batch merges it not, or
- * has merged it already.
- */
-type MergesLater = (paraId: string) => string | undefined;
-
-/** The merges among `operations`, by the paragraph each joins away. */
-const batchMergesByParagraph = (
-  operations: readonly FolioDocumentOperation[],
-): ReadonlyMap<string, { id: string; separator: string }> =>
-  new Map(
-    operations.flatMap((operation) =>
-      operation.type === "mergeBlockWithNext"
-        ? [
-            [
-              idKey(operation.blockId),
-              { id: operation.id, separator: operation.separator ?? "" },
-            ] as const,
-          ]
-        : [],
-    ),
-  );
-
-/**
- * Whether a paragraph before a merge's own joins on into it: its mark goes
- * once accepted, or the batch merges it later. Undefined when it does not;
- * "words" when that later merge writes a separator, which then comes before
- * this one: a paragraph whose break stands writes it.
- */
-const joinsOnBefore = (
-  mark: unknown,
-  paraId: unknown,
-  mergesLater: MergesLater,
-): "joins" | "words" | undefined => {
-  const later = typeof paraId === "string" ? mergesLater(paraId) : undefined;
-  if (later !== undefined && later !== "" && !isDeletedPPrMark(mark))
-    return "words";
-  return later !== undefined || markGoesWhenAccepted(mark)
-    ? "joins"
-    : undefined;
-};
-
-/**
- * Tracked, whether a merge from the paragraph at `position` has no words
- * before its separator, which then goes in not at all (`mergeIntentsAsItRuns`):
- * its break is already pending deletion, and neither it nor a paragraph whose
- * pending join runs into it (`joinsOnBefore`) keeps words once accepted.
- */
-const mergeHasNoWordsBefore = (
-  doc: PMNode,
-  position: number,
-  mergesLater: MergesLater,
-): boolean => {
-  const $at = doc.resolve(position);
-  const own = $at.nodeAfter;
-  if (
-    own?.type.name !== "paragraph" ||
-    expectParagraphAttrs(own).pPrMark?.kind !== "del"
-  )
-    return false;
-  for (let index = $at.index(); index >= 0; index--) {
-    const block = $at.parent.child(index);
-    if (isBlockBoundaryNode(block) || tableGoes(block, { mode: "accept" }))
-      continue;
-    if (block.type.name !== "paragraph") return true;
-    if (block !== own) {
-      const joins = joinsOnBefore(
-        block.attrs["pPrMark"],
-        block.attrs["paraId"],
-        mergesLater,
-      );
-      if (joins === undefined) return true;
-      if (joins === "words") return false;
-    }
-    if (paragraphContentOf(block, "accepted")) return false;
-  }
-  return true;
-};
-
 /** Where an insertion beside a paragraph goes, and whose properties it copies. */
 type BesidePendingJoin = {
   place: ProjectedParagraph;
@@ -3501,54 +3421,16 @@ const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
   return removes ? "noneRemaining" : "standing";
 };
 
-/** A table whose every row is pending deletion: accepting removes it whole. */
-const tableGoesWhole = (block: BlockContent): boolean =>
-  block.type === "table" &&
-  block.rows.length > 0 &&
-  block.rows.every(
-    ({ structuralChange }) => structuralChange?.type === "tableRowDeletion",
-  );
-
-/**
- * Whether no words come before the separator of a merge from the paragraph
- * at `index` of `blocks` once accepted: its break is already pending
- * deletion, and neither it nor a paragraph whose pending join runs into it
- * (`joinsOnBefore`), past range boundaries and tables accepting removes
- * whole, keeps words.
- */
-const noWordsBeforeSeparator = (
-  blocks: readonly BlockContent[],
-  index: number,
-  mergesLater: MergesLater,
-): boolean => {
-  const own = blocks[index];
-  if (own?.type !== "paragraph" || own.pPrMark?.kind !== "del") return false;
-  for (let at = index; at >= 0; at -= 1) {
-    const block = blocks[at];
-    if (block === undefined || isBlockBoundary(block) || tableGoesWhole(block))
-      continue;
-    if (block.type !== "paragraph") return true;
-    if (block !== own) {
-      const joins = joinsOnBefore(block.pPrMark, block.paraId, mergesLater);
-      if (joins === undefined) return true;
-      if (joins === "words") return false;
-    }
-    if (paragraphHoldsContentOnceAccepted(block)) return false;
-  }
-  return true;
-};
-
 type MergeIntentsAsItRunsOptions = {
   document: Document;
   story: OpStory;
   intents: readonly EditorIntent[];
   mode: FolioDocumentOperationBatch["mode"];
-  mergesLater: MergesLater;
 };
 
 type MergeIntentsAsItRuns = {
   intents: readonly EditorIntent[];
-  separator: "unchanged" | "omittedWithoutWords";
+  separator: "unchanged" | "omittedBeforeTable";
 };
 
 /**
@@ -3572,7 +3454,6 @@ const mergeIntentsAsItRuns = ({
   story,
   intents,
   mode,
-  mergesLater,
 }: MergeIntentsAsItRunsOptions): MergeIntentsAsItRuns | null | undefined => {
   const join = intents.find(
     (intent): intent is Extract<EditorIntent, { type: "joinParagraphs" }> =>
@@ -3606,15 +3487,18 @@ const mergeIntentsAsItRuns = ({
     siblings === undefined
       ? "standing"
       : wordsAfterJoin(siblings.slice(here.index + 1));
-  // Tracked, a paragraph whose break is already pending deletion, with the
-  // paragraphs joining into it, keeps no words once accepted: no words come
-  // before the separator, so it has nothing to separate and goes in not at
-  // all. Written, it would be the only content the join leaves, running on
-  // into whatever follows, a table's first cell among them.
-  const omitWithoutWords =
-    mode !== "direct" &&
-    siblings !== undefined &&
-    noWordsBeforeSeparator(siblings, here.index, mergesLater);
+  // A tracked join can run live paragraph content into an adjacent table.
+  // When the whole group is already deleted, its separator would be the
+  // only content that reaches the first cell.
+  const omitBeforeTable =
+    words === "inTable" &&
+    mode === "tracked-changes" &&
+    here.paragraph.pPrMark?.kind === "del" &&
+    editorParagraphGroupsThroughTextBoxes(document, story)
+      .find(({ paragraphs }) => paragraphs.includes(here.paragraph))
+      ?.paragraphs.every(
+        (paragraph) => !paragraphHoldsContentOnceAccepted(paragraph),
+      ) === true;
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -3625,7 +3509,7 @@ const mergeIntentsAsItRuns = ({
       separatorAtEnd.push(intent);
       continue;
     }
-    if (words !== "noneRemaining" && !omitWithoutWords)
+    if (words !== "noneRemaining" && !omitBeforeTable)
       separatorAtEnd.push({
         ...intent,
         from: { ...intent.from, offset: end },
@@ -3633,8 +3517,8 @@ const mergeIntentsAsItRuns = ({
       });
   }
   const separator =
-    omitWithoutWords && separatorAtEnd.length < intents.length
-      ? "omittedWithoutWords"
+    omitBeforeTable && separatorAtEnd.length < intents.length
+      ? "omittedBeforeTable"
       : "unchanged";
   if (!bindsToNext) return { intents: separatorAtEnd, separator };
   const next = locations[at + 1];
@@ -6756,11 +6640,6 @@ export class CanonicalPublicOperations {
       standing: readonly FolioDocumentOperation[],
     ) => {
       let first: Map<number, number> | undefined;
-      // Planned on the snapshot, each merge before another's paragraph runs
-      // after it, the batch running right to left.
-      const merges = batchMergesByParagraph(standing);
-      const mergesLater: MergesLater = (paraId) =>
-        merges.get(idKey(paraId))?.separator;
       return (operationId: string): ReadonlySet<number> => {
         if (projected.isErr()) return new Set();
         if (first === undefined) {
@@ -6770,11 +6649,6 @@ export class CanonicalPublicOperations {
             const paragraph = projected.value.paragraph(operation.blockId);
             if (paragraph === undefined) continue;
             const at = paragraph.start - 1;
-            if (
-              batch.mode !== "direct" &&
-              mergeHasNoWordsBefore(projected.value.doc, at, mergesLater)
-            )
-              continue;
             if (!first.has(at))
               first.set(at, placementIndex.get(operation.id) ?? 0);
           }
@@ -7446,19 +7320,6 @@ export class CanonicalPublicOperations {
         if (opens) openingSurvivorOf.set(idKey(absorbed), idKey(survivor));
       }
     };
-    // The batch's merges, by the paragraph each joins away, and those whose
-    // preparation began: a merge yet to run joins its paragraph on into the
-    // paragraph after it (`joinsOnBefore`).
-    const batchMerges = batchMergesByParagraph(
-      executionOrder.map(({ operation }) => operation),
-    );
-    const preparedIds = new Set<string>();
-    const mergesLater: MergesLater = (paraId) => {
-      const merge = batchMerges.get(idKey(paraId));
-      return merge === undefined || preparedIds.has(merge.id)
-        ? undefined
-        : merge.separator;
-    };
     // Preparation owns no session state: even comments and lock refusals are
     // facts until the batch chooses this attempt.
     const prepareOperation = ({
@@ -7476,7 +7337,6 @@ export class CanonicalPublicOperations {
     }: PrepareOperationOptions) => {
       const { survivorOf, openingSurvivorOf, deletionSurvivorOf } = survivors;
       const { operation } = resolvedOperation;
-      preparedIds.add(operation.id);
       // An author no save accepts is refused before it is recorded: on a
       // tracked change, or on the comment the operation makes.
       const authorIssue =
@@ -7575,7 +7435,6 @@ export class CanonicalPublicOperations {
               story,
               intents: retracting,
               mode: batch.mode,
-              mergesLater,
             })
           : { intents: retracting, separator: "unchanged" };
       if (!joining)
@@ -7878,7 +7737,8 @@ export class CanonicalPublicOperations {
       // surviving words for the requested separator. The merge is satisfied
       // without emitting an edit, so it must not reject an atomic batch.
       const mergeAlreadySatisfied =
-        batch.mode !== "direct" && joining.separator === "omittedWithoutWords";
+        batch.mode === "tracked-changes" &&
+        joining.separator === "omittedBeforeTable";
       if (operationOps.length === 0 && !mergeAlreadySatisfied) {
         return declined({ reason: "noopOperation" });
       }
@@ -9656,22 +9516,13 @@ export class CanonicalPublicOperations {
         ? goneWholeBefore(state.doc, paragraph.start - 1)
         : [];
     // A merge of the batch that joins one on with a separator leaves it
-    // words, as do blocks the batch puts after it; one with no words before
-    // its separator writes none (`mergeHasNoWordsBefore`).
-    const batchMerges = batchMergesByParagraph(options.batch.operations);
+    // words, as do blocks the batch puts after it.
     const keptByMerge = new Set(
-      options.batch.operations.flatMap((other) => {
-        if (!writesWords(other)) return [];
-        const merged = projection.value.paragraph(other.blockId);
-        return merged !== undefined &&
-          mergeHasNoWordsBefore(
-            state.doc,
-            merged.start - 1,
-            (paraId) => batchMerges.get(idKey(paraId))?.separator,
-          )
-          ? []
-          : [other.blockId];
-      }),
+      options.batch.operations.flatMap((other) =>
+        other.type === "mergeBlockWithNext" && (other.separator ?? "") !== ""
+          ? [other.blockId]
+          : [],
+      ),
     );
     const goneStop = gone.findIndex(
       (id) =>
