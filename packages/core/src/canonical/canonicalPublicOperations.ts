@@ -320,6 +320,8 @@ type CanonicalBatchPlanningOptions = {
   intents: readonly EditorIntent[];
   from: number;
   to: number;
+  /** Where a block insertion is ordered, if not at `from` (`orderedAt`). */
+  orderedAt?: number;
   projection: CanonicalProjection;
   tracked: boolean;
   inputIndex: number;
@@ -330,6 +332,7 @@ const canonicalBatchPlan = ({
   intents,
   from,
   to,
+  orderedAt,
   projection,
   tracked,
   inputIndex,
@@ -455,10 +458,13 @@ const canonicalBatchPlan = ({
     case "insertBeforeBlock":
     case "insertAfterBlock": {
       // It executes at its text position (the address) and claims the gap.
-      const plan = content({
-        type: "insertion",
-        at: gapAt(operation.type === "insertAfterBlock" ? "after" : "before"),
-      });
+      const plan = content(
+        {
+          type: "insertion",
+          at: gapAt(operation.type === "insertAfterBlock" ? "after" : "before"),
+        },
+        orderedAt ?? from,
+      );
       // Matching the native owner: redirected or commented insertions do not
       // share a provisional insertion run with their neighbours.
       const hasComment = operation.comment !== undefined;
@@ -1360,6 +1366,14 @@ type PreparedOperation = {
    * insertion after it. Without that half it resolves again on its own.
    */
   besideDeletion?: true;
+  /**
+   * Where a block insertion put before a paragraph the batch deletes runs,
+   * when it lands after that paragraph instead: at the paragraph it was put
+   * before, as the same tracked insertion runs, so the batch's edits of that
+   * paragraph's properties ordered before it are in its copy in every mode.
+   * It still runs before the deletion, which removes what it addresses.
+   */
+  orderedAt?: number;
   /**
    * A direct deletion of a paragraph no paragraph follows, which joins the
    * paragraph before it: the one before it when the deletion runs, which an
@@ -10031,9 +10045,14 @@ export class CanonicalPublicOperations {
         landedEarlier: besideDeletions.blocksLandedEarlier(operation.id),
         staysInCell,
       });
-      return besideDeletion && inserted.isOk()
-        ? Result.ok({ ...inserted.value, besideDeletion: true as const })
-        : inserted;
+      if (!besideDeletion || inserted.isErr()) return inserted;
+      return Result.ok({
+        ...inserted.value,
+        besideDeletion: true as const,
+        ...(insertion.type === operation.type
+          ? {}
+          : { orderedAt: paragraph.start }),
+      });
     }
     if (operation.type === "setBlockParagraphProperties")
       return resolveParagraphProperties({
