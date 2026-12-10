@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 142547853,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1342277996,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Warranty"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "3CEFFC83",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        }
+      ],
+      "atomic": true
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 142547853",
+  "title": "#4430: an insertion before a paragraph the batch edits and deletes copies it as the batch's edits leave it, directly and tracked"
+}
