@@ -1,0 +1,118 @@
+/**
+ * A block put before a paragraph whose break is pending removal copies the
+ * properties of the paragraph its join leaves, read as the batch runs: a
+ * paragraph an earlier insertion of the batch put in that join, which keeps
+ * words, is the one the join leaves then, as one insertion at a time finds.
+ * A paragraph going whole, which no words join, is copied as it is.
+ */
+import { expect, test } from "bun:test";
+
+import { FolioDocxReviewer } from "../ai-edits/headless";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
+} from "../document-operations";
+import { createDocx } from "../docx/rezip";
+import { fromMarkdown } from "../markdown/fromMarkdown";
+
+const open = async (markdown: string) =>
+  FolioDocxReviewer.fromBuffer(await createDocx(fromMarkdown(markdown)), {
+    author: "Editor",
+    session: "canonical",
+  });
+
+const apply = (
+  reviewer: FolioDocxReviewer,
+  operations: FolioDocumentOperation[],
+) =>
+  reviewer.applyDocumentOperations(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      mode: "tracked-changes",
+      operations,
+    },
+    { undefinedReferences: "refuse" },
+  ).skipped;
+
+/** Each accepted block's text with its kind and label. */
+const accepted = (reviewer: FolioDocxReviewer) => {
+  reviewer.acceptAll();
+  return reviewer
+    .getContent()
+    .map(({ text, kind, displayLabel }) => [text, kind, displayLabel ?? null]);
+};
+
+const ids = (reviewer: FolioDocxReviewer) =>
+  reviewer.getContent().map(({ id }) => id);
+
+test("an insertion beside a join an earlier insertion now ends copies that paragraph, as one at a time", async () => {
+  const markdown = ["Opening words.", "Joined words.", "Last words."].join(
+    "\n\n",
+  );
+  const prepare = async () => {
+    const reviewer = await open(markdown);
+    const [, , last] = ids(reviewer);
+    if (last === undefined) throw new Error("Missing fixture");
+    // The last paragraph keeps its break and loses its words, and becomes a
+    // bullet: the joined paragraph's break goes into it, keeping no words.
+    expect(
+      apply(reviewer, [{ id: "d", type: "deleteBlock", blockId: last }]),
+    ).toEqual([]);
+    expect(
+      apply(reviewer, [
+        {
+          id: "p",
+          type: "setBlockParagraphProperties",
+          blockId: last,
+          properties: { numbering: { kind: "newList", format: "bullet" } },
+        },
+      ]),
+    ).toEqual([]);
+    return reviewer;
+  };
+  const probe = await prepare();
+  const [, joined, last] = ids(probe);
+  if (joined === undefined || last === undefined)
+    throw new Error("Missing fixture");
+  const insertions: FolioDocumentOperation[] = [
+    {
+      id: "written",
+      type: "insertBeforeBlock",
+      blockId: last,
+      text: "Written",
+    },
+    {
+      id: "notice",
+      type: "insertBeforeBlock",
+      blockId: joined,
+      text: "Notice",
+    },
+  ];
+
+  const batch = await prepare();
+  expect(apply(batch, insertions)).toEqual([]);
+  const oneAtATime = await prepare();
+  for (const insertion of insertions)
+    expect(apply(oneAtATime, [insertion])).toEqual([]);
+  const result = accepted(batch);
+  expect(result).toEqual(accepted(oneAtATime));
+  expect(result.find(([text]) => text === "Notice")?.[1]).toBe("listItem");
+});
+
+test("an insertion before a paragraph going whole copies that paragraph", async () => {
+  const reviewer = await open(["Alpha words.", "# Beta"].join("\n\n"));
+  const [alpha] = ids(reviewer);
+  if (alpha === undefined) throw new Error("Missing fixture");
+  expect(
+    apply(reviewer, [{ id: "d", type: "deleteBlock", blockId: alpha }]),
+  ).toEqual([]);
+  expect(
+    apply(reviewer, [
+      { id: "i", type: "insertBeforeBlock", blockId: alpha, text: "Inserted" },
+    ]),
+  ).toEqual([]);
+  expect(accepted(reviewer)).toEqual([
+    ["Inserted", "paragraph", null],
+    ["Beta", "heading", "Heading1"],
+  ]);
+});

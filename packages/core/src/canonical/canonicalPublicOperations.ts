@@ -3564,6 +3564,26 @@ const mergeIntentsAsItRuns = ({
   return { intents: separatorAtEnd.map(boundToNext), separator };
 };
 
+/**
+ * Whether the pending join through the paragraph at `index` of `blocks`,
+ * whose break is pending removal, runs words on: it keeps words once
+ * accepted, or a paragraph before it whose break goes too does, past the
+ * range boundaries between them (`joinsIn`, `joinRunsWordsInto`).
+ */
+const joinRunsWordsOn = (
+  blocks: readonly BlockContent[],
+  index: number,
+): boolean => {
+  for (let at = index; at >= 0; at -= 1) {
+    const block = blocks[at];
+    if (block === undefined || isBlockBoundary(block)) continue;
+    if (block.type !== "paragraph") return false;
+    if (at !== index && !markGoesWhenAccepted(block.pPrMark)) return false;
+    if (paragraphHoldsContentOnceAccepted(block)) return true;
+  }
+  return false;
+};
+
 type InsertionIntentsAsItRunsOptions = {
   document: Document;
   story: OpStory;
@@ -3611,11 +3631,16 @@ const insertionIntentsAsItRuns = ({
     }
     // Read where its own break was already pending removal, the copied
     // paragraph is the one its join leaves, or itself where that one kept no
-    // words (`pendingJoinParagraphs`). As the batch runs, a paragraph an
-    // earlier operation put in the join that keeps words is the one the join
-    // leaves now: the joined paragraph has its properties.
+    // words or no words join (`pendingJoinParagraphs`). As the batch runs, a
+    // paragraph an earlier operation put in a join that runs words on, which
+    // keeps words, is the one the join leaves now: the joined paragraph has
+    // its properties.
     if (!inheritsFrom.markDeleted) source = reached;
-    else if (reached !== source && paragraphHoldsContentOnceAccepted(reached))
+    else if (
+      reached !== source &&
+      paragraphHoldsContentOnceAccepted(reached) &&
+      joinRunsWordsOn(at.blocks, at.index)
+    )
       source = reached;
   }
   const lent = lentFormatting({
