@@ -2451,6 +2451,16 @@ const placeAcceptedSeamKept = ({
   return true;
 };
 
+/** What `resolution` does to each revision. */
+const fateIn =
+  (resolution: Resolution): DeferredRemovalSettlement["fateOf"] =>
+  (id) => {
+    if (!resolution.ids.has(id)) return "pending";
+    return resolution.decision === REVISION_DECISIONS.ACCEPT
+      ? "accepted"
+      : "removed";
+  };
+
 /** Update an explicit pending seam before removing any of its blocking revisions. */
 const prepareDeferredRemovals = (
   nodes: readonly InlineNode[],
@@ -2459,12 +2469,7 @@ const prepareDeferredRemovals = (
   settleDeferredRemovals(nodes, {
     deferredOnlyRemovals: resolution.deferredOnlyRemovals,
     known: resolution.relocated.nodes,
-    fateOf(id) {
-      if (!resolution.ids.has(id)) return "pending";
-      return resolution.decision === REVISION_DECISIONS.ACCEPT
-        ? "accepted"
-        : "removed";
-    },
+    fateOf: fateIn(resolution),
   });
 
 type CutEdges = { first?: number; last?: number };
@@ -3777,6 +3782,64 @@ const resolveList = ({
       return undefined;
     const levels = cutLevelsOnceResolved(node, index);
     return levels < (node.resolutionJoins?.remove ?? 0) ? levels : undefined;
+  };
+  /**
+   * The piece of the record the pending insertion at `index` was made
+   * inside that stays once this resolution removes the piece on its other
+   * side: a removal beside it going now, whose facing record is that
+   * record's piece, while the record across keeps content. The insertion
+   * keeps its cut toward the piece that stays, closed on the side that goes,
+   * so rejecting it later places the boundaries it keeps in that piece, as
+   * rejecting it before the removal goes does. `undefined` when no single
+   * piece stays.
+   */
+  const remainingOneSidedCut = (
+    node: TrackedWrapper,
+    index: number,
+  ): { depth: number; side: SourceOwnerSide } | undefined => {
+    const recorded = node.resolutionJoins?.remove ?? 0;
+    if (recorded === 0 || node.resolutionJoins?.plainSides !== undefined)
+      return undefined;
+    const pieceGoing = (
+      candidate: InlineNode | undefined,
+      edge: "start" | "end",
+    ): InlineNode | undefined => {
+      if (
+        candidate === undefined ||
+        !isTrackedWrapper(candidate) ||
+        !isRemovedRevisionNode(candidate) ||
+        !resolution.ids.has(candidate.info.id) ||
+        !removesContent(candidate, resolution.decision)
+      )
+        return undefined;
+      return edge === "start"
+        ? candidate.content.at(0)
+        : candidate.content.at(-1);
+    };
+    const standingPiece = (
+      candidate: InlineNode | undefined,
+      going: InlineNode | undefined,
+    ): candidate is InlineNode =>
+      candidate !== undefined &&
+      going !== undefined &&
+      !isTrackedWrapper(candidate) &&
+      !isTrackedWrapper(going) &&
+      childNodes(candidate) !== undefined &&
+      !emptiedBy(candidate, fateIn(resolution)) &&
+      sameOwnFields(going, candidate);
+    const before = itemBefore(pending, index);
+    const after = pending.at(index + 1);
+    const goneBefore = pieceGoing(before, "end");
+    if (standingPiece(after, goneBefore)) {
+      const depth = Math.min(recorded, alikeDepth(goneBefore, after));
+      return depth === 0 ? undefined : { depth, side: "after" };
+    }
+    const goneAfter = pieceGoing(after, "start");
+    if (standingPiece(before, goneAfter)) {
+      const depth = Math.min(recorded, alikeDepth(before, goneAfter));
+      return depth === 0 ? undefined : { depth, side: "before" };
+    }
+    return undefined;
   };
   /**
    * The cut of the record the change at `index` was made inside, when this
@@ -7095,6 +7158,10 @@ const resolveList = ({
         node.content.every(isKeptBoundaryCarrier))
         ? undefined
         : enclosingRecordCut(node, index);
+    const kept =
+      around === undefined && cut !== undefined && isTrackedWrapper(node)
+        ? remainingOneSidedCut(node, index)
+        : around;
     const recut = (record: InlineNode): InlineNode =>
       cut === undefined ||
       !isTrackedWrapper(record) ||
@@ -7104,11 +7171,11 @@ const resolveList = ({
             resolutionJoins: Object.assign(
               {},
               record.resolutionJoins,
-              around?.side === undefined
+              kept?.side === undefined
                 ? { remove: cut }
                 : {
-                    remove: around.depth,
-                    plainSides: [around.side === "before" ? "after" : "before"],
+                    remove: kept.depth,
+                    plainSides: [kept.side === "before" ? "after" : "before"],
                   },
             ),
           });
