@@ -1,0 +1,20 @@
+{
+  "a character deletion passes over a comment reference, and accepting it equals the direct edit": [
+    {
+      "seed": -2138897538,
+      "path": "0",
+      "digest": "4e2db9d2",
+      "note": "#4425 #4427: Delete after a table pasted over a drag passes over the comment reference the struck text keeps.",
+      "date": "2026-12-10",
+      "counterexample": "[{\"kind\":\"pasteThenDelete\",\"shape\":\"invisible-markers\",\"pastes\":[\"pasteTable\"]}]"
+    },
+    {
+      "seed": -1910328743,
+      "path": "13:1",
+      "digest": "67cbe4ff",
+      "note": "#4424 #4426: Delete after a table and an office paste over a drag passes over the comment reference the struck text keeps.",
+      "date": "2026-12-10",
+      "counterexample": "[{\"kind\":\"pasteThenDelete\",\"shape\":\"invisible-markers\",\"pastes\":[\"pasteTable\",\"pasteWordHtml\"]}]"
+    }
+  ]
+}
