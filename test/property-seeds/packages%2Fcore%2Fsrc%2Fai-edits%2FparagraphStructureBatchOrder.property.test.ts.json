@@ -1,6 +1,14 @@
 {
   "a batch of paragraph-structure operations equals its applied operations one at a time": [
     {
+      "seed": 99562047,
+      "path": "25:4:3",
+      "digest": "4874ea57",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":2}],\"steps\":[{\"type\":\"table\",\"block\":3,\"side\":\"before\"},{\"type\":\"table\",\"block\":2,\"side\":\"after\"},{\"type\":\"delete\",\"block\":3},{\"type\":\"table\",\"block\":2,\"side\":\"before\"}]}]",
+      "note": "Keep a table put after a pending blank in the gap before the deleted paragraph after it, with the tables put before that one.",
+      "date": "2026-12-10"
+    },
+    {
       "seed": 992529670,
       "path": "19:4:4:3:4:3:3:3",
       "digest": "16edb1d3",
