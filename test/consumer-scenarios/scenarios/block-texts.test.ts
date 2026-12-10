@@ -166,7 +166,7 @@ test("a merge across a deleted paragraph stays apart from a table the batch inse
   );
 });
 
-test("a merge into a last paragraph whose words are pending deletions adds no separator", () => {
+test("a merge into a last paragraph whose words are pending deletions writes the separator, as directly", () => {
   const rows = textsOf(["Block 0", ""]);
   const [first, last] = rows;
   assert.ok(first && last);
@@ -187,11 +187,17 @@ test("a merge into a last paragraph whose words are pending deletions adds no se
     return model;
   };
   const actual = (text: string) => [{ ...first, text }];
+  // Accepting keeps the last paragraph, emptied: the merge meets it as the
+  // direct merge of the accepted paragraphs does, separator and all.
   assert.deepEqual(
+    compareWithModel(merged(new Set([last.id])), actual("Block 0 ")),
+    [],
+  );
+  assert.notDeepEqual(
     compareWithModel(merged(new Set([last.id])), actual("Block 0")),
     [],
   );
-  // A blank paragraph of its own still takes the separator.
+  // So does a blank paragraph of its own.
   assert.deepEqual(compareWithModel(merged(new Set()), actual("Block 0 ")), []);
 });
 
@@ -275,9 +281,11 @@ test("a pending join's source does not follow the last paragraph of its story", 
     blockId: middle.id,
     separator: " ",
   });
-  assert.deepEqual(compareWithModel(model, [joined, middle]), []);
-  assert.notDeepEqual(
+  // The emptied last paragraph stays once accepted, so the merge writes its
+  // separator before it, as directly.
+  assert.deepEqual(
     compareWithModel(model, [joined, { ...middle, text: "Block 1 " }]),
     [],
   );
+  assert.notDeepEqual(compareWithModel(model, [joined, middle]), []);
 });
