@@ -7744,7 +7744,7 @@ const resolveList = ({
     const holdsRight = pendingHolder(rightHolder);
     if (
       (!holdsLeft && !holdsRight) ||
-      (holdsLeft && holdsRight && !sameOwnFields(leftHolder, rightHolder))
+      (holdsLeft && holdsRight && !sameStamp(leftHolder, rightHolder))
     )
       return [left, right];
     const leftPiece = holdsLeft ? leftHolder.content.at(-1) : leftHolder;
@@ -7762,8 +7762,18 @@ const resolveList = ({
       ...(holdsRight ? [rightHolder.info.id] : []),
     ];
     // A holder's join counts from inside it. Two pieces of one change are a
-    // level of the cut themselves, which unwrapping them takes away.
-    const heldDepth = holdsLeft && holdsRight ? depth - 2 : depth - 1;
+    // level of the cut themselves, which unwrapping them takes away, when
+    // the cut was made inside that change: a change made later over the cut
+    // only wraps the pieces it found, so it adds no level.
+    const holdersMade =
+      holdsLeft && holdsRight ? (leftHolder.info.date ?? "") : undefined;
+    const cutInsideHolders =
+      holdersMade !== undefined &&
+      !standingNodes.some((node) => {
+        const keptFrom = keptCutFrom(node);
+        return keptFrom !== undefined && keptFrom < holdersMade;
+      });
+    const heldDepth = cutInsideHolders ? depth - 2 : depth - 1;
     if (heldDepth <= 0) return [left, right];
     const withGroup = (
       holder: Extract<InlineNode, { type: "deletion" | "moveFrom" }>,
