@@ -3566,8 +3566,8 @@ const mergeIntentsAsItRuns = ({
 
 /**
  * Whether the pending join through the paragraph at `index` of `blocks`,
- * whose break is pending removal, runs words on: it keeps words once
- * accepted, or a paragraph before it whose break goes too does, past the
+ * whose break is pending removal, runs words on: it is empty or keeps words
+ * once accepted, or a paragraph before it whose break goes too keeps words, past the
  * range boundaries between them (`joinsIn`, `joinRunsWordsInto`).
  */
 const joinRunsWordsOn = (
@@ -3578,7 +3578,10 @@ const joinRunsWordsOn = (
     const block = blocks[at];
     if (block === undefined || isBlockBoundary(block)) continue;
     if (block.type !== "paragraph") return false;
-    if (at !== index && !markGoesWhenAccepted(block.pPrMark)) return false;
+    if (at === index) {
+      // An empty paragraph runs into the one its join leaves too.
+      if (block.content.length === 0) return true;
+    } else if (!markGoesWhenAccepted(block.pPrMark)) return false;
     if (paragraphHoldsContentOnceAccepted(block)) return true;
   }
   return false;
