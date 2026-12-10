@@ -3430,7 +3430,7 @@ type MergeIntentsAsItRunsOptions = {
 
 type MergeIntentsAsItRuns = {
   intents: readonly EditorIntent[];
-  separator: "unchanged" | "omittedBeforeTable";
+  separator: "unchanged" | "omittedWithoutWords";
 };
 
 /**
@@ -3487,18 +3487,21 @@ const mergeIntentsAsItRuns = ({
     siblings === undefined
       ? "standing"
       : wordsAfterJoin(siblings.slice(here.index + 1));
-  // A tracked join can run live paragraph content into an adjacent table.
-  // When the whole group is already deleted, its separator would be the
-  // only content that reaches the first cell.
-  const omitBeforeTable =
-    words === "inTable" &&
+  // Tracked, a paragraph whose break is already pending deletion, with the
+  // paragraphs joining into it, keeps no words once accepted: no words come
+  // before the separator, so it has nothing to separate and goes in not at
+  // all. Written, it would be the only content the join leaves, running on
+  // into whatever follows, a table's first cell among them.
+  const group = editorParagraphGroupsThroughTextBoxes(document, story).find(
+    ({ paragraphs }) => paragraphs.includes(here.paragraph),
+  )?.paragraphs;
+  const omitWithoutWords =
     mode === "tracked-changes" &&
     here.paragraph.pPrMark?.kind === "del" &&
-    editorParagraphGroupsThroughTextBoxes(document, story)
-      .find(({ paragraphs }) => paragraphs.includes(here.paragraph))
-      ?.paragraphs.every(
-        (paragraph) => !paragraphHoldsContentOnceAccepted(paragraph),
-      ) === true;
+    group !== undefined &&
+    group
+      .slice(0, group.indexOf(here.paragraph) + 1)
+      .every((paragraph) => !paragraphHoldsContentOnceAccepted(paragraph));
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -3509,7 +3512,7 @@ const mergeIntentsAsItRuns = ({
       separatorAtEnd.push(intent);
       continue;
     }
-    if (words !== "noneRemaining" && !omitBeforeTable)
+    if (words !== "noneRemaining" && !omitWithoutWords)
       separatorAtEnd.push({
         ...intent,
         from: { ...intent.from, offset: end },
@@ -3517,8 +3520,8 @@ const mergeIntentsAsItRuns = ({
       });
   }
   const separator =
-    omitBeforeTable && separatorAtEnd.length < intents.length
-      ? "omittedBeforeTable"
+    omitWithoutWords && separatorAtEnd.length < intents.length
+      ? "omittedWithoutWords"
       : "unchanged";
   if (!bindsToNext) return { intents: separatorAtEnd, separator };
   const next = locations[at + 1];
@@ -7738,7 +7741,7 @@ export class CanonicalPublicOperations {
       // without emitting an edit, so it must not reject an atomic batch.
       const mergeAlreadySatisfied =
         batch.mode === "tracked-changes" &&
-        joining.separator === "omittedBeforeTable";
+        joining.separator === "omittedWithoutWords";
       if (operationOps.length === 0 && !mergeAlreadySatisfied) {
         return declined({ reason: "noopOperation" });
       }
