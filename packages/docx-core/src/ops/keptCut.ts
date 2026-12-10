@@ -710,6 +710,26 @@ export const settleKeptCuts = (
     index === nodes.length - 1
       ? outside.end
       : edgeOf(nodes[index + 1], "start");
+  // What meets a record's own content past the standing markers beside it:
+  // those markers and the record's own ones at that edge are one run.
+  const isMarkerAt = (at: number): boolean => {
+    const node = nodes[at];
+    return (
+      node !== undefined &&
+      !isTrackedWrapper(node) &&
+      isKeptBoundaryCarrier(node)
+    );
+  };
+  const pastMarkersBefore = (index: number): KeptCutEdge => {
+    let at = index - 1;
+    while (isMarkerAt(at)) at -= 1;
+    return pendingBefore(at + 1);
+  };
+  const pastMarkersAfter = (index: number): KeptCutEdge => {
+    let at = index + 1;
+    while (isMarkerAt(at)) at += 1;
+    return pendingAfter(at - 1);
+  };
   // The change facing a run across pending content made beside it: past
   // the list's edge, what meets the list from outside.
   const acrossBefore = (index: number): KeptCutEdge => {
@@ -736,8 +756,8 @@ export const settleKeptCuts = (
               ...(legacyPiece === undefined ? {} : { legacyPiece }),
               ...(rebuilt === undefined ? {} : { rebuilt }),
               outside: {
-                start: pendingBefore(start),
-                end: pendingAfter(start),
+                start: pastMarkersBefore(start),
+                end: pastMarkersAfter(start),
               },
             });
       if (children !== undefined && settled !== children) {
