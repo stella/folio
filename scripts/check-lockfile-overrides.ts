@@ -31,6 +31,20 @@ type IntentionalBreak = { dependent: string; range: string; reason: string };
 type IntentionalBreaks = Readonly<Record<string, readonly IntentionalBreak[]>>;
 
 const INTENTIONAL_BREAKS: IntentionalBreaks = {
+  "css-what": [
+    {
+      dependent: "css-select",
+      range: "^7.0.0",
+      reason:
+        "css-what 8.1.0 is the first release that fixes GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff; 8.0.0 only made it ESM-only",
+    },
+    {
+      dependent: "svgo",
+      range: "^7.0.0",
+      reason:
+        "css-what 8.1.0 is the first release that fixes GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff; 8.0.0 only made it ESM-only",
+    },
+  ],
   minimatch: [
     {
       dependent: "@microsoft/api-extractor",
