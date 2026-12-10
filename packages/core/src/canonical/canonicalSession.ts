@@ -5032,8 +5032,11 @@ const visibleDeletionContext = (state: EditorState) => {
       return;
     }
     for (const cell of native.value) {
+      // A comment's reference mark stays when the text around it goes, so a
+      // character deletion passes over it as it does over range markers.
       if (
         cell.type === "zeroWidth" ||
+        (cell.type === "unit" && cell.node.type.name === "commentReference") ||
         cell.node.marks.some((mark) => mark.type.name === "deletion")
       )
         continue;
