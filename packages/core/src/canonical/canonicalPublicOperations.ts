@@ -35,7 +35,6 @@ import {
   DocumentOpRefusal,
   documentStories,
   type EditorIntent,
-  editorParagraphGroupsThroughTextBoxes,
   type FinalBreakCandidate,
   type FinalBreakCarrier,
   finalBreakCarrier,
@@ -3406,15 +3405,15 @@ const paragraphPastPendingTables = (
   );
 
 /**
- * What follows a join across pending paragraph deletions. A table can
- * receive the joined paragraph's content. Range boundaries hold no words.
+ * What follows a join across pending paragraph deletions. A table or other
+ * block ends the join before it, keeping the joined words apart from what it
+ * holds. Range boundaries hold no words.
  */
 const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
   let removes = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
-    if (block.type !== "paragraph")
-      return removes && block.type === "table" ? "inTable" : "standing";
+    if (block.type !== "paragraph") return "standing";
     if (paragraphHoldsContentOnceAccepted(block)) return "standing";
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
@@ -3430,7 +3429,6 @@ type MergeIntentsAsItRunsOptions = {
 
 type MergeIntentsAsItRuns = {
   intents: readonly EditorIntent[];
-  separator: "unchanged" | "omittedBeforeTable";
 };
 
 /**
@@ -3460,7 +3458,7 @@ const mergeIntentsAsItRuns = ({
       intent.type === "joinParagraphs",
   );
   if (join === undefined || findStoryBody(document, story) === undefined)
-    return { intents, separator: "unchanged" };
+    return { intents };
   // A text box's paragraphs are named through the story drawing it.
   const locations = paragraphsThroughTextBoxes(document, story);
   const key = idKey(join.blockId);
@@ -3475,8 +3473,7 @@ const mergeIntentsAsItRuns = ({
   const bindsToNext =
     mode === "direct" ||
     !locations.some(({ paragraph }) => idKey(paragraph.paraId ?? "") === was);
-  if (here === undefined)
-    return bindsToNext ? null : { intents, separator: "unchanged" };
+  if (here === undefined) return bindsToNext ? null : { intents };
   const end = paragraphLength(here.paragraph);
   const siblings = locateParagraphThroughTextBoxes(
     document,
@@ -3487,18 +3484,6 @@ const mergeIntentsAsItRuns = ({
     siblings === undefined
       ? "standing"
       : wordsAfterJoin(siblings.slice(here.index + 1));
-  // A tracked join can run live paragraph content into an adjacent table.
-  // When the whole group is already deleted, its separator would be the
-  // only content that reaches the first cell.
-  const omitBeforeTable =
-    words === "inTable" &&
-    mode === "tracked-changes" &&
-    here.paragraph.pPrMark?.kind === "del" &&
-    editorParagraphGroupsThroughTextBoxes(document, story)
-      .find(({ paragraphs }) => paragraphs.includes(here.paragraph))
-      ?.paragraphs.every(
-        (paragraph) => !paragraphHoldsContentOnceAccepted(paragraph),
-      ) === true;
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -3509,18 +3494,14 @@ const mergeIntentsAsItRuns = ({
       separatorAtEnd.push(intent);
       continue;
     }
-    if (words !== "noneRemaining" && !omitBeforeTable)
+    if (words !== "noneRemaining")
       separatorAtEnd.push({
         ...intent,
         from: { ...intent.from, offset: end },
         to: { ...intent.to, offset: end },
       });
   }
-  const separator =
-    omitBeforeTable && separatorAtEnd.length < intents.length
-      ? "omittedBeforeTable"
-      : "unchanged";
-  if (!bindsToNext) return { intents: separatorAtEnd, separator };
+  if (!bindsToNext) return { intents: separatorAtEnd };
   const next = locations[at + 1];
   // Range boundaries may stand between the two, where no section ends: the
   // join crosses them as resolving a mark does.
@@ -3561,7 +3542,7 @@ const mergeIntentsAsItRuns = ({
         return intent;
     }
   };
-  return { intents: separatorAtEnd.map(boundToNext), separator };
+  return { intents: separatorAtEnd.map(boundToNext) };
 };
 
 type InsertionIntentsAsItRunsOptions = {
@@ -7436,7 +7417,7 @@ export class CanonicalPublicOperations {
               intents: retracting,
               mode: batch.mode,
             })
-          : { intents: retracting, separator: "unchanged" };
+          : { intents: retracting };
       if (!joining)
         return declined({
           reason: joining === null ? "missingBlock" : "unsupportedBlock",
@@ -7733,13 +7714,7 @@ export class CanonicalPublicOperations {
           operationOps.push(...compiledRetirement.value.ops);
         }
       }
-      // A pending mark already joins these paragraphs and there are no
-      // surviving words for the requested separator. The merge is satisfied
-      // without emitting an edit, so it must not reject an atomic batch.
-      const mergeAlreadySatisfied =
-        batch.mode === "tracked-changes" &&
-        joining.separator === "omittedBeforeTable";
-      if (operationOps.length === 0 && !mergeAlreadySatisfied) {
+      if (operationOps.length === 0) {
         return declined({ reason: "noopOperation" });
       }
       // An operation a content-control lock refuses is skipped on its own,
