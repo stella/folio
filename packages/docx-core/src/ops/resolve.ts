@@ -5627,6 +5627,12 @@ const resolveList = ({
    * its plain runs included, as the direct edit does.
    */
   const payloadJoinSeams = new Set<number>();
+  /**
+   * Each insertion a seam handed a join, as the seams found it: a join
+   * handed on one side is the record's, and leaves the insertion the
+   * content made beside that record it was on the other.
+   */
+  const seamFound = new Map<number, TrackedWrapper>();
   /** Seams a kept revision's own joins recorded at its edges. */
   const keptJoinSeams = new Set<number>();
   /** The date of the earliest kept revision whose join recorded each seam. */
@@ -8957,6 +8963,9 @@ const resolveList = ({
           const occurrence = out[index];
           if (occurrence === undefined)
             panic("A blocking insertion stands in the list.");
+          const found = isTrackedWrapper(occurrence.node)
+            ? (seamFound.get(occurrence.node.info.id) ?? occurrence.node)
+            : occurrence.node;
           // Text typed beside the record, joined to nothing and joining only
           // plain runs, takes no piece of a kept revision's join: the seam
           // waits on its rejection, closed toward the text, as a later
@@ -9017,7 +9026,7 @@ const resolveList = ({
             ((occurrence.node.info.date ?? "") > keptJoinFrom ||
               keptJoinsHandedFromOlder.has(recorded)) &&
             besideAlikeRecord(
-              occurrence.node,
+              found,
               side === "before" ? "start" : "end",
               out[side === "before" ? leftEnd : rightStart]?.node,
             )
@@ -9063,6 +9072,12 @@ const resolveList = ({
                     : "later",
               }),
           });
+          if (
+            node !== occurrence.node &&
+            isTrackedWrapper(found) &&
+            !seamFound.has(found.info.id)
+          )
+            seamFound.set(found.info.id, found);
           let tookKept = false;
           // Content made after the removed insertion at the edge of the piece
           // beyond takes the seam's join as that piece's edge, not the
