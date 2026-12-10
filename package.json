@@ -210,6 +210,7 @@
     "archiver": "8.0.0",
     "brace-expansion": "5.0.12",
     "cross-spawn": "7.1.2",
+    "css-what": "8.1.0",
     "devalue": "6.0.4",
     "fast-uri": "3.1.9",
     "follow-redirects": "1.16.3",
