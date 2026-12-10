@@ -68,8 +68,9 @@ const BUDGETS = {
   // Clear anchored text box spacing at a page transition (+1,300 B Vue minified; +420 B Vue gzip).
   // Give a rejected split back the original paragraph's properties (+12 B eager ops per adapter, +3 B Vue minified; React stays within its budget).
   // Five queued review-resolution fixes measured together (+1,122 B React, +1,111 B Vue eager ops; +1,080 B Vue minified; +279 B Vue gzip).
+  // Keep a paragraph between tables past paragraphs going whole (+306 B Vue minified; +95 B Vue gzip).
   react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 843_519 },
-  vue: { minified: 3_663_580, gzip: 1_157_558, docxOps: 843_433 },
+  vue: { minified: 3_663_886, gzip: 1_157_653, docxOps: 843_433 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

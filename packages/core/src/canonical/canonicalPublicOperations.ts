@@ -2386,10 +2386,13 @@ const goneWholeBefore = (doc: PMNode, paragraphPos: number): string[] => {
   return ids;
 };
 
-/** Whether a pending deletion already takes `paragraph` whole, mark and words. */
+/**
+ * Whether a pending deletion already takes `paragraph` whole, mark and words:
+ * a deleted mark, or an added one deleted since (`markGoesWhenAccepted`).
+ */
 const goesWholeOnAcceptance = (paragraph: PMNode): boolean =>
   paragraph.type.name === "paragraph" &&
-  isDeletedPPrMark(paragraph.attrs["pPrMark"]) &&
+  markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
   !paragraphContentOf(paragraph, "accepted");
 
 /**
@@ -9609,7 +9612,15 @@ export class CanonicalPublicOperations {
       ((tracked && tableGoes(block, { mode: "accept" })) ||
         batchRemovesTable(block));
     const resolveDeletedPlacement = () => {
+      // `blockBefore` is read past the range boundaries before the join's
+      // start: the walk back starts there too.
       let beforePos = joinStart - 1;
+      for (
+        let boundary = state.doc.resolve(beforePos).nodeBefore;
+        boundary !== null && isBlockBoundaryNode(boundary);
+        boundary = state.doc.resolve(beforePos).nodeBefore
+      )
+        beforePos -= boundary.nodeSize;
       let afterPos = paragraph.start - 1 + paragraph.node.nodeSize;
       let before = blockBefore;
       let after = blockAfter;
@@ -9624,6 +9635,21 @@ export class CanonicalPublicOperations {
           besideDeletions.placedBeside(id).length === 0
         );
       };
+      // Tracked, a paragraph whose break a pending deletion already takes goes
+      // whole once accepted when it keeps no words, or the batch deletes
+      // them: keeping its break keeps nothing between the tables, so the
+      // paragraph after it borders what stands before it.
+      const goesWithItsBreak = (block: PMNode): boolean => {
+        const id = idOf(block);
+        return (
+          typeof id === "string" &&
+          block.attrs["_sectionProperties"] == null &&
+          (goesWholeOnAcceptance(block) ||
+            (markGoesWhenAccepted(block.attrs["pPrMark"]) &&
+              besideDeletions.deleted.has(id))) &&
+          besideDeletions.placedBeside(id).length === 0
+        );
+      };
       // Block-level range boundaries hold nothing: the blocks past them
       // border it. A pending whole deletion also cannot divide the tables
       // once accepted, unless this batch puts a block in its gap.
@@ -9631,7 +9657,8 @@ export class CanonicalPublicOperations {
         before !== null &&
         (isBlockBoundaryNode(before) ||
           tableWillBeRemoved(before) ||
-          (!tracked && removedPredecessor(before)))
+          (!tracked && removedPredecessor(before)) ||
+          (tracked && goesWithItsBreak(before)))
       ) {
         beforePos -= before.nodeSize;
         before = state.doc.resolve(beforePos).nodeBefore;
@@ -9719,8 +9746,12 @@ export class CanonicalPublicOperations {
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
+                // The batch takes its words; a mark a pending deletion
+                // already takes goes with them.
                 (deletedByBatch &&
-                  (current.attrs["pPrMark"] == null || addedMarkGoes)))
+                  (current.attrs["pPrMark"] == null ||
+                    markGoesWhenAccepted(current.attrs["pPrMark"]) ||
+                    addedMarkGoes)))
             : deletedByBatch;
           if (!goesWhole) return settle(false);
           const known = settled.get(id);
