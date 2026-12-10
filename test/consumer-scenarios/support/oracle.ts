@@ -3736,19 +3736,6 @@ export const EXPECTATIONS = {
       next.removed = false;
       next.edits.push({ start: 0, end: next.text.length, replace: "" });
       row.mergeSeparator = "";
-    } else if (
-      next?.pre !== undefined &&
-      !next.removed &&
-      next.text === "" &&
-      next.edits.length === 0 &&
-      next.before.length === 0 &&
-      next.after.length === 0 &&
-      model.deletedContentIds.has(next.pre.id) &&
-      isContainerCarrier(model, next)
-    ) {
-      // Its words are pending deletions from before the batch, and it ends
-      // its container: the join meets nothing that stays, so no separator.
-      row.mergeSeparator = "";
     }
     const merged = operation["mergedParagraphProperties"] as
       ParagraphRequest | undefined;
