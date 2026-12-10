@@ -523,9 +523,6 @@
   "packages/core/src/canonical/canonicalInsertionReplayIds.test.ts": {
     "TS2339": 6
   },
-  "packages/core/src/canonical/canonicalMergeSeparator.test.ts": {
-    "TS2741": 2
-  },
   "packages/core/src/canonical/canonicalRevisionLocks.test.ts": {
     "TS2322": 2,
     "TS2769": 1

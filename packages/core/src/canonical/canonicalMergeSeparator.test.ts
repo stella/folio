@@ -33,7 +33,7 @@ const open = async () => {
 const merge = (reviewer: FolioDocxReviewer, blockId: string) => {
   const result = reviewer.applyOperations(
     [{ id: "merge", type: "mergeBlockWithNext", blockId, separator: " " }],
-    { mode: "tracked-changes" },
+    { mode: "tracked-changes", undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
 };
@@ -62,7 +62,7 @@ test("a merge into a paragraph of deleted words writes the separator, as directl
           separator: " ",
         },
       ],
-      { mode: "direct" },
+      { mode: "direct", undefinedReferences: "refuse" },
     ).skipped,
   ).toEqual([]);
   expect(accepted(direct.reviewer)).toEqual(["Opening words. "]);
@@ -70,7 +70,7 @@ test("a merge into a paragraph of deleted words writes the separator, as directl
   expect(
     reviewer.applyOperations(
       [{ id: "delete", type: "deleteBlock", blockId: closing.id }],
-      { mode: "tracked-changes" },
+      { mode: "tracked-changes", undefinedReferences: "refuse" },
     ).skipped,
   ).toEqual([]);
   // Keep the closing paragraph's break: only its words are pending deletion.
