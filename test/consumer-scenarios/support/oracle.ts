@@ -929,6 +929,12 @@ type ModelRow = {
   /** Split points in the pre-state text's coordinates, with what the break consumes. */
   splits: { offset: number; consumed: number; second?: Fields }[];
   mergeSeparator?: string;
+  /**
+   * A merge of this paragraph while it is pending deletion, with its
+   * separator: accepted, a separator it writes runs on with the join
+   * (`tablesBesideRunIns`).
+   */
+  separatorRunsOn?: { separator: string; merge: Operation };
   /** Suggested mode: the properties a paragraph shows while its join is pending. */
   ownWhileJoinPending?: { fields: Fields; listLineage: ListLineage };
   /**
@@ -985,6 +991,8 @@ type ModelRow = {
   rowDeleted?: boolean;
   /** A cell paragraph of a table the batch inserts: no join runs into it. */
   inInsertedTable?: boolean;
+  /** For a block the batch inserts: the id of the operation inserting it. */
+  insertedBy?: string;
   /** A text box paragraph removed with the paragraph the box is drawn in. */
   removedWithTextBox?: boolean;
   /** For a block inserted next to a text box paragraph: that paragraph, whose box holds it. */
@@ -1067,6 +1075,13 @@ export type Model = {
   }[];
   /** Operations the oracle has no expectation for; the check notes them. */
   unmodelled: string[];
+  /**
+   * The batch's applied operations in the order it lists them: a merge reads
+   * the document as the operations listed before it leave it.
+   */
+  listed: readonly Operation[];
+  /** The id of the operation being replayed. */
+  replaying?: string;
   /** Blocks that are paragraphs of a text box drawn in the block before them. */
   inTextBox?: ReadonlySet<string>;
   /** Where each text-box paragraph's box is anchored in the live paragraph holding it. */
@@ -1464,6 +1479,7 @@ export const modelOf = (
     styles: new Set(),
     comments: [],
     unmodelled: [],
+    listed: [],
     story: "present",
   };
   const known = new Set(rows.map((row) => row.id));
@@ -3411,7 +3427,10 @@ const pushBesideBlocks = (
 ) => {
   const { gap, bordering } = gapOf(model, anchor, position);
   const nearTable = bordering.pre?.table !== undefined;
-  for (const row of rows) if (nearTable) row.besideTable = true;
+  for (const row of rows) {
+    if (nearTable) row.besideTable = true;
+    if (model.replaying !== undefined) row.insertedBy = model.replaying;
+  }
   gap.push(...rows);
   // After a text box's last paragraph, a block put in the box and one put in
   // the body after the paragraph the box is drawn in share a gap, but not a
@@ -3680,6 +3699,18 @@ export const EXPECTATIONS = {
     // a story of their own: the join meets the paragraph after them.
     const next = model.rows[model.rows.indexOf(pastTextBoxes(model, row)) + 1];
     if (row.pendingDeletion || next?.pendingDeletion) {
+      // A cell's or a text box's paragraph joins within its own container.
+      if (
+        row.pendingDeletion &&
+        row.pre?.table === undefined &&
+        model.inTextBox?.has(row.pre?.id ?? "") !== true &&
+        typeof operation["separator"] === "string" &&
+        operation["separator"] !== ""
+      )
+        row.separatorRunsOn = {
+          separator: operation["separator"],
+          merge: operation,
+        };
       // Whether the join keeps that paragraph's pending deletion is not modelled yet.
       throw new Unmodelled("a join with a paragraph pending deletion");
     }
@@ -4200,9 +4231,74 @@ const applyEdits = (
 };
 
 /**
+ * Whether a tracked merge of `row`, a whole paragraph pending deletion,
+ * writes its separator. The merge reads the document as the operations the
+ * batch lists before it leave it: with nothing after the paragraph that
+ * stays once accepted, or only paragraphs accepting removes before a table,
+ * the separator would separate nothing, or reach only that table's first
+ * cell, and goes in not at all.
+ */
+const writesSeparator = (
+  model: Model,
+  row: ModelRow,
+  merge: Operation,
+): boolean => {
+  const at = model.listed.findIndex(({ id }) => id === merge.id);
+  const listedBefore = at < 0 ? [] : model.listed.slice(0, at);
+  const listedTypes = new Map(listedBefore.map(({ id, type }) => [id, type]));
+  const deleted = new Set(
+    listedBefore.flatMap(({ type, blockId }) =>
+      type === "deleteBlock" ? [blockId] : [],
+    ),
+  );
+  const from = model.rows.indexOf(pastTextBoxes(model, row));
+  const blocks: ModelRow[] = [];
+  for (const [index, candidate] of model.rows.slice(from).entries()) {
+    if (index > 0) blocks.push(...candidate.before, candidate);
+    blocks.push(...candidate.after);
+  }
+  let removes = false;
+  for (const block of blocks) {
+    // A text box's paragraphs are in a story of their own.
+    if (
+      block.inTextBoxOf !== undefined ||
+      model.inTextBox?.has(block.pre?.id ?? "") === true
+    )
+      continue;
+    if (block.pre === undefined) {
+      // A block the batch lists after the merge is not there yet.
+      const type =
+        block.insertedBy === undefined
+          ? undefined
+          : listedTypes.get(block.insertedBy);
+      if (type === undefined) continue;
+      if (type === "insertTable" || type === "insertSignatureTable")
+        return !removes;
+      if (block.text !== "") return true;
+      continue;
+    }
+    if (block.pre.table !== undefined) return !removes;
+    if (
+      block.pendingDeletion === true ||
+      deleted.has(block.pre.id) ||
+      (block.pre.text === "" && model.deletedContentIds.has(block.pre.id))
+    ) {
+      removes = true;
+      continue;
+    }
+    if (block.pre.text !== "") return true;
+  }
+  return !removes;
+};
+
+/**
  * The tables, with the first cell of one the batch put after a deleted
  * paragraph a pending join runs into left unpredicted: accepted, the joined
  * words run on into that cell, which the text model does not follow there.
+ * A merge's separator written into a paragraph pending deletion runs on the
+ * same way, through the paragraph after it the batch deletes, into the first
+ * cell of the table the batch puts right after that one: that cell starts
+ * with the separator, then its own text.
  */
 const tablesBesideRunIns = (model: Model): TableModel => {
   if (model.engine !== "canonical" || model.mode !== "tracked-changes")
@@ -4212,21 +4308,71 @@ const tablesBesideRunIns = (model: Model): TableModel => {
       model.deletedBlockIds.has(destination.id) ? [destination.id] : [],
     ),
   );
-  if (runIns.size === 0) return model.tables;
+  /**
+   * The separator a merge writes, by the operation that put the table it
+   * runs on into: the deleted paragraph after the merged one, with nothing
+   * put between them, stands right before that table.
+   */
+  const separatorRunIns = new Map(
+    model.rows.flatMap((row) => {
+      if (row.separatorRunsOn === undefined) return [];
+      const last = pastTextBoxes(model, row);
+      const next = model.rows[model.rows.indexOf(last) + 1];
+      if (
+        next?.removed !== true ||
+        next.pre === undefined ||
+        runIns.has(next.pre.id) ||
+        last.after.length > 0 ||
+        next.before.length > 0
+      )
+        return [];
+      const table = pastTextBoxes(model, next).after[0]?.insertedBy;
+      const { separator, merge } = row.separatorRunsOn;
+      return table !== undefined &&
+        model.listed.some(
+          ({ id, type }) =>
+            id === table &&
+            (type === "insertTable" || type === "insertSignatureTable"),
+        ) &&
+        writesSeparator(model, row, merge)
+        ? [[table, separator] as const]
+        : [];
+    }),
+  );
+  if (runIns.size === 0 && separatorRunIns.size === 0) return model.tables;
   return {
     ...model.tables,
-    tables: model.tables.tables.map((table) =>
-      table.insertedBeside === undefined || !runIns.has(table.insertedBeside)
-        ? table
-        : {
-            ...table,
-            cells: table.cells.map((cell) =>
-              cell.row === 0 && cell.column === 0
-                ? { ...cell, paragraphs: undefined }
-                : cell,
-            ),
-          },
-    ),
+    tables: model.tables.tables.map((table) => {
+      const beside = table.insertedBeside;
+      if (beside === undefined) return table;
+      if (runIns.has(beside))
+        return {
+          ...table,
+          cells: table.cells.map((cell) =>
+            cell.row === 0 && cell.column === 0
+              ? { ...cell, paragraphs: undefined }
+              : cell,
+          ),
+        };
+      const separator =
+        table.insertedBy === undefined
+          ? undefined
+          : separatorRunIns.get(table.insertedBy);
+      if (separator === undefined) return table;
+      return {
+        ...table,
+        cells: table.cells.map((cell) => {
+          if (
+            cell.row !== 0 ||
+            cell.column !== 0 ||
+            cell.paragraphs === undefined
+          )
+            return cell;
+          const [first = "", ...rest] = cell.paragraphs;
+          return { ...cell, paragraphs: [separator + first, ...rest] };
+        }),
+      };
+    }),
   };
 };
 
@@ -5977,7 +6123,9 @@ export const assertRequestedOutcome = async (
       goWhole: pre.joinSources.goWhole,
     }),
   }).flat();
+  model.listed = outcome.applied;
   for (const operation of replayOperations) {
+    model.replaying = operation.id;
     const index = outcome.applied.findIndex(({ id }) => id === operation.id);
     const range = operation["range"];
     const targetBlockId =
