@@ -2372,10 +2372,13 @@ const goneWholeBefore = (doc: PMNode, paragraphPos: number): string[] => {
   return ids;
 };
 
-/** Whether a pending deletion already takes `paragraph` whole, mark and words. */
+/**
+ * Whether a pending deletion already takes `paragraph` whole, mark and words:
+ * a deleted mark, or an added one deleted since (`markGoesWhenAccepted`).
+ */
 const goesWholeOnAcceptance = (paragraph: PMNode): boolean =>
   paragraph.type.name === "paragraph" &&
-  isDeletedPPrMark(paragraph.attrs["pPrMark"]) &&
+  markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
   !paragraphContentOf(paragraph, "accepted");
 
 /**
@@ -9685,8 +9688,12 @@ export class CanonicalPublicOperations {
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
+                // The batch takes its words; a mark a pending deletion
+                // already takes goes with them.
                 (deletedByBatch &&
-                  (current.attrs["pPrMark"] == null || addedMarkGoes)))
+                  (current.attrs["pPrMark"] == null ||
+                    markGoesWhenAccepted(current.attrs["pPrMark"]) ||
+                    addedMarkGoes)))
             : deletedByBatch;
           if (!goesWhole) return settle(false);
           const known = settled.get(id);
