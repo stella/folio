@@ -123,6 +123,7 @@ import {
   inDeletedTablePart,
   insertionAfterPendingBreak,
   joinStopsAtTableAfter,
+  markJoinsOnFromBefore,
   PENDING_BREAK_TABLE_REFUSAL,
   PENDING_JOIN_INSERTION_REFUSAL,
   type PendingJoinParagraphs,
@@ -3568,7 +3569,9 @@ const mergeIntentsAsItRuns = ({
  * Whether the pending join through the paragraph at `index` of `blocks`,
  * whose break is pending removal, runs words on: it is empty or keeps words
  * once accepted, or a paragraph before it whose break goes too keeps words, past the
- * range boundaries between them (`joinsIn`, `joinRunsWordsInto`).
+ * range boundaries between them (`joinsIn`, `joinRunsWordsInto`). Read back
+ * from after a paragraph, the join stops at a break `markJoinsOnFromBefore`
+ * does not cross, as `joinedFromBefore` reads it.
  */
 const joinRunsWordsOn = (
   blocks: readonly BlockContent[],
@@ -3581,7 +3584,7 @@ const joinRunsWordsOn = (
     if (at === index) {
       // An empty paragraph runs into the one its join leaves too.
       if (block.content.length === 0) return true;
-    } else if (!markGoesWhenAccepted(block.pPrMark)) return false;
+    } else if (!markJoinsOnFromBefore(block.pPrMark)) return false;
     if (paragraphHoldsContentOnceAccepted(block)) return true;
   }
   return false;

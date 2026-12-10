@@ -136,8 +136,16 @@ const joinsIn = (options: PendingJoinBoundsOptions): boolean =>
  * whole-paragraph deletion before a table keeps it there) ends the join read
  * back, as an added mark does.
  */
-const joinsOnFromBefore = (paragraph: PMNode): boolean => {
-  const mark = expectParagraphAttrs(paragraph).pPrMark;
+export const markJoinsOnFromBefore = (
+  mark:
+    | {
+        readonly info: { readonly author: string };
+        readonly deletion?:
+          { readonly info: { readonly author: string } } | undefined;
+      }
+    | null
+    | undefined,
+): boolean => {
   if (mark == null) return false;
   if (isDeletedPPrMark(mark)) return true;
   return (
@@ -145,6 +153,9 @@ const joinsOnFromBefore = (paragraph: PMNode): boolean => {
     mark.deletion.info.author !== mark.info.author
   );
 };
+
+const joinsOnFromBefore = (paragraph: PMNode): boolean =>
+  markJoinsOnFromBefore(expectParagraphAttrs(paragraph).pPrMark);
 
 /**
  * The paragraph whose break, once gone, runs it into `position`, the start of
