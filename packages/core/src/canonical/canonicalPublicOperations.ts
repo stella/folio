@@ -9124,7 +9124,14 @@ export class CanonicalPublicOperations {
       // The block deletion retires that break and gives this paragraph the
       // words' properties, which a text range over the joined marks cannot,
       // and keeps any block-level boundaries standing before it intact.
-      if (retiring !== previous || boundariesBefore)
+      // Ending a section before a block, the paragraph keeps its own mark
+      // and break (`keepsSectionBreakBeforeBlock`), which the block deletion
+      // would take there: the range takes the mark before it, past the
+      // boundaries between, which stay where they stand while it is pending.
+      if (
+        retiring !== previous ||
+        (boundariesBefore && !keepsSectionBreakBeforeBlock)
+      )
         return tracking({
           intents: [
             {
