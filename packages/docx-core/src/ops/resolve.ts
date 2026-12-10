@@ -10793,8 +10793,11 @@ const joinOps = (
     // Joining a paragraph a rejected added mark left empty, a paragraph with
     // content of its own keeps its properties, as when that one goes first:
     // it is what stands where the two did, under the identity a join keeps.
+    // A split's own mark gives its piece back to the paragraph it was split
+    // from instead, whose properties are the ones that stand.
     const intoVacated =
       added &&
+      depth === undefined &&
       vacated.has(nextId) &&
       next.content.every(isKeptBoundaryCarrier) &&
       next.pPrMark === undefined &&
