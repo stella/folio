@@ -3599,15 +3599,24 @@ const insertionIntentsAsItRuns = ({
   // A pending deletion takes its formatting from the surviving paragraph in
   // this block list, past range boundaries standing between them, as the
   // join that accepting makes crosses them. A table or wrapper ends the chain.
-  if (!inheritsFrom.markDeleted && !inheritsFrom.followsAnchor) {
+  if (!inheritsFrom.followsAnchor) {
     let index = at.index;
-    while (markGoesWhenAccepted(source.pPrMark)) {
+    let reached = source;
+    while (markGoesWhenAccepted(reached.pPrMark)) {
       let next = at.blocks[++index];
       while (next !== undefined && isBlockBoundary(next))
         next = at.blocks[++index];
       if (next?.type !== "paragraph") break;
-      source = next;
+      reached = next;
     }
+    // Read where its own break was already pending removal, the copied
+    // paragraph is the one its join leaves, or itself where that one kept no
+    // words (`pendingJoinParagraphs`). As the batch runs, a paragraph an
+    // earlier operation put in the join that keeps words is the one the join
+    // leaves now: the joined paragraph has its properties.
+    if (!inheritsFrom.markDeleted) source = reached;
+    else if (reached !== source && paragraphHoldsContentOnceAccepted(reached))
+      source = reached;
   }
   const lent = lentFormatting({
     formatting: paragraphFormattingWithAuthoredIndentation(source),
