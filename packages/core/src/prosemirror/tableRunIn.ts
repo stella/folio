@@ -432,6 +432,9 @@ export const runsIntoFollowingTable = ({
         expectParagraphAttrs(paragraph).pPrMark?.kind === "ins" ||
         expectParagraphAttrs(paragraph).pPrMark?.kind === "moveTo",
       containerStillEndsWithParagraph: false,
+      holdsContentOnceAccepted: paragraphContentOf(
+        paragraphAfterContentRemoval(paragraph, mode),
+      ),
       followingTableCanReceiveRunIn:
         expectParagraphAttrs(paragraph)._sectionProperties === undefined &&
         !runInCellPending(next, mode),
