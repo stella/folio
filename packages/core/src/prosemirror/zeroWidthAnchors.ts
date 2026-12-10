@@ -66,6 +66,8 @@ const collectParagraphContent = (
     zeroWidthItems.push(expectCommentRangeBoundaryAttrs(node).marker.type);
     return 0;
   }
+  // A note's own number, which the engine gives no width.
+  if (node.type.name === "noteMarker") return 0;
   const item = ANCHOR_ITEMS.get(node.type.name);
   if (item !== undefined && item !== "unit") {
     zeroWidthItems.push(item);
