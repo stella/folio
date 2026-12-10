@@ -4736,7 +4736,8 @@ const resolveList = ({
       beside.resolutionJoins === undefined ||
       beside.resolutionJoins[side] !== 0 ||
       beside.resolutionJoins.remove !== 0 ||
-      (recordJoin(beside.resolutionJoins, far) === 0 &&
+      ((beside.resolutionJoins.handedFrom?.[far] === undefined ||
+        recordJoin(beside.resolutionJoins, far) === 0) &&
         !waitsOnOwnRejection(beside, far)) ||
       (beside.info.date ?? "") <= (node.info.date ?? "")
     )
