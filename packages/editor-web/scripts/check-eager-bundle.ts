@@ -67,9 +67,10 @@ const BUDGETS = {
   // Validate numbering indentation provenance (+68 B eager ops per adapter).
   // Clear anchored text box spacing at a page transition (+1,300 B Vue minified; +420 B Vue gzip).
   // Give a rejected split back the original paragraph's properties (+12 B eager ops per adapter, +3 B Vue minified; React stays within its budget).
+  // Five queued review-resolution fixes measured together (+1,122 B React, +1,111 B Vue eager ops; +1,080 B Vue minified; +279 B Vue gzip).
   // Copy the paragraph a pending join leaves as an insertion runs (+254 B Vue minified; +96 B Vue gzip).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 842_397 },
-  vue: { minified: 3_662_754, gzip: 1_157_375, docxOps: 842_322 },
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 843_519 },
+  vue: { minified: 3_663_834, gzip: 1_157_654, docxOps: 843_433 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
