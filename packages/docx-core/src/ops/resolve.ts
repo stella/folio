@@ -12682,7 +12682,21 @@ const planSingleRecordResolution = (
             splitDate,
           })
         : undefined;
-    if (removedTrailing !== undefined && removedLeading !== undefined)
+    // Removed pieces joined to nothing there cut no record themselves: a cut
+    // this resolution records past them, on a record beyond, is that
+    // record's, and still stands there to join.
+    const cutBeyondClosedPieces =
+      removedTrailing === 0 &&
+      removedLeading === 0 &&
+      Math.max(
+        resolvedCutEdges.get(idKey(paragraph.paraId ?? ""))?.last ?? 0,
+        leadingCut,
+      ) > 0;
+    if (
+      removedTrailing !== undefined &&
+      removedLeading !== undefined &&
+      !cutBeyondClosedPieces
+    )
       depth = Math.min(
         depth,
         removedTrailing - retiredWithin(removedTrailing),
