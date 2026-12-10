@@ -1,6 +1,14 @@
 {
   "a batch of paragraph-structure operations equals its applied operations one at a time": [
     {
+      "seed": 99562047,
+      "path": "25:4:3",
+      "digest": "4874ea57",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":2}],\"steps\":[{\"type\":\"table\",\"block\":3,\"side\":\"before\"},{\"type\":\"table\",\"block\":2,\"side\":\"after\"},{\"type\":\"delete\",\"block\":3},{\"type\":\"table\",\"block\":2,\"side\":\"before\"}]}]",
+      "note": "Keep a table put after a pending blank in the gap before the deleted paragraph after it, with the tables put before that one.",
+      "date": "2026-12-10"
+    },
+    {
       "seed": 992529670,
       "path": "19:4:4:3:4:3:3:3",
       "digest": "16edb1d3",
@@ -197,6 +205,30 @@
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":0},{\"type\":\"merge\",\"block\":1,\"properties\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":1,\"side\":\"before\"},{\"type\":\"table\",\"block\":0,\"side\":\"before\"},{\"type\":\"table\",\"block\":2,\"side\":\"before\"}]}]",
       "note": "tables on both sides of a blank paragraph pending whole removal, and one put before a paragraph a pending join runs into, share one gap",
       "date": "2026-12-08"
+    },
+    {
+      "seed": -355153179,
+      "path": "146:4:4:4:7:7:6",
+      "digest": "f62326ee",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":2},{\"type\":\"merge\",\"block\":1,\"properties\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":0,\"side\":\"before\"},{\"type\":\"table\",\"block\":1,\"side\":\"after\"},{\"type\":\"delete\",\"block\":1},{\"type\":\"delete\",\"block\":0},{\"type\":\"delete\",\"block\":3}]}]",
+      "note": "#3944: a paragraph deleted between two tables, the others between them pending whole removal or deleted by the batch, keeps its mark and the tables apart",
+      "date": "2026-12-10"
+    },
+    {
+      "seed": -1633050991,
+      "path": "180:2:3:2:2:7:6",
+      "digest": "5cd49727",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"split\",\"block\":2,\"first\":undefined,\"second\":undefined}],\"steps\":[{\"type\":\"table\",\"block\":2,\"side\":\"after\"},{\"type\":\"delete\",\"block\":1},{\"type\":\"delete\",\"block\":2},{\"type\":\"table\",\"block\":1,\"side\":\"before\"}]}]",
+      "note": "#4059: a split half added and deleted since goes whole, so the paragraph deleted between the tables around it keeps its mark",
+      "date": "2026-12-10"
+    },
+    {
+      "seed": -654051526,
+      "path": "6:8:9:10",
+      "digest": "2980e420",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"merge\",\"block\":2,\"properties\":undefined},{\"type\":\"table\",\"block\":2,\"side\":\"after\"}],\"steps\":[{\"type\":\"table\",\"block\":1,\"side\":\"after\"},{\"type\":\"delete\",\"block\":3},{\"type\":\"delete\",\"block\":2}]}]",
+      "note": "#4059 family: a paragraph between two tables whose break a pending join already takes and whose words the batch deletes leaves the paragraph after it to keep the tables apart",
+      "date": "2026-12-10"
     }
   ]
 }

@@ -433,9 +433,10 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
           (step.side === "before" && step.block === removed) ||
           (!namesSide(step) && physicalGaps.get(step) === removedAt)),
     );
-    // A table put before the next paragraph can border its tracked deletion.
-    // Keep that placement distinct from a table on the far side of the
-    // earlier deletion, even though accepting can remove both paragraphs.
+    // A table put before the next paragraph can border its tracked deletion,
+    // and so can one put after the removed paragraph, in the same gap. Keep
+    // that placement distinct from a table on the far side of the earlier
+    // deletion, even though accepting can remove both paragraphs.
     const deletesFollower =
       mode === "tracked-changes" &&
       steps.some(
@@ -450,7 +451,9 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
         ((step.side === "before" &&
           step.block === removed + 1 &&
           !deletesFollower) ||
-          (step.side === "after" && step.block === removed) ||
+          (step.side === "after" &&
+            step.block === removed &&
+            !deletesFollower) ||
           (!namesSide(step) &&
             !deletesFollower &&
             physicalGaps.get(step) === removedAt + 1)),

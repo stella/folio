@@ -123,6 +123,7 @@ import {
   inDeletedTablePart,
   insertionAfterPendingBreak,
   joinStopsAtTableAfter,
+  markJoinsOnFromBefore,
   PENDING_BREAK_TABLE_REFUSAL,
   PENDING_JOIN_INSERTION_REFUSAL,
   type PendingJoinParagraphs,
@@ -2386,10 +2387,13 @@ const goneWholeBefore = (doc: PMNode, paragraphPos: number): string[] => {
   return ids;
 };
 
-/** Whether a pending deletion already takes `paragraph` whole, mark and words. */
+/**
+ * Whether a pending deletion already takes `paragraph` whole, mark and words:
+ * a deleted mark, or an added one deleted since (`markGoesWhenAccepted`).
+ */
 const goesWholeOnAcceptance = (paragraph: PMNode): boolean =>
   paragraph.type.name === "paragraph" &&
-  isDeletedPPrMark(paragraph.attrs["pPrMark"]) &&
+  markGoesWhenAccepted(paragraph.attrs["pPrMark"]) &&
   !paragraphContentOf(paragraph, "accepted");
 
 /**
@@ -3422,14 +3426,24 @@ const paragraphPastPendingTables = (
 /**
  * What follows a join across pending paragraph deletions. A table can
  * receive the joined paragraph's content. Range boundaries hold no words.
+ * A paragraph accepting keeps is the one the join meets, empty or not, as
+ * the direct join meets it, unless the joined paragraph's own break is
+ * already pending removal: that join already ends in it.
  */
-const wordsAfterJoin = (blocks: readonly BlockContent[]) => {
+const wordsAfterJoin = (
+  blocks: readonly BlockContent[],
+  breakPending: boolean,
+) => {
   let removes = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
     if (block.type !== "paragraph")
       return removes && block.type === "table" ? "inTable" : "standing";
-    if (paragraphHoldsContentOnceAccepted(block)) return "standing";
+    if (
+      paragraphHoldsContentOnceAccepted(block) ||
+      (!breakPending && !markGoesWhenAccepted(block.pPrMark))
+    )
+      return "standing";
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
   return removes ? "noneRemaining" : "standing";
@@ -3500,7 +3514,10 @@ const mergeIntentsAsItRuns = ({
   const words =
     siblings === undefined
       ? "standing"
-      : wordsAfterJoin(siblings.slice(here.index + 1));
+      : wordsAfterJoin(
+          siblings.slice(here.index + 1),
+          markGoesWhenAccepted(here.paragraph.pPrMark),
+        );
   // A tracked join can run live paragraph content into an adjacent table.
   // When the whole group is already deleted, its separator would be the
   // only content that reaches the first cell.
@@ -3578,6 +3595,31 @@ const mergeIntentsAsItRuns = ({
   return { intents: separatorAtEnd.map(boundToNext), separator };
 };
 
+/**
+ * Whether the pending join through the paragraph at `index` of `blocks`,
+ * whose break is pending removal, runs words on: it is empty or keeps words
+ * once accepted, or a paragraph before it whose break goes too keeps words, past the
+ * range boundaries between them (`joinsIn`, `joinRunsWordsInto`). Read back
+ * from after a paragraph, the join stops at a break `markJoinsOnFromBefore`
+ * does not cross, as `joinedFromBefore` reads it.
+ */
+const joinRunsWordsOn = (
+  blocks: readonly BlockContent[],
+  index: number,
+): boolean => {
+  for (let at = index; at >= 0; at -= 1) {
+    const block = blocks[at];
+    if (block === undefined || isBlockBoundary(block)) continue;
+    if (block.type !== "paragraph") return false;
+    if (at === index) {
+      // An empty paragraph runs into the one its join leaves too.
+      if (block.content.length === 0) return true;
+    } else if (!markJoinsOnFromBefore(block.pPrMark)) return false;
+    if (paragraphHoldsContentOnceAccepted(block)) return true;
+  }
+  return false;
+};
+
 type InsertionIntentsAsItRunsOptions = {
   document: Document;
   story: OpStory;
@@ -3613,15 +3655,29 @@ const insertionIntentsAsItRuns = ({
   // A pending deletion takes its formatting from the surviving paragraph in
   // this block list, past range boundaries standing between them, as the
   // join that accepting makes crosses them. A table or wrapper ends the chain.
-  if (!inheritsFrom.markDeleted && !inheritsFrom.followsAnchor) {
+  if (!inheritsFrom.followsAnchor) {
     let index = at.index;
-    while (markGoesWhenAccepted(source.pPrMark)) {
+    let reached = source;
+    while (markGoesWhenAccepted(reached.pPrMark)) {
       let next = at.blocks[++index];
       while (next !== undefined && isBlockBoundary(next))
         next = at.blocks[++index];
       if (next?.type !== "paragraph") break;
-      source = next;
+      reached = next;
     }
+    // Read where its own break was already pending removal, the copied
+    // paragraph is the one its join leaves, or itself where that one kept no
+    // words or no words join (`pendingJoinParagraphs`). As the batch runs, a
+    // paragraph an earlier operation put in a join that runs words on, which
+    // keeps words, is the one the join leaves now: the joined paragraph has
+    // its properties.
+    if (!inheritsFrom.markDeleted) source = reached;
+    else if (
+      reached !== source &&
+      paragraphHoldsContentOnceAccepted(reached) &&
+      joinRunsWordsOn(at.blocks, at.index)
+    )
+      source = reached;
   }
   const lent = lentFormatting({
     formatting: paragraphFormattingWithAuthoredIndentation(source),
@@ -9596,7 +9652,15 @@ export class CanonicalPublicOperations {
       ((tracked && tableGoes(block, { mode: "accept" })) ||
         batchRemovesTable(block));
     const resolveDeletedPlacement = () => {
+      // `blockBefore` is read past the range boundaries before the join's
+      // start: the walk back starts there too.
       let beforePos = joinStart - 1;
+      for (
+        let boundary = state.doc.resolve(beforePos).nodeBefore;
+        boundary !== null && isBlockBoundaryNode(boundary);
+        boundary = state.doc.resolve(beforePos).nodeBefore
+      )
+        beforePos -= boundary.nodeSize;
       let afterPos = paragraph.start - 1 + paragraph.node.nodeSize;
       let before = blockBefore;
       let after = blockAfter;
@@ -9611,6 +9675,21 @@ export class CanonicalPublicOperations {
           besideDeletions.placedBeside(id).length === 0
         );
       };
+      // Tracked, a paragraph whose break a pending deletion already takes goes
+      // whole once accepted when it keeps no words, or the batch deletes
+      // them: keeping its break keeps nothing between the tables, so the
+      // paragraph after it borders what stands before it.
+      const goesWithItsBreak = (block: PMNode): boolean => {
+        const id = idOf(block);
+        return (
+          typeof id === "string" &&
+          block.attrs["_sectionProperties"] == null &&
+          (goesWholeOnAcceptance(block) ||
+            (markGoesWhenAccepted(block.attrs["pPrMark"]) &&
+              besideDeletions.deleted.has(id))) &&
+          besideDeletions.placedBeside(id).length === 0
+        );
+      };
       // Block-level range boundaries hold nothing: the blocks past them
       // border it. A pending whole deletion also cannot divide the tables
       // once accepted, unless this batch puts a block in its gap.
@@ -9618,7 +9697,8 @@ export class CanonicalPublicOperations {
         before !== null &&
         (isBlockBoundaryNode(before) ||
           tableWillBeRemoved(before) ||
-          (!tracked && removedPredecessor(before)))
+          (!tracked && removedPredecessor(before)) ||
+          (tracked && goesWithItsBreak(before)))
       ) {
         beforePos -= before.nodeSize;
         before = state.doc.resolve(beforePos).nodeBefore;
@@ -9706,8 +9786,12 @@ export class CanonicalPublicOperations {
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
+                // The batch takes its words; a mark a pending deletion
+                // already takes goes with them.
                 (deletedByBatch &&
-                  (current.attrs["pPrMark"] == null || addedMarkGoes)))
+                  (current.attrs["pPrMark"] == null ||
+                    markGoesWhenAccepted(current.attrs["pPrMark"]) ||
+                    addedMarkGoes)))
             : deletedByBatch;
           if (!goesWhole) return settle(false);
           const known = settled.get(id);

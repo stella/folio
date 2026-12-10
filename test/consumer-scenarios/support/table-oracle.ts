@@ -38,6 +38,10 @@ type Table = {
   sourceColumns: (number | null)[];
   /** For a table the batch inserted: the block it was inserted next to. */
   insertedBeside?: string;
+  /** For a table the batch inserted: which side of that block it went. */
+  insertedSide?: "before" | "after";
+  /** For a table the batch inserted: the id of the operation inserting it. */
+  insertedBy?: string;
 };
 type Source = { table: Table; cell: Cell; row: number };
 
@@ -234,6 +238,35 @@ const tableInsertIndex = (
   return index;
 };
 
+/** Where a table put beside `blockId` stands: by its outermost table, for a cell's block. */
+const anchorPlace = (model: TableModel, blockId: string): string => {
+  const table = model.rows.find((row) => row.id === blockId)?.table;
+  return table === undefined ? blockId : `table ${table.outerTableIndex}`;
+};
+
+/**
+ * Where a table put beside `blockId` goes: past the ones the batch already
+ * put on that side of the same place, which stay nearer, and, after it, past
+ * the ones put before it too.
+ */
+const besideEarlierOnes = (
+  model: TableModel,
+  blockId: string,
+  position: "before" | "after",
+): number => {
+  const place = anchorPlace(model, blockId);
+  let index = tableInsertIndex(model, blockId, position);
+  for (
+    let table = model.tables[index];
+    table?.insertedBeside !== undefined &&
+    anchorPlace(model, table.insertedBeside) === place &&
+    (position === "after" || table.insertedSide === "before");
+    table = model.tables[index]
+  )
+    index += 1;
+  return index;
+};
+
 const rectangularTable = (rows: readonly (readonly string[])[]): Table => {
   const width = rows[0]?.length ?? 0;
   if (width === 0 || rows.some((row) => row.length !== width)) {
@@ -420,10 +453,11 @@ export const applyTableOperation = (
       const position = operation["position"] === "before" ? "before" : "after";
       const blockId = String(operation["blockId"]);
       if (model.removedTextBoxBlocks.has(blockId)) return true;
-      const index = tableInsertIndex(model, operation["blockId"], position);
-      model.tables.splice(index, 0, {
+      model.tables.splice(besideEarlierOnes(model, blockId, position), 0, {
         ...rectangularTable(operation["rows"] as string[][]),
         insertedBeside: blockId,
+        insertedSide: position,
+        ...(operation.id !== undefined && { insertedBy: operation.id }),
       });
       return true;
     }
@@ -441,23 +475,23 @@ export const applyTableOperation = (
       }));
       if (cells.length === 0) unsupported("the signature table has no parties");
       const position = operation["position"] === "before" ? "before" : "after";
-      model.tables.splice(
-        tableInsertIndex(model, operation["blockId"], position),
-        0,
-        {
-          cells,
-          height: 1,
-          width: cells.length,
-          sourceWidth: cells.length,
-          sourceCells: cells.map(({ row, column, columnSpan, rowSpan }) => ({
-            row,
-            column,
-            columnSpan,
-            rowSpan,
-          })),
-          sourceColumns: cells.map((_, column) => column),
-        },
-      );
+      const blockId = String(operation["blockId"]);
+      model.tables.splice(besideEarlierOnes(model, blockId, position), 0, {
+        insertedBeside: blockId,
+        insertedSide: position,
+        ...(operation.id !== undefined && { insertedBy: operation.id }),
+        cells,
+        height: 1,
+        width: cells.length,
+        sourceWidth: cells.length,
+        sourceCells: cells.map(({ row, column, columnSpan, rowSpan }) => ({
+          row,
+          column,
+          columnSpan,
+          rowSpan,
+        })),
+        sourceColumns: cells.map((_, column) => column),
+      });
       return true;
     }
     case "deleteTable": {
