@@ -2193,6 +2193,29 @@ const writesWords = (
 ): operation is FolioDocumentOperation & { blockId: string } =>
   operation.type === "mergeBlockWithNext" && (operation.separator ?? "") !== "";
 
+/**
+ * Tracked, whether a merge from the paragraph at `position` has no words
+ * before its separator, which then goes in not at all (`mergeIntentsAsItRuns`):
+ * its break is already pending deletion, and neither it nor a paragraph whose
+ * pending join runs into it keeps words once accepted.
+ */
+const mergeHasNoWordsBefore = (doc: PMNode, position: number): boolean => {
+  const $at = doc.resolve(position);
+  const own = $at.nodeAfter;
+  if (own === null || !isDeletedPPrMark(own.attrs["pPrMark"])) return false;
+  for (let index = $at.index(); index >= 0; index--) {
+    const block = $at.parent.child(index);
+    if (isBlockBoundaryNode(block)) continue;
+    if (
+      block.type.name !== "paragraph" ||
+      (block !== own && !isDeletedPPrMark(block.attrs["pPrMark"]))
+    )
+      return true;
+    if (paragraphContentOf(block, "accepted")) return false;
+  }
+  return true;
+};
+
 /** Where an insertion beside a paragraph goes, and whose properties it copies. */
 type BesidePendingJoin = {
   place: ProjectedParagraph;
@@ -6652,6 +6675,11 @@ export class CanonicalPublicOperations {
             const paragraph = projected.value.paragraph(operation.blockId);
             if (paragraph === undefined) continue;
             const at = paragraph.start - 1;
+            if (
+              batch.mode === "tracked-changes" &&
+              mergeHasNoWordsBefore(projected.value.doc, at)
+            )
+              continue;
             if (!first.has(at))
               first.set(at, placementIndex.get(operation.id) ?? 0);
           }
