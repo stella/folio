@@ -52,12 +52,14 @@ const accepted = (reviewer: FolioDocxReviewer) => {
 const ids = (reviewer: FolioDocxReviewer) =>
   reviewer.getContent().map(({ id }) => id);
 
+// With no words, the joined paragraph goes whole once accepted, and the
+// insertion put before it copies it as it is: a plain paragraph.
 test.each([
-  ["words", undefined],
-  ["no words", 1],
+  ["words", undefined, "listItem"],
+  ["no words", 1, "paragraph"],
 ] as const)(
   "an insertion beside a join an earlier insertion now ends copies that paragraph, as one at a time (joined paragraph with %s)",
-  async (_, emptied) => {
+  async (_, emptied, kind) => {
     const markdown = ["Opening words.", "Joined words.", "Last words."].join(
       "\n\n",
     );
@@ -108,7 +110,7 @@ test.each([
       expect(apply(oneAtATime, [insertion])).toEqual([]);
     const result = accepted(batch);
     expect(result).toEqual(accepted(oneAtATime));
-    expect(result.find(([text]) => text === "Notice")?.[1]).toBe("listItem");
+    expect(result.find(([text]) => text === "Notice")?.[1]).toBe(kind);
   },
 );
 
