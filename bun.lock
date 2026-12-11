@@ -127,7 +127,7 @@
     },
     "packages/core": {
       "name": "@stll/folio-core",
-      "version": "0.94.2",
+      "version": "0.94.3",
       "dependencies": {
         "@stll/docx-core": "workspace:^",
         "@stll/template-conditions": "^0.7.0",
@@ -173,7 +173,7 @@
     },
     "packages/docx-core": {
       "name": "@stll/docx-core",
-      "version": "0.55.3",
+      "version": "0.55.4",
       "dependencies": {
         "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",

@@ -1,5 +1,15 @@
 # @stll/docx-core
 
+## 0.55.4
+
+### Patch Changes
+
+- [#4461](https://github.com/stella/folio/pull/4461) [`8a7a6bf`](https://github.com/stella/folio/commit/8a7a6bf4741d9c2881a7294d7cdfcaff69988ea4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Improve ECMA-376 tracked content-control handling and list toggle ergonomics:
+
+  - Allow tracked paragraph breaks replacing a whole inline prompt content control (`w:showingPlcHdr`), and fit restored emptied-control slices to the surviving container boundaries.
+  - Preserve nested removal-locked content controls (`sdtLocked` / `sdtContentLocked`) and crossing bookmark/comment boundaries when emptying a parent `w:sdt`.
+  - Rewrite plain-paragraph margin/marker `w:ind` when toggling a list on so explicit `left=0`/`firstLine=0` does not override the list level while preserving intentional user indents, continue nearby lists across empty plain separator paragraphs, and clear the `List Paragraph` style when toggling a list off.
+
 ## 0.55.3
 
 ### Patch Changes
