@@ -67,10 +67,12 @@ test("publish preparation maps source, asset and private exports to dist", async
 
     expect(manifest.exports["./private"]).toBeNull();
     expect(manifest.exports["./document-clone"]).toEqual({
+      aot: "./src/documentClone.ts",
       types: "./dist/documentClone.d.ts",
       import: "./dist/documentClone.js",
       default: "./dist/documentClone.js",
     });
+    expect(Object.keys(manifest.exports["./document-clone"])[0]).toBe("aot");
     const require = createRequire(path.join(packageRoot, "consumer.cjs"));
     // Self-resolution applies the require condition just like the Vue CJS consumer.
     expect(require.resolve("@stll/fixture/document-clone")).toBe(
@@ -83,6 +85,7 @@ test("publish preparation maps source, asset and private exports to dist", async
       "./dist/generated/artifact_bg.wasm",
     );
     expect(manifest.exports["./*"]).toEqual({
+      aot: "./src/*.ts",
       types: "./dist/*.d.ts",
       import: "./dist/*.js",
       default: "./dist/*.js",
@@ -134,6 +137,7 @@ test("publish preparation keeps package asset exports and the files they name", 
     ).json();
 
     expect(manifest.exports["./node"]).toEqual({
+      aot: "./src/node.ts",
       types: "./dist/node.d.ts",
       import: "./dist/node.js",
       default: "./dist/node.js",
@@ -144,6 +148,8 @@ test("publish preparation keeps package asset exports and the files they name", 
     expect(manifest.files).toEqual(
       expect.arrayContaining([
         "dist",
+        "src",
+        "!src/**/*.test.*",
         "fonts.css",
         "fonts",
         "licenses",
