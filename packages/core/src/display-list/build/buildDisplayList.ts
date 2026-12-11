@@ -21,7 +21,6 @@ import type {
   Layout,
   Page,
   ParagraphBlock,
-  ParagraphBorders,
 } from "../../layout-engine/types";
 import type { BlockLookup, BlockLookupEntry } from "../../layout-painter/index";
 import {
@@ -29,6 +28,7 @@ import {
   PAGE_LAYERS_UNDER_BODY,
   type PagePaintLayer,
 } from "../../layout-painter/pagePaintLayers";
+import { adjacentParagraphNeighbor } from "../../layout-painter/paragraphGrouping";
 import {
   pageHorizontalColumns,
   paragraphInlinePictureViewport,
@@ -237,17 +237,14 @@ const collectDocumentTargets = (
   return { bookmarkTargets, outline };
 };
 
-const bordersOfNeighbour = (
-  entry: BlockLookupEntry | undefined,
-): ParagraphBorders | undefined =>
-  entry?.block.kind === "paragraph" ? entry.block.attrs?.borders : undefined;
-
 type PaintFragmentOptions = {
   readonly composer: PageComposer;
   readonly fragment: Fragment;
   readonly entry: BlockLookupEntry;
   readonly context: BuildContext;
+  readonly prevFragment: Fragment | undefined;
   readonly prevEntry: BlockLookupEntry | undefined;
+  readonly nextFragment: Fragment | undefined;
   readonly nextEntry: BlockLookupEntry | undefined;
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };
@@ -257,7 +254,9 @@ const paintFragment = ({
   entry,
   context,
   composer,
+  prevFragment,
   prevEntry,
+  nextFragment,
   nextEntry,
   inlinePictureViewport,
 }: PaintFragmentOptions): void => {
@@ -276,8 +275,18 @@ const paintFragment = ({
         mismatch();
         return;
       }
-      const prevBorders = bordersOfNeighbour(prevEntry);
-      const nextBorders = bordersOfNeighbour(nextEntry);
+      const prevParagraph = adjacentParagraphNeighbor(
+        fragment,
+        prevFragment,
+        prevEntry?.block,
+        "prev",
+      );
+      const nextParagraph = adjacentParagraphNeighbor(
+        fragment,
+        nextFragment,
+        nextEntry?.block,
+        "next",
+      );
       paintParagraphFragment({
         fragment,
         block,
@@ -287,8 +296,8 @@ const paintFragment = ({
         ...(inlinePictureViewport === undefined
           ? {}
           : { inlinePictureViewport }),
-        ...(prevBorders === undefined ? {} : { prevBorders }),
-        ...(nextBorders === undefined ? {} : { nextBorders }),
+        ...(prevParagraph === undefined ? {} : { prevParagraph }),
+        ...(nextParagraph === undefined ? {} : { nextParagraph }),
       });
       return;
     }
@@ -484,7 +493,9 @@ const buildPage = ({
                 entry,
                 context: fragmentContext,
                 composer,
+                prevFragment: page.fragments[index - 1],
                 prevEntry: entries[index - 1],
+                nextFragment: page.fragments[index + 1],
                 nextEntry: entries[index + 1],
                 ...(inlinePictureViewport === undefined
                   ? {}

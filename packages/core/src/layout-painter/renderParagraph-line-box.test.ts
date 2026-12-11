@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import type { MeasuredLine, ParagraphBlock } from "../layout-engine/types";
+import type {
+  MeasuredLine,
+  ParagraphBlock,
+  TextRun,
+} from "../layout-engine/types";
 import { renderLine } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
@@ -393,37 +397,138 @@ describe("renderLine box model", () => {
     ]);
   });
 
-  test("keeps decorated trailing spaces paintable", () => {
+  test("stops underline, strikethrough, highlight, and character shading at trailing ASCII spaces", () => {
+    const cases: Array<{
+      name: string;
+      run: Partial<TextRun>;
+      isLastLine: boolean;
+      checkUnformatted: (el: FakeElement | undefined) => void;
+    }> = [
+      {
+        name: "underline at paragraph end",
+        run: { underline: true },
+        isLastLine: true,
+        checkUnformatted: (el) => {
+          expect(el?.style["textDecorationLine"]).toBeUndefined();
+          expect(el?.style["boxShadow"]).toBeUndefined();
+        },
+      },
+      {
+        name: "strikethrough on wrapped line",
+        run: { strike: true },
+        isLastLine: false,
+        checkUnformatted: (el) => {
+          expect(el?.style["textDecorationLine"]).toBeUndefined();
+        },
+      },
+      {
+        name: "highlight on wrapped line",
+        run: { highlight: "#FFFF00" },
+        isLastLine: false,
+        checkUnformatted: (el) => {
+          expect(el?.style["backgroundColor"]).toBeUndefined();
+        },
+      },
+      {
+        name: "character shading at paragraph end",
+        run: { shading: "#D9EAD3" },
+        isLastLine: true,
+        checkUnformatted: (el) => {
+          expect(el?.style["backgroundColor"]).toBeUndefined();
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: `trailing-formatted-${testCase.name}`,
+        runs: [
+          {
+            kind: "text",
+            text: "Signature   ",
+            pmStart: 10,
+            pmEnd: 22,
+            ...testCase.run,
+          },
+        ],
+        attrs: { alignment: "right" },
+      };
+      const line: MeasuredLine = {
+        fromRun: 0,
+        fromChar: 0,
+        toRun: 0,
+        toChar: "Signature   ".length,
+        width: 84,
+        ascent: 12,
+        descent: 3,
+        lineHeight: 15,
+      };
+
+      const lineEl = renderLine(block, line, "right", fakeDocument, {
+        availableWidth: 360,
+        isLastLine: testCase.isLastLine,
+        isFirstLine: true,
+        finalLineStretches: false,
+        leftIndentPx: 0,
+      }) as unknown as FakeElement;
+      const [text, spaces] = lineEl.children;
+
+      expect(lineEl.children).toHaveLength(2);
+      expect(text?.textContent).toBe("Signature");
+      expect(text?.dataset["pmStart"]).toBe("10");
+      expect(text?.dataset["pmEnd"]).toBe("19");
+      expect(spaces?.textContent).toBe("   ");
+      expect(spaces?.dataset["pmStart"]).toBe("19");
+      expect(spaces?.dataset["pmEnd"]).toBe("22");
+      expect(spaces?.dataset["collapsedTrailingSpaces"]).toBe("true");
+      expect(Number(spaces?.dataset["collapsedSpaceAdvance"])).toBeGreaterThan(
+        0,
+      );
+      expect(spaces?.style["fontSize"]).toBe("0");
+      testCase.checkUnformatted(spaces);
+    }
+  });
+
+  test("keeps trailing ideographic space U+3000 underlined while collapsing trailing ASCII spaces", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",
-      id: "underlined-signature",
-      runs: [{ kind: "text", text: "Signature   ", underline: true }],
-      attrs: { alignment: "right" },
+      id: "trailing-ideographic-space",
+      runs: [
+        {
+          kind: "text",
+          text: "Item\u3000  ",
+          underline: { style: "single" },
+          pmStart: 1,
+          pmEnd: 8,
+        },
+      ],
     };
     const line: MeasuredLine = {
       fromRun: 0,
       fromChar: 0,
       toRun: 0,
-      toChar: "Signature   ".length,
-      width: 84,
+      toChar: "Item\u3000  ".length,
+      width: 60,
       ascent: 12,
       descent: 3,
       lineHeight: 15,
     };
 
-    const lineEl = renderLine(block, line, "right", fakeDocument, {
+    const lineEl = renderLine(block, line, undefined, fakeDocument, {
       availableWidth: 360,
       isLastLine: true,
       isFirstLine: true,
       finalLineStretches: false,
       leftIndentPx: 0,
     }) as unknown as FakeElement;
-    const [text] = lineEl.children;
+    const [visible, asciiSpaces] = lineEl.children;
 
-    expect(lineEl.children).toHaveLength(1);
-    expect(text?.textContent).toBe("Signature   ");
-    expect(text?.dataset["collapsedTrailingSpaces"]).toBeUndefined();
-    expect(text?.style["fontSize"]).toBeUndefined();
+    expect(visible?.textContent).toBe("Item\u3000");
+    expect(visible?.style["textDecorationLine"]).toBe("underline");
+    expect(asciiSpaces?.textContent).toBe("  ");
+    expect(asciiSpaces?.dataset["collapsedTrailingSpaces"]).toBe("true");
+    expect(asciiSpaces?.style["textDecorationLine"]).toBeUndefined();
   });
 
   test("collapses ordinary spaces at the start of a soft-wrapped line", () => {
@@ -700,18 +805,21 @@ describe("renderLine box model", () => {
     expect(noteMarker?.style["fontSize"]).toBe(`${(6.5 * 96) / 72}px`);
   });
 
-  test("renders underlined whitespace as a rule segment", () => {
+  test("renders underlined interior whitespace as a rule segment", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",
       id: "underlined-space",
-      runs: [{ kind: "text", text: "  ", underline: { style: "single" } }],
+      runs: [
+        { kind: "text", text: "  ", underline: { style: "single" } },
+        { kind: "text", text: "X" },
+      ],
     };
     const line: MeasuredLine = {
       fromRun: 0,
       fromChar: 0,
-      toRun: 0,
-      toChar: 2,
-      width: 20,
+      toRun: 1,
+      toChar: 1,
+      width: 28,
       ascent: 12,
       descent: 3,
       lineHeight: 15,

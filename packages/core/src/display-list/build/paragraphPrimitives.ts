@@ -67,6 +67,14 @@ import type {
 import { resolveParagraphBorderHorizontalOutsets } from "../../layout-painter/borderStroke";
 import { getAutomaticTextColorForBackground } from "../../layout-painter/documentColors";
 import {
+  bordersFormGroup,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../../layout-painter/paragraphGrouping";
+import {
   getLeaderChar,
   getRenderableListMarkerColor,
   getRenderableTextColor,
@@ -289,29 +297,10 @@ export type ParagraphPaintOptions = {
   /** Borders of the adjacent paragraphs, for ECMA-376 §17.3.1.24 border grouping. */
   readonly prevBorders?: ParagraphBorders;
   readonly nextBorders?: ParagraphBorders;
+  /** Adjacent paragraphs and vertical gaps for box-edge grouping, shading fill, and `w:between`. */
+  readonly prevParagraph?: ParagraphGroupNeighbor;
+  readonly nextParagraph?: ParagraphGroupNeighbor;
 };
-
-const bordersEqual = (a?: BorderStyle, b?: BorderStyle): boolean => {
-  if (!a && !b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
-  }
-  return a.style === b.style && a.width === b.width && a.color === b.color;
-};
-
-const bordersFormGroup = (
-  a?: ParagraphBorders,
-  b?: ParagraphBorders,
-): boolean =>
-  Boolean(a) &&
-  Boolean(b) &&
-  bordersEqual(a?.top, b?.top) &&
-  bordersEqual(a?.bottom, b?.bottom) &&
-  bordersEqual(a?.left, b?.left) &&
-  bordersEqual(a?.right, b?.right) &&
-  bordersEqual(a?.between, b?.between);
 
 /** Paint the paragraph's own background and border box, before any line. */
 const paintParagraphChrome = ({
@@ -320,22 +309,26 @@ const paintParagraphChrome = ({
   context,
   prevBorders,
   nextBorders,
+  prevParagraph,
+  nextParagraph,
 }: ParagraphPaintOptions): DisplayPrimitive[] => {
   const primitives: DisplayPrimitive[] = [];
-  const { indentLeft, indentRight } =
-    resolvePhysicalParagraphInlineLayout(block);
 
   const shading = block.attrs?.shading;
   if (shading) {
     const fill = parseDisplayColor(shading);
     if (fill) {
+      const shadingGapTopPx = resolveParagraphShadingGapTopPx({
+        block,
+        ...(prevParagraph === undefined ? {} : { prevParagraph }),
+      });
       primitives.push({
         kind: "rect",
         rect: {
           xPx: fragment.x,
-          yPx: fragment.y,
+          yPx: fragment.y - shadingGapTopPx,
           widthPx: fragment.width,
-          heightPx: fragment.height,
+          heightPx: fragment.height + shadingGapTopPx,
         },
         fill,
       });
@@ -364,25 +357,34 @@ const paintParagraphChrome = ({
     return primitives;
   }
 
-  const topBorder = bordersFormGroup(prevBorders, borders)
-    ? borders.between
-    : borders.top;
-  const bottomBorder = bordersFormGroup(borders, nextBorders)
-    ? undefined
-    : borders.bottom;
+  const groupedWithPrev = prevParagraph
+    ? paragraphsFormBorderGroup(prevParagraph.block, block)
+    : bordersFormGroup(prevBorders, borders);
+  const groupedWithNext = nextParagraph
+    ? paragraphsFormBorderGroup(block, nextParagraph.block)
+    : bordersFormGroup(borders, nextBorders);
+  const topBorder = groupedWithPrev ? borders.between : borders.top;
+  const bottomBorder = groupedWithNext ? undefined : borders.bottom;
   const outsets = resolveParagraphBorderHorizontalOutsets(
     borders,
     topBorder !== undefined || bottomBorder !== undefined,
   );
+  const boxEdges = resolveParagraphBoxEdges(block);
+  const verticalOffsets = resolveParagraphBorderVerticalOffsets({
+    block,
+    borders,
+    groupedWithPrev,
+    groupedWithNext,
+    ...(prevParagraph === undefined ? {} : { prevParagraph }),
+    ...(nextParagraph === undefined ? {} : { nextParagraph }),
+  });
 
-  const boxLeft = fragment.x + indentLeft - outsets.left;
-  const boxRight = fragment.x + fragment.width - (indentRight - outsets.right);
-  const boxTop = fragment.y - (topBorder?.space ?? 0) - (topBorder?.width ?? 0);
+  const boxLeft = fragment.x + boxEdges.leftPx - outsets.left;
+  const boxRight =
+    fragment.x + fragment.width - (boxEdges.rightPx - outsets.right);
+  const boxTop = fragment.y + verticalOffsets.topOffsetPx;
   const boxBottom =
-    fragment.y +
-    fragment.height +
-    (bottomBorder?.space ?? 0) +
-    (bottomBorder?.width ?? 0);
+    fragment.y + fragment.height + verticalOffsets.bottomExtendPx;
 
   const push = (
     border: BorderStyle | undefined,

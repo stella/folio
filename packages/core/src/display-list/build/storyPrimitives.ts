@@ -27,6 +27,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import { resolveAnchoredImagePosition } from "../../layout-painter/anchoredImagePosition";
+import type { ParagraphGroupNeighbor } from "../../layout-painter/paragraphGrouping";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { HIT_REGION_KINDS } from "../primitives";
 import type { BuildContext } from "./buildContext";
@@ -86,6 +87,8 @@ type PaintStoryBlockOptions = {
   /** Names the story in an `unsupported` entry, e.g. `"footnote 3"`. */
   readonly label: string;
   readonly construct: UnsupportedConstruct;
+  readonly prevParagraph?: ParagraphGroupNeighbor;
+  readonly nextParagraph?: ParagraphGroupNeighbor;
 };
 
 /** One block of a story, painted at an absolute page position. */
@@ -99,6 +102,8 @@ const paintStoryBlock = ({
   context,
   label,
   construct,
+  prevParagraph,
+  nextParagraph,
 }: PaintStoryBlockOptions): void => {
   if (block.kind === "paragraph" && measure.kind === "paragraph") {
     const fragment = {
@@ -114,7 +119,15 @@ const paintStoryBlock = ({
     composer.region(
       blockRegion({ fragment, kind: HIT_REGION_KINDS.paragraph, context }),
       () => {
-        paintParagraphFragment({ fragment, block, measure, context, composer });
+        paintParagraphFragment({
+          fragment,
+          block,
+          measure,
+          context,
+          composer,
+          ...(prevParagraph === undefined ? {} : { prevParagraph }),
+          ...(nextParagraph === undefined ? {} : { nextParagraph }),
+        });
       },
     );
     return;
@@ -315,6 +328,8 @@ export const paintFootnoteBlocks = ({
       );
       continue;
     }
+    const prevBlock = blocks[index - 1];
+    const nextBlock = blocks[index + 1];
     paintStoryBlock({
       composer,
       block,
@@ -325,6 +340,12 @@ export const paintFootnoteBlocks = ({
       context,
       label,
       construct: UNSUPPORTED_CONSTRUCT.footnoteContent,
+      ...(prevBlock?.kind === "paragraph"
+        ? { prevParagraph: { block: prevBlock, gapPx: 0 } }
+        : {}),
+      ...(nextBlock?.kind === "paragraph"
+        ? { nextParagraph: { block: nextBlock, gapPx: 0 } }
+        : {}),
     });
     cursorYPx += measuredHeightPx(measure);
   }

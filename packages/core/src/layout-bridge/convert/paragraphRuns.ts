@@ -27,7 +27,10 @@ import {
   expectSymbolAttrs,
 } from "../../prosemirror/attrs";
 import { directionIsRtl } from "../../prosemirror/paragraphDirection";
-import { displayOoxmlSymbolCharacter } from "../../utils/ooxmlSymbol";
+import {
+  displayOoxmlSymbolCharacter,
+  displayOoxmlSymbolText,
+} from "../../utils/ooxmlSymbol";
 import { isInlinePictureRun } from "../../utils/paragraphInlineLayout";
 import { tableOfContentsStyleLevel } from "../../utils/tableOfContentsStyle";
 import { halfPointsToPixels } from "../../utils/units";
@@ -268,10 +271,11 @@ export function paragraphToRuns(
       if (inTocParagraph) {
         stripTocHyperlinkStyle(formatting);
       }
+      const mergedFormatting = mergeRunFormatting(paraDefaults, formatting);
       const run: TextRun = {
         kind: "text",
-        text: child.text,
-        ...mergeRunFormatting(paraDefaults, formatting),
+        text: displayOoxmlSymbolText(mergedFormatting.fontFamily, child.text),
+        ...mergedFormatting,
         ...(source === "literal" &&
         !directionIsRtl(pmAttrs.direction) &&
         hasAutomaticSpacingCandidates

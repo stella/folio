@@ -428,12 +428,16 @@ const paintCellBlocks = ({
             measure,
             context,
             inlinePictureViewport,
-            ...(previous?.kind === "paragraph" &&
-            previous.attrs?.borders !== undefined
-              ? { prevBorders: previous.attrs.borders }
+            ...(previous?.kind === "paragraph"
+              ? {
+                  prevParagraph: {
+                    block: previous,
+                    gapPx: placement.leadingSpacing,
+                  },
+                }
               : {}),
-            ...(next?.kind === "paragraph" && next.attrs?.borders !== undefined
-              ? { nextBorders: next.attrs.borders }
+            ...(next?.kind === "paragraph"
+              ? { nextParagraph: { block: next } }
               : {}),
           });
         },
