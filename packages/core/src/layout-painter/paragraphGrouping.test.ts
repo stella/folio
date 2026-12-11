@@ -8,7 +8,6 @@ import {
   setMeasureProvider,
 } from "../layout-engine/measure/measureProvider";
 import type {
-  BlockLookup,
   FlowBlock,
   Measure,
   Page,
