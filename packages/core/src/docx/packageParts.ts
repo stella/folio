@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 
-import type { ZipArchive } from "@stll/docx-core/zip";
+import { type ZipArchive, ZipError } from "@stll/docx-core/zip";
 /**
  * What a repack carries out of the source package, and the guarantee that
  * nothing in the output points at a part the output does not hold.
@@ -201,21 +201,37 @@ type RelationshipPart = {
  * `Promise.all`: a package holds a handful of tiny relationship parts, and the
  * sequential read keeps the output order stable.
  */
+const isOptionalOpaqueRelsPart = (lowerPath: string): boolean =>
+  lowerPath.startsWith("customxml/") || lowerPath.startsWith("docprops/");
+
 const readRelationshipParts = async (
   zip: ZipArchive,
 ): Promise<RelationshipPart[]> => {
   const parts: RelationshipPart[] = [];
   for (const file of zip.entries()) {
     const { path } = file;
-    if (!normalizePartPath(path).endsWith(".rels")) {
+    const normalizedPath = normalizePartPath(path);
+    if (!normalizedPath.endsWith(".rels")) {
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- a handful of tiny parts, read in package order
+    const read = await Result.tryPromise({
+      try: async () => await file.bytes(),
+      catch: (cause) => cause,
+    });
+    if (Result.isError(read)) {
+      if (
+        isOptionalOpaqueRelsPart(normalizedPath) &&
+        read.error instanceof ZipError &&
+        read.error.reason === "corrupt-entry"
+      ) {
+        continue;
+      }
+      throw read.error;
+    }
     parts.push({
       path,
-      xml: await file
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+      xml: decodeText(read.value, { ignoreBOM: true }),
     });
   }
   return parts;

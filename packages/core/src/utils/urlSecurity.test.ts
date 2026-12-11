@@ -37,6 +37,23 @@ describe("urlSecurity", () => {
     expect(isAllowedUserUrl("tel:")).toBe(false);
   });
 
+  test("rejects C0 control characters and DEL in external and user-entered URLs", () => {
+    for (const raw of [
+      "https://example.com/\tpath",
+      "https://example.com/\npath",
+      "https://example.com/\u0000",
+      "https://example.com/\u007f",
+      "\thttps://example.com/path",
+      "https://example.com/path\n",
+    ]) {
+      expect(sanitizeExternalUrl(raw)).toBeUndefined();
+      expect(normalizeUserUrl(raw)).toBe("");
+      expect(isAllowedUserUrl(raw)).toBe(false);
+    }
+    expect(normalizeUserUrl("\texample.com/path")).toBe("");
+    expect(normalizeUserUrl("example.com/path\u007f")).toBe("");
+  });
+
   test("normalizes user-entered web URLs to https", () => {
     expect(normalizeUserUrl("example.com/matter")).toBe(
       "https://example.com/matter",

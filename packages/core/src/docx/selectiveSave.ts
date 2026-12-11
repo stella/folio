@@ -46,6 +46,7 @@ import {
   patchNotePartXml,
   planStyles,
   publishCanonicalImageResources,
+  readOptionalDocPropsXml,
   readRelsOrStub,
   updateCoreProperties,
   withCommentPartContentType,
@@ -968,16 +969,19 @@ async function writeChangedParts({
     // the same package for a source carrying an attached-template reference.
     await queueSettingsUpdates(zip, updates);
 
-    // Update modification date in docProps/core.xml
-    const corePropsFile = zip.entry("docProps/core.xml");
-    if (corePropsFile) {
-      const corePropsXml = await corePropsFile
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
-      updates.set(
-        "docProps/core.xml",
-        updateCoreProperties(corePropsXml, { updateModifiedDate: true }),
-      );
+    // Update modification date in docProps/core.xml when readable and valid XML;
+    // leave malformed or DTD-bearing core properties untouched as opaque bytes.
+    const corePropsXml = await readOptionalDocPropsXml(
+      zip,
+      "docProps/core.xml",
+    );
+    if (corePropsXml !== undefined) {
+      const updatedCoreProps = updateCoreProperties(corePropsXml, {
+        updateModifiedDate: true,
+      });
+      if (updatedCoreProps !== corePropsXml) {
+        updates.set("docProps/core.xml", updatedCoreProps);
+      }
     }
 
     // Selective patches splice Transitional serializer output under the source

@@ -1,10 +1,12 @@
 import { Result } from "better-result";
 
+import { parseStreamingXml } from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
   createXmlPackageBudget,
   FOLIO_XML_RESOURCE_LIMITS,
   type XmlPackageBudget,
+  XmlResourceLimitError,
   type XmlResourceLimits,
 } from "@stll/docx-core/xml/limits";
 /**
@@ -176,6 +178,23 @@ const PARSED_XML_PARTS = new Set([
 
 const shouldExtractXmlPart = (path: string): boolean =>
   PARSED_XML_PARTS.has(path) || path.startsWith("word/");
+
+/**
+ * Optional package XML parts whose malformed or unreadable payloads can be
+ * preserved as opaque stored bytes in the source archive without blocking
+ * document open or round-trip save.
+ */
+const isOptionalOpaqueXmlPart = (lowerPath: string): boolean =>
+  lowerPath.startsWith("customxml/") || lowerPath.startsWith("docprops/");
+
+const recordOpaqueOptionalXmlPart = (
+  content: RawDocxContent,
+  path: string,
+): void => {
+  content.warnings.push(
+    `Preserved unreadable optional XML part as opaque bytes: ${path}`,
+  );
+};
 
 export type DocxUnzipOptions = Partial<
   Omit<DocxUnzipLimits, "allowedMediaMimeTypes">
@@ -411,12 +430,20 @@ export async function unzipDocx(
         verifyEntry(file);
         continue;
       }
-      extractionTasks.push(async () => ({
-        type: "xml",
-        path,
-        lowerPath,
-        content: decodeXmlBytes(await readEntry(file)),
-      }));
+      const optionalPart = isOptionalOpaqueXmlPart(lowerPath);
+      extractionTasks.push(async () => {
+        const bytes = await readXmlEntry(file, optionalPart);
+        if (bytes === null) {
+          recordOpaqueOptionalXmlPart(content, path);
+          return null;
+        }
+        return {
+          type: "xml",
+          path,
+          lowerPath,
+          content: decodeXmlBytes(bytes),
+        };
+      });
     } else if (lowerPath.startsWith("word/media/")) {
       // Media files (images, etc.)
       const mimeType = getMediaMimeType(path);
@@ -532,12 +559,36 @@ function assignXmlContent(
   limits: DocxUnzipLimits,
   budget: XmlPackageBudget,
 ): void {
-  assertXmlResourceLimits({
-    xml: xmlContent,
-    limits: xmlResourceLimitsFor(limits),
-    partPath: path,
-    budget,
+  const preflight = Result.try({
+    try: () =>
+      assertXmlResourceLimits({
+        xml: xmlContent,
+        limits: xmlResourceLimitsFor(limits),
+        partPath: path,
+        budget,
+      }),
+    catch: (cause) => cause,
   });
+  if (Result.isError(preflight)) {
+    const error = preflight.error;
+    if (
+      isOptionalOpaqueXmlPart(lowerPath) &&
+      error instanceof XmlResourceLimitError &&
+      error.limit === "syntax"
+    ) {
+      recordOpaqueOptionalXmlPart(content, path);
+      return;
+    }
+    throw error;
+  }
+
+  if (
+    isOptionalOpaqueXmlPart(lowerPath) &&
+    parseStreamingXml(xmlContent).status !== "parsed"
+  ) {
+    recordOpaqueOptionalXmlPart(content, path);
+    return;
+  }
 
   indexXmlContent(content, {
     type: "xml",
@@ -653,6 +704,27 @@ async function readEntry(file: ZipEntry): Promise<Uint8Array<ArrayBuffer>> {
     catch: (cause) => cause,
   });
   return Result.isOk(read) ? read.value : rethrowRead(read.error);
+}
+
+async function readXmlEntry(
+  file: ZipEntry,
+  optionalOpaqueFallback: boolean,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (!optionalOpaqueFallback) {
+    return await readEntry(file);
+  }
+  const read = await Result.tryPromise({
+    try: async () => await file.bytes(),
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(read)) {
+    return read.value;
+  }
+  const error = read.error;
+  if (error instanceof ZipError && error.reason === "corrupt-entry") {
+    return null;
+  }
+  return rethrowRead(error);
 }
 
 /**

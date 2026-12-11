@@ -28,6 +28,7 @@ import {
   LOCAL_FILE_HEADER_SIZE,
   METHOD_DEFLATE,
   METHOD_STORE,
+  normalizeZipPath,
   UINT16_SENTINEL,
   UINT32_SENTINEL,
   ZIP64_END_LOCATOR_SIGNATURE,
@@ -350,7 +351,8 @@ export const readEntries = (
       return fail("unsupported", "Multi-disk archives are not supported");
     }
     const name = bytes.subarray(nameStart, extraStart);
-    const path = decodeName(name);
+    const rawPath = decodeName(name);
+    const path = rawPath === null ? null : normalizeZipPath(rawPath);
     if (path === null || !isSafeZipPath(path)) {
       return fail(
         "invalid-entry-name",

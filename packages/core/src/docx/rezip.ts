@@ -17,8 +17,13 @@ import {
 } from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
+  parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
 } from "@stll/docx-core/xml";
+import {
+  assertXmlResourceLimits,
+  XmlResourceLimitError,
+} from "@stll/docx-core/xml/limits";
 import { ZipArchive, type ZipEntry, ZipError } from "@stll/docx-core/zip";
 
 import {
@@ -202,6 +207,7 @@ import { parseSettings } from "./settingsParser";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
+import { decodeXmlBytes } from "./xmlEncoding";
 import {
   findAttributeByNamespaceUri,
   findChild,
@@ -1739,6 +1745,53 @@ const withParagraphIds = async (
 const EXTENDED_PROPERTIES_PATH = "docProps/app.xml";
 
 /**
+ * Read an optional `docProps/*` XML entry only when it is both readable from
+ * the archive and syntactically valid XML. Malformed, DTD-bearing, or corrupt
+ * entries return `undefined` so their original stored bytes pass through
+ * unchanged on save.
+ */
+export const readOptionalDocPropsXml = async (
+  zip: ZipArchive,
+  path: string,
+): Promise<string | undefined> => {
+  const entry = zip.entry(path);
+  if (!entry) {
+    return undefined;
+  }
+  const read = await Result.tryPromise({
+    try: async () => await entry.bytes(),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(read)) {
+    if (
+      read.error instanceof ZipError &&
+      read.error.reason === "corrupt-entry"
+    ) {
+      return undefined;
+    }
+    throw read.error;
+  }
+  const xml = decodeXmlBytes(read.value);
+  const preflight = Result.try({
+    try: () => assertXmlResourceLimits({ xml, partPath: path }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(preflight)) {
+    if (
+      preflight.error instanceof XmlResourceLimitError &&
+      preflight.error.limit === "syntax"
+    ) {
+      return undefined;
+    }
+    throw preflight.error;
+  }
+  if (parseStreamingXml(xml).status !== "parsed") {
+    return undefined;
+  }
+  return xml;
+};
+
+/**
  * Bring the application version the package states about itself into the form
  * the schema gives it. A package that holds no extended properties keeps
  * holding none.
@@ -1747,13 +1800,10 @@ const normalizeAppVersionInZip = async (
   zip: ZipArchive,
   compressionLevel: number,
 ): Promise<void> => {
-  const extendedProperties = zip.entry(EXTENDED_PROPERTIES_PATH);
-  if (!extendedProperties) {
+  const xml = await readOptionalDocPropsXml(zip, EXTENDED_PROPERTIES_PATH);
+  if (xml === undefined) {
     return;
   }
-  const xml = await extendedProperties
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
   const normalized = normalizeAppVersionInExtendedProperties(xml);
   if (normalized !== xml) {
     zip.set(EXTENDED_PROPERTIES_PATH, normalized, { level: compressionLevel });
@@ -1853,10 +1903,7 @@ const loadParsedZipSource = async (
       .entry("word/document.xml")
       ?.bytes()
       .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-    zip
-      .entry("docProps/core.xml")
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    readOptionalDocPropsXml(zip, "docProps/core.xml"),
   ]);
   const source = {
     buffer,
@@ -2047,9 +2094,11 @@ const finishRepack = async ({
       },
     );
 
-    outputZip.set("docProps/core.xml", updatedCoreProperties, {
-      level: compressionLevel,
-    });
+    if (updatedCoreProperties !== originalCorePropertiesXml) {
+      outputZip.set("docProps/core.xml", updatedCoreProperties, {
+        level: compressionLevel,
+      });
+    }
   }
 
   return generateDocxZip(outputZip, compressionLevel, originalZip);
@@ -2101,10 +2150,7 @@ async function repackDocxWithSectionEndpointRemoval({
       .entry("word/document.xml")
       ?.bytes()
       .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-    originalZip
-      .entry("docProps/core.xml")
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    readOptionalDocPropsXml(originalZip, "docProps/core.xml"),
   ]);
 
   removeUnsafeEntries(originalZip);

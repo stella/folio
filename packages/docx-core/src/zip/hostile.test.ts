@@ -141,10 +141,14 @@ describe("structure", () => {
   test("names that escape the archive root are refused", async () => {
     for (const name of [
       "../evil.xml",
+      "..\\evil.xml",
       "/abs.xml",
-      "a\\b.xml",
+      "\\abs.xml",
       "a/../../b.xml",
+      "a\\..\\..\\b.xml",
       "C:/x.xml",
+      "C:\\x.xml",
+      "word\\doc\0.xml",
     ]) {
       const placeholder = "x".repeat(name.length);
       const bytes = await build({ [placeholder]: "x" });
@@ -156,6 +160,36 @@ describe("structure", () => {
         "invalid-entry-name",
       );
     }
+  });
+
+  test("normalizes backslash separators in safe entry names on read", async () => {
+    const placeholder = "word/document.xml";
+    const backslashName = "word\\document.xml";
+    const bytes = await build({ [placeholder]: "<w:document/>" });
+    const encoded = new TextEncoder().encode(backslashName);
+    const { directory } = layout(bytes);
+    bytes.set(encoded, 30);
+    bytes.set(encoded, directory + 46);
+
+    const archive = await ZipArchive.read(bytes);
+    expect(archive.paths()).toEqual(["word/document.xml"]);
+    expect(await archive.entry("word/document.xml")?.text()).toBe(
+      "<w:document/>",
+    );
+  });
+
+  test("refuses duplicate entries that collide after backslash normalization", async () => {
+    const bytes = await build({ "a/b": "x", "a/c": "y" });
+    const view = new DataView(bytes.buffer);
+    const directory = view.getUint32(bytes.byteLength - 22 + 16, true);
+    const second = directory + 46 + 3;
+    const secondLocal = view.getUint32(second + 42, true);
+    const backslashName = new TextEncoder().encode("a\\b");
+    bytes.set(backslashName, second + 46);
+    bytes.set(backslashName, secondLocal + 30);
+    expect(await reasonOf(() => ZipArchive.read(bytes))).toBe(
+      "duplicate-entry",
+    );
   });
 
   test("a name that is not UTF-8 is refused", async () => {

@@ -60,7 +60,7 @@ function sanitizeStoredHref(rawHref: string | undefined): string {
   if (trimmed.startsWith("#")) {
     return trimmed;
   }
-  return sanitizeExternalUrl(trimmed) ?? "";
+  return sanitizeExternalUrl(rawHref) ?? "";
 }
 
 /**

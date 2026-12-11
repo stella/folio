@@ -6,7 +6,20 @@ const ALLOWED_TARGETS = new Set(["_blank", "_self", "_parent", "_top"]);
 // editor or parsed from markdown: the rule lives in docx-core.
 export { sanitizeExternalUrl };
 
+const hasControlCharacter = (value: string): boolean => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export function normalizeUserUrl(rawUrl: string): string {
+  if (hasControlCharacter(rawUrl)) {
+    return "";
+  }
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     return "";
