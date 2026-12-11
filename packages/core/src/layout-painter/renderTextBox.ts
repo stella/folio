@@ -264,12 +264,20 @@ export function renderTextBoxFragment(
 
     const previousBlock = block.content[i - 1];
     const nextBlock = block.content[i + 1];
-    const prevBorders =
+    const nextPlacement = contentLayout.placements[i + 1];
+    const prevParagraph =
       previousBlock?.kind === "paragraph"
-        ? previousBlock.attrs?.borders
+        ? { block: previousBlock, gapPx: placement.leadingSpacing }
         : undefined;
-    const nextBorders =
-      nextBlock?.kind === "paragraph" ? nextBlock.attrs?.borders : undefined;
+    const nextParagraph =
+      nextBlock?.kind === "paragraph"
+        ? {
+            block: nextBlock,
+            ...(nextPlacement !== undefined
+              ? { gapPx: nextPlacement.leadingSpacing }
+              : {}),
+          }
+        : undefined;
     const paraEl = renderParagraphFragment(
       paraFragment,
       contentBlock,
@@ -282,8 +290,8 @@ export function renderTextBoxFragment(
       },
       {
         document: doc,
-        ...(prevBorders !== undefined ? { prevBorders } : {}),
-        ...(nextBorders !== undefined ? { nextBorders } : {}),
+        ...(prevParagraph !== undefined ? { prevParagraph } : {}),
+        ...(nextParagraph !== undefined ? { nextParagraph } : {}),
       },
     );
 

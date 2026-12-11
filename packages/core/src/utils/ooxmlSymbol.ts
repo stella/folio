@@ -46,6 +46,19 @@ const SYMBOL_DISPLAY_TWIN_CODES: ReadonlyMap<
   ["wingdings", new Set([0xf0_6e, 0xf0_6f, 0xf0_a7, 0xf0_fc])],
 ]);
 
+const SYMBOL_SPACE_QUAD_BY_FONT: ReadonlyMap<string, string> = new Map([
+  ["wingdings", "\u2001"],
+  ["wingdings 2", "\u2001"],
+  ["wingdings 3", "\u2001"],
+  ["webdings", "\u2000"],
+]);
+
+const SYMBOL_SPACE_CODE_POINTS: ReadonlySet<number> = new Set([
+  0x00_20, 0xf0_20,
+]);
+
+const SYMBOL_SPACE_PATTERN = /[ \uF020]/gu;
+
 export const isOoxmlSymbolFont = (font: string): boolean =>
   SYMBOL_FONT_NAMES.has(font.trim().toLowerCase());
 
@@ -58,15 +71,34 @@ export const decodeOoxmlSymbolCharacter = (value: string): string | null =>
     ? String.fromCodePoint(Number.parseInt(value, 16))
     : null;
 
+export const displayOoxmlSymbolText = (
+  font: string | undefined,
+  text: string,
+): string => {
+  if (!font) {
+    return text;
+  }
+  const spaceQuad = SYMBOL_SPACE_QUAD_BY_FONT.get(font.trim().toLowerCase());
+  if (spaceQuad === undefined) {
+    return text;
+  }
+  return text.replace(SYMBOL_SPACE_PATTERN, spaceQuad);
+};
+
 export const displayOoxmlSymbolCharacter = (
   font: string,
   value: string,
 ): string | null => {
   if (!isOoxmlSymbolCharacter(value)) return null;
   const codePoint = Number.parseInt(value, 16);
-  const displayTwinCodes = SYMBOL_DISPLAY_TWIN_CODES.get(
-    font.trim().toLowerCase(),
-  );
+  const normalizedFont = font.trim().toLowerCase();
+  if (SYMBOL_SPACE_CODE_POINTS.has(codePoint)) {
+    const spaceQuad = SYMBOL_SPACE_QUAD_BY_FONT.get(normalizedFont);
+    if (spaceQuad !== undefined) {
+      return spaceQuad;
+    }
+  }
+  const displayTwinCodes = SYMBOL_DISPLAY_TWIN_CODES.get(normalizedFont);
   if (!displayTwinCodes?.has(codePoint)) {
     return decodeOoxmlSymbolCharacter(value);
   }

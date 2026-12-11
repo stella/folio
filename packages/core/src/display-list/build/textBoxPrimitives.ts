@@ -173,6 +173,7 @@ const paintUnrotatedTextBoxFragment = ({
     ) {
       const previous = block.content[index - 1];
       const next = block.content[index + 1];
+      const nextPlacement = layout.placements[index + 1];
       composer.push(primitives);
       primitives.length = 0;
       const contentFragment = {
@@ -202,12 +203,23 @@ const paintUnrotatedTextBoxFragment = ({
               left: contentFragment.x,
               right: contentFragment.x + contentFragment.width,
             },
-            ...(previous?.kind === "paragraph" &&
-            previous.attrs?.borders !== undefined
-              ? { prevBorders: previous.attrs.borders }
+            ...(previous?.kind === "paragraph"
+              ? {
+                  prevParagraph: {
+                    block: previous,
+                    gapPx: placement.leadingSpacing,
+                  },
+                }
               : {}),
-            ...(next?.kind === "paragraph" && next.attrs?.borders !== undefined
-              ? { nextBorders: next.attrs.borders }
+            ...(next?.kind === "paragraph"
+              ? {
+                  nextParagraph: {
+                    block: next,
+                    ...(nextPlacement !== undefined
+                      ? { gapPx: nextPlacement.leadingSpacing }
+                      : {}),
+                  },
+                }
               : {}),
           });
         },

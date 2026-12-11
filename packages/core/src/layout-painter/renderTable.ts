@@ -336,18 +336,17 @@ function renderCellContent({
           : {}),
       };
 
-      // Consecutive paragraphs sharing a border definition are ONE frame with an
-      // interior `w:between` rule, not a frame each (§17.3.1.7). The neighbours
-      // decide that, so they have to reach the fragment renderer here exactly as
-      // they do in a text box and in the body flow.
+      // Consecutive paragraphs sharing border definitions and box edges form
+      // one frame with an interior `w:between` rule (ECMA-376 §17.3.1.7,
+      // §17.3.1.24).
       const previousBlock = cell.blocks[i - 1];
       const nextBlock = cell.blocks[i + 1];
-      const prevBorders =
+      const prevParagraph =
         previousBlock?.kind === "paragraph"
-          ? previousBlock.attrs?.borders
+          ? { block: previousBlock, gapPx: placement.leadingSpacing }
           : undefined;
-      const nextBorders =
-        nextBlock?.kind === "paragraph" ? nextBlock.attrs?.borders : undefined;
+      const nextParagraph =
+        nextBlock?.kind === "paragraph" ? { block: nextBlock } : undefined;
       const inlinePictureSizing =
         cell.textDirection === "btLr"
           ? ("textColumnFit" as const)
@@ -372,8 +371,9 @@ function renderCellContent({
         cellContext,
         {
           document: doc,
-          ...(prevBorders !== undefined ? { prevBorders } : {}),
-          ...(nextBorders !== undefined ? { nextBorders } : {}),
+          leadingSpacingIncludedInFragment: true,
+          ...(prevParagraph !== undefined ? { prevParagraph } : {}),
+          ...(nextParagraph !== undefined ? { nextParagraph } : {}),
         },
       );
 

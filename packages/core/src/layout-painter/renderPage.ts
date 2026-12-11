@@ -60,7 +60,6 @@ import type {
   Page,
   PageMargins,
   ParagraphBlock,
-  ParagraphBorders,
   ParagraphFragment,
   ParagraphMeasure,
   Run,
@@ -101,6 +100,10 @@ import {
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
+import {
+  adjacentParagraphNeighbor,
+  type ParagraphGroupNeighbor,
+} from "./paragraphGrouping";
 import { paintedImageSource } from "./previewSvg";
 import { reconcileRenderedContent } from "./reconcileRenderedContent";
 import { renderFragment } from "./renderFragment";
@@ -1620,6 +1623,16 @@ function renderFootnoteContent(
     if (!block || !measure) {
       continue;
     }
+    const prevBlock = content.blocks[index - 1];
+    const nextBlock = content.blocks[index + 1];
+    const prevParagraph: ParagraphGroupNeighbor | undefined =
+      prevBlock?.kind === "paragraph"
+        ? { block: prevBlock, gapPx: 0 }
+        : undefined;
+    const nextParagraph: ParagraphGroupNeighbor | undefined =
+      nextBlock?.kind === "paragraph"
+        ? { block: nextBlock, gapPx: 0 }
+        : undefined;
 
     const blockEl = renderFootnoteBlock(
       block,
@@ -1628,6 +1641,8 @@ function renderFootnoteContent(
       y,
       renderContext,
       doc,
+      prevParagraph,
+      nextParagraph,
     );
     if (!blockEl) {
       continue;
@@ -1646,6 +1661,8 @@ function renderFootnoteBlock(
   y: number,
   context: RenderContext,
   doc: Document,
+  prevParagraph?: ParagraphGroupNeighbor,
+  nextParagraph?: ParagraphGroupNeighbor,
 ): HTMLElement | null {
   const renderBlock = stripFlowBlockPmAnchors(block);
 
@@ -1667,6 +1684,8 @@ function renderFootnoteBlock(
       context,
       {
         document: doc,
+        ...(prevParagraph !== undefined ? { prevParagraph } : {}),
+        ...(nextParagraph !== undefined ? { nextParagraph } : {}),
       },
     );
     positionFootnoteBlock(element, y, contentWidth, measure.totalHeight);
@@ -2047,19 +2066,13 @@ export function renderPage(
   }
 
   // PHASE 4: Render each fragment with floating image awareness
-  // Helper to peek at a fragment's paragraph borders (for border grouping)
-  const getParaBorders = (frag: Fragment): ParagraphBorders | undefined => {
-    if (frag.kind !== "paragraph" || !options.blockLookup || !frag.blockId) {
-      return undefined;
-    }
-    const blockData = options.blockLookup.get(String(frag.blockId));
-    if (blockData?.block.kind === "paragraph") {
-      return (blockData.block as ParagraphBlock).attrs?.borders;
-    }
-    return undefined;
-  };
+  const getFragmentBlock = (
+    frag: Fragment | undefined,
+  ): FlowBlock | undefined =>
+    frag && options.blockLookup && frag.blockId
+      ? options.blockLookup.get(String(frag.blockId))?.block
+      : undefined;
 
-  let prevParagraphBorders: ParagraphBorders | undefined;
   const renderedInlineImageKeysByBlock = new Map<string, Set<string>>();
   const paperPictureViewport = { left: 0, right: page.size.w };
   const pictureColumns = pageHorizontalColumns({
@@ -2105,10 +2118,21 @@ export function renderPage(
         blockData.measure.kind === "paragraph"
       ) {
         const paragraphBlock = blockData.block as ParagraphBlock;
-        const nextBorders =
-          i + 1 < page.fragments.length
-            ? getParaBorders(page.fragments[i + 1]!) // SAFETY: guarded by length check
-            : undefined;
+        const prevFragment = i > 0 ? page.fragments[i - 1] : undefined;
+        const nextFragment =
+          i + 1 < page.fragments.length ? page.fragments[i + 1] : undefined;
+        const prevParagraph = adjacentParagraphNeighbor(
+          fragment,
+          prevFragment,
+          getFragmentBlock(prevFragment),
+          "prev",
+        );
+        const nextParagraph = adjacentParagraphNeighbor(
+          fragment,
+          nextFragment,
+          getFragmentBlock(nextFragment),
+          "next",
+        );
         const blockKey = String(fragment.blockId);
         let renderedInlineImageKeys =
           renderedInlineImageKeysByBlock.get(blockKey);
@@ -2142,14 +2166,11 @@ export function renderPage(
           {
             document: doc,
             fragmentContentY,
-            ...(prevParagraphBorders !== undefined
-              ? { prevBorders: prevParagraphBorders }
-              : {}),
-            ...(nextBorders !== undefined ? { nextBorders } : {}),
+            ...(prevParagraph !== undefined ? { prevParagraph } : {}),
+            ...(nextParagraph !== undefined ? { nextParagraph } : {}),
             renderedInlineImageKeys,
           },
         );
-        prevParagraphBorders = paragraphBlock.attrs?.borders;
       } else if (
         fragment.kind === "table" &&
         blockData?.block.kind === "table" &&
@@ -2162,7 +2183,6 @@ export function renderPage(
           fragmentContext,
           { document: doc, pageGeometry },
         );
-        prevParagraphBorders = undefined;
       } else if (
         fragment.kind === "image" &&
         blockData?.block.kind === "image" &&
@@ -2175,7 +2195,6 @@ export function renderPage(
           fragmentContext,
           { document: doc },
         );
-        prevParagraphBorders = undefined;
       } else if (
         fragment.kind === "textBox" &&
         blockData?.block.kind === "textBox" &&
@@ -2188,18 +2207,15 @@ export function renderPage(
           fragmentContext,
           { document: doc, renderTable: renderNestedTable },
         );
-        prevParagraphBorders = undefined;
       } else {
         // Fallback to placeholder
         fragmentEl = renderFragment(fragment, fragmentContext, {
           document: doc,
         });
-        prevParagraphBorders = undefined;
       }
     } else {
       // Use placeholder when no blockLookup
       fragmentEl = renderFragment(fragment, fragmentContext, { document: doc });
-      prevParagraphBorders = undefined;
     }
 
     applyFragmentStyles(fragmentEl, fragment, {

@@ -116,6 +116,14 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
+import {
+  bordersFormGroup,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "./paragraphGrouping";
 import { paintedImageSource } from "./previewSvg";
 import {
   applyImageBorder,
@@ -173,6 +181,12 @@ export type RenderParagraphOptions = {
   prevBorders?: ParagraphBorders;
   /** Borders from the next adjacent paragraph (for border grouping) */
   nextBorders?: ParagraphBorders;
+  /** Previous adjacent paragraph and inter-paragraph gap (for grouping, shading, and between placement) */
+  prevParagraph?: ParagraphGroupNeighbor;
+  /** Next adjacent paragraph and inter-paragraph gap (for grouping and side-border continuity) */
+  nextParagraph?: ParagraphGroupNeighbor;
+  /** True when the container already includes leading spacing inside the fragment box via paddingTop */
+  leadingSpacingIncludedInFragment?: boolean;
   /** Inline image runs already rendered for this paragraph block */
   renderedInlineImageKeys?: Set<string>;
 };
@@ -1994,10 +2008,6 @@ type CollapsibleLineEdgeSpacesResult = {
 
 const paintsLineEdgeSpaces = (run: TextRun): boolean =>
   Boolean(
-    run.underline ||
-    run.strike ||
-    run.highlight ||
-    run.shading ||
     run.hyperlink ||
     run.hidden ||
     run.templatePreview ||
@@ -2007,6 +2017,25 @@ const paintsLineEdgeSpaces = (run: TextRun): boolean =>
     run.textEffect ||
     run.emphasisMark,
   );
+
+const stripCollapsedLineEdgeFormatting = (run: TextRun): TextRun => {
+  if (
+    run.underline === undefined &&
+    run.strike === undefined &&
+    run.highlight === undefined &&
+    run.shading === undefined
+  ) {
+    return run;
+  }
+  const {
+    underline: _underline,
+    strike: _strike,
+    highlight: _highlight,
+    shading: _shading,
+    ...rest
+  } = run;
+  return rest;
+};
 
 const splitTextRunAt = (run: TextRun, index: number): [TextRun, TextRun] => {
   const leading = { ...run, text: run.text.slice(0, index) };
@@ -2833,25 +2862,30 @@ export function renderLine(
       : undefined;
   };
   const renderLineTextRun = (run: TextRun): HTMLElement => {
+    const isCollapsedEdge = isCollapsedLineEdgeSpaceRun(run);
     const hyperlinkDirection =
       run.hyperlink &&
       options?.leftToRightDisplayedUrlHyperlinks?.has(run.hyperlink)
         ? LEFT_TO_RIGHT_DIRECTION
         : undefined;
-    const runEl = renderTextRun(run, doc, {
-      trailingAutomaticSpacingPx: trailingAutomaticSpacingOf(run),
-      ...(hyperlinkDirection !== undefined ? { hyperlinkDirection } : {}),
-      ...(visualSpaceContractionPx !== undefined
-        ? { visualSpaceContractionPx }
-        : {}),
-    });
+    const runEl = renderTextRun(
+      isCollapsedEdge ? stripCollapsedLineEdgeFormatting(run) : run,
+      doc,
+      {
+        trailingAutomaticSpacingPx: trailingAutomaticSpacingOf(run),
+        ...(hyperlinkDirection !== undefined ? { hyperlinkDirection } : {}),
+        ...(visualSpaceContractionPx !== undefined
+          ? { visualSpaceContractionPx }
+          : {}),
+      },
+    );
     if (collapsedLeadingSpaceRuns.has(run)) {
       runEl.dataset["collapsedLeadingSpaces"] = "true";
     }
     if (collapsedTrailingSpaceRuns.has(run)) {
       runEl.dataset["collapsedTrailingSpaces"] = "true";
     }
-    if (isCollapsedLineEdgeSpaceRun(run)) {
+    if (isCollapsedEdge) {
       const spaceAdvance =
         (collapsedSpaceMeasureText?.(
           " ",
@@ -3621,39 +3655,6 @@ export function renderLine(
   return lineEl;
 }
 
-/**
- * Check if two individual border definitions are equal (same style, width, color).
- */
-function bordersEqual(a?: BorderStyle, b?: BorderStyle): boolean {
-  if (!a && !b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
-  }
-  return a.style === b.style && a.width === b.width && a.color === b.color;
-}
-
-/**
- * Check if two ParagraphBorders form a group (ECMA-376 §17.3.1.24).
- * Adjacent paragraphs with identical border definitions belong to the same group.
- */
-function bordersFormGroup(a?: ParagraphBorders, b?: ParagraphBorders): boolean {
-  if (!a && !b) {
-    return false;
-  } // no borders = no group
-  if (!a || !b) {
-    return false;
-  }
-  return (
-    bordersEqual(a.top, b.top) &&
-    bordersEqual(a.bottom, b.bottom) &&
-    bordersEqual(a.left, b.left) &&
-    bordersEqual(a.right, b.right) &&
-    bordersEqual(a.between, b.between)
-  );
-}
-
 export const paragraphHasTrackedChanges = (block: ParagraphBlock): boolean =>
   block.reviewIndicator === "change-bar" ||
   block.attrs?.listMarkerRevision !== undefined ||
@@ -3785,14 +3786,15 @@ export function renderParagraphFragment(
     // `wave` as `wavy`, which is not a CSS `border-style` at all.
     const borderToCss = (border: BorderStyle) => borderStrokeToCss(border);
 
-    // Word-style border grouping (ECMA-376 §17.3.1.24):
-    // Adjacent paragraphs with identical pBdr form a group.
-    // - top border → only on the first paragraph of the group
-    // - bottom border → only on the last paragraph of the group
-    // - between border → rendered as borderTop on interior paragraphs
-    // - left/right → on every paragraph in the group
-    const groupedWithPrev = bordersFormGroup(options.prevBorders, borders);
-    const groupedWithNext = bordersFormGroup(borders, options.nextBorders);
+    // Paragraph border grouping (ECMA-376 §17.3.1.24):
+    // Adjacent paragraphs with identical borders and matching horizontal box
+    // edges in whole twips form a single group.
+    const groupedWithPrev = options.prevParagraph
+      ? paragraphsFormBorderGroup(options.prevParagraph.block, block)
+      : bordersFormGroup(options.prevBorders, borders);
+    const groupedWithNext = options.nextParagraph
+      ? paragraphsFormBorderGroup(block, options.nextParagraph.block)
+      : bordersFormGroup(borders, options.nextBorders);
 
     // Paragraph borders paint on an absolutely positioned overlay so they
     // follow the text extents and indents rather than stretching across the
@@ -3807,17 +3809,28 @@ export function renderParagraphFragment(
     borderBox.style.boxSizing = "border-box";
     // With box-sizing: border-box, the border paints inside the box, so each
     // side's outer edge must shift outward by both `space` (text↔border gap
-    // in OOXML §17.3.1.24) and the border width to keep the visible gap.
+    // in ECMA-376 §17.3.1.24) and the border width to keep the visible gap.
     const horizontalOutsets = resolveParagraphBorderHorizontalOutsets(
       borders,
       renderedTopBorder !== undefined || renderedBottomBorder !== undefined,
     );
-    borderBox.style.left = `${indentLeft - horizontalOutsets.left}px`;
-    borderBox.style.right = `${indentRight - horizontalOutsets.right}px`;
-    borderBox.style.top = `${-(renderedTopBorder?.space ?? 0) - (renderedTopBorder?.width ?? 0)}px`;
-    borderBox.style.bottom = `${
-      -(renderedBottomBorder?.space ?? 0) - (renderedBottomBorder?.width ?? 0)
-    }px`;
+    const boxEdges = resolveParagraphBoxEdges(block);
+    const verticalOffsets = resolveParagraphBorderVerticalOffsets({
+      block,
+      borders,
+      groupedWithPrev,
+      groupedWithNext,
+      ...(options.prevParagraph === undefined
+        ? {}
+        : { prevParagraph: options.prevParagraph }),
+      ...(options.nextParagraph === undefined
+        ? {}
+        : { nextParagraph: options.nextParagraph }),
+    });
+    borderBox.style.left = `${boxEdges.leftPx - horizontalOutsets.left}px`;
+    borderBox.style.right = `${boxEdges.rightPx - horizontalOutsets.right}px`;
+    borderBox.style.top = `${verticalOffsets.topOffsetPx}px`;
+    borderBox.style.bottom = `${-verticalOffsets.bottomExtendPx}px`;
 
     if (renderedTopBorder) {
       borderBox.style.borderTop = borderToCss(renderedTopBorder);
@@ -3864,6 +3877,26 @@ export function renderParagraphFragment(
     );
     if (automaticTextColor) {
       setAuthoredTextColor(fragmentEl.style, automaticTextColor);
+    }
+    if (!options.leadingSpacingIncludedInFragment) {
+      const shadingGapTopPx = resolveParagraphShadingGapTopPx({
+        block,
+        ...(options.prevParagraph === undefined
+          ? {}
+          : { prevParagraph: options.prevParagraph }),
+      });
+      if (shadingGapTopPx > 0) {
+        const shadingGapEl = doc.createElement("div");
+        shadingGapEl.className = "layout-paragraph-shading-gap";
+        shadingGapEl.style.position = "absolute";
+        shadingGapEl.style.pointerEvents = "none";
+        shadingGapEl.style.left = "0";
+        shadingGapEl.style.right = "0";
+        shadingGapEl.style.top = `${-shadingGapTopPx}px`;
+        shadingGapEl.style.height = `${shadingGapTopPx}px`;
+        setAuthoredBackgroundColor(shadingGapEl.style, block.attrs.shading);
+        fragmentEl.prepend(shadingGapEl);
+      }
     }
   }
 
