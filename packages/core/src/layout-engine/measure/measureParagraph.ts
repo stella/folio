@@ -12,6 +12,7 @@ import type {
   MeasuredLine,
   ParagraphBlock,
   ParagraphMeasure,
+  Run,
   TextRun,
 } from "../types";
 import { isFloatingImageRun } from "../types";
