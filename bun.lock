@@ -19,7 +19,7 @@
         "@stll/docx-core": "workspace:*",
         "@stll/folio-core": "workspace:*",
         "@stll/fuzzy-search": "1.4.2",
-        "@stll/oxlint-config": "4.2.0",
+        "@stll/oxlint-config": "5.0.0",
         "@stll/regex-set": "1.1.0",
         "@stll/typescript-config": "0.10.0",
         "@stll/utf8-boundaries": "workspace:*",
@@ -1002,7 +1002,7 @@
 
     "@stll/fuzzy-search-win32-x64-msvc": ["@stll/fuzzy-search-win32-x64-msvc@1.4.2", "", { "os": "win32", "cpu": "x64" }, "sha512-QN39sybmF5yVLlVpFLIm4TUL+SMgvIW0cILxL7jldfG7I+j73SZWHEyiZjUUvLOs6HxJVWDRPlTZRIPVxiFzlQ=="],
 
-    "@stll/oxlint-config": ["@stll/oxlint-config@4.2.0", "", { "dependencies": { "@changesets/assemble-release-plan": "7.0.0", "@changesets/config": "4.0.1", "@changesets/read": "1.0.1", "@manypkg/get-packages": "3.1.0", "acorn": "8.19.0", "oxc-parser": "0.155.0", "picomatch": "4.0.7", "semver": "7.8.6", "smol-toml": "1.9.1", "tsrs": "0.23.0-ts7.1.0-beta", "tsx": "4.23.15", "yaml": "2.9.1" }, "peerDependencies": { "oxlint": ">=1.93.0 <2", "oxlint-tsgolint": ">=7.0.2006 <8", "vite": "8.3.5 || 8.3.7" }, "optionalPeers": ["vite"], "bin": { "stll-dependabot": "dist/dependabot-cli.mjs", "stll-quarantine": "dist/quarantine-cli.mjs", "stll-cloud-setup": "dist/cloud-setup-cli.mjs", "stll-rust-policy": "dist/rust-policy-cli.mjs", "stll-engine-support": "dist/engine-support-cli.mjs", "stll-consumer-compat": "dist/consumer-compat-cli.mjs", "stll-toolchain-check": "dist/toolchain-check-cli.mjs", "stll-typecheck-probe": "dist/typecheck-probe-cli.mjs", "stll-publish-contract": "dist/publish-contract-cli.mjs", "stll-toolchain-changed": "dist/toolchain-changed-cli.mjs", "stll-normalize-wasi-loaders": "dist/wasi-loader-normalizer-cli.mjs" } }, "sha512-YgS6T0MR6PgA6T9X0Pg7RHFRFKJ1h7Gybzodp4AIHA6mdODC4lAtY2qZ7mlwmyqrex4iTkX8NroJmbhu49rpFg=="],
+    "@stll/oxlint-config": ["@stll/oxlint-config@5.0.0", "", { "dependencies": { "@changesets/assemble-release-plan": "7.0.0", "@changesets/config": "4.0.1", "@changesets/read": "1.0.1", "@manypkg/get-packages": "3.1.0", "acorn": "8.19.0", "oxc-parser": "0.155.0", "picomatch": "4.0.7", "semver": "7.8.6", "smol-toml": "1.9.1", "tsrs": "0.23.0-ts7.1.0-beta", "tsx": "4.23.15", "yaml": "2.9.1" }, "peerDependencies": { "oxlint": ">=1.93.0 <2", "oxlint-tsgolint": ">=7.0.2006 <8", "vite": "8.3.5 || 8.3.7" }, "optionalPeers": ["vite"], "bin": { "stll-dependabot": "dist/dependabot-cli.mjs", "stll-quarantine": "dist/quarantine-cli.mjs", "stll-cloud-setup": "dist/cloud-setup-cli.mjs", "stll-rust-policy": "dist/rust-policy-cli.mjs", "stll-engine-support": "dist/engine-support-cli.mjs", "stll-consumer-compat": "dist/consumer-compat-cli.mjs", "stll-toolchain-check": "dist/toolchain-check-cli.mjs", "stll-typecheck-probe": "dist/typecheck-probe-cli.mjs", "stll-publish-contract": "dist/publish-contract-cli.mjs", "stll-toolchain-changed": "dist/toolchain-changed-cli.mjs", "stll-normalize-wasi-loaders": "dist/wasi-loader-normalizer-cli.mjs" } }, "sha512-8bg8DwKHNyznzveIF49Kg3/6MBf4S/95l1059tkzsP8U1LYghKGUg0u/H7E/LSID2iMGCvQaub//LyW8+cFGaA=="],
 
     "@stll/playground": ["@stll/playground@workspace:packages/playground"],
 
