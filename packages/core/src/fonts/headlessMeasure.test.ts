@@ -10,6 +10,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { ptToPx } from "../layout-engine/measure/measureHelpers";
+import type { MeasureProvider } from "../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../layout-engine/measure/measureTypes";
 import {
   assertNoSubstitutions,
@@ -208,19 +209,20 @@ describe.skipIf(arimo === null || arimoExt === null)(
       });
 
       const browserCalls: string[] = [];
-      const browserFallback = {
+      const browserMetrics = (s: FontStyle) => ({
+        fontSize: 12,
+        ascent: 10,
+        descent: 3,
+        fontBoxAscent: 11,
+        fontBoxDescent: 3,
+        lineHeight: 14,
+        fontFamily: s.fontFamily ?? "",
+        singleLineRatio: 1.2,
+      });
+      const browserFallback: MeasureProvider = {
         getFontMetrics: (s: FontStyle) => {
           browserCalls.push(`metrics:${s.fontFamily ?? ""}`);
-          return {
-            fontSize: 12,
-            ascent: 10,
-            descent: 3,
-            fontBoxAscent: 11,
-            fontBoxDescent: 3,
-            lineHeight: 14,
-            fontFamily: s.fontFamily ?? "",
-            singleLineRatio: 1.2,
-          };
+          return browserMetrics(s);
         },
         measureTextWidth: (text: string) => {
           browserCalls.push(`width:${text}`);
@@ -230,14 +232,12 @@ describe.skipIf(arimo === null || arimoExt === null)(
           browserCalls.push(`text:${text}`);
           return { width: 123.5, height: 13, ascent: 10, descent: 3 };
         },
-        measureRun: (text: string) => {
+        measureRun: (text: string, s: FontStyle) => {
           browserCalls.push(`run:${text}`);
           return {
             width: 123.5,
-            height: 13,
-            ascent: 10,
-            descent: 3,
             charWidths: [...text].map(() => 10),
+            metrics: browserMetrics(s),
           };
         },
       };
