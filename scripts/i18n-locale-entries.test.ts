@@ -339,6 +339,7 @@ test("publish preparation preserves nested locale wildcard destinations", async 
         path.join(packageRoot, "package.json"),
       ).json();
       expect(manifest.exports[pattern]).toEqual({
+        aot: `./src/i18n/messages/*${suffix}.ts`,
         types: `./dist/i18n/messages/*${suffix}.d.ts`,
         import: `./dist/i18n/messages/*${suffix}.js`,
         default: `./dist/i18n/messages/*${suffix}.js`,

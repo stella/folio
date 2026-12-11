@@ -24,7 +24,7 @@ import { panic } from "better-result";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-type JsEntry = { types: string; import: string; default: string };
+type JsEntry = { aot: string; types: string; import: string; default: string };
 
 const pkgDir =
   process.argv[2] ??
@@ -115,6 +115,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
       .replace(/^\.\/src\//u, "./dist/")
       .replace(/\.[cm]?tsx?$/u, "");
     distExports[subpath] = {
+      aot: target,
       types: `${base}.d.ts`,
       import: `${base}.js`,
       default: `${base}.js`,
@@ -132,6 +133,7 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
 
   const jsBase = resolveDist(subpath, target, ".js").replace(/\.js$/u, "");
   distExports[subpath] = {
+    aot: target,
     types: `${jsBase}.d.ts`,
     import: `${jsBase}.js`,
     // Vue CJS entries require these ESM modules through Node's synchronous loader.
@@ -165,11 +167,19 @@ pkg.exports = distExports;
 pkg.main = root.import;
 pkg.types = root.types;
 // "skills" ships TanStack Intent agent skills (skills/*/SKILL.md) for packages
-// that have them, and "licenses" + "THIRD_PARTY_NOTICES.md" the third-party
-// licences of bundled assets; pack ignores entries that do not exist in a
-// given package. Asset exports keep the files they name.
+// that have them, "src" (minus tests/fixtures/snapshots) backs the `aot` export
+// condition for Bun AOT consumers, and "licenses" + "THIRD_PARTY_NOTICES.md"
+// ship third-party licences of bundled assets; pack ignores entries that do not
+// exist in a given package. Asset exports keep the files they name.
 pkg.files = [
   "dist",
+  "src",
+  "!src/**/*.test.*",
+  "!src/**/*.spec.*",
+  "!src/**/__tests__/**",
+  "!src/**/__fixtures__/**",
+  "!src/**/fixtures/**",
+  "!src/**/__snapshots__/**",
   "skills",
   ...assetRoots,
   "README.md",
