@@ -22,6 +22,7 @@ import {
   fakeDocument,
   type FakeElement,
 } from "./__tests__/fakeDom";
+import type { BlockLookup } from "./index";
 import {
   paragraphBoxEdgesMatch,
   paragraphsFormBorderGroup,
