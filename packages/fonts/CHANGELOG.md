@@ -1,5 +1,11 @@
 # @stll/folio-fonts
 
+## 0.2.1
+
+### Patch Changes
+
+- [#4460](https://github.com/stella/folio/pull/4460) [`dad4e8a`](https://github.com/stella/folio/commit/dad4e8a2e4ac97096124b045e430970f560da970) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Shape variable OpenType faces at their requested `wght` axis coordinate, delegate AAT-only (`morx`/`kerx`/`trak` without `GSUB`/`GPOS`) faces to browser measurement when available, isolate failed font faces so another weight of the same family is never substituted, order glyph fallback stacks by run script, and bundle Caladea 1.002 (`crosextrafonts-20130214`, Apache-2.0) for 1.172 em line height and tabular digits.
+
 ## 0.2.0
 
 ### Minor Changes
