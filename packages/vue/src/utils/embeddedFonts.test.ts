@@ -149,4 +149,46 @@ describe("loadEmbeddedFontFaces", () => {
       familyMap: new Map(),
     });
   });
+
+  test("isolates a failed face so another weight of the same family is never substituted", async () => {
+    const regular: EmbeddedFont = {
+      ...fakeFont(),
+      weight: 400,
+    };
+    const bold: EmbeddedFont = {
+      ...fakeFont(),
+      weight: 700,
+    };
+
+    class SelectiveFontFace {
+      family: string;
+      weight: string;
+
+      constructor(
+        family: string,
+        _source: unknown,
+        descriptors: { weight?: string },
+      ) {
+        this.family = family;
+        this.weight = descriptors.weight ?? "400";
+      }
+
+      load(): Promise<SelectiveFontFace> {
+        if (this.weight === "400") {
+          return Promise.reject(new Error("corrupt regular face"));
+        }
+        return Promise.resolve(this);
+      }
+    }
+
+    stubGlobal("FontFace", SelectiveFontFace);
+    extractImpl = () => Promise.resolve([regular, bold]);
+
+    const { faces, familyMap } = await loadEmbeddedFontFaces(
+      new ArrayBuffer(8),
+    );
+    expect(faces).toEqual([]);
+    expect(familyMap.has("Document Sans")).toBe(false);
+    expect(deletedFaces).toHaveLength(2);
+  });
 });

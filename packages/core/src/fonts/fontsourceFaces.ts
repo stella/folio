@@ -143,6 +143,7 @@ type FaceOptions = {
   family: string;
   weight: number;
   italic: boolean;
+  script?: string;
 };
 
 /**
@@ -379,39 +380,52 @@ export const createFontsourceFaces = (
 
   /**
    * What a face falls back to: its generic's stand-in in the same weight and
-   * style, then each symbol face, which ships its regular upright only.
+   * style, the Arabic fallback face ahead of math/symbol faces (and ahead of
+   * the Latin stand-in when the run's script is Arabic), and each symbol face,
+   * which ships its regular upright only.
    */
   const fallbackBinaries = (
     bundled: BundledFamily,
     weight: number,
     style: "normal" | "italic",
+    script?: string,
   ): readonly FaceBinary[] => {
     const standIn = GENERIC_STAND_INS[BUNDLED_FAMILY_GENERICS[bundled]];
     const text =
       standIn === bundled
         ? []
         : subsetBinaries(FONTSOURCE_PACKAGES[standIn], weight, style);
+    const arabicPackage = FONTSOURCE_PACKAGES["Noto Sans Arabic"];
+    const arabicBytes =
+      bundled === "Noto Sans Arabic"
+        ? null
+        : (readWoff(arabicPackage, "arabic", weight, "normal") ??
+          readWoff(arabicPackage, "arabic", REGULAR_WEIGHT, "normal"));
+    const arabic = arabicBytes === null ? [] : [arabicBytes];
     const symbols = Object.values(FALLBACK_FAMILIES).flatMap(
       ({ packageName, subset }) => {
         const bytes = readWoff(packageName, subset, REGULAR_WEIGHT, "normal");
         return bytes === null ? [] : [bytes];
       },
     );
-    return [...text.map(({ bytes }) => bytes), ...symbols].map(
-      (bytes): FaceBinary => ({ kind: "fallback", bytes }),
-    );
+    const ordered =
+      script === "Arab"
+        ? [...arabic, ...text.map(({ bytes }) => bytes), ...symbols]
+        : [...text.map(({ bytes }) => bytes), ...arabic, ...symbols];
+    return ordered.map((bytes): FaceBinary => ({ kind: "fallback", bytes }));
   };
 
   const faceBinaries = ({
     family,
     weight,
     italic,
+    script,
   }: FaceOptions): readonly FaceBinary[] => {
     const bundled = resolveBundledFamily(family);
     if (bundled === null) return [];
     const packageName = FONTSOURCE_PACKAGES[bundled];
     const style = italic ? "italic" : "normal";
-    const key = `${packageName}|${String(weight)}|${style}`;
+    const key = `${packageName}|${String(weight)}|${style}|${script ?? ""}`;
     const cached = faceCache.get(key);
     if (cached !== undefined) return cached;
     const own = subsetBinaries(packageName, weight, style);
@@ -420,7 +434,7 @@ export const createFontsourceFaces = (
     const binaries =
       own.length === 0
         ? []
-        : [...own, ...fallbackBinaries(bundled, weight, style)];
+        : [...own, ...fallbackBinaries(bundled, weight, style, script)];
     faceCache.set(key, binaries);
     return binaries;
   };
@@ -547,10 +561,13 @@ export const createFontsourceFaces = (
     // A face with no file returns an empty list rather than a stand-in: the
     // measurer records the substitution and the caller reports it.
     source: {
-      load: ({ family, bold, italic }: HeadlessFontRequest) =>
-        faceBinaries({ family, weight: weightOf(bold), italic }).map(
-          ({ bytes }) => bytes,
-        ),
+      load: ({ family, bold, italic, script }: HeadlessFontRequest) =>
+        faceBinaries({
+          family,
+          weight: weightOf(bold),
+          italic,
+          ...(script === undefined ? {} : { script }),
+        }).map(({ bytes }) => bytes),
     },
     fontFaceCss: (options = {}) => {
       const declared = new Map<

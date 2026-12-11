@@ -49,6 +49,8 @@ export type ShapeRunRequest = {
   readonly featuresOn?: readonly string[];
   /** Features to force off. */
   readonly featuresOff?: readonly string[];
+  /** Requested `wght` axis coordinate for variable faces (e.g. 400 or 700). */
+  readonly weight?: number;
 };
 
 /** One shaped glyph, in the face's design units. */
@@ -179,6 +181,7 @@ const shaper: Shaper = {
     language = "",
     featuresOn = [],
     featuresOff = [],
+    weight,
   }) => {
     try {
       return decode(
@@ -191,6 +194,7 @@ const shaper: Shaper = {
           language,
           [...featuresOn],
           [...featuresOff],
+          weight,
         ),
       );
     } catch (cause) {

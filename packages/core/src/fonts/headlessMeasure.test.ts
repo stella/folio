@@ -10,11 +10,15 @@
 import { describe, expect, test } from "bun:test";
 
 import { ptToPx } from "../layout-engine/measure/measureHelpers";
+import type { MeasureProvider } from "../layout-engine/measure/measureProvider";
+import type { FontStyle } from "../layout-engine/measure/measureTypes";
 import {
   assertNoSubstitutions,
   createHeadlessMeasureProvider,
 } from "./headlessMeasure";
 import type { HeadlessFontSource } from "./headlessMeasure";
+import { readTestFont } from "./sfnt/__tests__/testFonts";
+import { toSfntBytes } from "./sfnt/woff";
 
 /** The family folio substitutes for Arial, and the file that carries it. */
 const ARIMO_REGULAR = new URL(
@@ -188,5 +192,174 @@ describe.skipIf(arimo === null || arimoExt === null)(
       expect(after.fontBoxAscent).toBeCloseTo(before.fontBoxAscent, 9);
       expect(after.fontBoxDescent).toBeCloseTo(before.fontBoxDescent, 9);
     });
+
+    test("delegates AAT-only faces (morx/kerx/trak without GSUB/GPOS) to browser measurement", async () => {
+      const baseWoff = await readTestFont({
+        family: "carlito",
+        subset: "latin",
+      });
+      const baseSfnt = toSfntBytes(baseWoff).unwrap();
+      const aatOnlySfnt = withLayoutTables(baseSfnt, {
+        add: ["morx"],
+        drop: ["GSUB", "GPOS"],
+      });
+      const mixedSfnt = withLayoutTables(baseSfnt, {
+        add: ["morx", "GSUB"],
+        drop: [],
+      });
+
+      const browserCalls: string[] = [];
+      const browserMetrics = (s: FontStyle) => ({
+        fontSize: 12,
+        ascent: 10,
+        descent: 3,
+        fontBoxAscent: 11,
+        fontBoxDescent: 3,
+        lineHeight: 14,
+        fontFamily: s.fontFamily ?? "",
+        singleLineRatio: 1.2,
+      });
+      const browserFallback: MeasureProvider = {
+        getFontMetrics: (s: FontStyle) => {
+          browserCalls.push(`metrics:${s.fontFamily ?? ""}`);
+          return browserMetrics(s);
+        },
+        measureTextWidth: (text: string) => {
+          browserCalls.push(`width:${text}`);
+          return 123.5;
+        },
+        measureText: (text: string) => {
+          browserCalls.push(`text:${text}`);
+          return { width: 123.5, height: 13, ascent: 10, descent: 3 };
+        },
+        measureRun: (text: string, s: FontStyle) => {
+          browserCalls.push(`run:${text}`);
+          return {
+            width: 123.5,
+            charWidths: [...text].map(() => 10),
+            metrics: browserMetrics(s),
+          };
+        },
+      };
+
+      const aatHeadless = createHeadlessMeasureProvider(
+        sourceFrom(aatOnlySfnt),
+        { browserFallback },
+      );
+      expect(aatHeadless.provider.measureTextWidth("Hello", style)).toBe(123.5);
+      expect(aatHeadless.provider.measureRun("Hi", style).width).toBe(123.5);
+      expect(aatHeadless.provider.getFontMetrics(style).lineHeight).toBe(14);
+      expect(browserCalls).toEqual(["width:Hello", "run:Hi", "metrics:Arial"]);
+
+      // A face carrying both AAT and OpenType layout tables stays headless.
+      browserCalls.length = 0;
+      const mixedHeadless = createHeadlessMeasureProvider(
+        sourceFrom(mixedSfnt),
+        { browserFallback },
+      );
+      expect(mixedHeadless.provider.measureTextWidth("Hello", style)).not.toBe(
+        123.5,
+      );
+      expect(browserCalls).toEqual([]);
+    });
+
+    test("forwards requested wght coordinate to the shaper for bold vs regular complex-script runs", async () => {
+      const baseWoff = await readTestFont({
+        family: "carlito",
+        subset: "latin",
+      });
+      const receivedWeights: (number | undefined)[] = [];
+      const spyShaper = {
+        resolveBidi: () => ({ paragraphLevel: 0, levels: [], visualOrder: [] }),
+        shapeRun: (request: { readonly weight?: number }) => {
+          receivedWeights.push(request.weight);
+          return {
+            unitsPerEm: 1000,
+            glyphs: [
+              {
+                glyphId: 1,
+                cluster: 0,
+                xAdvance: request.weight === 700 ? 700 : 500,
+                yAdvance: 0,
+                xOffset: 0,
+                yOffset: 0,
+              },
+            ],
+          };
+        },
+      };
+
+      const headless = createHeadlessMeasureProvider(sourceFrom(baseWoff), {
+        shaper: spyShaper,
+      });
+      const regularWidth = headless.provider.measureTextWidth("\u0628", {
+        ...style,
+        bold: false,
+      });
+      const boldWidth = headless.provider.measureTextWidth("\u0628", {
+        ...style,
+        bold: true,
+      });
+
+      expect(receivedWeights).toEqual([400, 700]);
+      expect(boldWidth).toBeGreaterThan(regularWidth);
+    });
   },
 );
+
+function withLayoutTables(
+  sfnt: Uint8Array,
+  {
+    add,
+    drop,
+  }: { readonly add: readonly string[]; readonly drop: readonly string[] },
+): Uint8Array {
+  const view = new DataView(sfnt.buffer, sfnt.byteOffset, sfnt.byteLength);
+  const version = view.getUint32(0);
+  const numTables = view.getUint16(4);
+  const tables = new Map<string, Uint8Array>();
+  for (let i = 0; i < numTables; i += 1) {
+    const entry = 12 + i * 16;
+    const tag = String.fromCharCode(
+      view.getUint8(entry),
+      view.getUint8(entry + 1),
+      view.getUint8(entry + 2),
+      view.getUint8(entry + 3),
+    );
+    if (drop.includes(tag)) {
+      continue;
+    }
+    const offset = view.getUint32(entry + 8);
+    const length = view.getUint32(entry + 12);
+    tables.set(tag, sfnt.slice(offset, offset + length));
+  }
+  for (const tag of add) {
+    tables.set(tag, new Uint8Array([0, 1, 0, 0]));
+  }
+  const sortedTags = [...tables.keys()].sort();
+  const headerSize = 12 + sortedTags.length * 16;
+  let totalSize = headerSize;
+  const entries = sortedTags.map((tag) => {
+    const data = tables.get(tag)!;
+    const padded = (data.byteLength + 3) & ~3;
+    totalSize += padded;
+    return { tag, data, padded };
+  });
+  const out = new Uint8Array(totalSize);
+  const outView = new DataView(out.buffer);
+  outView.setUint32(0, version);
+  outView.setUint16(4, sortedTags.length);
+  let dataOffset = headerSize;
+  for (const [index, { tag, data, padded }] of entries.entries()) {
+    const entry = 12 + index * 16;
+    for (let c = 0; c < 4; c += 1) {
+      out[entry + c] = tag.charCodeAt(c);
+    }
+    outView.setUint32(entry + 4, 0);
+    outView.setUint32(entry + 8, dataOffset);
+    outView.setUint32(entry + 12, data.byteLength);
+    out.set(data, dataOffset);
+    dataOffset += padded;
+  }
+  return out;
+}

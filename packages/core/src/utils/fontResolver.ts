@@ -1031,12 +1031,55 @@ export const CJK_FALLBACK_FONT_FAMILY = "MS Mincho";
 // bundled Arabic face into every fallback chain just before the generic
 // family. Latin text keeps its named font; Arabic runs fall through to Noto.
 const ARABIC_FALLBACK = '"Noto Sans Arabic"';
+const ARABIC_FALLBACK_NAME = "Noto Sans Arabic";
 const TRAILING_GENERIC =
   /,\s*(?<generic>sans-serif|serif|monospace|cursive)\s*$/u;
-const withArabicFallback = (stack: string): string =>
-  TRAILING_GENERIC.test(stack)
-    ? stack.replace(TRAILING_GENERIC, `, ${ARABIC_FALLBACK}, $<generic>`)
-    : `${stack}, ${ARABIC_FALLBACK}`;
+const withArabicFallback = (stack: string, script?: string): string => {
+  const ordered =
+    script === "Arab"
+      ? orderFallbackStackForScript(parseFontFamilyList(stack), script)
+          .map(quoteFontName)
+          .join(", ")
+      : stack;
+  if (
+    parseFontFamilyList(ordered).some(
+      (family) => family.toLowerCase() === ARABIC_FALLBACK_NAME.toLowerCase(),
+    )
+  ) {
+    return ordered;
+  }
+  return TRAILING_GENERIC.test(ordered)
+    ? ordered.replace(TRAILING_GENERIC, `, ${ARABIC_FALLBACK}, $<generic>`)
+    : `${ordered}, ${ARABIC_FALLBACK}`;
+};
+
+/**
+ * Order a CSS fallback stack for a run's ISO-15924 script.
+ *
+ * When a run contains Arabic text in a Latin-only font, the Arabic fallback
+ * face is placed directly after the primary authored family, ahead of math,
+ * symbol, and Latin fallback faces, so Arabic glyphs resolve to the Arabic
+ * fallback instead of math/symbol faces with overlapping code points.
+ */
+export function orderFallbackStackForScript(
+  stack: readonly string[],
+  script: string | undefined,
+): readonly string[] {
+  if (script !== "Arab" || stack.length === 0) {
+    return stack;
+  }
+  const [primary, ...rest] = stack;
+  if (primary === undefined) {
+    return stack;
+  }
+  if (primary.toLowerCase() === ARABIC_FALLBACK_NAME.toLowerCase()) {
+    return stack;
+  }
+  const filtered = rest.filter(
+    (family) => family.toLowerCase() !== ARABIC_FALLBACK_NAME.toLowerCase(),
+  );
+  return [primary, ARABIC_FALLBACK_NAME, ...filtered];
+}
 
 let googleFontsEnabled = true;
 
@@ -1050,6 +1093,8 @@ type FontResolutionOptions = {
   alternateFontName?: string | undefined;
   embeddedFontFamilyMap?: ReadonlyMap<string, string> | undefined;
   documentFontFacts?: DocumentFontFacts | undefined;
+  /** Optional ISO-15924 script tag (e.g. `"Arab"`) to order glyph fallbacks. */
+  script?: string | undefined;
 };
 
 /** Resolve against the calling editor's immutable embedded-font lookup. */
@@ -1057,8 +1102,12 @@ export function resolveFontFamily(
   docxFontName: string,
   options: FontResolutionOptions = {},
 ): ResolvedFont {
-  const { alternateFontName, embeddedFontFamilyMap, documentFontFacts } =
-    options;
+  const {
+    alternateFontName,
+    embeddedFontFamilyMap,
+    documentFontFacts,
+    script,
+  } = options;
   const normalizedName = docxFontName.trim().toLowerCase();
   const scopedFamily = embeddedFontFamilyMap?.get(docxFontName) ?? null;
 
@@ -1093,6 +1142,7 @@ export function resolveFontFamily(
         googleFont: googleFontsEnabled ? mapping.googleFont : null,
         cssFallback: withArabicFallback(
           primaryStack.map(quoteFontName).join(", "),
+          script,
         ),
         originalFont: docxFontName,
         hasGoogleEquivalent: googleFontsEnabled,
@@ -1112,6 +1162,7 @@ export function resolveFontFamily(
     ]).filter((family) => !isCssGenericFontFamily(family));
     const cssFallback = withArabicFallback(
       [...concreteStack, category].map(quoteFontName).join(", "),
+      script,
     );
 
     return {
@@ -1139,6 +1190,7 @@ export function resolveFontFamily(
       googleFont: googleFontsEnabled ? alternate.googleFont : null,
       cssFallback: withArabicFallback(
         [...concreteStack, category].map(quoteFontName).join(", "),
+        script,
       ),
       originalFont: docxFontName,
       hasGoogleEquivalent: googleFontsEnabled && alternate.hasGoogleEquivalent,
@@ -1157,6 +1209,7 @@ export function resolveFontFamily(
         ])
           .map(quoteFontName)
           .join(", "),
+        script,
       ),
       originalFont: docxFontName,
       hasGoogleEquivalent: googleFontsEnabled,
@@ -1170,6 +1223,7 @@ export function resolveFontFamily(
     googleFont: null,
     cssFallback: withArabicFallback(
       `${quoteFontName(scopedFamily ?? docxFontName)}, ${defaultFallback}`,
+      script,
     ),
     originalFont: docxFontName,
     hasGoogleEquivalent: false,

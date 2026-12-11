@@ -199,6 +199,70 @@ describe.skipIf(!TEST_FONTS_INSTALLED)(
       // agree exactly.
       expect(stream).toMatch(/\[<[0-9A-F]+>\] TJ/u);
     });
+
+    test("falls back to the class fallback face when a face fails to load, never another weight of the same family", async () => {
+      const serifRegularWoff = await readTestFont({
+        family: "tinos",
+        weight: 400,
+        style: "normal",
+        subset: "latin",
+      });
+      const boldWoff = await readTestFont({
+        family: "caladea",
+        weight: 700,
+        style: "normal",
+        subset: "latin",
+      });
+      const serifRegularFont = parseSfnt(
+        toSfntBytes(serifRegularWoff).unwrap(),
+      ).unwrap();
+      const advances = [...TEXT].map((character) =>
+        naturalAdvance(serifRegularFont, character.codePointAt(0) ?? 0),
+      );
+
+      const requestedFaces: { family: string; weight: number }[] = [];
+      const list = listFor(advances);
+      const customList: DisplayList = {
+        ...list,
+        fonts: [
+          {
+            ...list.fonts[0]!,
+            family: "BrokenSerif",
+            weight: 400,
+            italic: false,
+            generic: "serif",
+            embedded: {
+              id: "broken-serif-400",
+              bytes: new Uint8Array([0xde, 0xad, 0xbe, 0xef]),
+            },
+          },
+        ],
+      };
+
+      const result = await writePdf(customList, {
+        fonts: {
+          load: (face) => {
+            requestedFaces.push({ family: face.family, weight: face.weight });
+            if (face.family === "BrokenSerif" && face.weight === 700) {
+              return [boldWoff];
+            }
+            if (face.family === "serif" && face.weight === 400) {
+              return [serifRegularWoff];
+            }
+            return [];
+          },
+        },
+        timestamp: TIMESTAMP,
+      });
+      if (result.isErr()) {
+        throw result.error;
+      }
+
+      expect(requestedFaces).toEqual([{ family: "serif", weight: 400 }]);
+      expect(result.value.substitutions).toHaveLength(1);
+      expect(result.value.substitutions[0]?.family).toBe("BrokenSerif");
+      expect(latin1(result.value.bytes)).toContain("/Subtype /CIDFontType2");
+    });
   },
 );
 

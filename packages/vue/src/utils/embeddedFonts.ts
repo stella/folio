@@ -47,18 +47,44 @@ export async function loadEmbeddedFontFaces(
     return EMPTY_LOADED_EMBEDDED_FONTS;
   }
 
-  const faces = await Promise.all(
-    fonts.map((font) =>
+  const results = await Promise.all(
+    fonts.map(async (font) => {
       // `font.family` is already the per-document scoped name, never the raw
       // DOCX name (see `@stll/folio-core/fonts/embeddedFonts`).
-      registerFontFace(fontSet, font.family, font.bytes, {
+      const face = await registerFontFace(fontSet, font.family, font.bytes, {
         weight: String(font.weight),
         style: font.style,
-      }),
-    ),
+      });
+      return { font, face };
+    }),
   );
+
+  // Isolate failed faces: if any face of a family fails to load, drop sibling
+  // faces of that family so CSS font matching falls back to the class fallback
+  // face instead of substituting another weight of the same family.
+  const failedFamilies = new Set<string>();
+  for (const { font, face } of results) {
+    if (face === null) {
+      failedFamilies.add(font.originalFamily.toLowerCase());
+    }
+  }
+
+  const loaded: FontFace[] = [];
+  const survivingFonts: EmbeddedFont[] = [];
+  for (const { font, face } of results) {
+    if (face === null) {
+      continue;
+    }
+    if (failedFamilies.has(font.originalFamily.toLowerCase())) {
+      fontSet.delete(face);
+      continue;
+    }
+    loaded.push(face);
+    survivingFonts.push(font);
+  }
+
   return {
-    faces: faces.filter((face): face is FontFace => face !== null),
-    familyMap: buildEmbeddedFontFamilyMap(fonts),
+    faces: loaded,
+    familyMap: buildEmbeddedFontFamilyMap(survivingFonts),
   };
 }

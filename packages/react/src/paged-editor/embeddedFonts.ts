@@ -100,8 +100,7 @@ export async function loadEmbeddedFontFaces(
     return EMPTY_LOADED_EMBEDDED_FONTS;
   }
 
-  const loaded: FontFace[] = [];
-  await Promise.all(
+  const results = await Promise.all(
     fonts.map(async (font) => {
       // `font.family` is already the per-document scoped name, never the raw
       // DOCX name (see `@stll/folio-core/fonts/embeddedFonts`).
@@ -109,16 +108,39 @@ export async function loadEmbeddedFontFaces(
         weight: String(font.weight),
         style: font.style,
       });
-      if (face) {
-        loaded.push(face);
-      }
+      return { font, face };
     }),
   );
-  // Built from every declared face, not just the ones that loaded — a face
-  // whose FontFace failed to load still reserves its scoped name; resolving
-  // a run to that (now-missing) scoped family just falls through the rest of
-  // the CSS fallback stack, same as any other unavailable custom font.
-  return { faces: loaded, familyMap: buildEmbeddedFontFamilyMap(fonts) };
+
+  // Isolate failed faces: if any face of a family fails to load (for example
+  // Regular), drop all sibling faces of that family (such as Bold) from the
+  // font set and family map so CSS font matching falls back to the class
+  // fallback face rather than substituting another weight of the same family.
+  const failedFamilies = new Set<string>();
+  for (const { font, face } of results) {
+    if (face === null) {
+      failedFamilies.add(font.originalFamily.toLowerCase());
+    }
+  }
+
+  const loaded: FontFace[] = [];
+  const survivingFonts: EmbeddedFont[] = [];
+  for (const { font, face } of results) {
+    if (face === null) {
+      continue;
+    }
+    if (failedFamilies.has(font.originalFamily.toLowerCase())) {
+      fontSet.delete(face);
+      continue;
+    }
+    loaded.push(face);
+    survivingFonts.push(font);
+  }
+
+  return {
+    faces: loaded,
+    familyMap: buildEmbeddedFontFamilyMap(survivingFonts),
+  };
 }
 
 /** Remove previously registered faces from the document font set. */

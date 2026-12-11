@@ -194,15 +194,16 @@ describe("bundled face fallbacks", () => {
         );
       });
 
-    // Arimo's own latin and latin-ext rules, then the symbol and math faces.
-    const [latin = "", , symbols = "", math = ""] = ranges;
-    expect(ranges).toHaveLength(4);
+    // Arimo's own latin and latin-ext rules, then Arabic, symbol and math faces.
+    const [latin = "", , arabic = "", symbols = "", math = ""] = ranges;
+    expect(ranges).toHaveLength(5);
+    expect(covers(arabic, 0x0628)).toBe(true);
     expect(covers(symbols, 0x25cf)).toBe(true);
     expect(covers(math, 0x2264)).toBe(true);
     expect(covers(math, 0x2021)).toBe(true);
     // Arimo maps `A` and `•` itself; no fallback claims them.
     expect(covers(latin, 0x41)).toBe(true);
-    for (const fallback of [symbols, math]) {
+    for (const fallback of [arabic, symbols, math]) {
       expect(covers(fallback, 0x41)).toBe(false);
       expect(covers(fallback, 0x2022)).toBe(false);
     }

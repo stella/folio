@@ -80,6 +80,7 @@ export type ShapeRunRequest = {
     readonly language?: string;
     readonly featuresOn?: readonly string[];
     readonly featuresOff?: readonly string[];
+    readonly weight?: number;
 };
 
 // @public

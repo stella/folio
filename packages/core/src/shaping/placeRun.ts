@@ -39,6 +39,8 @@ export type PlaceRunOptions = {
   readonly fontSizePx: number;
   /** Omitted means: from the text's own script. */
   readonly direction?: ShapingDirection;
+  /** Requested `wght` axis coordinate for variable faces (e.g. 400 or 700). */
+  readonly weight?: number;
 };
 
 /** Whether a run's glyphs can be chosen from its code points alone. */
@@ -97,11 +99,13 @@ export const placeRun = ({
   text,
   fontSizePx,
   direction,
+  weight,
 }: PlaceRunOptions): readonly PlacedGlyph[] => {
   const shaped = shaper.shapeRun({
     font,
     text,
     direction: direction ?? directionOf(text),
+    ...(weight === undefined ? {} : { weight }),
   });
   if (shaped.unitsPerEm <= 0) {
     return [];

@@ -22,16 +22,22 @@ export const SFNT_TABLE = {
   cmap: "cmap",
   cvt: "cvt ",
   fpgm: "fpgm",
+  fvar: "fvar",
   glyf: "glyf",
+  gpos: "GPOS",
+  gsub: "GSUB",
   head: "head",
   hhea: "hhea",
   hmtx: "hmtx",
+  kerx: "kerx",
   loca: "loca",
   maxp: "maxp",
+  morx: "morx",
   name: "name",
   os2: "OS/2",
   post: "post",
   prep: "prep",
+  trak: "trak",
 } as const;
 
 /**
@@ -177,6 +183,27 @@ export const readSfntDirectory = (
   }
 
   return Result.ok({ version, view, tables });
+};
+
+/**
+ * Whether an sfnt binary carries Apple Advanced Typography (AAT) layout tables
+ * (`morx`, `kerx`, or `trak`) without OpenType layout tables (`GSUB` or
+ * `GPOS`). Such faces cannot be shaped identically by an OpenType-only shaper
+ * and should be delegated to browser measurement when available.
+ */
+export const isAatOnlyShapingFont = (bytes: Uint8Array): boolean => {
+  const directory = readSfntDirectory(bytes);
+  if (directory.isErr()) {
+    return false;
+  }
+  const { tables } = directory.value;
+  const hasAat =
+    tables.has(SFNT_TABLE.morx) ||
+    tables.has(SFNT_TABLE.kerx) ||
+    tables.has(SFNT_TABLE.trak);
+  const hasOpenTypeLayout =
+    tables.has(SFNT_TABLE.gsub) || tables.has(SFNT_TABLE.gpos);
+  return hasAat && !hasOpenTypeLayout;
 };
 
 type LocaOffsetsOptions = {

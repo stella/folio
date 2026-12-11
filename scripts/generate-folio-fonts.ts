@@ -71,7 +71,8 @@ const FALLBACK_SUBSTITUTES =
  */
 const SOURCE_PROJECTS: Readonly<Record<ShippedFamily, string>> = {
   Arimo: "https://github.com/googlefonts/arimo",
-  Caladea: "https://github.com/huertatipografica/Caladea",
+  Caladea:
+    "https://commondatastorage.googleapis.com/chromeos-localmirror/distfiles/crosextrafonts-20130214.tar.gz",
   Carlito: "https://github.com/googlefonts/carlito",
   Cousine: "https://github.com/googlefonts/cousine",
   Lato: "https://www.latofonts.com",
@@ -109,6 +110,7 @@ type Family = {
   version: string;
   license: string;
   attribution: string;
+  sourceLabel: string;
   role: FamilyRole;
   substitutes: string;
 };
@@ -187,10 +189,23 @@ const readManifest = async (
 
 const requireFromFonts = createRequire(path.join(PACKAGE_ROOT, "package.json"));
 
-const fontsourceDirectory = (packageName: string): string =>
-  path.dirname(
-    requireFromFonts.resolve(`@fontsource/${packageName}/package.json`),
-  );
+const vendorDirectory = (packageName: string): string =>
+  path.join(PACKAGE_ROOT, "vendor", packageName);
+
+const fontsourceDirectory = (
+  packageName: string,
+): { readonly dir: string; readonly vendored: boolean } => {
+  const vendored = vendorDirectory(packageName);
+  if (existsSync(path.join(vendored, "package.json"))) {
+    return { dir: vendored, vendored: true };
+  }
+  return {
+    dir: path.dirname(
+      requireFromFonts.resolve(`@fontsource/${packageName}/package.json`),
+    ),
+    vendored: false,
+  };
+};
 
 /** `400.css`, `400-italic.css`: the stylesheet `@fontsource` ships per variant. */
 const variantStylesheet = (weight: number, style: string): string =>
@@ -198,9 +213,9 @@ const variantStylesheet = (weight: number, style: string): string =>
 
 const RULE_RE =
   /\/\*\s*(?<name>[a-z0-9-]+)\s*\*\/\s*@font-face\s*\{(?<body>[^}]*)\}/gu;
-const DECLARATION_RE = /^\s*(?<property>[a-z-]+)\s*:\s*(?<value>.+?);\s*$/gmu;
+const DECLARATION_RE = /(?<property>[a-z-]+)\s*:\s*(?<value>[^;]+?)\s*;/gu;
 const WOFF2_SOURCE_RE =
-  /url\(\.\/files\/(?<file>[a-z0-9-]+\.woff2)\)\s*format\('woff2'\)/u;
+  /url\(\.\/files\/(?<file>[a-z0-9-]+\.woff2)\)\s*format\(['"]woff2['"]\)/u;
 
 type Rule = {
   name: string;
@@ -217,7 +232,7 @@ const parseRules = (css: string, source: string): readonly Rule[] =>
       (declaration) =>
         [
           declaration.groups?.["property"] ?? "",
-          declaration.groups?.["value"] ?? "",
+          (declaration.groups?.["value"] ?? "").replace(/\s+/gu, " ").trim(),
         ] as const,
     );
     const src =
@@ -276,11 +291,12 @@ const generate = async () => {
     weights,
     onlySubset,
   } of PLANS) {
-    const source = fontsourceDirectory(packageName);
+    const resolvedSource = fontsourceDirectory(packageName);
+    const source = resolvedSource.dir;
     const manifest = await readManifest(path.join(source, "package.json"));
     if (!KNOWN_LICENSES.has(manifest.license)) {
       fail(
-        `@fontsource/${packageName} is licensed ${manifest.license}; the package declares OFL-1.1 AND Apache-2.0 only.`,
+        `${packageName} is licensed ${manifest.license}; the package declares OFL-1.1 AND Apache-2.0 only.`,
       );
     }
     const license = await readFile(path.join(source, "LICENSE"));
@@ -290,6 +306,9 @@ const generate = async () => {
       version: manifest.version,
       license: manifest.license,
       attribution: firstLine(new TextDecoder().decode(license)),
+      sourceLabel: resolvedSource.vendored
+        ? `\`crosextrafonts-20130214\` ${manifest.version}`
+        : `\`@fontsource/${packageName}\` ${manifest.version}`,
       role,
       substitutes,
     });
@@ -418,10 +437,10 @@ const renderNotices = (families: readonly Family[]): string =>
     "",
     "## Attribution",
     "",
-    ...families.flatMap(({ family, packageName, version, attribution }) => [
+    ...families.flatMap(({ family, sourceLabel, attribution }) => [
       `### ${family}`,
       "",
-      `From \`@fontsource/${packageName}\` ${version}. ${attribution}`,
+      `From ${sourceLabel}. ${attribution}`,
       "",
     ]),
   ].join("\n");

@@ -49,6 +49,7 @@ pub fn shape_run_wasm(
     language: &str,
     features_on: Vec<String>,
     features_off: Vec<String>,
+    weight: Option<f32>,
 ) -> Result<Vec<i32>, JsValue> {
     let request = ShapeRequest {
         font,
@@ -63,6 +64,7 @@ pub fn shape_run_wasm(
         language,
         features_on: &features_on,
         features_off: &features_off,
+        weight,
     };
     let shaped = shape_run(&request).map_err(describe)?;
 

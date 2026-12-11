@@ -72,8 +72,9 @@ const BUDGETS = {
   // Seven more queued tracked-edit fixes, measured together with the one above on main (+178 B eager ops per adapter; +781 B Vue minified; +344 B Vue gzip).
   // Keep markers a removed insertion floats within its own join's depth (+46 B eager ops per adapter; +46 B Vue minified).
   // Reject C0/DEL in external URLs, normalize backslash ZIP entry separators, and preserve unreadable optional customXml/docProps parts (+1,235 B Vue minified, +448 B Vue gzip).
+  // Isolate failed font faces and order script fallbacks (+1,000 B Vue minified, +500 B Vue gzip).
   react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 843_743 },
-  vue: { minified: 3_665_703, gzip: 1_158_350, docxOps: 843_657 },
+  vue: { minified: 3_666_703, gzip: 1_158_850, docxOps: 843_657 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

@@ -4,7 +4,9 @@
 //! so one shaped result serves a measurement in CSS pixels and a PDF text
 //! matrix in points without either rounding the other's number.
 
-use rustybuzz::{Direction as BuzzDirection, Face, Feature, Language, Script, UnicodeBuffer};
+use rustybuzz::{
+    Direction as BuzzDirection, Face, Feature, Language, Script, UnicodeBuffer, Variation,
+};
 
 /// Which way the run advances. Resolved by the caller, never guessed here: the
 /// producer already split runs at every direction change.
@@ -59,6 +61,8 @@ pub struct ShapeRequest<'a> {
     pub features_on: &'a [String],
     /// Feature tags to force off.
     pub features_off: &'a [String],
+    /// Optional `wght` axis coordinate for variable faces (e.g. 400.0 or 700.0).
+    pub weight: Option<f32>,
 }
 
 const fn tag_of(value: &str) -> Option<rustybuzz::ttf_parser::Tag> {
@@ -94,8 +98,17 @@ fn features(request: &ShapeRequest<'_>) -> Result<Vec<Feature>, ShapingError> {
 /// characters. Both are refusals rather than an empty run, which a caller would
 /// otherwise paint as text that shaped to nothing.
 pub fn shape_run(request: &ShapeRequest<'_>) -> Result<ShapedRun, ShapingError> {
-    let face =
+    let mut face =
         Face::from_slice(request.font, request.face_index).ok_or(ShapingError::UnreadableFace)?;
+    if let Some(weight) = request.weight
+        && weight.is_finite()
+        && weight > 0.0
+    {
+        face.set_variations(&[Variation {
+            tag: rustybuzz::ttf_parser::Tag::from_bytes(b"wght"),
+            value: weight,
+        }]);
+    }
     let units_per_em = face.units_per_em();
 
     let mut buffer = UnicodeBuffer::new();

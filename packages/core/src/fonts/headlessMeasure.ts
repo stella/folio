@@ -42,8 +42,10 @@ import {
   placeRun,
 } from "../shaping/placeRun";
 import { resolvedShaper, type Shaper } from "../shaping/shaper";
+import { detectRunScript } from "../utils/scriptSegments";
 import { parseSfnt } from "./sfnt/parse";
 import type { SfntFont } from "./sfnt/parse";
+import { isAatOnlyShapingFont } from "./sfnt/tables";
 import { toSfntBytes } from "./sfnt/woff";
 
 /** One concrete face, as a font source is asked for it. */
@@ -51,6 +53,8 @@ export type HeadlessFontRequest = {
   readonly family: string;
   readonly bold: boolean;
   readonly italic: boolean;
+  /** Optional ISO-15924 script tag to order script-specific glyph fallbacks. */
+  readonly script?: string;
 };
 
 /**
@@ -94,6 +98,12 @@ export type HeadlessMeasureOptions = {
    * measure as if none existed.
    */
   readonly shaper?: Shaper | null;
+  /**
+   * Optional browser measurement provider to delegate AAT-only faces
+   * (`morx`/`kerx`/`trak` without `GSUB`/`GPOS`), where OpenType shaping
+   * cannot match the host layout engine.
+   */
+  readonly browserFallback?: MeasureProvider | null;
 };
 
 export type HeadlessMeasureProvider = {
@@ -120,14 +130,29 @@ const DESCENT_PROBE = "g";
 const FALLBACK_ASCENT_RATIO = 0.8;
 const FALLBACK_DESCENT_RATIO = 0.2;
 
-const faceKey = ({ family, bold, italic }: HeadlessFontRequest): string =>
-  `${family}\u0000${bold ? "b" : ""}${italic ? "i" : ""}`;
+const REGULAR_WEIGHT = 400;
+const BOLD_WEIGHT = 700;
 
-const requestFor = (style: FontStyle): HeadlessFontRequest => ({
-  family: style.fontFamily ?? DEFAULT_FONT_FAMILY,
-  bold: style.bold ?? false,
-  italic: style.italic ?? false,
-});
+const weightOf = (bold: boolean): number =>
+  bold ? BOLD_WEIGHT : REGULAR_WEIGHT;
+
+const faceKey = ({
+  family,
+  bold,
+  italic,
+  script,
+}: HeadlessFontRequest): string =>
+  `${family}\u0000${bold ? "b" : ""}${italic ? "i" : ""}\u0000${script ?? ""}`;
+
+const requestFor = (style: FontStyle, text?: string): HeadlessFontRequest => {
+  const script = text === undefined ? undefined : detectRunScript(text);
+  return {
+    family: style.fontFamily ?? DEFAULT_FONT_FAMILY,
+    bold: style.bold ?? false,
+    italic: style.italic ?? false,
+    ...(script === undefined ? {} : { script }),
+  };
+};
 
 /**
  * The parsed binaries of one face, in the source's priority order.
@@ -140,6 +165,24 @@ const requestFor = (style: FontStyle): HeadlessFontRequest => ({
 type LoadedFace = {
   readonly fonts: readonly SfntFont[];
   readonly primary: SfntFont | null;
+  readonly aatOnlyFonts: ReadonlySet<SfntFont>;
+};
+
+const usesAatOnlyFace = (face: LoadedFace, text?: string): boolean => {
+  if (face.aatOnlyFonts.size === 0) {
+    return false;
+  }
+  if (text === undefined || text.length === 0) {
+    return face.primary !== null && face.aatOnlyFonts.has(face.primary);
+  }
+  for (const char of text) {
+    // SAFETY: iterating a string yields whole code points.
+    const font = coveringFont(face, char.codePointAt(0)!) ?? face.primary;
+    if (font !== null && face.aatOnlyFonts.has(font)) {
+      return true;
+    }
+  }
+  return false;
 };
 
 const coveringFont = (face: LoadedFace, codePoint: number): SfntFont | null => {
@@ -223,7 +266,14 @@ const createFaceCache = (source: HeadlessFontSource) => {
       const font = decode(request, bytes);
       return font === null ? [] : [font];
     });
-    const loaded = { fonts, primary: fonts.at(0) ?? null };
+    const aatOnlyFonts = new Set<SfntFont>(
+      fonts.filter((font) => isAatOnlyShapingFont(font.bytes)),
+    );
+    const loaded: LoadedFace = {
+      fonts,
+      primary: fonts.at(0) ?? null,
+      aatOnlyFonts,
+    };
     faces.set(key, loaded);
     return loaded;
   };
@@ -246,14 +296,17 @@ type FaceCache = ReturnType<typeof createFaceCache>;
  * falls back to the primary's `.notdef` advance: that is the glyph a renderer
  * paints, so measuring it as anything else lays out a page nobody sees.
  */
+const EMPTY_AAT_SET: ReadonlySet<SfntFont> = new Set();
+
 const advanceOfText = (
   face: LoadedFace,
   text: string,
   fontSizePx: number,
   shaper: Shaper | null,
+  weight: number,
 ): number => {
   if (shaper !== null && needsShaping(text)) {
-    return shapedAdvanceOfText(face, text, fontSizePx, shaper);
+    return shapedAdvanceOfText(face, text, fontSizePx, shaper, weight);
   }
   let total = 0;
   for (const char of text) {
@@ -287,6 +340,7 @@ const shapedAdvanceOfText = (
   text: string,
   fontSizePx: number,
   shaper: Shaper,
+  weight: number,
 ): number => {
   let total = 0;
   for (const segment of segmentByBinary(face, text)) {
@@ -298,10 +352,15 @@ const shapedAdvanceOfText = (
     }
     if (!needsShaping(segment.text)) {
       total += advanceOfText(
-        { fonts: [segment.font], primary: segment.font },
+        {
+          fonts: [segment.font],
+          primary: segment.font,
+          aatOnlyFonts: EMPTY_AAT_SET,
+        },
         segment.text,
         fontSizePx,
         null,
+        weight,
       );
       continue;
     }
@@ -310,6 +369,7 @@ const shapedAdvanceOfText = (
       font: segment.font.bytes,
       text: segment.text,
       fontSizePx,
+      weight,
     })) {
       total += glyph.xAdvancePx;
     }
@@ -330,17 +390,21 @@ const advancesOfText = (
   text: string,
   fontSizePx: number,
   shaper: Shaper,
+  weight: number,
 ): readonly number[] => {
   const advances: number[] = [];
   for (const segment of segmentByBinary(face, text)) {
     const characters = [...segment.text];
     if (segment.font === null || !needsShaping(segment.text)) {
-      const single = {
+      const single: LoadedFace = {
         fonts: segment.font === null ? [] : [segment.font],
         primary: segment.font,
+        aatOnlyFonts: EMPTY_AAT_SET,
       };
       for (const character of characters) {
-        advances.push(advanceOfText(single, character, fontSizePx, null));
+        advances.push(
+          advanceOfText(single, character, fontSizePx, null, weight),
+        );
       }
       continue;
     }
@@ -349,6 +413,7 @@ const advancesOfText = (
       font: segment.font.bytes,
       text: segment.text,
       fontSizePx,
+      weight,
     });
     advances.push(...advancesPerCodePointPx(placed, characters.length));
   }
@@ -359,25 +424,30 @@ const createAdvancesOf =
   (faces: FaceCache, shaperNow: () => Shaper | null): GlyphAdvancesFn =>
   (text: string, style: FontStyle): readonly number[] => {
     const shaper = shaperNow();
-    const face = faces.load(requestFor(style));
+    const request = requestFor(style, text);
+    const face = faces.load(request);
     const fontSizePx = ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE);
+    const weight = weightOf(request.bold);
     if (shaper === null) {
       return [...text].map((character) =>
-        advanceOfText(face, character, fontSizePx, null),
+        advanceOfText(face, character, fontSizePx, null, weight),
       );
     }
-    return advancesOfText(face, text, fontSizePx, shaper);
+    return advancesOfText(face, text, fontSizePx, shaper, weight);
   };
 
 const createAdvanceOf =
   (faces: FaceCache, shaperNow: () => Shaper | null) =>
-  (text: string, style: FontStyle): number =>
-    advanceOfText(
-      faces.load(requestFor(style)),
+  (text: string, style: FontStyle): number => {
+    const request = requestFor(style, text);
+    return advanceOfText(
+      faces.load(request),
       text,
       ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE),
       shaperNow(),
+      weightOf(request.bold),
     );
+  };
 
 const probeInk = (
   font: SfntFont,
@@ -447,6 +517,7 @@ export const createHeadlessMeasureProvider = (
   options: HeadlessMeasureOptions = {},
 ): HeadlessMeasureProvider => {
   const faces = createFaceCache(source);
+  const browserFallback = options.browserFallback ?? null;
   // Read per measurement rather than captured: a provider is installed before
   // the document has been read, and whether that document needs a shaper is
   // not known until it has been.
@@ -454,12 +525,26 @@ export const createHeadlessMeasureProvider = (
     options.shaper === undefined ? resolvedShaper() : options.shaper;
   const advanceOf = createAdvanceOf(faces, shaperNow);
   const advancesOf = createAdvancesOf(faces, shaperNow);
-  const getFontMetrics = createGetFontMetrics(faces);
+  const headlessGetFontMetrics = createGetFontMetrics(faces);
+
+  const shouldDelegateToBrowser = (style: FontStyle, text?: string): boolean =>
+    browserFallback !== null &&
+    usesAatOnlyFace(faces.load(requestFor(style, text)), text);
+
+  const getFontMetrics = (style: FontStyle): FontMetrics =>
+    shouldDelegateToBrowser(style) && browserFallback !== null
+      ? browserFallback.getFontMetrics(style)
+      : headlessGetFontMetrics(style);
 
   const measureTextWidth = (text: string, style: FontStyle): number =>
-    composeTextWidth({ text, style, advanceOf });
+    shouldDelegateToBrowser(style, text) && browserFallback !== null
+      ? browserFallback.measureTextWidth(text, style)
+      : composeTextWidth({ text, style, advanceOf });
 
   const measureText = (text: string, style: FontStyle): TextMeasurement => {
+    if (shouldDelegateToBrowser(style, text) && browserFallback !== null) {
+      return browserFallback.measureText(text, style);
+    }
     const metrics = getFontMetrics(style);
     return {
       width: measureTextWidth(text, style),
@@ -470,13 +555,15 @@ export const createHeadlessMeasureProvider = (
   };
 
   const measureRun = (text: string, style: FontStyle): RunMeasurement =>
-    composeRunMeasurement({
-      text,
-      style,
-      metrics: getFontMetrics(style),
-      advanceOf,
-      advancesOf,
-    });
+    shouldDelegateToBrowser(style, text) && browserFallback !== null
+      ? browserFallback.measureRun(text, style)
+      : composeRunMeasurement({
+          text,
+          style,
+          metrics: getFontMetrics(style),
+          advanceOf,
+          advancesOf,
+        });
 
   return {
     provider: { getFontMetrics, measureTextWidth, measureText, measureRun },
