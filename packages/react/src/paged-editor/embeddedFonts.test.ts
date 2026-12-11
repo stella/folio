@@ -160,4 +160,57 @@ describe("loadEmbeddedFontFaces (best-effort)", () => {
       familyMap: new Map(),
     });
   });
+
+  test("isolates a failed face so another weight of the same family is never substituted", async () => {
+    const regular: EmbeddedFont = {
+      ...fakeFont(),
+      weight: 400,
+    };
+    const bold: EmbeddedFont = {
+      ...fakeFont(),
+      weight: 700,
+    };
+    const healthy: EmbeddedFont = {
+      family: "folio-embedded-test-nonce-Healthy Serif",
+      originalFamily: "Healthy Serif",
+      style: "normal",
+      weight: 400,
+      bytes: new Uint8Array([0x00, 0x01, 0x00, 0x00]),
+      subsetted: false,
+    };
+
+    class SelectiveFontFace {
+      family: string;
+      weight: string;
+
+      constructor(
+        family: string,
+        _source: unknown,
+        descriptors: { weight?: string },
+      ) {
+        this.family = family;
+        this.weight = descriptors.weight ?? "400";
+      }
+
+      load(): Promise<SelectiveFontFace> {
+        if (this.family === regular.family && this.weight === "400") {
+          return Promise.reject(new Error("corrupt regular face"));
+        }
+        return Promise.resolve(this);
+      }
+    }
+
+    stubGlobal("FontFace", SelectiveFontFace);
+    extractImpl = () => Promise.resolve([regular, bold, healthy]);
+
+    const { faces, familyMap } = await loadEmbeddedFontFaces(
+      new ArrayBuffer(8),
+    );
+    expect(faces).toHaveLength(1);
+    expect(faces[0]).toMatchObject({ family: healthy.family });
+    expect(familyMap.has("My Brand Sans")).toBe(false);
+    expect(familyMap.get("Healthy Serif")).toBe(healthy.family);
+    // Both the failed Regular and the sibling Bold were removed from document.fonts.
+    expect(deletedFaces).toHaveLength(2);
+  });
 });

@@ -50,6 +50,7 @@ const fn request<'a>(
         language: "",
         features_on: &[],
         features_off: &[],
+        weight: None,
     }
 }
 

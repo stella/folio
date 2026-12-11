@@ -18,6 +18,7 @@ import {
   getGoogleFontsToLoad,
   hasGoogleFontEquivalent,
   isCjkFont,
+  orderFallbackStackForScript,
   parseFontFamilyList,
   resolveFontFamily,
   setGoogleFontsEnabled,
@@ -723,5 +724,39 @@ describe("fontResolver — parseFontFamilyList inverts the emitted quoting", () 
     expect(families.length).toBe(cssFallback.split(",").length - 1);
     expect(families.at(-1)).toBe("sans-serif");
     expect(families).not.toContain("Foo");
+  });
+});
+
+describe("fontResolver — script-ordered glyph fallback", () => {
+  test("places Noto Sans Arabic ahead of math/symbol and Latin fallbacks for Arabic runs", () => {
+    const resolved = resolveFontFamily("Cambria", { script: "Arab" });
+    const families = parseFontFamilyList(resolved.cssFallback);
+
+    expect(families[0]).toBe("Cambria");
+    expect(families[1]).toBe("Noto Sans Arabic");
+    expect(families.indexOf("Noto Sans Arabic")).toBeLessThan(
+      families.indexOf("Caladea"),
+    );
+  });
+
+  test("orders Arabic fallback ahead of symbol and math faces in a custom stack", () => {
+    const ordered = orderFallbackStackForScript(
+      [
+        "CustomLatin",
+        "Noto Sans Symbols 2",
+        "Noto Sans Math",
+        "Noto Sans Arabic",
+        "serif",
+      ],
+      "Arab",
+    );
+
+    expect(ordered).toEqual([
+      "CustomLatin",
+      "Noto Sans Arabic",
+      "Noto Sans Symbols 2",
+      "Noto Sans Math",
+      "serif",
+    ]);
   });
 });

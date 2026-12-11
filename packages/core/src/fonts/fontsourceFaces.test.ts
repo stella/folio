@@ -85,4 +85,58 @@ describe("createFontsourceFaces", () => {
   test("quotes a family name so it closes exactly one CSS string", () => {
     expect(cssString('a"b\\c\nd')).toBe('"a\\"b\\\\c\\A d"');
   });
+
+  test("orders Arabic fallback ahead of math and symbol fallbacks for Arabic runs in a Latin-only font", () => {
+    const files = new Map<string, Uint8Array>([
+      ["caladea/files/caladea-latin-400-normal.woff", encode("caladea-latin")],
+      ["tinos/files/tinos-latin-400-normal.woff", encode("tinos-latin")],
+      [
+        "noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff",
+        encode("noto-arabic"),
+      ],
+      [
+        "noto-sans-symbols-2/files/noto-sans-symbols-2-symbols-400-normal.woff",
+        encode("noto-symbols"),
+      ],
+      [
+        "noto-sans-math/files/noto-sans-math-latin-400-normal.woff",
+        encode("noto-math"),
+      ],
+    ]);
+    const faces = createFontsourceFaces({
+      read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
+    });
+
+    const arabicOrder = faces.source
+      .load({
+        family: "Caladea",
+        bold: false,
+        italic: false,
+        script: "Arab",
+      })
+      .map((bytes) => new TextDecoder().decode(bytes));
+
+    const defaultOrder = faces.source
+      .load({
+        family: "Caladea",
+        bold: false,
+        italic: false,
+      })
+      .map((bytes) => new TextDecoder().decode(bytes));
+
+    expect(arabicOrder).toEqual([
+      "caladea-latin",
+      "noto-arabic",
+      "tinos-latin",
+      "noto-symbols",
+      "noto-math",
+    ]);
+    expect(defaultOrder).toEqual([
+      "caladea-latin",
+      "tinos-latin",
+      "noto-arabic",
+      "noto-symbols",
+      "noto-math",
+    ]);
+  });
 });

@@ -46,13 +46,15 @@ export function resolveBidi(text, right_to_left) {
  * @param {string} language
  * @param {string[]} features_on
  * @param {string[]} features_off
+ * @param {number | null} [weight]
  * @returns {Int32Array}
  */
-export function shapeRun(font, face_index, text, right_to_left, script, language, features_on, features_off) {
+export function shapeRun(font, face_index, text, right_to_left, script, language, features_on, features_off, weight) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
         const val7 = +face_index;
         const val8 = +right_to_left;
+        const val9 = +(isLikeNone(weight) ? Number.MAX_SAFE_INTEGER : Math.fround(weight));
         let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5;
         try {
             ptr0 = passArray8ToWasm0(font, wasm.__wbindgen_export);
@@ -76,7 +78,7 @@ export function shapeRun(font, face_index, text, right_to_left, script, language
             if (ptr0) { wasm.__wbindgen_export3(ptr0, len0 * 1, 1); }
             throw e;
         }
-        wasm.shapeRun(retptr, ptr0, len0, val7, ptr1, len1, val8, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        wasm.shapeRun(retptr, ptr0, len0, val7, ptr1, len1, val8, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, val9);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -84,9 +86,9 @@ export function shapeRun(font, face_index, text, right_to_left, script, language
         if (r3) {
             throw takeFromExternrefTable0(r2);
         }
-        var v9 = getArrayI32FromWasm0(r0, r1).slice();
+        var v10 = getArrayI32FromWasm0(r0, r1).slice();
         wasm.__wbindgen_export3(r0, r1 * 4, 4);
-        return v9;
+        return v10;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
     }

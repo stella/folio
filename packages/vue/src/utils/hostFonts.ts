@@ -90,10 +90,28 @@ export async function loadHostFontFaces(
   if (inputs.length === 0) {
     return [];
   }
-  const faces = await Promise.all(
-    inputs.map(({ family, source, descriptors }) =>
-      registerFontFace(fontSet, family, source, descriptors),
-    ),
+  const results = await Promise.all(
+    inputs.map(async ({ family, source, descriptors }) => ({
+      family,
+      face: await registerFontFace(fontSet, family, source, descriptors),
+    })),
   );
-  return faces.filter((face): face is FontFace => face !== null);
+  const failedFamilies = new Set<string>();
+  for (const { family, face } of results) {
+    if (face === null) {
+      failedFamilies.add(family.toLowerCase());
+    }
+  }
+  const loaded: FontFace[] = [];
+  for (const { family, face } of results) {
+    if (face === null) {
+      continue;
+    }
+    if (failedFamilies.has(family.toLowerCase())) {
+      fontSet.delete(face);
+      continue;
+    }
+    loaded.push(face);
+  }
+  return loaded;
 }

@@ -308,6 +308,34 @@ export function hasRightToLeft(text: string): boolean {
   return false;
 }
 
+/** True when a code point belongs to the Arabic script blocks. */
+export function isArabicCodePoint(cp: number): boolean {
+  return (
+    (cp >= 0x06_00 && cp <= 0x06_ff) || // Arabic
+    (cp >= 0x07_50 && cp <= 0x07_7f) || // Arabic Supplement
+    (cp >= 0x08_70 && cp <= 0x08_9f) || // Arabic Extended-B
+    (cp >= 0x08_a0 && cp <= 0x08_ff) || // Arabic Extended-A
+    (cp >= 0xfb_50 && cp <= 0xfd_ff) || // Arabic presentation forms-A
+    (cp >= 0xfe_70 && cp <= 0xfe_ff) || // Arabic presentation forms-B
+    (cp >= 0x10_ec_0 && cp <= 0x10_ef_f) || // Arabic Extended-C
+    (cp >= 0x1e_e0_0 && cp <= 0x1e_ef_f) // Arabic Mathematical Alphabetic Symbols
+  );
+}
+
+/**
+ * ISO-15924 script tag for a text run when it needs script-ordered glyph
+ * fallback, or `undefined` for default Latin/neutral ordering.
+ */
+export function detectRunScript(text: string): "Arab" | undefined {
+  for (const ch of text) {
+    // SAFETY: for...of over a string yields whole code points.
+    if (isArabicCodePoint(ch.codePointAt(0)!)) {
+      return "Arab";
+    }
+  }
+  return undefined;
+}
+
 /**
  * True when the text contains at least one complex-script code point. Callers
  * use this to skip segmentation entirely on the common all-Latin path.

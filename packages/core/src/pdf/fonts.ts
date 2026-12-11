@@ -791,6 +791,7 @@ const shapeFace = (
   fonts: readonly SfntFont[],
   runs: readonly ShapedRunRequest[],
   shaper: Shaper,
+  weight: number,
 ): FaceShaping => {
   const glyphIdsByBinary = new Map<number, Set<number>>();
   const textByGlyphByBinary = new Map<number, Map<number, string>>();
@@ -813,6 +814,7 @@ const shapeFace = (
         text: segment.text,
         fontSizePx: run.fontSizePx,
         direction: run.direction,
+        weight,
       });
       placed.push({
         binaryIndex: segment.binaryIndex,
@@ -953,10 +955,35 @@ export const prepareFonts = ({
     // supply: its bytes are the ones the measurer took its advances from.
     const binaries =
       face.embedded === undefined ? source.load(face) : [face.embedded.bytes];
-    const parsed = parseFace(binaries);
+    let parsed = parseFace(binaries);
     if (parsed.kind === "unusable") {
-      substitute(fontIndex, face, codePoints, parsed.reason);
-      continue;
+      // Never substitute another weight of the failed family; try the class
+      // fallback face (at the requested weight and style) before falling back
+      // to a base-14 standard font.
+      const { embedded: _dropped, ...withoutEmbedded } = face;
+      const canTryClassFallback =
+        face.embedded !== undefined ||
+        face.family.trim().toLowerCase() !== face.generic;
+      const fallbackParsed = canTryClassFallback
+        ? parseFace(
+            source.load({
+              ...withoutEmbedded,
+              family: face.generic,
+              fallbacks: [],
+            }),
+          )
+        : parsed;
+      if (fallbackParsed.kind === "unusable") {
+        substitute(fontIndex, face, codePoints, parsed.reason);
+        continue;
+      }
+      substitutions.push({
+        family: face.family,
+        weight: face.weight,
+        italic: face.italic,
+        reason: parsed.reason,
+      });
+      parsed = fallbackParsed;
     }
 
     // Shaping first: the subset has to carry the glyphs it chooses, and those
@@ -964,7 +991,12 @@ export const prepareFonts = ({
     const shaping =
       shaper === null
         ? EMPTY_SHAPING
-        : shapeFace(parsed.fonts, shapedRuns?.get(fontIndex) ?? [], shaper);
+        : shapeFace(
+            parsed.fonts,
+            shapedRuns?.get(fontIndex) ?? [],
+            shaper,
+            face.weight,
+          );
 
     const coverage = resolveCoverage(parsed.fonts, codePoints);
     const binaryIndices = [
