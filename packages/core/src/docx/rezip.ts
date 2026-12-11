@@ -1748,7 +1748,7 @@ const EXTENDED_PROPERTIES_PATH = "docProps/app.xml";
  * entries return `undefined` so their original stored bytes pass through
  * unchanged on save.
  */
-const readOptionalDocPropsXml = async (
+export const readOptionalDocPropsXml = async (
   zip: ZipArchive,
   path: string,
 ): Promise<string | undefined> => {

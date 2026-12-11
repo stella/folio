@@ -186,6 +186,15 @@ const shouldExtractXmlPart = (path: string): boolean =>
 const isOptionalOpaqueXmlPart = (lowerPath: string): boolean =>
   lowerPath.startsWith("customxml/") || lowerPath.startsWith("docprops/");
 
+const recordOpaqueOptionalXmlPart = (
+  content: RawDocxContent,
+  path: string,
+): void => {
+  content.warnings.push(
+    `Preserved unreadable optional XML part as opaque bytes: ${path}`,
+  );
+};
+
 export type DocxUnzipOptions = Partial<
   Omit<DocxUnzipLimits, "allowedMediaMimeTypes">
 > & {
@@ -424,9 +433,7 @@ export async function unzipDocx(
       extractionTasks.push(async () => {
         const bytes = await readXmlEntry(file, optionalPart);
         if (bytes === null) {
-          content.warnings.push(
-            `Preserved unreadable optional XML part as opaque bytes: ${path}`,
-          );
+          recordOpaqueOptionalXmlPart(content, path);
           return null;
         }
         return {
@@ -568,9 +575,7 @@ function assignXmlContent(
       error instanceof XmlResourceLimitError &&
       error.limit === "syntax"
     ) {
-      content.warnings.push(
-        `Preserved unreadable optional XML part as opaque bytes: ${path}`,
-      );
+      recordOpaqueOptionalXmlPart(content, path);
       return;
     }
     throw error;

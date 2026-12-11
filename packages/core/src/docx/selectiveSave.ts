@@ -1,11 +1,5 @@
-import { Result } from "better-result";
-
 import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
-import {
-  assertXmlResourceLimits,
-  XmlResourceLimitError,
-} from "@stll/docx-core/xml/limits";
-import { type ZipArchive, type ZipEntry, ZipError } from "@stll/docx-core/zip";
+import type { ZipArchive, ZipEntry } from "@stll/docx-core/zip";
 /**
  * Selective Save Module
  *
@@ -52,6 +46,7 @@ import {
   patchNotePartXml,
   planStyles,
   publishCanonicalImageResources,
+  readOptionalDocPropsXml,
   readRelsOrStub,
   updateCoreProperties,
   withCommentPartContentType,
@@ -976,39 +971,16 @@ async function writeChangedParts({
 
     // Update modification date in docProps/core.xml when readable and valid XML;
     // leave malformed or DTD-bearing core properties untouched as opaque bytes.
-    const corePropsFile = zip.entry("docProps/core.xml");
-    if (corePropsFile) {
-      const read = await Result.tryPromise({
-        try: async () => await corePropsFile.bytes(),
-        catch: (cause) => cause,
+    const corePropsXml = await readOptionalDocPropsXml(
+      zip,
+      "docProps/core.xml",
+    );
+    if (corePropsXml !== undefined) {
+      const updatedCoreProps = updateCoreProperties(corePropsXml, {
+        updateModifiedDate: true,
       });
-      if (Result.isOk(read)) {
-        const corePropsXml = decodeText(read.value, { ignoreBOM: true });
-        const preflight = Result.try({
-          try: () =>
-            assertXmlResourceLimits({
-              xml: corePropsXml,
-              partPath: "docProps/core.xml",
-            }),
-          catch: (cause) => cause,
-        });
-        if (Result.isOk(preflight)) {
-          const updatedCoreProps = updateCoreProperties(corePropsXml, {
-            updateModifiedDate: true,
-          });
-          if (updatedCoreProps !== corePropsXml) {
-            updates.set("docProps/core.xml", updatedCoreProps);
-          }
-        } else if (!(
-          preflight.error instanceof XmlResourceLimitError &&
-          preflight.error.limit === "syntax"
-        )) {
-          throw preflight.error;
-        }
-      } else if (!(
-        read.error instanceof ZipError && read.error.reason === "corrupt-entry"
-      )) {
-        throw read.error;
+      if (updatedCoreProps !== corePropsXml) {
+        updates.set("docProps/core.xml", updatedCoreProps);
       }
     }
 
