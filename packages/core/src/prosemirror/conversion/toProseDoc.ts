@@ -114,6 +114,7 @@ import type {
   Table,
   TableBorders,
   TableCell,
+  TableCellBorders,
   TableCellFormatting,
   TableRow,
   TableRowFormatting,
@@ -243,6 +244,7 @@ import { createMarkInterner } from "./markInterner";
 import { markupViewSources } from "./markupViewSource";
 import { hasSinkChildren } from "./preservedSinkCarriers";
 import { sdtAttrsFromProperties } from "./sdtAttrs";
+import { setResolvedVMergeRowBorders } from "./vMergeRowBorders";
 
 const DETACHED_WATERMARK_HOST = Symbol.for("stll.detachedWatermarkHost");
 
@@ -3511,12 +3513,6 @@ function convertTableCell({
     attrs.borders = effectiveFormatting.borders;
     attrs._resolvedBorders = effectiveFormatting.borders;
   }
-  if (vMergeContinuationRowBorders && vMergeContinuationRowBorders.length > 0) {
-    attrs._resolvedVMergeRowBorders = [
-      effectiveFormatting.borders,
-      ...vMergeContinuationRowBorders,
-    ];
-  }
   if (effectiveFormatting.margins) {
     attrs.margins = effectiveFormatting.margins;
     attrs._resolvedMargins = effectiveFormatting.margins;
@@ -3656,7 +3652,14 @@ function convertTableCell({
 
   // Use tableHeader for header cells, tableCell otherwise
   const nodeType = isHeader ? "tableHeader" : "tableCell";
-  return schema.node(nodeType, attrs, contentNodes);
+  const cellNode = schema.node(nodeType, attrs, contentNodes);
+  if (vMergeContinuationRowBorders && vMergeContinuationRowBorders.length > 0) {
+    setResolvedVMergeRowBorders(cellNode, [
+      effectiveFormatting.borders,
+      ...vMergeContinuationRowBorders,
+    ]);
+  }
+  return cellNode;
 }
 
 export function standaloneTableCellToProseMirror(

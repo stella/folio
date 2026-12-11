@@ -33,6 +33,7 @@ import {
   renderedCellMargins,
   rowExceptionCellMargins,
 } from "../../prosemirror/conversion/effectiveTableCellFormatting";
+import { getResolvedVMergeRowBorders } from "../../prosemirror/conversion/vMergeRowBorders";
 import { rowGridOmissions } from "../../prosemirror/rowGridOmissions";
 import type { TableAttrs } from "../../prosemirror/schema/nodes";
 import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
@@ -230,7 +231,7 @@ function convertTableCell(
     cell.background = `#${attrs.backgroundColor}`;
   }
   const cellBorders = extractCellBorders(attrs.borders, options.theme);
-  const rawRowBorders = attrs._resolvedVMergeRowBorders;
+  const rawRowBorders = getResolvedVMergeRowBorders(node);
   if (rawRowBorders && rawRowBorders.length > 1) {
     const rowBorders = rawRowBorders.map((memberBorders) =>
       extractCellBorders(memberBorders, options.theme),

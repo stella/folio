@@ -1074,6 +1074,7 @@ export type TableBlock = {
     indentCompatibility?: {
         type: "legacy";
     };
+    sideBorderAlignment?: "gridCenter";
     bidi?: boolean;
     floating?: FloatingTablePosition;
     pmStart?: number;
@@ -1096,6 +1097,7 @@ export type TableCell = {
     textDirection?: NonNullable<TableCellFormatting["textDirection"]>;
     background?: string;
     borders?: CellBorders;
+    rowBorders?: readonly (CellBorders | undefined)[];
     padding?: {
         top: number;
         right: number;

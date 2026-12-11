@@ -1418,14 +1418,6 @@ export type TableCellAttrs = {
    * states.
    */
   _resolvedBorders?: DeepReadonly<TableCellBorders>;
-  /**
-   * Effective borders for each member row of a vertically merged cell
-   * (`w:vMerge`), indexed from the restart row (`0`) through the last
-   * continuation row (`rowspan - 1`). PM-only; never serialized.
-   */
-  _resolvedVMergeRowBorders?: readonly (
-    DeepReadonly<TableCellBorders> | undefined
-  )[];
   /** Cell margins/padding in twips per side */
   margins?: { top?: number; bottom?: number; left?: number; right?: number };
   /** Effective margins after the cascade. PM-only; never serialized. */
