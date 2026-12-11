@@ -134,7 +134,7 @@ describe("collapsed interior table cell border inset asymmetry", () => {
     // Cell starts at fragmentX + 120, padLeft = 10, own left border = 2 -> 120 + 12.
     expect(rightText!.xPx).toBeCloseTo(fragmentX + 120 + 10 + 2, 3);
 
-    const cells = dom.querySelectorAll(".layout-table-cell");
+    const cells = dom.querySelectorAll<HTMLElement>(".layout-table-cell");
     expect(cells[1]?.style.padding).toBe("0px 0px 0px 12px");
   });
 
@@ -146,7 +146,7 @@ describe("collapsed interior table cell border inset asymmetry", () => {
     expect(rightText).toBeDefined();
     expect(rightText!.xPx).toBeCloseTo(fragmentX + 120 + 10, 3);
 
-    const cells = dom.querySelectorAll(".layout-table-cell");
+    const cells = dom.querySelectorAll<HTMLElement>(".layout-table-cell");
     expect(cells[1]?.style.padding).toBe("0px 0px 0px 10px");
   });
 
@@ -200,7 +200,7 @@ describe("collapsed interior table cell border inset asymmetry", () => {
     // its collapsed interior left edge adds 0 border inset.
     expect(visualRight!.xPx).toBeCloseTo(fragmentX + 120 + 10, 3);
 
-    const cells = dom.querySelectorAll(".layout-table-cell");
+    const cells = dom.querySelectorAll<HTMLElement>(".layout-table-cell");
     expect(cells[0]?.style.padding).toBe("0px 0px 0px 10px");
   });
 });
@@ -254,7 +254,6 @@ describe("compatibilityMode 15 centered simple side rules", () => {
     const doc: Document = {
       package: {
         document: { content: [table] },
-        settings: { compatibilityMode },
       },
     };
     const prose = toProseDoc(doc);
