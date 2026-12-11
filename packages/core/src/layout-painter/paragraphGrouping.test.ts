@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildDisplayList } from "../display-list/build/buildDisplayList";
-import type { DisplayLine, DisplayRect } from "../display-list/types";
+import type { DisplayLine, DisplayRectPrimitive } from "../display-list/types";
 import {
+  getMeasureProvider,
   type MeasureProvider,
   setMeasureProvider,
 } from "../layout-engine/measure/measureProvider";
@@ -40,34 +41,36 @@ const BOX_BORDERS: ParagraphBorders = {
 };
 
 const FAKE_METRICS = {
+  fontSize: 11,
+  fontFamily: "Calibri",
   ascent: 10,
   descent: 3,
   lineHeight: 15,
   fontBoxAscent: 11,
   fontBoxDescent: 4,
   baselineRatio: 0.75,
+  singleLineRatio: 1.15,
 };
 
 const fakeProvider: MeasureProvider = {
-  measureTextWidth: (text) => text.length * 6,
+  measureTextWidth: (text: string) => text.length * 6,
   getFontMetrics: () => FAKE_METRICS,
-  measureTextWithMetrics: (text) => ({
+  measureText: (text: string) => ({
     width: text.length * 6,
+    height: FAKE_METRICS.lineHeight,
     ascent: FAKE_METRICS.ascent,
     descent: FAKE_METRICS.descent,
-    lineHeight: FAKE_METRICS.lineHeight,
   }),
-  measureRun: (text) => ({
+  measureRun: (text: string) => ({
     width: text.length * 6,
     charWidths: Array.from(text, () => 6),
-    ascent: FAKE_METRICS.ascent,
-    descent: FAKE_METRICS.descent,
-    lineHeight: FAKE_METRICS.lineHeight,
+    metrics: FAKE_METRICS,
   }),
 };
 
 const withFakeMeasure = <T>(fn: () => T): T => {
-  const previous = setMeasureProvider(fakeProvider);
+  const previous = getMeasureProvider();
+  setMeasureProvider(fakeProvider);
   try {
     return fn();
   } finally {
@@ -317,6 +320,7 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ];
     const page: Page = {
       number: 1,
+      logicalNumber: 1,
       size: { w: 612, h: 792 },
       margins: { top: 72, right: 72, bottom: 72, left: 72 },
       fragments,
@@ -331,10 +335,13 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ]);
 
     const displayList = withFakeMeasure(() =>
-      buildDisplayList({ layout: { pages: [page] }, blockLookup }),
+      buildDisplayList({
+        layout: { pages: [page], pageSize: page.size },
+        blockLookup,
+      }),
     );
     const rects = (displayList.pages[0]?.primitives ?? []).filter(
-      (p): p is DisplayRect =>
+      (p): p is DisplayRectPrimitive =>
         p.kind === "rect" && p.rect.heightPx < page.size.h,
     );
     // p1: [72, 87], p2: [87, 114] (fills 12px gap continuously!), p3: [126, 141] (different shading, gap left unfilled)
@@ -391,6 +398,7 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ];
     const page: Page = {
       number: 1,
+      logicalNumber: 1,
       size: { w: 612, h: 792 },
       margins: { top: 72, right: 72, bottom: 72, left: 72 },
       fragments,
@@ -404,13 +412,16 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ]);
 
     const displayList = withFakeMeasure(() =>
-      buildDisplayList({ layout: { pages: [page] }, blockLookup }),
+      buildDisplayList({
+        layout: { pages: [page], pageSize: page.size },
+        blockLookup,
+      }),
     );
     const primitives = displayList.pages[0]?.primitives ?? [];
 
     // Highlight rect covers only "Alpha" (5 * 6 = 30px), not the 3 trailing ASCII spaces.
     const highlightRects = primitives.filter(
-      (p): p is DisplayRect =>
+      (p): p is DisplayRectPrimitive =>
         p.kind === "rect" && p.rect.heightPx < page.size.h,
     );
     expect(highlightRects).toHaveLength(1);

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import type { MeasuredLine, ParagraphBlock } from "../layout-engine/types";
+import type {
+  MeasuredLine,
+  ParagraphBlock,
+  TextRun,
+} from "../layout-engine/types";
 import { renderLine } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
