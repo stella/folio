@@ -1,5 +1,27 @@
 # @stll/docx-core
 
+## 0.55.3
+
+### Patch Changes
+
+- [#4444](https://github.com/stella/folio/pull/4444) [`83df4a9`](https://github.com/stella/folio/commit/83df4a9d9585cf29ff897cee0ba345f172c42488) Thanks [@jan-kubica](https://github.com/jan-kubica)! - New content made beside a record takes no seam join into an alike record on either side, also once a seam on its other side has handed it a join in the same resolution.
+
+- [#4457](https://github.com/stella/folio/pull/4457) [`23c863b`](https://github.com/stella/folio/commit/23c863beafb7687ac237d58a8f28980b7aabd634) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reject C0 control characters (U+0000-U+001F) and DEL (U+007F) before external URL parsing, normalize backslash ZIP entry separators before path safety validation, and preserve unreadable or DTD-bearing optional `customXml/` and `docProps/` XML parts as opaque stored bytes on open and round-trip save.
+
+- [#4451](https://github.com/stella/folio/pull/4451) [`2176708`](https://github.com/stella/folio/commit/21767086a90655ded7a0c3626341f60789a37359) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Range markers kept from a removed insertion go into the piece its own join names only as deep as that join, so an alike container beside them stays a separate record whichever order the revisions are resolved in.
+
+- [#4445](https://github.com/stella/folio/pull/4445) [`4172dd2`](https://github.com/stella/folio/commit/4172dd21a0e9b39e9410d2749a00eca2c84696a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A kept marker inside a record keeps its cut while a pending change faces it past the standing markers beside that record, as it does once the record is gone and the markers stand together.
+
+- [#4441](https://github.com/stella/folio/pull/4441) [`e197325`](https://github.com/stella/folio/commit/e1973252ba588c82807620c23d2f56732e81fe3f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A kept marker's hold passes, when the change holding it is rejected, only to content beside its record that carries a join the record handed it, so every resolution order leaves the marker in the same place.
+
+- [#4443](https://github.com/stella/folio/pull/4443) [`d711531`](https://github.com/stella/folio/commit/d7115317fcb3ebd8cdf6d92ef48bdb3e2f0a3beb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting a removal that held one piece of the record a pending insertion was made inside keeps the insertion's cut toward the piece that stays, so rejecting the insertion later places what it keeps there.
+
+- [#4442](https://github.com/stella/folio/pull/4442) [`7bcf277`](https://github.com/stella/folio/commit/7bcf27700630c4635d6b0ddb6e58ba2fb7c4b653) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A removed insertion's seam between two pieces of one later pending deletion waits on that deletion at the depth of its own cut, so rejecting the deletion afterwards joins the pieces around the boundaries the insertion kept.
+
+- [#4452](https://github.com/stella/folio/pull/4452) [`e809db1`](https://github.com/stella/folio/commit/e809db126998341726d67673c67e911cde8c698e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejecting the pieces an inserted paragraph break cut keeps the cut a record beyond them still holds on that break's join, so a control split by the break rejoins whichever order the revisions are rejected in.
+
+- [#4434](https://github.com/stella/folio/pull/4434) [`2d3b3ca`](https://github.com/stella/folio/commit/2d3b3ca6b5d28ca349e38b5345141e2b011f0421) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rejecting a paragraph split together with the added paragraph it was split from now gives back the original paragraph's properties, at once as in turn.
+
 ## 0.55.2
 
 ### Patch Changes

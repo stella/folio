@@ -1,5 +1,31 @@
 # @stll/folio-core
 
+## 0.94.2
+
+### Patch Changes
+
+- [#4432](https://github.com/stella/folio/pull/4432) [`fac478e`](https://github.com/stella/folio/commit/fac478e2b3e230db9c54b96a7a5daa5279045bb1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Delete and Backspace now pass over a comment reference mark and remove the next visible character, in editing and suggesting modes alike, instead of doing nothing beside it.
+
+- [#4438](https://github.com/stella/folio/pull/4438) [`091c02b`](https://github.com/stella/folio/commit/091c02bff0b53dc5b11fd050869acd372496c476) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a paragraph between two tables when a tracked deletion meets a paragraph whose added mark is already pending deletion, in a batch and one operation at a time alike.
+
+- [#4457](https://github.com/stella/folio/pull/4457) [`23c863b`](https://github.com/stella/folio/commit/23c863beafb7687ac237d58a8f28980b7aabd634) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reject C0 control characters (U+0000-U+001F) and DEL (U+007F) before external URL parsing, normalize backslash ZIP entry separators before path safety validation, and preserve unreadable or DTD-bearing optional `customXml/` and `docProps/` XML parts as opaque stored bytes on open and round-trip save.
+
+- [#4460](https://github.com/stella/folio/pull/4460) [`dad4e8a`](https://github.com/stella/folio/commit/dad4e8a2e4ac97096124b045e430970f560da970) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Shape variable OpenType faces at their requested `wght` axis coordinate, delegate AAT-only (`morx`/`kerx`/`trak` without `GSUB`/`GPOS`) faces to browser measurement when available, isolate failed font faces so another weight of the same family is never substituted, order glyph fallback stacks by run script, and bundle Caladea 1.002 (`crosextrafonts-20130214`, Apache-2.0) for 1.172 em line height and tabular digits.
+
+- [#4446](https://github.com/stella/folio/pull/4446) [`ddadda8`](https://github.com/stella/folio/commit/ddadda8c0dbf97c520648ace94502e0f025339e6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Copy the properties of the paragraph a pending join leaves as the batch runs into an insertion beside it, when an earlier insertion of the batch now ends that join.
+
+- [#4437](https://github.com/stella/folio/pull/4437) [`d44d7c0`](https://github.com/stella/folio/commit/d44d7c0c30856cc763c4c6356c44ba69ee1c0614) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write a tracked merge's separator before a paragraph that accepting keeps, empty or not, as the direct merge does.
+
+- [#4447](https://github.com/stella/folio/pull/4447) [`8d20c32`](https://github.com/stella/folio/commit/8d20c320ff4f0217a15333b6a22053260680bbad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - An insertion placed before a paragraph the batch edits and deletes now copies that paragraph as the batch's edits leave it, directly as with tracked changes.
+
+- [#4458](https://github.com/stella/folio/pull/4458) [`261800c`](https://github.com/stella/folio/commit/261800c8e28ca4d16d70de32ef9141ad13afa74e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refine ECMA-376 paragraph and symbol-run layout painting: stop line-edge highlight, character shading, underline, and strikethrough at trailing ASCII spaces while keeping U+3000 underlined; map Wingdings/Webdings symbol spaces to EM/EN QUAD; and group boxed paragraphs by whole-twip box edges with continuous group shading fill and `w:between` placement below `spaceAfter`.
+
+- [#4439](https://github.com/stella/folio/pull/4439) [`d6b1be0`](https://github.com/stella/folio/commit/d6b1be04cde6473cddc2d49777d2d7298df94e89) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Prove a tracked batch's Reject All with a mark that cannot be resolved as the package states it kept pending on both sides, also when a mark the batch adds beside it reports the refusal.
+
+- [#4440](https://github.com/stella/folio/pull/4440) [`94e587b`](https://github.com/stella/folio/commit/94e587be425c905a1935f629b0b18b2ef76228c8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a section-ending paragraph's break before a block when its tracked deletion follows a block-level bookmark, as the direct deletion does.
+- Updated dependencies [[`83df4a9`](https://github.com/stella/folio/commit/83df4a9d9585cf29ff897cee0ba345f172c42488), [`23c863b`](https://github.com/stella/folio/commit/23c863beafb7687ac237d58a8f28980b7aabd634), [`2176708`](https://github.com/stella/folio/commit/21767086a90655ded7a0c3626341f60789a37359), [`4172dd2`](https://github.com/stella/folio/commit/4172dd21a0e9b39e9410d2749a00eca2c84696a9), [`e197325`](https://github.com/stella/folio/commit/e1973252ba588c82807620c23d2f56732e81fe3f), [`d711531`](https://github.com/stella/folio/commit/d7115317fcb3ebd8cdf6d92ef48bdb3e2f0a3beb), [`7bcf277`](https://github.com/stella/folio/commit/7bcf27700630c4635d6b0ddb6e58ba2fb7c4b653), [`e809db1`](https://github.com/stella/folio/commit/e809db126998341726d67673c67e911cde8c698e), [`2d3b3ca`](https://github.com/stella/folio/commit/2d3b3ca6b5d28ca349e38b5345141e2b011f0421)]:
+  - @stll/docx-core@0.55.3
+
 ## 0.94.1
 
 ### Patch Changes

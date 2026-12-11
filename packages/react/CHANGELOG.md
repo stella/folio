@@ -1,5 +1,14 @@
 # @stll/folio-react
 
+## 0.45.1
+
+### Patch Changes
+
+- [#4460](https://github.com/stella/folio/pull/4460) [`dad4e8a`](https://github.com/stella/folio/commit/dad4e8a2e4ac97096124b045e430970f560da970) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Shape variable OpenType faces at their requested `wght` axis coordinate, delegate AAT-only (`morx`/`kerx`/`trak` without `GSUB`/`GPOS`) faces to browser measurement when available, isolate failed font faces so another weight of the same family is never substituted, order glyph fallback stacks by run script, and bundle Caladea 1.002 (`crosextrafonts-20130214`, Apache-2.0) for 1.172 em line height and tabular digits.
+- Updated dependencies [[`fac478e`](https://github.com/stella/folio/commit/fac478e2b3e230db9c54b96a7a5daa5279045bb1), [`091c02b`](https://github.com/stella/folio/commit/091c02bff0b53dc5b11fd050869acd372496c476), [`23c863b`](https://github.com/stella/folio/commit/23c863beafb7687ac237d58a8f28980b7aabd634), [`dad4e8a`](https://github.com/stella/folio/commit/dad4e8a2e4ac97096124b045e430970f560da970), [`ddadda8`](https://github.com/stella/folio/commit/ddadda8c0dbf97c520648ace94502e0f025339e6), [`d44d7c0`](https://github.com/stella/folio/commit/d44d7c0c30856cc763c4c6356c44ba69ee1c0614), [`8d20c32`](https://github.com/stella/folio/commit/8d20c320ff4f0217a15333b6a22053260680bbad), [`261800c`](https://github.com/stella/folio/commit/261800c8e28ca4d16d70de32ef9141ad13afa74e), [`d6b1be0`](https://github.com/stella/folio/commit/d6b1be04cde6473cddc2d49777d2d7298df94e89), [`94e587b`](https://github.com/stella/folio/commit/94e587be425c905a1935f629b0b18b2ef76228c8)]:
+  - @stll/folio-core@0.94.2
+  - @stll/folio-fonts@0.2.1
+
 ## 0.45.0
 
 ### Minor Changes
