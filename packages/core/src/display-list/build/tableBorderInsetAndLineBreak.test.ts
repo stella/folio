@@ -258,10 +258,14 @@ describe("compatibilityMode 15 centered simple side rules", () => {
       },
     };
     const prose = toProseDoc(doc);
-    const block = toFlowBlocks(prose, {
-      tableSideBorderAlignment:
-        resolveTableSideBorderAlignment(compatibilityMode),
-    }).at(0);
+    const tableSideBorderAlignment =
+      resolveTableSideBorderAlignment(compatibilityMode);
+    const block = toFlowBlocks(
+      prose,
+      tableSideBorderAlignment === undefined
+        ? undefined
+        : { tableSideBorderAlignment },
+    ).at(0);
     if (block?.kind !== "table") {
       throw new Error("Expected table block");
     }

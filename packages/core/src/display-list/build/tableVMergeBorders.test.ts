@@ -49,7 +49,7 @@ const makeCell = (
   formatting: TableCell["formatting"],
 ): TableCell => ({
   type: "tableCell",
-  formatting,
+  ...(formatting === undefined ? {} : { formatting }),
   content: [text === undefined ? emptyParagraph() : textParagraph(text)],
 });
 
@@ -194,6 +194,8 @@ describe("w:vMerge per-member-row borders and grid alignment", () => {
         typeof fill === "object" &&
         fill !== null &&
         "r" in fill &&
+        "g" in fill &&
+        "b" in fill &&
         fill.r === 224 &&
         fill.g === 224 &&
         fill.b === 224,
@@ -282,6 +284,8 @@ describe("w:vMerge per-member-row borders and grid alignment", () => {
         typeof fill === "object" &&
         fill !== null &&
         "r" in fill &&
+        "g" in fill &&
+        "b" in fill &&
         fill.r === 224 &&
         fill.g === 224 &&
         fill.b === 224,
