@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { parseStreamingXml } from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
   createXmlPackageBudget,
@@ -579,6 +580,14 @@ function assignXmlContent(
       return;
     }
     throw error;
+  }
+
+  if (
+    isOptionalOpaqueXmlPart(lowerPath) &&
+    parseStreamingXml(xmlContent).status !== "parsed"
+  ) {
+    recordOpaqueOptionalXmlPart(content, path);
+    return;
   }
 
   indexXmlContent(content, {

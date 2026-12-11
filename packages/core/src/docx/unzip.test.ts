@@ -643,6 +643,9 @@ describe("unzipDocx archive inflation limits", () => {
     const brokenCustomXmlBytes = new TextEncoder().encode(
       "<item><unclosed>opaque",
     );
+    const mismatchedCustomXmlBytes = new TextEncoder().encode(
+      "<item>opaque</other>",
+    );
     const dtdCorePropsBytes = new TextEncoder().encode(
       '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE coreProperties><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"/>',
     );
@@ -653,6 +656,7 @@ describe("unzipDocx archive inflation limits", () => {
     zip.set("word/document.xml", documentXml);
     zip.set("customXml/item1.xml", dtdCustomXmlBytes);
     zip.set("customXml/item2.xml", brokenCustomXmlBytes);
+    zip.set("customXml/item3.xml", mismatchedCustomXmlBytes);
     zip.set("docProps/core.xml", dtdCorePropsBytes);
     const inputBuffer = (await zip.generate({ compression: "store" })).buffer;
 
@@ -660,6 +664,7 @@ describe("unzipDocx archive inflation limits", () => {
     expect(raw.documentXml).toBe(documentXml);
     expect(raw.allXml.has("customXml/item1.xml")).toBe(false);
     expect(raw.allXml.has("customXml/item2.xml")).toBe(false);
+    expect(raw.allXml.has("customXml/item3.xml")).toBe(false);
     expect(raw.allXml.has("docProps/core.xml")).toBe(false);
     expect(raw.corePropsXml).toBeNull();
     expect(raw.warnings).toContain(
@@ -667,6 +672,9 @@ describe("unzipDocx archive inflation limits", () => {
     );
     expect(raw.warnings).toContain(
       "Preserved unreadable optional XML part as opaque bytes: customXml/item2.xml",
+    );
+    expect(raw.warnings).toContain(
+      "Preserved unreadable optional XML part as opaque bytes: customXml/item3.xml",
     );
     expect(raw.warnings).toContain(
       "Preserved unreadable optional XML part as opaque bytes: docProps/core.xml",
@@ -682,9 +690,74 @@ describe("unzipDocx archive inflation limits", () => {
     expect(await repackedZip.entry("customXml/item2.xml")?.bytes()).toEqual(
       brokenCustomXmlBytes,
     );
+    expect(await repackedZip.entry("customXml/item3.xml")?.bytes()).toEqual(
+      mismatchedCustomXmlBytes,
+    );
     expect(await repackedZip.entry("docProps/core.xml")?.bytes()).toEqual(
       dtdCorePropsBytes,
     );
+  });
+
+  test("decodes UTF-16 docProps/core.xml and preserves CRC-corrupt customXml relationships on round-trip save", async () => {
+    const documentXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      "<w:body><w:p><w:r><w:t>UTF-16 props</w:t></w:r></w:p></w:body></w:document>";
+    const contentTypesXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      "</Types>";
+    const packageRelsXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      "</Relationships>";
+    const corePropsXml =
+      '<?xml version="1.0" encoding="UTF-16"?>' +
+      '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ' +
+      'xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' +
+      '<dcterms:modified xsi:type="dcterms:W3CDTF">2020-01-01T00:00:00Z</dcterms:modified>' +
+      "</cp:coreProperties>";
+    const customRelsPayload = "CORRUPT_REL_MARKER";
+
+    const zip = new ZipArchive();
+    zip.set("[Content_Types].xml", contentTypesXml);
+    zip.set("_rels/.rels", packageRelsXml);
+    zip.set("word/document.xml", documentXml);
+    zip.set(
+      "docProps/core.xml",
+      encodeUtf16(corePropsXml, {
+        byteOrder: UTF16_BYTE_ORDERS.little,
+        byteOrderMark: BYTE_ORDER_MARKS.present,
+      }),
+    );
+    zip.set("customXml/_rels/item1.xml.rels", customRelsPayload);
+    const bytes = await zip.generate({ compression: "store" });
+
+    // Flip one byte inside the stored customXml/_rels/item1.xml.rels payload
+    // so its CRC-32 fails while sizes stay consistent.
+    const marker = new TextEncoder().encode(customRelsPayload);
+    let flipped = false;
+    for (let offset = 0; offset + marker.length <= bytes.length; offset += 1) {
+      if (marker.every((byte, index) => bytes[offset + index] === byte)) {
+        bytes[offset] = 0x58;
+        flipped = true;
+        break;
+      }
+    }
+    expect(flipped).toBe(true);
+
+    const parsed = await parseDocx(bytes.buffer);
+    const repackedBuffer = await repackDocx(parsed);
+    const repackedZip = await ZipArchive.read(repackedBuffer);
+
+    const updatedCore = await repackedZip.entry("docProps/core.xml")?.text();
+    expect(updatedCore).toContain("<dcterms:modified");
+    expect(updatedCore).not.toContain("2020-01-01T00:00:00Z");
+    expect(repackedZip.has("customXml/_rels/item1.xml.rels")).toBe(true);
   });
 });
 

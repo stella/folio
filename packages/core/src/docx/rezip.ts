@@ -17,6 +17,7 @@ import {
 } from "@stll/docx-core/model";
 import {
   getXmlSourceRange,
+  parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
 } from "@stll/docx-core/xml";
 import {
@@ -206,6 +207,7 @@ import { parseSettings } from "./settingsParser";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
+import { decodeXmlBytes } from "./xmlEncoding";
 import {
   findAttributeByNamespaceUri,
   findChild,
@@ -1769,7 +1771,7 @@ export const readOptionalDocPropsXml = async (
     }
     throw read.error;
   }
-  const xml = decodeText(read.value, { ignoreBOM: true });
+  const xml = decodeXmlBytes(read.value);
   const preflight = Result.try({
     try: () => assertXmlResourceLimits({ xml, partPath: path }),
     catch: (cause) => cause,
@@ -1782,6 +1784,9 @@ export const readOptionalDocPropsXml = async (
       return undefined;
     }
     throw preflight.error;
+  }
+  if (parseStreamingXml(xml).status !== "parsed") {
+    return undefined;
   }
   return xml;
 };
