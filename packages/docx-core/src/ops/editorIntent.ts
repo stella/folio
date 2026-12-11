@@ -83,7 +83,7 @@ import {
   packageReservedKeyIndex,
   slotKey,
 } from "./ids";
-import { deleteBetween, gapAfterInserted } from "./inline";
+import { deleteBetween, gapAfterInserted, insertSliceAt } from "./inline";
 import { isKeptCut, remapKeptCutHolders } from "./keptCut";
 import {
   alikeDepth,
@@ -6335,6 +6335,7 @@ const compileInStory = (
               const slice = emptiedControlSlice({
                 source: paragraph,
                 remaining,
+                at,
                 control,
               });
               if (slice !== undefined)
@@ -6359,15 +6360,22 @@ const compileInStory = (
       break;
     }
     case "splitParagraph": {
-      const breaksControl = inlineControlAround(
+      const enclosing = inlineControlsAroundNodes(
         document,
         intent.to ?? intent.at,
       );
-      if (breaksControl !== undefined)
+      const blocked = enclosing.findLast(
+        (control) =>
+          !(
+            intent.to !== undefined &&
+            coversWholeInlinePrompt(document, intent.at, intent.to, control)
+          ),
+      );
+      if (blocked !== undefined)
         return Result.err(
           new DocumentOpRefusal({
             reason: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL,
-            message: `A paragraph break cannot go inside the content control ${breaksControl}: it lives in one paragraph.`,
+            message: `A paragraph break cannot go inside the content control ${inlineControlLabel(blocked)}: it lives in one paragraph.`,
             opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
           }),
         );
@@ -6893,24 +6901,67 @@ type Continuation = {
 };
 
 /**
- * The name of the inline content control a position stands inside, with its
- * text on both sides: its alias, tag or id. `undefined` at a control's edge
- * or outside every control.
+ * Every inline content control a position stands inside, outermost first, with
+ * its content on both sides. Empty at a control's edge or outside every
+ * control.
  */
-const inlineControlAround = (
+const inlineControlsAroundNodes = (
   document: Document,
   at: TextPosition,
-): string | undefined => {
+): readonly InlineSdt[] => {
   const paragraph = paragraphAt(document, at);
-  if (paragraph === undefined) return undefined;
-  const control = continuation(paragraph.content, at, at).containers.findLast(
-    (container) => container.type === "inlineSdt",
+  if (paragraph === undefined) return [];
+  return continuation(paragraph.content, at, at).containers.filter(
+    (container): container is InlineSdt => container.type === "inlineSdt",
   );
-  if (control?.type !== "inlineSdt") return undefined;
+};
+
+const inlineControlLabel = (control: InlineSdt): string => {
   const { alias, tag, id } = control.properties;
   if (alias !== undefined) return `"${alias}"`;
   if (tag !== undefined) return `tagged "${tag}"`;
   return id === undefined ? "here" : `with id ${String(id)}`;
+};
+
+/**
+ * Whether `from..to` covers all non-boundary content of an inline prompt
+ * control (`w:showingPlcHdr`), so a paragraph break replacing it removes the
+ * prompt rather than splitting inside it.
+ */
+const coversWholeInlinePrompt = (
+  document: Document,
+  from: TextPosition,
+  to: TextPosition,
+  control: InlineSdt,
+): boolean => {
+  if (
+    control.properties.showingPlaceholder !== true ||
+    idKey(from.blockId) !== idKey(to.blockId)
+  )
+    return false;
+  const paragraph = paragraphAt(document, from);
+  if (paragraph === undefined) return false;
+  const spans = leafSpans(paragraph.content);
+  const contentSpans = spans.filter(
+    ({ ancestors, node }) =>
+      ancestors.includes(control) &&
+      !(isParagraphContent(node) && isRangeBoundary(node)),
+  );
+  const first = contentSpans.at(0);
+  const last = contentSpans.at(-1);
+  if (first === undefined || last === undefined) return true;
+  const startGap: Gap = {
+    offset: from.offset,
+    zeroWidthBefore: from.zeroWidthBefore ?? 0,
+  };
+  const endGap: Gap = {
+    offset: to.offset,
+    zeroWidthBefore: to.zeroWidthBefore ?? 0,
+  };
+  return (
+    compareGaps(startGap, first.before) <= 0 &&
+    compareGaps(endGap, last.after) >= 0
+  );
 };
 
 type StrikeInsideControlOptions = {
@@ -7006,6 +7057,7 @@ const selectedControlText = ({
 type EmptiedControlSliceOptions = {
   source: Paragraph;
   remaining: Paragraph;
+  at: TextPosition;
   control: SelectedControl;
 };
 
@@ -7013,12 +7065,14 @@ type EmptiedControlSliceOptions = {
 const emptiedControlSlice = ({
   source,
   remaining,
+  at,
   control,
 }: EmptiedControlSliceOptions) => {
   const sameControl = (node: InlineNode) =>
     node.type === "inlineSdt" && node.properties.id === control.id;
+  const remainingSpans = leafSpans(remaining.content);
   if (
-    leafSpans(remaining.content).some(
+    remainingSpans.some(
       ({ node, ancestors }) => sameControl(node) || ancestors.some(sameControl),
     )
   )
@@ -7028,14 +7082,47 @@ const emptiedControlSlice = ({
   });
   const index = resumed.containers.findIndex(sameControl);
   if (index < 0) return undefined;
-  return continuedSlice(
-    {
-      containers: resumed.containers.slice(0, index + 1),
-      openStart: Math.min(resumed.openStart, index),
-      openEnd: Math.min(resumed.openEnd, index),
-    },
-    [],
-  );
+  const containers = resumed.containers.slice(0, index + 1);
+  // Any ancestor control that still stands in `remaining` must be merged on at
+  // least one open end rather than recreated as a second closed copy.
+  let requiredOpenDepth = 0;
+  for (let depth = 0; depth < index; depth += 1) {
+    const ancestor = containers[depth];
+    if (
+      ancestor?.type === "inlineSdt" &&
+      ancestor.properties.id !== undefined &&
+      remainingSpans.some(
+        ({ node, ancestors }) =>
+          (node.type === "inlineSdt" &&
+            node.properties.id === ancestor.properties.id) ||
+          ancestors.some(
+            (item) =>
+              item.type === "inlineSdt" &&
+              item.properties.id === ancestor.properties.id,
+          ),
+      )
+    ) {
+      requiredOpenDepth = depth + 1;
+    }
+  }
+  const gap: Gap = {
+    offset: at.offset,
+    zeroWidthBefore: at.zeroWidthBefore ?? 0,
+  };
+  const maxOpenStart = Math.min(resumed.openStart, index);
+  const maxOpenEnd = Math.min(resumed.openEnd, index);
+  for (let openStart = maxOpenStart; openStart >= 0; openStart -= 1) {
+    for (let openEnd = maxOpenEnd; openEnd >= 0; openEnd -= 1) {
+      if (Math.max(openStart, openEnd) < requiredOpenDepth) continue;
+      const candidate = continuedSlice({ containers, openStart, openEnd }, []);
+      if (
+        candidate !== undefined &&
+        insertSliceAt(remaining.content, gap, candidate) !== undefined
+      )
+        return candidate;
+    }
+  }
+  return undefined;
 };
 
 /** What a tracked deletion may hold: no other tracked insertion or deletion. */

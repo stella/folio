@@ -38,15 +38,19 @@ import {
 import { type ListType, resolveListState } from "../../listState";
 import {
   effectiveParagraphNumberingReference,
+  paragraphNumberingAttr,
   paragraphNumberingSourcesFromBoundary,
   removedNumberingAttr,
 } from "../../numberingAttr";
+import { styleResolvedParagraphFormatting } from "../../paragraphFormattingProvenance";
 import {
   type IndentStepDirection,
   tabIndent,
   tabKeyAction,
 } from "../../paragraphIndentStep";
 import { getDocumentNumbering } from "../../plugins/documentNumbering";
+import { getDocumentStyleResolver } from "../../plugins/documentStyleState";
+import type { RunStyleResolver } from "../../runStyleFormatting";
 import type { ParagraphAttrs, ParagraphAttrsPatch } from "../../schema/nodes";
 import {
   listLevelAttrPatch,
@@ -78,14 +82,102 @@ function chainCommands(...commands: Command[]): Command {
   };
 }
 
+const isListParagraphStyle = (
+  styleId: string | null | undefined,
+  styleResolver: RunStyleResolver | null | undefined,
+): boolean => {
+  if (!styleId) {
+    return false;
+  }
+  if (styleId.toLowerCase() === "listparagraph") {
+    return true;
+  }
+  return (
+    styleResolver?.getStyle(styleId)?.name?.toLowerCase() === "list paragraph"
+  );
+};
+
+const STYLE_GOVERNED_NON_INDENT_KEYS = [
+  "alignment",
+  "spaceBefore",
+  "spaceAfter",
+  "lineSpacing",
+  "lineSpacingRule",
+  "snapToGrid",
+  "contextualSpacing",
+  "keepNext",
+  "keepLines",
+  "widowControl",
+  "pageBreakBefore",
+  "outlineLevel",
+  "borders",
+  "shading",
+  "tabs",
+] as const;
+
 function clearListAttrs(
   attrs: ParagraphAttrs,
   numbering: NumberingMap | null,
+  styleResolver?: RunStyleResolver | null,
 ): Record<string, unknown> {
+  const removingListStyle = isListParagraphStyle(attrs.styleId, styleResolver);
+  const baseFormatting = removingListStyle
+    ? styleResolver?.resolveParagraphStyle(undefined).paragraphFormatting
+    : undefined;
+  let attrsForIndentRemoval: ParagraphAttrs = attrs;
+  const styleReprojection: Record<string, unknown> = {};
+  let nextNumPrFromStyle = attrs.numPrFromStyle;
+  if (removingListStyle) {
+    const {
+      _styleResolvedFormatting: _omitted,
+      styleId: _omittedStyleId,
+      ...rest
+    } = attrs;
+    const resolvedBase = styleResolvedParagraphFormatting(baseFormatting);
+    attrsForIndentRemoval = {
+      ...rest,
+      ...(resolvedBase === undefined
+        ? {}
+        : { _styleResolvedFormatting: resolvedBase }),
+    };
+    styleReprojection["styleId"] = null;
+    nextNumPrFromStyle =
+      baseFormatting?.numPr === undefined
+        ? undefined
+        : paragraphNumberingAttr(baseFormatting.numPr);
+    styleReprojection["numPrFromStyle"] = nextNumPrFromStyle ?? null;
+    const previousResolved = attrs._resolvedFormatting;
+    const original = attrs._originalFormatting;
+    for (const key of STYLE_GOVERNED_NON_INDENT_KEYS) {
+      const hasDirectOverride = original?.[key] !== undefined;
+      if (hasDirectOverride) continue;
+      const inheritedFromRemovedStyle =
+        previousResolved?.[key] !== undefined &&
+        attrs[key] === previousResolved[key];
+      const unsetOnRemovedStyle =
+        previousResolved?.[key] === undefined &&
+        attrs[key] == null &&
+        baseFormatting?.[key] !== undefined;
+      if (inheritedFromRemovedStyle || unsetOnRemovedStyle) {
+        styleReprojection[key] = baseFormatting?.[key] ?? null;
+        if (key === "alignment") {
+          styleReprojection["alignmentFromStyle"] = baseFormatting?.alignment;
+        }
+      }
+    }
+    if (
+      original?.contextualSpacing === undefined &&
+      !("contextualSpacing" in styleReprojection)
+    ) {
+      styleReprojection["contextualSpacing"] =
+        baseFormatting?.contextualSpacing ?? null;
+    }
+  }
   return {
     ...attrs,
-    ...listLevelIndentRemovalPatch(attrs, numbering),
-    numPr: removedNumberingAttr(attrs.numPrFromStyle),
+    ...listLevelIndentRemovalPatch(attrsForIndentRemoval, numbering),
+    ...styleReprojection,
+    numPr: removedNumberingAttr(nextNumPrFromStyle),
     ...CLEARED_LIST_RENDERING_ATTRS,
   };
 }
@@ -221,6 +313,7 @@ function toggleList(intent: ActiveListType): Command {
             next: clearListAttrs(
               expectParagraphAttrs(node),
               getDocumentNumbering(state),
+              getDocumentStyleResolver(state),
             ),
           })),
       });
@@ -337,7 +430,11 @@ const decreaseListLevel: Command = (state, dispatch) => {
     dispatch(
       state.tr
         .setNodeMarkup(paragraphPos, undefined, {
-          ...clearListAttrs(attrs, getDocumentNumbering(state)),
+          ...clearListAttrs(
+            attrs,
+            getDocumentNumbering(state),
+            getDocumentStyleResolver(state),
+          ),
           indentLeft: null,
           indentFirstLine: null,
           hangingIndent: null,
@@ -377,7 +474,11 @@ const removeList: Command = (state, dispatch) => {
       tr = tr.setNodeMarkup(
         pos,
         undefined,
-        clearListAttrs(expectParagraphAttrs(node), getDocumentNumbering(state)),
+        clearListAttrs(
+          expectParagraphAttrs(node),
+          getDocumentNumbering(state),
+          getDocumentStyleResolver(state),
+        ),
       );
     }
   });
@@ -454,7 +555,11 @@ function exitListOnEmptyEnter(): Command {
           {
             pos: $from.before(),
             node: paragraph,
-            next: clearListAttrs(attrs, getDocumentNumbering(state)),
+            next: clearListAttrs(
+              attrs,
+              getDocumentNumbering(state),
+              getDocumentStyleResolver(state),
+            ),
           },
         ],
       });
@@ -537,7 +642,11 @@ function backspaceExitList(): Command {
           {
             pos: $from.before(),
             node: paragraph,
-            next: clearListAttrs(attrs, getDocumentNumbering(state)),
+            next: clearListAttrs(
+              attrs,
+              getDocumentNumbering(state),
+              getDocumentStyleResolver(state),
+            ),
           },
         ],
       });
@@ -628,7 +737,11 @@ function decreaseListIndent(covered: readonly number[]): Command {
           )?.ilvl ?? 0;
         if (currentLevel <= 0) {
           tr = tr.setNodeMarkup(pos, undefined, {
-            ...clearListAttrs(attrs, getDocumentNumbering(state)),
+            ...clearListAttrs(
+              attrs,
+              getDocumentNumbering(state),
+              getDocumentStyleResolver(state),
+            ),
             indentLeft: null,
             indentFirstLine: null,
             hangingIndent: null,

@@ -893,11 +893,27 @@ describe("list changes while suggesting", () => {
               targetParagraph(document).formatting,
             );
 
+            const clearedMarginZero =
+              source === "direct" &&
+              indentation?.indentLeft === 0 &&
+              indentation?.indentFirstLine === 0;
+
             expect(run(editor, TARGET, toggle)).toBe(true);
             expect(run(editor, TARGET, toggle)).toBe(true);
 
             const after = paragraphAttrsOf(editor, TARGET);
             expect(after["numPr"]).toBeNull();
+            if (clearedMarginZero) {
+              expect(after["indentLeft"]).toBeNull();
+              expect(after["indentFirstLine"]).toBeNull();
+              expect(after["hangingIndent"]).toBe(false);
+              if (mode === "editing") {
+                expect(after["_propertyChanges"]).toBeNull();
+              } else {
+                expect(after["_propertyChanges"]).not.toBeNull();
+              }
+              return;
+            }
             expect(after["_propertyChanges"]).toBeNull();
             for (const key of [
               "indentLeft",
@@ -1022,6 +1038,20 @@ describe("list changes while suggesting", () => {
                 expect(
                   paragraphAttrsOf(editor, "Target paragraph")["numPr"],
                 ).toBeNull();
+                if (formatting === "direct-zero") {
+                  // Toggling a plain list on clears explicit margin-zero w:ind
+                  // so the list level's indentation applies rather than being
+                  // overridden by left=0/firstLine=0.
+                  expect(
+                    paragraphAttrsOf(editor, "Target paragraph")["indentLeft"],
+                  ).toBeNull();
+                  expect(
+                    paragraphAttrsOf(editor, "Target paragraph")[
+                      "indentFirstLine"
+                    ],
+                  ).toBeNull();
+                  continue;
+                }
                 expect(
                   paragraphAttrsOf(editor, "Target paragraph")[
                     "_propertyChanges"

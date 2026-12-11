@@ -75,8 +75,9 @@ const BUDGETS = {
   // Isolate failed font faces and order script fallbacks (+1,000 B Vue minified, +500 B Vue gzip).
   // Paragraph line-edge formatting, symbol-font space quads, and border-group shading/between layout (+3,110 B Vue minified; +1,057 B Vue gzip).
   // Per-member w:vMerge borders, continued exact-row height, and side-rule alignment (+6,532 B Vue minified, +2,598 B Vue gzip).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 843_743 },
-  vue: { minified: 3_676_345, gzip: 1_162_505, docxOps: 843_657 },
+  // Tracked content-control boundary handling and list toggle ergonomics (+10,097 B Vue minified; +3,650 B Vue gzip; +1,357 B React, +1,343 B Vue eager ops).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 845_100 },
+  vue: { minified: 3_686_442, gzip: 1_166_155, docxOps: 845_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

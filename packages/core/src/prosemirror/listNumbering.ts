@@ -42,7 +42,11 @@ import {
   paragraphNumberingAttr,
   paragraphNumberingSourcesFromBoundary,
 } from "./numberingAttr";
-import { directParagraphIndentation } from "./paragraphIndentation";
+import {
+  type DirectParagraphIndentation,
+  directParagraphIndentation,
+  withDirectParagraphIndentation,
+} from "./paragraphIndentation";
 import { getDocumentNumbering } from "./plugins/documentNumbering";
 import { getDocumentStyleResolver } from "./plugins/documentStyleState";
 import type { RunStyleResolver } from "./runStyleFormatting";
@@ -273,19 +277,57 @@ const directListMembership = (
   return level ? { numId, ilvl, level } : null;
 };
 
-/** The block directly before or after the paragraph `$pos` sits in. */
+/** Whether `node` is an empty plain (unnumbered) separator paragraph. */
+const isPlainSeparatorParagraph = (
+  node: PMNode | null | undefined,
+): boolean => {
+  if (!node || node.type.name !== PARAGRAPH_NODE) {
+    return false;
+  }
+  const attrs = expectParagraphAttrs(node);
+  if (
+    effectiveParagraphNumberingReference(
+      paragraphNumberingSourcesFromBoundary({
+        numPr: attrs.numPr,
+        numPrFromStyle: attrs.numPrFromStyle,
+      }),
+    ) !== undefined
+  ) {
+    return false;
+  }
+  let empty = true;
+  node.forEach((child) => {
+    if (!child.isText || (child.text ?? "").trim().length > 0) {
+      empty = false;
+    }
+  });
+  return empty;
+};
+
+/**
+ * The block directly before or after the paragraph `$pos` sits in, optionally
+ * stepping across contiguous empty plain separator paragraphs.
+ */
 const siblingOf = (
   $pos: ResolvedPos,
   direction: "before" | "after",
+  skipPlainSeparators = false,
 ): PMNode | null => {
   const depth = $pos.depth;
   if (depth === 0) {
     return null;
   }
-  const index = $pos.index(depth - 1);
-  return $pos
-    .node(depth - 1)
-    .maybeChild(direction === "before" ? index - 1 : index + 1);
+  const parent = $pos.node(depth - 1);
+  const step = direction === "before" ? -1 : 1;
+  let index = $pos.index(depth - 1) + step;
+  while (index >= 0 && index < parent.childCount) {
+    const candidate = parent.maybeChild(index);
+    if (!skipPlainSeparators || !isPlainSeparatorParagraph(candidate)) {
+      return candidate;
+    }
+    index += step;
+  }
+  return null;
 };
 
 /** Where the paragraphs a command numbers go. */
@@ -384,10 +426,18 @@ export const resolveListTarget = ({
   if (!first) {
     return null;
   }
-  for (const neighbour of [
-    siblingOf($from, "before"),
-    siblingOf($to, "after"),
-  ]) {
+  const acrossSeparators = requests.every(
+    (request) => request.format === undefined && request.start === undefined,
+  );
+  const neighbours = acrossSeparators
+    ? [
+        siblingOf($from, "before"),
+        siblingOf($to, "after"),
+        siblingOf($from, "before", true),
+        siblingOf($to, "after", true),
+      ]
+    : [siblingOf($from, "before"), siblingOf($to, "after")];
+  for (const neighbour of neighbours) {
     const membership = directListMembership(neighbour, numbering);
     if (
       numbering &&
@@ -417,28 +467,112 @@ export const resolveListTarget = ({
   };
 };
 
+/**
+ * Normalize a plain paragraph's direct `w:ind` when toggling a list on: clear
+ * leading/first-line indents sitting at the margin (`0`) or at the target list
+ * level's marker position so explicit `left=0`/`firstLine=0` does not override
+ * the list level, while preserving intentional user indents and `indentRight`.
+ */
+export const normalizeDirectIndentationForNewListItem = (
+  direct: DirectParagraphIndentation | undefined,
+  levelPPr: ListLevel["pPr"] | undefined,
+): DirectParagraphIndentation | undefined => {
+  if (direct === undefined) {
+    return undefined;
+  }
+  const levelLeft = levelPPr?.indentLeft;
+  const levelFirstLine = levelPPr?.indentFirstLine;
+  const levelHanging = levelPPr?.hangingIndent === true;
+  let markerPosition: number | undefined;
+  if (levelLeft !== undefined) {
+    markerPosition =
+      levelHanging && levelFirstLine !== undefined
+        ? Math.max(0, levelLeft - Math.abs(levelFirstLine))
+        : levelLeft;
+  }
+
+  const next: DirectParagraphIndentation = { ...direct };
+  if (
+    next.indentLeft === 0 ||
+    (markerPosition !== undefined && next.indentLeft === markerPosition)
+  ) {
+    Reflect.deleteProperty(next, "indentLeft");
+  }
+  if (
+    next.indentFirstLine === 0 ||
+    (next.hangingIndent === true &&
+      levelHanging &&
+      levelFirstLine !== undefined &&
+      next.indentFirstLine !== undefined &&
+      Math.abs(next.indentFirstLine) === Math.abs(levelFirstLine))
+  ) {
+    Reflect.deleteProperty(next, "indentFirstLine");
+    Reflect.deleteProperty(next, "hangingIndent");
+  } else if (
+    next.indentFirstLine === undefined &&
+    next.hangingIndent === false
+  ) {
+    Reflect.deleteProperty(next, "hangingIndent");
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+};
+
+const directIndentationForListItem = (
+  attrs: Readonly<ParagraphAttrs>,
+  numPr: { numId: number; ilvl: number },
+  numbering: NumberingMap,
+): DirectParagraphIndentation | undefined => {
+  const direct = directParagraphIndentation(attrs);
+  if (direct === undefined) {
+    return undefined;
+  }
+  const alreadyNumbered =
+    effectiveParagraphNumberingReference(
+      paragraphNumberingSourcesFromBoundary({
+        numPr: attrs.numPr,
+        numPrFromStyle: attrs.numPrFromStyle,
+      }),
+    ) !== undefined;
+  if (alreadyNumbered) {
+    return direct;
+  }
+  return normalizeDirectIndentationForNewListItem(
+    direct,
+    numbering.getLevel(numPr.numId, numPr.ilvl)?.pPr,
+  );
+};
+
 /** A paragraph's attrs as an item of `numId` at `ilvl`, resolved in `numbering`. */
 export const listItemAttrs = (
   attrs: Readonly<ParagraphAttrs>,
   { numId, ilvl }: { numId: number; ilvl: number },
   numbering: NumberingMap,
-): Record<string, unknown> => ({
-  ...attrs,
-  ...listAttrsFromNumbering({ numId, ilvl }, numbering),
-  ...listIndentationProvenancePatch({
-    direct: directParagraphIndentation(attrs),
-    styleFormatting: attrs._styleResolvedFormatting,
-    numberingSource: "paragraph",
-    numPr: { numId, ilvl },
+): Record<string, unknown> => {
+  const direct = directIndentationForListItem(
+    attrs,
+    { numId, ilvl },
     numbering,
-  }),
-  // Counted from the paragraph's own inline fields; the list does not change them.
-  listImplicitChildLevelAdvances:
-    attrs["listImplicitChildLevelAdvances"] ?? null,
-  listFoldedMarkerSuffix: attrs["listFoldedMarkerSuffix"] ?? undefined,
-  listMarkerSecondSlotOffsetTwips:
-    attrs["listMarkerSecondSlotOffsetTwips"] ?? null,
-});
+  );
+  return {
+    ...attrs,
+    ...listAttrsFromNumbering({ numId, ilvl }, numbering),
+    ...listIndentationProvenancePatch({
+      direct,
+      styleFormatting: attrs._styleResolvedFormatting,
+      numberingSource: "paragraph",
+      numPr: { numId, ilvl },
+      numbering,
+    }),
+    _originalFormatting:
+      withDirectParagraphIndentation(attrs._originalFormatting, direct) ?? null,
+    // Counted from the paragraph's own inline fields; the list does not change them.
+    listImplicitChildLevelAdvances:
+      attrs["listImplicitChildLevelAdvances"] ?? null,
+    listFoldedMarkerSuffix: attrs["listFoldedMarkerSuffix"] ?? undefined,
+    listMarkerSecondSlotOffsetTwips:
+      attrs["listMarkerSecondSlotOffsetTwips"] ?? null,
+  };
+};
 
 type ParagraphUpdate = {
   pos: number;
