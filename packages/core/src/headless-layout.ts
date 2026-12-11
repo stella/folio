@@ -87,7 +87,10 @@ import {
 } from "./layout-engine/paragraphSpacing";
 import { paragraphStartBreakSpacingForCompatibility } from "./layout-engine/paragraphStartBreakCompatibility";
 import { tableHeaderGroupStartForCompatibility } from "./layout-engine/tableHeaderCompatibility";
-import { resolveTableIndentCompatibility } from "./layout-engine/tableIndentCompatibility";
+import {
+  resolveTableIndentCompatibility,
+  resolveTableSideBorderAlignment,
+} from "./layout-engine/tableIndentCompatibility";
 import { FOOTNOTE_ENTRY_MARGIN_BOTTOM } from "./layout-engine/types";
 import type {
   FlowBlock,
@@ -251,6 +254,12 @@ const buildFlowOptions = (
   );
   if (tableIndentCompatibility) {
     options.tableIndentCompatibility = tableIndentCompatibility;
+  }
+  const tableSideBorderAlignment = resolveTableSideBorderAlignment(
+    settings?.compatibilityMode,
+  );
+  if (tableSideBorderAlignment) {
+    options.tableSideBorderAlignment = tableSideBorderAlignment;
   }
   if (settings?.doNotUseHTMLParagraphAutoSpacing === true) {
     options.doNotUseHTMLParagraphAutoSpacing = true;

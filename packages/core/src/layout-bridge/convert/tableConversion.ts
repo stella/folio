@@ -230,7 +230,20 @@ function convertTableCell(
     cell.background = `#${attrs.backgroundColor}`;
   }
   const cellBorders = extractCellBorders(attrs.borders, options.theme);
-  if (cellBorders) {
+  const rawRowBorders = attrs._resolvedVMergeRowBorders;
+  if (rawRowBorders && rawRowBorders.length > 1) {
+    const rowBorders = rawRowBorders.map((memberBorders) =>
+      extractCellBorders(memberBorders, options.theme),
+    );
+    cell.rowBorders = rowBorders;
+    const lastBottom = rowBorders.at(-1)?.bottom;
+    if (cellBorders || lastBottom) {
+      cell.borders = {
+        ...cellBorders,
+        ...(lastBottom !== undefined ? { bottom: lastBottom } : {}),
+      };
+    }
+  } else if (cellBorders) {
     cell.borders = cellBorders;
   }
   if (attrs.noWrap) {
@@ -565,6 +578,13 @@ export function convertTable({
   }
   if (options.tableIndentCompatibility && !dropsAuthoredIndent) {
     tableBlock.indentCompatibility = options.tableIndentCompatibility;
+  }
+  if (
+    options.tableSideBorderAlignment === "gridCenter" &&
+    (widthType === undefined || widthType === "dxa" || widthType === "auto") &&
+    !tableBlock.cellSpacing
+  ) {
+    tableBlock.sideBorderAlignment = "gridCenter";
   }
   if (floatingPx) {
     tableBlock.floating = floatingPx;

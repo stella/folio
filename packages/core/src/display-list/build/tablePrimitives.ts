@@ -26,8 +26,15 @@ import {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
+  buildTableCellSideSegments,
+  collapsedInteriorLeftBorderInset,
+  continuedExactRowBorderDrop,
+  effectiveCellBottomBorder,
+  effectiveCellSideBorderAt,
+  effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellSpacingInsetsY,
+  type TableCellSideSegment,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
@@ -112,6 +119,7 @@ type PaintBorderEdgeOptions = {
   box: CellBox;
   context: BuildContext;
   label?: string;
+  centerSideOnGrid?: boolean;
 };
 
 function paintBorderEdge(
@@ -122,6 +130,7 @@ function paintBorderEdge(
     box,
     context,
     label = `table cell ${side} border`,
+    centerSideOnGrid = false,
   }: PaintBorderEdgeOptions,
 ): number {
   const strokeBand = tableCellBorderBands(border);
@@ -162,7 +171,20 @@ function paintBorderEdge(
   const y2 = box.yPx + box.heightPx;
   const start = across ? box.yPx : box.xPx;
   const end = across ? y2 : x2;
-  const origin = side === "bottom" || side === "right" ? end - width : start;
+  const centerSimpleSideRule =
+    centerSideOnGrid &&
+    !across &&
+    strokeBand === undefined &&
+    hatch === undefined;
+  let origin: number;
+  if (centerSimpleSideRule) {
+    const gridEdge = side === "right" ? end : start;
+    origin = gridEdge - width / 2;
+  } else if (side === "bottom" || side === "right") {
+    origin = end - width;
+  } else {
+    origin = start;
+  }
   for (const { offsetPx, stroke } of bands) {
     const center = origin + offsetPx + stroke.thicknessPx / 2;
     primitives.push({
@@ -194,6 +216,9 @@ type PaintCellOptions = {
     readonly left: boolean;
     readonly right: boolean;
   };
+  readonly sideSegments?: readonly TableCellSideSegment[];
+  readonly collapsedLeftInsetPx?: number;
+  readonly centerSideOnGrid?: boolean;
 };
 
 const paintCell = ({
@@ -206,6 +231,9 @@ const paintCell = ({
   visibleBand,
   contentBandPx,
   sides,
+  sideSegments,
+  collapsedLeftInsetPx = 0,
+  centerSideOnGrid = false,
 }: PaintCellOptions): void => {
   const primitives: DisplayPrimitive[] = [];
 
@@ -232,35 +260,75 @@ const paintCell = ({
   }
 
   const borders = cell.borders;
-  const widths: BorderWidths = {
-    top: paintBorderEdge(primitives, {
-      side: "top",
-      border: sides.top ? borders?.top : undefined,
-      box,
-      context,
-    }),
-    bottom: paintBorderEdge(primitives, {
-      side: "bottom",
-      border: sides.bottom ? borders?.bottom : undefined,
-      box,
-      context,
-    }),
-    left: paintBorderEdge(primitives, {
+  const topBorder = effectiveCellTopBorder(cell);
+  const bottomBorder = effectiveCellBottomBorder(cell);
+  const topWidth = paintBorderEdge(primitives, {
+    side: "top",
+    border: sides.top ? topBorder : undefined,
+    box,
+    context,
+  });
+  const bottomWidth = paintBorderEdge(primitives, {
+    side: "bottom",
+    border: sides.bottom ? bottomBorder : undefined,
+    box,
+    context,
+  });
+  let leftWidth = 0;
+  let rightWidth = 0;
+  if (sideSegments && sideSegments.length > 0) {
+    for (const segment of sideSegments) {
+      const segBox: CellBox = {
+        xPx: box.xPx,
+        yPx: box.yPx + segment.topOffset,
+        widthPx: box.widthPx,
+        heightPx: segment.height,
+      };
+      const segLeft = paintBorderEdge(primitives, {
+        side: "left",
+        border: segment.drawLeft ? segment.left : undefined,
+        box: segBox,
+        context,
+        centerSideOnGrid,
+      });
+      const segRight = paintBorderEdge(primitives, {
+        side: "right",
+        border: segment.right,
+        box: segBox,
+        context,
+        centerSideOnGrid,
+      });
+      if (segment === sideSegments[0]) {
+        leftWidth = segLeft;
+        rightWidth = segRight;
+      }
+    }
+  } else {
+    leftWidth = paintBorderEdge(primitives, {
       side: "left",
       border: sides.left ? borders?.left : undefined,
       box,
       context,
-    }),
-    right: paintBorderEdge(primitives, {
+      centerSideOnGrid,
+    });
+    rightWidth = paintBorderEdge(primitives, {
       side: "right",
       border: borders?.right,
       box,
       context,
-    }),
+      centerSideOnGrid,
+    });
+  }
+  const widths: BorderWidths = {
+    top: topWidth,
+    bottom: bottomWidth,
+    left: leftWidth,
+    right: rightWidth,
   };
 
   const padding = resolveTableCellPadding(cell);
-  const contentXPx = box.xPx + widths.left + padding.left;
+  const contentXPx =
+    box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
   const contentYPx = box.yPx + widths.top + padding.top;
   // Measurement used `cellWidth - padLeft - padRight`, so paint must too:
   // subtracting the border widths as well would wrap text the engine did not.
@@ -533,6 +601,8 @@ type PaintTableBodyOptions = {
   readonly visibleBand: VisibleBand | undefined;
   /** What a split fragment shows of each body row (`tableFragmentRows.ts`). */
   readonly rowClips?: readonly TableFragmentRowClip[] | undefined;
+  /** Dropped previous-row bottom-border band on a continued exact-height row. */
+  readonly openingExactRowDrop?: number;
 };
 
 const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
@@ -551,6 +621,7 @@ const paintTableBody = ({
   paintTextBox,
   visibleBand,
   rowClips,
+  openingExactRowDrop = 0,
 }: PaintTableBodyOptions): void => {
   const grid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const placements = buildTableCellPlacements({
@@ -560,22 +631,33 @@ const paintTableBody = ({
     cellSpacing: block.cellSpacing,
   });
   const bordersSeparated = (block.cellSpacing ?? 0) > 0;
+  const effectiveRowHeight = (rowIndex: number): number => {
+    const baseHeight = measure.rows[rowIndex]?.height ?? 0;
+    return rowIndex === fromRow && openingExactRowDrop > 0
+      ? Math.max(0, baseHeight - openingExactRowDrop)
+      : baseHeight;
+  };
 
   // A rowSpan cell is as tall as the rows it covers, measured over the whole
   // table (not the fragment), matching `rowYPositions` in the painter.
   const rowTops: number[] = [0];
-  for (const rowMeasure of measure.rows) {
-    rowTops.push((rowTops.at(-1) ?? 0) + rowMeasure.height);
+  for (let rowIndex = 0; rowIndex < measure.rows.length; rowIndex += 1) {
+    rowTops.push((rowTops.at(-1) ?? 0) + effectiveRowHeight(rowIndex));
   }
 
   // The first row a continuation shows whole has no painted row above it.
   let firstShownRow: number | undefined;
   const paintRow = (rowIndex: number, rowYPx: number): void => {
     const row = block.rows[rowIndex];
-    const rowMeasure = measure.rows[rowIndex];
-    if (!rowIsPainted(row) || !rowMeasure) {
+    const baseRowMeasure = measure.rows[rowIndex];
+    if (!rowIsPainted(row) || !baseRowMeasure) {
       return;
     }
+    const adjustedHeight = effectiveRowHeight(rowIndex);
+    const rowMeasure =
+      adjustedHeight === baseRowMeasure.height
+        ? baseRowMeasure
+        : { ...baseRowMeasure, height: adjustedHeight };
     const rowTop = rowTops[rowIndex] ?? 0;
     if (
       isOutsideBand(
@@ -708,6 +790,39 @@ const paintTableBody = ({
         widthPx: placement.width,
         heightPx,
       };
+      const sideSegments =
+        rowSpan > 1 && cell.rowBorders !== undefined
+          ? buildTableCellSideSegments({
+              cell,
+              rowIndex,
+              rowSpan,
+              rowTops,
+              spacingTop: spacing.top,
+              boxHeight: heightPx,
+              grid,
+              leftNeighborColumn,
+              isFirstColumn,
+              bordersSeparated,
+            })
+          : undefined;
+      const drawLeft =
+        bordersSeparated ||
+        isFirstColumn ||
+        !hasVisibleBorder(
+          effectiveCellSideBorderAt(grid, leftCell, "right", rowIndex),
+        );
+      const firstSegment = sideSegments?.[0];
+      const collapsedLeftInsetPx = collapsedInteriorLeftBorderInset({
+        bordersSeparated,
+        isFirstColumn,
+        drawLeft: firstSegment ? firstSegment.drawLeft : drawLeft,
+        bidi: block.bidi === true,
+        ownLeftBorder: firstSegment
+          ? firstSegment.left
+          : effectiveCellSideBorderAt(grid, cell, "left", rowIndex),
+      });
+      const centerSideOnGrid =
+        block.sideBorderAlignment === "gridCenter" && !bordersSeparated;
       composer.region(
         {
           kind: HIT_REGION_KINDS.tableCell,
@@ -731,6 +846,11 @@ const paintTableBody = ({
                   },
                 }
               : {}),
+            ...(sideSegments && sideSegments.length > 0
+              ? { sideSegments }
+              : {}),
+            collapsedLeftInsetPx,
+            centerSideOnGrid,
             sides: {
               // The shared edge belongs to the upper / leading cell; the other
               // side suppresses its own only when that owner actually draws one.
@@ -739,12 +859,9 @@ const paintTableBody = ({
                 bordersSeparated ||
                 rowIndex === fromRow ||
                 opensContinuation ||
-                !hasVisibleBorder(aboveCell?.borders?.bottom),
+                !hasVisibleBorder(effectiveCellBottomBorder(aboveCell)),
               bottom: true,
-              left:
-                bordersSeparated ||
-                isFirstColumn ||
-                !hasVisibleBorder(leftCell?.borders?.right),
+              left: drawLeft,
               right: true,
             },
           });
@@ -769,7 +886,7 @@ const paintTableBody = ({
       continue;
     }
     paintRow(rowIndex, cursorYPx);
-    cursorYPx += rowMeasure.height;
+    cursorYPx += effectiveRowHeight(rowIndex);
   }
 };
 
@@ -897,6 +1014,12 @@ export const paintTableFragment = ({
     });
   };
 
+  const openingExactRowDrop =
+    fragment.continuesFromPrev === true &&
+    headerRowCount === 0 &&
+    fragment.topClip === undefined
+      ? continuedExactRowBorderDrop(block, fragment.fromRow)
+      : 0;
   const topClipPx = fragment.topClip ?? 0;
   const paintBody = (into: PageComposer, visibleBand?: VisibleBand): void => {
     paintTableBody({
@@ -912,6 +1035,7 @@ export const paintTableFragment = ({
       paintTextBox,
       visibleBand,
       rowClips: tableFragmentRowClips(fragment, measure),
+      openingExactRowDrop,
     });
   };
 

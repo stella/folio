@@ -99,6 +99,8 @@ export type ToFlowBlocksOptions = {
   >;
   /** Document-generation policy for where `w:tblInd` is measured from. */
   tableIndentCompatibility?: NonNullable<TableBlock["indentCompatibility"]>;
+  /** Side-border alignment policy from `compatibilityMode`. */
+  tableSideBorderAlignment?: NonNullable<TableBlock["sideBorderAlignment"]>;
   /**
    * When set, every table-cell anchor lays out inside its cell regardless of
    * an authored `wp:anchor/@layoutInCell="0"`. Compatibility mode 15 and

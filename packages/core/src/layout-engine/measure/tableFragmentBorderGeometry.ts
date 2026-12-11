@@ -8,6 +8,7 @@ import type {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
+  effectiveCellBottomBorder,
   type TableCellPlacements,
 } from "./tableCellGrid";
 import { tableFragmentRowClips } from "./tableFragmentRows";
@@ -64,7 +65,7 @@ export const tableFragmentBottomBorders = ({
     });
   return cutCells.flatMap((cell) => {
     const placement = placements.get(cell);
-    const border = cell.borders?.bottom;
+    const border = effectiveCellBottomBorder(cell);
     return placement && isVisible(border)
       ? [{ left: placement.left, width: placement.width, border }]
       : [];

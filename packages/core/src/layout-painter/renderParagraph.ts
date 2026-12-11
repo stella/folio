@@ -2904,7 +2904,8 @@ export function renderLine(
   // Word renders display math centred on its own paragraph. When the line
   // holds a single block math run, centre it horizontally so the equation
   // sits in the middle of the column instead of hugging the left margin.
-  const onlyRun = runsForLine.length === 1 ? runsForLine[0] : undefined;
+  const nonBreakRuns = runsForLine.filter((r) => !isLineBreakRun(r));
+  const onlyRun = nonBreakRuns.length === 1 ? nonBreakRuns[0] : undefined;
   if (
     onlyRun &&
     isMathRun(onlyRun) &&
@@ -2917,7 +2918,7 @@ export function renderLine(
   ) {
     lineEl.style.textAlign = "center";
   }
-  if (runsForLine.length === 1 && isImageRun(runsForLine[0]!)) {
+  if (onlyRun && isImageRun(onlyRun)) {
     lineEl.style.display = "flex";
     lineEl.style.alignItems = "center";
     // Flex defaults to flex-start regardless of the parent's text-align, so
