@@ -43,12 +43,14 @@ import { canonicalCellSelectionRanges } from "../prosemirror/canonicalSelectionR
 import { listRequestsForMarker } from "../prosemirror/listAutoformatMarkers";
 import {
   type ListRequest,
+  normalizeDirectIndentationForNewListItem,
   unusedListInstanceFor,
 } from "../prosemirror/listNumbering";
 import {
   effectiveParagraphNumbering,
   paragraphNumberingSourcesFromBoundary,
 } from "../prosemirror/numberingAttr";
+import { paragraphIndentationFromFormatting } from "../prosemirror/paragraphIndentation";
 import {
   tabIndentIntents,
   tabKeyAction,
@@ -148,13 +150,20 @@ const numberingRemoval = (session: CanonicalSession) => {
   const styles = createStyleResolver(
     readModel(session.document).package.styles,
   );
-  return (paragraph: Paragraph): typeof NO_PARAGRAPH_NUMBERING | null =>
-    resolveParagraphNumbering(
-      styles.resolveParagraphStyle(paragraph.formatting?.styleId)
-        .paragraphFormatting?.numPr,
+  return (
+    paragraph: Paragraph,
+    replacementStyleId?: string | null,
+  ): typeof NO_PARAGRAPH_NUMBERING | null => {
+    const resolvedStyleId =
+      replacementStyleId === undefined
+        ? paragraph.formatting?.styleId
+        : (replacementStyleId ?? undefined);
+    return resolveParagraphNumbering(
+      styles.resolveParagraphStyle(resolvedStyleId).paragraphFormatting?.numPr,
     ).kind === "reference"
       ? NO_PARAGRAPH_NUMBERING
       : null;
+  };
 };
 
 /** Whether a paragraph is in a list, by numbering of its own or its style's. */
@@ -239,6 +248,44 @@ const referencedNumIds = (document: Document): Set<number> => {
   return referenced;
 };
 
+const isEmptyPlainSeparator = (block: BlockContent | undefined): boolean => {
+  if (block?.type !== "paragraph" || goesOnAccept(block)) return false;
+  if (isCanonicalListParagraph(block)) return false;
+  return block.content.every(
+    (node) =>
+      node.type === "run" &&
+      node.content.every(
+        (leaf) => leaf.type === "text" && leaf.text.trim().length === 0,
+      ),
+  );
+};
+
+const neighborAcrossSeparators = (
+  container: readonly BlockContent[],
+  startIndex: number,
+  step: -1 | 1,
+): BlockContent | undefined => {
+  let index = startIndex + step;
+  while (index >= 0 && index < container.length) {
+    const candidate = container.at(index);
+    if (!isEmptyPlainSeparator(candidate)) return candidate;
+    index += step;
+  }
+  return undefined;
+};
+
+const isListParagraphStyleId = (
+  document: Document,
+  styleId: string | undefined,
+): boolean => {
+  if (styleId === undefined) return false;
+  if (styleId.toLowerCase() === "listparagraph") return true;
+  const style = document.package.styles?.styles.find(
+    (entry) => entry.styleId === styleId,
+  );
+  return style?.name?.toLowerCase() === "list paragraph";
+};
+
 const numberingIntent = (
   session: CanonicalSession,
   positions: readonly ParagraphPosition[],
@@ -251,7 +298,16 @@ const numberingIntent = (
   const container = positions.at(0)?.container ?? [];
   const first = positions.at(0)?.index ?? 0;
   const last = positions.at(-1)?.index ?? first;
-  const neighbors = [itemBefore(container, first), container.at(last + 1)];
+  const acrossSeparators =
+    request.format === undefined && request.start === undefined;
+  const neighbors = acrossSeparators
+    ? [
+        itemBefore(container, first),
+        container.at(last + 1),
+        neighborAcrossSeparators(container, first, -1),
+        neighborAcrossSeparators(container, last, 1),
+      ]
+    : [itemBefore(container, first), container.at(last + 1)];
   const neighbor = neighbors.find((item) => {
     // A paragraph on its way out is no neighbour once the change is accepted.
     if (
@@ -836,18 +892,72 @@ export const prepareCanonicalCommands = (
             );
           });
         if (!already) {
-          intents.push(
-            numberingIntent(
-              session,
-              positions.value,
-              { kind: command.kind === "bullet" ? "bullet" : "numbered" },
-              story,
-            ),
+          const setList = numberingIntent(
+            session,
+            positions.value,
+            { kind: command.kind === "bullet" ? "bullet" : "numbered" },
+            story,
           );
+          intents.push(setList);
+          if (setList.type === "setList") {
+            const targetIlvl = setList.items.at(0)?.ilvl ?? 0;
+            const targetLevelPPr =
+              setList.target.type === "new"
+                ? setList.target.abstractNum?.levels.find(
+                    ({ ilvl }) => ilvl === targetIlvl,
+                  )?.pPr
+                : map?.getLevel(setList.target.numId, targetIlvl)?.pPr;
+            for (const { paragraph } of positions.value) {
+              if (isCanonicalListParagraph(paragraph)) continue;
+              const direct = paragraphIndentationFromFormatting(
+                paragraph.formatting,
+              );
+              if (direct === undefined) continue;
+              const normalized = normalizeDirectIndentationForNewListItem(
+                direct,
+                targetLevelPPr,
+              );
+              const indentPatch: Record<string, null> = {};
+              if (
+                direct.indentLeft !== undefined &&
+                normalized?.indentLeft === undefined
+              ) {
+                indentPatch["indentLeft"] = null;
+              }
+              if (
+                direct.indentFirstLine !== undefined &&
+                normalized?.indentFirstLine === undefined
+              ) {
+                indentPatch["indentFirstLine"] = null;
+              }
+              if (
+                direct.hangingIndent !== undefined &&
+                normalized?.hangingIndent === undefined
+              ) {
+                indentPatch["hangingIndent"] = null;
+              }
+              if (Object.keys(indentPatch).length > 0) {
+                intents.push({
+                  type: "formatParagraph",
+                  at: {
+                    story,
+                    blockId: paragraph.paraId ?? "",
+                    offset: 0,
+                  },
+                  patch: indentPatch,
+                });
+              }
+            }
+          }
           break;
         }
         const removed = numberingRemoval(session);
-        for (const paragraph of paragraphs)
+        const docModel = readModel(session.document);
+        for (const paragraph of paragraphs) {
+          const clearingListStyle = isListParagraphStyleId(
+            docModel,
+            paragraph.formatting?.styleId,
+          );
           intents.push({
             type: "formatParagraph",
             at: {
@@ -855,15 +965,24 @@ export const prepareCanonicalCommands = (
               blockId: paragraph.paraId ?? "",
               offset: 0,
             },
-            patch: { numPr: removed(paragraph) },
+            patch: {
+              numPr: removed(paragraph, clearingListStyle ? null : undefined),
+              ...(clearingListStyle ? { styleId: null } : {}),
+            },
           });
+        }
         break;
       }
       case "removeList": {
         const positions = paragraphPositions(projection, paragraphs);
         if (positions.isErr()) return positions;
         const removed = numberingRemoval(session);
-        for (const paragraph of paragraphs)
+        const docModel = readModel(session.document);
+        for (const paragraph of paragraphs) {
+          const clearingListStyle = isListParagraphStyleId(
+            docModel,
+            paragraph.formatting?.styleId,
+          );
           intents.push({
             type: "formatParagraph",
             at: {
@@ -871,8 +990,12 @@ export const prepareCanonicalCommands = (
               blockId: paragraph.paraId ?? "",
               offset: 0,
             },
-            patch: { numPr: removed(paragraph) },
+            patch: {
+              numPr: removed(paragraph, clearingListStyle ? null : undefined),
+              ...(clearingListStyle ? { styleId: null } : {}),
+            },
           });
+        }
         break;
       }
       case "changeListLevel": {
