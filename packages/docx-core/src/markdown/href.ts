@@ -1,15 +1,26 @@
 const ALLOWED_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:", "tel:"]);
 
+const hasControlCharacter = (value: string): boolean => {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /**
  * Keep only http(s), mailto, and tel URLs, normalised through the URL parser.
- * Anything else (javascript:, data:, relative paths, malformed input) drops to
- * `undefined` so a markdown link degrades to its text instead of carrying an
- * executable target into the document.
+ * Anything containing C0 control characters (U+0000-U+001F) or DEL (U+007F) is
+ * rejected before parsing so control bytes are never silently stripped or
+ * percent-encoded. Unsupported schemes, relative paths, and malformed inputs
+ * drop to `undefined`.
  */
 export const sanitizeExternalUrl = (
   rawUrl: string | undefined,
 ): string | undefined => {
-  if (!rawUrl) {
+  if (!rawUrl || hasControlCharacter(rawUrl)) {
     return undefined;
   }
 
@@ -66,5 +77,5 @@ export const sanitizeMarkdownHref = (rawHref: string): string | undefined => {
     return `#${anchor}`;
   }
 
-  return sanitizeExternalUrl(trimmed);
+  return sanitizeExternalUrl(rawHref);
 };

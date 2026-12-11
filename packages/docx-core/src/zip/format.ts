@@ -93,6 +93,10 @@ export const encodeEntryName = (
   return { bytes, flags: ascii ? 0 : FLAG_UTF8_NAME };
 };
 
+/** Normalize backslash separators in ZIP entry names to canonical forward slashes. */
+export const normalizeZipPath = (path: string): string =>
+  path.replaceAll("\\", "/");
+
 /** Whether `path` is a relative, forward-slash name with no `..` segment. */
 export const isSafeZipPath = (path: string): boolean => {
   if (path.length === 0 || path.startsWith("/")) return false;

@@ -44,6 +44,20 @@ describe("HyperlinkExtension parseDOM — href sanitization", () => {
     expect((attrs as { href: string }).href).toBe("");
   });
 
+  test("strips hrefs containing C0 control characters or DEL to an empty href", () => {
+    for (const href of [
+      "https://example.com/\tpath",
+      "https://example.com/\npath",
+      "https://example.com/\u0000path",
+      "https://example.com/\u007fpath",
+      "\thttps://example.com/doc",
+      "https://example.com/doc\r",
+    ]) {
+      const attrs = getParseDomAttrs(fakeAnchorDom({ href }));
+      expect((attrs as { href: string }).href).toBe("");
+    }
+  });
+
   test("keeps allow-listed https hrefs", () => {
     const attrs = getParseDomAttrs(
       fakeAnchorDom({ href: "https://example.com/doc" }),

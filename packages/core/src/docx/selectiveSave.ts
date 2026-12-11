@@ -1,5 +1,11 @@
+import { Result } from "better-result";
+
 import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
-import type { ZipArchive, ZipEntry } from "@stll/docx-core/zip";
+import {
+  assertXmlResourceLimits,
+  XmlResourceLimitError,
+} from "@stll/docx-core/xml/limits";
+import { type ZipArchive, type ZipEntry, ZipError } from "@stll/docx-core/zip";
 /**
  * Selective Save Module
  *
@@ -968,16 +974,42 @@ async function writeChangedParts({
     // the same package for a source carrying an attached-template reference.
     await queueSettingsUpdates(zip, updates);
 
-    // Update modification date in docProps/core.xml
+    // Update modification date in docProps/core.xml when readable and valid XML;
+    // leave malformed or DTD-bearing core properties untouched as opaque bytes.
     const corePropsFile = zip.entry("docProps/core.xml");
     if (corePropsFile) {
-      const corePropsXml = await corePropsFile
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
-      updates.set(
-        "docProps/core.xml",
-        updateCoreProperties(corePropsXml, { updateModifiedDate: true }),
-      );
+      const read = await Result.tryPromise({
+        try: async () => await corePropsFile.bytes(),
+        catch: (cause) => cause,
+      });
+      if (Result.isOk(read)) {
+        const corePropsXml = decodeText(read.value, { ignoreBOM: true });
+        const preflight = Result.try({
+          try: () =>
+            assertXmlResourceLimits({
+              xml: corePropsXml,
+              partPath: "docProps/core.xml",
+            }),
+          catch: (cause) => cause,
+        });
+        if (Result.isOk(preflight)) {
+          const updatedCoreProps = updateCoreProperties(corePropsXml, {
+            updateModifiedDate: true,
+          });
+          if (updatedCoreProps !== corePropsXml) {
+            updates.set("docProps/core.xml", updatedCoreProps);
+          }
+        } else if (!(
+          preflight.error instanceof XmlResourceLimitError &&
+          preflight.error.limit === "syntax"
+        )) {
+          throw preflight.error;
+        }
+      } else if (!(
+        read.error instanceof ZipError && read.error.reason === "corrupt-entry"
+      )) {
+        throw read.error;
+      }
     }
 
     // Selective patches splice Transitional serializer output under the source

@@ -11,6 +11,7 @@ import {
   withDeclaredSize,
 } from "./__tests__/archiveInflationFixtures";
 import { DocxParseError, parseDocx } from "./parser";
+import { repackDocx } from "./rezip";
 import {
   DocxSecurityError,
   extractFile,
@@ -585,7 +586,125 @@ describe("unzipDocx archive inflation limits", () => {
       expect(error).toHaveProperty("cause", expect.any(DocxSecurityError));
     }
   });
+
+  test("opens ZIP archives with backslash entry names and normalizes them to forward slashes", async () => {
+    const documentXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      "<w:body><w:p><w:r><w:t>Normalized</w:t></w:r></w:p></w:body></w:document>";
+    const zip = new ZipArchive();
+    zip.set("[Content_Types].xml", "<Types />");
+    zip.set("word/document.xml", documentXml);
+    const bytes = await zip.generate({ compression: "store" });
+    renameZipEntryInPlace(bytes, "word/document.xml", "word\\document.xml");
+
+    const content = await unzipDocx(bytes.buffer);
+    expect(content.documentXml).toBe(documentXml);
+    expect(getFileList(content)).toEqual([
+      "[Content_Types].xml",
+      "word/document.xml",
+    ]);
+
+    const parsed = await parseDocx(bytes.buffer);
+    expect(parsed.package.document.content.length).toBeGreaterThan(0);
+  });
+
+  test("rejects backslash path traversal entries", async () => {
+    const zip = new ZipArchive();
+    zip.set("xx/evil.xml", "<w:document />");
+    const bytes = await zip.generate({ compression: "store" });
+    renameZipEntryInPlace(bytes, "xx/evil.xml", "..\\evil.xml");
+
+    const error = await getRejectedError(unzipDocx(bytes.buffer));
+    expect(error).toBeInstanceOf(DocxSecurityError);
+    expect((error as DocxSecurityError).reason).toBe("unsafe-entry-path");
+  });
+
+  test("preserves DTD-bearing and malformed customXml and docProps parts as opaque bytes through open and round-trip save", async () => {
+    const documentXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      "<w:body><w:p><w:r><w:t>Hello</w:t></w:r></w:p></w:body></w:document>";
+    const contentTypesXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+      "</Types>";
+    const packageRelsXml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+      "</Relationships>";
+    const dtdCustomXmlBytes = new TextEncoder().encode(
+      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE item [<!ELEMENT item (#PCDATA)>]><item>opaque</item>',
+    );
+    const brokenCustomXmlBytes = new TextEncoder().encode(
+      "<item><unclosed>opaque",
+    );
+    const dtdCorePropsBytes = new TextEncoder().encode(
+      '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE coreProperties><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"/>',
+    );
+
+    const zip = new ZipArchive();
+    zip.set("[Content_Types].xml", contentTypesXml);
+    zip.set("_rels/.rels", packageRelsXml);
+    zip.set("word/document.xml", documentXml);
+    zip.set("customXml/item1.xml", dtdCustomXmlBytes);
+    zip.set("customXml/item2.xml", brokenCustomXmlBytes);
+    zip.set("docProps/core.xml", dtdCorePropsBytes);
+    const inputBuffer = (await zip.generate({ compression: "store" })).buffer;
+
+    const raw = await unzipDocx(inputBuffer);
+    expect(raw.documentXml).toBe(documentXml);
+    expect(raw.allXml.has("customXml/item1.xml")).toBe(false);
+    expect(raw.allXml.has("customXml/item2.xml")).toBe(false);
+    expect(raw.allXml.has("docProps/core.xml")).toBe(false);
+    expect(raw.corePropsXml).toBeNull();
+    expect(raw.warnings).toContain(
+      "Preserved unreadable optional XML part as opaque bytes: customXml/item1.xml",
+    );
+    expect(raw.warnings).toContain(
+      "Preserved unreadable optional XML part as opaque bytes: customXml/item2.xml",
+    );
+    expect(raw.warnings).toContain(
+      "Preserved unreadable optional XML part as opaque bytes: docProps/core.xml",
+    );
+
+    const parsed = await parseDocx(inputBuffer);
+    const repackedBuffer = await repackDocx(parsed);
+    const repackedZip = await ZipArchive.read(repackedBuffer);
+
+    expect(await repackedZip.entry("customXml/item1.xml")?.bytes()).toEqual(
+      dtdCustomXmlBytes,
+    );
+    expect(await repackedZip.entry("customXml/item2.xml")?.bytes()).toEqual(
+      brokenCustomXmlBytes,
+    );
+    expect(await repackedZip.entry("docProps/core.xml")?.bytes()).toEqual(
+      dtdCorePropsBytes,
+    );
+  });
 });
+
+function renameZipEntryInPlace(
+  bytes: Uint8Array,
+  fromName: string,
+  toName: string,
+): void {
+  const from = new TextEncoder().encode(fromName);
+  const to = new TextEncoder().encode(toName);
+  expect(from.byteLength).toBe(to.byteLength);
+  let replaced = 0;
+  for (let offset = 0; offset + from.byteLength <= bytes.byteLength; offset++) {
+    if (from.every((byte, index) => bytes[offset + index] === byte)) {
+      bytes.set(to, offset);
+      replaced += 1;
+    }
+  }
+  expect(replaced).toBe(2);
+}
 
 function truncateAfterEndOfCentralDirectoryCounts(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
