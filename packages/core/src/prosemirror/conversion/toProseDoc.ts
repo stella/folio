@@ -114,6 +114,7 @@ import type {
   Table,
   TableBorders,
   TableCell,
+  TableCellBorders,
   TableCellFormatting,
   TableRow,
   TableRowFormatting,
@@ -243,6 +244,7 @@ import { createMarkInterner } from "./markInterner";
 import { markupViewSources } from "./markupViewSource";
 import { hasSinkChildren } from "./preservedSinkCarriers";
 import { sdtAttrsFromProperties } from "./sdtAttrs";
+import { setResolvedVMergeRowBorders } from "./vMergeRowBorders";
 
 const DETACHED_WATERMARK_HOST = Symbol.for("stll.detachedWatermarkHost");
 
@@ -2967,6 +2969,12 @@ function convertTable(
   const mapWidth = table.rows.some((row) => row.cells.length === 0)
     ? Math.max(countTableColumns(table.rows), totalColumns)
     : countTableColumns(table.rows);
+  const rowTableBordersByRow = table.rows.map((row) => {
+    const exceptions = row.tablePropertyExceptions;
+    return exceptions?.borders === undefined
+      ? resolvedTableBorders
+      : { ...resolvedTableBorders, ...exceptions.borders };
+  });
   const rows = table.rows.map((row, rowIndex) => {
     passPreservedCommentRanges(
       table.preserved,
@@ -2982,10 +2990,7 @@ function convertTable(
     // in for the table's own for its cells, side by side: an edge or margin
     // the exception leaves out keeps the table's.
     const exceptions = row.tablePropertyExceptions;
-    const rowTableBorders =
-      exceptions?.borders === undefined
-        ? resolvedTableBorders
-        : { ...resolvedTableBorders, ...exceptions.borders };
+    const rowTableBorders = rowTableBordersByRow[rowIndex];
     const rowCellMargins = rowExceptionCellMargins(
       cellMarginsAttr,
       exceptions?.cellMargins,
@@ -3009,6 +3014,8 @@ function convertTable(
       rowSpanMap,
       rowCellMargins,
       resolvedRowJustification,
+      table.rows,
+      rowTableBordersByRow,
     );
   });
   passPreservedCommentRanges(
@@ -3114,6 +3121,8 @@ function convertTableRow(
   rowSpanMap?: Map<string, RowSpanInfo>,
   defaultCellMargins?: TableCellMarginsAttrs,
   resolvedJustification?: NonNullable<TableRowFormatting["justification"]>,
+  tableRows?: readonly TableRow[],
+  rowTableBordersByRow?: readonly (DeepReadonly<TableBorders> | undefined)[],
 ): PMNode {
   const attrsWithoutStructuralChange: Omit<TableRowAttrs, "trIns" | "trDel"> = {
     // isHeader controls header row REPETITION on page breaks.
@@ -3302,6 +3311,59 @@ function convertTableRow(
       );
     }
 
+    const continuationCells = rowSpanInfo?.continuationCells;
+    const cellColumnStart = colIndex - colspan;
+    let vMergeContinuationRowBorders:
+      (DeepReadonly<TableCellBorders> | undefined)[] | undefined;
+    if (continuationCells && continuationCells.length > 0) {
+      vMergeContinuationRowBorders = [];
+      for (
+        let continuationIndex = 0;
+        continuationIndex < continuationCells.length;
+        continuationIndex++
+      ) {
+        const continuationCell = continuationCells[continuationIndex]!;
+        const memberRowIndex = (rowIndex ?? 0) + 1 + continuationIndex;
+        const memberRowCnf =
+          tableRows?.[memberRowIndex]?.formatting?.conditionalFormat;
+        let memberConditionalStyle: TableConditionalStyle | undefined;
+        for (const region of tableCellStyleRegions({
+          look: tableLook ?? resolveTableLook(undefined),
+          rowIndex: memberRowIndex,
+          totalRows: totalRows ?? 1,
+          headerRows,
+          column: cellColumnStart,
+          colspan,
+          totalColumns: totalCols,
+          rowConditionalFormat: memberRowCnf,
+          cellConditionalFormat: continuationCell.formatting?.conditionalFormat,
+        })) {
+          memberConditionalStyle = mergeConditionalStyles(
+            memberConditionalStyle,
+            conditionalStyles?.[region],
+          );
+        }
+        vMergeContinuationRowBorders.push(
+          resolveEffectiveTableCellFormatting({
+            directFormatting: continuationCell.formatting,
+            styleFormatting: memberConditionalStyle?.tcPr,
+            wholeTableStyleFormatting: conditionalStyles?.wholeTable?.tcPr,
+            tableBorders:
+              rowTableBordersByRow?.[memberRowIndex] ?? tableBorders,
+            position: {
+              isFirstRow: memberRowIndex === 0,
+              isLastRow: memberRowIndex === (totalRows ?? 1) - 1,
+              isFirstColumn: isFirstCol,
+              isLastColumn: isLastCol,
+            },
+            gridWidthPercent: undefined,
+            defaultMargins: undefined,
+            theme: context.theme,
+          }).borders,
+        );
+      }
+    }
+
     cells.push(
       convertTableCell({
         cell,
@@ -3320,7 +3382,8 @@ function convertTableRow(
         },
         calculatedRowSpan,
         preserveVMergeRestart,
-        vMergeContinuationCells: rowSpanInfo?.continuationCells,
+        vMergeContinuationCells: continuationCells,
+        vMergeContinuationRowBorders,
         defaultCellMargins,
       }),
     );
@@ -3368,6 +3431,8 @@ type ConvertTableCellOptions = {
   calculatedRowSpan: number | undefined;
   preserveVMergeRestart: boolean | undefined;
   vMergeContinuationCells: TableCell[] | undefined;
+  vMergeContinuationRowBorders?:
+    readonly (DeepReadonly<TableCellBorders> | undefined)[] | undefined;
   defaultCellMargins: TableCellMarginsAttrs | undefined;
 };
 
@@ -3387,6 +3452,7 @@ function convertTableCell({
   calculatedRowSpan,
   preserveVMergeRestart,
   vMergeContinuationCells,
+  vMergeContinuationRowBorders,
   defaultCellMargins,
 }: ConvertTableCellOptions): PMNode {
   const formatting = cell.formatting;
@@ -3586,7 +3652,14 @@ function convertTableCell({
 
   // Use tableHeader for header cells, tableCell otherwise
   const nodeType = isHeader ? "tableHeader" : "tableCell";
-  return schema.node(nodeType, attrs, contentNodes);
+  const cellNode = schema.node(nodeType, attrs, contentNodes);
+  if (vMergeContinuationRowBorders && vMergeContinuationRowBorders.length > 0) {
+    setResolvedVMergeRowBorders(cellNode, [
+      effectiveFormatting.borders,
+      ...vMergeContinuationRowBorders,
+    ]);
+  }
+  return cellNode;
 }
 
 export function standaloneTableCellToProseMirror(

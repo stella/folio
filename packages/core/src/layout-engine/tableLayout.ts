@@ -12,6 +12,7 @@ import {
   resolveFloatingTablePageX,
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
+import { continuedExactRowBorderDrop } from "./measure/tableCellGrid";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
 import { createPaginator } from "./paginator";
 import type { PageState } from "./paginator";
@@ -796,6 +797,11 @@ export function layoutTable({
       rowIndex: currentRowIndex,
     });
 
+    const openingExactRowDrop =
+      !isFirstFragment && !repeatHeaderRowsForNormalFragment
+        ? continuedExactRowBorderDrop(block, currentRowIndex)
+        : 0;
+
     for (let j = currentRowIndex; j < rows.length; j = bandEnd(j)) {
       if (
         j > currentRowIndex &&
@@ -810,8 +816,12 @@ export function layoutTable({
       ) {
         break;
       }
-      const rowHeight = bandHeight(j);
+      const rawRowHeight = bandHeight(j);
       const bandRowCount = bandEnd(j) - j;
+      const rowHeight =
+        j === currentRowIndex && bandRowCount === 1 && openingExactRowDrop > 0
+          ? Math.max(0, rawRowHeight - openingExactRowDrop)
+          : rawRowHeight;
       const currentRowFootnoteIds = bandFootnoteIds(j);
       const fragmentFootnoteCountBeforeRow = fragmentFootnoteIds.length;
       let rowFootnoteHeight = 0;

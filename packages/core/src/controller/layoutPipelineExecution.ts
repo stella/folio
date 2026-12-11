@@ -96,7 +96,10 @@ import {
 } from "../layout-engine/paragraphSpacing";
 import { paragraphStartBreakSpacingForCompatibility } from "../layout-engine/paragraphStartBreakCompatibility";
 import { tableHeaderGroupStartForCompatibility } from "../layout-engine/tableHeaderCompatibility";
-import { resolveTableIndentCompatibility } from "../layout-engine/tableIndentCompatibility";
+import {
+  resolveTableIndentCompatibility,
+  resolveTableSideBorderAlignment,
+} from "../layout-engine/tableIndentCompatibility";
 import type {
   FlowBlock,
   FootnoteContent,
@@ -630,6 +633,12 @@ function runLayoutPipelineMeasured<THfPMs>(
     );
     if (tableIndentCompatibility) {
       flowOpts.tableIndentCompatibility = tableIndentCompatibility;
+    }
+    const tableSideBorderAlignment = resolveTableSideBorderAlignment(
+      documentSettings?.compatibilityMode,
+    );
+    if (tableSideBorderAlignment) {
+      flowOpts.tableSideBorderAlignment = tableSideBorderAlignment;
     }
     if (
       resolveAnchorLayoutInCellCompatibility(

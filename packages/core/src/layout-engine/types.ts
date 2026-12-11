@@ -785,6 +785,13 @@ export type TableCell = {
   textDirection?: NonNullable<TableCellFormatting["textDirection"]>;
   background?: string;
   borders?: CellBorders;
+  /**
+   * Per-member-row resolved borders for a vertically merged cell (`w:vMerge`),
+   * indexed from the restart row (`0`) through the last spanned row
+   * (`rowSpan - 1`). Top comes from index `0`, side borders beside each row
+   * come from that row's member, and bottom comes from the last member.
+   */
+  rowBorders?: readonly (CellBorders | undefined)[];
   /** Per-cell padding in pixels (from w:tcMar or table-level w:tblCellMar) */
   padding?: { top: number; right: number; bottom: number; left: number };
   /**
@@ -912,6 +919,11 @@ export type TableBlock = {
    * `compatibilityMode` (see `resolveTableIndentCompatibility`).
    */
   indentCompatibility?: { type: "legacy" };
+  /**
+   * When `"gridCenter"`, simple collapsed vertical cell borders on `dxa`/`auto`
+   * tables center on column grid lines (`compatibilityMode >= 15`).
+   */
+  sideBorderAlignment?: "gridCenter";
   /** Right-to-left column order (w:bidiVisual): logical column 0 paints on the right. */
   bidi?: boolean;
   /** Floating table properties (pixel values). */

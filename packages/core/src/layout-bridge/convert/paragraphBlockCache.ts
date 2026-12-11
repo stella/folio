@@ -122,6 +122,8 @@ const CONVERSION_CONSTANTS: {
     ),
   tableIndentCompatibility: (left, right) =>
     sameFields(left.tableIndentCompatibility, right.tableIndentCompatibility),
+  tableSideBorderAlignment: (left, right) =>
+    left.tableSideBorderAlignment === right.tableSideBorderAlignment,
   forceAnchorLayoutInCell: (left, right) =>
     left.forceAnchorLayoutInCell === right.forceAnchorLayoutInCell,
   gutterAtTop: (left, right) => left.gutterAtTop === right.gutterAtTop,

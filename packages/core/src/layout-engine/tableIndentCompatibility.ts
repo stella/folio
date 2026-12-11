@@ -19,3 +19,16 @@ export const resolveTableIndentCompatibility = (
   compatibilityMode >= FIRST_BORDER_EDGE_INDENT_COMPATIBILITY_MODE
     ? undefined
     : { type: "legacy" };
+
+/**
+ * Resolve vertical side-border alignment from `compatibilityMode`.
+ * From mode 15 onward, simple collapsed side rules on `dxa`/`auto` tables
+ * center on column grid lines.
+ */
+export const resolveTableSideBorderAlignment = (
+  compatibilityMode: number | undefined,
+): NonNullable<TableBlock["sideBorderAlignment"]> | undefined =>
+  compatibilityMode !== undefined &&
+  compatibilityMode >= FIRST_BORDER_EDGE_INDENT_COMPATIBILITY_MODE
+    ? "gridCenter"
+    : undefined;

@@ -35,10 +35,17 @@ import {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
+  buildTableCellSideSegments,
+  collapsedInteriorLeftBorderInset,
+  continuedExactRowBorderDrop,
+  effectiveCellBottomBorder,
+  effectiveCellSideBorderAt,
+  effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellSpacingInsetsY,
   type TableCellGrid,
   type TableCellPlacements,
+  type TableCellSideSegment,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
 import {
@@ -122,7 +129,14 @@ export const TABLE_CLASS_NAMES = {
 
 const CELL_DIAGONAL_BORDER_CLASS = "layout-table-cell-diagonal-border";
 const CELL_BOTTOM_BORDER_CLASS = "layout-table-cell-bottom-border";
+const CELL_SIDE_BORDER_SEGMENT_CLASS = "layout-table-cell-side-border-segment";
+const CELL_CENTERED_SIDE_RULE_CLASS = "layout-table-cell-centered-side-rule";
 const TABLE_GAP_CLASS = "layout-table-gap";
+
+const isSimpleSideRule = (border: CellBorderSpec | undefined): boolean =>
+  hasVisibleBorder(border) &&
+  tableCellBorderBands(border) === undefined &&
+  tableCellBorderHatch(border) === undefined;
 
 /**
  * Quarter turn a text flow puts on cell content.
@@ -819,8 +833,11 @@ type RenderTableCellOptions = {
     drawBottom: boolean;
     isLastRow: boolean;
     drawLeft: boolean;
+    drawRight?: boolean;
     isLastCol: boolean;
   };
+  sideSegments?: readonly TableCellSideSegment[];
+  collapsedLeftInsetPx?: number;
   keepUnwrapped: boolean;
   context: RenderContext;
   doc: Document;
@@ -838,6 +855,8 @@ function renderTableCell({
   width,
   rowHeight,
   borderFlags,
+  sideSegments,
+  collapsedLeftInsetPx = 0,
   keepUnwrapped,
   context,
   doc,
@@ -863,10 +882,15 @@ function renderTableCell({
     bottom: padBottom,
     left: padLeft,
   } = resolveTableCellPadding(cell);
-  cellEl.style.padding = `${padTop}px ${padRight}px ${padBottom}px ${padLeft}px`;
+  const effectivePadLeft = padLeft + collapsedLeftInsetPx;
+  cellEl.style.padding = `${padTop}px ${padRight}px ${padBottom}px ${effectivePadLeft}px`;
 
   // Apply borders - use cell borders if available, otherwise no border
-  if (cell.borders) {
+  const topBorder = effectiveCellTopBorder(cell);
+  const bottomBorder = effectiveCellBottomBorder(cell);
+  const paintSideSegments =
+    sideSegments !== undefined && sideSegments.length > 0;
+  if (cell.borders || cell.rowBorders) {
     // Collapse shared borders to avoid double-thick lines.
     // Strategy: "bottom wins" for rows, "right wins" for columns.
     // Each cell's bottom border represents the shared edge with the row below.
@@ -877,29 +901,33 @@ function renderTableCell({
     if (borderFlags.drawTop) {
       applyBorder(cellEl, {
         side: "top",
-        border: cell.borders.top,
+        border: topBorder,
         paddingPx: padTop,
       });
     }
     if (borderFlags.drawBottom) {
       applyBorder(cellEl, {
         side: "bottom",
-        border: cell.borders.bottom,
+        border: bottomBorder,
         paddingPx: padBottom,
       });
     }
-    if (borderFlags.drawLeft) {
-      applyBorder(cellEl, {
-        side: "left",
-        border: cell.borders.left,
-        paddingPx: padLeft,
-      });
+    if (!paintSideSegments) {
+      if (borderFlags.drawLeft) {
+        applyBorder(cellEl, {
+          side: "left",
+          border: cell.borders?.left,
+          paddingPx: effectivePadLeft,
+        });
+      }
+      if (borderFlags.drawRight !== false) {
+        applyBorder(cellEl, {
+          side: "right",
+          border: cell.borders?.right,
+          paddingPx: padRight,
+        });
+      }
     }
-    applyBorder(cellEl, {
-      side: "right",
-      border: cell.borders.right,
-      paddingPx: padRight,
-    });
   }
   // No default border - cells without explicit borders should be borderless
 
@@ -962,8 +990,8 @@ function renderTableCell({
       ? tableCellAlignmentOffset(cell, cellMeasure.height, rowHeight)
       : 0;
   const topBorderHeight =
-    borderFlags.drawTop && hasVisibleBorder(cell.borders?.top)
-      ? tableCellBorderWidth(cell.borders?.top)
+    borderFlags.drawTop && hasVisibleBorder(topBorder)
+      ? tableCellBorderWidth(topBorder)
       : 0;
   const contentBand =
     visibleBand && cellTextRotation === 0 && !contentMovesInCell
@@ -1019,6 +1047,26 @@ function renderTableCell({
     renderedContent.content.style.clipPath = `inset(${clipTop}px 0 ${contentHeight - clipBottom}px 0)`;
   }
   cellEl.append(renderedContent.content);
+  if (paintSideSegments) {
+    for (const segment of sideSegments) {
+      const segEl = doc.createElement("div");
+      segEl.className = CELL_SIDE_BORDER_SEGMENT_CLASS;
+      segEl.dataset["memberRowIndex"] = String(segment.rowIndex);
+      segEl.style.position = "absolute";
+      segEl.style.left = "0";
+      segEl.style.top = `${segment.topOffset}px`;
+      segEl.style.width = `${width}px`;
+      segEl.style.height = `${segment.height}px`;
+      segEl.style.boxSizing = "border-box";
+      segEl.style.pointerEvents = "none";
+      segEl.style.zIndex = "1";
+      if (segment.drawLeft) {
+        applyBorder(segEl, { side: "left", border: segment.left });
+      }
+      applyBorder(segEl, { side: "right", border: segment.right });
+      cellEl.append(segEl);
+    }
+  }
   const topLeftToBottomRight = renderCellDiagonalBorder({
     border: cell.borders?.topLeftToBottomRight,
     direction: "top-left-to-bottom-right",
@@ -1138,6 +1186,7 @@ type RenderTableRowOptions = {
   rowYPositions?: number[];
   isFirstRowInFragment?: boolean;
   bidi?: boolean;
+  centerSideOnGrid?: boolean;
   keepCellUnwrapped: (cell: TableCell) => boolean;
   cellGrid: TableCellGrid;
   cellPlacements: TableCellPlacements;
@@ -1162,6 +1211,7 @@ function renderTableRow({
   rowYPositions,
   isFirstRowInFragment,
   bidi = false,
+  centerSideOnGrid = false,
   keepCellUnwrapped,
   cellGrid,
   cellPlacements,
@@ -1265,11 +1315,13 @@ function renderTableRow({
     const drawTop =
       bordersSeparated ||
       isFirstRow ||
-      !hasVisibleBorder(aboveCell?.borders?.bottom);
+      !hasVisibleBorder(effectiveCellBottomBorder(aboveCell));
     const drawLeft =
       bordersSeparated ||
       isFirstCol ||
-      !hasVisibleBorder(leftCell?.borders?.right);
+      !hasVisibleBorder(
+        effectiveCellSideBorderAt(cellGrid, leftCell, "right", rowIndex),
+      );
     const spacing = getTableCellSpacingInsetsY(
       cellSpacing,
       rowIndex,
@@ -1285,8 +1337,45 @@ function renderTableRow({
         }
       : undefined;
 
+    const sideSegments =
+      rowSpan > 1 && rowYPositions && cell.rowBorders !== undefined
+        ? buildTableCellSideSegments({
+            cell,
+            rowIndex,
+            rowSpan,
+            rowTops: rowYPositions,
+            spacingTop: spacing.top,
+            boxHeight,
+            grid: cellGrid,
+            leftNeighborColumn,
+            isFirstColumn: isFirstCol,
+            bordersSeparated,
+          })
+        : undefined;
+    const firstSegment = sideSegments?.[0];
+    const collapsedLeftInsetPx = collapsedInteriorLeftBorderInset({
+      bordersSeparated,
+      isFirstColumn: isFirstCol,
+      drawLeft: firstSegment ? firstSegment.drawLeft : drawLeft,
+      bidi,
+      ownLeftBorder: firstSegment
+        ? firstSegment.left
+        : effectiveCellSideBorderAt(cellGrid, cell, "left", rowIndex),
+    });
+    const centerSimpleLeft =
+      centerSideOnGrid &&
+      !bordersSeparated &&
+      !sideSegments &&
+      drawLeft &&
+      isSimpleSideRule(cell.borders?.left);
+    const centerSimpleRight =
+      centerSideOnGrid &&
+      !bordersSeparated &&
+      !sideSegments &&
+      isSimpleSideRule(cell.borders?.right);
+    const effectiveBottom = effectiveCellBottomBorder(cell);
     const paintBottomBorderSeparately =
-      bottomBorderOffset > 0 && hasVisibleBorder(cell.borders?.bottom);
+      bottomBorderOffset > 0 && hasVisibleBorder(effectiveBottom);
     const cellEl = renderTableCell({
       cell,
       cellMeasure,
@@ -1298,9 +1387,12 @@ function renderTableRow({
         drawTop,
         drawBottom: !paintBottomBorderSeparately,
         isLastRow,
-        drawLeft,
+        drawLeft: drawLeft && !centerSimpleLeft,
+        drawRight: !centerSimpleRight,
         isLastCol,
       },
+      ...(sideSegments && sideSegments.length > 0 ? { sideSegments } : {}),
+      collapsedLeftInsetPx,
       keepUnwrapped: keepCellUnwrapped(cell),
       context,
       doc,
@@ -1327,6 +1419,38 @@ function renderTableRow({
     }
 
     rowEl.append(cellEl);
+    const appendCenteredSideRule = (
+      side: "left" | "right",
+      border: CellBorderSpec | undefined,
+      edgeX: number,
+    ): void => {
+      if (!border) {
+        return;
+      }
+      const strokeWidth = tableCellBorderWidth(border);
+      if (strokeWidth <= 0) {
+        return;
+      }
+      const ruleEl = doc.createElement("div");
+      ruleEl.className = CELL_CENTERED_SIDE_RULE_CLASS;
+      ruleEl.dataset["side"] = side;
+      ruleEl.style.position = "absolute";
+      ruleEl.style.left = `${edgeX - strokeWidth / 2}px`;
+      ruleEl.style.top = `${spacing.top}px`;
+      ruleEl.style.width = `${strokeWidth}px`;
+      ruleEl.style.height = `${boxHeight}px`;
+      ruleEl.style.boxSizing = "border-box";
+      ruleEl.style.pointerEvents = "none";
+      ruleEl.style.zIndex = "1";
+      applyBorder(ruleEl, { side: "left", border });
+      rowEl.append(ruleEl);
+    };
+    if (centerSimpleLeft) {
+      appendCenteredSideRule("left", cell.borders?.left, cellLeft);
+    }
+    if (centerSimpleRight) {
+      appendCenteredSideRule("right", cell.borders?.right, cellLeft + width);
+    }
     if (paintBottomBorderSeparately) {
       const bottomBorderEl = doc.createElement("div");
       bottomBorderEl.className = CELL_BOTTOM_BORDER_CLASS;
@@ -1340,7 +1464,7 @@ function renderTableRow({
       bottomBorderEl.style.zIndex = "1";
       applyBorder(bottomBorderEl, {
         side: "bottom",
-        border: cell.borders?.bottom,
+        border: effectiveBottom,
       });
       rowEl.append(bottomBorderEl);
     }
@@ -1424,18 +1548,30 @@ export function renderTableFragment(
     tableEl.append(handle);
   }
 
+  const cellGrid = buildTableCellGrid(block.rows, measure.columnWidths.length);
+  const openingExactRowDrop =
+    fragment.continuesFromPrev === true &&
+    (fragment.headerRowCount ?? 0) === 0 &&
+    fragment.topClip === undefined
+      ? continuedExactRowBorderDrop(block, fragment.fromRow, cellGrid)
+      : 0;
+  const effectiveRowHeight = (rowIdx: number): number => {
+    const baseHeight = measure.rows[rowIdx]?.height ?? 0;
+    return rowIdx === fragment.fromRow && openingExactRowDrop > 0
+      ? Math.max(0, baseHeight - openingExactRowDrop)
+      : baseHeight;
+  };
   // Build row Y positions for rowSpan height calculation
   const rowYPositions: number[] = [];
   let yPos = 0;
-  for (const i_item of measure.rows) {
+  for (let rowIdx = 0; rowIdx < measure.rows.length; rowIdx++) {
     rowYPositions.push(yPos);
-    yPos += i_item.height;
+    yPos += effectiveRowHeight(rowIdx);
   }
   rowYPositions.push(yPos); // Add final position for height calculation
 
   const keepCellUnwrapped = (cell: TableCell) =>
     tableCellKeepsNoWrap(block, cell);
-  const cellGrid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const cellPlacements = buildTableCellPlacements({
     grid: cellGrid,
     columnWidths: measure.columnWidths,
@@ -1478,6 +1614,7 @@ export function renderTableFragment(
         rowYPositions,
         isFirstRowInFragment: hdrIdx === 0,
         bidi: block.bidi === true,
+        centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
         keepCellUnwrapped,
         cellGrid,
         cellPlacements,
@@ -1539,10 +1676,15 @@ export function renderTableFragment(
       : undefined;
     const cellBands = rowClip?.cells;
 
+    const adjustedRowHeight = effectiveRowHeight(rowIndex);
+    const adjustedRowMeasure =
+      adjustedRowHeight === rowMeasure.height
+        ? rowMeasure
+        : { ...rowMeasure, height: adjustedRowHeight };
     const rowEl = renderTableRow({
       ...(cellBands ? { cellBands } : {}),
       row,
-      rowMeasure,
+      rowMeasure: adjustedRowMeasure,
       rowIndex,
       y,
       columnWidths: measure.columnWidths,
@@ -1552,6 +1694,7 @@ export function renderTableFragment(
       rowYPositions,
       isFirstRowInFragment,
       bidi: block.bidi === true,
+      centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
       keepCellUnwrapped,
       cellGrid,
       cellPlacements,
@@ -1573,7 +1716,7 @@ export function renderTableFragment(
     });
 
     contentParent.append(rowEl);
-    y += rowMeasure.height;
+    y += adjustedRowHeight;
   }
 
   for (const { left, width, border } of tableFragmentBottomBorders({

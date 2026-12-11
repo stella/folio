@@ -12,6 +12,7 @@ import type {
   MeasuredLine,
   ParagraphBlock,
   ParagraphMeasure,
+  Run,
   TextRun,
 } from "../types";
 import { isFloatingImageRun } from "../types";
@@ -507,6 +508,33 @@ export function measureParagraph(
       spacing,
     );
 
+    const soleContentRun = (): Run | undefined => {
+      let found: Run | undefined;
+      for (let i = line.fromRun; i <= line.toRun; i++) {
+        const candidate = runs[i];
+        if (
+          !candidate ||
+          isLineBreakRun(candidate) ||
+          candidate.kind === "renderedPageBreak"
+        ) {
+          continue;
+        }
+        if (isTextRun(candidate)) {
+          const start = i === line.fromRun ? line.fromChar : 0;
+          const end = i === line.toRun ? line.toChar : candidate.text.length;
+          if (end <= start) {
+            continue;
+          }
+        }
+        if (found !== undefined) {
+          return undefined;
+        }
+        found = candidate;
+      }
+      return found;
+    };
+    const soleRun = soleContentRun();
+
     // If an inline image or stacked equation is taller than the text-based
     // line height, the line grows to fit it. The reference layout seats these inline objects
     // as tall glyphs on the text baseline.
@@ -518,8 +546,6 @@ export function measureParagraph(
       line.maxMathHeightPx,
     );
     if (shiftedImages && spacing?.lineRule !== "exact") {
-      const soleRun =
-        line.fromRun === line.toRun ? runs[line.fromRun] : undefined;
       if (soleRun && isImageRun(soleRun)) {
         finalTypography.ascent = shiftedImages.ascent;
         finalTypography.descent = shiftedImages.descent;
@@ -547,8 +573,6 @@ export function measureParagraph(
       // is no text baseline that needs font descent above or below the image;
       // adding one silently grows large diagrams and can change pagination.
       // Keep this paired with the painter's image-only flex alignment.
-      const soleRun =
-        line.fromRun === line.toRun ? runs[line.fromRun] : undefined;
       if (
         line.maxExactImageHeightPx >= objectHeight ||
         (soleRun && isImageRun(soleRun))
@@ -579,6 +603,7 @@ export function measureParagraph(
     const pictureAscent = shiftedImages?.ascent ?? line.maxImageHeightPx;
     const pictureDescent = shiftedImages?.descent ?? 0;
     if (
+      (soleRun !== undefined && isImageRun(soleRun)) ||
       line.fromRun === line.toRun ||
       pictureAscent + pictureDescent <= 0 ||
       pictureAscent + pictureDescent <=

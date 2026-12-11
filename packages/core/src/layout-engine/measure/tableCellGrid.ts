@@ -1,5 +1,5 @@
 import { paintsCssBorder } from "../../utils/borderCss";
-import type { TableBlock, TableCell, TableRow } from "../types";
+import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
 import { tableCellBorderWidth } from "./tableBorderBands";
 
@@ -7,6 +7,7 @@ export type TableCellGrid = {
   occupiedColumnsByRow: ReadonlyMap<number, ReadonlySet<number>>;
   sourceCellsByRow: ReadonlyMap<number, ReadonlyMap<number, TableCell>>;
   sourceColumnsByCell: ReadonlyMap<TableCell, number>;
+  sourceRowByCell: ReadonlyMap<TableCell, number>;
 };
 
 export type TableCellPlacement = {
@@ -131,6 +132,7 @@ export const buildTableCellGrid = (
   const occupiedColumnsByRow = new Map<number, Set<number>>();
   const sourceCellsByRow = new Map<number, Map<number, TableCell>>();
   const sourceColumnsByCell = new Map<TableCell, number>();
+  const sourceRowByCell = new Map<TableCell, number>();
 
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
@@ -150,6 +152,7 @@ export const buildTableCellGrid = (
       const columnSpan = Math.max(1, Math.trunc(cell.colSpan ?? 1));
       const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
       sourceColumnsByCell.set(cell, columnIndex);
+      sourceRowByCell.set(cell, rowIndex);
 
       const rowEnd = Math.min(rows.length, rowIndex + rowSpan);
       const columnEnd = Math.min(columnCount, columnIndex + columnSpan);
@@ -194,7 +197,12 @@ export const buildTableCellGrid = (
     }
   }
 
-  return { occupiedColumnsByRow, sourceCellsByRow, sourceColumnsByCell };
+  return {
+    occupiedColumnsByRow,
+    sourceCellsByRow,
+    sourceColumnsByCell,
+    sourceRowByCell,
+  };
 };
 
 export const getFirstAvailableColumn = (
@@ -261,33 +269,237 @@ export const buildTableCellPlacements = ({
   return placements;
 };
 
+/**
+ * Effective top border of a cell: for a vertically merged cell (`w:vMerge`),
+ * the top edge belongs to the restart member (index `0`).
+ */
+export const effectiveCellTopBorder = (
+  cell: TableCell | undefined,
+): CellBorderSpec | undefined =>
+  cell?.rowBorders?.[0]?.top ?? cell?.borders?.top;
+
+/**
+ * Effective bottom border of a cell: for a vertically merged cell (`w:vMerge`),
+ * the bottom edge belongs to the last spanned member.
+ */
+export const effectiveCellBottomBorder = (
+  cell: TableCell | undefined,
+): CellBorderSpec | undefined =>
+  cell?.rowBorders?.at(-1)?.bottom ?? cell?.borders?.bottom;
+
+/**
+ * Effective left or right border of a cell alongside `rowIndex`. For a
+ * vertically merged cell (`w:vMerge`), each spanned row contributes its own
+ * side border.
+ */
+export const effectiveCellSideBorderAt = (
+  grid: TableCellGrid,
+  cell: TableCell | undefined,
+  side: "left" | "right",
+  rowIndex: number,
+): CellBorderSpec | undefined => {
+  if (!cell) {
+    return undefined;
+  }
+  const rowBorders = cell.rowBorders;
+  if (rowBorders && rowBorders.length > 0) {
+    const startRow = grid.sourceRowByCell.get(cell) ?? rowIndex;
+    const memberIndex = rowIndex - startRow;
+    if (memberIndex >= 0 && memberIndex < rowBorders.length) {
+      return rowBorders[memberIndex]?.[side];
+    }
+  }
+  return cell.borders?.[side];
+};
+
+export type TableCellSideSegment = {
+  readonly rowIndex: number;
+  /** Offset from the top of the cell box (after `spacingTop`). */
+  readonly topOffset: number;
+  readonly height: number;
+  readonly left: CellBorderSpec | undefined;
+  readonly right: CellBorderSpec | undefined;
+  readonly drawLeft: boolean;
+};
+
+type BuildTableCellSideSegmentsOptions = {
+  readonly cell: TableCell;
+  readonly rowIndex: number;
+  readonly rowSpan: number;
+  readonly rowTops: readonly number[];
+  readonly spacingTop: number;
+  readonly boxHeight: number;
+  readonly grid: TableCellGrid;
+  readonly leftNeighborColumn: number;
+  readonly isFirstColumn: boolean;
+  readonly bordersSeparated: boolean;
+};
+
+/**
+ * Partition a vertically merged cell's left and right edges into one segment
+ * per spanned row, aligned to the shared row grid and clamped to the cell's
+ * box `[0, boxHeight]` so borders and shading share the exact same grid edges
+ * with and without `w:tblCellSpacing`.
+ */
+export const buildTableCellSideSegments = ({
+  cell,
+  rowIndex,
+  rowSpan,
+  rowTops,
+  spacingTop,
+  boxHeight,
+  grid,
+  leftNeighborColumn,
+  isFirstColumn,
+  bordersSeparated,
+}: BuildTableCellSideSegmentsOptions): readonly TableCellSideSegment[] => {
+  const segments: TableCellSideSegment[] = [];
+  const originTop = rowTops[rowIndex] ?? 0;
+  for (let memberOffset = 0; memberOffset < rowSpan; memberOffset++) {
+    const memberRow = rowIndex + memberOffset;
+    const rawTop = (rowTops[memberRow] ?? originTop) - originTop - spacingTop;
+    const rawBottom =
+      (rowTops[memberRow + 1] ?? rowTops[memberRow] ?? originTop) -
+      originTop -
+      spacingTop;
+    const segTop = Math.max(0, Math.min(boxHeight, rawTop));
+    const segBottom = Math.max(segTop, Math.min(boxHeight, rawBottom));
+    const segHeight = segBottom - segTop;
+    if (segHeight <= 0) {
+      continue;
+    }
+    const leftNeighbor = getSourceCellAt(grid, memberRow, leftNeighborColumn);
+    const leftNeighborRight = effectiveCellSideBorderAt(
+      grid,
+      leftNeighbor,
+      "right",
+      memberRow,
+    );
+    const drawLeft =
+      bordersSeparated ||
+      isFirstColumn ||
+      !(
+        leftNeighborRight !== undefined &&
+        paintsCssBorder(leftNeighborRight.style)
+      );
+    segments.push({
+      rowIndex: memberRow,
+      topOffset: segTop,
+      height: segHeight,
+      left: effectiveCellSideBorderAt(grid, cell, "left", memberRow),
+      right: effectiveCellSideBorderAt(grid, cell, "right", memberRow),
+      drawLeft,
+    });
+  }
+  return segments;
+};
+
 export const getTableCellVerticalBorderHeight = (
   grid: TableCellGrid,
   cell: TableCell | undefined,
   rowIndex: number,
   separated = false,
 ): number => {
+  const topBorder = effectiveCellTopBorder(cell);
+  const bottomBorder = effectiveCellBottomBorder(cell);
   if (separated) {
     // Spaced cells share no edge: each paints both of its own.
-    return (
-      tableCellBorderWidth(cell?.borders?.top) +
-      tableCellBorderWidth(cell?.borders?.bottom)
-    );
+    return tableCellBorderWidth(topBorder) + tableCellBorderWidth(bottomBorder);
   }
   const sourceColumn = cell ? getSourceCellColumn(grid, cell) : undefined;
   const aboveCell =
     sourceColumn === undefined
       ? undefined
       : getSourceCellAt(grid, rowIndex - 1, sourceColumn);
-  const aboveBottom = aboveCell?.borders?.bottom;
+  const aboveBottom = effectiveCellBottomBorder(aboveCell);
   const aboveOwnsEdge =
     aboveBottom !== undefined && paintsCssBorder(aboveBottom.style);
   const top =
-    rowIndex === 0 || !aboveOwnsEdge
-      ? tableCellBorderWidth(cell?.borders?.top)
-      : 0;
-  const bottom = tableCellBorderWidth(cell?.borders?.bottom);
+    rowIndex === 0 || !aboveOwnsEdge ? tableCellBorderWidth(topBorder) : 0;
+  const bottom = tableCellBorderWidth(bottomBorder);
   return top + bottom;
+};
+
+/**
+ * Height reduction when an exact-height row (`w:trHeight w:hRule="exact"`)
+ * opens a continued table fragment on a new page. Without its own top border
+ * or `w:insideH`, the band reserved for the previous row's bottom border is
+ * dropped (callers clamp the resulting row height to `>= 0`).
+ */
+export const continuedExactRowBorderDrop = (
+  block: TableBlock,
+  rowIndex: number,
+  grid?: TableCellGrid,
+): number => {
+  if (rowIndex <= 0 || (block.cellSpacing ?? 0) > 0) {
+    return 0;
+  }
+  const row = block.rows[rowIndex];
+  if (!row || row.hidden || row.heightRule !== "exact") {
+    return 0;
+  }
+  if (
+    row.cells.some((cell) => {
+      const top = effectiveCellTopBorder(cell);
+      return top !== undefined && paintsCssBorder(top.style);
+    })
+  ) {
+    return 0;
+  }
+  let prevRowIndex = rowIndex - 1;
+  while (prevRowIndex >= 0 && block.rows[prevRowIndex]?.hidden) {
+    prevRowIndex -= 1;
+  }
+  if (prevRowIndex < 0) {
+    return 0;
+  }
+  const resolvedGrid =
+    grid ?? buildTableCellGrid(block.rows, getTableGridColumnCount(block));
+  const prevRowCells = resolvedGrid.sourceCellsByRow.get(prevRowIndex);
+  if (!prevRowCells) {
+    return 0;
+  }
+  let maxBottomWidth = 0;
+  const seen = new Set<TableCell>();
+  for (const cell of prevRowCells.values()) {
+    if (seen.has(cell)) {
+      continue;
+    }
+    seen.add(cell);
+    const bottom = effectiveCellBottomBorder(cell);
+    if (bottom !== undefined && paintsCssBorder(bottom.style)) {
+      maxBottomWidth = Math.max(maxBottomWidth, tableCellBorderWidth(bottom));
+    }
+  }
+  return maxBottomWidth;
+};
+
+type CollapsedInteriorLeftInsetOptions = {
+  readonly bordersSeparated: boolean;
+  readonly isFirstColumn: boolean;
+  readonly drawLeft: boolean;
+  readonly bidi: boolean;
+  readonly ownLeftBorder: CellBorderSpec | undefined;
+};
+
+/**
+ * Horizontal content inset on the right cell of a collapsed interior edge:
+ * clears only the cell's own `w:left`/`w:insideV` width (never the left
+ * neighbor's right border), and clears nothing in `w:bidiVisual` tables.
+ */
+export const collapsedInteriorLeftBorderInset = ({
+  bordersSeparated,
+  isFirstColumn,
+  drawLeft,
+  bidi,
+  ownLeftBorder,
+}: CollapsedInteriorLeftInsetOptions): number => {
+  if (bordersSeparated || isFirstColumn || drawLeft || bidi) {
+    return 0;
+  }
+  return ownLeftBorder !== undefined && paintsCssBorder(ownLeftBorder.style)
+    ? tableCellBorderWidth(ownLeftBorder)
+    : 0;
 };
 
 const firstAvailableColumn = (
