@@ -82,6 +82,10 @@ const maximumUnicode18ScriptTablesBytes = 512;
 // against the prior budget of 332,000, rounded to 512-byte increments.
 const maximumWasmBindgenRuntimeBytes = 1536;
 
+// The rawzip 0.5.3 ZIP reader update. Measured raw size 335,452 bytes
+// against the prior budget of 333,536, rounded to 512-byte increments.
+const maximumRawzipBytes = 2048;
+
 const kernel = {
   label: "DOCX kernel",
   crate: "stella-docx-kernel",
@@ -108,7 +112,8 @@ const kernel = {
     maximumOriginalPropertySnapshotsBytes +
     maximumFlatOpcMainProjectionBytes +
     maximumUnicode18ScriptTablesBytes +
-    maximumWasmBindgenRuntimeBytes,
+    maximumWasmBindgenRuntimeBytes +
+    maximumRawzipBytes,
   maximumBrotliBytes:
     100 * 1024 +
     maximumReviewDetailBrotliBytes +
