@@ -975,6 +975,7 @@ describe("CI plan", () => {
     for (const file of [
       "benchmarks.yml",
       "oracle-mutation-check.yml",
+      "rust-mutants.yml",
       "nightly-webkit-parity.yml",
       "property-proofs.yml",
       "parity-e2e.yml",
