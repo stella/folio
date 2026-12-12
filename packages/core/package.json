@@ -27,6 +27,7 @@
   "files": [
     "dist",
     "!dist/**/*.test.*",
+    "!dist/**/*.tear.*",
     "!dist/**/__tests__/**",
     "!dist/**/__fixtures__/**",
     "!dist/**/fixtures/**",
@@ -34,6 +35,7 @@
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.test.tsx",
+    "!src/**/*.tear.ts",
     "!src/**/__tests__/**",
     "!src/**/__fixtures__/**",
     "!src/**/fixtures/**",
@@ -87,6 +89,7 @@
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
     "test": "bun test src scripts",
+    "test:tear": "tear test src/controller/__tests__/canonicalTabRoom.tear.ts src/controller/__tests__/canonicalRoomClient.tear.ts src/controller/__tests__/canonicalYjsRoom.tear.ts --seed 20260901 --runs 100",
     "test:conformance:full": "FOLIO_CONFORMANCE=full bun test src/__tests__/editorCommandConformance.test.ts",
     "wasm:check": "bun ../../scripts/build-shaper-wasm.ts --check",
     "wasm:generate": "bun ../../scripts/build-shaper-wasm.ts --write",
@@ -105,6 +108,7 @@
     "valibot": "1.5.0"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.3.1",
     "@fontsource/noto-sans-devanagari": "^5.3.0",
     "@fontsource/noto-sans-hebrew": "^5.3.0",
     "@types/hyphen": "1.14.0",

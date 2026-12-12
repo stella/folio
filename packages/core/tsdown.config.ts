@@ -17,6 +17,7 @@ const entry = [
   "src/**/*.tsx",
   "!src/**/*.test.ts",
   "!src/**/*.test.tsx",
+  "!src/**/*.tear.ts",
   "!src/**/__tests__/**",
   "!src/**/__fixtures__/**",
   "!src/**/fixtures/**",

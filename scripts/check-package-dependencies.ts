@@ -182,7 +182,7 @@ const installedManifest = (root: string, name: string) => {
 // Tests and fixtures are not production modules. The builds and package-content
 // gate exclude these paths from the emitted consumer surface.
 const isProduction = (file: string) =>
-  !/(?:^|\/)(?:__tests__|__fixtures__|fixtures|__snapshots__)(?:\/|$)|\.(?:test|spec)\.[^/]+$/u.test(
+  !/(?:^|\/)(?:__tests__|__fixtures__|fixtures|__snapshots__)(?:\/|$)|\.(?:test|spec|tear)\.[^/]+$/u.test(
     file,
   );
 
