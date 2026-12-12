@@ -15,18 +15,18 @@ import {
   paragraphsThroughTextBoxes,
 } from "@stll/docx-core/ops";
 
-import { FolioDocxReviewer } from "../ai-edits/headless";
-import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
-import { createDocx } from "../docx/rezip";
-import type { Document } from "../types/document";
-import type { CanonicalRoomRecord } from "./canonicalRoomAuthority";
+import { FolioDocxReviewer } from "../../ai-edits/headless";
+import { prepareCanonicalDocxInput } from "../../docx/canonicalSessionInput";
+import { createDocx } from "../../docx/rezip";
+import type { Document } from "../../types/document";
+import type { CanonicalRoomRecord } from "../canonicalRoomAuthority";
 import {
   type CanonicalTabChannel,
   type CanonicalTabEnvironment,
   type CanonicalTabJournal,
   type CanonicalTabRoom,
   openCanonicalTabRoom,
-} from "./canonicalTabRoom";
+} from "../canonicalTabRoom";
 
 type TabId = "tabA" | "tabB";
 const TAB_IDS: readonly TabId[] = ["tabA", "tabB"];

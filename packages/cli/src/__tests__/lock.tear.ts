@@ -15,7 +15,7 @@ import {
   acquireLease,
   adoptLease,
   readLease,
-} from "./lock";
+} from "../lock";
 
 type Actor = "a" | "b";
 const ACTORS: readonly Actor[] = ["a", "b"];

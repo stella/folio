@@ -16,10 +16,10 @@ import {
   paragraphsThroughTextBoxes,
 } from "@stll/docx-core/ops";
 
-import { FolioDocxReviewer } from "../ai-edits/headless";
-import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
-import { createDocx } from "../docx/rezip";
-import type { Document } from "../types/document";
+import { FolioDocxReviewer } from "../../ai-edits/headless";
+import { prepareCanonicalDocxInput } from "../../docx/canonicalSessionInput";
+import { createDocx } from "../../docx/rezip";
+import type { Document } from "../../types/document";
 import {
   CANONICAL_YJS_AUTHORITY,
   type CanonicalYjsAuthority,
@@ -28,7 +28,7 @@ import {
   type CanonicalYjsRoomError,
   openCanonicalYjsRoom,
   serveCanonicalYjsRoom,
-} from "./canonicalYjsRoom";
+} from "../canonicalYjsRoom";
 
 type ClientId = "a" | "b";
 const CLIENT_IDS: readonly ClientId[] = ["a", "b"];

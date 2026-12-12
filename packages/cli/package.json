@@ -47,7 +47,7 @@
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
     "test": "bun test src",
-    "test:tear": "tear test src/lock.tear.ts --seed 20260901 --runs 100"
+    "test:tear": "tear test src/__tests__/lock.tear.ts --seed 20260901 --runs 100"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

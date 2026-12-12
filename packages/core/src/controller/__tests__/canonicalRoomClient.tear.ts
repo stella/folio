@@ -19,18 +19,18 @@ import {
   OP_STORIES,
 } from "@stll/docx-core/ops";
 
-import type { CanonicalPresenceState } from "./canonicalPresence";
+import type { CanonicalPresenceState } from "../canonicalPresence";
 import {
   type CanonicalRoomClient,
   createCanonicalRoomClient,
-} from "./canonicalRoomClient";
-import type { CanonicalRoomSubmission } from "./canonicalRoomTransport";
+} from "../canonicalRoomClient";
+import type { CanonicalRoomSubmission } from "../canonicalRoomTransport";
 import {
   type CanonicalRoomFrame,
   encodeLeaseGrant,
   encodeLeaseRenewal,
   encodeRoomSubmission,
-} from "./canonicalRoomWire";
+} from "../canonicalRoomWire";
 
 const SNAPSHOT = "snap-tear-client";
 const SELF_ID = "client-a";
