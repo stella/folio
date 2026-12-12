@@ -42,7 +42,7 @@
   "devDependencies": {
     "@oxlint/plugins": "1.93.0",
     "bun-types": "1.4.4",
-    "tsdown": "0.23.7"
+    "tsdown": "0.23.8"
   },
   "peerDependencies": {
     "fast-check": "^4.9.0"
