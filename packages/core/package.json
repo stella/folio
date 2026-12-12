@@ -27,6 +27,7 @@
   "files": [
     "dist",
     "!dist/**/*.test.*",
+    "!dist/**/*.tear.*",
     "!dist/**/__tests__/**",
     "!dist/**/__fixtures__/**",
     "!dist/**/fixtures/**",
@@ -34,6 +35,7 @@
     "src",
     "!src/**/*.test.ts",
     "!src/**/*.test.tsx",
+    "!src/**/*.tear.ts",
     "!src/**/__tests__/**",
     "!src/**/__fixtures__/**",
     "!src/**/fixtures/**",

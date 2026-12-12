@@ -26,7 +26,8 @@
     "folio": "./src/bin.ts"
   },
   "files": [
-    "src"
+    "src",
+    "!src/**/*.tear.ts"
   ],
   "type": "module",
   "sideEffects": [
