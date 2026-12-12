@@ -171,9 +171,17 @@ const journalStore = (
     return { term, records: loaded.records };
   },
   append: async ({ records }) => {
-    const write = journal.append(records);
-    trackAppend(write);
-    await write;
+    let finish: () => void = () => {};
+    trackAppend(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    try {
+      await journal.append(records);
+    } finally {
+      finish();
+    }
     return Result.ok(undefined);
   },
 });

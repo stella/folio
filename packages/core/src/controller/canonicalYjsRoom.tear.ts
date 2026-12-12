@@ -174,9 +174,7 @@ const yjsRoomHost = host<YjsHarness, Act, Reply, Snap>({
     let fatalErrorCount = 0;
     let foreignErrorsSeen = 0;
     const onRoomError = (error: CanonicalYjsRoomError) => {
-      if (error.reason === "foreignJournalEntry") {
-        foreignErrorsSeen += 1;
-      } else {
+      if (error.reason !== "foreignJournalEntry") {
         fatalErrorCount += 1;
       }
     };
@@ -200,13 +198,23 @@ const yjsRoomHost = host<YjsHarness, Act, Reply, Snap>({
       doc: docA,
       snapshot: SNAPSHOT,
       connection: connA.conn,
-      onError: onRoomError,
+      onError: (error) => {
+        if (error.reason === "foreignJournalEntry") {
+          foreignErrorsSeen += 1;
+        } else {
+          fatalErrorCount += 1;
+        }
+      },
     });
     const roomB = openCanonicalYjsRoom({
       doc: docB,
       snapshot: SNAPSHOT,
       connection: connB.conn,
-      onError: onRoomError,
+      onError: (error) => {
+        if (error.reason !== "foreignJournalEntry") {
+          fatalErrorCount += 1;
+        }
+      },
     });
 
     const seenRevs: Record<ClientId, Set<number>> = {

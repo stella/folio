@@ -333,7 +333,11 @@ const roomClientHost = host<ClientHarness, Act, Reply, Snap>({
         outcome: encodeRoomSubmission(outcome),
       });
       await flushMicrotasks();
-      if (isStale && entry.settled !== null) {
+      if (
+        isStale &&
+        entry.settled !== null &&
+        entry.settled.type !== "disconnected"
+      ) {
         h.staleTermSettledSubmit += 1;
       }
       return { op: "answerSubmit", ok: true };

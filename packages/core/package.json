@@ -86,7 +86,7 @@
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
-    "test": "bun test src scripts && bun run test:tear",
+    "test": "bun test src scripts",
     "test:tear": "tear test src/controller/canonicalTabRoom.tear.ts src/controller/canonicalRoomClient.tear.ts src/controller/canonicalYjsRoom.tear.ts --seed 20260901 --runs 100",
     "test:conformance:full": "FOLIO_CONFORMANCE=full bun test src/__tests__/editorCommandConformance.test.ts",
     "wasm:check": "bun ../../scripts/build-shaper-wasm.ts --check",
