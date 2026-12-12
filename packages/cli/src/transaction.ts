@@ -136,7 +136,14 @@ const backUp = async ({
 };
 
 /** Persistence boundaries inside `commitTransaction`, used by crash-consistency tests. */
-export const COMMIT_CHECKPOINTS = [
+export const COMMIT_CHECKPOINTS: readonly [
+  "afterStage",
+  "afterBackup",
+  "afterJournal",
+  "beforeAbandonCleanup",
+  "afterRename",
+  "afterSync",
+] = [
   "afterStage",
   "afterBackup",
   "afterJournal",
