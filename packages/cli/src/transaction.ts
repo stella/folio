@@ -135,6 +135,18 @@ const backUp = async ({
   return pruned.isErr() ? Result.err(pruned.error) : Result.ok(backupPath);
 };
 
+/** Persistence boundaries inside `commitTransaction`, used by crash-consistency tests. */
+export const COMMIT_CHECKPOINTS = [
+  "afterStage",
+  "afterBackup",
+  "afterJournal",
+  "beforeAbandonCleanup",
+  "afterRename",
+  "afterSync",
+] as const;
+
+export type CommitCheckpoint = (typeof COMMIT_CHECKPOINTS)[number];
+
 export type CommitRequest = {
   txId: string;
   destinationPath: string;
@@ -162,6 +174,8 @@ export type CommitRequest = {
   >;
   /** The receipt returned to the caller; completed with `toVersion` and `backup`. */
   receipt: Readonly<Record<string, unknown>>;
+  /** Optional observer invoked at each persistence boundary (for crash-consistency harnesses). */
+  onCheckpoint?: (checkpoint: CommitCheckpoint) => void | Promise<void>;
 };
 
 export type CommitResult = {
@@ -367,6 +381,12 @@ export const commitTransaction = async (
   const stagePath = stagePathFor(destinationPath, txId);
   const staged = await writeNewSidecarFile(stagePath, bytes);
   if (staged.isErr()) return Result.err(staged.error);
+  const stageDirSynced = await syncDirectory(path.dirname(stagePath));
+  if (stageDirSynced.isErr()) {
+    await rm(stagePath, { force: true });
+    return Result.err(stageDirSynced.error);
+  }
+  await request.onCheckpoint?.("afterStage");
   const discardStage = async <T>(
     error: FolioCliError,
   ): Promise<Result<T, FolioCliError>> => {
@@ -386,6 +406,7 @@ export const commitTransaction = async (
     });
     if (backedUp.isErr()) return await discardStage(backedUp.error);
     backup = backedUp.value;
+    await request.onCheckpoint?.("afterBackup");
   }
 
   const stillOurs = await request.verifyLease();
@@ -407,15 +428,15 @@ export const commitTransaction = async (
     receipt,
   });
   if (journaled.isErr()) return await discardStage(journaled.error);
+  await request.onCheckpoint?.("afterJournal");
 
-  // The journal line stands from here. A refusal before the rename records
-  // the discard, so recovery never completes a transaction that lost its
-  // lease or found its files replaced.
+  // The journal line stands from here. Record the discard before removing the
+  // stage so a crash mid-abandon never leaves a phantom committed receipt in
+  // the journal after the stage is gone.
   const abandon = async (
     reason: RecoveryDiscardReason,
     error: FolioCliError,
   ): Promise<Result<CommitResult, FolioCliError>> => {
-    await rm(stagePath, { force: true });
     const recorded = await appendJournal(request.journalPath, {
       type: "recovery",
       txId,
@@ -424,7 +445,10 @@ export const commitTransaction = async (
       action: "discarded",
       reason,
     });
-    return Result.err(recorded.isErr() ? recorded.error : error);
+    if (recorded.isErr()) return Result.err(recorded.error);
+    await request.onCheckpoint?.("beforeAbandonCleanup");
+    await rm(stagePath, { force: true });
+    return Result.err(error);
   };
   const fenced = await request.verifyLease();
   if (fenced.isErr()) return await abandon("leaseLost", fenced.error);
@@ -448,6 +472,7 @@ export const commitTransaction = async (
       ),
     );
   }
+  await request.onCheckpoint?.("afterRename");
   const synced = await syncDirectory(path.dirname(destinationPath));
   if (synced.isErr()) {
     return Result.err(
@@ -458,5 +483,6 @@ export const commitTransaction = async (
       }),
     );
   }
+  await request.onCheckpoint?.("afterSync");
   return Result.ok({ toVersion, backup, receipt });
 };
