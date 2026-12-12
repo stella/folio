@@ -158,9 +158,12 @@ const TAB_ROOM_REASONS = {
 
 /**
  * The journal as a room's store. The room's lock keeps a second leader
- * out, so an append needs no fencing.
+ * out while any append is in flight, so an append needs no fencing.
  */
-const journalStore = (journal: CanonicalTabJournal): CanonicalRoomStore => ({
+const journalStore = (
+  journal: CanonicalTabJournal,
+  trackAppend: (write: Promise<void>) => void,
+): CanonicalRoomStore => ({
   takeOver: async () => {
     const loaded = await journal.load();
     const term = loaded.term + 1;
@@ -168,7 +171,9 @@ const journalStore = (journal: CanonicalTabJournal): CanonicalRoomStore => ({
     return { term, records: loaded.records };
   },
   append: async ({ records }) => {
-    await journal.append(records);
+    const write = journal.append(records);
+    trackAppend(write);
+    await write;
     return Result.ok(undefined);
   },
 });
@@ -232,18 +237,32 @@ export const openCanonicalTabRoom = ({
   // The authority side, in the tab holding the lock.
   let leader: CanonicalRoomLeader | undefined;
   let release = (): void => {};
+  let pendingAppend: Promise<unknown> = Promise.resolve();
 
   const stepDown = (): void => {
     leader?.stop();
     leader = undefined;
-    release();
+    const finish = release;
+    release = (): void => {};
+    void pendingAppend.then(
+      () => {
+        finish();
+        return undefined;
+      },
+      () => {
+        finish();
+        return undefined;
+      },
+    );
   };
 
   const lead = async (): Promise<void> => {
     if (closed) return;
     const led = await leadCanonicalRoom({
       document,
-      store: journalStore(journal),
+      store: journalStore(journal, (write) => {
+        pendingAppend = write.catch(() => undefined);
+      }),
       ...(idBlockSizes === undefined ? {} : { idBlockSizes }),
       send,
       // A leader that cannot store steps down without answering.

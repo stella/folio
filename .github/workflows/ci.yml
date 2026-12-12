@@ -413,6 +413,9 @@ jobs:
       - name: Static source guards
         run: bun run test:source-guards
 
+      - name: Model-based tests (Tear)
+        run: bun run test:tear
+
       - name: Lint
         run: bun run lint
 

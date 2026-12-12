@@ -431,7 +431,8 @@ export const acquireLease = async ({
     // Removed only if it is still the lock judged stale: a lease renewed or
     // taken over meanwhile is left alone, and this attempt retries.
     const removed = await underSwapLock(documentPath, async () => {
-      if (sameLock(existing, await readLease(documentPath))) {
+      const current = await readLease(documentPath);
+      if (sameLock(existing, current) && isStaleLease(current, now)) {
         await rm(lockPath, { force: true });
       }
       return Result.ok();

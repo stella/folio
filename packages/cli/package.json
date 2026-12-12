@@ -45,7 +45,8 @@
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
-    "test": "bun test src"
+    "test": "bun test src && bun run test:tear",
+    "test:tear": "tear test src/lock.tear.ts --seed 20260901 --runs 100"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -59,6 +60,7 @@
     "better-result": "3.0.1"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.3.1",
     "@modelcontextprotocol/client": "2.4.0",
     "playwright-core": "1.65.1"
   },
