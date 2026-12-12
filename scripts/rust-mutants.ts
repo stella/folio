@@ -12,20 +12,17 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export const RUST_MUTANT_PACKAGE_PATHS: {
-  readonly "stella-docx-kernel": "crates/docx-kernel/src";
-  readonly "stella-text-shaper": "crates/text-shaper/src";
-} = {
-  "stella-docx-kernel": "crates/docx-kernel/src",
-  "stella-text-shaper": "crates/text-shaper/src",
-} as const;
-
-export const RUST_MUTANT_PACKAGES: readonly [
+export const RUST_MUTANT_PACKAGES = [
   "stella-docx-kernel",
   "stella-text-shaper",
-] = ["stella-docx-kernel", "stella-text-shaper"] as const;
+] as const;
 
 export type RustMutantPackage = (typeof RUST_MUTANT_PACKAGES)[number];
+
+export const RUST_MUTANT_PACKAGE_PATHS = {
+  "stella-docx-kernel": "crates/docx-kernel/src",
+  "stella-text-shaper": "crates/text-shaper/src",
+} as const satisfies Record<RustMutantPackage, string>;
 
 export const diffPathsForPackages = (
   packages: readonly RustMutantPackage[],
@@ -172,8 +169,21 @@ const run = (): number => {
       }
       const baseSha = revProc.stdout.toString().trim();
 
+      const mergeBaseProc = Bun.spawnSync(
+        ["git", "merge-base", baseSha, "HEAD"],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      const mergeBaseExit = normalizeSubprocessExitCode(mergeBaseProc);
+      if (mergeBaseExit !== 0) {
+        process.stderr.write(
+          `git merge-base against ${baseSha} failed:\n${mergeBaseProc.stderr.toString()}\n`,
+        );
+        return mergeBaseExit;
+      }
+      const mergeBaseSha = mergeBaseProc.stdout.toString().trim();
+
       const diffProc = Bun.spawnSync(
-        ["git", "diff", "--unified=0", `${baseSha}...HEAD`, "--", ...diffPaths],
+        ["git", "diff", "--unified=0", mergeBaseSha, "--", ...diffPaths],
         { stdout: "pipe", stderr: "pipe" },
       );
       const diffExit = normalizeSubprocessExitCode(diffProc);
