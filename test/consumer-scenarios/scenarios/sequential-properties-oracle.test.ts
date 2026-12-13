@@ -73,7 +73,7 @@ test("sequential replay orders every property-edit sibling before terminal break
             const retirementAt = ordered.findIndex(
               ({ id }) => id === lastDeletion,
             );
-            if (mode === "tracked-changes") {
+            if (mode !== "suggested") {
               assert.ok(propertyAt < retirementAt);
             } else {
               assert.equal(propertyAt, ordered.length - 1);

@@ -26,6 +26,7 @@ import {
   type Row,
   wordsDeletedIds,
 } from "../support/oracle.ts";
+import { createParagraphIdentityRemapping } from "../support/paragraph-identity.ts";
 
 const MODES = ["direct", "tracked-changes"] as const;
 const ORDERS = [
@@ -1259,4 +1260,163 @@ test("an insertion can retarget the pending join a later insertion reads", async
     },
   ]))
     await compareWithReplay(fixture, "tracked-changes", operations);
+});
+
+const ALL_MODES = ["direct", "tracked-changes", "suggested"] as const;
+
+const formattingProjection = (rows: readonly Row[]) =>
+  rows.map(
+    ({ text, kind, styleId, headingLevel, listLevel, listReference }) => ({
+      text,
+      kind,
+      styleId,
+      headingLevel,
+      listLevel,
+      listReference,
+    }),
+  );
+
+test("opposite-side gap insertions with a property write on the following block match replay in every order (#4479)", async () => {
+  const fixture = await packDocument(
+    fromMarkdown("Scope.\n\nDefinitions.\n\nClosing."),
+  );
+  const preRows = (await openReviewer(fixture)).getContent() as Row[];
+  const [scope, definitions] = preRows;
+  assert.ok(scope && definitions);
+  const operations: FolioDocumentOperation[] = [
+    {
+      id: "before",
+      type: "insertBeforeBlock",
+      blockId: definitions.id,
+      text: "Invoice.",
+    },
+    {
+      id: "props",
+      type: "setBlockParagraphProperties",
+      blockId: definitions.id,
+      properties: { numbering: { kind: "newList", format: "bullet" } },
+    },
+    {
+      id: "after",
+      type: "insertAfterBlock",
+      blockId: scope.id,
+      text: "Period.",
+    },
+  ];
+  for (const mode of ALL_MODES) {
+    for (const ordered of everyOrder(operations)) {
+      const batched = await openReviewer(fixture);
+      const batchResult = batched.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode,
+          operations: ordered,
+        },
+        { undefinedReferences: "refuse" },
+      );
+      assert.deepEqual(batchResult.skipped, [], `${mode}: batch`);
+      const replayed = await openReviewer(fixture);
+      for (const group of sequentialGroups({
+        applied: ordered,
+        preRows,
+        mode,
+      })) {
+        const step = replayed.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode,
+            operations: group as FolioDocumentOperation[],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        assert.deepEqual(step.skipped, [], `${mode}: replay`);
+      }
+      assert.deepEqual(
+        formattingProjection(batched.getContent() as Row[]),
+        formattingProjection(replayed.getContent() as Row[]),
+        `${mode}: ${ordered.map(({ id }) => id).join(",")}`,
+      );
+    }
+  }
+});
+
+test("direct final deletion with a property edit and insertion on its kept carrier matches replay in every order (#4468)", async () => {
+  const fixture = await packDocument(fromMarkdown("Carrier.\n\nFinal."));
+  const preRows = (await openReviewer(fixture)).getContent() as Row[];
+  const [carrier, finalBlock] = preRows;
+  assert.ok(carrier && finalBlock);
+  const operations: FolioDocumentOperation[] = [
+    {
+      id: "props",
+      type: "setBlockParagraphProperties",
+      blockId: carrier.id,
+      properties: { styleId: "Heading2" },
+    },
+    {
+      id: "before",
+      type: "insertBeforeBlock",
+      blockId: carrier.id,
+      text: "Term.",
+    },
+    {
+      id: "delete",
+      type: "deleteBlock",
+      blockId: finalBlock.id,
+    },
+  ];
+  for (const ordered of everyOrder(operations)) {
+    const groups = sequentialGroups({
+      applied: ordered,
+      preRows,
+      mode: "direct",
+    });
+    const flat = groups.flat();
+    const propsAt = flat.findIndex(({ id }) => id === "props");
+    const deleteAt = flat.findIndex(({ id }) => id === "delete");
+    assert.ok(
+      propsAt < deleteAt,
+      `props must precede direct final deletion (${ordered.map(({ id }) => id).join(",")})`,
+    );
+    const batched = await openReviewer(fixture);
+    const batchResult = batched.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "direct",
+        operations: ordered,
+      },
+      { undefinedReferences: "refuse" },
+    );
+    assert.deepEqual(batchResult.skipped, [], "direct: batch");
+    const replayed = await openReviewer(fixture);
+    const identities = createParagraphIdentityRemapping();
+    for (const group of groups) {
+      const liveIds = new Set(replayed.getContent().map(({ id }) => id));
+      const remapped: FolioDocumentOperation[] = [];
+      for (const operation of group) {
+        const next =
+          typeof operation.blockId === "string"
+            ? {
+                ...operation,
+                blockId: identities.resolve(operation.blockId, liveIds),
+              }
+            : operation;
+        remapped.push(next as FolioDocumentOperation);
+      }
+      const step = replayed.applyDocumentOperations(
+        {
+          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          mode: "direct",
+          operations: remapped,
+        },
+        { undefinedReferences: "refuse" },
+      );
+      assert.deepEqual(step.skipped, [], "direct: replay");
+      identities.record({ applied: step.applied, mode: "direct" });
+    }
+    assert.deepEqual(
+      formattingProjection(batched.getContent() as Row[]),
+      formattingProjection(replayed.getContent() as Row[]),
+      `direct: ${ordered.map(({ id }) => id).join(",")}`,
+    );
+  }
 });
