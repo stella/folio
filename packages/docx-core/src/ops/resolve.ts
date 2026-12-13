@@ -10951,12 +10951,13 @@ const joinOps = (
       survivor = withReviewFields(survivor, review);
       registerStatedParagraphFormatting(survivor);
     }
-    // An empty paragraph split off in the cut later holds none of its pieces:
-    // the cut goes on past it, and rejecting its own mark joins them.
+    // A paragraph split off in the cut later holding no pieces of its own
+    // (empty or holding only retained range boundaries) lets the cut go on
+    // past it, and rejecting its own mark joins them.
     if (
       added &&
       follower?.type === "paragraph" &&
-      follower.content.length === 0 &&
+      follower.content.every(isKeptBoundaryCarrier) &&
       survivor.pPrMark !== undefined &&
       cutGoesOn({ mark: paragraph.pPrMark, depth, onto: survivor.pPrMark })
     )
