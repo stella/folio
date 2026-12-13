@@ -13,7 +13,7 @@
       "path": "17:2:0:2:1:20:20:23:34:35:35:35:35:35:36:36:36:36:36:36:36:36:36:36:36:35:35:35:35:35:35:35:35:35:35:35:35",
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"join\",\"a\":88693,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"erase\",\"a\":4153,\"b\":0,\"suggest\":true}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
       "digest": "f480af3b",
-      "note": "#3514: a tracked deletion reaching a direct paragraph join records the authority’s cut.",
+      "note": "#3514: a tracked deletion reaching a direct paragraph join records the authority\u2019s cut.",
       "date": "2026-11-29"
     },
     {
@@ -94,6 +94,14 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"insertColumn\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":37071,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"split\",\"a\":11,\"b\":0,\"suggest\":true}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"undo\",\"peer\":1},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"decide\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
       "note": "#3953: keep a pending revision decision of another paragraph when an undone tracked split is dropped.",
       "date": "2026-12-09"
+    },
+    {
+      "seed": 254370639,
+      "path": "45:3:0:19:22:21:39:39:39:37:37:37:37:37:37:37:37:37:37:37:37:37:37:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:38:2:36",
+      "digest": "376bc5c7",
+      "counterexample": "[[3,[{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"join\",\"a\":32109,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":35097,\"b\":0,\"suggest\":false}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0}]]]",
+      "note": "#4289: refuse concurrent inline insertion at the end of a direct depth-zero join first paragraph symmetrically with the start of the second.",
+      "date": "2026-12-13"
     }
   ],
   "canonical sequencing same-paragraph convergence": [

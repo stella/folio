@@ -1081,6 +1081,53 @@ export const transformBatch = (
               };
             }
           }
+          if (
+            remoteOp.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+            remoteEffect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+            remoteEffect.paragraphLength !== undefined &&
+            story !== undefined &&
+            sameStory(story, remoteOp.at.story)
+          ) {
+            let nextLength = remoteEffect.paragraphLength;
+            if (
+              op.type === DOCUMENT_OP_TYPES.INSERT_TEXT &&
+              op.at.blockId === remoteOp.at.blockId
+            )
+              nextLength += op.text.length;
+            if (isInlineInsertion(op) && op.at.blockId === remoteOp.at.blockId)
+              nextLength += insertionWidth(op);
+            if (
+              isAnchoredComment(op) &&
+              anchorPoints(op).at(-1)?.blockId === remoteOp.at.blockId
+            )
+              nextLength += 1;
+            if (
+              op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+              !op.revision &&
+              op.from.blockId === remoteOp.at.blockId &&
+              op.to.blockId === remoteOp.at.blockId
+            )
+              nextLength -= op.to.offset - op.from.offset;
+            if (
+              op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
+              op.at.blockId === remoteOp.at.blockId
+            ) {
+              const shifted = mapped.value.at(0);
+              nextLength =
+                op.at.offset > remoteOp.at.offset ||
+                (op.at.offset === remoteOp.at.offset &&
+                  shifted?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+                  shifted.at.blockId === remoteOp.at.blockId)
+                  ? op.at.offset
+                  : nextLength - op.at.offset;
+            }
+            if (nextLength !== remoteEffect.paragraphLength) {
+              remoteEffect = {
+                ...remoteEffect,
+                paragraphLength: nextLength,
+              };
+            }
+          }
         }
         remote = reciprocal;
       }
