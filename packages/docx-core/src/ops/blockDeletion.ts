@@ -1655,79 +1655,86 @@ export const deleteBlocks = ({
   const directOps: DocumentOp[] = [];
   let directContainerReplacement: SetContainerBlocksOp | undefined;
   let blockedBoundaryAnchor: string | undefined;
+  let blockedBeforeBlock = false;
   // Removed before a block, they go whole. Their boundaries go to their
   // paragraph receiver or stay in the original gap, as on acceptance.
-  if (directBeforeBlock) {
-    directBlocks = [];
+  if (directBeforeBlock || (trackedBeforeBlock && endsNoSection)) {
+    if (directBeforeBlock) directBlocks = [];
     if (kept.length > 0) {
       const received = directRemovalReceiver({
         before: list[first.index - 1],
         after: list.slice(followerIndex),
         kept,
       });
-      if (received === undefined)
-        return refuse(
-          DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
-          "Deletion requires a following paragraph or a container-final paragraph.",
-        );
-      const pastRemoved = last.index + 1;
-      // A table can receive a range in its first cell. An opaque block cannot
-      // pull a range into its nested paragraph across the outer gap.
-      const receiverIndex =
-        following?.type === "table"
-          ? list.indexOf(received.receiver)
-          : paragraphBoundaryReceiverIndex({
-              blocks: list,
-              start: first.index,
-              end: pastRemoved,
-            });
-      const outerReceiver = list[receiverIndex];
-      if (
-        outerReceiver?.type === "paragraph" &&
-        keepsParagraphBoundaryGap({
-          blocks: list,
-          gap: pastRemoved,
-          receiverIndex,
-        }) &&
-        paragraphRemains(kept).some(isBoundary)
-      ) {
-        const host = { ...last.paragraph, content: kept };
-        const placed = planParagraphBoundaryRemoval({
-          blocks: [
-            ...list.slice(0, first.index),
-            host,
-            ...list.slice(pastRemoved),
-          ],
-          index: first.index,
-        });
-        const anchor = ownBlockListAnchor({
-          ...first,
-          paragraph: outerReceiver,
-        });
-        if (placed.type === "blocked") {
-          // A paired comment range must keep its paragraph when moving its
-          // anchors into this gap would reverse their order.
-          directBlocks = [host];
-          blockedBoundaryAnchor = anchor.blockId;
-        } else {
-          directContainerReplacement = {
-            type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
-            story: op.story,
-            blockId: anchor.blockId,
-            expected: list,
-            blocks: placed.blocks,
-          };
-          for (const { receiver } of placed.effects)
-            directModified.push(receiver.paraId ?? "");
-        }
+      if (received === undefined) {
+        if (directBeforeBlock)
+          return refuse(
+            DOCUMENT_OP_REFUSAL_REASONS.UNTRACKABLE,
+            "Deletion requires a following paragraph or a container-final paragraph.",
+          );
       } else {
-        directOps.push({
-          type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
-          story: op.story,
-          expected: [received.receiver],
-          blocks: [{ ...received.receiver, content: received.content }],
-        });
-        directModified.push(received.receiver.paraId ?? "");
+        const pastRemoved = last.index + 1;
+        // A table can receive a range in its first cell. An opaque block cannot
+        // pull a range into its nested paragraph across the outer gap.
+        const receiverIndex =
+          following?.type === "table"
+            ? list.indexOf(received.receiver)
+            : paragraphBoundaryReceiverIndex({
+                blocks: list,
+                start: first.index,
+                end: pastRemoved,
+              });
+        const outerReceiver = list[receiverIndex];
+        if (
+          outerReceiver?.type === "paragraph" &&
+          keepsParagraphBoundaryGap({
+            blocks: list,
+            gap: pastRemoved,
+            receiverIndex,
+          }) &&
+          paragraphRemains(kept).some(isBoundary)
+        ) {
+          const host = { ...last.paragraph, content: kept };
+          const placed = planParagraphBoundaryRemoval({
+            blocks: [
+              ...list.slice(0, first.index),
+              host,
+              ...list.slice(pastRemoved),
+            ],
+            index: first.index,
+          });
+          const anchor = ownBlockListAnchor({
+            ...first,
+            paragraph: outerReceiver,
+          });
+          if (placed.type === "blocked") {
+            // A paired comment range must keep its paragraph when moving its
+            // anchors into this gap would reverse their order.
+            blockedBeforeBlock = true;
+            if (directBeforeBlock) {
+              directBlocks = [host];
+              blockedBoundaryAnchor = anchor.blockId;
+            }
+          } else if (directBeforeBlock) {
+            directContainerReplacement = {
+              type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
+              story: op.story,
+              blockId: anchor.blockId,
+              expected: list,
+              blocks: placed.blocks,
+            };
+            for (const { receiver } of placed.effects)
+              directModified.push(receiver.paraId ?? "");
+          }
+        } else if (directBeforeBlock) {
+          directOps.push({
+            type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+            story: op.story,
+            expected: [received.receiver],
+            blocks: [{ ...received.receiver, content: received.content }],
+          });
+          directModified.push(received.receiver.paraId ?? "");
+        }
       }
     }
   }
@@ -1894,14 +1901,17 @@ export const deleteBlocks = ({
     ];
   }
   const endsContainer =
-    trailing.at(-1) ?? (terminal || keptBeforeBlock ? last.paragraph : null);
+    trailing.at(-1) ??
+    (terminal || keptBeforeBlock || blockedBeforeBlock ? last.paragraph : null);
   // Before a block, accepting keeps the last paragraph when pending joins
   // run words into the deletion: its mark has nowhere to go, and it holds
   // those words. Directly, the paragraphs go whole and the words keep the
   // properties of the paragraph that holds them, so the last paragraph takes
   // those, as a pending change of its own.
   const joinedWordsHolder =
-    trackedBeforeBlock && pendingJoinsRunWordsInto(list, first.index)
+    trackedBeforeBlock &&
+    !blockedBeforeBlock &&
+    pendingJoinsRunWordsInto(list, first.index)
       ? list[first.index - 1]
       : undefined;
   const holderRestyle =
