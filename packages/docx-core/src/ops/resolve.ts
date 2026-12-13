@@ -9544,7 +9544,16 @@ const resolveList = ({
     } else {
       // A resolution, this one or an earlier, can empty an original cut
       // fragment. Its surviving identity folds back before measuring the
-      // remaining depth.
+      // remaining depth. An authored empty container not emptied by this
+      // resolution is unrelated to the surviving neighbour and stays separate.
+      if (
+        resolution.decision === REVISION_DECISIONS.ACCEPT &&
+        removalSeams.has(recorded) &&
+        !besidePayload &&
+        ((isEmptyContainer(left) && !resolution.emptied.has(left)) ||
+          (isEmptyContainer(right) && !resolution.emptied.has(right)))
+      )
+        continue;
       const folded = foldAtCut({
         left,
         right,
