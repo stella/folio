@@ -758,7 +758,9 @@ export const sequentialGroups = ({
               const carrierIndex = preRows.findIndex(
                 (candidate) => candidate.id === carrier.paragraph.id,
               );
-              return carrierIndex >= 0 ? carrierIndex : undefined;
+              return carrierIndex >= 0
+                ? { carrierIndex, emptyFinal: row?.text === "" }
+                : undefined;
             })()
           : undefined;
       const [placedBlock, placedInside, placedOffset] = place(
@@ -786,7 +788,7 @@ export const sequentialGroups = ({
       let inside = placedInside;
       let offset = placedOffset;
       if (directCarrierDeletion !== undefined) {
-        block = directCarrierDeletion;
+        block = directCarrierDeletion.carrierIndex;
         inside = 0;
         offset = 0;
       } else if (afterBlockAtGap) {
@@ -800,13 +802,12 @@ export const sequentialGroups = ({
           ? (block + 1) * 1_000_000_000
           : block * 1_000_000_000 + inside * 100_000_000 + offset;
       const rank = contentRank(operation, { hasDeletedSplit });
+      const deferCarrierDeletion = directCarrierDeletion !== undefined;
       return {
         type: "content",
         position,
         rank:
-          closesRun === undefined && directCarrierDeletion === undefined
-            ? rank
-            : rank + 1,
+          closesRun === undefined && !deferCarrierDeletion ? rank : rank + 1,
         inputIndex: index,
       };
     },

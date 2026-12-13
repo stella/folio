@@ -1102,6 +1102,12 @@ const orderCanonicalBatch = <
     if (item.collapsesRunStart === true)
       return following(collapsedRunStart(item), -1);
     const hasDeletedSplit = deletedSplits.has(plan.block);
+    const directCarrierDeletion =
+      mode === "direct" &&
+      operation.type === "deleteBlock" &&
+      plan.address.type === "content" &&
+      plan.address.position < plan.block;
+    const baseRank = contentRank(operation, { hasDeletedSplit });
     return {
       ...plan.address,
       position:
@@ -1110,7 +1116,7 @@ const orderCanonicalBatch = <
         plan.claim.type === "deleteBlock"
           ? plan.claim.end
           : plan.address.position,
-      rank: contentRank(operation, { hasDeletedSplit }),
+      rank: directCarrierDeletion ? baseRank + 1 : baseRank,
     };
   };
   // Text edits use the pre-batch paragraph's ID and offsets. Block operations
