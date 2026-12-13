@@ -77,8 +77,9 @@ const BUDGETS = {
   // Per-member w:vMerge borders, continued exact-row height, and side-rule alignment (+6,532 B Vue minified, +2,598 B Vue gzip).
   // Tracked content-control boundary handling and list toggle ergonomics (+10,097 B Vue minified; +3,650 B Vue gzip; +1,357 B React, +1,343 B Vue eager ops).
   // Preserve range-marker ownership across closed joins and queued docx-core ops fixes (+500 B eager ops per adapter).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 845_600 },
-  vue: { minified: 3_686_442, gzip: 1_166_155, docxOps: 845_500 },
+  // Track current paragraphLength for insertContent sequencing effects (+700 B eager ops per adapter).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 846_300 },
+  vue: { minified: 3_686_442, gzip: 1_166_155, docxOps: 846_200 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
