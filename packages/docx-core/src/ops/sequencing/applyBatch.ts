@@ -310,15 +310,16 @@ const batchWith = (
     }
     if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT) {
       const paragraph = storyParagraphs(storyBody(current, op.at.story)).find(
-        ({ paragraph: candidate }) => candidate.paraId === op.at.blockId,
+        ({ paragraph: candidate }) =>
+          candidate.paraId !== undefined &&
+          idKey(candidate.paraId) === idKey(op.at.blockId),
       )?.paragraph;
       effect = {
         type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
         cutIdentified: cutIdentified(current, applied.value.document, op),
-        ...(paragraph !== undefined &&
-        op.at.offset === paragraphLength(paragraph)
-          ? { atParagraphEnd: true }
-          : {}),
+        ...(paragraph === undefined
+          ? {}
+          : { paragraphLength: paragraphLength(paragraph) }),
       };
     } else if (op.type === DOCUMENT_OP_TYPES.DELETE_RANGE) {
       const mark = keptMark(current, op);

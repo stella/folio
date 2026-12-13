@@ -108,8 +108,8 @@ export type SequencedOpEffect =
        * content control) in two, its second half taking a new id.
        */
       cutIdentified: boolean;
-      /** Whether the insertion landed at the end of its paragraph. */
-      atParagraphEnd?: boolean;
+      /** Length of the target paragraph before the insertion. */
+      paragraphLength?: number;
     }
   | {
       type: "deleteRange";
@@ -1024,7 +1024,7 @@ const isDocumentBatch = (value: unknown): value is DocumentBatch =>
             return object({
               type: literal("insertContent"),
               cutIdentified: boolean,
-              atParagraphEnd: optional(boolean),
+              paragraphLength: optional(natural),
             })(effect);
           case "deleteRange":
             return object({
