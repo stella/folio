@@ -989,8 +989,11 @@ type ModelRow = {
   inCell?: boolean;
   /** A block of a table row the batch deletes, rather than one emptied alone. */
   rowDeleted?: boolean;
-  /** A cell paragraph of a table the batch inserts: no join runs into it. */
-  inInsertedTable?: boolean;
+  /**
+   * A cell paragraph of a table the batch inserts. A canonical accepted join
+   * whose next paragraph goes runs into the first cell, not later cells.
+   */
+  inInsertedTable?: "first-cell" | "cell";
   /** For a block the batch inserts: the id of the operation inserting it. */
   insertedBy?: string;
   /** A text box paragraph removed with the paragraph the box is drawn in. */
@@ -3778,9 +3781,9 @@ export const EXPECTATIONS = {
       model,
       anchor,
       position,
-      texts.map((text) => {
+      texts.map((text, index) => {
         const row = modelRow(text);
-        row.inInsertedTable = true;
+        row.inInsertedTable = index === 0 ? "first-cell" : "cell";
         if (holder) row.inTextBoxOf = holder;
         return row;
       }),
@@ -3898,7 +3901,11 @@ export const EXPECTATIONS = {
       model,
       anchor,
       position,
-      texts.map((text) => modelRow(text)),
+      texts.map((text, index) => {
+        const row = modelRow(text);
+        row.inInsertedTable = index === 0 ? "first-cell" : "cell";
+        return row;
+      }),
     );
     addComment(model, operation);
   },
@@ -4326,13 +4333,19 @@ const tablesBesideRunIns = (model: Model): TableModel => {
         : [];
     }),
   );
-  if (runIns.size === 0 && separatorRunIns.size === 0) return model.tables;
+  const insertedTableRunIns = new Map<string, string>();
+  materialize(model, insertedTableRunIns);
+  if (
+    runIns.size === 0 &&
+    separatorRunIns.size === 0 &&
+    insertedTableRunIns.size === 0
+  )
+    return model.tables;
   return {
     ...model.tables,
     tables: model.tables.tables.map((table) => {
       const beside = table.insertedBeside;
-      if (beside === undefined) return table;
-      if (runIns.has(beside))
+      if (beside !== undefined && runIns.has(beside))
         return {
           ...table,
           cells: table.cells.map((cell) =>
@@ -4341,11 +4354,14 @@ const tablesBesideRunIns = (model: Model): TableModel => {
               : cell,
           ),
         };
-      const separator =
+      const prefix =
         table.insertedBy === undefined
           ? undefined
-          : separatorRunIns.get(table.insertedBy);
-      if (separator === undefined) return table;
+          : (insertedTableRunIns.get(table.insertedBy) ??
+            (beside === undefined
+              ? undefined
+              : separatorRunIns.get(table.insertedBy)));
+      if (prefix === undefined) return table;
       return {
         ...table,
         cells: table.cells.map((cell) => {
@@ -4356,14 +4372,17 @@ const tablesBesideRunIns = (model: Model): TableModel => {
           )
             return cell;
           const [first = "", ...rest] = cell.paragraphs;
-          return { ...cell, paragraphs: [separator + first, ...rest] };
+          return { ...cell, paragraphs: [prefix + first, ...rest] };
         }),
       };
     }),
   };
 };
 
-const materialize = (model: Model): Expected[] => {
+const materialize = (
+  model: Model,
+  insertedTableRunIns?: Map<string, string>,
+): Expected[] => {
   if (model.story === "removed") return [];
   const out: Expected[] = [];
   let joinNext:
@@ -4389,7 +4408,7 @@ const materialize = (model: Model): Expected[] => {
   /** Push `entry`; returns the expected block that now ends with its words. */
   const push = (entry: Expected, row: ModelRow): Expected => {
     const container = row.pre?.table;
-    const inTable = row.inInsertedTable === true;
+    const inTable = row.inInsertedTable !== undefined;
     const inTextBox = boxed(row);
     if (joinNext !== undefined && inTextBox && !joinNext.hostInTextBox) {
       out.push(entry);
@@ -4440,18 +4459,25 @@ const materialize = (model: Model): Expected[] => {
       // runs its words into the first cell of the table that follows, whose
       // paragraph keeps its own mark and properties. Accepting settles the
       // table's pending inserted rows before resolving paragraph marks.
+      const firstCellOfTable =
+        (!inTable && container?.rowIndex === 0 && container.cellIndex === 0) ||
+        row.inInsertedTable === "first-cell";
       if (
-        !inTable &&
         model.mode !== "suggested" &&
         model.engine === "canonical" &&
         joinNext.container === undefined &&
-        container?.rowIndex === 0 &&
-        container.cellIndex === 0 &&
+        firstCellOfTable &&
         out.at(-1) === host
       ) {
         out.pop();
+        const prefix = `${host.text}${joinNext.separator}`;
+        if (
+          row.inInsertedTable === "first-cell" &&
+          row.insertedBy !== undefined
+        )
+          insertedTableRunIns?.set(row.insertedBy, prefix);
         const joined: Expected = {
-          text: `${host.text}${joinNext.separator}${entry.text}`,
+          text: `${prefix}${entry.text}`,
           fields: entry.fields,
           checks: entry.checks,
           formats: [],

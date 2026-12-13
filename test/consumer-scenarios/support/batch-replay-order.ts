@@ -802,7 +802,14 @@ export const sequentialGroups = ({
       return undefined;
     }
     const index = preRows.findIndex((row) => row.id === id);
-    const next = preRows.at(index + 1);
+    let at = index + 1;
+    while (
+      mode === "suggested" &&
+      at < preRows.length &&
+      goWhole.has(preRows[at]?.id ?? "")
+    )
+      at += 1;
+    const next = preRows.at(at);
     return next !== undefined &&
       deletionOf.has(next.id) &&
       (finalBlocks.has(next.id) || finalBeforeBlanks.has(next.id)) &&
@@ -941,7 +948,11 @@ export const sequentialGroups = ({
     return preRows.slice(gap, named + 1).flatMap(({ id }) => {
       const mark = markAddress(id);
       const retarget = firstRetarget.get(mark);
-      return retarget !== undefined && index < retarget ? [mark] : [];
+      const readsOwnJoin =
+        operation.type === "insertBeforeBlock" && id === blockIdOf(operation);
+      return retarget !== undefined && (index < retarget || readsOwnJoin)
+        ? [mark]
+        : [];
     });
   };
   // A paragraph left between two tables loses its words but keeps its mark.
@@ -956,6 +967,19 @@ export const sequentialGroups = ({
   // The batch gives an explicitly deleted join source its own deletion.
   // Delete its words first so the survivor's singleton cannot take them.
   if (mode === "tracked-changes") {
+    for (const operation of applied) {
+      if (operation.type !== "mergeBlockWithNext") continue;
+      if (goWhole.has(blockIdOf(operation))) continue;
+      const index = preRows.findIndex((row) => row.id === blockIdOf(operation));
+      if (index < 0) continue;
+      const next = preRows.at(index + 1);
+      if (
+        next !== undefined &&
+        deletedSplitTargets.has(next.id) &&
+        sameContainerRows(next, preRows.at(index))
+      )
+        requireBeforeDeletion(operation.id, next.id);
+    }
     for (const [source, { survivor }] of joinsInto) {
       const deletion = deletionOf.get(source);
       if (deletion !== undefined && deletionOf.has(survivor))
