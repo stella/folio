@@ -129,7 +129,7 @@ const textsOf = (texts: string[], prefix = "block"): Row[] =>
     kind: "paragraph",
   }));
 
-test("a merge across a deleted paragraph stays apart from a table the batch inserts there", () => {
+test("a merge across a deleted paragraph runs into the first cell of an inserted table on canonical", () => {
   const rows = textsOf(["Block 0", "Block 1"]);
   const model = modelOf(rows);
   model.mode = "tracked-changes";
@@ -154,14 +154,14 @@ test("a merge across a deleted paragraph stays apart from a table the batch inse
   });
   const cells = textsOf(["Term", "Value"], "cell");
   assert.deepEqual(
-    compareWithModel(model, [{ ...first, text: "Block 0 " }, ...cells]),
-    [],
-  );
-  assert.notDeepEqual(
     compareWithModel(model, [
       { ...first, text: "Block 0 Term" },
       ...cells.slice(1),
     ]),
+    [],
+  );
+  assert.notDeepEqual(
+    compareWithModel(model, [{ ...first, text: "Block 0 " }, ...cells]),
     [],
   );
 });

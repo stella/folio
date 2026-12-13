@@ -969,6 +969,7 @@ export const sequentialGroups = ({
   if (mode === "tracked-changes") {
     for (const operation of applied) {
       if (operation.type !== "mergeBlockWithNext") continue;
+      if (goWhole.has(blockIdOf(operation))) continue;
       const index = preRows.findIndex((row) => row.id === blockIdOf(operation));
       if (index < 0) continue;
       const next = preRows.at(index + 1);
