@@ -470,8 +470,7 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
               story: op.story,
               blockId: op.blockId,
             }) &&
-              (effect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
-                effect?.type === DOCUMENT_OP_TYPES.INSERT_TEXT) &&
+              effect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
               effect.atParagraphEnd === true))
         )
           return refusal(
