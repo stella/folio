@@ -8818,14 +8818,18 @@ const resolveList = ({
         );
       };
       // Formatting may change the runs on only one side of an original cut.
-      // If all the markers came from its container, hand over the join at
-      // the pieces' common depth, counting their pending wrapper first.
+      // If the markers have no narrower edge container or came from this
+      // container, hand over the join at the pieces' common depth, counting
+      // their pending wrapper first.
       const sharedContainerCut =
         sharedDepth > 1 &&
         sharedDepth < exactDepth &&
         madeBefore(keptEnd) &&
         madeBefore(seam) &&
-        (fullyFitsSource("before") || fullyFitsSource("after"));
+        ((kept?.edgeContainers?.first === undefined &&
+          kept?.edgeContainers?.last === undefined) ||
+          fullyFitsSource("before") ||
+          fullyFitsSource("after"));
       const newBetween = pieceLeft < keptEnd || pieceRight > seam;
       const alikePieces =
         alikeDepth(recordOf(pieceLeft, "end"), recordOf(pieceRight, "start")) >=
