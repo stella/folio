@@ -2009,6 +2009,7 @@ export const deleteBlocks = ({
     (paragraph) =>
       paragraph.pPrMark !== undefined &&
       !trailing.includes(paragraph) &&
+      !(blockedBeforeBlock && paragraph === last.paragraph) &&
       !joinsNext.has(paragraph) &&
       !keepsDeletedMark(paragraph) &&
       !deletesAddedMark(paragraph),
