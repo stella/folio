@@ -1110,13 +1110,17 @@ export const transformBatch = (
               nextLength -= op.to.offset - op.from.offset;
             if (
               op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
-              !op.revision &&
               op.at.blockId === remoteOp.at.blockId
-            )
+            ) {
+              const shifted = mapped.value.at(0);
               nextLength =
-                op.at.offset > remoteOp.at.offset
+                op.at.offset > remoteOp.at.offset ||
+                (op.at.offset === remoteOp.at.offset &&
+                  shifted?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
+                  shifted.at.blockId === remoteOp.at.blockId)
                   ? op.at.offset
                   : nextLength - op.at.offset;
+            }
             if (nextLength !== remoteEffect.paragraphLength) {
               remoteEffect = {
                 ...remoteEffect,

@@ -471,7 +471,8 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
               blockId: op.blockId,
             }) &&
               effect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT &&
-              effect.paragraphLength === over.at.offset))
+              (effect.paragraphLength === undefined ||
+                effect.paragraphLength === over.at.offset)))
         )
           return refusal(
             op,
