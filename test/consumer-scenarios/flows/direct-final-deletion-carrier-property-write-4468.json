@@ -1,0 +1,56 @@
+{
+  "title": "direct final deletion with property edit and insertion on its kept carrier (#4468)",
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "direct",
+  "seed": 774176109,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3421824883,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1677475180,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1117157007,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "3CEFFC83",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Term"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    }
+  ]
+}

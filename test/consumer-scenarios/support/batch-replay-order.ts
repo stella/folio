@@ -714,6 +714,13 @@ export const sequentialGroups = ({
         : sourceColumn;
     return [target.table.tableIndex, column];
   };
+  const appendedAfter = (id: string) =>
+    applied.some(
+      (operation) =>
+        blockIdOf(operation) === id &&
+        (operation.type === "insertAfterBlock" ||
+          (operation.type === "insertTable" && !insertsBefore(operation))),
+    );
   const ordered = orderBatchOperations(
     indexed.filter(({ operation }) => !ANNOTATION_KIND_OF.has(operation.type)),
     ({ operation, index }): BatchOrderAddress => {
@@ -731,7 +738,62 @@ export const sequentialGroups = ({
         operation.type === "deleteBlock"
           ? closingRuns.get(blockIdOf(operation))
           : undefined;
-      const [block, inside, offset] = place(closesRun ?? operation);
+      const directCarrierDeletion =
+        closesRun === undefined &&
+        mode === "direct" &&
+        operation.type === "deleteBlock"
+          ? (() => {
+              const id = blockIdOf(operation);
+              if (!finalBlocks.has(id) || appendedAfter(id)) return undefined;
+              const prepended = applied.some(
+                (candidate) =>
+                  candidate.type === "insertBeforeBlock" &&
+                  blockIdOf(candidate) === id,
+              );
+              if (prepended) return undefined;
+              const row = preRows.find((candidate) => candidate.id === id);
+              const carrier =
+                row === undefined ? undefined : breakCarrierOf(row);
+              if (carrier?.type !== "kept") return undefined;
+              const carrierIndex = preRows.findIndex(
+                (candidate) => candidate.id === carrier.paragraph.id,
+              );
+              return carrierIndex >= 0 ? carrierIndex : undefined;
+            })()
+          : undefined;
+      const [placedBlock, placedInside, placedOffset] = place(
+        closesRun ?? operation,
+      );
+      // Physical gap placement groups `insertAfterBlock(i)` with
+      // `insertBeforeBlock(i + 1)` in `insertionGapKey`, but core executes
+      // `insertAfterBlock(i)` at paragraph `i`'s text end (equal to `i`'s
+      // start when `i` is empty, otherwise strictly before paragraph `i + 1`'s
+      // start where `setBlockParagraphProperties(i + 1)` executes). Separating
+      // execution order from physical gap grouping keeps a property write on
+      // `i + 1` ahead of the gap's insertion run without disturbing pending
+      // joins (#4479). Similarly, a direct final deletion retiring onto a kept
+      // carrier executes at the carrier's start (#4468).
+      const afterBlockAtGap =
+        closesRun === undefined &&
+        operation.type === "insertAfterBlock" &&
+        placedInside === 0 &&
+        placedOffset === 0 &&
+        placedBlock > 0 &&
+        !joinsInto.has(blockIdOf(operation));
+      const anchorEmpty =
+        afterBlockAtGap && preRows[placedBlock - 1]?.text === "";
+      let block = placedBlock;
+      let inside = placedInside;
+      let offset = placedOffset;
+      if (directCarrierDeletion !== undefined) {
+        block = directCarrierDeletion;
+        inside = 0;
+        offset = 0;
+      } else if (afterBlockAtGap) {
+        block = placedBlock - 1;
+        inside = anchorEmpty ? 0 : 1;
+        offset = anchorEmpty ? 0 : AFTER_EVERY_OFFSET;
+      }
       const hasDeletedSplit = deletedSplitTargets.has(blockIdOf(operation));
       const position =
         hasDeletedSplit && operation.type === "deleteBlock"
@@ -808,14 +870,6 @@ export const sequentialGroups = ({
   }
   // The shared batch order: a run addressing a block goes before the run that
   // deletes or merges it away, as the engine executes the batch.
-  const appendedAfter = (id: string) =>
-    applied.some(
-      (operation) =>
-        blockIdOf(operation) === id &&
-        (operation.type === "insertAfterBlock" ||
-          (operation.type === "insertTable" &&
-            operation["position"] !== "before")),
-    );
   const joinedWordsAddress = (id: string) => `joined-words:${id}`;
   // A tracked deletion moves where the words running into its paragraph
   // join. A merge that addressed those words runs first, unless requested
@@ -845,17 +899,37 @@ export const sequentialGroups = ({
       return mergeAfterDeletion ? [] : [joinedWordsAddress(source)];
     });
   };
+  const readAddress = (id: string) => `paragraph-read:${id}`;
   const removedBy = (operation: AnyOperation): string[] => {
     const id = blockIdOf(operation);
     if (operation.type === "deleteBlock") {
       const row = preRows.find((candidate) => candidate.id === id);
+      const endsContainer = finalBlocks.has(id) && !appendedAfter(id);
+      const carrier = row === undefined ? undefined : breakCarrierOf(row);
       const removes =
         row === undefined ||
         deletionRemovesBlock({
-          endsContainer: finalBlocks.has(id) && !appendedAfter(id),
-          carrier: breakCarrierOf(row).type,
+          endsContainer,
+          carrier: carrier?.type ?? "none",
         });
-      return [...(removes ? [id] : []), ...joinedSourcesTakenBy(operation)];
+      // When a direct final deletion retires its break onto a kept carrier,
+      // core joins backward from before it (`plan.address.position < plan.block`)
+      // and retires the carrier's paragraph mark, so a property edit on the
+      // carrier runs before the deletion (#4468).
+      const prepended = applied.some(
+        (candidate) =>
+          candidate.type === "insertBeforeBlock" && blockIdOf(candidate) === id,
+      );
+      const takesCarrierMark =
+        mode === "direct" &&
+        endsContainer &&
+        !prepended &&
+        carrier?.type === "kept";
+      return [
+        ...(removes ? [id] : []),
+        ...(takesCarrierMark ? [readAddress(carrier.paragraph.id)] : []),
+        ...joinedSourcesTakenBy(operation),
+      ];
     }
     // Removing a table row or table takes its anchor with it.
     if (operation.type === "deleteTableRow" || operation.type === "deleteTable")
@@ -1029,7 +1103,6 @@ export const sequentialGroups = ({
   // A property edit edits a paragraph as the batch read it. A merge of that
   // paragraph leaves its mark pending deletion, which refuses the edit one
   // at a time, so the edit replays first.
-  const readAddress = (id: string) => `paragraph-read:${id}`;
   const readBy = (operation: AnyOperation): string[] =>
     operation.type === "setBlockParagraphProperties"
       ? [readAddress(blockIdOf(operation))]

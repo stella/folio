@@ -1,0 +1,37 @@
+{
+  "title": "adjacent opposite-side gap insertions with property write on the following block (#4479)",
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "direct",
+  "seed": 78115763,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1781799182,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "31617F9A",
+          "text": "Invoice"
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "31617F9A",
+          "properties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "bullet"
+            }
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Period"
+        }
+      ]
+    }
+  ]
+}
