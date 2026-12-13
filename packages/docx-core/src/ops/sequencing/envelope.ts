@@ -108,6 +108,13 @@ export type SequencedOpEffect =
        * content control) in two, its second half taking a new id.
        */
       cutIdentified: boolean;
+      /** Whether the insertion landed at the end of its paragraph. */
+      atParagraphEnd?: boolean;
+    }
+  | {
+      type: "insertText";
+      /** Whether the insertion landed at the end of its paragraph. */
+      atParagraphEnd?: boolean;
     }
   | {
       type: "deleteRange";
@@ -306,7 +313,7 @@ export const TABLE_EXCLUSIVE_OP_TYPES: {
 export const SEQUENCED_EFFECT_TYPES: Readonly<
   Record<DocumentOpType, SequencedOpEffect["type"]>
 > = Object.freeze({
-  insertText: NO_SEQUENCED_EFFECT,
+  insertText: "insertText",
   deleteRange: "deleteRange",
   setRunProps: "setRunProps",
   setParagraphProps: NO_SEQUENCED_EFFECT,
@@ -388,7 +395,8 @@ const acceptsSequencedEffect = (op: DocumentOp, type: unknown): boolean => {
   const recorded = sequencedEffectType(op);
   return (
     type === recorded ||
-    (recorded === DOCUMENT_OP_TYPES.INSERT_BLOCKS &&
+    ((recorded === DOCUMENT_OP_TYPES.INSERT_BLOCKS ||
+      recorded === DOCUMENT_OP_TYPES.INSERT_TEXT) &&
       type === NO_SEQUENCED_EFFECT)
   );
 };
@@ -1022,6 +1030,12 @@ const isDocumentBatch = (value: unknown): value is DocumentBatch =>
             return object({
               type: literal("insertContent"),
               cutIdentified: boolean,
+              atParagraphEnd: optional(boolean),
+            })(effect);
+          case "insertText":
+            return object({
+              type: literal("insertText"),
+              atParagraphEnd: optional(boolean),
             })(effect);
           case "deleteRange":
             return object({

@@ -456,16 +456,23 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
       case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
         return Result.ok([op]);
       case DOCUMENT_OP_TYPES.JOIN_BLOCKS:
-        // Content inserted at the start of the second paragraph meets the
-        // first one's last run at the retained boundary.
+        // Content inserted at the start of the second paragraph or the end of
+        // the first meets the other paragraph's run at the retained boundary.
         if (
           !op.revision &&
           (op.depth ?? 0) === 0 &&
-          sameParagraph(over.at, {
+          ((sameParagraph(over.at, {
             story: op.story,
             blockId: op.nextBlockId,
           }) &&
-          over.at.offset === 0
+            over.at.offset === 0) ||
+            (sameParagraph(over.at, {
+              story: op.story,
+              blockId: op.blockId,
+            }) &&
+              (effect?.type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
+                effect?.type === DOCUMENT_OP_TYPES.INSERT_TEXT) &&
+              effect.atParagraphEnd === true))
         )
           return refusal(
             op,
@@ -516,11 +523,17 @@ export const transformInlinePair = (pair: Pair): Transformed | undefined => {
         if (
           !over.revision &&
           (over.depth ?? 0) === 0 &&
-          sameParagraph(op.at, {
+          ((sameParagraph(op.at, {
             story: over.story,
             blockId: over.nextBlockId,
           }) &&
-          op.at.offset === 0
+            op.at.offset === 0) ||
+            (effect?.type === DOCUMENT_OP_TYPES.JOIN_BLOCKS &&
+              sameParagraph(op.at, {
+                story: over.story,
+                blockId: over.blockId,
+              }) &&
+              op.at.offset === effect.firstLength))
         )
           return refusal(
             op,
