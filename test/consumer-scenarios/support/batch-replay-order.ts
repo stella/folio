@@ -803,7 +803,10 @@ export const sequentialGroups = ({
       return {
         type: "content",
         position,
-        rank: closesRun === undefined ? rank : rank + 1,
+        rank:
+          closesRun === undefined && directCarrierDeletion === undefined
+            ? rank
+            : rank + 1,
         inputIndex: index,
       };
     },
