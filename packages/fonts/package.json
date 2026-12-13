@@ -54,18 +54,18 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
-    "@fontsource/arimo": "5.3.0",
-    "@fontsource/caladea": "5.3.0",
-    "@fontsource/carlito": "5.3.0",
-    "@fontsource/cousine": "5.3.0",
-    "@fontsource/lato": "5.3.0",
-    "@fontsource/noto-sans-arabic": "5.3.0",
-    "@fontsource/noto-sans-math": "5.3.0",
-    "@fontsource/noto-sans-symbols-2": "5.3.0",
-    "@fontsource/source-sans-3": "5.3.1",
-    "@fontsource/tinos": "5.3.0",
+    "@fontsource/arimo": "5.3.1",
+    "@fontsource/caladea": "5.3.1",
+    "@fontsource/carlito": "5.3.1",
+    "@fontsource/cousine": "5.3.1",
+    "@fontsource/lato": "5.3.1",
+    "@fontsource/noto-sans-arabic": "5.3.1",
+    "@fontsource/noto-sans-math": "5.3.1",
+    "@fontsource/noto-sans-symbols-2": "5.3.1",
+    "@fontsource/source-sans-3": "5.3.2",
+    "@fontsource/tinos": "5.3.1",
     "@types/node": "^26.6.11",
     "bun-types": "1.4.4",
-    "tsdown": "0.23.7"
+    "tsdown": "0.23.8"
   }
 }

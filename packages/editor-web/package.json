@@ -24,7 +24,7 @@
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
     "@stll/docx-core": "workspace:*",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "0.28.2"
