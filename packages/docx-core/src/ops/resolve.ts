@@ -4311,7 +4311,9 @@ const resolveList = ({
         const edgeRecord =
           side === "before" ? node.content.at(0) : node.content.at(-1);
         if (
-          cuts ||
+          (cuts &&
+            (!boundariesOnly ||
+              node.resolutionJoins?.plainSides?.includes(side) !== true)) ||
           (edgeRecord !== undefined && isRemovedRevisionNode(edgeRecord))
         )
           return undefined;
@@ -4403,7 +4405,17 @@ const resolveList = ({
     if (
       next !== undefined &&
       nextFacing !== undefined &&
-      handJoin({ node: next, side: "before", depth: nextFacing.join }).takesKept
+      handJoin({
+        node: next,
+        side: "before",
+        depth: nextFacing.join,
+        markersOnly:
+          nextFacing.kept.count > 0 &&
+          (nextFacing.made === "earlier"
+            ? cuts && boundariesOnly
+            : isTrackedWrapper(next) &&
+              (next.resolutionJoins?.remove ?? 0) > 0),
+      }).takesKept
     ) {
       nameKeptPiece(
         out.length - recordsFrom(out.length - 1, -1, nextFacing.kept.count),
@@ -4420,6 +4432,12 @@ const resolveList = ({
         node: previous.node,
         side: "after",
         depth: previousFacing.join,
+        markersOnly:
+          previousFacing.kept.count > 0 &&
+          (previousFacing.made === "earlier"
+            ? cuts && boundariesOnly
+            : isTrackedWrapper(previous.node) &&
+              (previous.node.resolutionJoins?.remove ?? 0) > 0),
       }).takesKept
     ) {
       nameKeptPiece(
@@ -5925,7 +5943,11 @@ const resolveList = ({
       let last = out.at(-1);
       last !== undefined &&
       standsInKeptCut(last.node) &&
-      keptCutPiece(last.node) === "both";
+      (keptCutPiece(last.node) === "both" ||
+        (count < index - otherAt - 1 &&
+          keptCutPiece(last.node) === undefined &&
+          (node.resolutionJoins?.before ?? 0) > 0 &&
+          (keptCutFrom(last.node) ?? "") > (node.info.date ?? "")));
       last = itemBefore(out, out.length - count)
     ) {
       count += 1;

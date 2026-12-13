@@ -26,6 +26,8 @@ type HandJoinOptions = {
   depth: number;
   /** Where a seam's join came from, recorded on the side it deepens. */
   origin?: HandedJoinOrigin;
+  /** Take kept boundaries at an existing join without deepening it. */
+  markersOnly?: boolean;
 };
 
 /**
@@ -47,6 +49,7 @@ export const handJoin = ({
   side,
   depth,
   origin,
+  markersOnly,
 }: HandJoinOptions): HandedJoin => {
   if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
     return panic("A blocking insertion is a pending change with joins.");
@@ -56,7 +59,8 @@ export const handJoin = ({
   // belongs to and takes none.
   if (
     joins.acceptance !== undefined ||
-    joins.plainSides?.includes(side) === true
+    (joins.plainSides?.includes(side) === true &&
+      !(markersOnly && depth > 0 && joins[side] === depth))
   )
     return { node, takesKept: false };
   if (joins[side] >= depth) return { node, takesKept: true };
