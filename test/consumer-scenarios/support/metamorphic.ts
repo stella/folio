@@ -90,6 +90,7 @@ import { comparableMarkdown } from "./markdown-comparison.ts";
 import type { Mode } from "./operations.ts";
 import {
   intentResolutionScope,
+  liveTextBoxParagraphIds,
   markDeletedIds,
   markInsertedIds,
   resolvedState,
@@ -1837,6 +1838,7 @@ export const startRelations = async ({
         applied,
         preRows,
         mode: batchMode,
+        inTextBox: liveTextBoxParagraphIds(pre, story),
         joinsInto: pendingJoinTargets({
           rows: preRows,
           markDeleted: joinSources,

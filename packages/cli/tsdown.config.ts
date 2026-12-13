@@ -9,7 +9,12 @@ import { tsrsDeclarations } from "../../scripts/lib/tsrs-declarations.ts";
 // node` line, so `dist/bin.js` is the package's executable.
 //
 // Tests and their fixtures are excluded from the build.
-const entry = ["src/**/*.ts", "!src/**/*.test.ts", "!src/**/__tests__/**"];
+const entry = [
+  "src/**/*.ts",
+  "!src/**/*.test.ts",
+  "!src/**/*.tear.ts",
+  "!src/**/__tests__/**",
+];
 
 const shared = {
   entry,

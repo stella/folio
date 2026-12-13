@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-cli",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Command line and stdio MCP server for reading, reviewing, and redlining .docx files with folio: tracked-change edits, comments, and comparisons written atomically with version preconditions.",
   "keywords": [
     "cli",
@@ -26,7 +26,8 @@
     "folio": "./src/bin.ts"
   },
   "files": [
-    "src"
+    "src",
+    "!src/**/*.tear.ts"
   ],
   "type": "module",
   "sideEffects": [
@@ -45,7 +46,8 @@
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
-    "test": "bun test src"
+    "test": "bun test src",
+    "test:tear": "tear test src/__tests__/lock.tear.ts --seed 20260901 --runs 100"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -59,6 +61,7 @@
     "better-result": "3.0.1"
   },
   "devDependencies": {
+    "@anomaly/tear": "0.3.1",
     "@modelcontextprotocol/client": "2.4.0",
     "playwright-core": "1.65.2"
   },

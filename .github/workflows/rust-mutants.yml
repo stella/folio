@@ -1,0 +1,96 @@
+name: Rust Mutation Testing
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: Base ref for --in-diff mutation testing
+        type: string
+        default: origin/main
+        required: false
+      mode:
+        description: Mutation scope (diff or all)
+        type: choice
+        default: diff
+        options:
+          - diff
+          - all
+      package:
+        description: Rust crate to mutate
+        type: choice
+        default: all
+        options:
+          - all
+          - stella-docx-kernel
+          - stella-text-shaper
+
+permissions: {}
+
+env:
+  CARGO_MUTANTS_VERSION: "27.1.0"
+
+jobs:
+  rust-mutants:
+    name: Rust mutation testing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: stella/.github/actions/setup-bun-cached@4bb113b3f5decae4e6ea02f0a9c149ae0b8312ca
+        with:
+          bun-version-file: "package.json"
+
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - name: Restore pinned cargo-mutants
+        id: mutants-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cargo-mutants
+          key: cargo-mutants-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_MUTANTS_VERSION }}
+
+      - name: Install pinned cargo-mutants
+        shell: bash
+        env:
+          MUTANTS_CACHE_HIT: ${{ steps.mutants-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          install_dir="$HOME/.cache/cargo-mutants"
+          if [ "$MUTANTS_CACHE_HIT" != "true" ]; then
+            mkdir -p "$install_dir"
+            build_root="$RUNNER_TEMP/cargo-mutants-build"
+            cargo install cargo-mutants --version "=${CARGO_MUTANTS_VERSION}" --locked --root "$build_root"
+            cp "$build_root/bin/"* "$install_dir/"
+          fi
+          echo "$install_dir" >> "$GITHUB_PATH"
+
+      - name: Save pinned cargo-mutants
+        if: steps.mutants-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cargo-mutants
+          key: cargo-mutants-${{ runner.os }}-${{ runner.arch }}-${{ env.CARGO_MUTANTS_VERSION }}
+
+      - name: Run cargo-mutants
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.inputs.base_ref || 'origin/main' }}
+          MODE: ${{ github.event.inputs.mode || 'diff' }}
+          PACKAGE: ${{ github.event.inputs.package || 'all' }}
+        run: |
+          set -euo pipefail
+          args=(--base "$BASE_REF")
+          if [ "$MODE" = "all" ]; then
+            args+=(--all)
+          fi
+          if [ "$PACKAGE" != "all" ]; then
+            args+=(--package "$PACKAGE")
+          fi
+          bun scripts/rust-mutants.ts "${args[@]}"

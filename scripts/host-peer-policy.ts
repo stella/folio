@@ -8,7 +8,7 @@ import { parseSourceModule, walkAst } from "./lib/oxc-ast";
 const SINGLETON =
   /^(?:prosemirror-[a-z-]+|yjs|y-prosemirror|y-protocols|react|react-dom)(?:\/|$)/u;
 const TEST_SOURCE =
-  /(?:^|\/)(?:__tests__|test|tests|fixtures|__fixtures__|__snapshots__)(?:\/|$)|\.(?:test|spec)\./u;
+  /(?:^|\/)(?:__tests__|test|tests|fixtures|__fixtures__|__snapshots__)(?:\/|$)|\.(?:test|spec|tear)\./u;
 const BUNDLED_SENTINELS = [
   "react-stack-bottom-frame",
   "__SECRET_INTERNALS_DO_NOT_USE",

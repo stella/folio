@@ -110,13 +110,22 @@ export const appendJournal = async (
   if (parent.isErr()) return Result.err(parent.error);
   const opened = await openSidecarFile(
     journalPath,
-    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT,
+    constants.O_RDWR | constants.O_APPEND | constants.O_CREAT,
   );
   if (opened.isErr()) return Result.err(opened.error);
   const { handle } = opened.value;
   const written = await Result.tryPromise(async () => {
     try {
-      await handle.writeFile(encodeUtf8(`${JSON.stringify(entry)}\n`));
+      let prefix = "";
+      const info = await handle.stat();
+      if (info.size > 0) {
+        const tail = new Uint8Array(1);
+        const { bytesRead } = await handle.read(tail, 0, 1, info.size - 1);
+        if (bytesRead === 1 && tail[0] !== 0x0a) {
+          prefix = "\n";
+        }
+      }
+      await handle.writeFile(encodeUtf8(`${prefix}${JSON.stringify(entry)}\n`));
       await handle.sync();
     } finally {
       await handle.close();
@@ -404,17 +413,26 @@ export const recoverStages = async ({
       const synced = await syncDirectory(directory);
       if (synced.isErr()) return Result.err(synced.error);
       action = { txId, action: "rolledForward" };
+      const recorded = await appendJournal(journalPath, {
+        type: "recovery",
+        path: documentPath,
+        time: now,
+        ...action,
+      });
+      if (recorded.isErr()) return Result.err(recorded.error);
     } else {
-      await rm(stagePath, { force: true });
       action = { txId, action: "discarded", reason: verdict.value.reason };
+      // Record the discard before removing the stage so a crash or append
+      // failure never leaves an undiscarded commit receipt behind.
+      const recorded = await appendJournal(journalPath, {
+        type: "recovery",
+        path: documentPath,
+        time: now,
+        ...action,
+      });
+      if (recorded.isErr()) return Result.err(recorded.error);
+      await rm(stagePath, { force: true });
     }
-    const recorded = await appendJournal(journalPath, {
-      type: "recovery",
-      path: documentPath,
-      time: now,
-      ...action,
-    });
-    if (recorded.isErr()) return Result.err(recorded.error);
     actions.push(action);
   }
   return Result.ok(actions);

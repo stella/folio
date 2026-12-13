@@ -8,6 +8,7 @@
     "scripts",
     "**/*.test.ts",
     "**/*.test.tsx",
+    "**/*.tear.ts",
     "**/__tests__/**"
   ]
 }

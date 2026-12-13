@@ -33,6 +33,10 @@
       "if": null
     },
     {
+      "run": "bun run test:tear",
+      "if": null
+    },
+    {
       "run": "bun run lint",
       "if": null
     },

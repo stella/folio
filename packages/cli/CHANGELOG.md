@@ -1,5 +1,16 @@
 # @stll/folio-cli
 
+## 0.10.1
+
+### Patch Changes
+
+- [#4478](https://github.com/stella/folio/pull/4478) [`373f5ed`](https://github.com/stella/folio/commit/373f5ed27e457fe4961d7f91d64970de782c100d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Persist discard records before removing staged files in transaction abandon and stage recovery, sync the stage directory before journaling, and start journal appends on a new line after a torn tail.
+
+- [#4477](https://github.com/stella/folio/pull/4477) [`b372fa2`](https://github.com/stella/folio/commit/b372fa2f0bc6275ae193928807a2fe1fcc66a5f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Hold the tab-room leadership lock until in-flight journal appends settle and recheck lease staleness under the swap lock before removing a lock file.
+- Updated dependencies [[`bcfe4f0`](https://github.com/stella/folio/commit/bcfe4f03c5427bcdea627022b9a2bf380c2b8ba9), [`54a4cc5`](https://github.com/stella/folio/commit/54a4cc5882192cdb0f61073fb775b32b4352ad6a), [`b372fa2`](https://github.com/stella/folio/commit/b372fa2f0bc6275ae193928807a2fe1fcc66a5f7), [`8a7a6bf`](https://github.com/stella/folio/commit/8a7a6bf4741d9c2881a7294d7cdfcaff69988ea4)]:
+  - @stll/docx-core@0.55.4
+  - @stll/folio-core@0.94.3
+
 ## 0.10.0
 
 ### Minor Changes

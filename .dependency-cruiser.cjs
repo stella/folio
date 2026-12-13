@@ -152,7 +152,7 @@ const testSupportPath = "(^|/)__tests__(?:/|$)";
 const nonProductionSources = [
   testSupportPath,
   "(^|/)(?:__fixtures__|fixtures|__snapshots__)(?:/|$)",
-  "\\.(?:test|spec)\\.[^/]+$",
+  "\\.(?:test|spec|tear)\\.[^/]+$",
 ];
 const productionEditorSource = {
   path: "^packages/(?:core|react|vue)/src/",
