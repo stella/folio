@@ -1,5 +1,21 @@
 # @stll/docx-core
 
+## 0.55.5
+
+### Patch Changes
+
+- [#4496](https://github.com/stella/folio/pull/4496) [`042fb8c`](https://github.com/stella/folio/commit/042fb8cddc6ef65176d42eb4361f2260a676c960) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Return unchanged for tracked block deletions that become a no-op because a blocked boundary prevents removing the trailing paragraph.
+
+- [#4494](https://github.com/stella/folio/pull/4494) [`e09ce01`](https://github.com/stella/folio/commit/e09ce0139a9e66ad68d71604d79cd2f9ad801fad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve range-marker ownership across closed facing joins and removed deletion pieces during revision resolution.
+
+- [#4501](https://github.com/stella/folio/pull/4501) [`4a2f082`](https://github.com/stella/folio/commit/4a2f082ff28b205fae8e185017ecdba0c252a3e9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow a rejected deletion's kept join seam to cross a kept boundary when facing a pending revision whose edge holds an alike record.
+
+- [#4493](https://github.com/stella/folio/pull/4493) [`8141a10`](https://github.com/stella/folio/commit/8141a1064e6a43fb1255e828d17e42c33be9799b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse concurrent inline insertions at the end of a direct depth-zero paragraph join's first paragraph symmetrically with the start of the second paragraph.
+
+- [#4492](https://github.com/stella/folio/pull/4492) [`a407787`](https://github.com/stella/folio/commit/a407787ee52348bc4f4a6a315bb10303c3a15a4b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve shared container join depth when a bare range marker is rejected between two differently formatted pieces of the same pending insertion.
+
+- [#4491](https://github.com/stella/folio/pull/4491) [`4872985`](https://github.com/stella/folio/commit/4872985c534a0075cb1be7f233a7f1813ec94f25) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Propagate a split's join depth past a following paragraph holding only retained range boundaries when rejecting its mark.
+
 ## 0.55.4
 
 ### Patch Changes

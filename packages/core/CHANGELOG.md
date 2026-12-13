@@ -1,5 +1,17 @@
 # @stll/folio-core
 
+## 0.94.4
+
+### Patch Changes
+
+- [#4488](https://github.com/stella/folio/pull/4488) [`420c87f`](https://github.com/stella/folio/commit/420c87f0857a79e97f1f06706d3c09d104d51287) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rank direct final carrier deletions after same-position carrier edits in canonical batch ordering so insertions before the carrier match one-at-a-time execution.
+
+- [#4498](https://github.com/stella/folio/pull/4498) [`899e3a7`](https://github.com/stella/folio/commit/899e3a7634dd8eb4bbaed5ee6efb261f7a4263b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Pass earlier batch landing gaps through `landingBeside` so deletion planning and table placement agree across pending joins.
+
+- [#4499](https://github.com/stella/folio/pull/4499) [`223988c`](https://github.com/stella/folio/commit/223988c111b4f2c7c082700d0c8271967b8ccc6a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Patch footnote and endnote parts during canonical structural selective saves even when no note paragraph was directly edited, so removing a note's last reference removes the note part entry instead of keeping it verbatim.
+- Updated dependencies [[`042fb8c`](https://github.com/stella/folio/commit/042fb8cddc6ef65176d42eb4361f2260a676c960), [`e09ce01`](https://github.com/stella/folio/commit/e09ce0139a9e66ad68d71604d79cd2f9ad801fad), [`4a2f082`](https://github.com/stella/folio/commit/4a2f082ff28b205fae8e185017ecdba0c252a3e9), [`8141a10`](https://github.com/stella/folio/commit/8141a1064e6a43fb1255e828d17e42c33be9799b), [`a407787`](https://github.com/stella/folio/commit/a407787ee52348bc4f4a6a315bb10303c3a15a4b), [`4872985`](https://github.com/stella/folio/commit/4872985c534a0075cb1be7f233a7f1813ec94f25)]:
+  - @stll/docx-core@0.55.5
+
 ## 0.94.3
 
 ### Patch Changes

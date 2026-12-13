@@ -1,5 +1,11 @@
 # @stll/folio-fonts
 
+## 0.2.2
+
+### Patch Changes
+
+- [#4474](https://github.com/stella/folio/pull/4474) [`7aeea96`](https://github.com/stella/folio/commit/7aeea9690378b9ed077be6ccefcdc2d39c834310) Thanks [@dependabot](https://github.com/apps/dependabot)! - Refresh bundled font catalogue and notices for updated fontsource packages.
+
 ## 0.2.1
 
 ### Patch Changes
