@@ -1,0 +1,64 @@
+{
+  "title": "suggested insert after walks past blank deletion to final deletion (#4486)",
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1555365501,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2627213250,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3003284132,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Goods"
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 4075131881
+    },
+    {
+      "action": "add_comment",
+      "seed": 2811460541
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1483848004,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "412DDC7F",
+          "text": "Written"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Term",
+          "styleId": "Heading2"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 1555365501"
+}

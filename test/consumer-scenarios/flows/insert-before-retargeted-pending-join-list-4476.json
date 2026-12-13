@@ -1,0 +1,76 @@
+{
+  "title": "insert before retargeted pending join keeps list numbering (#4476)",
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "tracked-changes",
+  "seed": 171442270,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2123314177,
+      "operations": [
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "styleId": "Heading2"
+          }
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 2233744773,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "newList",
+              "format": "numbered"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3826997596,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3569607171,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Party"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Goods"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from reseed+swap+splice of 0f3c58f4925b619d"
+}
