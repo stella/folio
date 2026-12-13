@@ -4311,7 +4311,9 @@ const resolveList = ({
         const edgeRecord =
           side === "before" ? node.content.at(0) : node.content.at(-1);
         if (
-          cuts ||
+          (cuts &&
+            (!boundariesOnly ||
+              node.resolutionJoins?.plainSides?.includes(side) !== true)) ||
           (edgeRecord !== undefined && isRemovedRevisionNode(edgeRecord))
         )
           return undefined;
@@ -4400,10 +4402,24 @@ const resolveList = ({
     const nextFacing = facing(next, "before");
     const previous = out[holderAt];
     const previousFacing = facing(previous?.node, "after");
+    const markersOnlyFor = (
+      target: InlineNode,
+      sideFacing: NonNullable<typeof nextFacing>,
+    ): boolean =>
+      sideFacing.kept.count > 0 &&
+      (sideFacing.made === "earlier"
+        ? cuts && boundariesOnly
+        : isTrackedWrapper(target) &&
+          (target.resolutionJoins?.remove ?? 0) > 0);
     if (
       next !== undefined &&
       nextFacing !== undefined &&
-      handJoin({ node: next, side: "before", depth: nextFacing.join }).takesKept
+      handJoin({
+        node: next,
+        side: "before",
+        depth: nextFacing.join,
+        markersOnly: markersOnlyFor(next, nextFacing),
+      }).takesKept
     ) {
       nameKeptPiece(
         out.length - recordsFrom(out.length - 1, -1, nextFacing.kept.count),
@@ -4420,6 +4436,7 @@ const resolveList = ({
         node: previous.node,
         side: "after",
         depth: previousFacing.join,
+        markersOnly: markersOnlyFor(previous.node, previousFacing),
       }).takesKept
     ) {
       nameKeptPiece(
@@ -5925,7 +5942,11 @@ const resolveList = ({
       let last = out.at(-1);
       last !== undefined &&
       standsInKeptCut(last.node) &&
-      keptCutPiece(last.node) === "both";
+      (keptCutPiece(last.node) === "both" ||
+        (count < index - otherAt - 1 &&
+          keptCutPiece(last.node) === undefined &&
+          (node.resolutionJoins?.before ?? 0) > 0 &&
+          (keptCutFrom(last.node) ?? "") > (node.info.date ?? "")));
       last = itemBefore(out, out.length - count)
     ) {
       count += 1;
@@ -9526,7 +9547,16 @@ const resolveList = ({
     } else {
       // A resolution, this one or an earlier, can empty an original cut
       // fragment. Its surviving identity folds back before measuring the
-      // remaining depth.
+      // remaining depth. An authored empty container not emptied by this
+      // resolution is unrelated to the surviving neighbour and stays separate.
+      if (
+        resolution.decision === REVISION_DECISIONS.ACCEPT &&
+        removalSeams.has(recorded) &&
+        !besidePayload &&
+        ((isEmptyContainer(left) && !resolution.emptied.has(left)) ||
+          (isEmptyContainer(right) && !resolution.emptied.has(right)))
+      )
+        continue;
       const folded = foldAtCut({
         left,
         right,
