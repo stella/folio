@@ -2513,7 +2513,7 @@ const landingBeside = ({
   const side = placementSide(operation);
   const idOf = (node: PMNode | null): unknown =>
     node?.type.name === "paragraph" ? node.attrs["paraId"] : undefined;
-  const options = { paragraph, projection, noteReferences };
+  const options = { paragraph, projection, noteReferences, landedEarlier };
   // Put before a paragraph the batch deletes, a table lands after the one
   // before it, which that gap is once the deletion goes: it no longer needs
   // the deleted paragraph standing when it runs. That is the one before the
@@ -2523,7 +2523,7 @@ const landingBeside = ({
     side === "before" &&
     deleted.has(operation.blockId)
   ) {
-    const { place } = besidePendingJoin({ ...options, side, landedEarlier });
+    const { place } = besidePendingJoin({ ...options, side });
     const previous = idOf(projection.doc.resolve(place.start - 1).nodeBefore);
     if (typeof previous === "string" && !deleted.has(previous))
       return { blockId: previous, side: "after" };
