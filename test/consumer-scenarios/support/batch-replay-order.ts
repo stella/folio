@@ -144,6 +144,7 @@ const placement = (
   joinsInto: ReadonlyMap<string, PendingJoinTarget> = new Map(),
   liveRows: readonly Row[] = preRows,
   landsAfter?: LandsAfter,
+  inTextBox: ReadonlySet<string> = new Set(),
 ): [number, number, number] => {
   const index = preRows.findIndex((row) => row.id === blockIdOf(operation));
   const text = preRows[index]?.text ?? "";
@@ -231,16 +232,27 @@ const placement = (
     }
     if (first !== index) return [first, 0, 0];
   }
+  const afterHost = (at: number): number => {
+    let next = at + 1;
+    if (inTextBox.size === 0 || inTextBox.has(preRows[at]?.id ?? "")) {
+      return next;
+    }
+    while (next < preRows.length && inTextBox.has(preRows[next]?.id ?? "")) {
+      next += 1;
+    }
+    return next;
+  };
   switch (operation.type) {
     case "replaceInBlock":
       return [index, 1, Math.max(0, text.indexOf(String(operation["find"])))];
     case "splitBlock":
       return [index, 1, Number(operation["offset"])];
     case "insertTable":
-      return [insertsBefore(operation) ? index : index + 1, 0, 0];
+      return [insertsBefore(operation) ? index : afterHost(index), 0, 0];
     case "mergeBlockWithNext":
-    case "insertAfterBlock":
       return [index + 1, 0, 0];
+    case "insertAfterBlock":
+      return [afterHost(index), 0, 0];
     case "setBlockParagraphProperties":
     case "insertBeforeBlock":
       return [index, 0, 0];
@@ -354,6 +366,8 @@ type SequentialGroupsOptions = {
   markInserted?: ReadonlySet<string>;
   /** Where a block put after an anchor `preRows` lack lands (`LandsAfter`). */
   landsAfter?: LandsAfter;
+  /** Paragraph IDs inside text boxes, so insertions after a host skip them (#4470). */
+  inTextBox?: ReadonlySet<string>;
 };
 
 export const sequentialGroups = ({
@@ -365,6 +379,7 @@ export const sequentialGroups = ({
   goWhole = new Set(),
   markInserted = new Set(),
   landsAfter,
+  inTextBox = new Set(),
 }: SequentialGroupsOptions): AnyOperation[][] => {
   // An insertion before an empty join receiver can receive the join before
   // a later insertion after its source runs. Replay both at that cut. With
@@ -416,7 +431,14 @@ export const sequentialGroups = ({
     if (source !== undefined) return [source, 0, 0];
     const receiver = retargeted.get(operation.id);
     return receiver === undefined
-      ? placement(operation, preRows, joinsInto, liveRows, landsAfter)
+      ? placement(
+          operation,
+          preRows,
+          joinsInto,
+          liveRows,
+          landsAfter,
+          inTextBox,
+        )
       : [receiver, 1, AFTER_EVERY_OFFSET];
   };
   // A paragraph put after a join source with words lands after the join
@@ -1034,7 +1056,7 @@ export const sequentialGroups = ({
     operation.type === "setBlockParagraphProperties"
       ? [readAddress(blockIdOf(operation))]
       : [];
-  const reordered = orderAddressingBeforeRemoval(groups, (group) => ({
+  const groupAccess = (group: readonly AnyOperation[]) => ({
     addresses: group.flatMap((operation) => {
       const beforeDeletion = beforeParagraphDeletion.get(operation.id) ?? [];
       if (
@@ -1063,7 +1085,8 @@ export const sequentialGroups = ({
         ? [...removedBy(operation), readAddress(blockIdOf(operation))]
         : removedBy(operation);
     }),
-  }));
+  });
+  const reordered = orderAddressingBeforeRemoval(groups, groupAccess);
   const annotations = orderBatchOperations(
     indexed.flatMap(({ operation, index }) => {
       const kind = ANNOTATION_KIND_OF.get(operation.type);
@@ -1100,10 +1123,28 @@ export const sequentialGroups = ({
     return follower === undefined ? [group] : [group, follower];
   });
   const others = reordered.filter((group) => !retirements.includes(group));
-  const firstMerge = others.findIndex((group) =>
-    group.some(({ type }) => type === "mergeBlockWithNext"),
+  // Final-break retirements cannot move ahead of any group (including a merge)
+  // that addresses something a retirement removes (#4487).
+  const retiredAddresses = new Set(
+    retirements.flatMap((group) => groupAccess(group).removes),
   );
-  const retirementsAt = firstMerge < 0 ? others.length : firstMerge;
+  let minRetirementsAt = 0;
+  for (const [index, group] of others.entries()) {
+    if (
+      groupAccess(group).addresses.some((address) =>
+        retiredAddresses.has(address),
+      )
+    ) {
+      minRetirementsAt = index + 1;
+    }
+  }
+  const firstMergeOffset = others
+    .slice(minRetirementsAt)
+    .findIndex((group) =>
+      group.some(({ type }) => type === "mergeBlockWithNext"),
+    );
+  const retirementsAt =
+    firstMergeOffset < 0 ? others.length : minRetirementsAt + firstMergeOffset;
   return [
     ...annotations.map(({ operation }) => [operation]),
     ...others.slice(0, retirementsAt),

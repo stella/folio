@@ -5698,7 +5698,7 @@ export const markInsertedIds = (
 };
 
 /** The live snapshot includes text-box paragraphs still pending as suggestions. */
-const liveTextBoxParagraphIds = (
+export const liveTextBoxParagraphIds = (
   reviewer: Reviewer,
   story: Story,
 ): Set<string> => {
@@ -6098,6 +6098,7 @@ export const assertRequestedOutcome = async (
     liveRows: pre.liveRows,
     mode: pre.mode,
     landsAfter,
+    inTextBox: model.inTextBox,
     ...(pre.mode === "tracked-changes" &&
       pre.joinSources.type === "marked" && {
         joinsInto: pendingJoinTargets({

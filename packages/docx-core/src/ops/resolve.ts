@@ -4402,6 +4402,15 @@ const resolveList = ({
     const nextFacing = facing(next, "before");
     const previous = out[holderAt];
     const previousFacing = facing(previous?.node, "after");
+    const markersOnlyFor = (
+      target: InlineNode,
+      sideFacing: NonNullable<typeof nextFacing>,
+    ): boolean =>
+      sideFacing.kept.count > 0 &&
+      (sideFacing.made === "earlier"
+        ? cuts && boundariesOnly
+        : isTrackedWrapper(target) &&
+          (target.resolutionJoins?.remove ?? 0) > 0);
     if (
       next !== undefined &&
       nextFacing !== undefined &&
@@ -4409,12 +4418,7 @@ const resolveList = ({
         node: next,
         side: "before",
         depth: nextFacing.join,
-        markersOnly:
-          nextFacing.kept.count > 0 &&
-          (nextFacing.made === "earlier"
-            ? cuts && boundariesOnly
-            : isTrackedWrapper(next) &&
-              (next.resolutionJoins?.remove ?? 0) > 0),
+        markersOnly: markersOnlyFor(next, nextFacing),
       }).takesKept
     ) {
       nameKeptPiece(
@@ -4432,12 +4436,7 @@ const resolveList = ({
         node: previous.node,
         side: "after",
         depth: previousFacing.join,
-        markersOnly:
-          previousFacing.kept.count > 0 &&
-          (previousFacing.made === "earlier"
-            ? cuts && boundariesOnly
-            : isTrackedWrapper(previous.node) &&
-              (previous.node.resolutionJoins?.remove ?? 0) > 0),
+        markersOnly: markersOnlyFor(previous.node, previousFacing),
       }).takesKept
     ) {
       nameKeptPiece(
@@ -8840,14 +8839,18 @@ const resolveList = ({
         );
       };
       // Formatting may change the runs on only one side of an original cut.
-      // If all the markers came from its container, hand over the join at
-      // the pieces' common depth, counting their pending wrapper first.
+      // If the markers have no narrower edge container or came from this
+      // container, hand over the join at the pieces' common depth, counting
+      // their pending wrapper first.
       const sharedContainerCut =
         sharedDepth > 1 &&
         sharedDepth < exactDepth &&
         madeBefore(keptEnd) &&
         madeBefore(seam) &&
-        (fullyFitsSource("before") || fullyFitsSource("after"));
+        ((kept?.edgeContainers?.first === undefined &&
+          kept?.edgeContainers?.last === undefined) ||
+          fullyFitsSource("before") ||
+          fullyFitsSource("after"));
       const newBetween = pieceLeft < keptEnd || pieceRight > seam;
       const alikePieces =
         alikeDepth(recordOf(pieceLeft, "end"), recordOf(pieceRight, "start")) >=
@@ -10982,12 +10985,13 @@ const joinOps = (
       survivor = withReviewFields(survivor, review);
       registerStatedParagraphFormatting(survivor);
     }
-    // An empty paragraph split off in the cut later holds none of its pieces:
-    // the cut goes on past it, and rejecting its own mark joins them.
+    // A paragraph split off in the cut later holding no pieces of its own
+    // (empty or holding only retained range boundaries) lets the cut go on
+    // past it, and rejecting its own mark joins them.
     if (
       added &&
       follower?.type === "paragraph" &&
-      follower.content.length === 0 &&
+      follower.content.every(isKeptBoundaryCarrier) &&
       survivor.pPrMark !== undefined &&
       cutGoesOn({ mark: paragraph.pPrMark, depth, onto: survivor.pPrMark })
     )
