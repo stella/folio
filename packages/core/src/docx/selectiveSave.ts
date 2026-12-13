@@ -120,10 +120,9 @@ async function patchNoteParts({
   updates,
   splice,
 }: PatchNotePartsOptions): Promise<Set<string> | null> {
-  const footnotes = doc.package.footnotes ?? [];
-  const endnotes = doc.package.endnotes ?? [];
+  const { footnotes, endnotes } = doc.package;
   const remainingIds = new Set(candidateIds);
-  if (footnotes.length === 0 && endnotes.length === 0) {
+  if (footnotes === undefined && endnotes === undefined) {
     return remainingIds;
   }
 
@@ -187,9 +186,8 @@ async function patchNoteParts({
             (id) => originalIds.has(id) || serializedIds.has(id),
           ),
         );
-        if (partIds.size === 0) {
-          return true;
-        }
+        // Removing a note's last reference can remove the whole note
+        // without touching any of its paragraphs.
         const patch = patchNotePartXml({
           doc,
           elementName,
@@ -217,13 +215,13 @@ async function patchNoteParts({
   };
 
   if (
-    footnotes.length > 0 &&
+    footnotes !== undefined &&
     !(await patchPart("footnote", () => serializeFootnotes(footnotes)))
   ) {
     return null;
   }
   if (
-    endnotes.length > 0 &&
+    endnotes !== undefined &&
     !(await patchPart("endnote", () => serializeEndnotes(endnotes)))
   ) {
     return null;
@@ -811,7 +809,10 @@ async function writeChangedParts({
         }
       }
 
-      if (noteCandidateIds.size > 0) {
+      if (
+        noteCandidateIds.size > 0 ||
+        (structuralChange && options.bodyAuthority === "canonical")
+      ) {
         // A structural change may have changed a note's tables or rows, which
         // a paragraph splice cannot carry.
         const unrouted = await patchNoteParts({
