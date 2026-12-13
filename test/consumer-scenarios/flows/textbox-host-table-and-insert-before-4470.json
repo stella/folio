@@ -1,0 +1,31 @@
+{
+  "title": "table inserted after text-box host shares body gap with insertBeforeBlock on following paragraph (#4470)",
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "direct",
+  "seed": 37813608,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2117567909,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "7B806329",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "79D25458",
+          "text": "Agreement"
+        }
+      ]
+    }
+  ]
+}
