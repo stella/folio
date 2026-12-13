@@ -8251,10 +8251,13 @@ const resolveList = ({
       passesJoinOn(seam, seam - count - 1, depth)
     )
       continue;
-    // A carried join can face its surviving piece through a pending revision.
-    // Read the contents of that revision at the facing edge.
+    // A carried join or a rejected deletion's join can face its surviving
+    // piece through a pending revision. Read the contents of that revision at
+    // the facing edge.
     const carriedJoinMeetsPiece =
-      removalJoins.get(recorded)?.type === "carriedJoin" &&
+      (removalJoins.get(recorded)?.type === "carriedJoin" ||
+        (resolution.decision === REVISION_DECISIONS.REJECT &&
+          keptJoinSeams.has(recorded))) &&
       alikeDepth(recordAt(left?.node, "end"), recordAt(right?.node, "start")) >
         0;
     if (
