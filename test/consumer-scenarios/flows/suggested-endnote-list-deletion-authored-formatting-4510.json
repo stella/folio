@@ -50,11 +50,11 @@
         },
         {
           "type": "deleteBlock",
-          "blockId": "00000001"
+          "blockId": "@2"
         },
         {
           "type": "insertBeforeBlock",
-          "blockId": "00000001",
+          "blockId": "@2",
           "text": "Before"
         }
       ]

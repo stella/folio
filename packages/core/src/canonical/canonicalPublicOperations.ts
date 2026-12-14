@@ -3143,6 +3143,7 @@ type AddedMarkBeforeTableOptions = {
   document: Document;
   story: OpStory;
   blockId: string;
+  author: string;
   intents: readonly EditorIntent[];
 };
 
@@ -3187,18 +3188,24 @@ const holdsOriginalWords = (paragraph: PMNode): boolean => {
 const addedMarkDeletedBeforeTable = (
   paragraph: BlockContent | undefined,
   following: BlockContent | undefined,
+  author: string,
 ): paragraph is Paragraph & { paraId: string } =>
   paragraph?.type === "paragraph" &&
   paragraph.paraId !== undefined &&
   (paragraph.pPrMark?.kind === "ins" || paragraph.pPrMark?.kind === "moveTo") &&
   paragraph.pPrMark.deletion === undefined &&
   following?.type === "table" &&
-  following.rows.length > 0;
+  following.rows.length > 0 &&
+  (paragraph.pPrMark.info.author !== author ||
+    following.rows.some(
+      (row) => row.structuralChange?.type === "tableRowInsertion",
+    ));
 
 const addedMarkBeforeTableAsItRuns = ({
   document,
   story,
   blockId,
+  author,
   intents,
 }: AddedMarkBeforeTableOptions): readonly EditorIntent[] => {
   const here = locateParagraphThroughTextBoxes(document, story, blockId);
@@ -3221,7 +3228,8 @@ const addedMarkBeforeTableAsItRuns = ({
     return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
   // A paragraph before it whose mark goes runs into the table once both are
   // accepted, as it does when this one is deleted directly.
-  if (!addedMarkDeletedBeforeTable(paragraph, following)) return intents;
+  if (!addedMarkDeletedBeforeTable(paragraph, following, author))
+    return intents;
   return [{ type: "deleteParagraphs", story, blockIds: [paragraph.paraId] }];
 };
 
@@ -7491,6 +7499,7 @@ export class CanonicalPublicOperations {
                       document: sourceDocument,
                       story,
                       blockId: operation.blockId,
+                      author: options.author ?? "AI",
                       intents: deleting,
                     }),
             })
@@ -9777,6 +9786,7 @@ export class CanonicalPublicOperations {
                   ? sourceParagraph
                   : undefined,
                 sourceFollowing,
+                options.author ?? "AI",
               );
           }
           const goesWhole = tracked
