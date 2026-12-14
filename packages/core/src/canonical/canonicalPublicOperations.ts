@@ -3197,7 +3197,7 @@ const addedMarkDeletedBeforeTable = (
   following?.type === "table" &&
   following.rows.length > 0 &&
   (paragraph.pPrMark.info.author !== author ||
-    following.rows.every(
+    following.rows.some(
       (row) => row.structuralChange?.type === "tableRowInsertion",
     ));
 

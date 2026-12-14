@@ -1,0 +1,67 @@
+{
+  "title": "suggested final deletion past go-whole paragraphs runs after gap insertion (#4507)",
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "suggested",
+  "seed": 1809751435,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 3009481578,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "483CD5EB",
+          "text": "Schedule"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 2249763514
+    },
+    {
+      "action": "reject one",
+      "seed": 3385552460
+    },
+    {
+      "action": "core batch",
+      "seed": 2753716790,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "412DDC7F",
+          "text": "Warranty"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "insertAfterBlock",
+    "insertBeforeBlock",
+    "deleteBlock",
+    "insertTableRow",
+    "deleteTableRow"
+  ],
+  "origin": "shrunk from random flow seed 1809751435"
+}

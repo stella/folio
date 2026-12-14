@@ -44,6 +44,7 @@ import {
   findStoryParagraph,
   locateParagraphInBlockList,
 } from "./paragraphLocator";
+import { authoredParagraphFormatting } from "./paragraphPropertySnapshot";
 import {
   joinedPropertiesSource,
   paragraphPropertiesSetting,
@@ -1226,8 +1227,8 @@ export const appendTrackedDeletion = ({
   const setting = paragraphPropertiesSetting({
     story: from.story,
     blockId: to.blockId,
-    from: trackedSurvivor.paragraph.formatting,
-    to: (source ?? survivor.paragraph).formatting,
+    from: authoredParagraphFormatting(trackedSurvivor.paragraph),
+    to: authoredParagraphFormatting(source ?? survivor.paragraph),
   });
   return setting === undefined
     ? Result.ok(undefined)

@@ -1,0 +1,80 @@
+{
+  "title": "tracked final deletion past go-whole paragraphs preserves heading (#4504)",
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 188249016,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 494994009,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "3CEFFC83",
+          "find": "👍🏽",
+          "replace": "the"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2963780184,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 3531674657
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2204062120,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "5E88C024",
+          "find": "party",
+          "replace": "revised"
+        }
+      ]
+    },
+    {
+      "action": "add_comment",
+      "seed": 1973320907
+    },
+    {
+      "action": "story batch",
+      "seed": 3613063129,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 2725462671,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from reseed+reseed+splice of 84095efa950bca58"
+}

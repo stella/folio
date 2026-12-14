@@ -1992,7 +1992,7 @@ export const deleteBlocks = ({
   const beforeInsertedTable =
     following?.type === "table" &&
     following.rows.length > 0 &&
-    following.rows.every(
+    following.rows.some(
       (row) => row.structuralChange?.type === "tableRowInsertion",
     );
   const deletesAddedMark = (paragraph: Paragraph) =>

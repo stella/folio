@@ -1,0 +1,86 @@
+{
+  "title": "suggested insertBefore and insertAfter on empty anchor preserve order (#4508)",
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "suggested",
+  "seed": 986795617,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3322314706,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 1426807696,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Supplier"
+        },
+        {
+          "type": "replaceBlock",
+          "blockId": "3CEFFC83",
+          "text": "Clause"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2370773051,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "483CD5EB",
+          "find": "copies",
+          "replace": "amended"
+        }
+      ]
+    },
+    {
+      "action": "accept one",
+      "seed": 4138397667
+    },
+    {
+      "action": "reject all",
+      "seed": 2242890657
+    },
+    {
+      "action": "core batch",
+      "seed": 3818691682,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Term"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Party"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Written"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 986795617"
+}

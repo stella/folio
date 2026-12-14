@@ -1,0 +1,68 @@
+{
+  "title": "suggested merge chain across deleted mark preserves numbering (#4511)",
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 619982222,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1819712365,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "412DDC7F",
+          "text": "Agreement"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 236335040,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 172393843,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Agreement"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1876077262,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Buyer"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2628219026,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "@3"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 619982222"
+}
