@@ -4425,7 +4425,9 @@ const materialize = (
           const alreadyJoinsNext =
             row.pre !== undefined && model.joinSourceIds.has(row.pre.id);
           const deletedMark =
-            alreadyJoinsNext && !model.markInsertedIds.has(row.pre.id);
+            row.pre !== undefined &&
+            alreadyJoinsNext &&
+            !model.markInsertedIds.has(row.pre.id);
           // A pending numbering removal can show the original marker only
           // when the trailing paragraph's mark exists in the original view.
           const keepsMarker =
