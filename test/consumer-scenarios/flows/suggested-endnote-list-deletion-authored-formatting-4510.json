@@ -1,0 +1,64 @@
+{
+  "title": "suggested endnote deletion compares authored paragraph formatting (#4510)",
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "suggested",
+  "seed": 1351222011,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1,
+      "atomic": true,
+      "story": {
+        "kind": "endnote",
+        "id": 1
+      },
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Heading",
+          "styleId": "Heading2"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Item",
+          "numbering": {
+            "kind": "newList",
+            "format": "bullet"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2,
+      "atomic": true,
+      "story": {
+        "kind": "endnote",
+        "id": 1
+      },
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "581FD868",
+          "text": "Right",
+          "alignment": "right"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "00000001"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "00000001",
+          "text": "Before"
+        }
+      ]
+    }
+  ],
+  "origin": "minimized from collision run 32 seed 1351222011 (#4510)"
+}

@@ -1990,11 +1990,7 @@ export const deleteBlocks = ({
   // into the table. A paragraph before it that loses its own mark then runs
   // into the table, as it does when the paragraph is deleted directly.
   const beforeInsertedTable =
-    following?.type === "table" &&
-    following.rows.length > 0 &&
-    following.rows.every(
-      (row) => row.structuralChange?.type === "tableRowInsertion",
-    );
+    following?.type === "table" && following.rows.length > 0;
   const deletesAddedMark = (paragraph: Paragraph) =>
     op.move !== true &&
     losesMark(paragraph) &&

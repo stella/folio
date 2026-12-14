@@ -6262,10 +6262,17 @@ const compileInStory = (
         if (deleted.isErr()) return Result.err(deleted.error);
         let afterDeletion = deleted.value.document;
         for (const { blockId, formatting } of joinedProperties) {
+          const afterParagraph = paragraphAt(afterDeletion, {
+            ...from,
+            blockId,
+          });
           const setting = paragraphPropertiesSetting({
             story: from.story,
             blockId,
-            from: paragraphAt(afterDeletion, { ...from, blockId })?.formatting,
+            from:
+              afterParagraph === undefined
+                ? undefined
+                : authoredParagraphFormatting(afterParagraph),
             to: formatting,
           });
           if (setting === undefined) continue;

@@ -518,6 +518,8 @@ export const sequentialGroups = ({
     for (let at = preRows.indexOf(last) - 1; at >= 0; at -= 1) {
       const row = preRows.at(at);
       if (!sameContainerRows(last, row)) break;
+      if (mode !== "direct" && !deletionOf.has(row.id) && goWhole.has(row.id))
+        continue;
       before.push({ paragraph: row, deleted: deletionOf.has(row.id) });
     }
     return before;
@@ -536,7 +538,11 @@ export const sequentialGroups = ({
     let start = lastAt;
     while (start > 0) {
       const row = preRows.at(start - 1);
-      if (!sameContainerRows(last, row) || !deletionOf.has(row.id)) break;
+      if (
+        !sameContainerRows(last, row) ||
+        !(deletionOf.has(row.id) || (mode !== "direct" && goWhole.has(row.id)))
+      )
+        break;
       start -= 1;
     }
     return applied.some((operation) => {
@@ -804,8 +810,6 @@ export const sequentialGroups = ({
         placedOffset === 0 &&
         placedBlock > 0 &&
         !joinsInto.has(blockIdOf(operation));
-      const anchorEmpty =
-        afterBlockAtGap && preRows[placedBlock - 1]?.text === "";
       let block = placedBlock;
       let inside = placedInside;
       let offset = placedOffset;
@@ -815,8 +819,8 @@ export const sequentialGroups = ({
         offset = 0;
       } else if (afterBlockAtGap) {
         block = placedBlock - 1;
-        inside = anchorEmpty ? 0 : 1;
-        offset = anchorEmpty ? 0 : AFTER_EVERY_OFFSET;
+        inside = 1;
+        offset = AFTER_EVERY_OFFSET;
       }
       const hasDeletedSplit = deletedSplitTargets.has(blockIdOf(operation));
       const position =

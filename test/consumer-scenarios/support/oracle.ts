@@ -4422,6 +4422,10 @@ const materialize = (
           // the second already in the properties the joined one gets.
           host.text += joinNext.separator;
           const head = joinedProperties.get(host) ?? host;
+          const alreadyJoinsNext =
+            row.pre !== undefined && model.joinSourceIds.has(row.pre.id);
+          const deletedMark =
+            alreadyJoinsNext && !model.markInsertedIds.has(row.pre.id);
           // A pending numbering removal can show the original marker only
           // when the trailing paragraph's mark exists in the original view.
           const keepsMarker =
@@ -4429,24 +4433,50 @@ const materialize = (
             entry.listLineage.type === "reference" &&
             row.pre !== undefined &&
             !model.markInsertedIds.has(row.pre.id);
-          const fields: Fields = keepsMarker
-            ? {
-                ...head.fields,
-                kind:
-                  head.fields.kind === "paragraph"
-                    ? "listItem"
-                    : head.fields.kind,
-                listLevel: entry.fields.listLevel,
-              }
-            : head.fields;
+          const own = deletedMark
+            ? (retiredMarkList(model, row) ?? {
+                fields: entry.fields,
+                listLineage: entry.listLineage,
+              })
+            : undefined;
+          let fields: Fields = head.fields;
+          let listLineage = head.listLineage;
+          if (own !== undefined) {
+            fields = {
+              ...head.fields,
+              kind:
+                head.fields.kind === "heading"
+                  ? head.fields.kind
+                  : own.fields.kind,
+              listLevel: own.fields.listLevel,
+            };
+            listLineage = own.listLineage;
+          } else if (keepsMarker) {
+            fields = {
+              ...head.fields,
+              kind:
+                head.fields.kind === "paragraph"
+                  ? "listItem"
+                  : head.fields.kind,
+              listLevel: entry.fields.listLevel,
+            };
+            listLineage = entry.listLineage;
+          }
           const joined = {
             ...entry,
             fields,
-            listLineage: keepsMarker ? entry.listLineage : head.listLineage,
+            listLineage,
           };
           joinedProperties.set(joined, head);
           out.push(joined);
-          joinNext = undefined;
+          joinNext = alreadyJoinsNext
+            ? {
+                separator: "",
+                container,
+                host: joined,
+                hostInTextBox: inTextBox,
+              }
+            : undefined;
           return joined;
         }
         host.text = `${host.text}${joinNext.separator}${entry.text}`;

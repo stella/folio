@@ -1,0 +1,45 @@
+{
+  "title": "tracked delete before partially accepted inserted table (#4503)",
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 1862647861,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1542941876,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "483CD5EB",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "accept one",
+      "seed": 259396228
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 87446945,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert+insert+insert of f0d1365f8109ca6d"
+}
