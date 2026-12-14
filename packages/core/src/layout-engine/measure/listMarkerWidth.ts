@@ -1,3 +1,4 @@
+import { isOoxmlSymbolFont } from "../../utils/ooxmlSymbol";
 import { hasCjk, hasComplexScript } from "../../utils/scriptSegments";
 /**
  * List marker inline-width resolution.
@@ -110,9 +111,16 @@ export function resolveListMarkerFont(block: ParagraphBlock): {
   if (
     markerFormatting &&
     hasComplexScriptFormatting(markerFormatting) &&
-    (markerFormatting.forceComplexScript || hasComplexScript(marker))
+    (markerFormatting.forceComplexScript ||
+      hasComplexScript(marker) ||
+      (markerFormatting.rtl === true && !isOoxmlSymbolFont(base.fontFamily)))
   ) {
-    return applyComplexScriptFormatting(base, markerFormatting);
+    const result = applyComplexScriptFormatting(base, markerFormatting);
+    if (markerFormatting.complexScriptFontFamily !== undefined) {
+      delete result.hAnsiFontFamily;
+      delete result.hAnsiAlternateFontFamily;
+    }
+    return result;
   }
   if (markerFormatting?.eastAsiaFontFamily && hasCjk(marker)) {
     const result = { ...base, fontFamily: markerFormatting.eastAsiaFontFamily };

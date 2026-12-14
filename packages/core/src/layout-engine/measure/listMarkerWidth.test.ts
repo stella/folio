@@ -553,4 +553,94 @@ describe("resolveListMarkerFont", () => {
       hAnsiAlternateFontFamily: "Liberation Serif",
     });
   });
+
+  test("selects CS typography when marker formatting sets w:rtl", () => {
+    for (const listMarker of ["1.", "A.", "•", ""]) {
+      const block = listBlock({
+        listMarker,
+        listMarkerFormatting: {
+          fontFamily: "Arial",
+          hAnsiFontFamily: "Times New Roman",
+          hAnsiAlternateFontFamily: "Liberation Serif",
+          complexScriptFontFamily: "Traditional Arabic",
+          fontSize: 10,
+          complexScriptFontSize: 14,
+          rtl: true,
+        },
+      });
+
+      const resolved = resolveListMarkerFont(block);
+      expect(resolved).toMatchObject({
+        fontFamily: "Traditional Arabic",
+        fontSize: 14,
+        rtl: true,
+      });
+      expect(resolved.hAnsiFontFamily).toBeUndefined();
+      expect(resolved.hAnsiAlternateFontFamily).toBeUndefined();
+    }
+  });
+
+  test("keeps western, CJK, and symbol fonts when CS does not apply", () => {
+    const bidiOnly = listBlock({
+      bidi: true,
+      listMarker: "1.",
+      listMarkerFormatting: {
+        fontFamily: "Arial",
+        complexScriptFontFamily: "Traditional Arabic",
+        fontSize: 10,
+        complexScriptFontSize: 14,
+      },
+    });
+    expect(resolveListMarkerFont(bidiOnly)).toMatchObject({
+      fontFamily: "Arial",
+      fontSize: 10,
+    });
+
+    const symbolBullet = listBlock({
+      bidi: true,
+      listMarker: "•",
+      listMarkerFormatting: {
+        fontFamily: "Symbol",
+        complexScriptFontFamily: "Traditional Arabic",
+        fontSize: 10,
+        complexScriptFontSize: 14,
+        rtl: true,
+      },
+    });
+    expect(resolveListMarkerFont(symbolBullet)).toMatchObject({
+      fontFamily: "Symbol",
+      fontSize: 10,
+    });
+
+    const cjkMarker = listBlock({
+      listMarker: "一.",
+      listMarkerFormatting: {
+        fontFamily: "Arial",
+        eastAsiaFontFamily: "Noto Serif CJK JP",
+        complexScriptFontFamily: "Traditional Arabic",
+        fontSize: 10,
+        complexScriptFontSize: 14,
+      },
+    });
+    expect(resolveListMarkerFont(cjkMarker)).toMatchObject({
+      fontFamily: "Noto Serif CJK JP",
+      fontSize: 10,
+    });
+
+    const explicitLtr = listBlock({
+      bidi: true,
+      listMarker: "1.",
+      listMarkerFormatting: {
+        fontFamily: "Arial",
+        complexScriptFontFamily: "Traditional Arabic",
+        fontSize: 10,
+        complexScriptFontSize: 14,
+        rtl: false,
+      },
+    });
+    expect(resolveListMarkerFont(explicitLtr)).toMatchObject({
+      fontFamily: "Arial",
+      fontSize: 10,
+    });
+  });
 });
