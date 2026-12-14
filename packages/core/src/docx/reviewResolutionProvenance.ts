@@ -154,6 +154,7 @@ const DEFERRED_REMOVAL_FIELDS = {
   depth: true,
   blockers: true,
   edge: true,
+  handedSide: true,
 } as const satisfies Record<RecordField<DeferredRemoval>, true>;
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -214,7 +215,9 @@ const deferredRemovalKey = ({
   depth,
   blockers,
   edge,
-}: DeferredRemoval): string => JSON.stringify({ depth, blockers, edge });
+  handedSide,
+}: DeferredRemoval): string =>
+  JSON.stringify({ depth, blockers, edge, handedSide });
 
 const deferredRemoval = (value: unknown): value is DeferredRemoval => {
   if (
@@ -230,6 +233,9 @@ const deferredRemoval = (value: unknown): value is DeferredRemoval => {
     (!Object.hasOwn(value, "edge") ||
       value["edge"] === "start" ||
       value["edge"] === "end") &&
+    (!Object.hasOwn(value, "handedSide") ||
+      value["handedSide"] === "before" ||
+      value["handedSide"] === "after") &&
     natural(depth) &&
     depth <= MAX_REVISION_ID &&
     Array.isArray(blockers) &&
