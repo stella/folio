@@ -231,7 +231,7 @@
     "terser": "5.51.4",
     "tinypool": "2.2.0",
     "undici": "8.14.0",
-    "valibot": "1.5.0",
+    "valibot": "1.6.0",
     "ws": "8.23.1"
   },
   "packageManager": "bun@1.4.4",

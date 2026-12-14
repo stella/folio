@@ -139,7 +139,7 @@
         "dompurify": "^3.5.1",
         "hyphen": "1.14.1",
         "utif2": "^4.1.0",
-        "valibot": "1.5.0",
+        "valibot": "1.6.0",
       },
       "devDependencies": {
         "@anomaly/tear": "0.3.1",
@@ -427,7 +427,7 @@
     "terser": "5.51.4",
     "tinypool": "2.2.0",
     "undici": "8.14.0",
-    "valibot": "1.5.0",
+    "valibot": "1.6.0",
     "ws": "8.23.1",
   },
   "packages": {
@@ -2219,7 +2219,7 @@
 
     "util-deprecate": ["util-deprecate@1.0.2", "", {}, "sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw=="],
 
-    "valibot": ["valibot@1.5.0", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-nil6AkP2TChWL43Z5uJ6GTxX01CUA+g8LWUM+N/rB9NBbkUMaUsi9PUNzlUPgoKASgmx9f7eGOYpJ04/fSa6FQ=="],
+    "valibot": ["valibot@1.6.0", "", { "peerDependencies": { "typescript": ">=5" }, "optionalPeers": ["typescript"] }, "sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ=="],
 
     "verkit": ["verkit@0.5.0", "", {}, "sha512-u4J1hr6Y+C/hit34GwL3eIcUf3wngT8TlYUjK7tk0jxydKLAq3sYvifjdTDA6U3KCKRcQCQDGf/srjxfZF3l7g=="],
 
