@@ -79,8 +79,9 @@ const BUDGETS = {
   // Preserve range-marker ownership across closed joins and queued docx-core ops fixes (+500 B eager ops per adapter).
   // Track current paragraphLength for insertContent sequencing effects (+900 B eager ops per adapter).
   // Track handedSide on deferred seam joins (+200 B eager ops per adapter).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 846_700 },
-  vue: { minified: 3_686_442, gzip: 1_166_155, docxOps: 846_600 },
+  // Refuse concurrent table restructures and unnamed-block comment ops (+400 B eager ops per adapter).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 847_100 },
+  vue: { minified: 3_686_442, gzip: 1_166_155, docxOps: 847_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
