@@ -58,6 +58,16 @@ export const restructuresTable = (op: DocumentOp): boolean =>
   (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS &&
     sequencedEffectType(op) === TOUCHED_BLOCKS_EFFECT);
 
+/**
+ * Whether an operation may change paragraphs in the document body without
+ * naming them in its own footprint (locating its target by comment or revision
+ * id when applied).
+ */
+const touchesUnnamedBlocks = (op: DocumentOp): boolean =>
+  op.type === DOCUMENT_OP_TYPES.DELETE_COMMENT ||
+  (op.type === DOCUMENT_OP_TYPES.CREATE_COMMENT &&
+    (op.anchor.kind === "reply" || op.anchor.kind === "revision"));
+
 type PayloadFacts = { paraIds: string[]; numIds: number[]; sections: boolean };
 
 // Paragraph ids, numbering references and section properties an embedded
@@ -527,6 +537,15 @@ export const transformByFootprint = ({
     return refuse(
       BATCH_REJECTION_REASONS.TABLE_REQUIRES_EXCLUSIVE_EDIT,
       "A concurrent operation restructured the same table.",
+    );
+  if (
+    ((touchesUnnamedBlocks(op) && restructuresTable(over)) ||
+      (restructuresTable(op) && touchesUnnamedBlocks(over))) &&
+    (touched === undefined || changed.size > 0)
+  )
+    return refuse(
+      BATCH_REJECTION_REASONS.BLOCK_CONFLICT,
+      "A concurrent operation changed a paragraph this operation may address.",
     );
   if (addressed.some((id) => changed.has(id))) {
     // A restoration passes an edit of its paragraph outside what it changes.
