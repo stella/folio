@@ -2632,8 +2632,10 @@ const oneSidedKeptPiece = (
  */
 const holdsSeamJoin = (node: TrackedWrapper, side: SourceOwnerSide): boolean =>
   node.resolutionJoins?.deferredRemove?.some(
-    ({ depth, edge }) =>
-      edge === undefined && depth === node.resolutionJoins?.[side],
+    ({ depth, edge, handedSide }) =>
+      edge === undefined &&
+      depth === node.resolutionJoins?.[side] &&
+      handedSide === side,
   ) === true;
 
 /**
@@ -9008,6 +9010,7 @@ const resolveList = ({
               "before",
             );
       };
+      const handedSides = new Map<number, SourceOwnerSide>();
       if (keptJoinHandsOver || removalSeams.has(recorded)) {
         // An insertion joined to nothing on the seam's side takes the join
         // only as the edge of the pieces: where the insertion facing it
@@ -9169,6 +9172,8 @@ const resolveList = ({
             );
           }
           if (node === occurrence.node && !tookKept) return;
+          if (node !== occurrence.node && !handsOver)
+            handedSides.set(index, side);
           out[index] = occurrenceOf(node, occurrence);
           handedOver.add(index);
         };
@@ -9435,7 +9440,13 @@ const resolveList = ({
           let edge: { edge?: "start" | "end" } = {};
           if (index === leftHolder) edge = { edge: "end" };
           if (index === rightHolder) edge = { edge: "start" };
-          groups.push({ depth: deferredDepth, blockers, ...edge });
+          const handedSide = handedSides.get(index);
+          groups.push({
+            depth: deferredDepth,
+            blockers,
+            ...edge,
+            ...(handedSide === undefined ? {} : { handedSide }),
+          });
           // Pieces of the cut removal copy its outer joins. Their internal
           // edges meet at the held cut and take only that cut's depth.
           const joins = { ...node.resolutionJoins };
@@ -10046,6 +10057,14 @@ const deferSplitSeam = ({
       ...right.slice(rightBlockerStart, rightStart),
     ].flatMap((node) => (isTrackedWrapper(node) ? [node.info.id] : []));
     const piecesBeyond = leftEnd >= 0 && rightStart < right.length;
+    const leftSource = itemBefore(left, leftBlockerEnd);
+    const rightSource = right.at(rightBlockerStart);
+    const blockersAreSourcePieces =
+      leftSource !== undefined &&
+      rightSource !== undefined &&
+      isTrackedWrapper(leftSource) &&
+      isTrackedWrapper(rightSource) &&
+      sameStamp(leftSource, rightSource);
     const deferred = (
       node: InlineNode,
       facing: SourceOwnerSide,
@@ -10067,15 +10086,18 @@ const deferSplitSeam = ({
             )
           : 0;
       const groups = [...(node.resolutionJoins.deferredRemove ?? [])];
+      const handedSide =
+        joined > 0 && !blockersAreSourcePieces ? { handedSide: facing } : {};
       if (
         !groups.some(
           (group) =>
             group.depth === depth &&
+            group.handedSide === handedSide.handedSide &&
             group.blockers.length === blockers.length &&
             group.blockers.every((id, index) => id === blockers.at(index)),
         )
       )
-        groups.push({ depth, blockers });
+        groups.push({ depth, blockers, ...handedSide });
       return Object.assign({}, node, {
         resolutionJoins: Object.assign(
           {},
@@ -10087,14 +10109,6 @@ const deferSplitSeam = ({
     };
     // Kept markers standing at the seam wait with the insertions beside them,
     // whose side is their cut's piece.
-    const leftSource = itemBefore(left, leftBlockerEnd);
-    const rightSource = right.at(rightBlockerStart);
-    const blockersAreSourcePieces =
-      leftSource !== undefined &&
-      rightSource !== undefined &&
-      isTrackedWrapper(leftSource) &&
-      isTrackedWrapper(rightSource) &&
-      sameStamp(leftSource, rightSource);
     // Markers beyond two pieces of one change stand outside that change's
     // split seam. Only markers between the pieces wait on their blockers.
     let keptFrom = leftEnd;

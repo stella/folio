@@ -1862,6 +1862,11 @@ type TrackedResolutionJoins = WritableRecord & {
      * joins there; accepting it retires the seam.
      */
     edge?: "start" | "end";
+    /**
+     * On a blocking insertion: the side on which the waiting seam handed it a
+     * join as part of the piece on its other side.
+     */
+    handedSide?: "before" | "after";
   })[];
   /** Source identities handed to the retained suffix when a deleted prefix goes. */
   retainedAfter?: readonly (WritableRecord & {
