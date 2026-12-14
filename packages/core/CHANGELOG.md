@@ -1,5 +1,23 @@
 # @stll/folio-core
 
+## 0.94.5
+
+### Patch Changes
+
+- [#4513](https://github.com/stella/folio/pull/4513) [`25380c6`](https://github.com/stella/folio/commit/25380c6ae8ef6ad7550d4cb52cacc717ff76e41b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Record deletion on added paragraph marks before any table and compare authored paragraph formatting when planning tracked deletions.
+
+- [#4512](https://github.com/stella/folio/pull/4512) [`360eecf`](https://github.com/stella/folio/commit/360eecfc9b854bd5fda63dca7cdef29e4c988d32) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Record which side received a deferred seam join so it does not mask a blocking insertion's own join on the opposite side.
+
+- [#4517](https://github.com/stella/folio/pull/4517) [`c408630`](https://github.com/stella/folio/commit/c408630d52725d7e92f385b31789c643d2c544c7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip predecessors whose pending break deletion will remove them on acceptance when checking table separation in direct mode.
+
+- [#4505](https://github.com/stella/folio/pull/4505) [`a38e33a`](https://github.com/stella/folio/commit/a38e33a8f7c88dcd92378cf9678c3588a8fa23aa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Select complex-script typography for list markers marked right-to-left (`w:rtl`), while preserving OOXML symbol bullet fonts.
+
+- [#4471](https://github.com/stella/folio/pull/4471) [`60d8dc7`](https://github.com/stella/folio/commit/60d8dc724ddbf0767dd8b801449ce142ee3c6a3c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Rebuild canonical WebAssembly artifacts on Rust 1.100.1.
+
+- [#4514](https://github.com/stella/folio/pull/4514) [`dd7a585`](https://github.com/stella/folio/commit/dd7a58507b263b141199ee38c2131f4aacc0f8b4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `valibot` to `1.6.0`.
+- Updated dependencies [[`25380c6`](https://github.com/stella/folio/commit/25380c6ae8ef6ad7550d4cb52cacc717ff76e41b), [`360eecf`](https://github.com/stella/folio/commit/360eecfc9b854bd5fda63dca7cdef29e4c988d32), [`60d8dc7`](https://github.com/stella/folio/commit/60d8dc724ddbf0767dd8b801449ce142ee3c6a3c), [`eb3e090`](https://github.com/stella/folio/commit/eb3e0901af55b56cbd25bbe2678e3b677e15d498)]:
+  - @stll/docx-core@0.55.6
+
 ## 0.94.4
 
 ### Patch Changes

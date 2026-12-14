@@ -1,5 +1,17 @@
 # @stll/docx-core
 
+## 0.55.6
+
+### Patch Changes
+
+- [#4513](https://github.com/stella/folio/pull/4513) [`25380c6`](https://github.com/stella/folio/commit/25380c6ae8ef6ad7550d4cb52cacc717ff76e41b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Record deletion on added paragraph marks before any table and compare authored paragraph formatting when planning tracked deletions.
+
+- [#4512](https://github.com/stella/folio/pull/4512) [`360eecf`](https://github.com/stella/folio/commit/360eecfc9b854bd5fda63dca7cdef29e4c988d32) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Record which side received a deferred seam join so it does not mask a blocking insertion's own join on the opposite side.
+
+- [#4471](https://github.com/stella/folio/pull/4471) [`60d8dc7`](https://github.com/stella/folio/commit/60d8dc724ddbf0767dd8b801449ce142ee3c6a3c) Thanks [@dependabot](https://github.com/apps/dependabot)! - Rebuild canonical WebAssembly artifacts on Rust 1.100.1.
+
+- [#4515](https://github.com/stella/folio/pull/4515) [`eb3e090`](https://github.com/stella/folio/commit/eb3e0901af55b56cbd25bbe2678e3b677e15d498) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse concurrent table restructures and unnamed-block comment/revision operations in footprint transforms when body paragraphs may overlap.
+
 ## 0.55.5
 
 ### Patch Changes
