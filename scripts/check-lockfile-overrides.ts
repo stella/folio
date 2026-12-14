@@ -67,6 +67,14 @@ const INTENTIONAL_BREAKS: IntentionalBreaks = {
         "The Bun patch ports node-pre-gyp 2.0.3 to tar 8. Remove both when node-pre-gyp ships tar 8 support.",
     },
   ],
+  valibot: [
+    {
+      dependent: "@stll/conditions",
+      range: "1.5.0",
+      reason:
+        "@stll/conditions pins valibot exactly; one valibot 1.6.0 serves both it and @stll/folio-core. Remove when @stll/conditions declares 1.6.0.",
+    },
+  ],
 };
 
 const DEPENDENCY_FIELDS = [
