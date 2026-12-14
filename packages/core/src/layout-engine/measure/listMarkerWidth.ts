@@ -115,7 +115,12 @@ export function resolveListMarkerFont(block: ParagraphBlock): {
       hasComplexScript(marker) ||
       (markerFormatting.rtl === true && !isOoxmlSymbolFont(base.fontFamily)))
   ) {
-    return applyComplexScriptFormatting(base, markerFormatting);
+    const result = applyComplexScriptFormatting(base, markerFormatting);
+    if (markerFormatting.complexScriptFontFamily !== undefined) {
+      delete result.hAnsiFontFamily;
+      delete result.hAnsiAlternateFontFamily;
+    }
+    return result;
   }
   if (markerFormatting?.eastAsiaFontFamily && hasCjk(marker)) {
     const result = { ...base, fontFamily: markerFormatting.eastAsiaFontFamily };

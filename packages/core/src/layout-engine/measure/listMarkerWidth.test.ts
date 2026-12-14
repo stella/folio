@@ -560,6 +560,8 @@ describe("resolveListMarkerFont", () => {
         listMarker,
         listMarkerFormatting: {
           fontFamily: "Arial",
+          hAnsiFontFamily: "Times New Roman",
+          hAnsiAlternateFontFamily: "Liberation Serif",
           complexScriptFontFamily: "Traditional Arabic",
           fontSize: 10,
           complexScriptFontSize: 14,
@@ -567,11 +569,14 @@ describe("resolveListMarkerFont", () => {
         },
       });
 
-      expect(resolveListMarkerFont(block)).toMatchObject({
+      const resolved = resolveListMarkerFont(block);
+      expect(resolved).toMatchObject({
         fontFamily: "Traditional Arabic",
         fontSize: 14,
         rtl: true,
       });
+      expect(resolved.hAnsiFontFamily).toBeUndefined();
+      expect(resolved.hAnsiAlternateFontFamily).toBeUndefined();
     }
   });
 
