@@ -9672,19 +9672,10 @@ export class CanonicalPublicOperations {
       let after = blockAfter;
       const idOf = (block: PMNode | null): unknown =>
         block?.type.name === "paragraph" ? block.attrs["paraId"] : undefined;
-      const removedPredecessor = (block: PMNode): boolean => {
-        const id = idOf(block);
-        return (
-          typeof id === "string" &&
-          block.attrs["_sectionProperties"] == null &&
-          goesWholeOnAcceptance(block) &&
-          besideDeletions.placedBeside(id).length === 0
-        );
-      };
-      // Tracked, a paragraph whose break a pending deletion already takes goes
-      // whole once accepted when it keeps no words, or the batch deletes
-      // them: keeping its break keeps nothing between the tables, so the
-      // paragraph after it borders what stands before it.
+      // A paragraph whose break a pending deletion already takes goes whole
+      // once accepted when it keeps no words, or the batch deletes them:
+      // keeping its break keeps nothing between the tables, so the paragraph
+      // after it borders what stands before it.
       const goesWithItsBreak = (block: PMNode): boolean => {
         const id = idOf(block);
         return (
@@ -9703,8 +9694,7 @@ export class CanonicalPublicOperations {
         before !== null &&
         (isBlockBoundaryNode(before) ||
           tableWillBeRemoved(before) ||
-          (!tracked && removedPredecessor(before)) ||
-          (tracked && goesWithItsBreak(before)))
+          goesWithItsBreak(before))
       ) {
         beforePos -= before.nodeSize;
         before = state.doc.resolve(beforePos).nodeBefore;
