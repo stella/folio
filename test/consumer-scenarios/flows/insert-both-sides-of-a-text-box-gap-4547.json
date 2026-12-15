@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "title": "a block after a paragraph with a text box and one before the next share a gap (#4547)",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "stories",
+  "mode": "tracked-changes",
+  "seed": 492005616,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2756007208,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "79D25458",
+          "text": "Buyer"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "7B806329",
+          "text": "Supplier"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 492005616"
+}

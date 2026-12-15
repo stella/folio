@@ -209,6 +209,7 @@ import {
 } from "../document-operations";
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
+import { endOfParagraphWithItsTextBoxes } from "../prosemirror/anchoredTextBoxes";
 import {
   expectRunPropertyChangeMarkAttrs,
   expectTableAttrs,
@@ -1893,7 +1894,7 @@ const tableLandsAfter = ({
     .find((operation) => placementSide(operation) === "after");
   if (first !== undefined) return placesTable(first);
   const next = projection.doc.resolve(
-    paragraph.start - 1 + paragraph.node.nodeSize,
+    positionAfter(paragraph, projection.doc),
   ).nodeAfter;
   const nextId: unknown =
     next?.type.name === "paragraph" ? next.attrs["paraId"] : undefined;
@@ -2243,6 +2244,13 @@ const besideAsItStands = (
   formattingSource: paragraph,
 });
 
+/**
+ * Where a block put after `paragraph` goes: past the text boxes drawn in it,
+ * which the editor holds as blocks after it and the package as its content.
+ */
+const positionAfter = (paragraph: ProjectedParagraph, doc: PMNode): number =>
+  endOfParagraphWithItsTextBoxes(doc, paragraph.start - 1);
+
 type PlaceAfterOptions = Omit<BesidePendingJoinOptions, "side">;
 
 /**
@@ -2269,7 +2277,7 @@ const placeAfter = ({
     case "afterParagraph":
       return besideAsItStands(paragraph);
     case "afterJoin": {
-      const end = paragraph.start - 1 + paragraph.node.nodeSize;
+      const end = positionAfter(paragraph, projection.doc);
       if (
         [...(landedEarlier ?? [])].some(
           (at) => at >= end && at <= rule.survivor,
@@ -2316,12 +2324,16 @@ const joinAsTheBatchRuns = ({
   const at = doc.resolve(join.first);
   let { first } = join;
   let position = join.first;
+  // A text box between two paragraphs is drawn in the one before it.
+  let last = join.first;
   for (let index = at.index(); index < at.parent.childCount; index++) {
-    const next = position + at.parent.child(index).nodeSize;
+    const block = at.parent.child(index);
+    const next = position + block.nodeSize;
     if (next > join.last || (side === "before" && position >= paragraphPos))
       break;
-    if (landed.has(next) && side === "after" && position >= paragraphPos)
-      return { first, last: position };
+    if (block.type.name === "paragraph") last = position;
+    if (landed.has(next) && side === "after" && last >= paragraphPos)
+      return { first, last };
     if (landed.has(next) && side === "before") first = next;
     position = next;
   }
@@ -3882,7 +3894,7 @@ const gapAnchorBeforeFollower = ({
   if (anchor.type !== "paragraph" || anchor.at.type !== "after") return anchor;
   const paragraph = projection.paragraph(anchor.at.blockId);
   if (paragraph === undefined) return panic("An insertion lost its anchor.");
-  const position = paragraph.start - 1 + paragraph.node.nodeSize;
+  const position = positionAfter(paragraph, projection.doc);
   const next = projection.doc.resolve(position).nodeAfter;
   // Before a table, after an anchor whose break is pending deletion, the
   // blocks replay before the table: a paragraph after the anchor would take
@@ -3977,11 +3989,10 @@ const canonicalInsertionGap = ({
     boundary = projection.doc.resolve(paragraph.start - 1).start();
   else
     boundary =
-      outer === null
-        ? paragraph.start -
-          1 +
-          (anchor.at.type === "after" ? paragraph.node.nodeSize : 0)
-        : outer[anchor.at.type];
+      outer?.[anchor.at.type] ??
+      (anchor.at.type === "after"
+        ? positionAfter(paragraph, projection.doc)
+        : paragraph.start - 1);
   if (!placesBlock(operation)) return undefined;
   const source = projection.paragraph(operation.blockId);
   if (source === undefined) panic("An insertion lost its source block.");
@@ -4472,8 +4483,7 @@ const resolveTableInsertion = ({
   // A paragraph the batch already put right after `place` stands between
   // it and the table, holding its words once accepted.
   const afterEarlier =
-    side === "after" &&
-    landedEarlier.has(place.start - 1 + place.node.nodeSize);
+    side === "after" && landedEarlier.has(positionAfter(place, projection.doc));
   const $place = projection.doc.resolve(place.start - 1);
   const neighbour = $place.parent.maybeChild(
     $place.index() + (side === "after" ? 1 : -1),
@@ -6681,7 +6691,7 @@ export class CanonicalPublicOperations {
         )
           return undefined;
         return landing.side === "after"
-          ? paragraph.start - 1 + paragraph.node.nodeSize
+          ? positionAfter(paragraph, projection.doc)
           : insertionGap(projection.doc, paragraph.start - 1, "before");
       };
       for (const operation of batch.operations)
@@ -6802,7 +6812,7 @@ export class CanonicalPublicOperations {
         return [];
       return [
         placesBlock(operation) && placementSide(operation) === "after"
-          ? place.start - 1 + place.node.nodeSize
+          ? positionAfter(place, projected.value.doc)
           : insertionGap(projected.value.doc, place.start - 1, "before"),
       ];
     };
@@ -10080,7 +10090,7 @@ export class CanonicalPublicOperations {
       findOutermostTableBoundary(projection.value.doc, paragraph.start - 1) ===
         null
         ? projection.value.paragraphStartingAt(
-            place.start - 1 + place.node.nodeSize,
+            positionAfter(place, projection.value.doc),
           )
         : [...besideDeletions.deleted]
             .flatMap((id) => {
