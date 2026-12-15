@@ -383,6 +383,7 @@ export {
   commentDocumentIssue,
   commentOpeningAtAcceptedCaret,
   freshCommentId,
+  gapOutsideExhaustedComments,
   isCommentExhausted,
   orphanRootCommentIds,
   rangeCommentIdsOpenedInBlock,

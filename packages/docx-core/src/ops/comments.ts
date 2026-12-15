@@ -781,6 +781,54 @@ export const gapBeforeExhaustedSplitComments = ({
   )?.before;
 };
 
+/**
+ * Where text added at `gap` goes, before the opening of any range around the
+ * gap none of whose words survive acceptance: a direct edit retired that
+ * comment with its last word, so a tracked one adds no word to its range.
+ * Only struck content stands between the two gaps, so the accepted text
+ * reads the same. A range crossing one that keeps words still goes: the text
+ * then joins the other range, which its comment outlives either way.
+ */
+export const gapOutsideExhaustedComments = ({
+  document,
+  story,
+  paragraph,
+  gap,
+}: {
+  document: Document;
+  story: OpStory;
+  /** A paragraph of the story, or of a text box drawn in it. */
+  paragraph: Paragraph;
+  gap: Gap;
+}): Gap => {
+  const around = new Map<number, Gap>();
+  for (const { node, before, after, ancestors } of leafSpans(
+    paragraph.content,
+  )) {
+    if (compareGaps(after, gap) > 0) break;
+    // An opening inside struck content goes with it, whatever it covers.
+    if (ancestors.some(isRemovedRevisionNode)) continue;
+    if (node.type === "commentRangeStart") around.set(node.id, before);
+    if (node.type === "commentRangeEnd") around.delete(node.id);
+  }
+  if (around.size === 0) return gap;
+  const body = storyBodiesIncludingTextBoxes(
+    storyBody(document, story),
+    keptParagraphAnchorFacts,
+  ).find((candidate) =>
+    storyParagraphs(candidate).some(
+      (location) => location.paragraph === paragraph,
+    ),
+  );
+  if (body === undefined) return gap;
+  const leaves = storyCoverageNodes(body);
+  const covers = coveredRangeIdsIn(leaves, "source");
+  const survives = coveredRangeIdsIn(leaves, "unstruck");
+  for (const [id, opening] of around)
+    if (covers.has(id) && !survives.has(id)) return opening;
+  return gap;
+};
+
 export type CommentExhaustionInput =
   | { type: "document"; document: Document; id: number }
   | {
