@@ -185,6 +185,15 @@ export const ORACLE_NORMALISATIONS = {
     },
     via: "markdownViews",
   },
+  withoutLabelBlanks: {
+    file: "readers.ts",
+    leavesOut: "blanks between a cell paragraph's label and its words",
+    probe: {
+      file: "test/consumer-scenarios/scenarios/markdown-cell-paragraphs.test.ts",
+      test: "a cell paragraph's label and words stay compared past the blanks between them",
+    },
+    via: "markdownViews",
+  },
   withoutNoteTrailer: {
     file: "readers.ts",
     leavesOut: "the exported note definition trailer",

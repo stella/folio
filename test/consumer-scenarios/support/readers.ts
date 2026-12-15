@@ -339,41 +339,50 @@ type MarkdownExpectedView = BlockView & {
   bulletGlyph?: string;
 };
 
-const CELL_BULLET = /^[ \t]*-(?:[ \t]+|$)/u;
+/**
+ * A rendered cell line that opens with its paragraph's label, as the source
+ * view writes it: a bullet's marker left out, any other label with one blank
+ * before the words. Undefined where the line does not open with the label.
+ */
+const withoutLabelBlanks = (
+  line: string,
+  { number }: BlockView,
+): string | undefined => {
+  if (number === undefined) return undefined;
+  const marker = number === BULLET ? "-" : number;
+  if (!line.startsWith(marker)) return undefined;
+  const words = line.slice(marker.length);
+  if (words !== "" && !/^[ \t]/u.test(words)) return undefined;
+  return [number === BULLET ? "" : number, words.trimStart()]
+    .filter((part) => part !== "")
+    .join(" ");
+};
 
 const markdownCellText = (
   text: string,
   expected: MarkdownExpectedView,
-): string => {
-  if (expected.cellParagraphs === undefined)
-    return expected.number === BULLET
-      ? text.trim().replace(CELL_BULLET, "")
-      : text.trim();
-  const lines = text.trim().split("\n");
-  let offset = 0;
-  for (const paragraph of expected.cellParagraphs) {
-    const line = lines.at(offset);
-    if (paragraph.number === BULLET && line !== undefined)
-      lines[offset] = line.replace(CELL_BULLET, "");
-    offset += paragraph.text.split("\n").length;
-  }
-  return withoutParagraphEdges(lines, expected);
-};
+): string =>
+  withoutParagraphEdges(
+    text.trim().split("\n"),
+    expected.cellParagraphs ?? [expected],
+  );
 
 /**
  * A cell's lines with each source paragraph's edge blanks taken off: every
  * paragraph is compared without them (see contentView), and in a cell they
- * are line edges inside one Markdown block.
+ * are line edges inside one Markdown block. A label opens its paragraph's
+ * first line, so the blanks between the two are an edge of the words.
  */
 const withoutParagraphEdges = (
   lines: string[],
-  expected: MarkdownExpectedView,
+  paragraphs: readonly BlockView[],
 ): string => {
   let offset = 0;
-  for (const paragraph of expected.cellParagraphs ?? []) {
+  for (const paragraph of paragraphs) {
     const count = paragraph.text.split("\n").length;
-    const first = lines.at(offset);
-    if (first !== undefined) lines[offset] = first.trimStart();
+    const first = lines.at(offset)?.trimStart();
+    if (first !== undefined)
+      lines[offset] = withoutLabelBlanks(first, paragraph) ?? first;
     const last = lines.at(offset + count - 1);
     if (last !== undefined) lines[offset + count - 1] = last.trimEnd();
     offset += count;
