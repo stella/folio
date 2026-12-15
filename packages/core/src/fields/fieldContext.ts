@@ -1,4 +1,5 @@
 import type { NumberFormat } from "../types/document";
+import type { RunningStyleContext } from "./runningStyleReferences";
 
 /**
  * Resolution context for evaluating dynamic DOCX fields against a laid-out
@@ -23,6 +24,8 @@ export type FieldContext = {
   bookmarkText: ReadonlyMap<string, string>;
   /** Field instance id (the run's `pmStart`) -> precomputed SEQ value. */
   seqValues: ReadonlyMap<number, number>;
+  /** Body text indexed by physical page for header/footer STYLEREF. */
+  runningStyle?: RunningStyleContext;
   /** Clock for DATE/TIME-family fields; passed in so evaluation stays pure. */
   now: Date;
 };

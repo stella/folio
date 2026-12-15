@@ -1380,6 +1380,7 @@ export const PARAGRAPH_RESERVED = {
   paraId: NO_RESERVED_VALUE,
   textId: NO_RESERVED_VALUE,
   formatting: NO_RESERVED_VALUE,
+  instructionContinues: NO_RESERVED_VALUE,
   propertyChanges: NO_RESERVED_VALUE,
   markPropertyChange: NO_RESERVED_VALUE,
   pPrMark: NO_RESERVED_VALUE,

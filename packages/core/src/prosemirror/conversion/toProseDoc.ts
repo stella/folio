@@ -2557,6 +2557,9 @@ function paragraphFormattingToAttrs(
   if (paragraph.sectionProperties) {
     attrs._sectionProperties = paragraph.sectionProperties;
   }
+  if (paragraph.instructionContinues) {
+    attrs._instructionContinues = true;
+  }
   if (paragraph.renderedPageBreakBefore) {
     attrs.renderedPageBreakBefore = true;
   }

@@ -1,0 +1,12 @@
+{
+  "no-wrap-cell-advance-invariance": [
+    {
+      "seed": -218887575,
+      "path": "0:0:0",
+      "digest": "12c0a9e7",
+      "counterexample": "[1,1]",
+      "note": "An unwrapped cell with an implicit preferred width preserves its authored grid",
+      "date": "2026-12-15"
+    }
+  ]
+}

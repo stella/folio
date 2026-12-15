@@ -3276,15 +3276,23 @@ const withoutOrphanedNotes = (before: Document, after: Document): Document => {
 };
 
 export type OperationExecutionPurpose =
-  "apply" | "inspect-inverse" | "markup-view";
+  "apply" | "inspect-inverse" | "markup-view" | "resolved" | "retract";
 type DispatchOptions = {
   document: Document;
   op: DocumentOp;
   purpose: OperationExecutionPurpose;
 };
 const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
-  const applyOps = (current: Document, ops: readonly DocumentOp[]) =>
-    applyDocumentOpsForPurpose({ document: current, ops, purpose });
+  const applyOps = (
+    current: Document,
+    ops: readonly DocumentOp[],
+    intent?: "retract",
+  ) =>
+    applyDocumentOpsForPurpose({
+      document: current,
+      ops,
+      purpose: purpose === "apply" ? (intent ?? purpose) : purpose,
+    });
   switch (op.type) {
     case DOCUMENT_OP_TYPES.CREATE_COMMENT:
     case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
@@ -3328,6 +3336,21 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
     case DOCUMENT_OP_TYPES.REPLACE_INLINE:
       return applyParagraphPrimitive(document, op);
     case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
+      // Only an ownership-checked tracked edit can retract its own insertion.
+      if (
+        (purpose === "apply" ||
+          (purpose === "retract" &&
+            op.decision !== REVISION_DECISIONS.REJECT)) &&
+        document.package.settings?.enforcedReview === "trackedChanges"
+      ) {
+        return Result.err(
+          refusal(
+            op,
+            DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+            "Review is protected.",
+          ),
+        );
+      }
       return resolveRevision({ document, op, applyOps, purpose });
     case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
       return setRevisionInfo(document, op);
@@ -3345,19 +3368,19 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
       }
       if (pending === undefined) return applyTableOp(document, op);
       const { expected: _checked, ...rest } = op;
-      return applyOps(document, [
-        {
-          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-          story: op.story,
-          revisionIds: pending.revisionIds,
-          decision: REVISION_DECISIONS.REJECT,
-        },
-        { ...rest, blockId: pending.blockId },
-      ]).map(({ document: edited, inverse, touched }) => ({
-        document: edited,
-        inverse,
-        touched,
-      }));
+      return applyOps(
+        document,
+        [
+          {
+            type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+            story: op.story,
+            revisionIds: pending.revisionIds,
+            decision: REVISION_DECISIONS.REJECT,
+          },
+          { ...rest, blockId: pending.blockId },
+        ],
+        "retract",
+      );
     }
     case DOCUMENT_OP_TYPES.INSERT_TABLE:
     case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
@@ -4124,7 +4147,7 @@ type ApplyDocumentOpsOptions = {
   ops: readonly DocumentOp[];
   purpose: OperationExecutionPurpose;
 };
-const applyDocumentOpsForPurpose = ({
+export const applyDocumentOpsForPurpose = ({
   document,
   ops,
   purpose,
@@ -4162,13 +4185,6 @@ export const applyDocumentOps = (
   ops: readonly DocumentOp[],
 ): Result<AppliedDocumentOp, DocumentOpRefusal> =>
   applyDocumentOpsForPurpose({ document, ops, purpose: "apply" });
-
-/** Resolve revisions for a markup view through the same operation engine. */
-export const applyMarkupViewOps = (
-  document: Document,
-  ops: readonly DocumentOp[],
-): Result<AppliedDocumentOp, DocumentOpRefusal> =>
-  applyDocumentOpsForPurpose({ document, ops, purpose: "markup-view" });
 
 /**
  * Apply operations to read what they leave, as a rebase takes back a pending

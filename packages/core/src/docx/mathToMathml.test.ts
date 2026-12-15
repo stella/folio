@@ -2,11 +2,65 @@ import { describe, expect, test } from "bun:test";
 
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
-import { ommlToMathml, sharedMathRunFontSize } from "./mathToMathml";
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import { measureParagraph } from "../layout-engine/measure/measureParagraph";
+import {
+  ommlToMathml,
+  projectMathLayout,
+  sharedMathRunFontSize,
+} from "./mathToMathml";
 import { parseXmlDocument } from "./xmlParser";
 
 const MATH_NS =
   'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"';
+
+test("fits a stacked radical using its painted math font and visible tokens", () => {
+  const ommlXml = `<m:oMath ${MATH_NS}><m:rad><m:e><m:nary>
+    <m:naryPr><m:chr m:val="∑"/><m:limLoc m:val="undOvr"/></m:naryPr>
+    <m:sub><m:r><m:t>k=0</m:t></m:r></m:sub>
+    <m:sup><m:r><m:t>n</m:t></m:r></m:sup>
+    <m:e><m:r><m:t>x</m:t></m:r></m:e>
+  </m:nary></m:e></m:rad></m:oMath>`;
+  const mathLayout = projectMathLayout(ommlXml);
+  const measure = (fontFamily: string, plainText: string) =>
+    measureParagraph(
+      {
+        kind: "paragraph",
+        id: "equation",
+        runs: [
+          { kind: "text", text: "See " },
+          {
+            kind: "math",
+            display: "inline",
+            ommlXml,
+            plainText,
+            fontFamily,
+            mathLayout,
+          },
+        ],
+      },
+      45,
+    );
+
+  withFakeTextMeasure(
+    () => {
+      const narrow = measure("Compact Math Face", "∑");
+      const wide = measure("Wide Math Face", "∑");
+      expect(narrow.lines).toHaveLength(1);
+      expect(wide.lines).toHaveLength(2);
+      expect(wide.lines.at(1)?.lineHeight).toBeGreaterThan(35);
+      expect(measure("Wide Math Face", "radical with limits over x")).toEqual(
+        wide,
+      );
+    },
+    {
+      charWidth: (_char, font) => {
+        if (font.includes("Wide Math Face")) return 12;
+        return font.includes("Compact Math Face") ? 3 : 5;
+      },
+    },
+  );
+});
 
 function parse(xml: string) {
   const root = parseXmlDocument(xml);

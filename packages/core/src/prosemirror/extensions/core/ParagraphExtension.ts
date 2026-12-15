@@ -474,6 +474,7 @@ const paragraphNodeSpec: NodeSpec = {
     shading: { default: null },
     tabs: { default: null },
     pageBreakBefore: { default: null },
+    _instructionContinues: { default: undefined },
     renderedPageBreakBefore: { default: null },
     _pageBreakCarrier: { default: null },
     _detachedWatermarkHost: { default: null },

@@ -16,6 +16,10 @@ import { maxOf } from "../utils/extremes";
 import { evaluateField } from "./evaluateField";
 import type { FieldContext } from "./fieldContext";
 import { evaluateFieldFormula } from "./formulaField";
+import {
+  runningStyleReferenceMeasureText,
+  type RunningStyleReferences,
+} from "./runningStyleReferences";
 
 /** Layout-derived inputs shared by every field, regardless of its position. */
 export type SharedFieldInputs = {
@@ -31,7 +35,7 @@ export type SharedFieldInputs = {
 export type HeaderFooterFieldInputs = Pick<
   SharedFieldInputs,
   "bookmarkPages" | "bookmarkText" | "seqValues" | "sectionPageCounts"
->;
+> & { getRunningStyleReferences?: () => RunningStyleReferences };
 
 type BlockLocation = {
   page: number;
@@ -123,9 +127,8 @@ const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
  * painted on every page with a different page number. Page-number fields
  * (PAGE/NUMPAGES/SECTIONPAGES) are reserved at the width of the largest page
  * (`pageCount`) so a multi-digit number on a later page can't wrap differently
- * than the single layout; other fields keep their fallback (resolved per-page at
- * paint). `pageCount` is the document's page count — a prior render's count is a
- * fine estimate, since headers are measured before the body is re-laid-out.
+ * than the single layout. STYLEREF reserves space for the running heading.
+ * `pageCount` can use the prior render's count until the body is re-laid-out.
  */
 export function buildHeaderFooterFieldValues(
   blocks: readonly FlowBlock[],
@@ -156,6 +159,18 @@ export function buildHeaderFooterFieldValues(
       continue;
     }
     const parsed = parseFieldInstruction(run.instruction || run.fieldType);
+    if (parsed.type === "STYLEREF" && !run.fldLock) {
+      values.set(
+        run.pmStart,
+        runningStyleReferenceMeasureText(
+          parsed,
+          inputs?.getRunningStyleReferences?.(),
+        ) ??
+          run.fallback ??
+          "",
+      );
+      continue;
+    }
     if (run.formula !== undefined && !run.fldLock) {
       values.set(
         run.pmStart,

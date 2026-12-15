@@ -451,6 +451,7 @@ export type ParagraphAttrs = {
     tabs?: readonly DeepReadonly<import__stll_docx_core_model.TabStop>[];
     pageBreakBefore?: boolean;
     renderedPageBreakBefore?: boolean;
+    _instructionContinues?: boolean;
     _pageBreakCarrier?: boolean;
     _trailingPageBreak?: boolean;
     keepNext?: boolean;

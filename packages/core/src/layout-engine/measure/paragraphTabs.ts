@@ -7,6 +7,7 @@ import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
 import type { Run } from "../types";
 import { isFloatingImageRun } from "../types";
 import { automaticRunGap } from "./automaticTextSpacing";
+import { measureMathRun } from "./mathRunMetrics";
 import { measureTextWidth } from "./measureProvider";
 import {
   fieldMeasureText,
@@ -17,6 +18,7 @@ import {
   isMathRun,
   isTabRun,
   isTextRun,
+  measureFieldWidth,
   runToFontStyle,
   WIDTH_TOLERANCE,
 } from "./paragraphMeasureShared";
@@ -45,15 +47,9 @@ export function measureInlineWidthAfterTab(
       width += automaticRunGap(runs[i - 1], next);
       width += measureTextWidth(next.text || "", runToFontStyle(next));
     } else if (isFieldRun(next)) {
-      width += measureTextWidth(
-        fieldMeasureText(next, fieldValues),
-        runToFontStyle(next),
-      );
+      width += measureFieldWidth(next, fieldMeasureText(next, fieldValues));
     } else if (isMathRun(next)) {
-      width += measureTextWidth(
-        next.plainText || "[equation]",
-        runToFontStyle(next),
-      );
+      width += measureMathRun(next).width;
     }
   }
   return width;

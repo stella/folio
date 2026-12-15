@@ -79,6 +79,30 @@ describe("resolveFloatingTableX", () => {
 
 describe("resolveFloatingTablePageX", () => {
   test.each([
+    ["inside", 1, 40],
+    ["inside", 2, 420],
+    ["outside", 1, 440],
+    ["outside", 2, 20],
+  ] as const)(
+    "resolves %s alignment on physical page %i",
+    (spec, pageNumber, expected) => {
+      expect(
+        resolveFloatingTablePageX({
+          anchor: { tblpXSpec: spec },
+          table: { rows: [] },
+          tableWidth: 200,
+          marginWidth: 600,
+          pageWidth: 660,
+          marginLeft: pageNumber === 1 ? 40 : 20,
+          textFrameWidth: 600,
+          textFrameLeft: 40,
+          pageNumber,
+        }),
+      ).toBe(expected);
+    },
+  );
+
+  test.each([
     ["center", 300],
     ["right", 600],
     ["outside", 600],

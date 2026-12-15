@@ -1,6 +1,10 @@
 import { measuredLineRangeHeight } from "../lineFlow";
 import type { FlowBlock, Layout, Measure, ParagraphMeasure } from "../types";
 import {
+  type FacingTableOffsets,
+  isFacingTable,
+} from "./floatingTablePosition";
+import {
   isUndecoratedParagraphMark,
   type MeasureBlocksOptions,
 } from "./measureBlocks";
@@ -124,24 +128,56 @@ const sameInputs = (
     );
   });
 
-type SettleRaisedTableWrapOptions = {
+type TableWrapInputs = {
+  raisedTableWrap: RaisedTableWrapInputs;
+  facingTableOffsets: FacingTableOffsets;
+};
+
+type SettleTableWrapOptions = {
   blocks: readonly FlowBlock[];
   measures: Measure[];
   layout: (measures: Measure[]) => Layout;
-  measure: (inputs: RaisedTableWrapInputs) => Measure[];
+  measure: (inputs: TableWrapInputs) => Measure[];
 };
 
-// Find a layout whose earlier wraps agree with its actual floating table placements.
-export function settleRaisedTableWrap({
+const collectFacingTableOffsets = (
+  layout: Layout,
+  facingTableIds: ReadonlySet<FlowBlock["id"]>,
+): FacingTableOffsets => {
+  const offsets = new Map<FlowBlock["id"], number>();
+  for (const page of layout.pages) {
+    for (const fragment of page.fragments) {
+      if (fragment.kind === "table" && facingTableIds.has(fragment.blockId)) {
+        // Measurement uses authored margins. The offset from the physical
+        // margin keeps wrapping aligned when the margins swap.
+        offsets.set(fragment.blockId, fragment.x - page.margins.left);
+      }
+    }
+  }
+  return offsets;
+};
+
+function settleTableWrap({
   blocks,
   measures,
   layout,
   measure,
-}: SettleRaisedTableWrapOptions) {
+}: SettleTableWrapOptions) {
   const original = { measures, layout: layout(measures) };
-  if (!blocks.some(hasRaisedTableWrap)) return original;
+  const raised = blocks.some(hasRaisedTableWrap);
+  const facingTableIds = new Set(
+    blocks.filter(isFacingTable).map(({ id }) => id),
+  );
+  if (!raised && facingTableIds.size === 0) return original;
 
-  const collect = (current: typeof original) => {
+  const collect = (current: typeof original): TableWrapInputs | undefined => {
+    const facingTableOffsets =
+      facingTableIds.size > 0
+        ? collectFacingTableOffsets(current.layout, facingTableIds)
+        : new Map<FlowBlock["id"], number>();
+    if (!raised) {
+      return { facingTableOffsets, raisedTableWrap: new Map() };
+    }
     const entries = new Map<
       FlowBlock["id"],
       { block: FlowBlock; measure: Measure }
@@ -152,23 +188,37 @@ export function settleRaisedTableWrap({
         entries.set(block.id, { block, measure: blockMeasure });
       }
     });
-    return collectInputs(current.layout, entries);
+    const raisedTableWrap = collectInputs(current.layout, entries);
+    return raisedTableWrap === undefined
+      ? undefined
+      : { raisedTableWrap, facingTableOffsets };
   };
 
   let inputs = collect(original);
   for (
     let pass = 0;
-    pass < MAX_PLACEMENT_PASSES && inputs !== undefined && inputs.size > 0;
+    pass < MAX_PLACEMENT_PASSES &&
+    inputs !== undefined &&
+    (inputs.raisedTableWrap.size > 0 || inputs.facingTableOffsets.size > 0);
     pass += 1
   ) {
     const measured = measure(inputs);
     const current = { measures: measured, layout: layout(measured) };
     const nextInputs = collect(current);
     if (nextInputs === undefined) return original;
-    if (sameInputs(inputs, nextInputs)) {
+    if (
+      sameInputs(inputs.raisedTableWrap, nextInputs.raisedTableWrap) &&
+      inputs.facingTableOffsets.size === nextInputs.facingTableOffsets.size &&
+      [...inputs.facingTableOffsets].every(
+        ([id, offset]) => nextInputs.facingTableOffsets.get(id) === offset,
+      )
+    ) {
       for (const [index, block] of blocks.entries()) {
         const paragraph = measured[index];
-        if (inputs.has(block.id) && paragraph?.kind === "paragraph") {
+        if (
+          inputs.raisedTableWrap.has(block.id) &&
+          paragraph?.kind === "paragraph"
+        ) {
           settledParagraphs.add(paragraph);
         }
       }
@@ -184,13 +234,10 @@ export function settleRaisedTableWrap({
 
 export type FloatingWrapInputs = Pick<
   MeasureBlocksOptions,
-  "raisedTableWrap" | "textBoxClearancePageStarts"
+  "raisedTableWrap" | "textBoxClearancePageStarts" | "facingTableOffsets"
 >;
 
-type SettleBodyFloatingWrapOptions = Omit<
-  SettleRaisedTableWrapOptions,
-  "measure"
-> & {
+type SettleBodyFloatingWrapOptions = Omit<SettleTableWrapOptions, "measure"> & {
   measure: (inputs: FloatingWrapInputs) => Measure[];
 };
 
@@ -207,11 +254,11 @@ export function settleBodyFloatingWrap({
         pageStarts === undefined
           ? {}
           : { textBoxClearancePageStarts: pageStarts };
-      return settleRaisedTableWrap({
+      return settleTableWrap({
         blocks,
         measures: pageStarts === undefined ? measures : measure(inputs),
         layout,
-        measure: (raisedTableWrap) => measure({ ...inputs, raisedTableWrap }),
+        measure: (wrap) => measure({ ...inputs, ...wrap }),
       });
     },
   });

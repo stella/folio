@@ -2701,6 +2701,8 @@ export type Paragraph = WritableRecord & {
   textId?: string;
   /** Paragraph formatting */
   formatting?: ParagraphFormatting;
+  /** Derived from a field instruction crossing this paragraph mark. */
+  instructionContinues?: boolean;
   /** Paragraph-level tracked property changes (w:pPrChange) */
   propertyChanges?: ParagraphPropertyChange[];
   /** Tracked run properties of this paragraph's mark (w:pPr/w:rPr/w:rPrChange). */

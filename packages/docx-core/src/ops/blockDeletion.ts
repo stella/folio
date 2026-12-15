@@ -1284,14 +1284,18 @@ export const deleteBlocks = ({
         })
       : undefined;
   if (takenOver !== undefined && broken !== undefined) {
-    const rejected = applyOps(document, [
-      {
-        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-        story: op.story,
-        revisionIds: takenOver,
-        decision: REVISION_DECISIONS.REJECT,
-      },
-    ]);
+    const rejected = applyOps(
+      document,
+      [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: op.story,
+          revisionIds: takenOver,
+          decision: REVISION_DECISIONS.REJECT,
+        },
+      ],
+      "retract",
+    );
     if (rejected.isErr())
       return refuse(rejected.error.reason, rejected.error.message);
     const { document: retracted, inverse, touched } = rejected.value;

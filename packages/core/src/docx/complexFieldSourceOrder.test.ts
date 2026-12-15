@@ -16,9 +16,13 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { withoutParagraphIds } from "./__tests__/paragraphIds";
+import { getParagraphText } from "./paragraphParser";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
+import { NAMESPACES } from "./xmlParser";
 
 const XML_DECLARATION =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -106,3 +110,50 @@ describe("complex field runs keep their source order", () => {
     expect(contents.map((item) => item.type)).toEqual(["complexField"]);
   });
 });
+
+test("an instruction crossing paragraphs hides text only until its separator", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  const body = `<w:p>${begin}${instruction(" IF ")}</w:p><w:p>${text("code")}</w:p><w:p>${separate}${text("answer")}${end}</w:p>`;
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="${W_NAMESPACE}"><w:body>${body}</w:body></w:document>`,
+  );
+  const doc = await parseDocx(
+    (await zip.generate({ compression: "store" })).buffer,
+    { preloadFonts: false },
+  );
+  expect(
+    doc.package.document.content.map(
+      (block) => block.type === "paragraph" && getParagraphText(block),
+    ),
+  ).toEqual(["", "", "answer"]);
+  const blocks = toFlowBlocks(toProseDoc(doc));
+  expect(blocks.filter((block) => block.kind === "paragraph")).toHaveLength(1);
+  expect(await savedDocumentXml(body)).toContain("code");
+});
+
+test.each([
+  ["without an end marker", ""],
+  [
+    "with an end marker in the unselected fallback",
+    `<mc:AlternateContent><mc:Choice Requires="w14"><w:p>${text("Choice")}</w:p></mc:Choice><mc:Fallback><w:p>${end}</w:p></mc:Fallback></mc:AlternateContent>`,
+  ],
+])(
+  "an unmatched field leaves later paragraphs visible %s",
+  async (_scenario, after) => {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    const body = `<w:p>${begin}${instruction(" IF ")}</w:p><w:p>${text("Visible")}</w:p>${after}`;
+    zip.set(
+      "word/document.xml",
+      `<w:document xmlns:w="${W_NAMESPACE}" xmlns:mc="${NAMESPACES.mc}"><w:body>${body}</w:body></w:document>`,
+    );
+    const doc = await parseDocx(
+      (await zip.generate({ compression: "store" })).buffer,
+      { preloadFonts: false },
+    );
+    const next = doc.package.document.content.at(1);
+    expect(next?.type === "paragraph" && getParagraphText(next)).toBe(
+      "Visible",
+    );
+  },
+);

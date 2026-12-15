@@ -794,6 +794,7 @@ export type ConvertHeaderFooterOptions = {
   fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
   documentFontFacts?: ToFlowBlocksOptions["documentFontFacts"];
+  mathPresentation?: ToFlowBlocksOptions["mathPresentation"];
   measureBlocks: MeasureBlocksFn;
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
@@ -894,6 +895,9 @@ export function convertHeaderFooterPmDocToContent(
       ? {}
       : { altChunkMarkerText: options.altChunkMarkerText }),
   };
+  if (options.mathPresentation !== undefined) {
+    flowOptions.mathPresentation = options.mathPresentation;
+  }
   if (options.defaultSize !== undefined) {
     flowOptions.defaultSize = options.defaultSize;
   }
