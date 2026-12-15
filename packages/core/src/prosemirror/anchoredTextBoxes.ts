@@ -19,7 +19,11 @@
  * stands in for a paragraph that held nothing else.
  */
 
-import { Fragment, type Node as PMNode } from "prosemirror-model";
+import {
+  Fragment,
+  type Node as PMNode,
+  type ResolvedPos,
+} from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 import type { Transform } from "prosemirror-transform";
 
@@ -95,6 +99,24 @@ export const endOfParagraphWithItsTextBoxes = (
     end += sibling.nodeSize;
   }
   return end;
+};
+
+/**
+ * The block right before `$at` in its container: before text boxes, the
+ * paragraph they are drawn in, right after which they sit.
+ */
+export const blockWithItsTextBoxesBefore = (
+  $at: ResolvedPos,
+): { node: PMNode; position: number } | null => {
+  let position = $at.pos;
+  for (let index = $at.index() - 1; index >= 0; index -= 1) {
+    const node = $at.parent.child(index);
+    position -= node.nodeSize;
+    if (anchoredTextBoxId(node) === undefined) {
+      return { node, position };
+    }
+  }
+  return null;
 };
 
 /** Anchor ids `before` holds and `after` does not. */

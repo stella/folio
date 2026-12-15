@@ -11,6 +11,10 @@
 import type { Node as PMNode } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 
+import {
+  blockWithItsTextBoxesBefore,
+  endOfParagraphWithItsTextBoxes,
+} from "./anchoredTextBoxes";
 import { expectParagraphAttrs } from "./attrs";
 import { paragraphGoes, tableGoes } from "./tableRunIn";
 
@@ -64,28 +68,29 @@ export const insertionGap = (
   // after it, past the tables before it alone.
   if (side === "after") return boundary;
   const $boundary = doc.resolve(boundary);
-  const parent = $boundary.parent;
-  let first = $boundary.index();
-  while (first > 0 && goesWhole(parent.child(first - 1))) first -= 1;
-  const reached = parent.maybeChild(first - 1);
+  const removed = [];
+  let reached = blockWithItsTextBoxesBefore($boundary);
+  while (reached !== null && goesWhole(reached.node)) {
+    removed.push(reached);
+    reached = blockWithItsTextBoxesBefore(doc.resolve(reached.position));
+  }
   // Accepting removes a break pending deletion, or a move's source.
   const reachedMark =
-    reached?.type.name === "paragraph"
-      ? expectParagraphAttrs(reached).pPrMark?.kind
+    reached?.node.type.name === "paragraph"
+      ? expectParagraphAttrs(reached.node).pPrMark?.kind
       : undefined;
   const joinReaches = reachedMark === "del" || reachedMark === "moveFrom";
   const following = $boundary.nodeAfter;
   const beforeNonParagraph =
     following !== null && following.type.name !== "paragraph";
   let at = boundary;
-  for (let index = $boundary.index(); index > first; index--) {
-    const before = parent.child(index - 1);
+  for (const { node, position } of removed) {
     if (
-      !isTable(before) &&
-      (joinReaches || (beforeNonParagraph && carriesCommentRange(before)))
+      !isTable(node) &&
+      (joinReaches || (beforeNonParagraph && carriesCommentRange(node)))
     )
       return at;
-    at -= before.nodeSize;
+    at = position;
   }
   return at;
 };
@@ -103,7 +108,10 @@ export const insertionGapEnd = (doc: PMNode, boundary: number): number => {
     block !== null && !block.isInline && goesWhole(block);
     block = doc.resolve(at).nodeAfter
   ) {
-    at += block.nodeSize;
+    at =
+      block.type.name === "paragraph"
+        ? endOfParagraphWithItsTextBoxes(doc, at)
+        : at + block.nodeSize;
   }
   return at;
 };
