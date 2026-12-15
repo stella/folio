@@ -44,6 +44,7 @@ import type {
 } from "../types";
 import { getCachedParagraphMeasure, setCachedParagraphMeasure } from "./cache";
 import {
+  type FacingTableOffsets,
   isTextAnchoredTable,
   resolveFloatingTablePageX,
   resolveFloatingTableY,
@@ -79,7 +80,7 @@ import {
 } from "./tableCellGrid";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
-  expandAutoWidthNoWrapColumns,
+  expandAutoFitColumns,
   isAutoWidthNoWrapCell,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
@@ -103,6 +104,7 @@ export type MeasureBlocksOptions = {
   allowEndTabOverflow?: boolean;
   // Paragraph-local exclusions found from a provisional page layout.
   raisedTableWrap?: RaisedTableWrapInputs;
+  facingTableOffsets?: FacingTableOffsets;
   textBoxClearancePageStarts?: TextBoxClearancePageStarts;
 };
 
@@ -198,20 +200,44 @@ function wrapTableCellParagraphsAroundFloats(
   }
 }
 
-const measureUnwrappedTableCellContentWidth = (
-  cell: TableCell,
-  currentContentWidth: number,
-  fieldValues: ReadonlyMap<number, string> | undefined,
-): number => {
+type MeasureTableCellContentWidthOptions = {
+  cell: TableCell;
+  currentContentWidth: number;
+  fieldValues: ReadonlyMap<number, string> | undefined;
+  mode: "unwrapped" | "minimum-content";
+};
+
+const measureTableCellContentWidth = ({
+  cell,
+  currentContentWidth,
+  fieldValues,
+  mode,
+}: MeasureTableCellContentWidthOptions): number => {
   let contentWidth = 0;
   for (const block of cell.blocks) {
-    const measure = measureBlock(
-      block,
-      block.kind === "paragraph" ? NO_WRAP_MEASURE_WIDTH : currentContentWidth,
-      undefined,
-      undefined,
-      fieldValues,
-    );
+    // Measure nested grids during normal layout, where their final available
+    // width is known, rather than recursing twice at every nesting level.
+    if (mode === "minimum-content" && block.kind !== "paragraph") {
+      if (block.kind === "image" || block.kind === "textBox") {
+        contentWidth = Math.max(contentWidth, block.width);
+      }
+      continue;
+    }
+    const measure =
+      mode === "minimum-content" && block.kind === "paragraph"
+        ? measureParagraph(block, 1, {
+            widthMode: mode,
+            ...(fieldValues === undefined ? {} : { fieldValues }),
+          })
+        : measureBlock(
+            block,
+            block.kind === "paragraph"
+              ? NO_WRAP_MEASURE_WIDTH
+              : currentContentWidth,
+            undefined,
+            undefined,
+            fieldValues,
+          );
     if (block.kind === "paragraph" && measure.kind === "paragraph") {
       const indent = block.attrs?.indent;
       const markerWidth = getListMarkerInlineWidth(block);
@@ -273,12 +299,24 @@ export function measureTableBlock(
   }
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
-  columnWidths = expandAutoWidthNoWrapColumns({
+  columnWidths = expandAutoFitColumns({
     table: tableBlock,
     grid: cellGrid,
     columnWidths,
-    unwrappedContentWidth: (cell, currentWidth) =>
-      measureUnwrappedTableCellContentWidth(cell, currentWidth, fieldValues),
+    minimumContentWidth: (cell) =>
+      measureTableCellContentWidth({
+        cell,
+        currentContentWidth: 1,
+        fieldValues,
+        mode: "minimum-content",
+      }),
+    unwrappedContentWidth: (cell, currentContentWidth) =>
+      measureTableCellContentWidth({
+        cell,
+        currentContentWidth,
+        fieldValues,
+        mode: "unwrapped",
+      }),
   });
   // Cell content is laid out with the effective spacing of each paragraph
   // (contextual spacing, §17.3.1.9, and automatic list spacing suppress the
@@ -652,6 +690,7 @@ type BandPageGeometry = {
   columnCount?: number | number[];
   /** Resolved paginator transition at each section-break block. */
   sectionAdvances?: readonly (SectionStartAdvance | undefined)[];
+  facingTableOffsets?: FacingTableOffsets;
 };
 
 function extractFloatingZones(
@@ -955,16 +994,20 @@ function extractFloatingZones(
     const distTop = floating.topFromText ?? 0;
     const distBottom = floating.bottomFromText ?? 0;
 
-    const pageX = resolveFloatingTablePageX({
-      anchor: floating,
-      table: tableBlock,
-      tableWidth,
-      marginWidth: blockPageWidth - blockMarginLeft - blockMarginRight,
-      pageWidth: blockPageWidth,
-      marginLeft: blockMarginLeft,
-      textFrameWidth: blockContentWidth,
-      textFrameLeft: blockContentLeft,
-    });
+    const facingOffset = pageGeometry?.facingTableOffsets?.get(block.id);
+    const pageX =
+      facingOffset === undefined
+        ? resolveFloatingTablePageX({
+            anchor: floating,
+            table: tableBlock,
+            tableWidth,
+            marginWidth: blockPageWidth - blockMarginLeft - blockMarginRight,
+            pageWidth: blockPageWidth,
+            marginLeft: blockMarginLeft,
+            textFrameWidth: blockContentWidth,
+            textFrameLeft: blockContentLeft,
+          })
+        : blockMarginLeft + facingOffset;
 
     tablePageRects.push({
       pageLeft: pageX - distLeft,
@@ -1466,12 +1509,19 @@ export function measureBlocks(
   const defaultWidth = Array.isArray(contentWidth)
     ? (contentWidth[0] ?? 0)
     : contentWidth;
+  const facingTableOffsets = options?.facingTableOffsets;
   // Pre-extract floating image exclusion zones with anchor block indices
   const extractedZones = extractFloatingZones(
     blocks,
     contentWidth,
     marginTop,
-    pageGeometry,
+    !facingTableOffsets?.size
+      ? pageGeometry
+      : {
+          pageHeight: 0,
+          ...pageGeometry,
+          facingTableOffsets,
+        },
   );
   const floatingZonesWithAnchors: FloatingZoneWithAnchor[] = [];
   const tablePageRects: FloatingTablePageRectTemplateWithAnchor[] = [];

@@ -3891,6 +3891,16 @@ class CanonicalSession {
   ): Result<CanonicalCommit, CanonicalSessionError> {
     const checked = this.checkState(state);
     if (checked.isErr()) return checked;
+    // A package sweep can contain only section or comment operations,
+    // with no individual revision operation to check at dispatch.
+    if (
+      this.currentDocument.package.settings?.enforcedReview === "trackedChanges"
+    ) {
+      return refuse(
+        "Document protection requires revisions to remain pending.",
+        INVALID_REQUEST,
+      );
+    }
     const preSelection = this.projection.selectionAt(state);
     if (preSelection.isErr()) return preSelection;
     const resolve = (ids: readonly number[]) =>

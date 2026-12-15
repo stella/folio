@@ -17,7 +17,9 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
+import { parseFieldInstruction } from "../../docx/fieldParser";
 import { evaluateFieldFormula } from "../../fields/formulaField";
+import { resolveRunningStyleReference } from "../../fields/runningStyleReferences";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -35,6 +37,7 @@ import {
   measureTextWidth,
 } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
+import { measureFieldWidth } from "../../layout-engine/measure/paragraphMeasureShared";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -224,10 +227,8 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
   buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
 /**
- * Field text, resolved without a clock. `evaluateFieldInstruction` needs a
- * `now`, which a pure builder cannot supply, so the cached `w:fldSimple` result
- * Word already wrote wins; only the two pagination fields, whose values the
- * layout itself carries, and `=` formulas over them are recomputed.
+ * Resolve fields whose inputs are available in the layout. Clock-dependent
+ * fields and other unresolved instructions keep their cached results.
  */
 const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
   if (run.formula !== undefined) {
@@ -245,6 +246,20 @@ const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
   }
   if (run.fieldType === "NUMPAGES") {
     return String(context.totalPages);
+  }
+  if (
+    !run.fldLock &&
+    run.instruction !== undefined &&
+    context.runningStyle !== undefined &&
+    (context.story.kind === "header" || context.story.kind === "footer")
+  ) {
+    const text = resolveRunningStyleReference(
+      parseFieldInstruction(run.instruction),
+      context.runningStyle,
+    );
+    if (text !== undefined) {
+      return text;
+    }
   }
   return run.fallback ?? "";
 };
@@ -1287,7 +1302,10 @@ const paintLine = ({
             characterFillBand: line.characterFillBand,
             isRtl,
           });
-          layoutXPx += glyphs.widthPx;
+          layoutXPx +=
+            run.resultShape === "checkbox"
+              ? measureFieldWidth(run, segment.text)
+              : glyphs.widthPx;
           textOffset += segment.text.length;
         }
         break;

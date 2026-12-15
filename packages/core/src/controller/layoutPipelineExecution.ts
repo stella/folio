@@ -9,7 +9,6 @@ import {
   type PageRendererName,
 } from "../display-list/editor/pageRenderer";
 import { resolveDocumentGridLinePitch } from "../docx/documentGrid";
-import { formatOoxmlCounter } from "../docx/ooxmlCounterFormatter";
 import { buildBookmarkPageMap } from "../fields/bookmarkPages";
 import { buildBookmarkText } from "../fields/bookmarkText";
 import {
@@ -18,6 +17,10 @@ import {
   resolveFieldValues,
 } from "../fields/resolveFieldValues";
 import type { HeaderFooterFieldInputs } from "../fields/resolveFieldValues";
+import {
+  collectRunningStyleReferences,
+  type RunningStyleReferences,
+} from "../fields/runningStyleReferences";
 import { buildSectionPageCounts } from "../fields/sectionPageCounts";
 import { buildSeqValues } from "../fields/seqValues";
 import {
@@ -27,6 +30,7 @@ import {
 import { buildFontAlternates } from "../fonts/fontAlternates";
 import {
   prepareEndnoteAreas,
+  resolveEndnoteNumbering,
   resolveEndnotePosition,
   spliceEndnoteAreas,
   trailingEndnoteIds,
@@ -34,7 +38,6 @@ import {
 import type { PreparedEndnoteAreas } from "../layout-bridge/convert/endnoteLayout";
 import {
   buildFootnoteContentMap,
-  collectEndnoteRefs,
   collectFootnoteRefs,
   computeNoteDisplayNumbers,
   FOOTNOTE_ENTRY_MARGIN_BOTTOM,
@@ -158,17 +161,6 @@ import type {
   LayoutSession,
   LayoutTemplatePreview,
 } from "./layoutSession";
-
-const formatEndnoteTexts = (
-  numbers: ReadonlyMap<number, number>,
-  formatNumber: (displayNumber: number) => string,
-): ReadonlyMap<number, string> => {
-  const texts = new Map<number, string>();
-  for (const [id, displayNumber] of numbers) {
-    texts.set(id, formatNumber(displayNumber));
-  }
-  return texts;
-};
 
 const sameMeasureInputs = (
   left: LayoutMeasureInputs,
@@ -765,27 +757,21 @@ function runLayoutPipelineMeasured<THfPMs>(
       state,
       document,
     );
-    const endnoteDisplayNumbers = documentEndnotes
-      ? computeNoteDisplayNumbers(
-          documentEndnotes,
-          collectEndnoteRefs(newBlocks).map((ref) => ref.endnoteId),
-        )
-      : undefined;
-    const endnoteNumberFormat =
-      document?.package.document.sections?.at(-1)?.properties.endnotePr
-        ?.numFmt ??
-      document?.package.settings?.endnotePr?.numFmt ??
-      "lowerRoman";
-    const endnoteTexts = endnoteDisplayNumbers
-      ? formatEndnoteTexts(endnoteDisplayNumbers, (displayNumber) =>
-          formatOoxmlCounter(displayNumber, endnoteNumberFormat),
-        )
-      : undefined;
+    const sectionPropertiesForMargins =
+      document?.package.document.sections?.map(
+        (section) => section.properties,
+      ) ?? (sectionProperties ? [sectionProperties] : []);
+    const endnoteNumbering = resolveEndnoteNumbering({
+      blocks: newBlocks,
+      endnotes: documentEndnotes,
+      sections: sectionPropertiesForMargins,
+      defaults: documentSettings?.endnotePr,
+    });
     newBlocks = remapNoteMarkerText(newBlocks, {
       ...(footnoteDisplayNumbers
         ? { footnoteNumbers: footnoteDisplayNumbers }
         : {}),
-      ...(endnoteTexts ? { endnoteTexts } : {}),
+      endnoteTexts: endnoteNumbering.displayTexts,
     });
     newBlocks = resolveBodyTableLeadingSpacing(newBlocks);
     outcome.blocks = newBlocks;
@@ -918,10 +904,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       hfMetricsFooter,
       hfOptions,
     );
-    const sectionPropertiesForMargins =
-      document?.package.document.sections?.map(
-        (section) => section.properties,
-      ) ?? (sectionProperties ? [sectionProperties] : []);
     const sectionEvenPageMargins = sectionHeaderFooterRefs?.map(
       (refs, index) => {
         if (refs.evenAndOddHeaders !== true) {
@@ -1166,24 +1148,22 @@ function runLayoutPipelineMeasured<THfPMs>(
     // Endnotes paginate with the body, after its last block (or each
     // section's, for `w:pos="sectEnd"`). Converted and measured once here;
     // spliced into whichever body measures a layout pass uses.
-    const endnoteAreas: PreparedEndnoteAreas | undefined =
-      documentEndnotes && endnoteDisplayNumbers && endnoteTexts
-        ? prepareEndnoteAreas({
-            blocks: newBlocks,
-            endnotes: documentEndnotes,
-            displayNumbers: endnoteDisplayNumbers,
-            displayTexts: endnoteTexts,
-            position: endnotePosition,
-            sections: sectionPropertiesForMargins,
-            gutterSettings: documentSettings,
-            separatorStories: {
-              separator: document?.package.endnoteSeparator,
-              continuationSeparator:
-                document?.package.endnoteContinuationSeparator,
-            },
-            options: buildNoteOptions(),
-          })
-        : undefined;
+    const endnoteAreas: PreparedEndnoteAreas | undefined = documentEndnotes
+      ? prepareEndnoteAreas({
+          blocks: newBlocks,
+          endnotes: documentEndnotes,
+          ...endnoteNumbering,
+          position: endnotePosition,
+          sections: sectionPropertiesForMargins,
+          gutterSettings: documentSettings,
+          separatorStories: {
+            separator: document?.package.endnoteSeparator,
+            continuationSeparator:
+              document?.package.endnoteContinuationSeparator,
+          },
+          options: buildNoteOptions(),
+        })
+      : undefined;
     const paginateBody = (
       measures: Measure[],
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
@@ -1489,6 +1469,13 @@ function runLayoutPipelineMeasured<THfPMs>(
       gutterSettings: documentSettings,
     });
 
+    let runningStyleReferences: RunningStyleReferences | undefined;
+    const getRunningStyleReferences = () =>
+      (runningStyleReferences ??= collectRunningStyleReferences({
+        pages: newLayout.pages,
+        blocks: newBlocks,
+        styles: flowOpts.styles,
+      }));
     const rebuildHeaderFooterForLayout = (): void => {
       const seqValues = buildSeqValues(newBlocks);
       const bookmarkTextInputs =
@@ -1500,6 +1487,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
         seqValues,
         sectionPageCounts: buildSectionPageCounts(newLayout.pages),
+        getRunningStyleReferences,
       };
       const finalHfOptions = buildHfOptions(
         newLayout.pages.length,
@@ -1696,6 +1684,9 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       // Per-section page counts so SECTIONPAGES fields resolve.
       renderOpts.sectionPageCounts = buildSectionPageCounts(newLayout.pages);
+      if (runningStyleReferences !== undefined) {
+        renderOpts.runningStyleReferences = runningStyleReferences;
+      }
       // Document watermark (rendered behind every page). Build a
       // per-header-rId map so titlePg / even-odd / per-section
       // header parts each paint their own watermark; the painter

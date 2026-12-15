@@ -151,6 +151,7 @@ const JOINED_PARAGRAPH_ATTRS = {
   shading: "next",
   tabs: "next",
   pageBreakBefore: "next",
+  _instructionContinues: "next",
   renderedPageBreakBefore: "next",
   keepNext: "next",
   keepLines: "next",

@@ -16,7 +16,10 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { withoutParagraphIds } from "./__tests__/paragraphIds";
+import { getParagraphText } from "./paragraphParser";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
 
@@ -105,4 +108,40 @@ describe("complex field runs keep their source order", () => {
     const contents = paragraph?.type === "paragraph" ? paragraph.content : [];
     expect(contents.map((item) => item.type)).toEqual(["complexField"]);
   });
+});
+
+test("an instruction crossing paragraphs hides text only until its separator", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  const body = `<w:p>${begin}${instruction(" IF ")}</w:p><w:p>${text("code")}</w:p><w:p>${separate}${text("answer")}${end}</w:p>`;
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="${W_NAMESPACE}"><w:body>${body}</w:body></w:document>`,
+  );
+  const doc = await parseDocx(
+    (await zip.generate({ compression: "store" })).buffer,
+    { preloadFonts: false },
+  );
+  expect(
+    doc.package.document.content.map(
+      (block) => block.type === "paragraph" && getParagraphText(block),
+    ),
+  ).toEqual(["", "", "answer"]);
+  const blocks = toFlowBlocks(toProseDoc(doc));
+  expect(blocks.filter((block) => block.kind === "paragraph")).toHaveLength(1);
+  expect(await savedDocumentXml(body)).toContain("code");
+});
+
+test("an unmatched field does not consume subsequent paragraphs", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  const body = `<w:p>${begin}${instruction(" IF ")}</w:p><w:p>${text("Visible")}</w:p>`;
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="${W_NAMESPACE}"><w:body>${body}</w:body></w:document>`,
+  );
+  const doc = await parseDocx(
+    (await zip.generate({ compression: "store" })).buffer,
+    { preloadFonts: false },
+  );
+  const next = doc.package.document.content.at(1);
+  expect(next?.type === "paragraph" && getParagraphText(next)).toBe("Visible");
 });

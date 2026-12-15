@@ -66,6 +66,7 @@ import {
   isAltChunkMarkup,
 } from "./altChunk";
 import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
+import { refreshBoundControls } from "./boundControlValues";
 import {
   DUPLICATE_COMMENT_ID_WARNING,
   normalizeCommentIds,
@@ -525,7 +526,12 @@ export async function parseDocxWithPreviewBudget(
     // ========================================================================
     onProgress("Extracting DOCX...", 0);
     const raw = await timeStageAsync("unzip", () =>
-      unzipDocx(buffer, { ...unzipLimits, password, extractAllXml: false }),
+      unzipDocx(buffer, {
+        ...unzipLimits,
+        password,
+        extractAllXml: false,
+        extractCustomXml: true,
+      }),
     );
     // A part holding a reference XML refuses (an entity nothing declares, a
     // character XML does not allow) is not XML; it is refused whole, with its
@@ -634,6 +640,7 @@ export async function parseDocxWithPreviewBudget(
     timeStage("documentBody", () => {
       if (raw.documentXml) {
         const doc = repairedDocumentTree ?? parseXml(raw.documentXml);
+        refreshBoundControls(doc, raw.allXml, rels);
         markUnnamedParagraphIds(
           doc,
           unnamedPartParagraphIds(unnamedIds, "word/document.xml"),

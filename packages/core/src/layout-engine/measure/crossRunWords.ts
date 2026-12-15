@@ -19,6 +19,7 @@ import {
   isFieldRun,
   isSpaceOrTab,
   isTextRun,
+  measureFieldWidth,
   runToFontStyle,
 } from "./paragraphMeasureShared";
 
@@ -46,7 +47,7 @@ export function computeTrailingGlueWidths(
         continue;
       }
       widths[index] =
-        measureTextWidth(text, runToFontStyle(nextRun)) +
+        measureFieldWidth(nextRun, text) +
         (isSpaceOrTab(text.at(-1)) ? 0 : (widths[index + 1] ?? 0));
       continue;
     }

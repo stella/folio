@@ -1009,12 +1009,9 @@ export function layoutFloatingTable(
   block: TableBlock,
   measure: TableMeasure,
   paginator: ReturnType<typeof createPaginator>,
-  contentWidth: number,
 ): void {
-  const state = paginator.getCurrentState();
+  const anchorState = paginator.getCurrentState();
   const floating = block.floating;
-  const page = state.page;
-  const margins = page.margins;
 
   const tableWidth = measure.totalWidth;
   const tableHeight = measure.totalHeight;
@@ -1022,18 +1019,28 @@ export function layoutFloatingTable(
   if (floating?.vertAnchor === "text") {
     // The lead's after-spacing belongs above the anchor box. The anchor's own
     // before-spacing remains to be placed inside that box.
-    state.cursorY += state.trailingSpacing;
-    state.trailingSpacing = 0;
+    anchorState.cursorY += anchorState.trailingSpacing;
+    anchorState.trailingSpacing = 0;
   }
 
-  // Determine X position
+  const vertical = resolveFloatingTableY({
+    anchor: floating,
+    tableHeight,
+    pageHeight: anchorState.page.size.h,
+    marginTop: anchorState.page.margins.top,
+    marginBottom: anchorState.page.margins.bottom,
+  });
+  const state = vertical ? anchorState : paginator.ensureFits(tableHeight);
+  const { page } = state;
+  const { margins } = page;
   let x = paginator.getColumnX(state.columnIndex);
   if (floating) {
     x = resolveFloatingTablePageX({
       anchor: floating,
       table: block,
       tableWidth,
-      marginWidth: contentWidth,
+      marginWidth: page.size.w - margins.left - margins.right,
+      pageNumber: page.number,
       pageWidth: page.size.w,
       marginLeft: margins.left,
       textFrameWidth: paginator.columnWidth,
@@ -1041,16 +1048,9 @@ export function layoutFloatingTable(
     });
   }
 
-  const vertical = resolveFloatingTableY({
-    anchor: floating,
-    tableHeight,
-    pageHeight: page.size.h,
-    marginTop: margins.top,
-    marginBottom: margins.bottom,
-  });
   const y = vertical
     ? vertical.top + (vertical.frame === "anchor" ? state.cursorY : 0)
-    : paginator.ensureFits(tableHeight).cursorY;
+    : state.cursorY;
 
   const fragment: TableFragment = {
     kind: "table",

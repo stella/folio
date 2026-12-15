@@ -3328,6 +3328,19 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
     case DOCUMENT_OP_TYPES.REPLACE_INLINE:
       return applyParagraphPrimitive(document, op);
     case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
+      // A temporary view can project the result without committing a decision.
+      if (
+        purpose === "apply" &&
+        document.package.settings?.enforcedReview === "trackedChanges"
+      ) {
+        return Result.err(
+          refusal(
+            op,
+            DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+            "Document protection requires revisions to remain pending.",
+          ),
+        );
+      }
       return resolveRevision({ document, op, applyOps, purpose });
     case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
       return setRevisionInfo(document, op);

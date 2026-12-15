@@ -2039,6 +2039,62 @@ describe("measureTableBlock preferred width", () => {
   });
 });
 
+describe("measureTableBlock AutoFit minimum content width", () => {
+  const table = {
+    kind: "table",
+    id: "approval-table",
+    widthType: "auto",
+    columnWidths: [25, 95],
+    rows: [
+      {
+        id: "approval-row",
+        cells: [
+          {
+            id: "status-cell",
+            padding: { top: 0, right: 3, bottom: 0, left: 3 },
+            blocks: [
+              {
+                kind: "paragraph",
+                id: "approval-label",
+                runs: [
+                  { kind: "text", text: "Counter" },
+                  { kind: "text", text: "signed today", italic: true },
+                ],
+              },
+            ],
+          },
+          {
+            id: "note-cell",
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            blocks: [para("note", "By order of the court")],
+          },
+        ],
+      },
+    ],
+  } satisfies TableBlock;
+
+  test.each([
+    table,
+    { ...table, widthType: "dxa", width: 1800 },
+  ] satisfies TableBlock[])(
+    "moves spare width to a word split across formatted runs",
+    (autoFitTable) => {
+      withFakeTextMeasure(() => {
+        const measure = measureTableBlock(autoFitTable, 120);
+        expect(measure.columnWidths).toEqual([71, 49]);
+        expect(measure.totalWidth).toBe(120);
+      }, fakeMeasure);
+    },
+  );
+
+  test("a fixed grid keeps its authored widths", () => {
+    withFakeTextMeasure(() => {
+      const measure = measureTableBlock({ ...table, layout: "fixed" }, 120);
+      expect(measure.columnWidths).toEqual([25, 95]);
+    }, fakeMeasure);
+  });
+});
+
 describe("measureTableBlock w:tblCellSpacing", () => {
   const spacedCell = (id: string) => ({
     id,

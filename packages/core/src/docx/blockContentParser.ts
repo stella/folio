@@ -47,6 +47,8 @@ import type { StyleMap } from "./styleParser";
 import { parseTable } from "./tableParser";
 import {
   findWordprocessingChild,
+  getAttribute,
+  getChildElements,
   getLocalName,
   mergeXmlnsDeclarations,
   selectAlternateContentBranch,
@@ -74,6 +76,8 @@ type ParseBlockContentState = {
   listCounters: Map<number, number[]>;
   abstractCounters: Map<number, number[]>;
   startedLevels: Set<number>;
+  fieldSeparators: boolean[];
+  futureFieldEnds: (paragraph: XmlElement) => number;
   options: BlockContentScope;
 };
 
@@ -134,6 +138,36 @@ const countContainedListMarkers = (
   }
 };
 
+// A malformed opener must not hide every later paragraph. Only index a
+// story if a field actually crosses a boundary. Cells own separate stories.
+function futureFieldEnds(parent: XmlElement) {
+  const capacity = new Map<XmlElement, number>();
+  let ends = 0;
+  function scan(container: XmlElement) {
+    for (const child of getChildElements(container).reverse()) {
+      const kind = getLocalName(child.name);
+      if (kind === "tbl") continue;
+      if (kind !== "p") {
+        scan(child);
+        continue;
+      }
+      capacity.set(child, ends);
+      for (const run of getChildElements(child).reverse()) {
+        if (getLocalName(run.name) !== "r") continue;
+        const marker = findWordprocessingChild(run, "fldChar");
+        if (!marker) continue;
+        const type = getAttribute(marker, "w", "fldCharType");
+        if (type === "end") ends++;
+        if (type === "begin" && ends > 0) ends--;
+      }
+    }
+  }
+  return (paragraph: XmlElement) => {
+    if (!capacity.size) scan(parent);
+    return capacity.get(paragraph) ?? 0;
+  };
+}
+
 export const parseBlockContent = (
   parent: XmlElement,
   styles: StyleMap | null,
@@ -147,6 +181,8 @@ export const parseBlockContent = (
     listCounters: new Map(),
     abstractCounters: new Map(),
     startedLevels: new Set(),
+    fieldSeparators: [],
+    futureFieldEnds: futureFieldEnds(parent),
     // Accumulate the container's own xmlns onto the inherited in-scope set so a
     // captured VML `w:pict` replay resolves prefixes scoped on this level too.
     options: {
@@ -340,6 +376,7 @@ export const BLOCK_CONTENT_HANDLERS: {
       {
         ...state.options,
         runConsolidation: "deferred",
+        fieldSeparators: state.fieldSeparators,
       },
     );
     enrichParagraphTextBoxes(
@@ -354,6 +391,16 @@ export const BLOCK_CONTENT_HANDLERS: {
       state.options.previews,
       state.options.context,
     );
+    if (state.fieldSeparators.length) {
+      const excess =
+        state.fieldSeparators.length - state.futureFieldEnds(child);
+      if (excess > 0) state.fieldSeparators.splice(0, excess);
+    }
+    if (state.fieldSeparators.includes(false)) {
+      paragraph.instructionContinues = true;
+      modelled.push(paragraph);
+      return;
+    }
     computeListMarker(paragraph, {
       numbering,
       listCounters: state.listCounters,

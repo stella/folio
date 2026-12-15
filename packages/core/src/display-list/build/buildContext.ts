@@ -10,6 +10,7 @@
  * layout would not compare equal.
  */
 
+import type { RunningStyleContext } from "../../fields/runningStyleReferences";
 import { AUTHOR_COLORS } from "../../utils/authorColors";
 import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
 import type {
@@ -75,6 +76,7 @@ export type BuildContext = {
   /** Authored page number, for `PAGE` fields. */
   readonly pageNumber: number;
   readonly totalPages: number;
+  readonly runningStyle?: RunningStyleContext;
   /** Horizontal crop bounds for inline images in this painted story. */
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };

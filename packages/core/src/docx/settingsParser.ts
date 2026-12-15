@@ -18,7 +18,9 @@ import {
   findChildByNamespaceUri,
   findChildren,
   getAttribute,
+  getAttributeByNamespaceUri,
   parseBooleanElement,
+  parseOnOffValue,
   parseXmlDocument,
   WORDPROCESSINGML_NAMESPACE_URIS,
 } from "./xmlParser";
@@ -55,6 +57,23 @@ export function parseSettings(xml: string | null): DocumentSettings {
   const settings: DocumentSettings = {
     defaultTabStop: parseDefaultTabStop(root),
   };
+  const protection = findChildByNamespaceUri(
+    root,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "documentProtection",
+  );
+  const protectionAttribute = (name: string) =>
+    getAttributeByNamespaceUri(
+      protection,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      name,
+    );
+  if (
+    protectionAttribute("edit") === "trackedChanges" &&
+    parseOnOffValue(protectionAttribute("enforcement"))
+  ) {
+    settings.enforcedReview = "trackedChanges";
+  }
   // On/off flags are resolved by namespace URI: a foreign-namespace element
   // that happens to share the local name must not switch them on (and
   // `updateFields` in particular makes the consumer recompute every field).

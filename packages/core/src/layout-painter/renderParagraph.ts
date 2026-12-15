@@ -28,12 +28,22 @@ import {
   resolveListMarkerFont,
 } from "../layout-engine/measure/listMarkerWidth";
 import {
+  mathRunFontStyle,
+  measureMathRun,
+} from "../layout-engine/measure/mathRunMetrics";
+import {
   buildRunFontStyle,
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   docxScriptFontSize,
+  getResolvedData,
 } from "../layout-engine/measure/measureHelpers";
 import type { AutomaticTextSpacingPolicy } from "../layout-engine/measure/measureTypes";
+import {
+  checkboxSide,
+  measureFieldWidth,
+  runToFontStyle,
+} from "../layout-engine/measure/paragraphMeasureShared";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -1571,6 +1581,9 @@ function resolveFieldText(
     bookmarkPages: context.bookmarkPages ?? EMPTY_BOOKMARK_PAGES,
     bookmarkText: context.bookmarkText ?? EMPTY_BOOKMARK_TEXT,
     seqValues: context.seqValues ?? EMPTY_SEQ_VALUES,
+    ...(context.section === "body" || context.runningStyle === undefined
+      ? {}
+      : { runningStyle: context.runningStyle }),
     now: new Date(),
     ...(context.sectionPages === undefined
       ? {}
@@ -1611,6 +1624,12 @@ function renderFieldRun(
     kind: "text",
     text,
   };
+  if (run.resultShape === "checkbox") {
+    const element = renderTextRun(resolvedRun, doc);
+    element.style.display = "inline-block";
+    element.style.width = `${checkboxSide(runToFontStyle(run))}px`;
+    return element;
+  }
   if (
     resolvedRun.forceComplexScript &&
     hasComplexScriptFormatting(resolvedRun)
@@ -1722,9 +1741,8 @@ function renderMathRun(run: MathRun, doc: Document): HTMLElement {
     host.style.verticalAlign = "middle";
   }
 
-  // Cambria Math fallback chain for browsers that don't ship a math font.
-  host.style.fontFamily =
-    '"Cambria Math", "Latin Modern Math", "STIX Two Math", serif';
+  const font = mathRunFontStyle(run);
+  host.style.fontFamily = getResolvedData(font.fontFamily, font).cssFallback;
   applyMathFontSize(host, run);
   applyHorizontalScaleTransform(host, run.horizontalScale);
 
@@ -1761,8 +1779,8 @@ function renderMathFallback(
     span.title = "[equation render failed]";
   }
   span.style.fontStyle = "italic";
-  span.style.fontFamily =
-    '"Cambria Math", "Latin Modern Math", "STIX Two Math", serif';
+  const font = mathRunFontStyle(run);
+  span.style.fontFamily = getResolvedData(font.fontFamily, font).cssFallback;
   applyMathFontSize(span, run);
   applyHorizontalScaleTransform(span, run.horizontalScale);
   span.textContent = fallbackText;
@@ -2378,6 +2396,14 @@ function runMeasureStyle(run: TextRun | FieldRun | MathRun): TextMeasureStyle {
   };
 }
 
+const mathMetricsForPaint = (
+  run: MathRun,
+  measureText: ReturnType<typeof createTextMeasurer>,
+) =>
+  measureMathRun(run, (text, style) =>
+    measureText(text, style.fontSize, style.fontFamily, style),
+  );
+
 /**
  * Sum the pixel widths of runs that follow a tab on the same line, up to the
  * next tab or line break. Measures per-run so the right-tab anchor reserves
@@ -2418,12 +2444,14 @@ function measureFollowingContentWidth(
     } else if (isFieldRun(run)) {
       const fieldText = resolveFieldText(run, context);
       width +=
-        measureText(
-          run.allCaps ? fieldText.toLocaleUpperCase() : fieldText,
-          run.fontSize ?? 11,
-          run.fontFamily ?? DEFAULT_FONT_FAMILY,
-          runMeasureStyle(run),
-        ) * getHorizontalScaleFactor(run.horizontalScale);
+        run.resultShape === "checkbox"
+          ? measureFieldWidth(run, fieldText)
+          : measureText(
+              run.allCaps ? fieldText.toLocaleUpperCase() : fieldText,
+              run.fontSize ?? 11,
+              run.fontFamily ?? DEFAULT_FONT_FAMILY,
+              runMeasureStyle(run),
+            ) * getHorizontalScaleFactor(run.horizontalScale);
     } else if (isImageRun(run) && !isFloatingImageRun(run)) {
       // Inline images aren't horizontally scaled by w:w on the surrounding
       // text run; their own width attribute is authoritative. Rotated images
@@ -2431,13 +2459,7 @@ function measureFollowingContentWidth(
       // right-tab anchoring stays aligned with what the painter reserves.
       width += inlineImageBoundingBox(run).width || 0;
     } else if (isMathRun(run)) {
-      width +=
-        measureText(
-          run.plainText,
-          run.fontSize ?? 11,
-          run.fontFamily ?? "Cambria Math",
-          runMeasureStyle(run),
-        ) * getHorizontalScaleFactor(run.horizontalScale);
+      width += mathMetricsForPaint(run, measureText).width;
     }
   }
   return width;
@@ -3538,12 +3560,15 @@ export function renderLine(
       const fieldText = resolveFieldText(run, options.context);
       const fontSize = run.fontSize || 11;
       const fontFamily = run.fontFamily || DEFAULT_FONT_FAMILY;
-      const measuredWidth = measureText(
-        run.allCaps ? fieldText.toLocaleUpperCase() : fieldText,
-        fontSize,
-        fontFamily,
-        runMeasureStyle(run),
-      );
+      const measuredWidth =
+        run.resultShape === "checkbox"
+          ? checkboxSide(runToFontStyle(run))
+          : measureText(
+              run.allCaps ? fieldText.toLocaleUpperCase() : fieldText,
+              fontSize,
+              fontFamily,
+              runMeasureStyle(run),
+            );
       const runContractionPx = runVisualSpaceContraction({
         text: fieldText,
         ...(run.horizontalScale !== undefined
@@ -3569,15 +3594,9 @@ export function renderLine(
       if (!measureText) {
         continue;
       }
-      const measuredWidth = measureText(
-        run.plainText,
-        run.fontSize ?? 11,
-        run.fontFamily ?? "Cambria Math",
-        runMeasureStyle(run),
-      );
       currentX += reserveScaledAdvance({
         element: runEl,
-        unscaledWidth: measuredWidth,
+        unscaledWidth: mathMetricsForPaint(run, measureText).naturalWidth,
         ...(run.horizontalScale !== undefined
           ? { horizontalScale: run.horizontalScale }
           : {}),

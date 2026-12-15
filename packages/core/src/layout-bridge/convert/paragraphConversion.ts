@@ -159,6 +159,7 @@ export function paragraphListMarker(
   options: Pick<FlowConversionOptions, "listCounterStreams">,
 ): ParagraphListMarker {
   // A paragraph that holds only its section mark is not counted.
+  if (expectParagraphAttrs(node)._instructionContinues) return null;
   if (paragraphHoldsOnlySectionMark(node)) return null;
   return advanceVisibleListMarker(
     expectParagraphAttrs(node),

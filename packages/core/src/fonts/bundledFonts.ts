@@ -50,11 +50,15 @@ export const BUNDLED_FAMILY_SUBSTITUTES: Readonly<
  * priority: a code point two subsets cover resolves to the earlier one.
  * A browser is served every subset the family is cut into.
  */
-export const MEASURED_SUBSETS: readonly ["latin", "latin-ext", "arabic"] = [
+export const MEASURED_SUBSETS = [
   "latin",
   "latin-ext",
+  "greek",
+  "greek-ext",
+  "cyrillic",
+  "cyrillic-ext",
   "arabic",
-];
+] as const;
 
 export type MeasuredSubset = (typeof MEASURED_SUBSETS)[number];
 
@@ -89,8 +93,8 @@ export type FallbackFamily = "Noto Sans Symbols 2" | "Noto Sans Math";
  * Faces every bundled family falls back to, per code point, for a character
  * neither its own subsets nor its generic's stand-in carries (Lato's
  * `@fontsource` cut has no `č`, `ř` or `ő`; Arimo has them), in resolution
- * priority. The text faces' subsets stop at Latin punctuation, so the shapes
- * drafts use as blanks, bullets and checkboxes (`●`, `■`, `☐`, `✓`), the
+ * priority. These supply shapes drafts use as blanks, bullets and
+ * checkboxes (`●`, `■`, `☐`, `✓`), the
  * relations and arrows (`≤`, `≠`, `→`, `⇒`), `‡` and the narrow no-break
  * space would otherwise paint as `.notdef`. Each ships one subset, regular
  * upright only: a bold or italic run borrows the regular glyph.
