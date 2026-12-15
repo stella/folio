@@ -47,21 +47,30 @@ const box = (index: number) =>
 const BOOKMARK_START = '<w:bookmarkStart w:id="40" w:name="Between"/>';
 const BOOKMARK_END = '<w:bookmarkEnd w:id="40"/>';
 
+const TABLE = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>${paragraph("20000070", "Cell")}</w:tc></w:tr></w:tbl>`;
+
 const packageWith = async (
   boxes: number,
-  { bookmark = false, endsWithHost = false } = {},
+  follows: "paragraph" | "bookmark" | "table" | "nothing" = "paragraph",
 ): Promise<ArrayBuffer> => {
   const drawn = Array.from({ length: boxes }, (_, index) => box(index)).join(
     "",
   );
-  const following = `${bookmark ? BOOKMARK_START : ""}${paragraph(NEXT_ID, "Next")}${bookmark ? BOOKMARK_END : ""}${paragraph("20000090", "Closing")}`;
+  const next = paragraph(NEXT_ID, "Next");
+  const closing = paragraph("20000090", "Closing");
+  const following = {
+    paragraph: next + closing,
+    bookmark: BOOKMARK_START + next + BOOKMARK_END + closing,
+    table: TABLE + next + closing,
+    nothing: "",
+  }[follows];
   const zip = new ZipArchive();
   zip.set("[Content_Types].xml", CONTENT_TYPES);
   zip.set("_rels/.rels", ROOT_RELS);
   zip.set("word/_rels/document.xml.rels", DOCUMENT_RELS);
   zip.set(
     "word/document.xml",
-    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${endsWithHost ? "" : following}<w:sectPr/></w:body></w:document>`,
+    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${following}<w:sectPr/></w:body></w:document>`,
   );
   return new Uint8Array(await zip.generate({ compression: "store" })).buffer;
 };
@@ -199,10 +208,11 @@ describe("blocks put after a paragraph that holds text boxes", () => {
     ],
   };
   const ARRANGEMENTS = [
-    { when: "pending before the batch", bookmark: false },
-    { when: "pending before the batch", bookmark: true },
-    { when: "first in the batch", bookmark: false },
-    { when: "last in the batch", bookmark: false },
+    { when: "pending before the batch", follows: "paragraph" },
+    { when: "pending before the batch", follows: "table" },
+    { when: "pending before the batch", follows: "bookmark" },
+    { when: "first in the batch", follows: "paragraph" },
+    { when: "last in the batch", follows: "paragraph" },
   ] as const;
   const BESIDE = [
     ...PLACES.map((place) => [place]),
@@ -264,7 +274,7 @@ describe("blocks put after a paragraph that holds text boxes", () => {
     test(`${mode}: a table after the document's last paragraph keeps a paragraph after it`, async () => {
       const operations = [operationOf({ side: "afterHost", kind: "table" }, 0)];
       for (const boxes of [0, 2]) {
-        const source = await packageWith(boxes, { endsWithHost: true });
+        const source = await packageWith(boxes, "nothing");
         const reviewer = await FolioDocxReviewer.fromBuffer(source);
         expect(applied(reviewer, mode, operations).skipped).toEqual([]);
         const saved = await FolioDocxReviewer.fromBuffer(
@@ -281,10 +291,10 @@ describe("blocks put after a paragraph that holds text boxes", () => {
   }
 
   for (const mode of MODES) {
-    for (const { when, bookmark } of ARRANGEMENTS) {
-      test(`${mode}, an edit ${when}${bookmark ? ", a bookmark between" : ""}: land where they do without the boxes`, async () => {
-        const plain = await packageWith(0, { bookmark });
-        const boxed = await packageWith(2, { bookmark });
+    for (const { when, follows } of ARRANGEMENTS) {
+      test(`${mode}, an edit ${when}, before a ${follows}: land where they do without the boxes`, async () => {
+        const plain = await packageWith(0, follows);
+        const boxed = await packageWith(2, follows);
         const failures: string[] = [];
         for (const insertions of BESIDE) {
           // A suggestion places no table.
