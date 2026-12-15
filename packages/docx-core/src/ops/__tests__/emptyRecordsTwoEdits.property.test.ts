@@ -365,10 +365,7 @@ const expectKept = (
     }
 };
 
-const PROPERTY =
-  "two edits of one paragraph, each of one record, text, deletion or formatting: no empty link, text-direction wrapper or content control is lost in any decision, order or batching";
-
-test(PROPERTY, () => {
+test("two edits of one paragraph, each of one record, text, deletion or formatting: no empty link, text-direction wrapper or content control is lost in any decision, order or batching", () => {
   assertProperty(
     fc.property(
       fc.constantFrom("link", "text-direction wrapper", "content control"),
@@ -376,6 +373,9 @@ test(PROPERTY, () => {
       fc.tuple(editArbitrary, editArbitrary),
       expectKept,
     ),
-    { id: PROPERTY, numRuns: 1500 },
+    {
+      id: "two edits of one paragraph, each of one record, text, deletion or formatting: no empty link, text-direction wrapper or content control is lost in any decision, order or batching",
+      numRuns: 1500,
+    },
   );
 });
