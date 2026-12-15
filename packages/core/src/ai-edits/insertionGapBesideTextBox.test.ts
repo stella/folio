@@ -51,7 +51,12 @@ const TABLE = `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w
 
 const packageWith = async (
   boxes: number,
-  follows: "paragraph" | "bookmark" | "table" | "nothing" = "paragraph",
+  follows:
+    | "paragraph"
+    | "bookmark"
+    | "table"
+    | "last paragraph"
+    | "document end" = "paragraph",
 ): Promise<ArrayBuffer> => {
   const drawn = Array.from({ length: boxes }, (_, index) => box(index)).join(
     "",
@@ -62,15 +67,21 @@ const packageWith = async (
     paragraph: next + closing,
     bookmark: BOOKMARK_START + next + BOOKMARK_END + closing,
     table: TABLE + next + closing,
-    nothing: "",
+    "last paragraph": next,
+    "document end": "",
   }[follows];
+  // A deletion of the last paragraph reaches the one before it.
+  const opening =
+    follows === "last paragraph" || follows === "document end"
+      ? paragraph("20000080", "Opening")
+      : "";
   const zip = new ZipArchive();
   zip.set("[Content_Types].xml", CONTENT_TYPES);
   zip.set("_rels/.rels", ROOT_RELS);
   zip.set("word/_rels/document.xml.rels", DOCUMENT_RELS);
   zip.set(
     "word/document.xml",
-    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${following}<w:sectPr/></w:body></w:document>`,
+    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${opening}${paragraph(HOST_ID, "Host", drawn)}${following}<w:sectPr/></w:body></w:document>`,
   );
   return new Uint8Array(await zip.generate({ compression: "store" })).buffer;
 };
@@ -207,11 +218,19 @@ describe("blocks put after a paragraph that holds text boxes", () => {
       { id: "next", type: "deleteBlock", blockId: NEXT_ID },
     ],
   };
+  /** Whether `operation` needs the paragraph after the host. */
+  const namesNext = (operation: FolioDocumentOperation) =>
+    operation.type === "mergeBlockWithNext" ||
+    ("blockId" in operation && operation.blockId === NEXT_ID);
   const ARRANGEMENTS = [
     { when: "pending before the batch", follows: "paragraph" },
     { when: "pending before the batch", follows: "table" },
     { when: "pending before the batch", follows: "bookmark" },
     { when: "first in the batch", follows: "paragraph" },
+    { when: "pending before the batch", follows: "last paragraph" },
+    { when: "first in the batch", follows: "last paragraph" },
+    { when: "pending before the batch", follows: "document end" },
+    { when: "first in the batch", follows: "document end" },
     { when: "last in the batch", follows: "paragraph" },
   ] as const;
   const BESIDE = [
@@ -274,13 +293,14 @@ describe("blocks put after a paragraph that holds text boxes", () => {
     test(`${mode}: a table after the document's last paragraph keeps a paragraph after it`, async () => {
       const operations = [operationOf({ side: "afterHost", kind: "table" }, 0)];
       for (const boxes of [0, 2]) {
-        const source = await packageWith(boxes, "nothing");
+        const source = await packageWith(boxes, "document end");
         const reviewer = await FolioDocxReviewer.fromBuffer(source);
         expect(applied(reviewer, mode, operations).skipped).toEqual([]);
         const saved = await FolioDocxReviewer.fromBuffer(
           await reviewer.toBuffer(),
         );
         expect(saved.snapshot().blocks.map(({ text }) => text)).toEqual([
+          "Opening",
           "Host",
           ...Array.from({ length: boxes }, (_, index) => `Box ${index}`),
           "New 0",
@@ -296,6 +316,12 @@ describe("blocks put after a paragraph that holds text boxes", () => {
         const plain = await packageWith(0, follows);
         const boxed = await packageWith(2, follows);
         const failures: string[] = [];
+        // Whether a merge into an emptied last paragraph had anything left to
+        // do is reported apart; the document comes out the same.
+        const reported = (refused: string[]) =>
+          follows === "last paragraph"
+            ? refused.filter((entry) => entry !== "join noopOperation")
+            : refused;
         for (const insertions of BESIDE) {
           // A suggestion places no table.
           if (
@@ -305,6 +331,9 @@ describe("blocks put after a paragraph that holds text boxes", () => {
             continue;
           const inserted = insertions.map(operationOf);
           for (const [name, edits] of Object.entries(EDITS)) {
+            const operations = [...edits, ...inserted];
+            if (follows === "document end" && operations.some(namesNext))
+              continue;
             const pending = when === "pending before the batch";
             const batch = {
               mode,
@@ -315,11 +344,15 @@ describe("blocks put after a paragraph that holds text boxes", () => {
                 ...(when === "last in the batch" ? edits : []),
               ],
             };
-            const expected = await reviewed({ source: plain, ...batch });
+            const unboxed = await reviewed({ source: plain, ...batch });
+            const expected = {
+              ...unboxed,
+              refused: reported(unboxed.refused),
+            };
             const actual = await reviewed({ source: boxed, ...batch });
             const [live, saved, accepted] = actual.readings;
             const found = {
-              refused: actual.refused,
+              refused: reported(actual.refused),
               readings: actual.readings.map(withoutBoxes),
             };
             const boxesStay = expected.readings.at(-1)?.includes("Host");
