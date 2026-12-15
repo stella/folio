@@ -25,6 +25,9 @@ const fieldAround = ($pos: ResolvedPos): FieldEdges | undefined => {
   return undefined;
 };
 
+export const isInsideField = (doc: PMNode, position: number): boolean =>
+  fieldAround(doc.resolve(position)) !== undefined;
+
 /** The edge on the side nearer to `position`. */
 const nearerEdge = ({ before, after }: FieldEdges, position: number): number =>
   position - before < after - position ? before : after;

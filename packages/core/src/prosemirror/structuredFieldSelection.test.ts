@@ -106,10 +106,10 @@ describe.each(
     throw new TypeError("The document holds the field.");
   const { before, after } = field;
   /** The document holds the field as it was, or not at all, and is valid. */
-  const expectWhole = (doc: PMNode): void => {
+  const expectWhole = (doc: PMNode, copies = 1): void => {
     expect(validateProseMirrorDocument(doc).issues).toEqual([]);
     const fields = structuredFields(doc);
-    expect(fields.length).toBeLessThanOrEqual(1);
+    expect(fields.length).toBeLessThanOrEqual(copies);
     for (const kept of fields) {
       expect(kept.attrs).toEqual(source.attrs);
       // A tracked deletion marks the field and what it holds together.
@@ -220,6 +220,24 @@ describe.each(
         if (anchor !== head) expect(view.state.doc.eq(state.doc)).toBe(false);
         if (edit === "type" || edit === "paste")
           expect(view.state.doc.textContent).toContain("xy");
+      }
+    },
+  );
+
+  test.each([true, false])(
+    "any selection dropped at any place keeps it whole, moved: %p",
+    (move) => {
+      for (const { anchor, head } of pairs) {
+        if (anchor >= head) continue;
+        for (const place of positions) {
+          const view = selected(anchor, head);
+          view.drag(place, { move });
+          if (isInsideField(state.doc, place))
+            expect(view.state.doc.eq(state.doc)).toBe(true);
+          // A suggested move keeps its source, marked as deleted.
+          const copies = move && mode === "editing" ? 1 : 2;
+          expectWhole(view.state.doc, copies);
+        }
       }
     },
   );

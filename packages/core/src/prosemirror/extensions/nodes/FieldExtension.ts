@@ -18,6 +18,7 @@ import {
 } from "../../attrs";
 import { RUN_CONTENT_INLINE_NODE_NAMES } from "../../runContentProjection";
 import {
+  isInsideField,
   selectionOutsideFields,
   STRUCTURED_FIELD_NODE_NAME,
 } from "../../structuredFieldSelection";
@@ -242,6 +243,14 @@ export const StructuredFieldExtension: (
   onSchemaReady: () => ({
     plugins: [
       new Plugin({
+        props: {
+          // A drop names its own position. Inside a field it has no gap to
+          // go to, so the dragged content stays where it was.
+          handleDrop(view, { clientX: left, clientY: top }) {
+            const target = view.posAtCoords({ left, top });
+            return target !== null && isInsideField(view.state.doc, target.pos);
+          },
+        },
         appendTransaction(_transactions, oldState, newState) {
           const outside = selectionOutsideFields(newState, oldState);
           return outside === undefined
