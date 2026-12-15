@@ -1822,6 +1822,9 @@ export const suggestedCommentOwnersInStory: (document: Document_2, story: OpStor
 export const suggestionOwnersInStory: (document: Document_2, story: OpStory) => ReadonlyMap<number, string>;
 
 // @public
+export const suggestionRevisionIds: (document: Document_2, story: OpStory, suggestionId: string) => number[];
+
+// @public
 export const suggestionRevisionInfos: (document: Document_2, story: OpStory, suggestionId: string) => TrackedChangeInfo[];
 
 // @public
