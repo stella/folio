@@ -28,6 +28,7 @@ import {
   compileEditorIntent,
   contentRank,
   createEditorIntentIdAllocator,
+  defaultInsertionGap,
   deletionRemovesBlock,
   DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_TYPES,
@@ -42,6 +43,7 @@ import {
   findStoryBody,
   formatParaId,
   freshCommentId,
+  gapOutsideExhaustedComments,
   groupInsertionRuns,
   ID_KIND_LIMITS,
   ID_LEASE_KINDS,
@@ -3536,6 +3538,17 @@ const mergeIntentsAsItRuns = ({
       ?.paragraphs.every(
         (paragraph) => !paragraphHoldsContentOnceAccepted(paragraph),
       ) === true;
+  // A comment all of whose words are pending deletion takes no separator.
+  const gap = gapOutsideExhaustedComments({
+    document,
+    story,
+    paragraph: here.paragraph,
+    gap: {
+      offset: end,
+      zeroWidthBefore: defaultInsertionGap(here.paragraph.content, end)
+        .zeroWidthBefore,
+    },
+  });
   const separatorAtEnd: EditorIntent[] = [];
   for (const intent of intents) {
     if (
@@ -3549,8 +3562,8 @@ const mergeIntentsAsItRuns = ({
     if (words !== "noneRemaining" && !omitBeforeTable)
       separatorAtEnd.push({
         ...intent,
-        from: { ...intent.from, offset: end },
-        to: { ...intent.to, offset: end },
+        from: { ...intent.from, ...gap },
+        to: { ...intent.to, ...gap },
       });
   }
   const separator =
