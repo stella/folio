@@ -8,11 +8,11 @@
 // gap in the order applying them directly does, whatever order the batch
 // runs them in and wherever a pending change sends the first one.
 
-import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
+import type { Node as PMNode } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 
 import {
-  anchoredTextBoxId,
+  blockWithItsTextBoxesBefore,
   endOfParagraphWithItsTextBoxes,
 } from "./anchoredTextBoxes";
 import { expectParagraphAttrs } from "./attrs";
@@ -51,22 +51,6 @@ const carriesCommentRange = (paragraph: PMNode): boolean => {
   return carries;
 };
 
-type PlacedBlock = { node: PMNode; position: number };
-
-/**
- * The block right before `$at` in its container: before text boxes, the
- * paragraph they are drawn in, which accepting a deletion removes with them.
- */
-const blockWithItsTextBoxesBefore = ($at: ResolvedPos): PlacedBlock | null => {
-  let position = $at.pos;
-  for (let index = $at.index() - 1; index >= 0; index--) {
-    const node = $at.parent.child(index);
-    position -= node.nodeSize;
-    if (anchoredTextBoxId(node) === undefined) return { node, position };
-  }
-  return null;
-};
-
 /** The gap a block put on `side` of the block at `boundary` lands in. */
 export const insertionGap = (
   doc: PMNode,
@@ -84,7 +68,7 @@ export const insertionGap = (
   // after it, past the tables before it alone.
   if (side === "after") return boundary;
   const $boundary = doc.resolve(boundary);
-  const removed: PlacedBlock[] = [];
+  const removed = [];
   let reached = blockWithItsTextBoxesBefore($boundary);
   while (reached !== null && goesWhole(reached.node)) {
     removed.push(reached);

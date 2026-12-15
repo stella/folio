@@ -210,7 +210,7 @@ import {
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
-  anchoredTextBoxId,
+  blockWithItsTextBoxesBefore,
   endOfParagraphWithItsTextBoxes,
 } from "../prosemirror/anchoredTextBoxes";
 import {
@@ -4417,17 +4417,15 @@ const resolveTableInsertion = ({
   // whole and hands its place to the one before it, whose break is pending
   // deletion too, and so on: the words of the whole join run in.
   const followsDeletedBreak = (position: number) => {
-    const $position = projection.doc.resolve(position);
-    for (let index = $position.index() - 1; index >= 0; index--) {
-      const previous = $position.parent.child(index);
-      // Drawn in the paragraph before it.
-      if (anchoredTextBoxId(previous) !== undefined) continue;
-      if (
-        previous.type.name !== "paragraph" ||
-        !isDeletedPPrMark(previous.attrs["pPrMark"])
-      )
-        return false;
-      if (!paragraphGoes(previous, "accept")) return true;
+    let before = blockWithItsTextBoxesBefore(projection.doc.resolve(position));
+    while (
+      before?.node.type.name === "paragraph" &&
+      isDeletedPPrMark(before.node.attrs["pPrMark"])
+    ) {
+      if (!paragraphGoes(before.node, "accept")) return true;
+      before = blockWithItsTextBoxesBefore(
+        projection.doc.resolve(before.position),
+      );
     }
     return false;
   };

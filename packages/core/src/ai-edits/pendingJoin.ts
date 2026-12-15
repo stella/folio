@@ -9,7 +9,7 @@ import type { Node as PMNode } from "prosemirror-model";
 
 import type { FolioDocumentOperation } from "../document-operations";
 import {
-  anchoredTextBoxId,
+  blockWithItsTextBoxesBefore,
   endOfParagraphWithItsTextBoxes,
 } from "../prosemirror/anchoredTextBoxes";
 import { expectParagraphAttrs } from "../prosemirror/attrs";
@@ -165,9 +165,8 @@ const joinsOnFromBefore = (paragraph: PMNode): boolean =>
  * a paragraph or a place between blocks: the paragraph before it, past its text
  * boxes and the typed range boundaries between them, when its break is
  * pending removal. Into a paragraph, the two must join as
- * `joinedParagraphPosition` reads it, the
- * rule `paragraphLeftAfter` follows forward, so a join reads the same in
- * either direction. Null when nothing runs into `position`.
+ * `joinedParagraphPosition` reads it, the rule `paragraphLeftAfter` follows
+ * forward, so a join reads the same in either direction. Null when nothing runs into `position`.
  */
 const joinedFromBefore = (doc: PMNode, position: number): number | null => {
   const $place = doc.resolve(position);
@@ -177,26 +176,15 @@ const joinedFromBefore = (doc: PMNode, position: number): number | null => {
     end -= $place.parent.child(index).nodeSize;
     index -= 1;
   }
-  const boxesEnd = end;
-  while (
-    index >= 0 &&
-    anchoredTextBoxId($place.parent.child(index)) !== undefined
-  ) {
-    end -= $place.parent.child(index).nodeSize;
-    index -= 1;
-  }
-  const previous = index < 0 ? null : $place.parent.child(index);
-  if (previous?.type.name !== "paragraph" || !joinsOnFromBefore(previous))
-    return null;
-  // Every box passed is drawn in that paragraph.
-  if (endOfParagraphWithItsTextBoxes(doc, end - previous.nodeSize) !== boxesEnd)
+  const before = blockWithItsTextBoxesBefore(doc.resolve(end));
+  if (before?.node.type.name !== "paragraph" || !joinsOnFromBefore(before.node))
     return null;
   if (
     doc.nodeAt(position)?.type.name === "paragraph" &&
-    joinedParagraphPosition(doc, end - previous.nodeSize) !== position
+    joinedParagraphPosition(doc, before.position) !== position
   )
     return null;
-  return end - previous.nodeSize;
+  return before.position;
 };
 
 /**
