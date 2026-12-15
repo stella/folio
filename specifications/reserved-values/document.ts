@@ -14,6 +14,7 @@ import {
 } from "./disposition.ts";
 
 export const DOCUMENT_SETTINGS_RESERVED = {
+  enforcedReview: toggle("w:documentProtection@enforcement"),
   compatibilityMode: NO_RESERVED_VALUE,
   defaultTabStop: NO_RESERVED_VALUE,
   noColumnBalance: NO_RESERVED_VALUE,
