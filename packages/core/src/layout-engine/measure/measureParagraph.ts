@@ -1000,10 +1000,9 @@ export function measureParagraph(
 
     if (isImageRun(run)) {
       const wrapType = run.wrapType;
-      // Keep measurement aligned with the shared anchored-image predicate.
-      // These images paint in a page layer and must not reserve inline width
-      // or height at their host run.
-      if (isFloatingImageRun(run)) {
+      // Floating images paint in a page layer. The minimum-text-width pass
+      // also skips inline images so their paint remains bounded by the cell.
+      if (minimumContent || isFloatingImageRun(run)) {
         currentLine.toRun = runIndex;
         currentLine.toChar = 1;
         continue;

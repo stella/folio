@@ -1,6 +1,7 @@
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import type { FlowBlock, Page, ParagraphBlock } from "../layout-engine/types";
 import type { StyleDefinitions } from "../types/document";
+import type { DeepReadonly } from "../types/documentModel";
 
 type StyleReferencePage = { page: number; first: string; last: string };
 
@@ -20,7 +21,7 @@ const styleKey = (name: string): string => name.trim().toLowerCase();
 type CollectStyleReferencesInput = {
   pages: readonly Page[];
   blocks: readonly FlowBlock[];
-  styles: StyleDefinitions | undefined;
+  styles: DeepReadonly<StyleDefinitions> | undefined;
 };
 
 export function collectRunningStyleReferences({

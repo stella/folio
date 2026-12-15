@@ -215,12 +215,9 @@ const measureTableCellContentWidth = ({
 }: MeasureTableCellContentWidthOptions): number => {
   let contentWidth = 0;
   for (const block of cell.blocks) {
-    // Measure nested grids during normal layout, where their final available
-    // width is known, rather than recursing twice at every nesting level.
+    // The minimum-content pass measures paragraph text. Nested grids and
+    // artwork are laid out with the cell's final width.
     if (mode === "minimum-content" && block.kind !== "paragraph") {
-      if (block.kind === "image" || block.kind === "textBox") {
-        contentWidth = Math.max(contentWidth, block.width);
-      }
       continue;
     }
     const measure =
