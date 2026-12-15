@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "title": "merging an emptied heading keeps the numbered paragraph's properties (#4519)",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 488562107,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 551788260,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "412DDC7F",
+          "find": "Terms",
+          "replace": ""
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 4087752536,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ],
+      "atomic": true
+    }
+  ],
+  "origin": "shrunk from insert+swap of 543c77e183474d1e"
+}
