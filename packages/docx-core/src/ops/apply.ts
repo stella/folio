@@ -3337,7 +3337,7 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
           refusal(
             op,
             DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
-            "Document protection requires revisions to remain pending.",
+            "Review is protected.",
           ),
         );
       }

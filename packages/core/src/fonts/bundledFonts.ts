@@ -50,7 +50,7 @@ export const BUNDLED_FAMILY_SUBSTITUTES: Readonly<
  * priority: a code point two subsets cover resolves to the earlier one.
  * A browser is served every subset the family is cut into.
  */
-export const MEASURED_SUBSETS = [
+export const MEASURED_SUBSETS: readonly [
   "latin",
   "latin-ext",
   "greek",
@@ -58,7 +58,15 @@ export const MEASURED_SUBSETS = [
   "cyrillic",
   "cyrillic-ext",
   "arabic",
-] as const;
+] = [
+  "latin",
+  "latin-ext",
+  "greek",
+  "greek-ext",
+  "cyrillic",
+  "cyrillic-ext",
+  "arabic",
+];
 
 export type MeasuredSubset = (typeof MEASURED_SUBSETS)[number];
 

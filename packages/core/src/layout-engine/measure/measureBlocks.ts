@@ -1518,8 +1518,7 @@ export function measureBlocks(
     !facingTableOffsets?.size
       ? pageGeometry
       : {
-          pageHeight: 0,
-          ...pageGeometry,
+          ...(pageGeometry ?? { pageHeight: 0, marginBottom: 0 }),
           facingTableOffsets,
         },
   );
