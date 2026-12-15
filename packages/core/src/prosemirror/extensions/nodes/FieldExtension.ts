@@ -8,6 +8,7 @@
  */
 
 import type { Node as PMNode } from "prosemirror-model";
+import { Plugin } from "prosemirror-state";
 
 import { parseFieldInstruction } from "../../../docx/fieldParser";
 import {
@@ -16,6 +17,11 @@ import {
   isValidFieldCode,
 } from "../../attrs";
 import { RUN_CONTENT_INLINE_NODE_NAMES } from "../../runContentProjection";
+import {
+  isInsideField,
+  selectionOutsideFields,
+  STRUCTURED_FIELD_NODE_NAME,
+} from "../../structuredFieldSelection";
 import { createNodeExtension } from "../create";
 import type { NodeExtension } from "../types";
 
@@ -183,8 +189,8 @@ export const FieldExtension: (
 export const StructuredFieldExtension: (
   options?: Partial<FieldOptions> | undefined,
 ) => NodeExtension = createNodeExtension<FieldOptions>({
-  name: "structuredField",
-  schemaNodeName: "structuredField",
+  name: STRUCTURED_FIELD_NODE_NAME,
+  schemaNodeName: STRUCTURED_FIELD_NODE_NAME,
   nodeSpec: (options) => ({
     inline: true,
     group: "inline",
@@ -221,6 +227,8 @@ export const StructuredFieldExtension: (
         {
           ...getFieldDomAttrs(node),
           "data-field-structured": "true",
+          // ProseMirror leaves a node with content editable, atom or not.
+          contenteditable: "false",
           ...(options.getInternalClipboardToken
             ? {
                 "data-docx-internal-clipboard":
@@ -231,6 +239,26 @@ export const StructuredFieldExtension: (
         0,
       ];
     },
+  }),
+  onSchemaReady: () => ({
+    plugins: [
+      new Plugin({
+        props: {
+          // A drop names its own position. Inside a field it has no gap to
+          // go to, so the dragged content stays where it was.
+          handleDrop(view, { clientX: left, clientY: top }) {
+            const target = view.posAtCoords({ left, top });
+            return target !== null && isInsideField(view.state.doc, target.pos);
+          },
+        },
+        appendTransaction(_transactions, oldState, newState) {
+          const outside = selectionOutsideFields(newState, oldState);
+          return outside === undefined
+            ? null
+            : newState.tr.setSelection(outside);
+        },
+      }),
+    ],
   }),
 });
 

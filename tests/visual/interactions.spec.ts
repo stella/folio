@@ -18,6 +18,10 @@ import type { Locator, Page } from "@playwright/test";
 import { parseDocx } from "../../packages/core/src/docx/parser";
 import { createDocx } from "../../packages/core/src/docx/rezip";
 import { getDocumentText } from "../../packages/core/src/docx/storyPlainText";
+import type {
+  ParagraphContent,
+  Run,
+} from "../../packages/core/src/types/document";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
 import { PLAYGROUND_ERROR_STATUS_SELECTOR } from "../../packages/playground/src/playgroundStatus";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
@@ -36,10 +40,14 @@ const MOD = isMac ? "Meta" : "Control";
 async function mountFixture(
   page: Page,
   fixture: string,
-  session?: "canonical",
+  {
+    session,
+    mode,
+  }: { session?: "canonical"; mode?: "editing" | "suggesting" } = {},
 ): Promise<void> {
   const engine = session === undefined ? "" : `session=${session}&`;
-  await page.goto(`/?${engine}file=${encodeURIComponent(fixture)}`);
+  const editing = mode === undefined ? "" : `mode=${mode}&`;
+  await page.goto(`/?${engine}${editing}file=${encodeURIComponent(fixture)}`);
   await page.waitForSelector('[data-testid="folio-editor"]', {
     timeout: 15_000,
   });
@@ -359,7 +367,7 @@ test.describe("list autoformat", () => {
       test(`${session}: "${marker}" typed at a paragraph start becomes a list item, and ${undo} gives back exactly what was typed`, async ({
         page,
       }) => {
-        await mountFixture(page, "docx-editor-demo.docx", session);
+        await mountFixture(page, "docx-editor-demo.docx", { session });
         await caretAtParagraphStart(page);
         const before = await caretParagraph(page);
         expect(before?.numPr).toBeNull();
@@ -380,6 +388,93 @@ test.describe("list autoformat", () => {
         expect((await caretParagraph(page))?.text).toBe(
           `${marker}${before?.text ?? ""}`,
         );
+      });
+    }
+  }
+});
+
+test.describe("a field whose result has more than one format", () => {
+  const run = (text: string, bold = false): Run => ({
+    type: "run",
+    ...(bold ? { formatting: { bold: true } } : {}),
+    content: [{ type: "text", text }],
+  });
+  const result = [run("20", true), run("14")];
+  const fields = {
+    complex: {
+      type: "complexField",
+      instruction: " DATE ",
+      fieldType: "DATE",
+      fieldCode: [
+        { type: "run", content: [{ type: "instrText", text: " DATE " }] },
+      ],
+      fieldResult: result,
+    },
+    simple: {
+      type: "simpleField",
+      instruction: " DATE ",
+      fieldType: "DATE",
+      content: result,
+    },
+  } as const satisfies Record<string, ParagraphContent>;
+
+  /** The marks on each field the document holds. */
+  const fieldMarks = (page: Page): Promise<string[][] | undefined> =>
+    page.evaluate(() => {
+      const view = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef()
+        ?.getView();
+      if (!view) return undefined;
+      const marks: string[][] = [];
+      view.state.doc.descendants((node) => {
+        if (node.type.name === "structuredField")
+          marks.push(node.marks.map(({ type }) => type.name));
+      });
+      return marks;
+    });
+
+  for (const kind of ["complex", "simple"] as const) {
+    for (const mode of ["editing", "suggesting"] as const) {
+      test(`arrow keys pass a ${kind} one and typing lands beside it, ${mode}`, async ({
+        page,
+      }) => {
+        await mountFixture(page, "sample.docx", { mode });
+        const document = createEmptyDocument();
+        document.package.document.content = [
+          { type: "paragraph", content: [run("ab"), fields[kind], run("cd")] },
+        ];
+        const { bytes } = await canonicalLoadFixture(
+          await createDocx(document),
+        );
+        await page.evaluate(async (array) => {
+          const editor = globalThis.__folioPlayground?.getEditorRef();
+          await editor?.loadDocumentBuffer(new Uint8Array(array));
+          editor?.ensureEditorView({ focus: true });
+        }, bytes);
+        await expect.poll(() => docText(page)).toBe("ab2014cd");
+        const sourceMarks = await fieldMarks(page);
+        expect(sourceMarks).toHaveLength(1);
+
+        const line = page.locator(".layout-page-content .layout-line").first();
+        const box = await line.boundingBox();
+        if (!box) throw new Error("no painted line");
+        await page.mouse.click(box.x + 2, box.y + box.height / 2);
+        await page.keyboard.press("Home");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.type("x");
+        await expect.poll(() => docText(page)).toBe("abx2014cd");
+        // The first step selects the field, the second passes it.
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.press("ArrowRight");
+        await page.keyboard.type("y");
+        await expect.poll(() => docText(page)).toBe("abx2014ycd");
+        for (let step = 0; step < 3; step += 1)
+          await page.keyboard.press("ArrowLeft");
+        await page.keyboard.type("z");
+        await expect.poll(() => docText(page)).toBe("abxz2014ycd");
+        expect(await fieldMarks(page)).toEqual(sourceMarks);
       });
     }
   }
@@ -891,7 +986,7 @@ test.describe("rendered page-break hints", () => {
     test(`cached hints remain advisory without duplicating structural breaks (${session} session)`, async ({
       page,
     }) => {
-      await mountFixture(page, "sample.docx", session);
+      await mountFixture(page, "sample.docx", { session });
 
       // A host replaces the document through the public loading API, so the
       // editing engine sees the hints as any opened package carries them.

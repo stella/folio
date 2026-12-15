@@ -1,0 +1,12 @@
+{
+  "paragraph-block-cache-equals-full-conversion": [
+    {
+      "seed": 1044389880,
+      "path": "79:7:22:6:6:6:6:6:6:7:7:6:7:7:7:6:6:7:6:6:6:6:6:6:7:7:9:6:8:8:6:7:7:7:7:7:7:7:7:7:7",
+      "digest": "16624bbc",
+      "counterexample": "[13,true,[{\"kind\":\"type\",\"from\":0.6992481203007519,\"span\":0,\"to\":0,\"text\":\"x\"},{\"kind\":\"type\",\"from\":0,\"span\":0,\"to\":0,\"text\":\"x\"}]]",
+      "note": "Text typed at a selection set inside a field's result stands beside the field. #4543",
+      "date": "2026-12-15"
+    }
+  ]
+}

@@ -238,6 +238,19 @@ export class HeadlessEditorView {
     this.dragging = { slice: dragged, move };
     try {
       const slice = this.transformPasted(dragged, false);
+      const event = { clientX: 0, clientY: 0, preventDefault() {} };
+      const view = Object.assign(Object.create(this), {
+        posAtCoords: () => ({ pos, inside: -1 }),
+      });
+      const handled = this.someProp("handleDrop", (handler) =>
+        (handler as unknown as (...args: unknown[]) => boolean)(
+          view,
+          event,
+          slice,
+          move,
+        ),
+      );
+      if (handled) return;
       const { tr } = this.state;
       const at = dropPoint(this.state.doc, pos, slice) ?? pos;
       if (move) tr.deleteSelection();
