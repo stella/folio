@@ -5,10 +5,12 @@ import {
   DOCUMENT_OP_TYPES,
   normalizeForOps,
   OP_STORIES,
+  resolvedDocumentView,
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
+import { toMarkdownResult } from "../markdown";
 import { parseDocx } from "./parser";
 import { createEmptyDocx } from "./rezip";
 import { serializeSettingsXml } from "./serializer/settingsSerializer";
@@ -32,6 +34,16 @@ for (const enforcement of ["1", "on", "true", "0", "off", "false"]) {
     const document = normalizeForOps(parsed);
     const enforced = ["1", "on", "true"].includes(enforcement);
     if (enforced) {
+      for (const decision of ["accept", "reject"] as const) {
+        const view = resolvedDocumentView(document, decision);
+        expect(view.unresolved).toEqual([]);
+        expect(view.document.package.settings).toEqual(
+          document.package.settings,
+        );
+      }
+      const clean = toMarkdownResult(document, { trackedChanges: "clean" });
+      expect(clean.markdown).toContain("pending");
+      expect(clean.warnings.join(" ")).not.toContain("could not be resolved");
       const reviewer = await FolioDocxReviewer.fromBuffer(buffer);
       const before = reviewer.getChanges();
       expect(before).toHaveLength(1);

@@ -143,14 +143,9 @@ const isWord = (node: XmlElement, name: string) =>
 
 export function refreshBoundControls(
   document: XmlElement,
-  xml: ReadonlyMap<string, string>,
+  parts: ReadonlyMap<string, string>,
   rels: RelationshipMap,
 ) {
-  const parts = new Map<string, string>();
-  for (const [path, content] of xml) {
-    if (path.toLowerCase().startsWith("customxml/"))
-      parts.set(path.toLowerCase(), content);
-  }
   const stores = storesById(parts, rels);
   if (!stores.size) return;
   let remaining = MAX_BINDING_WORK;

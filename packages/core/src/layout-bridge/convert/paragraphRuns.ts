@@ -568,7 +568,10 @@ export function paragraphToRuns(
         display: attrs.display ?? "inline",
         ommlXml: attrs.ommlXml,
         plainText,
-        mathLayout: projectMathLayout(attrs.ommlXml),
+        mathLayout:
+          _options.mathPresentation === "plain-text"
+            ? undefined
+            : projectMathLayout(attrs.ommlXml),
         italic: true,
         fontFamily: mathFormatting.fontFamily ?? "Cambria Math",
         ...(fontSize === undefined ? {} : { fontSize }),

@@ -32,10 +32,10 @@ test.each([
     "customXml/itemProps9.xml",
     `<d:datastoreItem xmlns:d="${ns}/customXml" d:itemID="${id}"/>`,
   );
-  zip.set(
-    "customXml/item3.xml",
-    '<parties xmlns="urn:contract"><name role="Seller">First</name><name>Current</name></parties>',
-  );
+  // Word-shaped data inside a store must never take part in bookmark repair.
+  const range = '<w:bookmarkStart w:id="7"/><w:bookmarkEnd w:id="7"/>';
+  const store = `<parties xmlns="urn:contract" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><name role="Seller">First</name><name>Current</name>${range}${range}</parties>`;
+  zip.set("customXml/item3.xml", store);
   zip.set(
     "word/document.xml",
     `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:sdt><w:sdtPr><w:dataBinding w:storeItemID="${id.toLowerCase()}" w:xpath="${xpath}" w:prefixMappings="xmlns:p='urn:contract'"/><w:text/></w:sdtPr><w:sdtContent><w:r><w:t>Cached</w:t></w:r></w:sdtContent></w:sdt></w:p></w:body></w:document>`,
@@ -46,5 +46,7 @@ test.each([
     const p = doc.package.document.content.at(0);
     expect(p?.type === "paragraph" && getParagraphText(p)).toBe(expected);
     buffer = await repackDocx(doc, { updateModifiedDate: false });
+    const saved = await ZipArchive.read(buffer);
+    expect(await saved.entry("customXml/item3.xml")?.text()).toBe(store);
   }
 });

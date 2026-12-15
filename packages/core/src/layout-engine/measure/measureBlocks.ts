@@ -82,6 +82,7 @@ import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
   expandAutoFitColumns,
   isAutoWidthNoWrapCell,
+  type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
 import {
@@ -200,11 +201,8 @@ function wrapTableCellParagraphsAroundFloats(
   }
 }
 
-type MeasureTableCellContentWidthOptions = {
-  cell: TableCell;
-  currentContentWidth: number;
+type MeasureTableCellContentWidthOptions = MeasureCellContentWidthOptions & {
   fieldValues: ReadonlyMap<number, string> | undefined;
-  mode: "unwrapped" | "minimum-content";
 };
 
 const measureTableCellContentWidth = ({
@@ -215,9 +213,13 @@ const measureTableCellContentWidth = ({
 }: MeasureTableCellContentWidthOptions): number => {
   let contentWidth = 0;
   for (const block of cell.blocks) {
-    // The minimum-content pass measures paragraph text. Nested grids and
-    // artwork are laid out with the cell's final width.
-    if (mode === "minimum-content" && block.kind !== "paragraph") {
+    // Keep room for fixed grids. Other nested tables and artwork are laid
+    // out with the cell's final width.
+    if (
+      mode === "minimum-content" &&
+      block.kind !== "paragraph" &&
+      (block.kind !== "table" || block.layout !== "fixed")
+    ) {
       continue;
     }
     const measure =
@@ -300,20 +302,8 @@ export function measureTableBlock(
     table: tableBlock,
     grid: cellGrid,
     columnWidths,
-    minimumContentWidth: (cell) =>
-      measureTableCellContentWidth({
-        cell,
-        currentContentWidth: 1,
-        fieldValues,
-        mode: "minimum-content",
-      }),
-    unwrappedContentWidth: (cell, currentContentWidth) =>
-      measureTableCellContentWidth({
-        cell,
-        currentContentWidth,
-        fieldValues,
-        mode: "unwrapped",
-      }),
+    measureContentWidth: (options) =>
+      measureTableCellContentWidth({ ...options, fieldValues }),
   });
   // Cell content is laid out with the effective spacing of each paragraph
   // (contextual spacing, §17.3.1.9, and automatic list spacing suppress the
@@ -690,12 +680,21 @@ type BandPageGeometry = {
   facingTableOffsets?: FacingTableOffsets;
 };
 
-function extractFloatingZones(
-  blocks: FlowBlock[],
-  contentWidth: number | number[],
-  marginTop: number | number[] = 0,
-  pageGeometry?: BandPageGeometry,
-): ExtractedFloatingZone[] {
+type ExtractFloatingZonesOptions = {
+  blocks: FlowBlock[];
+  contentWidth: number | number[];
+  marginTop: number | number[];
+  pageGeometry: BandPageGeometry | undefined;
+  fieldValues: ReadonlyMap<number, string> | undefined;
+};
+
+function extractFloatingZones({
+  blocks,
+  contentWidth,
+  marginTop,
+  pageGeometry,
+  fieldValues,
+}: ExtractFloatingZonesOptions): ExtractedFloatingZone[] {
   const zones: FloatingZoneWithAnchor[] = [];
   const tablePageRects: FloatingTablePageRectTemplateWithAnchor[] = [];
   const defaultContentWidth = Array.isArray(contentWidth)
@@ -982,7 +981,11 @@ function extractFloatingZones(
       blockIndex,
       defaultContentLeft,
     );
-    const tableMeasure = measureTableBlock(tableBlock, blockContentWidth);
+    const tableMeasure = measureTableBlock(
+      tableBlock,
+      blockContentWidth,
+      fieldValues,
+    );
     const tableWidth = tableMeasure.totalWidth;
     const tableHeight = tableMeasure.totalHeight;
 
@@ -1508,17 +1511,18 @@ export function measureBlocks(
     : contentWidth;
   const facingTableOffsets = options?.facingTableOffsets;
   // Pre-extract floating image exclusion zones with anchor block indices
-  const extractedZones = extractFloatingZones(
+  const extractedZones = extractFloatingZones({
     blocks,
     contentWidth,
     marginTop,
-    !facingTableOffsets?.size
+    pageGeometry: !facingTableOffsets?.size
       ? pageGeometry
       : {
           ...(pageGeometry ?? { pageHeight: 0, marginBottom: 0 }),
           facingTableOffsets,
         },
-  );
+    fieldValues,
+  });
   const floatingZonesWithAnchors: FloatingZoneWithAnchor[] = [];
   const tablePageRects: FloatingTablePageRectTemplateWithAnchor[] = [];
   for (const extracted of extractedZones) {

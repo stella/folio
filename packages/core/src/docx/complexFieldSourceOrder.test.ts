@@ -22,6 +22,7 @@ import { withoutParagraphIds } from "./__tests__/paragraphIds";
 import { getParagraphText } from "./paragraphParser";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
+import { NAMESPACES } from "./xmlParser";
 
 const XML_DECLARATION =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -131,17 +132,28 @@ test("an instruction crossing paragraphs hides text only until its separator", a
   expect(await savedDocumentXml(body)).toContain("code");
 });
 
-test("an unmatched field does not consume subsequent paragraphs", async () => {
-  const zip = await ZipArchive.read(await createEmptyDocx());
-  const body = `<w:p>${begin}${instruction(" IF ")}</w:p><w:p>${text("Visible")}</w:p>`;
-  zip.set(
-    "word/document.xml",
-    `<w:document xmlns:w="${W_NAMESPACE}"><w:body>${body}</w:body></w:document>`,
-  );
-  const doc = await parseDocx(
-    (await zip.generate({ compression: "store" })).buffer,
-    { preloadFonts: false },
-  );
-  const next = doc.package.document.content.at(1);
-  expect(next?.type === "paragraph" && getParagraphText(next)).toBe("Visible");
-});
+test.each([
+  ["without an end marker", ""],
+  [
+    "with an end marker in the unselected fallback",
+    `<mc:AlternateContent><mc:Choice Requires="w14"><w:p>${text("Choice")}</w:p></mc:Choice><mc:Fallback><w:p>${end}</w:p></mc:Fallback></mc:AlternateContent>`,
+  ],
+])(
+  "an unmatched field leaves later paragraphs visible %s",
+  async (_scenario, after) => {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    const body = `<w:p>${begin}${instruction(" IF ")}</w:p><w:p>${text("Visible")}</w:p>${after}`;
+    zip.set(
+      "word/document.xml",
+      `<w:document xmlns:w="${W_NAMESPACE}" xmlns:mc="${NAMESPACES.mc}"><w:body>${body}</w:body></w:document>`,
+    );
+    const doc = await parseDocx(
+      (await zip.generate({ compression: "store" })).buffer,
+      { preloadFonts: false },
+    );
+    const next = doc.package.document.content.at(1);
+    expect(next?.type === "paragraph" && getParagraphText(next)).toBe(
+      "Visible",
+    );
+  },
+);

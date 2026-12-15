@@ -32,12 +32,17 @@ type CellWidthConstraint = {
   minimum: number;
 };
 
+export type MeasureCellContentWidthOptions = {
+  cell: TableCell;
+  currentContentWidth: number;
+  mode: "unwrapped" | "minimum-content";
+};
+
 type ExpandAutoFitColumnsOptions = {
   table: TableBlock;
   grid: TableCellGrid;
   columnWidths: number[];
-  unwrappedContentWidth: (cell: TableCell, currentWidth: number) => number;
-  minimumContentWidth: (cell: TableCell) => number;
+  measureContentWidth: (options: MeasureCellContentWidthOptions) => number;
 };
 
 const widthOfRange = (columnWidths: number[], start: number, end: number) =>
@@ -47,8 +52,7 @@ export const expandAutoFitColumns = ({
   table,
   grid,
   columnWidths,
-  minimumContentWidth,
-  unwrappedContentWidth,
+  measureContentWidth,
 }: ExpandAutoFitColumnsOptions): number[] => {
   if (table.layout === "fixed") {
     return columnWidths;
@@ -91,9 +95,11 @@ export const expandAutoFitColumns = ({
       let minimum;
       if (pinnedWidth === undefined) {
         const contentWidth =
-          (cell.noWrap
-            ? unwrappedContentWidth(cell, Math.max(1, currentWidth - insets))
-            : minimumContentWidth(cell)) + insets;
+          measureContentWidth({
+            cell,
+            currentContentWidth: Math.max(1, currentWidth - insets),
+            mode: cell.noWrap ? "unwrapped" : "minimum-content",
+          }) + insets;
         // An explicit auto cell width lets noWrap grow its grid interval.
         minimum =
           cell.noWrap && !autoNoWrap

@@ -26,6 +26,7 @@ import {
   getListMarkerVisualOffset,
   resolveListMarkerFont,
 } from "../../layout-engine/measure/listMarkerWidth";
+import { mathRunFontStyle } from "../../layout-engine/measure/mathRunMetrics";
 import {
   buildRunFontStyle,
   DEFAULT_FONT_FAMILY,
@@ -224,7 +225,15 @@ const resolveRunColor = (run: TextRun, context: BuildContext): DisplayColor => {
 };
 
 const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
-  buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
+  run.kind === "math"
+    ? {
+        ...mathRunFontStyle(run),
+        italic: true,
+        ...(run.horizontalScale === undefined
+          ? {}
+          : { horizontalScale: run.horizontalScale }),
+      }
+    : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
 /**
  * Resolve fields whose inputs are available in the layout. Clock-dependent

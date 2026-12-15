@@ -31,6 +31,7 @@ import {
 import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import type { DisplayPrimitive } from "./display-list/types";
 import { createDocx } from "./docx/rezip";
+import { NAMESPACES } from "./docx/xmlParser";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import { layoutDocxHeadless } from "./headless-layout";
 import {
@@ -386,6 +387,35 @@ describe("layoutDocxHeadless", () => {
 
     expect(left).toBeDefined();
     expect(right?.baselineYPx).toBe(left?.baselineYPx);
+  });
+
+  test("fits an equation using the plain text painted by the display list", async () => {
+    installFixedWidthProvider();
+    const numerator = "ABCDEFGHIJ";
+    const denominator = "KLMNOPQRST";
+    const result = await layoutDocxHeadless(
+      await buildRawPackage({
+        styles: null,
+        body: `<w:p><w:r><w:t>BeforeText</w:t></w:r>
+          <m:oMath xmlns:m="${NAMESPACES.m}"><m:f>
+          <m:num><m:r><m:t>${numerator}</m:t></m:r></m:num>
+          <m:den><m:r><m:t>${denominator}</m:t></m:r></m:den>
+          </m:f></m:oMath></w:p>
+          <w:sectPr><w:pgSz w:w="3450" w:h="6000"/>
+          <w:pgMar w:left="600" w:right="600" w:top="600" w:bottom="600"/></w:sectPr>`,
+      }),
+    );
+    if (result.isErr()) throw result.error;
+    const { layout, blockLookup } = result.value;
+    const list = buildDisplayList({ layout, blockLookup });
+    const glyphs = list.pages
+      .at(0)
+      ?.primitives.filter((primitive) => primitive.kind === "glyphRun");
+    const prefix = glyphs?.find((glyph) => glyph.text === "BeforeText");
+    const equation = glyphs?.find((glyph) => glyph.text.includes(numerator));
+    if (!prefix || !equation) throw new Error("Expected both painted runs");
+    expect(equation.text).toContain(denominator);
+    expect(equation.baselineYPx).toBeGreaterThan(prefix.baselineYPx);
   });
 
   test("honors final-section vertical alignment after DOCX serialization", async () => {

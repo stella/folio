@@ -5,6 +5,7 @@ import type { MathRun } from "../types";
 import { DEFAULT_FONT_SIZE, ptToPx } from "./measureHelpers";
 import { getFontMetrics, measureTextWidth } from "./measureProvider";
 import type { FontStyle } from "./measureTypes";
+import { toPaintedText } from "./textMeasurementPolicy";
 
 const DEFAULT_MATH_FONT = "Cambria Math";
 const SCRIPT_SCALE = 0.72;
@@ -137,7 +138,7 @@ export const measureMathRun = (run: MathRun, glyphWidth = measureTextWidth) => {
   const box =
     run.mathLayout === undefined
       ? {
-          width: glyphWidth(run.plainText || "[equation]", {
+          width: glyphWidth(toPaintedText(run.plainText || "[equation]"), {
             ...style,
             italic: true,
           }),

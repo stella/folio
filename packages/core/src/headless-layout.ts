@@ -225,6 +225,7 @@ const buildFlowOptions = (
   const documentFontFacts = buildDocumentFontFacts(document.package.fontTable);
   const options: ToFlowBlocksOptions = {
     pageContentHeight,
+    mathPresentation: "plain-text",
     defaultSize: WORD_UNSPECIFIED_FONT_SIZE,
     fontAlternates: buildFontAlternates(document.package.fontTable),
     ...(documentFontFacts === undefined ? {} : { documentFontFacts }),
@@ -309,6 +310,9 @@ const buildBlockLookup = (
 type StoryOptions = Omit<ConvertFootnoteOptions, "measureBlocks">;
 
 const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
+  ...(flowOptions.mathPresentation === undefined
+    ? {}
+    : { mathPresentation: flowOptions.mathPresentation }),
   ...(flowOptions.documentFontFacts === undefined
     ? {}
     : { documentFontFacts: flowOptions.documentFontFacts }),

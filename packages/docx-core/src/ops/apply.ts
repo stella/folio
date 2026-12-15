@@ -3276,7 +3276,11 @@ const withoutOrphanedNotes = (before: Document, after: Document): Document => {
 };
 
 export type OperationExecutionPurpose =
-  "apply" | "inspect-inverse" | "markup-view";
+  | "apply"
+  | "inspect-inverse"
+  | "markup-view"
+  | "resolved-view"
+  | "withdraw-own";
 type DispatchOptions = {
   document: Document;
   op: DocumentOp;
@@ -3285,6 +3289,12 @@ type DispatchOptions = {
 const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
   const applyOps = (current: Document, ops: readonly DocumentOp[]) =>
     applyDocumentOpsForPurpose({ document: current, ops, purpose });
+  const withdrawOwn = (current: Document, ops: readonly DocumentOp[]) =>
+    applyDocumentOpsForPurpose({
+      document: current,
+      ops,
+      purpose: purpose === "apply" ? "withdraw-own" : purpose,
+    });
   switch (op.type) {
     case DOCUMENT_OP_TYPES.CREATE_COMMENT:
     case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
@@ -3301,7 +3311,7 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
     case DOCUMENT_OP_TYPES.REMOVE_NOTE:
       return editNote({ document, op, applyOps });
     case DOCUMENT_OP_TYPES.DELETE_BLOCKS:
-      return deleteBlocks({ document, op, applyOps });
+      return deleteBlocks({ document, op, applyOps, withdrawOwn });
     case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
       return insertBlocks({ document, op, applyOps, validateBlockReplacement });
     case DOCUMENT_OP_TYPES.INSERT_TEXT:
@@ -3328,9 +3338,11 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
     case DOCUMENT_OP_TYPES.REPLACE_INLINE:
       return applyParagraphPrimitive(document, op);
     case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
-      // A temporary view can project the result without committing a decision.
+      // Only an ownership-checked tracked edit can retract its own insertion.
       if (
-        purpose === "apply" &&
+        (purpose === "apply" ||
+          (purpose === "withdraw-own" &&
+            op.decision !== REVISION_DECISIONS.REJECT)) &&
         document.package.settings?.enforcedReview === "trackedChanges"
       ) {
         return Result.err(
@@ -3358,7 +3370,7 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
       }
       if (pending === undefined) return applyTableOp(document, op);
       const { expected: _checked, ...rest } = op;
-      return applyOps(document, [
+      return withdrawOwn(document, [
         {
           type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
           story: op.story,
@@ -4176,12 +4188,13 @@ export const applyDocumentOps = (
 ): Result<AppliedDocumentOp, DocumentOpRefusal> =>
   applyDocumentOpsForPurpose({ document, ops, purpose: "apply" });
 
-/** Resolve revisions for a markup view through the same operation engine. */
-export const applyMarkupViewOps = (
+/** Project a view without committing review decisions. */
+export const applyViewOps = (
+  purpose: "resolved-view" | "markup-view",
   document: Document,
   ops: readonly DocumentOp[],
 ): Result<AppliedDocumentOp, DocumentOpRefusal> =>
-  applyDocumentOpsForPurpose({ document, ops, purpose: "markup-view" });
+  applyDocumentOpsForPurpose({ document, ops, purpose });
 
 /**
  * Apply operations to read what they leave, as a rebase takes back a pending

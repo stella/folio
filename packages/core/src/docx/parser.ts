@@ -535,10 +535,18 @@ export async function parseDocxWithPreviewBudget(
     // A part holding a reference XML refuses (an entity nothing declares, a
     // character XML does not allow) is not XML; it is refused whole, with its
     // place, before any reader takes a guess at it.
+    const customXml = new Map<string, string>();
     for (const [part, xml] of raw.allXml) {
       const malformed = malformedXmlReferenceError(part, xml);
       if (malformed !== null) throw malformed;
-      if (part.toLowerCase() !== PACKAGE_RELATIONSHIPS_PART) continue;
+      const path = part.toLowerCase();
+      // Store contents are binding inputs, outside the document repair domain.
+      if (path.startsWith("customxml/")) {
+        customXml.set(path, xml);
+        raw.allXml.delete(part);
+        continue;
+      }
+      if (path !== PACKAGE_RELATIONSHIPS_PART) continue;
       const relationships = packageRelationshipsRoot(part, xml);
       if (relationships.isErr()) throw relationships.error;
     }
@@ -646,7 +654,7 @@ export async function parseDocxWithPreviewBudget(
     timeStage("documentBody", () => {
       if (raw.documentXml) {
         const doc = repairedDocumentTree ?? parseXml(raw.documentXml);
-        refreshBoundControls?.(doc, raw.allXml, rels);
+        refreshBoundControls?.(doc, customXml, rels);
         markUnnamedParagraphIds(
           doc,
           unnamedPartParagraphIds(unnamedIds, "word/document.xml"),
