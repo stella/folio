@@ -10978,8 +10978,10 @@ const joinOps = (
         ? mergedAtSeam(incoming, receiving, emptied)
         : joinParagraphSeam(paragraph.content, next.content);
     } else {
+      // With one of the cut's pieces emptied away, the record facing the
+      // other is one of its own: what stands between them stays there.
       const seam = deferSplitSeam(
-        depth > 0
+        depth > 0 && emptiedPiece === undefined
           ? {
               ...withSeamBoundariesInside({
                 left: incoming,
