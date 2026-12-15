@@ -10978,10 +10978,12 @@ const joinOps = (
         ? mergedAtSeam(incoming, receiving, emptied)
         : joinParagraphSeam(paragraph.content, next.content);
     } else {
-      // With one of the cut's pieces emptied away, the record facing the
-      // other is one of its own: what stands between them stays there.
+      // A piece an acceptance emptied away while the break was pending joins
+      // nothing: the cut's other piece is all it keeps. The record facing that
+      // piece is one of its own, so what stands between them stays there.
+      const gone = emptiedPiece;
       const seam = deferSplitSeam(
-        depth > 0 && emptiedPiece === undefined
+        depth > 0 && gone === undefined
           ? {
               ...withSeamBoundariesInside({
                 left: incoming,
@@ -10994,9 +10996,6 @@ const joinOps = (
       );
       const left = seam.left.at(-1);
       const right = seam.right.at(0);
-      // A piece an acceptance emptied away while the break was pending
-      // joins nothing: the cut's other piece is all it keeps.
-      const gone = emptiedPiece;
       if (depth > 0 && gone === "before") {
         merged = [
           ...seam.left,
@@ -12014,10 +12013,9 @@ const removedPieceBoundary = ({
     if (keptAt === -1) return undefined;
     if (keptAt > 0) {
       const taken = ordered.slice(0, keptAt);
-      const joins = (node: InlineNode | undefined) =>
-        node !== undefined && isTrackedWrapper(node)
-          ? node.resolutionJoins
-          : undefined;
+      const joins = taken.map((node) =>
+        isTrackedWrapper(node) ? node.resolutionJoins : undefined,
+      );
       // The far join of a removal of several records is the last one's: the
       // piece, the one at the cut, goes whole.
       const holdsSeveral = (node: InlineNode): boolean => {
@@ -12026,8 +12024,8 @@ const removedPieceBoundary = ({
         );
         return records.length > 1 && !records.some(isTrackedWrapper);
       };
-      return taken.every((node) => joins(node)?.remove === 0) &&
-        (joins(taken.at(-1))?.[inner] === 0 || taken.some(holdsSeveral))
+      return joins.every((join) => join?.remove === 0) &&
+        (joins.at(-1)?.[inner] === 0 || taken.some(holdsSeveral))
         ? depth
         : undefined;
     }
@@ -12895,17 +12893,16 @@ const planSingleRecordResolution = (
           })
         : undefined;
     const { leadingCut, chainCut } = cutsFollowing(list, location.index + 1);
+    const nextContent = next?.type === "paragraph" ? next.content : [];
     // Rejoining the split reaches only the levels its source pieces still hold.
     const retiredWithin = (levels: number): number =>
-      next?.type === "paragraph"
-        ? retiredCutLevels({
-            left: paragraph.content,
-            right: next.content,
-            depth: levels,
-            resolution,
-            splitDate,
-          })
-        : 0;
+      retiredCutLevels({
+        left: paragraph.content,
+        right: nextContent,
+        depth: levels,
+        resolution,
+        splitDate,
+      });
     let depth = Math.max(
       mark.resolutionJoin - retiredWithin(mark.resolutionJoin),
       resolvedCutEdges.get(idKey(paragraph.paraId ?? ""))?.last ?? 0,
@@ -12922,15 +12919,12 @@ const planSingleRecordResolution = (
       resolution,
       splitDate,
     });
-    const removedLeading =
-      next?.type === "paragraph"
-        ? removedClosedBoundary({
-            nodes: next.content,
-            edge: "first",
-            resolution,
-            splitDate,
-          })
-        : undefined;
+    const removedLeading = removedClosedBoundary({
+      nodes: nextContent,
+      edge: "first",
+      resolution,
+      splitDate,
+    });
     // Removed pieces joined to nothing there cut no record themselves: a cut
     // this resolution records past them, on a record beyond, is that
     // record's, and still stands there to join.
@@ -12960,13 +12954,7 @@ const planSingleRecordResolution = (
         edge: "last",
         resolution,
       }),
-      next?.type === "paragraph"
-        ? removedPieceBoundary({
-            nodes: next.content,
-            edge: "first",
-            resolution,
-          })
-        : undefined,
+      removedPieceBoundary({ nodes: nextContent, edge: "first", resolution }),
     ])
       if (taken !== undefined)
         depth = Math.min(depth, taken - retiredWithin(taken));

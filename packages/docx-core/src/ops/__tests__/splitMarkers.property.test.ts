@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A paragraph break and one tracked deletion of the same paragraph leave each
  * comment and bookmark boundary inside a record or outside any, as it stood,
