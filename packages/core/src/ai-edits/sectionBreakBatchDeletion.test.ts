@@ -209,6 +209,44 @@ const boundariesIn = (value: unknown): string[] => {
 const boundariesOf = (reviewer: FolioDocxReviewer) =>
   boundariesIn(reviewer.toDocument().package.document);
 
+/** The boundaries in `value`, each with the length of the text before it. */
+const offsetsIn = (value: unknown, start = 0): BoundaryOffset[] => {
+  if (typeof value !== "object" || value === null) return [];
+  if (
+    "type" in value &&
+    (value.type === "bookmarkStart" || value.type === "bookmarkEnd")
+  )
+    return [{ type: value.type, offset: start }];
+  if (!("content" in value) || !Array.isArray(value.content)) return [];
+  const found: BoundaryOffset[] = [];
+  let offset = start;
+  for (const child of value.content) {
+    found.push(...offsetsIn(child, offset));
+    offset += textOf(child).length;
+  }
+  return found;
+};
+type BoundaryOffset = { type: string; offset: number };
+
+/**
+ * Where each range boundary stands: before the block at `block`, or inside
+ * it at a text offset.
+ */
+const placesOf = (reviewer: FolioDocxReviewer) => {
+  let block = 0;
+  return reviewer.toDocument().package.document.content.flatMap((child) => {
+    if (isBoundary(child))
+      return [{ type: child.type, block, offset: "between blocks" }];
+    const inside = offsetsIn(child).map(({ type, offset }) => ({
+      type,
+      block,
+      offset,
+    }));
+    block += 1;
+    return inside;
+  });
+};
+
 /** Each block past the range boundaries, with the section a paragraph ends. */
 const project = (reviewer: FolioDocxReviewer) =>
   reviewer
@@ -262,6 +300,7 @@ for (const follower of FOLLOWERS)
               const opened = await open(bytes);
               const original = project(opened);
               const boundaries = boundariesOf(opened);
+              const places = placesOf(opened);
 
               const directly = await applied(bytes, edits, "direct");
               const direct = project(directly);
@@ -289,7 +328,7 @@ for (const follower of FOLLOWERS)
               const rejecting = await open(await tracked.toBuffer());
               rejecting.rejectAll();
               expect(project(rejecting)).toEqual(original);
-              expect(boundariesOf(rejecting)).toEqual(boundaries);
+              expect(placesOf(rejecting)).toEqual(places);
               expect(accepted(await open(await tracked.toBuffer()))).toEqual({
                 blocks: direct,
                 boundaries,
@@ -306,7 +345,7 @@ for (const follower of FOLLOWERS)
               } of declining.exportPendingSuggestions())
                 expect(declining.rejectSuggestion(suggestionId)).toBe(true);
               expect(project(declining)).toEqual(original);
-              expect(boundariesOf(declining)).toEqual(boundaries);
+              expect(placesOf(declining)).toEqual(places);
             });
       });
     }
