@@ -86,8 +86,9 @@ const BUDGETS = {
   // Ratchet React down to measured plus the 25/8 kB landing headroom (-128,011 B minified, -37,383 B gzip).
   // Keep a section break through a batch deletion (+82 B eager ops per adapter; +1,700 B minified, +491 B gzip in Vue).
   // Keep an insertion's join beside a rejected one (+181 B eager ops per adapter; +181 B minified in Vue).
-  react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_180 },
-  vue: { minified: 3_695_690, gzip: 1_169_750, docxOps: 849_290 },
+  // Keep range boundaries beside a pending deletion in every review order (+446 B eager ops per adapter; +446 B minified, +150 B gzip in Vue).
+  react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_630 },
+  vue: { minified: 3_696_140, gzip: 1_169_900, docxOps: 849_740 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
