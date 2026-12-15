@@ -3005,8 +3005,10 @@ type SectionEndDeletionAsItRunsOptions = {
  * A deletion of a paragraph that ends a section right before a table or a
  * content control (`keepsSectionBreak`), as it runs: the paragraph that then
  * stands before it, past range boundaries and paragraphs a pending deletion
- * takes whole, runs into its mark, which keeps the break. After a paragraph
- * ending a section of its own, or with none before it, it goes whole.
+ * takes whole, runs into its mark, which keeps the break. After another
+ * block, no paragraph can take that mark over: it only loses its words. After
+ * a paragraph ending a section of its own, or with none before it, it goes
+ * whole.
  */
 const sectionEndDeletionAsItRuns = ({
   document,
@@ -3032,11 +3034,9 @@ const sectionEndDeletionAsItRuns = ({
           !paragraphHoldsContentOnceAccepted(block)
         ),
     );
-  if (
-    before?.type !== "paragraph" ||
-    before.paraId === undefined ||
-    before.sectionProperties !== undefined
-  )
+  if (before === undefined) return whole;
+  if (before.type !== "paragraph") return cleared;
+  if (before.paraId === undefined || before.sectionProperties !== undefined)
     return whole;
   if (!tracked)
     return [
@@ -9980,6 +9980,9 @@ export class CanonicalPublicOperations {
                 options.author ?? "AI",
               );
           }
+          const deletion = deletedByBatch
+            ? projection.value.paragraph(id)
+            : undefined;
           const goesWhole = tracked
             ? current.attrs["_sectionProperties"] == null &&
               (goesWholeOnAcceptance(current) ||
@@ -9989,7 +9992,7 @@ export class CanonicalPublicOperations {
                   (current.attrs["pPrMark"] == null ||
                     markGoesWhenAccepted(current.attrs["pPrMark"]) ||
                     addedMarkGoes)))
-            : deletedByBatch;
+            : deletion !== undefined && !marksSectionEnd(deletion);
           if (!goesWhole) return settle(false);
           const known = settled.get(id);
           if (known !== undefined) return settle(known);

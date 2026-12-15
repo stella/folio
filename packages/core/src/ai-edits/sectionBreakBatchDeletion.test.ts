@@ -29,7 +29,11 @@ const OPENINGS = [
 ] as const;
 type Opening = (typeof OPENINGS)[number];
 
-type Shape = { follower: Follower; opening: Opening; boundary: boolean };
+/** The paragraph a bookmark spanning the rest of the body starts before. */
+const BOUNDARIES = ["none", "ending", "second"] as const;
+type Boundary = (typeof BOUNDARIES)[number];
+
+type Shape = { follower: Follower; opening: Opening; boundary: Boundary };
 
 const TEXT = { first: "First.", second: "Second.", ending: "Ending." } as const;
 type Named = keyof typeof TEXT;
@@ -68,18 +72,18 @@ const fixture = async ({ follower, opening, boundary }: Shape) => {
       pageWidth: EARLIER_WIDTH,
       pageHeight: 16_838,
     };
-  let before: BlockContent[] = [first, second];
+  const start = { type: "bookmarkStart", id: 7, name: "Range" } as const;
+  let before: BlockContent[] =
+    boundary === "second" ? [first, start, second] : [first, second];
   if (opening === "nothing") before = [];
   if (opening === "a table") before = [first, structuredClone(table)];
   document.package.document.content = [
     ...before,
-    ...(boundary
-      ? [{ type: "bookmarkStart" as const, id: 7, name: "Range" }]
-      : []),
+    ...(boundary === "ending" ? [start] : []),
     ending,
     follower === "table" ? table : contentControl,
     after,
-    ...(boundary ? [{ type: "bookmarkEnd" as const, id: 7 }] : []),
+    ...(boundary === "none" ? [] : [{ type: "bookmarkEnd" as const, id: 7 }]),
   ];
   return await createDocx(document);
 };
@@ -127,6 +131,9 @@ const BATCHES: readonly (readonly Edit[])[] = [
   [put("before", "second"), remove("second"), remove("ending")],
   [put("after", "second"), remove("second"), remove("ending")],
   [put("before", "ending"), remove("second"), remove("ending")],
+  [putTable("after", "first"), remove("second"), remove("ending")],
+  [putTable("before", "second"), remove("second"), remove("ending")],
+  [putTable("after", "second"), remove("second"), remove("ending")],
   [put("before", "first"), remove("first"), remove("second"), remove("ending")],
 ];
 
@@ -187,6 +194,21 @@ const textOf = (value: unknown): string => {
 const isBoundary = ({ type }: BlockContent) =>
   type === "bookmarkStart" || type === "bookmarkEnd";
 
+/** The range boundaries below `value`, between blocks or in their text. */
+const boundariesIn = (value: unknown): string[] => {
+  if (typeof value !== "object" || value === null) return [];
+  if (
+    "type" in value &&
+    (value.type === "bookmarkStart" || value.type === "bookmarkEnd")
+  )
+    return [value.type];
+  return "content" in value && Array.isArray(value.content)
+    ? value.content.flatMap(boundariesIn)
+    : [];
+};
+const boundariesOf = (reviewer: FolioDocxReviewer) =>
+  boundariesIn(reviewer.toDocument().package.document);
+
 /** Each block past the range boundaries, with the section a paragraph ends. */
 const project = (reviewer: FolioDocxReviewer) =>
   reviewer
@@ -222,23 +244,28 @@ const accepted = (reviewer: FolioDocxReviewer) => {
   for (const { suggestionId } of reviewer.exportPendingSuggestions())
     expect(reviewer.acceptSuggestion(suggestionId)).toBe(true);
   reviewer.acceptAll();
-  return project(reviewer);
+  return { blocks: project(reviewer), boundaries: boundariesOf(reviewer) };
 };
 
 for (const follower of FOLLOWERS)
   for (const opening of OPENINGS)
-    for (const boundary of [false, true]) {
+    for (const boundary of BOUNDARIES) {
+      if (boundary === "second" && !opening.startsWith("paragraphs")) continue;
       const shape: Shape = { follower, opening, boundary };
-      describe(`before a ${follower}, after ${opening}${boundary ? ", past a range boundary" : ""}`, () => {
+      describe(`before a ${follower}, after ${opening}${boundary === "none" ? "" : `, with a range from the ${boundary} paragraph`}`, () => {
         for (const stated of batchesFor(shape))
           for (const edits of stated.length === 1
             ? [stated]
             : [stated, stated.toReversed()])
             test(edits.map(nameOf).join(", "), async () => {
               const bytes = await fixture(shape);
-              const original = project(await open(bytes));
+              const opened = await open(bytes);
+              const original = project(opened);
+              const boundaries = boundariesOf(opened);
 
-              const direct = project(await applied(bytes, edits, "direct"));
+              const directly = await applied(bytes, edits, "direct");
+              const direct = project(directly);
+              expect(boundariesOf(directly)).toEqual(boundaries);
               // With no paragraph before it, or one ending a section of its
               // own, the deleted one goes whole; everywhere else the break
               // stays right before the block.
@@ -262,15 +289,24 @@ for (const follower of FOLLOWERS)
               const rejecting = await open(await tracked.toBuffer());
               rejecting.rejectAll();
               expect(project(rejecting)).toEqual(original);
-              expect(accepted(await open(await tracked.toBuffer()))).toEqual(
-                direct,
-              );
+              expect(boundariesOf(rejecting)).toEqual(boundaries);
+              expect(accepted(await open(await tracked.toBuffer()))).toEqual({
+                blocks: direct,
+                boundaries,
+              });
 
               // A table has no suggested form.
               if (edits.some(({ type }) => type === "insertTable")) return;
               expect(
                 accepted(await applied(bytes, edits, "suggested")),
-              ).toEqual(direct);
+              ).toEqual({ blocks: direct, boundaries });
+              const declining = await applied(bytes, edits, "suggested");
+              for (const {
+                suggestionId,
+              } of declining.exportPendingSuggestions())
+                expect(declining.rejectSuggestion(suggestionId)).toBe(true);
+              expect(project(declining)).toEqual(original);
+              expect(boundariesOf(declining)).toEqual(boundaries);
             });
       });
     }
