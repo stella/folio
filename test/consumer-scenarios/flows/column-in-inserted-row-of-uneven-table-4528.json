@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "title": "a suggested column in an uneven table leaves the saved grid as it was (#4528)",
+  "kind": "random",
+  "generation": "grammar",
+  "fixture": "grammar",
+  "mode": "suggested",
+  "seed": 1550000034,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3322314706,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTableRow",
+          "blockId": "10000001"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1426807696,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTableColumn",
+          "blockId": "@3"
+        }
+      ]
+    },
+    {
+      "action": "reject all",
+      "seed": 2242890657
+    }
+  ],
+  "origin": "shrunk from splice+delete of 62b288de3cbdea0a",
+  "fixtureSpec": {
+    "version": 1,
+    "sections": [
+      {
+        "size": "A4",
+        "blocks": [
+          {
+            "k": "tbl",
+            "rows": [
+              {
+                "cells": [
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 1,
+                        "content": []
+                      }
+                    ]
+                  },
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 2,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Second"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 4,
+                        "content": [
+                          {
+                            "t": "text",
+                            "text": "Plain cell"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "cells": [
+                  {
+                    "blocks": [
+                      {
+                        "k": "p",
+                        "id": 5,
+                        "content": []
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "headers": [],
+    "footers": [],
+    "comments": [],
+    "media": 0
+  },
+  "fixtureDigest": "4401bafa5159cd86"
+}

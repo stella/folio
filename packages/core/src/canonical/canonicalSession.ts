@@ -56,6 +56,7 @@ import {
   type RecordedRevisionIds,
   sameStory,
   suggestedCommentIds,
+  suggestionRevisionIds,
   suggestionRevisionInfos,
   survivingComments,
   type TextPosition,
@@ -4028,10 +4029,14 @@ class CanonicalSession {
                 Number(left === OP_STORIES.MAIN) -
                 Number(right === OP_STORIES.MAIN),
             )
-            .map(({ story, infos }) => ({
+            .map(({ story }) => ({
               type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
               story,
-              revisionIds: infos.map(({ id }) => id),
+              revisionIds: suggestionRevisionIds(
+                this.currentDocument,
+                story,
+                suggestionId,
+              ),
               decision: "reject" as const,
             })),
         ],
