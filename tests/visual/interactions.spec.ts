@@ -428,15 +428,15 @@ test.describe("a field whose result has more than one format", () => {
         document.package.document.content = [
           { type: "paragraph", content: [run("ab"), fields[kind], run("cd")] },
         ];
-        await page.evaluate((next) => {
-          globalThis.__folioPlayground?.getEditorRef()?.loadDocument(next);
-        }, document);
+        const { bytes } = await canonicalLoadFixture(
+          await createDocx(document),
+        );
+        await page.evaluate(async (array) => {
+          const editor = globalThis.__folioPlayground?.getEditorRef();
+          await editor?.loadDocumentBuffer(new Uint8Array(array));
+          editor?.ensureEditorView({ focus: true });
+        }, bytes);
         await expect.poll(() => docText(page)).toBe("ab2014cd");
-        await page.evaluate(() => {
-          globalThis.__folioPlayground
-            ?.getEditorRef()
-            ?.ensureEditorView({ focus: true });
-        });
 
         const line = page.locator(".layout-page-content .layout-line").first();
         const box = await line.boundingBox();
