@@ -705,7 +705,6 @@ type BlockDeletionOptions = {
   document: Document;
   op: DeleteBlocksOp;
   applyOps: ApplyOps;
-  withdrawOwn: ApplyOps;
 };
 
 /** The single structural outcome of resolving a paragraph mark. */
@@ -1114,7 +1113,6 @@ const withFinalDeletionTakenBack = ({
   document,
   op,
   applyOps,
-  withdrawOwn,
   revision,
   final,
   change,
@@ -1145,7 +1143,6 @@ const withFinalDeletionTakenBack = ({
     document: takenBack.value.document,
     op: { ...op, blockIds: [...op.blockIds, final.paraId] },
     applyOps,
-    withdrawOwn,
   });
   if (deleted.isErr()) return deleted;
   const { touched } = deleted.value;
@@ -1165,7 +1162,6 @@ export const deleteBlocks = ({
   document,
   op,
   applyOps,
-  withdrawOwn,
 }: BlockDeletionOptions): Result<DocumentEdit, DocumentOpRefusal> => {
   const refuse = (reason: DocumentOpRefusal["reason"], message: string) =>
     Result.err(new DocumentOpRefusal({ reason, message, opType: op.type }));
@@ -1288,14 +1284,18 @@ export const deleteBlocks = ({
         })
       : undefined;
   if (takenOver !== undefined && broken !== undefined) {
-    const rejected = withdrawOwn(document, [
-      {
-        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-        story: op.story,
-        revisionIds: takenOver,
-        decision: REVISION_DECISIONS.REJECT,
-      },
-    ]);
+    const rejected = applyOps(
+      document,
+      [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: op.story,
+          revisionIds: takenOver,
+          decision: REVISION_DECISIONS.REJECT,
+        },
+      ],
+      "retract",
+    );
     if (rejected.isErr())
       return refuse(rejected.error.reason, rejected.error.message);
     const { document: retracted, inverse, touched } = rejected.value;
@@ -1370,7 +1370,6 @@ export const deleteBlocks = ({
       document,
       op,
       applyOps,
-      withdrawOwn,
       revision: op.revision,
       ...takenFinal,
     });
@@ -1429,7 +1428,6 @@ export const deleteBlocks = ({
         document: dropped.value.document,
         op,
         applyOps,
-        withdrawOwn,
       });
       if (removed.isErr()) return removed;
       return Result.ok({
@@ -1754,7 +1752,7 @@ export const deleteBlocks = ({
   const { revision: _stamp, ...directOp } = op;
   const direct =
     op.revision !== undefined && !endsNoSection && standing.length > 0
-      ? deleteBlocks({ document, op: directOp, applyOps, withdrawOwn })
+      ? deleteBlocks({ document, op: directOp, applyOps })
       : applyOps(document, directOps);
   if (direct.isErr()) return refuse(direct.error.reason, direct.error.message);
   // A paragraph the direct deletion writes back is modified exactly when it

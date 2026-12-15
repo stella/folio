@@ -147,13 +147,12 @@ function futureFieldEnds(parent: XmlElement) {
     for (const child of getChildElements(container).reverse()) {
       const kind = getLocalName(child.name);
       if (kind === "tbl") continue;
-      if (kind === "AlternateContent") {
-        const selected = selectAlternateContentBranch(child);
-        if (selected) scan(selected);
-        continue;
-      }
       if (kind !== "p") {
-        scan(child);
+        const branch =
+          kind === "AlternateContent"
+            ? selectAlternateContentBranch(child)
+            : child;
+        if (branch) scan(branch);
         continue;
       }
       capacity.set(child, ends);
