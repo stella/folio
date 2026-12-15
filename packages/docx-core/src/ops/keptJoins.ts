@@ -26,8 +26,7 @@ export const withJoins = <Node extends TrackedWrapper>(
 export const sideJoin = (
   side: "before" | "after",
   depth: number,
-): { before: number } | { after: number } =>
-  side === "before" ? { before: depth } : { after: depth };
+): { before?: number; after?: number } => ({ [side]: depth });
 
 /** `node`, recording that it meets no source piece of its cut on `side`. */
 export const withPlainSide = <Node extends TrackedWrapper>(
@@ -128,6 +127,18 @@ export const seamHandsOver = ({
   facingJoin: number;
 }): boolean => seam === "keptJoin" || facingJoin > 0 || !piecesBeyond;
 
+type FacingChange = TrackedWrapper & {
+  resolutionJoins: NonNullable<TrackedWrapper["resolutionJoins"]>;
+};
+
+/** A change facing a seam is pending and records its joins. */
+export const assertFacingChange: (
+  node: InlineNode,
+) => asserts node is FacingChange = (node) => {
+  if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
+    panic("A facing insertion is a pending change with joins.");
+};
+
 /**
  * `node`, a pending tracked change, with the join on `side` that faced
  * rejected content left `depth` levels deep: that content, made inside its
@@ -139,8 +150,7 @@ export const withJoinRetired = (
   side: "before" | "after",
   depth: number,
 ): InlineNode => {
-  if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
-    return panic("A facing insertion is a pending change with joins.");
+  assertFacingChange(node);
   return node.resolutionJoins[side] <= depth
     ? node
     : withJoins(node, sideJoin(side, depth));
@@ -156,7 +166,6 @@ export const withJoinClosed = (
   side: "before" | "after",
   depth: number,
 ): InlineNode => {
-  if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
-    return panic("A facing insertion is a pending change with joins.");
+  assertFacingChange(node);
   return withPlainSide(withJoins(node, sideJoin(side, depth)), side);
 };

@@ -109,6 +109,7 @@ import {
   withKeptCutsRecorded,
 } from "./keptCut";
 import {
+  assertFacingChange,
   handJoin,
   seamHandsOver,
   sideJoin,
@@ -4373,8 +4374,7 @@ const resolveList = ({
       side: SourceOwnerSide,
       inside: number,
     ): InlineNode => {
-      if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
-        return panic("A facing insertion is a pending change with joins.");
+      assertFacingChange(node);
       const join = node.resolutionJoins[side];
       if (boundariesOnly && join > 1) return node;
       const depth = join - 1;
