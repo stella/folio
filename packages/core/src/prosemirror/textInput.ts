@@ -12,6 +12,7 @@ import type { EditorView } from "prosemirror-view";
 import { adoptNativeSelection, isCompositionKeyDown } from "./nativeSelection";
 import { createPluginKeyOwner } from "./pluginKeyOwner";
 import { RUN_FORMATTING_MARK_NAMES } from "./runFormattingMarkNames";
+import { rangeOutsideFields } from "./structuredFieldSelection";
 import { isZeroWidthAnchor } from "./zeroWidthAnchors";
 
 type TextInputHandler<TView> = (
@@ -167,7 +168,11 @@ export const dispatchEditorTextInput = <
   view: TView,
   input: string | TextInput,
 ): void => {
-  const { from, to } = typeof input === "string" ? view.state.selection : input;
+  // The browser names the range of a replacement it makes itself.
+  const { from, to } = rangeOutsideFields(
+    view.state.doc,
+    typeof input === "string" ? view.state.selection : input,
+  );
   const text = typeof input === "string" ? input : input.text;
   const defaultTransaction = () => {
     const { selection } = view.state;
