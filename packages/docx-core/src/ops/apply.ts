@@ -3380,11 +3380,7 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
           { ...rest, blockId: pending.blockId },
         ],
         "retract",
-      ).map(({ document: edited, inverse, touched }) => ({
-        document: edited,
-        inverse,
-        touched,
-      }));
+      );
     }
     case DOCUMENT_OP_TYPES.INSERT_TABLE:
     case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
