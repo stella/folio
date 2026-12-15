@@ -82,8 +82,9 @@ const BUDGETS = {
   // Refuse concurrent table restructures and unnamed-block comment ops (+400 B eager ops per adapter).
   // Measure equation structure, fit table columns, and resolve running fields
   // (measured +4,502 B minified and +2,144 B gzip in Vue with review follow-up).
-  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 847_100 },
-  vue: { minified: 3_691_000, gzip: 1_168_400, docxOps: 847_000 },
+  // Five tracked-edit and bookmark fixes measured together (+1,800 B React, +2,000 B Vue eager ops; +2,800 B Vue minified; +800 B Vue gzip).
+  react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 848_900 },
+  vue: { minified: 3_693_800, gzip: 1_169_200, docxOps: 849_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

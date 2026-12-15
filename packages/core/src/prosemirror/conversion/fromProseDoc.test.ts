@@ -1253,17 +1253,15 @@ describe("fromProseDoc", () => {
           name: "Target",
         } as const;
         const end = { type: "bookmarkEnd", id: 29 } as const;
-        const blocks = (["start", "end"] as const).map(
-          (type): Document["package"]["document"]["content"][number] => {
-            const boundary = type === "start" ? start : end;
-            return structural === type || structural === "both"
-              ? boundary
-              : { type: "paragraph", content: [boundary] };
-          },
-        );
-        const content = [
+        const blocks = (["start", "end"] as const).map((type): BlockContent => {
+          const boundary = type === "start" ? start : end;
+          return structural === type || structural === "both"
+            ? boundary
+            : { type: "paragraph", content: [boundary] };
+        });
+        const content: BlockContent[] = [
           ...(reversed ? blocks.toReversed() : blocks),
-          { type: "paragraph", content: [] } as const,
+          { type: "paragraph", content: [] },
         ];
         const projected = toProseDoc({ package: { document: { content } } });
         expect(validateProseMirrorDocument(projected).issues).toEqual([]);
