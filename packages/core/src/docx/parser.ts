@@ -525,15 +525,28 @@ export async function parseDocxWithPreviewBudget(
     // ========================================================================
     onProgress("Extracting DOCX...", 0);
     const raw = await timeStageAsync("unzip", () =>
-      unzipDocx(buffer, { ...unzipLimits, password, extractAllXml: false }),
+      unzipDocx(buffer, {
+        ...unzipLimits,
+        password,
+        extractAllXml: false,
+        extractCustomXml: true,
+      }),
     );
     // A part holding a reference XML refuses (an entity nothing declares, a
     // character XML does not allow) is not XML; it is refused whole, with its
     // place, before any reader takes a guess at it.
+    const customXml = new Map<string, string>();
     for (const [part, xml] of raw.allXml) {
       const malformed = malformedXmlReferenceError(part, xml);
       if (malformed !== null) throw malformed;
-      if (part.toLowerCase() !== PACKAGE_RELATIONSHIPS_PART) continue;
+      const path = part.toLowerCase();
+      // Store contents are binding inputs, outside the document repair domain.
+      if (path.startsWith("customxml/")) {
+        customXml.set(path, xml);
+        raw.allXml.delete(part);
+        continue;
+      }
+      if (path !== PACKAGE_RELATIONSHIPS_PART) continue;
       const relationships = packageRelationshipsRoot(part, xml);
       if (relationships.isErr()) throw relationships.error;
     }
@@ -630,10 +643,18 @@ export async function parseDocxWithPreviewBudget(
     // ========================================================================
     onProgress("Parsing document body...", 40);
     let documentBody: DocumentBody = { content: [] };
+    const refreshBoundControls = [...rels.values()].some(
+      (rel) =>
+        rel.type === RELATIONSHIP_TYPES.customXml &&
+        rel.targetMode !== "External",
+    )
+      ? (await import("./boundControlValues")).refreshBoundControls
+      : undefined;
 
     timeStage("documentBody", () => {
       if (raw.documentXml) {
         const doc = repairedDocumentTree ?? parseXml(raw.documentXml);
+        refreshBoundControls?.(doc, customXml, rels);
         markUnnamedParagraphIds(
           doc,
           unnamedPartParagraphIds(unnamedIds, "word/document.xml"),

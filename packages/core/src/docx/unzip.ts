@@ -202,6 +202,8 @@ export type DocxUnzipOptions = Partial<
   allowedMediaMimeTypes?: Iterable<string>;
   /** Extract every XML part into allXml instead of only parts used by the parser. */
   extractAllXml?: boolean;
+  /** Read bounded data stores for plain text content controls. */
+  extractCustomXml?: boolean;
   /** Password for Agile-encrypted .docx files (Office 2010+). */
   password?: string | undefined;
 };
@@ -426,7 +428,11 @@ export async function unzipDocx(
     // Determine file type and extract
     if (lowerPath.endsWith(".xml") || lowerPath.endsWith(".rels")) {
       assertEntrySize(path, declaredSize, limits.maxXmlBytes);
-      if (options.extractAllXml === false && !shouldExtractXmlPart(lowerPath)) {
+      if (
+        options.extractAllXml === false &&
+        !shouldExtractXmlPart(lowerPath) &&
+        !(options.extractCustomXml && lowerPath.startsWith("customxml/"))
+      ) {
         verifyEntry(file);
         continue;
       }

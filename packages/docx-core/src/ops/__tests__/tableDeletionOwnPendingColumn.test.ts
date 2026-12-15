@@ -6,6 +6,7 @@
  */
 import { expect, test } from "bun:test";
 
+import { DEFAULT_TAB_STOP_TWIPS } from "../../model/document";
 import type {
   BlockContent,
   Document,
@@ -114,6 +115,24 @@ test("a tracked table deletion removes the author's own pending column first", (
   );
   if (undone.isErr()) throw undone.error;
   expect(undone.value.document).toStrictEqual(document);
+});
+
+test("protected tracking retracts only the deleting author's column", () => {
+  for (const author of ["Reviewer", "Other"]) {
+    const document = withPendingColumn(author);
+    document.package.settings = {
+      defaultTabStop: DEFAULT_TAB_STOP_TWIPS,
+      enforcedReview: "trackedChanges",
+    };
+    const pending = applyDocumentOp(document, deletion).unwrap();
+    for (const row of tableIn(pending.document).rows) {
+      expect(row.structuralChange?.type).toBe("tableRowDeletion");
+      expect(row.cells).toHaveLength(author === "Reviewer" ? 2 : 3);
+    }
+    expect(pending.document.package.settings).toEqual(
+      document.package.settings,
+    );
+  }
 });
 
 test("another author's pending column remains independent during table review", () => {

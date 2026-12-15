@@ -31,6 +31,7 @@ import {
 import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import type { DisplayPrimitive } from "./display-list/types";
 import { createDocx } from "./docx/rezip";
+import { NAMESPACES } from "./docx/xmlParser";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import { layoutDocxHeadless } from "./headless-layout";
 import {
@@ -388,6 +389,35 @@ describe("layoutDocxHeadless", () => {
     expect(right?.baselineYPx).toBe(left?.baselineYPx);
   });
 
+  test("fits an equation using the plain text painted by the display list", async () => {
+    installFixedWidthProvider();
+    const numerator = "ABCDEFGHIJ";
+    const denominator = "KLMNOPQRST";
+    const result = await layoutDocxHeadless(
+      await buildRawPackage({
+        styles: null,
+        body: `<w:p><w:r><w:t>BeforeText</w:t></w:r>
+          <m:oMath xmlns:m="${NAMESPACES.m}"><m:f>
+          <m:num><m:r><m:t>${numerator}</m:t></m:r></m:num>
+          <m:den><m:r><m:t>${denominator}</m:t></m:r></m:den>
+          </m:f></m:oMath></w:p>
+          <w:sectPr><w:pgSz w:w="3450" w:h="6000"/>
+          <w:pgMar w:left="600" w:right="600" w:top="600" w:bottom="600"/></w:sectPr>`,
+      }),
+    );
+    if (result.isErr()) throw result.error;
+    const { layout, blockLookup } = result.value;
+    const list = buildDisplayList({ layout, blockLookup });
+    const glyphs = list.pages
+      .at(0)
+      ?.primitives.filter((primitive) => primitive.kind === "glyphRun");
+    const prefix = glyphs?.find((glyph) => glyph.text === "BeforeText");
+    const equation = glyphs?.find((glyph) => glyph.text.includes(numerator));
+    if (!prefix || !equation) throw new Error("Expected both painted runs");
+    expect(equation.text).toContain(denominator);
+    expect(equation.baselineYPx).toBeGreaterThan(prefix.baselineYPx);
+  });
+
   test("honors final-section vertical alignment after DOCX serialization", async () => {
     installFixedWidthProvider();
     const document = createEmptyDocument({ initialText: "Centered" });
@@ -675,6 +705,57 @@ const glyphTextOf = (primitives: readonly DisplayPrimitive[]): string[] =>
   });
 
 describe("layoutDocxHeadless furniture", () => {
+  test("running headers resolve the first and last styled paragraphs on the physical page", async () => {
+    installFixedWidthProvider();
+    const heading = (text: string) =>
+      `<w:p><w:pPr><w:pStyle w:val="ChapterTitle"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+    const pageBreak = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
+    const field = (switches: string, cached: string, attrs = "") =>
+      `<w:fldSimple w:instr="STYLEREF &quot;Chapter Title&quot;${switches}"${attrs}><w:r><w:t>${cached}</w:t></w:r></w:fldSimple>`;
+    const bytes = await buildRawPackage({
+      body: [
+        "<w:p><w:r><w:t>Contents</w:t></w:r></w:p>",
+        pageBreak,
+        heading("Formation"),
+        heading("Performance"),
+        pageBreak,
+        "<w:p><w:r><w:t>Procedure</w:t></w:r></w:p>",
+        pageBreak,
+        heading("Remedies"),
+        SECTION('<w:headerReference w:type="default" r:id="rIdRunning"/>'),
+      ].join(""),
+      styles: WORD_STYLES.replace(
+        "</w:styles>",
+        '<w:style w:type="paragraph" w:styleId="ChapterTitle"><w:name w:val="Chapter Title"/><w:basedOn w:val="Normal"/></w:style></w:styles>',
+      ),
+      parts: [
+        {
+          path: "word/header1.xml",
+          contentType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+          relationshipType: "header",
+          relationshipId: "rIdRunning",
+          body: `<w:hdr ${WORDPROCESSING_NS}><w:p>${field("", "Stale")}${field(" \\l", "Cached")}${field("", "Pinned", ' w:fldLock="true"')}</w:p></w:hdr>`,
+        },
+      ],
+    });
+    const result = await layoutDocxHeadless(bytes);
+    if (result.isErr()) {
+      throw result.error;
+    }
+    const { layout, blockLookup, furniture } = result.value;
+    const list = buildDisplayList({ layout, blockLookup, ...furniture });
+
+    expect(
+      list.pages.map((page) => glyphTextOf(page.primitives).slice(0, 3)),
+    ).toEqual([
+      ["Formation", "Formation", "Pinned"],
+      ["Formation", "Performance", "Pinned"],
+      ["Performance", "Performance", "Pinned"],
+      ["Remedies", "Remedies", "Pinned"],
+    ]);
+  });
+
   test("converts the package's header and footer parts without an editing view", async () => {
     installFixedWidthProvider();
     const bytes = await Bun.file(STORY_FIXTURE).arrayBuffer();

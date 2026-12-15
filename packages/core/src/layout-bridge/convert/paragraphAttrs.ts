@@ -446,7 +446,7 @@ export function paragraphAttrsWithListMarker(
   if (pmAttrs.contextualSpacing) {
     attrs.contextualSpacing = true;
   }
-  if (pmAttrs.runInWithNext) {
+  if (pmAttrs.runInWithNext || pmAttrs._instructionContinues) {
     attrs.runInWithNext = true;
   }
   const bidi = directionToBidi(pmAttrs.direction);

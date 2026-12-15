@@ -22,6 +22,9 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import { measureParagraph } from "../layout-engine/measure/measureParagraph";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { parseDocx } from "./parser";
@@ -117,6 +120,34 @@ describe("a resultless FORMCHECKBOX keeps no result on save", () => {
       );
     }
   });
+
+  test.each(["0", "1"])(
+    "a resultless checkbox reserves a square with default %s",
+    async (checked) => {
+      const body = uncheckedNoRpr
+        .replace('<w:default w:val="0"/>', `<w:default w:val="${checked}"/>`)
+        .replace(
+          "</w:p>",
+          '<w:r><w:t xml:space="preserve"> Note</w:t></w:r></w:p>',
+        );
+      const parsed = await parseDocx(await buildDocx(body), {
+        preloadFonts: false,
+      });
+      const paragraph = toFlowBlocks(toProseDoc(parsed)).at(0);
+      if (paragraph?.kind !== "paragraph") {
+        throw new Error("Expected a paragraph with a checkbox");
+      }
+
+      withFakeTextMeasure(
+        () => {
+          const { lines } = measureParagraph(paragraph, 30);
+          expect(lines).toHaveLength(2);
+          expect(lines.at(0)?.width).toBeGreaterThan(15);
+        },
+        { charWidth: (char) => (char === "☐" || char === "☒" ? 2 : 5) },
+      );
+    },
+  );
 
   test("an explicit checkbox size does not leak a w:rPr onto the structural runs", async () => {
     const explicitSize = `<w:p w14:paraId="10000002"><w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:name w:val="Check2"/><w:enabled/><w:calcOnExit w:val="0"/><w:checkBox><w:size w:val="24"/><w:default w:val="0"/></w:checkBox></w:ffData></w:fldChar></w:r><w:r><w:instrText xml:space="preserve"> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;

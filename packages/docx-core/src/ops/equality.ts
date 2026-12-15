@@ -63,6 +63,7 @@ export const structurallyEqual = (left: unknown, right: unknown): boolean =>
  */
 const DERIVED_PARAGRAPH_FIELDS: ReadonlySet<string> = new Set([
   "listRendering",
+  "instructionContinues",
   "renderedPageBreakBefore",
 ]);
 

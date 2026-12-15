@@ -16,7 +16,6 @@ import { measureBlocks } from "./measureBlocks";
 import {
   hasSettledRaisedTableWrap,
   settleBodyFloatingWrap,
-  settleRaisedTableWrap,
 } from "./raisedTableWrap";
 
 const paragraph = (id: string, lines: readonly string[]): ParagraphBlock => ({
@@ -38,12 +37,69 @@ const table = (topFromText: number): TableBlock => ({
   floating: { horzAnchor: "text", vertAnchor: "text", tblpY: 0, topFromText },
 });
 
+test("inside tables and body wrapping follow the physical side of each page", () => {
+  withFakeTextMeasure(() => {
+    const facingTable = (id: string): TableBlock => ({
+      ...table(0),
+      id,
+      floating: {
+        horzAnchor: "margin",
+        vertAnchor: "text",
+        tblpXSpec: "inside",
+      },
+    });
+    const blocks: FlowBlock[] = [
+      facingTable("odd-table"),
+      paragraph("odd-body", ["Odd"]),
+      { kind: "pageBreak", id: "page-break" },
+      facingTable("even-table"),
+      paragraph("even-body", ["Even"]),
+    ];
+    const options = {
+      pageSize: { w: 300, h: 300 },
+      margins: { top: 10, bottom: 10, left: 60, right: 20 },
+      mirrorMargins: true,
+    };
+    const measure = (inputs?: Parameters<typeof measureBlocks>[5]) =>
+      measureBlocks(
+        blocks,
+        220,
+        options.margins.top,
+        {
+          pageWidth: options.pageSize.w,
+          pageHeight: options.pageSize.h,
+          marginLeft: options.margins.left,
+          marginRight: options.margins.right,
+          marginBottom: options.margins.bottom,
+        },
+        undefined,
+        inputs,
+      );
+    const result = settleBodyFloatingWrap({
+      blocks,
+      measures: measure(),
+      layout: (measures) => layoutDocument(blocks, measures, options),
+      measure,
+    });
+
+    expect(
+      result.layout.pages.map(
+        ({ fragments }) => fragments.find(({ kind }) => kind === "table")?.x,
+      ),
+    ).toEqual([60, 180]);
+    const firstLineOffsets = result.measures.flatMap((entry) =>
+      entry.kind === "paragraph" ? [entry.lines.at(0)?.leftOffset ?? 0] : [],
+    );
+    expect(firstLineOffsets).toEqual([72, 0]);
+  });
+});
+
 const layOut = (blocks: FlowBlock[], height: number) => {
   const options = {
     pageSize: { w: 300, h: height },
     margins: { top: 10, bottom: 10, left: 40, right: 40 },
   };
-  const measure = (raisedTableWrap?: Parameters<typeof measureBlocks>[5]) =>
+  const measure = (wrap?: Parameters<typeof measureBlocks>[5]) =>
     measureBlocks(
       blocks,
       220,
@@ -56,13 +112,13 @@ const layOut = (blocks: FlowBlock[], height: number) => {
         marginBottom: 10,
       },
       undefined,
-      raisedTableWrap,
+      wrap,
     );
-  return settleRaisedTableWrap({
+  return settleBodyFloatingWrap({
     blocks,
     measures: measure(),
     layout: (measures) => layoutDocument(blocks, measures, options),
-    measure: (raisedTableWrap) => measure({ raisedTableWrap }),
+    measure,
   });
 };
 

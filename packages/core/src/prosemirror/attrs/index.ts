@@ -666,6 +666,12 @@ const readParagraphAttrsUncached = (
   );
   optionalBoolean(
     attrs,
+    "_instructionContinues",
+    "paragraph.attrs._instructionContinues",
+    issues,
+  );
+  optionalBoolean(
+    attrs,
     "renderedPageBreakBefore",
     "paragraph.attrs.renderedPageBreakBefore",
     issues,

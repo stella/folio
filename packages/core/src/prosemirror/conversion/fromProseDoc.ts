@@ -2458,6 +2458,9 @@ function convertPMParagraph(
   // A folded list-number field is hidden only while this paragraph's marker
   // shows it; every other one goes back on the line before it is written.
   normalizeFoldedListNumbers(paragraph);
+  if (attrs._instructionContinues) {
+    paragraph.instructionContinues = true;
+  }
   if (attrs.renderedPageBreakBefore) {
     paragraph.renderedPageBreakBefore = true;
   }

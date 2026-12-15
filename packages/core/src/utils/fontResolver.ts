@@ -40,7 +40,7 @@ type FontCategory =
  * Font mapping entry
  */
 type FontMapping = {
-  googleFont: string;
+  googleFont: string | null;
   category: FontCategory;
   fallbackStack: string[];
   /** Single-line height ratio (single-line height ÷ font size). See `FontLineHeight`. */
@@ -182,6 +182,17 @@ const FONT_MAPPINGS: Record<string, FontMapping> = {
       hheaLineGap: 0,
       unitsPerEm: 2048,
     }), // 1.2207
+  },
+  "cambria math": {
+    googleFont: null,
+    category: "serif",
+    fallbackStack: [
+      "Cambria Math",
+      "Latin Modern Math",
+      "STIX Two Math",
+      "serif",
+    ],
+    singleLineRatio: DEFAULT_SINGLE_LINE_RATIO,
   },
   cambria: {
     googleFont: "Caladea",
@@ -1007,7 +1018,10 @@ export function isCjkFont(family: string): boolean {
   const normalizedName = family.trim().toLowerCase();
   const mapping =
     FONT_MAPPINGS[CJK_FONT_ALIASES[normalizedName] ?? normalizedName];
-  return mapping !== undefined && CJK_NOTO_FAMILIES.has(mapping.googleFont);
+  return (
+    typeof mapping?.googleFont === "string" &&
+    CJK_NOTO_FAMILIES.has(mapping.googleFont)
+  );
 }
 
 /**
@@ -1145,7 +1159,7 @@ export function resolveFontFamily(
           script,
         ),
         originalFont: docxFontName,
-        hasGoogleEquivalent: googleFontsEnabled,
+        hasGoogleEquivalent: googleFontsEnabled && mapping.googleFont !== null,
         singleLineRatio: mapping.singleLineRatio,
       };
     }
@@ -1169,7 +1183,7 @@ export function resolveFontFamily(
       googleFont: googleFontsEnabled ? mapping.googleFont : null,
       cssFallback,
       originalFont: docxFontName,
-      hasGoogleEquivalent: googleFontsEnabled,
+      hasGoogleEquivalent: googleFontsEnabled && mapping.googleFont !== null,
       singleLineRatio: mapping.singleLineRatio,
     };
   }

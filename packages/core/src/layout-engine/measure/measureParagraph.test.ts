@@ -3226,6 +3226,13 @@ describe("inline image paragraph measurement", () => {
 describe("math paragraph measurement", () => {
   test("stacked inline math reserves extra line height", () => {
     withFakeTextMeasure(() => {
+      const token = (text: string) => ({
+        kind: "token" as const,
+        text,
+        bold: false,
+        italic: true,
+        operator: false,
+      });
       const inlineMeasure = measureParagraph(
         {
           kind: "paragraph",
@@ -3235,6 +3242,7 @@ describe("math paragraph measurement", () => {
               kind: "math",
               display: "inline",
               ommlXml: "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>",
+              mathLayout: token("x"),
               plainText: "x",
               fontSize: 11,
             },
@@ -3252,6 +3260,11 @@ describe("math paragraph measurement", () => {
               display: "inline",
               ommlXml:
                 "<m:oMath><m:f><m:num><m:r><m:t>a</m:t></m:r></m:num><m:den><m:r><m:t>b</m:t></m:r></m:den></m:f></m:oMath>",
+              mathLayout: {
+                kind: "group",
+                tag: "mfrac",
+                children: [token("a"), token("b")],
+              },
               plainText: "a/b",
               fontSize: 11,
             },

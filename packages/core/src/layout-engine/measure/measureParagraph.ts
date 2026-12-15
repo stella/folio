@@ -34,10 +34,7 @@ import {
   getFloatingAvailableWidth,
   getFloatingMargins,
 } from "./floatingZones";
-import {
-  estimateMathFootprintPx,
-  rotatedBlockImageHeight,
-} from "./inlineObjectMetrics";
+import { rotatedBlockImageHeight } from "./inlineObjectMetrics";
 import {
   compressibleSpaceWidth,
   justifyFitTolerance,
@@ -71,6 +68,7 @@ import {
   growLineForShiftedRuns,
   singleLineExtent,
 } from "./lineTypography";
+import { mathRunFontStyle, measureMathRun } from "./mathRunMetrics";
 import {
   buildRunFontStyle,
   DEFAULT_FONT_FAMILY,
@@ -99,6 +97,7 @@ import {
   isMathRun,
   isTabRun,
   isTextRun,
+  measureFieldWidth,
   runToFontStyle,
   WIDTH_TOLERANCE,
 } from "./paragraphMeasureShared";
@@ -154,6 +153,8 @@ export type MeasureParagraphOptions = {
   fieldValues?: ReadonlyMap<number, string>;
   /** Header/footer tabs may be authored in the page margin, beyond body width. */
   allowEndTabOverflow?: boolean;
+  /** Preserve whole unbreakable segments when probing a table's minimum width. */
+  widthMode?: "minimum-content";
 };
 
 /**
@@ -172,6 +173,7 @@ export function measureParagraph(
   const runs = block.runs;
   const attrs = block.attrs;
   const spacing = attrs?.spacing;
+  const minimumContent = options?.widthMode === "minimum-content";
   const isJustifiedParagraph = attrs?.alignment === "justify";
   const justificationProfile: JustificationProfile = {
     hasTabRuns: isJustifiedParagraph && runs.some(isTabRun),
@@ -998,10 +1000,9 @@ export function measureParagraph(
 
     if (isImageRun(run)) {
       const wrapType = run.wrapType;
-      // Keep measurement aligned with the shared anchored-image predicate.
-      // These images paint in a page layer and must not reserve inline width
-      // or height at their host run.
-      if (isFloatingImageRun(run)) {
+      // Floating images paint in a page layer. The minimum-text-width pass
+      // also skips inline images so their paint remains bounded by the cell.
+      if (minimumContent || isFloatingImageRun(run)) {
         currentLine.toRun = runIndex;
         currentLine.toChar = 1;
         continue;
@@ -1122,7 +1123,7 @@ export function measureParagraph(
       );
       updateMaxFont(style);
 
-      const fieldWidth = measureTextWidth(fallback, style);
+      const fieldWidth = measureFieldWidth(run, fallback, style);
       const fieldSpaceWidth = compressibleSpaceWidth(fallback, style);
       // Text glued to the field's end (a closing parenthesis, a no-break
       // space) wraps with it, as a text run's last word carries its glue.
@@ -1135,8 +1136,9 @@ export function measureParagraph(
           : 0;
       const fieldGlueWidth =
         rawFieldGlueWidth > 0 &&
-        fieldWidth + rawFieldGlueWidth <=
-          getPostWrapAvailableWidth() + WIDTH_TOLERANCE
+        (minimumContent ||
+          fieldWidth + rawFieldGlueWidth <=
+            getPostWrapAvailableWidth() + WIDTH_TOLERANCE)
           ? rawFieldGlueWidth
           : 0;
       // Whether to shrink the line or wrap is weighed for the whole cluster,
@@ -1175,28 +1177,9 @@ export function measureParagraph(
     }
 
     if (isMathRun(run)) {
-      // Math is opaque to the line breaker: it can't wrap mid-equation.
-      // Reserve the rendered MathML's approximate inline width using the
-      // plain-text fallback measured in Cambria Math at the run's font
-      // size — this matches what the browser actually puts on screen
-      // closely enough for line-wrap decisions. The painter then injects
-      // the real `<math>` element, which the browser sizes natively.
-      const style: FontStyle = {
-        fontFamily: run.fontFamily ?? "Cambria Math",
-        ...(run.embeddedFontFamilyMap
-          ? { embeddedFontFamilyMap: run.embeddedFontFamilyMap }
-          : {}),
-        ...(run.documentFontFacts
-          ? { documentFontFacts: run.documentFontFacts }
-          : {}),
-        fontSize: run.fontSize ?? DEFAULT_FONT_SIZE,
-        ...(run.bold !== undefined ? { bold: run.bold } : {}),
-        ...(run.italic !== undefined ? { italic: run.italic } : {}),
-      };
+      const style = mathRunFontStyle(run);
       updateMaxFont(style);
-      const mathText = run.plainText || "[equation]";
-      const mathWidth = measureTextWidth(mathText, style);
-      const mathFootprintPx = estimateMathFootprintPx(run);
+      const { width: mathWidth, height: mathFootprintPx } = measureMathRun(run);
       if (
         currentLine.width > 0 &&
         currentLine.width + mathWidth >
@@ -1317,6 +1300,7 @@ export function measureParagraph(
         const automaticHyphenation =
           effectiveLineBreakPolicy.automaticHyphenation;
         const mayHyphenateLine =
+          !minimumContent &&
           automaticHyphenation.type === "enabled" &&
           (automaticHyphenation.consecutiveLineLimit === 0 ||
             consecutiveHyphenatedLines <
@@ -1475,8 +1459,9 @@ export function measureParagraph(
         // kerning accuracy. Char-by-char accumulation overestimates width by
         // ~1-2px per line due to lost kerning, causing extra wraps in narrow cells.
         if (
+          !minimumContent &&
           wordWidth - hangingPunctuationWidth >
-          currentLine.availableWidth + widthTolerance
+            currentLine.availableWidth + widthTolerance
         ) {
           // Long word that needs hard-breaking. DON'T start a new line first —
           // fill the remaining space on the current line with as many characters
@@ -1566,8 +1551,9 @@ export function measureParagraph(
             : 0;
         const glueWidth =
           rawGlueWidth > 0 &&
-          wordWidth + rawGlueWidth <=
-            getPostWrapAvailableWidth() + widthTolerance
+          (minimumContent ||
+            wordWidth + rawGlueWidth <=
+              getPostWrapAvailableWidth() + widthTolerance)
             ? rawGlueWidth
             : 0;
         const hangingAllowance = glueWidth === 0 ? hangingPunctuationWidth : 0;

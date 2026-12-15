@@ -12,6 +12,7 @@ import { getHeaderRowsHeight } from "../../layout-engine/index";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
 import { measureParagraph } from "../../layout-engine/measure";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
+import { measureMathRun } from "../../layout-engine/measure/mathRunMetrics";
 import {
   buildRunFontStyle,
   DEFAULT_FONT_FAMILY,
@@ -39,7 +40,6 @@ import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
   Layout,
-  MathRun,
   Measure,
   MeasuredLine,
   ParagraphBlock,
@@ -53,7 +53,6 @@ import type {
   TabRun,
   TextRun,
 } from "../../layout-engine/types";
-import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
 import {
   resolveParagraphLineGeometryForBlock,
   resolvePhysicalParagraphInlineLayout,
@@ -114,20 +113,6 @@ export type CaretPosition = {
  */
 function runToFontStyle(run: TextRun | TabRun): FontStyle {
   return buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
-}
-
-function mathRunToFontStyle(run: MathRun): FontStyle {
-  const horizontalScale = normalizeHorizontalScalePercent(run.horizontalScale);
-  return {
-    fontFamily: run.fontFamily ?? "Cambria Math",
-    fontSize: run.fontSize ?? 11,
-    ...(run.bold !== undefined ? { bold: run.bold } : {}),
-    ...(run.italic !== undefined ? { italic: run.italic } : {}),
-    ...(run.letterSpacing !== undefined
-      ? { letterSpacing: run.letterSpacing }
-      : {}),
-    ...(horizontalScale !== undefined ? { horizontalScale } : {}),
-  };
 }
 
 /**
@@ -322,10 +307,7 @@ function charOffsetToX(
     }
 
     if (run.kind === "math") {
-      const mathWidth = measurePositionedRun({
-        text: run.plainText,
-        style: mathRunToFontStyle(run),
-      }).width;
+      const mathWidth = measureMathRun(run).width;
       if (charsProcessed + 1 >= charOffset) {
         if (charOffset <= charsProcessed) {
           return x;
