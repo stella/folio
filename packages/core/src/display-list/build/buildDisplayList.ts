@@ -383,6 +383,14 @@ const buildPage = ({
     pageIndex,
     pageNumber: page.logicalNumber,
     totalPages,
+    ...(furniture.runningStyleReferences === undefined
+      ? {}
+      : {
+          runningStyle: {
+            page: page.number,
+            references: furniture.runningStyleReferences,
+          },
+        }),
   };
 
   const entries = page.fragments.map((fragment) =>

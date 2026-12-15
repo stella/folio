@@ -63,6 +63,22 @@ const hex = (character: string): string =>
   `U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
 
 describe("bundled face fallbacks", () => {
+  test.each(VARIANTS)(
+    "uses the generic text face for missing letters and marks in %o",
+    ({ bold, italic }) => {
+      const fonts = faces.source
+        .load({ family: "Lato", bold, italic })
+        .map(parse);
+      const fontFor = (codePoint: number) =>
+        fonts.find((font) => font.glyphIdFor(codePoint) !== 0)?.postScriptName;
+
+      for (const codePoint of [0x0301, 0x03c9, 0x0416, 0x04e9, 0x1f04]) {
+        expect(fontFor(codePoint)).toMatch(/^Arimo/);
+      }
+      expect(fontFor(0x25cf)).toMatch(/^NotoSansSymbols2/);
+    },
+  );
+
   test("every bundled face maps every legal-draft character", () => {
     const missing: string[] = [];
     for (const family of Object.keys(FONTSOURCE_PACKAGES)) {
@@ -194,9 +210,8 @@ describe("bundled face fallbacks", () => {
         );
       });
 
-    // Arimo's own latin and latin-ext rules, then Arabic, symbol and math faces.
-    const [latin = "", , arabic = "", symbols = "", math = ""] = ranges;
-    expect(ranges).toHaveLength(5);
+    const latin = ranges.at(0) ?? "";
+    const [arabic = "", symbols = "", math = ""] = ranges.slice(-3);
     expect(covers(arabic, 0x0628)).toBe(true);
     expect(covers(symbols, 0x25cf)).toBe(true);
     expect(covers(math, 0x2264)).toBe(true);

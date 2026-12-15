@@ -90,6 +90,8 @@ const CONVERSION_CONSTANTS: {
     left.altChunkMarkerText === right.altChunkMarkerText,
   altChunkContent: (left, right) =>
     left.altChunkContent === right.altChunkContent,
+  mathPresentation: (left, right) =>
+    left.mathPresentation === right.mathPresentation,
   showCommentHighlights: (left, right) =>
     left.showCommentHighlights === right.showCommentHighlights,
   embeddedFontFamilyMap: (left, right) =>

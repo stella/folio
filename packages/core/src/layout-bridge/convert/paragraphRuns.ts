@@ -6,7 +6,10 @@
 
 import type { Mark, Node as PMNode } from "prosemirror-model";
 
-import { sharedMathRunFontSize } from "../../docx/mathToMathml";
+import {
+  projectMathLayout,
+  sharedMathRunFontSize,
+} from "../../docx/mathToMathml";
 import { fieldFormulaFromCode } from "../../fields/formulaField";
 import { getFontAlternate } from "../../fonts/fontAlternates";
 import { hasAutomaticTextSpacingCandidates } from "../../layout-engine/measure/automaticTextSpacing";
@@ -537,6 +540,9 @@ export function paragraphToRuns(
         ...(formula === undefined ? {} : { formula }),
         fallback:
           _options.numberedRefResults?.get(child) ?? attrs.displayText ?? "",
+        ...(attrs.fieldResultIsFallback === true
+          ? { resultShape: "checkbox" }
+          : {}),
         ...(attrs.fldLock ? { fldLock: true } : {}),
         pmStart: childPos,
         pmEnd: childPos + child.nodeSize,
@@ -562,8 +568,12 @@ export function paragraphToRuns(
         display: attrs.display ?? "inline",
         ommlXml: attrs.ommlXml,
         plainText,
+        mathLayout:
+          _options.mathPresentation === "plain-text"
+            ? undefined
+            : projectMathLayout(attrs.ommlXml),
         italic: true,
-        fontFamily: "Cambria Math",
+        fontFamily: mathFormatting.fontFamily ?? "Cambria Math",
         ...(fontSize === undefined ? {} : { fontSize }),
         pmStart: childPos,
         pmEnd: childPos + child.nodeSize,

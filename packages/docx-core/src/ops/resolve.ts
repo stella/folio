@@ -225,6 +225,7 @@ import {
 export type ApplyOps = (
   document: Document,
   ops: readonly DocumentOp[],
+  intent?: "retract",
 ) => Result<DocumentEdit, DocumentOpRefusal>;
 
 const refusal = (

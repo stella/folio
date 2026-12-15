@@ -3,6 +3,7 @@
  * Extracted to break import cycles between renderPage, renderParagraph, renderTable, etc.
  */
 
+import type { RunningStyleContext } from "../fields/runningStyleReferences";
 import type { NumberFormat } from "../types/document";
 import type { HorizontalClipViewport } from "../utils/paragraphInlineLayout";
 import { resolveImageLineAlign } from "../utils/paragraphInlineLayout";
@@ -45,6 +46,7 @@ export type RenderContext = {
   bookmarkText?: ReadonlyMap<string, string>;
   /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
   seqValues?: ReadonlyMap<number, number>;
+  runningStyle?: RunningStyleContext;
   /** Pages in this page's section, for resolving SECTIONPAGES fields. */
   sectionPages?: number;
   /** Content width in pixels (page width minus margins) - used for justify */

@@ -9,6 +9,7 @@
  */
 import { expect, test } from "bun:test";
 
+import { DEFAULT_TAB_STOP_TWIPS } from "../../model/document";
 import type {
   Document,
   Paragraph,
@@ -115,6 +116,22 @@ const deleted = (document: Document, suggestionId: string | undefined) =>
     revision: stampOf(30, suggestionId),
     newIds: newIds(31),
   });
+
+test("protected tracking lets an author retract their terminal insertion", () => {
+  const { document } = inserted({
+    anchor: "00000002",
+    suggestionId: undefined,
+  });
+  document.package.settings = {
+    defaultTabStop: DEFAULT_TAB_STOP_TWIPS,
+    enforcedReview: "trackedChanges",
+  };
+  const result = deleted(document, undefined);
+  expect(result.document.package.document).toStrictEqual(
+    original.package.document,
+  );
+  expect(result.document.package.settings).toEqual(document.package.settings);
+});
 
 for (const [stampName, suggestionId] of Object.entries(STAMPS))
   for (const [place, anchor] of Object.entries(PLACES))

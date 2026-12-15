@@ -37,23 +37,26 @@ import type { Node as PMNode } from "prosemirror-model";
 import type { DocumentFeatures } from "./display-list/build/buildDisplayList";
 import type { PageFurnitureInputs } from "./display-list/build/furniture";
 import { resolveDocumentGridLinePitch } from "./docx/documentGrid";
-import { formatOoxmlCounter } from "./docx/ooxmlCounterFormatter";
 import { createParseWarningCollector } from "./docx/parseContext";
 import { parseDocx } from "./docx/parser";
 import { formatParseWarnings } from "./docx/parseWarningMessage";
 import { buildHeaderFooterFieldValues } from "./fields/resolveFieldValues";
+import {
+  collectRunningStyleReferences,
+  type RunningStyleReferences,
+} from "./fields/runningStyleReferences";
 import { buildDocumentFontFacts } from "./fonts/documentFontFacts";
 import { type EmbeddedFont, extractEmbeddedFonts } from "./fonts/embeddedFonts";
 import { buildFontAlternates } from "./fonts/fontAlternates";
 import {
   prepareEndnoteAreas,
+  resolveEndnoteNumbering,
   resolveEndnotePosition,
   spliceEndnoteAreas,
   trailingEndnoteIds,
 } from "./layout-bridge/convert/endnoteLayout";
 import {
   buildFootnoteContentMap,
-  collectEndnoteRefs,
   collectFootnoteRefs,
   computeNoteDisplayNumbers,
   type ConvertFootnoteOptions,
@@ -117,17 +120,6 @@ import type {
 } from "./types/document";
 import { type DocxInput, toArrayBuffer } from "./utils/docxInput";
 import { getDocumentWatermark } from "./watermark/index";
-
-const formatEndnoteTexts = (
-  numbers: ReadonlyMap<number, number>,
-  formatNumber: (displayNumber: number) => string,
-): ReadonlyMap<number, string> => {
-  const texts = new Map<number, string>();
-  for (const [id, displayNumber] of numbers) {
-    texts.set(id, formatNumber(displayNumber));
-  }
-  return texts;
-};
 
 /**
  * Constructs the painter takes from render options rather than from `Layout`.
@@ -233,6 +225,7 @@ const buildFlowOptions = (
   const documentFontFacts = buildDocumentFontFacts(document.package.fontTable);
   const options: ToFlowBlocksOptions = {
     pageContentHeight,
+    mathPresentation: "plain-text",
     defaultSize: WORD_UNSPECIFIED_FONT_SIZE,
     fontAlternates: buildFontAlternates(document.package.fontTable),
     ...(documentFontFacts === undefined ? {} : { documentFontFacts }),
@@ -317,6 +310,9 @@ const buildBlockLookup = (
 type StoryOptions = Omit<ConvertFootnoteOptions, "measureBlocks">;
 
 const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
+  ...(flowOptions.mathPresentation === undefined
+    ? {}
+    : { mathPresentation: flowOptions.mathPresentation }),
   ...(flowOptions.documentFontFacts === undefined
     ? {}
     : { documentFontFacts: flowOptions.documentFontFacts }),
@@ -357,6 +353,7 @@ type ConvertStoriesOptions = {
    */
   readonly pageCount: number;
   readonly now: Date;
+  readonly getRunningStyleReferences: () => RunningStyleReferences;
 };
 
 const convertStories = ({
@@ -366,6 +363,7 @@ const convertStories = ({
   storyOptions,
   pageCount,
   now,
+  getRunningStyleReferences,
 }: ConvertStoriesOptions): ReadonlyMap<string, HeaderFooterContent> => {
   const contentByRId = new Map<string, HeaderFooterContent>();
   for (const [rId, part] of parts ?? []) {
@@ -377,7 +375,9 @@ const convertStories = ({
           width,
           undefined,
           undefined,
-          buildHeaderFooterFieldValues(blocks, pageCount, now),
+          buildHeaderFooterFieldValues(blocks, pageCount, now, {
+            getRunningStyleReferences,
+          }),
           { allowEndTabOverflow: true },
         ),
       rId,
@@ -585,6 +585,7 @@ export const layoutDocxHeadless = async (
   }
 
   const sections = document.package.document.sections ?? [];
+  const sectionProperties = sections.map(({ properties }) => properties);
   const firstSection = sections.at(0)?.properties;
   const finalSection = sections.at(-1)?.properties ?? firstSection;
   const pageSize = getPageSize(firstSection);
@@ -623,20 +624,15 @@ export const layoutDocxHeadless = async (
         footnotes,
         footnoteRefs.map((ref) => ref.footnoteId),
       );
-      const endnoteNumbers = computeNoteDisplayNumbers(
+      const endnoteNumbering = resolveEndnoteNumbering({
+        blocks: authored,
         endnotes,
-        collectEndnoteRefs(authored).map((ref) => ref.endnoteId),
-      );
-      const endnoteNumberFormat =
-        finalSection?.endnotePr?.numFmt ??
-        document.package.settings?.endnotePr?.numFmt ??
-        "lowerRoman";
-      const endnoteTexts = formatEndnoteTexts(endnoteNumbers, (displayNumber) =>
-        formatOoxmlCounter(displayNumber, endnoteNumberFormat),
-      );
+        sections: sectionProperties,
+        defaults: document.package.settings?.endnotePr,
+      });
       const numbered = remapNoteMarkerText(authored, {
         footnoteNumbers,
-        endnoteTexts,
+        endnoteTexts: endnoteNumbering.displayTexts,
       });
       const leadingSpacing = resolveBodyTableLeadingSpacing(numbered);
       const measures = measureBlocks(leadingSpacing, contentWidth);
@@ -678,10 +674,9 @@ export const layoutDocxHeadless = async (
       const endnoteAreas = prepareEndnoteAreas({
         blocks,
         endnotes,
-        displayNumbers: endnoteNumbers,
-        displayTexts: endnoteTexts,
+        ...endnoteNumbering,
         position: endnotePosition,
-        sections: sections.map(({ properties }) => properties),
+        sections: sectionProperties,
         gutterSettings: document.package.settings,
         separatorStories: {
           separator: document.package.endnoteSeparator,
@@ -789,6 +784,7 @@ export const layoutDocxHeadless = async (
         layout: paginated,
         blockLookup,
         footnoteContentById,
+        blocks,
       };
     });
     if (laidOut.isErr()) {
@@ -800,7 +796,7 @@ export const layoutDocxHeadless = async (
       );
     }
 
-    const { layout, blockLookup, footnoteContentById } = laidOut.value;
+    const { layout, blockLookup, footnoteContentById, blocks } = laidOut.value;
 
     // Headers and footers are converted after pagination because a page-number
     // field measures against the final page count, and because nothing in a
@@ -808,18 +804,34 @@ export const layoutDocxHeadless = async (
     const stories = Result.try(() => {
       const pageCount = layout.pages.length;
       const now = options.now ?? new Date();
-      const shared = { contentWidth, storyOptions, pageCount, now } as const;
+      const styleReferences: { value?: RunningStyleReferences } = {};
+      const getRunningStyleReferences = () =>
+        (styleReferences.value ??= collectRunningStyleReferences({
+          pages: layout.pages,
+          blocks,
+          styles: document.package.styles,
+        }));
+      const shared = {
+        contentWidth,
+        storyOptions,
+        pageCount,
+        now,
+        getRunningStyleReferences,
+      } as const;
+      const headerContentByRId = convertStories({
+        ...shared,
+        parts: document.package.headers,
+        metrics: { section: "header", pageSize, margins },
+      });
+      const footerContentByRId = convertStories({
+        ...shared,
+        parts: document.package.footers,
+        metrics: { section: "footer", pageSize, margins },
+      });
       return {
-        headerContentByRId: convertStories({
-          ...shared,
-          parts: document.package.headers,
-          metrics: { section: "header", pageSize, margins },
-        }),
-        footerContentByRId: convertStories({
-          ...shared,
-          parts: document.package.footers,
-          metrics: { section: "footer", pageSize, margins },
-        }),
+        headerContentByRId,
+        footerContentByRId,
+        runningStyleReferences: styleReferences.value,
       };
     });
     if (stories.isErr()) {
@@ -863,6 +875,7 @@ export const layoutDocxHeadless = async (
     layout,
     blockLookup,
     footnoteContentById,
+    runningStyleReferences,
     headerContentByRId,
     footerContentByRId,
   } = pass.result.value;
@@ -923,6 +936,9 @@ export const layoutDocxHeadless = async (
       ...(watermarkImageSrc === undefined ? {} : { watermarkImageSrc }),
       headerContentByRId,
       footerContentByRId,
+      ...(runningStyleReferences === undefined
+        ? {}
+        : { runningStyleReferences }),
       titlePg: firstSection?.titlePg === true,
       ...(footnoteContentById === undefined
         ? {}

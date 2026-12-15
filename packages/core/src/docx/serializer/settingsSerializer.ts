@@ -51,6 +51,9 @@ const serializeCompat = (settings: DocumentSettings): string => {
 
 export const serializeSettingsXml = (settings: DocumentSettings): string => {
   const parts = [
+    settings.enforcedReview === "trackedChanges"
+      ? '<w:documentProtection w:edit="trackedChanges" w:enforcement="1"/>'
+      : "",
     `<w:defaultTabStop w:val="${intAttr(settings.defaultTabStop)}"/>`,
     serializeOnOffElement(settings.evenAndOddHeaders, "evenAndOddHeaders"),
     serializeOnOffElement(settings.updateFields, "updateFields"),

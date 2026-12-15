@@ -308,6 +308,7 @@ export type ParagraphAttrs = {
   pageBreakBefore?: boolean;
   /** Word's cached rendered-page-break marker; preserved for round-trip only. */
   renderedPageBreakBefore?: boolean;
+  _instructionContinues?: boolean;
   /** Internal import marker for a paragraph whose only run content is a hard page break. */
   _pageBreakCarrier?: boolean;
   /** Internal import marker for a hard page break after this paragraph's text. */

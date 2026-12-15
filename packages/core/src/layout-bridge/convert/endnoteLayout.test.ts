@@ -261,6 +261,47 @@ describe("endnote areas", () => {
     expect(notes[1]?.text).toContain("Note three.");
   });
 
+  test.each([
+    { restart: "continuous" as const, expected: "5" },
+    { restart: "eachSect" as const, expected: "8" },
+  ])(
+    "formats references and note bodies using the referring section ($restart)",
+    async ({ restart, expected }) => {
+      const document = createEmptyDocument();
+      const finalSection =
+        document.package.document.finalSectionProperties ?? {};
+      document.package.document.finalSectionProperties = {
+        ...finalSection,
+        endnotePr: { numFmt: "decimal", numStart: 8, numRestart: restart },
+      };
+      document.package.document.content = [
+        {
+          ...referencingParagraph("First reference: ", 11),
+          sectionProperties: {
+            ...finalSection,
+            endnotePr: { numFmt: "upperRoman", numStart: 4 },
+          },
+        },
+        referencingParagraph("Second reference: ", 22),
+      ];
+      document.package.endnotes = [
+        endnote(22, [textParagraph("Second explanation.")]),
+        endnote(11, [textParagraph("First explanation.")]),
+      ];
+
+      const placed = placedParagraphs(await layOut(document));
+      const texts = placed.map(({ text }) => text);
+      expect(texts).toContain("First reference: IV");
+      expect(texts).toContain(`Second reference: ${expected}`);
+      expect(placed.find(({ noteId }) => noteId === 11)?.text).toMatch(
+        /^IV\s*First explanation\.$/u,
+      );
+      expect(placed.find(({ noteId }) => noteId === 22)?.text).toMatch(
+        new RegExp(`^${expected}\\s*Second explanation\\.$`, "u"),
+      );
+    },
+  );
+
   test("an area that overflows continues on a new page under the continuation separator", async () => {
     const document = createEmptyDocument();
     document.package.document.content = [referencingParagraph("Body", 1)];

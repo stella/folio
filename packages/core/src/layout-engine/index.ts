@@ -494,12 +494,7 @@ function layoutDocumentPass(
 
       case "table":
         if (block.floating) {
-          layoutFloatingTable(
-            block,
-            measure as TableMeasure,
-            paginator,
-            paginator.getContentWidth(),
-          );
+          layoutFloatingTable(block, measure as TableMeasure, paginator);
         } else {
           layoutTable({
             block,
