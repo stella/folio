@@ -375,13 +375,15 @@ const canonicalBatchPlan = ({
   const mergeAddress = from === paragraph.start ? from + 0.5 : from;
   /**
    * The block gap an insertion at `from` lands in, as every other claim names
-   * block boundaries: past the paragraph's node, or before it, when `from` is
-   * a text position at its end or start.
+   * block boundaries: past the paragraph's node and its text boxes, or before
+   * it, when `from` is a text position at its end or start.
    */
   const gapAt = (side: "before" | "after") => {
     const $from = doc.resolve(from);
     if (!$from.parent.isTextblock) return from;
-    return side === "after" ? $from.after() : $from.before();
+    return side === "after"
+      ? endOfParagraphWithItsTextBoxes(doc, $from.before())
+      : $from.before();
   };
   const row = () =>
     findEnclosingTableRow(doc, block) ??
@@ -455,7 +457,7 @@ const canonicalBatchPlan = ({
       return content({
         type: "deleteBlock",
         block,
-        end: block + paragraph.node.nodeSize,
+        end: endOfParagraphWithItsTextBoxes(doc, block),
         node: paragraph.node,
       });
     case "insertBeforeBlock":
@@ -2324,17 +2326,23 @@ const joinAsTheBatchRuns = ({
   const at = doc.resolve(join.first);
   let { first } = join;
   let position = join.first;
-  // A text box between two paragraphs is drawn in the one before it.
+  // Only paragraphs are ends of the join: a text box or a range boundary may
+  // stand between two of them.
   let last = join.first;
+  let startsAgain = false;
   for (let index = at.index(); index < at.parent.childCount; index++) {
     const block = at.parent.child(index);
     const next = position + block.nodeSize;
+    if (block.type.name === "paragraph") {
+      last = position;
+      if (startsAgain) first = position;
+      startsAgain = false;
+    }
     if (next > join.last || (side === "before" && position >= paragraphPos))
       break;
-    if (block.type.name === "paragraph") last = position;
     if (landed.has(next) && side === "after" && last >= paragraphPos)
       return { first, last };
-    if (landed.has(next) && side === "before") first = next;
+    if (landed.has(next) && side === "before") startsAgain = true;
     position = next;
   }
   return { first, last: join.last };

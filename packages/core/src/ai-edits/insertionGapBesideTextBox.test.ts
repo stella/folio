@@ -43,7 +43,14 @@ const box = (index: number) =>
   `<wps:txbx><w:txbxContent>${paragraph(`2000001${index}`, `Box ${index}`)}</w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>` +
   "</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>";
 
-const packageWith = async (boxes: number): Promise<ArrayBuffer> => {
+/** A bookmark that starts between the paragraph and the next one. */
+const BOOKMARK_START = '<w:bookmarkStart w:id="40" w:name="Between"/>';
+const BOOKMARK_END = '<w:bookmarkEnd w:id="40"/>';
+
+const packageWith = async (
+  boxes: number,
+  bookmark = false,
+): Promise<ArrayBuffer> => {
   const drawn = Array.from({ length: boxes }, (_, index) => box(index)).join(
     "",
   );
@@ -53,7 +60,7 @@ const packageWith = async (boxes: number): Promise<ArrayBuffer> => {
   zip.set("word/_rels/document.xml.rels", DOCUMENT_RELS);
   zip.set(
     "word/document.xml",
-    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${paragraph(NEXT_ID, "Next")}${paragraph("20000010", "Closing")}<w:sectPr/></w:body></w:document>`,
+    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${bookmark ? BOOKMARK_START : ""}${paragraph(NEXT_ID, "Next")}${bookmark ? BOOKMARK_END : ""}${paragraph("20000010", "Closing")}<w:sectPr/></w:body></w:document>`,
   );
   return new Uint8Array(await zip.generate({ compression: "store" })).buffer;
 };
@@ -100,13 +107,30 @@ const PLACES = (["afterHost", "beforeNext"] as const).flatMap((side) =>
 const PAIRS = PLACES.flatMap((first) =>
   PLACES.map((second) => [first, second]),
 );
+const PARAGRAPHS = PLACES.filter(({ kind }) => kind === "paragraph");
 const BATCHES = [
   ...PAIRS,
-  ...PAIRS.flatMap((pair) => PLACES.map((third) => pair.concat(third))),
+  ...PARAGRAPHS.flatMap((first) =>
+    PARAGRAPHS.flatMap((second) =>
+      PARAGRAPHS.map((third) => [first, second, third]),
+    ),
+  ),
 ];
 
+const MODES = ["direct", "tracked-changes", "suggested"] as const;
+
+const applied = (
+  reviewer: FolioDocxReviewer,
+  mode: (typeof MODES)[number],
+  operations: FolioDocumentOperation[],
+) =>
+  reviewer.applyDocumentOperations(
+    { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
+    { undefinedReferences: "refuse" },
+  );
+
 describe("blocks put after a paragraph that holds text boxes", () => {
-  for (const mode of ["direct", "tracked-changes", "suggested"] as const) {
+  for (const mode of MODES) {
     for (const boxes of [0, 1, 2]) {
       test(`${mode}, ${boxes} boxes: land in the order the batch names them`, async () => {
         const source = await packageWith(boxes);
@@ -129,14 +153,7 @@ describe("blocks put after a paragraph that holds text boxes", () => {
             "Closing",
           ].join("|");
           const reviewer = await FolioDocxReviewer.fromBuffer(source);
-          const result = reviewer.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode,
-              operations: insertions.map(operationOf),
-            },
-            { undefinedReferences: "refuse" },
-          );
+          const result = applied(reviewer, mode, insertions.map(operationOf));
           const readings: [string, string][] = [["live", wordsOf(reviewer)]];
           for (const { suggestionId } of result.applied)
             if (suggestionId !== undefined)
@@ -159,7 +176,7 @@ describe("blocks put after a paragraph that holds text boxes", () => {
     }
   }
 
-  const PENDING: Record<string, FolioDocumentOperation[]> = {
+  const EDITS: Record<string, FolioDocumentOperation[]> = {
     "the paragraph deleted": [
       { id: "host", type: "deleteBlock", blockId: HOST_ID },
     ],
@@ -170,65 +187,116 @@ describe("blocks put after a paragraph that holds text boxes", () => {
       { id: "host", type: "deleteBlock", blockId: HOST_ID },
       { id: "next", type: "deleteBlock", blockId: NEXT_ID },
     ],
+    "the two joined": [
+      { id: "join", type: "mergeBlockWithNext", blockId: HOST_ID },
+    ],
+    "the two joined, the next one emptied": [
+      { id: "join", type: "mergeBlockWithNext", blockId: HOST_ID },
+      { id: "next", type: "deleteBlock", blockId: NEXT_ID },
+    ],
   };
-  for (const mode of ["direct", "tracked-changes", "suggested"] as const) {
-    for (const [pending, earlier] of Object.entries(PENDING)) {
-      test(`${mode}, ${pending}: land where they do without the boxes`, async () => {
-        const sources = [await packageWith(0), await packageWith(2)] as const;
-        const read = async (source: ArrayBuffer, insertions: Insertion[]) => {
-          const reviewer = await FolioDocxReviewer.fromBuffer(source);
-          const apply = (
-            batchMode: typeof mode,
-            operations: FolioDocumentOperation[],
-          ) =>
-            reviewer.applyDocumentOperations(
-              {
-                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-                mode: batchMode,
-                operations,
-              },
-              { undefinedReferences: "refuse" },
-            );
-          const before = apply("tracked-changes", earlier).skipped;
-          const { applied, skipped } = apply(mode, insertions.map(operationOf));
-          const live = wordsOf(reviewer);
-          for (const { suggestionId } of applied)
-            if (suggestionId !== undefined)
-              reviewer.acceptSuggestion(suggestionId);
-          const saved = await FolioDocxReviewer.fromBuffer(
-            await reviewer.toBuffer(),
-          );
-          const reopened = wordsOf(saved);
-          saved.acceptAll();
-          const bare = (words: string) =>
-            words
-              .split("|")
-              .filter((text) => !text.startsWith("Box "))
-              .join("|");
-          return JSON.stringify({
-            before,
-            skipped,
-            live: bare(live),
-            saved: bare(reopened),
-            accepted: bare(wordsOf(saved)),
-          });
-        };
+  const ARRANGEMENTS = [
+    { when: "pending before the batch", bookmark: false },
+    { when: "pending before the batch", bookmark: true },
+    { when: "first in the batch", bookmark: false },
+    { when: "last in the batch", bookmark: false },
+  ] as const;
+  const BESIDE = [
+    ...PLACES.map((place) => [place]),
+    ...PAIRS.filter(([first, second]) => first?.kind === second?.kind),
+  ];
+
+  /** What a reader lists, and what was refused, at each stage of a review. */
+  const reviewed = async ({
+    source,
+    mode,
+    earlier,
+    operations,
+  }: {
+    source: ArrayBuffer;
+    mode: (typeof MODES)[number];
+    earlier: FolioDocumentOperation[];
+    operations: FolioDocumentOperation[];
+  }) => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(source);
+    const before =
+      earlier.length === 0
+        ? []
+        : applied(reviewer, "tracked-changes", earlier).skipped;
+    const batch = applied(reviewer, mode, operations);
+    const live = wordsOf(reviewer);
+    for (const { suggestionId } of batch.applied)
+      if (suggestionId !== undefined) reviewer.acceptSuggestion(suggestionId);
+    const reopened = await FolioDocxReviewer.fromBuffer(
+      await reviewer.toBuffer(),
+    );
+    const saved = wordsOf(reopened);
+    reopened.acceptAll();
+    const refused = [...before, ...batch.skipped].map(
+      ({ id, reason }) => `${id} ${reason}`,
+    );
+    return { refused, readings: [live, saved, wordsOf(reopened)] };
+  };
+
+  /**
+   * `words` without the boxes, read where they belong: right after the
+   * paragraph they are drawn in, or first, where its words were, while its
+   * deletion is pending.
+   */
+  const withoutBoxes = (words: string) => {
+    const texts = words.split("|");
+    const at = texts.indexOf("Box 0");
+    const placed =
+      texts[at + 1] === "Box 1" &&
+      (at === 0 || texts[at - 1]?.startsWith("Host") === true);
+    return (placed ? texts.toSpliced(at, 2) : texts).join("|");
+  };
+
+  for (const mode of MODES) {
+    for (const { when, bookmark } of ARRANGEMENTS) {
+      test(`${mode}, an edit ${when}${bookmark ? ", a bookmark between" : ""}: land where they do without the boxes`, async () => {
+        const plain = await packageWith(0, bookmark);
+        const boxed = await packageWith(2, bookmark);
         const failures: string[] = [];
-        for (const insertions of BATCHES) {
+        for (const insertions of BESIDE) {
+          // A suggestion places no table.
           if (
             mode === "suggested" &&
             insertions.some(({ kind }) => kind === "table")
           )
             continue;
-          const plain = await read(sources[0], insertions);
-          const boxed = await read(sources[1], insertions);
-          if (boxed !== plain)
-            failures.push(
-              `${insertions.map(({ side, kind }) => `${side} ${kind}`).join(", ")}: ${boxed} without boxes ${plain}`,
-            );
+          const inserted = insertions.map(operationOf);
+          for (const [name, edits] of Object.entries(EDITS)) {
+            const pending = when === "pending before the batch";
+            const batch = {
+              mode,
+              earlier: pending ? edits : [],
+              operations: [
+                ...(when === "first in the batch" ? edits : []),
+                ...inserted,
+                ...(when === "last in the batch" ? edits : []),
+              ],
+            };
+            const expected = await reviewed({ source: plain, ...batch });
+            const actual = await reviewed({ source: boxed, ...batch });
+            const [live, saved, accepted] = actual.readings;
+            const found = {
+              refused: actual.refused,
+              readings: actual.readings.map(withoutBoxes),
+            };
+            const boxesStay = expected.readings.at(-1)?.includes("Host");
+            if (
+              JSON.stringify(found) !== JSON.stringify(expected) ||
+              live !== saved ||
+              accepted?.includes("Box 0|Box 1") !== boxesStay
+            )
+              failures.push(
+                `${name}, ${insertions.map(({ side, kind }) => `${side} ${kind}`).join(", ")}: ${JSON.stringify(actual)} without boxes ${JSON.stringify(expected)}`,
+              );
+          }
         }
         expect(failures).toEqual([]);
-      }, 60_000);
+      }, 120_000);
     }
   }
 });

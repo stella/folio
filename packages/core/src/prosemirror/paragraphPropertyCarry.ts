@@ -17,7 +17,7 @@ import type { Transaction } from "prosemirror-state";
 
 import type { NumberingMap } from "../docx/numberingParser";
 import { expectParagraphAttrs } from "./attrs";
-import { paragraphJoinAfter } from "./commands/paragraphBookmarkJoin";
+import { joinedParagraphPosition } from "./commands/paragraphBookmarkJoin";
 import {
   hasSerializableParagraphPropertyChange,
   paragraphPropertiesSnapshot,
@@ -161,28 +161,24 @@ export const paragraphLeftAfter = ({
   paragraphPos,
   removedBreakPositions,
 }: ParagraphLeftAfterOptions): number | null => {
-  let position = paragraphPos;
-  const start = doc.nodeAt(position);
-  if (!start) return null;
-  let node: PMNode = start;
-  for (;;) {
-    const join = paragraphJoinAfter(doc, position + node.nodeSize);
-    if (!join) return null;
-    const { next, nextPosition: nextPos } = join;
+  let position = joinedParagraphPosition(doc, paragraphPos);
+  while (position !== null) {
+    const next =
+      doc.nodeAt(position) ?? panic("A paragraph join lost its paragraph.");
     const mark = expectParagraphAttrs(next).pPrMark;
     // Accepting removes a deleted mark, and an added one another author
     // deleted after (`deletion`), alike.
     const nextGoes =
-      removedBreakPositions?.has(nextPos) ||
+      removedBreakPositions?.has(position) ||
       (mark != null &&
         (mark.kind === "del" ||
           mark.kind === "moveFrom" ||
           mark.deletion !== undefined));
-    if (!nextGoes || !paragraphJoinAfter(doc, nextPos + next.nodeSize))
-      return nextPos;
-    position = nextPos;
-    node = next;
+    const beyond = nextGoes ? joinedParagraphPosition(doc, position) : null;
+    if (beyond === null) return position;
+    position = beyond;
   }
+  return null;
 };
 
 const recordedFormatting = paragraphPropertiesSnapshot;
