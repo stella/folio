@@ -5026,12 +5026,40 @@ const resolveList = ({
       isBesideContent(beside) &&
       !resolution.ids.has(beside.info.id) &&
       (beside.info.date ?? "") > date;
+    // A join made after that content faces the content, not the rejected one
+    // beyond it.
+    const facesAcross = (
+      neighbour: InlineNode | undefined,
+      side: SourceOwnerSide,
+      between: readonly (InlineNode | undefined)[],
+    ): boolean =>
+      facesNode(neighbour, side) &&
+      between.every(
+        (beside) =>
+          beside !== undefined &&
+          isTrackedWrapper(beside) &&
+          (beside.info.date ?? "") > (neighbour.info.date ?? ""),
+      );
     let facingBefore = before;
     while (besideAfterIt(out[facingBefore]?.node)) facingBefore -= 1;
-    if (!facesNode(out[facingBefore]?.node, "after")) facingBefore = before;
+    if (
+      !facesAcross(
+        out[facingBefore]?.node,
+        "after",
+        out.slice(facingBefore + 1, before + 1).map((entry) => entry?.node),
+      )
+    )
+      facingBefore = before;
     let facingAfter = after;
     while (besideAfterIt(pending[facingAfter])) facingAfter += 1;
-    if (!facesNode(pending[facingAfter], "before")) facingAfter = after;
+    if (
+      !facesAcross(
+        pending[facingAfter],
+        "before",
+        pending.slice(after, facingAfter),
+      )
+    )
+      facingAfter = after;
     const previous = out[facingBefore];
     const previousNode = previous?.node;
     const previousFaces = facesNode(previousNode, "after");
