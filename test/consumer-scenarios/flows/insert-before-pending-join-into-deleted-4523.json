@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "title": "insert before a pending join whose receiver is deleted copies the join's properties (#4523)",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 156834779,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "7B806329"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1176507707,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7B806329",
+          "text": "Invoice"
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "7B806329",
+            "startOffset": 11,
+            "endOffset": 19,
+            "selectedTextHash": "hb35i6n"
+          },
+          "replace": "updated"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "1BF99289"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from dropOperation+dropOperation+reseed of d7bf875d34fb009e"
+}
