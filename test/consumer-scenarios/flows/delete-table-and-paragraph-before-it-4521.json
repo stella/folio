@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "title": "deleting an added table and the closing paragraph after it joins the added paragraph before (#4521)",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 589195092,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 4060503127,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Clause"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1233403302,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "@4",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 785814923,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "@6"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from splice+delete of df3bd264ecbfe9fe"
+}
