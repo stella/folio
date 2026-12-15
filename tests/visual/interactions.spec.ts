@@ -418,6 +418,22 @@ test.describe("a field whose result has more than one format", () => {
     },
   } as const satisfies Record<string, ParagraphContent>;
 
+  /** The marks on each field the document holds. */
+  const fieldMarks = (page: Page): Promise<string[][] | undefined> =>
+    page.evaluate(() => {
+      const view = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef()
+        ?.getView();
+      if (!view) return undefined;
+      const marks: string[][] = [];
+      view.state.doc.descendants((node) => {
+        if (node.type.name === "structuredField")
+          marks.push(node.marks.map(({ type }) => type.name));
+      });
+      return marks;
+    });
+
   for (const kind of ["complex", "simple"] as const) {
     for (const mode of ["editing", "suggesting"] as const) {
       test(`arrow keys pass a ${kind} one and typing lands beside it, ${mode}`, async ({
@@ -437,6 +453,8 @@ test.describe("a field whose result has more than one format", () => {
           editor?.ensureEditorView({ focus: true });
         }, bytes);
         await expect.poll(() => docText(page)).toBe("ab2014cd");
+        const sourceMarks = await fieldMarks(page);
+        expect(sourceMarks).toHaveLength(1);
 
         const line = page.locator(".layout-page-content .layout-line").first();
         const box = await line.boundingBox();
@@ -456,19 +474,7 @@ test.describe("a field whose result has more than one format", () => {
           await page.keyboard.press("ArrowLeft");
         await page.keyboard.type("z");
         await expect.poll(() => docText(page)).toBe("abxz2014ycd");
-        const fieldMarks = await page.evaluate(() => {
-          const marks: string[][] = [];
-          globalThis.__folioPlayground
-            ?.getEditorRef()
-            ?.getEditorRef()
-            ?.getView()
-            ?.state.doc.descendants((node) => {
-              if (node.type.name === "structuredField")
-                marks.push(node.marks.map(({ type }) => type.name));
-            });
-          return marks;
-        });
-        expect(fieldMarks).toEqual([[]]);
+        expect(await fieldMarks(page)).toEqual(sourceMarks);
       });
     }
   }
