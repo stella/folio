@@ -862,6 +862,7 @@ const appendTrackedParagraphJoin = ({
   const trailing = findStoryParagraph(body, idKey(join.nextBlockId));
   const mark = leading?.paragraph.pPrMark;
   const cancelsAddedMark =
+    leading !== undefined &&
     (mark?.kind === "ins" || mark?.kind === "moveTo") &&
     isOwnRecord(mark.info, revision) &&
     trailing?.index === leading.index + 1;
