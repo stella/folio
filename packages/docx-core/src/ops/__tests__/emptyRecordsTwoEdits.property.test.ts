@@ -259,7 +259,11 @@ const standingIn = (
       return;
     }
     const children = childNodes(node) ?? [];
-    const path = node.type === "run" ? around : `${around}/${recordName(node)}`;
+    if (node.type === "run") {
+      for (const child of children) visit(child, around);
+      return;
+    }
+    const path = `${around}/${recordName(node)}`;
     if (children.length === 0) {
       const at = `${standing.text.length}${path}`;
       standing.empty.set(at, (standing.empty.get(at) ?? 0) + 1);
