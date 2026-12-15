@@ -102,7 +102,8 @@ const collectTables = (blocks: readonly BlockContent[], out: Table[]): void => {
     }
   }
 };
-const tablesIn = (document: Document, story: OpStory): Table[] => {
+/** Every table of a story, nested ones included. */
+export const tablesIn = (document: Document, story: OpStory): Table[] => {
   const out: Table[] = [];
   collectTables(storyBody(document, story).content, out);
   return out;
@@ -580,11 +581,65 @@ const propertyCell = ({
 };
 
 type GridCell = { cell: TableCell; start: number; end: number };
+/**
+ * Columns a row covers as one: those it skips before or after its cells, or a
+ * cell it keeps. `releases` counts the ones its restored properties no longer
+ * cover; the record does not say where in the stretch they were.
+ */
+type GridStretch = { start: number; end: number; releases: number };
 type GridRow = {
   cells: GridCell[];
-  before: number;
-  cellsEnd: number;
+  stretches: GridStretch[];
+  /** Where the row ends, its skipped columns included. */
+  end: number;
   emptied: boolean;
+};
+
+type ReleasedColumnsOptions = {
+  rows: readonly GridRow[];
+  width: number;
+  /** Whether a row that ends early keeps the columns after it. */
+  endsHoldColumns: boolean;
+};
+/**
+ * The grid columns no row keeps once the selected cells go: in every row the
+ * column is a removed cell's, or one a restored skip or span gives back. A
+ * stretch that gives back fewer columns than go from it keeps them all, as
+ * nothing says which of them are its own.
+ */
+const releasedColumns = ({
+  rows,
+  width,
+  endsHoldColumns,
+}: ReleasedColumnsOptions): Set<number> => {
+  const standing = rows.filter(({ emptied }) => !emptied);
+  const covers = ({ start, end }: GridStretch, slot: number) =>
+    slot >= start && slot < end;
+  const released = new Set<number>();
+  for (let slot = 0; slot < width; slot++) {
+    let removed = false;
+    const kept = standing.some(({ stretches, end }) => {
+      if (slot >= end) return endsHoldColumns;
+      const stretch = stretches.find((candidate) => covers(candidate, slot));
+      removed ||= stretch === undefined;
+      return stretch?.releases === 0;
+    });
+    if (!kept && (removed || standing.length === 0)) released.add(slot);
+  }
+  const releasing = standing.flatMap(({ stretches }) =>
+    stretches.filter(({ releases }) => releases > 0),
+  );
+  let settled = false;
+  while (!settled) {
+    settled = true;
+    for (const stretch of releasing) {
+      const within = [...released].filter((slot) => covers(stretch, slot));
+      if (within.length <= stretch.releases) continue;
+      for (const slot of within) released.delete(slot);
+      settled = false;
+    }
+  }
+  return released;
 };
 
 const cellRemoval =
@@ -736,22 +791,30 @@ const cellReviewRemovesRow = ({
 
 /**
  * Remove the selected tracked inserted (rejected) or deleted (accepted) cells.
- * A grid column only goes when every row loses what covers it; a row's
- * `gridBefore` and `gridAfter` columns, and those a row that ends early
- * leaves after it, keep theirs. Where other rows keep a removed cell's
+ * A grid column only goes when every row loses what covers it
+ * (`releasedColumns`); a row's `gridBefore` and `gridAfter` columns, and those
+ * a row that ends early leaves after it, keep theirs, the latter unless the
+ * grid itself goes back. Where other rows keep a removed cell's
  * columns, the cell before it in its row (the one after it when it starts the
  * row) widens over them. A row that loses every cell it has, or every cell
  * it starts, goes, and keeps no column.
  */
 type ResolveCellColumnsOptions = {
+  /** The table as it stands under review: the rows as its grid reads them. */
+  pending: Table;
+  /** The same rows and cells, the selected property changes resolved. */
   table: Table;
+  /** Whether the decision gives back the grid recorded before the change. */
+  restoresGrid: boolean;
   ids: ReadonlySet<number>;
   reject: boolean;
   mergeOwners: ReadonlyMap<TableCell, TableCell>;
   moveRows: ReadonlySet<number> | undefined;
 };
 const resolveCellColumns = ({
+  pending,
   table,
+  restoresGrid,
   ids,
   reject,
   mergeOwners,
@@ -766,50 +829,76 @@ const resolveCellColumns = ({
   const ends: number[] = [];
   const losesEveryCell = (row: TableRow) =>
     row.cells.length > 0 && row.cells.every(removes);
-  for (const row of table.rows) {
+  const whole = (least: number, values: readonly number[]) =>
+    values.every((value) => Number.isInteger(value) && value >= least);
+  // Properties that give a row back more columns than it covers under review
+  // claim ones the removed cells stand in: such a table is read as resolved.
+  const grows = table.rows.some((row, rowIndex) => {
+    const standing = pending.rows[rowIndex];
+    return (
+      (row.formatting?.gridBefore ?? 0) >
+        (standing?.formatting?.gridBefore ?? 0) ||
+      (row.formatting?.gridAfter ?? 0) >
+        (standing?.formatting?.gridAfter ?? 0) ||
+      row.cells.some(
+        (cell, index) =>
+          gridSpanInColumns(cell.formatting?.gridSpan) >
+          gridSpanInColumns(standing?.cells[index]?.formatting?.gridSpan),
+      )
+    );
+  });
+  const laidOut = grows ? table : pending;
+  for (const [rowIndex, row] of table.rows.entries()) {
     if (losesEveryCell(row)) {
-      gridRows.push({ cells: [], before: 0, cellsEnd: 0, emptied: true });
+      gridRows.push({ cells: [], stretches: [], end: 0, emptied: true });
       continue;
     }
-    const before = row.formatting?.gridBefore ?? 0;
-    const after = row.formatting?.gridAfter ?? 0;
-    if (
-      !Number.isInteger(before) ||
-      !Number.isInteger(after) ||
-      before < 0 ||
-      after < 0
-    ) {
+    const standing = laidOut.rows[rowIndex];
+    if (standing === undefined) return Result.err("unsupported");
+    const before = standing.formatting?.gridBefore ?? 0;
+    const after = standing.formatting?.gridAfter ?? 0;
+    const keptBefore = row.formatting?.gridBefore ?? 0;
+    const keptAfter = row.formatting?.gridAfter ?? 0;
+    if (!whole(0, [before, after, keptBefore, keptAfter]))
       return Result.err("unsupported");
-    }
     let cursor = before;
     const cells: GridCell[] = [];
-    for (const cell of row.cells) {
-      const span = gridSpanInColumns(cell.formatting?.gridSpan);
-      if (!Number.isInteger(span) || span < 1) return Result.err("unsupported");
-      cells.push({ cell, start: cursor, end: cursor + span });
+    const stretches: GridStretch[] = [
+      { start: 0, end: before, releases: Math.max(0, before - keptBefore) },
+    ];
+    for (const [index, cell] of row.cells.entries()) {
+      const span = gridSpanInColumns(
+        standing.cells[index]?.formatting?.gridSpan,
+      );
+      const keptSpan = gridSpanInColumns(cell.formatting?.gridSpan);
+      if (!whole(1, [span, keptSpan])) return Result.err("unsupported");
+      const start = cursor;
       cursor += span;
+      cells.push({ cell, start, end: cursor });
+      if (!removes(cell))
+        stretches.push({
+          start,
+          end: cursor,
+          releases: Math.max(0, span - keptSpan),
+        });
     }
-    gridRows.push({ cells, before, cellsEnd: cursor, emptied: false });
-    ends.push(cursor + after);
+    const end = cursor + after;
+    stretches.push({
+      start: cursor,
+      end,
+      releases: Math.max(0, after - keptAfter),
+    });
+    gridRows.push({ cells, stretches, end, emptied: false });
+    ends.push(end);
   }
   const gridWidth = maxOf(ends, columnWidths?.length ?? 0);
   if (gridWidth === 0) return Result.err("unsupported");
 
-  // A slot goes when no row keeps anything in it.
-  const removable = new Set<number>();
-  for (let slot = 0; slot < gridWidth; slot++) {
-    const kept = gridRows.some(
-      ({ cells, before, cellsEnd, emptied }) =>
-        !emptied &&
-        (slot < before ||
-          slot >= cellsEnd ||
-          cells.some(
-            ({ cell, start, end: cellEnd }) =>
-              slot >= start && slot < cellEnd && !removes(cell),
-          )),
-    );
-    if (!kept) removable.add(slot);
-  }
+  const removable = releasedColumns({
+    rows: gridRows,
+    width: gridWidth,
+    endsHoldColumns: !restoresGrid,
+  });
   const removedIn = (start: number, end: number) =>
     Array.from({ length: end - start }, (_, offset) =>
       removable.has(start + offset),
@@ -932,7 +1021,10 @@ const resolveCellColumns = ({
               ...row.formatting,
               ...(omittedBefore === 0
                 ? {}
-                : { gridBefore: layout.before + omittedBefore }),
+                : {
+                    gridBefore:
+                      (row.formatting?.gridBefore ?? 0) + omittedBefore,
+                  }),
               ...(omittedAfter === 0
                 ? {}
                 : {
@@ -1264,7 +1356,9 @@ const resolveCellChanges = ({
   // column edits. This fallback removes those slots from the explicit grid.
   const columns = resolveCellColumns({
     moveRows,
+    pending: table,
     table: propertiesResolved,
+    restoresGrid: reject && selectedGridChange,
     ids,
     reject,
     mergeOwners,

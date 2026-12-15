@@ -367,3 +367,35 @@ test(
   },
   propertyTestTimeout(10_000),
 );
+
+test("rejecting inserted cells without a recorded grid keeps the widths a restored span covers", () => {
+  const widened: TableCell = {
+    ...cell("000010A0"),
+    formatting: { gridSpan: 1 },
+    propertyChanges: [
+      {
+        type: "tableCellPropertyChange",
+        info: { id: 7, author: "Reviewer" },
+        previousFormatting: { gridSpan: 2 },
+      },
+    ],
+  };
+  const table: Table = {
+    type: "table",
+    columnWidths: [500, 300, 700],
+    rows: [
+      {
+        type: "tableRow",
+        cells: [widened, cell("000010B0", 1), cell("000010C0", 2)],
+      },
+      {
+        type: "tableRow",
+        cells: [cell("000020A0"), cell("000020B0", 3), cell("000020C0", 4)],
+      },
+    ],
+  };
+  const rejected = tableOf(
+    resolve(documentOf(table), [1, 2, 3, 4, 7], REVISION_DECISIONS.REJECT),
+  );
+  expect(rejected.columnWidths).toEqual([500, 300]);
+});

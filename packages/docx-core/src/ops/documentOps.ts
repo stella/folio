@@ -84,6 +84,7 @@ export {
   suggestedCommentIds,
   suggestedCommentOwnersInStory,
   suggestionOwnersInStory,
+  suggestionRevisionIds,
   suggestionRevisionInfos,
   withoutPendingSuggestions,
 } from "./suggestions";

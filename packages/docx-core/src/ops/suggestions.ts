@@ -3,11 +3,13 @@ import { Result } from "better-result";
 import type {
   Document,
   DocumentBody,
+  Table,
   TrackedChangeInfo,
 } from "../model/document";
 import { applyDocumentOp } from "./apply";
 import { storyCommentAnchors } from "./comments";
 import type { DocumentOpRefusal } from "./refusal";
+import { tablesIn } from "./resolveTableRows";
 import { documentStories, findStoryBody, storyBody } from "./stories";
 import type { OpStory, ParagraphAbsorption } from "./types";
 import { DOCUMENT_OP_TYPES, REVISION_DECISIONS } from "./types";
@@ -34,6 +36,23 @@ const visitSuggestionRevisions = (
     visit(info as SuggestionRevision);
   for (const child of Object.values(record))
     visitSuggestionRevisions(child, visit);
+};
+
+/**
+ * The suggestion a table's grid change belongs to. A grid change states no
+ * author or suggestion of its own: it is part of the table property change
+ * recorded with it, the last whose earlier formatting does not hold it.
+ */
+const suggestedGridChange = ({
+  formatting,
+  propertyChanges,
+}: Table): { id: number; suggestionId: string } | undefined => {
+  const id = formatting?.gridChange?.id;
+  if (id === undefined) return undefined;
+  const suggestionId = propertyChanges?.findLast(
+    ({ previousFormatting }) => previousFormatting?.gridChange?.id !== id,
+  )?.info.suggestionId;
+  return suggestionId === undefined ? undefined : { id, suggestionId };
 };
 
 /**
@@ -107,6 +126,10 @@ export const withoutPendingSuggestions = (
       ids.add(id),
     );
     if (ids.size === 0) continue;
+    for (const table of tablesIn(current, story)) {
+      const grid = suggestedGridChange(table);
+      if (grid !== undefined) ids.add(grid.id);
+    }
     const rejected = applyDocumentOp(current, {
       type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
       story,
@@ -138,7 +161,10 @@ const visitStorySuggestionRevisions = (
     if (info.suggestionId !== undefined) visit(info, info.suggestionId);
 };
 
-/** Revisions of one pending suggestion, one info per ID in document order. */
+/**
+ * Revisions of one pending suggestion, one info per ID in document order. A
+ * grid change states no info, so only `suggestionRevisionIds` lists it.
+ */
 export const suggestionRevisionInfos = (
   document: Document,
   story: OpStory,
@@ -149,6 +175,22 @@ export const suggestionRevisionInfos = (
     if (owner === suggestionId && !out.has(info.id)) out.set(info.id, info);
   });
   return [...out.values()];
+};
+
+/** Every revision id rejecting one pending suggestion in this story resolves. */
+export const suggestionRevisionIds = (
+  document: Document,
+  story: OpStory,
+  suggestionId: string,
+): number[] => {
+  const ids = new Set(
+    suggestionRevisionInfos(document, story, suggestionId).map(({ id }) => id),
+  );
+  for (const table of tablesIn(document, story)) {
+    const grid = suggestedGridChange(table);
+    if (grid?.suggestionId === suggestionId) ids.add(grid.id);
+  }
+  return [...ids];
 };
 
 /**
@@ -181,6 +223,12 @@ export const suggestionOwnersInStory = (
   visitStorySuggestionRevisions(body, ({ id }, suggestionId) => {
     if (!owners.has(id)) owners.set(id, suggestionId);
   });
+  if (owners.size === 0) return owners;
+  for (const table of tablesIn(document, story)) {
+    const grid = suggestedGridChange(table);
+    if (grid !== undefined && !owners.has(grid.id))
+      owners.set(grid.id, grid.suggestionId);
+  }
   return owners;
 };
 
