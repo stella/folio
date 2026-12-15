@@ -146,10 +146,6 @@ export function refreshBoundControls(
   xml: ReadonlyMap<string, string>,
   rels: RelationshipMap,
 ) {
-  if (
-    ![...rels.values()].some((rel) => rel.type === RELATIONSHIP_TYPES.customXml)
-  )
-    return;
   const parts = new Map<string, string>();
   for (const [path, content] of xml) {
     if (path.toLowerCase().startsWith("customxml/"))

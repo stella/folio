@@ -9,7 +9,9 @@ import type { FontStyle } from "./measureTypes";
 const DEFAULT_MATH_FONT = "Cambria Math";
 const SCRIPT_SCALE = 0.72;
 
-export const mathRunFontStyle = (run: MathRun) => {
+type MathFontStyle = FontStyle & { fontFamily: string; fontSize: number };
+
+export const mathRunFontStyle = (run: MathRun): MathFontStyle => {
   const fontFamily = run.fontFamily ?? DEFAULT_MATH_FONT;
   return {
     fontFamily,

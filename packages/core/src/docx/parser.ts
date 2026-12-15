@@ -66,7 +66,6 @@ import {
   isAltChunkMarkup,
 } from "./altChunk";
 import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
-import { refreshBoundControls } from "./boundControlValues";
 import {
   DUPLICATE_COMMENT_ID_WARNING,
   normalizeCommentIds,
@@ -636,11 +635,18 @@ export async function parseDocxWithPreviewBudget(
     // ========================================================================
     onProgress("Parsing document body...", 40);
     let documentBody: DocumentBody = { content: [] };
+    const refreshBoundControls = [...rels.values()].some(
+      (rel) =>
+        rel.type === RELATIONSHIP_TYPES.customXml &&
+        rel.targetMode !== "External",
+    )
+      ? (await import("./boundControlValues")).refreshBoundControls
+      : undefined;
 
     timeStage("documentBody", () => {
       if (raw.documentXml) {
         const doc = repairedDocumentTree ?? parseXml(raw.documentXml);
-        refreshBoundControls(doc, raw.allXml, rels);
+        refreshBoundControls?.(doc, raw.allXml, rels);
         markUnnamedParagraphIds(
           doc,
           unnamedPartParagraphIds(unnamedIds, "word/document.xml"),
