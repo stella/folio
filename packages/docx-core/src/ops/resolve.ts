@@ -12018,8 +12018,19 @@ const removedPieceBoundary = ({
         node !== undefined && isTrackedWrapper(node)
           ? node.resolutionJoins
           : undefined;
+      // A removal of several records takes the piece, the one at the cut,
+      // whole: its far join is the last record's.
+      const endsPiece = (node: InlineNode): boolean => {
+        const records = childNodes(node)?.filter((child) => !isBoundary(child));
+        return (
+          joins(node)?.[inner] === 0 ||
+          (records !== undefined &&
+            records.length > 1 &&
+            !records.some(isTrackedWrapper))
+        );
+      };
       return taken.every((node) => joins(node)?.remove === 0) &&
-        joins(taken.at(-1))?.[inner] === 0
+        taken.some(endsPiece)
         ? depth
         : undefined;
     }
