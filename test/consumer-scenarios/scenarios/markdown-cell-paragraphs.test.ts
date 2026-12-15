@@ -157,16 +157,35 @@ for (const rendering of ["gfm", "html"] as const)
               read(`${rendered}${lead}clause delivery${trail}`),
               [cell],
             );
-        for (const changed of [
-          `${rendered}clause  delivery`,
-          `${rendered}clausedelivery`,
-          `${rendered}5. clause delivery`,
-          ...(rendered === ""
-            ? []
-            : [`${rendered.trimEnd()}clause delivery`, "clause delivery"]),
-        ]) {
-          // A bullet's marker is compared by the reader's number, not here.
-          if (number === "(bullet)" && changed === "clause delivery") continue;
-          assert.notDeepEqual(read(changed), [cell]);
-        }
       });
+
+test("a cell paragraph's label and words stay compared past the blanks between them", () => {
+  for (const rendering of ["gfm", "html"] as const)
+    for (const { number, rendered, shown } of CELL_LABELS) {
+      const cell = {
+        text: `${shown}clause delivery`,
+        kind: "paragraph",
+      } as const;
+      const read = (line: string) =>
+        markdownViews(cellMarkdown(rendering, [line]), [
+          {
+            ...cell,
+            cellParagraphs: [
+              number === undefined
+                ? { text: "clause delivery", kind: "paragraph" }
+                : { text: "clause delivery", kind: "listItem", number },
+            ],
+          },
+        ]);
+      assert.deepEqual(read(`${rendered}  clause delivery`), [cell]);
+      for (const changed of [
+        `${rendered}clause  delivery`,
+        `${rendered}clausedelivery`,
+        `${rendered}5. clause delivery`,
+        ...(rendered === "" ? [] : [`${rendered.trimEnd()}clause delivery`]),
+        // A bullet's marker is compared by the reader's number, not here.
+        ...(shown === "" ? [] : ["clause delivery"]),
+      ])
+        assert.notDeepEqual(read(changed), [cell]);
+    }
+});
