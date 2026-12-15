@@ -3975,38 +3975,6 @@ const resolveList = ({
     );
   };
   /**
-   * The records either side of the change at `index`, each replaced by what
-   * `replaced` gives for it. It is told the side the record faces the change
-   * on, the record across it and the one beyond the change.
-   */
-  const replaceBeside = (
-    index: number,
-    replaced: (
-      node: InlineNode | undefined,
-      facing: SourceOwnerSide,
-      across: InlineNode | undefined,
-      beyond: InlineNode | undefined,
-    ) => InlineNode | undefined,
-  ): void => {
-    const previous = out.at(-1);
-    const after = pending[index + 1];
-    const next = replaced(after, "before", pending[index + 2], previous?.node);
-    if (after !== undefined && next !== undefined) {
-      carryResolutionState(resolution, after, next);
-      pending[index + 1] = next;
-    }
-    const before = replaced(
-      previous?.node,
-      "after",
-      out.at(-2)?.node,
-      pending[index + 1],
-    );
-    if (previous !== undefined && before !== undefined) {
-      carryResolutionState(resolution, previous.node, before);
-      out[out.length - 1] = occurrenceOf(before, previous);
-    }
-  };
-  /**
    * A record this resolution empties away, or a deletion it accepts, held at
    * its edge (`first`, `last`) a piece of a record a pending insertion beside
    * it cut, the other piece standing across the insertion: that cut is left
@@ -4032,7 +4000,6 @@ const resolveList = ({
       node: InlineNode | undefined,
       side: SourceOwnerSide,
       across: InlineNode | undefined,
-      beyond: InlineNode | undefined,
     ): InlineNode | undefined => {
       if (
         node === undefined ||
@@ -4043,6 +4010,9 @@ const resolveList = ({
         node.resolutionJoins.plainSides?.includes(side) === true
       )
         return undefined;
+      // A deleted piece leaves the records beyond it: one of them can be a
+      // piece of the record the insertion cut, which then still meets it.
+      const beyond = side === "before" ? out.at(-1)?.node : pending[index + 1];
       const opposite = side === "before" ? "after" : "before";
       // Another deletion can hold the opposite source piece of a cut that
       // keeps unwrapped boundaries. That piece can close even while the
@@ -4085,8 +4055,6 @@ const resolveList = ({
           ? recordAt(across, side === "before" ? "start" : "end")
           : across;
       const acrossRecord = goesWith ? joinedAcross : heldAcross;
-      // A deleted piece leaves the records beyond it: one of them can be a
-      // piece of the record the insertion cut, which then still meets it.
       if (
         (!alike(side, acrossRecord, side === "before" ? last : first) &&
           !(
@@ -4101,9 +4069,16 @@ const resolveList = ({
           ))
       )
         return undefined;
-      return withPlainSide(node, side);
+      const marked = withPlainSide(node, side);
+      carryResolutionState(resolution, node, marked);
+      return marked;
     };
-    replaceBeside(index, closed);
+    const next = closed(pending[index + 1], "before", pending[index + 2]);
+    if (next !== undefined) pending[index + 1] = next;
+    const previous = out.at(-1);
+    const before = closed(previous?.node, "after", out.at(-2)?.node);
+    if (previous !== undefined && before !== undefined)
+      out[out.length - 1] = occurrenceOf(before, previous);
   };
   const appendUnowned = (items: readonly InlineNode[]): void => {
     out.push(...items.map((node) => ({ node, owner: undefined })));
@@ -6195,53 +6170,70 @@ const resolveList = ({
   };
   /**
    * A change's join names the record that stood beside it when it was made.
-   * Where accepting another change leaves it facing an empty record instead,
-   * the join reaches that one only as deep as the accepted change continues
-   * the record: a removal where it joins on beyond it, content put in later
-   * on either side of it. Otherwise the empty record is one of its own, which
-   * the join would take for an emptied piece of a record it is alike.
+   * Accepting another change can leave it facing a record of its own instead,
+   * one of the two empty: the join would take that one for an emptied piece
+   * of a record it is alike. It reaches only as deep as the accepted change
+   * continues the record: a removal where it joins on beyond it, content put
+   * in later on the side facing the join, or on either when it holds a single
+   * record.
    */
   const closeJoinsAtEmptyRecord = (
     index: number,
     node: TrackedWrapper,
   ): void => {
     const joins = node.resolutionJoins;
-    if (
-      resolution.decision !== REVISION_DECISIONS.ACCEPT ||
-      joins === undefined ||
-      joins.openSides !== undefined
-    )
-      return;
+    if (joins === undefined || joins.openSides !== undefined) return;
     const added = isAddedRevision(node);
-    replaceBeside(index, (neighbour, facing, across, beyond) => {
-      const met = added ? node.content.at(facing === "after" ? 0 : -1) : beyond;
+    for (const step of [-1, 1] as const) {
+      const at = index + step;
+      const facing = step === 1 ? "before" : "after";
+      const neighbour = pending[at];
+      const met = added
+        ? node.content.at(step === 1 ? -1 : 0)
+        : pending[index - step];
       if (
         met === undefined ||
-        !isEmptyContainer(met) ||
         neighbour === undefined ||
         !isTrackedWrapper(neighbour) ||
         neighbour.resolutionJoins === undefined ||
         (added && (node.info.date ?? "") <= (neighbour.info.date ?? ""))
       )
-        return undefined;
+        continue;
       const inserted = isAddedRevision(neighbour);
+      // Content that cut a record stands between the record's pieces.
+      const cut = inserted && neighbour.resolutionJoins.remove > 0;
       const piece = recordAt(
-        inserted ? across : neighbour,
-        facing === "after" ? "end" : "start",
+        cut ? pending[at + step] : neighbour,
+        step === 1 ? "start" : "end",
       );
-      if (piece === undefined || !sameOwnFields(piece, met)) return undefined;
-      const limit = added ? Math.max(joins.before, joins.after) : joins[facing];
-      if (!inserted) return withJoinRetired(neighbour, facing, limit);
-      return added && limit === 0
+      let limit = joins[added === (step === 1) ? "after" : "before"];
+      // The one record it holds joins on from its other side too.
+      if (added && node.content.length === 1)
+        limit = Math.max(joins.before, joins.after);
+      if (
+        piece === undefined ||
+        !(isEmptyContainer(met) || isEmptyContainer(piece)) ||
+        !sameOwnFields(piece, met) ||
+        (cut && !added) ||
+        (inserted && limit > 0)
+      )
+        continue;
+      const next = inserted
         ? withPlainSide(neighbour, facing)
-        : undefined;
-    });
+        : withJoinRetired(neighbour, facing, limit);
+      if (next === neighbour) continue;
+      carryResolutionState(resolution, neighbour, next);
+      pending[at] = next;
+    }
   };
+  if (resolution.decision === REVISION_DECISIONS.ACCEPT)
+    for (const [index, node] of pending.entries())
+      if (isTrackedWrapper(node) && resolution.ids.has(node.info.id))
+        closeJoinsAtEmptyRecord(index, node);
   for (const [index, node] of pending.entries()) {
     if (placedInside.has(index)) continue;
     if (isTrackedWrapper(node) && resolution.ids.has(node.info.id)) {
       changed = true;
-      closeJoinsAtEmptyRecord(index, node);
       if (removesContent(node, resolution.decision)) {
         const removedOwner =
           sourceOwners.at(index) ??
