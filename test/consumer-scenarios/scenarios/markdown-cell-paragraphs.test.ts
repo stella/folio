@@ -109,3 +109,64 @@ for (const rendering of ["gfm", "html"] as const)
       views.getContentAsMarkdown,
     );
   });
+
+const CELL_LABELS = [
+  { number: undefined, rendered: "", shown: "" },
+  { number: "(bullet)", rendered: "- ", shown: "" },
+  { number: "4.", rendered: "4. ", shown: "4. " },
+  { number: "(iv)", rendered: "(iv) ", shown: "(iv) " },
+  { number: "Box 1.", rendered: "Box 1. ", shown: "Box 1. " },
+] as const;
+const EDGE_BLANKS = ["", " ", "  "] as const;
+
+const cellMarkdown = (rendering: "gfm" | "html", lines: readonly string[]) =>
+  rendering === "gfm"
+    ? `| ${lines.join("<br>")} |\n| --- |`
+    : `<table><tr><th>${lines.join("<br>")}</th></tr></table>`;
+
+for (const rendering of ["gfm", "html"] as const)
+  for (const { number, rendered, shown } of CELL_LABELS)
+    for (const at of ["alone", "first", "middle", "last"] as const)
+      test(`${rendering} compares a cell paragraph labelled ${number ?? "nothing"} (${at}) without its edge blanks`, () => {
+        const labelled = {
+          text: "clause delivery",
+          kind: number === undefined ? "paragraph" : "listItem",
+          ...(number === undefined ? {} : { number }),
+        } as const;
+        const before = at === "middle" || at === "last" ? ["Alpha"] : [];
+        const after = at === "middle" || at === "first" ? ["Omega"] : [];
+        const plain = (text: string) => ({ text, kind: "paragraph" }) as const;
+        const cell = {
+          text: [...before, `${shown}clause delivery`, ...after].join("\n"),
+          kind: "paragraph",
+        } as const;
+        const read = (line: string) =>
+          markdownViews(cellMarkdown(rendering, [...before, line, ...after]), [
+            {
+              ...cell,
+              cellParagraphs: [
+                ...before.map(plain),
+                labelled,
+                ...after.map(plain),
+              ],
+            },
+          ]);
+        for (const lead of EDGE_BLANKS)
+          for (const trail of EDGE_BLANKS)
+            assert.deepEqual(
+              read(`${rendered}${lead}clause delivery${trail}`),
+              [cell],
+            );
+        for (const changed of [
+          `${rendered}clause  delivery`,
+          `${rendered}clausedelivery`,
+          `${rendered}5. clause delivery`,
+          ...(rendered === ""
+            ? []
+            : [`${rendered.trimEnd()}clause delivery`, "clause delivery"]),
+        ]) {
+          // A bullet's marker is compared by the reader's number, not here.
+          if (number === "(bullet)" && changed === "clause delivery") continue;
+          assert.notDeepEqual(read(changed), [cell]);
+        }
+      });

@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "title": "a numbered cell paragraph whose first word is emptied reads without its edge blank (#4518)",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "styleNumbered",
+  "mode": "direct",
+  "seed": 259229723,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3290525679,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "483CD5EB",
+          "offset": 1
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Payment"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2402925221,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "1BF99289",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2395348921,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "@13",
+          "text": "Party clause delivery.",
+          "numbering": {
+            "kind": "reference",
+            "numId": 5
+          }
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@6",
+          "text": "Payment"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1571689660,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "@12",
+          "text": "Clause"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "@14",
+          "text": "Payment"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1947760542,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "@16",
+          "find": "Party",
+          "replace": ""
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from random flow seed 259229723"
+}
