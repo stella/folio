@@ -915,6 +915,10 @@ const commentsOf = (reviewer: Reviewer): Comment[] =>
 
 type TextEdit = { start: number; end: number; replace: string };
 
+/** What a paragraph shows: its properties and where its list comes from. */
+type ShownProperties = { fields: Fields; listLineage: ListLineage };
+type MergeRequest = { properties: ParagraphRequest; operationId: string };
+
 /** A block of the pre-state, or one an operation adds, with what the batch did to it. */
 type ModelRow = {
   /** The pre-state block; absent for a block an operation adds. */
@@ -929,6 +933,8 @@ type ModelRow = {
   /** Split points in the pre-state text's coordinates, with what the break consumes. */
   splits: { offset: number; consumed: number; second?: Fields }[];
   mergeSeparator?: string;
+  /** The properties a merge of this paragraph asks for the joined one. */
+  mergeRequest?: MergeRequest;
   /**
    * A merge of this paragraph while it is pending deletion, with its
    * separator: accepted, a separator it writes runs on with the join
@@ -936,12 +942,12 @@ type ModelRow = {
    */
   separatorRunsOn?: { separator: string; merge: Operation };
   /** Suggested mode: the properties a paragraph shows while its join is pending. */
-  ownWhileJoinPending?: { fields: Fields; listLineage: ListLineage };
+  ownWhileJoinPending?: ShownProperties;
   /**
    * Suggested mode: the properties the first half of a split takes from the
    * paragraph a pending join of this one runs into.
    */
-  firstHalfOfJoin?: { fields: Fields; listLineage: ListLineage };
+  firstHalfOfJoin?: ShownProperties;
   /**
    * A split paragraph's text-box paragraphs listed after a half other than
    * the last: the segment whose words hold the box's anchor.
@@ -3112,6 +3118,47 @@ const paragraphRequestForLiveRow = ({
   }
   return result;
 };
+
+type WithMergeRequestOptions = {
+  model: Model;
+  /** The paragraph whose properties the joined one takes. */
+  row: ModelRow;
+  /** What `row` shows before the request. */
+  shown: ShownProperties;
+  request?: MergeRequest | undefined;
+};
+/** `shown` with the properties a merge asks for the joined paragraph. */
+const withMergeRequest = ({
+  model,
+  row,
+  shown: { fields, listLineage },
+  request = row.mergeRequest,
+}: WithMergeRequestOptions): ShownProperties => {
+  if (request === undefined) return { fields, listLineage };
+  const { properties, operationId } = request;
+  const requested =
+    "styleId" in properties || "numbering" in properties
+      ? operationListLineage({
+          model,
+          request: properties,
+          operationId,
+          source: row,
+          inheritsFormatting: true,
+          replacesDirect: true,
+        })
+      : listLineage;
+  return {
+    fields: {
+      ...fields,
+      ...paragraphRequestForLiveRow({
+        model,
+        request: properties,
+        row: { ...row, listLineage: requested },
+      }).fields,
+    },
+    listLineage: requested,
+  };
+};
 /**
  * `named` when it is a text box paragraph: a block inserted next to it goes
  * in that box, and goes with it when the paragraph the box is drawn in is
@@ -3743,20 +3790,11 @@ export const EXPECTATIONS = {
     const merged = operation["mergedParagraphProperties"] as
       ParagraphRequest | undefined;
     if (merged) {
-      if ("styleId" in merged || "numbering" in merged) {
-        row.listLineage = operationListLineage({
-          model,
-          request: merged,
-          operationId: String(operation["id"]),
-          source: row,
-          inheritsFormatting: true,
-          replacesDirect: true,
-        });
-      }
-      Object.assign(
-        row.fields,
-        paragraphRequestForLiveRow({ model, request: merged, row }).fields,
-      );
+      row.mergeRequest = {
+        properties: merged,
+        operationId: String(operation["id"]),
+      };
+      Object.assign(row, withMergeRequest({ model, row, shown: row }));
     }
   },
   setBlockParagraphProperties: (model, operation) => {
@@ -4379,6 +4417,30 @@ const tablesBesideRunIns = (model: Model): TableModel => {
   };
 };
 
+/**
+ * Whose properties a join gives the joined paragraph: the first paragraph's,
+ * or the following one's when the first shows no text to keep them for. A
+ * paragraph whose mark is already pending deletion shows as one with the next,
+ * so merging the two again gives it no other properties than it has.
+ */
+type JoinProperties = {
+  from: "first" | "following";
+  request?: MergeRequest | undefined;
+};
+
+const joinPropertiesOf = (
+  model: Model,
+  row: ModelRow,
+  words: boolean,
+): JoinProperties => ({
+  from:
+    (!words && row.mergeSeparator === "") ||
+    (row.pre !== undefined && model.joinSourceIds.has(row.pre.id))
+      ? "following"
+      : "first",
+  request: row.mergeRequest,
+});
+
 const materialize = (
   model: Model,
   insertedTableRunIns?: Map<string, string>,
@@ -4391,13 +4453,13 @@ const materialize = (
         container: Container;
         host: Expected;
         hostInTextBox: boolean;
+        properties: JoinProperties;
       }
     | undefined;
   /** Suggested mode: the properties accepting a pending join gives the paragraph. */
-  const joinedProperties = new Map<
-    Expected,
-    { fields: Fields; listLineage: ListLineage }
-  >();
+  const joinedProperties = new Map<Expected, ShownProperties>();
+  /** The row emitted last, and whether words run on from it or before it. */
+  let runningOn: { row: ModelRow; words: boolean } | undefined;
   const boxed = (row: ModelRow): boolean =>
     row.inTextBoxOf !== undefined ||
     (row.pre !== undefined && model.inTextBox?.has(row.pre.id) === true);
@@ -4415,8 +4477,31 @@ const materialize = (
       return entry;
     }
     if (joinNext !== undefined) {
-      const { host } = joinNext;
+      const { host, properties } = joinNext;
       if (!inTable && sameContainer(joinNext.container, container)) {
+        if (properties.from === "following") {
+          const { fields, listLineage } = withMergeRequest({
+            model,
+            row,
+            shown: entry,
+            request: properties.request,
+          });
+          if (model.mode === "suggested") {
+            host.text += joinNext.separator;
+            const joined = { ...entry, fields, listLineage };
+            out.push(joined);
+            joinNext = undefined;
+            return joined;
+          }
+          host.text = `${host.text}${joinNext.separator}${entry.text}`;
+          host.fields = fields;
+          host.listLineage = listLineage;
+          host.checks = entry.checks;
+          host.formats = [];
+          delete host.pre;
+          joinNext = undefined;
+          return host;
+        }
         if (model.mode === "suggested") {
           // A suggested join is pending: the live view lists both paragraphs,
           // the second already in the properties the joined one gets.
@@ -4430,7 +4515,10 @@ const materialize = (
             !model.markInsertedIds.has(row.pre.id);
           // A pending numbering removal can show the original marker only
           // when the trailing paragraph's mark exists in the original view.
+          // One the merge itself asks for leaves no marker to show.
+          const asked = properties.request?.properties["numbering"];
           const keepsMarker =
+            !(isRecord(asked) && asked["kind"] === "none") &&
             head.listLineage.type === "none" &&
             entry.listLineage.type === "reference" &&
             row.pre !== undefined &&
@@ -4477,6 +4565,7 @@ const materialize = (
                 container,
                 host: joined,
                 hostInTextBox: inTextBox,
+                properties: { from: "first" },
               }
             : undefined;
           return joined;
@@ -4551,6 +4640,15 @@ const materialize = (
       // paragraphs runs them into a block before those paragraphs, which a
       // further join of this row continues, not the last block listed.
       let host: Expected | undefined;
+      const joinsPrevious =
+        joinNext !== undefined ||
+        (runningOn?.row.pre !== undefined &&
+          model.joinSourceIds.has(runningOn.row.pre.id) &&
+          sameContainer(runningOn.row.pre.table, row.pre?.table));
+      const words =
+        segments.at(-1)?.text !== "" ||
+        (segments.length === 1 && joinsPrevious && runningOn?.words === true);
+      runningOn = { row, words };
       for (const [index, segment] of segments.entries()) {
         const firstHalf =
           index === 0 && segments.length > 1 ? row.firstHalfOfJoin : undefined;
@@ -4584,6 +4682,7 @@ const materialize = (
           container: row.pre?.table,
           host,
           hostInTextBox: boxed(row),
+          properties: joinPropertiesOf(model, row, words),
         };
         // The joined paragraph takes what the accepted model gives its first
         // part; a part a pending join already reached keeps that one.
