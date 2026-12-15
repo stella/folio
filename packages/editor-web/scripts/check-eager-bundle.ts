@@ -81,9 +81,9 @@ const BUDGETS = {
   // Track handedSide on deferred seam joins (+200 B eager ops per adapter).
   // Refuse concurrent table restructures and unnamed-block comment ops (+400 B eager ops per adapter).
   // Measure equation structure, fit table columns, and resolve running fields
-  // (+3,901 B minified and +1,874 B gzip over the Vue ceilings).
+  // (measured +3,901 B minified and +1,874 B gzip in Vue, budgets rounded to 100 B).
   react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 847_100 },
-  vue: { minified: 3_690_343, gzip: 1_168_029, docxOps: 847_000 },
+  vue: { minified: 3_690_400, gzip: 1_168_100, docxOps: 847_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
