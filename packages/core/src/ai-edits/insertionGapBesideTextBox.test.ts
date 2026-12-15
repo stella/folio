@@ -49,23 +49,25 @@ const BOOKMARK_END = '<w:bookmarkEnd w:id="40"/>';
 
 const packageWith = async (
   boxes: number,
-  bookmark = false,
+  { bookmark = false, endsWithHost = false } = {},
 ): Promise<ArrayBuffer> => {
   const drawn = Array.from({ length: boxes }, (_, index) => box(index)).join(
     "",
   );
+  const following = `${bookmark ? BOOKMARK_START : ""}${paragraph(NEXT_ID, "Next")}${bookmark ? BOOKMARK_END : ""}${paragraph("20000090", "Closing")}`;
   const zip = new ZipArchive();
   zip.set("[Content_Types].xml", CONTENT_TYPES);
   zip.set("_rels/.rels", ROOT_RELS);
   zip.set("word/_rels/document.xml.rels", DOCUMENT_RELS);
   zip.set(
     "word/document.xml",
-    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${bookmark ? BOOKMARK_START : ""}${paragraph(NEXT_ID, "Next")}${bookmark ? BOOKMARK_END : ""}${paragraph("20000010", "Closing")}<w:sectPr/></w:body></w:document>`,
+    `${XML_DECLARATION}<w:document ${NAMESPACES}><w:body>${paragraph(HOST_ID, "Host", drawn)}${endsWithHost ? "" : following}<w:sectPr/></w:body></w:document>`,
   );
   return new Uint8Array(await zip.generate({ compression: "store" })).buffer;
 };
 
 const SIDES = {
+  beforeHost: { blockId: HOST_ID, after: false },
   afterHost: { blockId: HOST_ID, after: true },
   beforeNext: { blockId: NEXT_ID, after: false },
 } as const;
@@ -108,6 +110,7 @@ const PAIRS = PLACES.flatMap((first) =>
   PLACES.map((second) => [first, second]),
 );
 const PARAGRAPHS = PLACES.filter(({ kind }) => kind === "paragraph");
+const BEFORE_HOST = { side: "beforeHost", kind: "paragraph" } as const;
 const BATCHES = [
   ...PAIRS,
   ...PARAGRAPHS.flatMap((first) =>
@@ -204,6 +207,10 @@ describe("blocks put after a paragraph that holds text boxes", () => {
   const BESIDE = [
     ...PLACES.map((place) => [place]),
     ...PAIRS.filter(([first, second]) => first?.kind === second?.kind),
+    ...PARAGRAPHS.flatMap((place) => [
+      [BEFORE_HOST, place],
+      [place, BEFORE_HOST],
+    ]),
   ];
 
   /** What a reader lists, and what was refused, at each stage of a review. */
@@ -248,15 +255,36 @@ describe("blocks put after a paragraph that holds text boxes", () => {
     const at = texts.indexOf("Box 0");
     const placed =
       texts[at + 1] === "Box 1" &&
-      (at === 0 || texts[at - 1]?.startsWith("Host") === true);
+      (texts[at - 1]?.startsWith("Host") === true ||
+        !texts.some((text) => text.startsWith("Host")));
     return (placed ? texts.toSpliced(at, 2) : texts).join("|");
   };
+
+  for (const mode of ["direct", "tracked-changes"] as const) {
+    test(`${mode}: a table after the document's last paragraph keeps a paragraph after it`, async () => {
+      const operations = [operationOf({ side: "afterHost", kind: "table" }, 0)];
+      for (const boxes of [0, 2]) {
+        const source = await packageWith(boxes, { endsWithHost: true });
+        const reviewer = await FolioDocxReviewer.fromBuffer(source);
+        expect(applied(reviewer, mode, operations).skipped).toEqual([]);
+        const saved = await FolioDocxReviewer.fromBuffer(
+          await reviewer.toBuffer(),
+        );
+        expect(saved.snapshot().blocks.map(({ text }) => text)).toEqual([
+          "Host",
+          ...Array.from({ length: boxes }, (_, index) => `Box ${index}`),
+          "New 0",
+          "",
+        ]);
+      }
+    });
+  }
 
   for (const mode of MODES) {
     for (const { when, bookmark } of ARRANGEMENTS) {
       test(`${mode}, an edit ${when}${bookmark ? ", a bookmark between" : ""}: land where they do without the boxes`, async () => {
-        const plain = await packageWith(0, bookmark);
-        const boxed = await packageWith(2, bookmark);
+        const plain = await packageWith(0, { bookmark });
+        const boxed = await packageWith(2, { bookmark });
         const failures: string[] = [];
         for (const insertions of BESIDE) {
           // A suggestion places no table.

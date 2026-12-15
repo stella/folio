@@ -8,9 +8,13 @@
 // gap in the order applying them directly does, whatever order the batch
 // runs them in and wherever a pending change sends the first one.
 
-import type { Node as PMNode } from "prosemirror-model";
+import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
 import type { Transaction } from "prosemirror-state";
 
+import {
+  anchoredTextBoxId,
+  endOfParagraphWithItsTextBoxes,
+} from "./anchoredTextBoxes";
 import { expectParagraphAttrs } from "./attrs";
 import { paragraphGoes, tableGoes } from "./tableRunIn";
 
@@ -47,6 +51,22 @@ const carriesCommentRange = (paragraph: PMNode): boolean => {
   return carries;
 };
 
+type PlacedBlock = { node: PMNode; position: number };
+
+/**
+ * The block right before `$at` in its container: before text boxes, the
+ * paragraph they are drawn in, which accepting a deletion removes with them.
+ */
+const blockWithItsTextBoxesBefore = ($at: ResolvedPos): PlacedBlock | null => {
+  let position = $at.pos;
+  for (let index = $at.index() - 1; index >= 0; index--) {
+    const node = $at.parent.child(index);
+    position -= node.nodeSize;
+    if (anchoredTextBoxId(node) === undefined) return { node, position };
+  }
+  return null;
+};
+
 /** The gap a block put on `side` of the block at `boundary` lands in. */
 export const insertionGap = (
   doc: PMNode,
@@ -64,28 +84,29 @@ export const insertionGap = (
   // after it, past the tables before it alone.
   if (side === "after") return boundary;
   const $boundary = doc.resolve(boundary);
-  const parent = $boundary.parent;
-  let first = $boundary.index();
-  while (first > 0 && goesWhole(parent.child(first - 1))) first -= 1;
-  const reached = parent.maybeChild(first - 1);
+  const removed: PlacedBlock[] = [];
+  let reached = blockWithItsTextBoxesBefore($boundary);
+  while (reached !== null && goesWhole(reached.node)) {
+    removed.push(reached);
+    reached = blockWithItsTextBoxesBefore(doc.resolve(reached.position));
+  }
   // Accepting removes a break pending deletion, or a move's source.
   const reachedMark =
-    reached?.type.name === "paragraph"
-      ? expectParagraphAttrs(reached).pPrMark?.kind
+    reached?.node.type.name === "paragraph"
+      ? expectParagraphAttrs(reached.node).pPrMark?.kind
       : undefined;
   const joinReaches = reachedMark === "del" || reachedMark === "moveFrom";
   const following = $boundary.nodeAfter;
   const beforeNonParagraph =
     following !== null && following.type.name !== "paragraph";
   let at = boundary;
-  for (let index = $boundary.index(); index > first; index--) {
-    const before = parent.child(index - 1);
+  for (const { node, position } of removed) {
     if (
-      !isTable(before) &&
-      (joinReaches || (beforeNonParagraph && carriesCommentRange(before)))
+      !isTable(node) &&
+      (joinReaches || (beforeNonParagraph && carriesCommentRange(node)))
     )
       return at;
-    at -= before.nodeSize;
+    at = position;
   }
   return at;
 };
@@ -103,7 +124,10 @@ export const insertionGapEnd = (doc: PMNode, boundary: number): number => {
     block !== null && !block.isInline && goesWhole(block);
     block = doc.resolve(at).nodeAfter
   ) {
-    at += block.nodeSize;
+    at =
+      block.type.name === "paragraph"
+        ? endOfParagraphWithItsTextBoxes(doc, at)
+        : at + block.nodeSize;
   }
   return at;
 };

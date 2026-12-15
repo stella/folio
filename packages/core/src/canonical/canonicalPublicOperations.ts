@@ -209,7 +209,10 @@ import {
 } from "../document-operations";
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
-import { endOfParagraphWithItsTextBoxes } from "../prosemirror/anchoredTextBoxes";
+import {
+  anchoredTextBoxId,
+  endOfParagraphWithItsTextBoxes,
+} from "../prosemirror/anchoredTextBoxes";
 import {
   expectRunPropertyChangeMarkAttrs,
   expectTableAttrs,
@@ -925,17 +928,15 @@ const orderCanonicalBatch = <
         !isInsertedPPrMark(doc.nodeAt(plan.block)?.attrs["pPrMark"])
       )
         return [];
-      const at = doc.resolve(plan.block);
-      const next = at.parent.maybeChild(at.index() + 1);
-      if (next?.type.name !== "paragraph") return [];
+      const end = endOfParagraphWithItsTextBoxes(doc, plan.block);
+      if (doc.resolve(end).nodeAfter?.type.name !== "paragraph") return [];
       return items.some(
         ({ operation: other, plan: otherPlan }) =>
           other.type === "insertTable" &&
           other.position !== "before" &&
           otherPlan.block === plan.block &&
           otherPlan.claim.type === "insertion" &&
-          otherPlan.claim.at ===
-            plan.block + (doc.nodeAt(plan.block)?.nodeSize ?? 0),
+          otherPlan.claim.at === end,
       )
         ? [plan.block]
         : [];
@@ -4419,6 +4420,8 @@ const resolveTableInsertion = ({
     const $position = projection.doc.resolve(position);
     for (let index = $position.index() - 1; index >= 0; index--) {
       const previous = $position.parent.child(index);
+      // Drawn in the paragraph before it.
+      if (anchoredTextBoxId(previous) !== undefined) continue;
       if (
         previous.type.name !== "paragraph" ||
         !isDeletedPPrMark(previous.attrs["pPrMark"])
@@ -4493,9 +4496,10 @@ const resolveTableInsertion = ({
   const afterEarlier =
     side === "after" && landedEarlier.has(positionAfter(place, projection.doc));
   const $place = projection.doc.resolve(place.start - 1);
-  const neighbour = $place.parent.maybeChild(
-    $place.index() + (side === "after" ? 1 : -1),
-  );
+  const neighbour =
+    side === "after"
+      ? projection.doc.resolve(positionAfter(place, projection.doc)).nodeAfter
+      : $place.nodeBefore;
   const gap =
     side === "after" ? place.start - 1 + place.node.nodeSize : place.start - 1;
   if (!afterEarlier && stopsPendingJoin(gap)) return pendingJoinRefusal();
