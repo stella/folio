@@ -95,6 +95,12 @@ const inserted = (offset: number, content: ParagraphContent): Edit => ({
   at: at(offset),
   slice: { content: [content], openStart: 0, openEnd: 0 },
 });
+const deleted = (from: number, to: number): Edit => ({
+  type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+  from: at(from),
+  to: at(to),
+});
+
 const permutations = <T>(items: readonly T[]): T[][] =>
   items.length <= 1
     ? [[...items]]
@@ -219,6 +225,33 @@ const expectOneDocument = (
       expect({ vector, result }).toStrictEqual({ vector, result: first });
   }
 };
+
+describe("a marker kept between two pending deletions of its container", () => {
+  const DELETIONS = [
+    ["the first half, then the rest", deleted(0, 2), deleted(2, 4)],
+    ["the second half, then the rest", deleted(2, 4), deleted(0, 2)],
+    ["the first half, then all", deleted(0, 2), deleted(0, 4)],
+    ["the second half, then all", deleted(2, 4), deleted(0, 4)],
+  ] as const;
+  for (const [name, container] of CONTAINERS.slice(0, 4))
+    for (const [order, first, second] of DELETIONS)
+      for (const place of [0, 1, 2])
+        test(`${name}, deleting ${order}, the marker put in as change ${place + 1}`, () => {
+          const operations = [first, second].toSpliced(
+            place,
+            0,
+            inserted(2, container([marker])),
+          );
+          // With one deletion rejected, its piece of the container stands.
+          const vectors = vectorsOf(operations.length).filter((vector) =>
+            vector.some((made, index) => index !== place && made === REJECT),
+          );
+          expectOneDocument(
+            tracked([container([text("abcd")])], operations),
+            vectors,
+          );
+        });
+});
 
 describe("a marker kept beside text typed into its container, and text typed beside that", () => {
   for (const [name, container] of CONTAINERS)

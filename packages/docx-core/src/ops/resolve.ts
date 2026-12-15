@@ -1640,6 +1640,16 @@ const consumeSeamNames = (
   return changed;
 };
 
+/** Whether `node`, a pending change, is joined to a record on its `side` or across its place. */
+const continuesRecord = (
+  node: InlineNode | undefined,
+  side: SourceOwnerSide,
+): boolean =>
+  node !== undefined &&
+  isTrackedWrapper(node) &&
+  ((node.resolutionJoins?.remove ?? 0) > 0 ||
+    (node.resolutionJoins?.[side] ?? 0) > 0);
+
 /**
  * The one rule for a deferred seam whose blockers leave the story. An
  * accepted blocker retires the seam; a removed one, rejected or emptied by
@@ -1801,14 +1811,17 @@ const settleDeferredRemovals = (
             }
           }
           // A surviving deletion piece still holds the markers at its edge
-          // when another piece is accepted first.
+          // when the deletion holding the other piece is accepted first.
           const holdsRemainingPiece =
             group.edge !== undefined &&
             isRemovedRevisionNode(node) &&
             fateOf(node.info.id) === "pending" &&
             group.blockers.every((id) => {
               const other = siblingRevision(id)?.node;
-              return other !== undefined && sameStamp(node, other);
+              return (
+                other !== undefined &&
+                (sameStamp(node, other) || isRemovedRevisionNode(other))
+              );
             });
           if (
             fates.every((fate) => fate === "accepted") ||
@@ -7974,6 +7987,38 @@ const resolveList = ({
     carryResolutionState(resolution, node, carried);
     return carried;
   };
+  /**
+   * Whether a pending deletion or move source holding the only piece of a
+   * removal's cut, the other one gone from the list, carries the seam on the
+   * side the `count` markers kept there stand. It then holds their piece:
+   * they name it, so keeping its content takes them in.
+   */
+  const carrySeamPastKept = (
+    seam: number,
+    count: number,
+    depth: number,
+  ): boolean => {
+    const leftAt = seam - count - 1;
+    const atStart = out[leftAt] === undefined;
+    const at = atStart ? seam : leftAt;
+    const held = out[at];
+    if (held === undefined || (!atStart && out[seam] !== undefined))
+      return false;
+    const carried = carrySeam(held.node, atStart ? "before" : "after", depth);
+    if (carried === held.node) return false;
+    out[at] = occurrenceOf(carried, held);
+    nameKeptPiece(
+      seam - count,
+      seam,
+      keptCutHolders(
+        atStart
+          ? { after: changeAtEdge(carried, "start") }
+          : { before: changeAtEdge(carried, "end") },
+      ),
+    );
+    changed = true;
+    return true;
+  };
   // Boundaries kept from a later insertion this resolution removes, standing
   // just before the boundaries a cut's removal floats, stood inside that cut
   // when a piece of it stands beyond them: they float with them, as
@@ -8687,7 +8732,11 @@ const resolveList = ({
             out[index] = occurrenceOf(marked, standingOccurrence);
             changed = true;
           }
-        if (holdSeamOnKeptRemovals({ seam, count: kept.count, depth }))
+        if (
+          holdSeamOnKeptRemovals({ seam, count: kept.count, depth }) ||
+          (removalSeams.has(recorded) &&
+            carrySeamPastKept(seam, kept.count, depth))
+        )
           continue;
       }
     }
@@ -9525,6 +9574,19 @@ const resolveList = ({
             ? changeAtEdge(out[seam]?.node, "start")
             : undefined,
         });
+        // A kept change's seam is not the cut these markers stood in: a
+        // pending deletion waiting on it, its record ending with it, leaves
+        // them no piece once accepted, as accepting it first does.
+        const waitsOnDeletionsOnly =
+          !removalSeams.has(recorded) &&
+          leftEnd === keptEnd &&
+          rightStart === seam;
+        if (
+          waitsOnDeletionsOnly &&
+          !continuesRecord(leftChange, "before") &&
+          !continuesRecord(rightChange, "after")
+        )
+          continue;
         nameKeptPiece(insideStart, insideEnd, holders);
         if (holders !== undefined && inside < standingKept)
           nameKeptPiece(first, seam, { ...holders, scope: "seam" });
