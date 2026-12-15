@@ -2247,6 +2247,29 @@ const BROWSER_DRAG_AFTER_EMOJI_PASTE = {
   trace: BrowserInputTrace;
 };
 
+/** Enter over struck words and the author's own pasted list keeps the list. */
+const BROWSER_ENTER_OVER_PASTED_LIST_AND_STRUCK_WORDS = {
+  seed: 1797316587,
+  path: "16",
+  fingerprint: "a76fa75a357ddde4",
+  trace: {
+    shape: "image",
+    actions: [
+      { kind: "pastePlain", plain: "shall valid café valid", html: "" },
+      { kind: "selectAll" },
+      { kind: "pasteHtml", ...BROWSER_PASTE_PAYLOADS.pasteWebAppHtml },
+      { kind: "pasteListHtml", ...BROWSER_PASTE_PAYLOADS.pasteListHtml },
+      { kind: "selectAll" },
+      { kind: "enter" },
+    ],
+  },
+} satisfies {
+  seed: number;
+  path: string;
+  fingerprint: string;
+  trace: BrowserInputTrace;
+};
+
 export const BROWSER_INPUT_REGRESSIONS = [
   BROWSER_DRAG_AFTER_EMOJI_PASTE,
   BROWSER_CLOSED_LIST_AFTER_DELETION,
@@ -2344,4 +2367,5 @@ export const BROWSER_INPUT_REGRESSIONS = [
   CANONICAL_REPLAY_OF_DEFAULT_FINDING_282AA9454F604633,
   BROWSER_DELETE_AFTER_TABLE_PASTE_BESIDE_REFERENCE,
   BROWSER_DELETE_AFTER_OFFICE_PASTE_BESIDE_REFERENCE,
+  BROWSER_ENTER_OVER_PASTED_LIST_AND_STRUCK_WORDS,
 ];

@@ -1,0 +1,12 @@
+{
+  "a suggested edit over pasted blocks resolves to the direct edit or the source": [
+    {
+      "seed": 3,
+      "path": "0:1:4",
+      "digest": "db49b716",
+      "counterexample": "[{\"shape\":\"image\",\"actions\":[\"selectAll\",\"pasteHtml\",\"pasteListHtml\"],\"key\":\"Enter\"}]",
+      "note": "#4525, #4526: Words already struck are none of the words a joined run of paragraphs takes its properties by.",
+      "date": "2026-12-15"
+    }
+  ]
+}
