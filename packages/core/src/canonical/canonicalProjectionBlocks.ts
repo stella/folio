@@ -180,7 +180,7 @@ export const sameIdOrder = (
 
 /**
  * The story-wide facts `blocks` contribute, in document order: each bookmark
- * boundary, each comment range start and each comment reference. Two runs of
+ * boundary and its placement, each comment range start and each comment reference. Two runs of
  * blocks contributing the same sequence leave the story's facts as they were
  * when one stands in for the other.
  */
@@ -189,8 +189,12 @@ export const storyFactContributions = (
   markersOf: ParagraphCommentMarkers,
 ): number[] => {
   const contributions: number[] = [];
-  visitBookmarkBoundaries(blocks, (id, type) =>
-    contributions.push(type === "start" ? 0 : 1, id),
+  visitBookmarkBoundaries(blocks, ({ id, type, placement }) =>
+    contributions.push(
+      type === "start" ? 0 : 1,
+      placement === "inline" ? 0 : 1,
+      id,
+    ),
   );
   visitCommentMarkerItems(blocks, {
     markersOf,

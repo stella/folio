@@ -64,6 +64,7 @@ import {
   type HeadlessReviewerSession,
 } from "../types/canonicalCapabilities";
 import type {
+  BlockContent,
   Document,
   Hyperlink,
   InlineSdt,
@@ -401,6 +402,60 @@ test("a typed refusal for a supported view fails the generated parity law", asyn
     read.mockRestore();
   }
 });
+
+/**
+ * The boundaries of one bookmark in two paragraphs: at most one start and one
+ * end, in either order. An id with two ends is refused where it is read.
+ */
+const BOOKMARK_BOUNDARIES = [
+  [["bookmarkStart"], []],
+  [["bookmarkEnd"], []],
+  [["bookmarkStart"], ["bookmarkEnd"]],
+  [["bookmarkEnd"], ["bookmarkStart"]],
+  [["bookmarkStart", "bookmarkEnd"], []],
+  [["bookmarkEnd", "bookmarkStart"], []],
+  [[], ["bookmarkStart", "bookmarkEnd"]],
+  [[], ["bookmarkEnd", "bookmarkStart"]],
+] as const;
+
+for (const kind of ["ins", "del"] as const)
+  for (const resolved of [0, 1] as const)
+    for (const paragraphs of BOOKMARK_BOUNDARIES)
+      test(`paragraphs holding ${paragraphs.map((types) => types.join(" and ") || "nothing").join(", then ")} read where paragraph ${resolved + 1} has a pending ${kind} mark before a preserved block`, async () => {
+        await viewLaws(
+          await ingested(
+            await createDocx({
+              package: {
+                document: {
+                  content: [
+                    ...paragraphs.flatMap((types, index): BlockContent[] => [
+                      {
+                        type: "paragraph",
+                        paraId: `0000000${index + 1}`,
+                        content: types.map((type) =>
+                          type === "bookmarkStart"
+                            ? { type, id: 32, name: "_Ref32" }
+                            : { type, id: 32 },
+                        ),
+                        ...(index === resolved
+                          ? {
+                              pPrMark: {
+                                kind,
+                                info: { id: 1, author: "Reviewer" },
+                              },
+                            }
+                          : {}),
+                      },
+                      { type: "preservedBlock", xml: "<w:altChunk/>" },
+                    ]),
+                    { type: "paragraph", paraId: "00000009", content: [] },
+                  ],
+                },
+              },
+            }),
+          ),
+        );
+      });
 
 for (const kind of ["ins", "del"] as const)
   for (const boundary of [

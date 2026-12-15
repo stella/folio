@@ -400,9 +400,21 @@ const createNoteReferenceOccurrenceAllocator = () => {
   return () => `source-note:${index++}`;
 };
 
+/**
+ * One end of a bookmark. A `structural` one stands between blocks, rows or
+ * cells and always has a place of its own in the projection; an `inline` one
+ * stands in a paragraph.
+ */
+export type BookmarkBoundary = {
+  id: number;
+  type: "start" | "end";
+  placement: "inline" | "structural";
+};
+
 type BookmarkBoundaryCount = {
   starts: number;
   ends: number;
+  structural: number;
   firstStart?: number;
   firstEnd?: number;
 };
@@ -415,7 +427,7 @@ type BookmarkBoundaryCount = {
  */
 export const visitBookmarkBoundaries = (
   blocks: readonly BlockContent[],
-  countBoundary: (id: number, type: "start" | "end") => void,
+  countBoundary: (boundary: BookmarkBoundary) => void,
 ): void => {
   const countMarkersWhere = (
     markers: readonly PositionedBookmarkMarker[] | undefined,
@@ -423,10 +435,11 @@ export const visitBookmarkBoundaries = (
   ): void => {
     for (const { index, marker } of markers ?? []) {
       if (stands(index)) {
-        countBoundary(
-          marker.id,
-          marker.type === "bookmarkStart" ? "start" : "end",
-        );
+        countBoundary({
+          id: marker.id,
+          type: marker.type === "bookmarkStart" ? "start" : "end",
+          placement: "structural",
+        });
       }
     }
   };
@@ -451,10 +464,10 @@ export const visitBookmarkBoundaries = (
     for (const child of hyperlink.children) {
       switch (child.type) {
         case "bookmarkStart":
-          countBoundary(child.id, "start");
+          countBoundary({ id: child.id, type: "start", placement: "inline" });
           break;
         case "bookmarkEnd":
-          countBoundary(child.id, "end");
+          countBoundary({ id: child.id, type: "end", placement: "inline" });
           break;
         case "commentRangeStart":
         case "commentRangeEnd":
@@ -490,10 +503,10 @@ export const visitBookmarkBoundaries = (
   ): void => {
     switch (content.type) {
       case "bookmarkStart":
-        countBoundary(content.id, "start");
+        countBoundary({ id: content.id, type: "start", placement: "inline" });
         return;
       case "bookmarkEnd":
-        countBoundary(content.id, "end");
+        countBoundary({ id: content.id, type: "end", placement: "inline" });
         return;
       case "run":
         visitRun(content);
@@ -581,10 +594,14 @@ export const visitBookmarkBoundaries = (
         // A block-level half of a pair whose other half may be inside a
         // paragraph, which is why the walk counts both at one position scale.
         case "bookmarkStart":
-          countBoundary(block.id, "start");
+          countBoundary({
+            id: block.id,
+            type: "start",
+            placement: "structural",
+          });
           break;
         case "bookmarkEnd":
-          countBoundary(block.id, "end");
+          countBoundary({ id: block.id, type: "end", placement: "structural" });
           break;
         // A move's or a comment's range is no bookmark: nothing here pairs it.
         case "commentRangeStart":
@@ -605,7 +622,12 @@ export const visitBookmarkBoundaries = (
   visitBlocks(blocks);
 };
 
-/** The bookmarks whose one start opens before their one end. */
+/**
+ * The bookmarks whose one start and one end each keep a place of their own:
+ * the start opens before the end, or one of them is structural. Its node
+ * stands whatever the other does, so the other stands as one too rather than
+ * as a paragraph attribute, which would state a second end.
+ */
 const pairedOf = (
   counts: ReadonlyMap<number, BookmarkBoundaryCount>,
 ): ReadonlySet<number> =>
@@ -615,7 +637,7 @@ const pairedOf = (
       count.ends === 1 &&
       count.firstStart !== undefined &&
       count.firstEnd !== undefined &&
-      count.firstStart < count.firstEnd
+      (count.firstStart < count.firstEnd || count.structural > 0)
         ? [id]
         : [],
     ),
@@ -626,8 +648,9 @@ class BookmarkBoundaryCounts {
   readonly counts = new Map<number, BookmarkBoundaryCount>();
   private position = 0;
 
-  count(id: number, type: "start" | "end"): void {
-    const count = this.counts.get(id) ?? { starts: 0, ends: 0 };
+  count({ id, type, placement }: BookmarkBoundary): void {
+    const count = this.counts.get(id) ?? { starts: 0, ends: 0, structural: 0 };
+    if (placement === "structural") count.structural += 1;
     if (type === "start") {
       count.starts += 1;
       count.firstStart ??= this.position;
@@ -639,18 +662,18 @@ class BookmarkBoundaryCounts {
     this.counts.set(id, count);
   }
 
-  /** The bookmarks whose one start opens before their one end. */
+  /** The bookmarks projected as a start and an end (`pairedOf`). */
   paired(): ReadonlySet<number> {
     return pairedOf(this.counts);
   }
 }
 
-/** The bookmarks of a story's blocks whose one start opens before their one end. */
+/** The bookmarks of a story's blocks projected as a start and an end (`pairedOf`). */
 export const collectPairedBookmarkIds = (
   blocks: readonly BlockContent[],
 ): ReadonlySet<number> => {
   const boundaries = new BookmarkBoundaryCounts();
-  visitBookmarkBoundaries(blocks, (id, type) => boundaries.count(id, type));
+  visitBookmarkBoundaries(blocks, (boundary) => boundaries.count(boundary));
   return boundaries.paired();
 };
 
@@ -840,7 +863,7 @@ type ProjectionPackageInputs = {
 
 /** One block's bookmark boundaries, in document order, and comment range starts. */
 type BlockMarkers = {
-  bookmarks: readonly (readonly [number, "start" | "end"])[];
+  bookmarks: readonly BookmarkBoundary[];
   commentStarts: readonly number[];
 };
 
@@ -883,9 +906,9 @@ export class ProjectionBlockCache {
     for (const block of blocks) {
       let markers = this.markers.get(block);
       if (markers === undefined) {
-        const bookmarks: [number, "start" | "end"][] = [];
-        visitBookmarkBoundaries([block], (id, type) =>
-          bookmarks.push([id, type]),
+        const bookmarks: BookmarkBoundary[] = [];
+        visitBookmarkBoundaries([block], (boundary) =>
+          bookmarks.push(boundary),
         );
         const commentStarts = [...rangedCommentIds([block])];
         markers =
@@ -895,7 +918,7 @@ export class ProjectionBlockCache {
         this.markers.set(block, markers);
       }
       if (markers === NO_BLOCK_MARKERS) continue;
-      for (const [id, type] of markers.bookmarks) boundaries.count(id, type);
+      for (const boundary of markers.bookmarks) boundaries.count(boundary);
       for (const id of markers.commentStarts) ranged.add(id);
     }
     return { pairedBookmarkIds: boundaries.paired(), rangedCommentIds: ranged };

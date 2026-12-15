@@ -37,6 +37,7 @@ import { expectHardBreakAttrs, expectParagraphAttrs } from "../attrs";
 import { toggleBold } from "../commands/formatting";
 import { directParagraphSpacing } from "../paragraphSpacing";
 import { schema } from "../schema";
+import { validateProseMirrorDocument } from "../validation";
 import { stableProjectionIdentity } from "./__tests__/stableProjectionIdentity";
 import { fromProseDoc, proseDocToBlocks } from "./fromProseDoc";
 import { toProseDoc } from "./toProseDoc";
@@ -1242,6 +1243,40 @@ describe("fromProseDoc", () => {
       paragraph ? expectParagraphAttrs(paragraph).bookmarks : undefined,
     ).toEqual([{ id: 29, name: "reversed" }]);
   });
+
+  for (const reversed of [false, true])
+    for (const structural of ["start", "end", "both"] as const)
+      test(`projects each boundary of a bookmark once with its ${structural} between blocks${reversed ? ", the end first" : ""}`, () => {
+        const start = {
+          type: "bookmarkStart",
+          id: 29,
+          name: "Target",
+        } as const;
+        const end = { type: "bookmarkEnd", id: 29 } as const;
+        const blocks = (["start", "end"] as const).map((type): BlockContent => {
+          const boundary = type === "start" ? start : end;
+          return structural === type || structural === "both"
+            ? boundary
+            : { type: "paragraph", content: [boundary] };
+        });
+        const content: BlockContent[] = [
+          ...(reversed ? blocks.toReversed() : blocks),
+          { type: "paragraph", content: [] },
+        ];
+        const projected = toProseDoc({ package: { document: { content } } });
+        expect(validateProseMirrorDocument(projected).issues).toEqual([]);
+        expect(
+          fromProseDoc(projected, undefined, {
+            stylesheetSource: { type: "package" },
+          }).package.document.content.map((block) =>
+            block.type === "paragraph" ? block.content : block,
+          ),
+        ).toEqual(
+          content.map((block) =>
+            block.type === "paragraph" ? block.content : block,
+          ),
+        );
+      });
 
   test("round-trips a text-box anchor inside a structured field hyperlink", () => {
     const hyperlink = schema.mark("hyperlink", {
