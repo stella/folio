@@ -90,10 +90,15 @@ export const expandAutoFitColumns = ({
       }
       let minimum;
       if (pinnedWidth === undefined) {
-        const contentWidth = autoNoWrap
-          ? unwrappedContentWidth(cell, Math.max(1, currentWidth - insets))
-          : minimumContentWidth(cell);
-        minimum = contentWidth + insets;
+        const contentWidth =
+          (cell.noWrap
+            ? unwrappedContentWidth(cell, Math.max(1, currentWidth - insets))
+            : minimumContentWidth(cell)) + insets;
+        // An explicit auto cell width lets noWrap grow its grid interval.
+        minimum =
+          cell.noWrap && !autoNoWrap
+            ? Math.min(currentWidth, contentWidth)
+            : contentWidth;
         requiresGrowth ||= minimum > currentWidth;
       } else {
         minimum = pinnedWidth + cellSpacing;
