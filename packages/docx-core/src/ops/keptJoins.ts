@@ -7,7 +7,37 @@ import { panic } from "better-result";
 
 import type { Insertion } from "../model/content";
 import type { InlineNode } from "./leaves";
-import { isTrackedWrapper } from "./review";
+import { isTrackedWrapper, type TrackedWrapper } from "./review";
+
+/** `node`, recording `joins` beside what it already records of its cut. */
+export const withJoins = <Node extends TrackedWrapper>(
+  node: Node,
+  joins: Partial<NonNullable<TrackedWrapper["resolutionJoins"]>>,
+): Node =>
+  Object.assign({}, node, {
+    resolutionJoins: Object.assign(
+      { before: 0, after: 0, remove: 0 },
+      node.resolutionJoins,
+      joins,
+    ),
+  });
+
+/** The join `depth` levels deep on `side` alone. */
+export const sideJoin = (
+  side: "before" | "after",
+  depth: number,
+): { before?: number; after?: number } => ({ [side]: depth });
+
+/** `node`, recording that it meets no source piece of its cut on `side`. */
+export const withPlainSide = <Node extends TrackedWrapper>(
+  node: Node,
+  side: "before" | "after",
+): Node =>
+  withJoins(node, {
+    plainSides: [
+      ...new Set([...(node.resolutionJoins?.plainSides ?? []), side]),
+    ],
+  });
 
 /**
  * A pending tracked change handed a seam's join (see {@link handJoin}), and
@@ -65,19 +95,11 @@ export const handJoin = ({
     return { node, takesKept: false };
   if (joins[side] >= depth) return { node, takesKept: true };
   return {
-    node: Object.assign({}, node, {
-      resolutionJoins: Object.assign(
-        {},
-        joins,
-        side === "before" ? { before: depth } : { after: depth },
-        origin === undefined
-          ? {}
-          : {
-              handedFrom: Object.assign({}, joins.handedFrom, {
-                [side]: origin,
-              }),
-            },
-      ),
+    node: withJoins(node, {
+      ...sideJoin(side, depth),
+      ...(origin === undefined
+        ? {}
+        : { handedFrom: { ...joins.handedFrom, [side]: origin } }),
     }),
     takesKept: true,
   };
@@ -105,6 +127,18 @@ export const seamHandsOver = ({
   facingJoin: number;
 }): boolean => seam === "keptJoin" || facingJoin > 0 || !piecesBeyond;
 
+type FacingChange = TrackedWrapper & {
+  resolutionJoins: NonNullable<TrackedWrapper["resolutionJoins"]>;
+};
+
+/** A change facing a seam is pending and records its joins. */
+export const assertFacingChange: (
+  node: InlineNode,
+) => asserts node is FacingChange = (node) => {
+  if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
+    panic("A facing insertion is a pending change with joins.");
+};
+
 /**
  * `node`, a pending tracked change, with the join on `side` that faced
  * rejected content left `depth` levels deep: that content, made inside its
@@ -116,17 +150,10 @@ export const withJoinRetired = (
   side: "before" | "after",
   depth: number,
 ): InlineNode => {
-  if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
-    return panic("A facing insertion is a pending change with joins.");
-  const joins = node.resolutionJoins;
-  if (joins[side] <= depth) return node;
-  return Object.assign({}, node, {
-    resolutionJoins: Object.assign(
-      {},
-      joins,
-      side === "before" ? { before: depth } : { after: depth },
-    ),
-  });
+  assertFacingChange(node);
+  return node.resolutionJoins[side] <= depth
+    ? node
+    : withJoins(node, sideJoin(side, depth));
 };
 
 /**
@@ -139,20 +166,6 @@ export const withJoinClosed = (
   side: "before" | "after",
   depth: number,
 ): InlineNode => {
-  if (!isTrackedWrapper(node) || node.resolutionJoins === undefined)
-    return panic("A facing insertion is a pending change with joins.");
-  const joins = node.resolutionJoins;
-  const plainSides = joins.plainSides ?? [];
-  return Object.assign({}, node, {
-    resolutionJoins: Object.assign(
-      {},
-      joins,
-      side === "before" ? { before: depth } : { after: depth },
-      {
-        plainSides: plainSides.includes(side)
-          ? plainSides
-          : [...plainSides, side],
-      },
-    ),
-  });
+  assertFacingChange(node);
+  return withPlainSide(withJoins(node, sideJoin(side, depth)), side);
 };
