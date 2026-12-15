@@ -12,7 +12,7 @@ import {
   REVIEW_CARRIERS,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
-import { applyDocumentOps, applyMarkupViewOps } from "./apply";
+import { applyDocumentOpsForPurpose } from "./apply";
 import { withBodyContent } from "./blocks";
 import { knownToMeetContract } from "./contract";
 import { IDENTITY_SPACES, identityKeysIn, packageParagraphIds } from "./ids";
@@ -358,7 +358,7 @@ const readResolvedDocument = ({
 }: {
   document: Document;
   decision: RevisionDecision;
-  purpose: "apply" | "markup-view";
+  purpose: "resolved" | "markup-view";
 }): ResolvedMarkupDocumentView => {
   const pkg = document.package;
   const body = pkg.document;
@@ -412,19 +412,21 @@ const readResolvedDocument = ({
   const closed = withClosingParagraphs(identified.document, revised);
   let current = closed.document;
   const unresolved: OpStory[] = [];
-  const applyOps =
-    purpose === "markup-view" ? applyMarkupViewOps : applyDocumentOps;
   for (const story of stories) {
     const revisionIds = storyRevisionIds(current, story);
     if (revisionIds.length === 0) continue;
-    const resolved = applyOps(current, [
-      {
-        type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-        story,
-        revisionIds,
-        decision,
-      },
-    ]);
+    const resolved = applyDocumentOpsForPurpose({
+      purpose,
+      document: current,
+      ops: [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story,
+          revisionIds,
+          decision,
+        },
+      ],
+    });
     if (resolved.isErr()) unresolved.push(story);
     else
       current = withTerminalTableCarrierResolved({
@@ -461,7 +463,7 @@ export const resolvedDocumentView = (
   document: Document,
   decision: RevisionDecision,
 ): ResolvedDocumentView =>
-  readResolvedDocument({ document, decision, purpose: "apply" });
+  readResolvedDocument({ document, decision, purpose: "resolved" });
 
 /** Resolve a markup display, keeping paragraphs before pending table receivers. */
 export const resolvedMarkupDocumentView = (

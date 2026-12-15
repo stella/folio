@@ -5,8 +5,8 @@
  * Resolution order per `w:tblpPr` (§17.4.57): a `tblpXSpec` keyword supersedes
  * any `tblpX` offset ("that value is ignored"), then the explicit `tblpX`
  * offset, then the table's own `w:jc` justification, then the left margin.
- * `inside`/`outside` resolve as `left`/`right` — the editor does not model
- * facing pages. The result stays signed when the table is wider than its
+ * `inside`/`outside` follow the physical page number. The result stays
+ * signed when the table is wider than its
  * anchor frame; final placement owns the physical-page clamp.
  *
  * @packageDocumentation
@@ -14,6 +14,13 @@
 
 import type { FloatingTablePosition, FlowBlock, TableBlock } from "../types";
 import { resolveLegacyTableLeadingCellInset } from "./tableInlinePlacement";
+
+export type FacingTableOffsets = ReadonlyMap<FlowBlock["id"], number>;
+
+export const isFacingTable = (block: FlowBlock): boolean =>
+  block.kind === "table" &&
+  (block.floating?.tblpXSpec === "inside" ||
+    block.floating?.tblpXSpec === "outside");
 
 export const isTextAnchoredTable = (block: FlowBlock | undefined): boolean =>
   block?.kind === "table" && block.floating?.vertAnchor === "text";
@@ -30,6 +37,7 @@ type FloatingTablePageXOptions = {
   marginLeft: number;
   textFrameWidth: number;
   textFrameLeft: number;
+  pageNumber?: number;
 };
 
 /**
@@ -40,12 +48,17 @@ export function resolveFloatingTableX(
   justification: TableBlock["justification"],
   tableWidth: number,
   contentWidth: number,
+  pageNumber = 1,
 ): number {
   const spec = anchor.tblpXSpec;
-  if (spec === "left" || spec === "inside") {
+  if (spec === "inside" || spec === "outside") {
+    const isInsideLeft = pageNumber % 2 !== 0;
+    return (spec === "inside") === isInsideLeft ? 0 : contentWidth - tableWidth;
+  }
+  if (spec === "left") {
     return 0;
   }
-  if (spec === "right" || spec === "outside") {
+  if (spec === "right") {
     return contentWidth - tableWidth;
   }
   if (spec === "center") {
@@ -76,6 +89,7 @@ export function resolveFloatingTablePageX({
   marginLeft,
   textFrameWidth,
   textFrameLeft,
+  pageNumber,
 }: FloatingTablePageXOptions): number {
   let frameWidth = marginWidth;
   let frameLeft = marginLeft;
@@ -96,7 +110,13 @@ export function resolveFloatingTablePageX({
   }
   const resolvedX =
     frameLeft +
-    resolveFloatingTableX(anchor, table.justification, tableWidth, frameWidth);
+    resolveFloatingTableX(
+      anchor,
+      table.justification,
+      tableWidth,
+      frameWidth,
+      pageNumber,
+    );
   // With implicit leading placement in the margin frame, the legacy anchor
   // aligns the first cell's text edge. Explicit positions place the border.
   const leadingCellInset =

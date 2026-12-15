@@ -7,6 +7,7 @@ import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import type { FieldFormulaPart } from "../layout-engine/types";
 import type { FieldContext } from "./fieldContext";
 import { evaluateFieldFormula } from "./formulaField";
+import { resolveRunningStyleReference } from "./runningStyleReferences";
 
 /** The `\@` date picture, or undefined. Unlike the general format switch, this
  *  must NOT match `\*` (e.g. `\* MERGEFORMAT`), which is not a date format. */
@@ -122,6 +123,11 @@ export function evaluateField(
         : undefined;
       return text ?? fallback;
     }
+
+    case "STYLEREF":
+      return ctx.runningStyle === undefined
+        ? fallback
+        : (resolveRunningStyleReference(parsed, ctx.runningStyle) ?? fallback);
 
     case "SEQ": {
       if (hasSeqHiddenSwitch(parsed)) {

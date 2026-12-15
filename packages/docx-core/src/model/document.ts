@@ -444,6 +444,8 @@ export const DEFAULT_TAB_STOP_TWIPS = 720;
  * Extend as more settings.xml fields enter the layout pipeline.
  */
 export type DocumentSettings = WritableRecord & {
+  /** Enforced w:documentProtection with w:edit="trackedChanges". */
+  enforcedReview?: "trackedChanges";
   /**
    * Application compatibility generation from
    * `w:compat/w:compatSetting[@w:name="compatibilityMode"]`.

@@ -64,6 +64,9 @@ export const displayListFurnitureFrom = (
   ...(options.footerContentByRId === undefined
     ? {}
     : { footerContentByRId: options.footerContentByRId }),
+  ...(options.runningStyleReferences === undefined
+    ? {}
+    : { runningStyleReferences: options.runningStyleReferences }),
   ...(options.firstPageHeaderContent === undefined
     ? {}
     : { firstPageHeaderContent: options.firstPageHeaderContent }),

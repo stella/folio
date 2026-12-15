@@ -62,7 +62,7 @@ export type MeasureBlocksFn = (
 
 export type ConvertFootnoteOptions = Pick<
   ToFlowBlocksOptions,
-  "embeddedFontFamilyMap" | "documentFontFacts"
+  "embeddedFontFamilyMap" | "documentFontFacts" | "mathPresentation"
 > & {
   /** Whether comment highlights are painted. Defaults to true. */
   showCommentHighlights?: boolean;
@@ -418,6 +418,9 @@ export function convertNoteStoryToFlowBlocks(
       ? {}
       : { altChunkMarkerText: options.altChunkMarkerText }),
   };
+  if (options.mathPresentation !== undefined) {
+    flowOptions.mathPresentation = options.mathPresentation;
+  }
   if (options.defaultSize !== undefined) {
     flowOptions.defaultSize = options.defaultSize;
   }

@@ -30,31 +30,31 @@ type CellWidthConstraint = {
   start: number;
   end: number;
   minimum: number;
-  requiredAutoWidth: number;
 };
 
-type ExpandAutoWidthNoWrapColumnsOptions = {
+export type MeasureCellContentWidthOptions = {
+  cell: TableCell;
+  currentContentWidth: number;
+  mode: "unwrapped" | "minimum-content";
+};
+
+type ExpandAutoFitColumnsOptions = {
   table: TableBlock;
   grid: TableCellGrid;
   columnWidths: number[];
-  unwrappedContentWidth: (cell: TableCell, currentWidth: number) => number;
+  measureContentWidth: (options: MeasureCellContentWidthOptions) => number;
 };
 
 const widthOfRange = (columnWidths: number[], start: number, end: number) =>
   columnWidths.slice(start, end).reduce((total, width) => total + width, 0);
 
-export const expandAutoWidthNoWrapColumns = ({
+export const expandAutoFitColumns = ({
   table,
   grid,
   columnWidths,
-  unwrappedContentWidth,
-}: ExpandAutoWidthNoWrapColumnsOptions): number[] => {
-  if (
-    table.layout === "fixed" ||
-    !table.rows.some(
-      (row) => !row.hidden && row.cells.some(isAutoWidthNoWrapCell),
-    )
-  ) {
+  measureContentWidth,
+}: ExpandAutoFitColumnsOptions): number[] => {
+  if (table.layout === "fixed") {
     return columnWidths;
   }
 
@@ -62,6 +62,7 @@ export const expandAutoWidthNoWrapColumns = ({
   // omissions. Keep one bound per interval even when many rows share it.
   const constraints = new Map<number, CellWidthConstraint>();
   const pinnedColumns = new Set<number>();
+  let requiresGrowth = false;
   for (const row of table.rows) {
     if (row.hidden) continue;
     for (const cell of row.cells) {
@@ -91,44 +92,38 @@ export const expandAutoWidthNoWrapColumns = ({
       if (pinnedWidth !== undefined && end === start + 1) {
         pinnedColumns.add(start);
       }
-      const contentWidth =
-        pinnedWidth === undefined
-          ? unwrappedContentWidth(cell, Math.max(1, currentWidth - insets)) +
-            insets
-          : pinnedWidth + cellSpacing;
-      // Ordinary cells can give up unused width. Do not recompute the grid
-      // for an ordinary cell whose content already wraps in its current slot.
-      const minimum =
-        autoNoWrap || pinnedWidth !== undefined
-          ? contentWidth
-          : Math.min(currentWidth, contentWidth);
+      let minimum;
+      if (pinnedWidth === undefined) {
+        const contentWidth =
+          measureContentWidth({
+            cell,
+            currentContentWidth: Math.max(1, currentWidth - insets),
+            mode: cell.noWrap ? "unwrapped" : "minimum-content",
+          }) + insets;
+        // An explicit auto cell width lets noWrap grow its grid interval.
+        minimum =
+          cell.noWrap && !autoNoWrap
+            ? Math.min(currentWidth, contentWidth)
+            : contentWidth;
+        requiresGrowth ||= minimum > currentWidth;
+      } else {
+        minimum = pinnedWidth + cellSpacing;
+      }
       const key = start * columnWidths.length + end - 1;
       const constraint = constraints.get(key) ?? {
         start,
         end,
         minimum: 0,
-        requiredAutoWidth: 0,
       };
       constraint.minimum = Math.max(constraint.minimum, minimum);
-      if (autoNoWrap) {
-        constraint.requiredAutoWidth = Math.max(
-          constraint.requiredAutoWidth,
-          contentWidth,
-        );
-      }
       constraints.set(key, constraint);
     }
   }
 
-  const bounds = Array.from(constraints.values());
-  if (
-    !bounds.some(
-      ({ start, end, requiredAutoWidth }) =>
-        requiredAutoWidth > widthOfRange(columnWidths, start, end),
-    )
-  ) {
+  if (!requiresGrowth) {
     return columnWidths;
   }
+  const bounds = Array.from(constraints.values());
   const expanded = [...columnWidths];
   let addedWidth = 0;
   for (const { start, end, minimum } of bounds) {

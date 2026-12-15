@@ -10,6 +10,7 @@ import { panic } from "better-result";
 import { statesNoBorder } from "@stll/docx-core/model";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import type { RunningStyleReferences } from "../fields/runningStyleReferences";
 import {
   type DocumentFontFacts,
   documentFontFactsCacheIdentity,
@@ -274,6 +275,7 @@ export type RenderPageOptions = {
   bookmarkText?: ReadonlyMap<string, string>;
   /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
   seqValues?: ReadonlyMap<number, number>;
+  runningStyleReferences?: RunningStyleReferences;
   /** Section index -> page count in that section, for SECTIONPAGES fields. */
   sectionPageCounts?: ReadonlyMap<number, number>;
   /** Custom page class name */
@@ -2712,6 +2714,14 @@ function buildPageRenderArgs(
     ...(options.bookmarkPages ? { bookmarkPages: options.bookmarkPages } : {}),
     ...(options.bookmarkText ? { bookmarkText: options.bookmarkText } : {}),
     ...(options.seqValues ? { seqValues: options.seqValues } : {}),
+    ...(options.runningStyleReferences === undefined
+      ? {}
+      : {
+          runningStyle: {
+            page: page.number,
+            references: options.runningStyleReferences,
+          },
+        }),
     ...sectionPagesContext(page, options.sectionPageCounts),
   };
   const pageOptions: RenderPageOptions = { ...options };
@@ -3376,6 +3386,9 @@ function computeFieldContextHash(options: RenderPageOptions): string {
   parts.push(
     ...sortedMapFingerprint("section-pages", options.sectionPageCounts),
   );
+  if (options.runningStyleReferences?.size) {
+    parts.push(JSON.stringify([...options.runningStyleReferences]));
+  }
   return parts.join("|");
 }
 
