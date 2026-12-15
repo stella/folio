@@ -80,8 +80,10 @@ const BUDGETS = {
   // Track current paragraphLength for insertContent sequencing effects (+900 B eager ops per adapter).
   // Track handedSide on deferred seam joins (+200 B eager ops per adapter).
   // Refuse concurrent table restructures and unnamed-block comment ops (+400 B eager ops per adapter).
+  // Measure equation structure, fit table columns, and resolve running fields
+  // (measured +4,502 B minified and +2,144 B gzip in Vue with review follow-up).
   react: { minified: 3_954_361, gzip: 1_243_433, docxOps: 847_100 },
-  vue: { minified: 3_686_442, gzip: 1_166_155, docxOps: 847_000 },
+  vue: { minified: 3_691_000, gzip: 1_168_400, docxOps: 847_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

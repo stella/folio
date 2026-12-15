@@ -40,6 +40,8 @@ export type ToFlowBlocksOptions = {
   altChunkMarkerText?: string;
   /** Defaults to the chunk's own text. */
   altChunkContent?: AltChunkContent;
+  /** Use text metrics for output that paints the equation's plain-text fallback. */
+  mathPresentation?: "plain-text";
   /** Paint comment anchors and highlights; false leaves authored marks intact. */
   showCommentHighlights?: boolean;
   /** Embedded families owned by this editor, never ambient process state. */

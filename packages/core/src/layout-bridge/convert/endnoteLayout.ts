@@ -20,6 +20,7 @@
 
 import { panic } from "better-result";
 
+import { formatOoxmlCounter } from "../../docx/ooxmlCounterFormatter";
 import { calculateColumnWidths } from "../../layout-engine/paginator";
 import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import {
@@ -40,17 +41,71 @@ import type {
   BlockContent,
   Endnote,
   EndnotePosition,
+  EndnoteProperties,
   SectionProperties,
 } from "../../types/document";
 import type { NoteStoryKey } from "../../types/editor-story";
 import { getColumns } from "../sectionColumns";
 import {
   collectEndnoteRefs,
+  computeNoteDisplayNumbers,
   type ConvertFootnoteOptions,
   convertFootnoteToContent,
   convertNoteStoryToFlowBlocks,
   type MeasureBlocksFn,
 } from "./footnoteLayout";
+
+type EndnoteNumberingInput = {
+  blocks: readonly FlowBlock[];
+  endnotes: readonly Endnote[] | undefined;
+  sections: readonly (SectionProperties | undefined)[];
+  defaults: EndnoteProperties | undefined;
+};
+
+/** Use the referring section's settings even when a later section displays the note. */
+export function resolveEndnoteNumbering({
+  blocks,
+  endnotes,
+  sections,
+  defaults,
+}: EndnoteNumberingInput) {
+  const displayTexts = new Map<number, string>();
+  if (!endnotes?.length) {
+    return { displayNumbers: new Map<number, number>(), displayTexts };
+  }
+
+  const referenceSections = firstReferenceSections(blocks);
+  const displayNumbers = computeNoteDisplayNumbers(endnotes, [
+    ...referenceSections.keys(),
+  ]);
+  let activeSection: number | undefined;
+  let nextNumber = 1;
+  for (const noteId of displayNumbers.keys()) {
+    const section =
+      referenceSections.get(noteId) ??
+      panic("Missing endnote reference section");
+    const properties = sections[section]?.endnotePr;
+    const start = properties?.numStart ?? defaults?.numStart ?? 1;
+    const restart = properties?.numRestart ?? defaults?.numRestart;
+    if (
+      activeSection === undefined ||
+      (section !== activeSection && restart === "eachSect")
+    ) {
+      nextNumber = start;
+    }
+    activeSection = section;
+    displayNumbers.set(noteId, nextNumber);
+    displayTexts.set(
+      noteId,
+      formatOoxmlCounter(
+        nextNumber,
+        properties?.numFmt ?? defaults?.numFmt ?? "lowerRoman",
+      ),
+    );
+    nextNumber += 1;
+  }
+  return { displayNumbers, displayTexts };
+}
 
 /** One endnote area and the body position it follows. */
 type EndnoteArea = {

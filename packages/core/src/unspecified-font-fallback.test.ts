@@ -6,6 +6,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { buildRawPackage, SECTION } from "./__tests__/documentShapes";
 import { createDocx } from "./docx/rezip";
 import { layoutDocxHeadless } from "./headless-layout";
 import {
@@ -155,3 +156,49 @@ describe("unspecified Latin font fallback", () => {
     expect([...families]).toEqual(["Aptos"]);
   });
 });
+
+test.each([
+  {
+    name: "no style definitions",
+    styles: null,
+    fontSize: 10,
+    after: 160 / 15,
+    line: 259 / 240,
+  },
+  {
+    name: "an empty document-default level",
+    styles: "<w:docDefaults/>",
+    fontSize: 10,
+    after: 0,
+    line: 1,
+  },
+  {
+    name: "authored document-default size and spacing",
+    styles:
+      '<w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="26"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="90" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>',
+    fontSize: 13,
+    after: 6,
+    line: 1.25,
+  },
+])(
+  "lays out paragraphs with $name",
+  async ({ styles, fontSize, after, line }) => {
+    const result = await layoutDocxHeadless(
+      await buildRawPackage({
+        body: `<w:p><w:r><w:t>Body</w:t></w:r></w:p>${SECTION()}`,
+        styles:
+          styles === null
+            ? null
+            : `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${styles}</w:styles>`,
+      }),
+    );
+    const paragraph = [...result.unwrap().blockLookup.values()].find(
+      ({ block }) => block.kind === "paragraph",
+    )?.block;
+    expect(paragraph?.kind).toBe("paragraph");
+    if (paragraph?.kind !== "paragraph") return;
+    expect(paragraph.attrs?.defaultFontSize).toBe(fontSize);
+    expect(paragraph.attrs?.spacing?.after ?? 0).toBeCloseTo(after, 5);
+    expect(paragraph.attrs?.spacing?.line ?? 1).toBeCloseTo(line, 5);
+  },
+);

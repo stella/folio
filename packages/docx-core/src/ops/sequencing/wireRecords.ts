@@ -462,6 +462,7 @@ const paragraphFields = {
   reviewCarrier: boundedJson,
   content: inlines,
   listRendering: boundedJson,
+  instructionContinues: optional(boolean),
   renderedPageBreakBefore: optional(boolean),
   sectionProperties: boundedJson,
   preservedAttributes: boundedJson,
@@ -847,6 +848,7 @@ export const packageResourceCopiedPart: Validator = object({
 } satisfies RecordFields<PackageResourceCopiedPart>);
 
 export const documentSettings: Validator = object({
+  enforcedReview: optional(literal("trackedChanges")),
   compatibilityMode: boundedJson,
   noColumnBalance: optional(boolean),
   defaultTabStop: number,

@@ -4,6 +4,7 @@
  * styles.
  */
 
+import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import type {
   FieldRun,
   ImageRun,
@@ -18,7 +19,12 @@ import type {
 import { isFloatingImageRun } from "../types";
 import type { FloatingLineSegmentZone } from "./floatingZones";
 import { getListMarkerInlineWidth } from "./listMarkerWidth";
-import { buildRunFontStyle, DEFAULT_FONT_FAMILY } from "./measureHelpers";
+import {
+  buildRunFontStyle,
+  DEFAULT_FONT_FAMILY,
+  ptToPx,
+} from "./measureHelpers";
+import { getFontMetrics, measureTextWidth } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
 
 // Default values - match OOXML spec defaults
@@ -212,6 +218,20 @@ export function fieldMeasureText(
     run.pmStart === undefined ? undefined : fieldValues?.get(run.pmStart);
   return resolved ?? (run.fallback || "1");
 }
+
+/** Natural single-line height of the field font, used for both sides of the box. */
+export const checkboxSide = (style: FontStyle): number =>
+  ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE) *
+  getFontMetrics(style).singleLineRatio;
+
+export const measureFieldWidth = (
+  run: FieldRun,
+  text: string,
+  style = runToFontStyle(run),
+): number =>
+  run.resultShape === "checkbox"
+    ? checkboxSide(style) * getHorizontalScaleFactor(run.horizontalScale)
+    : measureTextWidth(text, style);
 
 /**
  * Check if a run is a math equation run

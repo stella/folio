@@ -89,6 +89,11 @@ describe("@stll/folio-fonts", () => {
     );
     expect(woff).not.toBeNull();
     expect(signature(woff ?? new Uint8Array())).toBe(WOFF_SIGNATURE);
+    const greekWoff = folioFontFiles.read(
+      "carlito",
+      "files/carlito-greek-400-normal.woff",
+    );
+    expect(signature(greekWoff ?? new Uint8Array())).toBe(WOFF_SIGNATURE);
     const woff2 = folioFontFiles.read(
       "carlito",
       "files/carlito-greek-400-normal.woff2",
@@ -108,7 +113,10 @@ describe("@stll/folio-fonts", () => {
       ),
     ).toBeNull();
     expect(
-      folioFontFiles.read("carlito", "files/carlito-greek-400-normal.woff"),
+      folioFontFiles.read(
+        "carlito",
+        "files/carlito-vietnamese-400-normal.woff",
+      ),
     ).toBeNull();
     expect(folioFontFiles.read("carlito", "../../package.json")).toBeNull();
     expect(folioFontFiles.read("..", "package.json")).toBeNull();

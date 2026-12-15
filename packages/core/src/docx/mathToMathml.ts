@@ -30,6 +30,7 @@
 import { escapeXmlText } from "@stll/docx-core";
 import { assertXmlResourceLimits } from "@stll/docx-core/xml/limits";
 
+import type { MathLayoutNode } from "../types/mathLayout";
 import { resolveHighlightColor } from "../utils/colorResolver";
 import {
   findChildByLocalName,
@@ -37,6 +38,7 @@ import {
   getAttributeByNamespaceUri,
   getLocalName,
   getNamespaceUri,
+  getTextContent,
   parseXmlDocument,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
@@ -167,6 +169,48 @@ export function ommlToMathml(omml: XmlElement): string | null {
   const displayAttr = isBlock ? ' display="block"' : "";
   return `<math xmlns="http://www.w3.org/1998/Math/MathML"${displayAttr}>${bodyMathml}</math>`;
 }
+
+const layoutNodeOf = (element: XmlElement): MathLayoutNode => {
+  const tag = getLocalName(element.name);
+  switch (tag) {
+    case "mi":
+    case "mn":
+    case "mo": {
+      const text = getTextContent(element);
+      const variant = element.attributes?.["mathvariant"];
+      return {
+        kind: "token",
+        text,
+        italic:
+          variant === "italic" ||
+          variant === "bold-italic" ||
+          (variant === undefined && tag === "mi" && [...text].length === 1),
+        bold: variant === "bold" || variant === "bold-italic",
+        operator: tag === "mo",
+      };
+    }
+    case "mspace":
+      return { kind: "space" };
+    default:
+      return {
+        kind: "group",
+        tag,
+        children: (element.elements ?? [])
+          .filter(({ type }) => type === "element")
+          .map(layoutNodeOf),
+      };
+  }
+};
+
+/** Use the painted tree so only visible tokens contribute to the estimate. */
+export const projectMathLayout = (
+  ommlXml: string,
+): MathLayoutNode | undefined => {
+  const omml = parseXmlDocument(ommlXml);
+  const markup = omml === null ? null : ommlToMathml(omml);
+  const tree = markup === null ? null : parseXmlDocument(markup);
+  return tree === null ? undefined : layoutNodeOf(tree);
+};
 
 // ---------------------------------------------------------------------------
 // Internals

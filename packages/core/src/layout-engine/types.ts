@@ -26,6 +26,7 @@ import type {
 import type { DocumentFontFacts } from "../fonts/documentFontFacts";
 import type { OutlineStyleAttr } from "../types/documentEnumValues";
 import type { NoteStoryKey } from "../types/editor-story";
+import type { MathLayoutNode } from "../types/mathLayout";
 import { readTableWidthKind } from "../types/tableWidthKind";
 import { isFloatingWrapType, isWrapNone } from "../types/wrap";
 import type { CssBorderStyle } from "../utils/borderCss";
@@ -407,6 +408,8 @@ export type FieldRun = RunFormatting & {
   instruction?: string;
   /** Fallback text if field can't be resolved */
   fallback?: string;
+  /** Resultless legacy checkbox painted as a square inline object. */
+  resultShape?: "checkbox";
   /** Whether OOXML marked this field as locked (`w:fldLock`). */
   fldLock?: boolean;
   /**
@@ -421,8 +424,7 @@ export type FieldRun = RunFormatting & {
 
 /**
  * A native math equation run. The painter converts `ommlXml` to MathML
- * and injects a `<math>` element inline; `plainText` is the screen-reader
- * fallback and the measurer's width estimate.
+ * and injects a `<math>` element inline; `plainText` supplies the text fallback.
  *
  * The raw OMML XML lives on the run so the painter can re-convert when
  * markup changes; it is never modified on save (round-trip happens via
@@ -436,6 +438,8 @@ export type MathRun = RunFormatting & {
   ommlXml: string;
   /** Plain-text fallback used when MathML rendering is unavailable. */
   plainText: string;
+  /** Visible equation structure, when projected from the source markup. */
+  mathLayout?: MathLayoutNode | undefined;
   pmStart?: number;
   pmEnd?: number;
 };

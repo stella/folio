@@ -1640,13 +1640,13 @@ type ComplexFieldScan = {
   // `begin` is read — the runs whose `begin` opens a field this walk closes.
   container: XmlElement;
   assembledFieldBegins: ReadonlySet<XmlElement> | undefined;
-  // One entry per currently open `fldChar begin` in this paragraph, in source
+  // One entry per currently open `fldChar begin` in this story, in source
   // order, regardless of whether that field ever assembles into a
   // `ComplexField` — a `w:fldSimple` nested in an unassembled field's code
   // region still must not display before that field's own separator. An
   // entry is `true` once its own `separate` has been read (its code region is
-  // behind it) and is popped on its own `end`. Kept for the whole paragraph
-  // walk, not reset per field.
+  // behind it) and is popped on its own `end`. Only the visibility stack
+  // crosses paragraphs. The assembled runs belong to one paragraph.
   codeDepthStack: boolean[];
   // `codeDepthStack.length` at the moment the field currently being
   // assembled opened. A run read while the stack is deeper than this belongs
@@ -2578,6 +2578,7 @@ function parseParagraphContents(
   trackedContext: TrackedChangeParseContext = "default",
   rootXmlns: Record<string, string> = {},
   inlineScope: InlineParseScope = "paragraph",
+  fieldSeparators: boolean[] = [],
 ): ParagraphContent[] {
   const contents: ParagraphContent[] = [];
   // Accumulate this container's own xmlns (a paragraph or tracked-change /
@@ -2599,7 +2600,7 @@ function parseParagraphContents(
     complexFieldFormatting: undefined,
     container: paraElement,
     assembledFieldBegins: undefined,
-    codeDepthStack: [],
+    codeDepthStack: fieldSeparators,
     complexFieldBaseDepth: 0,
   };
 
@@ -2807,6 +2808,7 @@ const PARAGRAPH_ATTRIBUTES: ReadonlySet<string> = new Set([
 ]);
 
 type ParseParagraphOptions = {
+  fieldSeparators?: boolean[];
   inHeaderFooter?: boolean;
   rootXmlns?: Record<string, string>;
   /** The ledger of the package this paragraph belongs to. */
@@ -2932,6 +2934,8 @@ export function parseParagraph(
     options?.previews ?? standalonePreviewLedger(),
     "default",
     options?.rootXmlns ?? {},
+    "paragraph",
+    options?.fieldSeparators,
   );
 
   // Text-box enrichment matches model runs to source w:r elements by position.
