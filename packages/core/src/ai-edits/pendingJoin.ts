@@ -439,7 +439,7 @@ export const joinStopsAtTableAfter = (
 ): boolean => {
   if (!joinRunsWordsInto(options)) return false;
   const $place = options.doc.resolve(options.paragraphPos);
-  const before = $place.nodeBefore;
+  const before = blockWithItsTextBoxesBefore($place)?.node ?? null;
   // A deleted paragraph stood at the end of this join: on the legacy engine
   // accepting its removal keeps the incoming paragraph's break, so its words
   // stop here. An inserted paragraph instead extends the join past that

@@ -2131,11 +2131,7 @@ const blockInsertionPlace = (
     if (gap >= boundary) return undefined;
     const $gap = projection.doc.resolve(gap);
     const first = $gap.nodeAfter;
-    const previous = $gap.nodeBefore;
-    const end =
-      previous?.type.name === "paragraph"
-        ? projection.paragraphStartingAt(gap - previous.nodeSize)
-        : undefined;
+    const end = paragraphBeside($gap, "before", projection);
     if (end !== undefined)
       return { at: { type: "after", blockId: end.blockId } as const, position };
     // Without a preceding paragraph, the pending-deleted table itself
@@ -2195,14 +2191,11 @@ const blockInsertionPlace = (
   const position = table[side];
   const walked = side === "before" ? atGapStart(position, position) : undefined;
   if (walked !== undefined) return walked;
-  const resolved = projection.doc.resolve(position);
-  const beside = side === "after" ? resolved.nodeAfter : resolved.nodeBefore;
-  const neighbour =
-    beside?.type.name === "paragraph"
-      ? projection.paragraphStartingAt(
-          side === "after" ? position : position - beside.nodeSize,
-        )
-      : undefined;
+  const neighbour = paragraphBeside(
+    projection.doc.resolve(position),
+    side,
+    projection,
+  );
   // After the table is before the paragraph that follows it, and before it
   // is after the one it follows.
   if (neighbour !== undefined)
@@ -2236,6 +2229,28 @@ const writesWords = (
   operation: FolioDocumentOperation,
 ): operation is FolioDocumentOperation & { blockId: string } =>
   operation.type === "mergeBlockWithNext" && (operation.separator ?? "") !== "";
+
+/** The block on `side` of a gap: before it, past the text boxes drawn in it. */
+const blockBeside = (
+  $gap: ResolvedPos,
+  side: "before" | "after",
+): { node: PMNode; position: number } | null => {
+  if (side === "before") return blockWithItsTextBoxesBefore($gap);
+  const node = $gap.nodeAfter;
+  return node === null ? null : { node, position: $gap.pos };
+};
+
+/** The paragraph `blockBeside` finds, if it is one. */
+const paragraphBeside = (
+  $gap: ResolvedPos,
+  side: "before" | "after",
+  projection: CanonicalProjection,
+): ProjectedParagraph | undefined => {
+  const beside = blockBeside($gap, side);
+  return beside?.node.type.name === "paragraph"
+    ? projection.paragraphStartingAt(beside.position)
+    : undefined;
+};
 
 /** Where an insertion beside a paragraph goes, and whose properties it copies. */
 type BesidePendingJoin = {
@@ -2555,7 +2570,7 @@ const landingBeside = ({
   const paragraph = projection.paragraph(operation.blockId);
   if (paragraph === undefined) return undefined;
   const side = placementSide(operation);
-  const idOf = (node: PMNode | null): unknown =>
+  const idOf = (node: PMNode | null | undefined): unknown =>
     node?.type.name === "paragraph" ? node.attrs["paraId"] : undefined;
   const options = { paragraph, projection, noteReferences, landedEarlier };
   // Put before a paragraph the batch deletes, a table lands after the one
@@ -2568,7 +2583,9 @@ const landingBeside = ({
     deleted.has(operation.blockId)
   ) {
     const { place } = besidePendingJoin({ ...options, side });
-    const previous = idOf(projection.doc.resolve(place.start - 1).nodeBefore);
+    const previous = idOf(
+      blockBeside(projection.doc.resolve(place.start - 1), "before")?.node,
+    );
     if (typeof previous === "string" && !deleted.has(previous))
       return { blockId: previous, side: "after" };
   }
@@ -2586,7 +2603,7 @@ const landingBeside = ({
     const $gap = projection.doc.resolve(
       insertionGap(projection.doc, table[side], side),
     );
-    const before = idOf($gap.nodeBefore),
+    const before = idOf(blockBeside($gap, "before")?.node),
       after = idOf($gap.nodeAfter);
     if (side === "before" && typeof before === "string")
       return { blockId: before, side: "after" };
@@ -3865,15 +3882,11 @@ const tableSideAsParagraph = (
       : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (table === null) return anchor;
   const after = anchor.at.type === "after";
-  const position = table[anchor.at.type];
-  const $at = projection.doc.resolve(position);
-  const beside = after ? $at.nodeAfter : $at.nodeBefore;
-  const neighbour =
-    beside?.type.name === "paragraph"
-      ? projection.paragraphStartingAt(
-          after ? position : position - beside.nodeSize,
-        )
-      : undefined;
+  const neighbour = paragraphBeside(
+    projection.doc.resolve(table[anchor.at.type]),
+    anchor.at.type,
+    projection,
+  );
   return neighbour === undefined
     ? anchor
     : {
@@ -6336,17 +6349,15 @@ const besideEmptyControl = ({
   const outer = findOutermostTableBoundary(doc, control.before);
   const sideOf = (side: "before" | "after"): ControlSide => {
     const $gap = doc.resolve(control[side]);
-    const beside = side === "after" ? $gap.nodeAfter : $gap.nodeBefore;
-    const at = side === "after" ? control.after : control.before;
-    const besideAt = side === "after" ? at : at - (beside?.nodeSize ?? 0);
-    if (beside?.type.name === "paragraph") {
-      const paragraph = projection.paragraphStartingAt(besideAt);
+    const beside = blockBeside($gap, side);
+    if (beside?.node.type.name === "paragraph") {
+      const paragraph = projection.paragraphStartingAt(beside.position);
       return paragraph === undefined
         ? { type: "none" }
         : { type: "paragraph", blockId: paragraph.blockId };
     }
-    if (beside?.type.name === "table") {
-      const blockId = tableAddress(besideAt);
+    if (beside?.node.type.name === "table") {
+      const blockId = tableAddress(beside.position);
       return blockId === undefined
         ? { type: "none" }
         : { type: "table", blockId };
@@ -6363,7 +6374,10 @@ const besideEmptyControl = ({
     });
     return named === undefined
       ? { type: "none" }
-      : { type: "listStart", listStart: { blockId: named, position: at } };
+      : {
+          type: "listStart",
+          listStart: { blockId: named, position: $gap.pos },
+        };
   };
   const noNeighbour = {
     type: "refused",
