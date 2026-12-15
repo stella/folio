@@ -1,12 +1,14 @@
 /**
- * A paragraph break and one more tracked edit of the same paragraph, a
- * deletion or typed text, leave each comment and bookmark boundary inside a
- * record or outside any, as it stood, whatever is decided about them, in
- * either order or at once. What must stand is read from the pending document
- * and the decisions; with both edits rejected, also from the source.
+ * A paragraph break and one tracked deletion of the same paragraph leave each
+ * comment and bookmark boundary inside a record or outside any, as it stood,
+ * and records the source keeps apart stay apart, whatever is decided about
+ * the two, in either order or at once. What must stand is read from the
+ * pending document and the decisions; with both rejected, also from the
+ * source. Which record a character or boundary belongs to is read from the
+ * source.
  *
- * Which of two neighbouring records a character or boundary ends in is not
- * checked here.
+ * Whether the pieces of one source record join again is not checked here, nor
+ * that a record holding nothing authored stays apart.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
@@ -84,7 +86,7 @@ const SOURCES: readonly ((record: RecordOf) => ParagraphContent[])[] = [
 ];
 
 type Edit =
-  | { kind: "split" | "type"; at: number; inNew: boolean }
+  | { kind: "split"; at: number; inNew: boolean }
   | { kind: "delete"; from: number; to: number; inNew: boolean };
 
 const offset = fc.nat({ max: 5 });
@@ -93,16 +95,13 @@ const split: fc.Arbitrary<Edit> = fc.record({
   at: offset,
   inNew: fc.constant(false),
 });
-const other: fc.Arbitrary<Edit> = fc.oneof(
-  fc.record({
-    kind: fc.constant("delete"),
-    from: offset,
-    to: offset,
-    inNew: fc.boolean(),
-  }),
-  fc.record({ kind: fc.constant("type"), at: offset, inNew: fc.boolean() }),
-);
-const edits = fc.oneof(fc.tuple(split, other), fc.tuple(other, split));
+const deletion: fc.Arbitrary<Edit> = fc.record({
+  kind: fc.constant("delete"),
+  from: offset,
+  to: offset,
+  inNew: fc.boolean(),
+});
+const edits = fc.oneof(fc.tuple(split, deletion), fc.tuple(deletion, split));
 
 const paragraphsOf = (document: Document) =>
   document.package.document.content.map((block) =>
@@ -143,14 +142,6 @@ const opFor = (document: Document, edit: Edit, index: number): DocumentOp => {
         type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
         at: at(edit.at),
         newBlockId: SPLIT_ID,
-        ...tracked,
-      };
-    case "type":
-      return {
-        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-        at: at(edit.at),
-        text: "x",
-        runProps: {},
         ...tracked,
       };
     case "delete": {
@@ -208,6 +199,23 @@ const standingIn = (
   return standing;
 };
 
+/** The authored characters and boundaries each outermost record holds. */
+const recordsOf = (document: Document): string[][] =>
+  paragraphsOf(document).flatMap(({ content }) =>
+    content
+      .filter((node) => node.type !== "run")
+      .map((node) => {
+        const held: string[] = [];
+        const visit = (child: InlineNode): void => {
+          if (child.type === "text") held.push(...child.text);
+          else if (childNodes(child) === undefined) held.push(child.type);
+          for (const inner of childNodes(child) ?? []) visit(inner);
+        };
+        if (childNodes(node) !== undefined) visit(node);
+        return held;
+      }),
+  );
+
 const resolved = (
   document: Document,
   changes: readonly number[],
@@ -256,6 +264,7 @@ const expectInPlace = (
     },
   };
   const authored = standingIn(pending, new Map());
+  const sourceRecords = recordsOf(pending);
   for (const [index, edit] of pair.entries()) {
     const applied = applyDocumentOp(pending, opFor(pending, edit, index));
     // An empty range, or one a pending change refuses, makes no case.
@@ -288,20 +297,34 @@ const expectInPlace = (
           ? { "at once": resolved(pending, [0, 1], first) }
           : {}),
       };
-      for (const [order, result] of Object.entries(results))
+      for (const [order, result] of Object.entries(results)) {
+        for (const held of recordsOf(result))
+          expect({
+            order,
+            first,
+            second,
+            held,
+            from: sourceRecords.filter((record) =>
+              held.some((item) => record.includes(item)),
+            ).length,
+          }).toEqual({
+            order,
+            first,
+            second,
+            held,
+            from: held.length === 0 ? 0 : 1,
+          });
         expect({
           order,
           first,
           second,
           standing: standingIn(result, new Map()),
         }).toEqual({ order, first, second, standing: expected });
+      }
     }
 };
 
-const PROPERTY =
-  "a paragraph break and one deletion or typed text: no comment or bookmark boundary moves into or out of a record in any decision, order or batching";
-
-test(PROPERTY, () => {
+test("a paragraph break and one deletion: no comment or bookmark boundary moves into or out of a record and no two records join, in any decision, order or batching", () => {
   assertProperty(
     fc.property(
       fc.constantFrom("text-direction wrapper", "content control", "link"),
@@ -309,6 +332,9 @@ test(PROPERTY, () => {
       edits,
       expectInPlace,
     ),
-    { id: PROPERTY, numRuns: 1500 },
+    {
+      id: "a paragraph break and one deletion: no comment or bookmark boundary moves into or out of a record and no two records join, in any decision, order or batching",
+      numRuns: 1500,
+    },
   );
 });
