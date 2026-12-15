@@ -346,6 +346,25 @@ export const pendingJoinTargets = ({
   return targets;
 };
 
+/** Whether a paragraph showing `text` keeps words once `operation` edits them. */
+const wordsAfter = (operation: AnyOperation, text: string): boolean => {
+  const handle = handleOf(operation);
+  switch (operation.type) {
+    case "replaceBlock":
+      return operation["text"] !== "";
+    case "replaceInBlock":
+      return operation["replace"] !== "" || operation["find"] !== text;
+    case "replaceRange":
+      return (
+        operation["replace"] !== "" ||
+        handle === null ||
+        handle.endOffset - handle.startOffset < text.length
+      );
+    default:
+      return text !== "";
+  }
+};
+
 type SequentialGroupsOptions = {
   applied: readonly AnyOperation[];
   /** The rows the batch's outcome is read against (accepted, for tracked changes). */
@@ -1037,6 +1056,48 @@ export const sequentialGroups = ({
         : [];
     });
   };
+  // A block put beside a paragraph of a pending join reads where that join
+  // ends: whether its last paragraph keeps words decides the gap, and that
+  // paragraph's properties are the ones the block copies. An operation that
+  // changes whether it keeps words replays after every such block; one that
+  // moves the end on, deleting or joining that paragraph, after the blocks
+  // that name a paragraph before it (one that names it reads it itself).
+  const joinEndAddress = (id: string) => `join-end:${id}`;
+  const joinEndWordsAddress = (id: string) => `join-end-words:${id}`;
+  const joinSurvivors = new Map(
+    [...joinsInto.values()].map(({ survivor, keepsWords }) => [
+      survivor,
+      keepsWords,
+    ]),
+  );
+  const joinEndReadBy = (operation: AnyOperation): string[] => {
+    if (!INSERTIONS.has(operation.type)) return [];
+    const id = blockIdOf(operation);
+    const join = joinsInto.get(id);
+    if (join === undefined)
+      return joinSurvivors.has(id) ? [joinEndWordsAddress(id)] : [];
+    const { survivor, keepsWords } = join;
+    // A table copies no paragraph's properties, and a last paragraph with
+    // words leaves the gap where it is when it goes.
+    const copiesProperties =
+      operation.type === "insertBeforeBlock" ||
+      operation.type === "insertAfterBlock";
+    return copiesProperties || !keepsWords
+      ? [joinEndAddress(survivor), joinEndWordsAddress(survivor)]
+      : [joinEndWordsAddress(survivor)];
+  };
+  const joinEndChangedBy = (operation: AnyOperation): string[] => {
+    const id = blockIdOf(operation);
+    const keepsWords = joinSurvivors.get(id);
+    if (keepsWords === undefined) return [];
+    if (operation.type === "mergeBlockWithNext")
+      return [joinEndAddress(id), joinEndWordsAddress(id)];
+    if (operation.type === "deleteBlock") return [joinEndAddress(id)];
+    const text = preRows.find((row) => row.id === id)?.text ?? "";
+    return wordsAfter(operation, text) === keepsWords
+      ? []
+      : [joinEndWordsAddress(id)];
+  };
   // A paragraph left between two tables loses its words but keeps its mark.
   // A bordering table placed by the batch has to land before that decision
   // on replay, including one addressed from the neighboring paragraph.
@@ -1180,15 +1241,20 @@ export const sequentialGroups = ({
           : []),
         ...beforeDeletion,
         ...joinsReadBy(operation),
+        ...joinEndReadBy(operation),
         ...readBy(operation),
       ];
     }),
     removes: group.flatMap((operation) => {
       const mark = retargetedMarks.get(operation.id)?.mark;
       if (mark !== undefined) return [mark];
-      return operation.type === "mergeBlockWithNext"
-        ? [...removedBy(operation), readAddress(blockIdOf(operation))]
-        : removedBy(operation);
+      return [
+        ...removedBy(operation),
+        ...joinEndChangedBy(operation),
+        ...(operation.type === "mergeBlockWithNext"
+          ? [readAddress(blockIdOf(operation))]
+          : []),
+      ];
     }),
   });
   const reordered = orderAddressingBeforeRemoval(groups, groupAccess);
