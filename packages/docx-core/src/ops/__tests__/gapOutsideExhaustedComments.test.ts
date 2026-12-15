@@ -9,13 +9,16 @@ import type {
   Document,
   Paragraph,
   ParagraphContent,
+  Run,
 } from "../../model/document";
 import { gapOutsideExhaustedComments } from "../comments";
 import { paragraphLength } from "../offsets";
 import { OP_STORIES } from "../types";
 
-const run = (text: string) =>
-  ({ type: "run", content: [{ type: "text", text }] }) as const;
+const run = (text: string): Run => ({
+  type: "run",
+  content: [{ type: "text", text }],
+});
 const struck = (
   ...content: Extract<ParagraphContent, { type: "deletion" }>["content"]
 ): ParagraphContent => ({

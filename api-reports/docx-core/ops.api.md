@@ -792,6 +792,14 @@ export const freshCommentId: (document: Document_2, lease?: IdLease) => Result<n
 export const freshLeasedIds: (input: FreshLeasedIdsOptions) => number[];
 
 // @public
+export const gapOutsideExhaustedComments: (input: {
+    document: Document_2;
+    story: OpStory;
+    paragraph: Paragraph;
+    gap: Gap;
+}) => Gap;
+
+// @public
 export const groupInsertionRuns: <T>(operations: readonly T[], insertionPositionOf: (operation: T) => number | null, keepsGap?: (operation: T) => boolean) => T[][];
 
 // @public
