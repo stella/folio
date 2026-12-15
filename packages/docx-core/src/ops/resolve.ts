@@ -111,8 +111,11 @@ import {
 import {
   handJoin,
   seamHandsOver,
+  sideJoin,
   withJoinClosed,
   withJoinRetired,
+  withJoins,
+  withPlainSide,
 } from "./keptJoins";
 import {
   alikeDepth,
@@ -1466,10 +1469,8 @@ const withEmptiedHolder = (
       child.resolutionJoins.emptiedHolder === true
     )
       return child;
-    const marked = Object.assign({}, child, {
-      resolutionJoins: Object.assign({}, child.resolutionJoins, {
-        emptiedHolder: true as const,
-      }),
+    const marked = withJoins(child, {
+      emptiedHolder: true as const,
     });
     carryResolutionState(resolution, child, marked);
     return marked;
@@ -1503,10 +1504,8 @@ const withHolderClosed = (
       )
         return child;
       changed = true;
-      const closed = Object.assign({}, child, {
-        resolutionJoins: Object.assign({}, joins, {
-          closedHolder: [...(joins.closedHolder ?? []), side],
-        }),
+      const closed = withJoins(child, {
+        closedHolder: [...(joins.closedHolder ?? []), side],
       });
       carryResolutionState(resolution, child, closed);
       return closed;
@@ -2617,9 +2616,7 @@ const withRemovalJoinToward = (
   if (depth === 0 || !isRemovedRevisionNode(node)) return node;
   const joins = node.resolutionJoins ?? { before: 0, after: 0, remove: 0 };
   if (joins[side] >= depth) return node;
-  return Object.assign({}, node, {
-    resolutionJoins: Object.assign({}, joins, { [side]: depth }),
-  });
+  return withJoins(node, sideJoin(side, depth));
 };
 
 /**
@@ -2679,11 +2676,7 @@ const withPayloadEdgesClosed = (
       node.resolutionJoins.plainSides?.includes(side) === true
     )
       return undefined;
-    return Object.assign({}, node, {
-      resolutionJoins: Object.assign({}, node.resolutionJoins, {
-        plainSides: [...(node.resolutionJoins.plainSides ?? []), side],
-      }),
-    });
+    return withPlainSide(node, side);
   };
   let out: InlineNode[] | undefined;
   const first =
@@ -3982,6 +3975,38 @@ const resolveList = ({
     );
   };
   /**
+   * The records either side of the change at `index`, each replaced by what
+   * `replaced` gives for it. It is told the side the record faces the change
+   * on, the record across it and the one beyond the change.
+   */
+  const replaceBeside = (
+    index: number,
+    replaced: (
+      node: InlineNode | undefined,
+      facing: SourceOwnerSide,
+      across: InlineNode | undefined,
+      beyond: InlineNode | undefined,
+    ) => InlineNode | undefined,
+  ): void => {
+    const previous = out.at(-1);
+    const after = pending[index + 1];
+    const next = replaced(after, "before", pending[index + 2], previous?.node);
+    if (after !== undefined && next !== undefined) {
+      carryResolutionState(resolution, after, next);
+      pending[index + 1] = next;
+    }
+    const before = replaced(
+      previous?.node,
+      "after",
+      out.at(-2)?.node,
+      pending[index + 1],
+    );
+    if (previous !== undefined && before !== undefined) {
+      carryResolutionState(resolution, previous.node, before);
+      out[out.length - 1] = occurrenceOf(before, previous);
+    }
+  };
+  /**
    * A record this resolution empties away, or a deletion it accepts, held at
    * its edge (`first`, `last`) a piece of a record a pending insertion beside
    * it cut, the other piece standing across the insertion: that cut is left
@@ -4007,6 +4032,7 @@ const resolveList = ({
       node: InlineNode | undefined,
       side: SourceOwnerSide,
       across: InlineNode | undefined,
+      beyond: InlineNode | undefined,
     ): InlineNode | undefined => {
       if (
         node === undefined ||
@@ -4017,9 +4043,6 @@ const resolveList = ({
         node.resolutionJoins.plainSides?.includes(side) === true
       )
         return undefined;
-      // A deleted piece leaves the records beyond it: one of them can be a
-      // piece of the record the insertion cut, which then still meets it.
-      const beyond = side === "before" ? out.at(-1)?.node : pending[index + 1];
       const opposite = side === "before" ? "after" : "before";
       // Another deletion can hold the opposite source piece of a cut that
       // keeps unwrapped boundaries. That piece can close even while the
@@ -4062,6 +4085,8 @@ const resolveList = ({
           ? recordAt(across, side === "before" ? "start" : "end")
           : across;
       const acrossRecord = goesWith ? joinedAcross : heldAcross;
+      // A deleted piece leaves the records beyond it: one of them can be a
+      // piece of the record the insertion cut, which then still meets it.
       if (
         (!alike(side, acrossRecord, side === "before" ? last : first) &&
           !(
@@ -4076,20 +4101,9 @@ const resolveList = ({
           ))
       )
         return undefined;
-      const marked = Object.assign({}, node, {
-        resolutionJoins: Object.assign({}, node.resolutionJoins, {
-          plainSides: [...(node.resolutionJoins.plainSides ?? []), side],
-        }),
-      });
-      carryResolutionState(resolution, node, marked);
-      return marked;
+      return withPlainSide(node, side);
     };
-    const next = closed(pending[index + 1], "before", pending[index + 2]);
-    if (next !== undefined) pending[index + 1] = next;
-    const previous = out.at(-1);
-    const before = closed(previous?.node, "after", out.at(-2)?.node);
-    if (previous !== undefined && before !== undefined)
-      out[out.length - 1] = occurrenceOf(before, previous);
+    replaceBeside(index, closed);
   };
   const appendUnowned = (items: readonly InlineNode[]): void => {
     out.push(...items.map((node) => ({ node, owner: undefined })));
@@ -4390,12 +4404,7 @@ const resolveList = ({
       if (boundariesOnly && join > 1) return node;
       const depth = join - 1;
       if (inside === 0 || depth === 0) return withJoinRetired(node, side, 0);
-      return Object.assign({}, withJoinRetired(node, side, depth), {
-        resolutionJoins: Object.assign({}, node.resolutionJoins, {
-          [side]: depth,
-          plainSides: [...(node.resolutionJoins.plainSides ?? []), side],
-        }),
-      });
+      return withJoinClosed(node, side, depth);
     };
     /** How many records the `count` kept boundaries nearest an edge are. */
     const recordsFrom = (from: number, step: 1 | -1, count: number): number =>
@@ -4623,26 +4632,12 @@ const resolveList = ({
         ({ blockers, edge }) =>
           edge === undefined && blockers.includes(node.info.id),
       );
-    const closedOn = (
-      node: TrackedWrapper,
-      side: SourceOwnerSide,
-    ): InlineNode => {
-      const joins = node.resolutionJoins ?? { before: 0, after: 0, remove: 0 };
-      const plainSides = joins.plainSides ?? [];
-      return plainSides.includes(side)
-        ? node
-        : Object.assign({}, node, {
-            resolutionJoins: Object.assign({}, joins, {
-              plainSides: [...plainSides, side],
-            }),
-          });
-    };
     const right = pending[index + 1];
     if (
       holdsSeam(right, "before") &&
       nameKeptPiece(first, out.length, keptCutHolders({ after: right.info.id }))
     )
-      pending[index + 1] = closedOn(right, "before");
+      pending[index + 1] = withPlainSide(right, "before");
     const leftAt = first - 1;
     const left = out[leftAt];
     if (
@@ -4654,7 +4649,7 @@ const resolveList = ({
         keptCutHolders({ before: left.node.info.id }),
       )
     ) {
-      const closed = closedOn(left.node, "after");
+      const closed = withPlainSide(left.node, "after");
       carryResolutionState(resolution, left.node, closed);
       out[leftAt] = occurrenceOf(closed, left);
     }
@@ -4751,16 +4746,11 @@ const resolveList = ({
     if (besideJoins === undefined) return;
     const handed = offered.takesKept
       ? offered.node
-      : Object.assign({}, beside, {
-          resolutionJoins: Object.assign({}, besideJoins, {
-            plainSides: [
-              ...new Set([...(besideJoins.plainSides ?? []), markerSide]),
-            ],
-            deferredRemove: canonicalDeferredGroups([
-              ...(besideJoins.deferredRemove ?? []),
-              { depth, blockers: [beside.info.id] },
-            ]),
-          }),
+      : withJoins(withPlainSide(beside, markerSide), {
+          deferredRemove: canonicalDeferredGroups([
+            ...(besideJoins.deferredRemove ?? []),
+            { depth, blockers: [beside.info.id] },
+          ]),
         });
     const transfer = {
       side: markerSide,
@@ -4993,11 +4983,9 @@ const resolveList = ({
           retired.resolutionJoins === undefined
         )
           return retired;
-        return Object.assign({}, retired, {
-          resolutionJoins: Object.assign({}, retired.resolutionJoins, {
-            handedFrom: Object.assign({}, retired.resolutionJoins.handedFrom, {
-              [side]: "older",
-            }),
+        return withJoins(retired, {
+          handedFrom: Object.assign({}, retired.resolutionJoins.handedFrom, {
+            [side]: "older",
           }),
         });
       }
@@ -6034,7 +6022,11 @@ const resolveList = ({
       ? joins
       : undefined;
   };
-  /** A pending boundary records its own cut inside pieces this rejection restores. */
+  /**
+   * Whether content put in later cut a removal this rejection restores, on
+   * `side` of `node`, so that its join there is the outer edge's: the piece
+   * carries the one its other piece holds toward the outside.
+   */
   const cutsRestoredRemoval = (
     node: TrackedWrapper,
     index: number,
@@ -6043,15 +6035,18 @@ const resolveList = ({
     const step = side === "before" ? -1 : 1;
     let at = index + step;
     let cutWrapper = false;
-    for (let marker = pending[at]; marker !== undefined; marker = pending[at]) {
-      const joins = boundaryInsertionJoins(marker);
+    for (
+      let between = pending[at];
+      between !== undefined;
+      between = pending[at]
+    ) {
       if (
-        joins === undefined ||
-        !isAddedRevision(marker) ||
-        (marker.info.date ?? "") <= (node.info.date ?? "")
+        !isTrackedWrapper(between) ||
+        !isAddedRevision(between) ||
+        (between.info.date ?? "") <= (node.info.date ?? "")
       )
         break;
-      cutWrapper ||= joins.remove > 0;
+      cutWrapper ||= (between.resolutionJoins?.remove ?? 0) > 0;
       at += step;
     }
     const other = pending[at];
@@ -6060,7 +6055,8 @@ const resolveList = ({
       other !== undefined &&
       isRemovedRevisionNode(other) &&
       resolution.ids.has(other.info.id) &&
-      sameStamp(node, other)
+      sameStamp(node, other) &&
+      other.resolutionJoins?.[side] === node.resolutionJoins?.[side]
     );
   };
   /**
@@ -6197,10 +6193,55 @@ const resolveList = ({
     }
     return taking;
   };
+  /**
+   * A change's join names the record that stood beside it when it was made.
+   * Where accepting another change leaves it facing an empty record instead,
+   * the join reaches that one only as deep as the accepted change continues
+   * the record: a removal where it joins on beyond it, content put in later
+   * on either side of it. Otherwise the empty record is one of its own, which
+   * the join would take for an emptied piece of a record it is alike.
+   */
+  const closeJoinsAtEmptyRecord = (
+    index: number,
+    node: TrackedWrapper,
+  ): void => {
+    const joins = node.resolutionJoins;
+    if (
+      resolution.decision !== REVISION_DECISIONS.ACCEPT ||
+      joins === undefined ||
+      joins.openSides !== undefined
+    )
+      return;
+    const added = isAddedRevision(node);
+    replaceBeside(index, (neighbour, facing, across, beyond) => {
+      const met = added ? node.content.at(facing === "after" ? 0 : -1) : beyond;
+      if (
+        met === undefined ||
+        !isEmptyContainer(met) ||
+        neighbour === undefined ||
+        !isTrackedWrapper(neighbour) ||
+        neighbour.resolutionJoins === undefined ||
+        (added && (node.info.date ?? "") <= (neighbour.info.date ?? ""))
+      )
+        return undefined;
+      const inserted = isAddedRevision(neighbour);
+      const piece = recordAt(
+        inserted ? across : neighbour,
+        facing === "after" ? "end" : "start",
+      );
+      if (piece === undefined || !sameOwnFields(piece, met)) return undefined;
+      const limit = added ? Math.max(joins.before, joins.after) : joins[facing];
+      if (!inserted) return withJoinRetired(neighbour, facing, limit);
+      return added && limit === 0
+        ? withPlainSide(neighbour, facing)
+        : undefined;
+    });
+  };
   for (const [index, node] of pending.entries()) {
     if (placedInside.has(index)) continue;
     if (isTrackedWrapper(node) && resolution.ids.has(node.info.id)) {
       changed = true;
+      closeJoinsAtEmptyRecord(index, node);
       if (removesContent(node, resolution.decision)) {
         const removedOwner =
           sourceOwners.at(index) ??
@@ -7249,18 +7290,15 @@ const resolveList = ({
       !isTrackedWrapper(record) ||
       record.resolutionJoins === undefined
         ? record
-        : Object.assign({}, record, {
-            resolutionJoins: Object.assign(
-              {},
-              record.resolutionJoins,
-              kept?.side === undefined
-                ? { remove: cut }
-                : {
-                    remove: kept.depth,
-                    plainSides: [kept.side === "before" ? "after" : "before"],
-                  },
-            ),
-          });
+        : withJoins(
+            record,
+            kept?.side === undefined
+              ? { remove: cut }
+              : {
+                  remove: kept.depth,
+                  plainSides: [kept.side === "before" ? "after" : "before"],
+                },
+          );
     if (children === undefined || inner === undefined || !inner.changed) {
       const leaf =
         node.type === "simpleField" || node.type === "complexField"
@@ -7351,10 +7389,8 @@ const resolveList = ({
             : [{ depth: entry.depth, source, target }];
         },
       );
-      rebuilt = Object.assign({}, rebuilt, {
-        resolutionJoins: Object.assign({}, rebuilt.resolutionJoins, {
-          retainedAfter,
-        }),
+      rebuilt = withJoins(rebuilt, {
+        retainedAfter,
       });
     }
     // A container the resolution emptied, or one with such a container at an
@@ -7385,11 +7421,9 @@ const resolveList = ({
         rebuilt.resolutionJoins !== undefined
       ) {
         const joins = rebuilt.resolutionJoins;
-        rebuilt = Object.assign({}, rebuilt, {
-          resolutionJoins: Object.assign({}, joins, {
-            before: Math.max(joins.before, inner.edges.first ?? 0),
-            after: Math.max(joins.after, inner.edges.last ?? 0),
-          }),
+        rebuilt = withJoins(rebuilt, {
+          before: Math.max(joins.before, inner.edges.first ?? 0),
+          after: Math.max(joins.after, inner.edges.last ?? 0),
         });
         resolution.cutEdges.set(rebuilt, edges);
       }
@@ -7466,10 +7500,8 @@ const resolveList = ({
     }
     if (groups.length === (node.resolutionJoins.deferredRemove?.length ?? 0))
       continue;
-    const deferred = Object.assign({}, node, {
-      resolutionJoins: Object.assign({}, node.resolutionJoins, {
-        deferredRemove: canonicalDeferredGroups(groups),
-      }),
+    const deferred = withJoins(node, {
+      deferredRemove: canonicalDeferredGroups(groups),
     });
     out[index] = { node: deferred, owner: occurrence.owner };
     changed = true;
@@ -7571,20 +7603,7 @@ const resolveList = ({
       !isTrackedWrapper(node)
     )
       return;
-    out[index] = occurrenceOf(
-      Object.assign({}, node, {
-        resolutionJoins: Object.assign(
-          { before: 0, after: 0, remove: 0 },
-          node.resolutionJoins,
-          {
-            plainSides: [
-              ...new Set([...(node.resolutionJoins?.plainSides ?? []), facing]),
-            ],
-          },
-        ),
-      }),
-      occurrence,
-    );
+    out[index] = occurrenceOf(withPlainSide(node, facing), occurrence);
     changed = true;
   };
   for (const seam of plainSeams) {
@@ -7646,9 +7665,7 @@ const resolveList = ({
         held = true;
         continue;
       }
-      const next = Object.assign({}, node, {
-        resolutionJoins: Object.assign({}, joins, { remove: depth }),
-      });
+      const next = withJoins(node, { remove: depth });
       carryResolutionState(resolution, node, next);
       out[index] = occurrenceOf(next, occurrence);
       changed = true;
@@ -7726,18 +7743,12 @@ const resolveList = ({
           "A deferring seam blocker is a pending change with joins.",
         );
       const joins = node.resolutionJoins;
-      const next = Object.assign({}, node, {
-        resolutionJoins: Object.assign(
-          {},
-          joins,
-          joined > 0 ? { [facing]: Math.min(joined, depth - 1) } : {},
-          {
-            deferredRemove: canonicalDeferredGroups([
-              ...(joins.deferredRemove ?? []),
-              { depth: depth - 1, blockers },
-            ]),
-          },
-        ),
+      const next = withJoins(node, {
+        ...(joined > 0 ? sideJoin(facing, Math.min(joined, depth - 1)) : {}),
+        deferredRemove: canonicalDeferredGroups([
+          ...(joins.deferredRemove ?? []),
+          { depth: depth - 1, blockers },
+        ]),
       });
       carryResolutionState(resolution, node, next);
       return next;
@@ -7930,13 +7941,11 @@ const resolveList = ({
     ): InlineNode => {
       const joins =
         holder.resolutionJoins ?? panic("A seam holder records its joins.");
-      const next = Object.assign({}, holder, {
-        resolutionJoins: Object.assign({}, joins, {
-          deferredRemove: canonicalDeferredGroups([
-            ...(joins.deferredRemove ?? []),
-            { depth: heldDepth, blockers, edge },
-          ]),
-        }),
+      const next = withJoins(holder, {
+        deferredRemove: canonicalDeferredGroups([
+          ...(joins.deferredRemove ?? []),
+          { depth: heldDepth, blockers, edge },
+        ]),
       });
       carryResolutionState(resolution, holder, next);
       return next;
@@ -7979,11 +7988,7 @@ const resolveList = ({
       node.resolutionJoins[side] >= depth
     )
       return node;
-    const carried = Object.assign({}, node, {
-      resolutionJoins: Object.assign({}, node.resolutionJoins, {
-        [side]: depth,
-      }),
-    });
+    const carried = withJoins(node, sideJoin(side, depth));
     carryResolutionState(resolution, node, carried);
     return carried;
   };
@@ -9121,14 +9126,11 @@ const resolveList = ({
             (joins.acceptance !== undefined ||
               joins.plainSides?.includes(side) === true)
           ) {
-            const deferred = Object.assign({}, refused, {
-              resolutionJoins: Object.assign({}, joins, {
-                plainSides: [...new Set([...(joins.plainSides ?? []), side])],
-                deferredRemove: canonicalDeferredGroups([
-                  ...(joins.deferredRemove ?? []),
-                  { depth: seamDepth, blockers: [refused.info.id] },
-                ]),
-              }),
+            const deferred = withJoins(withPlainSide(refused, side), {
+              deferredRemove: canonicalDeferredGroups([
+                ...(joins.deferredRemove ?? []),
+                { depth: seamDepth, blockers: [refused.info.id] },
+              ]),
             });
             carryResolutionState(resolution, refused, deferred);
             out[index] = occurrenceOf(deferred, occurrence);
@@ -9470,7 +9472,6 @@ const resolveList = ({
           isTrackedWrapper(held.node) &&
           held.node.resolutionJoins !== undefined
         ) {
-          const joins = held.node.resolutionJoins;
           const edge = holder === leftHolder ? "after" : "before";
           // The text across the seam, and what stands beyond the removal.
           const text = out[edge === "after" ? rightStart : leftEnd]?.node;
@@ -9488,11 +9489,9 @@ const resolveList = ({
           // The removal now meets the text there, no source piece: kept or
           // removed, it joins the text as the text's own join does.
           out[holder] = occurrenceOf(
-            Object.assign({}, held.node, {
-              resolutionJoins: Object.assign({}, joins, {
-                [edge]: joinWith(piece),
-                remove: joinWith(beyond),
-              }),
+            withJoins(held.node, {
+              ...sideJoin(edge, joinWith(piece)),
+              remove: joinWith(beyond),
             }),
             held,
           );
@@ -10189,13 +10188,9 @@ const deferSplitSeam = ({
         )
       )
         groups.push({ depth, blockers, ...handedSide });
-      return Object.assign({}, node, {
-        resolutionJoins: Object.assign(
-          {},
-          node.resolutionJoins,
-          joined > 0 ? { [facing]: joined } : {},
-          { deferredRemove: groups },
-        ),
+      return withJoins(node, {
+        ...(joined > 0 ? sideJoin(facing, joined) : {}),
+        deferredRemove: groups,
       });
     };
     // Kept markers standing at the seam wait with the insertions beside them,
@@ -10776,10 +10771,8 @@ const keptOfEmptiedPiece = (piece: InlineNode | undefined): InlineNode[] => {
       piece,
       children.map((child) =>
         pending(child) && child.resolutionJoins?.emptiedHolder !== true
-          ? Object.assign({}, child, {
-              resolutionJoins: Object.assign({}, child.resolutionJoins, {
-                emptiedHolder: true as const,
-              }),
+          ? withJoins(child, {
+              emptiedHolder: true as const,
             })
           : child,
       ),
