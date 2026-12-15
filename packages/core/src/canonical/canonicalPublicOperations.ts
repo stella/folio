@@ -2821,7 +2821,8 @@ const resolveBlockInsertion = ({
  * break of the paragraph before it in `document`, the batch as it stands
  * when the deletion runs: an insertion the order ran first, right before the
  * deleted paragraph, is the paragraph whose break it retires, as deleting it
- * after that insertion does.
+ * after that insertion does. Past paragraphs a pending deletion takes whole,
+ * or range boundaries, the block deletion finds that break.
  */
 const retiredBreakAsItRuns = (
   document: Document,
@@ -2836,13 +2837,26 @@ const retiredBreakAsItRuns = (
       story,
       intent.to.blockId,
     );
-    const before = here?.blocks[here.index - 1];
+    if (here === undefined) return intent;
+    const index = here.blocks
+      .slice(0, here.index)
+      .findLastIndex((block) => !isBlockBoundary(block));
+    const before = here.blocks[index];
     if (
       before?.type !== "paragraph" ||
       before.paraId === undefined ||
       idKey(before.paraId) === idKey(intent.from.blockId)
     )
       return intent;
+    const goesWhole =
+      markGoesWhenAccepted(before.pPrMark) &&
+      !paragraphHoldsContentOnceAccepted(before);
+    if (goesWhole || index !== here.index - 1)
+      return {
+        type: "deleteParagraphs",
+        story,
+        blockIds: [intent.to.blockId],
+      };
     return {
       ...intent,
       from: {
@@ -9291,6 +9305,30 @@ export class CanonicalPublicOperations {
           to: end,
           retiresBreakBefore: true,
           followsTableInsertion: true,
+        });
+      }
+      // Tables the batch removes go outright where their rows are the
+      // author's own pending insertion, and otherwise stand until accepted:
+      // only the document as the deletion runs tells, so it runs after them
+      // and retires the break before it there, if a paragraph's.
+      if (
+        after === null &&
+        !gainsFollower &&
+        operation.moveId === undefined &&
+        pastPendingTables !== undefined
+      ) {
+        const from = projection.addressAt(paragraph.start);
+        const to = projection.addressAt(end);
+        if (from.isErr() || to.isErr())
+          return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
+        return tracking({
+          intents: [
+            { type: "replaceText", from: from.value, to: to.value, text: "" },
+          ],
+          normalizations: [],
+          from: pastPendingTables.start,
+          to: end,
+          retiresBreakBefore: true,
         });
       }
       const start = paragraph.start;
