@@ -12,7 +12,7 @@ import type {
 } from "../model/document";
 import { structurallyEqual } from "./equality";
 import { leafSpans } from "./leaves";
-import { paragraphLength, paragraphLogicalText } from "./offsets";
+import { paragraphLogicalText } from "./offsets";
 import { isBlockBoundary } from "./rangeBoundaries";
 import { isRemovedRevisionNode, paragraphPropertiesOf } from "./review";
 import {
@@ -102,8 +102,9 @@ type JoinedPropertiesSourceOptions = {
 /**
  * The paragraph whose properties the paragraphs from `first` to `last` have
  * once joined, where a pending mark deletion already runs words into them or
- * joins two of them: the one ending the first paragraph the editing view
- * shows there with words, else the last. `undefined` where joining them one
+ * joins two of them: the one ending the first paragraph accepting leaves with
+ * words there, else the last. Words already pending deletion are none, as a
+ * direct deletion has taken them. `undefined` where joining them one
  * by one gives those properties: no such mark, or one on the last paragraph,
  * which takes the properties of the paragraph after it.
  */
@@ -124,7 +125,7 @@ export const joinedPropertiesSource = ({
       return source ?? paragraph;
     }
     pending ||= joins;
-    holdsWords ||= paragraphLength(paragraph) > 0;
+    holdsWords ||= paragraphVisibleText(paragraph) !== "";
     if (joins) continue;
     if (holdsWords) source ??= paragraph;
     holdsWords = false;
