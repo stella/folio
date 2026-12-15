@@ -84,8 +84,9 @@ const BUDGETS = {
   // (measured +4,502 B minified and +2,144 B gzip in Vue with review follow-up).
   // Five tracked-edit and bookmark fixes measured together (+1,800 B React, +2,000 B Vue eager ops; +2,800 B Vue minified; +800 B Vue gzip).
   // Ratchet React down to measured plus the 25/8 kB landing headroom (-128,011 B minified, -37,383 B gzip).
-  react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 848_900 },
-  vue: { minified: 3_693_800, gzip: 1_169_200, docxOps: 849_000 },
+  // Keep a section break through a batch deletion (+82 B eager ops per adapter; +1,700 B minified, +491 B gzip in Vue).
+  react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_000 },
+  vue: { minified: 3_695_530, gzip: 1_169_700, docxOps: 849_110 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

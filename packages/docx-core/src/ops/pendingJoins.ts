@@ -118,6 +118,8 @@ export const joinedPropertiesSource = ({
   let holdsWords = pending;
   for (let index = first; index <= last; index += 1) {
     const paragraph = blocks[index];
+    // Range boundaries standing between blocks separate no paragraphs.
+    if (paragraph !== undefined && isBlockBoundary(paragraph)) continue;
     if (paragraph?.type !== "paragraph") return undefined;
     const joins = joinsFollowingParagraph(paragraph);
     if (index === last) {

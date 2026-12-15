@@ -845,7 +845,12 @@ type AppendTrackedParagraphJoinOptions = {
   revision: RevisionStamp;
 };
 
-/** Cancel an own added mark physically, leaving property changes to its planner. */
+/**
+ * Cancel an own added mark physically, leaving property changes to its
+ * planner. With range boundaries standing between the two paragraphs, a
+ * physical join would move them into the text, where rejecting the rest
+ * leaves them: the mark keeps its insertion and records the deletion.
+ */
 const appendTrackedParagraphJoin = ({
   append,
   getDocument,
@@ -853,12 +858,15 @@ const appendTrackedParagraphJoin = ({
   revision,
 }: AppendTrackedParagraphJoinOptions): TrackedParagraphJoinResult => {
   const body = storyBody(getDocument(), join.story);
-  const leading = findStoryParagraph(body, idKey(join.blockId))?.paragraph;
-  const mark = leading?.pPrMark;
+  const leading = findStoryParagraph(body, idKey(join.blockId));
+  const trailing = findStoryParagraph(body, idKey(join.nextBlockId));
+  const mark = leading?.paragraph.pPrMark;
   const cancelsAddedMark =
+    leading !== undefined &&
     (mark?.kind === "ins" || mark?.kind === "moveTo") &&
-    isOwnRecord(mark.info, revision);
-  const before = findStoryParagraph(body, idKey(join.nextBlockId))?.paragraph;
+    isOwnRecord(mark.info, revision) &&
+    trailing?.index === leading.index + 1;
+  const before = trailing?.paragraph;
   const joined = append(cancelsAddedMark ? join : { ...join, revision });
   if (joined.isErr()) return Result.err(joined.error);
   if (!cancelsAddedMark) return Result.ok("tracked-mark");
