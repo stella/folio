@@ -209,6 +209,8 @@ const boundariesIn = (value: unknown): string[] => {
 const boundariesOf = (reviewer: FolioDocxReviewer) =>
   boundariesIn(reviewer.toDocument().package.document);
 
+type BoundaryOffset = { type: string; offset: number };
+
 /** The boundaries in `value`, each with the length of the text before it. */
 const offsetsIn = (value: unknown, start = 0): BoundaryOffset[] => {
   if (typeof value !== "object" || value === null) return [];
@@ -226,25 +228,30 @@ const offsetsIn = (value: unknown, start = 0): BoundaryOffset[] => {
   }
   return found;
 };
-type BoundaryOffset = { type: string; offset: number };
+
+type BoundaryPlace = {
+  type: string;
+  block: number;
+  offset: number | "between blocks";
+};
 
 /**
  * Where each range boundary stands: before the block at `block`, or inside
  * it at a text offset.
  */
-const placesOf = (reviewer: FolioDocxReviewer) => {
+const placesOf = (reviewer: FolioDocxReviewer): BoundaryPlace[] => {
+  const places: BoundaryPlace[] = [];
   let block = 0;
-  return reviewer.toDocument().package.document.content.flatMap((child) => {
-    if (isBoundary(child))
-      return [{ type: child.type, block, offset: "between blocks" }];
-    const inside = offsetsIn(child).map(({ type, offset }) => ({
-      type,
-      block,
-      offset,
-    }));
+  for (const child of reviewer.toDocument().package.document.content) {
+    if (isBoundary(child)) {
+      places.push({ type: child.type, block, offset: "between blocks" });
+      continue;
+    }
+    for (const { type, offset } of offsetsIn(child))
+      places.push({ type, block, offset });
     block += 1;
-    return inside;
-  });
+  }
+  return places;
 };
 
 /** Each block past the range boundaries, with the section a paragraph ends. */
