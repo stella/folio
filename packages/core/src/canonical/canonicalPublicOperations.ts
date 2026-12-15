@@ -998,6 +998,7 @@ const orderCanonicalBatch = <
     for (let index = at.index() - 1; index >= 0; index--) {
       const previous = at.parent.child(index);
       position -= previous.nodeSize;
+      if (isBlockBoundaryNode(previous)) continue;
       const deletion = deletionOf.get(position);
       if (deletion === undefined && tracked && goesWholeOnAcceptance(previous))
         continue;
@@ -1169,6 +1170,7 @@ const orderCanonicalBatch = <
     for (let index = at.index() - 1; index >= 0; index--) {
       const previous = at.parent.child(index);
       position -= previous.nodeSize;
+      if (isBlockBoundaryNode(previous)) continue;
       if (previous.type !== paragraph.type) break;
       before.push({ paragraph: position, deleted: deleted.has(position) });
     }
@@ -1396,9 +1398,10 @@ type PreparedOperation = {
    */
   retiresBreakBefore?: true;
   /**
-   * A deletion of a container's final paragraph after a table the batch
-   * puts a paragraph after: that insertion runs first, and the deletion takes
-   * the paragraph it put there as the one before it.
+   * A deletion of a paragraph with no paragraph before it but one the batch
+   * puts there, after the table before it or beside it: that insertion runs
+   * first, and the deletion takes the paragraph it put there as the one
+   * before it.
    */
   followsTableInsertion?: true;
   /**
@@ -1430,9 +1433,9 @@ type PreparedOperation = {
    */
   keepsTablesApart?: true;
   /**
-   * A tracked deletion of a paragraph that ends a section before a table or
-   * a content control and keeps its mark and break
-   * (`keepsSectionBreakBeforeBlock`): nothing as it runs takes that mark.
+   * A deletion of a paragraph that ends a section before a table or a content
+   * control and keeps its mark and break: the paragraph before it as it runs
+   * joins into that mark (`sectionEndDeletionAsItRuns`).
    */
   keepsSectionBreak?: true;
   /**
@@ -1763,6 +1766,11 @@ type DeletedParagraphPlacementOptions = {
    * it land: a paragraph, another block, or nothing.
    */
   after: "paragraph" | "block" | "none";
+  /**
+   * Whether the paragraph ends a section before that block and keeps its
+   * mark with the break: what the batch puts before it stays before it.
+   */
+  keepsSectionMark: boolean;
   /** Whether moving insertions after the source would cross a retained boundary. */
   preservesRangeOrder: () => boolean;
 };
@@ -1800,6 +1808,7 @@ const deletedParagraphPlacement = ({
   tableBefore,
   tableAfter,
   after,
+  keepsSectionMark,
   preservesRangeOrder,
 }: DeletedParagraphPlacementOptions): DeletedParagraphPlacement => {
   const before = beside.filter(
@@ -1810,7 +1819,7 @@ const deletedParagraphPlacement = ({
   const followedByTable =
     firstAfter === undefined ? tableAfter : placesTable(firstAfter);
   if (precededByTable && followedByTable) return { type: "keepsTablesApart" };
-  if (after !== "block") return { type: "inPlace" };
+  if (after !== "block" || keepsSectionMark) return { type: "inPlace" };
   const firstParagraph = before.findIndex(
     (operation) => operation.type === "insertBeforeBlock",
   );
@@ -1974,6 +1983,8 @@ type MovedPastDeletionOptions = {
     paragraph: ProjectedParagraph,
     after: PMNode,
   ) => boolean;
+  /** Whether a deleted paragraph's mark stays for its section break. */
+  keepsSectionMark: (paragraph: ProjectedParagraph) => boolean;
 };
 
 /**
@@ -1991,6 +2002,7 @@ const movedPastDeletion = ({
   besideDeletions,
   inputOrder,
   preservesRangeOrder,
+  keepsSectionMark,
 }: MovedPastDeletionOptions): ProjectedParagraph | undefined => {
   if (next === undefined || !besideDeletions.deleted.has(next.blockId))
     return undefined;
@@ -2025,6 +2037,7 @@ const movedPastDeletion = ({
       (typeof afterId === "string" &&
         tableLandsBeside({ blockId: afterId, side: "before", ...options })),
     after: followed ? "paragraph" : "block",
+    keepsSectionMark: keepsSectionMark(next),
     preservesRangeOrder: () => preservesRangeOrder(next, after),
   }).type === "placedAfter"
     ? next
@@ -2977,6 +2990,71 @@ const finalDeletionIntentsAsItRuns = (
       blockId: before.paraId,
       nextBlockId: blockId,
       survivor: SPLIT_HALVES.FIRST,
+    },
+  ];
+};
+
+type SectionEndDeletionAsItRunsOptions = {
+  document: Document;
+  story: OpStory;
+  blockId: string;
+  tracked: boolean;
+};
+
+/**
+ * A deletion of a paragraph that ends a section right before a table or a
+ * content control (`keepsSectionBreak`), as it runs: the paragraph that then
+ * stands before it, past range boundaries and paragraphs a pending deletion
+ * takes whole, runs into its mark, which keeps the break. After a paragraph
+ * ending a section of its own, or with none before it, it goes whole.
+ */
+const sectionEndDeletionAsItRuns = ({
+  document,
+  story,
+  blockId,
+  tracked,
+}: SectionEndDeletionAsItRunsOptions): readonly EditorIntent[] => {
+  const whole: EditorIntent[] = [
+    { type: "deleteParagraphs", story, blockIds: [blockId] },
+  ];
+  const located = paragraphClearedAsItRuns(document, story, blockId);
+  if (located === undefined) return whole;
+  const { here, cleared } = located;
+  const before = here.blocks
+    .slice(0, here.index)
+    .findLast(
+      (block) =>
+        !isBlockBoundary(block) &&
+        !(
+          tracked &&
+          block.type === "paragraph" &&
+          markGoesWhenAccepted(block.pPrMark) &&
+          !paragraphHoldsContentOnceAccepted(block)
+        ),
+    );
+  if (
+    before?.type !== "paragraph" ||
+    before.paraId === undefined ||
+    before.sectionProperties !== undefined
+  )
+    return whole;
+  if (!tracked)
+    return [
+      ...cleared,
+      {
+        type: "joinParagraphs",
+        story,
+        blockId: before.paraId,
+        nextBlockId: blockId,
+        survivor: directJoinSurvivor({ laterMarkRemains: true }),
+      },
+    ];
+  return [
+    {
+      type: "replaceText",
+      from: { story, blockId: before.paraId, offset: paragraphLength(before) },
+      to: { story, blockId, offset: paragraphLength(here.paragraph) },
+      text: "",
     },
   ];
 };
@@ -5221,6 +5299,16 @@ type ResolveBlockDeletionOptions = {
    */
   followsInsertedTable: boolean;
   /**
+   * Whether this paragraph ends a section right before a table or a content
+   * control the batch keeps, its mark then staying with the break on it.
+   */
+  keepsSectionMark: boolean;
+  /**
+   * Whether a paragraph the batch inserts stands right before this one when
+   * its deletion runs.
+   */
+  followsInsertedParagraph: boolean;
+  /**
    * Whether the batch puts a table right after this paragraph, which then
    * stands before the table when this deletion runs.
    */
@@ -5954,6 +6042,8 @@ type DeletedRunBeforeOptions = {
    * the run, as accepting leaves it gone.
    */
   tracked: boolean;
+  /** Whether a block the batch puts before the run reads `bounded`. */
+  bounds?: boolean;
 };
 
 /**
@@ -5996,6 +6086,7 @@ const deletedRunBefore = ({
   paragraphStart,
   besideDeletions,
   tracked,
+  bounds = tracked,
 }: DeletedRunBeforeOptions): DeletedRun => {
   const at = doc.resolve(paragraphStart - 1);
   let deleted = 0;
@@ -6003,6 +6094,7 @@ const deletedRunBefore = ({
   for (let index = at.index() - 1; index >= 0; index--) {
     const previous = at.parent.child(index);
     position -= previous.nodeSize;
+    if (isBlockBoundaryNode(previous)) continue;
     if (previous.type.name !== "paragraph") break;
     if (tracked && goesWholeOnAcceptance(previous)) continue;
     const id: unknown = previous.attrs["paraId"];
@@ -6014,7 +6106,7 @@ const deletedRunBefore = ({
     // A block the batch puts after the kept paragraph stands between it and
     // the run instead: the break the deletion retires is that block's.
     if (!besideDeletions.deleted.has(id) && blockAfter)
-      return tracked && deleted > 0
+      return bounds && deleted > 0
         ? { type: "bounded", claimFrom: position + 1 }
         : { type: "none" };
     // So does one the batch puts before the first paragraph of the run.
@@ -6022,7 +6114,7 @@ const deletedRunBefore = ({
       !blockAfter &&
       (besideDeletions.insertedBeside.has(id) ||
         besideDeletions.tables.before.has(id));
-    if (tracked && besideDeletions.deleted.has(id) && blockBefore)
+    if (bounds && besideDeletions.deleted.has(id) && blockBefore)
       return { type: "bounded", claimFrom: position };
     if (
       !besideDeletions.deleted.has(id) ||
@@ -7497,7 +7589,17 @@ export class CanonicalPublicOperations {
           ? retiredBreakAsItRuns(sourceDocument, story, rebound)
           : rebound;
       let deleting = retired;
-      if (collapsedRunStarts.has(resolvedOperation))
+      if (
+        resolvedOperation.keepsSectionBreak === true &&
+        operation.type === "deleteBlock"
+      )
+        deleting = sectionEndDeletionAsItRuns({
+          document: sourceDocument,
+          story,
+          blockId: operation.blockId,
+          tracked: batch.mode !== "direct",
+        });
+      else if (collapsedRunStarts.has(resolvedOperation))
         deleting = collapsedRunStartIntentsAsItRuns({
           document: sourceDocument,
           story,
@@ -8769,6 +8871,8 @@ export class CanonicalPublicOperations {
     gainsFollower,
     keepsTablesApart,
     followsInsertedTable,
+    keepsSectionMark,
+    followsInsertedParagraph,
     precedesInsertedTable,
     bordersRemovedTable,
     precedesRemovedTable,
@@ -8843,18 +8947,24 @@ export class CanonicalPublicOperations {
       precedesRemovedTable &&
       paragraph.node.attrs["_sectionProperties"] != null &&
       operation.moveId === undefined;
-    const keepsSectionBreakBeforeBlock =
-      tracked &&
-      !endsSectionBeforeRemovedTable &&
-      following !== null &&
-      following.type.name !== "paragraph" &&
-      paragraph.node.attrs["_sectionProperties"] != null &&
-      previous !== undefined &&
-      previous.node.attrs["_sectionProperties"] == null &&
-      operation.moveId === undefined &&
-      !gainsFollower &&
-      !previousGainsFollower &&
-      noDeletedRunBefore(deletedRun);
+    // The paragraph before it is the one that stands there when the deletion
+    // runs, whichever the batch inserts or deletes there
+    // (`sectionEndDeletionAsItRuns`).
+    const joinsIntoSectionMark =
+      keepsSectionMark &&
+      !keepsTablesApart &&
+      (followsInsertedParagraph ||
+        (previous !== undefined &&
+          (previousGainsFollower ||
+            previous.node.attrs["_sectionProperties"] == null)));
+    const keepsSectionBreakBeforeBlock = tracked && joinsIntoSectionMark;
+    // After a block, no paragraph can take that mark over: it keeps the mark
+    // and loses its words, as deleting it directly does.
+    const staysForSectionMark =
+      keepsSectionMark &&
+      !followsInsertedParagraph &&
+      (followsInsertedTable ||
+        (before !== null && before.type.name !== "paragraph"));
     const tracking = (
       resolved: Omit<
         Extract<PreparedOperation, { type: "plain" }>,
@@ -8874,9 +8984,23 @@ export class CanonicalPublicOperations {
               },
               ...resolved,
             }),
-        ...(keepsSectionBreakBeforeBlock
-          ? { keepsSectionBreak: true as const }
-          : {}),
+        ...(joinsIntoSectionMark ? { keepsSectionBreak: true as const } : {}),
+      });
+    // Nothing stands before it but the paragraph the batch puts there, which
+    // runs first.
+    if (joinsIntoSectionMark && previous === undefined)
+      return tracking({
+        intents: [
+          {
+            type: "deleteParagraphs",
+            story: projectionStory,
+            blockIds: [paragraph.blockId],
+          },
+        ],
+        normalizations: [],
+        from: paragraph.start,
+        to: end,
+        followsTableInsertion: true,
       });
     // Before a table, tracked, the paragraph's own mark is the one deleted,
     // which a text range cannot say: the block deletion records it, as it
@@ -8899,10 +9023,12 @@ export class CanonicalPublicOperations {
     // Between two tables (`keepsTablesApart`), the deletion takes the words
     // and leaves the mark in every mode: directly the paragraph stays, empty,
     // and accepting the tracked deletion keeps it, so the tables stay apart.
+    // After a block and before another, one that ends a section does too.
     if (
       operation.moveId === undefined &&
       !gainsFollower &&
       (keepsTablesApart ||
+        (tracked && staysForSectionMark) ||
         (tracked &&
           !keepsSectionBreakBeforeBlock &&
           // A table after it, standing or put there by the batch first.
@@ -9032,6 +9158,7 @@ export class CanonicalPublicOperations {
         nodePastBoundaries(doc.resolve(end + 1))?.type.name === "table";
       if (
         after !== null &&
+        !joinsIntoSectionMark &&
         (!followsInsertedTable || precedesRemovedTable) &&
         (blockBefore === null ||
           ((!betweenTables || bordersRemovedTable) &&
@@ -9150,6 +9277,10 @@ export class CanonicalPublicOperations {
       if (intents.length === 0) return refusal("noopOperation");
       let joinOrder = {};
       if (collapsesRunStart) joinOrder = { collapsesRunStart: true as const };
+      // After the insertion before the run and the run's deletions, it joins
+      // the paragraph that then stands there.
+      else if (previous !== undefined && deletedRun.type === "bounded")
+        joinOrder = { from: deletedRun.claimFrom };
       else if (previous !== undefined && previousGainsFollower)
         joinOrder = { joinsParagraphBefore: true as const };
       return Result.ok({
@@ -9160,6 +9291,7 @@ export class CanonicalPublicOperations {
         from: previous === undefined ? paragraph.start : previous.start,
         to: end,
         ...joinOrder,
+        ...(joinsIntoSectionMark ? { keepsSectionBreak: true as const } : {}),
       });
     } else if (previous !== undefined && deletedRun.type === "bounded") {
       // The batch deletes the paragraphs right before it and inserts a block
@@ -9708,6 +9840,24 @@ export class CanonicalPublicOperations {
       block.type.name === "table" &&
       ((tracked && tableGoes(block, { mode: "accept" })) ||
         batchRemovesTable(block));
+    // A paragraph that ends a section right before a table or a content
+    // control keeps its mark, and the break on it, when its words go: a block
+    // the batch puts before it stays before it, and takes the mark over.
+    const marksSectionEnd = (source: ProjectedParagraph): boolean => {
+      if (source.node.attrs["_sectionProperties"] == null) return false;
+      const follower = nodePastBoundaries(
+        state.doc.resolve(source.start - 1 + source.node.nodeSize),
+      );
+      const firstAfter = besideDeletions
+        .placedBeside(source.blockId)
+        .find((placed) => placementSide(placed) === "after");
+      return (
+        follower !== null &&
+        follower.type.name !== "paragraph" &&
+        !tableWillBeRemoved(follower) &&
+        (firstAfter === undefined || placesTable(firstAfter))
+      );
+    };
     const resolveDeletedPlacement = () => {
       // `blockBefore` is read past the range boundaries before the join's
       // start: the walk back starts there too.
@@ -9885,6 +10035,7 @@ export class CanonicalPublicOperations {
         tableBefore: before?.type.name === "table",
         tableAfter: tableOrOneBefore(after),
         after: blockAfter === null ? "none" : follower,
+        keepsSectionMark: marksSectionEnd(paragraph),
         preservesRangeOrder: () => preservesRangeOrder(paragraph, blockAfter),
       });
     };
@@ -9973,6 +10124,7 @@ export class CanonicalPublicOperations {
               besideDeletions,
               inputOrder: options.batch.operations,
               preservesRangeOrder,
+              keepsSectionMark: marksSectionEnd,
             });
       // Put before a paragraph the direct batch deletes behind a paragraph
       // put there, it goes after it with that paragraph.
@@ -10045,6 +10197,7 @@ export class CanonicalPublicOperations {
               besideDeletions,
               inputOrder: options.batch.operations,
               preservesRangeOrder,
+              keepsSectionMark: marksSectionEnd,
             });
       const besideDeletion =
         movedPast !== undefined ||
@@ -10053,6 +10206,7 @@ export class CanonicalPublicOperations {
           !followed &&
           besideDeletions.deleted.has(blockId) &&
           !keepsTablesApart &&
+          !marksSectionEnd(paragraph) &&
           besideDeletions
             .placedBeside(blockId)
             .some(({ id }) => id === operation.id));
@@ -10157,8 +10311,11 @@ export class CanonicalPublicOperations {
       // Applied directly, a table put after it lands first and brings the
       // paragraph that closes its container, as a paragraph put after it
       // follows it: the deletion then removes it, as one at a time.
+      const keepsSectionMark =
+        operation.moveId === undefined && marksSectionEnd(paragraph);
       const gainsFollower =
         !followed &&
+        !keepsSectionMark &&
         (besideDeletions.insertedBeside.has(blockId) ||
           (!tracked && besideDeletions.tables.after.has(blockId))) &&
         !keepsTablesApart;
@@ -10198,6 +10355,9 @@ export class CanonicalPublicOperations {
         gainsFollower,
         keepsTablesApart,
         followsInsertedTable,
+        keepsSectionMark,
+        followsInsertedParagraph:
+          lastBefore !== undefined && !placesTable(lastBefore),
         // The table stands right after it only when no paragraph the batch
         // inserts after it lands there too.
         precedesInsertedTable:
@@ -10214,7 +10374,8 @@ export class CanonicalPublicOperations {
           (!followed || endsOnceAccepted) &&
           typeof previousId === "string" &&
           (besideDeletions.paragraphsAfter.has(previousId) ||
-            besideDeletions.deleted.has(previousId)),
+            besideDeletions.deleted.has(previousId) ||
+            (keepsSectionMark && besideDeletions.insertedBeside.has(blockId))),
         blockBeforeJoin: blockBefore,
         tableBeforeGainsFollower,
         endsOnceAccepted,
@@ -10226,6 +10387,7 @@ export class CanonicalPublicOperations {
                 paragraphStart: joinStart,
                 besideDeletions,
                 tracked,
+                bounds: tracked || keepsSectionMark,
               }),
         refusal,
       });

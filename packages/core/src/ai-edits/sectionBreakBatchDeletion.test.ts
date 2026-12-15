@@ -1,0 +1,276 @@
+/**
+ * A batch that deletes a paragraph ending a section right before a table or a
+ * content control, among its other edits there. The paragraph's mark keeps
+ * the section break (ECMA-376 Part 1 §17.6.18), so whatever the batch inserts
+ * or deletes before it, the paragraph that then stands before the block ends
+ * the section: directly, and once the tracked or suggested batch is accepted.
+ */
+import { describe, expect, test } from "bun:test";
+
+import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
+import { createDocx } from "../docx/rezip";
+import { fromMarkdown } from "../markdown/fromMarkdown";
+import type { BlockContent } from "../types/document";
+import { FolioDocxReviewer } from "./headless";
+import type { FolioAIEditApplyMode, FolioAIEditOperation } from "./types";
+
+const ENDING_WIDTH = 11_906;
+const EARLIER_WIDTH = 7777;
+
+const FOLLOWERS = ["table", "content control"] as const;
+type Follower = (typeof FOLLOWERS)[number];
+
+/** What stands before the paragraph the batch deletes. */
+const OPENINGS = [
+  "paragraphs",
+  "paragraphs, the last ending a section",
+  "nothing",
+  "a table",
+] as const;
+type Opening = (typeof OPENINGS)[number];
+
+type Shape = { follower: Follower; opening: Opening; boundary: boolean };
+
+const TEXT = { first: "First.", second: "Second.", ending: "Ending." } as const;
+type Named = keyof typeof TEXT;
+
+const contentControl: BlockContent = {
+  type: "blockSdt",
+  properties: { sdtType: "richText" },
+  content: [
+    {
+      type: "paragraph",
+      content: [{ type: "run", content: [{ type: "text", text: "Inside." }] }],
+    },
+  ],
+};
+
+const fixture = async ({ follower, opening, boundary }: Shape) => {
+  const document = fromMarkdown(
+    `${TEXT.first}\n\n${TEXT.second}\n\n${TEXT.ending}\n\n| A |\n| --- |\n| B |\n\nAfter.`,
+  );
+  const { content } = document.package.document;
+  const [first, second, ending, table, after] = content;
+  if (
+    first?.type !== "paragraph" ||
+    second?.type !== "paragraph" ||
+    ending?.type !== "paragraph" ||
+    table?.type !== "table" ||
+    after === undefined
+  )
+    throw new TypeError("The fixture reads as three paragraphs and a table");
+  first.formatting = { alignment: "both" };
+  second.formatting = { alignment: "center" };
+  ending.formatting = { alignment: "right" };
+  ending.sectionProperties = { pageWidth: ENDING_WIDTH, pageHeight: 16_838 };
+  if (opening === "paragraphs, the last ending a section")
+    second.sectionProperties = {
+      pageWidth: EARLIER_WIDTH,
+      pageHeight: 16_838,
+    };
+  let before: BlockContent[] = [first, second];
+  if (opening === "nothing") before = [];
+  if (opening === "a table") before = [first, structuredClone(table)];
+  document.package.document.content = [
+    ...before,
+    ...(boundary
+      ? [{ type: "bookmarkStart" as const, id: 7, name: "Range" }]
+      : []),
+    ending,
+    follower === "table" ? table : contentControl,
+    after,
+    ...(boundary ? [{ type: "bookmarkEnd" as const, id: 7 }] : []),
+  ];
+  return await createDocx(document);
+};
+
+const open = async (bytes: ArrayBuffer | Uint8Array) =>
+  await FolioDocxReviewer.fromBuffer(
+    (await prepareCanonicalDocxInput(bytes)).unwrap().slice().buffer,
+    { author: "Reviewer", session: "canonical" },
+  );
+
+type Edit =
+  | { type: "delete"; block: Named }
+  | { type: "insert"; side: "after" | "before"; block: Named; text: string }
+  | { type: "insertTable"; side: "after" | "before"; block: Named };
+
+const remove = (block: Named): Edit => ({ type: "delete", block });
+const put = (
+  side: "after" | "before",
+  block: Named,
+  text = "Added.",
+): Edit => ({ type: "insert", side, block, text });
+const putTable = (side: "after" | "before", block: Named): Edit => ({
+  type: "insertTable",
+  side,
+  block,
+});
+
+const nameOf = (edit: Edit): string =>
+  edit.type === "delete"
+    ? `delete ${edit.block}`
+    : `${edit.type} ${edit.side} ${edit.block}`;
+
+const BATCHES: readonly (readonly Edit[])[] = [
+  [remove("ending")],
+  [put("after", "second"), remove("ending")],
+  [put("before", "ending"), remove("ending")],
+  [put("after", "second"), put("after", "second", "More."), remove("ending")],
+  [put("after", "second"), put("before", "ending", "More."), remove("ending")],
+  [putTable("after", "second"), remove("ending")],
+  [putTable("before", "ending"), remove("ending")],
+  [putTable("after", "ending"), remove("ending")],
+  [remove("second"), remove("ending")],
+  [remove("first"), remove("second"), remove("ending")],
+  [put("after", "first"), remove("second"), remove("ending")],
+  [put("before", "second"), remove("second"), remove("ending")],
+  [put("after", "second"), remove("second"), remove("ending")],
+  [put("before", "ending"), remove("second"), remove("ending")],
+  [put("before", "first"), remove("first"), remove("second"), remove("ending")],
+];
+
+/** The batches whose paragraphs the shape holds and whose break stays. */
+const batchesFor = ({ opening }: Shape) =>
+  BATCHES.filter((edits) => {
+    if (opening === "nothing")
+      return edits.length > 1 && edits.every(({ block }) => block === "ending");
+    return (
+      opening !== "a table" || edits.every(({ block }) => block === "ending")
+    );
+  });
+
+const operationOf = (
+  reviewer: FolioDocxReviewer,
+  edit: Edit,
+  index: number,
+): FolioAIEditOperation => {
+  const id = `edit-${index}`;
+  const blockId = reviewer
+    .snapshot()
+    .blocks.find(({ text }) => text === TEXT[edit.block])?.id;
+  if (blockId === undefined) throw new TypeError(`No ${edit.block} paragraph`);
+  switch (edit.type) {
+    case "delete":
+      return { id, type: "deleteBlock", blockId };
+    case "insert":
+      return {
+        id,
+        type: edit.side === "after" ? "insertAfterBlock" : "insertBeforeBlock",
+        blockId,
+        text: edit.text,
+      };
+    case "insertTable":
+      return {
+        id,
+        type: "insertTable",
+        blockId,
+        position: edit.side,
+        rows: [["New."]],
+      };
+    default: {
+      const unreachable: never = edit;
+      return unreachable;
+    }
+  }
+};
+
+const textOf = (value: unknown): string => {
+  if (typeof value !== "object" || value === null) return "";
+  if ("type" in value && value.type === "text" && "text" in value)
+    return String(value.text);
+  return "content" in value && Array.isArray(value.content)
+    ? value.content.map(textOf).join("")
+    : "";
+};
+
+const isBoundary = ({ type }: BlockContent) =>
+  type === "bookmarkStart" || type === "bookmarkEnd";
+
+/** Each block past the range boundaries, with the section a paragraph ends. */
+const project = (reviewer: FolioDocxReviewer) =>
+  reviewer
+    .toDocument()
+    .package.document.content.filter((block) => !isBoundary(block))
+    .map((block) =>
+      block.type === "paragraph"
+        ? {
+            type: block.type,
+            text: textOf(block),
+            alignment: block.formatting?.alignment,
+            ends: block.sectionProperties?.pageWidth,
+          }
+        : { type: block.type, ends: undefined },
+    );
+
+const applied = async (
+  bytes: ArrayBuffer | Uint8Array,
+  edits: readonly Edit[],
+  mode: FolioAIEditApplyMode,
+) => {
+  const reviewer = await open(bytes);
+  expect(
+    reviewer.applyOperations(
+      edits.map((edit, index) => operationOf(reviewer, edit, index)),
+      { mode, undefinedReferences: "refuse" },
+    ).skipped,
+  ).toEqual([]);
+  return reviewer;
+};
+
+const accepted = (reviewer: FolioDocxReviewer) => {
+  for (const { suggestionId } of reviewer.exportPendingSuggestions())
+    expect(reviewer.acceptSuggestion(suggestionId)).toBe(true);
+  reviewer.acceptAll();
+  return project(reviewer);
+};
+
+for (const follower of FOLLOWERS)
+  for (const opening of OPENINGS)
+    for (const boundary of [false, true]) {
+      const shape: Shape = { follower, opening, boundary };
+      describe(`before a ${follower}, after ${opening}${boundary ? ", past a range boundary" : ""}`, () => {
+        for (const stated of batchesFor(shape))
+          for (const edits of stated.length === 1
+            ? [stated]
+            : [stated, stated.toReversed()])
+            test(edits.map(nameOf).join(", "), async () => {
+              const bytes = await fixture(shape);
+              const original = project(await open(bytes));
+
+              const direct = project(await applied(bytes, edits, "direct"));
+              // With no paragraph before it, or one ending a section of its
+              // own, the deleted one goes whole; everywhere else the break
+              // stays right before the block.
+              const goesWhole =
+                (opening === "nothing" ||
+                  opening === "paragraphs, the last ending a section") &&
+                edits.every(
+                  (edit) =>
+                    edit.block === "ending" &&
+                    (edit.type === "delete" ||
+                      (edit.type === "insertTable" && edit.side === "after")),
+                );
+              const ending = direct.findIndex(
+                ({ ends }) => ends === ENDING_WIDTH,
+              );
+              expect(ending >= 0).toBe(!goesWhole);
+              if (!goesWhole)
+                expect(direct.at(ending + 1)?.type).not.toBe("paragraph");
+
+              const tracked = await applied(bytes, edits, "tracked-changes");
+              const rejecting = await open(await tracked.toBuffer());
+              rejecting.rejectAll();
+              expect(project(rejecting)).toEqual(original);
+              expect(accepted(await open(await tracked.toBuffer()))).toEqual(
+                direct,
+              );
+
+              // A table has no suggested form.
+              if (edits.some(({ type }) => type === "insertTable")) return;
+              expect(
+                accepted(await applied(bytes, edits, "suggested")),
+              ).toEqual(direct);
+            });
+      });
+    }

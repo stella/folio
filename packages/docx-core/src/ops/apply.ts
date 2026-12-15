@@ -2302,11 +2302,12 @@ const trackJoin = ({
   }
   const mark = leading.pPrMark;
   // Another owner's added break keeps their insertion, and the join is
-  // recorded as its deletion beside it.
+  // recorded as its deletion beside it; so is one past range boundaries,
+  // which no physical join may move into the text.
   const deletesAddedMark =
     (mark?.kind === "ins" || mark?.kind === "moveTo") &&
     mark.deletion === undefined &&
-    !isOwnRecord(mark.info, stamp);
+    (!isOwnRecord(mark.info, stamp) || nextAt.index !== at.index + 1);
   if (mark !== undefined && !deletesAddedMark) {
     return refuse(
       op,
