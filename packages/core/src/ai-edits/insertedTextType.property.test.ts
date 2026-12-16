@@ -195,14 +195,14 @@ const UNSEEN_KINDS = [
 type UnseenKind = (typeof UNSEEN_KINDS)[number];
 
 /** A word: in the paragraph's own type, or now and then in another. */
-type Word = {
+type Seen = {
   kind: "word";
   type: TextFormatting | undefined;
   bold: boolean;
   wrapper: Wrapper;
 };
 type Unseen = { kind: UnseenKind; wrapper: Wrapper };
-type Item = Word | Unseen;
+type Item = Seen | Unseen;
 
 const ITEM: fc.Arbitrary<Item> = fc.oneof(
   fc.record({
@@ -247,7 +247,7 @@ const sourceParagraphs = ({ base, items, struck }: SourceOptions): Source => {
             item.wrapper,
             [
               run(
-                `Word${String(index)} `,
+                `Text${String(index)} `,
                 item.bold ? { ...type, bold: true } : type,
               ),
             ],
