@@ -2564,4 +2564,98 @@ describe("canonical clipboard", () => {
         expect(shapeOf(session.document)).toEqual(shapeOf(seedDocument()));
       }
   });
+
+  test("text copied from inside one cell pastes as that cell's content", () => {
+    const cell = (...content: BlockContent[]) => ({
+      type: "tableCell" as const,
+      content,
+    });
+    const seedDocument = (): Document => {
+      const document: Document = {
+        package: {
+          document: {
+            content: [
+              textParagraph("lead", "00000001"),
+              {
+                type: "table",
+                rows: [
+                  {
+                    type: "tableRow",
+                    cells: [
+                      cell(
+                        textParagraph("A1", "0000AA01"),
+                        textParagraph("A2", "0000AA02"),
+                      ),
+                      cell({
+                        type: "table",
+                        rows: [
+                          {
+                            type: "tableRow",
+                            cells: [cell(textParagraph("N1", "0000BB01"))],
+                          },
+                        ],
+                      }),
+                    ],
+                  },
+                ],
+              },
+              textParagraph("tail", "00000002"),
+            ],
+          },
+        },
+      };
+      assignDocumentParagraphPropertySourceContract(document, "e".repeat(64));
+      return document;
+    };
+    const source = [["A1|A2", [[["N1"]]]]];
+    const cases = [
+      {
+        name: "text inside one paragraph",
+        from: (at: (value: string) => number) => at("A1"),
+        to: (at: (value: string) => number) => at("A1") + 1,
+        pasted: ["leadA", source, "tail"],
+      },
+      {
+        name: "text across the cell's paragraphs",
+        from: (at: (value: string) => number) => at("A1") + 1,
+        to: (at: (value: string) => number) => at("A2") + 1,
+        pasted: ["lead1", "A", source, "tail"],
+      },
+      {
+        name: "text inside a nested table's cell",
+        from: (at: (value: string) => number) => at("N1"),
+        to: (at: (value: string) => number) => at("N1") + 1,
+        pasted: ["leadN", source, "tail"],
+      },
+    ];
+    for (const { name, from, to, pasted } of cases) {
+      const session = createCanonicalSession(seedDocument()).unwrap();
+      let state = EditorState.create({ schema, doc: session.projection.doc });
+      const starts = new Map<string, number>();
+      state.doc.descendants((node, position) => {
+        if (node.type.name === "paragraph")
+          starts.set(node.textContent, position + 1);
+      });
+      const at = (value: string) =>
+        starts.get(value) ?? panic(`Missing paragraph ${value}.`);
+      // A copy keeps its parents, as the clipboard does: the slice opens
+      // through the table, row and cell it lies in.
+      const slice = TextSelection.create(state.doc, from(at), to(at)).content();
+      expect(slice.content.firstChild?.type.name).toBe("table");
+      const commit = prepareCanonicalPaste({
+        session,
+        state,
+        slice,
+        pasteTarget: at("lead") + 4,
+      });
+      if (commit.isErr()) throw new Error(`${name}: ${commit.error.message}`);
+      state = publishCanonicalProjection({
+        session,
+        state,
+        commit: commit.value,
+      }).unwrap().state;
+      expect(shapeOf(session.document)).toEqual(pasted);
+      expect(state.doc.eq(session.projection.doc)).toBe(true);
+    }
+  });
 });
