@@ -28,6 +28,7 @@ import type {
   HeaderFooterType,
   HeaderReference,
   Paragraph,
+  SdtProperties,
   Section,
 } from "../model/document";
 import { structurallyEqual } from "./equality";
@@ -146,25 +147,32 @@ export const sameBlockList = (
     return other !== undefined && sameStep(step, other);
   });
 
-/** The block list a location's steps lead to. */
-export const blockListAt = (
+/**
+ * The block list a location's steps lead to, and the content controls around
+ * it, outermost first: each block control on the way, and the row and cell
+ * controls (`CT_SdtRow`, `CT_SdtCell`) of each table cell.
+ */
+export const descendBlockList = (
   blocks: readonly BlockContent[],
   list: readonly BlockListStep[],
-): readonly BlockContent[] => {
+): { blocks: readonly BlockContent[]; controls: SdtProperties[] } => {
+  const controls: SdtProperties[] = [];
   let current = blocks;
   for (const step of list) {
     const block = current[step.block];
     switch (step.kind) {
       case "tableCell": {
-        const cell =
-          block?.type === "table"
-            ? block.rows[step.row]?.cells[step.cell]
-            : undefined;
-        if (cell === undefined) {
+        const row = block?.type === "table" ? block.rows[step.row] : undefined;
+        const cell = row?.cells[step.cell];
+        if (row === undefined || cell === undefined) {
           return panic(
             `Block list step does not name a table cell at block ${step.block}.`,
           );
         }
+        controls.push(
+          ...(row.contentControls ?? []),
+          ...(cell.contentControls ?? []),
+        );
         current = cell.content;
         break;
       }
@@ -174,6 +182,7 @@ export const blockListAt = (
             `Block list step does not name a block content control at ${step.block}.`,
           );
         }
+        controls.push(block.properties);
         current = block.content;
         break;
       case "blockCustomXml":
@@ -190,8 +199,14 @@ export const blockListAt = (
       }
     }
   }
-  return current;
+  return { blocks: current, controls };
 };
+
+/** The block list a location's steps lead to. */
+export const blockListAt = (
+  blocks: readonly BlockContent[],
+  list: readonly BlockListStep[],
+): readonly BlockContent[] => descendBlockList(blocks, list).blocks;
 
 export type BlockListAnchor = {
   list: ParagraphLocation["list"];

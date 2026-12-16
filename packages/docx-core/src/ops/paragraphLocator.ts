@@ -1,5 +1,14 @@
-import type { BlockContent, DocumentBody, Paragraph } from "../model/document";
-import { blockListAt, type ParagraphLocation, storyParagraphs } from "./blocks";
+import type {
+  BlockContent,
+  DocumentBody,
+  Paragraph,
+  SdtProperties,
+} from "../model/document";
+import {
+  descendBlockList,
+  type ParagraphLocation,
+  storyParagraphs,
+} from "./blocks";
 import { idKey } from "./ids";
 import { changedListBounds } from "./listSplice";
 import { recentValues } from "./recentValues";
@@ -320,7 +329,13 @@ export const locateParagraphInBlockList = (
   body: DocumentBody,
   blockId: string,
 ):
-  | { paragraph: Paragraph; blocks: readonly BlockContent[]; index: number }
+  | {
+      paragraph: Paragraph;
+      blocks: readonly BlockContent[];
+      index: number;
+      /** The content controls around it, outermost first. */
+      controls: readonly SdtProperties[];
+    }
   | undefined => {
   const at =
     blockId === ""
@@ -329,9 +344,6 @@ export const locateParagraphInBlockList = (
         )
       : findStoryParagraph(body, blockId);
   if (at === undefined) return undefined;
-  return {
-    paragraph: at.paragraph,
-    blocks: blockListAt(body.content, at.list),
-    index: at.index,
-  };
+  const { blocks, controls } = descendBlockList(body.content, at.list);
+  return { paragraph: at.paragraph, blocks, index: at.index, controls };
 };
