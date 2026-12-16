@@ -99,6 +99,7 @@ const editedAndReopened = async (source: ArrayBuffer) => {
   const { skipped } = reviewer.applyDocumentOperations(
     {
       version: 1,
+      mode: "tracked-changes",
       operations: [
         {
           id: "1",
@@ -109,7 +110,7 @@ const editedAndReopened = async (source: ArrayBuffer) => {
         },
       ],
     },
-    { mode: "tracked-changes" },
+    {},
   );
   expect(skipped).toStrictEqual([]);
   const saved = await reviewer.toBuffer();
