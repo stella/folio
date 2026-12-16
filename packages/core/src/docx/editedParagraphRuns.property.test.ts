@@ -277,3 +277,23 @@ test("of two references to a comment neither run is taken", async () => {
   const saved = await sourcePackage();
   expect(await withSourceCommentReferenceRuns(saved, source)).toBe(saved);
 });
+
+test("a damaged part the document does not name leaves the save as it is", async () => {
+  const payload = "folio-damaged-part";
+  const zip = await ZipArchive.read(
+    await withReference(await sourcePackage(), REFERENCE),
+  );
+  zip.set("word/header99.xml", payload);
+  const { buffer } = await zip.generate({ compression: "store" });
+  const bytes = new Uint8Array(buffer);
+  const at = Buffer.from(buffer).indexOf(payload);
+  bytes[at] = (bytes[at] ?? 0) ^ 0xff;
+
+  const saved = await withSourceCommentReferenceRuns(
+    await sourcePackage(),
+    buffer,
+  );
+  expect(
+    await (await ZipArchive.read(saved)).entry(DOCUMENT_PART)?.text(),
+  ).toContain(REFERENCE);
+});

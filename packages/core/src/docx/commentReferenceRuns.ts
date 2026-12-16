@@ -4,6 +4,8 @@
  * for the same comment, with its style, language and revision ids, goes back
  * in its place when the package is saved.
  */
+import { Result } from "better-result";
+
 import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
 import { readPackageForSave } from "./mainDocumentPart";
@@ -126,7 +128,14 @@ const sourceRunsOf = async (source: ArrayBuffer): Promise<SourceRuns> => {
   for (const entry of zip.entries()) {
     if (!STORY_PART.test(entry.path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- one part at a time bounds the text held at once
-    const part = partRunsOf(await entry.text());
+    const xml = await Result.tryPromise({
+      try: () => entry.text(),
+      catch: (cause) => cause,
+    });
+    // A part the document does not name is written back unread, so one that
+    // does not inflate is no reason to refuse the save.
+    if (xml.isErr()) continue;
+    const part = partRunsOf(xml.value);
     if (part !== undefined) parts.set(entry.path, part);
   }
   const read = {
