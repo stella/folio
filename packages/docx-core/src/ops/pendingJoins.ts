@@ -12,6 +12,7 @@ import type {
   Paragraph,
   ParagraphFormatting,
   Run,
+  SdtProperties,
 } from "../model/document";
 import { structurallyEqual } from "./equality";
 import { leafSpans } from "./leaves";
@@ -42,34 +43,50 @@ export const paragraphVisibleText = (paragraph: Paragraph): string => {
     .join("");
 };
 
+/** Whether a content control shows its placeholder (`w:showingPlcHdr`) in place of content. */
+const showsPlaceholder = ({ showingPlaceholder }: SdtProperties): boolean =>
+  showingPlaceholder === true;
+
 /**
  * Each piece of run text the accepted view shows, with the run holding it, in
  * document order. A field is one leaf (see `offsets.ts`), so neither its code
  * nor its result, cached or drawn for display, is among them. A piece is the
  * paragraph's `content`, or the `placeholder` a content control shows in place
- * of content (`w:showingPlcHdr`): a reader sees both, but only one is text the
- * document states.
+ * of content (`w:showingPlcHdr`), whether the control is inline or around the
+ * paragraph's block: a reader sees both, but only one is text the document
+ * states.
  */
-export const paragraphVisibleTextRuns = (
-  paragraph: Paragraph,
-): { run: Run; text: string; kind: "content" | "placeholder" }[] => {
+export const paragraphVisibleTextRuns = (located: {
+  paragraph: Paragraph;
+  /** The content controls around its block, outermost first. */
+  controls: readonly SdtProperties[];
+}): {
+  run: Run;
+  text: string;
+  kind: "content" | "placeholder";
+}[] => {
   const pieces: {
     run: Run;
     text: string;
     kind: "content" | "placeholder";
   }[] = [];
-  for (const { node, ancestors } of visibleLeafSpans(paragraph)) {
+  const blockPlaceholder = located.controls.some(showsPlaceholder);
+  for (const { node, ancestors } of visibleLeafSpans(located.paragraph)) {
     if (node.type !== "text") continue;
     const run = ancestors.at(-1);
     if (run?.type !== "run") return panic("Run text outside a run.");
-    const kind = ancestors.some(
-      (ancestor) =>
-        ancestor.type === "inlineSdt" &&
-        ancestor.properties.showingPlaceholder === true,
-    )
-      ? "placeholder"
-      : "content";
-    pieces.push({ run, text: node.text, kind });
+    const placeholder =
+      blockPlaceholder ||
+      ancestors.some(
+        (ancestor) =>
+          ancestor.type === "inlineSdt" &&
+          showsPlaceholder(ancestor.properties),
+      );
+    pieces.push({
+      run,
+      text: node.text,
+      kind: placeholder ? "placeholder" : "content",
+    });
   }
   return pieces;
 };

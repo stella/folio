@@ -2074,6 +2074,8 @@ type ResolveBlockInsertionOptions = {
   /** The paragraph whose stated properties the new paragraph copies. */
   formattingSource: ProjectedParagraph;
   projection: CanonicalProjection;
+  /** The document before the batch, which the projection shows. */
+  document: Document;
   noteReferences: NoteReferenceLabels;
   story: OpStory;
   refusal: ResolutionRefusal;
@@ -2444,9 +2446,12 @@ const LENT_RUN_PROPERTIES = [
  * and the inserted paragraph is plain text, not a field. Nor is hidden text
  * (`w:vanish`, stated on the run as folio's text readers read it), or the
  * prompt a content control shows in place of content, set in the prompt's
- * own type.
+ * own type: inline, or around the paragraph's block, so a paragraph inside a
+ * control showing its placeholder lends nothing.
  */
-const lentRunFormatting = (source: Paragraph): TextFormatting | undefined => {
+const lentRunFormatting = (
+  source: Parameters<typeof paragraphVisibleTextRuns>[0],
+): TextFormatting | undefined => {
   const words = paragraphVisibleTextRuns(source)
     .filter(
       ({ run, text, kind }) =>
@@ -2706,6 +2711,7 @@ const resolveBlockInsertion = ({
   named,
   formattingSource,
   projection,
+  document,
   noteReferences,
   story,
   mintList,
@@ -2853,7 +2859,16 @@ const resolveBlockInsertion = ({
         source: formattingSource.source,
         namesSource,
       }),
-      run: lentRunFormatting(formattingSource.source),
+      run: lentRunFormatting({
+        paragraph: formattingSource.source,
+        controls: (
+          locateParagraphThroughTextBoxes(
+            document,
+            story,
+            formattingSource.blockId,
+          ) ?? panic("A projected paragraph is in the document.")
+        ).controls,
+      }),
     });
   const place =
     listStart === undefined
@@ -3921,7 +3936,11 @@ const insertionIntentsAsItRuns = ({
         ? Object.assign({}, intent, {
             paragraphs: inheritsFrom.paragraphs({
               formatting: lent,
-              run: lentRunFormatting(source),
+              // `source` shares the block list `at` names.
+              run: lentRunFormatting({
+                paragraph: source,
+                controls: at.controls,
+              }),
             }),
           })
         : intent,
@@ -10289,6 +10308,7 @@ export class CanonicalPublicOperations {
         named: paragraph,
         formattingSource: paragraph,
         projection: projection.value,
+        document: readModel(this.options.session.document),
         noteReferences,
         story,
         mintList,
@@ -10405,6 +10425,7 @@ export class CanonicalPublicOperations {
         named,
         formattingSource,
         projection: projection.value,
+        document: readModel(this.options.session.document),
         noteReferences,
         story,
         mintList,
