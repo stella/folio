@@ -1,5 +1,37 @@
 # @stll/folio-core
 
+## 0.94.6
+
+### Patch Changes
+
+- [#4539](https://github.com/stella/folio/pull/4539) [`af78ccb`](https://github.com/stella/folio/commit/af78ccb550a724bd7e23f60735f4b59585d33f60) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Join a deleted closing paragraph to the paragraph before the tables its batch removes.
+
+- [#4529](https://github.com/stella/folio/pull/4529) [`baa076a`](https://github.com/stella/folio/commit/baa076a3c67e9a90f006d4fa775e878eb2570fcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Respect revision protection and refresh bound plain text on open. Improve running headers, note numbering, field visibility, equation and checkbox measurement, table layout, and text font fallback.
+
+- [#4559](https://github.com/stella/folio/pull/4559) [`fcb191b`](https://github.com/stella/folio/commit/fcb191b50cf5d96f37636d524e631d6990a57a64) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Close open figures when drawing EMF paths with both a stroke and a fill.
+
+- [#4546](https://github.com/stella/folio/pull/4546) [`415288e`](https://github.com/stella/folio/commit/415288eaa69b9bc00378aa267d3a3c28396f320c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the caret beside a field whose result has more than one format.
+
+- [#4549](https://github.com/stella/folio/pull/4549) [`a0fd3a5`](https://github.com/stella/folio/commit/a0fd3a5bd8dc73e6e255c642fec240422199e439) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Put blocks inserted after a paragraph with a text box and before the next one in the order requested.
+
+- [#4538](https://github.com/stella/folio/pull/4538) [`962d4d6`](https://github.com/stella/folio/commit/962d4d68e42c283dfd4f76cd1ce8570fe5463b37) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read reviewed views of documents whose bookmark end stands before its start.
+
+- [#4536](https://github.com/stella/folio/pull/4536) [`bcb354c`](https://github.com/stella/folio/commit/bcb354cfa45fd634e68817c4a590d239e3e07722) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write a tracked merge's separator outside a comment whose words are all pending deletion.
+
+- [#4556](https://github.com/stella/folio/pull/4556) [`97c0cfe`](https://github.com/stella/folio/commit/97c0cfec834042cf551fb38ae4db0a96fc1eaaf2) Thanks [@andreadorizza](https://github.com/andreadorizza)! - Show EMF and WMF pictures that hold an uncompressed bitmap or records that draw nothing, and EMF pictures with line paths, clip paths, rectangle clip regions or solid outlines.
+
+- [#4549](https://github.com/stella/folio/pull/4549) [`a0fd3a5`](https://github.com/stella/folio/commit/a0fd3a5bd8dc73e6e255c642fec240422199e439) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place blocks beside two paragraphs a change joins as usual when the first has a text box or a bookmark starts between them.
+
+- [#4541](https://github.com/stella/folio/pull/4541) [`42886af`](https://github.com/stella/folio/commit/42886af89aa7928220e64eaa02d1b6bc288fdb48) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a section break when a batch of edits deletes its paragraph before a table or a content control.
+
+- [#4537](https://github.com/stella/folio/pull/4537) [`dfae602`](https://github.com/stella/folio/commit/dfae602829c8b9dd9b8d436a98b2cfefc144e198) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a table's recorded grid with the suggestion that changes it, so saving or rejecting the suggestion restores the column widths.
+
+- [#4557](https://github.com/stella/folio/pull/4557) [`f4daba7`](https://github.com/stella/folio/commit/f4daba7b2b9e77f5b3d96819261c303743bd9dcc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep template slash commands active through canonical typing and route menu keys before document editing commands.
+
+- [#4552](https://github.com/stella/folio/pull/4552) [`c8e02b2`](https://github.com/stella/folio/commit/c8e02b241c6ac3b22875a13ff44e7f75bac223b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep inserted blocks apart from the paragraph before them when a change deletes a last paragraph that holds a text box.
+- Updated dependencies [[`baa076a`](https://github.com/stella/folio/commit/baa076a3c67e9a90f006d4fa775e878eb2570fcb), [`e97843d`](https://github.com/stella/folio/commit/e97843de093ee5eba84a035b12d5fc9d008f0403), [`0db5e2f`](https://github.com/stella/folio/commit/0db5e2f94badb1373b8801fd17f0cf748c46b922), [`7666cca`](https://github.com/stella/folio/commit/7666ccae7607ebfdea7f9b29930994db4f88730d), [`51ce844`](https://github.com/stella/folio/commit/51ce8447a6a68538e6e726f947b9b2afd0871a75), [`20450f3`](https://github.com/stella/folio/commit/20450f33c337648df9d5ee31530595ef32b27235), [`bcb354c`](https://github.com/stella/folio/commit/bcb354cfa45fd634e68817c4a590d239e3e07722), [`42886af`](https://github.com/stella/folio/commit/42886af89aa7928220e64eaa02d1b6bc288fdb48), [`ccf384b`](https://github.com/stella/folio/commit/ccf384b02afadaf77f67d8035dad3ae79f4e2a73), [`dfae602`](https://github.com/stella/folio/commit/dfae602829c8b9dd9b8d436a98b2cfefc144e198)]:
+  - @stll/docx-core@0.55.7
+
 ## 0.94.5
 
 ### Patch Changes

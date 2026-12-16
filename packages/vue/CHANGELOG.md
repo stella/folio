@@ -1,5 +1,14 @@
 # @stll/folio-vue
 
+## 0.41.4
+
+### Patch Changes
+
+- [#4557](https://github.com/stella/folio/pull/4557) [`f4daba7`](https://github.com/stella/folio/commit/f4daba7b2b9e77f5b3d96819261c303743bd9dcc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep template slash commands active through canonical typing and route menu keys before document editing commands.
+- Updated dependencies [[`af78ccb`](https://github.com/stella/folio/commit/af78ccb550a724bd7e23f60735f4b59585d33f60), [`baa076a`](https://github.com/stella/folio/commit/baa076a3c67e9a90f006d4fa775e878eb2570fcb), [`fcb191b`](https://github.com/stella/folio/commit/fcb191b50cf5d96f37636d524e631d6990a57a64), [`415288e`](https://github.com/stella/folio/commit/415288eaa69b9bc00378aa267d3a3c28396f320c), [`a0fd3a5`](https://github.com/stella/folio/commit/a0fd3a5bd8dc73e6e255c642fec240422199e439), [`962d4d6`](https://github.com/stella/folio/commit/962d4d68e42c283dfd4f76cd1ce8570fe5463b37), [`bcb354c`](https://github.com/stella/folio/commit/bcb354cfa45fd634e68817c4a590d239e3e07722), [`97c0cfe`](https://github.com/stella/folio/commit/97c0cfec834042cf551fb38ae4db0a96fc1eaaf2), [`a0fd3a5`](https://github.com/stella/folio/commit/a0fd3a5bd8dc73e6e255c642fec240422199e439), [`42886af`](https://github.com/stella/folio/commit/42886af89aa7928220e64eaa02d1b6bc288fdb48), [`dfae602`](https://github.com/stella/folio/commit/dfae602829c8b9dd9b8d436a98b2cfefc144e198), [`f4daba7`](https://github.com/stella/folio/commit/f4daba7b2b9e77f5b3d96819261c303743bd9dcc), [`c8e02b2`](https://github.com/stella/folio/commit/c8e02b241c6ac3b22875a13ff44e7f75bac223b2)]:
+  - @stll/folio-core@0.94.6
+  - @stll/folio-fonts@0.2.3
+
 ## 0.41.3
 
 ### Patch Changes

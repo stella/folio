@@ -1,5 +1,11 @@
 # @stll/folio-fonts
 
+## 0.2.3
+
+### Patch Changes
+
+- [#4529](https://github.com/stella/folio/pull/4529) [`baa076a`](https://github.com/stella/folio/commit/baa076a3c67e9a90f006d4fa775e878eb2570fcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Respect revision protection and refresh bound plain text on open. Improve running headers, note numbering, field visibility, equation and checkbox measurement, table layout, and text font fallback.
+
 ## 0.2.2
 
 ### Patch Changes
