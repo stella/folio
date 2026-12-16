@@ -110,6 +110,7 @@ export {
   type DocumentPreset,
   type DocumentStyleSet,
 } from "./style-sets/types";
+export { InvalidFolioOptionsError } from "./strict-options";
 export {
   FOLIO_RESOLVED_REVIEWED_VIEWS,
   FOLIO_REVIEWED_VIEWS,

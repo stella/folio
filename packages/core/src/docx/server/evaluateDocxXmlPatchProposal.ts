@@ -1,6 +1,7 @@
 import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 import { createHash } from "node:crypto";
 
+import { findUnexpectedKey, isPlainObject } from "../../strict-options";
 import { encodeUtf8 } from "../../utils/textEncoding";
 import { type DocxXmlSafetyIssue, getDocxXmlSafetyIssue } from "../xmlSafety";
 import type { DocxArchiveOptions } from "./boundedArchive";
@@ -202,9 +203,6 @@ const prepareXmlReplacement = ({
   };
 };
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const invalidProposal = (path: string, reason: string): never => {
   throw new InvalidFolioDocxXmlPatchProposalError({
     message: `Invalid XML patch proposal at ${path}: ${reason}.`,
@@ -218,8 +216,7 @@ const assertAllowedKeys = (
   path: string,
   allowedKeys: readonly string[],
 ): void => {
-  const allowed = new Set(allowedKeys);
-  const unexpected = Object.keys(value).find((key) => !allowed.has(key));
+  const unexpected = findUnexpectedKey(value, allowedKeys);
   if (unexpected !== undefined) {
     invalidProposal(`${path}.${unexpected}`, "unexpected property");
   }

@@ -1,4 +1,5 @@
 import type { FolioCommentAnchor } from "@stll/folio-core/ai-edits/read";
+import { APPLY_MODE_RULE } from "@stll/folio-core/ai-edits/reviewerOptions";
 import type { FolioUndefinedReferencePolicy } from "@stll/folio-core/ai-edits/undefinedReferences";
 import { createReply } from "@stll/folio-core/docx/replyToComment";
 import { createCommentIdAllocator } from "@stll/folio-core/prosemirror/commentIdAllocator";
@@ -20,6 +21,15 @@ import {
   getFolioDocumentOperationIssues,
   getFolioDocumentOperationReceipts,
 } from "@stll/folio-core/server";
+import {
+  assertFolioOptions,
+  type FolioOptionFields,
+  type FolioOptionsSpec,
+  optionalOption,
+  requiredOption,
+  STRING_OPTION_RULE,
+  valueRule,
+} from "@stll/folio-core/strict-options";
 import type { Comment } from "@stll/folio-core/types/content";
 
 import {
@@ -154,6 +164,28 @@ const paragraphPlainText = (paragraph: Comment["content"][number]): string => {
   return parts.join("");
 };
 
+const isFunction = (value: unknown): boolean => typeof value === "function";
+
+const EDITOR_REF_BRIDGE_OPTIONS = {
+  entry: "createEditorRefBridge",
+  fields: {
+    ref: requiredOption(
+      valueRule(
+        "a DocxEditor ref",
+        (value) =>
+          typeof value === "object" &&
+          value !== null &&
+          "createAIEditSnapshot" in value &&
+          isFunction(value.createAIEditSnapshot),
+      ),
+    ),
+    author: requiredOption(STRING_OPTION_RULE),
+    getComments: requiredOption(valueRule("a function", isFunction)),
+    setComments: requiredOption(valueRule("a function", isFunction)),
+    mode: optionalOption(APPLY_MODE_RULE),
+  } as const satisfies FolioOptionFields<CreateEditorRefBridgeOptions>,
+} as const satisfies FolioOptionsSpec;
+
 /**
  * Build a {@link FolioAgentBridge} over a live `DocxEditor` ref plus the host
  * app's comment state.
@@ -183,6 +215,7 @@ const paragraphPlainText = (paragraph: Comment["content"][number]): string => {
 export const createEditorRefBridge = (
   options: CreateEditorRefBridgeOptions,
 ): FolioAgentBridge => {
+  assertFolioOptions(EDITOR_REF_BRIDGE_OPTIONS, options);
   const { ref, author, getComments, setComments } = options;
   const undoDocumentOperations = ref.undoDocumentOperations?.bind(ref);
   const mode = options.mode ?? "tracked-changes";

@@ -2155,6 +2155,14 @@ export class InvalidFolioDocxXmlPatchProposalOptionsError extends InvalidFolioDo
 }> {}
 
 // @public
+export class InvalidFolioOptionsError extends InvalidFolioOptionsErrorBase<{
+    message: string;
+    entry: string;
+    path: string;
+    reason: string;
+}> {}
+
+// @public
 export class InvalidFolioReportBuilderOptionsError extends InvalidFolioReportBuilderOptionsErrorBase<{
     message: string;
     path: string;
