@@ -9,6 +9,7 @@ import { Result } from "better-result";
 import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
 import { readPackageForSave } from "./mainDocumentPart";
+import { commentReferenceRun } from "./serializer/paragraphSerializer";
 import {
   getAttributeByNamespaceUri,
   getLocalName,
@@ -17,10 +18,6 @@ import {
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
-
-/** The run a comment reference is written in. */
-export const commentReferenceRun = (id: number): string =>
-  `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${id}"/></w:r>`;
 
 const WRITTEN_RUN = new RegExp(
   commentReferenceRun(0)

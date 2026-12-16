@@ -47,7 +47,6 @@ import type {
   TrackedRunChange,
 } from "../../types/document";
 import { serializePreservedAttributes } from "../attributeRemainder";
-import { commentReferenceRun } from "../commentReferenceRuns";
 import {
   CONTAINER_CHILDREN,
   TRACKED_RUN_WORDPROCESSING_CHILDREN,
@@ -1443,6 +1442,15 @@ function serializeTaggedWrapper(
     `<w:${kind}${uri} w:element="${escapeXmlAttribute(wrapper.element)}">` +
     `${properties}${inner}</w:${kind}>`
   );
+}
+
+/**
+ * The run a comment reference is written in. The save path's
+ * `withSourceCommentReferenceRuns` reads this spelling back, so it lives here
+ * with the eager serializer rather than in that lazily loaded module.
+ */
+export function commentReferenceRun(id: number): string {
+  return `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${id}"/></w:r>`;
 }
 
 function serializeInlineWrapperMarkup(
