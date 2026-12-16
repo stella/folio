@@ -37,6 +37,15 @@ import { pasteWithoutFormatting } from "../prosemirror/commands/pastePlainText";
 import { expectCommentRangeBoundaryAttrs } from "../prosemirror/commentRangeBoundaryAttrs";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { insertTableOfContentsInView } from "../prosemirror/insertOperations";
+import {
+  createTemplateDirectivesPlugin,
+  getTemplateDirectives,
+} from "../prosemirror/plugins/templateDirectives";
+import {
+  getTemplateSlashMenu,
+  templateSlashMenuPlugin,
+  type TemplateSlashMenuState,
+} from "../prosemirror/plugins/templateSlashMenu";
 import { singletonManager } from "../prosemirror/schema";
 import {
   CANONICAL_CONDITION,
@@ -495,6 +504,134 @@ for (const session of ["canonical"] as const) {
     });
   }
 }
+
+test.each(["", "Dear "] as const)(
+  "a canonical template command after %j replaces only the typed range",
+  async (prefix) => {
+    const releaseDom = acquireHarnessDom();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const source = createEmptyDocument({ initialText: prefix + "client" });
+    const paragraph = source.package.document.content.at(0);
+    if (paragraph?.type !== "paragraph") panic("Expected paragraph fixture");
+    paragraph.paraId = "12345678";
+    const reasons: string[] = [];
+    const changes: TemplateSlashMenuState[] = [];
+    const actions: string[] = [];
+    const menu = templateSlashMenuPlugin({
+      onChange: (state) => changes.push(state),
+      onKeyAction: (action) => {
+        actions.push(action);
+        if (action !== "commit") return false;
+        const view = manager.getView() ?? panic("Missing view");
+        const range = getTemplateSlashMenu(view.state);
+        if (!range.active) return false;
+        const result = manager.api.applyCanonicalDocumentOperations({
+          undefinedReferences: "refuse",
+          snapshot: createFolioAIEditSnapshot(view.state.doc),
+          batch: {
+            version: 1,
+            mode: "direct",
+            operations: [
+              {
+                id: "field",
+                type: "replaceInBlock",
+                blockId: "12345678",
+                find: view.state.doc.textBetween(range.from, range.to),
+                replace: "{{ name }}",
+              },
+            ],
+          },
+        });
+        return result?.applied.length === 1;
+      },
+    });
+    const templates = [createTemplateDirectivesPlugin(), menu];
+    let enabled = prefix === "";
+    const { deps } = makeDeps({
+      getHost: () => host,
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getExternalPlugins: () => (enabled ? templates : []),
+      onSessionRefusal: (reason) => reasons.push(reason),
+    });
+    const manager = createHiddenEditorManager(deps);
+    try {
+      manager.ensureView();
+      const view = manager.getView() ?? panic("Expected a body view");
+      const key = (name: string) =>
+        view.dom.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: name,
+            cancelable: true,
+            bubbles: true,
+          }),
+        );
+      const type = (text: string) => {
+        for (const data of text) {
+          if (key(data)) {
+            view.dom.dispatchEvent(
+              new InputEvent("beforeinput", {
+                inputType: "insertText",
+                data,
+                cancelable: true,
+                bubbles: true,
+              }),
+            );
+          }
+        }
+      };
+      const from = prefix.length + 1;
+      manager.api.setSelection(from);
+      enabled = true;
+      manager.syncExternalDocument();
+      type("/na");
+      expect(changes.at(-1)).toEqual({
+        active: true,
+        from,
+        to: from + 3,
+        query: "na",
+      });
+      expect(key("ArrowDown")).toBe(false);
+      expect(key("Enter")).toBe(false);
+      expect(actions).toEqual(["down", "commit"]);
+      expect(changes.at(-1)?.active).toBe(false);
+      expect(view.state.doc.textContent).toBe(prefix + "{{ name }}client");
+      expect(view.state.doc.childCount).toBe(1);
+      expect(getTemplateDirectives(view.state)).toHaveLength(1);
+      const committed =
+        manager.api.getCanonicalDocument() ??
+        panic("Missing canonical document");
+      const reopened = await parseDocx(await createDocx(committed), {
+        detectVariables: false,
+        preloadFonts: false,
+      });
+      expect(toProseDoc(reopened).textContent).toBe(
+        prefix + "{{ name }}client",
+      );
+      manager.api.setSelection(1);
+      type("/");
+      expect(changes.at(-1)?.active).toBe(true);
+      const { doc, selection } = view.state;
+      enabled = false;
+      manager.syncExternalDocument();
+      expect(changes.at(-1)?.active).toBe(false);
+      expect(view.state.doc).toBe(doc);
+      expect(view.state.selection.eq(selection)).toBe(true);
+      expect(getTemplateDirectives(view.state)).toHaveLength(0);
+      type(" /");
+      expect(changes.at(-1)?.active).toBe(false);
+      key("Enter");
+      expect(view.state.doc.childCount).toBe(2);
+      expect(actions).toEqual(["down", "commit"]);
+      expect(reasons).toEqual([]);
+    } finally {
+      manager.destroyView();
+      host.remove();
+      releaseDom();
+    }
+  },
+);
 
 test.each([undefined, "canonical"] as const)(
   "%s canonical manager refuses transaction bypasses and shares one input journal",
