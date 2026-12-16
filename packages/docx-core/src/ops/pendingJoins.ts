@@ -5,10 +5,13 @@
  * words a further join sees.
  */
 
+import { panic } from "better-result";
+
 import type {
   BlockContent,
   Paragraph,
   ParagraphFormatting,
+  Run,
 } from "../model/document";
 import { structurallyEqual } from "./equality";
 import { leafSpans } from "./leaves";
@@ -22,13 +25,39 @@ import {
   type SetParagraphPropsOp,
 } from "./types";
 
+/**
+ * The leaves the accepted view shows: none that a pending deletion or move
+ * away holds, at any depth.
+ */
+const visibleLeafSpans = (paragraph: Paragraph) =>
+  leafSpans(paragraph.content).filter(
+    ({ ancestors }) => !ancestors.some(isRemovedRevisionNode),
+  );
+
 /** Accepted-view text without changing the canonical paragraph or its offset space. */
 export const paragraphVisibleText = (paragraph: Paragraph): string => {
   const text = paragraphLogicalText(paragraph);
-  return leafSpans(paragraph.content)
-    .filter(({ ancestors }) => !ancestors.some(isRemovedRevisionNode))
+  return visibleLeafSpans(paragraph)
     .map(({ before, after }) => text.slice(before.offset, after.offset))
     .join("");
+};
+
+/**
+ * Each piece of run text the accepted view shows, with the run holding it, in
+ * document order. A field is one leaf (see `offsets.ts`), so neither its code
+ * nor its result, cached or drawn for display, is among them.
+ */
+export const paragraphVisibleTextRuns = (
+  paragraph: Paragraph,
+): { run: Run; text: string }[] => {
+  const pieces: { run: Run; text: string }[] = [];
+  for (const { node, ancestors } of visibleLeafSpans(paragraph)) {
+    if (node.type !== "text") continue;
+    const run = ancestors.at(-1);
+    if (run?.type !== "run") return panic("Run text outside a run.");
+    pieces.push({ run, text: node.text });
+  }
+  return pieces;
 };
 
 /**

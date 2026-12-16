@@ -1296,6 +1296,12 @@ export const paragraphsThroughTextBoxes: (document: Document_2, story: OpStory) 
 export const paragraphVisibleText: (paragraph: Paragraph) => string;
 
 // @public
+export const paragraphVisibleTextRuns: (paragraph: Paragraph) => {
+    run: Run;
+    text: string;
+}[];
+
+// @public
 export const parseDocumentBatch: (json: string) => Result<DocumentBatch, BatchRejection>;
 
 // @public

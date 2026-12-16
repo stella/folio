@@ -71,6 +71,7 @@ import {
   paragraphLength,
   type ParagraphPropsPatch,
   paragraphsThroughTextBoxes,
+  paragraphVisibleTextRuns,
   pendingSuggestionIdsIn,
   rangeCommentIdsOpenedInBlock,
   type RecordedRevisionIds,
@@ -208,7 +209,6 @@ import {
   withDistinctSuggestionIds,
 } from "../document-operations";
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
-import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
   anchoredTextBoxId,
@@ -2436,20 +2436,17 @@ const LENT_RUN_PROPERTIES = [
 /**
  * The type `source` sets its words in, where all of them state the same: a
  * document that formats its runs and not its styles reads on in one type.
+ *
+ * Its words are the text the accepted view shows, so a tracked insertion,
+ * accepted, reads as the direct one: what a pending deletion or move takes
+ * away, at any depth, is not among them. Nor is what a field shows, its cached
+ * result included: that carries the field's own formatting (a link's colour),
+ * and the inserted paragraph is plain text, not a field.
  */
 const lentRunFormatting = (source: Paragraph): TextFormatting | undefined => {
-  const kept = source.content.filter(
-    ({ type }) => type !== "deletion" && type !== "moveFrom",
-  );
-  const words: Run[] = [];
-  visitParagraphRuns({ ...source, content: kept }, (run) => {
-    if (
-      run.content.some(
-        (content) => content.type === "text" && content.text.trim() !== "",
-      )
-    )
-      words.push(run);
-  });
+  const words = paragraphVisibleTextRuns(source)
+    .filter(({ text }) => text.trim() !== "")
+    .map(({ run }) => run);
   const [first, ...rest] = words;
   if (first?.formatting === undefined) return undefined;
   const lent: TextFormatting = {};
