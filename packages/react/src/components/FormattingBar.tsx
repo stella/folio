@@ -8,8 +8,9 @@
  *
  * The font/color/alignment/list group collapses behind a "⋯ More" popover
  * whenever the bar is too narrow to show it inline (measured live, not a
- * fixed breakpoint); everything not shown here is still reachable via
- * keyboard shortcuts or host app chrome.
+ * fixed breakpoint); if the rest still does not fit, `priorityExtra` follows
+ * it, so the text formatting and insert controls stay in the bar. Everything
+ * not shown here is still reachable via keyboard shortcuts or host app chrome.
  */
 
 import React, {
@@ -72,6 +73,14 @@ const ICON_SIZE = 16;
 /** Buffer added to the measured content width before deciding it overflows,
  * absorbing sub-pixel rounding so the collapse decision does not flap. */
 const OVERFLOW_EPSILON_PX = 1;
+
+/** Which groups the bar has moved into the "⋯ More" popover. */
+type OverflowCollapse = "none" | "secondary" | "secondaryAndPriority";
+
+const columnGapOf = (element: HTMLElement): number => {
+  const gap = Number.parseFloat(getComputedStyle(element).columnGap);
+  return Number.isFinite(gap) ? gap : 0;
+};
 
 /** Default grid the Insert Table button requests (the toolbar has no size picker). */
 const DEFAULT_TABLE_ROWS = 2;
@@ -167,17 +176,23 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   const barRef = useRef<HTMLDivElement>(null);
   // `scrollRef` is the horizontally-scrollable region holding the primary
   // controls (and the secondary group when it fits inline); `primaryRef`
-  // wraps only the always-visible primary controls so its natural width can
-  // be measured independent of whether the secondary group is shown.
+  // wraps only the primary controls so its natural width can be measured
+  // independent of whether the secondary group is shown.
   // `secondaryRef` wraps the inline separator plus secondary group while it is
   // rendered inline. Its last-measured width is cached in `secondaryWidthRef`,
   // so the collapse decision still has a number to compare against once the
   // group moves into the overflow popover (its width is effectively constant:
   // the group is all fixed-size icon controls, no localized text driving it).
+  // `priorityRef` wraps `priorityExtra` plus its separator inside `primaryRef`;
+  // `priorityWidthRef` caches its width the same way. Its label can change
+  // while it sits in the popover; a stale cache costs one re-collapse after it
+  // returns, at which point it is measured again.
   const scrollRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLDivElement>(null);
   const secondaryRef = useRef<HTMLDivElement>(null);
   const secondaryWidthRef = useRef(0);
+  const priorityRef = useRef<HTMLDivElement>(null);
+  const priorityWidthRef = useRef(0);
   const overflowObserverRef = useRef<ResizeObserver | null>(null);
   const measureOverflowRef = useRef<(() => void) | null>(null);
   const attachSecondary = useCallback((node: HTMLDivElement | null) => {
@@ -189,11 +204,14 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       measureOverflowRef.current?.();
     }
   }, []);
-  // Start optimistic (assume the secondary group fits): the layout effect
-  // below measures and corrects this before the first paint, so a narrow
-  // initial width never flashes overflowing content.
-  const [secondaryFits, setShowSecondaryInline] = useState(true);
-  const showSecondaryInline = inline || secondaryFits;
+  // Start optimistic (assume everything fits): the layout effect below
+  // measures and corrects this before the first paint, so a narrow initial
+  // width never flashes overflowing content.
+  const [measuredCollapse, setCollapse] = useState<OverflowCollapse>("none");
+  const collapse = inline ? "none" : measuredCollapse;
+  const showSecondaryInline = collapse === "none";
+  const showPriorityInline = collapse !== "secondaryAndPriority";
+  const hasPriorityExtra = Boolean(priorityExtra);
 
   // Every formatting path, shortcuts included, ends here: while read-only it
   // reports the attempt instead. Controls never reach it then (they are gated).
@@ -542,7 +560,9 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
   // group. This replaces a fixed bar-width breakpoint, which ignored
   // however much room `priorityExtra` actually consumed and left a gap
   // between "too narrow to fit inline" and "narrow enough to show the ⋯
-  // fallback" with no affordance in between.
+  // fallback" with no affordance in between. Once the secondary group is in
+  // the popover, `priorityExtra` follows it if the primary controls still
+  // overflow, so B/I/U and the insert group are not scrolled out of view.
   //
   // `useLayoutEffect` (not `useEffect`) so the very first measurement, and
   // any correction it makes to the optimistic initial state, happens
@@ -561,14 +581,32 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       if (secondaryEl) {
         secondaryWidthRef.current = secondaryEl.offsetWidth;
       }
-      const available = scrollEl.clientWidth;
-      const scrollGap = Number.parseFloat(getComputedStyle(scrollEl).columnGap);
+      const priorityEl = priorityRef.current;
+      if (priorityEl) {
+        priorityWidthRef.current = priorityEl.offsetWidth;
+      }
+      const available = scrollEl.clientWidth + OVERFLOW_EPSILON_PX;
+      const primaryGap = columnGapOf(primaryEl);
+      // The primary controls' width with `priorityExtra` inline, whether or
+      // not it is mounted there right now.
+      const primary =
+        primaryEl.offsetWidth -
+        (priorityEl ? priorityEl.offsetWidth + primaryGap : 0) +
+        (hasPriorityExtra ? priorityWidthRef.current + primaryGap : 0);
       const required =
-        primaryEl.offsetWidth +
-        secondaryWidthRef.current +
-        (Number.isFinite(scrollGap) ? scrollGap : 0);
-      const fits = required <= available + OVERFLOW_EPSILON_PX;
-      setShowSecondaryInline((current) => (current === fits ? current : fits));
+        primary + secondaryWidthRef.current + columnGapOf(scrollEl);
+      setCollapse((current) => {
+        if (required <= available) return "none";
+        // `available` shrinks by the ⋯ trigger only once it renders, so
+        // collapse one step at a time and decide the next on re-measure.
+        if (current === "none" || !hasPriorityExtra) return "secondary";
+        // Collapsed, `priorityExtra` counts its cached width, rounded apart
+        // from the rest; bringing it back takes one pixel more, so that
+        // rounding cannot flap the decision.
+        const room =
+          current === "secondary" ? available : available - OVERFLOW_EPSILON_PX;
+        return primary <= room ? "secondary" : "secondaryAndPriority";
+      });
     };
 
     const observer = new ResizeObserver(update);
@@ -586,7 +624,15 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       overflowObserverRef.current = null;
       measureOverflowRef.current = null;
     };
-  }, [inline]);
+  }, [inline, hasPriorityExtra]);
+
+  // Each collapse step changes the room the next decision measures (the ⋯
+  // trigger appears, `priorityExtra` leaves or returns), so re-measure before
+  // paint. A remounted secondary group re-measures through its own ref.
+  useLayoutEffect(() => {
+    if (measuredCollapse === "none") return;
+    measureOverflowRef.current?.();
+  }, [measuredCollapse]);
 
   const handleBarMouseDown = useCallback((e: React.MouseEvent) => {
     if (!(e.target instanceof HTMLElement)) {
@@ -781,9 +827,10 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
         ref={scrollRef}
         className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto overflow-y-hidden overscroll-x-contain [&::-webkit-scrollbar]:hidden"
       >
-        {/* Primary controls: always visible; wrapped so their combined
-            natural width can be measured independent of the secondary
-            group (see the layout effect above). */}
+        {/* Primary controls: always in the bar except `priorityExtra`;
+            wrapped so their combined natural width can be measured
+            independent of the secondary group (see the layout effect
+            above). */}
         <div ref={primaryRef} className="flex shrink-0 items-center gap-0.5">
           {/* Undo / Redo */}
           <ToolbarGroup className="gap-0" label={t("historyGroup")}>
@@ -831,11 +878,14 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
             </>
           )}
 
-          {priorityExtra && (
-            <>
+          {priorityExtra && showPriorityInline && (
+            <div
+              ref={priorityRef}
+              className="flex shrink-0 items-center gap-0.5"
+            >
               {priorityExtra}
               <ToolbarSeparator />
-            </>
+            </div>
           )}
 
           {/* Bold, Italic, Underline */}
@@ -958,9 +1008,10 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
       </div>
 
       {/* Overflow trigger for the secondary (font, color, alignment, lists)
-          group: a sibling of the scrollable region above, not a child of it,
-          so it is pinned in place and can never be scrolled out of view.
-          Rendered only when that group has been measured to not fit inline. */}
+          group, and for `priorityExtra` once that collapses too: a sibling
+          of the scrollable region above, not a child of it, so it is pinned
+          in place and can never be scrolled out of view. Rendered only when
+          that group has been measured to not fit inline. */}
       {!showSecondaryInline && (
         <>
           <ToolbarSeparator />
@@ -973,6 +1024,12 @@ export function FormattingBar(props: FormattingBarProps): React.JSX.Element {
               className="max-w-[min(520px,calc(100vw-24px))]"
             >
               <div className="flex w-[min(480px,calc(100vw-48px))] flex-wrap items-center gap-1 p-1">
+                {priorityExtra && !showPriorityInline && (
+                  <>
+                    {priorityExtra}
+                    <ToolbarSeparator />
+                  </>
+                )}
                 {secondaryControls}
               </div>
             </MenuPopup>
