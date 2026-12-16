@@ -905,7 +905,9 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         const pen =
           type === EMR.createPen
             ? size === 28 && readPen(view, offset, end)
-            : size === 52 &&
+            : // EXTLOGPEN declares one style entry, so writers may leave its four
+              // unused bytes after a pen that has none.
+              (size === 52 || size === 56) &&
               uint32(view, offset + 16, end) === 0 &&
               uint32(view, offset + 24, end) === 0 &&
               uint32(view, offset + 48, end) === 0 &&

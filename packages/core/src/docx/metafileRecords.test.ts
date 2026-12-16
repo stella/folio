@@ -887,6 +887,26 @@ describe("EMF paths, clips and outlines", () => {
     );
   });
 
+  test("read a solid pen with an unused style entry like one without", () => {
+    const pen = extCreatePen(1, { style: 0x0001_2200, width: 20 });
+    const padded = emfRecord(95, pen.subarray(8), new Uint8Array(4));
+    const [plain, withEntry] = [pen, padded].map((record) =>
+      renderEmfSvg(
+        emfFile([
+          record,
+          emfRecord(37, int32Bytes([1])),
+          emfRecord(59),
+          emfRecord(27, int32Bytes([10, 10])),
+          emfRecord(89, int32Bytes([0, 0, 100, 100, 1]), int16Bytes([90, 90])),
+          emfRecord(60),
+          emfRecord(64, int32Bytes([0, 0, 100, 100])),
+        ]),
+      ),
+    );
+    expect(plain).toContain('stroke-width="20"');
+    expect(withEntry).toBe(plain);
+  });
+
   test("read an integer and a float miter limit alike", () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 1_000 }), (limit) => {
