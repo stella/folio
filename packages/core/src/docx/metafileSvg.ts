@@ -1,8 +1,9 @@
 /**
  * Render a deliberately small, browser-safe EMF subset to generated SVG.
  *
- * This covers logos built from filled paths and uncompressed bitmaps. Records
- * that cannot change that output are skipped. Every other record fails closed:
+ * This covers logos built from filled and solid-stroked paths, clip paths,
+ * rectangle clip regions and uncompressed bitmaps. Records that cannot change
+ * that output are skipped. Every other record fails closed:
  * a partial metafile is more misleading than the existing placeholder.
  * Original EMF bytes remain the source of truth for DOCX round-trip.
  */
@@ -15,6 +16,7 @@ import {
   assembleMetafileSvg,
   metafileColorRefToCss,
   metafileNumberText,
+  metafilePenWidth,
   type MetafilePoint,
   transformMetafilePoint,
 } from "./metafileSvgShared";
@@ -47,6 +49,7 @@ const EMR = {
   saveDc: 33,
   restoreDc: 34,
   selectObject: 37,
+  createPen: 38,
   createBrushIndirect: 39,
   deleteObject: 40,
   setMiterLimit: 58,
@@ -54,10 +57,14 @@ const EMR = {
   endPath: 60,
   closeFigure: 61,
   fillPath: 62,
+  strokeAndFillPath: 63,
+  strokePath: 64,
+  selectClipPath: 67,
   comment: 70,
   extSelectClipRgn: 75,
   stretchDibits: 81,
   polyBezierTo16: 88,
+  polylineTo16: 89,
   polyPolygon16: 91,
   extCreatePen: 95,
   setIcmMode: 98,
@@ -69,16 +76,42 @@ const POLY_FILL_ALTERNATE = 1;
 const POLY_FILL_WINDING = 2;
 const STOCK_OBJECT_FLAG = 0x8000_0000;
 const R2_COPY_PEN = 13;
+const RGN_AND = 1;
 const RGN_COPY = 5;
+const RGN_DATA_HEADER_BYTES = 32;
+const RDH_RECTANGLES = 1;
 const STRETCH_DIBITS_HEADER_BYTES = 80;
+const DEFAULT_MITER_LIMIT = 10;
+const MAX_MITER_LIMIT = 1_000;
+
+const PS_SOLID = 0;
+const PS_NULL = 5;
+const PS_STYLE_MASK = 0x0f;
+const PS_ENDCAP_MASK = 0x0f00;
+const PS_JOIN_MASK = 0xf000;
+const PS_TYPE_MASK = 0x000f_0000;
+const PS_GEOMETRIC = 0x0001_0000;
+const BS_SOLID = 0;
 
 const EMF_PLUS_SIGNATURE = 0x2b46_4d45;
 const EMF_PLUS_HEADER = 0x4001;
 const EMF_PLUS_DUAL_FLAG = 1;
 
 type Brush = { type: "brush"; fill: string | null };
-type Pen = { type: "pen"; stroke: null };
-type GraphicsObject = Brush | Pen;
+type Stroke = {
+  color: string;
+  /** Logical width; zero draws one device unit wide, as in GDI. */
+  width: number;
+  cap: "round" | "square" | "butt";
+  join: "round" | "bevel" | "miter";
+};
+type Pen = { type: "pen"; stroke: Stroke | null };
+/** A stock font: selecting it changes nothing, since text fails closed. */
+type Font = { type: "font" };
+type GraphicsObject = Brush | Pen | Font;
+
+/** A clip region, intersected with `parent` when there is one. */
+type Clip = { id: number; shape: string; parent: Clip | null; depth: number };
 
 type PathState =
   | { type: "idle" }
@@ -95,6 +128,8 @@ type DeviceState = {
   brush: Brush | null;
   pen: Pen | null;
   currentPoint: { x: number; y: number };
+  clip: Clip | null;
+  miterLimit: number;
 };
 
 const initialState = (): DeviceState => ({
@@ -107,6 +142,8 @@ const initialState = (): DeviceState => ({
   brush: null,
   pen: null,
   currentPoint: { x: 0, y: 0 },
+  clip: null,
+  miterLimit: DEFAULT_MITER_LIMIT,
 });
 
 const cloneState = (state: DeviceState): DeviceState => ({
@@ -139,9 +176,16 @@ const int32 = (
 ): number | undefined =>
   offset >= 0 && offset + 4 <= end ? view.getInt32(offset, true) : undefined;
 
+const stockPen = (color: string): Pen => ({
+  type: "pen",
+  stroke: { color, width: 0, cap: "round", join: "round" },
+});
+
 const stockObject = (handle: number): GraphicsObject | undefined => {
   switch (handle) {
     case 0x8000_0000:
+    // DC_BRUSH: no EMF record changes its colour from the default.
+    case 0x8000_0012:
       return { type: "brush", fill: "#ffffff" };
     case 0x8000_0001:
       return { type: "brush", fill: "#c0c0c0" };
@@ -153,8 +197,22 @@ const stockObject = (handle: number): GraphicsObject | undefined => {
       return { type: "brush", fill: "#000000" };
     case 0x8000_0005:
       return { type: "brush", fill: null };
+    case 0x8000_0006:
+      return stockPen("#ffffff");
+    case 0x8000_0007:
+    // DC_PEN: no EMF record changes its colour from the default.
+    case 0x8000_0013:
+      return stockPen("#000000");
     case 0x8000_0008:
       return { type: "pen", stroke: null };
+    case 0x8000_000a:
+    case 0x8000_000b:
+    case 0x8000_000c:
+    case 0x8000_000d:
+    case 0x8000_000e:
+    case 0x8000_0010:
+    case 0x8000_0011:
+      return { type: "font" };
     default:
       return undefined;
   }
@@ -184,25 +242,33 @@ const commentKeepsEmfComplete = (
 
 type EmfBounds = { left: number; top: number; width: number; height: number };
 
+const UNIT_EXTENT: MetafilePoint = { x: 1, y: 1 };
+
+/** MM_TEXT maps one logical unit to one device unit, whatever the extents. */
+const mappingExtents = (
+  state: DeviceState,
+): { windowExtent: MetafilePoint; viewportExtent: MetafilePoint } =>
+  state.mapMode === MAP_MODE_TEXT
+    ? { windowExtent: UNIT_EXTENT, viewportExtent: UNIT_EXTENT }
+    : {
+        windowExtent: state.windowExtent,
+        viewportExtent: state.viewportExtent,
+      };
+
 const mappedPoint = (
   state: DeviceState,
   bounds: EmfBounds,
   x: number,
   y: number,
-): { x: number; y: number } | undefined => {
-  const unitExtent: MetafilePoint = { x: 1, y: 1 };
-  return transformMetafilePoint({
+): { x: number; y: number } | undefined =>
+  transformMetafilePoint({
     point: { x, y },
     windowOrigin: state.windowOrigin,
-    windowExtent:
-      state.mapMode === MAP_MODE_TEXT ? unitExtent : state.windowExtent,
     viewportOrigin: state.viewportOrigin,
-    viewportExtent:
-      state.mapMode === MAP_MODE_TEXT ? unitExtent : state.viewportExtent,
+    ...mappingExtents(state),
     outputOrigin: { x: bounds.left, y: bounds.top },
     maxCoordinate: MAX_EMF_DIMENSION * 100,
   });
-};
 
 const pathPoint = (command: string, point: { x: number; y: number }): string =>
   `${command}${metafileNumberText(point.x)} ${metafileNumberText(point.y)}`;
@@ -217,12 +283,231 @@ const selectGraphicsObject = (
   if (!object) {
     return false;
   }
-  if (object.type === "brush") {
-    state.brush = object;
-  } else {
-    state.pen = object;
+  switch (object.type) {
+    case "brush":
+      state.brush = object;
+      break;
+    case "pen":
+      state.pen = object;
+      break;
+    case "font":
+      break;
+    default:
+      object satisfies never;
   }
   return true;
+};
+
+/** Stroke attributes for a visible pen, or `undefined` past the limits. */
+const strokeAttributes = (
+  state: DeviceState,
+  stroke: Stroke,
+): string | undefined => {
+  const width = metafilePenWidth({
+    width: stroke.width,
+    ...mappingExtents(state),
+    axisScale: "average",
+  });
+  if (width === undefined || width > MAX_EMF_DIMENSION) {
+    return undefined;
+  }
+  const miterLimit =
+    stroke.join === "miter"
+      ? ` stroke-miterlimit="${metafileNumberText(state.miterLimit)}"`
+      : "";
+  return `stroke="${stroke.color}" stroke-width="${metafileNumberText(width)}" stroke-linecap="${stroke.cap}" stroke-linejoin="${stroke.join}"${miterLimit}`;
+};
+
+const fillAttributes = (state: DeviceState, brush: Brush): string | null =>
+  brush.fill === null
+    ? null
+    : `fill="${brush.fill}" fill-rule="${state.fillRule}"`;
+
+const lineCap = (style: number): Stroke["cap"] | undefined => {
+  switch (style & PS_ENDCAP_MASK) {
+    case 0:
+      return "round";
+    case 0x0100:
+      return "square";
+    case 0x0200:
+      return "butt";
+    default:
+      return undefined;
+  }
+};
+
+const lineJoin = (style: number): Stroke["join"] | undefined => {
+  switch (style & PS_JOIN_MASK) {
+    case 0:
+      return "round";
+    case 0x1000:
+      return "bevel";
+    case 0x2000:
+      return "miter";
+    default:
+      return undefined;
+  }
+};
+
+/** Read the LOGPENEX of EMR_EXTCREATEPEN: solid pens with a solid brush. */
+const readExtPen = (
+  view: DataView,
+  offset: number,
+  end: number,
+): Pen | undefined => {
+  const style = uint32(view, offset + 28, end);
+  const width = uint32(view, offset + 32, end);
+  const brushStyle = uint32(view, offset + 36, end);
+  const color = uint32(view, offset + 40, end);
+  if (
+    style === undefined ||
+    width === undefined ||
+    brushStyle === undefined ||
+    color === undefined
+  ) {
+    return undefined;
+  }
+  if ((style & PS_STYLE_MASK) === PS_NULL) {
+    return { type: "pen", stroke: null };
+  }
+  const penType = style & PS_TYPE_MASK;
+  const cap = lineCap(style);
+  const join = lineJoin(style);
+  if (
+    (style & PS_STYLE_MASK) !== PS_SOLID ||
+    (style &
+      ~(PS_STYLE_MASK | PS_ENDCAP_MASK | PS_JOIN_MASK | PS_TYPE_MASK)) !==
+      0 ||
+    (penType !== 0 && penType !== PS_GEOMETRIC) ||
+    // A cosmetic pen is always one device unit wide.
+    (penType !== PS_GEOMETRIC && width > 1) ||
+    brushStyle !== BS_SOLID ||
+    !cap ||
+    !join
+  ) {
+    return undefined;
+  }
+  return {
+    type: "pen",
+    stroke: {
+      color: metafileColorRefToCss(color),
+      width: penType === PS_GEOMETRIC ? width : 0,
+      cap,
+      join,
+    },
+  };
+};
+
+/** Read the LOGPEN of EMR_CREATEPEN, which draws with round ends and joins. */
+const readPen = (
+  view: DataView,
+  offset: number,
+  end: number,
+): Pen | undefined => {
+  const style = uint32(view, offset + 12, end);
+  const width = int32(view, offset + 16, end);
+  const color = uint32(view, offset + 24, end);
+  if (style === PS_NULL) {
+    return { type: "pen", stroke: null };
+  }
+  if (
+    style !== PS_SOLID ||
+    width === undefined ||
+    width < 0 ||
+    color === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    type: "pen",
+    stroke: {
+      color: metafileColorRefToCss(color),
+      width,
+      cap: "round",
+      join: "round",
+    },
+  };
+};
+
+/**
+ * Read EMR_SETMITERLIMIT. The specification says unsigned integer, but the
+ * Windows headers and real files write a 32-bit float. A float of at least one
+ * has a bit pattern far above any sensible integer, so the two cannot clash.
+ */
+const readMiterLimit = (
+  view: DataView,
+  offset: number,
+  end: number,
+): number | undefined => {
+  const raw = uint32(view, offset + 8, end);
+  if (raw === undefined) {
+    return undefined;
+  }
+  const limit =
+    raw <= MAX_MITER_LIMIT ? raw : view.getFloat32(offset + 8, true);
+  return limit >= 1 && limit <= MAX_MITER_LIMIT ? limit : undefined;
+};
+
+type RegionClipShapeOptions = {
+  view: DataView;
+  /** Start of the RGNDATA. */
+  offset: number;
+  end: number;
+  bounds: EmfBounds;
+  maxRectangles: number;
+};
+
+/**
+ * Read an RGNDATA of rectangles as one SVG path. Region coordinates are device
+ * units, so they only move by the bounds origin.
+ */
+const regionClipShape = ({
+  view,
+  offset,
+  end,
+  bounds,
+  maxRectangles,
+}: RegionClipShapeOptions):
+  { shape: string; rectangles: number } | undefined => {
+  const count = uint32(view, offset + 8, end);
+  if (
+    uint32(view, offset, end) !== RGN_DATA_HEADER_BYTES ||
+    uint32(view, offset + 4, end) !== RDH_RECTANGLES ||
+    count === undefined ||
+    count === 0 ||
+    count > maxRectangles ||
+    end - offset !== RGN_DATA_HEADER_BYTES + count * 16
+  ) {
+    return undefined;
+  }
+  const limit = MAX_EMF_DIMENSION * 100;
+  const commands: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const rectangle = offset + RGN_DATA_HEADER_BYTES + index * 16;
+    const left = view.getInt32(rectangle, true) - bounds.left;
+    const top = view.getInt32(rectangle + 4, true) - bounds.top;
+    const right = view.getInt32(rectangle + 8, true) - bounds.left;
+    const bottom = view.getInt32(rectangle + 12, true) - bounds.top;
+    if (
+      right <= left ||
+      bottom <= top ||
+      [left, top, right, bottom].some((value) => Math.abs(value) > limit)
+    ) {
+      return undefined;
+    }
+    commands.push(`M${left} ${top}H${right}V${bottom}H${left}Z`);
+  }
+  return {
+    shape: `<path d="${commands.join(" ")}"/>`,
+    rectangles: count,
+  };
+};
+
+const clipId = (clip: Clip): string => `emf-clip-${clip.id}`;
+
+const clipElement = (clip: Clip): string => {
+  const parent = clip.parent ? ` clip-path="url(#${clipId(clip.parent)})"` : "";
+  return `<clipPath id="${clipId(clip)}"${parent}>${clip.shape}</clipPath>`;
 };
 
 type RenderStretchDibitsOptions = {
@@ -340,6 +625,54 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   let bitmapBytes = 0;
   let bitmapCharacters = 0;
   let sawEof = false;
+  let clipCount = 0;
+  const usedClips = new Set<Clip>();
+
+  const draw = (element: string): void => {
+    const { clip } = state;
+    if (!clip) {
+      rendered.push(element);
+      return;
+    }
+    // A used clip's ancestors are already marked.
+    for (
+      let used: Clip | null = clip;
+      used && !usedClips.has(used);
+      used = used.parent
+    ) {
+      usedClips.add(used);
+    }
+    rendered.push(`<g clip-path="url(#${clipId(clip)})">${element}</g>`);
+  };
+
+  /** Replace the clip; `RGN_AND` intersects it with the current one. */
+  const selectClip = (shape: string, mode: number): boolean => {
+    const parent = mode === RGN_AND ? state.clip : null;
+    const depth = (parent?.depth ?? 0) + 1;
+    if (depth > MAX_EMF_STATE_DEPTH) {
+      return false;
+    }
+    state.clip = { id: clipCount, shape, parent, depth };
+    clipCount += 1;
+    return true;
+  };
+
+  /** Use up the completed path, returning its SVG path data. */
+  const takeCompletedPath = (): string | undefined => {
+    switch (pathState.type) {
+      case "completed": {
+        const pathData = pathState.commands.join(" ");
+        pathState = { type: "idle" };
+        return pathData;
+      }
+      case "idle":
+      case "building":
+        return undefined;
+      default:
+        pathState satisfies never;
+        return undefined;
+    }
+  };
 
   while (offset + 8 <= bytes.byteLength && recordCount < MAX_EMF_RECORDS) {
     const type = uint32(view, offset, bytes.byteLength);
@@ -378,34 +711,83 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         state.mapMode = mode;
         break;
       }
-      // Text, pattern brushes, stroked lines and colour management are not
-      // drawn, and bitmap scaling quality is the browser's choice, so these
-      // settings have nothing to act on.
+      // Text, hatched and pattern brushes, styled pens and colour management
+      // are not drawn, and bitmap scaling quality is the browser's choice, so
+      // these settings have nothing to act on.
       case EMR.setBackgroundMode:
       case EMR.setBackgroundColor:
       case EMR.setBrushOrgEx:
       case EMR.setIcmMode:
       case EMR.setMapperFlags:
-      case EMR.setMiterLimit:
       case EMR.setStretchBltMode:
       case EMR.setTextAlign:
       case EMR.setTextColor:
         break;
+      case EMR.setMiterLimit: {
+        const limit = readMiterLimit(view, offset, end);
+        if (size !== 12 || limit === undefined) {
+          return null;
+        }
+        state.miterLimit = limit;
+        break;
+      }
       case EMR.setRop2:
         // Every other mode combines the fill with the pixels below it.
         if (uint32(view, offset + 8, end) !== R2_COPY_PEN) {
           return null;
         }
         break;
-      case EMR.extSelectClipRgn:
-        // Copying no region removes the clip; a real region is unsupported.
+      case EMR.extSelectClipRgn: {
+        const dataBytes = uint32(view, offset + 8, end);
+        const mode = uint32(view, offset + 12, end);
         if (
-          uint32(view, offset + 8, end) !== 0 ||
-          uint32(view, offset + 12, end) !== RGN_COPY
+          dataBytes === undefined ||
+          mode === undefined ||
+          dataBytes > size - 16
+        ) {
+          return null;
+        }
+        if (dataBytes === 0) {
+          // Copying no region removes the clip.
+          if (mode !== RGN_COPY) {
+            return null;
+          }
+          state.clip = null;
+          break;
+        }
+        if (mode !== RGN_COPY && mode !== RGN_AND) {
+          return null;
+        }
+        const region = regionClipShape({
+          view,
+          offset: offset + 16,
+          end: offset + 16 + dataBytes,
+          bounds,
+          maxRectangles: Math.floor((MAX_EMF_POINTS - pointCount) / 4),
+        });
+        if (!region || !selectClip(region.shape, mode)) {
+          return null;
+        }
+        pointCount += region.rectangles * 4;
+        break;
+      }
+      case EMR.selectClipPath: {
+        const mode = uint32(view, offset + 8, end);
+        if (size !== 12 || (mode !== RGN_COPY && mode !== RGN_AND)) {
+          return null;
+        }
+        const pathData = takeCompletedPath();
+        if (
+          pathData === undefined ||
+          !selectClip(
+            `<path d="${pathData}" clip-rule="${state.fillRule}"/>`,
+            mode,
+          )
         ) {
           return null;
         }
         break;
+      }
       case EMR.comment:
         if (!commentKeepsEmfComplete(view, offset, end)) {
           return null;
@@ -426,7 +808,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         }
         bitmapBytes += bitmap.byteLength;
         bitmapCharacters += bitmap.element.length;
-        rendered.push(bitmap.element);
+        draw(bitmap.element);
         break;
       }
       case EMR.setPolyFillMode: {
@@ -517,26 +899,26 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         });
         break;
       }
-      case EMR.extCreatePen: {
+      case EMR.extCreatePen:
+      case EMR.createPen: {
         const handle = uint32(view, offset + 8, end);
-        const style = uint32(view, offset + 28, end);
-        const bmiBytes = uint32(view, offset + 16, end);
-        const patternBytes = uint32(view, offset + 24, end);
-        const styleEntries = uint32(view, offset + 48, end);
+        const pen =
+          type === EMR.createPen
+            ? size === 28 && readPen(view, offset, end)
+            : size === 52 &&
+              uint32(view, offset + 16, end) === 0 &&
+              uint32(view, offset + 24, end) === 0 &&
+              uint32(view, offset + 48, end) === 0 &&
+              readExtPen(view, offset, end);
         if (
-          size !== 52 ||
+          !pen ||
           handle === undefined ||
           handle >= STOCK_OBJECT_FLAG ||
-          objects.has(handle) ||
-          style === undefined ||
-          bmiBytes !== 0 ||
-          patternBytes !== 0 ||
-          styleEntries !== 0 ||
-          (style & 0x0f) !== 5
+          objects.has(handle)
         ) {
           return null;
         }
-        objects.set(handle, { type: "pen", stroke: null });
+        objects.set(handle, pen);
         break;
       }
       case EMR.selectObject: {
@@ -611,7 +993,9 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         }
         break;
       }
-      case EMR.polyBezierTo16: {
+      case EMR.polyBezierTo16:
+      case EMR.polylineTo16: {
+        const segmentPoints = type === EMR.polyBezierTo16 ? 3 : 1;
         let commands: string[];
         switch (pathState.type) {
           case "building":
@@ -628,7 +1012,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         if (
           count === undefined ||
           count === 0 ||
-          count % 3 !== 0 ||
+          count % segmentPoints !== 0 ||
           count > MAX_EMF_POINTS - pointCount ||
           size !== 28 + count * 4
         ) {
@@ -647,29 +1031,28 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
           }
           commands.push(pathPoint("M", mapped));
         }
-        for (let index = 0; index < count; index += 3) {
-          const points: { x: number; y: number }[] = [];
-          for (let controlIndex = 0; controlIndex < 3; controlIndex += 1) {
-            const pointOffset = offset + 28 + (index + controlIndex) * 4;
-            const x = int16(view, pointOffset, end);
-            const y = int16(view, pointOffset + 2, end);
-            if (x === undefined || y === undefined) {
-              return null;
-            }
-            const mapped = mappedPoint(state, bounds, x, y);
-            if (!mapped) {
-              return null;
-            }
-            points.push(mapped);
-            state.currentPoint = { x, y };
-          }
-          const [first, second, third] = points;
-          if (!first || !second || !third) {
+        const segment: string[] = [];
+        for (let index = 0; index < count; index += 1) {
+          const pointOffset = offset + 28 + index * 4;
+          const x = int16(view, pointOffset, end);
+          const y = int16(view, pointOffset + 2, end);
+          if (x === undefined || y === undefined) {
             return null;
           }
-          commands.push(
-            `C${metafileNumberText(first.x)} ${metafileNumberText(first.y)} ${metafileNumberText(second.x)} ${metafileNumberText(second.y)} ${metafileNumberText(third.x)} ${metafileNumberText(third.y)}`,
+          const mapped = mappedPoint(state, bounds, x, y);
+          if (!mapped) {
+            return null;
+          }
+          segment.push(
+            `${metafileNumberText(mapped.x)} ${metafileNumberText(mapped.y)}`,
           );
+          state.currentPoint = { x, y };
+          if (segment.length === segmentPoints) {
+            commands.push(
+              `${segmentPoints === 3 ? "C" : "L"}${segment.join(" ")}`,
+            );
+            segment.length = 0;
+          }
         }
         break;
       }
@@ -731,14 +1114,21 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
             pathState.commands.push(...polygonPath);
             break;
           case "idle":
-          case "completed":
-            if (!state.brush?.fill) {
+          case "completed": {
+            const fill = state.brush && fillAttributes(state, state.brush);
+            // With no pen selected this draws no outline, although the GDI
+            // default pen is black.
+            const stroke = state.pen?.stroke
+              ? strokeAttributes(state, state.pen.stroke)
+              : null;
+            if (!fill || stroke === undefined) {
               return null;
             }
-            rendered.push(
-              `<path d="${polygonPath.join(" ")}" fill="${state.brush.fill}" fill-rule="${state.fillRule}"/>`,
+            draw(
+              `<path d="${polygonPath.join(" ")}" ${fill}${stroke === null ? "" : ` ${stroke}`}/>`,
             );
             break;
+          }
           default:
             pathState satisfies never;
         }
@@ -779,22 +1169,27 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         }
         break;
       }
-      case EMR.fillPath: {
-        if (size !== 24 || !state.brush?.fill) {
+      case EMR.fillPath:
+      case EMR.strokePath:
+      case EMR.strokeAndFillPath: {
+        const { brush, pen } = state;
+        const fills = type !== EMR.strokePath;
+        const strokes = type !== EMR.fillPath;
+        if (size !== 24 || (fills && !brush) || (strokes && !pen)) {
           return null;
         }
-        switch (pathState.type) {
-          case "completed":
-            rendered.push(
-              `<path d="${pathState.commands.join(" ")}" fill="${state.brush.fill}" fill-rule="${state.fillRule}"/>`,
-            );
-            pathState = { type: "idle" };
-            break;
-          case "idle":
-          case "building":
-            return null;
-          default:
-            pathState satisfies never;
+        const fill = fills && brush ? fillAttributes(state, brush) : null;
+        const stroke =
+          strokes && pen?.stroke ? strokeAttributes(state, pen.stroke) : null;
+        const pathData = takeCompletedPath();
+        if (pathData === undefined || stroke === undefined) {
+          return null;
+        }
+        // A null brush or pen uses up the path without drawing.
+        if (fill !== null || stroke !== null) {
+          draw(
+            `<path d="${pathData}" ${fill ?? 'fill="none"'}${stroke === null ? "" : ` ${stroke}`}/>`,
+          );
         }
         break;
       }
@@ -825,10 +1220,16 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
     default:
       pathState satisfies never;
   }
+  const clipDefinitions = [...usedClips]
+    .toSorted((first, second) => first.id - second.id)
+    .map(clipElement);
   return assembleMetafileSvg({
     width,
     height,
-    elements: rendered,
+    elements:
+      clipDefinitions.length === 0
+        ? rendered
+        : [`<defs>${clipDefinitions.join("")}</defs>`, ...rendered],
     maxCharacters: MAX_EMF_SVG_CHARACTERS + bitmapCharacters,
   });
 }

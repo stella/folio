@@ -41,6 +41,42 @@ export const transformMetafilePoint = ({
   return { x, y };
 };
 
+type MetafilePenWidthOptions = {
+  /** Logical width; zero draws one device unit wide, as in GDI. */
+  width: number;
+  windowExtent: MetafilePoint | null;
+  viewportExtent: MetafilePoint | null;
+  /** How a pen's single width follows a map that scales its axes apart. */
+  axisScale: "smaller" | "average";
+};
+
+export const metafilePenWidth = ({
+  width,
+  windowExtent,
+  viewportExtent,
+  axisScale,
+}: MetafilePenWidthOptions): number | undefined => {
+  if (width === 0) {
+    return 1;
+  }
+  if (
+    !windowExtent ||
+    !viewportExtent ||
+    windowExtent.x === 0 ||
+    windowExtent.y === 0
+  ) {
+    return undefined;
+  }
+  const xScale = Math.abs(viewportExtent.x / windowExtent.x);
+  const yScale = Math.abs(viewportExtent.y / windowExtent.y);
+  const mapped =
+    width *
+    (axisScale === "smaller"
+      ? Math.min(xScale, yScale)
+      : (xScale + yScale) / 2);
+  return Number.isFinite(mapped) ? mapped : undefined;
+};
+
 export const metafileNumberText = (value: number): string => {
   const rounded = Math.round(value * 10_000) / 10_000;
   return Object.is(rounded, -0) ? "0" : String(rounded);

@@ -1,7 +1,7 @@
 /**
  * Render a deliberately small, browser-safe WMF subset to generated SVG.
  *
- * Minified bundle cost (measured with `bun build --minify`): 11,281 bytes.
+ * Minified bundle cost (measured with `bun build --minify`): 11,431 bytes.
  * Records that cannot change the supported output are skipped; every other
  * record fails closed. Original WMF bytes remain authoritative.
  */
@@ -15,6 +15,7 @@ import {
   assembleMetafileSvg,
   metafileColorRefToCss,
   metafileNumberText,
+  metafilePenWidth,
   transformMetafilePoint,
 } from "./metafileSvgShared";
 
@@ -156,24 +157,16 @@ const mappedPoint = (state: State, point: Point): Point | undefined => {
   });
 };
 
-const mappedPenWidth = (state: State, pen: Pen | null): number | undefined => {
-  const width = pen?.width ?? 0;
-  if (width === 0) return 1;
-  if (state.mapMode === MAP_MODE_TEXT) return width;
-  const extent = state.extent;
-  const viewportExtent = state.viewportExtent;
-  if (!extent || !viewportExtent || extent.x === 0 || extent.y === 0)
-    return undefined;
-  const xScale = Math.abs(viewportExtent.x / extent.x);
-  const yScale = Math.abs(viewportExtent.y / extent.y);
-  const scale =
-    state.mapMode === MAP_MODE_ISOTROPIC
-      ? Math.min(xScale, yScale)
-      : (xScale + yScale) / 2;
-  // WMF geometric pens have one logical width; average the device-axis scales for anisotropic maps.
-  const mapped = width * scale;
-  return Number.isFinite(mapped) ? mapped : undefined;
-};
+const UNIT_EXTENT: Point = { x: 1, y: 1 };
+
+const mappedPenWidth = (state: State, pen: Pen | null): number | undefined =>
+  metafilePenWidth({
+    width: pen?.width ?? 0,
+    windowExtent: state.mapMode === MAP_MODE_TEXT ? UNIT_EXTENT : state.extent,
+    viewportExtent:
+      state.mapMode === MAP_MODE_TEXT ? UNIT_EXTENT : state.viewportExtent,
+    axisScale: state.mapMode === MAP_MODE_ISOTROPIC ? "smaller" : "average",
+  });
 
 const pathPoint = (command: string, point: Point): string =>
   `${command}${metafileNumberText(point.x)} ${metafileNumberText(point.y)}`;
