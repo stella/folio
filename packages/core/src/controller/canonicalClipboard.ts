@@ -146,13 +146,42 @@ const closedTable = (
 };
 
 /**
+ * The content of the one cell a slice opens and closes inside, or undefined
+ * when it does not lie in one cell: a copy from inside a cell pastes as that
+ * content, as a copy from inside a paragraph pastes as its text.
+ */
+const cellContentOf = (slice: Slice): Slice | undefined => {
+  let { content, openStart, openEnd } = slice;
+  while (content.childCount === 1 && openStart > 0 && openEnd > 0) {
+    const node = content.child(0);
+    const role = tableRole(node);
+    if (
+      role !== "table" &&
+      role !== "row" &&
+      role !== "cell" &&
+      role !== "header_cell"
+    )
+      return undefined;
+    content = node.content;
+    openStart -= 1;
+    openEnd -= 1;
+    if (role === "cell" || role === "header_cell")
+      return new Slice(content, openStart, openEnd);
+  }
+  return undefined;
+};
+
+/**
  * A slice that opens or closes inside a table, its edges closed at the table:
  * it pastes the table of the cells it holds, as a selection of cells pastes.
  * Selected cells, rows or cells without their table, paste as a table
- * of their own. The slice is returned as given when no table edge is open,
+ * of their own. A slice that lies inside one cell pastes as that cell's
+ * content. The slice is returned as given when no table edge is open,
  * and undefined when an open table edge holds no cells.
  */
 const withClosedTableEdges = (slice: Slice): Slice | undefined => {
+  const inCell = cellContentOf(slice);
+  if (inCell !== undefined) return withClosedTableEdges(inCell);
   const { content } = slice;
   const first = content.firstChild;
   const last = content.lastChild;
