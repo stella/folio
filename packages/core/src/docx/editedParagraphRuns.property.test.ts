@@ -119,6 +119,7 @@ const editedParts = async (
     const { skipped } = reviewer.applyDocumentOperations(
       {
         version: 1,
+        mode,
         operations: [
           {
             id: "1",
@@ -139,7 +140,7 @@ const editedParts = async (
             : []),
         ],
       },
-      { mode },
+      {},
     );
     expect(skipped).toStrictEqual([]);
     // oxlint-disable-next-line no-await-in-loop -- the second edit follows the first save
