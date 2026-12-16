@@ -103,7 +103,10 @@ import {
   parseInlineEmphasisRuns,
   stripInlineEmphasisMarkers,
 } from "../ai-edits/inline-emphasis";
-import { compileMarkdownInsertion } from "../ai-edits/markdownInsertion";
+import {
+  compileMarkdownInsertion,
+  type MarkdownParagraph,
+} from "../ai-edits/markdownInsertion";
 import {
   BACKGROUND_MARK_NAMES,
   changesFromSegments,
@@ -2702,7 +2705,7 @@ const namedBeside = (
  * anchor's stated paragraph properties unless `inheritFormatting` is false,
  * with the operation's own on top, holding the text as one run in the type of
  * the anchor's words ({@link lentRunFormatting}) unless the operation names a
- * style.
+ * style. Markdown runs take that type too, beneath their own emphasis.
  */
 const resolveBlockInsertion = ({
   operation,
@@ -2781,7 +2784,8 @@ const resolveBlockInsertion = ({
   const everyParagraph = operation.formattingScope === "allParagraphs";
   const markdownNumbering =
     stated.numbering?.kind === "reference" ? stated.numbering : undefined;
-  let markdownParagraphs: Paragraph[] | undefined;
+  let markdownParagraphs:
+    Omit<MarkdownParagraph, "listRendering">[] | undefined;
   if (markdown !== undefined) {
     markdownParagraphs = [];
     for (const {
@@ -2802,6 +2806,16 @@ const resolveBlockInsertion = ({
       operation.inheritFormatting === false || operation.styleId !== undefined
         ? undefined
         : run;
+    // Markdown states neither the operation's paragraph formatting nor its
+    // scope, so every paragraph it writes takes the type.
+    if (markdownParagraphs !== undefined)
+      return markdownParagraphs.map((written) =>
+        Object.assign({}, written, {
+          content: written.content.map((markdownRun) =>
+            inType(lentRun, markdownRun),
+          ),
+        }),
+      );
     const formatting: Record<string, unknown> =
       operation.inheritFormatting === false ? {} : { ...source };
     for (const [key, value] of ownPatch)
@@ -2851,25 +2865,23 @@ const resolveBlockInsertion = ({
     formattingSource.source,
   );
   const namesSource = formattingSource.blockId === named.blockId;
-  const paragraphs =
-    markdownParagraphs ??
-    paragraphsFrom({
-      formatting: lentFormatting({
-        formatting: sourceFormatting,
-        source: formattingSource.source,
-        namesSource,
-      }),
-      run: lentRunFormatting({
-        paragraph: formattingSource.source,
-        controls: (
-          locateParagraphThroughTextBoxes(
-            document,
-            story,
-            formattingSource.blockId,
-          ) ?? panic("A projected paragraph is in the document.")
-        ).controls,
-      }),
-    });
+  const paragraphs = paragraphsFrom({
+    formatting: lentFormatting({
+      formatting: sourceFormatting,
+      source: formattingSource.source,
+      namesSource,
+    }),
+    run: lentRunFormatting({
+      paragraph: formattingSource.source,
+      controls: (
+        locateParagraphThroughTextBoxes(
+          document,
+          story,
+          formattingSource.blockId,
+        ) ?? panic("A projected paragraph is in the document.")
+      ).controls,
+    }),
+  });
   const place =
     listStart === undefined
       ? blockInsertionPlace(
@@ -2922,8 +2934,7 @@ const resolveBlockInsertion = ({
     normalizations,
     from: position,
     to: position,
-    ...(markdownParagraphs === undefined &&
-    operation.inheritFormatting !== false
+    ...(operation.inheritFormatting !== false
       ? {
           inheritsFrom: {
             blockId: formattingSource.blockId,
@@ -5318,6 +5329,12 @@ const blockMoveId = (operation: FolioDocumentOperation): string | undefined =>
     ? operation.moveId
     : undefined;
 
+/** `run` with `type` stated beneath what the run states itself. */
+const inType = (type: TextFormatting | undefined, run: Run): Run =>
+  type === undefined
+    ? run
+    : { ...run, formatting: { ...type, ...run.formatting } };
+
 /**
  * A line's text with each tab and line break as the element it is; CRLF, CR
  * and LF are each one line break.
@@ -5331,18 +5348,19 @@ const emphasisRuns = (line: string, type: TextFormatting | undefined): Run[] =>
   parseInlineEmphasisRuns(line).flatMap(({ text, bold, italic }): Run[] => {
     const content = inlineText(text);
     if (content.length === 0) return [];
-    if (!bold && !italic && type === undefined)
-      return [{ type: "run", content }];
     return [
-      {
+      inType(type, {
         type: "run",
         content,
-        formatting: {
-          ...type,
-          ...(bold ? { bold } : {}),
-          ...(italic ? { italic } : {}),
-        },
-      },
+        ...(bold || italic
+          ? {
+              formatting: {
+                ...(bold ? { bold } : {}),
+                ...(italic ? { italic } : {}),
+              },
+            }
+          : {}),
+      }),
     ];
   });
 

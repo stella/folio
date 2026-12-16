@@ -4,7 +4,8 @@
  * the text a reader sees in it: what a pending deletion or move takes away,
  * at any depth, what a field holds, hidden text, and the prompt a content
  * control shows in place of content, inline or around the paragraph's
- * block, are not among them.
+ * block, are not among them. Plain and Markdown text alike take it beneath
+ * their own emphasis.
  *
  * Every case runs in both modes: the tracked insertion, accepted, is the
  * direct one accepted, and rejected, is the document rejected before it.
@@ -505,46 +506,72 @@ const packageOf = (paragraphs: BlockContent[]): Promise<ArrayBuffer> => {
 
 const ADDED = "Added";
 
+const marked = (
+  text: string,
+  emphasis: "bold" | "italic" | "both" | "none",
+) => ({
+  text,
+  bold: emphasis === "bold" || emphasis === "both",
+  italic: emphasis === "italic" || emphasis === "both",
+});
+
 const TEXTS = {
-  plain: { text: ADDED, runs: [[{ text: ADDED, bold: false }]] },
+  plain: { text: ADDED, runs: [[marked(ADDED, "none")]] },
   lines: {
     text: `${ADDED} one\n${ADDED} two`,
-    runs: [
-      [{ text: `${ADDED} one`, bold: false }],
-      [{ text: `${ADDED} two`, bold: false }],
-    ],
+    runs: [[marked(`${ADDED} one`, "none")], [marked(`${ADDED} two`, "none")]],
   },
   emphasis: {
     text: `${ADDED} **bold** text`,
     runs: [
       [
-        { text: `${ADDED} `, bold: false },
-        { text: "bold", bold: true },
-        { text: " text", bold: false },
+        marked(`${ADDED} `, "none"),
+        marked("bold", "bold"),
+        marked(" text", "none"),
       ],
+    ],
+  },
+  markdown: {
+    text: `${ADDED} **bold**, *italic*\n\n${ADDED} ***both***`,
+    textFormat: "markdown",
+    runs: [
+      [
+        marked(`${ADDED} `, "none"),
+        marked("bold", "bold"),
+        marked(", ", "none"),
+        marked("italic", "italic"),
+      ],
+      [marked(`${ADDED} `, "none"), marked("both", "both")],
     ],
   },
 } as const;
 
-const INSERTION = fc.record({
-  type: fc.constantFrom(
-    "insertAfterBlock" as const,
-    "insertBeforeBlock" as const,
-  ),
-  text: fc.constantFrom(...Object.values(TEXTS)),
-  formattingScope: fc.constantFrom(
-    undefined,
-    "firstParagraph" as const,
-    "allParagraphs" as const,
-  ),
-  stated: fc.constantFrom(
-    {},
-    { inheritFormatting: false },
-    { styleId: "Normal" },
-  ),
-});
+const INSERTION = fc
+  .record({
+    type: fc.constantFrom(
+      "insertAfterBlock" as const,
+      "insertBeforeBlock" as const,
+    ),
+    text: fc.constantFrom(...Object.values(TEXTS)),
+    formattingScope: fc.constantFrom(
+      undefined,
+      "firstParagraph" as const,
+      "allParagraphs" as const,
+    ),
+    stated: fc.constantFrom(
+      {},
+      { inheritFormatting: false },
+      { styleId: "Normal" },
+    ),
+  })
+  // Markdown states no paragraph formatting and no scope of the operation's.
+  .map((insertion) =>
+    "textFormat" in insertion.text
+      ? Object.assign({}, insertion, { formattingScope: undefined, stated: {} })
+      : insertion,
+  );
 
-type InsertedRun = { text: string; bold: boolean; type: TextFormatting };
+type InsertedRun = ReturnType<typeof marked> & { type: TextFormatting };
 
 /** The runs of each inserted paragraph, in document order. */
 const insertedRuns = async (
@@ -563,6 +590,7 @@ const insertedRuns = async (
         runs.push({
           text,
           bold: formatting?.bold === true,
+          italic: formatting?.italic === true,
           type: typeOf(formatting),
         });
     });
@@ -615,6 +643,9 @@ test(
               type: insertion.type,
               blockId: "00000001",
               text: insertion.text.text,
+              ...("textFormat" in insertion.text
+                ? { textFormat: insertion.text.textFormat }
+                : {}),
               ...(insertion.formattingScope === undefined
                 ? {}
                 : { formattingScope: insertion.formattingScope }),
@@ -649,12 +680,14 @@ test(
             const inserted = await insertedRuns(reviewer);
             expect(
               inserted.map((runs) =>
-                runs.map(({ text, bold }) => ({ text, bold })),
+                runs.map(({ text, bold, italic }) => ({ text, bold, italic })),
               ),
             ).toStrictEqual(insertion.text.runs.map((runs) => [...runs]));
             for (const [index, runs] of inserted.entries()) {
               const takes =
-                index === 0 || insertion.formattingScope === "allParagraphs";
+                index === 0 ||
+                insertion.formattingScope === "allParagraphs" ||
+                "textFormat" in insertion.text;
               for (const { type } of runs)
                 expect(type).toStrictEqual(takes ? lent : typeOf());
             }
