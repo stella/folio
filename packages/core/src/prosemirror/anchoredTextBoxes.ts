@@ -29,6 +29,7 @@ import type { Transform } from "prosemirror-transform";
 
 import { expectTextBoxAttrs } from "./attrs";
 import { TEXT_BOX_ANCHOR_NODE_NAME } from "./extensions/nodes/TextBoxAnchorExtension";
+import { isBlockBoundaryNode } from "./keptRangeBoundaries";
 import { readTextBoxAnchorAttrs } from "./textBoxAnchorAttrs";
 
 /**
@@ -71,6 +72,14 @@ export const anchoredTextBoxId = (node: PMNode): string | undefined => {
     ? attrs._docxAnchorId
     : undefined;
 };
+
+/**
+ * Whether the editor holds `node` beside a container's blocks while the file
+ * holds no block there: a range boundary, or a text box drawn in the
+ * paragraph before it. A walk from one block to its neighbour passes these.
+ */
+export const standsBesideBlocks = (node: PMNode): boolean =>
+  isBlockBoundaryNode(node) || anchoredTextBoxId(node) !== undefined;
 
 /**
  * Where the paragraph at `position` ends together with the text boxes drawn

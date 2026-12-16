@@ -89,8 +89,9 @@ const BUDGETS = {
   // Keep range boundaries beside a pending deletion in every review order (+476 B eager ops per adapter; +476 B minified, +158 B gzip in Vue).
   // Keep selections outside a field's result (+1,319 B minified, +548 B gzip in Vue).
   // Place blocks beside a paragraph with a text box (+800 B minified, +300 B gzip in Vue).
+  // Find the block beside a gap past text boxes everywhere (+100 B gzip in Vue).
   react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_630 },
-  vue: { minified: 3_698_260, gzip: 1_170_710, docxOps: 849_740 },
+  vue: { minified: 3_698_260, gzip: 1_170_810, docxOps: 849_740 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

@@ -2,6 +2,10 @@ import { panic } from "better-result";
 import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 
+import {
+  anchoredTextBoxId,
+  blockWithItsTextBoxesBefore,
+} from "../prosemirror/anchoredTextBoxes";
 import { paragraphEndsItsContainer } from "../prosemirror/containerFinalParagraph";
 import type { BatchClaim, SpannedCell } from "./batch-claims";
 import { holdsOnlyDeletedContent } from "./pendingJoin";
@@ -67,6 +71,7 @@ export const followedOnlyByDeletedParagraphs = (
   let deletes = false;
   for (let index = at.index(); index < at.parent.childCount; index++) {
     const node = at.parent.child(index);
+    if (anchoredTextBoxId(node) !== undefined) continue;
     if (node.type.name !== "paragraph") return false;
     const id: unknown = node.attrs["paraId"];
     if (typeof id === "string" && deletedByBatch.has(id)) {
@@ -205,6 +210,7 @@ const paragraphsBeforeFinal = (
   for (let index = $paragraph.index() - 1; index >= 0; index--) {
     const node = $paragraph.parent.child(index);
     position -= node.nodeSize;
+    if (anchoredTextBoxId(node) !== undefined) continue;
     if (node.type !== paragraph.type) break;
     const mark: unknown = node.attrs["pPrMark"];
     if (isPlainDeletedPPrMark(mark) && holdsOnlyDeletedContent(node)) continue;
@@ -242,7 +248,9 @@ export const snapshotBatchClaim = ({
       );
       const keepsParagraph = producesTrackedChanges
         ? endsItsContainer
-        : endsItsContainer && at.nodeBefore?.type.name !== item.node.type.name;
+        : endsItsContainer &&
+          blockWithItsTextBoxesBefore(at)?.node.type.name !==
+            item.node.type.name;
       return {
         type: "deleteBlock",
         block: item.block,

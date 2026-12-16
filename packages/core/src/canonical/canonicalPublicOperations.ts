@@ -210,8 +210,10 @@ import {
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
+  anchoredTextBoxId,
   blockWithItsTextBoxesBefore,
   endOfParagraphWithItsTextBoxes,
+  standsBesideBlocks,
 } from "../prosemirror/anchoredTextBoxes";
 import {
   expectRunPropertyChangeMarkAttrs,
@@ -224,7 +226,6 @@ import {
   tableAttrsToFormatting,
 } from "../prosemirror/conversion/fromProseDoc";
 import { insertionGap } from "../prosemirror/insertionGaps";
-import { isBlockBoundaryNode } from "../prosemirror/keptRangeBoundaries";
 import { ensureParaIdsInDoc } from "../prosemirror/paraIds";
 import { forEachAnnotationIdInDoc } from "../prosemirror/plugins/revisionIds";
 import { surveyAcceptedReplacedAnnotations } from "../prosemirror/replacedAnnotations";
@@ -1002,7 +1003,7 @@ const orderCanonicalBatch = <
     for (let index = at.index() - 1; index >= 0; index--) {
       const previous = at.parent.child(index);
       position -= previous.nodeSize;
-      if (isBlockBoundaryNode(previous)) continue;
+      if (standsBesideBlocks(previous)) continue;
       const deletion = deletionOf.get(position);
       if (deletion === undefined && tracked && goesWholeOnAcceptance(previous))
         continue;
@@ -1174,7 +1175,7 @@ const orderCanonicalBatch = <
     for (let index = at.index() - 1; index >= 0; index--) {
       const previous = at.parent.child(index);
       position -= previous.nodeSize;
-      if (isBlockBoundaryNode(previous)) continue;
+      if (standsBesideBlocks(previous)) continue;
       if (previous.type !== paragraph.type) break;
       before.push({ paragraph: position, deleted: deleted.has(position) });
     }
@@ -2017,7 +2018,9 @@ const movedPastDeletion = ({
   const first = beside.find(({ type }) => type === "insertBeforeBlock");
   if (first === undefined || order(first.id) > order(operation.id))
     return undefined;
-  const after = projection.doc.resolve(end + next.node.nodeSize).nodeAfter;
+  const after = projection.doc.resolve(
+    positionAfter(next, projection.doc),
+  ).nodeAfter;
   if (after === null) return undefined;
   const afterId: unknown =
     after.type.name === "paragraph" ? after.attrs["paraId"] : undefined;
@@ -2025,7 +2028,8 @@ const movedPastDeletion = ({
   const followed =
     after.type.name === "paragraph" &&
     !tableLandsAfter({ paragraph: next, ...options });
-  const before = projection.doc.resolve(end).nodeBefore;
+  const before =
+    blockWithItsTextBoxesBefore(projection.doc.resolve(end))?.node ?? null;
   return deletedParagraphPlacement({
     beside,
     lastBefore: lastPutBetween({
@@ -2127,11 +2131,7 @@ const blockInsertionPlace = (
     if (gap >= boundary) return undefined;
     const $gap = projection.doc.resolve(gap);
     const first = $gap.nodeAfter;
-    const previous = $gap.nodeBefore;
-    const end =
-      previous?.type.name === "paragraph"
-        ? projection.paragraphStartingAt(gap - previous.nodeSize)
-        : undefined;
+    const end = paragraphBeside($gap, "before", projection);
     if (end !== undefined)
       return { at: { type: "after", blockId: end.blockId } as const, position };
     // Without a preceding paragraph, the pending-deleted table itself
@@ -2191,14 +2191,11 @@ const blockInsertionPlace = (
   const position = table[side];
   const walked = side === "before" ? atGapStart(position, position) : undefined;
   if (walked !== undefined) return walked;
-  const resolved = projection.doc.resolve(position);
-  const beside = side === "after" ? resolved.nodeAfter : resolved.nodeBefore;
-  const neighbour =
-    beside?.type.name === "paragraph"
-      ? projection.paragraphStartingAt(
-          side === "after" ? position : position - beside.nodeSize,
-        )
-      : undefined;
+  const neighbour = paragraphBeside(
+    projection.doc.resolve(position),
+    side,
+    projection,
+  );
   // After the table is before the paragraph that follows it, and before it
   // is after the one it follows.
   if (neighbour !== undefined)
@@ -2232,6 +2229,28 @@ const writesWords = (
   operation: FolioDocumentOperation,
 ): operation is FolioDocumentOperation & { blockId: string } =>
   operation.type === "mergeBlockWithNext" && (operation.separator ?? "") !== "";
+
+/** The block on `side` of a gap: before it, past the text boxes drawn in it. */
+const blockBeside = (
+  $gap: ResolvedPos,
+  side: "before" | "after",
+): { node: PMNode; position: number } | null => {
+  if (side === "before") return blockWithItsTextBoxesBefore($gap);
+  const node = $gap.nodeAfter;
+  return node === null ? null : { node, position: $gap.pos };
+};
+
+/** The paragraph `blockBeside` finds, if it is one. */
+const paragraphBeside = (
+  $gap: ResolvedPos,
+  side: "before" | "after",
+  projection: CanonicalProjection,
+): ProjectedParagraph | undefined => {
+  const beside = blockBeside($gap, side);
+  return beside?.node.type.name === "paragraph"
+    ? projection.paragraphStartingAt(beside.position)
+    : undefined;
+};
 
 /** Where an insertion beside a paragraph goes, and whose properties it copies. */
 type BesidePendingJoin = {
@@ -2417,6 +2436,7 @@ const goneWholeBefore = (doc: PMNode, paragraphPos: number): string[] => {
   const ids: string[] = [];
   for (let index = at.index() - 1; index >= 0; index--) {
     const previous = at.parent.child(index);
+    if (anchoredTextBoxId(previous) !== undefined) continue;
     const id: unknown = previous.attrs["paraId"];
     if (
       previous.type.name !== "paragraph" ||
@@ -2447,15 +2467,18 @@ const goesWholeOnAcceptance = (paragraph: PMNode): boolean =>
 const followersGoOnAcceptance = (doc: PMNode, position: number): boolean => {
   const at = doc.resolve(position);
   const { parent } = at;
+  let earlier: PMNode | null = null;
   for (let index = at.index(); index < parent.childCount; index += 1) {
     const block = parent.child(index);
+    if (anchoredTextBoxId(block) !== undefined) continue;
     if (
       block.type.name !== "paragraph" ||
       block.attrs["_sectionProperties"] != null ||
       paragraphContentOf(block, "accepted") ||
-      (index < parent.childCount - 1 && !goesWholeOnAcceptance(block))
+      (earlier !== null && !goesWholeOnAcceptance(earlier))
     )
       return false;
+    earlier = block;
   }
   return at.index() < parent.childCount;
 };
@@ -2547,7 +2570,7 @@ const landingBeside = ({
   const paragraph = projection.paragraph(operation.blockId);
   if (paragraph === undefined) return undefined;
   const side = placementSide(operation);
-  const idOf = (node: PMNode | null): unknown =>
+  const idOf = (node: PMNode | null | undefined): unknown =>
     node?.type.name === "paragraph" ? node.attrs["paraId"] : undefined;
   const options = { paragraph, projection, noteReferences, landedEarlier };
   // Put before a paragraph the batch deletes, a table lands after the one
@@ -2560,7 +2583,9 @@ const landingBeside = ({
     deleted.has(operation.blockId)
   ) {
     const { place } = besidePendingJoin({ ...options, side });
-    const previous = idOf(projection.doc.resolve(place.start - 1).nodeBefore);
+    const previous = idOf(
+      blockBeside(projection.doc.resolve(place.start - 1), "before")?.node,
+    );
     if (typeof previous === "string" && !deleted.has(previous))
       return { blockId: previous, side: "after" };
   }
@@ -2578,7 +2603,7 @@ const landingBeside = ({
     const $gap = projection.doc.resolve(
       insertionGap(projection.doc, table[side], side),
     );
-    const before = idOf($gap.nodeBefore),
+    const before = idOf(blockBeside($gap, "before")?.node),
       after = idOf($gap.nodeAfter);
     if (side === "before" && typeof before === "string")
       return { blockId: before, side: "after" };
@@ -3481,7 +3506,7 @@ const rangeCommentsAnchoredInBlock = (
 const nodePastBoundaries = ($pos: ResolvedPos): PMNode | null => {
   for (let index = $pos.index(); index < $pos.parent.childCount; index += 1) {
     const node = $pos.parent.child(index);
-    if (!isBlockBoundaryNode(node)) return node;
+    if (!standsBesideBlocks(node)) return node;
   }
   return null;
 };
@@ -3490,7 +3515,7 @@ const nodePastBoundaries = ($pos: ResolvedPos): PMNode | null => {
 const nodeBeforeBoundaries = ($pos: ResolvedPos): PMNode | null => {
   for (let index = $pos.index() - 1; index >= 0; index -= 1) {
     const node = $pos.parent.child(index);
-    if (!isBlockBoundaryNode(node)) return node;
+    if (!standsBesideBlocks(node)) return node;
   }
   return null;
 };
@@ -3519,7 +3544,7 @@ const paragraphPastTables = (
   let passed = false;
   for (let index = $pos.index() - 1; index >= 0; index -= 1) {
     const node = $pos.parent.child(index);
-    if (isBlockBoundaryNode(node)) continue;
+    if (standsBesideBlocks(node)) continue;
     if (node.type.name !== "table") {
       return passed && node.type.name === "paragraph" ? node : null;
     }
@@ -3857,15 +3882,11 @@ const tableSideAsParagraph = (
       : findOutermostTableBoundary(projection.doc, paragraph.start - 1);
   if (table === null) return anchor;
   const after = anchor.at.type === "after";
-  const position = table[anchor.at.type];
-  const $at = projection.doc.resolve(position);
-  const beside = after ? $at.nodeAfter : $at.nodeBefore;
-  const neighbour =
-    beside?.type.name === "paragraph"
-      ? projection.paragraphStartingAt(
-          after ? position : position - beside.nodeSize,
-        )
-      : undefined;
+  const neighbour = paragraphBeside(
+    projection.doc.resolve(table[anchor.at.type]),
+    anchor.at.type,
+    projection,
+  );
   return neighbour === undefined
     ? anchor
     : {
@@ -6114,7 +6135,7 @@ const deletedRunBefore = ({
   for (let index = at.index() - 1; index >= 0; index--) {
     const previous = at.parent.child(index);
     position -= previous.nodeSize;
-    if (isBlockBoundaryNode(previous)) continue;
+    if (standsBesideBlocks(previous)) continue;
     if (previous.type.name !== "paragraph") break;
     if (tracked && goesWholeOnAcceptance(previous)) continue;
     const id: unknown = previous.attrs["paraId"];
@@ -6328,17 +6349,15 @@ const besideEmptyControl = ({
   const outer = findOutermostTableBoundary(doc, control.before);
   const sideOf = (side: "before" | "after"): ControlSide => {
     const $gap = doc.resolve(control[side]);
-    const beside = side === "after" ? $gap.nodeAfter : $gap.nodeBefore;
-    const at = side === "after" ? control.after : control.before;
-    const besideAt = side === "after" ? at : at - (beside?.nodeSize ?? 0);
-    if (beside?.type.name === "paragraph") {
-      const paragraph = projection.paragraphStartingAt(besideAt);
+    const beside = blockBeside($gap, side);
+    if (beside?.node.type.name === "paragraph") {
+      const paragraph = projection.paragraphStartingAt(beside.position);
       return paragraph === undefined
         ? { type: "none" }
         : { type: "paragraph", blockId: paragraph.blockId };
     }
-    if (beside?.type.name === "table") {
-      const blockId = tableAddress(besideAt);
+    if (beside?.node.type.name === "table") {
+      const blockId = tableAddress(beside.position);
       return blockId === undefined
         ? { type: "none" }
         : { type: "table", blockId };
@@ -6355,7 +6374,10 @@ const besideEmptyControl = ({
     });
     return named === undefined
       ? { type: "none" }
-      : { type: "listStart", listStart: { blockId: named, position: at } };
+      : {
+          type: "listStart",
+          listStart: { blockId: named, position: $gap.pos },
+        };
   };
   const noNeighbour = {
     type: "refused",
@@ -8913,7 +8935,7 @@ export class CanonicalPublicOperations {
     if (tracked && goesWholeOnAcceptance(paragraph.node))
       return refusal("noopOperation");
     const end = paragraph.start + paragraph.node.content.size;
-    const afterPosition = doc.resolve(end + 1);
+    const afterPosition = doc.resolve(positionAfter(paragraph, doc));
     const after = afterPosition.nodeAfter;
     const before = nodeBeforeBoundaries(doc.resolve(paragraph.start - 1));
     const neighbour = (node: PMNode | null) => {
@@ -9761,7 +9783,7 @@ export class CanonicalPublicOperations {
     // deletion leaves the paragraph in place, so its sides stay apart, and it
     // removes the paragraph by identity once the insertion beside it applies.
     const blockAfter = state.doc.resolve(
-      paragraph.start + paragraph.node.content.size + 1,
+      positionAfter(paragraph, state.doc),
     ).nodeAfter;
     const preservesRangeOrder = (
       source: ProjectedParagraph,
@@ -9829,7 +9851,7 @@ export class CanonicalPublicOperations {
       (tracked &&
         followersGoOnAcceptance(
           state.doc,
-          paragraph.start + paragraph.node.content.size + 1,
+          positionAfter(paragraph, state.doc),
         ));
     const lastPutBefore = (before: unknown) =>
       lastPutBetween({
@@ -9884,11 +9906,11 @@ export class CanonicalPublicOperations {
       let beforePos = joinStart - 1;
       for (
         let boundary = state.doc.resolve(beforePos).nodeBefore;
-        boundary !== null && isBlockBoundaryNode(boundary);
+        boundary !== null && standsBesideBlocks(boundary);
         boundary = state.doc.resolve(beforePos).nodeBefore
       )
         beforePos -= boundary.nodeSize;
-      let afterPos = paragraph.start - 1 + paragraph.node.nodeSize;
+      let afterPos = positionAfter(paragraph, state.doc);
       let before = blockBefore;
       let after = blockAfter;
       const idOf = (block: PMNode | null): unknown =>
@@ -9913,14 +9935,14 @@ export class CanonicalPublicOperations {
       // once accepted, unless this batch puts a block in its gap.
       while (
         before !== null &&
-        (isBlockBoundaryNode(before) ||
+        (standsBesideBlocks(before) ||
           tableWillBeRemoved(before) ||
           goesWithItsBreak(before))
       ) {
         beforePos -= before.nodeSize;
         before = state.doc.resolve(beforePos).nodeBefore;
       }
-      while (after !== null && isBlockBoundaryNode(after)) {
+      while (after !== null && standsBesideBlocks(after)) {
         afterPos += after.nodeSize;
         after = state.doc.resolve(afterPos).nodeAfter;
       }
@@ -10026,11 +10048,11 @@ export class CanonicalPublicOperations {
           if (firstAfter !== undefined) return settle(placesTable(firstAfter));
           const deleted = projection.value.paragraph(id);
           if (deleted === undefined) return settle(false);
-          let pos = deleted.start - 1 + deleted.node.nodeSize;
+          let pos = positionAfter(deleted, state.doc);
           current = state.doc.resolve(pos).nodeAfter;
           while (
             current !== null &&
-            (isBlockBoundaryNode(current) || tableWillBeRemoved(current))
+            (standsBesideBlocks(current) || tableWillBeRemoved(current))
           ) {
             pos += current.nodeSize;
             current = state.doc.resolve(pos).nodeAfter;
@@ -10350,10 +10372,7 @@ export class CanonicalPublicOperations {
       const endsOnceAccepted =
         tracked &&
         operation.moveId === undefined &&
-        followersGoOnAcceptance(
-          state.doc,
-          paragraph.start + paragraph.node.content.size + 1,
-        );
+        followersGoOnAcceptance(state.doc, positionAfter(paragraph, state.doc));
       const lastBefore = lastPutBefore(previousId);
       const followsPutTable =
         !followed && lastBefore !== undefined && placesTable(lastBefore);

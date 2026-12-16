@@ -12,6 +12,10 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import {
+  anchoredTextBoxId,
+  endOfParagraphWithItsTextBoxes,
+} from "./anchoredTextBoxes";
 import { expectParagraphAttrs } from "./attrs";
 import { paragraphLeftAfter } from "./paragraphPropertyCarry";
 import { paragraphGoes, tableGoes } from "./tableRunIn";
@@ -30,7 +34,9 @@ const isTable = (node: PMNode): boolean =>
 export const joinEndsBeforeTable = (doc: PMNode, position: number): boolean => {
   const paragraph = doc.nodeAt(position);
   if (!paragraph || !paragraphGoes(paragraph, "accept")) return false;
-  const after = doc.resolve(position + paragraph.nodeSize).nodeAfter;
+  const after = doc.resolve(
+    endOfParagraphWithItsTextBoxes(doc, position),
+  ).nodeAfter;
   return (
     after !== null && isTable(after) && !tableGoes(after, { mode: "accept" })
   );
@@ -84,11 +90,14 @@ export const pendingJoinEnd = (
   ) {
     return null;
   }
-  const $after = doc.resolve(position + paragraph.nodeSize);
+  const $after = doc.resolve(endOfParagraphWithItsTextBoxes(doc, position));
   let at = $after.pos;
   for (let index = $after.index(); index < $after.parent.childCount; index++) {
     const next = $after.parent.child(index);
-    if (next.type.name === "paragraph" && paragraphGoes(next, "accept")) {
+    if (
+      anchoredTextBoxId(next) !== undefined ||
+      (next.type.name === "paragraph" && paragraphGoes(next, "accept"))
+    ) {
       at += next.nodeSize;
       continue;
     }
