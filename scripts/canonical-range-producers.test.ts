@@ -16,6 +16,7 @@ setDefaultTimeout(scanTestTimeout(30_000));
 const root = path.resolve(import.meta.dir, "..");
 const producers = {
   formatRun: [
+    "commands/formatPainter.ts#canonicalFormatPaint",
     "canonicalCommands.ts#canonicalRunFormatting",
     "extensions/marks/markUtils.ts#canonicalSetMarkFormatting",
     "extensions/marks/markUtils.ts#clearFormatting",
@@ -327,11 +328,7 @@ test("every canonical range producer normalizes selection endpoints", async () =
               }
             }
           }
-          if (
-            owner.endsWith("#canonicalSetMarkFormatting") ||
-            owner.endsWith("#canonicalRunFormatting") ||
-            owner.endsWith("#clearFormatting")
-          ) {
+          if (type === "formatRun") {
             const declarationText =
               declaration && nodeText(source, declaration);
             expect(declarationText).toContain(
