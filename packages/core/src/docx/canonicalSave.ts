@@ -20,6 +20,7 @@ import {
 } from "../types/docxSerialization";
 import { canonicalJson } from "../utils/canonicalJson";
 import { repackWithCanonicalStoryRemovals } from "./canonicalStoryRepack";
+import { withSourceCommentReferenceRuns } from "./commentReferenceRuns";
 import {
   copyHeaderFooterBaselineHandles,
   getDocumentSourceBaseline,
@@ -355,7 +356,12 @@ export const serializeCanonicalSave = async ({
   return {
     // A part the session left as it read it is written as the package held
     // it, without the ids normalizing the package gave it.
-    buffer: await withNormalizedSourceParts(buffer, snapshot.document),
+    buffer: await withNormalizedSourceParts(
+      source === undefined
+        ? buffer
+        : await withSourceCommentReferenceRuns(buffer, source),
+      snapshot.document,
+    ),
     path,
     document,
     version: snapshot.version,
