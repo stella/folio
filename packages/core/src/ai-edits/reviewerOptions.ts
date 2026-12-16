@@ -170,7 +170,7 @@ const batchFieldHints = (
     ]),
   );
 
-export const APPLY_OPERATIONS_OPTIONS = {
+export const APPLY_OPERATIONS_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.applyOperations",
   fields: {
     ...APPLY_DOCUMENT_OPERATIONS_FIELDS,
@@ -180,17 +180,17 @@ export const APPLY_OPERATIONS_OPTIONS = {
     (key) =>
       `call applyDocumentOperations({ version, operations, ${key} }, options)`,
   ),
-} as const satisfies FolioOptionsSpec;
+};
 
-export const APPLY_DOCUMENT_OPERATIONS_OPTIONS = {
+export const APPLY_DOCUMENT_OPERATIONS_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.applyDocumentOperations",
   fields: APPLY_DOCUMENT_OPERATIONS_FIELDS,
   misplaced: batchFieldHints(
     (key) => `pass { ...batch, ${key} } as the first argument`,
   ),
-} as const satisfies FolioOptionsSpec;
+};
 
-export const APPLY_DOCUMENT_OPERATIONS_TO_STORY_OPTIONS = {
+export const APPLY_DOCUMENT_OPERATIONS_TO_STORY_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.applyDocumentOperationsToStory",
   fields: {
     ...APPLY_DOCUMENT_OPERATIONS_FIELDS,
@@ -208,18 +208,18 @@ export const APPLY_DOCUMENT_OPERATIONS_TO_STORY_OPTIONS = {
     replacementBackground: optionalOption(memberRule(REPLACEMENT_BACKGROUNDS)),
   } as const satisfies FolioOptionFields<FolioApplyDocumentOperationsToStoryOptions>,
   misplaced: batchFieldHints((key) => `pass batch: { ...batch, ${key} }`),
-} as const satisfies FolioOptionsSpec;
+};
 
-export const REVIEWER_OPTIONS = {
+export const REVIEWER_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.fromBuffer",
   fields: {
     author: optionalOption(STRING_OPTION_RULE),
     password: optionalOption(STRING_OPTION_RULE),
     session: optionalOption(memberRule(REVIEWER_SESSIONS)),
   } as const satisfies FolioOptionFields<FolioDocxReviewerOptions>,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const APPLY_AI_EDITS_TO_BUFFER_OPTIONS = {
+export const APPLY_AI_EDITS_TO_BUFFER_OPTIONS: FolioOptionsSpec = {
   entry: "applyFolioAIEditsToBuffer",
   fields: {
     author: optionalOption(STRING_OPTION_RULE),
@@ -227,24 +227,23 @@ export const APPLY_AI_EDITS_TO_BUFFER_OPTIONS = {
     snapshot: optionalOption(SNAPSHOT_RULE),
     session: optionalOption(memberRule(REVIEWER_SESSIONS)),
   } as const satisfies FolioOptionFields<ApplyFolioAIEditsToBufferOptions>,
-} as const satisfies FolioOptionsSpec;
+};
 
-const rejectOptions = (entry: string) =>
-  ({
-    entry,
-    fields: {
-      mode: optionalOption(memberRule(REJECT_MODES)),
-      date: optionalOption(STRING_OPTION_RULE),
-    } as const satisfies FolioOptionFields<FolioRejectOptions>,
-    refine: (value) =>
-      value["date"] !== undefined && value["mode"] !== "tracked"
-        ? {
-            path: "$.date",
-            reason:
-              'date applies only to a tracked rejection; pass mode: "tracked" or leave date out',
-          }
-        : null,
-  }) as const satisfies FolioOptionsSpec;
+const rejectOptions = (entry: string): FolioOptionsSpec => ({
+  entry,
+  fields: {
+    mode: optionalOption(memberRule(REJECT_MODES)),
+    date: optionalOption(STRING_OPTION_RULE),
+  } as const satisfies FolioOptionFields<FolioRejectOptions>,
+  refine: (value) =>
+    value["date"] !== undefined && value["mode"] !== "tracked"
+      ? {
+          path: "$.date",
+          reason:
+            'date applies only to a tracked rejection; pass mode: "tracked" or leave date out',
+        }
+      : null,
+});
 
 export const REJECT_CHANGE_OPTIONS = rejectOptions(
   "FolioDocxReviewer.rejectChange",
@@ -254,25 +253,25 @@ export const REJECT_CHANGES_OPTIONS = rejectOptions(
 );
 export const REJECT_ALL_OPTIONS = rejectOptions("FolioDocxReviewer.rejectAll");
 
-export const ACCEPT_SUGGESTION_OPTIONS = {
+export const ACCEPT_SUGGESTION_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.acceptSuggestion",
   fields: {
     author: optionalOption(STRING_OPTION_RULE),
   } as const satisfies FolioOptionFields<
     NonNullable<Parameters<FolioDocxReviewer["acceptSuggestion"]>[1]>
   >,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const RESOLVE_COMMENT_OPTIONS = {
+export const RESOLVE_COMMENT_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.resolveComment",
   fields: {
     resolved: optionalOption(BOOLEAN_OPTION_RULE),
   } as const satisfies FolioOptionFields<
     NonNullable<Parameters<FolioDocxReviewer["resolveComment"]>[1]>
   >,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const REPLY_OPTIONS = {
+export const REPLY_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.replyTo",
   fields: {
     text: requiredOption(STRING_OPTION_RULE),
@@ -280,17 +279,17 @@ export const REPLY_OPTIONS = {
     initials: optionalOption(STRING_OPTION_RULE),
     date: optionalOption(STRING_OPTION_RULE),
   } as const satisfies FolioOptionFields<FolioReviewReplyInput>,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const REAUTHOR_OPTIONS = {
+export const REAUTHOR_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.reauthorChanges",
   fields: {
     author: requiredOption(STRING_OPTION_RULE),
     date: optionalOption(STRING_OPTION_RULE),
   } as const satisfies FolioOptionFields<FolioReauthorInput>,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const DELETE_COMMENTS_OPTIONS = {
+export const DELETE_COMMENTS_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.deleteComments",
   fields: {
     ids: optionalOption(
@@ -307,17 +306,17 @@ export const DELETE_COMMENTS_OPTIONS = {
     (value["ids"] === undefined) === (value["author"] === undefined)
       ? { path: "$", reason: "expected exactly one of ids or author" }
       : null,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const RESOLVE_REVIEWED_STORY_OPTIONS = {
+export const RESOLVE_REVIEWED_STORY_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.resolveReviewedStory",
   fields: {
     story: optionalOption(STORY_RULE),
     view: requiredOption(memberRule(RESOLVED_VIEWS)),
   } as const satisfies FolioOptionFields<FolioResolveReviewedStoryOptions>,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS = {
+export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.matchStoryTableGeometry",
   fields: {
     story: optionalOption(STORY_RULE),
@@ -332,11 +331,11 @@ export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS = {
     ),
     revisionStamp: requiredOption(REVISION_STAMP_RULE),
   } as const satisfies FolioOptionFields<FolioMatchStoryTableGeometryOptions>,
-} as const satisfies FolioOptionsSpec;
+};
 
-export const SAVE_OPTIONS = {
+export const SAVE_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.save",
   fields: {
     repack: optionalOption(memberRule(SAVE_REPACK_POLICIES)),
   } as const satisfies FolioOptionFields<FolioReviewerSaveOptions>,
-} as const satisfies FolioOptionsSpec;
+};
