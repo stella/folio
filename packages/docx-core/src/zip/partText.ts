@@ -10,7 +10,11 @@ import { decodeText } from "@stll/utf8-boundaries";
 const utf16EncodingOf = (
   bytes: Uint8Array,
 ): "utf-16le" | "utf-16be" | undefined => {
-  const [first, second, third, fourth] = bytes;
+  // Indexed reads: destructuring would drive the iterator over the buffer.
+  const first = bytes.at(0);
+  const second = bytes.at(1);
+  const third = bytes.at(2);
+  const fourth = bytes.at(3);
   // Two zeros next are the rest of a UTF-32 character.
   if (third === 0 && fourth === 0) return undefined;
   if (first === 0xff && second === 0xfe) return "utf-16le";
