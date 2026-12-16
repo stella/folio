@@ -76,7 +76,7 @@ const insertedFormatting = async (
         },
       ],
     },
-    {},
+    { undefinedReferences: "refuse" },
   );
   expect(skipped).toStrictEqual([]);
   const { document } = (await parseDocx(await reviewer.toBuffer())).package;
