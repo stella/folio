@@ -236,6 +236,7 @@ describe("metafile records that draw nothing", () => {
   test.each([
     ["a combining raster operation", wmfRecord(0x0104, int16Bytes([7]))],
     ["a printer escape", wmfRecord(0x0626, int16Bytes([1, 0]))],
+    ["a dashed pen", wmfRecord(0x02fa, int16Bytes([1, 1, 0, 0, 0]))],
   ])("fail closed for %s in a WMF", (_name, record) => {
     expect(renderWmfSvg(wmfFile([record, ...WMF_TRIANGLE]))).toBeNull();
   });

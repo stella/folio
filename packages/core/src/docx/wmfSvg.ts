@@ -1,7 +1,7 @@
 /**
  * Render a deliberately small, browser-safe WMF subset to generated SVG.
  *
- * Minified bundle cost (measured with `bun build --minify`): 11,431 bytes.
+ * Minified bundle cost (measured with `bun build --minify`): 11,455 bytes.
  * Records that cannot change the supported output are skipped; every other
  * record fails closed. Original WMF bytes remain authoritative.
  */
@@ -67,6 +67,8 @@ const MAP_MODE_ANISOTROPIC = 8;
 const POLY_FILL_ALTERNATE = 1;
 const POLY_FILL_WINDING = 2;
 const R2_COPY_PEN = 13;
+const PS_SOLID = 0;
+const PS_NULL = 5;
 const ESCAPE_COMMENT = 0x000f;
 const STRETCH_DIB_PARAMETER_BYTES = 22;
 
@@ -467,6 +469,7 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
       }
       case META.createPenIndirect: {
         const style = word(view, params, end);
+        const penStyle = (style ?? 0) & 0x0f;
         const width = short(view, params + 2, end);
         const widthY = short(view, params + 4, end);
         const color = dword(view, params + 6, end);
@@ -477,13 +480,14 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
           widthY === undefined ||
           color === undefined ||
           widthY !== 0 ||
-          (style & 0x0f) > 5
+          // Dash patterns are not drawn; a solid line would be wrong.
+          (penStyle !== PS_SOLID && penStyle !== PS_NULL)
         )
           return null;
         if (
           !addObject({
             type: "pen",
-            stroke: (style & 0x0f) === 5 ? null : metafileColorRefToCss(color),
+            stroke: penStyle === PS_NULL ? null : metafileColorRefToCss(color),
             width: Math.abs(width),
           })
         )
