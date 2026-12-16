@@ -287,15 +287,21 @@ export const templateSlashMenuPlugin = (
         return { active: true, from, to, query };
       },
     },
-    view: () => ({
-      update: (editorView, prevState) => {
-        const prev = templateSlashMenuKey.getState(prevState) ?? IDLE;
-        const curr = templateSlashMenuKey.getState(editorView.state) ?? IDLE;
-        if (!sameState(prev, curr)) {
-          options.onChange?.(curr);
-        }
-      },
-    }),
+    view: (view) => {
+      let previous = getTemplateSlashMenu(view.state);
+      return {
+        destroy: () => {
+          if (previous.active && !getTemplateSlashMenu(view.state).active)
+            options.onChange?.(IDLE);
+        },
+        update: (editorView) => {
+          const current = getTemplateSlashMenu(editorView.state);
+          if (sameState(previous, current)) return;
+          previous = current;
+          options.onChange?.(current);
+        },
+      };
+    },
     props: {
       // Plain ProseMirror hosts can deliver text without a keydown.
       handleTextInput: (view, _from, _to, text) => {

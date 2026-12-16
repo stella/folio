@@ -502,6 +502,9 @@ export type HiddenEditorManager = {
   readCanonicalDocument: () => ReadonlyDocument | null;
 };
 
+const isTemplatePlugin = (plugin: Plugin) =>
+  templateDirectivesKey.owns(plugin) || templateSlashMenuKey.owns(plugin);
+
 export const createHiddenEditorManager = (
   hostDeps: HiddenEditorManagerDeps,
 ): HiddenEditorManager => {
@@ -655,11 +658,7 @@ export const createHiddenEditorManager = (
         // Template scans and the slash trigger need state in the projection.
         // Other host plugins remain observers and cannot append edits.
         ...deps.getExternalPlugins().flatMap((plugin) => {
-          if (
-            templateDirectivesKey.owns(plugin) ||
-            templateSlashMenuKey.owns(plugin)
-          )
-            return [plugin];
+          if (isTemplatePlugin(plugin)) return [plugin];
           const { view: observe } = plugin.spec;
           return observe === undefined ? [] : [new PMPlugin({ view: observe })];
         }),
@@ -1869,6 +1868,20 @@ export const createHiddenEditorManager = (
     // 2. Document identity changed (truly external change like loading a new file)
     // 3. The editor joins, leaves or switches rooms
     if (isInitialized && currentDocId === lastDocumentId && !roomChanged) {
+      const { state } = view;
+      const external = deps.getExternalPlugins();
+      if (
+        templateDirectivesKey.get(state) !==
+          external.find(templateDirectivesKey.owns) ||
+        templateSlashMenuKey.get(state) !==
+          external.find(templateSlashMenuKey.owns)
+      ) {
+        const plugins = state.plugins.filter(
+          (plugin) => !isTemplatePlugin(plugin),
+        );
+        plugins.push(...external.filter(isTemplatePlugin));
+        view.updateState(state.reconfigure({ plugins }));
+      }
       return;
     }
 

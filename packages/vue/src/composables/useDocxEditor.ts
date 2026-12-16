@@ -664,8 +664,8 @@ export function useDocxEditor(
   extensionManager.initializeRuntime();
 
   // Template-directive scan + slash-menu trigger. Installed only when
-  // `showTemplateDirectives` is on (see `buildExternalPlugins` /
-  // `syncTemplatePlugins`). Preview plugin is inert until values are pushed.
+  // `showTemplateDirectives` is on (see `buildExternalPlugins`).
+  // Preview plugin is inert until values are pushed.
   const templateDirectivesPlugin = createTemplateDirectivesPlugin();
   const templateSlashMenu = templateSlashMenuPlugin({
     onChange: (state) => onSlashMenuChange?.(state),
@@ -1181,40 +1181,9 @@ export function useDocxEditor(
     },
   );
 
-  // Live-toggle the template directive/slash-menu pair without tearing the view
-  // down: add or remove the two known plugin instances via `reconfigure`, so
-  // history and selection survive the toggle. Mirrors React swapping its
-  // `editorPlugins` array when `showTemplateDirectives` flips.
-  function syncTemplatePlugins(view: EditorView): void {
-    const enabled = templatePluginsEnabled();
-    const installed = view.state.plugins.includes(templateDirectivesPlugin);
-    if (enabled === installed) {
-      return;
-    }
-    const plugins = view.state.plugins.filter(
-      (plugin) =>
-        plugin !== templateDirectivesPlugin && plugin !== templateSlashMenu,
-    );
-    if (enabled) {
-      // Insert at the same position as `buildExternalPlugins` (right before the
-      // preview plugin) so ProseMirror prop precedence is identical whether the
-      // pair was toggled live or installed on a fresh/reloaded view.
-      const previewIndex = plugins.indexOf(templatePreviewPlugin);
-      const insertAt = previewIndex === -1 ? plugins.length : previewIndex;
-      plugins.splice(insertAt, 0, templateDirectivesPlugin, templateSlashMenu);
-    }
-    view.updateState(view.state.reconfigure({ plugins }));
-  }
-
-  watch(
-    () => templatePluginsEnabled(),
-    () => {
-      const view = editorView.value;
-      if (view) {
-        syncTemplatePlugins(view);
-      }
-    },
-  );
+  watch(templatePluginsEnabled, () => {
+    if (editorView.value) manager.syncExternalDocument();
+  });
 
   // ---- View lifecycle -----------------------------------------------------
 

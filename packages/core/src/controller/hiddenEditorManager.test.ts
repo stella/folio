@@ -546,11 +546,13 @@ test.each(["", "Dear "] as const)(
         return result?.applied.length === 1;
       },
     });
+    const templates = [createTemplateDirectivesPlugin(), menu];
+    let enabled = prefix === "";
     const { deps } = makeDeps({
       getHost: () => host,
       getDocument: () => source,
       getDocumentContext: () => source,
-      getExternalPlugins: () => [createTemplateDirectivesPlugin(), menu],
+      getExternalPlugins: () => (enabled ? templates : []),
       onSessionRefusal: (reason) => reasons.push(reason),
     });
     const manager = createHiddenEditorManager(deps);
@@ -581,6 +583,8 @@ test.each(["", "Dear "] as const)(
       };
       const from = prefix.length + 1;
       manager.api.setSelection(from);
+      enabled = true;
+      manager.syncExternalDocument();
       type("/na");
       expect(changes.at(-1)).toEqual({
         active: true,
@@ -605,6 +609,21 @@ test.each(["", "Dear "] as const)(
       expect(toProseDoc(reopened).textContent).toBe(
         prefix + "{{ name }}client",
       );
+      manager.api.setSelection(1);
+      type("/");
+      expect(changes.at(-1)?.active).toBe(true);
+      const { doc, selection } = view.state;
+      enabled = false;
+      manager.syncExternalDocument();
+      expect(changes.at(-1)?.active).toBe(false);
+      expect(view.state.doc).toBe(doc);
+      expect(view.state.selection.eq(selection)).toBe(true);
+      expect(getTemplateDirectives(view.state)).toHaveLength(0);
+      type(" /");
+      expect(changes.at(-1)?.active).toBe(false);
+      key("Enter");
+      expect(view.state.doc.childCount).toBe(2);
+      expect(actions).toEqual(["down", "commit"]);
       expect(reasons).toEqual([]);
     } finally {
       manager.destroyView();
