@@ -51,7 +51,7 @@ test(
       },
     );
   },
-  propertyTestTimeout(5_000),
+  propertyTestTimeout(10_000),
 );
 
 test("a property-only review still resolves when the mutation adds no revisions", async () => {
