@@ -12,10 +12,16 @@
 import type { Mark, Node as PMNode, ResolvedPos } from "prosemirror-model";
 import type { Command, EditorState } from "prosemirror-state";
 
+import type { RunPropsPatch } from "@stll/docx-core/ops";
+
 import type { TextFormatting } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
 import { mergeTextFormatting } from "../../utils/textFormattingMerge";
 import { expectCharacterStyleMarkAttrs } from "../attrs";
+import {
+  type CanonicalCommandIntent,
+  withCanonicalCommand,
+} from "../canonicalCommands";
 import { getDocumentStyleResolver } from "../plugins/documentStyleState";
 import {
   readAuthoredRunFormatting,
@@ -465,19 +471,22 @@ function policyValue(
   return value;
 }
 
-type MaterializeTargetRelativeMarksOptions = {
+type TargetRelativeFormattingOptions = {
   captured: CapturedTextFormatting;
   context: ParagraphRunStyleContext;
-  node: PMNode;
   styleResolver: RunStyleResolver | null;
 };
 
-function materializeTargetRelativeMarks({
+/**
+ * The run formatting a paint authors in a target paragraph: what the captured
+ * formatting differs by from the target's own style, and its character style.
+ * Null when the delta cannot be represented without guessing document defaults.
+ */
+function targetRelativeAuthoredFormatting({
   captured,
   context,
-  node,
   styleResolver,
-}: MaterializeTargetRelativeMarksOptions): readonly Mark[] | null {
+}: TargetRelativeFormattingOptions): TextFormatting | null {
   const targetStyleFormatting = resolveCopiedStyleFormatting({
     context,
     marks: captured.marks,
@@ -553,16 +562,36 @@ function materializeTargetRelativeMarks({
   const characterStyleId = characterStyle
     ? expectCharacterStyleMarkAttrs(characterStyle).styleId
     : undefined;
-  const marks = reconcileRunFormattingMarks({
-    authoredFormatting: {
-      ...targetRelativeFormatting,
-      ...(characterStyleId !== undefined ? { styleId: characterStyleId } : {}),
-    },
+  return {
+    ...targetRelativeFormatting,
+    ...(characterStyleId !== undefined ? { styleId: characterStyleId } : {}),
+  };
+}
+
+type MaterializeTargetRelativeMarksOptions = TargetRelativeFormattingOptions & {
+  node: PMNode;
+};
+
+function materializeTargetRelativeMarks({
+  captured,
+  context,
+  node,
+  styleResolver,
+}: MaterializeTargetRelativeMarksOptions): readonly Mark[] | null {
+  const authoredFormatting = targetRelativeAuthoredFormatting({
+    captured,
+    context,
+    styleResolver,
+  });
+  if (!authoredFormatting) {
+    return null;
+  }
+  return reconcileRunFormattingMarks({
+    authoredFormatting,
     context,
     node,
     styleResolver,
-  });
-  return marks.filter(isPaintableMark);
+  }).filter(isPaintableMark);
 }
 
 /**
@@ -673,6 +702,63 @@ function targetParagraphSegments(
 }
 
 /**
+ * Every run property a paint sets or clears: the paintable formatting and the
+ * character style. Painting replaces, so a property the target-relative
+ * formatting leaves out is cleared to inherit.
+ */
+const PAINTED_RUN_PROPERTIES = [
+  ...new Set([
+    ...PAINTABLE_FORMATTING_KEYS.map((key) => {
+      const policy = targetRelativeFormattingPolicy(key);
+      return policy.type === "source-value-required" ? key : policy.override;
+    }),
+    "styleId" as const,
+  ]),
+];
+
+/**
+ * The paint as run formats, one per target paragraph, so a canonical session
+ * writes it as document operations. Empty where the paint is a no-op.
+ */
+function canonicalFormatPaint(
+  captured: CapturedTextFormatting | null,
+  state: EditorState,
+): CanonicalCommandIntent[] {
+  const { from, to, empty } = state.selection;
+  if (empty || captured?.type !== "capturedTextFormatting") {
+    return [];
+  }
+  const styleResolver = getDocumentStyleResolver(state);
+  const intents: CanonicalCommandIntent[] = [];
+  for (const segment of targetParagraphSegments(
+    state,
+    from,
+    to,
+    styleResolver,
+  )) {
+    const authored = targetRelativeAuthoredFormatting({
+      captured,
+      context: segment.context,
+      styleResolver,
+    });
+    if (!authored) {
+      return [];
+    }
+    const patch: RunPropsPatch = {};
+    for (const property of PAINTED_RUN_PROPERTIES) {
+      Reflect.set(patch, property, authored[property] ?? null);
+    }
+    intents.push({
+      type: "formatRun",
+      from: segment.from,
+      to: segment.to,
+      patch,
+    });
+  }
+  return intents;
+}
+
+/**
  * Apply captured marks onto the current selection's range: clear every paintable
  * mark type first (replace, not merge — so painting Georgia-12-bold onto
  * Arial-10 leaves only Georgia-12-bold), then lay down the captured marks.
@@ -684,7 +770,7 @@ function targetParagraphSegments(
 export function applyFormatMarks(
   captured: CapturedTextFormatting | null,
 ): Command {
-  return (state, dispatch) => {
+  const paint: Command = (state, dispatch) => {
     const { from, to, empty } = state.selection;
     if (empty || captured?.type !== "capturedTextFormatting") {
       return false;
@@ -729,4 +815,7 @@ export function applyFormatMarks(
     dispatch(tr.scrollIntoView());
     return true;
   };
+  return withCanonicalCommand(paint, (state) =>
+    canonicalFormatPaint(captured, state),
+  );
 }

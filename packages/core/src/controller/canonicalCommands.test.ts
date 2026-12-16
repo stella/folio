@@ -7,6 +7,10 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
+import {
+  applyFormatMarks,
+  captureFormatMarks,
+} from "../prosemirror/commands/formatPainter";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
 import { marksToTextFormatting } from "../prosemirror/runFormattingFromMarks";
 import { schema, singletonManager } from "../prosemirror/schema";
@@ -193,5 +197,68 @@ describe("canonical command integration", () => {
         ]);
       }
     }
+  });
+
+  test("a format paint writes what its legacy paint authors, replacing the target's formatting", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("paragraph", { paraId: "12345678" }, [
+        schema.text("Bold", [
+          schema.mark("bold"),
+          schema.mark("fontFamily", { ascii: "Georgia", hAnsi: "Georgia" }),
+          schema.mark("fontSize", { size: 24 }),
+        ]),
+        schema.text("plain", [
+          schema.mark("italic"),
+          schema.mark("textColor", { rgb: "FF0000" }),
+        ]),
+      ]),
+      schema.node("paragraph", { paraId: "23456789" }, [
+        schema.text("next", [schema.mark("underline", { style: "single" })]),
+      ]),
+    ]);
+    const session = createCanonicalSession({
+      package: { document: { content: proseDocToBlocks(doc) } },
+    }).unwrap();
+    const source = EditorState.create({
+      schema,
+      doc: session.projection.doc,
+      selection: TextSelection.create(session.projection.doc, 1, 5),
+    });
+    const paint = applyFormatMarks(captureFormatMarks(source));
+    // From inside "plain" to inside "next": two paragraphs, part of each.
+    const state = source.apply(
+      source.tr.setSelection(TextSelection.create(source.doc, 7, 15)),
+    );
+    let legacy = state;
+    expect(
+      paint(state, (transaction) => {
+        legacy = state.apply(transaction);
+      }),
+    ).toBe(true);
+    const intents =
+      getCanonicalCommandIntents(paint, state) ??
+      panic("The format paint has no canonical descriptor.");
+    const canonical = publishCanonicalProjection({
+      session,
+      state,
+      commit: prepareCanonicalCommands(session, state, intents).unwrap(),
+    }).unwrap().state;
+    const formatting = (value: EditorState) => {
+      const characters: {
+        text: string;
+        formatting: ReturnType<typeof marksToTextFormatting>;
+      }[] = [];
+      value.doc.descendants((node) => {
+        if (!node.isText) return;
+        const authored = marksToTextFormatting(node.marks);
+        for (const text of node.text ?? "")
+          characters.push({ text, formatting: authored });
+      });
+      return characters;
+    };
+    expect(formatting(canonical)).toEqual(formatting(legacy));
+    expect(formatting(canonical).at(6)?.formatting).toEqual(
+      formatting(canonical).at(0)?.formatting,
+    );
   });
 });

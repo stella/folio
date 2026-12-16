@@ -2869,9 +2869,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       if (!view) {
         return false;
       }
-      const applied = applyFormatMarks(capturedFormatMarksRef.current)(
-        view.state,
-        view.dispatch,
+      const applied = executeEditorCommand(
+        view,
+        applyFormatMarks(capturedFormatMarksRef.current),
       );
       if (applied) {
         requestAnimationFrame(() => view.focus());
