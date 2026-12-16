@@ -57,7 +57,7 @@ const reviewed = async (): Promise<FolioDocxReviewer> => {
         },
       ],
     },
-    {},
+    { undefinedReferences: "refuse" },
   );
   expect(result.skipped).toStrictEqual([]);
   return reviewer;
