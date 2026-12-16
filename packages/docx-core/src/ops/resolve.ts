@@ -9128,14 +9128,7 @@ const resolveList = ({
             out[index] = occurrenceOf(deferred, occurrence);
             handedOver.add(index);
             const beyondAt = index + (side === "before" ? 1 : -1);
-            const beyond = out[beyondAt]?.node;
-            if (
-              beyond !== undefined &&
-              isTrackedWrapper(beyond) &&
-              isAddedRevision(beyond) &&
-              !resolution.ids.has(beyond.info.id)
-            )
-              facing(beyondAt, side);
+            if (blocking(beyondAt)) facing(beyondAt, side);
             return;
           }
           const facingJoin = facingJoinAt(index, side);
