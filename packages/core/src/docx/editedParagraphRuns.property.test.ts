@@ -140,7 +140,7 @@ const editedParts = async (
             : []),
         ],
       },
-      {},
+      { undefinedReferences: "refuse" },
     );
     expect(skipped).toStrictEqual([]);
     // oxlint-disable-next-line no-await-in-loop -- the second edit follows the first save
