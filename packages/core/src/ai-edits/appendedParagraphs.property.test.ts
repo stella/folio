@@ -72,6 +72,7 @@ const append = (
   reviewer.applyDocumentOperations(
     {
       version: 1,
+      mode,
       operations: [
         {
           id: "1",
@@ -82,7 +83,7 @@ const append = (
         },
       ],
     },
-    { mode },
+    {},
   );
 
 const changeIds = (reviewer: FolioDocxReviewer) =>
