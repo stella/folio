@@ -1,5 +1,29 @@
 # @stll/docx-core
 
+## 0.55.7
+
+### Patch Changes
+
+- [#4529](https://github.com/stella/folio/pull/4529) [`baa076a`](https://github.com/stella/folio/commit/baa076a3c67e9a90f006d4fa775e878eb2570fcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Respect revision protection and refresh bound plain text on open. Improve running headers, note numbering, field visibility, equation and checkbox measurement, table layout, and text font fallback.
+
+- [#4548](https://github.com/stella/folio/pull/4548) [`e97843d`](https://github.com/stella/folio/commit/e97843de093ee5eba84a035b12d5fc9d008f0403) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep more empty links, text-direction wrappers and content controls when the tracked changes beside them are accepted or rejected.
+
+- [#4544](https://github.com/stella/folio/pull/4544) [`0db5e2f`](https://github.com/stella/folio/commit/0db5e2f94badb1373b8801fd17f0cf748c46b922) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a bookmark or comment boundary in its link, wrapper or content control when text typed beside that container is rejected.
+
+- [#4532](https://github.com/stella/folio/pull/4532) [`7666cca`](https://github.com/stella/folio/commit/7666ccae7607ebfdea7f9b29930994db4f88730d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Choose a joined paragraph's properties by the words that stay once pending deletions are accepted.
+
+- [#4558](https://github.com/stella/folio/pull/4558) [`51ce844`](https://github.com/stella/folio/commit/51ce8447a6a68538e6e726f947b9b2afd0871a75) Thanks [@gofarrrr](https://github.com/gofarrrr)! - Stop kept-join handover from recursing into a pending insertion without `resolutionJoins`, preventing a panic when rejecting a deletion beside a `merge-plain-runs` insertion and a plain OOXML insertion.
+
+- [#4542](https://github.com/stella/folio/pull/4542) [`20450f3`](https://github.com/stella/folio/commit/20450f33c337648df9d5ee31530595ef32b27235) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a bookmark or comment boundary between two pending deletions in the same place whatever order the deletions are resolved in.
+
+- [#4536](https://github.com/stella/folio/pull/4536) [`bcb354c`](https://github.com/stella/folio/commit/bcb354cfa45fd634e68817c4a590d239e3e07722) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write a tracked merge's separator outside a comment whose words are all pending deletion.
+
+- [#4541](https://github.com/stella/folio/pull/4541) [`42886af`](https://github.com/stella/folio/commit/42886af89aa7928220e64eaa02d1b6bc288fdb48) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a section break when a batch of edits deletes its paragraph before a table or a content control.
+
+- [#4550](https://github.com/stella/folio/pull/4550) [`ccf384b`](https://github.com/stella/folio/commit/ccf384b02afadaf77f67d8035dad3ae79f4e2a73) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep neighbouring links, text-direction wrappers and content controls apart, and the comment and bookmark boundaries between them in place, when a tracked paragraph break is rejected after the deletion beside it is accepted.
+
+- [#4537](https://github.com/stella/folio/pull/4537) [`dfae602`](https://github.com/stella/folio/commit/dfae602829c8b9dd9b8d436a98b2cfefc144e198) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a table's recorded grid with the suggestion that changes it, so saving or rejecting the suggestion restores the column widths.
+
 ## 0.55.6
 
 ### Patch Changes
