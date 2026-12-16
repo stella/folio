@@ -2497,9 +2497,6 @@
     "TS2345": 8,
     "TS2741": 1
   },
-  "packages/docx-core/src/ops/__tests__/insertionTakesOverMarkRecords.test.ts": {
-    "TS2345": 1
-  },
   "packages/docx-core/src/ops/__tests__/keptBoundaryInsideRemovedRecord.test.ts": {
     "TS2322": 1,
     "TS2345": 1

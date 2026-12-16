@@ -298,7 +298,8 @@ test.each(
       expect(resolve(tracked.document, own, REVISION_DECISIONS.REJECT)).toEqual(
         document,
       );
-    const direct = apply(document, { ...op, revision: undefined }).document;
+    const { revision: _revision, ...directOp } = op;
+    const direct = apply(document, directOp).document;
     const theirs = [...pending, ...records];
     const addedBreak = taker !== undefined;
     for (const decision of DECISIONS) {
@@ -426,7 +427,8 @@ test("a new final paragraph with the same properties takes a pending property ch
     formatting: ANCHOR.formatting,
   });
   const tracked = apply(document, op);
-  const direct = apply(document, { ...op, revision: undefined }).document;
+  const { revision: _revision, ...directOp } = op;
+  const direct = apply(document, directOp).document;
   const own = tracked.revisions.filter((id) => id !== PENDING_CHANGE);
   expect(undo(tracked)).toStrictEqual(document);
   expect(resolve(tracked.document, own, REVISION_DECISIONS.REJECT)).toEqual(
