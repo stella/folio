@@ -1,3 +1,5 @@
+import { decodePartText } from "@stll/docx-core/zip";
+
 import type {
   Image,
   MediaFile,
@@ -5,7 +7,6 @@ import type {
   RelationshipMap,
 } from "../types/document";
 import { maxOf, minOf } from "../utils/extremes";
-import { decodeText } from "../utils/textEncoding";
 import { MAX_PREVIEW_POINTS, MAX_PREVIEW_SHAPES } from "./diagramPreview";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "./relsParser";
 import {
@@ -106,7 +107,11 @@ const xmlAt = (
   path: string,
 ): XmlElement | null => {
   const file = fileAt(media, path);
-  return file ? parseXmlDocument(decodeText(new Uint8Array(file.data))) : null;
+  return file
+    ? parseXmlDocument(
+        decodePartText(new Uint8Array(file.data), { byteOrderMark: "drop" }),
+      )
+    : null;
 };
 
 const cacheValues = (

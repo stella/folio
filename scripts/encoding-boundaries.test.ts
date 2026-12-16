@@ -354,6 +354,15 @@ const findViolations = (text: string, file = "fixture.ts"): Violation[] => {
     }
     return false;
   };
+  // A file that reads an archive reads its parts, whatever the bytes pass
+  // through on the way to the decoder.
+  const readsArchive = program.body.some(
+    (statement) =>
+      statement.type === "ImportDeclaration" &&
+      /^@stll\/docx-core\/zip$|^\.\/archive$|\/zip\/archive$/u.test(
+        statement.source.value,
+      ),
+  );
   const isTextual = (first: Node | undefined): boolean =>
     first !== undefined &&
     (isStringLiteral(first) ||
@@ -424,6 +433,18 @@ const findViolations = (text: string, file = "fixture.ts"): Violation[] => {
         (loopAncestor(node) && /\.(?:slice|subarray)\(/u.test(argument)))
     )
       add(node, "chunk decoding must use createTextReader.read");
+    // `fatal` asks whether bytes are text at all, and `encoding` names one:
+    // neither reads an XML part.
+    if (
+      readsArchive &&
+      name &&
+      (name === "createTextReader" ||
+        (decoders.has(name) &&
+          !/\b(?:fatal|encoding)\b/u.test(
+            options === undefined ? "" : nodeText(script, options),
+          )))
+    )
+      add(node, "a part's text comes from text() or decodePartText");
     if (
       name &&
       encoders.has(name) &&
@@ -617,6 +638,8 @@ describe("production text encoding boundaries", () => {
       "for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i)",
       "for (let i = 0; i < text.length; i++) view.setUint16(i * 2, text.charCodeAt(i), true)",
       "String.fromCharCode(...bytes)",
+      "import { readDocxZip } from '@stll/docx-core/zip'; decodeText(read.value)",
+      "import type { ZipEntry } from '@stll/docx-core/zip'; createTextReader().read(bytes)",
     ];
     for (const packageName of packages)
       for (const extension of EXTENSIONS)

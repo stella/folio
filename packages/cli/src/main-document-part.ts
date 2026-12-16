@@ -22,8 +22,11 @@ import {
   readXml,
   type XmlElement as ReadXmlElement,
 } from "@stll/docx-core/xml";
-import { readDocxPackage, type ZipEntry } from "@stll/docx-core/zip";
-import { createTextReader } from "@stll/folio-core/utils/textEncoding";
+import {
+  decodePartText,
+  readDocxPackage,
+  type ZipEntry,
+} from "@stll/docx-core/zip";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 
@@ -177,13 +180,14 @@ const inflatePrefix = async (
   limit: number,
 ): Promise<{ text: string; truncated: boolean }> => {
   const bytes = await entry.bytes();
-  const decoder = createTextReader();
-  if (bytes.byteLength <= limit) {
-    return { text: decoder.read(bytes) + decoder.finish(), truncated: false };
-  }
+  const truncated = bytes.byteLength > limit;
+  const text = decodePartText(truncated ? bytes.subarray(0, limit) : bytes, {
+    byteOrderMark: "drop",
+  });
   return {
-    text: decoder.read(bytes.subarray(0, limit)) + decoder.finishPrefix(),
-    truncated: true,
+    // The cut may fall inside a character, which then reads as replacements.
+    text: truncated ? text.replace(/\uFFFD{1,3}$/u, "") : text,
+    truncated,
   };
 };
 
@@ -307,7 +311,10 @@ const contentTypeOf = ({
 
 /** The first element's name and namespace declarations, read from its start tag. */
 const rootOfPrefix = (xml: string): XmlElement | null => {
-  const body = xml.replace(/^﻿?(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*/u, "");
+  const body = xml.replace(
+    /^\uFEFF?(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*/u,
+    "",
+  );
   const match =
     /^<([A-Za-z_][\w.:-]*)((?:\s+[^\s=/>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/u.exec(
       body,

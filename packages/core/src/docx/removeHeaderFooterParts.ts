@@ -5,7 +5,6 @@ import type { ZipArchive } from "@stll/docx-core/zip";
 
 import type { RemovedSectionReference } from "../internal/sectionEndpointResolution";
 import type { Document } from "../types/document";
-import { decodeText } from "../utils/textEncoding";
 import { isUnsafePackagePath } from "./packageParts";
 import { parseRelationships, resolveRelativePath } from "./relsParser";
 import { captureVerbatimXml } from "./verbatimCapture";
@@ -60,9 +59,7 @@ export const removeResolvedHeaderFooterParts = async ({
   const relsFile = zip.entry(DOCUMENT_RELS_PATH);
   if (!relsFile)
     return panic("A resolved header/footer part has no document relationships");
-  const relsXml = await relsFile
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  const relsXml = await relsFile.text();
   const relationships = parseRelationships(relsXml);
   const removedIds = new Set<string>();
   const candidates = new Set<string>();
@@ -101,11 +98,7 @@ export const removeResolvedHeaderFooterParts = async ({
   for (const file of zip.entries()) {
     if (!file.path.endsWith(".rels") || file.path === DOCUMENT_RELS_PATH)
       continue;
-    const otherRelationships = parseRelationships(
-      await file
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-    );
+    const otherRelationships = parseRelationships(await file.text());
     for (const relationship of otherRelationships.values()) {
       if (relationship.targetMode !== "External") {
         candidates.delete(resolveRelativePath(file.path, relationship.target));
@@ -119,9 +112,7 @@ export const removeResolvedHeaderFooterParts = async ({
     const partRels = zip.entry(relsPath);
     if (!partRels) continue;
     for (const relationship of parseRelationships(
-      await partRels
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+      await partRels.text(),
     ).values()) {
       if (
         !officeRelationshipHasType(relationship.type, "image") ||
@@ -161,11 +152,7 @@ export const removeResolvedHeaderFooterParts = async ({
   }
   for (const file of zip.entries()) {
     if (!file.path.endsWith(".rels")) continue;
-    for (const relationship of parseRelationships(
-      await file
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-    ).values()) {
+    for (const relationship of parseRelationships(await file.text()).values()) {
       if (relationship.targetMode !== "External")
         retiredMedia.delete(
           resolveRelativePath(file.path, relationship.target),
@@ -178,9 +165,7 @@ export const removeResolvedHeaderFooterParts = async ({
   }
   const contentTypes = zip.entry("[Content_Types].xml");
   if (!contentTypes) return panic("The package has no content types");
-  const contentTypesXml = await contentTypes
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  const contentTypesXml = await contentTypes.text();
   zip.set(
     "[Content_Types].xml",
     withoutChildren(

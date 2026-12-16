@@ -6,8 +6,6 @@
 
 import { readDocxZip } from "@stll/docx-core/zip";
 
-import { decodeText } from "../utils/textEncoding";
-
 /** ZipArchive deflate level `repackDocx` writes DOCX parts at. */
 const DOCX_COMPRESSION_LEVEL = 6;
 
@@ -35,10 +33,7 @@ export const withFixedPackageDates = async (
   if (coreProps) {
     zip.set(
       CORE_PROPERTIES_PATH,
-      withFixedModifiedDate(
-        decodeText(await coreProps.bytes(), { ignoreBOM: true }),
-        date,
-      ),
+      withFixedModifiedDate(await coreProps.text(), date),
     );
   }
   return (await zip.generate({ level: DOCX_COMPRESSION_LEVEL, modified: date }))

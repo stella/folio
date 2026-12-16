@@ -35,6 +35,7 @@ import {
  * - docProps/app.xml - Application properties
  */
 import {
+  decodePartText,
   DOCX_MAX_COMPRESSION_RATIO,
   DOCX_MAX_ENTRIES,
   DOCX_MAX_INPUT_BYTES,
@@ -53,7 +54,6 @@ import {
 import { openDocxBuffer } from "./encryption/openEncryptedDocx";
 import { moveToStandardPartPaths } from "./mainDocumentPart";
 import { detectRasterMimeType, RASTER_MIME_TYPES } from "./rasterMime";
-import { decodeXmlBytes } from "./xmlEncoding";
 
 /**
  * Why the unzip refused a package: it passed a resource bound (size, entry
@@ -447,7 +447,7 @@ export async function unzipDocx(
           type: "xml",
           path,
           lowerPath,
-          content: decodeXmlBytes(bytes),
+          content: decodePartText(bytes, { byteOrderMark: "drop" }),
         };
       });
     } else if (lowerPath.startsWith("word/media/")) {
@@ -1050,7 +1050,9 @@ export function extractFile(
 
   const lowerPath = path.toLowerCase();
   if (lowerPath.endsWith(".xml") || lowerPath.endsWith(".rels")) {
-    return file.bytes().then(decodeXmlBytes);
+    return file
+      .bytes()
+      .then((bytes) => decodePartText(bytes, { byteOrderMark: "drop" }));
   }
   return file.arrayBuffer();
 }

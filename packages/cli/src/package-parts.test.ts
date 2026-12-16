@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { encodeUtf16LE } from "@stll/utf8-boundaries";
 
 import { buildDocx, CONTRACT_PARAGRAPHS } from "./__tests__/fixtures";
 import { FOLIO_CLI_ERROR_CODES } from "./errors";
+import { checkWordprocessingPackage } from "./main-document-part";
+import { openOoxmlPackage } from "./ooxml-package";
 import {
   checkPackageIntegrity,
   diffPackages,
@@ -136,4 +139,22 @@ describe("checkPackageIntegrity", () => {
       expect(result.isErr() && result.error.code).toBe("integrity_failed");
     }
   });
+});
+
+test("a package whose XML parts are in UTF-16 passes every check", async () => {
+  const source = await buildDocx(CONTRACT_PARAGRAPHS);
+  const zip = await ZipArchive.read(source);
+  for (const entry of zip.entries())
+    if (/\.(?:xml|rels)$/u.test(entry.path))
+      // oxlint-disable-next-line no-await-in-loop -- the archive is edited in place
+      zip.set(entry.path, encodeUtf16LE(`\uFEFF${await entry.text()}`));
+  const encoded = await zip.generate();
+  const changed = (await diffPackages(source, encoded)).unwrap();
+  expect(changed.map(({ part }) => part)).toContain("word/document.xml");
+
+  expect((await checkWordprocessingPackage("a.docx", encoded)).isOk()).toBe(
+    true,
+  );
+  expect((await checkPackageIntegrity(encoded, changed)).isOk()).toBe(true);
+  expect((await openOoxmlPackage(encoded)).isOk()).toBe(true);
 });

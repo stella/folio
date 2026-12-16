@@ -13,7 +13,6 @@ import type { ZipArchive, ZipEntry } from "@stll/docx-core/zip";
 import { recordSelectiveSaveAttempt } from "../layout-engine/layoutInstrumentation";
 import type { Document } from "../types/document";
 import type { SelectiveSaveDecline } from "../types/selectiveSaveDecline";
-import { decodeText } from "../utils/textEncoding";
 import {
   type CommentExtendedInfo,
   parseCommentsExtended,
@@ -152,9 +151,7 @@ async function patchNoteParts({
     if (!file) {
       return true;
     }
-    const originalXml = await file
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const originalXml = await file.text();
     const originalIds = collectParaIds(originalXml);
     switch (splice) {
       case "paragraphs": {
@@ -301,11 +298,7 @@ async function patchCommentsExtended(
   }
 
   const baselineInfo = existing
-    ? parseCommentsExtended(
-        await existing
-          .bytes()
-          .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-      )
+    ? parseCommentsExtended(await existing.text())
     : new Map<string, CommentExtendedInfo>();
   if (
     commentsExtendedInfoEqual(parseCommentsExtended(desiredXml), baselineInfo)
@@ -332,12 +325,7 @@ async function registerCommentPart(
   { zip, updates }: { zip: ZipArchive; updates: Map<string, string> },
 ): Promise<boolean> {
   const ctPath = "[Content_Types].xml";
-  const ctXml =
-    updates.get(ctPath) ??
-    (await zip
-      .entry(ctPath)
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })));
+  const ctXml = updates.get(ctPath) ?? (await zip.entry(ctPath)?.text());
   if (ctXml === undefined) {
     return false;
   }
@@ -402,9 +390,7 @@ async function patchNumberingPart(
     return false;
   }
 
-  const originalXml = await file
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  const originalXml = await file.text();
   const baselineXml = serializeNumberingXml(
     parseNumbering(originalXml).definitions,
   );
@@ -466,12 +452,8 @@ const queueSettingsUpdates = async (
   }
   const relsFile = zip.entry("word/_rels/settings.xml.rels");
   const filtered = withoutAttachedTemplate(
-    await settingsFile
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-    await relsFile
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    await settingsFile.text(),
+    await relsFile?.text(),
   );
 
   if (filtered.settingsXml !== undefined) {
@@ -677,12 +659,7 @@ async function writeChangedParts({
         if (!lowerPath.startsWith("word/") || !lowerPath.endsWith(".xml"))
           continue;
         // oxlint-disable-next-line no-await-in-loop -- reserve the complete baseline id spaces before remapping
-        sourceParts.set(
-          path,
-          await file
-            .bytes()
-            .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-        );
+        sourceParts.set(path, await file.text());
       }
       for (const [path, xml] of normalizeImportedNumericIds(sourceParts)) {
         if (xml !== sourceParts.get(path)) zip.set(path, xml);
@@ -728,9 +705,7 @@ async function writeChangedParts({
           reason: "missingDocumentPart",
         });
       }
-      const originalDocXml = await docXmlFile
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+      const originalDocXml = await docXmlFile.text();
       // The body's id space is the model's own serialization, not the source
       // part. A producer that writes no `w14:paraId` (LibreOffice, Google Docs,
       // python-docx, docx4j) makes every changed id look like a note paragraph
@@ -767,11 +742,7 @@ async function writeChangedParts({
         );
         const baselineNumbering = numberingFile
           ? serializeNumberingXml(
-              parseNumbering(
-                await numberingFile
-                  .bytes()
-                  .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-              ).definitions,
+              parseNumbering(await numberingFile.text()).definitions,
             )
           : "";
         const added = collectAddedNumberingDefs(
@@ -876,9 +847,7 @@ async function writeChangedParts({
     );
     const commentsPartPath = sourceCommentsFile?.path ?? "word/comments.xml";
     const sourceCommentsXml = sourceCommentsFile
-      ? await sourceCommentsFile
-          .bytes()
-          .then((bytes) => decodeText(bytes, { ignoreBOM: true }))
+      ? await sourceCommentsFile.text()
       : undefined;
     const commentsUnchanged =
       sourceCommentsXml !== undefined &&

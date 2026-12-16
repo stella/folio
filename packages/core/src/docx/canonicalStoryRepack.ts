@@ -4,7 +4,7 @@ import { withTrackedSectionEndpointRemoval } from "../internal/sectionEndpointRe
 import type { RemovedSectionReference } from "../internal/sectionEndpointResolution";
 import { withSectionReferenceResolution } from "../internal/sectionReferenceResolution";
 import type { Document } from "../types/document";
-import { decodeText, encodeUtf8 } from "../utils/textEncoding";
+import { encodeUtf8 } from "../utils/textEncoding";
 import {
   type HeaderFooterReference,
   readDocumentSectionFacts,
@@ -38,10 +38,7 @@ export const repackWithCanonicalStoryRemovals = async <T>({
   const originalBuffer = document.originalBuffer;
   if (!originalBuffer) return repack();
   const zip = await readPackageForSave(originalBuffer);
-  const xml = await zip
-    .entry("word/document.xml")
-    ?.bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  const xml = await zip.entry("word/document.xml")?.text();
   if (!xml) return repack();
   const before = readDocumentSectionFacts(xml);
   const serializedXml = serializeDocument(document);

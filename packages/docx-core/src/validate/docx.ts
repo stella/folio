@@ -1,7 +1,5 @@
 import { panic, Result } from "better-result";
 
-import { decodeText } from "@stll/utf8-boundaries";
-
 import { isNoteReferenceId } from "../model/content";
 import {
   type BlockContent,
@@ -122,12 +120,12 @@ const readXmlPart = async (
       error: `Generated DOCX ${entry.path} declares ${entry.size} uncompressed bytes, over the ${maxBytes}-byte limit.`,
     };
   }
-  const bytes = await Result.tryPromise({
-    try: async () => await entry.bytes(),
+  const text = await Result.tryPromise({
+    try: async () => await entry.text(),
     catch: (cause) => cause,
   });
-  if (Result.isOk(bytes)) return { ok: true, text: decodeText(bytes.value) };
-  const error = bytes.error;
+  if (Result.isOk(text)) return { ok: true, text: text.value };
+  const error = text.error;
   if (!(error instanceof ZipError)) throw error;
   return { ok: false, error: archiveBoundsMessage(error) ?? error.message };
 };

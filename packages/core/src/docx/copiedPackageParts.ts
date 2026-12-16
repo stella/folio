@@ -13,7 +13,6 @@ import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 import type { ZipArchive } from "@stll/docx-core/zip";
 
 import type { Document, Relationship } from "../types/document";
-import { decodeText } from "../utils/textEncoding";
 import { registerContentTypeParts } from "./contentTypeRegistry";
 import { isUnsafePackagePath } from "./packageParts";
 import { parseRelationships, resolveRelativePath } from "./relsParser";
@@ -240,7 +239,7 @@ export const publishCopiedPackageParts = async ({
     const registry =
       zip.entry("[Content_Types].xml") ??
       panic("A package receiving copied parts has no content types.");
-    const xml = decodeText(await registry.bytes(), { ignoreBOM: true });
+    const xml = await registry.text();
     zip.set(registry.path, registerContentTypeParts(xml, written), {
       level: compressionLevel,
     });
@@ -403,7 +402,7 @@ const appendNamedRelationships = async ({
   const xml =
     entry === undefined
       ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${PACKAGE_RELATIONSHIPS_NAMESPACE_URI}"></Relationships>`
-      : decodeText(await entry.bytes(), { ignoreBOM: true });
+      : await entry.text();
   const held = parseRelationships(xml);
   const missing = [...relationships.values()].filter(({ id }) => !held.has(id));
   if (missing.length === 0) return;

@@ -144,8 +144,9 @@ describe("unzipDocx security limits", () => {
         (await zip.generate({ compression: "store" })).buffer,
       );
 
-      expect(content.documentXml).toBe(documentXml);
-      expect(await extractFile(content, "word/document.xml")).toBe(documentXml);
+      const inUtf8 = documentXml.replace("UTF-16", "UTF-8");
+      expect(content.documentXml).toBe(inUtf8);
+      expect(await extractFile(content, "word/document.xml")).toBe(inUtf8);
     });
   }
 

@@ -24,7 +24,12 @@ import {
   assertXmlResourceLimits,
   XmlResourceLimitError,
 } from "@stll/docx-core/xml/limits";
-import { ZipArchive, type ZipEntry, ZipError } from "@stll/docx-core/zip";
+import {
+  decodePartText,
+  ZipArchive,
+  type ZipEntry,
+  ZipError,
+} from "@stll/docx-core/zip";
 
 import {
   consumeTrackedSectionEndpointRemoval,
@@ -83,7 +88,7 @@ import type {
   Watermark,
 } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
-import { base64ToBytes, decodeText, encodeUtf8 } from "../utils/textEncoding";
+import { base64ToBytes, encodeUtf8 } from "../utils/textEncoding";
 import { isAllowedExternalWatermarkImageUrl } from "../watermark";
 import {
   appVersionInSchemaForm,
@@ -207,7 +212,6 @@ import { parseSettings } from "./settingsParser";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
-import { decodeXmlBytes } from "./xmlEncoding";
 import {
   findAttributeByNamespaceUri,
   findChild,
@@ -499,9 +503,7 @@ async function serializeCommentsToZip(
     "word/comments.xml",
   );
   const sourceCommentsXml = sourceCommentsFile
-    ? await sourceCommentsFile
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true }))
+    ? await sourceCommentsFile.text()
     : undefined;
   if (
     sourceCommentsXml !== undefined &&
@@ -642,9 +644,7 @@ async function transformPackagingFile(
   if (!file && !path.endsWith(".rels")) {
     return;
   }
-  const xml = file
-    ? await file.bytes().then((bytes) => decodeText(bytes, { ignoreBOM: true }))
-    : await readRelsOrStub(zip, path);
+  const xml = file ? await file.text() : await readRelsOrStub(zip, path);
   const next = transform(xml);
   if (next !== xml) {
     zip.set(path, next, { level: compressionLevel });
@@ -815,9 +815,7 @@ export async function readRelsOrStub(
   relsPath: string,
 ): Promise<string> {
   const file = zip.entry(relsPath);
-  const xml = file
-    ? await file.bytes().then((bytes) => decodeText(bytes, { ignoreBOM: true }))
-    : EMPTY_RELS_XML;
+  const xml = file ? await file.text() : EMPTY_RELS_XML;
   return xml.replace(
     /<Relationships(?<attrs>[^>]*)\/>/u,
     "<Relationships$<attrs>></Relationships>",
@@ -852,9 +850,7 @@ async function registerImageExtensions(
     return;
   }
 
-  let ctXml = await ctFile
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  let ctXml = await ctFile.text();
   let changed = false;
   for (const ext of extensions) {
     if (ctXml.includes(`Extension="${ext}"`)) {
@@ -1116,7 +1112,7 @@ const publishCanonicalMediaReplacements = async ({
     for (const entry of zip.entries()) {
       if (!entry.path.toLowerCase().endsWith(".rels")) continue;
       // oxlint-disable-next-line no-await-in-loop -- read only when media leaves the package
-      const xml = decodeText(await entry.bytes(), { ignoreBOM: true });
+      const xml = await entry.text();
       for (const relationship of parseRelationships(xml).values())
         if (relationship.targetMode !== "External")
           found.add(
@@ -1160,7 +1156,7 @@ const publishCanonicalMediaReplacements = async ({
     throw new DocxPackageFidelityError(
       "Cannot record replaced media: the DOCX package is missing content types",
     );
-  let xml = decodeText(await registry.bytes(), { ignoreBOM: true });
+  let xml = await registry.text();
   for (const part of contentTypes) xml = replaceContentTypePart(xml, part);
   zip.set(registry.path, xml, { level: compressionLevel });
 };
@@ -1688,9 +1684,7 @@ const normalizePackageIdsInZip = async (
     const { path } = file;
     if (path.startsWith("word/") && path.endsWith(".xml")) {
       // oxlint-disable-next-line no-await-in-loop -- package parts share one id space and must be collected before rewriting
-      const xml = await file
-        .bytes()
-        .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+      const xml = await file.text();
       assertValidOoxmlNumericIds(xml, path);
       xmlParts.set(path, xml);
     }
@@ -1728,10 +1722,7 @@ const withParagraphIds = async (
       read: async (name) => {
         const known = parts.get(name);
         if (known !== undefined) return known;
-        const bytes = await zip.entry(name)?.bytes();
-        return bytes === undefined
-          ? null
-          : decodeText(bytes, { ignoreBOM: true });
+        return (await zip.entry(name)?.text()) ?? null;
       },
     });
     return plan.updates;
@@ -1771,7 +1762,7 @@ export const readOptionalDocPropsXml = async (
     }
     throw read.error;
   }
-  const xml = decodeXmlBytes(read.value);
+  const xml = decodePartText(read.value, { byteOrderMark: "drop" });
   const preflight = Result.try({
     try: () => assertXmlResourceLimits({ xml, partPath: path }),
     catch: (cause) => cause,
@@ -1899,10 +1890,7 @@ const loadParsedZipSource = async (
   const zip = await readPackageForSave(buffer);
   removeUnsafeEntries(zip);
   const [documentXml, corePropertiesXml] = await Promise.all([
-    zip
-      .entry("word/document.xml")
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    zip.entry("word/document.xml")?.text(),
     readOptionalDocPropsXml(zip, "docProps/core.xml"),
   ]);
   const source = {
@@ -2146,10 +2134,7 @@ async function repackDocxWithSectionEndpointRemoval({
   // Load the original ZIP
   const originalZip = await readPackageForSave(doc.originalBuffer);
   const [originalDocumentXml, originalCorePropertiesXml] = await Promise.all([
-    originalZip
-      .entry("word/document.xml")
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    originalZip.entry("word/document.xml")?.text(),
     readOptionalDocPropsXml(originalZip, "docProps/core.xml"),
   ]);
 
@@ -2535,12 +2520,8 @@ async function dropAttachedTemplateReference(
   }
   const relsFile = zip.entry(SETTINGS_RELS_PART);
   const filtered = withoutAttachedTemplate(
-    await settingsFile
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-    await relsFile
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    await settingsFile.text(),
+    await relsFile?.text(),
   );
 
   if (filtered.settingsXml !== undefined) {
@@ -2740,9 +2721,7 @@ export async function addMedia(
   // Update content types if needed
   const contentTypesFile = zip.entry("[Content_Types].xml");
   if (contentTypesFile) {
-    const contentTypesXml = await contentTypesFile
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const contentTypesXml = await contentTypesFile.text();
     const extension = filename.split(".").pop()?.toLowerCase() || "";
 
     // Check if extension is already registered
@@ -3032,9 +3011,7 @@ async function materializeNewHeaderFooterParts(
 
   const ctFile = zip.entry("[Content_Types].xml");
   if (ctFile) {
-    const original = await ctFile
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const original = await ctFile.text();
     const updated = registerContentTypeParts(original, contentTypeParts);
     if (updated !== original)
       zip.set("[Content_Types].xml", updated, compressionOptions);
@@ -3400,11 +3377,7 @@ export async function collectHeaderFooterUpdates(
           path.toLowerCase(),
         );
         const bindings = sourceFile
-          ? readRootNamespaceBindings(
-              await sourceFile
-                .bytes()
-                .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
-            )
+          ? readRootNamespaceBindings(await sourceFile.text())
           : new Map<string, string>();
         updates.set(
           path,
@@ -3658,9 +3631,7 @@ async function materializeNewNotePart({
     "word/_rels/document.xml.rels";
 
   const compressionOptions = { level: compressionLevel };
-  const contentTypesXml = await contentTypesFile
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  const contentTypesXml = await contentTypesFile.text();
   const partName = `/${partPath}`;
   if (!contentTypesXml.toLowerCase().includes(partName.toLowerCase())) {
     newZip.set(
@@ -3714,9 +3685,7 @@ async function serializeHeaderFooterSettingsIntoZip(
     });
     return;
   }
-  const xml = await file
-    .bytes()
-    .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+  const xml = await file.text();
   if (parseSettings(xml).evenAndOddHeaders === enabled) return;
   const patched = updateEvenAndOddHeaders(xml, enabled);
   if (patched === null)
@@ -3777,9 +3746,7 @@ async function serializeNumberingIntoZip(
   }
   let baseline = doc.originalBuffer ? numberingBaselines.get(doc) : undefined;
   if (!baseline || baseline.originalBuffer !== doc.originalBuffer) {
-    const originalXml = await file
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const originalXml = await file.text();
     baseline = {
       originalBuffer: doc.originalBuffer,
       originalXml,
@@ -4195,9 +4162,7 @@ export async function planStyles(
     return { type: "unchanged" };
   }
   const file = findNotePartEntry(originalZip, STYLES_PART_PATH);
-  const originalXml = file
-    ? await file.bytes().then((bytes) => decodeText(bytes, { ignoreBOM: true }))
-    : null;
+  const originalXml = file ? await file.text() : null;
   // The root closes under whatever prefix the part binds WordprocessingML
   // to. Reading only `</w:styles>` took an `x:styles` part for "no usable
   // styles part" and replaced it wholesale with the model's serialization.
@@ -4398,7 +4363,7 @@ async function patchNotePartIntoZip({
     return;
   }
   const originalBytes = await file.bytes();
-  const originalXml = decodeText(originalBytes, { ignoreBOM: true });
+  const originalXml = decodePartText(originalBytes);
   const { baselineXml, replacementXml } = fromOriginal(originalXml);
   const effectiveChangedNoteParaIds =
     changedNoteParaIds ?? collectChangedNoteParaIds(baselineXml, currentXml);
@@ -4772,10 +4737,7 @@ export async function createDocx(
     originalZip: zip,
     outputZip: zip,
     originalDocument: undefined,
-    originalCorePropertiesXml: await zip
-      .entry("docProps/core.xml")
-      ?.bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true })),
+    originalCorePropertiesXml: await zip.entry("docProps/core.xml")?.text(),
     compressionLevel: 6,
     updateModifiedDate: true,
     onDiagnostic: properties.onDiagnostic,
@@ -4875,9 +4837,7 @@ const createDocumentSeedZip = async (
     if (!contentTypesFile) {
       panic("Fresh DOCX seed is missing [Content_Types].xml");
     }
-    const contentTypes = await contentTypesFile
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const contentTypes = await contentTypesFile.text();
     zip.set(
       "[Content_Types].xml",
       contentTypes.replace("</Types>", `${overrides.join("")}\n</Types>`),
