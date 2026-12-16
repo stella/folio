@@ -22,6 +22,7 @@ import {
   type CanonicalCommandIntent,
   withCanonicalCommand,
 } from "../canonicalCommands";
+import { canonicalSelectionRanges } from "../canonicalSelectionRange";
 import { getDocumentStyleResolver } from "../plugins/documentStyleState";
 import {
   readAuthoredRunFormatting,
@@ -706,15 +707,10 @@ function targetParagraphSegments(
  * character style. Painting replaces, so a property the target-relative
  * formatting leaves out is cleared to inherit.
  */
-const PAINTED_RUN_PROPERTIES = [
-  ...new Set([
-    ...PAINTABLE_FORMATTING_KEYS.map((key) => {
-      const policy = targetRelativeFormattingPolicy(key);
-      return policy.type === "source-value-required" ? key : policy.override;
-    }),
-    "styleId" as const,
-  ]),
-];
+const PAINT_RESET = {
+  ...Object.fromEntries(PAINTABLE_FORMATTING_KEYS.map((key) => [key, null])),
+  styleId: null,
+} satisfies RunPropsPatch;
 
 /**
  * The paint as run formats, one per target paragraph, so a canonical session
@@ -724,36 +720,31 @@ function canonicalFormatPaint(
   captured: CapturedTextFormatting | null,
   state: EditorState,
 ): CanonicalCommandIntent[] {
-  const { from, to, empty } = state.selection;
-  if (empty || captured?.type !== "capturedTextFormatting") {
+  if (state.selection.empty || captured?.type !== "capturedTextFormatting") {
     return [];
   }
   const styleResolver = getDocumentStyleResolver(state);
   const intents: CanonicalCommandIntent[] = [];
-  for (const segment of targetParagraphSegments(
-    state,
-    from,
-    to,
-    styleResolver,
-  )) {
-    const authored = targetRelativeAuthoredFormatting({
-      captured,
-      context: segment.context,
+  for (const range of canonicalSelectionRanges(state)) {
+    for (const { context, from, to } of targetParagraphSegments(
+      state,
+      range.from,
+      range.to,
       styleResolver,
-    });
-    if (!authored) {
-      return [];
+    )) {
+      const authored = targetRelativeAuthoredFormatting({
+        captured,
+        context,
+        styleResolver,
+      });
+      if (!authored) return [];
+      intents.push({
+        type: "formatRun",
+        from,
+        to,
+        patch: { ...PAINT_RESET, ...authored },
+      });
     }
-    const patch: RunPropsPatch = {};
-    for (const property of PAINTED_RUN_PROPERTIES) {
-      Reflect.set(patch, property, authored[property] ?? null);
-    }
-    intents.push({
-      type: "formatRun",
-      from: segment.from,
-      to: segment.to,
-      patch,
-    });
   }
   return intents;
 }

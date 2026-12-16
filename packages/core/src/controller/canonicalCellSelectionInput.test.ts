@@ -4,6 +4,11 @@ import { EditorState } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
 import { createCanonicalSession } from "../canonical/canonicalSession";
+import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
+import {
+  applyFormatMarks,
+  captureFormatMarks,
+} from "../prosemirror/commands/formatPainter";
 import { schema } from "../prosemirror/schema";
 import type { Document, TableCell } from "../types/document";
 
@@ -160,4 +165,34 @@ test("a paragraph break over selected cells clears them and splits the first", (
     2, 1,
   ]);
   expect(texts(session.document)).toEqual(["", ""]);
+});
+
+test("format painter targets each selected cell in document order in either direction", () => {
+  const session = createCanonicalSession(tableDocument()).unwrap();
+  const state = EditorState.create({ schema, doc: session.projection.doc });
+  const cells: number[] = [];
+  state.doc.descendants((node, position) => {
+    if (node.type.name === "tableCell") cells.push(position);
+  });
+  const [first, second] = cells;
+  if (first === undefined || second === undefined) return panic("No cells.");
+  const source = state.apply(state.tr.setStoredMarks([schema.mark("bold")]));
+  const paint = applyFormatMarks(captureFormatMarks(source));
+  for (const reverse of [false, true]) {
+    const selection = CellSelection.create(
+      state.doc,
+      reverse ? second : first,
+      reverse ? first : second,
+    );
+    const target = state.apply(state.tr.setSelection(selection));
+    const intents =
+      getCanonicalCommandIntents(paint, target) ?? panic("Missing paint");
+    expect(
+      intents.map((intent) => {
+        if (intent.type !== "formatRun") return panic("Expected formatting");
+        expect(intent.patch.bold).toBe(true);
+        return state.doc.textBetween(intent.from, intent.to);
+      }),
+    ).toEqual(["A", "B"]);
+  }
 });
