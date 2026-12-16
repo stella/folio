@@ -658,10 +658,23 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   };
 
   /** Use up the completed path, returning its SVG path data. */
-  const takeCompletedPath = (): string | undefined => {
+  const takeCompletedPath = (recordType: number): string | undefined => {
     switch (pathState.type) {
       case "completed": {
-        const pathData = pathState.commands.join(" ");
+        const { commands } = pathState;
+        // SVG fills open figures implicitly, but only Z strokes the closing edge.
+        if (recordType === EMR.strokeAndFillPath) {
+          for (const [index, command] of commands.entries()) {
+            const next = commands.at(index + 1);
+            if (
+              (next === undefined || next.startsWith("M")) &&
+              (command.startsWith("L") || command.startsWith("C"))
+            ) {
+              commands[index] = command + " Z";
+            }
+          }
+        }
+        const pathData = commands.join(" ");
         pathState = { type: "idle" };
         return pathData;
       }
@@ -776,7 +789,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         if (size !== 12 || (mode !== RGN_COPY && mode !== RGN_AND)) {
           return null;
         }
-        const pathData = takeCompletedPath();
+        const pathData = takeCompletedPath(type);
         if (
           pathData === undefined ||
           !selectClip(
@@ -1183,7 +1196,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         const fill = fills && brush ? fillAttributes(state, brush) : null;
         const stroke =
           strokes && pen?.stroke ? strokeAttributes(state, pen.stroke) : null;
-        const pathData = takeCompletedPath();
+        const pathData = takeCompletedPath(type);
         if (pathData === undefined || stroke === undefined) {
           return null;
         }

@@ -953,6 +953,45 @@ describe("EMF paths, clips and outlines", () => {
     );
   });
 
+  test("close each open figure for stroke and fill alone", () => {
+    const render = (operation: Uint8Array) =>
+      renderEmfSvg(
+        emfFile([
+          ...SCALED,
+          select(STOCK.dcBrush),
+          select(STOCK.blackPen),
+          BEGIN_PATH,
+          moveTo([500, 100]),
+          polylineTo16([
+            [900, 900],
+            [100, 900],
+          ]),
+          moveTo([100, 100]),
+          polylineTo16([
+            [900, 100],
+            [900, 900],
+            [100, 900],
+          ]),
+          CLOSE_FIGURE,
+          moveTo([100, 200]),
+          polyBezierTo16([
+            [300, 400],
+            [500, 600],
+            [700, 800],
+          ]),
+          END_PATH,
+          operation,
+        ]),
+      );
+    const curve = "M10 20 C30 40 50 60 70 80";
+    expect(render(STROKE_AND_FILL_PATH)).toContain(
+      `<path d="${TRIANGLE_D} ${SQUARE_D} ${curve} Z" fill="#ffffff" fill-rule="nonzero" stroke="#000000"`,
+    );
+    expect(render(STROKE_PATH)).toContain(
+      `<path d="M50 10 L90 90 L10 90 ${SQUARE_D} ${curve}" fill="none" stroke="#000000"`,
+    );
+  });
+
   test("fill and stroke one path, and fill with the DC brush", () => {
     expect(
       renderEmfSvg(
