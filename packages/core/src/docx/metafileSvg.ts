@@ -1,11 +1,16 @@
 /**
  * Render a deliberately small, browser-safe EMF subset to generated SVG.
  *
- * This covers vector logos built from filled paths. Unsupported records fail
- * closed: a partial metafile is more misleading than the existing placeholder.
+ * This covers logos built from filled paths and uncompressed bitmaps. Records
+ * that cannot change that output are skipped. Every other record fails closed:
+ * a partial metafile is more misleading than the existing placeholder.
  * Original EMF bytes remain the source of truth for DOCX round-trip.
  */
 
+import {
+  MAX_METAFILE_BITMAP_BYTES,
+  renderMetafileBitmap,
+} from "./metafileBitmap";
 import {
   assembleMetafileSvg,
   metafileColorRefToCss,
@@ -27,23 +32,35 @@ const EMR = {
   setWindowOrgEx: 10,
   setViewportExtEx: 11,
   setViewportOrgEx: 12,
+  setBrushOrgEx: 13,
   eof: 14,
+  setMapperFlags: 16,
   setMapMode: 17,
   setBackgroundMode: 18,
   setPolyFillMode: 19,
+  setRop2: 20,
+  setStretchBltMode: 21,
+  setTextAlign: 22,
+  setTextColor: 24,
+  setBackgroundColor: 25,
   moveToEx: 27,
   saveDc: 33,
   restoreDc: 34,
   selectObject: 37,
   createBrushIndirect: 39,
   deleteObject: 40,
+  setMiterLimit: 58,
   beginPath: 59,
   endPath: 60,
   closeFigure: 61,
   fillPath: 62,
+  comment: 70,
+  extSelectClipRgn: 75,
+  stretchDibits: 81,
   polyBezierTo16: 88,
   polyPolygon16: 91,
   extCreatePen: 95,
+  setIcmMode: 98,
 } as const;
 
 const MAP_MODE_TEXT = 1;
@@ -51,6 +68,13 @@ const MAP_MODE_ANISOTROPIC = 8;
 const POLY_FILL_ALTERNATE = 1;
 const POLY_FILL_WINDING = 2;
 const STOCK_OBJECT_FLAG = 0x8000_0000;
+const R2_COPY_PEN = 13;
+const RGN_COPY = 5;
+const STRETCH_DIBITS_HEADER_BYTES = 80;
+
+const EMF_PLUS_SIGNATURE = 0x2b46_4d45;
+const EMF_PLUS_HEADER = 0x4001;
+const EMF_PLUS_DUAL_FLAG = 1;
 
 type Brush = { type: "brush"; fill: string | null };
 type Pen = { type: "pen"; stroke: null };
@@ -136,6 +160,28 @@ const stockObject = (handle: number): GraphicsObject | undefined => {
   }
 };
 
+/**
+ * Whether a comment leaves the plain EMF records a complete picture. An EMF+
+ * stream does so only when its header marks the file as dual; otherwise the
+ * artwork is in the EMF+ records alone.
+ */
+const commentKeepsEmfComplete = (
+  view: DataView,
+  offset: number,
+  end: number,
+): boolean => {
+  if (uint32(view, offset + 12, end) !== EMF_PLUS_SIGNATURE) {
+    return true;
+  }
+  const firstRecord = uint32(view, offset + 16, end);
+  if (firstRecord === undefined) {
+    return true;
+  }
+  const type = firstRecord & 0xffff;
+  const flags = firstRecord >>> 16;
+  return type !== EMF_PLUS_HEADER || (flags & EMF_PLUS_DUAL_FLAG) !== 0;
+};
+
 type EmfBounds = { left: number; top: number; width: number; height: number };
 
 const mappedPoint = (
@@ -179,7 +225,65 @@ const selectGraphicsObject = (
   return true;
 };
 
-/** Convert the supported filled-path EMF subset to inert generated SVG. */
+type RenderStretchDibitsOptions = {
+  bytes: Uint8Array;
+  view: DataView;
+  offset: number;
+  end: number;
+  state: DeviceState;
+  bounds: EmfBounds;
+  maxBytes: number;
+};
+
+const renderStretchDibits = ({
+  bytes,
+  view,
+  offset,
+  end,
+  state,
+  bounds,
+  maxBytes,
+}: RenderStretchDibitsOptions): ReturnType<typeof renderMetafileBitmap> => {
+  if (end - offset < STRETCH_DIBITS_HEADER_BYTES) {
+    return null;
+  }
+  const x = view.getInt32(offset + 24, true);
+  const y = view.getInt32(offset + 28, true);
+  const infoStart = offset + view.getUint32(offset + 48, true);
+  const infoEnd = infoStart + view.getUint32(offset + 52, true);
+  const pixelsStart = offset + view.getUint32(offset + 56, true);
+  const pixelsEnd = pixelsStart + view.getUint32(offset + 60, true);
+  if (infoEnd > end || pixelsEnd > end) {
+    return null;
+  }
+  const topLeft = mappedPoint(state, bounds, x, y);
+  const bottomRight = mappedPoint(
+    state,
+    bounds,
+    x + view.getInt32(offset + 72, true),
+    y + view.getInt32(offset + 76, true),
+  );
+  if (!topLeft || !bottomRight) {
+    return null;
+  }
+  return renderMetafileBitmap({
+    info: bytes.subarray(infoStart, infoEnd),
+    pixels: bytes.subarray(pixelsStart, pixelsEnd),
+    colorUsage: view.getUint32(offset + 64, true),
+    rasterOperation: view.getUint32(offset + 68, true),
+    source: {
+      x: view.getInt32(offset + 32, true),
+      y: view.getInt32(offset + 36, true),
+      width: view.getInt32(offset + 40, true),
+      height: view.getInt32(offset + 44, true),
+    },
+    topLeft,
+    bottomRight,
+    maxBytes,
+  });
+};
+
+/** Convert the supported EMF subset to inert generated SVG. */
 export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes.byteLength < 88) {
@@ -232,7 +336,9 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   let recordCount = 1;
   let pointCount = 0;
   let pathState: PathState = { type: "idle" };
-  const renderedPaths: string[] = [];
+  const rendered: string[] = [];
+  let bitmapBytes = 0;
+  let bitmapCharacters = 0;
   let sawEof = false;
 
   while (offset + 8 <= bytes.byteLength && recordCount < MAX_EMF_RECORDS) {
@@ -272,11 +378,57 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         state.mapMode = mode;
         break;
       }
+      // Text, pattern brushes, stroked lines and colour management are not
+      // drawn, and bitmap scaling quality is the browser's choice, so these
+      // settings have nothing to act on.
       case EMR.setBackgroundMode:
-        if (size !== 12 || uint32(view, offset + 8, end) === undefined) {
+      case EMR.setBackgroundColor:
+      case EMR.setBrushOrgEx:
+      case EMR.setIcmMode:
+      case EMR.setMapperFlags:
+      case EMR.setMiterLimit:
+      case EMR.setStretchBltMode:
+      case EMR.setTextAlign:
+      case EMR.setTextColor:
+        break;
+      case EMR.setRop2:
+        // Every other mode combines the fill with the pixels below it.
+        if (uint32(view, offset + 8, end) !== R2_COPY_PEN) {
           return null;
         }
         break;
+      case EMR.extSelectClipRgn:
+        // Copying no region removes the clip; a real region is unsupported.
+        if (
+          uint32(view, offset + 8, end) !== 0 ||
+          uint32(view, offset + 12, end) !== RGN_COPY
+        ) {
+          return null;
+        }
+        break;
+      case EMR.comment:
+        if (!commentKeepsEmfComplete(view, offset, end)) {
+          return null;
+        }
+        break;
+      case EMR.stretchDibits: {
+        const bitmap = renderStretchDibits({
+          bytes,
+          view,
+          offset,
+          end,
+          state,
+          bounds,
+          maxBytes: MAX_METAFILE_BITMAP_BYTES - bitmapBytes,
+        });
+        if (!bitmap) {
+          return null;
+        }
+        bitmapBytes += bitmap.byteLength;
+        bitmapCharacters += bitmap.element.length;
+        rendered.push(bitmap.element);
+        break;
+      }
       case EMR.setPolyFillMode: {
         const mode = uint32(view, offset + 8, end);
         if (
@@ -369,7 +521,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         const handle = uint32(view, offset + 8, end);
         const style = uint32(view, offset + 28, end);
         const bmiBytes = uint32(view, offset + 16, end);
-        const bitmapBytes = uint32(view, offset + 24, end);
+        const patternBytes = uint32(view, offset + 24, end);
         const styleEntries = uint32(view, offset + 48, end);
         if (
           size !== 52 ||
@@ -378,7 +530,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
           objects.has(handle) ||
           style === undefined ||
           bmiBytes !== 0 ||
-          bitmapBytes !== 0 ||
+          patternBytes !== 0 ||
           styleEntries !== 0 ||
           (style & 0x0f) !== 5
         ) {
@@ -583,7 +735,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
             if (!state.brush?.fill) {
               return null;
             }
-            renderedPaths.push(
+            rendered.push(
               `<path d="${polygonPath.join(" ")}" fill="${state.brush.fill}" fill-rule="${state.fillRule}"/>`,
             );
             break;
@@ -633,7 +785,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         }
         switch (pathState.type) {
           case "completed":
-            renderedPaths.push(
+            rendered.push(
               `<path d="${pathState.commands.join(" ")}" fill="${state.brush.fill}" fill-rule="${state.fillRule}"/>`,
             );
             pathState = { type: "idle" };
@@ -660,7 +812,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
     !sawEof ||
     offset !== bytes.byteLength ||
     recordCount !== declaredRecords ||
-    renderedPaths.length === 0
+    rendered.length === 0
   ) {
     return null;
   }
@@ -676,7 +828,7 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   return assembleMetafileSvg({
     width,
     height,
-    elements: renderedPaths,
-    maxCharacters: MAX_EMF_SVG_CHARACTERS,
+    elements: rendered,
+    maxCharacters: MAX_EMF_SVG_CHARACTERS + bitmapCharacters,
   });
 }
