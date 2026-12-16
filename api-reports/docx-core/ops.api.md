@@ -1299,6 +1299,7 @@ export const paragraphVisibleText: (paragraph: Paragraph) => string;
 export const paragraphVisibleTextRuns: (paragraph: Paragraph) => {
     run: Run;
     text: string;
+    kind: "content" | "placeholder";
 }[];
 
 // @public

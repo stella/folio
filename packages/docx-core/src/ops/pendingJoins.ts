@@ -45,17 +45,31 @@ export const paragraphVisibleText = (paragraph: Paragraph): string => {
 /**
  * Each piece of run text the accepted view shows, with the run holding it, in
  * document order. A field is one leaf (see `offsets.ts`), so neither its code
- * nor its result, cached or drawn for display, is among them.
+ * nor its result, cached or drawn for display, is among them. A piece is the
+ * paragraph's `content`, or the `placeholder` a content control shows in place
+ * of content (`w:showingPlcHdr`): a reader sees both, but only one is text the
+ * document states.
  */
 export const paragraphVisibleTextRuns = (
   paragraph: Paragraph,
-): { run: Run; text: string }[] => {
-  const pieces: { run: Run; text: string }[] = [];
+): { run: Run; text: string; kind: "content" | "placeholder" }[] => {
+  const pieces: {
+    run: Run;
+    text: string;
+    kind: "content" | "placeholder";
+  }[] = [];
   for (const { node, ancestors } of visibleLeafSpans(paragraph)) {
     if (node.type !== "text") continue;
     const run = ancestors.at(-1);
     if (run?.type !== "run") return panic("Run text outside a run.");
-    pieces.push({ run, text: node.text });
+    const kind = ancestors.some(
+      (ancestor) =>
+        ancestor.type === "inlineSdt" &&
+        ancestor.properties.showingPlaceholder === true,
+    )
+      ? "placeholder"
+      : "content";
+    pieces.push({ run, text: node.text, kind });
   }
   return pieces;
 };

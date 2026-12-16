@@ -2441,11 +2441,19 @@ const LENT_RUN_PROPERTIES = [
  * accepted, reads as the direct one: what a pending deletion or move takes
  * away, at any depth, is not among them. Nor is what a field shows, its cached
  * result included: that carries the field's own formatting (a link's colour),
- * and the inserted paragraph is plain text, not a field.
+ * and the inserted paragraph is plain text, not a field. Nor is hidden text
+ * (`w:vanish`, stated on the run as folio's text readers read it), or the
+ * prompt a content control shows in place of content, set in the prompt's
+ * own type.
  */
 const lentRunFormatting = (source: Paragraph): TextFormatting | undefined => {
   const words = paragraphVisibleTextRuns(source)
-    .filter(({ text }) => text.trim() !== "")
+    .filter(
+      ({ run, text, kind }) =>
+        kind === "content" &&
+        run.formatting?.hidden !== true &&
+        text.trim() !== "",
+    )
     .map(({ run }) => run);
   const [first, ...rest] = words;
   if (first?.formatting === undefined) return undefined;
