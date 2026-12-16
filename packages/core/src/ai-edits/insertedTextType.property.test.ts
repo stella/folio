@@ -1,6 +1,11 @@
 /**
  * Text inserted beside a paragraph reads on in the type that paragraph sets
- * its words in, though its style states another.
+ * its words in, though its style states another. The paragraph's words are
+ * the text a reader sees in it: what a pending deletion or move takes away,
+ * at any depth, and what a field holds are not among them.
+ *
+ * Every case runs in both modes: the tracked insertion, accepted, is the
+ * direct one accepted, and rejected, is the document rejected before it.
  */
 import { expect, test } from "bun:test";
 import fc from "fast-check";
@@ -9,10 +14,24 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import {
+  reopened,
+  reviewerPresentation,
+} from "../__tests__/operationBatchDocuments";
+import type { FolioDocumentOperation } from "../document-operations";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
-import type { Paragraph, Run, TextFormatting } from "../types/document";
+import type {
+  ComplexField,
+  InlineWrapper,
+  Paragraph,
+  ParagraphContent,
+  Run,
+  TextFormatting,
+  TrackedRunContent,
+} from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
 import { createEmptyDocument } from "../utils/createDocument";
 import { FolioDocxReviewer } from "./headless";
 
@@ -23,151 +42,510 @@ const TYPE: fc.Arbitrary<TextFormatting> = fc.record(
       { ascii: "Georgia", hAnsi: "Georgia", cs: "Georgia" },
     ),
     fontSize: fc.constantFrom(18, 23),
+    fontSizeCs: fc.constantFrom(18, 27),
     color: fc.constantFrom({ rgb: "1F3864" }, { rgb: "C00000" }),
     language: fc.constantFrom({ val: "cs-CZ" }, { val: "pl-PL" }),
   },
   { requiredKeys: [] },
 );
 
-const run = (text: string, formatting: TextFormatting): Run => ({
+/** A type no word is set in: text in it that counted as a word would show. */
+const UNSEEN: TextFormatting = {
+  fontFamily: { ascii: "Courier New", hAnsi: "Courier New" },
+  fontSize: 40,
+  fontSizeCs: 40,
+  color: { rgb: "0563C1" },
+  language: { val: "de-DE" },
+};
+
+const LENT = [
+  "fontFamily",
+  "fontSize",
+  "fontSizeCs",
+  "color",
+  "language",
+] as const satisfies readonly (keyof TextFormatting)[];
+
+const typeOf = (formatting: TextFormatting = {}) =>
+  Object.fromEntries(LENT.map((property) => [property, formatting[property]]));
+
+/** What every one of `types` states alike. */
+const sharedType = (types: readonly TextFormatting[]) => {
+  const [first, ...rest] = types;
+  const shared: TextFormatting = {};
+  for (const property of LENT) {
+    const value = first?.[property];
+    if (
+      value !== undefined &&
+      rest.every(
+        (type) => canonicalJson(type[property]) === canonicalJson(value),
+      )
+    )
+      Object.assign(shared, { [property]: value });
+  }
+  return typeOf(shared);
+};
+
+const DATE = "2026-01-02T03:04:05Z";
+const OTHER = "Other Author";
+
+const run = (text: string, formatting: TextFormatting | undefined): Run => ({
   type: "run",
   content: [{ type: "text", text }],
-  ...(Object.keys(formatting).length === 0 ? {} : { formatting }),
+  ...(formatting === undefined || Object.keys(formatting).length === 0
+    ? {}
+    : { formatting }),
 });
 
-const packageWith = (content: Paragraph["content"]): Promise<ArrayBuffer> => {
+const WRAPPERS = [
+  "none",
+  "hyperlink",
+  "inlineSdt",
+  "smartTag",
+  "insertion",
+] as const;
+type Wrapper = (typeof WRAPPERS)[number];
+
+/** Fresh ids for revisions, content controls and moves across one package. */
+type Ids = { next: () => number };
+
+const smartTag = (content: ParagraphContent[]): InlineWrapper => ({
+  type: "inlineWrapper",
+  kind: "smartTag",
+  element: "place",
+  content,
+});
+
+const wrapped = (
+  wrapper: Wrapper,
+  content: TrackedRunContent[],
+  ids: Ids,
+): ParagraphContent[] => {
+  switch (wrapper) {
+    case "none":
+      return content;
+    case "hyperlink":
+      // A link holds a deletion only through a wrapper inside it.
+      return [
+        {
+          type: "hyperlink",
+          href: "https://example.com/terms",
+          children: [smartTag(content)],
+        },
+      ];
+    case "inlineSdt":
+      return [
+        {
+          type: "inlineSdt",
+          properties: { sdtType: "richText", id: ids.next(), tag: "clause" },
+          content,
+        },
+      ];
+    case "smartTag":
+      return [smartTag(content)];
+    case "insertion":
+      return [
+        {
+          type: "insertion",
+          info: { id: ids.next(), author: OTHER, date: DATE },
+          content,
+        },
+      ];
+    default:
+      return wrapper satisfies never;
+  }
+};
+
+const CHECKBOX_DATA =
+  '<w:ffData><w:name w:val="Check1"/><w:checkBox><w:default w:val="0"/></w:checkBox></w:ffData>';
+
+/** A checkbox with no cached result: the parser draws one of its own. */
+const resultlessCheckbox: ComplexField = {
+  type: "complexField",
+  instruction: " FORMCHECKBOX ",
+  fieldType: "UNKNOWN",
+  fieldCode: [
+    {
+      type: "run",
+      content: [{ type: "instrText", text: " FORMCHECKBOX " }],
+    },
+  ],
+  fieldResult: [],
+  formFieldDataXml: CHECKBOX_DATA,
+};
+
+const UNSEEN_KINDS = [
+  "deletion",
+  "moveFrom",
+  "complexField",
+  "simpleField",
+  "fallbackResult",
+] as const;
+type UnseenKind = (typeof UNSEEN_KINDS)[number];
+
+/** A word: in the paragraph's own type, or now and then in another. */
+type Word = {
+  kind: "word";
+  type: TextFormatting | undefined;
+  bold: boolean;
+  wrapper: Wrapper;
+};
+type Unseen = { kind: UnseenKind; wrapper: Wrapper };
+type Item = Word | Unseen;
+
+const ITEM: fc.Arbitrary<Item> = fc.oneof(
+  fc.record({
+    kind: fc.constant("word" as const),
+    type: fc.oneof(
+      { arbitrary: fc.constant(undefined), weight: 3 },
+      { arbitrary: TYPE, weight: 1 },
+    ),
+    bold: fc.boolean(),
+    wrapper: fc.constantFrom(...WRAPPERS),
+  }),
+  fc.record({
+    kind: fc.constantFrom(...UNSEEN_KINDS),
+    wrapper: fc.constantFrom(...WRAPPERS),
+  }),
+);
+
+type Source = { paragraphs: Paragraph[]; words: TextFormatting[] };
+
+type SourceOptions = {
+  base: TextFormatting;
+  items: readonly Item[];
+  /** Words an earlier operation of the batch strikes, in their own type. */
+  struck: Wrapper | undefined;
+};
+
+const STRUCK = "Struck";
+
+const sourceParagraphs = ({ base, items, struck }: SourceOptions): Source => {
+  let id = 100;
+  const ids: Ids = { next: () => ++id };
+  const content: ParagraphContent[] = [];
+  const moved: ParagraphContent[] = [];
+  const words: TextFormatting[] = [];
+  for (const [index, item] of items.entries()) {
+    switch (item.kind) {
+      case "word": {
+        const type = item.type ?? base;
+        words.push(type);
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [
+              run(
+                `Word${String(index)} `,
+                item.bold ? { ...type, bold: true } : type,
+              ),
+            ],
+            ids,
+          ),
+        );
+        break;
+      }
+      case "deletion":
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [
+              {
+                type: "deletion",
+                info: { id: ids.next(), author: OTHER, date: DATE },
+                content: [run(`gone${String(index)} `, UNSEEN)],
+              },
+            ],
+            ids,
+          ),
+        );
+        break;
+      case "moveFrom": {
+        const name = `move${String(ids.next())}`;
+        const marker = { author: OTHER, date: DATE, name };
+        const from = ids.next();
+        const to = ids.next();
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [
+              { type: "moveFromRangeStart", id: from, ...marker },
+              {
+                type: "moveFrom",
+                info: { id: ids.next(), author: OTHER, date: DATE },
+                content: [run(`moved${String(index)} `, UNSEEN)],
+              },
+              { type: "moveFromRangeEnd", id: from },
+            ],
+            ids,
+          ),
+        );
+        moved.push(
+          { type: "moveToRangeStart", id: to, ...marker },
+          {
+            type: "moveTo",
+            info: { id: ids.next(), author: OTHER, date: DATE },
+            content: [run(`moved${String(index)} `, UNSEEN)],
+          },
+          { type: "moveToRangeEnd", id: to },
+        );
+        break;
+      }
+      case "complexField":
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [
+              {
+                type: "complexField",
+                instruction: ' HYPERLINK "https://example.com" ',
+                fieldType: "HYPERLINK",
+                fieldCode: [
+                  {
+                    type: "run",
+                    formatting: UNSEEN,
+                    content: [
+                      {
+                        type: "instrText",
+                        text: ' HYPERLINK "https://example.com" ',
+                      },
+                    ],
+                  },
+                ],
+                fieldResult: [run("link", UNSEEN)],
+              },
+            ],
+            ids,
+          ),
+        );
+        break;
+      case "simpleField":
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [
+              {
+                type: "simpleField",
+                instruction: "PAGE",
+                fieldType: "PAGE",
+                content: [run("7", UNSEEN)],
+              },
+            ],
+            ids,
+          ),
+        );
+        break;
+      case "fallbackResult":
+        content.push(...wrapped(item.wrapper, [resultlessCheckbox], ids));
+        break;
+      default:
+        item satisfies never;
+    }
+  }
+  if (struck !== undefined)
+    content.push(...wrapped(struck, [run(STRUCK, UNSEEN)], ids));
+  return {
+    paragraphs: [
+      { type: "paragraph", paraId: "00000001", content },
+      { type: "paragraph", paraId: "00000002", content: moved },
+    ],
+    words,
+  };
+};
+
+const packageOf = (paragraphs: Paragraph[]): Promise<ArrayBuffer> => {
   const template = createEmptyDocument();
   return createDocx({
     ...template,
     package: {
       ...template.package,
-      document: {
-        ...template.package.document,
-        content: [
-          { type: "paragraph", paraId: "00000001", content },
-          { type: "paragraph", paraId: "00000002", content: [] },
-        ],
-      },
+      document: { ...template.package.document, content: paragraphs },
     },
   });
 };
 
 const ADDED = "Added";
 
-/** The formatting of the runs holding the inserted words, as saved. */
-const insertedFormatting = async (
-  source: ArrayBuffer,
-  mode: "direct" | "tracked-changes",
-  operation: { text: string; styleId?: string; inheritFormatting?: boolean },
-): Promise<(TextFormatting | undefined)[]> => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(source, {
-    author: "Reviewer",
-  });
-  const { skipped } = reviewer.applyDocumentOperations(
-    {
-      version: 1,
-      mode,
-      operations: [
-        {
-          id: "1",
-          type: "insertAfterBlock",
-          blockId: "00000001",
-          ...operation,
-        },
+const TEXTS = {
+  plain: { text: ADDED, runs: [[{ text: ADDED, bold: false }]] },
+  lines: {
+    text: `${ADDED} one\n${ADDED} two`,
+    runs: [
+      [{ text: `${ADDED} one`, bold: false }],
+      [{ text: `${ADDED} two`, bold: false }],
+    ],
+  },
+  emphasis: {
+    text: `${ADDED} **bold** text`,
+    runs: [
+      [
+        { text: `${ADDED} `, bold: false },
+        { text: "bold", bold: true },
+        { text: " text", bold: false },
       ],
-    },
-    { undefinedReferences: "refuse" },
-  );
-  expect(skipped).toStrictEqual([]);
+    ],
+  },
+} as const;
+
+const INSERTION = fc.record({
+  type: fc.constantFrom(
+    "insertAfterBlock" as const,
+    "insertBeforeBlock" as const,
+  ),
+  text: fc.constantFrom(...Object.values(TEXTS)),
+  formattingScope: fc.constantFrom(
+    undefined,
+    "firstParagraph" as const,
+    "allParagraphs" as const,
+  ),
+  stated: fc.constantFrom(
+    {},
+    { inheritFormatting: false },
+    { styleId: "Normal" },
+  ),
+});
+
+type InsertedRun = { text: string; bold: boolean; type: TextFormatting };
+
+/** The runs of each inserted paragraph, in document order. */
+const insertedRuns = async (
+  reviewer: FolioDocxReviewer,
+): Promise<InsertedRun[][]> => {
   const { document } = (await parseDocx(await reviewer.toBuffer())).package;
-  const formatting: (TextFormatting | undefined)[] = [];
-  for (const block of document.content)
-    if (block.type === "paragraph")
-      visitParagraphRuns(block, (candidate) => {
-        if (
-          candidate.content.some(
-            (content) =>
-              content.type === "text" && content.text.startsWith(ADDED),
-          )
-        )
-          formatting.push(candidate.formatting);
-      });
-  return formatting;
+  const paragraphs: InsertedRun[][] = [];
+  for (const block of document.content) {
+    if (block.type !== "paragraph") continue;
+    const runs: InsertedRun[] = [];
+    visitParagraphRuns(block, ({ content, formatting }) => {
+      const text = content
+        .map((child) => (child.type === "text" ? child.text : ""))
+        .join("");
+      if (text !== "")
+        runs.push({
+          text,
+          bold: formatting?.bold === true,
+          type: typeOf(formatting),
+        });
+    });
+    if (runs.at(0)?.text.startsWith(ADDED) === true) paragraphs.push(runs);
+  }
+  return paragraphs;
 };
 
-const typeOf = ({
-  fontFamily,
-  fontSize,
-  color,
-  language,
-}: TextFormatting = {}) => ({ fontFamily, fontSize, color, language });
+type Decision = "accept" | "reject";
 
-const MODE = fc.constantFrom("direct" as const, "tracked-changes" as const);
+/** What a reader sees once every pending change is accepted or rejected. */
+const settled = async (reviewer: FolioDocxReviewer, decision: Decision) => {
+  const copy = await reopened(reviewer);
+  if (decision === "accept") copy.acceptAll();
+  else copy.rejectAll();
+  return reviewerPresentation(await reopened(copy));
+};
 
 test(
-  "inserted text is set in the type of the paragraph it copies",
+  "inserted text is set in the type every word of the paragraph it copies states",
   async () => {
     await assertProperty(
-      fc.asyncProperty(TYPE, MODE, async (type, mode) => {
-        const source = await packageWith([
-          run("The fee ", type),
-          run("is due", { ...type, bold: true }),
-          run(" today.", type),
-        ]);
-        const [added, ...others] = await insertedFormatting(source, mode, {
-          text: ADDED,
-        });
-        expect(others).toStrictEqual([]);
-        expect(typeOf(added)).toStrictEqual(typeOf(type));
-        expect(added?.bold).toBeUndefined();
-      }),
-      { id: "inserted text takes its neighbour's type", numRuns: 40 },
+      fc.asyncProperty(
+        TYPE,
+        fc.array(ITEM, { minLength: 1, maxLength: 5 }),
+        fc.option(fc.constantFrom(...WRAPPERS), { nil: undefined }),
+        INSERTION,
+        async (base, items, struck, insertion) => {
+          const { paragraphs, words } = sourceParagraphs({
+            base,
+            items,
+            struck,
+          });
+          const source = await packageOf(paragraphs);
+          const operations: FolioDocumentOperation[] = [
+            ...(struck === undefined
+              ? []
+              : [
+                  {
+                    id: "strike",
+                    type: "replaceInBlock" as const,
+                    blockId: "00000001",
+                    find: STRUCK,
+                    replace: "",
+                  },
+                ]),
+            {
+              id: "insert",
+              type: insertion.type,
+              blockId: "00000001",
+              text: insertion.text.text,
+              ...(insertion.formattingScope === undefined
+                ? {}
+                : { formattingScope: insertion.formattingScope }),
+              ...insertion.stated,
+            },
+          ];
+          // The batch runs right to left: an insertion after the paragraph
+          // copies it before the strike, one before it after.
+          const copied =
+            struck !== undefined && insertion.type === "insertAfterBlock"
+              ? [...words, UNSEEN]
+              : words;
+          const lent =
+            "inheritFormatting" in insertion.stated ||
+            "styleId" in insertion.stated
+              ? typeOf()
+              : sharedType(copied);
+          const original = await FolioDocxReviewer.fromBuffer(source, {
+            author: "Reviewer",
+          });
+          const applyIn = async (mode: "direct" | "tracked-changes") => {
+            const reviewer = await FolioDocxReviewer.fromBuffer(source, {
+              author: "Reviewer",
+            });
+            const { skipped } = reviewer.applyDocumentOperations(
+              { version: 1, mode, operations },
+              { undefinedReferences: "refuse" },
+            );
+            expect(skipped).toStrictEqual([]);
+            const inserted = await insertedRuns(reviewer);
+            expect(
+              inserted.map((runs) =>
+                runs.map(({ text, bold }) => ({ text, bold })),
+              ),
+            ).toStrictEqual(insertion.text.runs.map((runs) => [...runs]));
+            for (const [index, runs] of inserted.entries()) {
+              const takes =
+                index === 0 || insertion.formattingScope === "allParagraphs";
+              for (const { type } of runs)
+                expect(type).toStrictEqual(takes ? lent : typeOf());
+            }
+            return reviewer;
+          };
+          const direct = await applyIn("direct");
+          const tracked = await applyIn("tracked-changes");
+          expect(await settled(tracked, "accept")).toStrictEqual(
+            await settled(direct, "accept"),
+          );
+          expect(await settled(tracked, "reject")).toStrictEqual(
+            await settled(original, "reject"),
+          );
+        },
+      ),
+      { id: "inserted text takes its neighbour's type", numRuns: 60 },
     );
   },
-  propertyTestTimeout(60_000),
+  propertyTestTimeout(120_000),
 );
 
-const ARIAL = { fontFamily: { ascii: "Arial" }, fontSize: 18 };
-
-test("what the paragraph's words do not share is not taken", async () => {
-  const source = await packageWith([
-    run("One ", ARIAL),
-    run("two", { ...ARIAL, fontSize: 40 }),
+test("a resultless checkbox reads with a result the parser draws", async () => {
+  const source = await packageOf([
+    { type: "paragraph", paraId: "00000001", content: [resultlessCheckbox] },
   ]);
-  const [added] = await insertedFormatting(source, "direct", { text: ADDED });
-  expect(typeOf(added)).toStrictEqual(typeOf({ fontFamily: ARIAL.fontFamily }));
-});
-
-test("struck words do not count", async () => {
-  const source = await packageWith([
-    run("One", ARIAL),
-    {
-      type: "deletion",
-      info: { id: 7, author: "A", date: "2026-01-02T03:04:05Z" },
-      content: [run(" two", { fontSize: 40 })],
-    },
-  ]);
-  const [added] = await insertedFormatting(source, "direct", { text: ADDED });
-  expect(typeOf(added)).toStrictEqual(typeOf(ARIAL));
-});
-
-test.each([{ inheritFormatting: false }, { styleId: "Normal" }])(
-  "%j leaves the text to its style",
-  async (stated) => {
-    const source = await packageWith([run("One", ARIAL)]);
-    const [added] = await insertedFormatting(source, "direct", {
-      text: ADDED,
-      ...stated,
-    });
-    expect(typeOf(added)).toStrictEqual(typeOf());
-  },
-);
-
-test("only the paragraph that takes the formatting takes the type", async () => {
-  const source = await packageWith([run("One", ARIAL)]);
-  const [first, second] = await insertedFormatting(source, "direct", {
-    text: `${ADDED} one\n${ADDED} two`,
+  const [paragraph] = (await parseDocx(source)).package.document.content;
+  expect(paragraph).toMatchObject({
+    content: [
+      {
+        type: "complexField",
+        fieldResultIsFallback: true,
+        fieldResult: [{ type: "run" }],
+      },
+    ],
   });
-  expect(typeOf(first)).toStrictEqual(typeOf(ARIAL));
-  expect(typeOf(second)).toStrictEqual(typeOf());
 });
