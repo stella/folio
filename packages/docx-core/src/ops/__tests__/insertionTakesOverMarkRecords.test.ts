@@ -318,7 +318,7 @@ test.each(
   },
 );
 
-test("a new final paragraph does not take a pending property change", () => {
+test("a new final paragraph with other properties does not take a pending property change", () => {
   const refused = applyDocumentOp(
     {
       package: {
@@ -417,4 +417,35 @@ test("a suggestion does not fold other properties into another's pending change"
   expect(refused.isErr() && refused.error.reason).toBe(
     DOCUMENT_OP_REFUSAL_REASONS.PENDING_PARAGRAPH_PROPERTY_CHANGE,
   );
+});
+
+test("a new final paragraph with the same properties takes a pending property change", () => {
+  const document = endingWith({ ...ANCHOR, propertyChanges: [propertyChange] });
+  const op = insertion({
+    ...paragraph("00000002", "new"),
+    formatting: ANCHOR.formatting,
+  });
+  const tracked = apply(document, op);
+  const direct = apply(document, { ...op, revision: undefined }).document;
+  const own = tracked.revisions.filter((id) => id !== PENDING_CHANGE);
+  expect(undo(tracked)).toStrictEqual(document);
+  expect(resolve(tracked.document, own, REVISION_DECISIONS.REJECT)).toEqual(
+    document,
+  );
+  // Accepted, the direct edit's last paragraph has the properties either way;
+  // the record of them is the one the anchor held.
+  expect(
+    resolve(
+      tracked.document,
+      [...own, PENDING_CHANGE],
+      REVISION_DECISIONS.ACCEPT,
+    ),
+  ).toEqual(resolve(direct, [PENDING_CHANGE], REVISION_DECISIONS.ACCEPT));
+  expect(
+    resolve(
+      tracked.document,
+      [...own, PENDING_CHANGE],
+      REVISION_DECISIONS.REJECT,
+    ),
+  ).toEqual(resolve(document, [PENDING_CHANGE], REVISION_DECISIONS.REJECT));
 });
