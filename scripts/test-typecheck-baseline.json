@@ -13,7 +13,6 @@
   },
   "packages/agents/src/operation-conformance.test.ts": {
     "TS2345": 1,
-    "TS2353": 1,
     "TS2769": 8
   },
   "packages/agents/src/operation-references.test.ts": {
@@ -170,9 +169,6 @@
     "TS2339": 1,
     "TS2740": 1
   },
-  "packages/core/src/ai-edits/commentIdsPerDocument.test.ts": {
-    "TS2741": 1
-  },
   "packages/core/src/ai-edits/commentRangeLifecycle.test.ts": {
     "TS2322": 3,
     "TS2353": 1
@@ -254,8 +250,7 @@
   },
   "packages/core/src/ai-edits/insertAfterRemovedFollowers.test.ts": {
     "TS2339": 1,
-    "TS2345": 1,
-    "TS2741": 1
+    "TS2345": 1
   },
   "packages/core/src/ai-edits/insertBeforePendingJoinEveryMode.test.ts": {
     "TS2339": 1
@@ -265,19 +260,16 @@
   },
   "packages/core/src/ai-edits/insertBesideFinalRunCarrier.test.ts": {
     "TS2339": 1,
-    "TS2345": 1,
-    "TS2741": 1
+    "TS2345": 1
   },
   "packages/core/src/ai-edits/insertBesidePendingJoin.test.ts": {
     "TS2322": 1,
     "TS2339": 3,
     "TS2344": 1,
     "TS2345": 1,
-    "TS2353": 1,
     "TS2375": 1,
     "TS2379": 1,
-    "TS2740": 1,
-    "TS2741": 26
+    "TS2740": 1
   },
   "packages/core/src/ai-edits/insertedMarkBeforeOpaque.test.ts": {
     "TS2322": 6,
@@ -296,12 +288,10 @@
   },
   "packages/core/src/ai-edits/insertionGapOrder.property.test.ts": {
     "TS2339": 1,
-    "TS2740": 1,
-    "TS2741": 2
+    "TS2740": 1
   },
   "packages/core/src/ai-edits/insertionsBesideDeletedParagraph.test.ts": {
-    "TS2740": 1,
-    "TS2741": 2
+    "TS2740": 1
   },
   "packages/core/src/ai-edits/lastParagraphFormatAndDelete.test.ts": {
     "TS2339": 1
@@ -337,8 +327,7 @@
     "TS2769": 1
   },
   "packages/core/src/ai-edits/newListNumbering.test.ts": {
-    "TS2740": 2,
-    "TS2741": 8
+    "TS2740": 2
   },
   "packages/core/src/ai-edits/newListPlacement.test.ts": {
     "TS2339": 2,
@@ -451,8 +440,7 @@
   },
   "packages/core/src/ai-edits/splitAfterPendingMerge.test.ts": {
     "TS2339": 2,
-    "TS2740": 1,
-    "TS2741": 1
+    "TS2740": 1
   },
   "packages/core/src/ai-edits/splitInsertionReopen.test.ts": {
     "TS2345": 3
@@ -498,9 +486,6 @@
   "packages/core/src/canonical/canonicalBatchReviewPropertySources.test.ts": {
     "TS4104": 2
   },
-  "packages/core/src/canonical/canonicalBatchWork.test.ts": {
-    "TS2741": 1
-  },
   "packages/core/src/canonical/canonicalCellSection.test.ts": {
     "TS2379": 1
   },
@@ -536,7 +521,6 @@
   },
   "packages/core/src/canonical/canonicalWholeTextFidelity.test.ts": {
     "TS2339": 2,
-    "TS2741": 1,
     "TS2769": 1
   },
   "packages/core/src/canonical/commentAnchorParagraph.test.ts": {
@@ -639,8 +623,7 @@
     "TS2769": 1
   },
   "packages/core/src/compare/verificationReads.test.ts": {
-    "TS2339": 1,
-    "TS2741": 1
+    "TS2339": 1
   },
   "packages/core/src/content-controls/checkboxDisplay.test.ts": {
     "TS2769": 4
@@ -667,7 +650,7 @@
     "TS1294": 5
   },
   "packages/core/src/controller/__tests__/tableEngineParity.ts": {
-    "TS2741": 2
+    "TS2741": 1
   },
   "packages/core/src/controller/autocompleteManager.test.ts": {
     "TS6133": 1
@@ -777,7 +760,7 @@
   },
   "packages/core/src/controller/canonicalInsertBesidePendingJoin.test.ts": {
     "TS2740": 2,
-    "TS2741": 7
+    "TS2741": 1
   },
   "packages/core/src/controller/canonicalInsertionLease.property.test.ts": {
     "TS2379": 1
@@ -801,7 +784,7 @@
     "TS2322": 1
   },
   "packages/core/src/controller/canonicalPendingParagraphMark.test.ts": {
-    "TS2741": 2
+    "TS2741": 1
   },
   "packages/core/src/controller/canonicalPointCommentLifecycle.property.test.ts": {
     "TS2314": 1,
@@ -828,7 +811,7 @@
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalReplaceBlockStyle.test.ts": {
-    "TS2741": 2
+    "TS2741": 1
   },
   "packages/core/src/controller/canonicalResourceReplacement.property.test.ts": {
     "TS2375": 1,
