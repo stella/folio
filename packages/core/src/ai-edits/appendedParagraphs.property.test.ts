@@ -83,7 +83,7 @@ const append = (
         },
       ],
     },
-    {},
+    { undefinedReferences: "refuse" },
   );
 
 const changeIds = (reviewer: FolioDocxReviewer) =>
