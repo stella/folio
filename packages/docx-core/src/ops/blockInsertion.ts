@@ -558,23 +558,37 @@ type FinalMarkTakeoverRefusal = {
  * Why a tracked insertion after a container's final paragraph cannot take
  * over that paragraph's mark, by the record it would move: a mark under
  * review or a pending property or mark run-property change, each refused by
- * its own reason.
+ * its own reason. A property change moves where `taker`, the new final
+ * paragraph, has the same properties: the record then says of it what it said
+ * of `paragraph`, and rejecting the insertion gives it back as it was. One a
+ * pending join decides stays with that join.
  */
 const finalMarkTakeoverRefusal = (
   paragraph: Paragraph,
-): FinalMarkTakeoverRefusal => {
+  taker: Paragraph | undefined,
+): FinalMarkTakeoverRefusal | undefined => {
   if (paragraph.pPrMark !== undefined)
     return {
       reason: pendingParagraphMarkReason(paragraph.pPrMark),
       message:
         "A tracked insertion after a paragraph no paragraph follows needs the anchor's mark free of a pending change.",
     };
-  if ((paragraph.propertyChanges?.length ?? 0) === 0)
+  if (paragraph.markPropertyChange !== undefined)
     return {
       reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_RUN_PROPERTY_CHANGE,
       message:
         "A tracked insertion after a paragraph no paragraph follows needs the anchor's mark run properties free of a pending change.",
     };
+  const changes = paragraph.propertyChanges ?? [];
+  if (
+    changes.length === 0 ||
+    (changes.every(({ resolvesWith }) => resolvesWith === undefined) &&
+      sameParagraphProperties(
+        finalizeParagraphFormatting(paragraph.formatting),
+        finalizeParagraphFormatting(taker?.formatting),
+      ))
+  )
+    return undefined;
   return {
     reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_PARAGRAPH_PROPERTY_CHANGE,
     message:
@@ -628,18 +642,11 @@ export const prepareTrackedParagraphInsertion = ({
     )
   )
     return Result.ok({ type: "unsupported" });
-  if (
-    takesOverMark &&
-    (source.pPrMark !== undefined ||
-      source.markPropertyChange !== undefined ||
-      (source.propertyChanges?.length ?? 0) > 0)
-  )
-    return Result.err(
-      new DocumentOpRefusal({
-        opType: op.type,
-        ...finalMarkTakeoverRefusal(source),
-      }),
-    );
+  const refused = takesOverMark
+    ? finalMarkTakeoverRefusal(source, incoming)
+    : undefined;
+  if (refused !== undefined)
+    return Result.err(new DocumentOpRefusal({ opType: op.type, ...refused }));
   const canonicalBlocks = [canonicalizeInsertedParagraph(incoming)];
   const replacement = paragraphReplacement({
     op,
@@ -1083,20 +1090,15 @@ export const insertBlocks = ({
         boundary: paragraphTableRunInBoundary(firstInserted, following),
       }));
   // The last new paragraph takes the anchor's mark with its review records
-  // (`trackedParagraphReplacement`), except onto the container's new final
-  // paragraph, which keeps no record a pending change moves to it. A table's
-  // review carrier belongs to the anchor paragraph, so taking its mark keeps
-  // the carrier on that paragraph.
-  if (
-    takesOverMark &&
-    following === undefined &&
-    (location.paragraph.pPrMark !== undefined ||
-      location.paragraph.markPropertyChange !== undefined ||
-      (location.paragraph.propertyChanges?.length ?? 0) > 0)
-  ) {
-    const { reason, message } = finalMarkTakeoverRefusal(location.paragraph);
-    return refuse(reason, message);
-  }
+  // (`trackedParagraphReplacement`), within what the container's new final
+  // paragraph may take (`finalMarkTakeoverRefusal`). A table's review carrier
+  // belongs to the anchor paragraph, so taking its mark keeps the carrier on
+  // that paragraph.
+  const refused =
+    takesOverMark && following === undefined
+      ? finalMarkTakeoverRefusal(location.paragraph, op.blocks.at(-1))
+      : undefined;
+  if (refused !== undefined) return refuse(refused.reason, refused.message);
   const replacement = paragraphReplacement({ op, before, anchor });
   const canonicalBlocks = op.blocks.map(canonicalizeInsertedParagraph);
   // A direct paragraph after this pending break would be joined into its
