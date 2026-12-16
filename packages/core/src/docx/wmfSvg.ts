@@ -1,14 +1,21 @@
 /**
  * Render a deliberately small, browser-safe WMF subset to generated SVG.
  *
- * Minified bundle cost (measured with `bun build --minify`): 7,002 bytes.
- * Unsupported records fail closed; original WMF bytes remain authoritative.
+ * Minified bundle cost (measured with `bun build --minify`): 11,455 bytes.
+ * Records that cannot change the supported output are skipped; every other
+ * record fails closed. Original WMF bytes remain authoritative.
  */
 
+import {
+  MAX_METAFILE_BITMAP_BYTES,
+  metafileBitmapInfoBytes,
+  renderMetafileBitmap,
+} from "./metafileBitmap";
 import {
   assembleMetafileSvg,
   metafileColorRefToCss,
   metafileNumberText,
+  metafilePenWidth,
   transformMetafilePoint,
 } from "./metafileSvgShared";
 
@@ -25,9 +32,16 @@ const META = {
   eof: 0x0000,
   setBkMode: 0x0102,
   setMapMode: 0x0103,
+  setRop2: 0x0104,
   setPolyFillMode: 0x0106,
+  setStretchBltMode: 0x0107,
+  setTextCharExtra: 0x0108,
   restoreDc: 0x0127,
   selectObject: 0x012d,
+  setTextAlign: 0x012e,
+  setBkColor: 0x0201,
+  setTextColor: 0x0209,
+  setMapperFlags: 0x0231,
   setWindowOrg: 0x020b,
   setWindowExt: 0x020c,
   setViewportOrg: 0x020d,
@@ -43,6 +57,8 @@ const META = {
   ellipse: 0x0418,
   rectangle: 0x041b,
   polyPolygon: 0x0538,
+  escape: 0x0626,
+  stretchDib: 0x0f43,
 } as const;
 
 const MAP_MODE_TEXT = 1;
@@ -50,6 +66,11 @@ const MAP_MODE_ISOTROPIC = 7;
 const MAP_MODE_ANISOTROPIC = 8;
 const POLY_FILL_ALTERNATE = 1;
 const POLY_FILL_WINDING = 2;
+const R2_COPY_PEN = 13;
+const PS_SOLID = 0;
+const PS_NULL = 5;
+const ESCAPE_COMMENT = 0x000f;
+const STRETCH_DIB_PARAMETER_BYTES = 22;
 
 type Pen = { type: "pen"; stroke: string | null; width: number };
 type Brush = { type: "brush"; fill: string | null };
@@ -138,24 +159,16 @@ const mappedPoint = (state: State, point: Point): Point | undefined => {
   });
 };
 
-const mappedPenWidth = (state: State, pen: Pen | null): number | undefined => {
-  const width = pen?.width ?? 0;
-  if (width === 0) return 1;
-  if (state.mapMode === MAP_MODE_TEXT) return width;
-  const extent = state.extent;
-  const viewportExtent = state.viewportExtent;
-  if (!extent || !viewportExtent || extent.x === 0 || extent.y === 0)
-    return undefined;
-  const xScale = Math.abs(viewportExtent.x / extent.x);
-  const yScale = Math.abs(viewportExtent.y / extent.y);
-  const scale =
-    state.mapMode === MAP_MODE_ISOTROPIC
-      ? Math.min(xScale, yScale)
-      : (xScale + yScale) / 2;
-  // WMF geometric pens have one logical width; average the device-axis scales for anisotropic maps.
-  const mapped = width * scale;
-  return Number.isFinite(mapped) ? mapped : undefined;
-};
+const UNIT_EXTENT: Point = { x: 1, y: 1 };
+
+const mappedPenWidth = (state: State, pen: Pen | null): number | undefined =>
+  metafilePenWidth({
+    width: pen?.width ?? 0,
+    windowExtent: state.mapMode === MAP_MODE_TEXT ? UNIT_EXTENT : state.extent,
+    viewportExtent:
+      state.mapMode === MAP_MODE_TEXT ? UNIT_EXTENT : state.viewportExtent,
+    axisScale: state.mapMode === MAP_MODE_ISOTROPIC ? "smaller" : "average",
+  });
 
 const pathPoint = (command: string, point: Point): string =>
   `${command}${metafileNumberText(point.x)} ${metafileNumberText(point.y)}`;
@@ -179,7 +192,54 @@ const readPoint = (
   return x === undefined || y === undefined ? undefined : { x, y };
 };
 
-/** Convert the supported WMF vector subset to inert generated SVG. */
+type RenderStretchDibOptions = {
+  bytes: Uint8Array;
+  view: DataView;
+  params: number;
+  end: number;
+  state: State;
+  maxBytes: number;
+};
+
+const renderStretchDib = ({
+  bytes,
+  view,
+  params,
+  end,
+  state,
+  maxBytes,
+}: RenderStretchDibOptions): ReturnType<typeof renderMetafileBitmap> => {
+  const bitmapStart = params + STRETCH_DIB_PARAMETER_BYTES;
+  if (bitmapStart > end) return null;
+  const bitmap = bytes.subarray(bitmapStart, end);
+  const infoBytes = metafileBitmapInfoBytes(bitmap);
+  if (infoBytes === undefined) return null;
+  const x = view.getInt16(params + 20, true);
+  const y = view.getInt16(params + 18, true);
+  const topLeft = mappedPoint(state, { x, y });
+  const bottomRight = mappedPoint(state, {
+    x: x + view.getInt16(params + 16, true),
+    y: y + view.getInt16(params + 14, true),
+  });
+  if (!topLeft || !bottomRight) return null;
+  return renderMetafileBitmap({
+    info: bitmap.subarray(0, infoBytes),
+    pixels: bitmap.subarray(infoBytes),
+    colorUsage: view.getUint16(params + 4, true),
+    rasterOperation: view.getUint32(params, true),
+    source: {
+      x: view.getInt16(params + 12, true),
+      y: view.getInt16(params + 10, true),
+      width: view.getInt16(params + 8, true),
+      height: view.getInt16(params + 6, true),
+    },
+    topLeft,
+    bottomRight,
+    maxBytes,
+  });
+};
+
+/** Convert the supported WMF subset to inert generated SVG. */
 export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   if (bytes.byteLength < 18) return null;
@@ -258,6 +318,8 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   const objects: Array<GraphicsObject | null> = [];
   const output: string[] = [];
   let outputCharacters = 0;
+  let bitmapBytes = 0;
+  let bitmapCharacters = 0;
   let points = 0;
   let records = 0;
   let offset = headerOffset + HEADER_WORDS * 2;
@@ -315,6 +377,37 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
       case META.setBkMode: {
         const mode = word(view, params, end);
         if (size !== 8 || (mode !== 1 && mode !== 2)) return null;
+        break;
+      }
+      // Text and pattern brushes are not drawn, and bitmap scaling quality is
+      // the browser's choice, so these settings have nothing to act on.
+      case META.setBkColor:
+      case META.setMapperFlags:
+      case META.setStretchBltMode:
+      case META.setTextAlign:
+      case META.setTextCharExtra:
+      case META.setTextColor:
+        break;
+      case META.setRop2:
+        // Every other mode combines the drawing with the pixels below it.
+        if (word(view, params, end) !== R2_COPY_PEN) return null;
+        break;
+      case META.escape:
+        if (word(view, params, end) !== ESCAPE_COMMENT) return null;
+        break;
+      case META.stretchDib: {
+        const bitmap = renderStretchDib({
+          bytes,
+          view,
+          params,
+          end,
+          state,
+          maxBytes: MAX_METAFILE_BITMAP_BYTES - bitmapBytes,
+        });
+        if (!bitmap) return null;
+        bitmapBytes += bitmap.byteLength;
+        bitmapCharacters += bitmap.element.length;
+        output.push(bitmap.element);
         break;
       }
       case META.setPolyFillMode: {
@@ -376,6 +469,7 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
       }
       case META.createPenIndirect: {
         const style = word(view, params, end);
+        const penStyle = (style ?? 0) & 0x0f;
         const width = short(view, params + 2, end);
         const widthY = short(view, params + 4, end);
         const color = dword(view, params + 6, end);
@@ -386,13 +480,14 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
           widthY === undefined ||
           color === undefined ||
           widthY !== 0 ||
-          (style & 0x0f) > 5
+          // Dash patterns are not drawn; a solid line would be wrong.
+          (penStyle !== PS_SOLID && penStyle !== PS_NULL)
         )
           return null;
         if (
           !addObject({
             type: "pen",
-            stroke: (style & 0x0f) === 5 ? null : metafileColorRefToCss(color),
+            stroke: penStyle === PS_NULL ? null : metafileColorRefToCss(color),
             width: Math.abs(width),
           })
         )
@@ -584,6 +679,6 @@ export function renderWmfSvg(data: ArrayBuffer | Uint8Array): string | null {
     width,
     height,
     elements: output,
-    maxCharacters: MAX_WMF_OUTPUT_CHARACTERS,
+    maxCharacters: MAX_WMF_OUTPUT_CHARACTERS + bitmapCharacters,
   });
 }
