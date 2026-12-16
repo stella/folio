@@ -110,7 +110,7 @@ const editedAndReopened = async (source: ArrayBuffer) => {
         },
       ],
     },
-    {},
+    { undefinedReferences: "refuse" },
   );
   expect(skipped).toStrictEqual([]);
   const saved = await reviewer.toBuffer();
