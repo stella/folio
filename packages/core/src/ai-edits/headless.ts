@@ -437,8 +437,9 @@ export type FolioReviewerSaveOptions = {
   repack?: "allow" | "refuse";
   /**
    * `"keep"` (default) writes the markup folio reads to undo a decision
-   * exactly; `"omit"` leaves it out, for a file that goes to someone else.
-   * The reviewer keeps it either way.
+   * exactly; `"omit"` leaves it out, for a file that goes to someone else,
+   * and rejects as {@link removeReviewHistory} does. The reviewer keeps it
+   * either way.
    */
   reviewHistory?: "keep" | "omit";
 };

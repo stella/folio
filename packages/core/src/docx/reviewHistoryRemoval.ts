@@ -1,10 +1,14 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
 import {
   getXmlSourceRange,
   parseStreamingXmlWithSourceRanges,
 } from "@stll/docx-core/xml";
+import {
+  FOLIO_XML_RESOURCE_LIMITS,
+  XmlResourceLimitError,
+} from "@stll/docx-core/xml/limits";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 import { readDocxZip } from "@stll/docx-core/zip";
 
@@ -90,17 +94,62 @@ const rewrittenStartTag = (
   }
 };
 
+/** A character reference, which a namespace URI may be spelt with. */
+const CHARACTER_REFERENCE = /&#(?:x([\dA-Fa-f]+)|(\d+));/gu;
+
+/** Whether `xml` spells folio's namespace prefix anywhere, reading references as XML does. */
+const spellsFolioNamespace = (xml: string): boolean =>
+  xml.includes(FOLIO_NAMESPACE_PREFIX) ||
+  (xml.includes("&#") &&
+    xml
+      .replace(
+        CHARACTER_REFERENCE,
+        (reference: string, hex?: string, decimal?: string) => {
+          const code =
+            hex === undefined ? Number(decimal) : Number.parseInt(hex, 16);
+          // The prefix is ASCII; no other character can spell it.
+          return code < 0x80 ? String.fromCharCode(code) : reference;
+        },
+      )
+      .includes(FOLIO_NAMESPACE_PREFIX));
+
 /** A part without folio's markup; the part itself when it holds none. */
-const partWithoutReviewHistory = (xml: string): string => {
-  // A namespace may be spelt with character references, so the URI alone
-  // does not say whether the part binds it.
-  if (!xml.includes(FOLIO_NAMESPACE_PREFIX) && !xml.includes("&#")) return xml;
+const partWithoutReviewHistory = (
+  path: string,
+  xml: string,
+): Result<string, XmlResourceLimitError> => {
+  if (!spellsFolioNamespace(xml)) return Result.ok(xml);
   const parsed = parseStreamingXmlWithSourceRanges(xml);
-  // folio wrote no part that does not read as XML.
-  if (parsed.status !== "parsed") return xml;
+  if (parsed.status === "unsupported") {
+    const { refusal } = parsed;
+    switch (refusal.type) {
+      // folio wrote no part that does not read as XML.
+      case "markup":
+      case "malformedReference":
+        return Result.ok(xml);
+      // folio's markup may sit in a part too deep to read, so passing it
+      // through would leave review history in a package said to have none.
+      case "depth": {
+        const { maxDepth } = FOLIO_XML_RESOURCE_LIMITS;
+        return Result.err(
+          new XmlResourceLimitError({
+            message: `${path} nests elements deeper than ${String(maxDepth)} levels, so folio cannot remove its review history. Share the package only with its review history, or reduce that part's nesting and remove the history again.`,
+            limit: "depth",
+            partPath: path,
+            observed: maxDepth + 1,
+            allowed: maxDepth,
+          }),
+        );
+      }
+      default:
+        refusal satisfies never;
+        return panic("An XML refusal has no handling");
+    }
+  }
   // A part that is folio's as a whole is no markup beside a tracked change.
   const root = parsed.value.elements?.find(({ type }) => type === "element");
-  if (root === undefined || isFolioNamespace(getNamespaceUri(root))) return xml;
+  if (root === undefined || isFolioNamespace(getNamespaceUri(root)))
+    return Result.ok(xml);
   const splices: XmlSplice[] = [];
   const pending = [root];
   for (let element = pending.pop(); element; element = pending.pop()) {
@@ -116,10 +165,10 @@ const partWithoutReviewHistory = (xml: string): string => {
     for (const child of element.elements ?? [])
       if (child.type === "element") pending.push(child);
   }
-  if (splices.length === 0) return xml;
-  return (
+  if (splices.length === 0) return Result.ok(xml);
+  return Result.ok(
     spliceXml(xml, splices) ??
-    panic("Removing review history broke a comment range")
+      panic("Removing review history broke a comment range"),
   );
 };
 
@@ -136,7 +185,9 @@ const XML_PART = /\.(?:xml|rels)$/iu;
  * package another editor wrote: its tracked changes resolve by the general
  * rules alone.
  *
- * Returns the input when it holds no such markup.
+ * Returns the input when it holds no such markup. Rejects with an
+ * {@link XmlResourceLimitError} when a part that may hold it nests too deep
+ * to read.
  */
 export const removeReviewHistory = async (
   buffer: ArrayBuffer,
@@ -147,9 +198,10 @@ export const removeReviewHistory = async (
     if (!XML_PART.test(entry.path)) continue;
     // oxlint-disable-next-line no-await-in-loop -- one part is inflated at a time to bound memory
     const xml = await entry.text();
-    const rewritten = partWithoutReviewHistory(xml);
-    if (rewritten === xml) continue;
-    zip.set(entry.path, rewritten);
+    const rewritten = partWithoutReviewHistory(entry.path, xml);
+    if (rewritten.isErr()) throw rewritten.error;
+    if (rewritten.value === xml) continue;
+    zip.set(entry.path, rewritten.value);
     changed = true;
   }
   return changed ? (await zip.generate()).buffer : buffer;

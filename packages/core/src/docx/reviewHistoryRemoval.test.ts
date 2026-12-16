@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  FOLIO_XML_RESOURCE_LIMITS,
+  XmlResourceLimitError,
+} from "@stll/docx-core/xml/limits";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { encodeUtf16BE, encodeUtf16LE } from "@stll/utf8-boundaries";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createEmptyDocument } from "../utils/createDocument";
@@ -74,7 +79,7 @@ const partTexts = async (
 };
 
 const withDocumentPart = async (
-  rewrite: (xml: string) => string,
+  rewrite: (xml: string) => string | Uint8Array,
 ): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await sourcePackage());
   const part = zip.entry(DOCUMENT_PART);
@@ -218,6 +223,63 @@ describe("removeReviewHistory", () => {
     zip.set("customXml/item9.xml", "<a urn:stella:folio:");
     const source = (await zip.generate()).buffer;
     expect(await removeReviewHistory(source)).toBe(source);
+  });
+
+  for (const [order, encode] of [
+    ["little", encodeUtf16LE],
+    ["big", encodeUtf16BE],
+  ] as const)
+    test(`resolves a part in UTF-16 ${order} endian`, async () => {
+      const marked = await withDocumentPart((xml) =>
+        encode(
+          `\uFEFF${xml
+            .replace('encoding="UTF-8"', 'encoding="UTF-16"')
+            .replace(
+              "<w:body>",
+              `<w:body xmlns:x="urn:stella:folio:x" x:a="1">`,
+            )}`,
+        ),
+      );
+      const part = (await partTexts(await removeReviewHistory(marked))).get(
+        DOCUMENT_PART,
+      );
+      expect(part).toBe(
+        (await partTexts(await sourcePackage())).get(DOCUMENT_PART),
+      );
+    });
+
+  describe("a part nested deeper than folio reads", () => {
+    const depth = FOLIO_XML_RESOURCE_LIMITS.maxDepth;
+    const nested = `${"<w:sdt>".repeat(depth)}${"</w:sdt>".repeat(depth)}`;
+
+    test.each([
+      { name: "its namespace", tag: `xmlns:x="urn:stella:folio:x" x:a="1"` },
+      {
+        name: "its namespace spelt with a character reference",
+        tag: `xmlns:x="urn:stella:&#x66;olio:x" x:a="1"`,
+      },
+    ])("refuses one that holds $name", async ({ tag }) => {
+      const marked = await withDocumentPart((xml) =>
+        xml.replace("<w:body>", `<w:body ${tag}>${nested}`),
+      );
+      const refused = await removeReviewHistory(marked).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(XmlResourceLimitError);
+      expect(refused).toMatchObject({
+        limit: "depth",
+        partPath: DOCUMENT_PART,
+        allowed: depth,
+      });
+    });
+
+    test("returns one without its namespace as it is", async () => {
+      const source = await withDocumentPart((xml) =>
+        xml.replace("<w:body>", `<w:body>&#102;olio ${nested}`),
+      );
+      expect(await removeReviewHistory(source)).toBe(source);
+    });
   });
 
   test("text that names the namespace stays", async () => {
