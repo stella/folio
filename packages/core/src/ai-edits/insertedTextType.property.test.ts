@@ -66,6 +66,7 @@ const insertedFormatting = async (
   const { skipped } = reviewer.applyDocumentOperations(
     {
       version: 1,
+      mode,
       operations: [
         {
           id: "1",
@@ -75,7 +76,7 @@ const insertedFormatting = async (
         },
       ],
     },
-    { mode },
+    {},
   );
   expect(skipped).toStrictEqual([]);
   const { document } = (await parseDocx(await reviewer.toBuffer())).package;
