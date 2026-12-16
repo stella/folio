@@ -47,6 +47,7 @@ import type {
   TrackedRunChange,
 } from "../../types/document";
 import { serializePreservedAttributes } from "../attributeRemainder";
+import { commentReferenceRun } from "../commentReferenceRuns";
 import {
   CONTAINER_CHILDREN,
   TRACKED_RUN_WORDPROCESSING_CHILDREN,
@@ -644,7 +645,7 @@ function serializeHyperlinkChild(
     case "commentRangeEnd":
       return serializeParagraphContent(child, spelling);
     case "commentReference":
-      return serializeCommentReferenceRun(child.id);
+      return commentReferenceRun(child.id);
     case "moveFromRangeStart":
     case "moveFromRangeEnd":
     case "moveToRangeStart":
@@ -1002,7 +1003,7 @@ function serializeInlineSdt(
         case "commentRangeEnd":
           return serializeParagraphContent(item, spelling);
         case "commentReference":
-          return serializeCommentReferenceRun(item.id);
+          return commentReferenceRun(item.id);
         case "moveFromRangeStart":
         case "moveFromRangeEnd":
         case "moveToRangeStart":
@@ -1444,11 +1445,6 @@ function serializeTaggedWrapper(
   );
 }
 
-/** Emit the `<w:commentReference>` run Word places after a comment range end. */
-function serializeCommentReferenceRun(id: number): string {
-  return `<w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="${id}"/></w:r>`;
-}
-
 function serializeInlineWrapperMarkup(
   content: InlineWrapper,
   inner: string,
@@ -1509,7 +1505,7 @@ function serializeParagraphContent(
     case "commentRangeEnd":
       return serializeCommentRangeMarker(content);
     case "commentReference":
-      return serializeCommentReferenceRun(content.id);
+      return commentReferenceRun(content.id);
     case "insertion":
     case "deletion":
     case "moveFrom":
