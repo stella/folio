@@ -3,7 +3,8 @@
  * its words in, though its style states another. The paragraph's words are
  * the text a reader sees in it: what a pending deletion or move takes away,
  * at any depth, what a field holds, hidden text, and the prompt a content
- * control shows in place of content are not among them.
+ * control shows in place of content, inline or around the paragraph's
+ * block, are not among them.
  *
  * Every case runs in both modes: the tracked insertion, accepted, is the
  * direct one accepted, and rejected, is the document rejected before it.
@@ -20,15 +21,22 @@ import {
   reviewerPresentation,
 } from "../__tests__/operationBatchDocuments";
 import type { FolioDocumentOperation } from "../document-operations";
-import { visitParagraphRuns } from "../docx/paragraphTraversal";
+import {
+  BLOCK_TREE_DESCENT,
+  visitBlockTreeRecords,
+  visitParagraphRuns,
+} from "../docx/paragraphTraversal";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import type {
+  BlockContent,
   ComplexField,
   InlineWrapper,
   Paragraph,
   ParagraphContent,
   Run,
+  SdtProperties,
+  TableCell,
   TextFormatting,
   TrackedRunContent,
 } from "../types/document";
@@ -212,7 +220,7 @@ const ITEM: fc.Arbitrary<Item> = fc.oneof(
   }),
 );
 
-type Source = { paragraphs: Paragraph[]; words: TextFormatting[] };
+type Source = { paragraphs: [Paragraph, Paragraph]; words: TextFormatting[] };
 
 type SourceOptions = {
   base: TextFormatting;
@@ -390,7 +398,101 @@ const sourceParagraphs = ({ base, items, struck }: SourceOptions): Source => {
   };
 };
 
-const packageOf = (paragraphs: Paragraph[]): Promise<ArrayBuffer> => {
+const CONTAINERS = [
+  "body",
+  "blockSdt",
+  "nestedBlockSdt",
+  "cell",
+  "row",
+] as const;
+
+/** Where the source paragraph sits, and whether a control there shows its placeholder. */
+type Place = {
+  container: (typeof CONTAINERS)[number];
+  placeholder: boolean;
+};
+
+const PLACE: fc.Arbitrary<Place> = fc.record({
+  container: fc.constantFrom(...CONTAINERS),
+  placeholder: fc.boolean(),
+});
+
+const control = (id: number, placeholder: boolean): SdtProperties => ({
+  sdtType: "richText",
+  id,
+  ...(placeholder
+    ? {
+        placeholder: "DefaultPlaceholder_-1854013440",
+        showingPlaceholder: true,
+      }
+    : {}),
+});
+
+const tableOf = (
+  cell: TableCell,
+  rowControls?: SdtProperties[],
+): BlockContent => ({
+  type: "table",
+  rows: [
+    {
+      type: "tableRow",
+      cells: [cell],
+      ...(rowControls === undefined ? {} : { contentControls: rowControls }),
+    },
+  ],
+});
+
+/** `paragraph` placed in its container. */
+const placed = (
+  { container, placeholder }: Place,
+  paragraph: Paragraph,
+): BlockContent => {
+  switch (container) {
+    case "body":
+      return paragraph;
+    case "blockSdt":
+      return {
+        type: "blockSdt",
+        properties: control(201, placeholder),
+        content: [paragraph],
+      };
+    case "nestedBlockSdt":
+      // The control showing its placeholder is the outermost one: every
+      // block inside it is the prompt.
+      return {
+        type: "blockSdt",
+        properties: control(201, placeholder),
+        content: [
+          {
+            type: "blockCustomXml",
+            openingXml: '<w:customXml w:element="clause">',
+            closingXml: "</w:customXml>",
+            content: [
+              {
+                type: "blockSdt",
+                properties: control(202, false),
+                content: [tableOf({ type: "tableCell", content: [paragraph] })],
+              },
+            ],
+          },
+        ],
+      };
+    case "cell":
+      return tableOf({
+        type: "tableCell",
+        contentControls: [control(201, placeholder)],
+        content: [paragraph],
+      });
+    case "row":
+      return tableOf({ type: "tableCell", content: [paragraph] }, [
+        control(201, placeholder),
+      ]);
+    default:
+      return container satisfies never;
+  }
+};
+
+const packageOf = (paragraphs: BlockContent[]): Promise<ArrayBuffer> => {
   const template = createEmptyDocument();
   return createDocx({
     ...template,
@@ -450,8 +552,8 @@ const insertedRuns = async (
 ): Promise<InsertedRun[][]> => {
   const { document } = (await parseDocx(await reviewer.toBuffer())).package;
   const paragraphs: InsertedRun[][] = [];
-  for (const block of document.content) {
-    if (block.type !== "paragraph") continue;
+  visitBlockTreeRecords(document.content, (block) => {
+    if (block.type !== "paragraph") return BLOCK_TREE_DESCENT.descend;
     const runs: InsertedRun[] = [];
     visitParagraphRuns(block, ({ content, formatting }) => {
       const text = content
@@ -465,7 +567,8 @@ const insertedRuns = async (
         });
     });
     if (runs.at(0)?.text.startsWith(ADDED) === true) paragraphs.push(runs);
-  }
+    return BLOCK_TREE_DESCENT.descend;
+  });
   return paragraphs;
 };
 
@@ -488,13 +591,13 @@ test(
         fc.array(ITEM, { minLength: 1, maxLength: 5 }),
         fc.option(fc.constantFrom(...WRAPPERS), { nil: undefined }),
         INSERTION,
-        async (base, items, struck, insertion) => {
-          const { paragraphs, words } = sourceParagraphs({
-            base,
-            items,
-            struck,
-          });
-          const source = await packageOf(paragraphs);
+        PLACE,
+        async (base, items, struck, insertion, place) => {
+          const {
+            paragraphs: [first, second],
+            words,
+          } = sourceParagraphs({ base, items, struck });
+          const source = await packageOf([placed(place, first), second]);
           const operations: FolioDocumentOperation[] = [
             ...(struck === undefined
               ? []
@@ -524,9 +627,11 @@ test(
             struck !== undefined && insertion.type === "insertAfterBlock"
               ? [...words, UNSEEN]
               : words;
+          // A control showing its placeholder shows a prompt, not words.
           const lent =
             "inheritFormatting" in insertion.stated ||
-            "styleId" in insertion.stated
+            "styleId" in insertion.stated ||
+            (place.placeholder && place.container !== "body")
               ? typeOf()
               : sharedType(copied);
           const original = await FolioDocxReviewer.fromBuffer(source, {
