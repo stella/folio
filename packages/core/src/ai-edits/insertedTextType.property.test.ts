@@ -544,6 +544,15 @@ const TEXTS = {
       [marked(`${ADDED} `, "none"), marked("both", "both")],
     ],
   },
+  markdownList: {
+    text: `- ${ADDED} *one*\n- ${ADDED} two`,
+    textFormat: "markdown",
+    list: true,
+    runs: [
+      [marked(`${ADDED} `, "none"), marked("one", "italic")],
+      [marked(`${ADDED} two`, "none")],
+    ],
+  },
 } as const;
 
 const INSERTION = fc
@@ -564,7 +573,7 @@ const INSERTION = fc
       { styleId: "Normal" },
     ),
   })
-  // Markdown states no paragraph formatting and no scope of the operation's.
+  // Markdown takes none of the operation's paragraph formatting, nor a scope.
   .map((insertion) =>
     "textFormat" in insertion.text
       ? Object.assign({}, insertion, { formattingScope: undefined, stated: {} })
@@ -684,10 +693,11 @@ test(
               ),
             ).toStrictEqual(insertion.text.runs.map((runs) => [...runs]));
             for (const [index, runs] of inserted.entries()) {
+              // A Markdown list formats every item alike.
               const takes =
                 index === 0 ||
                 insertion.formattingScope === "allParagraphs" ||
-                "textFormat" in insertion.text;
+                "list" in insertion.text;
               for (const { type } of runs)
                 expect(type).toStrictEqual(takes ? lent : typeOf());
             }

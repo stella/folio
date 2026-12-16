@@ -2781,7 +2781,14 @@ const resolveBlockInsertion = ({
         : { numbering: stated.numbering }),
     }),
   );
-  const everyParagraph = operation.formattingScope === "allParagraphs";
+  // A Markdown list formats every item alike, the scope the legacy engine
+  // gives it; Markdown states no scope of its own.
+  const everyParagraph =
+    operation.formattingScope === "allParagraphs" ||
+    markdown?.listKind !== undefined;
+  // The first paragraph takes the operation's formatting; later ones are
+  // body paragraphs unless the scope formats every paragraph alike.
+  const formats = (index: number) => index === 0 || everyParagraph;
   const markdownNumbering =
     stated.numbering?.kind === "reference" ? stated.numbering : undefined;
   let markdownParagraphs:
@@ -2806,13 +2813,11 @@ const resolveBlockInsertion = ({
       operation.inheritFormatting === false || operation.styleId !== undefined
         ? undefined
         : run;
-    // Markdown states neither the operation's paragraph formatting nor its
-    // scope, so every paragraph it writes takes the type.
     if (markdownParagraphs !== undefined)
-      return markdownParagraphs.map((written) =>
+      return markdownParagraphs.map((written, index) =>
         Object.assign({}, written, {
           content: written.content.map((markdownRun) =>
-            inType(lentRun, markdownRun),
+            inType(formats(index) ? lentRun : undefined, markdownRun),
           ),
         }),
       );
@@ -2822,10 +2827,9 @@ const resolveBlockInsertion = ({
       if (value === null) Reflect.deleteProperty(formatting, key);
       else formatting[key] = value;
     return texts.map((line, index): Paragraph => {
-      // The first paragraph takes the operation's formatting; later ones are
-      // body paragraphs unless the scope formats every paragraph alike.
-      const own: Record<string, unknown> =
-        index === 0 || everyParagraph ? { ...formatting } : {};
+      const own: Record<string, unknown> = formats(index)
+        ? { ...formatting }
+        : {};
       if (index === 0 && operation.pageBreakBefore === true)
         own["pageBreakBefore"] = true;
       // An authored page break stands in for the first paragraph's text.
@@ -2847,10 +2851,7 @@ const resolveBlockInsertion = ({
           },
         ];
       else if (line !== "")
-        content = emphasisRuns(
-          line,
-          index === 0 || everyParagraph ? lentRun : undefined,
-        );
+        content = emphasisRuns(line, formats(index) ? lentRun : undefined);
       return {
         type: "paragraph",
         content,
