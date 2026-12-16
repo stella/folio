@@ -59,6 +59,38 @@ const INTENTIONAL_BREAKS: IntentionalBreaks = {
         "minimatch 11.0.1 is the first release that fixes GHSA-g3hv-75wg-m249",
     },
   ],
+  semver: [
+    {
+      dependent: "@microsoft/api-extractor",
+      range: "~7.7.4",
+      reason:
+        "semver 7.8.6 is the first 7.x release that fixes GHSA-rfgr-cjwv-66j6",
+    },
+    {
+      dependent: "@rushstack/node-core-library",
+      range: "~7.7.4",
+      reason:
+        "semver 7.8.6 is the first 7.x release that fixes GHSA-rfgr-cjwv-66j6",
+    },
+    {
+      dependent: "@babel/core",
+      range: "^6.3.1",
+      reason:
+        "Babel 7 calls only semver functions that 7.x keeps; one semver 7.8.6 serves every dependent. Remove when no dependent declares ^6.",
+    },
+    {
+      dependent: "@babel/helper-compilation-targets",
+      range: "^6.3.1",
+      reason:
+        "Babel 7 calls only semver functions that 7.x keeps; one semver 7.8.6 serves every dependent. Remove when no dependent declares ^6.",
+    },
+    {
+      dependent: "@babel/helper-create-class-features-plugin",
+      range: "^6.3.1",
+      reason:
+        "Babel 7 calls only semver functions that 7.x keeps; one semver 7.8.6 serves every dependent. Remove when no dependent declares ^6.",
+    },
+  ],
   tar: [
     {
       dependent: "@mapbox/node-pre-gyp",
