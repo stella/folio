@@ -76,7 +76,7 @@ const createEditorRef = (
   applyAIEditOperations: ({ operations, mode }) =>
     reviewer.applyOperations(operations, {
       undefinedReferences: "refuse",
-      mode,
+      ...(mode !== undefined && { mode }),
     }),
   applyDocumentOperations: ({ batch }) =>
     reviewer.applyDocumentOperations(batch, { undefinedReferences: "refuse" }),

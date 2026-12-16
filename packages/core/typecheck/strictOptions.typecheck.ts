@@ -12,9 +12,9 @@ export const COMPLETE_PROBE_FIELDS = {
   label: optionalOption(STRING_OPTION_RULE),
 } as const satisfies FolioOptionFields<ProbeOptions>;
 
-// @ts-expect-error A field list must name every key of its type.
 export const MISSING_PROBE_FIELD = {
   name: requiredOption(STRING_OPTION_RULE),
+  // @ts-expect-error A field list must name every key of its type.
 } as const satisfies FolioOptionFields<ProbeOptions>;
 
 export const EXTRA_PROBE_FIELD = {

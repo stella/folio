@@ -300,7 +300,9 @@ const refusalOf = async (
 
 describe("reviewer options", () => {
   test("every spec in reviewerOptions has an entry case, and every case a spec", () => {
-    const declared = Object.values(reviewerOptions)
+    // Every export, read as the unknown values the guard sorts.
+    const exports: readonly unknown[] = Object.values(reviewerOptions);
+    const declared = exports
       .filter(isSpec)
       .map(({ entry }) => entry)
       .sort();
