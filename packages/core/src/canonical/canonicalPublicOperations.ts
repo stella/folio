@@ -208,6 +208,7 @@ import {
   withDistinctSuggestionIds,
 } from "../document-operations";
 import { paragraphFormattingWithAuthoredIndentation } from "../docx/paragraphPropertySource";
+import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { canonicalOperationStagingAccess } from "../internal/canonicalOperationStaging";
 import {
   anchoredTextBoxId,
@@ -250,8 +251,10 @@ import type {
   ParagraphFormatting,
   Run,
   StyleDefinitions,
+  TextFormatting,
 } from "../types/document";
 import { readModel } from "../types/documentModel";
+import { canonicalJson } from "../utils/canonicalJson";
 import {
   batchCommentReferenceShift,
   mapIntentPositions,
@@ -1467,7 +1470,7 @@ type PreparedOperation = {
     followsAnchor: boolean;
     /** The operation names this paragraph, not a paragraph a join reaches. */
     namesSource: boolean;
-    paragraphs: (formatting: ParagraphFormatting | undefined) => Paragraph[];
+    paragraphs: (lent: LentProperties) => Paragraph[];
   };
 } & (
   | { type: "plain"; operation: FolioDocumentOperation }
@@ -2411,6 +2414,59 @@ type LentFormattingOptions = {
   namesSource: boolean;
 };
 
+type LentProperties = {
+  formatting: ParagraphFormatting | undefined;
+  /** What every word of the source paragraph states about its type. */
+  run: TextFormatting | undefined;
+};
+
+/**
+ * The run properties an inserted paragraph's words take from the paragraph it
+ * copies: the typeface, its size and colour, and the language. Emphasis is
+ * the inserted text's own to state.
+ */
+const LENT_RUN_PROPERTIES = [
+  "fontFamily",
+  "fontSize",
+  "fontSizeCs",
+  "color",
+  "language",
+] as const satisfies readonly (keyof TextFormatting)[];
+
+/**
+ * The type `source` sets its words in, where all of them state the same: a
+ * document that formats its runs and not its styles reads on in one type.
+ */
+const lentRunFormatting = (source: Paragraph): TextFormatting | undefined => {
+  const kept = source.content.filter(
+    ({ type }) => type !== "deletion" && type !== "moveFrom",
+  );
+  const words: Run[] = [];
+  visitParagraphRuns({ ...source, content: kept }, (run) => {
+    if (
+      run.content.some(
+        (content) => content.type === "text" && content.text.trim() !== "",
+      )
+    )
+      words.push(run);
+  });
+  const [first, ...rest] = words;
+  if (first?.formatting === undefined) return undefined;
+  const lent: TextFormatting = {};
+  for (const property of LENT_RUN_PROPERTIES) {
+    const value = first.formatting[property];
+    if (
+      value !== undefined &&
+      rest.every(
+        ({ formatting }) =>
+          canonicalJson(formatting?.[property]) === canonicalJson(value),
+      )
+    )
+      Object.assign(lent, { [property]: value });
+  }
+  return Object.keys(lent).length === 0 ? undefined : lent;
+};
+
 /**
  * The properties an inserted paragraph copies from `source`. A paragraph a
  * pending join reaches, which a pending deletion takes whole, lends no
@@ -2634,7 +2690,9 @@ const namedBeside = (
 /**
  * One new paragraph beside the anchor, as the legacy engine writes it: the
  * anchor's stated paragraph properties unless `inheritFormatting` is false,
- * with the operation's own on top, holding the text as one plain run.
+ * with the operation's own on top, holding the text as one run in the type of
+ * the anchor's words ({@link lentRunFormatting}) unless the operation names a
+ * style.
  */
 const resolveBlockInsertion = ({
   operation,
@@ -2725,9 +2783,14 @@ const resolveBlockInsertion = ({
     }
   }
   // The source's properties with the operation's set or cleared over them.
-  const paragraphsFrom = (
-    source: ParagraphFormatting | undefined,
-  ): Paragraph[] => {
+  const paragraphsFrom = ({
+    formatting: source,
+    run,
+  }: LentProperties): Paragraph[] => {
+    const lentRun =
+      operation.inheritFormatting === false || operation.styleId !== undefined
+        ? undefined
+        : run;
     const formatting: Record<string, unknown> =
       operation.inheritFormatting === false ? {} : { ...source };
     for (const [key, value] of ownPatch)
@@ -2758,7 +2821,11 @@ const resolveBlockInsertion = ({
             ],
           },
         ];
-      else if (line !== "") content = emphasisRuns(line);
+      else if (line !== "")
+        content = emphasisRuns(
+          line,
+          index === 0 || everyParagraph ? lentRun : undefined,
+        );
       return {
         type: "paragraph",
         content,
@@ -2775,13 +2842,14 @@ const resolveBlockInsertion = ({
   const namesSource = formattingSource.blockId === named.blockId;
   const paragraphs =
     markdownParagraphs ??
-    paragraphsFrom(
-      lentFormatting({
+    paragraphsFrom({
+      formatting: lentFormatting({
         formatting: sourceFormatting,
         source: formattingSource.source,
         namesSource,
       }),
-    );
+      run: lentRunFormatting(formattingSource.source),
+    });
   const place =
     listStart === undefined
       ? blockInsertionPlace(
@@ -3846,7 +3914,10 @@ const insertionIntentsAsItRuns = ({
     copied.push(
       intent.type === "insertParagraphs"
         ? Object.assign({}, intent, {
-            paragraphs: inheritsFrom.paragraphs(lent),
+            paragraphs: inheritsFrom.paragraphs({
+              formatting: lent,
+              run: lentRunFormatting(source),
+            }),
           })
         : intent,
     );
@@ -5229,19 +5300,21 @@ const blockMoveId = (operation: FolioDocumentOperation): string | undefined =>
  */
 /**
  * A line as runs: paired `**bold**` and `***bold italic***` markers state
- * that emphasis on their words, as the default engine reads them; the rest
- * states no run property, so the paragraph's style formats it.
+ * that emphasis on their words, as the default engine reads them; `type` is
+ * what every run states beside it.
  */
-const emphasisRuns = (line: string): Run[] =>
+const emphasisRuns = (line: string, type: TextFormatting | undefined): Run[] =>
   parseInlineEmphasisRuns(line).flatMap(({ text, bold, italic }): Run[] => {
     const content = inlineText(text);
     if (content.length === 0) return [];
-    if (!bold && !italic) return [{ type: "run", content }];
+    if (!bold && !italic && type === undefined)
+      return [{ type: "run", content }];
     return [
       {
         type: "run",
         content,
         formatting: {
+          ...type,
           ...(bold ? { bold } : {}),
           ...(italic ? { italic } : {}),
         },
