@@ -17,6 +17,9 @@ export const registerEditorCommandOwner = (
   };
 };
 
+export const hasEditorCommandOwner = (view: EditorView): boolean =>
+  owners.has(view);
+
 /** Keep commands on their selected view; a handled refusal must not fall through. */
 export const executeEditorCommand = (
   view: EditorView,

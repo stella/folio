@@ -124,6 +124,12 @@ import {
   createDocumentStylesPlugin,
 } from "../prosemirror/plugins/documentStyles";
 import { createHiddenEditorLayoutWindowPlugin } from "../prosemirror/plugins/hiddenEditorLayoutWindow";
+import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
+import {
+  getTemplateSlashMenu,
+  markTemplateSlashInput,
+  templateSlashMenuKey,
+} from "../prosemirror/plugins/templateSlashMenu";
 import { schema } from "../prosemirror/schema";
 import {
   CANONICAL_CONDITION,
@@ -646,13 +652,17 @@ export const createHiddenEditorManager = (
           ...(deps.getExtensionManager()?.getPlugins() ?? []),
           ...deps.getExternalPlugins(),
         ].flatMap(({ props }) => clipboardTransformPlugin(props)),
-        // A host plugin's view observes the document the session shows; only
-        // the session writes it.
-        ...deps
-          .getExternalPlugins()
-          .flatMap(({ spec }) =>
-            spec.view === undefined ? [] : [new PMPlugin({ view: spec.view })],
-          ),
+        // Template scans and the slash trigger need state in the projection.
+        // Other host plugins remain observers and cannot append edits.
+        ...deps.getExternalPlugins().flatMap((plugin) => {
+          if (
+            templateDirectivesKey.owns(plugin) ||
+            templateSlashMenuKey.owns(plugin)
+          )
+            return [plugin];
+          const { view: observe } = plugin.spec;
+          return observe === undefined ? [] : [new PMPlugin({ view: observe })];
+        }),
       ],
     });
   };
@@ -1418,6 +1428,16 @@ export const createHiddenEditorManager = (
           refuse(typed.error.message, typed.error.ground);
         return;
       }
+      if (
+        intent.semantic === "typing" &&
+        intent.text === "/" &&
+        intent.from === intent.to
+      )
+        markTemplateSlashInput(
+          view.state,
+          intent.from,
+          typed.value.transaction,
+        );
       if (!publishCommit(typed.value) || view === null) return;
       // The rule the typed text completes is a history step of its own, so
       // undoing it gives back exactly what was typed.
@@ -1555,6 +1575,16 @@ export const createHiddenEditorManager = (
       },
       // Intercept key events before ProseMirror processes them
       handleKeyDown: (pmView: EditorView, event: KeyboardEvent): boolean => {
+        // Menu navigation must precede Enter's canonical paragraph split.
+        if (
+          !deps.getReadOnly() &&
+          !input.isComposing &&
+          !isCompositionKeyDown(event) &&
+          getTemplateSlashMenu(pmView.state).active
+        ) {
+          const menu = templateSlashMenuKey.get(pmView.state);
+          if (menu?.props.handleKeyDown?.call(menu, pmView, event)) return true;
+        }
         if (handleAutocompleteKeyDown(event)) return true;
         if (deps.getReadOnly() && handleReadOnlySelectionKeyDown(pmView, event))
           return true;

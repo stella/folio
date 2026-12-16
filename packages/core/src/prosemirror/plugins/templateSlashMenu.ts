@@ -13,9 +13,8 @@
  * ordinary legal prose: dates (`30/06`), `and/or`, and URLs all have a non-space
  * char before the `/`, so only a leading or post-whitespace `/` opens the menu.
  *
- * Insertion is host-driven: a doc-changing transaction the host dispatches to
- * insert the marker carries a `clear` meta so the plugin tears down without the
- * generic doc-change reset racing the host's selection move.
+ * The host replaces the trigger with a marker through the editor. Removing
+ * the slash closes the menu. A host may also dismiss it without editing.
  */
 
 import type {
@@ -25,7 +24,9 @@ import type {
   Transaction,
 } from "prosemirror-state";
 import { Plugin } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
 
+import { hasEditorCommandOwner } from "../executeEditorCommand";
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 import { getTemplateDirectives } from "./templateDirectives";
 
@@ -161,42 +162,72 @@ const sameState = (
   b: TemplateSlashMenuState,
 ): boolean => a.active === b.active && a.from === b.from && a.query === b.query;
 
-/**
- * Open the trigger at the collapsed caret if the guards pass: insert the `/`
- * and dispatch the open meta in one transaction (so the slash and the anchor
- * share one undo step), and return `true`. Shared by the keydown opener (the
- * path that fires in folio's paged hidden-view input pipeline) and the
- * `handleTextInput` opener (plain ProseMirror views / playground). Both guard
- * on the menu not already being active, so they never double-open or double
- * insert the `/`.
- */
-const tryOpenTrigger = (view: SlashEditorView): boolean => {
-  if (getTemplateSlashMenu(view.state).active) {
-    return false;
+const canOpen = (state: EditorState, from: number): boolean =>
+  state.selection.empty &&
+  state.selection.from === from &&
+  !getTemplateSlashMenu(state).active &&
+  atTriggerBoundary(state, from) &&
+  !insideDirective(state, from);
+
+/** Attach the trigger to the authorized typing transaction, so refused
+ * input cannot open the menu and the slash is a single undoable edit. */
+export const markTemplateSlashInput = (
+  state: EditorState,
+  from: number,
+  transaction: Transaction,
+): void => {
+  if (templateSlashMenuKey.get(state) && canOpen(state, from)) {
+    transaction.setMeta(templateSlashMenuKey, {
+      type: "open",
+      from,
+      query: "",
+    } satisfies OpenMeta);
   }
+};
+
+const tryOpenTrigger = (view: EditorView): boolean => {
+  // A managed view handles text through beforeinput, including keyboards
+  // which send no keydown. Let that event reach the session.
+  if (hasEditorCommandOwner(view)) return false;
   const { from } = view.state.selection;
-  if (
-    !view.state.selection.empty ||
-    !atTriggerBoundary(view.state, from) ||
-    insideDirective(view.state, from)
-  ) {
-    return false;
-  }
+  if (!canOpen(view.state, from)) return false;
   const tr = view.state.tr.insertText("/", from);
-  tr.setMeta(templateSlashMenuKey, {
-    type: "open",
-    from,
-    query: "",
-  } satisfies OpenMeta);
+  markTemplateSlashInput(view.state, from, tr);
   view.dispatch(tr);
   return true;
 };
 
-/** The slice of EditorView the open helper needs (state + dispatch), so it can
- *  be unit-tested with a fake view. */
-type SlashEditorView = {
-  state: EditorState;
-  dispatch: (tr: Transaction) => void;
+const mapTrigger = (
+  tr: Transaction,
+  range: Extract<TemplateSlashMenuState, { active: true }>,
+) => {
+  const start = tr.mapping.mapResult(range.from, -1);
+  if (!start.deletedAcross) {
+    return { from: start.pos, to: tr.mapping.map(range.to) };
+  }
+
+  // A canonical projection replaces the entire edited paragraph. Its map
+  // collapses both endpoints to block edges. Keep the span only when the
+  // surrounding content still brackets the same slash in the same paragraph.
+  const { from } = range;
+  if (from >= tr.doc.content.size) return null;
+  const before = tr.before.resolve(from);
+  const after = tr.doc.resolve(from);
+  if (
+    before.start() !== after.start() ||
+    !before.parent.sameMarkup(after.parent)
+  )
+    return null;
+  const to = range.to + (after.end() - before.end());
+  if (
+    to <= from ||
+    !tr.before
+      .slice(before.start(), from)
+      .eq(tr.doc.slice(after.start(), from)) ||
+    !tr.before.slice(range.to, before.end()).eq(tr.doc.slice(to, after.end()))
+  )
+    return null;
+  return { from, to };
 };
 
 export const templateSlashMenuPlugin = (
@@ -212,6 +243,7 @@ export const templateSlashMenuPlugin = (
           return IDLE;
         }
         if (meta?.type === "open") {
+          if (!slashStillAt(newState, meta.from)) return IDLE;
           // The query span starts empty: `to` sits just after the `/` and grows
           // as the author types (carried by the position mapping below).
           return {
@@ -224,18 +256,9 @@ export const templateSlashMenuPlugin = (
         if (!value.active) {
           return value;
         }
-        // Carry the trigger range through the transaction by POSITION MAPPING,
-        // not the live caret: `from` stays at the `/` (assoc -1) and `to` grows
-        // with inserts at the query end (assoc +1). The caret is never the source
-        // of truth for the query span (the standard suggestion-plugin model), so
-        // the query stays correct regardless of where the selection sits.
-        // ProseMirror `Mapping.map(pos, assoc)`: the second arg is the map bias
-        // (which side of an insertion the position sticks to), not an Array
-        // `thisArg` — the unicorn rule mis-detects the shape.
-        // eslint-disable-next-line unicorn/no-array-method-this-argument -- PM Mapping.map bias arg, not Array thisArg
-        const from = tr.mapping.map(value.from, -1);
-        // eslint-disable-next-line unicorn/no-array-method-this-argument -- PM Mapping.map bias arg, not Array thisArg
-        const to = tr.mapping.map(value.to, 1);
+        const range = mapTrigger(tr, value);
+        if (!range) return IDLE;
+        const { from, to } = range;
         // The `/` itself being deleted closes the menu.
         if (!slashStillAt(newState, from)) {
           return IDLE;
@@ -274,11 +297,7 @@ export const templateSlashMenuPlugin = (
       },
     }),
     props: {
-      // Fallback opener for plain ProseMirror views (playground) where native
-      // text input flows through `handleTextInput`. In folio's paged editor the
-      // hidden view does NOT route typed chars here, so the keydown opener below
-      // is what actually fires; both share `tryOpenTrigger` and guard on
-      // not-already-active so they never double-insert the `/`.
+      // Plain ProseMirror hosts can deliver text without a keydown.
       handleTextInput: (view, _from, _to, text) => {
         if (text !== "/") {
           return false;
@@ -286,14 +305,15 @@ export const templateSlashMenuPlugin = (
         return tryOpenTrigger(view);
       },
       handleKeyDown: (view, event) => {
+        if (
+          view.editable === false ||
+          view.composing ||
+          event.isComposing ||
+          event.keyCode === 229
+        )
+          return false;
         const current = templateSlashMenuKey.getState(view.state) ?? IDLE;
-        // OPEN PATH (folio paged editor). Typed chars are not routed through
-        // `props.handleTextInput` in the hidden-view pipeline, but keydown IS
-        // bridged to the plugin chain (see PagedEditor's hidden-view key
-        // handler). `event.key` is the resolved char, so this is layout-safe
-        // (e.g. Shift+7 → "/"); only command modifiers block it. `tryOpenTrigger`
-        // inserts the `/` and opens, and we consume the event so the native
-        // insert cannot also add a second `/`.
+        // Plain views also accept the resolved key (e.g. Shift+7).
         if (
           !current.active &&
           event.key === "/" &&
