@@ -40,6 +40,7 @@ const reviewed = async (): Promise<FolioDocxReviewer> => {
   const result = reviewer.applyDocumentOperations(
     {
       version: 1,
+      mode: "tracked-changes",
       operations: [
         {
           id: "1",
@@ -56,7 +57,7 @@ const reviewed = async (): Promise<FolioDocxReviewer> => {
         },
       ],
     },
-    { mode: "tracked-changes" },
+    {},
   );
   expect(result.skipped).toStrictEqual([]);
   return reviewer;
