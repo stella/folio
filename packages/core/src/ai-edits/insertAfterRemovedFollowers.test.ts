@@ -66,7 +66,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           mode,
           operations,
         },
-        {},
+        { undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       reviewer.acceptAll();

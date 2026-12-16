@@ -73,11 +73,10 @@ const createEditorRef = (
   reviewer: FolioDocxReviewer,
 ): FolioAgentEditorRefLike => ({
   createAIEditSnapshot: () => reviewer.snapshot(),
-  applyAIEditOperations: ({ operations, mode, author }) =>
+  applyAIEditOperations: ({ operations, mode }) =>
     reviewer.applyOperations(operations, {
       undefinedReferences: "refuse",
       mode,
-      author,
     }),
   applyDocumentOperations: ({ batch }) =>
     reviewer.applyDocumentOperations(batch, { undefinedReferences: "refuse" }),

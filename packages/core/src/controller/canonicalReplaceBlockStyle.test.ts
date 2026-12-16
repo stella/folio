@@ -160,7 +160,10 @@ const viaDefaultEngine = async (
   mode: Mode,
 ) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice(0));
-  const result = reviewer.applyOperations([operation], { mode });
+  const result = reviewer.applyOperations([operation], {
+    undefinedReferences: "refuse",
+    mode,
+  });
   return {
     skipped: result.skipped.map(({ reason }) => reason),
     bytes: await reviewer.toBuffer(),
