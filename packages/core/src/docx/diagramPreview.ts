@@ -1,10 +1,11 @@
+import { decodePartText } from "@stll/docx-core/zip";
+
 import type {
   Image,
   MediaFile,
   PreviewShape,
   RelationshipMap,
 } from "../types/document";
-import { decodeText } from "../utils/textEncoding";
 import { resolveRelationshipIdOfType, resolveRelativePath } from "./relsParser";
 import {
   findChildByNamespaceUri,
@@ -105,7 +106,9 @@ const partByRelationshipId = ({
   }
   const file = media.get(path);
   const parsed = file?.data
-    ? parseXmlDocument(decodeText(new Uint8Array(file.data)))
+    ? parseXmlDocument(
+        decodePartText(new Uint8Array(file.data), { byteOrderMark: "drop" }),
+      )
     : null;
   cache.set(path, parsed);
   return parsed;

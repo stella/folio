@@ -17,6 +17,7 @@ import type { Slice } from "prosemirror-model";
 import { escapeXmlAttribute } from "@stll/docx-core";
 import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 import {
+  decodePartText,
   readDocxPackageDirectory,
   readDocxZip,
   type ZipEntry,
@@ -47,7 +48,7 @@ import type {
   Document,
   Relationship,
 } from "../types/document";
-import { decodeText, encodeUtf8 } from "../utils/textEncoding";
+import { encodeUtf8 } from "../utils/textEncoding";
 
 /** A part read from the source package. */
 type SourcePart = { readonly data: Uint8Array; readonly contentType: string };
@@ -229,9 +230,7 @@ export const readClipboardPackageParts = async ({
   );
   const registry = entries.get("[content_types].xml");
   const contentTypeOf = contentTypesOf(
-    registry === undefined
-      ? ""
-      : decodeText(await registry.bytes(), { ignoreBOM: true }),
+    registry === undefined ? "" : await registry.text(),
   );
   /** An entry's bytes; undefined when the entry cannot be read. */
   const bytesOf = async (entry: ZipEntry): Promise<Uint8Array | undefined> =>
@@ -278,7 +277,7 @@ export const readClipboardPackageParts = async ({
     parts.set(path, part);
     parts.set(relsPath, { data, contentType: RELATIONSHIPS_CONTENT_TYPE });
     for (const relationship of parseRelationships(
-      decodeText(data, { ignoreBOM: true }),
+      decodePartText(data),
     ).values())
       if (relationship.targetMode !== "External")
         pending.push(
@@ -407,9 +406,7 @@ export const createPartCopier = ({
       : {
           relsPath,
           relationships: [
-            ...parseRelationships(
-              decodeText(rels.data, { ignoreBOM: true }),
-            ).values(),
+            ...parseRelationships(decodePartText(rels.data)).values(),
           ],
         };
   };

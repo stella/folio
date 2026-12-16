@@ -9,12 +9,12 @@ import path from "node:path";
 
 import { readXml, wellFormedXmlIssue } from "@stll/docx-core/xml";
 import {
+  decodePartText,
   readDocxZip,
   type ZipArchive,
   type ZipEntry,
 } from "@stll/docx-core/zip";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
-import { decodeText } from "@stll/folio-core/utils/textEncoding";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 import { checkWordprocessingPackage } from "./main-document-part";
@@ -64,7 +64,7 @@ const readPartText = async (
   const read = await readPart(entry);
   return read.isErr()
     ? Result.err(read.error)
-    : Result.ok(decodeText(read.value, { ignoreBOM: true }));
+    : Result.ok(decodePartText(read.value));
 };
 
 const partEntries = (zip: ZipArchive): Map<string, ZipEntry> =>

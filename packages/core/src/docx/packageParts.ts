@@ -27,8 +27,6 @@ import { type ZipArchive, ZipError } from "@stll/docx-core/zip";
  * does not open.
  */
 
-import { decodeText } from "../utils/textEncoding";
-
 const CONTENT_TYPE_ELEMENT = /<(?:Default|Override)\b[^>]*?\/?>/giu;
 const PART_NAME_ATTRIBUTE =
   /\bPartName\s*=\s*(?<quote>["'])(?<value>[^"']*)\k<quote>/u;
@@ -216,7 +214,7 @@ const readRelationshipParts = async (
     }
     // oxlint-disable-next-line no-await-in-loop -- a handful of tiny parts, read in package order
     const read = await Result.tryPromise({
-      try: async () => await file.bytes(),
+      try: async () => await file.text(),
       catch: (cause) => cause,
     });
     if (Result.isError(read)) {
@@ -229,10 +227,7 @@ const readRelationshipParts = async (
       }
       throw read.error;
     }
-    parts.push({
-      path,
-      xml: decodeText(read.value, { ignoreBOM: true }),
-    });
+    parts.push({ path, xml: read.value });
   }
   return parts;
 };
@@ -333,9 +328,7 @@ export const reconcilePackageReferences = async (
       `\\s+r:[A-Za-z]+\\s*=\\s*(?<quote>["'])(?<id>${idPattern})\\k<quote>`,
       "gu",
     );
-    const xml = await file
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const xml = await file.text();
     const removedIds = new Set<string>();
     const scrubbed = xml.replaceAll(referencePattern, (...args) => {
       const groups = args.at(-1) as { id?: string } | undefined;
@@ -359,25 +352,24 @@ export const reconcilePackageReferences = async (
     return repair;
   }
   let droppedOverride = false;
-  const prunedContentTypes = (
-    await contentTypes
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }))
-  ).replaceAll(CONTENT_TYPE_ELEMENT, (element) => {
-    const partName = PART_NAME_ATTRIBUTE.exec(element)?.groups?.["value"];
-    if (
-      partName === undefined ||
-      isPresent(present, partName) ||
-      danglingInSource(partName)
-    ) {
-      return element;
-    }
-    repair.danglingOverrides.push(
-      normalizePartPath(decodePartName(partName) ?? partName),
-    );
-    droppedOverride = true;
-    return "";
-  });
+  const prunedContentTypes = (await contentTypes.text()).replaceAll(
+    CONTENT_TYPE_ELEMENT,
+    (element) => {
+      const partName = PART_NAME_ATTRIBUTE.exec(element)?.groups?.["value"];
+      if (
+        partName === undefined ||
+        isPresent(present, partName) ||
+        danglingInSource(partName)
+      ) {
+        return element;
+      }
+      repair.danglingOverrides.push(
+        normalizePartPath(decodePartName(partName) ?? partName),
+      );
+      droppedOverride = true;
+      return "";
+    },
+  );
   if (droppedOverride) {
     writePart({
       zip,
@@ -463,9 +455,7 @@ export const checkPackageIntegrity = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop -- a handful of XML parts, read in package order
-    const xml = await file
-      .bytes()
-      .then((bytes) => decodeText(bytes, { ignoreBOM: true }));
+    const xml = await file.text();
     const ids = idsByOwningPart.get(path);
     for (const match of xml.matchAll(REFERENCE_ATTRIBUTE)) {
       const id = match.groups?.["id"];

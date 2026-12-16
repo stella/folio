@@ -8,7 +8,6 @@ import {
   ZipError,
 } from "@stll/docx-core/zip";
 
-import { decodeText } from "../utils/textEncoding";
 import { resolvePackageRelationshipTarget } from "./packageParts";
 import { parseRelationships, RELATIONSHIP_TYPES } from "./relsParser";
 import { elementToXml, getLocalName, parseXmlDocument } from "./xmlParser";
@@ -281,7 +280,7 @@ const readBoundedPart = async (entry: ZipEntry): Promise<string> => {
     });
   }
   const read = await Result.tryPromise({
-    try: async () => await entry.bytes(),
+    try: async () => await entry.text(),
     catch: (cause) => cause,
   });
   if (Result.isError(read)) {
@@ -300,8 +299,7 @@ const readBoundedPart = async (entry: ZipEntry): Promise<string> => {
           },
     );
   }
-  // `ignoreBOM` keeps a leading U+FEFF, as the previous string read did.
-  return decodeText(read.value, { ignoreBOM: true });
+  return read.value;
 };
 
 /** Rewrite selected package metadata fields without changing other package parts. */

@@ -7,6 +7,7 @@ import {
   type XmlResourceLimits,
 } from "@stll/docx-core/xml/limits";
 import {
+  decodePartText,
   DOCX_MAX_COMPRESSION_RATIO,
   DOCX_MAX_ENTRIES,
   DOCX_MAX_ENTRY_BYTES,
@@ -16,8 +17,6 @@ import {
   readDocxPackage,
   ZipError,
 } from "@stll/docx-core/zip";
-
-import { decodeText } from "../../utils/textEncoding";
 
 const DocxArchiveErrorBase: TaggedErrorClass<"DocxArchiveError"> =
   TaggedError("DocxArchiveError");
@@ -285,7 +284,7 @@ export const loadDocxArchive = async (
       if (content === null) {
         return null;
       }
-      const xml = decodeText(content, { ignoreBOM: true });
+      const xml = decodePartText(content);
       const lower = path.toLowerCase();
       if (!lower.endsWith(".xml") && !lower.endsWith(".rels")) {
         return xml;

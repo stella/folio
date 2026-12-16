@@ -14,14 +14,13 @@ import {
   resolveNamespaceUri,
   XML_NAMESPACE_URI,
 } from "@stll/docx-core/xml/namespaces";
-import { readDocxZip } from "@stll/docx-core/zip";
+import { decodePartText, readDocxZip } from "@stll/docx-core/zip";
 import { resolvePackageRelationshipTarget } from "@stll/folio-core/docx/packageParts";
 import {
   elementToXml,
   parseXml,
   type XmlElement,
 } from "@stll/folio-core/docx/xmlParser";
-import { decodeText } from "@stll/folio-core/utils/textEncoding";
 
 import { cliError, FOLIO_CLI_ERROR_CODES, type FolioCliError } from "./errors";
 
@@ -443,7 +442,10 @@ export const openOoxmlPackage = async (
         ),
     });
     if (read.isErr()) return Result.err(read.error);
-    texts.set(entry.path, decodeText(read.value));
+    texts.set(
+      entry.path,
+      decodePartText(read.value, { byteOrderMark: "drop" }),
+    );
   }
   const parsed = new Map<string, ParsedPart>();
   const touched = new Set<string>();

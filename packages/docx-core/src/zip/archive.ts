@@ -9,7 +9,7 @@
  */
 import { Result } from "better-result";
 
-import { decodeText, encodeUtf8 } from "@stll/utf8-boundaries";
+import { encodeUtf8 } from "@stll/utf8-boundaries";
 
 import { copyBytes, platformZipCodec, type ZipCodec } from "./codec";
 import {
@@ -35,6 +35,7 @@ import {
   toDosDateTime,
   type ZipCompression,
 } from "./format";
+import { decodePartText } from "./partText";
 import {
   readEntries,
   type SourceEntry,
@@ -42,6 +43,7 @@ import {
   type ZipReadLimits,
 } from "./read";
 
+export { decodePartText } from "./partText";
 export type { InflateExpectation, InflateOutcome, ZipCodec } from "./codec";
 export {
   DOCX_MAX_COMPRESSION_RATIO,
@@ -127,7 +129,7 @@ export type ZipEntry = {
    * must match its CRC-32; anything else rejects with a {@link ZipError}.
    */
   readonly bytes: () => Promise<Uint8Array<ArrayBuffer>>;
-  /** The entry decoded as UTF-8, keeping any byte-order mark. */
+  /** The entry as text ({@link decodePartText}), keeping a UTF-8 byte-order mark. */
   readonly text: () => Promise<string>;
   /** The entry's bytes in an `ArrayBuffer` of exactly their length. */
   readonly arrayBuffer: () => Promise<ArrayBuffer>;
@@ -209,10 +211,9 @@ class ArchiveEntry implements ZipEntry {
     return bytes;
   }
 
-  /** The entry decoded as UTF-8, keeping any byte-order mark. */
+  /** The entry as text ({@link decodePartText}), keeping a UTF-8 byte-order mark. */
   async text(): Promise<string> {
-    // Keep a leading byte-order mark: callers that parse XML decide what it means.
-    return decodeText(await this.bytes(), { ignoreBOM: true });
+    return decodePartText(await this.bytes());
   }
 
   /** The entry's bytes in an `ArrayBuffer` of exactly their length. */
