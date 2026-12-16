@@ -63,7 +63,12 @@ const EnsureParaIdsErrorBase: TaggedErrorClass<"EnsureParaIdsError"> =
  *   When normalization would rewrite the package, it fails unless the caller
  *   explicitly allows signature invalidation after warning the user.
  */
-import { Result, TaggedError, type TaggedErrorClass } from "better-result";
+import {
+  panic,
+  Result,
+  TaggedError,
+  type TaggedErrorClass,
+} from "better-result";
 
 import {
   getXmlSourceRange,
@@ -72,6 +77,7 @@ import {
   repairMissingDrawingNamespace,
   scanStreamingXmlElements,
 } from "@stll/docx-core/xml";
+import { FOLIO_XML_RESOURCE_LIMITS } from "@stll/docx-core/xml/limits";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 import { readDocxZip } from "@stll/docx-core/zip";
 
@@ -366,18 +372,30 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         });
     },
   );
-  if (scanned.status === "unsupported" || root === undefined) {
-    // A reference XML refuses is named with its place, as every open path
-    // names it.
-    const malformed =
-      scanned.status === "unsupported" &&
-      scanned.refusal.type === "malformedReference"
-        ? malformedXmlReferenceError(partPath, xml)
-        : null;
-    throw malformed === null
-      ? createEnsureParaIdsError(`Malformed XML in ${partPath}`)
-      : createEnsureParaIdsError(malformed.message, malformed);
+  if (scanned.status === "unsupported") {
+    const { refusal } = scanned;
+    switch (refusal.type) {
+      case "markup":
+        throw createEnsureParaIdsError(`Malformed XML in ${partPath}`);
+      case "depth":
+        throw createEnsureParaIdsError(
+          `${partPath} nests elements deeper than ${String(FOLIO_XML_RESOURCE_LIMITS.maxDepth)} levels`,
+        );
+      case "malformedReference": {
+        // A reference XML refuses is named with its place, as every open
+        // path names it.
+        const malformed = malformedXmlReferenceError(partPath, xml);
+        throw malformed === null
+          ? createEnsureParaIdsError(`Malformed XML in ${partPath}`)
+          : createEnsureParaIdsError(malformed.message, malformed);
+      }
+      default:
+        refusal satisfies never;
+        return panic("An XML refusal has no handling");
+    }
   }
+  if (root === undefined)
+    throw createEnsureParaIdsError(`Malformed XML in ${partPath}`);
   const rootElement = root;
   const prefixFor = (uri: string, preferred: string): string => {
     for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
