@@ -40,12 +40,12 @@ describe("decodePartText", () => {
   });
 
   test.each([
-    [0xff, 0xfe, 0, 0, 0x3c, 0, 0, 0],
-    [0, 0, 0xfe, 0xff, 0, 0, 0, 0x3c],
-    [0xfe, 0xff, 0, 0],
-    [0x3c, 0, 0, 0, 0x61, 0, 0, 0],
-    [0, 0x3c, 0, 0],
-  ])("UTF-32 is not read as UTF-16: %j", (...bytes: number[]) => {
+    { bytes: [0xff, 0xfe, 0, 0, 0x3c, 0, 0, 0] },
+    { bytes: [0, 0, 0xfe, 0xff, 0, 0, 0, 0x3c] },
+    { bytes: [0xfe, 0xff, 0, 0] },
+    { bytes: [0x3c, 0, 0, 0, 0x61, 0, 0, 0] },
+    { bytes: [0, 0x3c, 0, 0] },
+  ])("UTF-32 is not read as UTF-16: $bytes", ({ bytes }) => {
     const read = Uint8Array.from(bytes);
     expect(decodePartText(read)).toBe(decodeText(read, { ignoreBOM: true }));
   });
@@ -59,12 +59,15 @@ describe("decodePartText", () => {
     );
   });
 
-  test.each([[], [0x3c], [0xff], [0xff, 0xfe], [0x3c, 0x61]])(
-    "reads a part of few bytes: %j",
-    (...bytes: number[]) => {
-      expect(() => decodePartText(Uint8Array.from(bytes))).not.toThrow();
-    },
-  );
+  test.each([
+    { bytes: [] },
+    { bytes: [0x3c] },
+    { bytes: [0xff] },
+    { bytes: [0xff, 0xfe] },
+    { bytes: [0x3c, 0x61] },
+  ])("reads a part of few bytes: $bytes", ({ bytes }) => {
+    expect(() => decodePartText(Uint8Array.from(bytes))).not.toThrow();
+  });
 });
 
 test("an entry in UTF-16 reads as text in UTF-8 and is written as it was read", async () => {
