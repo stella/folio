@@ -2,7 +2,8 @@
  * Text inserted beside a paragraph reads on in the type that paragraph sets
  * its words in, though its style states another. The paragraph's words are
  * the text a reader sees in it: what a pending deletion or move takes away,
- * at any depth, and what a field holds are not among them.
+ * at any depth, what a field holds, hidden text, and the prompt a content
+ * control shows in place of content are not among them.
  *
  * Every case runs in both modes: the tracked insertion, accepted, is the
  * direct one accepted, and rejected, is the document rejected before it.
@@ -180,6 +181,8 @@ const UNSEEN_KINDS = [
   "complexField",
   "simpleField",
   "fallbackResult",
+  "placeholder",
+  "hidden",
 ] as const;
 type UnseenKind = (typeof UNSEEN_KINDS)[number];
 
@@ -337,6 +340,40 @@ const sourceParagraphs = ({ base, items, struck }: SourceOptions): Source => {
         break;
       case "fallbackResult":
         content.push(...wrapped(item.wrapper, [resultlessCheckbox], ids));
+        break;
+      case "placeholder":
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [
+              {
+                type: "inlineSdt",
+                properties: {
+                  sdtType: "richText",
+                  id: ids.next(),
+                  placeholder: "DefaultPlaceholder_-1854013440",
+                  showingPlaceholder: true,
+                },
+                content: [
+                  run("Click here to enter text.", {
+                    ...UNSEEN,
+                    color: { rgb: "808080" },
+                  }),
+                ],
+              },
+            ],
+            ids,
+          ),
+        );
+        break;
+      case "hidden":
+        content.push(
+          ...wrapped(
+            item.wrapper,
+            [run(`hidden${String(index)} `, { ...UNSEEN, hidden: true })],
+            ids,
+          ),
+        );
         break;
       default:
         item satisfies never;
