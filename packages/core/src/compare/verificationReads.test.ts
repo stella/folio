@@ -113,7 +113,7 @@ test.each(SESSIONS)(
           mode: "tracked-changes",
           operations: [{ id: text, type: "insertBeforeBlock", blockId, text }],
         },
-        {},
+        { undefinedReferences: "refuse" },
       );
       expect(skipped).toEqual([]);
       expect(first()).toEqual({ accepted: text, rejected: before.rejected });

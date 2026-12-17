@@ -153,7 +153,7 @@ describe.each(SESSIONS)(
       ] satisfies FolioDocumentOperation[]) {
         const result = reviewer.applyOperations(
           [{ ...operation, blockId: currentBlockId }],
-          { mode },
+          { undefinedReferences: "refuse", mode },
         );
         expect(result.skipped).toEqual([]);
         for (const { paragraphIdentity } of result.applied) {

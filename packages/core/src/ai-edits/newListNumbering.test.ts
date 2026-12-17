@@ -223,14 +223,14 @@ describe("an operation that starts a new list", () => {
       const operations = twoNewLists(batch);
       batch.applyDocumentOperations(
         { version: 1, mode: "direct", operations },
-        {},
+        { undefinedReferences: "refuse" },
       );
 
       const replayOperations = twoNewLists(replay);
       for (const operation of replayOperations) {
         replay.applyDocumentOperations(
           { version: 1, mode: "direct", operations: [operation] },
-          {},
+          { undefinedReferences: "refuse" },
         );
       }
 
@@ -245,7 +245,7 @@ describe("an operation that starts a new list", () => {
     const tracked = await reviewerOf("Left.\n\nMiddle.\n\nRight.");
     direct.applyDocumentOperations(
       { version: 1, mode: "direct", operations: twoNewLists(direct) },
-      {},
+      { undefinedReferences: "refuse" },
     );
     tracked.applyDocumentOperations(
       {
@@ -253,7 +253,7 @@ describe("an operation that starts a new list", () => {
         mode: "tracked-changes",
         operations: twoNewLists(tracked),
       },
-      {},
+      { undefinedReferences: "refuse" },
     );
     tracked.acceptAll();
 
@@ -306,7 +306,7 @@ describe("an operation that starts a new list", () => {
           },
         ],
       },
-      {},
+      { undefinedReferences: "refuse" },
     );
     expect(deletion.status).toBe("committed");
 
@@ -335,15 +335,15 @@ describe("an operation that starts a new list", () => {
 
     const batchResult = batch.applyDocumentOperations(
       { version: 1, mode: "tracked-changes", operations },
-      {},
+      { undefinedReferences: "refuse" },
     );
     const refusedResult = sequential.applyDocumentOperations(
       { version: 1, mode: "tracked-changes", operations: [operations[0]!] },
-      {},
+      { undefinedReferences: "refuse" },
     );
     sequential.applyDocumentOperations(
       { version: 1, mode: "tracked-changes", operations: [operations[1]!] },
-      {},
+      { undefinedReferences: "refuse" },
     );
 
     expect(batchResult.skipped).toEqual([

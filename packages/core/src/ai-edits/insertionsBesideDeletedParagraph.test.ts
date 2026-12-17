@@ -54,8 +54,10 @@ for (const session of SESSIONS)
         readonly FolioDocumentOperation[]
       >;
       expect(
-        reviewer.applyOperations([...followers[follower]], { mode: "direct" })
-          .skipped,
+        reviewer.applyOperations([...followers[follower]], {
+          undefinedReferences: "refuse",
+          mode: "direct",
+        }).skipped,
       ).toEqual([]);
       const after = (id: string): FolioDocumentOperation => ({
         id,
@@ -78,7 +80,7 @@ for (const session of SESSIONS)
             before("Before two."),
             { id: "delete", type: "deleteBlock", blockId: anchor },
           ],
-          { mode: "direct" },
+          { undefinedReferences: "refuse", mode: "direct" },
         ).skipped,
       ).toEqual([]);
       const rest = {

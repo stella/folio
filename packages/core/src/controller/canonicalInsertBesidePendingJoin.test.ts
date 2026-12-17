@@ -78,7 +78,10 @@ const fixture = async (
         }
       : { id: "delete", type: "deleteBlock", blockId: clause.id };
   expect(
-    reviewer.applyOperations([operation], { mode: "tracked-changes" }).skipped,
+    reviewer.applyOperations([operation], {
+      undefinedReferences: "refuse",
+      mode: "tracked-changes",
+    }).skipped,
   ).toEqual([]);
   if (source === "an emptied deletion") {
     const words = reviewer
@@ -347,7 +350,7 @@ const throughAnEmptiedParagraph = async (): Promise<LongerJoin> => {
   expect(
     reviewer.applyOperations(
       [{ id: "empty", type: "insertAfterBlock", blockId: clause.id, text: "" }],
-      { mode: "direct" },
+      { undefinedReferences: "refuse", mode: "direct" },
     ).skipped,
   ).toEqual([]);
   const [, , emptied, survivor] = reviewer.snapshot().blocks;
@@ -363,8 +366,10 @@ const throughAnEmptiedParagraph = async (): Promise<LongerJoin> => {
     { id: "merge-emptied", type: "mergeBlockWithNext", blockId: emptied.id },
   ] satisfies FolioDocumentOperation[])
     expect(
-      reviewer.applyOperations([operation], { mode: "tracked-changes" })
-        .skipped,
+      reviewer.applyOperations([operation], {
+        undefinedReferences: "refuse",
+        mode: "tracked-changes",
+      }).skipped,
     ).toEqual([]);
   return {
     bytes: await reviewer.toBuffer(),
@@ -451,7 +456,7 @@ test("verifies a tracked insertion beside a join across a range boundary before 
           text: INSERTED,
         },
       ],
-      { mode: "tracked-changes" },
+      { undefinedReferences: "refuse", mode: "tracked-changes" },
     ).skipped,
   ).toEqual([]);
 
@@ -786,7 +791,7 @@ describe("a paragraph after one whose break a last-paragraph deletion took, in t
       expect(
         reviewer.applyOperations(
           [{ id: "delete", type: "deleteBlock", blockId: closing.id }],
-          { mode },
+          { undefinedReferences: "refuse", mode },
         ).skipped,
       ).toEqual([]);
       // The last survivor as it now stands: directly, the deletion joined it
@@ -794,8 +799,10 @@ describe("a paragraph after one whose break a last-paragraph deletion took, in t
       const anchor = reviewer.snapshot().blocks.at(1);
       if (anchor === undefined) throw new Error("Missing survivor");
       expect(
-        reviewer.applyOperations([insertion("after", anchor.id)], { mode })
-          .skipped,
+        reviewer.applyOperations([insertion("after", anchor.id)], {
+          undefinedReferences: "refuse",
+          mode,
+        }).skipped,
       ).toEqual([]);
       if (mode === "tracked-changes") reviewer.acceptAll();
       texts.push(reviewer.snapshot().blocks.map(({ text }) => text));

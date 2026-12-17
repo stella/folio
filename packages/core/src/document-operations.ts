@@ -39,6 +39,7 @@ import type { FolioUndefinedReferencePolicy } from "./ai-edits/undefinedReferenc
 import { LIST_KINDS, type ListKind } from "./docx/listNumberingInstances";
 import { MAX_TABLE_COLUMNS } from "./docx/tableParser";
 import { outlineLevelFromAttrValue } from "./prosemirror/outlineLevelAttr";
+import { findUnexpectedKey, isPlainObject } from "./strict-options";
 import type {
   BreakContent,
   LineSpacingRule,
@@ -372,9 +373,6 @@ export type FolioDocumentOperationBatchInput = Omit<
   )[];
 };
 
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
 const isParsedFolioDocumentOperationBatch = (
   value: unknown,
 ): value is FolioDocumentOperationBatch =>
@@ -412,9 +410,7 @@ const assertAllowedKeys = (
   path: string,
   allowedKeys: readonly string[],
 ): void => {
-  const unexpected = Object.keys(value).find(
-    (key) => !allowedKeys.includes(key),
-  );
+  const unexpected = findUnexpectedKey(value, allowedKeys);
   if (unexpected !== undefined) {
     invalidBatch(`${path}.${unexpected}`, "unexpected property");
   }

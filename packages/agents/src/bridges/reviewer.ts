@@ -1,3 +1,7 @@
+import {
+  APPLY_MODE_RULE,
+  REVISION_STAMP_RULE,
+} from "@stll/folio-core/ai-edits/reviewerOptions";
 import type {
   FolioAIEditApplyMode,
   FolioDocumentOperationBatch,
@@ -6,6 +10,12 @@ import type {
   FolioReviewCommentReply,
   FolioRevisionStamp,
 } from "@stll/folio-core/server";
+import {
+  assertFolioOptions,
+  type FolioOptionFields,
+  type FolioOptionsSpec,
+  optionalOption,
+} from "@stll/folio-core/strict-options";
 
 import type { FolioAgentBridge } from "../bridge";
 import {
@@ -28,6 +38,14 @@ export type CreateReviewerBridgeOptions = {
    */
   revisionStamp?: FolioRevisionStamp;
 };
+
+const REVIEWER_BRIDGE_OPTIONS = {
+  entry: "createReviewerBridge",
+  fields: {
+    mode: optionalOption(APPLY_MODE_RULE),
+    revisionStamp: optionalOption(REVISION_STAMP_RULE),
+  } as const satisfies FolioOptionFields<CreateReviewerBridgeOptions>,
+} as const satisfies FolioOptionsSpec;
 
 const toAgentCommentReply = (
   reply: FolioReviewCommentReply,
@@ -58,6 +76,7 @@ export const createReviewerBridge = (
   reviewer: FolioDocxReviewer,
   options: CreateReviewerBridgeOptions = {},
 ): FolioAgentBridge => {
+  assertFolioOptions(REVIEWER_BRIDGE_OPTIONS, options);
   const mode = options.mode ?? "tracked-changes";
   const { revisionStamp } = options;
   const applyOptions = revisionStamp === undefined ? {} : { revisionStamp };
