@@ -27,6 +27,7 @@ import { FONT_MAPPING } from "../utils/fontLoader";
 import { parseFontFamilyList, resolveFontFamily } from "../utils/fontResolver";
 import { decodeText } from "../utils/textEncoding";
 import {
+  ARABIC_FALLBACK_FAMILY,
   BUNDLED_FAMILY_GENERICS,
   BUNDLED_WEIGHTS,
   type BundledFamily,
@@ -395,11 +396,11 @@ export const createFontsourceFaces = (
       standIn === bundled
         ? []
         : subsetBinaries(FONTSOURCE_PACKAGES[standIn], weight, style);
-    const arabicPackage = FONTSOURCE_PACKAGES["Noto Sans Arabic"];
+    const arabicPackage = FONTSOURCE_PACKAGES[ARABIC_FALLBACK_FAMILY];
     const arabicBytes =
-      bundled === "Noto Sans Arabic"
+      bundled === ARABIC_FALLBACK_FAMILY
         ? null
-        : (readWoff(arabicPackage, "arabic", weight, "normal") ??
+        : (readWoff(arabicPackage, "arabic", weight, style) ??
           readWoff(arabicPackage, "arabic", REGULAR_WEIGHT, "normal"));
     const arabic = arabicBytes === null ? [] : [arabicBytes];
     const symbols = Object.values(FALLBACK_FAMILIES).flatMap(

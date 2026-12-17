@@ -54,6 +54,7 @@
     "prepack": "bun run build"
   },
   "devDependencies": {
+    "@fontsource/amiri": "5.3.1",
     "@fontsource/arimo": "5.3.1",
     "@fontsource/caladea": "5.3.1",
     "@fontsource/carlito": "5.3.1",

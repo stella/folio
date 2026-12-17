@@ -4,16 +4,17 @@ The document fonts folio measures and paints with: metric-compatible,
 open-licence stand-ins for the families documents commonly name, so a page
 lays out the same width whether or not the authored font is installed.
 
-| Family           | Stands in for                                  |
-| ---------------- | ---------------------------------------------- |
-| Carlito          | Calibri                                        |
-| Caladea          | Cambria                                        |
-| Arimo            | Arial, and the generic sans-serif              |
-| Tinos            | Times New Roman, and the generic serif         |
-| Cousine          | Courier New, and the generic monospace         |
-| Lato             | Aptos and Aptos Display                        |
-| Source Sans 3    | Segoe UI                                       |
-| Noto Sans Arabic | Dubai, and Arabic script in every other family |
+| Family           | Stands in for                          |
+| ---------------- | -------------------------------------- |
+| Carlito          | Calibri                                |
+| Caladea          | Cambria                                |
+| Arimo            | Arial, and the generic sans-serif      |
+| Tinos            | Times New Roman, and the generic serif |
+| Cousine          | Courier New, and the generic monospace |
+| Lato             | Aptos and Aptos Display                |
+| Source Sans 3    | Segoe UI                               |
+| Amiri            | Arabic script in every other family    |
+| Noto Sans Arabic | Dubai                                  |
 
 Every family falls back, per character, to two more faces for what its own
 subsets lack: Noto Sans Symbols 2 for the shapes drafts use as blanks,
