@@ -141,3 +141,48 @@ for (const [name, properties] of Object.entries(REQUESTS))
         );
       }
     });
+
+/** What the batch that deletes the closing paragraph puts beside it. */
+const BESIDE_CLOSING = {
+  nothing: [],
+  "a block before": [
+    { type: "insertBeforeBlock", at: "closing", text: "Added" },
+  ],
+  "a block after the joined one": [
+    { type: "insertAfterBlock", at: "joined", text: "Added" },
+  ],
+  "a block after": [{ type: "insertAfterBlock", at: "closing", text: "Added" }],
+  "blocks before and after": [
+    { type: "insertBeforeBlock", at: "closing", text: "Added before" },
+    { type: "insertAfterBlock", at: "closing", text: "Added after" },
+  ],
+} as const;
+
+for (const mode of MODES)
+  for (const [name, beside] of Object.entries(BESIDE_CLOSING))
+    for (const deletion of ["first", "last"] as const)
+      test(`${mode}: deleting the closing paragraph with ${name}, deletion ${deletion}, leaves the joined one before it as its mark says`, async () => {
+        const { reviewer, numbered } = await setup();
+        const [joined, closing] = rowsOf(reviewer).slice(-2);
+        assert.ok(joined && closing);
+        await applyChecked(
+          reviewer,
+          [{ type: "mergeBlockWithNext", blockId: numbered.id }],
+          mode,
+          "join the numbered paragraph to the one before the closing one",
+        );
+        const operations = [
+          { type: "deleteBlock", blockId: closing.id },
+          ...beside.map(({ type, at, text }) => ({
+            type,
+            blockId: at === "closing" ? closing.id : joined.id,
+            text,
+          })),
+        ];
+        await applyChecked(
+          reviewer,
+          deletion === "first" ? operations : operations.toReversed(),
+          mode,
+          "delete the closing paragraph",
+        );
+      });
