@@ -648,12 +648,10 @@ describe.skipIf(!SHAPING_TEST_FONTS_INSTALLED)(
       const rightToLeft = await glyphOf("()(", "rtl");
       expect(new Set(leftToRight).size).toBe(2);
       // Reads the same from either end, so only mirroring can tell the two apart.
-      expect(leftToRight[0]).toBe(leftToRight[2]);
-      expect(rightToLeft).toEqual([
-        leftToRight[1],
-        leftToRight[0],
-        leftToRight[1],
-      ]);
+      expect(leftToRight[0] === leftToRight[2]).toBe(true);
+      expect(rightToLeft.join(" ")).toBe(
+        [leftToRight[1], leftToRight[0], leftToRight[1]].join(" "),
+      );
     });
 
     test("a Devanagari conjunct still extracts as the characters that formed it", async () => {
