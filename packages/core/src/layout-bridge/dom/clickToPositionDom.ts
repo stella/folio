@@ -110,6 +110,9 @@ export function clickToPositionDom(
   return findNearestSpan(container, pageEl, clientX, clientY, zoom);
 }
 
+/** Keeps a queried height clear of the pixel a run's box shares with its edge. */
+const GLYPH_BOX_INSET_PX = 1;
+
 /**
  * Find exact position within a text span. Defers to the
  * browser's own hit-tester (`caretPositionFromPoint` /
@@ -167,7 +170,12 @@ export function findPositionInSpan(
   }
 
   const ownerDoc = spanEl.ownerDocument;
-  const native = caretOffsetFromPoint(ownerDoc, textNodes, clientX, clientY);
+  // A line is taller than its glyphs. Above or below them the browser answers
+  // with an end of the text, so ask at the nearest height on the glyphs.
+  const { top, bottom } = spanEl.getBoundingClientRect();
+  const inset = Math.min(GLYPH_BOX_INSET_PX, (bottom - top) / 2);
+  const glyphY = Math.max(top + inset, Math.min(bottom - inset, clientY));
+  const native = caretOffsetFromPoint(ownerDoc, textNodes, clientX, glyphY);
   if (native !== null) {
     return pmStart + Math.min(native, pmEnd - pmStart);
   }
