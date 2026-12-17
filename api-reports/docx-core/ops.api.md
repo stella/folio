@@ -1069,6 +1069,7 @@ export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) =
     paragraph: Paragraph;
     blocks: readonly BlockContent[];
     index: number;
+    controls: readonly SdtProperties[];
 } | undefined;
 
 // @public
@@ -1294,6 +1295,16 @@ export const paragraphsThroughTextBoxes: (document: Document_2, story: OpStory) 
 
 // @public
 export const paragraphVisibleText: (paragraph: Paragraph) => string;
+
+// @public
+export const paragraphVisibleTextRuns: (located: {
+    paragraph: Paragraph;
+    controls: readonly SdtProperties[];
+}) => {
+    run: Run;
+    text: string;
+    kind: "content" | "placeholder";
+}[];
 
 // @public
 export const parseDocumentBatch: (json: string) => Result<DocumentBatch, BatchRejection>;
