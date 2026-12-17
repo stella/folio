@@ -2,6 +2,7 @@
  * Places block-level and anchored images onto pages.
  */
 
+import { bandSkipSpaceBefore } from "./bandSkip";
 import { createPaginator } from "./paginator";
 import type { ImageBlock, ImageFragment, ImageMeasure } from "./types";
 
@@ -20,7 +21,7 @@ export function layoutImage(
   }
 
   // Inline image - ensure it fits (plus any leading skip past a page band)
-  const bandSkip = measure.bandSkipBefore ?? 0;
+  const bandSkip = bandSkipSpaceBefore(measure, paginator.getCurrentState());
   const state = paginator.ensureFits(bandSkip + measure.height);
 
   const fragment: ImageFragment = {
