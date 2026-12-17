@@ -71,6 +71,7 @@ import {
   paragraphLength,
   type ParagraphPropsPatch,
   paragraphsThroughTextBoxes,
+  paragraphVisibleTextRuns,
   pendingSuggestionIdsIn,
   rangeCommentIdsOpenedInBlock,
   type RecordedRevisionIds,
@@ -102,7 +103,10 @@ import {
   parseInlineEmphasisRuns,
   stripInlineEmphasisMarkers,
 } from "../ai-edits/inline-emphasis";
-import { compileMarkdownInsertion } from "../ai-edits/markdownInsertion";
+import {
+  compileMarkdownInsertion,
+  type MarkdownParagraph,
+} from "../ai-edits/markdownInsertion";
 import {
   BACKGROUND_MARK_NAMES,
   changesFromSegments,
@@ -250,8 +254,10 @@ import type {
   ParagraphFormatting,
   Run,
   StyleDefinitions,
+  TextFormatting,
 } from "../types/document";
 import { readModel } from "../types/documentModel";
+import { canonicalJson } from "../utils/canonicalJson";
 import {
   batchCommentReferenceShift,
   mapIntentPositions,
@@ -1467,7 +1473,7 @@ type PreparedOperation = {
     followsAnchor: boolean;
     /** The operation names this paragraph, not a paragraph a join reaches. */
     namesSource: boolean;
-    paragraphs: (formatting: ParagraphFormatting | undefined) => Paragraph[];
+    paragraphs: (lent: LentProperties) => Paragraph[];
   };
 } & (
   | { type: "plain"; operation: FolioDocumentOperation }
@@ -2071,6 +2077,8 @@ type ResolveBlockInsertionOptions = {
   /** The paragraph whose stated properties the new paragraph copies. */
   formattingSource: ProjectedParagraph;
   projection: CanonicalProjection;
+  /** The document before the batch, which the projection shows. */
+  document: Document;
   noteReferences: NoteReferenceLabels;
   story: OpStory;
   refusal: ResolutionRefusal;
@@ -2411,6 +2419,67 @@ type LentFormattingOptions = {
   namesSource: boolean;
 };
 
+type LentProperties = {
+  formatting: ParagraphFormatting | undefined;
+  /** What every word of the source paragraph states about its type. */
+  run: TextFormatting | undefined;
+};
+
+/**
+ * The run properties an inserted paragraph's words take from the paragraph it
+ * copies: the typeface, its size and colour, and the language. Emphasis is
+ * the inserted text's own to state.
+ */
+const LENT_RUN_PROPERTIES = [
+  "fontFamily",
+  "fontSize",
+  "fontSizeCs",
+  "color",
+  "language",
+] as const satisfies readonly (keyof TextFormatting)[];
+
+/**
+ * The type `source` sets its words in, where all of them state the same: a
+ * document that formats its runs and not its styles reads on in one type.
+ *
+ * Its words are the text the accepted view shows, so a tracked insertion,
+ * accepted, reads as the direct one: what a pending deletion or move takes
+ * away, at any depth, is not among them. Nor is what a field shows, its cached
+ * result included: that carries the field's own formatting (a link's colour),
+ * and the inserted paragraph is plain text, not a field. Nor is hidden text
+ * (`w:vanish`, stated on the run as folio's text readers read it), or the
+ * prompt a content control shows in place of content, set in the prompt's
+ * own type: inline, or around the paragraph's block, so a paragraph inside a
+ * control showing its placeholder lends nothing.
+ */
+const lentRunFormatting = (
+  source: Parameters<typeof paragraphVisibleTextRuns>[0],
+): TextFormatting | undefined => {
+  const words = paragraphVisibleTextRuns(source)
+    .filter(
+      ({ run, text, kind }) =>
+        kind === "content" &&
+        run.formatting?.hidden !== true &&
+        text.trim() !== "",
+    )
+    .map(({ run }) => run);
+  const [first, ...rest] = words;
+  if (first?.formatting === undefined) return undefined;
+  const lent: TextFormatting = {};
+  for (const property of LENT_RUN_PROPERTIES) {
+    const value = first.formatting[property];
+    if (
+      value !== undefined &&
+      rest.every(
+        ({ formatting }) =>
+          canonicalJson(formatting?.[property]) === canonicalJson(value),
+      )
+    )
+      Object.assign(lent, { [property]: value });
+  }
+  return Object.keys(lent).length === 0 ? undefined : lent;
+};
+
 /**
  * The properties an inserted paragraph copies from `source`. A paragraph a
  * pending join reaches, which a pending deletion takes whole, lends no
@@ -2634,7 +2703,9 @@ const namedBeside = (
 /**
  * One new paragraph beside the anchor, as the legacy engine writes it: the
  * anchor's stated paragraph properties unless `inheritFormatting` is false,
- * with the operation's own on top, holding the text as one plain run.
+ * with the operation's own on top, holding the text as one run in the type of
+ * the anchor's words ({@link lentRunFormatting}) unless the operation names a
+ * style. Markdown runs take that type too, beneath their own emphasis.
  */
 const resolveBlockInsertion = ({
   operation,
@@ -2643,6 +2714,7 @@ const resolveBlockInsertion = ({
   named,
   formattingSource,
   projection,
+  document,
   noteReferences,
   story,
   mintList,
@@ -2709,10 +2781,18 @@ const resolveBlockInsertion = ({
         : { numbering: stated.numbering }),
     }),
   );
-  const everyParagraph = operation.formattingScope === "allParagraphs";
+  // A Markdown list formats every item alike, the scope the legacy engine
+  // gives it; Markdown states no scope of its own.
+  const everyParagraph =
+    operation.formattingScope === "allParagraphs" ||
+    markdown?.listKind !== undefined;
+  // The first paragraph takes the operation's formatting; later ones are
+  // body paragraphs unless the scope formats every paragraph alike.
+  const formats = (index: number) => index === 0 || everyParagraph;
   const markdownNumbering =
     stated.numbering?.kind === "reference" ? stated.numbering : undefined;
-  let markdownParagraphs: Paragraph[] | undefined;
+  let markdownParagraphs:
+    Omit<MarkdownParagraph, "listRendering">[] | undefined;
   if (markdown !== undefined) {
     markdownParagraphs = [];
     for (const {
@@ -2725,19 +2805,31 @@ const resolveBlockInsertion = ({
     }
   }
   // The source's properties with the operation's set or cleared over them.
-  const paragraphsFrom = (
-    source: ParagraphFormatting | undefined,
-  ): Paragraph[] => {
+  const paragraphsFrom = ({
+    formatting: source,
+    run,
+  }: LentProperties): Paragraph[] => {
+    const lentRun =
+      operation.inheritFormatting === false || operation.styleId !== undefined
+        ? undefined
+        : run;
+    if (markdownParagraphs !== undefined)
+      return markdownParagraphs.map((written, index) =>
+        Object.assign({}, written, {
+          content: written.content.map((markdownRun) =>
+            inType(formats(index) ? lentRun : undefined, markdownRun),
+          ),
+        }),
+      );
     const formatting: Record<string, unknown> =
       operation.inheritFormatting === false ? {} : { ...source };
     for (const [key, value] of ownPatch)
       if (value === null) Reflect.deleteProperty(formatting, key);
       else formatting[key] = value;
     return texts.map((line, index): Paragraph => {
-      // The first paragraph takes the operation's formatting; later ones are
-      // body paragraphs unless the scope formats every paragraph alike.
-      const own: Record<string, unknown> =
-        index === 0 || everyParagraph ? { ...formatting } : {};
+      const own: Record<string, unknown> = formats(index)
+        ? { ...formatting }
+        : {};
       if (index === 0 && operation.pageBreakBefore === true)
         own["pageBreakBefore"] = true;
       // An authored page break stands in for the first paragraph's text.
@@ -2758,7 +2850,8 @@ const resolveBlockInsertion = ({
             ],
           },
         ];
-      else if (line !== "") content = emphasisRuns(line);
+      else if (line !== "")
+        content = emphasisRuns(line, formats(index) ? lentRun : undefined);
       return {
         type: "paragraph",
         content,
@@ -2773,15 +2866,23 @@ const resolveBlockInsertion = ({
     formattingSource.source,
   );
   const namesSource = formattingSource.blockId === named.blockId;
-  const paragraphs =
-    markdownParagraphs ??
-    paragraphsFrom(
-      lentFormatting({
-        formatting: sourceFormatting,
-        source: formattingSource.source,
-        namesSource,
-      }),
-    );
+  const paragraphs = paragraphsFrom({
+    formatting: lentFormatting({
+      formatting: sourceFormatting,
+      source: formattingSource.source,
+      namesSource,
+    }),
+    run: lentRunFormatting({
+      paragraph: formattingSource.source,
+      controls: (
+        locateParagraphThroughTextBoxes(
+          document,
+          story,
+          formattingSource.blockId,
+        ) ?? panic("A projected paragraph is in the document.")
+      ).controls,
+    }),
+  });
   const place =
     listStart === undefined
       ? blockInsertionPlace(
@@ -2834,8 +2935,7 @@ const resolveBlockInsertion = ({
     normalizations,
     from: position,
     to: position,
-    ...(markdownParagraphs === undefined &&
-    operation.inheritFormatting !== false
+    ...(operation.inheritFormatting !== false
       ? {
           inheritsFrom: {
             blockId: formattingSource.blockId,
@@ -3846,7 +3946,14 @@ const insertionIntentsAsItRuns = ({
     copied.push(
       intent.type === "insertParagraphs"
         ? Object.assign({}, intent, {
-            paragraphs: inheritsFrom.paragraphs(lent),
+            paragraphs: inheritsFrom.paragraphs({
+              formatting: lent,
+              // `source` shares the block list `at` names.
+              run: lentRunFormatting({
+                paragraph: source,
+                controls: at.controls,
+              }),
+            }),
           })
         : intent,
     );
@@ -5223,29 +5330,38 @@ const blockMoveId = (operation: FolioDocumentOperation): string | undefined =>
     ? operation.moveId
     : undefined;
 
+/** `run` with `type` stated beneath what the run states itself. */
+const inType = (type: TextFormatting | undefined, run: Run): Run =>
+  type === undefined
+    ? run
+    : { ...run, formatting: { ...type, ...run.formatting } };
+
 /**
  * A line's text with each tab and line break as the element it is; CRLF, CR
  * and LF are each one line break.
  */
 /**
  * A line as runs: paired `**bold**` and `***bold italic***` markers state
- * that emphasis on their words, as the default engine reads them; the rest
- * states no run property, so the paragraph's style formats it.
+ * that emphasis on their words, as the default engine reads them; `type` is
+ * what every run states beside it.
  */
-const emphasisRuns = (line: string): Run[] =>
+const emphasisRuns = (line: string, type: TextFormatting | undefined): Run[] =>
   parseInlineEmphasisRuns(line).flatMap(({ text, bold, italic }): Run[] => {
     const content = inlineText(text);
     if (content.length === 0) return [];
-    if (!bold && !italic) return [{ type: "run", content }];
     return [
-      {
+      inType(type, {
         type: "run",
         content,
-        formatting: {
-          ...(bold ? { bold } : {}),
-          ...(italic ? { italic } : {}),
-        },
-      },
+        ...(bold || italic
+          ? {
+              formatting: {
+                ...(bold ? { bold } : {}),
+                ...(italic ? { italic } : {}),
+              },
+            }
+          : {}),
+      }),
     ];
   });
 
@@ -10211,6 +10327,7 @@ export class CanonicalPublicOperations {
         named: paragraph,
         formattingSource: paragraph,
         projection: projection.value,
+        document: readModel(this.options.session.document),
         noteReferences,
         story,
         mintList,
@@ -10327,6 +10444,7 @@ export class CanonicalPublicOperations {
         named,
         formattingSource,
         projection: projection.value,
+        document: readModel(this.options.session.document),
         noteReferences,
         story,
         mintList,

@@ -5,10 +5,14 @@
  * words a further join sees.
  */
 
+import { panic } from "better-result";
+
 import type {
   BlockContent,
   Paragraph,
   ParagraphFormatting,
+  Run,
+  SdtProperties,
 } from "../model/document";
 import { structurallyEqual } from "./equality";
 import { leafSpans } from "./leaves";
@@ -22,13 +26,69 @@ import {
   type SetParagraphPropsOp,
 } from "./types";
 
+/**
+ * The leaves the accepted view shows: none that a pending deletion or move
+ * away holds, at any depth.
+ */
+const visibleLeafSpans = (paragraph: Paragraph) =>
+  leafSpans(paragraph.content).filter(
+    ({ ancestors }) => !ancestors.some(isRemovedRevisionNode),
+  );
+
 /** Accepted-view text without changing the canonical paragraph or its offset space. */
 export const paragraphVisibleText = (paragraph: Paragraph): string => {
   const text = paragraphLogicalText(paragraph);
-  return leafSpans(paragraph.content)
-    .filter(({ ancestors }) => !ancestors.some(isRemovedRevisionNode))
+  return visibleLeafSpans(paragraph)
     .map(({ before, after }) => text.slice(before.offset, after.offset))
     .join("");
+};
+
+/** Whether a content control shows its placeholder (`w:showingPlcHdr`) in place of content. */
+const showsPlaceholder = ({ showingPlaceholder }: SdtProperties): boolean =>
+  showingPlaceholder === true;
+
+/**
+ * Each piece of run text the accepted view shows, with the run holding it, in
+ * document order. A field is one leaf (see `offsets.ts`), so neither its code
+ * nor its result, cached or drawn for display, is among them. A piece is the
+ * paragraph's `content`, or the `placeholder` a content control shows in place
+ * of content (`w:showingPlcHdr`), whether the control is inline or around the
+ * paragraph's block: a reader sees both, but only one is text the document
+ * states.
+ */
+export const paragraphVisibleTextRuns = (located: {
+  paragraph: Paragraph;
+  /** The content controls around its block, outermost first. */
+  controls: readonly SdtProperties[];
+}): {
+  run: Run;
+  text: string;
+  kind: "content" | "placeholder";
+}[] => {
+  const pieces: {
+    run: Run;
+    text: string;
+    kind: "content" | "placeholder";
+  }[] = [];
+  const blockPlaceholder = located.controls.some(showsPlaceholder);
+  for (const { node, ancestors } of visibleLeafSpans(located.paragraph)) {
+    if (node.type !== "text") continue;
+    const run = ancestors.at(-1);
+    if (run?.type !== "run") return panic("Run text outside a run.");
+    const placeholder =
+      blockPlaceholder ||
+      ancestors.some(
+        (ancestor) =>
+          ancestor.type === "inlineSdt" &&
+          showsPlaceholder(ancestor.properties),
+      );
+    pieces.push({
+      run,
+      text: node.text,
+      kind: placeholder ? "placeholder" : "content",
+    });
+  }
+  return pieces;
 };
 
 /**

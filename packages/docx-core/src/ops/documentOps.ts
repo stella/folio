@@ -100,6 +100,7 @@ export { mapTocBookmarkPosition } from "./tocIntent";
 export { packageResourcesOpOf } from "./packageResources";
 export { combineEditEffects, combineEdits } from "./edits";
 export { reviewFieldsOf } from "./review";
+export { paragraphVisibleTextRuns } from "./pendingJoins";
 export { revisionInfosIn } from "./revisionInfo";
 export {
   type CounterRevisionAuthor,
