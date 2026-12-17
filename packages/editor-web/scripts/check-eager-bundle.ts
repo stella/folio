@@ -93,8 +93,9 @@ const BUDGETS = {
   // Draw EMF and WMF bitmaps, and EMF line paths, clips and outlines (+6,740 B minified, +3,190 B gzip in Vue).
   // Track template slash input and live toggles (+900 B minified and +410 B gzip in Vue).
   // Lend no inserted text type from hidden runs or shown placeholders, measured on main with #4562 and #4564 (+1,500 B minified, +490 B gzip in Vue).
+  // Share the paragraph id part reader with saves that omit review history (+100 B gzip in Vue).
   react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_630 },
-  vue: { minified: 3_707_400, gzip: 1_174_900, docxOps: 849_740 },
+  vue: { minified: 3_707_400, gzip: 1_175_000, docxOps: 849_740 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
