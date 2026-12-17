@@ -21,13 +21,12 @@ import {
   type TableRow,
   type TrackedRunChange,
 } from "../model/document";
-import {
-  MAX_TABLE_PICTURE_ID,
-  type TableGeometryMove,
-  type TableGeometryNativeMove,
-  type TableGeometryNestedMove,
-  type TableGridChange,
-  type TableMoveRanges,
+import type {
+  TableGeometryMove,
+  TableGeometryNativeMove,
+  TableGeometryNestedMove,
+  TableGridChange,
+  TableMoveRanges,
 } from "../model/formatting";
 import {
   nestedTableCopyByAnchors,
@@ -56,7 +55,7 @@ import {
   type PackageBookmark,
   type PackageBookmarkCensus,
   packageBookmarkCensus,
-  packageDrawingIds,
+  packageDrawingIdentities,
   packageMoveRangeCensus,
   paragraphIdsIn,
   slotKey,
@@ -81,6 +80,7 @@ import {
 } from "./tableNativeMoves";
 import {
   movableTablePictureId,
+  takeDrawingNumber,
   withTablePictureIdentity,
 } from "./tablePictureMove";
 import type { RevisionStamp } from "./types";
@@ -1792,12 +1792,8 @@ export const replacementBookmarkContent = (
 export const tablePictureIdAllocator = (
   pkg: DocxPackage,
 ): (() => number | undefined) => {
-  const used = packageDrawingIds(pkg);
-  let id = 1;
-  return () => {
-    while (used.has(id) && id <= MAX_TABLE_PICTURE_ID) id++;
-    return id <= MAX_TABLE_PICTURE_ID ? id++ : undefined;
-  };
+  const used = packageDrawingIdentities(pkg);
+  return () => takeDrawingNumber(used);
 };
 
 export const tableBookmarkAllocator = (pkg: DocxPackage) => {
