@@ -63,6 +63,7 @@ import {
   measureFootnoteSeparatorBand,
   remapNoteMarkerText,
 } from "./layout-bridge/convert/footnoteLayout";
+import { pushesBodyAlike } from "./layout-bridge/convert/headerFooterBodyClearance";
 import {
   convertHeaderFooterToContent,
   type HeaderFooterMetrics,
@@ -372,20 +373,15 @@ type HeadlessStories = {
   readonly footerContentByRId: ReadonlyMap<string, HeaderFooterContent>;
 };
 
-/** Whether two conversions of the same parts take the same room on the page. */
-const takeSameRoom = (
+/** Whether two conversions of the same parts leave the body where it is. */
+const storiesPushBodyAlike = (
   before: ReadonlyMap<string, HeaderFooterContent>,
   after: ReadonlyMap<string, HeaderFooterContent>,
 ): boolean =>
   before.size === after.size &&
   [...before].every(([rId, content]) => {
     const next = after.get(rId);
-    return (
-      next !== undefined &&
-      content.height === next.height &&
-      content.visualTop === next.visualTop &&
-      content.visualBottom === next.visualBottom
-    );
+    return next !== undefined && pushesBodyAlike(content, next);
   });
 
 const convertStories = ({
@@ -889,12 +885,15 @@ export const layoutDocxHeadless = async (
         convertHeadersAndFooters(fields);
       return {
         fields,
-        bodyKeepsItsRoom:
-          takeSameRoom(
+        bodyStays:
+          storiesPushBodyAlike(
             estimatedStories.headerContentByRId,
             headerContentByRId,
           ) &&
-          takeSameRoom(estimatedStories.footerContentByRId, footerContentByRId),
+          storiesPushBodyAlike(
+            estimatedStories.footerContentByRId,
+            footerContentByRId,
+          ),
         headerContentByRId,
         footerContentByRId,
         runningStyleReferences: styleReferences.value,
@@ -924,7 +923,7 @@ export const layoutDocxHeadless = async (
       pageCount: 1,
       now: options.now ?? new Date(),
     });
-    return first.isErr() || first.value.bodyKeepsItsRoom
+    return first.isErr() || first.value.bodyStays
       ? first
       : layOutOnce(first.value.fields);
   };
