@@ -90,10 +90,7 @@ describe("createFontsourceFaces", () => {
     const files = new Map<string, Uint8Array>([
       ["caladea/files/caladea-latin-400-normal.woff", encode("caladea-latin")],
       ["tinos/files/tinos-latin-400-normal.woff", encode("tinos-latin")],
-      [
-        "noto-sans-arabic/files/noto-sans-arabic-arabic-400-normal.woff",
-        encode("noto-arabic"),
-      ],
+      ["amiri/files/amiri-arabic-400-normal.woff", encode("amiri-arabic")],
       [
         "noto-sans-symbols-2/files/noto-sans-symbols-2-symbols-400-normal.woff",
         encode("noto-symbols"),
@@ -126,7 +123,7 @@ describe("createFontsourceFaces", () => {
 
     expect(arabicOrder).toEqual([
       "caladea-latin",
-      "noto-arabic",
+      "amiri-arabic",
       "tinos-latin",
       "noto-symbols",
       "noto-math",
@@ -134,7 +131,7 @@ describe("createFontsourceFaces", () => {
     expect(defaultOrder).toEqual([
       "caladea-latin",
       "tinos-latin",
-      "noto-arabic",
+      "amiri-arabic",
       "noto-symbols",
       "noto-math",
     ]);

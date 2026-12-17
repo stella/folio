@@ -7,6 +7,7 @@
  * This module provides mappings to metrically-compatible Google Fonts alternatives.
  */
 
+import { ARABIC_FALLBACK_FAMILY } from "../fonts/bundledFonts";
 import {
   type DocumentFontFacts,
   documentFontInfoOf,
@@ -1043,9 +1044,16 @@ export const CJK_FALLBACK_FONT_FAMILY = "MS Mincho";
  */
 // The bundled Latin (Croscore) faces carry no Arabic glyphs, so weave a
 // bundled Arabic face into every fallback chain just before the generic
-// family. Latin text keeps its named font; Arabic runs fall through to Noto.
-const ARABIC_FALLBACK = '"Noto Sans Arabic"';
-const ARABIC_FALLBACK_NAME = "Noto Sans Arabic";
+// family. Latin text keeps its named font; Arabic runs fall through to it.
+const ARABIC_FALLBACK = `"${ARABIC_FALLBACK_FAMILY}"`;
+/** The faces a stack can name that are cut for Arabic. */
+const ARABIC_FACES: ReadonlySet<string> = new Set(
+  [ARABIC_FALLBACK_FAMILY, "Noto Sans Arabic", "Noto Naskh Arabic"].map(
+    (family) => family.toLowerCase(),
+  ),
+);
+const isArabicFace = (family: string): boolean =>
+  ARABIC_FACES.has(family.toLowerCase());
 const TRAILING_GENERIC =
   /,\s*(?<generic>sans-serif|serif|monospace|cursive)\s*$/u;
 const withArabicFallback = (stack: string, script?: string): string => {
@@ -1057,7 +1065,7 @@ const withArabicFallback = (stack: string, script?: string): string => {
       : stack;
   if (
     parseFontFamilyList(ordered).some(
-      (family) => family.toLowerCase() === ARABIC_FALLBACK_NAME.toLowerCase(),
+      (family) => family.toLowerCase() === ARABIC_FALLBACK_FAMILY.toLowerCase(),
     )
   ) {
     return ordered;
@@ -1070,29 +1078,25 @@ const withArabicFallback = (stack: string, script?: string): string => {
 /**
  * Order a CSS fallback stack for a run's ISO-15924 script.
  *
- * When a run contains Arabic text in a Latin-only font, the Arabic fallback
- * face is placed directly after the primary authored family, ahead of math,
- * symbol, and Latin fallback faces, so Arabic glyphs resolve to the Arabic
- * fallback instead of math/symbol faces with overlapping code points.
+ * A run of Arabic text in a Latin-only font goes to the Arabic fallback face
+ * directly after the primary authored family, ahead of math, symbol, and Latin
+ * fallback faces with overlapping code points. A family mapped to an Arabic
+ * face of its own keeps that face first.
  */
 export function orderFallbackStackForScript(
   stack: readonly string[],
   script: string | undefined,
 ): readonly string[] {
-  if (script !== "Arab" || stack.length === 0) {
-    return stack;
-  }
   const [primary, ...rest] = stack;
-  if (primary === undefined) {
+  if (script !== "Arab" || primary === undefined || isArabicFace(primary)) {
     return stack;
   }
-  if (primary.toLowerCase() === ARABIC_FALLBACK_NAME.toLowerCase()) {
-    return stack;
-  }
-  const filtered = rest.filter(
-    (family) => family.toLowerCase() !== ARABIC_FALLBACK_NAME.toLowerCase(),
-  );
-  return [primary, ARABIC_FALLBACK_NAME, ...filtered];
+  const arabic = rest.filter(isArabicFace);
+  return [
+    primary,
+    ...(arabic.length === 0 ? [ARABIC_FALLBACK_FAMILY] : arabic),
+    ...rest.filter((family) => !isArabicFace(family)),
+  ];
 }
 
 let googleFontsEnabled = true;

@@ -10,6 +10,7 @@
  */
 
 const PACKAGE_TABLE = {
+  Amiri: "amiri",
   Arimo: "arimo",
   Caladea: "caladea",
   Carlito: "carlito",
@@ -35,12 +36,13 @@ export type BundledFamily = keyof FontsourcePackageTable;
 export const BUNDLED_FAMILY_SUBSTITUTES: Readonly<
   Record<BundledFamily, string>
 > = {
+  Amiri: "Arabic script in every family without an Arabic face of its own",
   Arimo: "Arial, and the generic sans-serif",
   Caladea: "Cambria",
   Carlito: "Calibri",
   Cousine: "Courier New, and the generic monospace",
   Lato: "Aptos and Aptos Display",
-  "Noto Sans Arabic": "Dubai, and Arabic script in every other family",
+  "Noto Sans Arabic": "Dubai",
   "Source Sans 3": "Segoe UI",
   Tinos: "Times New Roman, and the generic serif",
 };
@@ -76,6 +78,7 @@ export type BundledGeneric = "serif" | "sans-serif" | "monospace";
 export const BUNDLED_FAMILY_GENERICS: Readonly<
   Record<BundledFamily, BundledGeneric>
 > = {
+  Amiri: "serif",
   Arimo: "sans-serif",
   Caladea: "serif",
   Carlito: "sans-serif",
@@ -94,6 +97,13 @@ export const GENERIC_STAND_INS: Readonly<
   "sans-serif": "Arimo",
   monospace: "Cousine",
 };
+
+/**
+ * The face Arabic script falls back to in a family that carries none. Times New
+ * Roman and Arial set Arabic within two percent of each other, and Amiri sets it
+ * as wide as they do, so lines break where they do in those faces.
+ */
+export const ARABIC_FALLBACK_FAMILY = "Amiri" as const;
 
 export type FallbackFamily = "Noto Sans Symbols 2" | "Noto Sans Math";
 
