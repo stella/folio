@@ -641,6 +641,12 @@ export const wellFormedXmlIssue = (
   return parsed.status === "parsed" ? null : parsed.reason;
 };
 
+/** What a tree read answers: the tree, or why the input was refused. */
+const treeResult = (parsed: InternalParseXmlResult): ParseXmlResult =>
+  parsed.status === "parsed"
+    ? { status: "parsed", value: parsed.value }
+    : { status: "unsupported", refusal: parsed.refusal };
+
 /**
  * @param inheritedNamespaceScope the bindings in scope around `xml`, for a
  *   fragment captured out of a part whose root declared them.
@@ -654,9 +660,7 @@ export const parseStreamingXml = (
     mode: "tree",
     inheritedNamespaceScope,
   });
-  return parsed.status === "parsed"
-    ? { status: "parsed", value: parsed.value }
-    : { status: "unsupported", refusal: parsed.refusal };
+  return treeResult(parsed);
 };
 
 /** Retain source spans for every element without changing the parsed namespace tree. */
@@ -670,9 +674,7 @@ export const parseStreamingXmlWithSourceRanges = (
     inheritedNamespaceScope,
     sourceRanges: "tracked",
   });
-  return parsed.status === "parsed"
-    ? { status: "parsed", value: parsed.value }
-    : { status: "unsupported", refusal: parsed.refusal };
+  return treeResult(parsed);
 };
 
 /** Retain the body tree while collecting identities for import repair. */
@@ -681,9 +683,7 @@ export const parseStreamingXmlWithIdentityVisitor = (
   visitOpenTag: OpenTagScanVisitor,
 ): ParseXmlResult => {
   const parsed = parseStreamingXmlInternal({ xml, mode: "tree", visitOpenTag });
-  return parsed.status === "parsed"
-    ? { status: "parsed", value: parsed.value }
-    : { status: "unsupported", refusal: parsed.refusal };
+  return treeResult(parsed);
 };
 
 /** Rewrite selected decimal attribute values while preserving every other source byte. */
