@@ -177,7 +177,7 @@ import {
   ownInsertionReplacementSlice,
   ownInsertionSlice,
 } from "./revisionGrouping";
-import { isOwnRecord } from "./revisionOwner";
+import { isOwnRecord, isSameAuthorRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
@@ -5880,7 +5880,7 @@ const compileInStory = (
           stamp: mode.revision,
           content,
         });
-        const ownAuthor = mode.revision.author;
+        const owner = mode.revision;
         // A comment left with struck words alone keeps none of the typed text,
         // which then goes outside its range, and so outside the insertion.
         if (
@@ -5892,7 +5892,7 @@ const compileInStory = (
               paragraph,
               gap: typedAt,
               taken: { from: start, to: end },
-              isGone: (author) => author === ownAuthor,
+              isGone: (info) => isSameAuthorRecord(info, owner),
             }),
             typedAt,
           ) === 0

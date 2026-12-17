@@ -37,7 +37,11 @@ import {
 } from "./plan";
 import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import { isRemovedRevisionNode } from "./review";
-import { isOwnRecord } from "./revisionOwner";
+import {
+  isOwnRecord,
+  isSameAuthorRecord,
+  type RevisionOwner,
+} from "./revisionOwner";
 import { identitySlots } from "./slots";
 import {
   type DeleteRangeOp,
@@ -68,8 +72,8 @@ type RangeEndAfterDeletionOptions = {
   after: Document;
   from: TextPosition;
   to: TextPosition;
-  /** Text goes there, tracked by `author` or, without one, directly. */
-  placesText?: { author?: string };
+  /** Text goes there, tracked by `owner` or, without one, directly. */
+  placesText?: { owner?: RevisionOwner };
 };
 
 /**
@@ -87,7 +91,7 @@ type RangeEndAfterDeletionOptions = {
  *   its thread goes, replies included, directly and once the suggestion is
  *   accepted (`newlyExhaustedCommentIds`). A point comment, or a range that
  *   covered nothing before, keeps its thread and stands where the new words
- *   start. While words the same author struck still hold its range open, new
+ *   start. While words the edit's author struck still hold its range open, new
  *   text goes outside it (`gapOutsideExhaustedComments`), so it goes with
  *   them.
  * - Tracked, the struck words keep every marker among them
@@ -186,8 +190,10 @@ export const rangeEndAfterDeletion = ({
     blockId: holder.paraId ?? to.blockId,
     ...(placesText !== undefined && !caret
       ? gapOutsideExhaustedComments({
-          isGone: (author) =>
-            replacesSplitRange || author === placesText.author,
+          isGone: (info) =>
+            replacesSplitRange ||
+            (placesText.owner !== undefined &&
+              isSameAuthorRecord(info, placesText.owner)),
           before,
           document: after,
           story: from.story,
@@ -498,7 +504,7 @@ export const planTrackedReplacement = (
     to: options.to,
     ...(replacement.paragraphs.length === 0 &&
     replacement.tail.content.length > 0
-      ? { placesText: { author: options.revision.author } }
+      ? { placesText: { owner: options.revision } }
       : {}),
   });
   const sectionBreaks: SetSectionEndpointOp[] = [];

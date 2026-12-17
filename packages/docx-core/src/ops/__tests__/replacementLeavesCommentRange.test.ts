@@ -71,6 +71,7 @@ type ReplaceOptions = {
   start?: number;
   length: number;
   tracked: boolean;
+  suggestionId?: string;
 };
 const replaceWords = ({
   document,
@@ -78,6 +79,7 @@ const replaceWords = ({
   start = 0,
   length,
   tracked,
+  suggestionId,
 }: ReplaceOptions): Document => {
   const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
   const intent = {
@@ -92,7 +94,12 @@ const replaceWords = ({
     mode: tracked
       ? {
           type: "suggesting",
-          revision: { id: ids.revisionId, author: "A", date: DATE },
+          revision: {
+            id: ids.revisionId,
+            author: "A",
+            date: DATE,
+            ...(suggestionId === undefined ? {} : { suggestionId }),
+          },
           newIds: ids.newIds,
         }
       : { type: "editing", newIds: ids.newIds },
@@ -244,4 +251,23 @@ test("a tracked replacement leaves a range an earlier paragraph opens around its
     tracked: true,
   });
   expect(layout(edited, 1)).toBe("[]-last-]+new+ after.");
+});
+
+test("a suggestion leaves a range its author's earlier deletion holds open as a tracked change does", () => {
+  const options = {
+    document: documentOf([
+      OPENING,
+      run("last"),
+      struck(10, "old"),
+      ...ENDING,
+      run(" after."),
+    ]),
+    blockId: IDS[0],
+    length: 4,
+    tracked: true,
+  };
+  expect(layout(replaceWords({ ...options, suggestionId: "s1" }), 0)).toBe(
+    "+new+[-last--old-] after.",
+  );
+  expect(layout(replaceWords(options), 0)).toBe("[-lastold-]+new+ after.");
 });

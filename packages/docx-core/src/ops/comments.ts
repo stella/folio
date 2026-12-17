@@ -14,6 +14,7 @@ import {
   preservedChildGap,
   setDocumentBodyComments,
   type Table,
+  type TrackedChangeInfo,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
 import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
@@ -770,8 +771,8 @@ const coveredCommentIds = (document: Document): Set<number> => {
  *
  * `before` is the document whose words the ranges held, when the edit has
  * already removed some, and `taken` the words it is about to remove from
- * `paragraph`. Words whose author `isGone` excludes still hold a range: that
- * deletion is resolved on its own, and rejecting it keeps the new text beside
+ * `paragraph`. Words in a deletion `isGone` excludes still hold a range: it
+ * is resolved on its own, and rejecting it keeps the new text beside
  * its words, in the comment.
  */
 export const gapOutsideExhaustedComments = ({
@@ -793,12 +794,12 @@ export const gapOutsideExhaustedComments = ({
   from?: Gap;
   before?: Document;
   taken?: { from: Gap; to: Gap };
-  /** Whether words that author struck count as gone. */
-  isGone?: (author: string) => boolean;
+  /** Whether words struck by the deletion with that info count as gone. */
+  isGone?: (info: TrackedChangeInfo) => boolean;
 }): Gap => {
   const spans = leafSpans(paragraph.content);
   const isStruck = (node: InlineNode) =>
-    isRemovedRevisionNode(node) && isGone(node.info.author);
+    isRemovedRevisionNode(node) && isGone(node.info);
   const leavesOf = (candidate: Paragraph) => {
     if (candidate !== paragraph) return leafSpans(candidate.content);
     if (taken === undefined) return spans;
