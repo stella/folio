@@ -1593,7 +1593,7 @@ export const prepareCanonicalPaste = ({
       for (const [index, original] of item.content.entries()) {
         if (original.type !== "drawing") continue;
         let child: Extract<DrawingContent, { rawXmlMode?: never }>;
-        if (keepsMarkup(original)) {
+        if (original.rawXmlMode !== undefined || keepsMarkup(original)) {
           const kept = replaysUnresolved(original)
             ? Result.ok(undefined)
             : keptDrawing(original);
@@ -1997,14 +1997,12 @@ export const prepareCanonicalPaste = ({
       delete image.hlinkHoverXml;
   };
   /**
-   * Whether a drawing pastes with its captured markup. Within its document
-   * every drawing does; into another, an ordinary picture pastes from its
-   * model.
+   * Whether an unclassified drawing pastes with its captured markup. Within
+   * its document every one does; into another, an ordinary picture pastes
+   * from its model.
    */
   const keepsMarkup = (drawing: DrawingContent): boolean =>
-    drawing.rawXmlMode !== undefined ||
-    embedsObject(drawing) ||
-    (withinDocument && drawing.rawXml !== undefined);
+    embedsObject(drawing) || (withinDocument && drawing.rawXml !== undefined);
   /**
    * Whether a picture's captured markup is an embedded object around it: the
    * markup names a part besides the picture's own. It pastes as the object
@@ -2127,8 +2125,7 @@ export const prepareCanonicalPaste = ({
         image.hlinkHoverXml =
           withRelationshipIds(image.hlinkHoverXml, ids) ?? image.hlinkHoverXml;
       // A picture the renamed ids leave current stays current.
-      if (current && kept.rawXmlMode !== DRAWING_RAW_XML_MODES.PRESERVE_ONLY)
-        kept.rawImageFingerprint = imageRawXmlFingerprint(image);
+      if (current) kept.rawImageFingerprint = imageRawXmlFingerprint(image);
     }
     if (moveTarget !== undefined && session.editingMode === "editing")
       return Result.ok(kept);
