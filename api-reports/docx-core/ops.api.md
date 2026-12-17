@@ -797,6 +797,13 @@ export const gapOutsideExhaustedComments: (input: {
     story: OpStory;
     paragraph: Paragraph;
     gap: Gap;
+    from?: Gap;
+    before?: Document_2;
+    taken?: {
+        from: Gap;
+        to: Gap;
+    };
+    isGone?: (author: string) => boolean;
 }) => Gap;
 
 // @public
