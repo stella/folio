@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { createHash } from "node:crypto";
 
 import type { RelationshipMap } from "../../../types/document";
+import { resolvePackageRelationshipTarget } from "../../packageParts";
 import {
   parseRelationships,
   RELATIONSHIP_TYPES,
@@ -23,6 +24,9 @@ export const relationshipsPathFor = (partPath: string): string => {
 export type DocumentPartKind =
   "styles" | "numbering" | "footnotes" | "endnotes" | "settings" | "comments";
 
+/** Parts in which a package describes itself. */
+export type DocumentPropertiesKind = "coreProperties" | "extendedProperties";
+
 export type LoadedPackage = {
   bytes: Uint8Array;
   sha256: string;
@@ -37,6 +41,8 @@ export type LoadedPackage = {
   partPath: (kind: DocumentPartKind) => string | null;
   /** The path the main document names for `kind` when the package holds no such entry. */
   missingPartPath: (kind: DocumentPartKind) => string | null;
+  /** The path of the properties part the package names for `kind`, when it holds one. */
+  propertiesPath: (kind: DocumentPropertiesKind) => string | null;
   /** The package path a relationship of the main document points at. */
   resolveDocumentTarget: (target: string) => string;
 };
@@ -73,6 +79,7 @@ export const loadPackage = async (
       return {
         archive,
         paths,
+        packageRelationships,
         documentPath,
         documentXml,
         documentRelationshipsPath,
@@ -92,6 +99,7 @@ export const loadPackage = async (
   const {
     archive,
     paths,
+    packageRelationships,
     documentPath,
     documentXml,
     documentRelationshipsPath,
@@ -134,6 +142,21 @@ export const loadPackage = async (
     missingPartPath: (kind) => {
       const path = declaredPath(kind);
       return path === null || paths.has(path) ? null : path;
+    },
+    propertiesPath: (kind) => {
+      const relationship = [...packageRelationships.values()].find(
+        ({ type, targetMode }) =>
+          type === RELATIONSHIP_TYPES[kind] && targetMode !== "External",
+      );
+      if (relationship === undefined) {
+        return null;
+      }
+      const path = resolvePackageRelationshipTarget(
+        relationship.target,
+        PACKAGE_RELATIONSHIPS_PATH,
+      );
+      // Part names compare without case; the entry keeps its own spelling.
+      return [...paths].find((entry) => entry.toLowerCase() === path) ?? null;
     },
     resolveDocumentTarget,
   });
