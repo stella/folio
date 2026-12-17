@@ -1732,27 +1732,129 @@ const viewAfter = async (
     );
     assert.deepEqual(skipped, []);
   }
-  const live = view(reviewer);
+  const read = () =>
+    reviewer.getContent().map(({ id, text, styleId, headingLevel }) => ({
+      id,
+      text,
+      styleId,
+      headingLevel,
+    }));
+  const live = read();
   reviewer.acceptAll();
-  return { live, accepted: view(reviewer) };
+  return { live, accepted: read() };
+};
+
+type Read = Awaited<ReturnType<typeof viewAfter>>;
+type Block = Read["live"][number];
+type Insertion = FolioDocumentOperation & {
+  type: "insertBeforeBlock" | "insertAfterBlock";
+  text: string;
+};
+
+const LABEL = /Words \d\.|insert(?:Before|After)Block \d\./gu;
+
+/** What a paragraph with no words reads as among the labels. */
+const BLANK = "¶";
+
+/** Each block's labels: the words it holds, or `BLANK`. */
+const blockLabels = ({ text }: Block): string[] =>
+  text === "" ? [BLANK] : (text.match(LABEL) ?? []);
+
+const labelsOf = (blocks: readonly Block[]): string[] =>
+  blocks.flatMap(blockLabels);
+
+type GapOptions = {
+  blocks: readonly Block[];
+  insertion: Insertion;
+  original: ReadonlySet<string>;
+  goesWhole: ReadonlySet<string>;
 };
 
 /**
- * A pair as one batch reads, pending and accepted, as the two applied one at
- * a time, in one order or the other. This asks nothing of `sequentialGroups`,
- * which replays a group as a batch, so it also judges the pairs that share
- * one. Two blocks put after one paragraph keep the batch's order, which one at
- * a time is the reverse.
+ * The gap an insertion lands in, read from the live blocks right after it
+ * ran: how many of the document's own blocks stand before it; put before a
+ * block, before the blocks right before it that accepting removes whole.
+ */
+const gapOf = ({ blocks, insertion, original, goesWhole }: GapOptions) => {
+  let end = blocks.findIndex(({ text }) => text === insertion.text);
+  assert.ok(end >= 0, `${insertion.text} is missing`);
+  if (insertion.type === "insertBeforeBlock")
+    while (end > 0 && goesWhole.has(blocks[end - 1]?.id ?? "")) end -= 1;
+  return blocks.slice(0, end).filter(({ id }) => original.has(id)).length;
+};
+
+/** An inserted block's properties as `blocks` read them. */
+const propertiesOf = (blocks: readonly Block[], { text }: Insertion) => {
+  const block = blocks.find((each) => each.text === text);
+  assert.ok(block, `${text} is missing`);
+  return { styleId: block.styleId, headingLevel: block.headingLevel };
+};
+
+/**
+ * A pair as one batch reads as the two applied one at a time in batch order:
+ * each block lands in the gap it lands in one at a time, blocks in one gap
+ * keep the batch's order there, and accepted the document reads in that
+ * order, the contract `batchInsertionGaps.property.test.ts` in core states.
+ * Each block takes the properties it takes one at a time. This asks nothing
+ * of `sequentialGroups`, which replays a group as a batch, so it also judges
+ * the pairs that share one.
  */
 const compareWithOneAtATime = async (
   fixture: Uint8Array,
-  first: FolioDocumentOperation,
-  second: FolioDocumentOperation,
+  first: Insertion,
+  second: Insertion,
 ) => {
+  const before = await viewAfter(fixture, []);
+  const original = new Set(before.live.map(({ id }) => id));
+  const kept = new Set(before.accepted.map(({ id }) => id));
+  const goesWhole = new Set(
+    before.live.flatMap(({ id, text }) =>
+      text === "" && !kept.has(id) ? [id] : [],
+    ),
+  );
+  const surviving = new Set(
+    before.accepted.flatMap(({ text }) => text.match(LABEL) ?? []),
+  );
+  const afterFirst = await viewAfter(fixture, [[first]]);
+  const inOrder = await viewAfter(fixture, [[first], [second]]);
+  const gaps = [
+    gapOf({ blocks: afterFirst.live, insertion: first, original, goesWhole }),
+    gapOf({ blocks: inOrder.live, insertion: second, original, goesWhole }),
+  ];
+  // A paragraph with no words stays blank where it does one at a time: a
+  // join keeps the identity of the paragraph it runs into.
+  const blank = new Set(
+    inOrder.accepted.flatMap(({ id, text }) => (text === "" ? [id] : [])),
+  );
+  const expected: string[] = [];
+  for (const [index, block] of [...before.live, undefined].entries()) {
+    for (const [at, insertion] of [first, second].entries())
+      if (gaps[at] === index) expected.push(insertion.text);
+    if (block === undefined) continue;
+    const label = block.text.match(LABEL)?.[0];
+    if (label === undefined ? blank.has(block.id) : surviving.has(label))
+      expected.push(label ?? BLANK);
+  }
   const batch = await viewAfter(fixture, [[first, second]]);
-  const reversed = await viewAfter(fixture, [[second], [first]]);
-  if (isDeepStrictEqual(reversed, batch)) return;
-  assert.deepEqual(await viewAfter(fixture, [[first], [second]]), batch);
+  assert.deepEqual(labelsOf(batch.accepted), expected);
+  // Where the batch's order is the order one at a time, the accepted
+  // paragraphs hold the same words.
+  if (isDeepStrictEqual(labelsOf(inOrder.accepted), expected))
+    assert.deepEqual(
+      batch.accepted.map(blockLabels),
+      inOrder.accepted.map(blockLabels),
+    );
+  const propertiesById = ({ live }: Read) =>
+    live.flatMap(({ id, styleId, headingLevel }) =>
+      original.has(id) ? [{ id, styleId, headingLevel }] : [],
+    );
+  assert.deepEqual(propertiesById(batch), propertiesById(inOrder));
+  for (const insertion of [first, second])
+    assert.deepEqual(
+      propertiesOf(batch.live, insertion),
+      propertiesOf(inOrder.live, insertion),
+      `${insertion.text}: properties`,
+    );
 };
 
 const insertionsBeside = (ids: readonly string[]) =>
