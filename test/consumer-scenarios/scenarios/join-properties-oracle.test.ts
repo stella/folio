@@ -165,12 +165,13 @@ for (const mode of MODES)
         const { reviewer, numbered } = await setup();
         const [joined, closing] = rowsOf(reviewer).slice(-2);
         assert.ok(joined && closing);
-        await applyChecked(
+        const merged = await applyChecked(
           reviewer,
           [{ type: "mergeBlockWithNext", blockId: numbered.id }],
           mode,
           "join the numbered paragraph to the one before the closing one",
         );
+        assert.deepEqual(merged.issues, []);
         const operations = [
           { type: "deleteBlock", blockId: closing.id },
           ...beside.map(({ type, at, text }) => ({
@@ -179,10 +180,12 @@ for (const mode of MODES)
             text,
           })),
         ];
-        await applyChecked(
+        const deleted = await applyChecked(
           reviewer,
           deletion === "first" ? operations : operations.toReversed(),
           mode,
           "delete the closing paragraph",
         );
+        assert.deepEqual(deleted.issues, []);
+        assert.equal(deleted.applied.length, operations.length);
       });
