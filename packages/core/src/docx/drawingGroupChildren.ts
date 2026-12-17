@@ -19,7 +19,6 @@ import { canonicalJson } from "../utils/canonicalJson";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   findChildByLocalName,
-  findDeep,
   getAttribute,
   getChildElements,
   getLocalName,
@@ -39,16 +38,23 @@ const GROUP_ROOTS: ReadonlySet<string> = new Set(["wgp", "wpc"]);
 const NESTED_GROUPS: ReadonlySet<string> = new Set(["grpSp", "wgp"]);
 
 /**
- * The group or canvas a `w:drawing` carries. The outermost `a:graphicData`
- * decides: a shape's text can hold drawings of its own.
+ * The first group or canvas captured drawing XML carries. Only an outermost
+ * `a:graphicData` decides: a shape's text can hold drawings of its own. One
+ * alternate-content branch can hold several drawings, so every one is asked.
  */
 export const findDrawingGroup = (root: XmlElement): XmlElement | undefined => {
-  const graphicData = findDeep(root, "a", "graphicData");
-  return graphicData === null
-    ? undefined
-    : getChildElements(graphicData).find((child) =>
-        GROUP_ROOTS.has(getLocalName(child.name ?? "")),
-      );
+  for (const child of getChildElements(root)) {
+    const group =
+      getLocalName(child.name ?? "") === "graphicData"
+        ? getChildElements(child).find((payload) =>
+            GROUP_ROOTS.has(getLocalName(payload.name ?? "")),
+          )
+        : findDrawingGroup(child);
+    if (group !== undefined) {
+      return group;
+    }
+  }
+  return undefined;
 };
 
 /** Whether an element inside a group or canvas is a group itself. */
@@ -57,7 +63,7 @@ export const isNestedGroup = (element: XmlElement): boolean =>
 
 /** Whether captured drawing XML can hold a group or canvas at all. */
 export const mayHoldDrawingGroup = (rawXml: string): boolean =>
-  [...GROUP_ROOTS].some((root) => rawXml.includes(root));
+  rawXml.includes("wgp") || rawXml.includes("wpc");
 
 /** Child coordinates to group EMUs, per axis: `emu = child * scale + offset`. */
 type AxisMap = {

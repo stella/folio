@@ -288,6 +288,21 @@ describe("text boxes on a drawing canvas", () => {
     ]);
   });
 
+  test("leave a canvas whose shapes all fail to draw to the source's fallback", () => {
+    const unreadable =
+      '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:blipFill><a:blip/></pic:blipFill><pic:spPr/></pic:pic>';
+    const previewOf = (children: string) =>
+      runContents(firstParagraph(documentWith(anchoredCanvas(children)))).some(
+        (content) =>
+          content.type === "drawing" &&
+          content.image.filename === "wordprocessing-group.svg",
+      );
+
+    expect(previewOf("")).toBe(true);
+    expect(previewOf(unreadable)).toBe(false);
+    expect(previewOf(unreadable + CANVAS_CHILDREN)).toBe(true);
+  });
+
   test("are drawn in the preview of a canvas in line with the text", () => {
     const inline = anchoredCanvas(CANVAS_CHILDREN)
       .replace(/<wp:anchor\b[^>]*>.*?<wp:extent/u, "<wp:inline><wp:extent")
@@ -440,6 +455,25 @@ describe("saving text boxes inside a DrawingML group", () => {
       xml.indexOf("</mc:Choice>"),
     );
     expect(xml).not.toContain("wordprocessingShape");
+  });
+
+  test("writes an edit into a group that follows another drawing in its branch", () => {
+    const picture =
+      '<w:drawing><wp:inline><wp:extent cx="1" cy="1"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"/></a:graphic></wp:inline></w:drawing>';
+    const document = documentWith(
+      `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wpc">${picture}${anchoredCanvas(CANVAS_CHILDREN)}</mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent>`,
+    );
+    const xml = serializeParagraph(
+      roundTrip(document, (state) =>
+        state.apply(
+          state.tr.insertText("Edited ", textPositionIn(state, "Direct")),
+        ),
+      ),
+    );
+
+    expect(xml).toContain(picture);
+    expect(xml).toContain("Edited Alpha");
+    expect(xml.match(/<wps:txbx>/gu)).toHaveLength(2);
   });
 
   test("writes a text box whose group was deleted as a text box of its own", () => {

@@ -482,7 +482,13 @@ const createSvg = (
     { x: root.width / root.childWidth, y: root.height / root.childHeight },
     0,
   );
-  if (content === null || (!content && !frame && hostedTextBoxes.size === 0)) {
+  // A canvas whose shapes all failed to draw is not its background alone: the
+  // source's own fallback shows more.
+  const hasOnlyFrame = shapes === 0 && frame !== "";
+  if (
+    content === null ||
+    (!content && !hasOnlyFrame && hostedTextBoxes.size === 0)
+  ) {
     return null;
   }
   const transformed = content
