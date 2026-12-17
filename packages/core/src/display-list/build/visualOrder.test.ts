@@ -10,8 +10,8 @@ import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import type { ParagraphBlock, Run } from "../../layout-engine/types";
 import { BIDI_DIRECTION, getShaper, type Shaper } from "../../shaping/shaper";
 import type { DisplayGlyphRun, DisplayList } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import { buildDisplayList } from "./buildDisplayList";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 import { LINE_ORDER, resolveLineOrder, visualOffsets } from "./visualOrder";
 
 const CHAR_WIDTH_PX = 5;
