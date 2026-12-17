@@ -2344,6 +2344,8 @@ const placeAfter = ({
     paragraphPos: paragraph.start - 1,
     noteReferences,
     wordsWritten,
+    startsFrom: startOfJoinAsTheBatchRuns(landedEarlier, paragraph.start - 1),
+    endsAt: endOfJoinFromAsTheBatchRuns(landedEarlier, paragraph.start - 1),
   });
   switch (rule.type) {
     case "afterParagraph":
@@ -2405,6 +2407,22 @@ const endOfJoinAsTheBatchRuns = ({
     position = next;
   }
   return join.last;
+};
+
+/**
+ * Where a pending join read on from `paragraphPos` ends as the batch runs
+ * (`PendingJoinBoundsOptions.endsAt`): the nearest gap after it an earlier
+ * operation put a paragraph in.
+ */
+const endOfJoinFromAsTheBatchRuns = (
+  landed: ReadonlySet<number> | undefined,
+  paragraphPos: number,
+): number | undefined => {
+  let nearest: number | undefined;
+  for (const gap of landed ?? [])
+    if (gap > paragraphPos && (nearest === undefined || gap < nearest))
+      nearest = gap;
+  return nearest;
 };
 
 /**
@@ -2629,9 +2647,8 @@ const besidePendingJoin = ({
   const after = side === "after";
   const join = pendingJoinParagraphs({
     ...options,
-    startsFrom: after
-      ? undefined
-      : startOfJoinAsTheBatchRuns(landedEarlier, options.paragraphPos),
+    startsFrom: startOfJoinAsTheBatchRuns(landedEarlier, options.paragraphPos),
+    endsAt: endOfJoinFromAsTheBatchRuns(landedEarlier, options.paragraphPos),
   });
   const last = after
     ? endOfJoinAsTheBatchRuns({

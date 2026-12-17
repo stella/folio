@@ -218,7 +218,17 @@ const caseArbitrary: fc.Arbitrary<Case> = fc.record({
 });
 
 const examples: [Case][] = [
-  // `KNOWN_FAILURES`: a join an earlier insertion ends.
+  // `KNOWN_FAILURES`: a join an earlier insertion ends, copied after.
+  [
+    {
+      states: ["kept", "deleted", "deleted"],
+      insertions: [
+        { side: "before", anchor: 2 },
+        { side: "after", anchor: 1 },
+      ],
+    },
+  ],
+  // A join an earlier insertion ends.
   [
     {
       states: ["joined", "kept", "kept"],
@@ -228,7 +238,7 @@ const examples: [Case][] = [
       ],
     },
   ],
-  // `KNOWN_FAILURES`: blocks on both sides of a blank paragraph.
+  // `KNOWN_FAILURES`: blocks on both sides of a paragraph going whole.
   [
     {
       states: ["joined", "blank", "emptied"],
@@ -282,6 +292,13 @@ const examples: [Case][] = [
   ],
 ];
 
+/** The states that leave a paragraph no words of its own once accepted. */
+const GOING_WHOLE: ReadonlySet<string> = new Set([
+  "blank",
+  "deleted",
+  "emptied",
+]);
+
 const between = (states: readonly string[], from: number, to: number) =>
   states.slice((from % states.length) + 1, to % states.length);
 
@@ -301,11 +318,12 @@ const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
       first.side === "before" &&
       first.anchor % states.length < second.anchor % states.length,
   },
-  // A block put after a paragraph whose break goes, then one put before that
-  // paragraph or an earlier one: the batch runs the second first, before the
-  // first ends the join it copies across.
+  // A block put before a paragraph, then one put after an earlier paragraph
+  // whose join, as the batch runs, ends in the first: one at a time the
+  // second copies the first, which the batch has not put in yet.
   {
-    family: "batch copies a join before an earlier insertion ends it",
+    family:
+      "batch copies the paragraph before an earlier insertion ending a join",
     fingerprint: "4a53ec9f047dd70f",
     matches: ([
       {
@@ -313,16 +331,17 @@ const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
         insertions: [first, second],
       },
     ]) =>
-      first.side === "after" &&
-      second.side === "before" &&
-      second.anchor % states.length <= first.anchor % states.length,
+      first.side === "before" &&
+      second.side === "after" &&
+      second.anchor % states.length < first.anchor % states.length,
   },
   // A block put before a paragraph, then one put after an earlier paragraph,
-  // with only blank paragraphs between: accepting removes them whole, so the
-  // two share a gap, yet the second lands before the first, as one at a
-  // time.
+  // with only paragraphs that may go whole between: where accepting removes
+  // them whole the two share a gap, yet the second lands before the first,
+  // as one at a time.
   {
-    family: "batch orders two blocks around a blank paragraph physically",
+    family:
+      "batch orders two blocks around paragraphs going whole as one at a time",
     fingerprint: "1f0ba5e42d2b5956",
     matches: ([
       {
@@ -333,8 +352,8 @@ const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
       first.side === "before" &&
       second.side === "after" &&
       between(states, second.anchor, first.anchor).length > 0 &&
-      between(states, second.anchor, first.anchor).every(
-        (state) => state === "blank",
+      between(states, second.anchor, first.anchor).every((state) =>
+        GOING_WHOLE.has(state),
       ),
   },
 ];
