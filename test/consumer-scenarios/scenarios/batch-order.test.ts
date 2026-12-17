@@ -790,6 +790,7 @@ test("a block after a pending join replays ahead of a split of the paragraph it 
         {
           survivor: survivor.id,
           keepsWords: true,
+          holdsStruckWords: false,
           source: PENDING_JOIN_SOURCES.JOINS_IN,
         },
       ],
@@ -851,6 +852,7 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
         {
           survivor: final.id,
           keepsWords: false,
+          holdsStruckWords: true,
           source: PENDING_JOIN_SOURCES.JOINS_IN,
         },
       ],
@@ -1004,6 +1006,7 @@ test("a block after a paragraph with no words joining one that keeps them replay
         {
           survivor: signed.id,
           keepsWords: true,
+          holdsStruckWords: false,
           source: PENDING_JOIN_SOURCES.GOES_WHOLE,
         },
       ],
@@ -1159,6 +1162,7 @@ const pendingJoinFixture = async ({
         {
           survivor: survivor.id,
           keepsWords: true,
+          holdsStruckWords: false,
           source: PENDING_JOIN_SOURCES.JOINS_IN,
         },
       ],
@@ -1289,6 +1293,24 @@ for (const receiverWords of ["kept", "deleted"] as const)
           ])
             await compareWithReplay(fixture, mode, ordered);
       }
+    for (const beside of [joining, receiver])
+      for (const mode of ["tracked-changes", "direct"] as const)
+        for (const ordered of everyOrder([
+          {
+            id: "before",
+            type: "insertBeforeBlock",
+            blockId: receiver.id,
+            text: "Before.",
+          },
+          restyle,
+          {
+            id: "after",
+            type: "insertAfterBlock",
+            blockId: beside.id,
+            text: "After.",
+          },
+        ]))
+          await compareWithReplay(fixture, mode, ordered);
   });
 
 /** The edits of a pending join's last paragraph, each naming it. */

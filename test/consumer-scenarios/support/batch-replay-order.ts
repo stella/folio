@@ -283,12 +283,14 @@ export type PendingJoinSource =
   (typeof PENDING_JOIN_SOURCES)[keyof typeof PENDING_JOIN_SOURCES];
 
 /**
- * The paragraph a pending join runs into, whether it keeps words, and what
- * accepting does with the joining paragraph.
+ * The paragraph a pending join runs into, whether it keeps words, whether it
+ * holds words pending deletion, and what accepting does with the joining
+ * paragraph.
  */
 export type PendingJoinTarget = {
   survivor: string;
   keepsWords: boolean;
+  holdsStruckWords: boolean;
   source: PendingJoinSource;
 };
 
@@ -340,6 +342,7 @@ export const pendingJoinTargets = ({
       targets.set(row.id, {
         survivor: survivor.id,
         keepsWords: survivor.text.length > 0,
+        holdsStruckWords: wordsDeleted.has(survivor.id),
         source,
       });
   }
@@ -418,10 +421,9 @@ export const sequentialGroups = ({
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
     if (receiver >= 0) retargeted.set(operation.id, receiver);
   }
-  // A block put after a join source accepting removes whole (absent from
-  // `preRows`) lands in the gap before the empty receiver too, the one a
-  // block put before that receiver lands in: one gap, in batch order, whichever
-  // the batch names first.
+  // A block put after a join source accepting removes whole lands in the gap
+  // before the empty receiver too, the one a block put before that receiver
+  // lands in: one gap, in batch order, whichever the batch names first.
   const putBeforeReceiver = new Set(
     applied.filter(({ type }) => type === "insertBeforeBlock").map(blockIdOf),
   );
@@ -436,8 +438,7 @@ export const sequentialGroups = ({
     if (
       join?.keepsWords !== false ||
       join.source !== PENDING_JOIN_SOURCES.GOES_WHOLE ||
-      !putBeforeReceiver.has(join.survivor) ||
-      preRows.some((row) => row.id === id)
+      !putBeforeReceiver.has(join.survivor)
     )
       continue;
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
@@ -446,21 +447,6 @@ export const sequentialGroups = ({
   /** Insertions put after a join source whose join an earlier block ends. */
   const besideSource = new Map<string, number>();
   const place = (operation: AnyOperation): [number, number, number] => {
-    // A block put before an emptied join receiver copies its properties. An
-    // edit of those gives it no words, so it keeps the order the batch gives
-    // two operations at one paragraph's start, where that block then stands.
-    if (operation.type === "setBlockParagraphProperties") {
-      const id = blockIdOf(operation);
-      if (
-        putBeforeReceiver.has(id) &&
-        [...joinsInto.values()].some(
-          ({ survivor, keepsWords }) => !keepsWords && survivor === id,
-        )
-      ) {
-        const receiver = preRows.findIndex((row) => row.id === id);
-        if (receiver >= 0) return [receiver, 1, AFTER_EVERY_OFFSET];
-      }
-    }
     const source = besideSource.get(operation.id);
     if (source !== undefined) return [source, 0, 0];
     const receiver = retargeted.get(operation.id);
@@ -887,6 +873,34 @@ export const sequentialGroups = ({
         (inputOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER),
     ),
   );
+  // A block put before a paragraph copies its properties, and the batch runs
+  // an edit of them at the same position. The run the block is part of can
+  // start ahead of both, so an edit listed after every such block, which the
+  // batch runs first, goes ahead of the run. A block put after a join receiver
+  // whose words are all struck copies it from past those words, ahead of both,
+  // so there the run goes after the edit.
+  const struckReceivers = new Set(
+    [...joinsInto.values()].flatMap(
+      ({ survivor, keepsWords, holdsStruckWords }) =>
+        !keepsWords && holdsStruckWords ? [survivor] : [],
+    ),
+  );
+  for (const edit of applied) {
+    if (edit.type !== "setBlockParagraphProperties") continue;
+    const copies = (operation: AnyOperation) =>
+      operation.type === "insertBeforeBlock" &&
+      blockIdOf(operation) === blockIdOf(edit);
+    const run = groups.findIndex((group) => group.some(copies));
+    const own = groups.findIndex((group) => group.includes(edit));
+    const listedLast = applied
+      .slice(applied.indexOf(edit))
+      .every((operation) => !copies(operation));
+    if (run < 0 || own < run || !listedLast) continue;
+    const [from, to] = struckReceivers.has(blockIdOf(edit))
+      ? [run, own]
+      : [own, run];
+    groups.splice(to, 0, ...groups.splice(from, 1));
+  }
   // A deletion removes or retires its block, so an insertion before it can
   // only be stated one at a time while the block still stands. The batch
   // keeps that gap, so the oracle runs the whole run ahead of the deletion.
