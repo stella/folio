@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "title": "#4563: a property edit of an emptied join receiver keeps its batch order beside a block put before it",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 1287928482,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2735847113,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "mistake",
+      "seed": 1521096963
+    },
+    {
+      "action": "story batch",
+      "seed": 2720827106,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Agreement"
+        },
+        {
+          "type": "commentOnBlock",
+          "blockId": "3CEFFC83",
+          "comment": {
+            "text": "Notice"
+          }
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "5E88C024",
+          "properties": {
+            "numbering": {
+              "kind": "levelOnly",
+              "ilvl": 0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from delete+unpin+splice of a3b076ffa45927f8"
+}
