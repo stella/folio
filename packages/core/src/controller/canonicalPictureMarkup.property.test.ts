@@ -311,6 +311,8 @@ test("a picture placed within its document keeps its markup, relationships and p
       async (generated, gesture, mode, saveMode) => {
         const source = await packageWith({ picture: generated });
         const original = drawingsOf(source).at(0);
+        if (original === undefined)
+          throw new TypeError("The picture is missing.");
         const { session, state, before, commit } = place({
           source,
           gesture,
@@ -326,12 +328,12 @@ test("a picture placed within its document keeps its markup, relationships and p
         expect(reopened).toHaveLength(count);
         for (const drawing of reopened) {
           expect(withoutIdentities(drawing.rawXml)).toBe(
-            withoutIdentities(original?.rawXml),
+            withoutIdentities(original.rawXml),
           );
-          expect(drawing.image.size).toEqual(original?.image.size);
+          expect(drawing.image.size).toEqual(original.image.size);
         }
         // A move that leaves nothing behind keeps the identity too.
-        if (count === 1) expect(reopened.at(0)?.rawXml).toBe(original?.rawXml);
+        if (count === 1) expect(reopened.at(0)?.rawXml).toBe(original.rawXml);
 
         const zip = await ZipArchive.read(saved);
         const xml = (await zip.entry("word/document.xml")?.text()) ?? "";
