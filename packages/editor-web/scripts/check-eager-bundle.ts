@@ -100,9 +100,10 @@ const BUDGETS = {
   // Share the space between header and footer paragraphs (#4590: +251 B minified, +164 B gzip in Vue).
   // Size a list item's first line by its marker too (#4592: +1,336 B minified, +338 B gzip in Vue).
   // Place replacements outside a comment range with no words left (#4594: +814 B eager ops per adapter; +468 B gzip in Vue).
-  // Keep a moved or copied picture's markup under ids of its own (#4603: +2,150 B eager ops per adapter; +800 B gzip in React; +2,650 B minified, +900 B gzip in Vue).
-  react: { minified: 3_826_350, gzip: 1_206_850, docxOps: 852_150 },
-  vue: { minified: 3_714_650, gzip: 1_177_600, docxOps: 852_100 },
+  // Place a click across the whole height of a line (#4592: +108 B minified, +42 B gzip in Vue; both parts +356 B gzip in React), measured on main with #4594.
+  // Keep a moved or copied picture's markup under ids of its own (#4603: +2,150 B eager ops per adapter; +1,000 B gzip in React; +2,700 B minified, +950 B gzip in Vue).
+  react: { minified: 3_826_350, gzip: 1_207_200, docxOps: 852_150 },
+  vue: { minified: 3_716_100, gzip: 1_178_000, docxOps: 852_100 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

@@ -13,12 +13,16 @@ import {
   hasCjk,
   hasComplexScript,
   hasEastAsiaSlotText,
+  SCRIPT_CLASS,
+  segmentByScript,
 } from "../../utils/scriptSegments";
 import type { ParagraphAttrs, ParagraphSpacing, TextRun } from "../types";
+import { scriptStyle } from "./advanceComposition";
 import {
   applyComplexScriptFormatting,
   hasComplexScriptFormatting,
 } from "./complexScriptFormatting";
+import { resolveListMarkerFont } from "./listMarkerWidth";
 import { DEFAULT_FONT_FAMILY, ptToPx } from "./measureHelpers";
 import { getFontMetrics } from "./measureProvider";
 import type { FontMetrics, FontStyle } from "./measureTypes";
@@ -45,7 +49,7 @@ import type { LineTypography } from "./paragraphMeasureShared";
  * keeps the base style so wrapping is untouched.
  */
 export function cjkLineHeightStyle(
-  run: TextRun,
+  run: Pick<TextRun, "text">,
   baseStyle: FontStyle,
 ): FontStyle {
   if (!run.text) {
@@ -212,6 +216,57 @@ export function growLineForShiftedRuns(
 }
 
 /**
+ * The metrics of the tallest face a number or bullet is drawn in. Each stretch
+ * of it takes the face its characters select, as the painters draw it.
+ */
+const listMarkerMetrics = (
+  face: ReturnType<typeof resolveListMarkerFont>,
+  text: string,
+): FontMetrics => {
+  let tallest: FontMetrics | undefined;
+  const hasHAnsiFont = face.hAnsiFontFamily !== undefined;
+  for (const segment of segmentByScript(text, { hasHAnsiFont })) {
+    const metrics = getFontMetrics(
+      segment.script === SCRIPT_CLASS.hAnsi
+        ? scriptStyle(face, SCRIPT_CLASS.hAnsi)
+        : cjkLineHeightStyle(segment, face),
+    );
+    if (!tallest || metrics.singleLineRatio > tallest.singleLineRatio) {
+      tallest = metrics;
+    }
+  }
+  return tallest ?? getFontMetrics(face);
+};
+
+/**
+ * The font size and metrics that set the height of a paragraph's first line.
+ * The number or bullet stands on that line as a run of its own, so it raises
+ * the line when its box is taller than the text's: a Symbol bullet before
+ * Arial, or a number set larger than its text.
+ */
+export function tallestWithListMarker(
+  fontSize: number,
+  metrics: FontMetrics,
+  attrs: ParagraphAttrs | undefined,
+): { fontSize: number; metrics: FontMetrics } {
+  if (!attrs?.listMarker || attrs.listMarkerHidden) {
+    return { fontSize, metrics };
+  }
+  const marker = resolveListMarkerFont({ attrs });
+  const markerMetrics = listMarkerMetrics(marker, attrs.listMarker);
+  const markerHeight = marker.fontSize * markerMetrics.singleLineRatio;
+  if (markerHeight <= fontSize * metrics.singleLineRatio) {
+    return { fontSize, metrics };
+  }
+  return marker.fontSize > fontSize
+    ? { fontSize: marker.fontSize, metrics: markerMetrics }
+    : {
+        fontSize,
+        metrics: { ...metrics, singleLineRatio: markerHeight / fontSize },
+      };
+}
+
+/**
  * Word's "single line spacing" floor (≈ 1.15×) applied to empty paragraphs
  * with `auto`/`atLeast` line rules. Without this, narrow-metric fonts
  * (Arial Narrow, OS/2 ratio ≈ 1.117) collapse empty rows visibly tighter
@@ -247,7 +302,12 @@ export function calculateEmptyParagraphMetrics(
       ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
       : {}),
   });
-  const result = calculateTypographyMetrics(fontSize, spacing, metrics);
+  const tallest = tallestWithListMarker(fontSize, metrics, attrs);
+  const result = calculateTypographyMetrics(
+    tallest.fontSize,
+    spacing,
+    tallest.metrics,
+  );
 
   const lineRule = spacing?.lineRule ?? "auto";
   if (lineRule === "auto" || lineRule === "atLeast") {
