@@ -1472,6 +1472,87 @@ describe("deletions beside a property write, an insertion or a merge", () => {
   );
 });
 
+describe("a property edit beside blocks put in the gap before its paragraph", () => {
+  // The edit runs ahead of the blocks put before its paragraph when the batch
+  // lists it after them, wherever it lists a block put after the one above.
+  const operations: readonly GeneratedOperation[] = [
+    { kind: "insertBeforeBlock", block: 1 },
+    { kind: "insertAfterBlock", block: 0 },
+    { kind: "insertBeforeBlock", block: 1 },
+    {
+      kind: "setBlockParagraphProperties",
+      block: 1,
+      properties: { alignment: "center" },
+    },
+  ];
+  const ordersOf = (
+    rest: readonly GeneratedOperation[],
+  ): GeneratedOperation[][] =>
+    rest.length === 0
+      ? [[]]
+      : rest.flatMap((first, index) =>
+          ordersOf(rest.toSpliced(index, 1)).map((order) =>
+            order.toSpliced(0, 0, first),
+          ),
+        );
+
+  test.each(MODES)("replays as the batch in every order (%s)", async (mode) => {
+    const problems: string[] = [];
+    for (const set of [
+      operations,
+      [...operations.slice(1), { kind: "deleteBlock", block: 1 } as const],
+    ])
+      for (const generated of ordersOf(set))
+        problems.push(...(await batchAgainstOneAtATime({ generated, mode })));
+    expect(problems).toEqual([]);
+  });
+
+  test.each(MODES)(
+    "matches the canonical session in every order (%s)",
+    async (mode) => {
+      const bytes = await paragraphsDocx(
+        Array.from({ length: BLOCK_COUNT }, (_, block) => [
+          textRun(blockText(block)),
+        ]),
+      );
+      for (const generated of ordersOf(operations)) {
+        const session = await freshSession();
+        const reviewer = await openReviewer(bytes);
+        const batchFor = (snapshot: FolioAIEditSnapshot) =>
+          generated.flatMap((operation, index) => {
+            const resolved = materialize(
+              { snapshot: () => snapshot },
+              snapshot.blocks.map(({ id }) => id),
+              operation,
+              index,
+            );
+            return resolved === null ? [] : [resolved];
+          });
+        for (const { skipped } of [
+          session.apply(mode, batchFor(session.snapshot())),
+          apply(reviewer, mode, batchFor(reviewer.snapshot())),
+        ])
+          expect(skipped).toEqual([]);
+        const rows = reviewer
+          .toDocument()
+          .package.document.content.flatMap((block) =>
+            block.type === "paragraph"
+              ? [block.formatting?.alignment ?? null]
+              : [],
+          );
+        expect(
+          session
+            .presentation({ withAnchors: false })
+            .map(({ alignment }) => alignment),
+        ).toEqual(rows);
+        expect(session.snapshot().blocks.map(({ text }) => text)).toEqual(
+          reviewer.snapshot().blocks.map(({ text }) => text),
+        );
+      }
+    },
+  );
+});
+
 describe("a random batch with distinct paragraph-property patches", () => {
   test(
     "applies accepted patches in planner order against an independent replay",

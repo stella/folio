@@ -131,3 +131,76 @@ test("an insertion before a paragraph going whole copies that paragraph", async 
     ["Beta", "heading", "Heading1"],
   ]);
 });
+
+for (const mode of ["direct", "tracked-changes", "suggested"] as const)
+  for (const words of ["kept", "deleted"] as const)
+    for (const type of ["deleteBlock", "mergeBlockWithNext"] as const)
+      test(`${mode}: an insertion beside a pending join copies where the join ends, whatever takes that paragraph (${type}, ${words} words)`, async () => {
+        const prepare = async () => {
+          const reviewer = await open("# Joined\n\nLast words.\n\nAfter.");
+          const [joined, last] = ids(reviewer);
+          if (joined === undefined || last === undefined)
+            throw new Error("Missing fixture");
+          const pending: FolioDocumentOperation[] = [
+            { id: "join", type: "mergeBlockWithNext", blockId: joined },
+            ...(words === "deleted"
+              ? [
+                  {
+                    id: "words",
+                    type: "replaceBlock",
+                    blockId: last,
+                    text: "",
+                  } as const,
+                ]
+              : []),
+          ];
+          for (const operation of pending)
+            expect(apply(reviewer, [operation])).toEqual([]);
+          return { reviewer, joined, last };
+        };
+        const { joined, last } = await prepare();
+        for (const anchor of type === "deleteBlock"
+          ? [joined]
+          : [joined, last]) {
+          for (const inheritFormatting of [true, false]) {
+            const insertion: FolioDocumentOperation = {
+              id: "insert",
+              type: "insertBeforeBlock",
+              blockId: anchor,
+              text: "Inserted",
+              inheritFormatting,
+            };
+            const taking: FolioDocumentOperation = {
+              id: "take",
+              type,
+              blockId: last,
+            };
+            const result = async (
+              groups: readonly (readonly FolioDocumentOperation[])[],
+            ) => {
+              const { reviewer } = await prepare();
+              for (const operations of groups)
+                expect(
+                  reviewer.applyDocumentOperations(
+                    {
+                      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                      mode,
+                      operations: [...operations],
+                    },
+                    { undefinedReferences: "refuse" },
+                  ).skipped,
+                ).toEqual([]);
+              return reviewer
+                .getContent()
+                .map(({ text, kind, styleId }) => [
+                  text,
+                  kind,
+                  styleId ?? null,
+                ]);
+            };
+            const oneAtATime = await result([[insertion], [taking]]);
+            expect(await result([[insertion, taking]])).toEqual(oneAtATime);
+            expect(await result([[taking, insertion]])).toEqual(oneAtATime);
+          }
+        }
+      });

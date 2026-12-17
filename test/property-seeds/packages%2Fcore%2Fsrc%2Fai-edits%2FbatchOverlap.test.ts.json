@@ -113,6 +113,14 @@
       "digest": "5d80c77d",
       "note": "Insertions on either side of a block the batch deletes keep the order it names them.",
       "date": "2026-11-05"
+    },
+    {
+      "seed": 457256335,
+      "path": "36:2:3:11:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9",
+      "digest": "2f4be943",
+      "counterexample": "[[[{\"kind\":\"insertBeforeBlock\",\"block\":1},{\"alignment\":\"left\"}],[{\"kind\":\"setBlockParagraphProperties\",\"block\":1,\"properties\":{\"alignment\":\"center\"}},{\"alignment\":\"left\"}],[{\"kind\":\"insertAfterBlock\",\"block\":0},{\"alignment\":\"left\"}],[{\"kind\":\"commentOnBlock\",\"block\":0},{\"spacing\":{\"spaceBefore\":0}}],[{\"kind\":\"replaceInBlock\",\"block\":0,\"first\":0,\"last\":0},{\"indentation\":{\"indentLeft\":0}}]],{\"block\":0,\"properties\":[{\"spacing\":{\"spaceBefore\":0}},{\"spacing\":{\"spaceBefore\":1}}]},\"direct\"]",
+      "note": "#4057: a property edit listed between two blocks put in one gap, one before its paragraph and one after the paragraph above: the edit runs ahead of the first, which copies it.",
+      "date": "2026-12-17"
     }
   ]
 }
