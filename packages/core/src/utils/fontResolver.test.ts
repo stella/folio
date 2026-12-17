@@ -62,6 +62,7 @@ describe("fontResolver — single-line ratios are derived from real hhea metrics
     ["constantia", 1.2207],
     ["corbel", 1.2075],
     ["dubai", 1.688],
+    ["amiri", 1.758],
     ["frankruehl", 0.9297],
     ["miriam", 1.0049],
   ];

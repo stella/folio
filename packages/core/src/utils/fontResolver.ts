@@ -596,6 +596,18 @@ const FONT_MAPPINGS: Record<string, FontMapping> = {
       unitsPerEm: 1000,
     }), // 1.688
   },
+  amiri: {
+    googleFont: "Amiri",
+    category: "serif",
+    fallbackStack: ["Amiri", "Times New Roman", "serif"],
+    singleLineRatio: singleLineRatioOf({
+      source: "hhea",
+      hheaAscent: 1124,
+      hheaDescent: -634,
+      hheaLineGap: 0,
+      unitsPerEm: 1000,
+    }), // 1.758
+  },
   "simplified arabic": {
     googleFont: "Noto Naskh Arabic",
     category: "serif",

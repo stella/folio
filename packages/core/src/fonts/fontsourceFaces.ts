@@ -400,7 +400,7 @@ export const createFontsourceFaces = (
     const arabicBytes =
       bundled === ARABIC_FALLBACK_FAMILY
         ? null
-        : (readWoff(arabicPackage, "arabic", weight, "normal") ??
+        : (readWoff(arabicPackage, "arabic", weight, style) ??
           readWoff(arabicPackage, "arabic", REGULAR_WEIGHT, "normal"));
     const arabic = arabicBytes === null ? [] : [arabicBytes];
     const symbols = Object.values(FALLBACK_FAMILIES).flatMap(

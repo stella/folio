@@ -136,4 +136,18 @@ describe("createFontsourceFaces", () => {
       "noto-math",
     ]);
   });
+
+  test("an italic run takes the slanted Arabic face", () => {
+    const files = new Map<string, Uint8Array>([
+      ["tinos/files/tinos-latin-400-italic.woff", encode("tinos-italic")],
+      ["amiri/files/amiri-arabic-400-normal.woff", encode("amiri-upright")],
+      ["amiri/files/amiri-arabic-400-italic.woff", encode("amiri-italic")],
+    ]);
+    const loaded = createFontsourceFaces({
+      read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
+    })
+      .source.load({ family: "Tinos", bold: false, italic: true })
+      .map((bytes) => new TextDecoder().decode(bytes));
+    expect(loaded).toEqual(["tinos-italic", "amiri-italic"]);
+  });
 });

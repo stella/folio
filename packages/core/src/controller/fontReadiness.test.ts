@@ -235,7 +235,7 @@ describe("initial layout font loading", () => {
     // fallback the resolver appends.
     expect(families).toContain("Arial");
     expect(families).toContain("Arimo");
-    expect(families).toContain("Noto Sans Arabic");
+    expect(families).toContain("Amiri");
     // Generic CSS families are not loadable faces and must not be requested.
     expect(families).not.toContain("sans-serif");
   });
