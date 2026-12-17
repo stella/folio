@@ -383,8 +383,8 @@ const expectWellFormedRanges = (
 };
 
 /**
- * `document` without the paragraphs `holders` names that hold nothing and
- * that `expected` no longer has, where their block list keeps another block.
+ * `document` without the paragraphs `holders` names that `expected` no longer
+ * has, where their block list keeps another paragraph.
  */
 const withoutBoundaryHolders = ({
   document,
@@ -403,14 +403,11 @@ const withoutBoundaryHolders = ({
   const goes = (value: unknown): boolean => {
     if (typeof value !== "object" || value === null) return false;
     const paraId: unknown = Reflect.get(value, "paraId");
-    const content: unknown = Reflect.get(value, "content");
     return (
       Reflect.get(value, "type") === "paragraph" &&
       typeof paraId === "string" &&
       holders.has(paraId) &&
-      !standing.has(paraId) &&
-      Array.isArray(content) &&
-      content.length === 0
+      !standing.has(paraId)
     );
   };
   // A container keeps its last paragraph: a holder that is the only one
@@ -436,21 +433,29 @@ const withoutBoundaryHolders = ({
   return document;
 };
 
-/** The paragraphs of `document` holding nothing but `boundaries`. */
+/** A run that only records where a layout broke the page, which is no content. */
+const recordsLayoutAlone = (item: ParagraphContent): boolean =>
+  item.type === "run" &&
+  item.content.every(({ type }) => type === "renderedPageBreak");
+
+/** The paragraphs of `document` holding `boundaries` and no content. */
 const boundaryHolders = (
   document: Document,
   boundaries: readonly RangeBoundary[],
 ): Set<string> => {
   const keys = new Set(boundaries.map(({ type, id }) => `${type}:${id}`));
+  const isKept = (item: ParagraphContent): boolean => {
+    const boundary = asRangeBoundary(item);
+    return (
+      boundary !== undefined && keys.has(`${boundary.type}:${boundary.id}`)
+    );
+  };
   return new Set(
     storyParagraphs(document.package.document).flatMap(({ paragraph }) =>
-      paragraph.content.length > 0 &&
-      paragraph.content.every((item) => {
-        const boundary = asRangeBoundary(item);
-        return (
-          boundary !== undefined && keys.has(`${boundary.type}:${boundary.id}`)
-        );
-      })
+      paragraph.content.some(isKept) &&
+      paragraph.content.every(
+        (item) => isKept(item) || recordsLayoutAlone(item),
+      )
         ? [paragraph.paraId ?? ""]
         : [],
     ),
