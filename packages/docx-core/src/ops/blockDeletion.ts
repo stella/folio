@@ -920,6 +920,33 @@ export const retainsBoundariesOnTableSideDeletion = ({
   blockListEndsInParagraph(blocks) &&
   paragraphRemains(paragraph.content).length > 0;
 
+/** Whether accepting takes the paragraph `block` whole, words and mark. */
+const paragraphGoesWhole = (block: BlockContent | undefined): boolean =>
+  block?.type === "paragraph" &&
+  markGoes(block) &&
+  block.sectionProperties === undefined &&
+  !paragraphHoldsContentOnceAccepted(block);
+
+/**
+ * The index of the block before `index`, past range boundaries and the
+ * paragraphs pending deletions already take whole.
+ */
+const standingBlockBefore = (
+  list: readonly BlockContent[],
+  index: number,
+): number => {
+  for (let at = index - 1; at >= 0; at -= 1) {
+    const block = list[at];
+    if (
+      block !== undefined &&
+      !isBlockBoundary(block) &&
+      !paragraphGoesWhole(block)
+    )
+      return at;
+  }
+  return -1;
+};
+
 /**
  * The index of the paragraph whose break a tracked deletion of the paragraphs
  * from `index` to their container's end retires: the one before them, past
@@ -930,22 +957,7 @@ const breakRetiredBefore = (
   list: readonly BlockContent[],
   index: number,
 ): number => {
-  let candidate = index - 1;
-  for (;;) {
-    const block = list[candidate];
-    if (block !== undefined && isBlockBoundary(block)) {
-      candidate -= 1;
-      continue;
-    }
-    if (
-      block?.type !== "paragraph" ||
-      !markGoes(block) ||
-      block.sectionProperties !== undefined ||
-      paragraphHoldsContentOnceAccepted(block)
-    )
-      break;
-    candidate -= 1;
-  }
+  const candidate = standingBlockBefore(list, index);
   return candidate !== index - 1 && list[candidate]?.type === "paragraph"
     ? candidate
     : index - 1;
@@ -977,9 +989,10 @@ const terminalPropertySource = (
 
 /**
  * Whether only tables other deletions take whole, every row pending
- * deletion under a revision other than `revisionId`, and range boundaries
- * stand between the paragraph at `from` and the block at `to`, and that
- * paragraph has no pending mark or section break of its own.
+ * deletion under a revision other than `revisionId`, range boundaries, and
+ * after the last table paragraphs that go whole stand between the paragraph
+ * at `from` and the block at `to`, and that paragraph has no pending mark or
+ * section break of its own.
  */
 const joinsPastPendingTables = ({
   list,
@@ -999,9 +1012,16 @@ const joinsPastPendingTables = ({
     before.sectionProperties !== undefined
   )
     return false;
-  const standing = list.slice(from + 1, to);
+  const between = list.slice(from + 1, to);
+  const standing = between.slice(
+    0,
+    between.findLastIndex((block) => block.type === "table") + 1,
+  );
   return (
-    standing.some((block) => block.type === "table") &&
+    standing.length > 0 &&
+    between
+      .slice(standing.length)
+      .every((block) => isBlockBoundary(block) || paragraphGoesWhole(block)) &&
     standing.every(
       (block) =>
         isBlockBoundary(block) ||
@@ -1478,13 +1498,18 @@ export const deleteBlocks = ({
           );
   }
   // Tracked, tables other deletions take whole may stand between the
-  // container's last paragraph and the paragraph before them: accepting
-  // those deletions leaves that paragraph before the last one, so this
-  // deletion retires its break too, in a join that waits on theirs.
-  const pastTables =
-    terminal && op.revision !== undefined && op.move !== true
-      ? terminalPropertySource(list, previousIndex)
-      : previousIndex;
+  // container's last paragraph and the paragraph before them, followed by
+  // paragraphs that go whole: accepting those deletions leaves that
+  // paragraph before the last one, so this deletion retires its break too,
+  // in a join that waits on theirs.
+  let pastTables = previousIndex;
+  if (terminal && op.revision !== undefined && op.move !== true) {
+    const tableIndex = standingBlockBefore(list, first.index);
+    pastTables = terminalPropertySource(
+      list,
+      list[tableIndex]?.type === "table" ? tableIndex : previousIndex,
+    );
+  }
   const joinsPastTables =
     pastTables !== previousIndex &&
     op.revision !== undefined &&
