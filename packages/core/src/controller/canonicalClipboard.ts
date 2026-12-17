@@ -11,13 +11,16 @@ import {
 } from "@stll/docx-core/model";
 import {
   type DocumentOp,
+  type DrawingIdentities,
   type EditorIntent,
   OP_STORIES,
   type OpStory,
+  packageDrawingIdentities,
   packageResourcesOpOf,
   type PasteAnnotations,
   type PastedBlock,
   type TextPosition,
+  withFreshDrawingIdentity,
 } from "@stll/docx-core/ops";
 
 import { groundForDocumentOpRefusal } from "../canonical/canonicalRefusalGrounds";
@@ -34,11 +37,6 @@ import {
   storyRelationshipsKey,
   withRelationshipIds,
 } from "../docx/copiedPackageParts";
-import {
-  takeDrawingId,
-  usedDrawingIds,
-  withDrawingId,
-} from "../docx/drawingIdNormalization";
 import { imageExtensionOf } from "../docx/imageExtensions";
 import { imageRawXmlFingerprint } from "../docx/imageRawXml";
 import {
@@ -1046,6 +1044,58 @@ const withoutEmptiedRuns = (
   }
 };
 
+const imageNodesIn = (slice: Slice): ProseNode[] => {
+  const images: ProseNode[] = [];
+  slice.content.descendants((node) => {
+    if (node.type.name === "image") images.push(node);
+  });
+  return images;
+};
+
+/**
+ * `pasted`, a slice read back from the HTML of `copied`, with each picture as
+ * it was copied; `pasted` itself where the two do not hold the same pictures.
+ */
+const withCopiedPictures = ({
+  pasted,
+  copied,
+}: {
+  pasted: Slice;
+  copied: Slice;
+}): Slice => {
+  const images = imageNodesIn(copied);
+  const read = imageNodesIn(pasted);
+  if (
+    images.length !== read.length ||
+    images.some(
+      ({ attrs }, index) => attrs["src"] !== read[index]?.attrs["src"],
+    )
+  )
+    return pasted;
+  let index = 0;
+  const restore = (fragment: Fragment): Fragment => {
+    const nodes: ProseNode[] = [];
+    fragment.forEach((node) => {
+      if (node.type.name !== "image") {
+        nodes.push(node.isLeaf ? node : node.copy(restore(node.content)));
+        return;
+      }
+      const image = images[index++] ?? panic("A copied picture is missing.");
+      nodes.push(node.type.create(image.attrs, null, node.marks));
+    });
+    return Fragment.from(nodes);
+  };
+  return new Slice(restore(pasted.content), pasted.openStart, pasted.openEnd);
+};
+
+/** Whether `source` and `destination` were opened from the same package bytes. */
+const isSamePackage = (
+  source: Document | undefined,
+  destination: Document,
+): boolean =>
+  source?.originalBuffer !== undefined &&
+  source.originalBuffer === destination.originalBuffer;
+
 /** Clipboard slices are input payloads; their paragraph identities and private captures are not owners. */
 type PrepareCanonicalPasteOptions = {
   session: CanonicalSession;
@@ -1055,6 +1105,11 @@ type PrepareCanonicalPasteOptions = {
   moveTarget?: number;
   pasteTarget?: number;
   sourceDocument?: Document;
+  /**
+   * What was copied from `sourceDocument`: the clipboard's HTML, which
+   * `slice` was read from, does not carry a picture's markup.
+   */
+  sourceSlice?: Slice;
   /**
    * The parts `sourceDocument`'s package holds that the copied markup names,
    * read ahead of the paste: with them, markup naming parts pastes into
@@ -1115,11 +1170,12 @@ export type CanonicalPasteError = CanonicalSessionError & {
 export const prepareCanonicalPaste = ({
   session,
   state,
-  slice: copied,
+  slice: received,
   plain = false,
   moveTarget,
   pasteTarget,
   sourceDocument,
+  sourceSlice,
   sourceParts,
   sourceStory = OP_STORIES.MAIN,
   story = OP_STORIES.MAIN,
@@ -1133,6 +1189,13 @@ export const prepareCanonicalPaste = ({
     return refuse("Composition must finish before using the clipboard.", {
       condition: CANONICAL_CONDITION.composing,
     });
+  // The session's own document, read to build the paste's operations.
+  const destination = readModel(session.document);
+  const samePackage = isSamePackage(sourceDocument, destination);
+  const copied =
+    samePackage && sourceSlice !== undefined
+      ? withCopiedPictures({ pasted: received, copied: sourceSlice })
+      : received;
   if (copied.content.size === 0)
     return Result.err(
       new CanonicalSessionError({
@@ -1293,8 +1356,6 @@ export const prepareCanonicalPaste = ({
   const annotationParagraphs = annotationBodies.map(
     ({ paragraph }) => paragraph,
   );
-  // The session's own document, read to build the paste's operations.
-  const destination = readModel(session.document);
   let styles = destination.package.styles;
   let styleIds: ReadonlyMap<string, string> | undefined;
   let extraIds: ReadonlySet<number> | undefined;
@@ -1482,9 +1543,9 @@ export const prepareCanonicalPaste = ({
       (parsed.value.elements ?? []).map(captureVerbatimXml).join(""),
     );
   };
-  // Drawing ids the destination already uses, read once an opaque drawing
-  // needs a fresh one.
-  let drawingIds: Set<number> | undefined;
+  // The identities of the destination's drawings, read once a kept drawing
+  // needs its own.
+  let drawingIdentities: DrawingIdentities | undefined;
   // A move's blocks are the dragged range of this session's own document,
   // which no source package describes: the images and kept markup that range
   // holds keep the relationships they name.
@@ -1532,8 +1593,10 @@ export const prepareCanonicalPaste = ({
       for (const [index, original] of item.content.entries()) {
         if (original.type !== "drawing") continue;
         let child: Extract<DrawingContent, { rawXmlMode?: never }>;
-        if (original.rawXmlMode !== undefined || embedsObject(original)) {
-          const kept = keptOpaqueDrawing(original);
+        if (keepsMarkup(original)) {
+          const kept = replaysUnresolved(original)
+            ? Result.ok(undefined)
+            : keptDrawing(original);
           if (kept.isErr()) return kept;
           if (kept.value !== undefined) {
             item.content[index] = kept.value;
@@ -1551,6 +1614,7 @@ export const prepareCanonicalPaste = ({
           child = { type: "drawing", image: original.image };
           item.content[index] = child;
         } else child = original;
+        if (withinDocument) withoutUnresolvedLinks(child.image);
         delete child.rawXml;
         delete child.rawImageFingerprint;
         const image = child.image;
@@ -1879,10 +1943,6 @@ export const prepareCanonicalPaste = ({
     annotationScopes.set(part, created);
     return created;
   };
-  const samePackage =
-    sourceDocument !== undefined &&
-    sourceDocument.originalBuffer !== undefined &&
-    sourceDocument.originalBuffer === destination.originalBuffer;
   /** Whether every id names in the destination what it named in the source. */
   const resolvesInPlace = (ids: readonly string[]) =>
     samePackage &&
@@ -1895,6 +1955,56 @@ export const prepareCanonicalPaste = ({
         },
       ),
     );
+  /** Whether the slice lands in the document it was taken from. */
+  const withinDocument = moveTarget !== undefined || samePackage;
+  /**
+   * Whether the document the slice was taken from holds relationship `id`. A
+   * move names its own part's relationships, where it lands.
+   */
+  const heldAtSource = (id: string): boolean =>
+    (moveTarget === undefined ? scope.source : scope.destination)?.has(id) ===
+    true;
+  /** Whether `xml` names only relationships held at the source. */
+  const resolvesAtSource = (xml: string): boolean =>
+    relationshipIdsIn(xml)
+      .map((ids) => ids.every(heldAtSource))
+      .unwrapOr(false);
+  /**
+   * Whether a picture of this document names a relationship the document does
+   * not hold: replayed, the markup would carry the unresolved id along.
+   * Classified markup has no picture to paste in its place.
+   */
+  const replaysUnresolved = (drawing: DrawingContent): boolean =>
+    withinDocument &&
+    drawing.rawXmlMode === undefined &&
+    drawing.rawXml !== undefined &&
+    !resolvesAtSource(drawing.rawXml);
+  /** Remove a picture's links naming relationships its document does not hold. */
+  const withoutUnresolvedLinks = (image: DrawingContent["image"]): void => {
+    const { hlinkRId: target, hlinkClickSource: click } = image;
+    if (
+      image.hlinkHref === undefined &&
+      ((target !== undefined && !heldAtSource(target)) ||
+        (click !== undefined && !resolvesAtSource(click.xml)))
+    ) {
+      delete image.hlinkRId;
+      delete image.hlinkClickSource;
+    }
+    if (
+      image.hlinkHoverXml !== undefined &&
+      !resolvesAtSource(image.hlinkHoverXml)
+    )
+      delete image.hlinkHoverXml;
+  };
+  /**
+   * Whether a drawing pastes with its captured markup. Within its document
+   * every drawing does; into another, an ordinary picture pastes from its
+   * model.
+   */
+  const keepsMarkup = (drawing: DrawingContent): boolean =>
+    drawing.rawXmlMode !== undefined ||
+    embedsObject(drawing) ||
+    (withinDocument && drawing.rawXml !== undefined);
   /**
    * Whether a picture's captured markup is an embedded object around it: the
    * markup names a part besides the picture's own. It pastes as the object
@@ -1913,6 +2023,7 @@ export const prepareCanonicalPaste = ({
    * a preview it would refuse is left out instead of refusing the paste.
    */
   const hasPictureBytes = (image: DrawingContent["image"]): boolean => {
+    if (moved !== undefined && image.rId !== undefined) return true;
     if (image.src !== undefined) return importablePictureSource(image.src);
     const relationship =
       image.rId === undefined ? undefined : sourceRelationships?.get(image.rId);
@@ -1979,29 +2090,22 @@ export const prepareCanonicalPaste = ({
     return Result.ok({ xml: renamed, ids: copies.value });
   };
   /**
-   * An opaque drawing with the parts it names, under a fresh drawing id;
-   * undefined when its parts cannot come with it.
+   * A drawing's markup with the parts it names; undefined when its parts
+   * cannot come with it. Beside the drawing it was taken from it takes
+   * identities of its own; a move that removes that drawing keeps them.
    */
-  const keptOpaqueDrawing = (
+  const keptDrawing = (
     drawing: DrawingContent,
   ): Result<DrawingContent | undefined, CanonicalSessionError> => {
     const placed = keptMarkupPlaced(drawing.rawXml ?? "");
     if (placed.isErr()) return placed;
     if (placed.value === undefined) return Result.ok(undefined);
-    drawingIds ??= usedDrawingIds({
-      documentBody: destination.package.document,
-      headers: destination.package.headers,
-      footers: destination.package.footers,
-      footnotes: destination.package.footnotes,
-      endnotes: destination.package.endnotes,
-    });
-    const id = takeDrawingId(drawingIds);
     const kept = structuredClone(drawing);
     const { ids } = placed.value;
     if (ids.size > 0) {
       const image = kept.image;
       const current =
-        kept.rawXmlMode === DRAWING_RAW_XML_MODES.PREVIEW_ONLY &&
+        kept.rawXmlMode !== DRAWING_RAW_XML_MODES.PRESERVE_ONLY &&
         kept.rawImageFingerprint === imageRawXmlFingerprint(image);
       kept.rawXml = placed.value.xml;
       const pictureId =
@@ -2022,14 +2126,14 @@ export const prepareCanonicalPaste = ({
       if (image.hlinkHoverXml !== undefined)
         image.hlinkHoverXml =
           withRelationshipIds(image.hlinkHoverXml, ids) ?? image.hlinkHoverXml;
-      // A preview the renamed ids leave current stays current.
-      if (current && kept.rawXmlMode === DRAWING_RAW_XML_MODES.PREVIEW_ONLY)
+      // A picture the renamed ids leave current stays current.
+      if (current && kept.rawXmlMode !== DRAWING_RAW_XML_MODES.PRESERVE_ONLY)
         kept.rawImageFingerprint = imageRawXmlFingerprint(image);
     }
-    kept.image.id = id;
-    const renumbered = withDrawingId(kept, id).rawXml;
-    if (renumbered !== undefined) kept.rawXml = renumbered;
-    return Result.ok(kept);
+    if (moveTarget !== undefined && session.editingMode === "editing")
+      return Result.ok(kept);
+    drawingIdentities ??= packageDrawingIdentities(destination.package);
+    return Result.ok(withFreshDrawingIdentity(kept, drawingIdentities));
   };
   /**
    * Kept block markup with the parts it names, or, where they cannot come

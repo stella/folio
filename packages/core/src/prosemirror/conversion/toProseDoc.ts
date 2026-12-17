@@ -25,6 +25,7 @@ import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 import { rangedCommentIds } from "../../docx/commentAnchorIndex";
 import { resolveColorValueToHex } from "../../docx/drawingUtils";
 import { withFieldWrapperCaptures } from "../../docx/fieldWrapperCaptures";
+import { canReplayEditableImageRawXml } from "../../docx/imageRawXml";
 import {
   isInlineSdtContent,
   isTrackedChangeWrapperChild,
@@ -5305,7 +5306,11 @@ function convertRunContent({
         withRunBoundaryMarks(
           convertImage({
             image: content.image,
-            rawXml: content.rawXml,
+            // Markup an edit of the model left stale no longer says what the
+            // picture is: carried on, it would undo that edit.
+            rawXml: canReplayEditableImageRawXml(content)
+              ? content.rawXml
+              : undefined,
             rawXmlMode: content.rawXmlMode,
             rawImageFingerprint:
               content.rawXmlMode === DRAWING_RAW_XML_MODES.PRESERVE_ONLY
