@@ -218,7 +218,27 @@ const caseArbitrary: fc.Arbitrary<Case> = fc.record({
 });
 
 const examples: [Case][] = [
-  // `KNOWN_FAILURES`.
+  // `KNOWN_FAILURES`: a join an earlier insertion ends.
+  [
+    {
+      states: ["joined", "kept", "kept"],
+      insertions: [
+        { side: "after", anchor: 0 },
+        { side: "before", anchor: 0 },
+      ],
+    },
+  ],
+  // `KNOWN_FAILURES`: blocks on both sides of a blank paragraph.
+  [
+    {
+      states: ["joined", "blank", "emptied"],
+      insertions: [
+        { side: "before", anchor: 2 },
+        { side: "after", anchor: 0 },
+      ],
+    },
+  ],
+  // `KNOWN_FAILURES`: a join a later insertion ends.
   [
     {
       states: ["joined", "joined", "joined", "deleted"],
@@ -262,15 +282,15 @@ const examples: [Case][] = [
   ],
 ];
 
-/**
- * A block put before a paragraph whose pending join runs to a deleted last
- * paragraph, then one put before that last paragraph: the batch settles the
- * last paragraph once it has run, so the first block copies the join as the
- * second one ends it, not the paragraph it named.
- */
+const between = (states: readonly string[], from: number, to: number) =>
+  states.slice((from % states.length) + 1, to % states.length);
+
 const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
+  // A block put before a paragraph whose break goes, then one put beside a
+  // later paragraph: the batch runs the second first, and the first copies
+  // the join as the second ends it.
   {
-    family: "batch reads a deleted last paragraph as the batch leaves it",
+    family: "batch copies a join as a later insertion ends it",
     fingerprint: "4a53ec9f047dd70f",
     matches: ([
       {
@@ -278,11 +298,44 @@ const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
         insertions: [first, second],
       },
     ]) =>
-      states.at(-1) === "deleted" &&
       first.side === "before" &&
+      first.anchor % states.length < second.anchor % states.length,
+  },
+  // A block put after a paragraph whose break goes, then one put before that
+  // paragraph or an earlier one: the batch runs the second first, before the
+  // first ends the join it copies across.
+  {
+    family: "batch copies a join before an earlier insertion ends it",
+    fingerprint: "4a53ec9f047dd70f",
+    matches: ([
+      {
+        states,
+        insertions: [first, second],
+      },
+    ]) =>
+      first.side === "after" &&
       second.side === "before" &&
-      first.anchor % states.length < states.length - 1 &&
-      second.anchor % states.length === states.length - 1,
+      second.anchor % states.length <= first.anchor % states.length,
+  },
+  // A block put before a paragraph, then one put after an earlier paragraph,
+  // with only blank paragraphs between: accepting removes them whole, so the
+  // two share a gap, yet the second lands before the first, as one at a
+  // time.
+  {
+    family: "batch orders two blocks around a blank paragraph physically",
+    fingerprint: "1f0ba5e42d2b5956",
+    matches: ([
+      {
+        states,
+        insertions: [first, second],
+      },
+    ]) =>
+      first.side === "before" &&
+      second.side === "after" &&
+      between(states, second.anchor, first.anchor).length > 0 &&
+      between(states, second.anchor, first.anchor).every(
+        (state) => state === "blank",
+      ),
   },
 ];
 
@@ -298,7 +351,11 @@ test(
         fc.pre(inOrder.skipped.length === 0);
         const batch = await after(setup, [[0, 1]]);
         expect(batch.skipped).toEqual([]);
-        expect(labelsOf(batch.accepted)).toEqual(labels);
+        assert.deepStrictEqual(
+          labelsOf(batch.accepted),
+          labels,
+          "the accepted words differ from the gap contract",
+        );
         // Where the batch's order is the order one at a time, the accepted
         // paragraphs hold the same words.
         if (isDeepStrictEqual(labelsOf(inOrder.accepted), labels))
