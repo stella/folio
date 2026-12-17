@@ -11,8 +11,9 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
  *
  * A form this module cannot represent exactly (16-bit samples) is an error,
  * never an approximation: painting the wrong pixels silently is worse than
- * refusing the page. Adam7 interlacing is not such a form — it is seven
- * ordinary rasters of the same samples — so it is decoded rather than refused.
+ * leaving the picture out and reporting it, which is what the writer does.
+ * Adam7 interlacing is not such a form — it is seven ordinary rasters of the
+ * same samples — so it is decoded rather than refused.
  */
 import { inflateSync } from "node:zlib";
 
@@ -88,6 +89,12 @@ export const MAX_PDF_PNG_PIXELS = 64_000_000;
  * single decode; without a running total many large images still add up.
  */
 export const MAX_PDF_DOCUMENT_PNG_PIXELS = 256_000_000;
+
+/**
+ * What remains of a document's PNG pixels. Decoding spends from it as it
+ * starts, so a raster that fails halfway has paid for the work it took.
+ */
+export type PngPixelBudget = { remainingPixels: number };
 
 const toHex = (bytes: Uint8Array): string => {
   let out = "";
@@ -440,7 +447,7 @@ const expandIndices = ({
 
 const decodePng = (
   bytes: Uint8Array,
-  maxPixels: number,
+  budget: PngPixelBudget,
 ): Result<PdfImageSamples, PdfImageError> => {
   const chunks = readPngChunks(bytes);
   if (chunks.isErr()) {
@@ -463,7 +470,7 @@ const decodePng = (
       new PdfImageError({ message: "PNG has a zero dimension" }),
     );
   }
-  const pixelLimit = Math.min(maxPixels, MAX_PDF_PNG_PIXELS);
+  const pixelLimit = Math.min(budget.remainingPixels, MAX_PDF_PNG_PIXELS);
   if (width * height > pixelLimit) {
     return Result.err(
       new PdfImageError({
@@ -514,6 +521,7 @@ const decodePng = (
   // decompression bomb, not an image.
   const inflatedBytesExpected =
     passes === null ? height * (bytesPerRow + 1) : adam7FilteredBytes(passes);
+  budget.remainingPixels -= width * height;
   const inflated = Result.try({
     try: () => inflateSync(pixels, { maxOutputLength: inflatedBytesExpected }),
     catch: (cause) =>
@@ -812,16 +820,16 @@ const decodeJpeg = (
 };
 
 /**
- * Decode one image for painting. `maxPngPixels` is what remains of the
- * document's PNG pixel budget; JPEG passes through undecoded and spends none.
+ * Decode one image for painting. A PNG spends from `budget` whether or not it
+ * decodes; JPEG passes through undecoded and spends nothing.
  */
 export const decodeImage = (
   source: DisplayImageSource,
-  maxPngPixels: number = MAX_PDF_PNG_PIXELS,
+  budget: PngPixelBudget = { remainingPixels: MAX_PDF_PNG_PIXELS },
 ): Result<PdfImageSamples, PdfImageError> => {
   switch (source.format) {
     case "png":
-      return decodePng(source.bytes, maxPngPixels);
+      return decodePng(source.bytes, budget);
     case "jpeg":
       return decodeJpeg(source.bytes);
     case "svg":

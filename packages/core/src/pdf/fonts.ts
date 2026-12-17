@@ -28,7 +28,12 @@ import type { DisplayFontFace } from "../display-list/types";
 import { parseSfnt, type SfntFont } from "../fonts/sfnt/parse";
 import { subsetTrueType } from "../fonts/sfnt/subset";
 import { toSfntBytes } from "../fonts/sfnt/woff";
-import { needsShaping, type PlacedGlyph, placeRun } from "../shaping/placeRun";
+import {
+  isMirroredIn,
+  needsShaping,
+  type PlacedGlyph,
+  placeRun,
+} from "../shaping/placeRun";
 import type { Shaper, ShapingDirection } from "../shaping/shaper";
 import {
   bytesToHex,
@@ -805,17 +810,47 @@ const shapeFace = (
     const placed: PlacedSegment[] = [];
     for (const segment of segmentRun(fonts, run.text)) {
       const font = fonts[segment.binaryIndex];
-      if (font === undefined || !needsShaping(segment.text)) {
+      if (font === undefined) {
         continue;
       }
-      const glyphs = placeRun({
-        shaper,
-        font: font.bytes,
-        text: segment.text,
-        fontSizePx: run.fontSizePx,
-        direction: run.direction,
-        weight,
-      });
+      const shape = (text: string): readonly PlacedGlyph[] =>
+        placeRun({
+          shaper,
+          font: font.bytes,
+          text,
+          fontSizePx: run.fontSizePx,
+          direction: run.direction,
+          weight,
+        });
+      // What its neighbours do not change keeps one glyph per character, as it
+      // was measured; only a mirrored one has to be looked up in the face.
+      const glyphs = needsShaping(segment.text)
+        ? shape(segment.text)
+        : [...segment.text].flatMap((character, clusterIndex) => {
+            if (isMirroredIn(character, run.direction)) {
+              return shape(character).map(
+                ({ glyphId, xAdvancePx, xOffsetPx, yOffsetPx }) => ({
+                  glyphId,
+                  clusterIndex,
+                  xAdvancePx,
+                  xOffsetPx,
+                  yOffsetPx,
+                }),
+              );
+            }
+            const glyphId = font.glyphIdFor(character.codePointAt(0) ?? 0);
+            return [
+              {
+                glyphId,
+                clusterIndex,
+                xAdvancePx:
+                  (font.advanceWidthFor(glyphId) * run.fontSizePx) /
+                  font.unitsPerEm,
+                xOffsetPx: 0,
+                yOffsetPx: 0,
+              },
+            ];
+          });
       placed.push({
         binaryIndex: segment.binaryIndex,
         startIndex: segment.startIndex,

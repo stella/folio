@@ -16,6 +16,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FlowBlock,
   FootnoteContent,
@@ -35,11 +36,11 @@ import type {
   DisplayList,
   DisplayPrimitive,
 } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import {
   buildDisplayList,
   type BuildDisplayListOptions,
 } from "./buildDisplayList";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 const CHAR_WIDTH_PX = 5;
 const fakeMeasure = { charWidth: fixedCharWidth(CHAR_WIDTH_PX) };
@@ -797,6 +798,238 @@ describe("header and footer stories", () => {
       expect(picture).toBeLessThan(glyphIndex(list, "Footer"));
       expect(picture).toBeLessThan(glyphIndex(list, "Body"));
     }, fakeMeasure);
+  });
+
+  const EMU_PER_PX = 9525;
+  const BOX = { width: 100, height: 30 };
+
+  /** One story holding a line of text, then whatever `blocks` adds to it. */
+  const placedStory = (
+    section: "header" | "footer",
+    blocks: FlowBlock[],
+  ): { list: DisplayList; flowTopPx: number; lineHeightPx: number } => {
+    const content = storyBlocks([para("line", "Line"), ...blocks]);
+    const line = content.measures.at(0);
+    const lineHeightPx = line?.kind === "paragraph" ? line.totalHeight : 0;
+    // Nothing here is in the flow but the line.
+    const story = { ...content, height: lineHeightPx };
+    const list = buildDisplayList({
+      ...buildLayout([para("body", "Body")]),
+      documentFeatures: { pageBorders: false, watermark: false },
+      ...(section === "header"
+        ? { headerContent: story }
+        : { footerContent: story }),
+    });
+    return {
+      list,
+      lineHeightPx,
+      flowTopPx:
+        section === "header"
+          ? (MARGINS.header ?? 0)
+          : PAGE_SIZE.h - (MARGINS.footer ?? 0) - lineHeightPx,
+    };
+  };
+
+  const regionRect = (
+    list: DisplayList,
+    blockId: string,
+  ): { xPx: number; yPx: number } | undefined => {
+    const rect = flattenRegions(list.pages.at(0)?.regions ?? []).find(
+      (region) => region.model?.blockId === blockId,
+    )?.rect;
+    return rect && { xPx: rect.xPx, yPx: rect.yPx };
+  };
+
+  const positionedBox = (
+    position: NonNullable<TextBoxBlock["position"]>,
+    wrapType: TextBoxBlock["wrapType"] = "inFront",
+  ): TextBoxBlock => ({
+    kind: "textBox",
+    id: "box",
+    ...BOX,
+    displayMode: "float",
+    wrapType,
+    position,
+    content: [para("box-text", "Box")],
+  });
+
+  describe.each(["header", "footer"] as const)("a %s", (section) => {
+    test.each([
+      {
+        name: "page offsets",
+        position: {
+          horizontal: { relativeTo: "page", posOffset: 20 * EMU_PER_PX },
+          vertical: { relativeTo: "page", posOffset: 30 * EMU_PER_PX },
+        },
+        expected: () => ({ xPx: 20, yPx: 30 }),
+      },
+      {
+        name: "page alignment",
+        position: {
+          horizontal: { relativeTo: "page", align: "right" },
+          vertical: { relativeTo: "page", align: "bottom" },
+        },
+        expected: () => ({
+          xPx: PAGE_SIZE.w - BOX.width,
+          yPx: PAGE_SIZE.h - BOX.height,
+        }),
+      },
+      {
+        name: "margin alignment",
+        position: {
+          horizontal: { relativeTo: "margin", align: "center" },
+          vertical: { relativeTo: "margin", align: "top" },
+        },
+        expected: () => ({
+          xPx: MARGINS.left + (CONTENT_WIDTH - BOX.width) / 2,
+          yPx: MARGINS.top,
+        }),
+      },
+      {
+        name: "an offset from the flow",
+        position: {
+          horizontal: { relativeTo: "column", posOffset: 12 * EMU_PER_PX },
+          vertical: { relativeTo: "paragraph", posOffset: -8 * EMU_PER_PX },
+        },
+        expected: (flowPx: number) => ({
+          xPx: MARGINS.left + 12,
+          yPx: flowPx - 8,
+        }),
+      },
+    ] as const)("places a text box by $name", ({ position, expected }) => {
+      withFakeTextMeasure(() => {
+        const { list, flowTopPx, lineHeightPx } = placedStory(section, [
+          positionedBox(position),
+        ]);
+        expect(regionRect(list, "box")).toEqual(
+          expected(flowTopPx + lineHeightPx),
+        );
+        expect(glyphIndex(list, "Box")).toBeGreaterThan(
+          glyphIndex(list, "Line"),
+        );
+        expect(constructsOf(list)).toEqual([]);
+      }, fakeMeasure);
+    });
+
+    test("measures a paragraph offset from the paragraph holding the anchor", () => {
+      withFakeTextMeasure(() => {
+        const box = positionedBox({
+          horizontal: { relativeTo: "column", posOffset: 0 },
+          vertical: { relativeTo: "paragraph", posOffset: 5 * EMU_PER_PX },
+        });
+        recordTextBoxAnchorBlockId(box, "line");
+        const { list, flowTopPx } = placedStory(section, [box]);
+        expect(regionRect(list, "box")).toEqual({
+          xPx: MARGINS.left,
+          yPx: flowTopPx + 5,
+        });
+      }, fakeMeasure);
+    });
+
+    test("paints a behind-text box once, under the story's text", () => {
+      withFakeTextMeasure(() => {
+        const { list } = placedStory(section, [
+          positionedBox(
+            {
+              horizontal: { relativeTo: "page", posOffset: 0 },
+              vertical: { relativeTo: "page", posOffset: 0 },
+            },
+            "behind",
+          ),
+        ]);
+        const boxes = flatten(list.pages.at(0)?.primitives ?? []).filter(
+          (primitive) =>
+            primitive.kind === "glyphRun" && primitive.text === "Box",
+        );
+        expect(boxes).toHaveLength(1);
+        expect(glyphIndex(list, "Box")).toBeLessThan(glyphIndex(list, "Line"));
+      }, fakeMeasure);
+    });
+
+    test.each([
+      {
+        name: "offsets",
+        floating: {
+          horzAnchor: "page",
+          vertAnchor: "page",
+          tblpX: 40,
+          tblpY: 50,
+        },
+        expected: () => ({ xPx: 40, yPx: 50 }),
+      },
+      {
+        name: "alignment",
+        floating: {
+          horzAnchor: "margin",
+          vertAnchor: "page",
+          tblpXSpec: "right",
+          tblpYSpec: "top",
+        },
+        expected: (widthPx: number) => ({
+          xPx: PAGE_SIZE.w - MARGINS.right - widthPx,
+          yPx: 0,
+        }),
+      },
+      {
+        name: "an offset from its own text",
+        floating: {
+          horzAnchor: "margin",
+          vertAnchor: "text",
+          tblpX: 0,
+          tblpY: 7,
+        },
+        expected: (_widthPx: number, flowPx: number) => ({
+          xPx: MARGINS.left,
+          yPx: flowPx + 7,
+        }),
+      },
+      {
+        name: "alignment to its own text",
+        floating: {
+          horzAnchor: "text",
+          vertAnchor: "text",
+          tblpX: 9,
+          tblpYSpec: "bottom",
+        },
+        expected: (_widthPx: number, flowPx: number) => ({
+          xPx: MARGINS.left + 9,
+          yPx: flowPx,
+        }),
+      },
+    ] as const)(
+      "places a floating table by $name, out of the flow",
+      ({ floating, expected }) => {
+        withFakeTextMeasure(() => {
+          const table: TableBlock = {
+            kind: "table",
+            id: "table",
+            columnWidths: [120],
+            floating,
+            rows: [
+              {
+                id: "row",
+                cells: [{ id: "cell", blocks: [para("cell-text", "Cell")] }],
+              },
+            ],
+          };
+          const { list, flowTopPx, lineHeightPx } = placedStory(section, [
+            table,
+            para("after", "After"),
+          ]);
+          const widthPx =
+            flattenRegions(list.pages.at(0)?.regions ?? []).find(
+              (region) => region.model?.blockId === "table",
+            )?.rect.widthPx ?? 0;
+          expect(widthPx).toBeGreaterThan(0);
+          expect(regionRect(list, "table")).toEqual(
+            expected(widthPx, flowTopPx + lineHeightPx),
+          );
+          expect(glyphIndex(list, "Cell")).toBeGreaterThanOrEqual(0);
+          expect(regionRect(list, "after")?.yPx).toBe(flowTopPx + lineHeightPx);
+          expect(constructsOf(list)).toEqual([]);
+        }, fakeMeasure);
+      },
+    );
   });
 
   test("a page that names header parts nobody supplied reports them", () => {

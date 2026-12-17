@@ -18,7 +18,7 @@ import type { DisplayStoryRef } from "../types";
 import type { BuildContext } from "./buildContext";
 import type { PageComposer } from "./regions";
 import {
-  paintHeaderFooterBehindPictures,
+  paintHeaderFooterBehindContent,
   paintHeaderFooterBlocks,
 } from "./storyPrimitives";
 
@@ -84,8 +84,8 @@ const placeStory = (
 
 /**
  * The header and footer of one page, painted as a single layer under the main
- * document. Within the layer a picture keeps its own `behindDoc` order against
- * the story text: the behind-text pictures of both stories first, then each
+ * document. Within the layer a picture or text box keeps its own `behindDoc` order against
+ * the story text: what either story anchors behind its text first, then each
  * story's text with its in-front pictures. Against the main document the whole
  * layer is behind: the caller paints it before the body's behind-text
  * pictures, so body text, shading and pictures cover any part of a header or
@@ -102,7 +102,7 @@ export const paintHeaderFooterLayer = ({
     .map((story) => placeStory(page, story, context));
 
   for (const story of placed) {
-    paintHeaderFooterBehindPictures({
+    paintHeaderFooterBehindContent({
       composer,
       blocks: story.content.blocks,
       measures: story.content.measures,

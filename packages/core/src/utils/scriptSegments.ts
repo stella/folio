@@ -308,6 +308,13 @@ export function hasRightToLeft(text: string): boolean {
   return false;
 }
 
+/** RLM, RLE, RLO and RLI: marks and controls that order text right to left. */
+const RIGHT_TO_LEFT_CONTROL = /[\u200F\u202B\u202E\u2067]/u;
+
+/** True when any of the text can be ordered right to left. */
+export const ordersRightToLeft = (text: string): boolean =>
+  RIGHT_TO_LEFT_CONTROL.test(text) || hasRightToLeft(text);
+
 /** True when a code point belongs to the Arabic script blocks. */
 export function isArabicCodePoint(cp: number): boolean {
   return (

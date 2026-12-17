@@ -6,7 +6,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import type { Document, Run } from "../types/document";
+import type { BlockContent, Document, Run, TableCell } from "../types/document";
 import { toMarkdown } from "./index";
 
 const text = (value: string): Run => ({
@@ -19,6 +19,38 @@ const edge = fc
   })
   .map((chars) => chars.join(""));
 
+const cell = (
+  content: TableCell["content"],
+  formatting?: TableCell["formatting"],
+): TableCell => ({
+  type: "tableCell",
+  ...(formatting === undefined ? {} : { formatting }),
+  content,
+});
+
+/**
+ * Where the exporter writes a paragraph: a line of Markdown, a pipe table, or
+ * the HTML table a merged cell falls back to.
+ */
+const PLACES: Record<
+  "paragraph" | "pipe table" | "HTML table",
+  (content: TableCell["content"]) => BlockContent[]
+> = {
+  paragraph: (content) => content,
+  "pipe table": (content) => [
+    { type: "table", rows: [{ type: "tableRow", cells: [cell(content)] }] },
+  ],
+  "HTML table": (content) => [
+    {
+      type: "table",
+      rows: [
+        { type: "tableRow", cells: [cell(content, { gridSpan: 2 })] },
+        { type: "tableRow", cells: [cell([]), cell([])] },
+      ],
+    },
+  ],
+};
+
 // The emphasis generator previously emitted text only and stripped notes.
 // Note-reference syntax must remain indivisible at every emphasis boundary.
 test(
@@ -28,13 +60,17 @@ test(
       fc.property(
         fc.record({ before: edge, after: edge }),
         ({ before, after }) => {
-          for (const kind of ["footnote", "endnote"] as const) {
+          for (const [kind, place] of (
+            ["footnote", "endnote"] as const
+          ).flatMap((noteKind) =>
+            Object.values(PLACES).map((placed) => [noteKind, placed] as const),
+          )) {
             for (let mask = 0; mask < 8; mask++) {
               const marker = kind === "footnote" ? "[^1]" : "[^e1]";
               const document: Document = {
                 package: {
                   document: {
-                    content: [
+                    content: place([
                       {
                         type: "paragraph",
                         content: [
@@ -59,7 +95,7 @@ test(
                           text(`${after} end`),
                         ],
                       },
-                    ],
+                    ]),
                   },
                   ...(kind === "footnote"
                     ? {

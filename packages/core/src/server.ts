@@ -346,6 +346,7 @@ export {
   type FolioDocumentPrivacyTransform,
   type RewriteDocxMetadataPrivacyResult,
 } from "./docx/metadataPrivacy";
+export { removeReviewHistory } from "./docx/reviewHistoryRemoval";
 export { analyzeDocxBlocks } from "./docx/server/templatePlan/blocks";
 export { inspectDocxTemplate } from "./docx/server/templatePlan/inspect";
 export { applyTemplatePlan } from "./docx/server/templatePlan/apply";

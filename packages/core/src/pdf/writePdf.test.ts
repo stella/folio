@@ -14,6 +14,7 @@ import { underlineThicknessPx } from "../display-list/build/textDecorations";
 import { BLACK, DISPLAY_PRIMITIVE_KINDS } from "../display-list/primitives";
 import type {
   DisplayFontFace,
+  DisplayImageSource,
   DisplayList,
   DisplayPrimitive,
 } from "../display-list/types";
@@ -494,6 +495,31 @@ describe("right-to-left runs", () => {
     expect(content).toContain("1 0 0 -1 130 50 Tm");
     expect(content).toContain("1 0 0 -1 100 50 Tm");
   });
+
+  test("mirrors brackets a stand-in face paints", async () => {
+    const bracketed = (direction: "ltr" | "rtl") =>
+      listWith([
+        {
+          kind: "glyphRun",
+          font: 0,
+          fontSizePx: 12,
+          color: BLACK,
+          xPx: 100,
+          baselineYPx: 50,
+          text: "[",
+          advancesPx: [10],
+          direction,
+          kerning: false,
+          smallCaps: false,
+        },
+      ]);
+    const shown = async (direction: "ltr" | "rtl") =>
+      contentStreamOf((await write(bracketed(direction))).bytes).match(
+        /\((.+)\) Tj/u,
+      )?.[1];
+    expect(await shown("ltr")).toBe("[");
+    expect(await shown("rtl")).toBe("]");
+  });
 });
 
 /** SOI, a baseline frame header for a 96x64 RGB image, then a scan marker. */
@@ -633,6 +659,119 @@ describe("primitive coverage", () => {
     // its top-left at (2.5, 4.75), so the kept region fills the 20x10 box.
     expect(content).toContain("25 0 0 -12.5 2.5 17.25 cm");
     expect(content).toContain("/Im1 Do");
+  });
+});
+
+describe("images the file cannot represent", () => {
+  const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const UNDRAWABLE = {
+    svg: {
+      format: "svg",
+      bytes: new TextEncoder().encode("<svg/>"),
+      pixelWidth: 10,
+      pixelHeight: 10,
+    },
+    png: {
+      format: "png",
+      bytes: Uint8Array.from(PNG_SIGNATURE),
+      pixelWidth: 10,
+      pixelHeight: 10,
+    },
+    jpeg: {
+      format: "jpeg",
+      bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]),
+      pixelWidth: 10,
+      pixelHeight: 10,
+    },
+  } as const satisfies {
+    [Format in DisplayImageSource["format"]]: DisplayImageSource & {
+      readonly format: Format;
+    };
+  };
+  const imageAt = (image: number): DisplayPrimitive => ({
+    kind: "image",
+    image,
+    rect: { xPx: 5, yPx: 6, widthPx: 20, heightPx: 10 },
+    opacity: 1,
+  });
+
+  test.each(Object.values(UNDRAWABLE))(
+    "reports a $format it cannot draw on every page that has it and writes the rest",
+    async (undrawable) => {
+      const base = listWith([]);
+      const page = base.pages[0]!;
+      const list: DisplayList = {
+        ...base,
+        images: [
+          undrawable,
+          { format: "jpeg", bytes: TINY_JPEG, pixelWidth: 96, pixelHeight: 64 },
+        ],
+        pages: [
+          { ...page, primitives: [imageAt(0), textRun("one"), imageAt(1)] },
+          { ...page, primitives: [imageAt(1), textRun("two")] },
+          {
+            ...page,
+            primitives: [
+              {
+                kind: "opacityGroup",
+                opacity: 0.5,
+                children: [imageAt(0), imageAt(0)],
+              },
+              textRun("three"),
+            ],
+          },
+        ],
+      };
+
+      const { bytes, unsupported } = await write(list);
+
+      const detail = expect.stringMatching(/^image 0: .+/u);
+      expect(unsupported).toEqual([
+        { construct: "imageFormat", pageIndex: 0, detail },
+        { construct: "imageFormat", pageIndex: 2, detail },
+      ]);
+      // Only the picture that can be drawn is named, so no page refers to an
+      // object the file does not hold.
+      const drawn = textStreams(bytes).map(
+        (stream) => [...stream.matchAll(/\/Im\d+ Do/gu)].length,
+      );
+      expect(drawn).toEqual([1, 1, 0]);
+      expect(textStreams(bytes).every((stream) => stream.includes("BT"))).toBe(
+        true,
+      );
+      expect(latin1(bytes)).not.toContain("undefined");
+    },
+  );
+
+  test("leaves the graphics state balanced around a picture left out of a group", async () => {
+    const image = {
+      kind: "image",
+      image: 0,
+      rect: { xPx: 5, yPx: 6, widthPx: 20, heightPx: 10 },
+      crop: { l: 0.1, t: 0.1, r: 0.1, b: 0.1 },
+      opacity: 0.5,
+    } as const satisfies DisplayPrimitive;
+    const { bytes } = await write({
+      ...listWith([
+        { ...SAMPLE_BY_KIND.clipGroup, children: [image] },
+        { ...SAMPLE_BY_KIND.rotateGroup, children: [image] },
+        { ...SAMPLE_BY_KIND.opacityGroup, children: [image] },
+      ]),
+      images: [UNDRAWABLE.svg],
+    });
+    const operators = contentStreamOf(bytes).split("\n");
+    expect(operators.filter((operator) => operator === "q").length).toBe(
+      operators.filter((operator) => operator === "Q").length,
+    );
+    expect(contentStreamOf(bytes)).not.toContain(" Do");
+  });
+
+  test("says nothing about an image no page draws", async () => {
+    const { unsupported } = await write({
+      ...listWith([textRun("a")]),
+      images: [UNDRAWABLE.svg],
+    });
+    expect(unsupported).toEqual([]);
   });
 });
 

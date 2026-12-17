@@ -25,12 +25,12 @@ import {
 } from "../../layout-painter/renderPage";
 import { HIT_REGION_KINDS } from "../primitives";
 import type { DisplayColor, DisplayPrimitive, DisplayStoryRef } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { DOC_CANVAS_TEXT } from "./colors";
 import type { PageComposer } from "./regions";
 import { createPageComposer } from "./regions";
 import { paintFootnoteBlocks } from "./storyPrimitives";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 /** `renderPage.ts:2049`: a hairline in the canvas ink colour. */
 const COLUMN_SEPARATOR_WIDTH_PX = 0.5;
