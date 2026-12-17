@@ -331,11 +331,38 @@ describe("reviewer options", () => {
       base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
       target: { tableIndex: 0, rowIndex: 0, cellIndex: "0" },
     },
-  ])("refuses a cell pairing without both coordinates: %j", async (pairing) => {
+    {
+      base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+      target: { tableIndex: 0, rowIndex: 0, cellIndex: -1 },
+    },
+    {
+      base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+      target: { tableIndex: 0, rowIndex: 0, cellIndex: 0, column: 0 },
+    },
+    {
+      base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+      target: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+      source: 0,
+    },
+  ])(
+    "refuses a pairing that is not two cell coordinates: %j",
+    async (pairing) => {
+      const refusal = await refusalOf(() =>
+        assertFolioOptions(MATCH_STORY_TABLE_GEOMETRY_OPTIONS, {
+          targetTables: new Map(),
+          pairings: [pairing],
+          revisionStamp: STAMP,
+        }),
+      );
+      expect(refusal.path).toBe("$.pairings");
+    },
+  );
+
+  test("refuses a pairing list with a hole", async () => {
     const refusal = await refusalOf(() =>
       assertFolioOptions(MATCH_STORY_TABLE_GEOMETRY_OPTIONS, {
         targetTables: new Map(),
-        pairings: [pairing],
+        pairings: Object.assign([], { length: 1 }),
         revisionStamp: STAMP,
       }),
     );

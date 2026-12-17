@@ -331,17 +331,25 @@ const TABLE_GEOMETRY_PAIRING_KEYS = {
   target: true,
 } as const satisfies Record<keyof TableGeometryPairing, true>;
 
-const isTableCellCoordinate = (value: unknown): boolean =>
-  isPlainObject(value) &&
-  Object.keys(TABLE_CELL_COORDINATE_KEYS).every((key) =>
-    Number.isSafeInteger(value[key]),
+/** A plain object holding exactly `keys`, each value accepted. */
+const holdsExactly = (
+  value: unknown,
+  keys: Readonly<Record<string, true>>,
+  accepts: (member: unknown) => boolean,
+): boolean => {
+  const names = Object.keys(keys);
+  return (
+    isPlainObject(value) &&
+    findUnexpectedKey(value, names) === undefined &&
+    names.every((name) => accepts(value[name]))
   );
+};
+
+const isTableCellCoordinate = (value: unknown): boolean =>
+  holdsExactly(value, TABLE_CELL_COORDINATE_KEYS, isNonNegativeSafeInteger);
 
 const isTableGeometryPairing = (value: unknown): boolean =>
-  isPlainObject(value) &&
-  Object.keys(TABLE_GEOMETRY_PAIRING_KEYS).every((key) =>
-    isTableCellCoordinate(value[key]),
-  );
+  holdsExactly(value, TABLE_GEOMETRY_PAIRING_KEYS, isTableCellCoordinate);
 
 export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.matchStoryTableGeometry",
@@ -356,7 +364,9 @@ export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS: FolioOptionsSpec = {
     pairings: requiredOption(
       valueRule(
         "an array of cell pairings",
-        (value) => Array.isArray(value) && value.every(isTableGeometryPairing),
+        // Spread first: `every` passes over the holes of a sparse array.
+        (value) =>
+          Array.isArray(value) && [...value].every(isTableGeometryPairing),
       ),
     ),
     revisionStamp: requiredOption(REVISION_STAMP_RULE),
