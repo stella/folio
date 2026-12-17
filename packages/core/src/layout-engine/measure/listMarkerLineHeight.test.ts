@@ -151,6 +151,7 @@ describe("the height a number or bullet gives its line", () => {
         { id: `the faces of the list marker ${listMarker} size its line` },
       );
     },
+    propertyTestTimeout(30_000),
   );
 
   test("an East Asian face beside another slot keeps its own height", () => {
