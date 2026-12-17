@@ -126,6 +126,9 @@ export { paragraphNumberingSlots }
 // @public
 export const readParagraphNumbering: (numPr: XmlElement | null | undefined) => ParagraphNumberingOverride | undefined;
 
+// @public
+export const removeReviewHistory: (buffer: ArrayBuffer) => Promise<ArrayBuffer>;
+
 export { ResolvedParagraphNumbering }
 
 export { resolveParagraphNumbering }

@@ -125,6 +125,8 @@ export type XmlReferenceHandling = "decode" | "raw";
 export type XmlRefusal = {
     type: "markup";
 } | {
+    type: "depth";
+} | {
     type: "malformedReference";
     kind: XmlMalformedReferenceKind;
     offset: number;

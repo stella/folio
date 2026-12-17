@@ -111,6 +111,7 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
       const pdf = paintPage({
         page: { ...page, primitives: lines },
         fonts: new Map(),
+        images: new Set(),
       })
         .flatMap((part) => (part.kind === "literal" ? [part.text] : []))
         .join("");

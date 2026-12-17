@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "title": "#4575: a note reference in a table exported as HTML reads with the marker its definition has",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "notes",
+  "mode": "tracked-changes",
+  "seed": 1406536649,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 2478384398,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "7735D914"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "7B806329",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "accept one",
+      "seed": 831065876
+    },
+    {
+      "action": "accept one",
+      "seed": 1207136758
+    },
+    {
+      "action": "accept one",
+      "seed": 575301088
+    },
+    {
+      "action": "reject all",
+      "seed": 4238432714
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2910820177,
+      "operations": [
+        {
+          "type": "insertTableColumn",
+          "blockId": "@7"
+        }
+      ]
+    },
+    {
+      "action": "reject one",
+      "seed": 887430773
+    }
+  ],
+  "origin": "shrunk from random flow seed 1406536649"
+}

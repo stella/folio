@@ -116,9 +116,11 @@ import type {
   Document,
   Footnote,
   HeaderFooter,
+  NumberFormat,
   Watermark,
 } from "./types/document";
 import { type DocxInput, toArrayBuffer } from "./utils/docxInput";
+import { ordersRightToLeft } from "./utils/scriptSegments";
 import { getDocumentWatermark } from "./watermark/index";
 
 /**
@@ -489,6 +491,14 @@ const somePackageRecord = (
   );
 };
 
+/** Number formats (§17.18.59) that count in Hebrew or Arabic letters. */
+const RIGHT_TO_LEFT_NUMBER_FORMATS: ReadonlySet<string> = new Set([
+  "hebrew1",
+  "hebrew2",
+  "arabicAlpha",
+  "arabicAbjad",
+] as const satisfies readonly NumberFormat[]);
+
 /**
  * Whether any text in the package needs shaping. The answer decides whether
  * the shaper is fetched at all: a document in Latin, Cyrillic or Greek must not
@@ -496,9 +506,29 @@ const somePackageRecord = (
  */
 const packageNeedsShaping = (value: unknown): boolean =>
   somePackageRecord(value, (entries) => {
+    // Stated right-to-left content is ordered by the same artifact, even when
+    // it holds nothing but digits and Latin.
+    const statesRightToLeft = entries.some(
+      ([key, child]) =>
+        ((key === "bidi" || key === "rtl") && child === true) ||
+        (key === "direction" && child === "rtl") ||
+        (key === "numFmt" &&
+          typeof child === "string" &&
+          RIGHT_TO_LEFT_NUMBER_FORMATS.has(child)) ||
+        (key === "lvlText" &&
+          typeof child === "string" &&
+          ordersRightToLeft(child)),
+    );
+    if (statesRightToLeft) {
+      return true;
+    }
     const text = entries.find(([key]) => key === "text")?.[1];
     const kind = entries.find(([key]) => key === "type")?.[1];
-    return kind === "text" && typeof text === "string" && needsShaping(text);
+    return (
+      kind === "text" &&
+      typeof text === "string" &&
+      (needsShaping(text) || ordersRightToLeft(text))
+    );
   });
 
 /**

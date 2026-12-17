@@ -20,13 +20,13 @@ import {
 } from "../../utils/rotationBoundingBox";
 import { HIT_REGION_KINDS } from "../primitives";
 import type { DisplayPrimitive } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveOutlineStroke } from "./strokes";
 import { paintTableBlock } from "./tablePrimitives";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 export type TextBoxPaintOptions = {
   readonly composer: PageComposer;

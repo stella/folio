@@ -25,6 +25,7 @@ import {
 } from "../../layout-painter/renderPage";
 import type { Theme, Watermark } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import {
   type HeaderFooterLayerStory,
@@ -33,7 +34,6 @@ import {
 import { type PageBorders, paintPageBorders } from "./pageBorderPrimitives";
 import { paintFootnoteArea } from "./pageFurniture";
 import type { PageComposer } from "./regions";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 import { paintWatermark } from "./watermarkPrimitives";
 
 /**
