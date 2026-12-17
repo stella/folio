@@ -22,13 +22,18 @@ import type { Node as PMNode } from "prosemirror-model";
 
 import { cloneParagraphWithPropertySource } from "../../docx/paragraphPropertySource";
 import {
+  headerFooterHoldsSpacing,
   type HeaderFooterLayoutInfo,
   isPositionedHeaderFooterTextBoxBlock,
+  isVisuallyEmptyParagraph,
+  preservesInheritedSpacing,
   resolveHeaderFooterFloatingTablePosition,
   resolveHeaderFooterFloatTop,
   resolveHeaderFooterTextBoxPosition,
 } from "../../layout-engine/measure/headerFooterPlacement";
 import { measureSignature } from "../../layout-engine/measure/measureSignature";
+import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   HeaderFooterContent,
@@ -159,17 +164,6 @@ function hasAuthoredVisualContent(block: FlowBlock): boolean {
   return false;
 }
 
-function preservesInheritedSpacing(block: ParagraphBlock): boolean {
-  if (!isVisuallyEmptyParagraph(block)) {
-    return false;
-  }
-  return (
-    block.attrs?.styleId !== undefined ||
-    block.attrs?.hasDirectParagraphFormatting === true ||
-    block.attrs?.hasDirectParagraphMarkFormatting === true
-  );
-}
-
 export function normalizeHeaderFooterMeasureBlocks(
   blocks: FlowBlock[],
   section: HeaderFooterMetrics["section"] = "header",
@@ -217,15 +211,13 @@ function normalizeFlowBlockArray(
 
     const isTrailingEmpty = trailingEmptyAfterTable.has(index);
 
-    const explicit = block.attrs?.spacingExplicit;
-    const hasResolvedBefore = block.attrs?.spacing?.before != null;
-    const hasResolvedAfter = block.attrs?.spacing?.after != null;
-    const preserveInherited = preservesInheritedSpacing(block);
-    const beforeIsInherited =
-      hasResolvedBefore && !explicit?.before && !preserveInherited;
-    const afterIsInherited =
-      hasResolvedAfter && !explicit?.after && !preserveInherited;
-    const stripsSpacing = beforeIsInherited || afterIsInherited;
+    const stripsBefore =
+      block.attrs?.spacing?.before != null &&
+      !headerFooterHoldsSpacing(block, "before");
+    const stripsAfter =
+      block.attrs?.spacing?.after != null &&
+      !headerFooterHoldsSpacing(block, "after");
+    const stripsSpacing = stripsBefore || stripsAfter;
 
     const stripsImages = block.runs.some(isAnchoredImageRun);
 
@@ -244,10 +236,10 @@ function normalizeFlowBlockArray(
     let attrs = block.attrs;
     if (stripsSpacing && attrs?.spacing) {
       const newSpacing = { ...attrs.spacing };
-      if (!explicit?.before) {
+      if (stripsBefore) {
         delete newSpacing.before;
       }
-      if (!explicit?.after) {
+      if (stripsAfter) {
         delete newSpacing.after;
       }
       attrs = { ...attrs, spacing: newSpacing };
@@ -275,15 +267,6 @@ function isCanonicalTrailingEmptyParagraphAfterTable(
     cur?.kind === "paragraph" &&
     isVisuallyEmptyParagraph(cur) &&
     !hasAuthoredVisualContent(cur)
-  );
-}
-
-function isVisuallyEmptyParagraph(block: FlowBlock): boolean {
-  if (block.kind !== "paragraph") {
-    return false;
-  }
-  return block.runs.every(
-    (run) => run.kind === "text" && run.text.trim().length === 0,
   );
 }
 
@@ -931,14 +914,15 @@ export function reserveHeaderFooterFullWidthWrapBands({
 }
 
 function finalizeHeaderFooterContent(
-  blocks: FlowBlock[],
+  authoredBlocks: FlowBlock[],
   contentWidth: number,
   metrics: HeaderFooterMetrics,
   options: { measureBlocks: MeasureBlocksFn; rId?: string },
 ): HeaderFooterContent | undefined {
-  if (blocks.length === 0) {
+  if (authoredBlocks.length === 0) {
     return undefined;
   }
+  const blocks = resolveEffectiveParagraphSpacingTree(authoredBlocks);
 
   // Tables keep their `w:tblGrid` widths exactly as body tables do: an
   // autofit grid wider than the frame extends past the margin (§17.4.64).
@@ -946,7 +930,11 @@ function finalizeHeaderFooterContent(
     blocks,
     metrics.section,
   );
-  const measuredBlocks = options.measureBlocks(blocksForMeasure, contentWidth);
+  const measuredBlocks = collapseStoryParagraphSpacing({
+    blocks: blocksForMeasure,
+    measures: options.measureBlocks(blocksForMeasure, contentWidth),
+    flowHeightOf: getHeaderFooterFlowMeasureHeight,
+  });
   const limited = limitHeaderFooterStory({
     blocks,
     measuredBlocks: blocksForMeasure,

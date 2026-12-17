@@ -168,7 +168,10 @@ const joinsOnFromBefore = (paragraph: PMNode): boolean =>
  * `joinedParagraphPosition` reads it, the rule `paragraphLeftAfter` follows
  * forward, so a join reads the same in either direction. Null when nothing runs into `position`.
  */
-const joinedFromBefore = (doc: PMNode, position: number): number | null => {
+export const joinedFromBefore = (
+  doc: PMNode,
+  position: number,
+): number | null => {
   const $place = doc.resolve(position);
   let end = position;
   let index = $place.index() - 1;

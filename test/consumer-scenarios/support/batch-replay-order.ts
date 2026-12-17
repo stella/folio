@@ -1040,12 +1040,17 @@ export const sequentialGroups = ({
     return mode === "direct" ? [row.id, next.id] : [next.id];
   };
   // A paragraph inserted before one a direct merge joins away goes into the
-  // gap the join keeps, after the join, as the engine runs it.
+  // gap the join keeps, after the join, as the engine runs it. Beside a
+  // pending join it reads where that join ends first (`joinEndReadBy`).
+  const inPendingJoin = new Set(
+    [...joinsInto].flatMap(([source, { survivor }]) => [source, survivor]),
+  );
   const directlyJoinedAway = new Set(
     mode === "direct"
       ? applied
           .filter(({ type }) => type === "mergeBlockWithNext")
           .map(blockIdOf)
+          .filter((id) => !inPendingJoin.has(id))
       : [],
   );
   // An insertion requested before one that retargets a pending join still
