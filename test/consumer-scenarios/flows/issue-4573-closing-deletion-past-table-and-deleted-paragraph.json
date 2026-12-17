@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "title": "#4573: a deleted closing paragraph goes past a table and a deleted paragraph the same batch removes",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "direct",
+  "seed": 421225180,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3892533215,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "splitBlock",
+          "blockId": "31617F9A",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 101519195,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 3132815151,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "@1",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3693133324,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "@2"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 597896171,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "deleteTableRow",
+          "blockId": "@2"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 421225180"
+}

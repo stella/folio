@@ -70,6 +70,7 @@ const FALLBACK_SUBSTITUTES =
  * Fonts serves; the notices name the project the faces come from.
  */
 const SOURCE_PROJECTS: Readonly<Record<ShippedFamily, string>> = {
+  Amiri: "https://github.com/aliftype/amiri",
   Arimo: "https://github.com/googlefonts/arimo",
   Caladea:
     "https://commondatastorage.googleapis.com/chromeos-localmirror/distfiles/crosextrafonts-20130214.tar.gz",
