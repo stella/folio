@@ -17,6 +17,7 @@
 
 import {
   type HeaderFooterLayoutInfo,
+  headerFooterSpaceBefore,
   isPositionedHeaderFooterTextBoxBlock,
   resolveHeaderFooterFloatingTablePosition,
   resolveHeaderFooterTextBoxPosition,
@@ -47,17 +48,6 @@ import { paintTextBoxFragment } from "./textBoxPrimitives";
 
 const isAnchoredImage = (block: ImageBlock): boolean =>
   block.anchor?.isAnchored === true;
-
-/**
- * Explicit `w:spacing w:before` only. `normalizeHeaderFooterMeasureBlocks`
- * strips style-inherited spacing from the measurement copy, so offsetting by an
- * inherited value would push the first line below the space its own measure
- * reserved and every following block with it.
- */
-const explicitSpaceBeforePx = (block: ParagraphBlock): number =>
-  block.attrs?.spacingExplicit?.before === true
-    ? (block.attrs.spacing?.before ?? 0)
-    : 0;
 
 type PaintStoryBlockOptions = {
   readonly composer: PageComposer;
@@ -520,7 +510,7 @@ export const paintHeaderFooterBlocks = (
           block,
           measure,
           xPx,
-          yPx: blockYPx + explicitSpaceBeforePx(block),
+          yPx: blockYPx + headerFooterSpaceBefore(block, measure),
           widthPx,
           context,
           label,
