@@ -149,6 +149,33 @@ const PACKAGE_PARTS = {
   "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
 };
 
+test("an empty header is drawn as its author left it and not reported", async () => {
+  const main = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`;
+  const zip = new ZipArchive();
+  for (const [path, xml] of Object.entries(PACKAGE_PARTS)) {
+    zip.set(path, xml);
+  }
+  zip.set(
+    "word/_rels/document.xml.rels",
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>`,
+  );
+  zip.set("word/header1.xml", `<w:hdr ${main}></w:hdr>`);
+  zip.set(
+    "word/document.xml",
+    `<w:document ${main}><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId7"/></w:sectPr></w:body></w:document>`,
+  );
+
+  const result = await exportDocxToPdf((await zip.generate()).buffer, {
+    fonts: NO_FONTS,
+    timestamp: "2026-01-01T00:00:00.000Z",
+  });
+
+  if (result.isErr()) {
+    throw result.error;
+  }
+  expect(result.value.unsupported).toEqual([]);
+});
+
 /** A shape group: it reaches the display list as an SVG, which PDF has no image for. */
 const GROUP_RUN = `<w:r><w:drawing><wp:inline><wp:extent cx="2000000" cy="1000000"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wps:wsp><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="500000"/></a:xfrm><a:solidFill><a:srgbClr val="70AD47"/></a:solidFill></wps:spPr></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 
