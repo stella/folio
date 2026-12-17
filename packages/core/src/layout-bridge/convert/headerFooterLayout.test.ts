@@ -15,7 +15,9 @@ import type {
   Measure,
   ParagraphBlock,
   TableBlock,
+  TextBoxBlock,
 } from "../../layout-engine/types";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/types";
 import { proseDocToBlocks } from "../../prosemirror/conversion/fromProseDoc";
 import { headerFooterToProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { schema } from "../../prosemirror/schema";
@@ -300,6 +302,104 @@ describe("calculateHeaderFooterVisualBounds", () => {
       expect(bounds).toEqual({ visualTop: 0, visualBottom: 31 });
     },
   );
+
+  const introParagraph: ParagraphBlock = {
+    kind: "paragraph",
+    id: "intro",
+    runs: [{ kind: "text", text: "Intro" }],
+  };
+  const introMeasure: Measure = {
+    kind: "paragraph",
+    lines: [],
+    totalHeight: 12,
+  };
+
+  test.each([
+    { name: "offset", floating: { tblpY: 5 }, bottom: 12 + 5 + 30 },
+    {
+      name: "alignment over an offset",
+      floating: { tblpY: 5, tblpYSpec: "bottom" },
+      bottom: 12 + 30,
+    },
+  ] as const)(
+    "a text-anchored floating table starts where the flow stands: $name",
+    ({ floating, bottom }) => {
+      const floatingTable: TableBlock = {
+        kind: "table",
+        id: "floating-table",
+        rows: [],
+        floating: { vertAnchor: "text", ...floating },
+      };
+      const measures = [introMeasure, tableMeasure(30)];
+
+      expect(
+        calculateHeaderFooterVisualBounds(
+          [introParagraph, floatingTable],
+          measures,
+          12,
+          metrics,
+        ),
+      ).toEqual({ visualTop: 0, visualBottom: bottom });
+      expect(
+        calculateHeaderFooterMarginPushBounds(
+          [introParagraph, floatingTable],
+          measures,
+          12,
+          metrics,
+        ),
+      ).toEqual({ top: 0, bottom });
+    },
+  );
+
+  test.each([-70, 0, 40])(
+    "a text-anchored floating table at %d reserves no body space from a footer",
+    (tblpY) => {
+      expect(
+        calculateHeaderFooterMarginPushBounds(
+          [
+            {
+              kind: "table",
+              id: "floating-table",
+              rows: [],
+              floating: { vertAnchor: "text", tblpY },
+            },
+            introParagraph,
+          ],
+          [tableMeasure(80), introMeasure],
+          12,
+          { ...metrics, section: "footer" },
+        ),
+      ).toEqual({ top: 0, bottom: 12 });
+    },
+  );
+
+  test("measures a text box from the paragraph holding its anchor", () => {
+    const box: TextBoxBlock = {
+      kind: "textBox",
+      id: "box",
+      width: 100,
+      height: 40,
+      displayMode: "float",
+      wrapType: "inFront",
+      content: [],
+      position: {
+        vertical: { relativeTo: "paragraph", posOffset: -10 * 9525 },
+      },
+    };
+    recordTextBoxAnchorBlockId(box, "intro");
+
+    expect(
+      calculateHeaderFooterVisualBounds(
+        [introParagraph, box],
+        [
+          introMeasure,
+          { kind: "textBox", width: 100, height: 40, innerMeasures: [] },
+        ],
+        12,
+        metrics,
+      ),
+    ).toEqual({ visualTop: -10, visualBottom: 30 });
+  });
 
   test("defaults floating table bounds to the source cursor position", () => {
     const blocks: FlowBlock[] = [

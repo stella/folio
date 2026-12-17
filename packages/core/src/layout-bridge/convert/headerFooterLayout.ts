@@ -592,7 +592,10 @@ export function calculateHeaderFooterMarginPushBounds(
       } else if (
         block.kind === "table" &&
         block.floating &&
-        measure.kind === "table"
+        measure.kind === "table" &&
+        // A footer's push is read as growth up from its bottom line, and a
+        // floating table hangs down from its anchor: it reserves nothing.
+        metrics.section === "header"
       ) {
         const { top: blockTop } = resolveHeaderFooterFloatingTablePosition(
           block.floating,
