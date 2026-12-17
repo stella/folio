@@ -569,7 +569,7 @@ export const writePdf = async (
 
   const imageRefs = new Map<number, PdfRef>();
   const unsupported: DisplayUnsupported[] = [];
-  let remainingPngPixels = MAX_PDF_DOCUMENT_PNG_PIXELS;
+  const pngPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   for (const [imageIndex, pageIndices] of [...usage.value.imagePages].sort(
     ([left], [right]) => left - right,
   )) {
@@ -581,7 +581,7 @@ export const writePdf = async (
         }),
       );
     }
-    const decoded = decodeImage(source, remainingPngPixels);
+    const decoded = decodeImage(source, pngPixelBudget);
     if (decoded.isErr()) {
       for (const pageIndex of pageIndices) {
         unsupported.push({
@@ -591,9 +591,6 @@ export const writePdf = async (
         });
       }
       continue;
-    }
-    if (source.format === "png") {
-      remainingPngPixels -= decoded.value.widthPx * decoded.value.heightPx;
     }
     imageRefs.set(imageIndex, buildImageObject(document, decoded.value));
   }
