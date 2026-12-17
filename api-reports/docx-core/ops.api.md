@@ -803,7 +803,7 @@ export const gapOutsideExhaustedComments: (input: {
         from: Gap;
         to: Gap;
     };
-    isGone?: (author: string) => boolean;
+    isGone?: (info: TrackedChangeInfo) => boolean;
 }) => Gap;
 
 // @public
