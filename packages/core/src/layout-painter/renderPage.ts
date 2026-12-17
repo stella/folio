@@ -1383,13 +1383,14 @@ function renderFootnoteContent(
     }
     const prevBlock = content.blocks[index - 1];
     const nextBlock = content.blocks[index + 1];
+    const nextMeasure = content.measures[index + 1];
     const prevParagraph: ParagraphGroupNeighbor | undefined =
       prevBlock?.kind === "paragraph"
-        ? { block: prevBlock, gapPx: 0 }
+        ? { block: prevBlock, gapPx: noteSpaceBefore(block, measure) }
         : undefined;
     const nextParagraph: ParagraphGroupNeighbor | undefined =
-      nextBlock?.kind === "paragraph"
-        ? { block: nextBlock, gapPx: 0 }
+      nextBlock?.kind === "paragraph" && nextMeasure
+        ? { block: nextBlock, gapPx: noteSpaceBefore(nextBlock, nextMeasure) }
         : undefined;
 
     const blockEl = renderFootnoteBlock(

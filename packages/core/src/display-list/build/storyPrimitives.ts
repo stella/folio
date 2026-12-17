@@ -307,22 +307,29 @@ export const paintFootnoteBlocks = ({
     }
     const prevBlock = blocks[index - 1];
     const nextBlock = blocks[index + 1];
+    const nextMeasure = measures[index + 1];
+    const spaceBeforePx = noteSpaceBefore(block, measure);
     paintStoryBlock({
       composer,
       block,
       measure,
       xPx,
       yPx: cursorYPx,
-      spaceBeforePx: noteSpaceBefore(block, measure),
+      spaceBeforePx,
       widthPx,
       context,
       label,
       construct: UNSUPPORTED_CONSTRUCT.footnoteContent,
       ...(prevBlock?.kind === "paragraph"
-        ? { prevParagraph: { block: prevBlock, gapPx: 0 } }
+        ? { prevParagraph: { block: prevBlock, gapPx: spaceBeforePx } }
         : {}),
-      ...(nextBlock?.kind === "paragraph"
-        ? { nextParagraph: { block: nextBlock, gapPx: 0 } }
+      ...(nextBlock?.kind === "paragraph" && nextMeasure !== undefined
+        ? {
+            nextParagraph: {
+              block: nextBlock,
+              gapPx: noteSpaceBefore(nextBlock, nextMeasure),
+            },
+          }
         : {}),
     });
     cursorYPx += measuredHeightPx(measure);

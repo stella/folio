@@ -395,6 +395,46 @@ describe("footnote bodies", () => {
     }, fakeMeasure);
   });
 
+  test("shading runs through the space between two shaded paragraphs", () => {
+    withFakeTextMeasure(() => {
+      const SPACE = 12;
+      const shading = "ABCDEF";
+      const shadingFill = { r: 0xab, g: 0xcd, b: 0xef, a: 1 };
+      const blocks = ["First", "Second"].map((text) =>
+        para(text, text, { shading, spacing: { before: SPACE } }),
+      );
+      const measures = measureBlocks(blocks, CONTENT_WIDTH);
+      const height = measures.reduce(
+        (total, measure) =>
+          total + (measure.kind === "paragraph" ? measure.totalHeight : 0),
+        0,
+      );
+      const list = buildDisplayList({
+        ...footnoteBearingLayout(),
+        footnoteContentById: new Map([
+          [
+            FOOTNOTE_ID,
+            { id: FOOTNOTE_ID, displayNumber: 1, blocks, measures, height },
+          ],
+        ]),
+      });
+      const primitives = flatten(list.pages.at(0)?.primitives ?? []);
+      const shaded = primitives.flatMap((primitive) =>
+        primitive.kind === "rect" &&
+        JSON.stringify(primitive.fill) === JSON.stringify(shadingFill)
+          ? [primitive.rect]
+          : [],
+      );
+      const top = Math.min(...shaded.map(({ yPx }) => yPx));
+      const bottom = Math.max(
+        ...shaded.map(({ yPx, heightPx }) => yPx + heightPx),
+      );
+      const covered = shaded.reduce((sum, { heightPx }) => sum + heightPx, 0);
+      expect(bottom - top).toBeCloseTo(height - SPACE, 3);
+      expect(covered).toBeCloseTo(bottom - top, 3);
+    }, fakeMeasure);
+  });
+
   test("a page whose bodies were withheld reports them and paints only the rule", () => {
     withFakeTextMeasure(() => {
       const list = buildDisplayList(footnoteBearingLayout());
