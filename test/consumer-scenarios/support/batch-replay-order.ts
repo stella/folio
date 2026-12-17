@@ -877,8 +877,8 @@ export const sequentialGroups = ({
   // an edit of them at the same position. The run the block is part of can
   // start ahead of both, so an edit listed after every such block, which the
   // batch runs first, goes ahead of the run. A block put after a join receiver
-  // whose words are all struck copies it from past those words, ahead of both,
-  // so there the run goes after the edit.
+  // whose words are all struck copies it from past those words, so it stays
+  // ahead of the edit.
   const struckReceivers = new Set(
     [...joinsInto.values()].flatMap(
       ({ survivor, keepsWords, holdsStruckWords }) =>
@@ -887,19 +887,30 @@ export const sequentialGroups = ({
   );
   for (const edit of applied) {
     if (edit.type !== "setBlockParagraphProperties") continue;
+    const id = blockIdOf(edit);
     const copies = (operation: AnyOperation) =>
-      operation.type === "insertBeforeBlock" &&
-      blockIdOf(operation) === blockIdOf(edit);
+      operation.type === "insertBeforeBlock" && blockIdOf(operation) === id;
     const run = groups.findIndex((group) => group.some(copies));
     const own = groups.findIndex((group) => group.includes(edit));
     const listedLast = applied
       .slice(applied.indexOf(edit))
       .every((operation) => !copies(operation));
     if (run < 0 || own < run || !listedLast) continue;
-    const [from, to] = struckReceivers.has(blockIdOf(edit))
-      ? [run, own]
-      : [own, run];
-    groups.splice(to, 0, ...groups.splice(from, 1));
+    const between = groups.splice(run, own - run + 1);
+    const goesAhead = (group: readonly AnyOperation[]) =>
+      group.includes(edit) ||
+      (struckReceivers.has(id) &&
+        group.some(
+          (operation) =>
+            operation.type === "insertAfterBlock" &&
+            blockIdOf(operation) === id,
+        ));
+    groups.splice(
+      run,
+      0,
+      ...between.filter(goesAhead),
+      ...between.filter((group) => !goesAhead(group)),
+    );
   }
   // A deletion removes or retires its block, so an insertion before it can
   // only be stated one at a time while the block still stands. The batch

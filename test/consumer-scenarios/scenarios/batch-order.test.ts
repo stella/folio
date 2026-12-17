@@ -1311,6 +1311,22 @@ for (const receiverWords of ["kept", "deleted"] as const)
           },
         ]))
           await compareWithReplay(fixture, mode, ordered);
+    // A replacement of the receiver's words listed first still runs last.
+    await compareWithReplay(fixture, "direct", [
+      {
+        id: "replace",
+        type: "replaceBlock",
+        blockId: receiver.id,
+        text: "Fresh.",
+      },
+      {
+        id: "before",
+        type: "insertBeforeBlock",
+        blockId: receiver.id,
+        text: "Before.",
+      },
+      restyle,
+    ]);
   });
 
 /** The edits of a pending join's last paragraph, each naming it. */
