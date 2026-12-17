@@ -372,11 +372,13 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         });
     },
   );
+  const malformedPart = () =>
+    createEnsureParaIdsError(`Malformed XML in ${partPath}`);
   if (scanned.status === "unsupported") {
     const { refusal } = scanned;
     switch (refusal.type) {
       case "markup":
-        throw createEnsureParaIdsError(`Malformed XML in ${partPath}`);
+        throw malformedPart();
       case "depth":
         throw createEnsureParaIdsError(
           `${partPath} nests elements deeper than ${String(FOLIO_XML_RESOURCE_LIMITS.maxDepth)} levels`,
@@ -386,7 +388,7 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         // path names it.
         const malformed = malformedXmlReferenceError(partPath, xml);
         throw malformed === null
-          ? createEnsureParaIdsError(`Malformed XML in ${partPath}`)
+          ? malformedPart()
           : createEnsureParaIdsError(malformed.message, malformed);
       }
       default:
@@ -394,8 +396,7 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         return panic("An XML refusal has no handling");
     }
   }
-  if (root === undefined)
-    throw createEnsureParaIdsError(`Malformed XML in ${partPath}`);
+  if (root === undefined) throw malformedPart();
   const rootElement = root;
   const prefixFor = (uri: string, preferred: string): string => {
     for (const [prefix, boundUri] of rootElement.namespaceScope?.bindings ??
