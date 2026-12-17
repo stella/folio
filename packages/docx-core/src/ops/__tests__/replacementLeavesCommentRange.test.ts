@@ -228,3 +228,17 @@ test("a range whose end stands in struck content stays closed past it", () => {
   });
   expect(layout(edited, 0)).toBe("[-old---kept-gonelast-+new+");
 });
+
+test("a tracked replacement leaves a range an earlier paragraph opens around its own range's opening", () => {
+  const edited = replaceWords({
+    document: documentOf(
+      [openingOf(2), struck(10, "old")],
+      [OPENING, ...endingOf(2), run("last"), ...ENDING, run(" after.")],
+    ),
+    blockId: IDS[1],
+    start: 1,
+    length: 4,
+    tracked: true,
+  });
+  expect(layout(edited, 1)).toBe("[]-last-]+new+ after.");
+});

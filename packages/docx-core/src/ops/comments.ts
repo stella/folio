@@ -855,18 +855,18 @@ export const gapOutsideExhaustedComments = ({
     [...emptiedAround(at)].filter(
       ([id]) => covers.has(id) && !survives.has(id),
     );
-  const exhausted = new Map(exhaustedAround(gap));
-  if (exhausted.size === 0) return gap;
   // The opening of one such range can stand inside another that ends before
   // the gap, which the text then leaves too.
   let opening = gap;
+  let around = exhaustedAround(opening);
   for (;;) {
-    const outermost = exhaustedAround(opening).find(
-      ([, at]) => at !== undefined,
-    )?.[1];
+    const outermost = around.find(([, at]) => at !== undefined)?.[1];
     if (outermost === undefined) break;
     opening = outermost;
+    around = exhaustedAround(opening);
   }
+  // What is left around the outermost opening opens in an earlier paragraph.
+  const opensEarlier = around.length > 0;
   const holdsWords = (start: Gap, end: Gap) =>
     compareGaps(start, end) < 0 &&
     spans.some(
@@ -875,19 +875,18 @@ export const gapOutsideExhaustedComments = ({
         compareGaps(after, start) > 0 &&
         coversContent(node),
     );
-  const opensEarlier = [...exhausted.values()].includes(undefined);
   if (!opensEarlier && !holdsWords(opening, taken?.from ?? from))
     return opening;
   let end: Gap | undefined = gap;
   while (end !== undefined) {
     const at: Gap = end;
-    const around = exhaustedAround(at);
-    if (around.length === 0)
+    const open = exhaustedAround(at);
+    if (open.length === 0)
       return opensEarlier || !holdsWords(gap, at) ? at : opening;
     end = spans.findLast(
       ({ node, after, ancestors }) =>
         node.type === "commentRangeEnd" &&
-        around.some(([id]) => id === node.id) &&
+        open.some(([id]) => id === node.id) &&
         compareGaps(after, at) > 0 &&
         !ancestors.some(isRemovedRevisionNode),
     )?.after;
