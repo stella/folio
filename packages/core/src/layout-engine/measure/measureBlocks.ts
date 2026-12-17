@@ -18,13 +18,13 @@ import {
   bandFragmentX,
   bandTopContentY,
   isPageFrameRelativeAnchor,
-  readTextBoxAnchorBlockId,
 } from "../textBoxFlow";
 import { getTextBoxGroupId } from "../textBoxGroup";
 import {
   DEFAULT_TEXTBOX_MARGINS,
   floatingTextBoxReservesBand,
   floatingTextBoxWrapsText,
+  readTextBoxAnchorBlockId,
   resolveTableCellPadding,
   resolveTableWidthPx,
 } from "../types";

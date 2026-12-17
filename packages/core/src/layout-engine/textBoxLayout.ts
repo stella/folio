@@ -9,9 +9,8 @@ import {
   bandFragmentX,
   bandTopContentY,
   isPageFrameRelativeAnchor,
-  readTextBoxAnchorBlockId,
 } from "./textBoxFlow";
-import { floatingTextBoxReservesBand } from "./types";
+import { floatingTextBoxReservesBand, readTextBoxAnchorBlockId } from "./types";
 import type { TextBoxBlock, TextBoxFragment, TextBoxMeasure } from "./types";
 
 type LayoutTextBoxOptions = {

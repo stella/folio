@@ -1966,6 +1966,24 @@ export const isTextWrappingFloatingImageRun = (run: ImageRun): boolean => {
 
 export type TextBoxFlowAttrs = Pick<TextBoxBlock, "displayMode" | "wrapType">;
 
+const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
+
+/**
+ * Id of the paragraph block holding a text box's anchor, when flow conversion
+ * recorded one. A `paragraph`-relative vertical offset measures from the top
+ * of that paragraph.
+ */
+export const readTextBoxAnchorBlockId = (block: object): unknown =>
+  Reflect.get(block, TEXT_BOX_ANCHOR_BLOCK_ID);
+
+/** Record the paragraph block that holds a text box's anchor. */
+export const recordTextBoxAnchorBlockId = (
+  block: TextBoxBlock,
+  anchorBlockId: BlockId,
+): void => {
+  Reflect.set(block, TEXT_BOX_ANCHOR_BLOCK_ID, anchorBlockId);
+};
+
 /**
  * `true` when the text box is anchored outside normal block flow — either
  * via the `float` display mode or via an OOXML floating wrap type (which

@@ -21,6 +21,7 @@ import type {
 import {
   DEFAULT_TEXTBOX_MARGINS,
   DEFAULT_TEXTBOX_WIDTH,
+  recordTextBoxAnchorBlockId,
 } from "../../layout-engine/types";
 import {
   expectParagraphAttrs,
@@ -55,8 +56,6 @@ import { convertParagraph } from "./paragraphConversion";
 import { groupParagraphFrames } from "./paragraphFrames";
 import { resolveParagraphMarkFormatting } from "./paragraphMarkFormatting";
 import { inlineEffectExtentPx, resolveLinearGradientFill } from "./textBoxFill";
-
-const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
 
 /**
  * Extract cell borders from ProseMirror attributes.
@@ -750,7 +749,7 @@ export function convertTextBoxNode(
     ? opts.textBoxAnchorBlockIds.get(attrs._docxAnchorId)
     : undefined;
   if (anchorBlockId !== undefined) {
-    Reflect.set(textBox, TEXT_BOX_ANCHOR_BLOCK_ID, anchorBlockId);
+    recordTextBoxAnchorBlockId(textBox, anchorBlockId);
   }
   return textBox;
 }

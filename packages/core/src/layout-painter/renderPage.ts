@@ -19,7 +19,6 @@ import { embeddedFontFingerprint } from "../fonts/embeddedFontFingerprint";
 import {
   measureParagraph,
   rectsToFloatingZones,
-  resolveFloatingTableX,
 } from "../layout-engine/measure";
 import type {
   FloatingExclusionRect,
@@ -98,6 +97,15 @@ import {
   type PageGeometry,
   resolveAnchoredImagePosition as resolveAnchoredImagePositionShared,
 } from "./anchoredImagePosition";
+import {
+  type HeaderFooterLayoutInfo,
+  isPositionedHeaderFooterTextBoxBlock,
+  resolveHeaderFooterFloatingTablePosition,
+  resolveHeaderFooterFloatLeft,
+  resolveHeaderFooterFloatTop,
+  resolveHeaderFooterIntrinsicFrameHorizontalPosition,
+  resolveHeaderFooterTextBoxPosition,
+} from "./headerFooterPlacement";
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
@@ -117,14 +125,11 @@ import { renderParagraphFragment } from "./renderParagraph";
 import { renderNestedTable, renderTableFragment } from "./renderTable";
 import { renderTextBoxFragment } from "./renderTextBox";
 import {
-  emuToPixels,
   isFloatingImageRun,
   isTextWrappingFloatingImageRun,
 } from "./renderUtils";
 import type { RenderContext } from "./renderUtils";
 import { renderWatermarkLayer } from "./renderWatermark";
-
-const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
 
 /**
  * Page-level floating image that has been extracted from paragraphs.
@@ -357,20 +362,6 @@ export type RenderPageOptions = {
    * rather than painting it wrong.
    */
   paintPage?: (request: PaintPageRequest) => HTMLElement | null;
-};
-
-export type HeaderFooterLayoutInfo = {
-  flowTop: number;
-  flowLeft: number;
-  contentWidth: number;
-  pageWidth: number;
-  pageHeight: number;
-  margins: {
-    top: number;
-    right: number;
-    bottom: number;
-    left: number;
-  };
 };
 
 /**
@@ -662,213 +653,6 @@ function applyContentAreaStyles(element: HTMLElement, page: Page): void {
   element.style.overflow = "visible";
 }
 
-function getPositionAlignment(
-  position: { align?: string; alignment?: string } | undefined,
-): string | undefined {
-  return position?.align ?? position?.alignment;
-}
-
-type HeaderFooterHorizontalAnchorPoint = {
-  left: number;
-  alignment: "left" | "center" | "right";
-};
-
-type HeaderFooterHorizontalPosition = {
-  relativeTo?: string;
-  posOffset?: number;
-  align?: string;
-  alignment?: string;
-};
-
-function resolveHeaderFooterHorizontalAnchorPoint(
-  h: HeaderFooterHorizontalPosition | undefined,
-  layout: HeaderFooterLayoutInfo,
-): HeaderFooterHorizontalAnchorPoint {
-  if (!h) {
-    return { left: 0, alignment: "left" };
-  }
-
-  if (h.posOffset !== undefined) {
-    const pageOffset = h.relativeTo === "page" ? -layout.flowLeft : 0;
-    return { left: emuToPixels(h.posOffset) + pageOffset, alignment: "left" };
-  }
-
-  let align = getPositionAlignment(h);
-  if (align === "inside") {
-    align = "left";
-  } else if (align === "outside") {
-    align = "right";
-  }
-  const alignment = align === "center" || align === "right" ? align : "left";
-  const frameWidth =
-    h.relativeTo === "page" ? layout.pageWidth : layout.contentWidth;
-  const frameLeft = h.relativeTo === "page" ? -layout.flowLeft : 0;
-  if (alignment === "center") {
-    return { left: frameLeft + frameWidth / 2, alignment };
-  }
-  if (alignment === "right") {
-    return { left: frameLeft + frameWidth, alignment };
-  }
-  return { left: frameLeft, alignment };
-}
-
-function resolveHeaderFooterFloatTop(
-  floatImg: {
-    height: number;
-    paragraphY: number;
-    position: {
-      vertical?: {
-        relativeTo?: string;
-        posOffset?: number;
-        align?: string;
-        alignment?: string;
-      };
-    };
-  },
-  layout: HeaderFooterLayoutInfo,
-): number {
-  const v = floatImg.position.vertical;
-  if (!v) {
-    return floatImg.paragraphY;
-  }
-
-  const align = getPositionAlignment(v);
-  const offsetPx =
-    v.posOffset !== undefined ? emuToPixels(v.posOffset) : undefined;
-
-  if (v.relativeTo === "page") {
-    if (offsetPx !== undefined) {
-      return offsetPx - layout.flowTop;
-    }
-    if (align === "top") {
-      return -layout.flowTop;
-    }
-    if (align === "bottom") {
-      return layout.pageHeight - floatImg.height - layout.flowTop;
-    }
-    if (align === "center") {
-      return (layout.pageHeight - floatImg.height) / 2 - layout.flowTop;
-    }
-  }
-
-  if (v.relativeTo === "margin") {
-    const marginTop = layout.margins.top;
-    const marginHeight =
-      layout.pageHeight - layout.margins.top - layout.margins.bottom;
-    if (offsetPx !== undefined) {
-      return marginTop + offsetPx - layout.flowTop;
-    }
-    if (align === "top") {
-      return marginTop - layout.flowTop;
-    }
-    if (align === "bottom") {
-      return marginTop + marginHeight - floatImg.height - layout.flowTop;
-    }
-    if (align === "center") {
-      return marginTop + (marginHeight - floatImg.height) / 2 - layout.flowTop;
-    }
-  }
-
-  if (offsetPx !== undefined) {
-    return floatImg.paragraphY + offsetPx;
-  }
-
-  return floatImg.paragraphY;
-}
-
-/**
- * Resolve the on-page position of a floating header/footer table
- * (`<w:tbl><w:tblpPr ...>`). ECMA-376 §17.4.57. Returns coordinates
- * relative to the HF container (which itself is positioned at the page's
- * header or footer slot).
- */
-function resolveHeaderFooterFloatingTablePosition(
-  floating: NonNullable<TableBlock["floating"]>,
-  measure: TableMeasure,
-  layout: HeaderFooterLayoutInfo,
-  sourceY: number,
-): { left: number; top: number } {
-  // Anchor-aware spec resolution: "right"/"bottom"/"center" are computed
-  // relative to whichever frame the anchor selects (page vs margin).
-  // Coordinates are returned relative to the HF container, so the page
-  // anchor subtracts the HF flow origin (`flowLeft` / `flowTop`).
-  const horzAnchor = floating.horzAnchor ?? "margin";
-  const vertAnchor = floating.vertAnchor ?? "margin";
-  const horzFrameWidth =
-    horzAnchor === "page" ? layout.pageWidth : layout.contentWidth;
-  const horzFrameOffset = horzAnchor === "page" ? -layout.flowLeft : 0;
-  const vertFrameHeight =
-    vertAnchor === "page"
-      ? layout.pageHeight
-      : layout.pageHeight - layout.margins.top - layout.margins.bottom;
-  const vertFrameOffset =
-    vertAnchor === "page"
-      ? -layout.flowTop
-      : layout.margins.top - layout.flowTop;
-
-  // Horizontal. Match the body's resolveFloatingTableX order (§17.4.57):
-  // tblpXSpec supersedes tblpX; inside/outside alias left/right (no facing pages).
-  const left =
-    horzFrameOffset +
-    resolveFloatingTableX(
-      floating,
-      undefined,
-      measure.totalWidth,
-      horzFrameWidth,
-    );
-
-  // Vertical
-  let top = sourceY;
-  if (floating.tblpYSpec === "top") {
-    top = vertFrameOffset;
-  } else if (floating.tblpYSpec === "bottom") {
-    top = vertFrameOffset + vertFrameHeight - measure.totalHeight;
-  } else if (floating.tblpYSpec === "center") {
-    top = vertFrameOffset + (vertFrameHeight - measure.totalHeight) / 2;
-  } else if (floating.tblpY !== undefined) {
-    top = vertFrameOffset + floating.tblpY;
-  }
-
-  return { left, top };
-}
-
-/**
- * Resolve the CSS `left` (px string) for an anchored object (image or text box)
- * in a header/footer, honoring `wp:positionH` (relativeTo page/margin, align
- * left/center/right, or posOffset). Shared by floating images and text boxes so
- * a page-centered banner in the header lands centered like Word, not pinned to
- * the left. Ported from eigenpal/docx-editor#700.
- */
-export function resolveHeaderFooterFloatLeft(
-  width: number,
-  h: HeaderFooterHorizontalPosition | undefined,
-  layout: HeaderFooterLayoutInfo,
-): string {
-  const anchor = resolveHeaderFooterHorizontalAnchorPoint(h, layout);
-  let widthFactor = 0;
-  if (anchor.alignment === "right") {
-    widthFactor = 1;
-  } else if (anchor.alignment === "center") {
-    widthFactor = 0.5;
-  }
-  const left = anchor.left - width * widthFactor;
-  return left === 0 ? "0" : `${left}px`;
-}
-
-export function resolveHeaderFooterIntrinsicFrameHorizontalPosition(
-  h: HeaderFooterHorizontalPosition | undefined,
-  layout: HeaderFooterLayoutInfo,
-): { left: string; transform?: string } {
-  const anchor = resolveHeaderFooterHorizontalAnchorPoint(h, layout);
-  if (anchor.alignment === "center") {
-    return { left: `${anchor.left}px`, transform: "translateX(-50%)" };
-  }
-  if (anchor.alignment === "right") {
-    return { left: `${anchor.left}px`, transform: "translateX(-100%)" };
-  }
-  return { left: anchor.left === 0 ? "0" : `${anchor.left}px` };
-}
-
 function applyHeaderFooterFloatHorizontalPosition(
   img: HTMLImageElement,
   floatImg: {
@@ -1149,7 +933,7 @@ function renderHeaderFooterContent(
   // RenderContext) know the HF caller is supplying its own top/left, rather
   // than the body case where the layout engine assigns fragment coordinates.
   const hfContext: RenderContext = { ...context, positioning: "absolute" };
-  const paragraphStartYByBlockId = new Map<ParagraphBlock["id"], number>();
+  const paragraphTopById = new Map<ParagraphBlock["id"], number>();
 
   for (let i = 0; i < content.blocks.length; i++) {
     const block = content.blocks[i];
@@ -1164,7 +948,7 @@ function renderHeaderFooterContent(
 
       // Track the Y position where this paragraph starts
       const paragraphStartY = cursorY;
-      paragraphStartYByBlockId.set(paragraphBlock.id, paragraphStartY);
+      paragraphTopById.set(paragraphBlock.id, paragraphStartY);
 
       // Extract floating images and filter them from runs. Match the
       // body's classification (`isFloatingImageRun`) so images that are
@@ -1340,32 +1124,15 @@ function renderHeaderFooterContent(
           renderTable: renderNestedTable,
         },
       );
-      const anchorBlockId = Reflect.get(block, TEXT_BOX_ANCHOR_BLOCK_ID);
-      const paragraphY =
-        block.position?.vertical?.relativeTo === "paragraph" &&
-        typeof anchorBlockId === "string"
-          ? (paragraphStartYByBlockId.get(anchorBlockId) ?? cursorY)
-          : cursorY;
-      const textBoxTop = block.position
-        ? resolveHeaderFooterFloatTop(
-            {
-              height: measure.height,
-              paragraphY,
-              position: block.position,
-            },
-            layout,
-          )
-        : cursorY;
-      fragEl.style.top = `${textBoxTop}px`;
-      // Honor the anchor's horizontal position (e.g. centered relative to the
-      // page) instead of pinning the box to the left. Vertical page/margin
-      // anchors use the same resolver as floating H/F images so positioned
-      // text boxes do not fall back to the H/F flow cursor.
-      fragEl.style.left = resolveHeaderFooterFloatLeft(
-        measure.width,
-        block.position?.horizontal,
+      const { left, top } = resolveHeaderFooterTextBoxPosition({
+        block,
+        measure,
+        flowY: cursorY,
+        paragraphTopById,
         layout,
-      );
+      });
+      fragEl.style.top = `${top}px`;
+      fragEl.style.left = `${left}px`;
       if (block.widthMode === "intrinsic") {
         const horizontalPosition =
           resolveHeaderFooterIntrinsicFrameHorizontalPosition(
@@ -1429,13 +1196,6 @@ function renderHeaderFooterContent(
   }
 
   return containerEl;
-}
-
-function isPositionedHeaderFooterTextBoxBlock(block: TextBoxBlock): boolean {
-  if (block.displayMode === "block" || block.displayMode === "inline") {
-    return false;
-  }
-  return isFloatingTextBoxBlock(block);
 }
 
 /**
