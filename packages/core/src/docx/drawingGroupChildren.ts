@@ -219,9 +219,16 @@ const fingerprint = (text: string): string => {
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
 };
 
-/** Identity of a group drawing's authored XML. */
+/**
+ * The attributes that number a drawing or name the parts it uses. A copy, and
+ * a drawing taken to another part, get new ones without becoming another group.
+ */
+const IDENTITY_ATTRIBUTE =
+  /\s(?:r:[\w.-]+|(?:[\w.-]+:)?(?:id|spid|shapeid|ShapeID|ObjectID))=(?:"[^"]*"|'[^']*')/gu;
+
+/** Identity of a group drawing's authored XML, whatever ids it is under. */
 export const groupXmlFingerprint = (rawXml: string): string =>
-  fingerprint(rawXml);
+  fingerprint(rawXml.replaceAll(IDENTITY_ATTRIBUTE, ""));
 
 /** Identity of a text box's content, compared on save to tell an edit. */
 export const groupTextContentFingerprint = (content: unknown): string =>

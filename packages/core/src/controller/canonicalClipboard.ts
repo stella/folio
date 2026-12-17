@@ -37,6 +37,7 @@ import {
   storyRelationshipsKey,
   withRelationshipIds,
 } from "../docx/copiedPackageParts";
+import { groupXmlFingerprint } from "../docx/drawingGroupChildren";
 import { imageExtensionOf } from "../docx/imageExtensions";
 import { imageRawXmlFingerprint } from "../docx/imageRawXml";
 import {
@@ -63,11 +64,13 @@ import {
   selectAlternateContentBranch,
   type XmlElement,
 } from "../docx/xmlParser";
+import { expectTextBoxAttrs } from "../prosemirror/attrs";
 import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
 import { completeNumberingForDoc } from "../prosemirror/listInstanceReferences";
 import { marksToTextFormatting } from "../prosemirror/runFormattingFromMarks";
 import { pastedCells } from "../prosemirror/tableCellPaste";
+import { expectTextBoxAnchorAttrs } from "../prosemirror/textBoxAnchorAttrs";
 import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
@@ -911,6 +914,68 @@ const rangeHoldings = (
   return { relationshipIds, markup };
 };
 
+/** The text box each `textBoxAnchor` id of `doc` stands for. */
+const textBoxesByAnchor = (doc: ProseNode): ReadonlyMap<string, ProseNode> => {
+  const boxes = new Map<string, ProseNode>();
+  doc.descendants((node) => {
+    if (node.type.name !== "textBox") return;
+    const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
+    if (anchorId !== undefined) boxes.set(anchorId, node);
+  });
+  return boxes;
+};
+
+/**
+ * `position`, or, where it stands between a group drawing and the anchors of
+ * the text boxes lifted out of it, the place after them. The drawing's markup
+ * holds those text boxes too: what takes the drawing takes them, and nothing
+ * lands between them.
+ */
+const afterGroupTextBoxes = (doc: ProseNode, position: number): number => {
+  const at = doc.resolve(position);
+  if (at.nodeAfter?.type.name !== "textBoxAnchor") return position;
+  const { parent } = at;
+  const next = at.index();
+  let first = next;
+  while (parent.maybeChild(first - 1)?.type.name === "textBoxAnchor")
+    first -= 1;
+  const markup: unknown = parent.maybeChild(first - 1)?.attrs["_docxRawXml"];
+  if (typeof markup !== "string") return position;
+  const group = groupXmlFingerprint(markup);
+  const boxes = textBoxesByAnchor(doc);
+  let end = position;
+  for (let index = next; index < parent.childCount; index += 1) {
+    const anchor = parent.child(index);
+    if (anchor.type.name !== "textBoxAnchor") break;
+    const box = boxes.get(expectTextBoxAnchorAttrs(anchor).anchorId);
+    if (
+      box === undefined ||
+      expectTextBoxAttrs(box)._docxGroupChild?.group !== group
+    )
+      break;
+    end += anchor.nodeSize;
+  }
+  return end;
+};
+
+/** The text boxes `slice` of `doc` holds the anchors of, but not themselves. */
+const textBoxesLeftOut = (doc: ProseNode, slice: Slice): ProseNode[] => {
+  const anchors = new Set<string>();
+  const held = new Set<string | undefined>();
+  slice.content.descendants((node) => {
+    if (node.type.name === "textBoxAnchor")
+      anchors.add(expectTextBoxAnchorAttrs(node).anchorId);
+    else if (node.type.name === "textBox")
+      held.add(expectTextBoxAttrs(node)._docxAnchorId);
+  });
+  if (anchors.size === 0) return [];
+  const boxes = textBoxesByAnchor(doc);
+  return [...anchors].flatMap((anchorId) => {
+    const box = held.has(anchorId) ? undefined : boxes.get(anchorId);
+    return box === undefined ? [] : [box];
+  });
+};
+
 /** A picture's data URL a paste imports: its image type and base64 payload. */
 const CLIPBOARD_IMAGE_DATA_URL =
   /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/u;
@@ -1172,14 +1237,14 @@ export const prepareCanonicalPaste = ({
   state,
   slice: received,
   plain = false,
-  moveTarget,
-  pasteTarget,
+  moveTarget: dropTarget,
+  pasteTarget: requestedTarget,
   sourceDocument,
   sourceSlice,
   sourceParts,
   sourceStory = OP_STORIES.MAIN,
   story = OP_STORIES.MAIN,
-  moveSource,
+  moveSource: dragged,
 }: PrepareCanonicalPasteOptions): Result<
   CanonicalPasteCommit,
   CanonicalPasteError
@@ -1189,13 +1254,26 @@ export const prepareCanonicalPaste = ({
     return refuse("Composition must finish before using the clipboard.", {
       condition: CANONICAL_CONDITION.composing,
     });
+  const pasteTarget =
+    requestedTarget === undefined
+      ? undefined
+      : afterGroupTextBoxes(state.doc, requestedTarget);
+  const moveTarget =
+    dropTarget === undefined
+      ? undefined
+      : afterGroupTextBoxes(state.doc, dropTarget);
+  const moveSource =
+    dragged === undefined
+      ? undefined
+      : { from: dragged.from, to: afterGroupTextBoxes(state.doc, dragged.to) };
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
-  const copied =
-    samePackage && sourceSlice !== undefined
-      ? withCopiedPictures({ pasted: received, copied: sourceSlice })
-      : received;
+  let copied = received;
+  if (moveSource !== undefined && moveSource.to !== dragged?.to)
+    copied = state.doc.slice(moveSource.from, moveSource.to);
+  else if (samePackage && sourceSlice !== undefined)
+    copied = withCopiedPictures({ pasted: received, copied: sourceSlice });
   if (copied.content.size === 0)
     return Result.err(
       new CanonicalSessionError({
@@ -1245,7 +1323,16 @@ export const prepareCanonicalPaste = ({
     // must not attach a durable paragraph owner from either document.
     try: () =>
       proseDocToBlocks(
-        state.schema.topNodeType.create(null, importedSlice.content),
+        state.schema.topNodeType.create(
+          null,
+          importedSlice.content.append(
+            Fragment.from(
+              moveTarget === undefined
+                ? []
+                : textBoxesLeftOut(state.doc, slice),
+            ),
+          ),
+        ),
         [],
       ),
     catch: (cause) =>
@@ -1304,9 +1391,12 @@ export const prepareCanonicalPaste = ({
       "Pasting over selected cells requires a per-cell paste operation.",
       INVALID_CLIPBOARD,
     );
-  const selectionRange = overCells
-    ? { from: state.selection.from, to: state.selection.to }
-    : canonicalSelectionRange(state);
+  const selected = overCells ? state.selection : canonicalSelectionRange(state);
+  const selectedTo = afterGroupTextBoxes(state.doc, selected.to);
+  const selectionRange = {
+    from: selected.from === selected.to ? selectedTo : selected.from,
+    to: selectedTo,
+  };
   // The projection of the story the paste lands in, which `state` shows.
   const projected = session.projectStory(story);
   if (projected.isErr()) return projected;

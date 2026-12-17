@@ -34,7 +34,12 @@ import type { GroupTextBoxEdit } from "../drawingGroupChildren";
 
 type SerializeTextBody = (blocks: ShapeTextBody["content"]) => string;
 
-type GroupDrawing = { drawing: DrawingContent; fingerprint: string };
+type GroupDrawing = {
+  drawing: DrawingContent;
+  fingerprint: string;
+  /** The paths of the group's text boxes already matched to one lifted. */
+  claimed: Set<string>;
+};
 
 /** Everything a run can sit in on the way down from a paragraph. */
 type WalkedContent =
@@ -98,9 +103,6 @@ const isGroupDrawing = (
   content.rawXml !== undefined &&
   content.rawXml.includes("wgp");
 
-const isGroupChild = (content: RunContent): content is ShapeContent =>
-  content.type === "shape" && content.shape.groupChild !== undefined;
-
 /**
  * The paragraph content as it should be written: lifted text boxes dropped,
  * and the drawing of each group whose text changed carrying the new text.
@@ -111,8 +113,7 @@ export const writeGroupTextBoxesBack = (
   paragraph: Paragraph,
   serializeTextBody: SerializeTextBody,
 ): readonly ParagraphContent[] => {
-  const members: { member: ShapeContent; group: GroupDrawing | undefined }[] =
-    [];
+  const absorbed = new Map<ShapeContent, DrawingContent>();
   const groups: GroupDrawing[] = [];
   forEachRun(paragraph.content, (run) => {
     for (const content of run.content) {
@@ -120,49 +121,41 @@ export const writeGroupTextBoxesBack = (
         groups.push({
           drawing: content,
           fingerprint: groupXmlFingerprint(content.rawXml),
+          claimed: new Set(),
         });
-      } else if (isGroupChild(content)) {
-        const wanted = content.shape.groupChild?.group;
-        members.push({
-          member: content,
-          group: groups.findLast(
-            (candidate) => candidate.fingerprint === wanted,
-          ),
-        });
+      } else if (content.type === "shape" && content.shape.groupChild) {
+        const { group, path } = content.shape.groupChild;
+        const pathKey = path.join("/");
+        // A copy of a text box already written back is a text box of its own.
+        const owner = groups.findLast(
+          (candidate) =>
+            candidate.fingerprint === group && !candidate.claimed.has(pathKey),
+        );
+        if (owner === undefined) continue;
+        owner.claimed.add(pathKey);
+        absorbed.set(content, owner.drawing);
       }
     }
   });
-  if (members.length === 0) {
+  if (absorbed.size === 0) {
     return paragraph.content;
   }
 
-  const absorbed = new Set<RunContent>();
   const editsByDrawing = new Map<DrawingContent, GroupTextBoxEdit[]>();
-  const claimedPaths = new Map<DrawingContent, Set<string>>();
-  for (const { member, group } of members) {
-    const groupChild = member.shape.groupChild;
-    if (!group || !groupChild) {
+  for (const [{ shape }, drawing] of absorbed) {
+    const content = shape.textBody?.content ?? [];
+    if (
+      shape.groupChild === undefined ||
+      groupTextContentFingerprint(content) === shape.groupChild.content
+    ) {
       continue;
     }
-    const pathKey = groupChild.path.join("/");
-    const claimed = claimedPaths.get(group.drawing) ?? new Set<string>();
-    if (claimed.has(pathKey)) {
-      // A copy of a text box already written back is a text box of its own.
-      continue;
-    }
-    claimed.add(pathKey);
-    claimedPaths.set(group.drawing, claimed);
-    absorbed.add(member);
-    const content = member.shape.textBody?.content ?? [];
-    if (groupTextContentFingerprint(content) === groupChild.content) {
-      continue;
-    }
-    const edits = editsByDrawing.get(group.drawing) ?? [];
+    const edits = editsByDrawing.get(drawing) ?? [];
     edits.push({
-      path: groupChild.path,
+      path: shape.groupChild.path,
       contentXml: serializeTextBody(content),
     });
-    editsByDrawing.set(group.drawing, edits);
+    editsByDrawing.set(drawing, edits);
   }
 
   const rewritten = new Map<RunContent, DrawingContent>();
@@ -176,14 +169,14 @@ export const writeGroupTextBoxesBack = (
     }
   }
 
+  const isAbsorbed = (content: RunContent): boolean =>
+    content.type === "shape" && absorbed.has(content);
   return mapRuns(paragraph.content, (run) =>
-    run.content.some(
-      (content) => absorbed.has(content) || rewritten.has(content),
-    )
+    run.content.some((content) => isAbsorbed(content) || rewritten.has(content))
       ? {
           ...run,
           content: run.content
-            .filter((content) => !absorbed.has(content))
+            .filter((content) => !isAbsorbed(content))
             .map((content) => rewritten.get(content) ?? content),
         }
       : run,

@@ -291,6 +291,38 @@ describe("saving text boxes inside a DrawingML group", () => {
     expect(xml).not.toContain("wordprocessingShape");
   });
 
+  test("writes each text box into its own group once both are under new ids", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredGroup(TWO_TEXT_BOXES)),
+    );
+    const copy = structuredClone(paragraph);
+    const drawing = groupDrawing(copy);
+    drawing.rawXml =
+      drawing.rawXml?.replaceAll(/ id="\d+"/gu, ' id="71"') ?? "";
+    for (const shape of liftedShapes(copy))
+      if (shape.textBody)
+        shape.textBody.content = [
+          {
+            type: "paragraph",
+            content: [
+              { type: "run", content: [{ type: "text", text: "New" }] },
+            ],
+          },
+        ];
+    const xml = serializeParagraph({
+      ...paragraph,
+      content: [...paragraph.content, ...copy.content],
+    });
+
+    const [first, second, ...rest] = xml.split("</w:drawing>");
+    expect(rest).toEqual([expect.not.stringContaining("<wps:txbx>")]);
+    expect(first).toContain("Alpha");
+    expect(first).toContain("Beta");
+    expect(second?.match(/>New</gu)).toHaveLength(2);
+    expect(second).toContain('<wp:docPr id="71"');
+    expect(xml.match(/<wps:txbx>/gu)).toHaveLength(4);
+  });
+
   test("writes an edited text box back into its place in the group", () => {
     const document = documentWith(anchoredGroup(NESTED));
     const paragraph = roundTrip(document, (state) =>
