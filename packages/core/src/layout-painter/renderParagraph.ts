@@ -101,7 +101,7 @@ import {
   parseRotationDegrees,
   rotatedBoundingBox,
 } from "../utils/rotationBoundingBox";
-import { sanitizeImageSrc } from "../utils/sanitizeImageSrc";
+import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
 import {
   eastAsiaHintApplies,
   hasComplexScript,
@@ -161,14 +161,11 @@ export const PARAGRAPH_CLASS_NAMES = {
 };
 
 const applyImageRunSource = (img: HTMLImageElement, src: string): void => {
-  const safeSrc = sanitizeImageSrc(src);
-  if (safeSrc === undefined) {
+  if (!applySanitizedImageSrc(img, src)) {
     // Keep an authored image's layout box without showing the browser's broken
     // image icon when its package format cannot be painted.
     img.style.visibility = "hidden";
-    return;
   }
-  img.src = safeSrc;
 };
 
 const LEFT_TO_RIGHT_DIRECTION = "ltr";
