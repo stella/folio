@@ -92,6 +92,7 @@ import {
   UNICODE_BIDI_BY_WRAPPER_CONTROL,
 } from "../../layout-painter/renderParagraph";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
+import { resolvedShaper } from "../../shaping/shaper";
 import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import { getParagraphFrame } from "../../utils/paragraphFrame";
 import {
@@ -147,6 +148,13 @@ import {
   underlineCenterYPx,
   underlineThicknessPx,
 } from "./textDecorations";
+import {
+  directionOfLevel,
+  type LevelPiece,
+  LINE_ORDER,
+  resolveLineOrder,
+  visualOffsets,
+} from "./visualOrder";
 
 /** Word's default hyperlink colour, applied when the run carries no colour of its own. */
 const HYPERLINK_COLOR: DisplayColor = { r: 0x05, g: 0x63, b: 0xc1, a: 1 };
@@ -559,6 +567,22 @@ const modelRangeOf = (
     ? undefined
     : { start: run.pmStart, end: run.pmEnd, story: context.story };
 
+type DirectionPiece = LevelPiece & {
+  readonly direction: DisplayGlyphRun["direction"];
+};
+
+/** A stretch of a text run, with the model range its characters hold. */
+const textRunPiece = (run: TextRun, { start, end }: LevelPiece): TextRun =>
+  start === 0 && end === run.text.length
+    ? run
+    : {
+        ...run,
+        text: run.text.slice(start, end),
+        ...(run.pmStart === undefined
+          ? {}
+          : { pmStart: run.pmStart + start, pmEnd: run.pmStart + end }),
+      };
+
 type EmitGlyphRunOptions = {
   readonly sink: LineSink;
   readonly context: BuildContext;
@@ -570,7 +594,7 @@ type EmitGlyphRunOptions = {
   readonly lineTopYPx: number;
   readonly lineHeightPx: number;
   readonly characterFillBand?: MeasuredLine["characterFillBand"];
-  readonly isRtl: boolean;
+  readonly direction: DisplayGlyphRun["direction"];
   /**
    * Absent for glyphs the model does not contain: a list marker, a substituted
    * field value, a tab leader. An approximate range is worse than none, since
@@ -583,19 +607,15 @@ type EmitGlyphRunOptions = {
 };
 
 /**
- * The base direction one run's glyphs are laid out in.
- *
- * A bidirectional wrapper the author wrote around the run states it, and is
- * nearer than the paragraph's own base direction: an override (`w:bdo`) lays
- * every character out that way, and an embedding (`w:dir`) opens a level in
- * that direction. A wrapper with no `w:val` states nothing, and the paragraph
- * decides as before.
+ * The direction of a run whose level nothing resolved: the wrapper the author
+ * wrote around it (`w:bdo`, `w:dir`), or the paragraph's own.
  */
-const runGlyphDirection = (
-  run: TextRun,
+const unresolvedDirection = (
+  run: Run,
   paragraphIsRtl: boolean,
-): "ltr" | "rtl" =>
-  run.bidiWrapper?.direction ?? (paragraphIsRtl ? "rtl" : "ltr");
+): DisplayGlyphRun["direction"] =>
+  (run.kind === "text" ? run.bidiWrapper?.direction : undefined) ??
+  (paragraphIsRtl ? "rtl" : "ltr");
 
 /**
  * The wrapper's control, for the backend that resolves the order itself.
@@ -674,7 +694,7 @@ const emitGlyphRun = ({
   lineTopYPx,
   lineHeightPx,
   characterFillBand,
-  isRtl,
+  direction,
   pmRange,
   decorationRange,
   collapsedEdge,
@@ -768,7 +788,6 @@ const emitGlyphRun = ({
     : undefined;
 
   const unicodeBidi = runUnicodeBidi(run);
-  const direction = runGlyphDirection(run, isRtl);
 
   const commonFields = {
     font,
@@ -1095,6 +1114,19 @@ type PaintLineOptions = {
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };
 
+/**
+ * One thing a line holds, measured in reading order and painted once the
+ * visual order has placed it.
+ */
+type LineItem = {
+  readonly level: number;
+  /** What the item adds to the line; a picture set apart from it adds none. */
+  readonly widthPx: number;
+  /** Where reading order alone puts it. */
+  readonly logicalXPx: number;
+  readonly paint: (xPx: number) => void;
+};
+
 type PaintedLine = {
   readonly primitives: DisplayPrimitive[];
   readonly tabRegions: readonly RegionDescriptor[];
@@ -1134,6 +1166,42 @@ const paintLine = ({
     alignment === "justify",
   );
   const { runs } = justifiedSpaces;
+  const order = resolveLineOrder({
+    runs,
+    textOf: (run) =>
+      run.kind === "text" ? run.text : paintableText(run, context),
+    paragraphIsRtl: isRtl,
+    shaper: resolvedShaper(),
+  });
+  if (order.type === LINE_ORDER.unresolved) {
+    context.unsupported.report(
+      UNSUPPORTED_CONSTRUCT.bidiReordering,
+      context.pageIndex,
+      "a right-to-left line is placed in logical order; the text shaper is not loaded",
+    );
+  }
+  const levelOf = (index: number): number =>
+    order.type === LINE_ORDER.visual ? order.levels.levelOf(index) : 0;
+  /** A stretch of one run's text, split where its direction changes. */
+  const directionPiecesOf = (
+    index: number,
+    start: number,
+    end: number,
+  ): readonly DirectionPiece[] => {
+    if (order.type === LINE_ORDER.visual) {
+      return order.levels
+        .piecesOf(index, start, end)
+        .map(({ start: from, end: to, level }) => ({
+          start: from,
+          end: to,
+          level,
+          direction: directionOfLevel(level),
+        }));
+    }
+    // SAFETY: the callers index the runs this line paints.
+    const direction = unresolvedDirection(runs[index]!, isRtl);
+    return [{ start, end, level: 0, direction }];
+  };
   const isCollapsedEdgeRun = (run: TextRun): boolean =>
     collapsedLeadingRuns.has(run) || collapsedTrailingRuns.has(run);
 
@@ -1182,25 +1250,22 @@ const paintLine = ({
   // The alignment of the stop the line's last tab reached, once painted.
   let lastTabStop: TabWidthResult["alignment"] | undefined;
 
-  if (isFirstLine && hasVisibleMarker) {
-    paintListMarker({
-      sink,
-      block,
-      context,
-      // The marker occupies the slot immediately before the body text, which
-      // `layoutStartXPx` already sits past.
-      paintXPx:
-        geometry.paintStartXPx -
-        markerInlineWidthPx +
-        getListMarkerVisualOffset(block),
-      baselineYPx: geometry.baselineYPx,
-      isRtl,
-    });
-  }
-
   let layoutXPx = geometry.layoutStartXPx;
   const alignShiftPx = geometry.paintStartXPx - geometry.layoutStartXPx;
-  const paintXOf = (): number => layoutXPx + alignShiftPx;
+  const items: LineItem[] = [];
+  const place = (
+    level: number,
+    widthPx: number,
+    paint: LineItem["paint"],
+  ): void => {
+    items.push({
+      level,
+      widthPx,
+      logicalXPx: layoutXPx + alignShiftPx,
+      paint,
+    });
+    layoutXPx += widthPx;
+  };
 
   const tabContext: TabContext = {
     ...(block.attrs?.tabs === undefined
@@ -1234,33 +1299,45 @@ const paintLine = ({
           );
           break;
         }
-        const style = runFontStyle(run);
-        const glyphs = buildGlyphs({
-          text: toPaintedText(run.text),
-          style,
-          allCaps: run.allCaps === true,
-          spaceDeltaPx,
-          collapsed: isCollapsedEdgeRun(run),
-          trailingAutomaticSpacingPx: automaticRunGap(run, runs[index + 1]),
-        });
-        const pmRange = modelRangeOf(run, context);
-        const collapsedEdge = collapsedEdgeOf(run, style, collapsedLeadingRuns);
-        emitGlyphRun({
-          sink,
-          context,
-          run,
-          glyphs,
-          style,
-          paintXPx: paintXOf(),
-          baselineYPx: geometry.baselineYPx,
-          lineTopYPx: geometry.lineTopYPx,
-          lineHeightPx: line.lineHeight,
-          characterFillBand: line.characterFillBand,
-          isRtl,
-          ...(pmRange === undefined ? {} : { pmRange }),
-          ...(collapsedEdge === undefined ? {} : { collapsedEdge }),
-        });
-        layoutXPx += glyphs.widthPx;
+        const pieces = directionPiecesOf(index, 0, run.text.length);
+        for (const [pieceIndex, piece] of pieces.entries()) {
+          const pieceRun = textRunPiece(run, piece);
+          const style = runFontStyle(pieceRun);
+          const isLastPiece = pieceIndex === pieces.length - 1;
+          const glyphs = buildGlyphs({
+            text: toPaintedText(pieceRun.text),
+            style,
+            allCaps: run.allCaps === true,
+            spaceDeltaPx,
+            collapsed: isCollapsedEdgeRun(run),
+            trailingAutomaticSpacingPx: isLastPiece
+              ? automaticRunGap(run, runs[index + 1])
+              : 0,
+          });
+          const pmRange = modelRangeOf(pieceRun, context);
+          const collapsedEdge = collapsedEdgeOf(
+            run,
+            style,
+            collapsedLeadingRuns,
+          );
+          place(piece.level, glyphs.widthPx, (paintXPx) => {
+            emitGlyphRun({
+              sink,
+              context,
+              run: pieceRun,
+              glyphs,
+              style,
+              paintXPx,
+              baselineYPx: geometry.baselineYPx,
+              lineTopYPx: geometry.lineTopYPx,
+              lineHeightPx: line.lineHeight,
+              characterFillBand: line.characterFillBand,
+              direction: piece.direction,
+              ...(pmRange === undefined ? {} : { pmRange }),
+              ...(collapsedEdge === undefined ? {} : { collapsedEdge }),
+            });
+          });
+        }
         break;
       }
       case "field": {
@@ -1279,42 +1356,51 @@ const paintLine = ({
               : { pmStart: run.pmStart, pmEnd: run.pmEnd }),
           };
           const style = runFontStyle(fieldSegment);
-          const glyphs = buildGlyphs({
-            text: segment.text,
-            style,
-            allCaps: run.allCaps === true,
-            spaceDeltaPx,
-            collapsed: false,
-          });
-          emitGlyphRun({
-            sink,
-            context,
-            run: fieldSegment,
-            ...(run.pmStart === undefined ||
-            run.pmEnd === undefined ||
-            resolveFieldText(run, context) !== run.fallback
-              ? {}
-              : {
-                  decorationRange: {
+          for (const piece of directionPiecesOf(
+            index,
+            textOffset,
+            textOffset + segment.text.length,
+          )) {
+            const pieceText = text.slice(piece.start, piece.end);
+            const glyphs = buildGlyphs({
+              text: pieceText,
+              style,
+              allCaps: run.allCaps === true,
+              spaceDeltaPx,
+              collapsed: false,
+            });
+            const decorationRange =
+              run.pmStart === undefined ||
+              run.pmEnd === undefined ||
+              resolveFieldText(run, context) !== run.fallback
+                ? undefined
+                : {
                     start: run.pmStart,
                     end: run.pmEnd,
                     story: context.story,
-                    textOffset,
-                  },
-                }),
-            glyphs,
-            style,
-            paintXPx: paintXOf(),
-            baselineYPx: geometry.baselineYPx,
-            lineTopYPx: geometry.lineTopYPx,
-            lineHeightPx: line.lineHeight,
-            characterFillBand: line.characterFillBand,
-            isRtl,
-          });
-          layoutXPx +=
-            run.resultShape === "checkbox"
-              ? measureFieldWidth(run, segment.text)
-              : glyphs.widthPx;
+                    textOffset: piece.start,
+                  };
+            const widthPx =
+              run.resultShape === "checkbox"
+                ? measureFieldWidth(run, pieceText)
+                : glyphs.widthPx;
+            place(piece.level, widthPx, (paintXPx) => {
+              emitGlyphRun({
+                sink,
+                context,
+                run: { ...fieldSegment, text: pieceText },
+                ...(decorationRange === undefined ? {} : { decorationRange }),
+                glyphs,
+                style,
+                paintXPx,
+                baselineYPx: geometry.baselineYPx,
+                lineTopYPx: geometry.lineTopYPx,
+                lineHeightPx: line.lineHeight,
+                characterFillBand: line.characterFillBand,
+                direction: piece.direction,
+              });
+            });
+          }
           textOffset += segment.text.length;
         }
         break;
@@ -1328,64 +1414,70 @@ const paintLine = ({
           spaceDeltaPx: 0,
           collapsed: false,
         });
-        emitGlyphRun({
-          sink,
-          context,
-          run: { ...run, kind: "text", text: glyphs.text },
-          glyphs,
-          style,
-          paintXPx: paintXOf(),
-          baselineYPx: geometry.baselineYPx,
-          lineTopYPx: geometry.lineTopYPx,
-          lineHeightPx: line.lineHeight,
-          characterFillBand: line.characterFillBand,
-          isRtl,
+        place(levelOf(index), glyphs.widthPx, (paintXPx) => {
+          emitGlyphRun({
+            sink,
+            context,
+            run: { ...run, kind: "text", text: glyphs.text },
+            glyphs,
+            style,
+            paintXPx,
+            baselineYPx: geometry.baselineYPx,
+            lineTopYPx: geometry.lineTopYPx,
+            lineHeightPx: line.lineHeight,
+            characterFillBand: line.characterFillBand,
+            direction: "ltr",
+          });
         });
         context.unsupported.report(
           UNSUPPORTED_CONSTRUCT.mathRun,
           context.pageIndex,
           "OMML painted as renderMathFallback's plain text, not as typeset math",
         );
-        layoutXPx += glyphs.widthPx;
         break;
       }
       case "tab": {
-        const { widthPx, alignment: stopAlignment } = paintTab({
-          sink,
+        const tab = resolveTab({
           context,
           runs,
           index,
-          run,
           tabContext,
           layoutXPx,
-          paintXPx: paintXOf(),
-          baselineYPx: geometry.baselineYPx,
           layoutRightEdgeXPx: geometry.layoutRightEdgeXPx,
         });
-        tabRegions.push({
-          kind: HIT_REGION_KINDS.tab,
-          rect: {
-            xPx: paintXOf(),
-            yPx: geometry.lineTopYPx,
-            widthPx,
-            heightPx: line.lineHeight,
-          },
-          model: {
-            blockId: String(block.id),
-            ...(run.pmStart === undefined || run.pmEnd === undefined
-              ? {}
-              : {
-                  pmRange: {
-                    start: run.pmStart,
-                    end: run.pmEnd,
-                    story: context.story,
-                  },
-                }),
-          },
+        place(levelOf(index), tab.widthPx, (paintXPx) => {
+          paintTabLeader({
+            sink,
+            context,
+            run,
+            tab,
+            paintXPx,
+            baselineYPx: geometry.baselineYPx,
+          });
+          tabRegions.push({
+            kind: HIT_REGION_KINDS.tab,
+            rect: {
+              xPx: paintXPx,
+              yPx: geometry.lineTopYPx,
+              widthPx: tab.widthPx,
+              heightPx: line.lineHeight,
+            },
+            model: {
+              blockId: String(block.id),
+              ...(run.pmStart === undefined || run.pmEnd === undefined
+                ? {}
+                : {
+                    pmRange: {
+                      start: run.pmStart,
+                      end: run.pmEnd,
+                      story: context.story,
+                    },
+                  }),
+            },
+          });
         });
-        layoutXPx += widthPx;
         if (index === justifiedSpaces.lastTabIndex) {
-          lastTabStop = stopAlignment;
+          lastTabStop = tab.alignment;
         }
         break;
       }
@@ -1394,55 +1486,101 @@ const paintLine = ({
           break;
         }
         const boundingBox = inlineImageBoundingBox(run);
-        // Word seats an inline image as a tall glyph on the text baseline.
-        const imageRect = {
-          xPx: paintXOf(),
-          yPx:
-            geometry.baselineYPx -
-            boundingBox.height -
-            (run.baselineOffsetPx ?? 0),
-          widthPx: boundingBox.width,
-          heightPx: boundingBox.height,
-        };
-        const primitives = paintImage({
-          source: run,
-          rect: imageRect,
-          context,
-          label: "inline image",
+        const isSetApart =
+          run.displayMode === "block" || run.wrapType === "topAndBottom";
+        const widthPx = isSetApart ? 0 : boundingBox.width;
+        place(levelOf(index), widthPx, (paintXPx) => {
+          // Word seats an inline image as a tall glyph on the text baseline.
+          const imageRect = {
+            xPx: paintXPx,
+            yPx:
+              geometry.baselineYPx -
+              boundingBox.height -
+              (run.baselineOffsetPx ?? 0),
+            widthPx: boundingBox.width,
+            heightPx: boundingBox.height,
+          };
+          const primitives = paintImage({
+            source: run,
+            rect: imageRect,
+            context,
+            label: "inline image",
+          });
+          if (
+            inlinePictureViewport === undefined ||
+            primitives.length === 0 ||
+            !isInlinePictureRun(run)
+          ) {
+            sink.glyphs.push(...primitives);
+          } else {
+            const visible = inlinePictureVisibleBounds({
+              pictureLeft: imageRect.xPx,
+              pictureWidth: imageRect.widthPx,
+              viewport: inlinePictureViewport,
+            });
+            sink.glyphs.push({
+              kind: "clipGroup",
+              rect: {
+                xPx: visible.left,
+                yPx: imageRect.yPx,
+                widthPx: visible.right - visible.left,
+                heightPx: imageRect.heightPx,
+              },
+              children: primitives,
+              regions: [],
+            });
+          }
         });
-        if (
-          inlinePictureViewport === undefined ||
-          primitives.length === 0 ||
-          !isInlinePictureRun(run)
-        ) {
-          sink.glyphs.push(...primitives);
-        } else {
-          const visible = inlinePictureVisibleBounds({
-            pictureLeft: imageRect.xPx,
-            pictureWidth: imageRect.widthPx,
-            viewport: inlinePictureViewport,
-          });
-          sink.glyphs.push({
-            kind: "clipGroup",
-            rect: {
-              xPx: visible.left,
-              yPx: imageRect.yPx,
-              widthPx: visible.right - visible.left,
-              heightPx: imageRect.heightPx,
-            },
-            children: primitives,
-            regions: [],
-          });
-        }
-        if (run.displayMode !== "block" && run.wrapType !== "topAndBottom") {
-          layoutXPx += boundingBox.width;
-        }
         break;
       }
       case "lineBreak":
       case "renderedPageBreak":
         break;
     }
+  }
+
+  // A right-to-left line is held by its right edge: space it was stretched by,
+  // and a trailing space the measure left out, go to its left.
+  const leadingEdgeXPx = isRtl
+    ? geometry.paintStartXPx + line.width
+    : geometry.paintStartXPx;
+  const visualLeftXPx = isRtl
+    ? leadingEdgeXPx - items.reduce((sum, { widthPx }) => sum + widthPx, 0)
+    : leadingEdgeXPx;
+  const offsetsPx =
+    order.type === LINE_ORDER.visual ? visualOffsets(items) : undefined;
+
+  if (isFirstLine && hasVisibleMarker) {
+    const visualOffsetPx = getListMarkerVisualOffset(block);
+    // The marker occupies the slot the body text's leading edge stands past:
+    // before the text, which in a right-to-left line is to the right of it.
+    paintListMarker({
+      sink,
+      block,
+      context,
+      edge:
+        isRtl && offsetsPx !== undefined
+          ? {
+              type: "right",
+              xPx: leadingEdgeXPx + markerInlineWidthPx - visualOffsetPx,
+            }
+          : {
+              type: "left",
+              xPx:
+                geometry.paintStartXPx - markerInlineWidthPx + visualOffsetPx,
+            },
+      baselineYPx: geometry.baselineYPx,
+      isRtl,
+    });
+  }
+
+  // Painted in reading order whatever the visual one, so text taken back out
+  // of the page reads as it was written.
+  for (const [index, item] of items.entries()) {
+    const offsetPx = offsetsPx?.[index];
+    item.paint(
+      offsetPx === undefined ? item.logicalXPx : visualLeftXPx + offsetPx,
+    );
   }
 
   return {
@@ -1455,7 +1593,8 @@ type PaintListMarkerOptions = {
   readonly sink: LineSink;
   readonly block: ParagraphBlock;
   readonly context: BuildContext;
-  readonly paintXPx: number;
+  /** The marker's edge nearest the margin, and the side it is on. */
+  readonly edge: { readonly type: "left" | "right"; readonly xPx: number };
   readonly baselineYPx: number;
   readonly isRtl: boolean;
 };
@@ -1469,7 +1608,7 @@ const paintListMarker = ({
   sink,
   block,
   context,
-  paintXPx,
+  edge,
   baselineYPx,
   isRtl,
 }: PaintListMarkerOptions): void => {
@@ -1494,9 +1633,19 @@ const paintListMarker = ({
       DOC_CANVAS_TEXT);
 
   const fontSizePx = ptToPx(formatting.fontSize);
-  let segmentXPx = paintXPx;
-  let markerWidthPx = 0;
-  for (const segment of segments) {
+  const markerIsRtl = formatting.rtl ?? isRtl;
+  const order = resolveLineOrder({
+    runs: segments.map((segment) => ({ kind: "text", text: segment.text })),
+    textOf: (run) => (run.kind === "text" ? run.text : ""),
+    paragraphIsRtl: markerIsRtl,
+    shaper: resolvedShaper(),
+  });
+  const items: {
+    level: number;
+    widthPx: number;
+    glyphRun: Omit<DisplayGlyphRun, "xPx">;
+  }[] = [];
+  for (const [segmentIndex, segment] of segments.entries()) {
     let segmentStyle = style;
     if (segment.script === SCRIPT_CLASS.hAnsi) {
       segmentStyle = {
@@ -1508,13 +1657,6 @@ const paintListMarker = ({
         segmentStyle.alternateFontFamily = formatting.hAnsiAlternateFontFamily;
       }
     }
-    const glyphs = buildGlyphs({
-      text: segment.text,
-      style: segmentStyle,
-      allCaps: false,
-      spaceDeltaPx: 0,
-      collapsed: false,
-    });
     const font = context.fonts.intern({
       fontFamily: segmentStyle.fontFamily ?? baseFontFamily,
       ...(segmentStyle.alternateFontFamily === undefined
@@ -1524,18 +1666,45 @@ const paintListMarker = ({
       ...(formatting.italic === undefined ? {} : { italic: formatting.italic }),
       measureStyle: segmentStyle,
     });
-    sink.glyphs.push({
-      kind: "glyphRun",
-      font,
-      fontSizePx,
-      color,
-      xPx: segmentXPx,
-      baselineYPx,
-      ...glyphRunText(glyphs),
-      direction: (formatting.rtl ?? isRtl) ? "rtl" : "ltr",
-    });
-    segmentXPx += glyphs.widthPx;
-    markerWidthPx += glyphs.widthPx;
+    const whole = {
+      start: 0,
+      end: segment.text.length,
+      level: markerIsRtl ? 1 : 0,
+    };
+    for (const piece of order.type === LINE_ORDER.visual
+      ? order.levels.piecesOf(segmentIndex, 0, segment.text.length)
+      : [whole]) {
+      const glyphs = buildGlyphs({
+        text: segment.text.slice(piece.start, piece.end),
+        style: segmentStyle,
+        allCaps: false,
+        spaceDeltaPx: 0,
+        collapsed: false,
+      });
+      items.push({
+        level: piece.level,
+        widthPx: glyphs.widthPx,
+        glyphRun: {
+          kind: "glyphRun",
+          font,
+          fontSizePx,
+          color,
+          baselineYPx,
+          ...glyphRunText(glyphs),
+          direction: directionOfLevel(piece.level),
+        },
+      });
+    }
+  }
+  const markerWidthPx = items.reduce((sum, { widthPx }) => sum + widthPx, 0);
+  const paintXPx = edge.type === "left" ? edge.xPx : edge.xPx - markerWidthPx;
+  const offsetsPx = visualOffsets(
+    order.type === LINE_ORDER.visual
+      ? items
+      : items.map(({ widthPx }) => ({ level: 0, widthPx })),
+  );
+  for (const [index, { glyphRun }] of items.entries()) {
+    sink.glyphs.push({ ...glyphRun, xPx: paintXPx + (offsetsPx[index] ?? 0) });
   }
 
   if (revision) {
@@ -1562,45 +1731,37 @@ const paintListMarker = ({
   }
 };
 
-type PaintTabOptions = {
-  readonly sink: LineSink;
+type ResolveTabOptions = {
   readonly context: BuildContext;
   readonly runs: readonly Run[];
   readonly index: number;
-  readonly run: TabRun;
   readonly tabContext: TabContext;
   readonly layoutXPx: number;
-  readonly paintXPx: number;
-  readonly baselineYPx: number;
   readonly layoutRightEdgeXPx: number;
 };
 
-type PaintedTab = {
+type ResolvedTab = {
   readonly widthPx: number;
   readonly alignment: TabWidthResult["alignment"];
+  readonly leader: TabWidthResult["leader"];
 };
 
 /**
- * A tab's advance and the alignment of the stop it reached, plus its leader
- * glyphs when the stop sets one.
+ * A tab's advance, and the alignment and leader of the stop it reached.
  *
  * The end-aligned clamp mirrors `measureParagraph.ts:1795-1802` rather than the
  * painter's flex "right anchor": both put the trailing content flush against
  * the line's right edge, but the measurer's version is the one the line width
  * was decided on, and in an explicit-x world it is just arithmetic.
  */
-const paintTab = ({
-  sink,
+const resolveTab = ({
   context,
   runs,
   index,
-  run,
   tabContext,
   layoutXPx,
-  paintXPx,
-  baselineYPx,
   layoutRightEdgeXPx,
-}: PaintTabOptions): PaintedTab => {
+}: ResolveTabOptions): ResolvedTab => {
   let followingWidthPx = 0;
   let followingText = "";
   for (let next = index + 1; next < runs.length; next += 1) {
@@ -1654,8 +1815,28 @@ const paintTab = ({
     widthPx = Math.max(1, layoutRightEdgeXPx - layoutXPx - followingWidthPx);
   }
 
-  const leaderChar =
-    result.leader === undefined ? null : getLeaderChar(result.leader);
+  return { widthPx, alignment: result.alignment, leader: result.leader };
+};
+
+type PaintTabLeaderOptions = {
+  readonly sink: LineSink;
+  readonly context: BuildContext;
+  readonly run: TabRun;
+  readonly tab: ResolvedTab;
+  readonly paintXPx: number;
+  readonly baselineYPx: number;
+};
+
+/** The leader glyphs a tab stop sets, clipped to the tab. */
+const paintTabLeader = ({
+  sink,
+  context,
+  run,
+  tab: { widthPx, leader },
+  paintXPx,
+  baselineYPx,
+}: PaintTabLeaderOptions): void => {
+  const leaderChar = leader === undefined ? null : getLeaderChar(leader);
   if (leaderChar !== null && widthPx > 0) {
     const style = runFontStyle(run);
     const unitWidthPx = measureTextWidth(leaderChar, style);
@@ -1704,8 +1885,6 @@ const paintTab = ({
       }
     }
   }
-
-  return { widthPx, alignment: result.alignment };
 };
 
 const measureDecimalPrefixWidth = (
@@ -1756,14 +1935,6 @@ export const paintParagraphFragment = (
   const markerInlineWidthPx = getListMarkerInlineWidth(block);
   const finalLineStretches = justifiedFinalLineStretches(block);
   const totalLines = measure.lines.length;
-
-  if (isRtl) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.bidiReordering,
-      context.pageIndex,
-      "runs of an RTL paragraph are placed in logical order; the builder runs no bidi algorithm",
-    );
-  }
 
   let cursorYPx = fragment.y;
   for (

@@ -496,6 +496,16 @@ const somePackageRecord = (
  */
 const packageNeedsShaping = (value: unknown): boolean =>
   somePackageRecord(value, (entries) => {
+    // Stated right-to-left content is ordered by the same artifact, even when
+    // it holds nothing but digits and Latin.
+    const statesRightToLeft = entries.some(
+      ([key, child]) =>
+        ((key === "bidi" || key === "rtl") && child === true) ||
+        (key === "direction" && child === "rtl"),
+    );
+    if (statesRightToLeft) {
+      return true;
+    }
     const text = entries.find(([key]) => key === "text")?.[1];
     const kind = entries.find(([key]) => key === "type")?.[1];
     return kind === "text" && typeof text === "string" && needsShaping(text);

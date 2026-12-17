@@ -495,6 +495,31 @@ describe("right-to-left runs", () => {
     expect(content).toContain("1 0 0 -1 130 50 Tm");
     expect(content).toContain("1 0 0 -1 100 50 Tm");
   });
+
+  test("mirrors brackets a stand-in face paints", async () => {
+    const bracketed = (direction: "ltr" | "rtl") =>
+      listWith([
+        {
+          kind: "glyphRun",
+          font: 0,
+          fontSizePx: 12,
+          color: BLACK,
+          xPx: 100,
+          baselineYPx: 50,
+          text: "[",
+          advancesPx: [10],
+          direction,
+          kerning: false,
+          smallCaps: false,
+        },
+      ]);
+    const shown = async (direction: "ltr" | "rtl") =>
+      contentStreamOf((await write(bracketed(direction))).bytes).match(
+        /\((.+)\) Tj/u,
+      )?.[1];
+    expect(await shown("ltr")).toBe("[");
+    expect(await shown("rtl")).toBe("]");
+  });
 });
 
 /** SOI, a baseline frame header for a 96x64 RGB image, then a scan marker. */
