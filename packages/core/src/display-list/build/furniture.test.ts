@@ -16,7 +16,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
-import { recordTextBoxAnchorBlockId } from "../../layout-engine/types";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FlowBlock,
   FootnoteContent,

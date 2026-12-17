@@ -4,13 +4,14 @@
  */
 
 import { emuToPixels } from "../utils/units";
+import { readTextBoxAnchorBlockId } from "./measure/textBoxAnchor";
 import { createPaginator } from "./paginator";
 import {
   bandFragmentX,
   bandTopContentY,
   isPageFrameRelativeAnchor,
 } from "./textBoxFlow";
-import { floatingTextBoxReservesBand, readTextBoxAnchorBlockId } from "./types";
+import { floatingTextBoxReservesBand } from "./types";
 import type { TextBoxBlock, TextBoxFragment, TextBoxMeasure } from "./types";
 
 type LayoutTextBoxOptions = {

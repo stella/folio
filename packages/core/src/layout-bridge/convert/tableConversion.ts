@@ -7,6 +7,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { statesNoShading } from "../../docx/shadingParser";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import { setTextBoxGroupId } from "../../layout-engine/textBoxGroup";
 import type {
   CellBorders,
@@ -21,7 +22,6 @@ import type {
 import {
   DEFAULT_TEXTBOX_MARGINS,
   DEFAULT_TEXTBOX_WIDTH,
-  recordTextBoxAnchorBlockId,
 } from "../../layout-engine/types";
 import {
   expectParagraphAttrs,

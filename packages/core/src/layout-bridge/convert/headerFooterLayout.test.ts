@@ -9,6 +9,7 @@ import {
   makeStyleToggleDefinitions,
   makeStyleToggleParagraph,
 } from "../../__tests__/styleToggleFlowFixture";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FlowBlock,
   HeaderFooterContent,
@@ -17,7 +18,6 @@ import type {
   TableBlock,
   TextBoxBlock,
 } from "../../layout-engine/types";
-import { recordTextBoxAnchorBlockId } from "../../layout-engine/types";
 import { proseDocToBlocks } from "../../prosemirror/conversion/fromProseDoc";
 import { headerFooterToProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { schema } from "../../prosemirror/schema";

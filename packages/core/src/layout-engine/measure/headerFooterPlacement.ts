@@ -9,7 +9,7 @@
  */
 
 import { emuToPixels } from "../../utils/units";
-import { isFloatingTextBoxBlock, readTextBoxAnchorBlockId } from "../types";
+import { isFloatingTextBoxBlock } from "../types";
 import type {
   ParagraphBlock,
   TableBlock,
@@ -18,6 +18,7 @@ import type {
   TextBoxMeasure,
 } from "../types";
 import { resolveFloatingTableX } from "./floatingTablePosition";
+import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 
 export type HeaderFooterLayoutInfo = {
   flowTop: number;

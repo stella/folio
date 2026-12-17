@@ -24,7 +24,6 @@ import {
   DEFAULT_TEXTBOX_MARGINS,
   floatingTextBoxReservesBand,
   floatingTextBoxWrapsText,
-  readTextBoxAnchorBlockId,
   resolveTableCellPadding,
   resolveTableWidthPx,
 } from "../types";
@@ -85,6 +84,7 @@ import {
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
+import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 import {
   markTextBoxClearancePageStart,
   recordTextBoxClearance,
