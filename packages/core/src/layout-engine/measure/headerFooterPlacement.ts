@@ -2,25 +2,22 @@
  * Where a header or footer story puts what its flow does not: a floating table
  * (`w:tblpPr`), an anchored text box, an anchored picture.
  *
- * The DOM painter and the display list both place these, so the rule has one
- * owner. Coordinates are relative to the story's flow origin, which is
+ * The DOM painter and the display list both place these, and the header/footer
+ * layout measures how far they reach, so the rule has one owner. Coordinates are relative to the story's flow origin, which is
  * `flowLeft` / `flowTop` on the page: the painter hands them to a positioned
  * container, the display list adds the origin back.
  */
 
-import { resolveFloatingTableX } from "../layout-engine/measure";
-import {
-  isFloatingTextBoxBlock,
-  readTextBoxAnchorBlockId,
-} from "../layout-engine/types";
+import { emuToPixels } from "../../utils/units";
+import { isFloatingTextBoxBlock, readTextBoxAnchorBlockId } from "../types";
 import type {
   ParagraphBlock,
   TableBlock,
   TableMeasure,
   TextBoxBlock,
   TextBoxMeasure,
-} from "../layout-engine/types";
-import { emuToPixels } from "../utils/units";
+} from "../types";
+import { resolveFloatingTableX } from "./floatingTablePosition";
 
 export type HeaderFooterLayoutInfo = {
   flowTop: number;
@@ -191,7 +188,12 @@ export function resolveHeaderFooterFloatingTablePosition(
       horzFrameWidth,
     );
 
-  // Vertical
+  // Vertical. A text anchor is the paragraph the table precedes, which starts
+  // where the flow stands; an alignment keeps the table there.
+  if (vertAnchor === "text") {
+    const offset = floating.tblpYSpec === undefined ? floating.tblpY : 0;
+    return { left, top: sourceY + (offset ?? 0) };
+  }
   let top = sourceY;
   if (floating.tblpYSpec === "top") {
     top = vertFrameOffset;

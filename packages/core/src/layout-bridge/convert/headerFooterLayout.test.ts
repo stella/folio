@@ -280,6 +280,27 @@ describe("calculateHeaderFooterVisualBounds", () => {
     expect(bounds).toEqual({ visualTop: 0, visualBottom: 752 });
   });
 
+  test.each(["header", "footer"] as const)(
+    "a text-anchored floating table stays with its %s's text",
+    (section) => {
+      const bounds = calculateHeaderFooterVisualBounds(
+        [
+          {
+            kind: "table",
+            id: "floating-table",
+            rows: [],
+            floating: { vertAnchor: "text", tblpY: 1 },
+          },
+        ],
+        [tableMeasure(30)],
+        12,
+        { ...metrics, section },
+      );
+
+      expect(bounds).toEqual({ visualTop: 0, visualBottom: 31 });
+    },
+  );
+
   test("defaults floating table bounds to the source cursor position", () => {
     const blocks: FlowBlock[] = [
       {

@@ -15,6 +15,12 @@
  * object out of the flow entirely.
  */
 
+import {
+  type HeaderFooterLayoutInfo,
+  isPositionedHeaderFooterTextBoxBlock,
+  resolveHeaderFooterFloatingTablePosition,
+  resolveHeaderFooterTextBoxPosition,
+} from "../../layout-engine/measure/headerFooterPlacement";
 import { resolveTableInlineOffset } from "../../layout-engine/measure/tableInlinePlacement";
 import type {
   FlowBlock,
@@ -25,12 +31,6 @@ import type {
   ParagraphBlock,
 } from "../../layout-engine/types";
 import { resolveAnchoredImagePosition } from "../../layout-painter/anchoredImagePosition";
-import {
-  type HeaderFooterLayoutInfo,
-  isPositionedHeaderFooterTextBoxBlock,
-  resolveHeaderFooterFloatingTablePosition,
-  resolveHeaderFooterTextBoxPosition,
-} from "../../layout-painter/headerFooterPlacement";
 import type { ParagraphGroupNeighbor } from "../../layout-painter/paragraphGrouping";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { HIT_REGION_KINDS } from "../primitives";

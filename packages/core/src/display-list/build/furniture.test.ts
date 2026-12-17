@@ -970,6 +970,32 @@ describe("header and footer stories", () => {
           yPx: 0,
         }),
       },
+      {
+        name: "an offset from its own text",
+        floating: {
+          horzAnchor: "margin",
+          vertAnchor: "text",
+          tblpX: 0,
+          tblpY: 7,
+        },
+        expected: (_widthPx: number, flowPx: number) => ({
+          xPx: MARGINS.left,
+          yPx: flowPx + 7,
+        }),
+      },
+      {
+        name: "alignment to its own text",
+        floating: {
+          horzAnchor: "text",
+          vertAnchor: "text",
+          tblpX: 9,
+          tblpYSpec: "bottom",
+        },
+        expected: (_widthPx: number, flowPx: number) => ({
+          xPx: MARGINS.left + 9,
+          yPx: flowPx,
+        }),
+      },
     ] as const)(
       "places a floating table by $name, out of the flow",
       ({ floating, expected }) => {
@@ -995,7 +1021,9 @@ describe("header and footer stories", () => {
               (region) => region.model?.blockId === "table",
             )?.rect.widthPx ?? 0;
           expect(widthPx).toBeGreaterThan(0);
-          expect(regionRect(list, "table")).toEqual(expected(widthPx));
+          expect(regionRect(list, "table")).toEqual(
+            expected(widthPx, flowTopPx + lineHeightPx),
+          );
           expect(glyphIndex(list, "Cell")).toBeGreaterThanOrEqual(0);
           expect(regionRect(list, "after")?.yPx).toBe(flowTopPx + lineHeightPx);
           expect(constructsOf(list)).toEqual([]);

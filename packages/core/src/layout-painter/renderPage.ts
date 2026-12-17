@@ -24,6 +24,15 @@ import type {
   FloatingExclusionRect,
   FloatingImageZone,
 } from "../layout-engine/measure";
+import {
+  type HeaderFooterLayoutInfo,
+  isPositionedHeaderFooterTextBoxBlock,
+  resolveHeaderFooterFloatingTablePosition,
+  resolveHeaderFooterFloatLeft,
+  resolveHeaderFooterFloatTop,
+  resolveHeaderFooterIntrinsicFrameHorizontalPosition,
+  resolveHeaderFooterTextBoxPosition,
+} from "../layout-engine/measure/headerFooterPlacement";
 import { DEFAULT_FONT_FAMILY } from "../layout-engine/measure/measureHelpers";
 import { MIN_WRAP_SEGMENT_WIDTH } from "../layout-engine/measure/measureParagraph";
 import {
@@ -97,15 +106,6 @@ import {
   type PageGeometry,
   resolveAnchoredImagePosition as resolveAnchoredImagePositionShared,
 } from "./anchoredImagePosition";
-import {
-  type HeaderFooterLayoutInfo,
-  isPositionedHeaderFooterTextBoxBlock,
-  resolveHeaderFooterFloatingTablePosition,
-  resolveHeaderFooterFloatLeft,
-  resolveHeaderFooterFloatTop,
-  resolveHeaderFooterIntrinsicFrameHorizontalPosition,
-  resolveHeaderFooterTextBoxPosition,
-} from "./headerFooterPlacement";
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
