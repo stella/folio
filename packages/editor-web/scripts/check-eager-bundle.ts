@@ -99,8 +99,9 @@ const BUDGETS = {
   // Retire the break before deleted tables with the closing one (#4587: +740 B minified, +236 B gzip in Vue).
   // Share the space between header and footer paragraphs (#4590: +251 B minified, +164 B gzip in Vue).
   // Size a list item's first line by its marker too (#4592: +1,336 B minified, +338 B gzip in Vue).
-  react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_630 },
-  vue: { minified: 3_712_000, gzip: 1_176_500, docxOps: 849_740 },
+  // Place replacements outside a comment range with no words left (#4594: +814 B eager ops per adapter; +468 B gzip in Vue).
+  react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 850_000 },
+  vue: { minified: 3_712_000, gzip: 1_176_700, docxOps: 849_950 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
