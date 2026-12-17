@@ -4,6 +4,7 @@
  * collection, and floating table placement.
  */
 
+import { bandSkipSpaceBefore } from "./bandSkip";
 import {
   projectedFootnoteReserveGrowth,
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
@@ -12,6 +13,7 @@ import {
   resolveFloatingTablePageX,
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
+import { recordTableAnchorPageY } from "./measure/pageAnchoredTable";
 import { continuedExactRowBorderDrop } from "./measure/tableCellGrid";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
 import { createPaginator } from "./paginator";
@@ -211,7 +213,10 @@ export function layoutTable({
     }
     const available =
       paginator.getAvailableHeight() -
-      Math.max(measure.bandSkipBefore ?? 0, opening.trailingSpacing);
+      Math.max(
+        bandSkipSpaceBefore(measure, opening, opening.page),
+        opening.trailingSpacing,
+      );
     const reserveGrowth = projectedFootnoteReserveGrowth(
       opening,
       noteHeight,
@@ -760,7 +765,9 @@ export function layoutTable({
 
     // Leading skip past a page-pinned band, applied only to the table's first
     // fragment (a band sits on one page). eigenpal #694.
-    const bandSkip = isFirstFragment ? (measure.bandSkipBefore ?? 0) : 0;
+    const bandSkip = isFirstFragment
+      ? bandSkipSpaceBefore(measure, state, opening.page)
+      : 0;
 
     // Account for the space addFragment will consume before the fragment, which
     // is max(spaceBefore, trailingSpacing). We pass bandSkip as spaceBefore, so
@@ -1067,5 +1074,11 @@ export function layoutFloatingTable(
     ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
   };
 
+  if (vertical?.frame === "page") {
+    recordTableAnchorPageY(
+      fragment,
+      anchorState.cursorY + anchorState.trailingSpacing,
+    );
+  }
   paginator.addUnflowedFragment(fragment);
 }
