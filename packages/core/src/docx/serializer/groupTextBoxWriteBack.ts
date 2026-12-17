@@ -9,8 +9,11 @@
  * from, its content is written into that group's XML when it changed, and it
  * writes nothing itself.
  *
- * A text box whose group is no longer in the paragraph — deleted, or the box
- * copied elsewhere — is written as the ordinary text box it now is.
+ * The group is read from the paragraph as it stands, never stored: it is the
+ * nearest group drawing before the text box, which the editor keeps right in
+ * front of its text boxes. A text box with no group before it holding a text
+ * box at its path, or whose place in that group another one took, is written
+ * as the ordinary text box it now is.
  */
 
 import type {
@@ -27,7 +30,7 @@ import type {
 } from "../../types/document";
 import {
   groupTextContentFingerprint,
-  groupXmlFingerprint,
+  holdsGroupTextBox,
   replaceGroupTextBoxContent,
 } from "../drawingGroupChildren";
 import type { GroupTextBoxEdit } from "../drawingGroupChildren";
@@ -36,7 +39,9 @@ type SerializeTextBody = (blocks: ShapeTextBody["content"]) => string;
 
 type GroupDrawing = {
   drawing: DrawingContent;
-  fingerprint: string;
+  rawXml: string;
+  /** Read from the markup once a text box is matched to the group. */
+  holds?: (path: readonly number[]) => boolean;
   /** The paths of the group's text boxes already matched to one lifted. */
   claimed: Set<string>;
 };
@@ -114,24 +119,24 @@ export const writeGroupTextBoxesBack = (
   serializeTextBody: SerializeTextBody,
 ): readonly ParagraphContent[] => {
   const absorbed = new Map<ShapeContent, DrawingContent>();
-  const groups: GroupDrawing[] = [];
+  let owner: GroupDrawing | undefined;
   forEachRun(paragraph.content, (run) => {
     for (const content of run.content) {
       if (isGroupDrawing(content)) {
-        groups.push({
+        owner = {
           drawing: content,
-          fingerprint: groupXmlFingerprint(content.rawXml),
+          rawXml: content.rawXml,
           claimed: new Set(),
-        });
-      } else if (content.type === "shape" && content.shape.groupChild) {
-        const { group, path } = content.shape.groupChild;
+        };
+      } else if (
+        owner !== undefined &&
+        content.type === "shape" &&
+        content.shape.groupChild
+      ) {
+        const { path } = content.shape.groupChild;
         const pathKey = path.join("/");
-        // A copy of a text box already written back is a text box of its own.
-        const owner = groups.findLast(
-          (candidate) =>
-            candidate.fingerprint === group && !candidate.claimed.has(pathKey),
-        );
-        if (owner === undefined) continue;
+        owner.holds ??= holdsGroupTextBox(owner.rawXml);
+        if (owner.claimed.has(pathKey) || !owner.holds(path)) continue;
         owner.claimed.add(pathKey);
         absorbed.set(content, owner.drawing);
       }

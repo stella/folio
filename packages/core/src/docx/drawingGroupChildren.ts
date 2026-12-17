@@ -219,17 +219,6 @@ const fingerprint = (text: string): string => {
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
 };
 
-/**
- * The attributes that number a drawing or name the parts it uses. A copy, and
- * a drawing taken to another part, get new ones without becoming another group.
- */
-const IDENTITY_ATTRIBUTE =
-  /\s(?:r:[\w.-]+|(?:[\w.-]+:)?(?:id|spid|shapeid|ShapeID|ObjectID))=(?:"[^"]*"|'[^']*')/gu;
-
-/** Identity of a group drawing's authored XML, whatever ids it is under. */
-export const groupXmlFingerprint = (rawXml: string): string =>
-  fingerprint(rawXml.replaceAll(IDENTITY_ATTRIBUTE, ""));
-
 /** Identity of a text box's content, compared on save to tell an edit. */
 export const groupTextContentFingerprint = (content: unknown): string =>
   fingerprint(canonicalJson(content));
@@ -275,6 +264,15 @@ const textBoxContentAt = (
     findChildByLocalName(findChildByLocalName(wsp, "txbx"), "txbxContent") ??
     undefined
   );
+};
+
+/** Whether the group a drawing's captured XML carries holds a text box at `path`. */
+export const holdsGroupTextBox = (
+  rawXml: string,
+): ((path: readonly number[]) => boolean) => {
+  const group = findGroup(parseXml(rawXml));
+  return (path) =>
+    group !== undefined && textBoxContentAt(group, path) !== undefined;
 };
 
 /**

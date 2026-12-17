@@ -323,6 +323,22 @@ describe("saving text boxes inside a DrawingML group", () => {
     expect(xml.match(/<wps:txbx>/gu)).toHaveLength(4);
   });
 
+  test("writes a text box whose place the group before it lacks as a text box of its own", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredGroup(TWO_TEXT_BOXES)),
+    );
+    const [, second] = liftedShapes(paragraph);
+    if (second?.groupChild === undefined)
+      throw new Error("Expected a second lifted text box");
+    second.groupChild.path = [9];
+    const xml = serializeParagraph(paragraph);
+
+    const [group, ...rest] = xml.split("</w:drawing>");
+    expect(group?.match(/<wps:txbx>/gu)).toHaveLength(2);
+    expect(rest.join("").match(/wordprocessingShape/gu)).toHaveLength(1);
+    expect(xml.match(/>Beta</gu)).toHaveLength(2);
+  });
+
   test("writes an edited text box back into its place in the group", () => {
     const document = documentWith(anchoredGroup(NESTED));
     const paragraph = roundTrip(document, (state) =>

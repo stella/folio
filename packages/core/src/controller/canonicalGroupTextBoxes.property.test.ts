@@ -1,12 +1,12 @@
 /**
  * The text boxes of a shape group are in the group's markup and are lifted out
- * of it to be edited. Wherever a gesture puts the group, a save writes each of
- * its text boxes once, inside it.
+ * of it to be edited. Whatever a gesture does to the group, a save writes each
+ * of its text boxes once, inside it, or none with the group gone.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as ProseNode } from "prosemirror-model";
-import { EditorState } from "prosemirror-state";
+import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -17,6 +17,7 @@ import {
 } from "../../../../test/property-testing";
 import { getTrackedChangesFromDoc } from "../ai-edits/read";
 import {
+  type CanonicalCommit,
   type CanonicalSession,
   createCanonicalSession,
   publishCanonicalProjection,
@@ -27,7 +28,7 @@ import { parseDocx } from "../docx/parser";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
-import { prepareCanonicalPaste } from "./canonicalClipboard";
+import { canonicalCopy, prepareCanonicalPaste } from "./canonicalClipboard";
 import {
   readClipboardPackageParts,
   sliceKeptMarkup,
@@ -162,38 +163,168 @@ const group: fc.Arbitrary<GroupCase> = fc.record({
   nested: fc.boolean(),
   picture: fc.boolean(),
 });
-/** What each gesture takes, and the groups it leaves in the document. */
-const GESTURES = {
-  copyDrawing: { takes: "drawing", from: "this", groups: 2 },
-  copyParagraph: { takes: "paragraph", from: "this", groups: 2 },
-  pasteParagraph: { takes: "paragraph", from: "another", groups: 2 },
-  moveDrawing: { takes: "drawing", from: "this", groups: 1 },
-} as const;
+type Outcome = "editing" | "pending" | "accept" | "reject";
+/** The groups a save writes after a gesture, by how its suggestions stand. */
+type Groups = Record<Outcome, number>;
+const PLACED = { editing: 2, pending: 2, accept: 2, reject: 1 } as const;
+const MOVED = { editing: 1, pending: 2, accept: 1, reject: 1 } as const;
+/** Gestures whose copy comes from another document; the rest stay in one. */
+const GESTURES = [
+  { name: "copyDrawing", groups: PLACED },
+  { name: "copyParagraph", groups: PLACED },
+  { name: "pasteParagraph", groups: PLACED },
+  { name: "moveDrawing", groups: MOVED },
+  { name: "cutDrawing", groups: MOVED },
+  {
+    name: "deleteDrawing",
+    groups: { editing: 0, pending: 1, accept: 0, reject: 1 },
+  },
+  {
+    name: "splitAfterDrawing",
+    groups: { editing: 1, pending: 1, accept: 1, reject: 1 },
+  },
+] as const satisfies readonly { name: string; groups: Groups }[];
+type GestureName = (typeof GESTURES)[number]["name"];
 
-test("a group placed anew is saved with each of its text boxes once", async () => {
+const publish = (
+  session: CanonicalSession,
+  state: EditorState,
+  commit: CanonicalCommit,
+): EditorState =>
+  publishCanonicalProjection({ session, state, commit }).unwrap().state;
+
+type Performed = { state: EditorState; commits: number };
+
+/** Publish the gesture's edits, each on what the one before left. */
+const perform = async ({
+  name,
+  session,
+  state,
+  copiedFrom,
+  place,
+}: {
+  name: GestureName;
+  session: CanonicalSession;
+  state: EditorState;
+  copiedFrom: Document;
+  place: "tail" | "beside the group";
+}): Promise<Performed> => {
+  const { doc } = state;
+  const image = positionOf(doc, ({ type }) => type.name === "image");
+  const tailOf = (current: ProseNode) =>
+    positionOf(current, ({ text }) => text === "Tail") + 2;
+  const drawing = NodeSelection.create(doc, image);
+  switch (name) {
+    case "deleteDrawing": {
+      // The picture alone, as a key press on it takes it.
+      const selected = state.apply(state.tr.setSelection(drawing));
+      const commit = session
+        .prepareReplace(selected, {
+          from: image,
+          to: image + 1,
+          text: "",
+          semantic: "deleteForward",
+        })
+        .unwrap();
+      return { state: publish(session, selected, commit), commits: 1 };
+    }
+    case "splitAfterDrawing": {
+      const caret = state.apply(
+        state.tr.setSelection(TextSelection.create(doc, image + 1)),
+      );
+      const commit = session.prepareSplit(caret).unwrap();
+      return { state: publish(session, caret, commit), commits: 1 };
+    }
+    case "cutDrawing": {
+      const selected = state.apply(state.tr.setSelection(drawing));
+      const copy = canonicalCopy(selected);
+      const sourceDocument = readModel(session.document);
+      const cut = publish(
+        session,
+        selected,
+        session
+          .prepareReplace(selected, { from: image, to: image + 1, text: "" })
+          .unwrap(),
+      );
+      const commit = prepareCanonicalPaste({
+        session,
+        state: cut,
+        slice: copy.slice,
+        pasteTarget: tailOf(cut.doc),
+        sourceDocument,
+        sourceCopy: copy,
+      }).unwrap();
+      expect(commit.warnings).toEqual([]);
+      return { state: publish(session, cut, commit), commits: 2 };
+    }
+    case "copyDrawing":
+    case "copyParagraph":
+    case "pasteParagraph":
+    case "moveDrawing": {
+      const copied =
+        name === "pasteParagraph"
+          ? createCanonicalSession(copiedFrom).unwrap().projection.doc
+          : doc;
+      // Right after the drawing is ahead of its text boxes' anchors.
+      const target =
+        place === "tail" || name !== "copyDrawing" ? tailOf(doc) : image + 1;
+      const range =
+        name === "copyDrawing" || name === "moveDrawing"
+          ? { from: image, to: image + 1 }
+          : {
+              from: 0,
+              to: positionOf(copied, ({ text }) => text === "Tail") - 1,
+            };
+      const copy =
+        name === "copyDrawing"
+          ? canonicalCopy(state.apply(state.tr.setSelection(drawing)))
+          : undefined;
+      const slice = copy?.slice ?? copied.slice(range.from, range.to);
+      const sourceParts = await readClipboardPackageParts({
+        document: copiedFrom,
+        markup: sliceKeptMarkup(slice),
+      });
+      const commit = prepareCanonicalPaste({
+        session,
+        state,
+        slice,
+        ...(name === "moveDrawing"
+          ? { moveTarget: target, moveSource: range }
+          : {
+              pasteTarget: target,
+              // The editor names the session's own document as a copy's source.
+              sourceDocument: readModel(
+                name === "pasteParagraph" ? copiedFrom : session.document,
+              ),
+              ...(copy === undefined ? {} : { sourceCopy: copy }),
+              ...(sourceParts === undefined ? {} : { sourceParts }),
+            }),
+      }).unwrap();
+      expect(commit.warnings).toEqual([]);
+      return { state: publish(session, state, commit), commits: 1 };
+    }
+    default:
+      return name satisfies never;
+  }
+};
+
+test("a group is saved with each of its text boxes once, inside it, whatever is done to it", async () => {
   await assertProperty(
     fc.asyncProperty(
       group,
-      fc.constantFrom(
-        "copyDrawing" as const,
-        "copyParagraph" as const,
-        "pasteParagraph" as const,
-        "moveDrawing" as const,
-      ),
+      fc.constantFrom(...GESTURES),
       fc.constantFrom("editing" as const, "accept" as const, "reject" as const),
       fc.constantFrom("tail" as const, "beside the group" as const),
       fc.boolean(),
-      async (generated, name, outcome, place, edited) => {
-        const gesture = GESTURES[name];
+      async (generated, gesture, outcome, place, edited) => {
+        const { name } = gesture;
         const source = await packageWith(generated);
         const copiedFrom =
-          gesture.from === "another" ? await packageWith(generated) : source;
-        // A copy of the drawing alone reads its text boxes from its markup.
-        const texts =
-          edited && name !== "copyDrawing"
-            ? generated.texts.map(() => "Edited")
-            : [...generated.texts];
-        if (edited && name !== "copyDrawing") {
+          name === "pasteParagraph" ? await packageWith(generated) : source;
+        const texts = edited
+          ? generated.texts.map(() => "Edited")
+          : [...generated.texts];
+        if (edited) {
           editTextBoxes(source, "Edited");
           if (copiedFrom !== source) editTextBoxes(copiedFrom, "Edited");
         }
@@ -203,56 +334,21 @@ test("a group placed anew is saved with each of its text boxes once", async () =
             ? { type: "editing" }
             : { type: "suggesting", author: "Reviewer" },
         );
-        let state = EditorState.create({ doc: session.projection.doc });
-        const { doc } = state;
-        const copied =
-          createCanonicalSession(copiedFrom).unwrap().projection.doc;
-        const image = positionOf(doc, ({ type }) => type.name === "image");
-        const tail = positionOf(doc, ({ text }) => text === "Tail") + 2;
-        // Right after the drawing is ahead of its text boxes' anchors.
-        const target =
-          place === "tail" || name !== "copyDrawing" ? tail : image + 1;
-        const range =
-          gesture.takes === "drawing"
-            ? { from: image, to: image + 1 }
-            : {
-                from: 0,
-                to: positionOf(doc, ({ text }) => text === "Tail") - 1,
-              };
-        const slice = copied.slice(range.from, range.to);
-        const sourceParts = await readClipboardPackageParts({
-          document: copiedFrom,
-          markup: sliceKeptMarkup(slice),
-        });
         const before = session.document;
-        const commit = prepareCanonicalPaste({
+        const performed = await perform({
+          name,
           session,
-          state,
-          slice,
-          ...(name === "moveDrawing"
-            ? { moveTarget: target, moveSource: range }
-            : {
-                pasteTarget: target,
-                sourceDocument: readModel(copiedFrom),
-                ...(sourceParts === undefined ? {} : { sourceParts }),
-              }),
-        }).unwrap();
-        expect(commit.warnings).toEqual([]);
-        state = publishCanonicalProjection({
-          session,
-          state,
-          commit,
-        }).unwrap().state;
-        if (outcome === "editing") {
-          expect(drawingTextBoxes(await savedXml(session))).toEqual(
-            Array.from({ length: gesture.groups }, () => texts),
-          );
-        } else {
-          // Both ends of a pending move show the group.
-          expect(drawingTextBoxes(await savedXml(session))).toEqual([
-            texts,
-            texts,
-          ]);
+          state: EditorState.create({ doc: session.projection.doc }),
+          copiedFrom,
+          place,
+        });
+        let { state } = performed;
+        const groups = (count: number) =>
+          Array.from({ length: count }, () => texts);
+        expect(drawingTextBoxes(await savedXml(session))).toEqual(
+          groups(gesture.groups[outcome === "editing" ? "editing" : "pending"]),
+        );
+        if (outcome !== "editing") {
           const resolved = createCanonicalSession(
             readModel(session.document),
           ).unwrap();
@@ -270,23 +366,17 @@ test("a group placed anew is saved with each of its text boxes once", async () =
               .unwrap(),
           }).unwrap();
           expect(drawingTextBoxes(await savedXml(resolved))).toEqual(
-            Array.from(
-              { length: outcome === "accept" ? gesture.groups : 1 },
-              () => texts,
-            ),
+            groups(gesture.groups[outcome]),
           );
         }
-        publishCanonicalProjection({
-          session,
-          state,
-          commit: session.prepareUndo(state).unwrap(),
-        }).unwrap();
+        for (let undo = 0; undo < performed.commits; undo += 1)
+          state = publish(session, state, session.prepareUndo(state).unwrap());
         assertExactModel(session.document, before);
       },
     ),
     {
-      numRuns: 60,
-      id: "a group placed anew is saved with each of its text boxes once",
+      numRuns: 80,
+      id: "a group is saved with each of its text boxes once, inside it, whatever is done to it",
     },
   );
 });

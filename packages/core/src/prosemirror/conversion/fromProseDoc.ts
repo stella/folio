@@ -7485,7 +7485,6 @@ function convertPMTextBox(
   if (attrs._docxGroupChild) {
     shape.groupChild = {
       path: [...attrs._docxGroupChild.path],
-      group: attrs._docxGroupChild.group,
       content: attrs._docxGroupChild.content,
     };
   }

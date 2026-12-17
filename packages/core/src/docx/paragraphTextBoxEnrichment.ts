@@ -16,10 +16,7 @@ import type {
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { pixelsToEmu } from "../utils/units";
-import {
-  groupTextContentFingerprint,
-  groupXmlFingerprint,
-} from "./drawingGroupChildren";
+import { groupTextContentFingerprint } from "./drawingGroupChildren";
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { groupPreviewTextBoxes } from "./groupDrawingParser";
 import type { NumberingMap } from "./numberingParser";
@@ -394,9 +391,8 @@ const liftGroupTextBoxesInRun = (
       continue;
     }
     liftedGroupPreviews.add(item.image);
-    const group = groupXmlFingerprint(item.rawXml);
     for (const frame of frames) {
-      const shape = groupTextBoxShape(item.image, frame, group, parsers);
+      const shape = groupTextBoxShape(item.image, frame, parsers);
       if (shape) {
         lifted.push({ type: "shape", shape });
       }
@@ -408,7 +404,6 @@ const liftGroupTextBoxesInRun = (
 const groupTextBoxShape = (
   groupImage: Image,
   frame: GroupTextBoxFrame,
-  group: string,
   {
     styles,
     theme,
@@ -494,7 +489,6 @@ const groupTextBoxShape = (
     },
     groupChild: {
       path: frame.path,
-      group,
       content: groupTextContentFingerprint(content),
     },
   };

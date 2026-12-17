@@ -37,7 +37,6 @@ import {
   storyRelationshipsKey,
   withRelationshipIds,
 } from "../docx/copiedPackageParts";
-import { groupXmlFingerprint } from "../docx/drawingGroupChildren";
 import { imageExtensionOf } from "../docx/imageExtensions";
 import { imageRawXmlFingerprint } from "../docx/imageRawXml";
 import {
@@ -64,6 +63,7 @@ import {
   selectAlternateContentBranch,
   type XmlElement,
 } from "../docx/xmlParser";
+import { outsideGroupDrawing } from "../prosemirror/anchoredTextBoxes";
 import { expectTextBoxAttrs } from "../prosemirror/attrs";
 import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
@@ -925,41 +925,11 @@ const textBoxesByAnchor = (doc: ProseNode): ReadonlyMap<string, ProseNode> => {
   return boxes;
 };
 
-/**
- * `position`, or, where it stands between a group drawing and the anchors of
- * the text boxes lifted out of it, the place after them. The drawing's markup
- * holds those text boxes too: what takes the drawing takes them, and nothing
- * lands between them.
- */
-const afterGroupTextBoxes = (doc: ProseNode, position: number): number => {
-  const at = doc.resolve(position);
-  if (at.nodeAfter?.type.name !== "textBoxAnchor") return position;
-  const { parent } = at;
-  const next = at.index();
-  let first = next;
-  while (parent.maybeChild(first - 1)?.type.name === "textBoxAnchor")
-    first -= 1;
-  const markup: unknown = parent.maybeChild(first - 1)?.attrs["_docxRawXml"];
-  if (typeof markup !== "string") return position;
-  const group = groupXmlFingerprint(markup);
-  const boxes = textBoxesByAnchor(doc);
-  let end = position;
-  for (let index = next; index < parent.childCount; index += 1) {
-    const anchor = parent.child(index);
-    if (anchor.type.name !== "textBoxAnchor") break;
-    const box = boxes.get(expectTextBoxAnchorAttrs(anchor).anchorId);
-    if (
-      box === undefined ||
-      expectTextBoxAttrs(box)._docxGroupChild?.group !== group
-    )
-      break;
-    end += anchor.nodeSize;
-  }
-  return end;
-};
-
-/** The text boxes `slice` of `doc` holds the anchors of, but not themselves. */
-const textBoxesLeftOut = (doc: ProseNode, slice: Slice): ProseNode[] => {
+/** The text boxes of `boxes` whose anchors `slice` holds, but not the boxes. */
+const textBoxesLeftOut = (
+  boxes: ReadonlyMap<string, ProseNode>,
+  slice: Slice,
+): Map<string, ProseNode> => {
   const anchors = new Set<string>();
   const held = new Set<string | undefined>();
   slice.content.descendants((node) => {
@@ -968,12 +938,39 @@ const textBoxesLeftOut = (doc: ProseNode, slice: Slice): ProseNode[] => {
     else if (node.type.name === "textBox")
       held.add(expectTextBoxAttrs(node)._docxAnchorId);
   });
-  if (anchors.size === 0) return [];
-  const boxes = textBoxesByAnchor(doc);
-  return [...anchors].flatMap((anchorId) => {
-    const box = held.has(anchorId) ? undefined : boxes.get(anchorId);
-    return box === undefined ? [] : [box];
-  });
+  const left = new Map<string, ProseNode>();
+  for (const anchorId of anchors) {
+    const box = boxes.get(anchorId);
+    if (box !== undefined && !held.has(anchorId)) left.set(anchorId, box);
+  }
+  return left;
+};
+
+/**
+ * What a copy of a selection takes: its content, and the text boxes lifted
+ * out of the group drawings in it, which stand after their paragraph and so
+ * outside it. A group's picture takes them along, with the edits made in them.
+ */
+export type CanonicalCopy = {
+  slice: Slice;
+  /** By anchor id. */
+  textBoxes: ReadonlyMap<string, ProseNode>;
+};
+
+export const canonicalCopy = ({
+  doc,
+  selection,
+}: Pick<EditorState, "doc" | "selection">): CanonicalCopy => {
+  const from = outsideGroupDrawing(doc, selection.from);
+  const to = outsideGroupDrawing(doc, selection.to);
+  const slice =
+    from === selection.from && to === selection.to
+      ? selection.content()
+      : doc.slice(from, to, true);
+  const textBoxes = textBoxesLeftOut(textBoxesByAnchor(doc), slice);
+  for (const [anchorId, box] of textBoxes)
+    if (!expectTextBoxAttrs(box)._docxGroupChild) textBoxes.delete(anchorId);
+  return { slice, textBoxes };
 };
 
 /** A picture's data URL a paste imports: its image type and base64 payload. */
@@ -1172,9 +1169,10 @@ type PrepareCanonicalPasteOptions = {
   sourceDocument?: Document;
   /**
    * What was copied from `sourceDocument`: the clipboard's HTML, which
-   * `slice` was read from, does not carry a picture's markup.
+   * `slice` was read from, carries neither a picture's markup nor the text
+   * boxes drawn in it.
    */
-  sourceSlice?: Slice;
+  sourceCopy?: CanonicalCopy;
   /**
    * The parts `sourceDocument`'s package holds that the copied markup names,
    * read ahead of the paste: with them, markup naming parts pastes into
@@ -1240,7 +1238,7 @@ export const prepareCanonicalPaste = ({
   moveTarget: dropTarget,
   pasteTarget: requestedTarget,
   sourceDocument,
-  sourceSlice,
+  sourceCopy,
   sourceParts,
   sourceStory = OP_STORIES.MAIN,
   story = OP_STORIES.MAIN,
@@ -1257,23 +1255,35 @@ export const prepareCanonicalPaste = ({
   const pasteTarget =
     requestedTarget === undefined
       ? undefined
-      : afterGroupTextBoxes(state.doc, requestedTarget);
+      : outsideGroupDrawing(state.doc, requestedTarget);
   const moveTarget =
     dropTarget === undefined
       ? undefined
-      : afterGroupTextBoxes(state.doc, dropTarget);
+      : outsideGroupDrawing(state.doc, dropTarget);
   const moveSource =
     dragged === undefined
       ? undefined
-      : { from: dragged.from, to: afterGroupTextBoxes(state.doc, dragged.to) };
+      : {
+          from: outsideGroupDrawing(state.doc, dragged.from),
+          to: outsideGroupDrawing(state.doc, dragged.to),
+        };
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
   let copied = received;
-  if (moveSource !== undefined && moveSource.to !== dragged?.to)
+  if (
+    moveSource !== undefined &&
+    (moveSource.from !== dragged?.from || moveSource.to !== dragged?.to)
+  )
     copied = state.doc.slice(moveSource.from, moveSource.to);
-  else if (samePackage && sourceSlice !== undefined)
-    copied = withCopiedPictures({ pasted: received, copied: sourceSlice });
+  else if (samePackage && sourceCopy !== undefined)
+    copied = withCopiedPictures({ pasted: received, copied: sourceCopy.slice });
+  // The text boxes a moved or copied drawing takes along. A copy from
+  // another package reads them from the drawing's markup.
+  let textBoxes: ReadonlyMap<string, ProseNode> = new Map();
+  if (moveTarget !== undefined) textBoxes = textBoxesByAnchor(state.doc);
+  else if (samePackage && sourceCopy !== undefined)
+    textBoxes = sourceCopy.textBoxes;
   if (copied.content.size === 0)
     return Result.err(
       new CanonicalSessionError({
@@ -1326,11 +1336,7 @@ export const prepareCanonicalPaste = ({
         state.schema.topNodeType.create(
           null,
           importedSlice.content.append(
-            Fragment.from(
-              moveTarget === undefined
-                ? []
-                : textBoxesLeftOut(state.doc, slice),
-            ),
+            Fragment.from([...textBoxesLeftOut(textBoxes, slice).values()]),
           ),
         ),
         [],
@@ -1392,10 +1398,9 @@ export const prepareCanonicalPaste = ({
       INVALID_CLIPBOARD,
     );
   const selected = overCells ? state.selection : canonicalSelectionRange(state);
-  const selectedTo = afterGroupTextBoxes(state.doc, selected.to);
   const selectionRange = {
-    from: selected.from === selected.to ? selectedTo : selected.from,
-    to: selectedTo,
+    from: outsideGroupDrawing(state.doc, selected.from),
+    to: outsideGroupDrawing(state.doc, selected.to),
   };
   // The projection of the story the paste lands in, which `state` shows.
   const projected = session.projectStory(story);

@@ -74,6 +74,59 @@ export const anchoredTextBoxId = (node: PMNode): string | undefined => {
 };
 
 /**
+ * The anchor ids of the text boxes after the paragraph `$in` is in that were
+ * lifted out of a group drawing.
+ */
+const groupTextBoxAnchorIds = ($in: ResolvedPos): Set<string> => {
+  const ids = new Set<string>();
+  if ($in.depth === 0) return ids;
+  const container = $in.node($in.depth - 1);
+  for (
+    let index = $in.index($in.depth - 1) + 1;
+    index < container.childCount;
+    index += 1
+  ) {
+    const sibling = container.child(index);
+    const anchorId = anchoredTextBoxId(sibling);
+    if (anchorId === undefined) break;
+    if (expectTextBoxAttrs(sibling)._docxGroupChild) ids.add(anchorId);
+  }
+  return ids;
+};
+
+/**
+ * `position`, or, where it falls between the picture of a group drawing and
+ * the anchors of the text boxes lifted out of it, the place after the last of
+ * them. The picture and those anchors are one drawing, which the group's
+ * markup holds whole: an edit takes all of them or none, and nothing goes
+ * between them.
+ */
+export const outsideGroupDrawing = (doc: PMNode, position: number): number => {
+  const $at = doc.resolve(position);
+  const anchorId = $at.nodeAfter ? textBoxAnchorIdOf($at.nodeAfter) : undefined;
+  if (anchorId === undefined) return position;
+  const lifted = groupTextBoxAnchorIds($at);
+  const isLifted = (node: PMNode | null): node is PMNode => {
+    const id = node ? textBoxAnchorIdOf(node) : undefined;
+    return id !== undefined && lifted.has(id);
+  };
+  const { parent } = $at;
+  let first = $at.index();
+  while (isLifted(parent.maybeChild(first - 1))) first -= 1;
+  if (
+    !lifted.has(anchorId) ||
+    parent.maybeChild(first - 1)?.type.name !== "image"
+  )
+    return position;
+  let end = position;
+  for (let index = $at.index(); ; index += 1) {
+    const node = parent.maybeChild(index);
+    if (!isLifted(node)) return end;
+    end += node.nodeSize;
+  }
+};
+
+/**
  * Whether the editor holds `node` beside a container's blocks while the file
  * holds no block there: a range boundary, or a text box drawn in the
  * paragraph before it. A walk from one block to its neighbour passes these.

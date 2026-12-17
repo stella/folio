@@ -106,6 +106,7 @@ import {
   type CanonicalTyping,
   recordCanonicalTyping,
 } from "../internal/canonicalTyping";
+import { outsideGroupDrawing } from "../prosemirror/anchoredTextBoxes";
 import {
   canonicalCellSelectionRanges,
   canonicalContentPosition,
@@ -792,6 +793,9 @@ class CanonicalProjection {
       )
         destination = paragraph.start + start + node.nodeSize;
     });
+    // Nothing goes between a group drawing and its text boxes, and a range
+    // ending on the drawing takes them with it.
+    destination = outsideGroupDrawing(this.doc, destination);
     return destination === position
       ? address
       : this.addressAt(destination, edge);

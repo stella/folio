@@ -424,7 +424,6 @@ export type DrawingContent = WritableRecord & ({
 // @public
 export type DrawingGroupChild = WritableRecord & {
     path: number[];
-    group: string;
     content: string;
 };
 

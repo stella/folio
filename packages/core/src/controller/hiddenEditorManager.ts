@@ -158,6 +158,8 @@ import {
   nextAutocompleteWord,
 } from "./autocompleteSuggestion";
 import {
+  type CanonicalCopy,
+  canonicalCopy,
   type CanonicalPasteCommit,
   type CanonicalPasteError,
   type CanonicalPasteWarning,
@@ -1068,7 +1070,7 @@ export const createHiddenEditorManager = (
         type: "copied";
         document: Document;
         /** The copied content, with what its HTML does not carry. */
-        slice: Slice;
+        content: CanonicalCopy;
         /** The story the copy was taken from. */
         story: OpStory;
         html: string;
@@ -1079,24 +1081,26 @@ export const createHiddenEditorManager = (
         reading?: Promise<void>;
       };
   let clipboardCopy: ClipboardCopy = { type: "none" };
+  /** What a copy wrote to the clipboard, and the content it wrote. */
+  type WrittenCopy = { content: CanonicalCopy; html: string; token: string };
   /**
    * Keep what the editor wrote with the document it came from, and read the
    * package parts the copied markup names, so a paste into another package
    * can copy them.
    */
   const rememberCopy = (
-    pmView: EditorView,
     document: Document,
-    written: { html: string; token: string },
+    { content, html, token }: WrittenCopy,
     story: OpStory = OP_STORIES.MAIN,
   ) => {
-    const slice = pmView.state.selection.content();
+    const { slice } = content;
     const copy: Extract<ClipboardCopy, { type: "copied" }> = {
       type: "copied",
       document,
-      slice,
+      content,
       story,
-      ...written,
+      html,
+      token,
     };
     clipboardCopy = copy;
     const markup = sliceKeptMarkup(slice);
@@ -1125,16 +1129,18 @@ export const createHiddenEditorManager = (
    * Write the selection to the clipboard once, under a token minted for this
    * copy alone, and return what was written.
    */
-  const writeClipboard = (pmView: EditorView, data: DataTransfer) => {
-    const serialized = pmView.serializeForClipboard(
-      pmView.state.selection.content(),
-    );
+  const writeClipboard = (
+    pmView: EditorView,
+    data: DataTransfer,
+  ): WrittenCopy => {
+    const content = canonicalCopy(pmView.state);
+    const serialized = pmView.serializeForClipboard(content.slice);
     const html = serialized.dom.innerHTML;
     const token = crypto.randomUUID();
     data.setData("text/html", html);
     data.setData("text/plain", serialized.text);
     data.setData(INTERNAL_CLIPBOARD_TYPE, token);
-    return { html, token };
+    return { content, html, token };
   };
   /**
    * Cut the selection of the editor showing `story`: the clipboard takes it
@@ -1189,7 +1195,7 @@ export const createHiddenEditorManager = (
       refuse(copied.error.message, copied.error.ground);
       return true;
     }
-    rememberCopy(pmView, source, copied.value, story);
+    rememberCopy(source, copied.value, story);
     if (story === OP_STORIES.MAIN) publishCommit(prepared.value);
     else publishStoryCommit(pmView, prepared.value);
     return true;
@@ -1256,7 +1262,7 @@ export const createHiddenEditorManager = (
           ? {}
           : {
               sourceDocument: copy.document,
-              sourceSlice: copy.slice,
+              sourceCopy: copy.content,
               sourceStory: copy.story,
               ...(copy.parts === undefined ? {} : { sourceParts: copy.parts }),
             }),
@@ -1718,7 +1724,7 @@ export const createHiddenEditorManager = (
             return createHiddenEditorClipboardHandlers(deps).copy();
           }
           event.preventDefault();
-          rememberCopy(pmView, source, written.value);
+          rememberCopy(source, written.value);
           deps.onCopy?.();
           return true;
         },
