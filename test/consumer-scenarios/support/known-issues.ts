@@ -83,15 +83,20 @@ export const matchesFailureSymptom = (
   );
 };
 
-const describeBlocks = (blocks: unknown): string[] | undefined =>
-  Array.isArray(blocks)
-    ? blocks.map(
+/** The pending blocks of a document read as `{ live, accepted }`. */
+const describeBlocks = (read: unknown): string[] | undefined => {
+  if (typeof read !== "object" || read === null || !("live" in read))
+    return undefined;
+  const { live } = read;
+  return Array.isArray(live)
+    ? live.map(
         (block: { text?: unknown; styleId?: unknown } | null | undefined) =>
           `${String(block?.styleId ?? "plain")}: ${String(block?.text)}`,
       )
     : undefined;
+};
 
-/** A comparison of block lists that fails with exactly these two lists. */
+/** A comparison of two reads that fails with exactly these pending blocks. */
 const listsDiffer =
   (oneAtATime: readonly string[], batch: readonly string[]) =>
   (failure: unknown): boolean =>

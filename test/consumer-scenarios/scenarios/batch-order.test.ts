@@ -566,7 +566,7 @@ const compareWithReplay = async (
   );
   assert.deepEqual(batch.skipped, [], `${mode}: batch`);
   const sequential = await openReviewer(fixture);
-  const groups = sequentialGroups({
+  for (const group of sequentialGroups({
     applied: operations,
     preRows,
     mode,
@@ -576,8 +576,7 @@ const compareWithReplay = async (
       wordsDeleted: wordsDeletedIds(batched),
     }),
     goWhole: blanksGoingWhole(preRows, joinSources),
-  });
-  for (const group of groups) {
+  })) {
     const replayed = sequential.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -589,7 +588,6 @@ const compareWithReplay = async (
     assert.deepEqual(replayed.skipped, [], `${mode}: one at a time`);
   }
   assert.deepEqual(view(sequential), view(batched), mode);
-  return groups.length;
 };
 
 for (const namedFrom of ["left", "right"] as const) {
@@ -1739,34 +1737,22 @@ const viewAfter = async (
   return { live, accepted: view(reviewer) };
 };
 
-type OneAtATimeOptions = {
-  fixture: Uint8Array;
-  first: FolioDocumentOperation;
-  second: FolioDocumentOperation;
-  /** Whether `sequentialGroups` replays the pair as one batch. */
-  oneGroup: boolean;
-};
-
 /**
  * A pair as one batch reads, pending and accepted, as the two applied one at
- * a time: in the batch's order where `sequentialGroups` replays them as one
- * batch, which compares the batch with itself; in one order or the other
- * where the replay splits them.
+ * a time, in one order or the other. This asks nothing of `sequentialGroups`,
+ * which replays a group as a batch, so it also judges the pairs that share
+ * one. Two blocks put after one paragraph keep the batch's order, which one at
+ * a time is the reverse.
  */
-const compareWithOneAtATime = async ({
-  fixture,
-  first,
-  second,
-  oneGroup,
-}: OneAtATimeOptions) => {
+const compareWithOneAtATime = async (
+  fixture: Uint8Array,
+  first: FolioDocumentOperation,
+  second: FolioDocumentOperation,
+) => {
   const batch = await viewAfter(fixture, [[first, second]]);
-  if (!oneGroup) {
-    const reversed = await viewAfter(fixture, [[second], [first]]);
-    if (isDeepStrictEqual(reversed, batch)) return;
-  }
-  const inOrder = await viewAfter(fixture, [[first], [second]]);
-  assert.deepEqual(inOrder.live, batch.live);
-  assert.deepEqual(inOrder.accepted, batch.accepted);
+  const reversed = await viewAfter(fixture, [[second], [first]]);
+  if (isDeepStrictEqual(reversed, batch)) return;
+  assert.deepEqual(await viewAfter(fixture, [[first], [second]]), batch);
 };
 
 const insertionsBeside = (ids: readonly string[]) =>
@@ -1791,7 +1777,7 @@ for (const { states, pair, finding } of KNOWN_FAILING_PAIRS)
         insertions.find((each) => each.id === id),
       );
       assert.ok(first && second);
-      await compareWithOneAtATime({ fixture, first, second, oneGroup: false });
+      await compareWithOneAtATime(fixture, first, second);
     },
   );
 
@@ -1855,16 +1841,11 @@ for (const states of [
           );
           if (first === second || known) continue;
           await t.test(`${first.id}, ${second.id}`, async () => {
-            const groups = await compareWithReplay(fixture, "tracked-changes", [
+            await compareWithReplay(fixture, "tracked-changes", [
               first,
               second,
             ]);
-            await compareWithOneAtATime({
-              fixture,
-              first,
-              second,
-              oneGroup: groups === 1,
-            });
+            await compareWithOneAtATime(fixture, first, second);
           });
         }
     },
