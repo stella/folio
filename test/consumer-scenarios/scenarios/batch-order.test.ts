@@ -790,6 +790,7 @@ test("a block after a pending join replays ahead of a split of the paragraph it 
         {
           survivor: survivor.id,
           keepsWords: true,
+          holdsStruckWords: false,
           source: PENDING_JOIN_SOURCES.JOINS_IN,
         },
       ],
@@ -851,6 +852,7 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
         {
           survivor: final.id,
           keepsWords: false,
+          holdsStruckWords: true,
           source: PENDING_JOIN_SOURCES.JOINS_IN,
         },
       ],
@@ -1004,6 +1006,7 @@ test("a block after a paragraph with no words joining one that keeps them replay
         {
           survivor: signed.id,
           keepsWords: true,
+          holdsStruckWords: false,
           source: PENDING_JOIN_SOURCES.GOES_WHOLE,
         },
       ],
@@ -1159,6 +1162,7 @@ const pendingJoinFixture = async ({
         {
           survivor: survivor.id,
           keepsWords: true,
+          holdsStruckWords: false,
           source: PENDING_JOIN_SOURCES.JOINS_IN,
         },
       ],
@@ -1231,6 +1235,99 @@ test("a block after an empty paragraph joining the next replays ahead of a split
   ]))
     await compareWithReplay(fixture, "tracked-changes", ordered);
 });
+
+for (const receiverWords of ["kept", "deleted"] as const)
+  test(`a property edit of the paragraph a wordless one joins keeps its batch order beside a new block: ${receiverWords} words`, async () => {
+    const source = await openReviewer(
+      await packDocument(
+        fromMarkdown("Alpha.\n\nJoined words.\n\n## Last words.\n\nOmega."),
+      ),
+    );
+    const [, joining, receiver] = source.getContent();
+    assert.ok(joining && receiver);
+    const pending: FolioDocumentOperation[] = [
+      { id: "empty", type: "replaceBlock", blockId: joining.id, text: "" },
+      { id: "join", type: "mergeBlockWithNext", blockId: joining.id },
+      ...(receiverWords === "deleted"
+        ? [
+            {
+              id: "words",
+              type: "replaceBlock",
+              blockId: receiver.id,
+              text: "",
+            } as const,
+          ]
+        : []),
+    ];
+    for (const operation of pending)
+      assert.deepEqual(
+        source.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "tracked-changes",
+            operations: [operation],
+          },
+          { undefinedReferences: "refuse" },
+        ).skipped,
+        [],
+      );
+    const fixture = new Uint8Array(await source.toBuffer());
+    const restyle: FolioDocumentOperation = {
+      id: "restyle",
+      type: "setBlockParagraphProperties",
+      blockId: receiver.id,
+      properties: { styleId: "Heading1" },
+    };
+    for (const type of ["insertBeforeBlock", "insertAfterBlock"] as const)
+      for (const { id: blockId } of [joining, receiver]) {
+        const insert: FolioDocumentOperation = {
+          id: "insert",
+          type,
+          blockId,
+          text: "Inserted.",
+        };
+        for (const mode of ["tracked-changes", "direct"] as const)
+          for (const ordered of [
+            [insert, restyle],
+            [restyle, insert],
+          ])
+            await compareWithReplay(fixture, mode, ordered);
+      }
+    for (const beside of [joining, receiver])
+      for (const mode of ["tracked-changes", "direct"] as const)
+        for (const ordered of everyOrder([
+          {
+            id: "before",
+            type: "insertBeforeBlock",
+            blockId: receiver.id,
+            text: "Before.",
+          },
+          restyle,
+          {
+            id: "after",
+            type: "insertAfterBlock",
+            blockId: beside.id,
+            text: "After.",
+          },
+        ]))
+          await compareWithReplay(fixture, mode, ordered);
+    // A replacement of the receiver's words listed first still runs last.
+    await compareWithReplay(fixture, "direct", [
+      {
+        id: "replace",
+        type: "replaceBlock",
+        blockId: receiver.id,
+        text: "Fresh.",
+      },
+      {
+        id: "before",
+        type: "insertBeforeBlock",
+        blockId: receiver.id,
+        text: "Before.",
+      },
+      restyle,
+    ]);
+  });
 
 /** The edits of a pending join's last paragraph, each naming it. */
 const JOIN_END_EDITS = {

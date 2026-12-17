@@ -30,6 +30,33 @@ const footerMargin = (
         page.pageHeight - page.top - MIN_BODY_COLUMN_HEIGHT,
       );
 
+type BodyPush = {
+  /** Lower edge of the flow, from the story's own distance to the page edge. */
+  flowBottom: number;
+  /** Lower edge on the page of a wrap band that reaches into the body. */
+  pageBottom: number;
+};
+
+/** Everything about a header or footer that can move the body. */
+const bodyPush = ({
+  height,
+  marginPushBottom = height,
+  bodyTopClearance = 0,
+}: HeaderFooterContent): BodyPush => ({
+  flowBottom: marginPushBottom,
+  pageBottom: bodyTopClearance,
+});
+
+/** Whether two layouts of one header or footer leave the body where it is. */
+export const pushesBodyAlike = (
+  before: HeaderFooterContent,
+  after: HeaderFooterContent,
+): boolean => {
+  const from = bodyPush(before);
+  const to = bodyPush(after);
+  return from.flowBottom === to.flowBottom && from.pageBottom === to.pageBottom;
+};
+
 export type BodyMarginClearanceOptions = {
   authoredMargins: PageMargins;
   /** The height of the page these margins belong to. */
@@ -57,11 +84,11 @@ export function bodyMarginsClearHeaderFooter({
   preparedHeader,
   preparedFooter,
 }: BodyMarginClearanceOptions): PageMargins {
-  const headerPush = preparedHeader
+  const header = preparedHeader && bodyPush(preparedHeader);
+  const headerPush = header
     ? Math.max(
-        (authoredMargins.header ?? 0) +
-          (preparedHeader.marginPushBottom ?? preparedHeader.height),
-        preparedHeader.bodyTopClearance ?? 0,
+        (authoredMargins.header ?? 0) + header.flowBottom,
+        header.pageBottom,
       )
     : 0;
   // Where the body would keep only its one point above the bottom margin.
@@ -72,8 +99,7 @@ export function bodyMarginsClearHeaderFooter({
       ? -authoredMargins.top
       : pushedMargin(authoredMargins.top, headerPush, headerRoom);
   const footerPush = preparedFooter
-    ? (authoredMargins.footer ?? 0) +
-      (preparedFooter.marginPushBottom ?? preparedFooter.height)
+    ? (authoredMargins.footer ?? 0) + bodyPush(preparedFooter).flowBottom
     : 0;
   const bottom =
     authoredMargins.bottom < 0

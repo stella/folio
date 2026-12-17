@@ -63,6 +63,7 @@ import {
   measureFootnoteSeparatorBand,
   remapNoteMarkerText,
 } from "./layout-bridge/convert/footnoteLayout";
+import { pushesBodyAlike } from "./layout-bridge/convert/headerFooterBodyClearance";
 import {
   convertHeaderFooterToContent,
   type HeaderFooterMetrics,
@@ -70,6 +71,7 @@ import {
 import { toFlowBlocks } from "./layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./layout-bridge/convert/toFlowBlocks";
 import { WORD_UNSPECIFIED_FONT_SIZE } from "./layout-bridge/convert/wordFontSize";
+import { getColumns } from "./layout-bridge/sectionColumns";
 import {
   footnoteHeadHeights,
   settleFootnoteContinuation,
@@ -105,6 +107,10 @@ import type {
 } from "./layout-engine/types";
 import type { BlockLookup } from "./layout-painter/index";
 import {
+  attachAuthoredMarginsToLayoutPages,
+  resolveBodyPageGeometry,
+} from "./paged-layout/bodyPageGeometry";
+import {
   getMargins,
   getPageNumbering,
   getPageSize,
@@ -116,9 +122,11 @@ import type {
   Document,
   Footnote,
   HeaderFooter,
+  NumberFormat,
   Watermark,
 } from "./types/document";
 import { type DocxInput, toArrayBuffer } from "./utils/docxInput";
+import { ordersRightToLeft } from "./utils/scriptSegments";
 import { getDocumentWatermark } from "./watermark/index";
 
 /**
@@ -353,8 +361,30 @@ type ConvertStoriesOptions = {
    */
   readonly pageCount: number;
   readonly now: Date;
-  readonly getRunningStyleReferences: () => RunningStyleReferences;
+  /** Absent until the body is laid out: there are no pages to read. */
+  readonly getRunningStyleReferences?: () => RunningStyleReferences;
 };
+
+type StoryFields = Pick<
+  ConvertStoriesOptions,
+  "pageCount" | "now" | "getRunningStyleReferences"
+>;
+
+type HeadlessStories = {
+  readonly headerContentByRId: ReadonlyMap<string, HeaderFooterContent>;
+  readonly footerContentByRId: ReadonlyMap<string, HeaderFooterContent>;
+};
+
+/** Whether two conversions of the same parts leave the body where it is. */
+const storiesPushBodyAlike = (
+  before: ReadonlyMap<string, HeaderFooterContent>,
+  after: ReadonlyMap<string, HeaderFooterContent>,
+): boolean =>
+  before.size === after.size &&
+  [...before].every(([rId, content]) => {
+    const next = after.get(rId);
+    return next !== undefined && pushesBodyAlike(content, next);
+  });
 
 const convertStories = ({
   parts,
@@ -375,9 +405,14 @@ const convertStories = ({
           width,
           undefined,
           undefined,
-          buildHeaderFooterFieldValues(blocks, pageCount, now, {
-            getRunningStyleReferences,
-          }),
+          buildHeaderFooterFieldValues(
+            blocks,
+            pageCount,
+            now,
+            getRunningStyleReferences === undefined
+              ? {}
+              : { getRunningStyleReferences },
+          ),
           { allowEndTabOverflow: true },
         ),
       rId,
@@ -489,6 +524,14 @@ const somePackageRecord = (
   );
 };
 
+/** Number formats (§17.18.59) that count in Hebrew or Arabic letters. */
+const RIGHT_TO_LEFT_NUMBER_FORMATS: ReadonlySet<string> = new Set([
+  "hebrew1",
+  "hebrew2",
+  "arabicAlpha",
+  "arabicAbjad",
+] as const satisfies readonly NumberFormat[]);
+
 /**
  * Whether any text in the package needs shaping. The answer decides whether
  * the shaper is fetched at all: a document in Latin, Cyrillic or Greek must not
@@ -496,9 +539,29 @@ const somePackageRecord = (
  */
 const packageNeedsShaping = (value: unknown): boolean =>
   somePackageRecord(value, (entries) => {
+    // Stated right-to-left content is ordered by the same artifact, even when
+    // it holds nothing but digits and Latin.
+    const statesRightToLeft = entries.some(
+      ([key, child]) =>
+        ((key === "bidi" || key === "rtl") && child === true) ||
+        (key === "direction" && child === "rtl") ||
+        (key === "numFmt" &&
+          typeof child === "string" &&
+          RIGHT_TO_LEFT_NUMBER_FORMATS.has(child)) ||
+        (key === "lvlText" &&
+          typeof child === "string" &&
+          ordersRightToLeft(child)),
+    );
+    if (statesRightToLeft) {
+      return true;
+    }
     const text = entries.find(([key]) => key === "text")?.[1];
     const kind = entries.find(([key]) => key === "type")?.[1];
-    return kind === "text" && typeof text === "string" && needsShaping(text);
+    return (
+      kind === "text" &&
+      typeof text === "string" &&
+      (needsShaping(text) || ordersRightToLeft(text))
+    );
   });
 
 /**
@@ -607,9 +670,25 @@ export const layoutDocxHeadless = async (
   }
   const storyOptions = buildStoryOptions(flowOptions);
 
+  const convertHeadersAndFooters = (fields: StoryFields): HeadlessStories => {
+    const shared = { contentWidth, storyOptions, ...fields } as const;
+    return {
+      headerContentByRId: convertStories({
+        ...shared,
+        parts: document.package.headers,
+        metrics: { section: "header", pageSize, margins },
+      }),
+      footerContentByRId: convertStories({
+        ...shared,
+        parts: document.package.footers,
+        metrics: { section: "footer", pageSize, margins },
+      }),
+    };
+  };
+
   // One synchronous pass over every story: the body, its notes, then headers
   // and footers.
-  const layOut = () => {
+  const layOutOnce = (estimate: StoryFields) => {
     const laidOut = Result.try(() => {
       const authored = toFlowBlocks(projected.value, flowOptions);
 
@@ -635,8 +714,29 @@ export const layoutDocxHeadless = async (
         endnoteTexts: endnoteNumbering.displayTexts,
       });
       const leadingSpacing = resolveBodyTableLeadingSpacing(numbered);
-      const measures = measureBlocks(leadingSpacing, contentWidth);
-      const blocks = resolveEffectiveParagraphSpacingTree(leadingSpacing);
+      const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
+      const estimatedStories = convertHeadersAndFooters(estimate);
+      const firstRefs = sectionHeaderFooterRefs?.at(0);
+      const pageGeometry = resolveBodyPageGeometry({
+        blocks: leadingSpacing,
+        pageSize,
+        margins,
+        columns: getColumns(firstSection),
+        pageNumbering: getPageNumbering(firstSection),
+        sections: sectionProperties,
+        finalSection,
+        settings: document.package.settings,
+        sectionHeaderFooterRefs,
+        header: firstRefs?.headerDefault
+          ? estimatedStories.headerContentByRId.get(firstRefs.headerDefault)
+          : undefined,
+        footer: firstRefs?.footerDefault
+          ? estimatedStories.footerContentByRId.get(firstRefs.footerDefault)
+          : undefined,
+        ...estimatedStories,
+      });
+      const measures = pageGeometry.measure(pageGeometry.blocks);
+      const blocks = resolveEffectiveParagraphSpacingTree(pageGeometry.blocks);
 
       const footnoteContentById =
         footnoteRefs.length === 0
@@ -684,16 +784,8 @@ export const layoutDocxHeadless = async (
         },
         options: { ...storyOptions, measureBlocks },
       });
-      const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
-      const finalPageSize = getPageSize(finalSection);
-      const finalMargins = getMargins(finalSection, document.package.settings);
       const layoutOptions: LayoutOptions = {
-        pageSize,
-        margins,
-        pageNumbering: getPageNumbering(firstSection),
-        finalPageSize,
-        finalMargins,
-        finalPageNumbering: getPageNumbering(finalSection),
+        ...pageGeometry.layoutOptions,
         sectionVerticalAlignments: sections.map(
           ({ properties }) => properties.verticalAlign,
         ),
@@ -728,9 +820,6 @@ export const layoutDocxHeadless = async (
               ),
               footnoteContinuation: { trailingPages: 0 },
             }),
-        ...(sectionHeaderFooterRefs === undefined
-          ? {}
-          : { sectionHeaderFooterRefs }),
         ...(endnoteAreas === undefined
           ? {}
           : { noteAreas: endnoteAreas.noteAreas }),
@@ -742,8 +831,7 @@ export const layoutDocxHeadless = async (
           const flow = spliceEndnoteAreas(blocks, bodyMeasures, endnoteAreas);
           return layoutDocument(flow.blocks, flow.measures, layoutOptions);
         },
-        measure: (inputs) =>
-          measureBlocks(blocks, contentWidth, 0, undefined, undefined, inputs),
+        measure: (inputs) => pageGeometry.measure(blocks, undefined, inputs),
       });
       const flow = spliceEndnoteAreas(blocks, settled.measures, endnoteAreas);
       const paginated =
@@ -781,10 +869,16 @@ export const layoutDocxHeadless = async (
         );
       }
       return {
-        layout: paginated,
+        layout: attachAuthoredMarginsToLayoutPages(paginated, {
+          authoredMargins: margins,
+          mirrorMargins: readsMirrorMargins(document.package.settings),
+          sectionPropertiesForMargins: sectionProperties,
+          gutterSettings: document.package.settings,
+        }),
         blockLookup,
         footnoteContentById,
         blocks,
+        estimatedStories,
       };
     });
     if (laidOut.isErr()) {
@@ -796,11 +890,16 @@ export const layoutDocxHeadless = async (
       );
     }
 
-    const { layout, blockLookup, footnoteContentById, blocks } = laidOut.value;
+    const {
+      layout,
+      blockLookup,
+      footnoteContentById,
+      blocks,
+      estimatedStories,
+    } = laidOut.value;
 
-    // Headers and footers are converted after pagination because a page-number
-    // field measures against the final page count, and because nothing in a
-    // header changes where the body's lines fell.
+    // Converted again now that a page-number field has the final page count to
+    // measure against.
     const stories = Result.try(() => {
       const pageCount = layout.pages.length;
       const now = options.now ?? new Date();
@@ -811,24 +910,20 @@ export const layoutDocxHeadless = async (
           blocks,
           styles: document.package.styles,
         }));
-      const shared = {
-        contentWidth,
-        storyOptions,
-        pageCount,
-        now,
-        getRunningStyleReferences,
-      } as const;
-      const headerContentByRId = convertStories({
-        ...shared,
-        parts: document.package.headers,
-        metrics: { section: "header", pageSize, margins },
-      });
-      const footerContentByRId = convertStories({
-        ...shared,
-        parts: document.package.footers,
-        metrics: { section: "footer", pageSize, margins },
-      });
+      const fields = { pageCount, now, getRunningStyleReferences };
+      const { headerContentByRId, footerContentByRId } =
+        convertHeadersAndFooters(fields);
       return {
+        fields,
+        bodyStays:
+          storiesPushBodyAlike(
+            estimatedStories.headerContentByRId,
+            headerContentByRId,
+          ) &&
+          storiesPushBodyAlike(
+            estimatedStories.footerContentByRId,
+            footerContentByRId,
+          ),
         headerContentByRId,
         footerContentByRId,
         runningStyleReferences: styleReferences.value,
@@ -848,6 +943,19 @@ export const layoutDocxHeadless = async (
       footnoteContentById,
       ...stories.value,
     });
+  };
+
+  // A header's height moves the body, while its page count and style references
+  // are read off the laid-out body. When they change the room a story takes,
+  // the body is laid out once more around the story as it will be drawn.
+  const layOut = () => {
+    const first = layOutOnce({
+      pageCount: 1,
+      now: options.now ?? new Date(),
+    });
+    return first.isErr() || first.value.bodyStays
+      ? first
+      : layOutOnce(first.value.fields);
   };
 
   // Measurement hyphenates synchronously and cannot wait for a dictionary, so

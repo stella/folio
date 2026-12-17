@@ -104,9 +104,14 @@ const naturalAdvance = ({ fonts }: Subsets, codePoint: number): number => {
 type ListOptions = {
   readonly text: string;
   readonly advances: readonly number[];
+  readonly direction?: "ltr" | "rtl";
 };
 
-const listFor = ({ text, advances }: ListOptions): DisplayList => ({
+const listFor = ({
+  text,
+  advances,
+  direction = "ltr",
+}: ListOptions): DisplayList => ({
   pages: [
     {
       pageNumber: 1,
@@ -124,7 +129,7 @@ const listFor = ({ text, advances }: ListOptions): DisplayList => ({
           baselineYPx: BASELINE_Y_PX,
           text,
           advancesPx: advances,
-          direction: "ltr",
+          direction,
           kerning: false,
           smallCaps: false,
         },
@@ -517,8 +522,16 @@ describe.skipIf(!SHAPING_TEST_FONTS_INSTALLED)(
     /** shin with its dot and a vowel point, both positioned on the letter. */
     const HEBREW_TEXT = "\u05e9\u05c1\u05b8";
 
-    const shapedList = (text: string, family: string): DisplayList => ({
-      ...listFor({ text, advances: [...text].map(() => FONT_SIZE_PX * 0.5) }),
+    const shapedList = (
+      text: string,
+      family: string,
+      direction: "ltr" | "rtl" = "ltr",
+    ): DisplayList => ({
+      ...listFor({
+        text,
+        advances: [...text].map(() => FONT_SIZE_PX * 0.5),
+        direction,
+      }),
       fonts: [{ ...FACE, family }],
     });
 
@@ -587,6 +600,58 @@ describe.skipIf(!SHAPING_TEST_FONTS_INSTALLED)(
       // letters join, so the ids the page shows cannot all be those.
       expect(joined.length).toBeGreaterThan(0);
       expect(alone.every((ids) => ids.length > 0)).toBe(true);
+    });
+
+    test("a run keeps the characters another file of the face serves", async () => {
+      const binaries = [
+        await readShapingTestFont("arabic"),
+        await readSubset("latin"),
+      ];
+      const show = async (text: string, direction: "ltr" | "rtl") => {
+        const list = shapedList(text, "Noto Sans Arabic", direction);
+        const result = await writePdf(list, {
+          fonts: { load: () => binaries },
+          timestamp: TIMESTAMP,
+        });
+        if (result.isErr()) {
+          throw result.error;
+        }
+        return shownGlyphIds(contentStreamOf(result.value.bytes));
+      };
+
+      const letters = await show(ARABIC_TEXT, "rtl");
+      const mixed = await show(`${ARABIC_TEXT}[A`, "rtl");
+      expect(mixed).toHaveLength(letters.length + 2);
+      expect(mixed).not.toContain(NOTDEF_HEX);
+    });
+
+    test("a bracket in a right-to-left run is the mirrored glyph", async () => {
+      const binaries = [await readSubset("latin")];
+      const glyphOf = async (text: string, direction: "ltr" | "rtl") => {
+        const list = listFor({
+          text,
+          advances: [FONT_SIZE_PX, FONT_SIZE_PX, FONT_SIZE_PX],
+          direction,
+        });
+        const result = await writePdf(list, {
+          fonts: { load: () => binaries },
+          timestamp: TIMESTAMP,
+        });
+        if (result.isErr()) {
+          throw result.error;
+        }
+        return shownGlyphIds(contentStreamOf(result.value.bytes));
+      };
+
+      // Both files hold the same two glyphs, so their subsets number them alike.
+      const leftToRight = await glyphOf("()(", "ltr");
+      const rightToLeft = await glyphOf("()(", "rtl");
+      expect(new Set(leftToRight).size).toBe(2);
+      // Reads the same from either end, so only mirroring can tell the two apart.
+      expect(leftToRight[0] === leftToRight[2]).toBe(true);
+      expect(rightToLeft.join(" ")).toBe(
+        [leftToRight[1], leftToRight[0], leftToRight[1]].join(" "),
+      );
     });
 
     test("a Devanagari conjunct still extracts as the characters that formed it", async () => {

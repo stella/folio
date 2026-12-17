@@ -397,7 +397,7 @@ function renderRunContent(
           ctx,
           item.type === "endnoteRef" ? "endnote" : "footnote",
           item.id,
-        ).marker;
+        );
         break;
       }
       case "noteMarker":

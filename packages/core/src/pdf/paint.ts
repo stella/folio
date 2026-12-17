@@ -31,7 +31,7 @@ import type {
   DisplayRectPrimitive,
   DisplayStroke,
 } from "../display-list/types";
-import { needsShaping } from "../shaping/placeRun";
+import { isMirroredIn, needsShaping } from "../shaping/placeRun";
 import {
   type ContentPart,
   type ContentStream,
@@ -364,6 +364,25 @@ type PlacedRunGlyph = {
 };
 
 /**
+ * The mirrored characters WinAnsi can encode. A stand-in face has no program to
+ * shape with, so its brackets are turned here.
+ */
+const WIN_ANSI_MIRROR: Readonly<Record<string, string>> = {
+  "(": ")",
+  ")": "(",
+  "<": ">",
+  ">": "<",
+  "[": "]",
+  "]": "[",
+  "{": "}",
+  "}": "{",
+  "«": "»",
+  "»": "«",
+  "‹": "›",
+  "›": "‹",
+};
+
+/**
  * A maximal consecutive stretch of glyphs one text-showing operator can draw:
  * one font resource, one baseline, and no glyph the shaper displaced. A face
  * split into script subsets embeds as several fonts, each with its own glyph
@@ -539,7 +558,11 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
           origins[index] ?? run.xPx,
           run.baselineYPx,
         ]);
-        stream.showBytes([font.byteFor(codePoint.codePointAt(0) ?? 0)]);
+        const shown =
+          run.direction === "rtl"
+            ? (WIN_ANSI_MIRROR[codePoint] ?? codePoint)
+            : codePoint;
+        stream.showBytes([font.byteFor(shown.codePointAt(0) ?? 0)]);
       }
       break;
     }
@@ -751,7 +774,10 @@ const collectPrimitive = (
         seen.add(codePoint.codePointAt(0) ?? 0);
       }
       into.codePointsByFont.set(primitive.font, seen);
-      if (needsShaping(primitive.text)) {
+      if (
+        needsShaping(primitive.text) ||
+        isMirroredIn(primitive.text, primitive.direction)
+      ) {
         const runs = into.shapedRunsByFont.get(primitive.font) ?? [];
         runs.push({
           text: primitive.text,
