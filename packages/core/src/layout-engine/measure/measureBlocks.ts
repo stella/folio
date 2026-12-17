@@ -57,6 +57,11 @@ import {
   MIN_WRAP_SEGMENT_WIDTH,
 } from "./measureParagraph";
 import type { FloatingImageZone } from "./measureParagraph";
+import {
+  isPageAnchoredTable,
+  recordAssumedTableAnchorPageY,
+  type TableAnchorPageYs,
+} from "./pageAnchoredTable";
 import { getParagraphLineGeometry } from "./paragraphMeasureShared";
 import type { RaisedTableWrapInputs } from "./raisedTableWrap";
 import {
@@ -106,6 +111,8 @@ export type MeasureBlocksOptions = {
   // Paragraph-local exclusions found from a provisional page layout.
   raisedTableWrap?: RaisedTableWrapInputs;
   facingTableOffsets?: FacingTableOffsets;
+  /** Where a provisional layout anchored each table held to its page. */
+  tableAnchorPageYs?: TableAnchorPageYs;
   textBoxClearancePageStarts?: TextBoxClearancePageStarts;
 };
 
@@ -1709,6 +1716,10 @@ export function measureBlocks(
     // If so, replace active zones (old zones from previous anchors are invalid
     // after a Y reset since their topY/bottomY are in the old coordinate system).
     if (anchorIndices.has(blockIndex)) {
+      const anchorPageY = options?.tableAnchorPageYs?.get(block.id);
+      if (anchorPageY !== undefined) {
+        pageRelativeY = anchorPageY - blockContentTop;
+      }
       const anchorZones = zonesByAnchor.get(blockIndex) ?? [];
       activeTablePageRects = (tableRectsByAnchor.get(blockIndex) ?? []).map(
         (template) =>
@@ -1857,6 +1868,10 @@ export function measureBlocks(
           cumulativeY += skip;
           pageRelativeY += skip;
         }
+      }
+
+      if (isPageAnchoredTable(block)) {
+        recordAssumedTableAnchorPageY(measure, blockContentTop + pageRelativeY);
       }
 
       // Advance both cursors for the next block.

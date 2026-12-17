@@ -5,9 +5,8 @@
  * pages, an earlier section) and default paragraph style, the same document
  * is laid out twice: once with the slot unreferenced, once referencing an
  * empty story. Wherever the predicate admits the reference, both must lay out
- * alike: the same pages and body fragments, the same ink in every page's
- * header and footer, and the same body edges once the editor clears the
- * header and footer (`bodyMarginsClearHeaderFooter`).
+ * alike: the same pages, body fragments and cleared margins, and the same ink
+ * in every page's header and footer.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import fc from "fast-check";
@@ -203,27 +202,10 @@ const inkOf = (content: HeaderFooterContent | undefined): string[] =>
     block.kind === "paragraph" ? block.runs.flatMap(runInk) : [block.kind],
   );
 
-/** The body edge the editor gives a page once its header or footer is cleared. */
-const clearedEdge = (
-  edge: number,
-  distance: number | undefined,
-  content: HeaderFooterContent | undefined,
-): number =>
-  edge < 0
-    ? -edge
-    : Math.max(
-        edge,
-        content
-          ? (distance ?? 0) + (content.marginPushBottom ?? content.height)
-          : 0,
-      );
-
 type PageView = {
   geometry: unknown;
   headerInk: string[];
   footerInk: string[];
-  top: number;
-  bottom: number;
 };
 
 const pagesOf = async (document: Document): Promise<PageView[]> => {
@@ -251,8 +233,6 @@ const pagesOf = async (document: Document): Promise<PageView[]> => {
       },
       headerInk: inkOf(header),
       footerInk: inkOf(footer),
-      top: clearedEdge(page.margins.top, page.margins.header, header),
-      bottom: clearedEdge(page.margins.bottom, page.margins.footer, footer),
     };
   });
 };

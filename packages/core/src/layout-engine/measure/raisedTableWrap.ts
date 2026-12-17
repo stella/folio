@@ -10,6 +10,12 @@ import {
 } from "./measureBlocks";
 import { MIN_WRAP_SEGMENT_WIDTH } from "./measureParagraph";
 import type { FloatingImageZone } from "./measureParagraph";
+import {
+  collectTableAnchorPageYs,
+  isPageAnchoredTable,
+  type TableAnchorPageYs,
+  tableAnchorsAgree,
+} from "./pageAnchoredTable";
 import { settleTextBoxClearance } from "./textBoxClearancePages";
 
 export type RaisedTableWrapInputs = ReadonlyMap<
@@ -128,8 +134,16 @@ const sameInputs = (
     );
   });
 
+const sameNumbers = (
+  before: ReadonlyMap<FlowBlock["id"], number>,
+  after: ReadonlyMap<FlowBlock["id"], number>,
+): boolean =>
+  before.size === after.size &&
+  [...before].every(([id, value]) => after.get(id) === value);
+
 type TableWrapInputs = {
   raisedTableWrap: RaisedTableWrapInputs;
+  tableAnchorPageYs: TableAnchorPageYs;
   facingTableOffsets: FacingTableOffsets;
 };
 
@@ -168,15 +182,23 @@ function settleTableWrap({
   const facingTableIds = new Set(
     blocks.filter(isFacingTable).map(({ id }) => id),
   );
-  if (!raised && facingTableIds.size === 0) return original;
+  const pageAnchored = blocks.some(isPageAnchoredTable);
+  if (!raised && !pageAnchored && facingTableIds.size === 0) return original;
 
   const collect = (current: typeof original): TableWrapInputs | undefined => {
     const facingTableOffsets =
       facingTableIds.size > 0
         ? collectFacingTableOffsets(current.layout, facingTableIds)
         : new Map<FlowBlock["id"], number>();
+    const tableAnchorPageYs: TableAnchorPageYs = pageAnchored
+      ? collectTableAnchorPageYs(current.layout)
+      : new Map();
     if (!raised) {
-      return { facingTableOffsets, raisedTableWrap: new Map() };
+      return {
+        facingTableOffsets,
+        tableAnchorPageYs,
+        raisedTableWrap: new Map(),
+      };
     }
     const entries = new Map<
       FlowBlock["id"],
@@ -191,15 +213,32 @@ function settleTableWrap({
     const raisedTableWrap = collectInputs(current.layout, entries);
     return raisedTableWrap === undefined
       ? undefined
-      : { raisedTableWrap, facingTableOffsets };
+      : { raisedTableWrap, facingTableOffsets, tableAnchorPageYs };
   };
 
+  const anchorsAgree = (
+    { measures: measured }: typeof original,
+    { tableAnchorPageYs }: TableWrapInputs,
+  ): boolean =>
+    tableAnchorsAgree({
+      blocks,
+      measures: measured,
+      anchorPageYs: tableAnchorPageYs,
+    });
+
   let inputs = collect(original);
+  const onlyAnchors = !raised && facingTableIds.size === 0;
+  if (onlyAnchors && inputs !== undefined && anchorsAgree(original, inputs)) {
+    return original;
+  }
+  let latest = original;
   for (
     let pass = 0;
     pass < MAX_PLACEMENT_PASSES &&
     inputs !== undefined &&
-    (inputs.raisedTableWrap.size > 0 || inputs.facingTableOffsets.size > 0);
+    (inputs.raisedTableWrap.size > 0 ||
+      inputs.facingTableOffsets.size > 0 ||
+      inputs.tableAnchorPageYs.size > 0);
     pass += 1
   ) {
     const measured = measure(inputs);
@@ -208,10 +247,8 @@ function settleTableWrap({
     if (nextInputs === undefined) return original;
     if (
       sameInputs(inputs.raisedTableWrap, nextInputs.raisedTableWrap) &&
-      inputs.facingTableOffsets.size === nextInputs.facingTableOffsets.size &&
-      [...inputs.facingTableOffsets].every(
-        ([id, offset]) => nextInputs.facingTableOffsets.get(id) === offset,
-      )
+      sameNumbers(inputs.facingTableOffsets, nextInputs.facingTableOffsets) &&
+      anchorsAgree(current, nextInputs)
     ) {
       for (const [index, block] of blocks.entries()) {
         const paragraph = measured[index];
@@ -225,7 +262,11 @@ function settleTableWrap({
       return current;
     }
     inputs = nextInputs;
+    latest = current;
   }
+  // Each pass settles the held tables of at least one more page, and every pass
+  // is a matched pair: the last one is right for more tables than the first.
+  if (onlyAnchors) return latest;
 
   // An exclusion can move its own anchor to a different page. If no stable
   // arrangement is found, keep the original matched layout and measures.
@@ -234,7 +275,10 @@ function settleTableWrap({
 
 export type FloatingWrapInputs = Pick<
   MeasureBlocksOptions,
-  "raisedTableWrap" | "textBoxClearancePageStarts" | "facingTableOffsets"
+  | "raisedTableWrap"
+  | "textBoxClearancePageStarts"
+  | "facingTableOffsets"
+  | "tableAnchorPageYs"
 >;
 
 type SettleBodyFloatingWrapOptions = Omit<SettleTableWrapOptions, "measure"> & {
