@@ -20,11 +20,16 @@ const struck = (id: number, text: string): ParagraphContent => ({
   info: { id, author: "A", date: DATE },
   content: [run(text)],
 });
-const OPENING: ParagraphContent = { type: "commentRangeStart", id: 1 };
-const ENDING: ParagraphContent[] = [
-  { type: "commentRangeEnd", id: 1 },
-  { type: "commentReference", id: 1 },
+const openingOf = (id: number): ParagraphContent => ({
+  type: "commentRangeStart",
+  id,
+});
+const endingOf = (id: number): ParagraphContent[] => [
+  { type: "commentRangeEnd", id },
+  { type: "commentReference", id },
 ];
+const OPENING = openingOf(1);
+const ENDING = endingOf(1);
 
 const documentOf = (...contents: ParagraphContent[][]): Document => ({
   package: {
@@ -60,20 +65,22 @@ const documentOf = (...contents: ParagraphContent[][]): Document => ({
 type ReplaceOptions = {
   document: Document;
   blockId: string;
+  start?: number;
   length: number;
   tracked: boolean;
 };
-const replaceStart = ({
+const replaceWords = ({
   document,
   blockId,
+  start = 0,
   length,
   tracked,
 }: ReplaceOptions): Document => {
   const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
   const intent = {
     type: "replaceText" as const,
-    from: at(0),
-    to: at(length),
+    from: at(start),
+    to: at(start + length),
     text: "new",
   };
   const ids = allocateEditorIntentIds(document, intent);
@@ -124,7 +131,7 @@ test("a tracked replacement leaves a range an earlier paragraph opens past its e
       run(" after."),
     ],
   );
-  const edited = replaceStart({
+  const edited = replaceWords({
     document,
     blockId: IDS[1],
     length: 4,
@@ -142,7 +149,7 @@ for (const tracked of [false, true])
       [OPENING, run("last")],
       [struck(10, "old"), ...ENDING, run(" after.")],
     );
-    const edited = replaceStart({
+    const edited = replaceWords({
       document,
       blockId: IDS[0],
       length: 4,
@@ -155,13 +162,12 @@ test("a direct replacement leaves a range it empties past another comment's open
   const document = documentOf([
     OPENING,
     run("last"),
-    { type: "commentRangeStart", id: 2 },
+    openingOf(2),
     ...ENDING,
     run("kept"),
-    { type: "commentRangeEnd", id: 2 },
-    { type: "commentReference", id: 2 },
+    ...endingOf(2),
   ]);
-  const edited = replaceStart({
+  const edited = replaceWords({
     document,
     blockId: IDS[0],
     length: 4,
@@ -172,11 +178,53 @@ test("a direct replacement leaves a range it empties past another comment's open
 });
 
 test("a direct replacement keeps its text beside words struck in the range", () => {
-  const edited = replaceStart({
+  const edited = replaceWords({
     document: documentOf([OPENING, run("last"), struck(10, "old"), ...ENDING]),
     blockId: IDS[0],
     length: 4,
     tracked: false,
   });
   expect(layout(edited, 0)).toBe("[new-old-]");
+});
+
+test("a tracked replacement leaves a range that opens inside one an earlier paragraph opens", () => {
+  const edited = replaceWords({
+    document: documentOf(
+      [OPENING, struck(10, "old")],
+      [
+        run("last"),
+        openingOf(2),
+        struck(11, "gone"),
+        ...ENDING,
+        struck(12, "more"),
+        ...endingOf(2),
+      ],
+    ),
+    blockId: IDS[1],
+    length: 4,
+    tracked: true,
+  });
+  expect(layout(edited, 1)).toBe("-last-[-gone-]-more-]+new+");
+});
+
+test("a range whose end stands in struck content stays closed past it", () => {
+  const edited = replaceWords({
+    document: documentOf([
+      OPENING,
+      struck(10, "old"),
+      {
+        type: "deletion",
+        info: { id: 11, author: "B", date: DATE },
+        content: ENDING,
+      },
+      run("kept"),
+      struck(12, "gone"),
+      run("last"),
+    ]),
+    blockId: IDS[0],
+    start: 12,
+    length: 4,
+    tracked: true,
+  });
+  expect(layout(edited, 0)).toBe("[-old---kept-gone--last-+new+");
 });

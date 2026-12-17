@@ -822,15 +822,15 @@ export const gapOutsideExhaustedComments = ({
     const around = new Map<number, Gap | undefined>();
     const opened = new Set<number>();
     for (const { node, before: opening, after, ancestors } of spans) {
-      if (node.type === "commentRangeStart") opened.add(node.id);
-      // An opening inside struck content goes with it, whatever it covers.
-      if (ancestors.some(isRemovedRevisionNode)) continue;
       const isPast = compareGaps(after, at) > 0;
+      if (node.type === "commentRangeStart") opened.add(node.id);
+      if (node.type === "commentRangeEnd" && !isPast) around.delete(node.id);
+      // A marker inside struck content goes with it, whatever it covers.
+      if (ancestors.some(isRemovedRevisionNode)) continue;
       if (node.type === "commentRangeStart" && !isPast)
         around.set(node.id, opening);
-      if (node.type !== "commentRangeEnd") continue;
-      if (!isPast) around.delete(node.id);
-      else if (!opened.has(node.id)) around.set(node.id, undefined);
+      if (node.type === "commentRangeEnd" && isPast && !opened.has(node.id))
+        around.set(node.id, undefined);
     }
     for (const id of survivesHere) around.delete(id);
     return around;
@@ -878,20 +878,21 @@ export const gapOutsideExhaustedComments = ({
   const opensEarlier = [...exhausted.values()].includes(undefined);
   if (!opensEarlier && !holdsWords(opening, taken?.from ?? from))
     return opening;
-  const ends = spans.filter(
-    ({ node, before: at, ancestors }) =>
-      node.type === "commentRangeEnd" &&
-      exhausted.has(node.id) &&
-      compareGaps(at, gap) >= 0 &&
-      !ancestors.some(isRemovedRevisionNode),
-  );
-  const end = ends.at(-1)?.after;
-  return end !== undefined &&
-    ends.length === exhausted.size &&
-    exhaustedAround(end).length === 0 &&
-    (opensEarlier || !holdsWords(gap, end))
-    ? end
-    : opening;
+  let end: Gap | undefined = gap;
+  while (end !== undefined) {
+    const at: Gap = end;
+    const around = exhaustedAround(at);
+    if (around.length === 0)
+      return opensEarlier || !holdsWords(gap, at) ? at : opening;
+    end = spans.findLast(
+      ({ node, after, ancestors }) =>
+        node.type === "commentRangeEnd" &&
+        around.some(([id]) => id === node.id) &&
+        compareGaps(after, at) > 0 &&
+        !ancestors.some(isRemovedRevisionNode),
+    )?.after;
+  }
+  return opening;
 };
 
 export type CommentExhaustionInput =

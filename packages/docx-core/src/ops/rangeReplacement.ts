@@ -173,9 +173,10 @@ export const rangeEndAfterDeletion = ({
     zeroWidthLeavesAt(target.content, offset).length - following;
   const gap = { offset, zeroWidthBefore };
   const past = caret ? gap : pastEndedComments(target.content, gap);
-  // Directly, struck words hold a range, except one that only they hold open
-  // in another paragraph once this one is replaced whole.
+  // Once its paragraph is replaced whole, words struck in another paragraph
+  // hold no range open, whoever struck them.
   const replacesSplitRange =
+    placesText !== undefined &&
     idKey(from.blockId) === idKey(to.blockId) &&
     from.offset === 0 &&
     to.offset === sourceLength &&
@@ -186,9 +187,7 @@ export const rangeEndAfterDeletion = ({
     ...(placesText !== undefined && !caret
       ? gapOutsideExhaustedComments({
           isGone: (author) =>
-            placesText.author === undefined
-              ? replacesSplitRange
-              : placesText.author === author,
+            replacesSplitRange || author === placesText.author,
           before,
           document: after,
           story: from.story,
