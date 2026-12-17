@@ -446,6 +446,21 @@ export const sequentialGroups = ({
   /** Insertions put after a join source whose join an earlier block ends. */
   const besideSource = new Map<string, number>();
   const place = (operation: AnyOperation): [number, number, number] => {
+    // A block put before an emptied join receiver copies its properties. An
+    // edit of those gives it no words, so it keeps the order the batch gives
+    // two operations at one paragraph's start, where that block then stands.
+    if (operation.type === "setBlockParagraphProperties") {
+      const id = blockIdOf(operation);
+      if (
+        putBeforeReceiver.has(id) &&
+        [...joinsInto.values()].some(
+          ({ survivor, keepsWords }) => !keepsWords && survivor === id,
+        )
+      ) {
+        const receiver = preRows.findIndex((row) => row.id === id);
+        if (receiver >= 0) return [receiver, 1, AFTER_EVERY_OFFSET];
+      }
+    }
     const source = besideSource.get(operation.id);
     if (source !== undefined) return [source, 0, 0];
     const receiver = retargeted.get(operation.id);
