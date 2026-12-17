@@ -84,7 +84,10 @@ const edit = async ({
         comment: { text: `Note ${String(index)}` },
       })),
     },
-    { revisionStamp: { date: DATE, idSeed: 100 } },
+    {
+      undefinedReferences: "refuse",
+      revisionStamp: { date: DATE, idSeed: 100 },
+    },
   );
   if (refusals === "none") {
     expect(result.skipped).toEqual([]);

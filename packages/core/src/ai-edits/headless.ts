@@ -129,6 +129,7 @@ import {
 } from "../docx/numberingIds";
 import { getCachedNumberingMap } from "../docx/numberingParser";
 import { cloneDocumentWithParagraphPropertySources } from "../docx/paragraphPropertySource";
+import { removeReviewHistory } from "../docx/reviewHistoryRemoval";
 import {
   getEndnoteText,
   getFootnoteText,
@@ -160,6 +161,7 @@ import { getFolioNodeRevisionCarriers } from "../prosemirror/revisionCarriers";
 import { schema } from "../prosemirror/schema";
 import { sectionPropertiesOf } from "../prosemirror/sectionCarrier";
 import { getSuggestions } from "../prosemirror/suggestionQueries";
+import { assertFolioOptions } from "../strict-options";
 import {
   CANONICAL_CONDITION,
   CANONICAL_RULE,
@@ -217,6 +219,24 @@ import {
   listedRevisionGroups,
 } from "./read";
 import { classifyResourceReference } from "./referenceClassification";
+import {
+  ACCEPT_SUGGESTION_OPTIONS,
+  APPLY_AI_EDITS_TO_BUFFER_OPTIONS,
+  APPLY_DOCUMENT_OPERATIONS_OPTIONS,
+  APPLY_DOCUMENT_OPERATIONS_TO_STORY_OPTIONS,
+  APPLY_OPERATIONS_OPTIONS,
+  DELETE_COMMENTS_OPTIONS,
+  MATCH_STORY_TABLE_GEOMETRY_OPTIONS,
+  REAUTHOR_OPTIONS,
+  REJECT_ALL_OPTIONS,
+  REJECT_CHANGE_OPTIONS,
+  REJECT_CHANGES_OPTIONS,
+  REPLY_OPTIONS,
+  RESOLVE_COMMENT_OPTIONS,
+  RESOLVE_REVIEWED_STORY_OPTIONS,
+  REVIEWER_OPTIONS,
+  SAVE_OPTIONS,
+} from "./reviewerOptions";
 import {
   collectNoteReferenceLabels,
   createFolioAIEditSnapshotWithStyleResolver,
@@ -434,6 +454,13 @@ export type FolioReviewerSaveOptions = {
    * does not apply; `"refuse"` reports the reason and writes nothing.
    */
   repack?: "allow" | "refuse";
+  /**
+   * `"keep"` (default) writes the markup folio reads to undo a decision
+   * exactly; `"omit"` leaves it out, for a file that goes to someone else,
+   * and rejects as {@link removeReviewHistory} does. The reviewer keeps it
+   * either way.
+   */
+  reviewHistory?: "keep" | "omit";
 };
 
 /** Result of {@link FolioDocxReviewer.save}. */
@@ -1972,6 +1999,7 @@ export class FolioDocxReviewer {
     buffer: ArrayBuffer,
     options: FolioDocxReviewerOptions = {},
   ): Promise<FolioDocxReviewer> {
+    assertFolioOptions(REVIEWER_OPTIONS, options);
     return FolioDocxReviewer.fromCanonicalBuffer(buffer, options);
   }
 
@@ -2939,12 +2967,9 @@ export class FolioDocxReviewer {
    * `w:trPrChange` / `w:tcPrChange` holding the previous one, which is what a
    * reject restores. A set that already agrees produces no revision.
    */
-  matchStoryTableGeometry({
-    story = MAIN_STORY,
-    targetTables,
-    pairings,
-    revisionStamp,
-  }: FolioMatchStoryTableGeometryOptions): number {
+  matchStoryTableGeometry(input: FolioMatchStoryTableGeometryOptions): number {
+    assertFolioOptions(MATCH_STORY_TABLE_GEOMETRY_OPTIONS, input);
+    const { story = MAIN_STORY, targetTables, pairings, revisionStamp } = input;
     const state = this.getEditableStoryState(story);
     if (!state || pairings.length === 0) {
       return revisionStamp.idSeed;
@@ -3003,10 +3028,9 @@ export class FolioDocxReviewer {
    * for their own story resolution or the suggestion methods. A lock that
    * prevents any target change from resolving refuses before mutation.
    */
-  resolveReviewedStory({
-    story = MAIN_STORY,
-    view,
-  }: FolioResolveReviewedStoryOptions): boolean {
+  resolveReviewedStory(input: FolioResolveReviewedStoryOptions): boolean {
+    assertFolioOptions(RESOLVE_REVIEWED_STORY_OPTIONS, input);
+    const { story = MAIN_STORY, view } = input;
     return this.resolveStoryOnSession(this.engine.session, story, view);
   }
 
@@ -3019,6 +3043,7 @@ export class FolioDocxReviewer {
     operations: FolioAIEditOperation[],
     options: FolioApplyOperationsOptions,
   ): FolioAIEditApplyResult {
+    assertFolioOptions(APPLY_OPERATIONS_OPTIONS, options);
     const internal = {
       story: MAIN_STORY,
       batch: {
@@ -3050,6 +3075,7 @@ export class FolioDocxReviewer {
     batch: FolioDocumentOperationBatchInput,
     options: FolioApplyDocumentOperationsOptions,
   ): FolioDocumentOperationResult {
+    assertFolioOptions(APPLY_DOCUMENT_OPERATIONS_OPTIONS, options);
     const internal = {
       story: MAIN_STORY,
       batch: parseFolioDocumentOperationBatch(batch),
@@ -3067,16 +3093,20 @@ export class FolioDocxReviewer {
   }
 
   /** Apply a versioned operation batch to one editable document story. */
-  applyDocumentOperationsToStory({
-    story,
-    batch,
-    snapshot,
-    revisionStamp,
-    wordDiff,
-    tableTemplates,
-    replacementBackground,
-    undefinedReferences,
-  }: FolioApplyDocumentOperationsToStoryOptions): FolioDocumentOperationResult {
+  applyDocumentOperationsToStory(
+    input: FolioApplyDocumentOperationsToStoryOptions,
+  ): FolioDocumentOperationResult {
+    assertFolioOptions(APPLY_DOCUMENT_OPERATIONS_TO_STORY_OPTIONS, input);
+    const {
+      story,
+      batch,
+      snapshot,
+      revisionStamp,
+      wordDiff,
+      tableTemplates,
+      replacementBackground,
+      undefinedReferences,
+    } = input;
     const internal = {
       story,
       batch: parseFolioDocumentOperationBatch(batch),
@@ -3350,6 +3380,7 @@ export class FolioDocxReviewer {
       | { ids: readonly number[]; author?: never }
       | { author: string; ids?: never },
   ): { deleted: number[] } {
+    assertFolioOptions(DELETE_COMMENTS_OPTIONS, selector);
     const comments = this.currentCommentDefinitions();
     const requested =
       selector.ids !== undefined
@@ -3404,6 +3435,7 @@ export class FolioDocxReviewer {
     target: FolioReviewComment | number,
     input: FolioReviewReplyInput,
   ): FolioReviewCommentReply | null {
+    assertFolioOptions(REPLY_OPTIONS, input);
     const parentId = typeof target === "number" ? target : target.id;
     return this.replyOnSession(this.engine.session, parentId, input);
   }
@@ -3424,6 +3456,7 @@ export class FolioDocxReviewer {
     commentId: string,
     options: { resolved?: boolean } = {},
   ): boolean {
+    assertFolioOptions(RESOLVE_COMMENT_OPTIONS, options);
     const resolved = options.resolved ?? true;
     return this.resolveCommentOnSession(
       this.engine.session,
@@ -3580,6 +3613,7 @@ export class FolioDocxReviewer {
     target: FolioReviewChange | number,
     options: FolioRejectOptions = {},
   ): boolean {
+    assertFolioOptions(REJECT_CHANGE_OPTIONS, options);
     if (options.mode === FOLIO_REJECT_MODES.TRACKED)
       return this.counterRejectChanges([revisionIdOf(target)], options.date);
     return this.resolveChangeOnSession(target, "reject");
@@ -3597,6 +3631,7 @@ export class FolioDocxReviewer {
     targets: readonly (FolioReviewChange | number)[],
     options: FolioRejectOptions = {},
   ): boolean {
+    assertFolioOptions(REJECT_CHANGES_OPTIONS, options);
     if (options.mode === FOLIO_REJECT_MODES.TRACKED)
       return this.counterRejectChanges(targets.map(revisionIdOf), options.date);
     return targets
@@ -3607,13 +3642,14 @@ export class FolioDocxReviewer {
   /** Convert one pending suggestion into an ordinary tracked change. */
   acceptSuggestion(
     suggestionId: string,
-    options?: { author?: string },
+    options: { author?: string } = {},
   ): boolean {
+    assertFolioOptions(ACCEPT_SUGGESTION_OPTIONS, options);
     return this.resolveSuggestionOnSession(
       this.engine.session,
       suggestionId,
       "accept",
-      options?.author ?? this.author,
+      options.author ?? this.author,
     );
   }
 
@@ -3654,6 +3690,7 @@ export class FolioDocxReviewer {
    * tracked reversal.
    */
   rejectAll(options: FolioRejectOptions = {}): FolioReviewResolution {
+    assertFolioOptions(REJECT_ALL_OPTIONS, options);
     if (options.mode === FOLIO_REJECT_MODES.TRACKED)
       return this.counterRejectAll(options.date);
     return this.resolveAllOnSession(this.engine.session, "reject");
@@ -3670,8 +3707,10 @@ export class FolioDocxReviewer {
    */
   reauthorChanges(
     targets: readonly (FolioReviewChange | number)[],
-    { author, date = new Date().toISOString() }: FolioReauthorInput,
+    input: FolioReauthorInput,
   ): boolean {
+    assertFolioOptions(REAUTHOR_OPTIONS, input);
+    const { author, date = new Date().toISOString() } = input;
     const stories = this.listStoryHandlesInternal().flatMap((handle) => {
       const state = this.getEditableStoryState(handle);
       if (!state) return [];
@@ -4401,10 +4440,15 @@ export class FolioDocxReviewer {
    * With `repack: "refuse"`, a save the selective patch cannot express
    * returns the reason instead of rewriting every part.
    */
-  save({
-    repack: repackPolicy = "allow",
-  }: FolioReviewerSaveOptions = {}): Promise<FolioReviewerSaveResult> {
-    return this.saveOnSession(this.engine.session, repackPolicy);
+  async save(
+    input: FolioReviewerSaveOptions = {},
+  ): Promise<FolioReviewerSaveResult> {
+    assertFolioOptions(SAVE_OPTIONS, input);
+    const { repack: repackPolicy = "allow", reviewHistory = "keep" } = input;
+    const saved = await this.saveOnSession(this.engine.session, repackPolicy);
+    if (reviewHistory === "keep" || saved.type === "repackRefused")
+      return saved;
+    return { ...saved, buffer: await removeReviewHistory(saved.buffer) };
   }
 
   /**
@@ -4831,6 +4875,7 @@ export const applyFolioAIEditsToBuffer = async (
   operations: FolioAIEditOperation[],
   options: ApplyFolioAIEditsToBufferOptions = {},
 ): Promise<ApplyFolioAIEditsToBufferResult> => {
+  assertFolioOptions(APPLY_AI_EDITS_TO_BUFFER_OPTIONS, options);
   const reviewer = await FolioDocxReviewer.fromBuffer(buffer, {
     ...(options.author !== undefined && { author: options.author }),
     ...(options.session !== undefined && { session: options.session }),

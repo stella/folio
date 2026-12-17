@@ -56,7 +56,7 @@ test("tracked insertion batches bound story visits, review resolutions and struc
           blockId: anchor.id,
           text: String(i),
         })),
-        { mode: "tracked-changes", snapshot },
+        { undefinedReferences: "refuse", mode: "tracked-changes", snapshot },
       );
       expect(result.skipped).toEqual([]);
       expect(result.applied.length).toBe(count);

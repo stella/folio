@@ -110,6 +110,7 @@ export {
   type DocumentPreset,
   type DocumentStyleSet,
 } from "./style-sets/types";
+export { InvalidFolioOptionsError } from "./strict-options";
 export {
   FOLIO_RESOLVED_REVIEWED_VIEWS,
   FOLIO_REVIEWED_VIEWS,
@@ -346,6 +347,7 @@ export {
   type FolioDocumentPrivacyTransform,
   type RewriteDocxMetadataPrivacyResult,
 } from "./docx/metadataPrivacy";
+export { removeReviewHistory } from "./docx/reviewHistoryRemoval";
 export { analyzeDocxBlocks } from "./docx/server/templatePlan/blocks";
 export { inspectDocxTemplate } from "./docx/server/templatePlan/inspect";
 export { applyTemplatePlan } from "./docx/server/templatePlan/apply";

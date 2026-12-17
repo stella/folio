@@ -590,7 +590,7 @@ for (const session of ["canonical"] as const) {
           rows: [["Cell"]],
         },
       ],
-      { mode: "tracked-changes" },
+      { undefinedReferences: "refuse", mode: "tracked-changes" },
     );
 
     if (session === "canonical") {
@@ -876,7 +876,7 @@ test("insertion ahead of a removed table checks the break at its actual placemen
         rows: [["Replacement cell"]],
       },
     ],
-    { mode: "tracked-changes" },
+    { undefinedReferences: "refuse", mode: "tracked-changes" },
   );
   expect(result.applied).toEqual([]);
   expect(result.skipped.map(({ reason }) => reason)).toEqual([

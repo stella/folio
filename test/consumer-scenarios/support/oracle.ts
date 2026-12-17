@@ -1881,19 +1881,40 @@ const retiredMarkList = (
   };
 };
 
-/** Deleting a container's closing paragraph retires the preceding mark. */
+/** Whether the batch puts a paragraph right after `row`, or right before it. */
+const putsParagraph = (
+  model: Model,
+  row: ModelRow,
+  type: "insertAfterBlock" | "insertBeforeBlock",
+): boolean =>
+  model.listed.some(
+    (operation) =>
+      operation.type === type && operation["blockId"] === row.pre?.id,
+  );
+
+/**
+ * Deleting a container's closing paragraph retires the preceding mark. With a
+ * paragraph the batch puts after it, the deleted one closes nothing and its
+ * own mark goes; one put before it takes its break. Either way the mark of
+ * the paragraph before them stays.
+ */
 const restoreClosingCarrierList = (model: Model, closing: ModelRow): void => {
   const pre = closing.pre;
   if (pre === undefined || !isContainerCarrier(model, closing)) return;
+  if (putsParagraph(model, closing, "insertAfterBlock")) return;
+  let following = closing;
   for (let at = model.rows.indexOf(closing) - 1; at >= 0; at -= 1) {
     const carrier = model.rows[at];
     const before = carrier?.pre;
     if (
       carrier === undefined ||
       before === undefined ||
-      !sameParagraphContainer(before, pre)
+      !sameParagraphContainer(before, pre) ||
+      putsParagraph(model, following, "insertBeforeBlock") ||
+      putsParagraph(model, carrier, "insertAfterBlock")
     )
       return;
+    following = carrier;
     if (carrier.removed || carrier.pendingDeletion) continue;
     const retired = retiredMarkList(model, carrier);
     if (retired) {

@@ -1918,6 +1918,7 @@ export type FolioReviewerRepackReason = "structuralChange" | "untrackedChange" |
 // @public
 export type FolioReviewerSaveOptions = {
     repack?: "allow" | "refuse";
+    reviewHistory?: "keep" | "omit";
 };
 
 // @public
@@ -2155,6 +2156,14 @@ export class InvalidFolioDocxXmlPatchProposalOptionsError extends InvalidFolioDo
 }> {}
 
 // @public
+export class InvalidFolioOptionsError extends InvalidFolioOptionsErrorBase<{
+    message: string;
+    entry: string;
+    path: string;
+    reason: string;
+}> {}
+
+// @public
 export class InvalidFolioReportBuilderOptionsError extends InvalidFolioReportBuilderOptionsErrorBase<{
     message: string;
     path: string;
@@ -2242,6 +2251,9 @@ export function readBilingualDocx(input: ArrayBuffer | Uint8Array): Promise<Bili
 
 // @public
 export const readFolioDocumentSection: (snapshot: FolioAIEditSnapshot, handle: FolioDocumentSectionHandle) => FolioDocumentSectionReadResult;
+
+// @public
+export const removeReviewHistory: (buffer: ArrayBuffer) => Promise<ArrayBuffer>;
 
 // @public
 export const replyToComment: (doc: import__stll_docx_core_model.Document, parentCommentId: number, input: CreateCommentReplyInput) => import__stll_docx_core_model.Comment | null;

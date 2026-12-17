@@ -415,4 +415,34 @@ describe("topAndBottom band text box layout", () => {
     // Content top is MARGINS.top; the band skip pushes the image down by it.
     expect(imgFrag?.y).toBe(MARGINS.top + BOX_HEIGHT);
   });
+
+  test("a block that moves past the band's page leaves the skip behind", () => {
+    const contentHeight = OPTIONS.pageSize.h - MARGINS.top - MARGINS.bottom;
+    const image = (id: string, height: number): ImageBlock => ({
+      kind: "image",
+      id,
+      src: "data:,",
+      width: 80,
+      height,
+    });
+    const measured = (
+      height: number,
+      bandSkipBefore?: number,
+    ): ImageMeasure => ({
+      kind: "image",
+      width: 80,
+      height,
+      ...(bandSkipBefore === undefined ? {} : { bandSkipBefore }),
+    });
+    // The second image fits under the first one, but not below the band.
+    const layout = layoutDocument(
+      [image("first", contentHeight - 60), image("second", 40)],
+      [measured(contentHeight - 60), measured(40, 30)],
+      OPTIONS,
+    );
+
+    const moved = layout.pages[1]?.fragments[0];
+    expect(moved?.blockId).toBe("second");
+    expect(moved?.y).toBe(MARGINS.top);
+  });
 });

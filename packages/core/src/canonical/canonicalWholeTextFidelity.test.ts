@@ -41,6 +41,7 @@ test.each([16, 64])(
     const apply = spyOn(native, "applyDocumentOps");
     const run = (session: typeof reviewer) =>
       session.applyOperations(ops, {
+        undefinedReferences: "refuse",
         mode: "tracked-changes",
         snapshot,
         revisionStamp: { idSeed: 100, date: "2026-03-01T00:00:00Z" },

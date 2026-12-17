@@ -49,6 +49,7 @@ import type {
   DisplayRect,
   DisplayStoryRef,
 } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import { AuthorColorTable, type BuildContext } from "./buildContext";
 import { DOC_CANVAS } from "./colors";
 import type { DisplayCommentInput } from "./commentAnnotations";
@@ -65,7 +66,7 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import { UNSUPPORTED_CONSTRUCT, UnsupportedCollector } from "./unsupported";
+import { UnsupportedCollector } from "./unsupported";
 
 /** Document-wide gaps are attributed to the first page, the only one certain to exist. */
 const FIRST_PAGE_INDEX = 0;

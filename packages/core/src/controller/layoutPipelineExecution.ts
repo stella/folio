@@ -55,9 +55,8 @@ import { applyTemplatePreviewToBlocks } from "../layout-bridge/convert/templateP
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "../layout-bridge/convert/toFlowBlocks";
 import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
-import { getColumns } from "../layout-bridge/sectionColumns";
 import { layoutDocument } from "../layout-engine";
-import type { ColumnLayout, SectionLayoutConfig } from "../layout-engine";
+import type { ColumnLayout } from "../layout-engine";
 import { resolveAnchorLayoutInCellCompatibility } from "../layout-engine/anchorLayoutInCellCompatibility";
 import {
   footnoteHeadHeights,
@@ -120,15 +119,15 @@ import type {
   RenderPageOptions,
 } from "../layout-painter/renderPage";
 import type { DisplayMode } from "../managers/EditorModeManager";
+import {
+  attachAuthoredMarginsToLayoutPages,
+  resolveBodyPageGeometry,
+} from "../paged-layout/bodyPageGeometry";
 import { tryBuildIncrementalMeasures } from "../paged-layout/incrementalMeasure";
 import type { DirtyRange } from "../paged-layout/incrementalMeasure";
 import type { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
-import { computePerBlockMeasureInputs } from "../paged-layout/sectionBlockWidths";
 import {
-  getMargins,
   getPageNumbering,
-  getPageSize,
-  type GutterSettings,
   twipsToPixels,
 } from "../paged-layout/sectionGeometry";
 import { markupViewNotes } from "../prosemirror/markupViewNotes";
@@ -336,118 +335,6 @@ export type LayoutPipelineDeps<THfPMs> = {
   /** Localised text for a `w:altChunk` that has no text of its own to show. */
   altChunkMarkerText?: string;
 };
-
-type SectionHeaderFooterClearanceOptions = {
-  authoredMargins: PageMargins;
-  pageHeight: number;
-  sectionHeaderFooterRefs: PageHeaderFooterRefs[] | undefined;
-  headerContentByRId: Map<string, HeaderFooterContent> | undefined;
-  footerContentByRId: Map<string, HeaderFooterContent> | undefined;
-};
-
-function bodyBlocksClearSectionHeaderFooter(
-  blocks: FlowBlock[],
-  {
-    authoredMargins,
-    pageHeight,
-    sectionHeaderFooterRefs,
-    headerContentByRId,
-    footerContentByRId,
-  }: SectionHeaderFooterClearanceOptions,
-): FlowBlock[] {
-  if (!sectionHeaderFooterRefs) {
-    return blocks;
-  }
-
-  let sectionIndex = 0;
-  let currentAuthoredMargins = authoredMargins;
-  let currentPageHeight = pageHeight;
-  let changed = false;
-  const nextBlocks = blocks.map((block) => {
-    if (block.kind !== "sectionBreak") {
-      return block;
-    }
-
-    currentAuthoredMargins = block.margins ?? currentAuthoredMargins;
-    currentPageHeight = block.pageSize?.h ?? currentPageHeight;
-    const refs = sectionHeaderFooterRefs[sectionIndex];
-    sectionIndex += 1;
-    const effectiveMargins = bodyMarginsClearHeaderFooter({
-      authoredMargins: currentAuthoredMargins,
-      pageHeight: currentPageHeight,
-      preparedHeader: refs?.headerDefault
-        ? headerContentByRId?.get(refs.headerDefault)
-        : undefined,
-      preparedFooter: refs?.footerDefault
-        ? footerContentByRId?.get(refs.footerDefault)
-        : undefined,
-    });
-    if (
-      effectiveMargins === currentAuthoredMargins &&
-      block.margins === currentAuthoredMargins
-    ) {
-      return block;
-    }
-
-    changed = true;
-    return { ...block, margins: effectiveMargins };
-  });
-
-  return changed ? nextBlocks : blocks;
-}
-
-const arePageMarginsEqual = (left: PageMargins, right: PageMargins): boolean =>
-  left.top === right.top &&
-  left.right === right.right &&
-  left.bottom === right.bottom &&
-  left.left === right.left &&
-  left.header === right.header &&
-  left.footer === right.footer;
-
-const mirrorPageMarginsIfNeeded = (
-  authoredMargins: PageMargins,
-  pageNumber: number,
-  mirrorMargins: boolean,
-): PageMargins =>
-  mirrorMargins && pageNumber % 2 === 0
-    ? {
-        ...authoredMargins,
-        left: authoredMargins.right,
-        right: authoredMargins.left,
-      }
-    : authoredMargins;
-
-function attachAuthoredMarginsToLayoutPages(
-  layout: Layout,
-  options: {
-    authoredMargins: PageMargins;
-    mirrorMargins: boolean;
-    sectionPropertiesForMargins: readonly (SectionProperties | undefined)[];
-    gutterSettings: GutterSettings | undefined;
-  },
-): Layout {
-  let changed = false;
-  const pages = layout.pages.map((page) => {
-    const sectionProperties =
-      options.sectionPropertiesForMargins[page.sectionIndex ?? 0];
-    const authoredMargins = mirrorPageMarginsIfNeeded(
-      sectionProperties
-        ? getMargins(sectionProperties, options.gutterSettings)
-        : options.authoredMargins,
-      page.number,
-      options.mirrorMargins,
-    );
-    if (
-      page.authoredMargins &&
-      arePageMarginsEqual(page.authoredMargins, authoredMargins)
-    ) {
-      return page;
-    }
-    changed = true;
-    return { ...page, authoredMargins };
-  });
-  return changed ? { ...layout, pages } : layout;
-}
 
 export type DisplayListPagePainterFactory = typeof createDisplayListPagePainter;
 
@@ -904,154 +791,32 @@ function runLayoutPipelineMeasured<THfPMs>(
       hfMetricsFooter,
       hfOptions,
     );
-    const sectionEvenPageMargins = sectionHeaderFooterRefs?.map(
-      (refs, index) => {
-        if (refs.evenAndOddHeaders !== true) {
-          return undefined;
-        }
-        const properties = sectionPropertiesForMargins[index];
-        const authoredMargins = properties
-          ? getMargins(properties, documentSettings)
-          : margins;
-        return bodyMarginsClearHeaderFooter({
-          authoredMargins,
-          pageHeight: (properties ? getPageSize(properties) : pageSize).h,
-          preparedHeader: refs.headerEven
-            ? headerContentByRId?.get(refs.headerEven)
-            : undefined,
-          preparedFooter: refs.footerEven
-            ? footerContentByRId?.get(refs.footerEven)
-            : undefined,
-        });
-      },
-    );
-
-    // Each section's own `w:titlePg` (§17.10.6) decides whether its first page
-    // shows first-page parts, so each section clears its own first-page parts.
-    const sectionFirstPageMargins = sectionHeaderFooterRefs?.map(
-      (refs, index) => {
-        if (refs.titlePg !== true) {
-          return undefined;
-        }
-        const properties = sectionPropertiesForMargins[index];
-        const authoredMargins = properties
-          ? getMargins(properties, documentSettings)
-          : margins;
-        return bodyMarginsClearHeaderFooter({
-          authoredMargins,
-          pageHeight: (properties ? getPageSize(properties) : pageSize).h,
-          preparedHeader: refs.headerFirst
-            ? headerContentByRId?.get(refs.headerFirst)
-            : undefined,
-          preparedFooter: refs.footerFirst
-            ? footerContentByRId?.get(refs.footerFirst)
-            : undefined,
-        });
-      },
-    );
-
-    newBlocks = bodyBlocksClearSectionHeaderFooter(newBlocks, {
-      authoredMargins: margins,
-      pageHeight: pageSize.h,
+    const pageGeometry = resolveBodyPageGeometry({
+      blocks: newBlocks,
+      pageSize,
+      margins,
+      columns,
+      pageNumbering: getPageNumbering(sectionProperties),
+      sections: sectionPropertiesForMargins,
+      finalSection: document?.package.document.sections?.at(-1)?.properties,
+      settings: documentSettings,
       sectionHeaderFooterRefs,
+      header: headerContentForRender,
+      footer: footerContentForRender,
       headerContentByRId,
       footerContentByRId,
     });
+    newBlocks = pageGeometry.blocks;
     outcome.blocks = newBlocks;
-
-    const initialBodyMargins = bodyMarginsClearHeaderFooter({
-      authoredMargins: margins,
-      pageHeight: pageSize.h,
-      preparedHeader: headerContentForRender,
-      preparedFooter: footerContentForRender,
-    });
-
+    const { blockWidths } = pageGeometry;
     recordPhaseDuration("header-footer", phaseStartedAt);
 
-    // Compute per-block widths and band geometry from the effective body
-    // margins after normal in-flow header/footer content has been accounted for.
     phaseStartedAt = performance.now();
-    const bodyLayoutConfig: SectionLayoutConfig = {
-      pageSize,
-      margins: initialBodyMargins,
-      pageNumbering: getPageNumbering(sectionProperties),
-    };
-    if (columns !== undefined) {
-      bodyLayoutConfig.columns = columns;
-    }
-    const finalSectionProperties =
-      document?.package.document.sections?.at(-1)?.properties;
-    const finalHeaderRId = sectionHeaderFooterRefs?.at(-1)?.headerDefault;
-    let finalHeaderForLayout = headerContentForRender;
-    if (finalHeaderRId) {
-      finalHeaderForLayout = headerContentByRId?.get(finalHeaderRId);
-    } else if (sectionHeaderFooterRefs !== undefined) {
-      finalHeaderForLayout = undefined;
-    }
-    const finalFooterRId = sectionHeaderFooterRefs?.at(-1)?.footerDefault;
-    let finalFooterForLayout = footerContentForRender;
-    if (finalFooterRId) {
-      finalFooterForLayout = footerContentByRId?.get(finalFooterRId);
-    } else if (sectionHeaderFooterRefs !== undefined) {
-      finalFooterForLayout = undefined;
-    }
-    const finalLayoutConfig: SectionLayoutConfig = finalSectionProperties
-      ? {
-          pageSize: getPageSize(finalSectionProperties),
-          margins: bodyMarginsClearHeaderFooter({
-            authoredMargins: getMargins(
-              finalSectionProperties,
-              documentSettings,
-            ),
-            pageHeight: getPageSize(finalSectionProperties).h,
-            preparedHeader: finalHeaderForLayout,
-            preparedFooter: finalFooterForLayout,
-          }),
-          pageNumbering: getPageNumbering(finalSectionProperties),
-        }
-      : bodyLayoutConfig;
-    const finalColumns = getColumns(finalSectionProperties);
-    if (finalColumns !== undefined) {
-      finalLayoutConfig.columns = finalColumns;
-    }
-    const blockMeasureInputs = computePerBlockMeasureInputs({
-      blocks: newBlocks,
-      bodyConfig: bodyLayoutConfig,
-      finalConfig: finalLayoutConfig,
-    });
-    const blockWidths = blockMeasureInputs.widths;
-    const bodyMeasureGeometry = {
-      pageWidth: blockMeasureInputs.pageWidths,
-      pageHeight: blockMeasureInputs.pageHeights,
-      marginLeft: blockMeasureInputs.marginLefts,
-      marginRight: blockMeasureInputs.marginRights,
-      marginBottom: blockMeasureInputs.marginBottoms,
-      contentLeft: blockMeasureInputs.contentLefts,
-      physicalPage: {
-        pageWidth: blockMeasureInputs.physicalPageGeometry.pageWidths,
-        pageHeight: blockMeasureInputs.physicalPageGeometry.pageHeights,
-        marginTop: blockMeasureInputs.physicalPageGeometry.marginTops,
-        marginLeft: blockMeasureInputs.physicalPageGeometry.marginLefts,
-        marginRight: blockMeasureInputs.physicalPageGeometry.marginRights,
-        marginBottom: blockMeasureInputs.physicalPageGeometry.marginBottoms,
-      },
-      columnIndex: blockMeasureInputs.columnIndices,
-      columnCount: blockMeasureInputs.columnCounts,
-      sectionAdvances: blockMeasureInputs.sectionAdvances,
-    };
     const measureBody = (
       inputs: FloatingWrapInputs & {
         fieldValues?: ReadonlyMap<number, string> | undefined;
       } = {},
-    ) =>
-      measureBlocks(
-        newBlocks,
-        blockWidths,
-        blockMeasureInputs.marginTops,
-        bodyMeasureGeometry,
-        inputs.fieldValues,
-        inputs,
-      );
+    ) => pageGeometry.measure(newBlocks, inputs.fieldValues, inputs);
     const previousArtifacts = session.artifacts;
     const dirtyRange =
       options.measure === LAYOUT_MEASURE.incremental
@@ -1243,9 +1008,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     // Common layout options for all passes
     const buildLayoutOpts = (): Parameters<typeof layoutDocument>[2] => {
       const nextLayoutOpts: Parameters<typeof layoutDocument>[2] = {
-        pageSize,
-        margins: initialBodyMargins,
-        pageNumbering: bodyLayoutConfig.pageNumbering,
+        ...pageGeometry.layoutOptions,
         pageGap,
         mirrorMargins,
         columnBalancing: columnBalancingForCompatibility(
@@ -1275,33 +1038,13 @@ function runLayoutPipelineMeasured<THfPMs>(
           sectionProperties.verticalAlign,
         ];
       }
-      if (sectionFirstPageMargins !== undefined) {
-        nextLayoutOpts.sectionFirstPageMargins = sectionFirstPageMargins;
-      } else if (hasTitlePg) {
+      if (nextLayoutOpts.sectionFirstPageMargins === undefined && hasTitlePg) {
         nextLayoutOpts.firstPageMargins = bodyMarginsClearHeaderFooter({
           authoredMargins: margins,
           pageHeight: pageSize.h,
           preparedHeader: firstPageHeaderForRender,
           preparedFooter: firstPageFooterForRender,
         });
-      }
-      if (finalSectionProperties) {
-        nextLayoutOpts.finalPageSize = finalLayoutConfig.pageSize;
-        nextLayoutOpts.finalMargins = finalLayoutConfig.margins;
-        nextLayoutOpts.finalColumns = finalLayoutConfig.columns ?? {
-          count: 1,
-          gap: 0,
-        };
-        nextLayoutOpts.finalPageNumbering = finalLayoutConfig.pageNumbering;
-      }
-      if (columns !== undefined) {
-        nextLayoutOpts.columns = columns;
-      }
-      if (sectionHeaderFooterRefs !== undefined) {
-        nextLayoutOpts.sectionHeaderFooterRefs = sectionHeaderFooterRefs;
-      }
-      if (sectionEvenPageMargins !== undefined) {
-        nextLayoutOpts.sectionEvenPageMargins = sectionEvenPageMargins;
       }
       return nextLayoutOpts;
     };

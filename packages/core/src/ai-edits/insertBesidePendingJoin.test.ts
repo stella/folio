@@ -13,7 +13,10 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { FolioDocumentOperation } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperation,
+} from "../document-operations";
 import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
@@ -131,10 +134,15 @@ const edit = async ({
     ...(properties !== undefined && { mergedParagraphProperties: properties }),
   };
   const applies = (operations: FolioDocumentOperation[]) => {
-    const { applied, skipped } = reviewer.applyOperations(operations, {
-      mode,
-      atomic: true,
-    });
+    const { applied, skipped } = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        operations,
+        mode,
+        atomic: true,
+      },
+      { undefinedReferences: "refuse" },
+    );
     expect(skipped).toEqual([]);
     return applied;
   };
@@ -221,7 +229,7 @@ const around = async ({ session, order, batched }: AroundOptions) => {
         separator: " ",
       },
     ],
-    { mode: "tracked-changes" },
+    { undefinedReferences: "refuse", mode: "tracked-changes" },
   );
   const after: FolioDocumentOperation = {
     id: "after",
@@ -241,7 +249,10 @@ const around = async ({ session, order, batched }: AroundOptions) => {
     ? [operations]
     : operations.map((operation) => [operation]);
   for (const batch of batches) {
-    reviewer.applyOperations(batch, { mode: "tracked-changes" });
+    reviewer.applyOperations(batch, {
+      undefinedReferences: "refuse",
+      mode: "tracked-changes",
+    });
   }
   reviewer.acceptAll();
   return reviewer.snapshot().blocks.map(({ text }) => text);
@@ -299,7 +310,7 @@ describe("insertions on both sides of a pending join", () => {
                 blockId: joinedIds.get(operation.blockId) ?? operation.blockId,
               },
             ],
-            { mode },
+            { undefinedReferences: "refuse", mode },
           );
           expect(result.skipped).toEqual([]);
           for (const { paragraphIdentity: joined } of result.applied) {
@@ -341,6 +352,7 @@ describe("an insertion after a paragraph whose break a final deletion retires", 
       reviewer.applyOperations(
         [{ id: "delete", type: "deleteBlock", blockId: last.id }],
         {
+          undefinedReferences: "refuse",
           mode: "tracked-changes",
         },
       );
@@ -354,7 +366,7 @@ describe("an insertion after a paragraph whose break a final deletion retires", 
             text: "After.",
           },
         ],
-        { mode: "tracked-changes" },
+        { undefinedReferences: "refuse", mode: "tracked-changes" },
       );
       if (session === "canonical") {
         expect(skipped).toEqual([
@@ -392,8 +404,10 @@ describe("a block after a paragraph deleted whole that a join runs through", () 
       insertion(bravo.id),
     ] satisfies FolioDocumentOperation[]) {
       expect(
-        reviewer.applyOperations([operation], { mode: "tracked-changes" })
-          .skipped,
+        reviewer.applyOperations([operation], {
+          undefinedReferences: "refuse",
+          mode: "tracked-changes",
+        }).skipped,
       ).toEqual([]);
     }
     return reviewer;
@@ -449,6 +463,7 @@ describe("a suggested paragraph beside a pending join", () => {
       reviewer.applyOperations(
         [{ id: "delete", type: "deleteBlock", blockId: item.id }],
         {
+          undefinedReferences: "refuse",
           mode: "tracked-changes",
         },
       ).skipped,
@@ -462,6 +477,7 @@ describe("a suggested paragraph beside a pending join", () => {
       reviewer.applyOperations(
         [{ id: "insert", type, blockId: item.id, text: "Inserted." }],
         {
+          undefinedReferences: "refuse",
           mode,
         },
       ).skipped,
@@ -506,7 +522,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
     expect(
       reviewer.applyOperations(
         [{ id: "t", type: "insertTable", blockId: bravo.id, rows: [["Cell"]] }],
-        { mode: "direct" },
+        { undefinedReferences: "refuse", mode: "direct" },
       ).skipped,
     ).toEqual([]);
     const cell = reviewer.snapshot().blocks.find(({ text }) => text === "Cell");
@@ -526,8 +542,10 @@ describe("a paragraph between a pending join and the table it reaches", () => {
       ? [deletion, merge]
       : [merge, deletion]) {
       expect(
-        reviewer.applyOperations([operation], { mode: "tracked-changes" })
-          .skipped,
+        reviewer.applyOperations([operation], {
+          undefinedReferences: "refuse",
+          mode: "tracked-changes",
+        }).skipped,
       ).toEqual([]);
     }
     return { reviewer, alpha: alpha.id, bravo: bravo.id, cell: cell.id };
@@ -554,7 +572,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
                   text: "Inserted.",
                 },
               ],
-              { mode },
+              { undefinedReferences: "refuse", mode },
             );
             expect(result.applied).toEqual([]);
             expect(result.skipped.map(({ reason }) => reason)).toEqual([
@@ -579,7 +597,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
               tablePlacement: "besideTable",
             },
           ],
-          { mode },
+          { undefinedReferences: "refuse", mode },
         ).skipped,
       ).toEqual([]);
       const rejected = await reviewerOf(await reviewer.toBuffer(), "canonical");
@@ -620,7 +638,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
             text: "Inserted.",
           },
         ],
-        { mode },
+        { undefinedReferences: "refuse", mode },
       );
       expect(result.skipped.map(({ reason }) => reason)).toEqual([
         "pendingParagraphMarkDeletion",
@@ -641,8 +659,10 @@ describe("a paragraph between a pending join and the table it reaches", () => {
         { id: "delete", type: "deleteBlock", blockId: bravo.id },
       ] satisfies FolioDocumentOperation[]) {
         expect(
-          reviewer.applyOperations([operation], { mode: "tracked-changes" })
-            .skipped,
+          reviewer.applyOperations([operation], {
+            undefinedReferences: "refuse",
+            mode: "tracked-changes",
+          }).skipped,
         ).toEqual([]);
       }
       const merged = reviewer.applyOperations(
@@ -654,7 +674,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
             separator: " ",
           },
         ],
-        { mode: "tracked-changes" },
+        { undefinedReferences: "refuse", mode: "tracked-changes" },
       );
       return { reviewer, alpha: alpha.id, bravo: bravo.id, merged };
     };
@@ -695,7 +715,7 @@ describe("a paragraph between a pending join and the table it reaches", () => {
               text: "Inserted.",
             },
           ],
-          { mode: "tracked-changes" },
+          { undefinedReferences: "refuse", mode: "tracked-changes" },
         ).skipped,
       ).toEqual([]);
       reviewer.acceptAll();
@@ -727,13 +747,13 @@ const fromEmptySource = async ({
   if (!alpha) throw new Error("Missing fixture");
   reviewer.applyOperations(
     [{ id: "empty", type: "insertAfterBlock", blockId: alpha.id, text: "" }],
-    { mode: "direct" },
+    { undefinedReferences: "refuse", mode: "direct" },
   );
   const [, empty, bravo] = reviewer.snapshot().blocks;
   if (!empty || !bravo) throw new Error("Missing fixture");
   const merged = reviewer.applyOperations(
     [{ id: "merge", type: "mergeBlockWithNext", blockId: empty.id }],
-    { mode },
+    { undefinedReferences: "refuse", mode },
   );
   const mergedParagraphs = merged.applied.find(
     ({ paragraphIdentity }) => paragraphIdentity !== undefined,
@@ -746,7 +766,10 @@ const fromEmptySource = async ({
         : empty.id,
     bravo: bravo.id,
   })) {
-    expect(reviewer.applyOperations(batch, { mode }).skipped).toEqual([]);
+    expect(
+      reviewer.applyOperations(batch, { undefinedReferences: "refuse", mode })
+        .skipped,
+    ).toEqual([]);
   }
   if (mode !== "direct") reviewer.acceptAll();
   return reviewer.snapshot().blocks.map(({ text }) => text);
@@ -864,7 +887,10 @@ const openSplitFixture = async (
         }
       : { id: "delete", type: "deleteBlock", blockId: clause.id };
   expect(
-    reviewer.applyOperations([operation], { mode: "tracked-changes" }).skipped,
+    reviewer.applyOperations([operation], {
+      undefinedReferences: "refuse",
+      mode: "tracked-changes",
+    }).skipped,
   ).toEqual([]);
   if (source === "emptied") {
     const words = reviewer
@@ -922,7 +948,7 @@ const splitBatch = async ({
   expect(
     fixture.reviewer.applyOperations(
       order === "insertion first" ? [insert, split] : [split, insert],
-      { mode: "tracked-changes" },
+      { undefinedReferences: "refuse", mode: "tracked-changes" },
     ).skipped,
   ).toEqual([]);
   if (resolution === "accept") fixture.reviewer.acceptAll();
@@ -1010,7 +1036,7 @@ describe("a block before a pending join whose first paragraph the batch deletes"
             separator: " ",
           },
         ],
-        { mode: "tracked-changes" },
+        { undefinedReferences: "refuse", mode: "tracked-changes" },
       );
       // One at a time, the insertion runs first: it is stated further into the document.
       const operations: FolioDocumentOperation[] = [
@@ -1026,7 +1052,10 @@ describe("a block before a pending join whose first paragraph the batch deletes"
         ? [operations]
         : operations.map((operation) => [operation])) {
         expect(
-          reviewer.applyOperations(batch, { mode: "tracked-changes" }).skipped,
+          reviewer.applyOperations(batch, {
+            undefinedReferences: "refuse",
+            mode: "tracked-changes",
+          }).skipped,
         ).toEqual([]);
       }
       if (resolution === "accept") reviewer.acceptAll();
@@ -1070,8 +1099,10 @@ describe("a block after a pending join whose paragraph the batch splits, inside 
           },
         ] satisfies FolioDocumentOperation[]) {
           expect(
-            reviewer.applyOperations([operation], { mode: "tracked-changes" })
-              .skipped,
+            reviewer.applyOperations([operation], {
+              undefinedReferences: "refuse",
+              mode: "tracked-changes",
+            }).skipped,
           ).toEqual([]);
         }
         expect(
@@ -1082,7 +1113,7 @@ describe("a block after a pending join whose paragraph the batch splits, inside 
                 anchor === "heading" ? heading.id : item.id,
               ),
             ],
-            { mode: "tracked-changes" },
+            { undefinedReferences: "refuse", mode: "tracked-changes" },
           ).skipped,
         ).toEqual([]);
         return reviewer.getComments().map(({ anchoredText }) => anchoredText);
@@ -1127,7 +1158,7 @@ describe("a table and a paragraph inserted before a deleted final paragraph", ()
             blockId: joinedIds.get(operation.blockId) ?? operation.blockId,
           }),
         ),
-        { mode },
+        { undefinedReferences: "refuse", mode },
       );
       // A canonical tracked table after a paragraph whose break a pending
       // final-paragraph deletion retired is refused, as a join into a pending

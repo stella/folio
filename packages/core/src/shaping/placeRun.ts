@@ -46,6 +46,15 @@ export type PlaceRunOptions = {
 /** Whether a run's glyphs can be chosen from its code points alone. */
 export const needsShaping = (text: string): boolean => hasComplexScript(text);
 
+/** A bracket or another character a right-to-left run shows mirrored. */
+const MIRRORED_CHARACTER = /\p{Bidi_Mirrored}/u;
+
+export const isMirroredIn = (
+  text: string,
+  direction: ShapingDirection,
+): boolean =>
+  direction === SHAPING_DIRECTION.rightToLeft && MIRRORED_CHARACTER.test(text);
+
 export const directionOf = (text: string): ShapingDirection =>
   hasRightToLeft(text)
     ? SHAPING_DIRECTION.rightToLeft
