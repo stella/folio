@@ -5911,13 +5911,36 @@ const applyFolioAIEditOperationsInternal = ({
     });
     return { addresses: [], removes: removes ? [item.blockFrom] : [] };
   };
-  const groupRuns = (items: readonly ResolvedOperation[]) =>
-    groupInsertionRuns(
+  const groupRuns = (items: readonly ResolvedOperation[]) => {
+    const groups = groupInsertionRuns(
       items,
       (candidate) =>
         isBatchableParagraphInsertion(candidate, mode) ? candidate.from : null,
       (candidate) => candidate.operation.type === "setBlockParagraphProperties",
     );
+    // An edit of a paragraph's properties listed after every block put before
+    // it runs ahead of them, as in the canonical session, also where a block
+    // put after the one above starts their run first.
+    for (const edit of items) {
+      if (edit.operation.type !== "setBlockParagraphProperties") continue;
+      const copies = items.filter(
+        ({ operation, blockFrom }) =>
+          operation.type === "insertBeforeBlock" &&
+          blockFrom === edit.blockFrom,
+      );
+      if (
+        copies.some(({ originalIndex }) => originalIndex > edit.originalIndex)
+      )
+        continue;
+      const run = groups.findIndex((group) =>
+        group.some((item) => copies.includes(item)),
+      );
+      const own = groups.findIndex((group) => group.includes(edit));
+      if (run !== -1 && run < own)
+        groups.splice(run, 0, ...groups.splice(own, 1));
+    }
+    return groups;
+  };
   // Insertions at one gap land as one requested sequence, so a run moves ahead
   // of what removes a block it names as a whole, as one at a time it would.
   const executionOrder = orderAddressingBeforeRemoval(
