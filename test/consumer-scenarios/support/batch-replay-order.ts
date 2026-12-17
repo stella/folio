@@ -425,11 +425,15 @@ export const sequentialGroups = ({
   // and the empty receiver, lands in the gap before that receiver too, the
   // one a block put before the receiver lands in: one gap, in batch order,
   // whichever the batch names first.
+  const putBeforeReceiver = new Set(
+    applied.filter(({ type }) => type === "insertBeforeBlock").map(blockIdOf),
+  );
   for (const operation of applied) {
     if (!INSERTIONS.has(operation.type)) continue;
     const id = blockIdOf(operation);
     const join = joinsInto.get(id);
-    if (join?.keepsWords !== false) continue;
+    if (join?.keepsWords !== false || !putBeforeReceiver.has(join.survivor))
+      continue;
     const from = liveRows.findIndex((row) => row.id === id);
     const to = liveRows.findIndex((row) => row.id === join.survivor);
     if (from < 0 || to < 0) continue;
