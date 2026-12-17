@@ -2,7 +2,7 @@
  * Bundled document fonts: metric-compatible open-licence stand-ins for the
  * fonts documents commonly name (Carlito for Calibri, Caladea for Cambria,
  * Arimo for Arial, Tinos for Times New Roman, Cousine for Courier New, Lato
- * for Aptos, Source Sans 3 for Segoe UI, Noto Sans Arabic for Arabic script).
+ * for Aptos, Source Sans 3 for Segoe UI, Amiri for Arabic script).
  *
  * `@stll/folio-fonts` ships the WOFF2 files and declares them, split into
  * `unicode-range` subsets so a file downloads only when a page paints one of
