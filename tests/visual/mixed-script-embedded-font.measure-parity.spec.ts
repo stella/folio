@@ -36,7 +36,7 @@ for (const host of EDITOR_HOSTS) {
     expect(
       loadedFamilies.some((family) => family.includes("Arimo Embedded")),
     ).toBe(true);
-    expect(loadedFamilies).toContain("Noto Sans Arabic");
+    expect(loadedFamilies).toContain("Amiri");
 
     const lines = await collectLineParity(page);
     expect(lines.length).toBeGreaterThan(30);

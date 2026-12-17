@@ -62,6 +62,7 @@ describe("fontResolver — single-line ratios are derived from real hhea metrics
     ["constantia", 1.2207],
     ["corbel", 1.2075],
     ["dubai", 1.688],
+    ["amiri", 1.758],
     ["frankruehl", 0.9297],
     ["miriam", 1.0049],
   ];
@@ -173,7 +174,7 @@ describe("fontResolver — alternate families", () => {
       "LedgerFace",
       "Times New Roman",
       "Times",
-      "Noto Sans Arabic",
+      "Amiri",
       "serif",
     ]);
     expect(
@@ -181,13 +182,7 @@ describe("fontResolver — alternate families", () => {
         resolveFontFamily("LedgerFace", { documentFontFacts: fixedFacts })
           .cssFallback,
       ),
-    ).toEqual([
-      "LedgerFace",
-      "Courier New",
-      "Courier",
-      "Noto Sans Arabic",
-      "monospace",
-    ]);
+    ).toEqual(["LedgerFace", "Courier New", "Courier", "Amiri", "monospace"]);
     const fontString = buildFontString({
       fontFamily: "LedgerFace",
       documentFontFacts: romanFacts,
@@ -216,7 +211,7 @@ describe("fontResolver — alternate families", () => {
         "Batang",
         "바탕",
         "Noto Serif KR",
-        "Noto Sans Arabic",
+        "Amiri",
         "serif",
       ]);
       expect(resolved.googleFont).toBe("Noto Serif KR");
@@ -728,15 +723,25 @@ describe("fontResolver — parseFontFamilyList inverts the emitted quoting", () 
 });
 
 describe("fontResolver — script-ordered glyph fallback", () => {
-  test("places Noto Sans Arabic ahead of math/symbol and Latin fallbacks for Arabic runs", () => {
+  test("places the Arabic fallback ahead of math/symbol and Latin fallbacks for Arabic runs", () => {
     const resolved = resolveFontFamily("Cambria", { script: "Arab" });
     const families = parseFontFamilyList(resolved.cssFallback);
 
     expect(families[0]).toBe("Cambria");
-    expect(families[1]).toBe("Noto Sans Arabic");
-    expect(families.indexOf("Noto Sans Arabic")).toBeLessThan(
-      families.indexOf("Caladea"),
+    expect(families[1]).toBe("Amiri");
+    expect(families.indexOf("Amiri")).toBeLessThan(families.indexOf("Caladea"));
+  });
+
+  test.each([
+    ["Dubai", "Noto Sans Arabic"],
+    ["Simplified Arabic", "Noto Naskh Arabic"],
+    ["Sakkal Majalla", "Noto Naskh Arabic"],
+  ])("%s keeps the Arabic face it maps to", (family, mapped) => {
+    const families = parseFontFamilyList(
+      resolveFontFamily(family, { script: "Arab" }).cssFallback,
     );
+    expect(families.slice(0, 2)).toEqual([family, mapped]);
+    expect(families.indexOf("Amiri")).toBeGreaterThan(1);
   });
 
   test("orders Arabic fallback ahead of symbol and math faces in a custom stack", () => {
@@ -745,7 +750,7 @@ describe("fontResolver — script-ordered glyph fallback", () => {
         "CustomLatin",
         "Noto Sans Symbols 2",
         "Noto Sans Math",
-        "Noto Sans Arabic",
+        "Amiri",
         "serif",
       ],
       "Arab",
@@ -753,7 +758,7 @@ describe("fontResolver — script-ordered glyph fallback", () => {
 
     expect(ordered).toEqual([
       "CustomLatin",
-      "Noto Sans Arabic",
+      "Amiri",
       "Noto Sans Symbols 2",
       "Noto Sans Math",
       "serif",
