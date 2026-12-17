@@ -115,18 +115,20 @@ describe("the height a number or bullet gives its line", () => {
     expect(height).toBeCloseTo(boxOf(marker), 4);
   });
 
-  test.each([
-    { listMarker: "\u2022", drawnIn: ["hAnsi"] },
-    { listMarker: "1.", drawnIn: ["ascii"] },
-    { listMarker: "\u00a71.", drawnIn: ["hAnsi", "ascii"] },
-  ] as const)(
-    "$listMarker is as tall as the tallest face it is drawn in",
-    ({ listMarker, drawnIn }) => {
+  test(
+    "a marker is as tall as the tallest face it is drawn in",
+    () => {
+      const markers = fc.constantFrom(
+        { listMarker: "\u2022", drawnIn: ["hAnsi"] } as const,
+        { listMarker: "1.", drawnIn: ["ascii"] } as const,
+        { listMarker: "\u00a71.", drawnIn: ["hAnsi", "ascii"] } as const,
+      );
       assertProperty(
         fc.property(
+          markers,
           fc.constantFrom(...FAMILIES),
           fc.constantFrom(...FAMILIES),
-          (ascii, hAnsi) => {
+          ({ listMarker, drawnIn }, ascii, hAnsi) => {
             const faces = { ascii, hAnsi };
             const [height] = lineHeightsOf(
               itemOf({ fontFamily: "Low", fontSize: 12 }, TEXT, {
@@ -148,7 +150,7 @@ describe("the height a number or bullet gives its line", () => {
             );
           },
         ),
-        { id: `the faces of the list marker ${listMarker} size its line` },
+        { id: "a list marker is as tall as the tallest face it is drawn in" },
       );
     },
     propertyTestTimeout(30_000),
