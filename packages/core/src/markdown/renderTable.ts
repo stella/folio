@@ -521,12 +521,12 @@ function renderHtmlRun(
         if (ctx.opts.footnotes === "strip") {
           break;
         }
-        const { token } = numberNoteReference(
+        const marker = numberNoteReference(
           ctx,
           item.type === "endnoteRef" ? "endnote" : "footnote",
           item.id,
         );
-        text += `<sup>[${token}]</sup>`;
+        text += `<sup>${marker}</sup>`;
         break;
       }
       case "noteMarker":
