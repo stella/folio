@@ -128,6 +128,7 @@ import {
   firstParagraphJoiningTable,
   inDeletedTablePart,
   insertionAfterPendingBreak,
+  joinedFromBefore,
   joinStopsAtTableAfter,
   markJoinsOnFromBefore,
   PENDING_BREAK_TABLE_REFUSAL,
@@ -230,6 +231,7 @@ import {
   tableAttrsToFormatting,
 } from "../prosemirror/conversion/fromProseDoc";
 import { insertionGap } from "../prosemirror/insertionGaps";
+import { paragraphLeftAfter } from "../prosemirror/paragraphPropertyCarry";
 import { ensureParaIdsInDoc } from "../prosemirror/paraIds";
 import { forEachAnnotationIdInDoc } from "../prosemirror/plugins/revisionIds";
 import { surveyAcceptedReplacedAnnotations } from "../prosemirror/replacedAnnotations";
@@ -1136,17 +1138,35 @@ const orderCanonicalBatch = <
   // Text edits use the pre-batch paragraph's ID and offsets. Block operations
   // can instead rebind their target after a terminal deletion joins it away.
   const textAt = (block: number): `text:${number}` => `text:${block}`;
+  /** Where a pending join ends: deleting or joining its last paragraph moves it on. */
+  const joinEndAt = (block: number): `join-end:${number}` =>
+    `join-end:${block}`;
+  /** The last paragraph of the pending join the one at `block` is part of. */
+  const pendingJoinEnd = (block: number): number | undefined => {
+    const paragraph = doc.nodeAt(block);
+    if (paragraph?.type.name !== "paragraph") return undefined;
+    const left = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
+      ? paragraphLeftAfter({ doc, paragraphPos: block })
+      : null;
+    if (left !== null) return left;
+    return joinedFromBefore(doc, block) === null ? undefined : block;
+  };
   const access = (
     item: T,
-  ): BatchBlockAccess<number | ReturnType<typeof textAt>> => {
+  ): BatchBlockAccess<
+    number | ReturnType<typeof textAt> | ReturnType<typeof joinEndAt>
+  > => {
     const { operation, plan } = item;
     const claim = plan.claim;
     if (claim.type === "merge")
       return {
         addresses: [plan.block],
-        removes: claim.joinsNow
-          ? directJoinTakes(plan.block, claim.next)
-          : [claim.next],
+        removes: [
+          ...(claim.joinsNow
+            ? directJoinTakes(plan.block, claim.next)
+            : [claim.next]),
+          joinEndAt(plan.block),
+        ],
       };
     if (operation.type === "deleteTable" || operation.type === "deleteTableRow")
       return {
@@ -1155,7 +1175,18 @@ const orderCanonicalBatch = <
       };
     if (plan.address.type === "column" || plan.address.type === "cell")
       return { addresses: [], removes: [] };
-    if (operation.type === "insertBeforeBlock" && joinedAway.has(plan.block))
+    // A paragraph put beside a pending join copies the paragraph that join
+    // leaves, as the batch reads it, so it runs while the join ends there.
+    const joinEnd =
+      operation.type === "insertBeforeBlock" ||
+      operation.type === "insertAfterBlock"
+        ? pendingJoinEnd(plan.block)
+        : undefined;
+    if (
+      operation.type === "insertBeforeBlock" &&
+      joinEnd === undefined &&
+      joinedAway.has(plan.block)
+    )
       return { addresses: [], removes: [] };
     // An edit of a paragraph's properties addresses its mark too.
     if (claim.type === "paragraphProperties")
@@ -1166,10 +1197,11 @@ const orderCanonicalBatch = <
     // one it names, still standing when it runs.
     if (claim.type !== "deleteBlock")
       return {
-        addresses:
-          plan.placedAgainst === plan.block
-            ? [plan.block]
-            : [plan.block, plan.placedAgainst],
+        addresses: [
+          plan.block,
+          ...(plan.placedAgainst === plan.block ? [] : [plan.placedAgainst]),
+          ...(joinEnd === undefined ? [] : [joinEndAt(joinEnd)]),
+        ],
         removes: [],
       };
     const at = doc.resolve(plan.block);
@@ -1243,6 +1275,7 @@ const orderCanonicalBatch = <
           ? directJoinTakes(carrier.paragraph, plan.block).map(textAt)
           : []),
         ...joined,
+        joinEndAt(plan.block),
       ],
     };
   };

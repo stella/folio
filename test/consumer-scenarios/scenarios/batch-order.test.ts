@@ -1258,98 +1258,104 @@ const JOIN_END_REFUSALS = new Set([
   "pendingParagraphPropertyChange",
 ]);
 
-for (const joinEndWords of ["kept", "deleted"] as const)
-  for (const [edit, change] of Object.entries(JOIN_END_EDITS))
-    test(`a block beside a pending join replays before the join's last paragraph changes: ${joinEndWords} words, ${edit}`, async () => {
-      const source = await openReviewer(
-        await packDocument(
-          fromMarkdown("Alpha.\n\nJoined words.\n\n## Last words.\n\nOmega."),
-        ),
-      );
-      const [, joining, survivor] = source.getContent();
-      assert.ok(joining && survivor);
-      const pending: FolioDocumentOperation[] = [
-        { id: "join", type: "mergeBlockWithNext", blockId: joining.id },
-        ...(joinEndWords === "deleted"
-          ? [
-              {
-                id: "words",
-                type: "replaceBlock",
-                blockId: survivor.id,
-                text: "",
-              } as const,
-            ]
-          : []),
-      ];
-      for (const operation of pending)
-        assert.deepEqual(
-          source.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode: "tracked-changes",
-              operations: [operation],
-            },
-            { undefinedReferences: "refuse" },
-          ).skipped,
-          [],
+for (const mode of ["tracked-changes", "suggested", "direct"] as const)
+  for (const joinEndWords of ["kept", "deleted"] as const)
+    for (const [edit, change] of Object.entries(JOIN_END_EDITS))
+      test(`a block beside a pending join replays before the join's last paragraph changes: ${mode}, ${joinEndWords} words, ${edit}`, async () => {
+        const source = await openReviewer(
+          await packDocument(
+            fromMarkdown("Alpha.\n\n## Joined words.\n\nLast words.\n\nOmega."),
+          ),
         );
-      const fixture = new Uint8Array(await source.toBuffer());
-      let compared = 0;
-      for (const position of ["before", "after"] as const)
-        for (const { id: blockId } of [joining, survivor]) {
-          const inserts: FolioDocumentOperation[] = [
-            {
-              id: "insert",
-              type:
-                position === "before"
-                  ? "insertBeforeBlock"
-                  : "insertAfterBlock",
-              blockId,
-              text: "Inserted.",
-            },
-            {
-              id: "table",
-              type: "insertTable",
-              blockId,
-              position,
-              rows: [["Inserted."]],
-            },
-          ];
-          const operation: FolioDocumentOperation = {
-            id: "edit",
-            blockId: survivor.id,
-            ...change,
-          };
-          for (const insert of inserts)
-            for (const ordered of [
-              [insert, operation],
-              [operation, insert],
-            ]) {
-              const probe = await openReviewer(fixture);
-              const { skipped } = probe.applyDocumentOperations(
+        const [, joining, survivor] = source.getContent();
+        assert.ok(joining && survivor);
+        const pending: FolioDocumentOperation[] = [
+          { id: "join", type: "mergeBlockWithNext", blockId: joining.id },
+          ...(joinEndWords === "deleted"
+            ? [
                 {
-                  version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-                  mode: "tracked-changes",
-                  operations: ordered,
-                },
-                { undefinedReferences: "refuse" },
-              );
-              if (skipped.length > 0) {
-                for (const { reason } of skipped)
-                  assert.ok(JOIN_END_REFUSALS.has(reason), reason);
-                continue;
+                  id: "words",
+                  type: "replaceBlock",
+                  blockId: survivor.id,
+                  text: "",
+                } as const,
+              ]
+            : []),
+        ];
+        for (const operation of pending)
+          assert.deepEqual(
+            source.applyDocumentOperations(
+              {
+                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                mode: "tracked-changes",
+                operations: [operation],
+              },
+              { undefinedReferences: "refuse" },
+            ).skipped,
+            [],
+          );
+        const fixture = new Uint8Array(await source.toBuffer());
+        let compared = 0;
+        for (const position of ["before", "after"] as const)
+          for (const { id: blockId } of [joining, survivor]) {
+            const inserts: FolioDocumentOperation[] = [
+              {
+                id: "insert",
+                type:
+                  position === "before"
+                    ? "insertBeforeBlock"
+                    : "insertAfterBlock",
+                blockId,
+                text: "Inserted.",
+              },
+              // A suggestion takes no table.
+              ...(mode === "suggested"
+                ? []
+                : [
+                    {
+                      id: "table",
+                      type: "insertTable",
+                      blockId,
+                      position,
+                      rows: [["Inserted."]],
+                    } as const,
+                  ]),
+            ];
+            const operation: FolioDocumentOperation = {
+              id: "edit",
+              blockId: survivor.id,
+              ...change,
+            };
+            for (const insert of inserts)
+              for (const ordered of [
+                [insert, operation],
+                [operation, insert],
+              ]) {
+                const probe = await openReviewer(fixture);
+                const { skipped } = probe.applyDocumentOperations(
+                  {
+                    version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                    mode,
+                    operations: ordered,
+                  },
+                  { undefinedReferences: "refuse" },
+                );
+                if (skipped.length > 0) {
+                  for (const { reason } of skipped)
+                    assert.ok(JOIN_END_REFUSALS.has(reason), reason);
+                  continue;
+                }
+                await compareWithReplay(fixture, mode, ordered);
+                compared += 1;
               }
-              await compareWithReplay(fixture, "tracked-changes", ordered);
-              compared += 1;
-            }
-        }
-      // A paragraph with no words left has none to take, and one in a pending
-      // join takes no property edit: every such batch refuses an operation.
-      const refused =
-        edit === "restyle" ||
-        (joinEndWords === "deleted" && edit.startsWith("empty"));
-      assert.equal(compared > 0, !refused);
-    });
+          }
+        // A paragraph with no words left has none to take, and one in a pending
+        // join takes no tracked property edit: every such batch refuses an operation.
+        const refused =
+          (edit === "restyle" && mode !== "direct") ||
+          (joinEndWords === "deleted" && edit.startsWith("empty"));
+        assert.equal(compared > 0, !refused);
+      });
 
 test("an insertion can retarget the pending join a later insertion reads", async () => {
   const { fixture, joining, survivor } = await pendingJoinFixture({
