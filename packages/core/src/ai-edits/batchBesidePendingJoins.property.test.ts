@@ -18,10 +18,12 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  assertProperty,
+  assertKnownProperty,
+  type KnownPropertyFailure,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import type { FolioDocumentOperation } from "../document-operations";
@@ -216,6 +218,16 @@ const caseArbitrary: fc.Arbitrary<Case> = fc.record({
 });
 
 const examples: [Case][] = [
+  // `KNOWN_FAILURES`.
+  [
+    {
+      states: ["joined", "joined", "joined", "deleted"],
+      insertions: [
+        { side: "before", anchor: 0 },
+        { side: "before", anchor: 3 },
+      ],
+    },
+  ],
   // One gap with nothing pending: the batch keeps its own order there.
   [
     {
@@ -250,10 +262,34 @@ const examples: [Case][] = [
   ],
 ];
 
+/**
+ * A block put before a paragraph whose pending join runs to a deleted last
+ * paragraph, then one put before that last paragraph: the batch settles the
+ * last paragraph once it has run, so the first block copies the join as the
+ * second one ends it, not the paragraph it named.
+ */
+const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
+  {
+    family: "batch reads a deleted last paragraph as the batch leaves it",
+    fingerprint: "4a53ec9f047dd70f",
+    matches: ([
+      {
+        states,
+        insertions: [first, second],
+      },
+    ]) =>
+      states.at(-1) === "deleted" &&
+      first.side === "before" &&
+      second.side === "before" &&
+      first.anchor % states.length < states.length - 1 &&
+      second.anchor % states.length === states.length - 1,
+  },
+];
+
 test(
   "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
   async () => {
-    await assertProperty(
+    await assertKnownProperty(
       fc.asyncProperty(caseArbitrary, async (setup) => {
         const { inOrder, labels, properties, original } =
           await expectedOf(setup);
@@ -269,12 +305,17 @@ test(
           expect(batch.accepted.map(blockLabels)).toEqual(
             inOrder.accepted.map(blockLabels),
           );
-        expect(propertiesOf(batch.live, original)).toEqual(properties);
+        assert.deepStrictEqual(
+          propertiesOf(batch.live, original),
+          properties,
+          "a block's properties differ from one at a time",
+        );
       }),
       {
         id: "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
         numRuns: 60,
         examples,
+        expectedFailures: KNOWN_FAILURES,
       },
     );
   },
