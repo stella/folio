@@ -50,20 +50,20 @@ const table = (text: string, tblPr = "", width = 9360): string =>
   `<w:tblGrid><w:gridCol w:w="${String(width)}"/></w:tblGrid>` +
   `<w:tr><w:tc><w:tcPr><w:tcW w:w="${String(width)}" w:type="dxa"/></w:tcPr>${paragraph(text)}</w:tc></w:tr></w:tbl>`;
 
-type Story = { kind: "header" | "footer"; lines: number };
+type Story = { kind: "header" | "footer"; lines: number; content?: string };
 
 const layOut = async (body: string, stories: readonly Story[] = []) => {
   const bytes = await buildRawPackage({
     body,
     styles: WORD_STYLES,
-    parts: stories.map(({ kind, lines }) => {
+    parts: stories.map(({ kind, lines, content }) => {
       const root = kind === "header" ? "hdr" : "ftr";
       return {
         path: `word/${kind}1.xml`,
         contentType: `${WML_CT}.${kind}+xml`,
         relationshipType: kind,
         relationshipId: `rId_${kind}`,
-        body: `<w:${root} xmlns:w="${W_NS}">${paragraphs(lines, kind)}</w:${root}>`,
+        body: `<w:${root} xmlns:w="${W_NS}">${content ?? paragraphs(lines, kind)}</w:${root}>`,
       };
     }),
   });
@@ -136,6 +136,30 @@ describe("headless page geometry", () => {
     },
   );
 
+  test("the body makes room for a header its fields make taller", async () => {
+    const heading = paragraph(WORDS, '<w:pStyle w:val="Heading1"/>');
+    const runningTitle =
+      '<w:fldSimple w:instr=" STYLEREF &quot;heading 1&quot; "><w:r><w:t>Title</w:t></w:r></w:fldSimple>' +
+      '<w:r><w:t xml:space="preserve"> </w:t></w:r>';
+    const story: Story = {
+      kind: "header",
+      lines: 1,
+      content: `<w:p>${runningTitle.repeat(6)}</w:p>`,
+    };
+    const { layout, furniture } = await layOut(
+      heading + paragraphs(90) + section(PORTRAIT, reference(story)),
+      [story],
+    );
+    const header = furniture.headerContentByRId?.get("rId_header");
+    const headerBottom = 48 + (header?.height ?? 0);
+    expect(headerBottom).toBeGreaterThan(96);
+    for (const page of layout.pages) {
+      for (const fragment of page.fragments) {
+        expect(fragment.y).toBeGreaterThanOrEqual(headerBottom - 0.01);
+      }
+    }
+  });
+
   test("lays out each section at its own width", async () => {
     const long = WORDS.repeat(12);
     const { layout } = await layOut(
@@ -203,6 +227,17 @@ describe("headless page geometry", () => {
         .flatMap((fragment) => drawnBands(fragment, blockLookup))
         .filter((band) => band.top < bottom(box) && band.bottom > box.y);
       expect(covering).toEqual([]);
+      // Clearing the table never costs more than the room down to its bottom.
+      const reached = fragments[at - 1];
+      const flowFrom = Math.max(
+        reached === undefined ? 96 : bottom(reached),
+        bottom(box),
+      );
+      const followers = fragments.length - at - 1;
+      const roomFor = Math.floor(
+        (page === undefined ? 0 : page.size.h - 96 - flowFrom) / 40,
+      );
+      expect(followers).toBeGreaterThanOrEqual(Math.min(6, roomFor));
     },
   );
 });

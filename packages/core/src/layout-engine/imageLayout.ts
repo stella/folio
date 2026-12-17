@@ -21,8 +21,12 @@ export function layoutImage(
   }
 
   // Inline image - ensure it fits (plus any leading skip past a page band)
-  const bandSkip = bandSkipSpaceBefore(measure, paginator.getCurrentState());
-  const state = paginator.ensureFits(bandSkip + measure.height);
+  const opening = paginator.getCurrentState();
+  const openingPage = opening.page;
+  const state = paginator.ensureFits(
+    bandSkipSpaceBefore(measure, opening, openingPage) + measure.height,
+  );
+  const bandSkip = bandSkipSpaceBefore(measure, state, openingPage);
 
   const fragment: ImageFragment = {
     kind: "image",

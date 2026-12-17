@@ -14,6 +14,7 @@ import {
   collectTableAnchorPageYs,
   isPageAnchoredTable,
   type TableAnchorPageYs,
+  tableAnchorsAgree,
 } from "./pageAnchoredTable";
 import { settleTextBoxClearance } from "./textBoxClearancePages";
 
@@ -215,7 +216,22 @@ function settleTableWrap({
       : { raisedTableWrap, facingTableOffsets, tableAnchorPageYs };
   };
 
+  const anchorsAgree = (
+    { measures: measured }: typeof original,
+    { tableAnchorPageYs }: TableWrapInputs,
+  ): boolean =>
+    tableAnchorsAgree({
+      blocks,
+      measures: measured,
+      anchorPageYs: tableAnchorPageYs,
+    });
+
   let inputs = collect(original);
+  const onlyAnchors = !raised && facingTableIds.size === 0;
+  if (onlyAnchors && inputs !== undefined && anchorsAgree(original, inputs)) {
+    return original;
+  }
+  let latest = original;
   for (
     let pass = 0;
     pass < MAX_PLACEMENT_PASSES &&
@@ -232,7 +248,7 @@ function settleTableWrap({
     if (
       sameInputs(inputs.raisedTableWrap, nextInputs.raisedTableWrap) &&
       sameNumbers(inputs.facingTableOffsets, nextInputs.facingTableOffsets) &&
-      sameNumbers(inputs.tableAnchorPageYs, nextInputs.tableAnchorPageYs)
+      anchorsAgree(current, nextInputs)
     ) {
       for (const [index, block] of blocks.entries()) {
         const paragraph = measured[index];
@@ -246,7 +262,11 @@ function settleTableWrap({
       return current;
     }
     inputs = nextInputs;
+    latest = current;
   }
+  // Each pass settles the held tables of at least one more page, and every pass
+  // is a matched pair: the last one is right for more tables than the first.
+  if (onlyAnchors) return latest;
 
   // An exclusion can move its own anchor to a different page. If no stable
   // arrangement is found, keep the original matched layout and measures.

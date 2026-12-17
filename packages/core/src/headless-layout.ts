@@ -362,6 +362,32 @@ type ConvertStoriesOptions = {
   readonly getRunningStyleReferences?: () => RunningStyleReferences;
 };
 
+type StoryFields = Pick<
+  ConvertStoriesOptions,
+  "pageCount" | "now" | "getRunningStyleReferences"
+>;
+
+type HeadlessStories = {
+  readonly headerContentByRId: ReadonlyMap<string, HeaderFooterContent>;
+  readonly footerContentByRId: ReadonlyMap<string, HeaderFooterContent>;
+};
+
+/** Whether two conversions of the same parts take the same room on the page. */
+const takeSameRoom = (
+  before: ReadonlyMap<string, HeaderFooterContent>,
+  after: ReadonlyMap<string, HeaderFooterContent>,
+): boolean =>
+  before.size === after.size &&
+  [...before].every(([rId, content]) => {
+    const next = after.get(rId);
+    return (
+      next !== undefined &&
+      content.height === next.height &&
+      content.visualTop === next.visualTop &&
+      content.visualBottom === next.visualBottom
+    );
+  });
+
 const convertStories = ({
   parts,
   contentWidth,
@@ -618,12 +644,7 @@ export const layoutDocxHeadless = async (
   }
   const storyOptions = buildStoryOptions(flowOptions);
 
-  const convertHeadersAndFooters = (
-    fields: Pick<
-      ConvertStoriesOptions,
-      "pageCount" | "now" | "getRunningStyleReferences"
-    >,
-  ) => {
+  const convertHeadersAndFooters = (fields: StoryFields): HeadlessStories => {
     const shared = { contentWidth, storyOptions, ...fields } as const;
     return {
       headerContentByRId: convertStories({
@@ -641,7 +662,7 @@ export const layoutDocxHeadless = async (
 
   // One synchronous pass over every story: the body, its notes, then headers
   // and footers.
-  const layOut = () => {
+  const layOutOnce = (estimate: StoryFields) => {
     const laidOut = Result.try(() => {
       const authored = toFlowBlocks(projected.value, flowOptions);
 
@@ -668,12 +689,7 @@ export const layoutDocxHeadless = async (
       });
       const leadingSpacing = resolveBodyTableLeadingSpacing(numbered);
       const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
-      // A header's height moves the body, and its page count field is not known
-      // until the body is laid out. The editor starts from an estimate as well.
-      const estimatedStories = convertHeadersAndFooters({
-        pageCount: 1,
-        now: options.now ?? new Date(),
-      });
+      const estimatedStories = convertHeadersAndFooters(estimate);
       const firstRefs = sectionHeaderFooterRefs?.at(0);
       const pageGeometry = resolveBodyPageGeometry({
         blocks: leadingSpacing,
@@ -836,6 +852,7 @@ export const layoutDocxHeadless = async (
         blockLookup,
         footnoteContentById,
         blocks,
+        estimatedStories,
       };
     });
     if (laidOut.isErr()) {
@@ -847,7 +864,13 @@ export const layoutDocxHeadless = async (
       );
     }
 
-    const { layout, blockLookup, footnoteContentById, blocks } = laidOut.value;
+    const {
+      layout,
+      blockLookup,
+      footnoteContentById,
+      blocks,
+      estimatedStories,
+    } = laidOut.value;
 
     // Converted again now that a page-number field has the final page count to
     // measure against.
@@ -861,9 +884,17 @@ export const layoutDocxHeadless = async (
           blocks,
           styles: document.package.styles,
         }));
+      const fields = { pageCount, now, getRunningStyleReferences };
       const { headerContentByRId, footerContentByRId } =
-        convertHeadersAndFooters({ pageCount, now, getRunningStyleReferences });
+        convertHeadersAndFooters(fields);
       return {
+        fields,
+        bodyKeepsItsRoom:
+          takeSameRoom(
+            estimatedStories.headerContentByRId,
+            headerContentByRId,
+          ) &&
+          takeSameRoom(estimatedStories.footerContentByRId, footerContentByRId),
         headerContentByRId,
         footerContentByRId,
         runningStyleReferences: styleReferences.value,
@@ -883,6 +914,19 @@ export const layoutDocxHeadless = async (
       footnoteContentById,
       ...stories.value,
     });
+  };
+
+  // A header's height moves the body, while its page count and style references
+  // are read off the laid-out body. When they change the room a story takes,
+  // the body is laid out once more around the story as it will be drawn.
+  const layOut = () => {
+    const first = layOutOnce({
+      pageCount: 1,
+      now: options.now ?? new Date(),
+    });
+    return first.isErr() || first.value.bodyKeepsItsRoom
+      ? first
+      : layOutOnce(first.value.fields);
   };
 
   // Measurement hyphenates synchronously and cannot wait for a dictionary, so

@@ -57,7 +57,11 @@ import {
   MIN_WRAP_SEGMENT_WIDTH,
 } from "./measureParagraph";
 import type { FloatingImageZone } from "./measureParagraph";
-import type { TableAnchorPageYs } from "./pageAnchoredTable";
+import {
+  isPageAnchoredTable,
+  recordAssumedTableAnchorPageY,
+  type TableAnchorPageYs,
+} from "./pageAnchoredTable";
 import { getParagraphLineGeometry } from "./paragraphMeasureShared";
 import type { RaisedTableWrapInputs } from "./raisedTableWrap";
 import {
@@ -1864,6 +1868,10 @@ export function measureBlocks(
           cumulativeY += skip;
           pageRelativeY += skip;
         }
+      }
+
+      if (isPageAnchoredTable(block)) {
+        recordAssumedTableAnchorPageY(measure, blockContentTop + pageRelativeY);
       }
 
       // Advance both cursors for the next block.

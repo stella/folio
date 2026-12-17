@@ -213,7 +213,10 @@ export function layoutTable({
     }
     const available =
       paginator.getAvailableHeight() -
-      Math.max(bandSkipSpaceBefore(measure, opening), opening.trailingSpacing);
+      Math.max(
+        bandSkipSpaceBefore(measure, opening, opening.page),
+        opening.trailingSpacing,
+      );
     const reserveGrowth = projectedFootnoteReserveGrowth(
       opening,
       noteHeight,
@@ -762,7 +765,9 @@ export function layoutTable({
 
     // Leading skip past a page-pinned band, applied only to the table's first
     // fragment (a band sits on one page). eigenpal #694.
-    const bandSkip = isFirstFragment ? bandSkipSpaceBefore(measure, state) : 0;
+    const bandSkip = isFirstFragment
+      ? bandSkipSpaceBefore(measure, state, opening.page)
+      : 0;
 
     // Account for the space addFragment will consume before the fragment, which
     // is max(spaceBefore, trailingSpacing). We pass bandSkip as spaceBefore, so
