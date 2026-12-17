@@ -21,10 +21,10 @@ import type {
   DisplayPrimitive,
   DisplayRect,
 } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { paintPreview } from "./previewPrimitives";
 import { resolveBorderStroke } from "./strokes";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 const DATA_URL_PATTERN = /^data:([^;,]*)(?:;charset=[^;,]*)?(;base64)?,(.*)$/su;
 

@@ -22,7 +22,6 @@ import {
   createNoteReferenceNumbering,
   type NoteReferenceKind,
   noteReferenceMarker,
-  noteReferenceToken,
 } from "../utils/noteReferenceLabels";
 import type { MarkdownOptions, RenderContext } from "./types";
 
@@ -90,17 +89,17 @@ export function pushWarning(ctx: RenderContext, message: string): void {
 /**
  * Number a footnote or endnote reference in reading order and record its
  * note for the definitions trailer on the note's first reference. Returns the
- * bare token (`1`, `e1`) and the inline marker (`[^1]`, `[^e1]`).
+ * marker the body shows and the trailer repeats (`[^1]`, `[^e1]`).
  */
 export function numberNoteReference(
   ctx: RenderContext,
   kind: NoteReferenceKind,
   refId: number,
-): { token: string; marker: string } {
+): string {
   const { displayNumber, first } = ctx.noteNumbering.next(kind, refId);
   const marker = noteReferenceMarker(kind, displayNumber);
   if (first) {
     ctx.footnoteRefs.push({ refId, marker, kind });
   }
-  return { token: noteReferenceToken(kind, displayNumber), marker };
+  return marker;
 }

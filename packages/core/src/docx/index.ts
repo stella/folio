@@ -32,6 +32,7 @@ export {
   type FolioDocumentPrivacyTransform,
   type RewriteDocxMetadataPrivacyResult,
 } from "./metadataPrivacy";
+export { removeReviewHistory } from "./reviewHistoryRemoval";
 export {
   DOCX_ENCRYPTION_ERROR_CODES,
   DocxEncryptionError,

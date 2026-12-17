@@ -15,7 +15,13 @@
  * object out of the flow entirely.
  */
 
-import { isFloatingTextBoxBlock } from "../../layout-engine/types";
+import {
+  type HeaderFooterLayoutInfo,
+  isPositionedHeaderFooterTextBoxBlock,
+  resolveHeaderFooterFloatingTablePosition,
+  resolveHeaderFooterTextBoxPosition,
+} from "../../layout-engine/measure/headerFooterPlacement";
+import { resolveTableInlineOffset } from "../../layout-engine/measure/tableInlinePlacement";
 import type {
   FlowBlock,
   ImageBlock,
@@ -23,47 +29,24 @@ import type {
   Measure,
   Page,
   ParagraphBlock,
-  TableBlock,
-  TextBoxBlock,
 } from "../../layout-engine/types";
 import { resolveAnchoredImagePosition } from "../../layout-painter/anchoredImagePosition";
 import type { ParagraphGroupNeighbor } from "../../layout-painter/paragraphGrouping";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { HIT_REGION_KINDS } from "../primitives";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  type UnsupportedConstruct,
+} from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import {
-  UNSUPPORTED_CONSTRUCT,
-  type UnsupportedConstruct,
-} from "./unsupported";
-
-/** Mirrors `isPositionedHeaderFooterTextBoxBlock`: an explicit display mode keeps a box in the flow. */
-const isPositionedTextBox = (block: TextBoxBlock): boolean =>
-  block.displayMode !== "block" &&
-  block.displayMode !== "inline" &&
-  isFloatingTextBoxBlock(block);
 
 const isAnchoredImage = (block: ImageBlock): boolean =>
   block.anchor?.isAnchored === true;
-
-/** `w:jc` / `w:tblInd` for an inline story table, as the body's `desiredX` resolves them. */
-const inlineTableOffsetPx = (
-  block: TableBlock,
-  tableWidthPx: number,
-  widthPx: number,
-): number => {
-  if (block.justification === "center") {
-    return (widthPx - tableWidthPx) / 2;
-  }
-  if (block.justification === "right") {
-    return widthPx - tableWidthPx;
-  }
-  return block.indent ?? 0;
-};
 
 /**
  * Explicit `w:spacing w:before` only. `normalizeHeaderFooterMeasureBlocks`
@@ -370,7 +353,7 @@ const headerFooterFlowHeightPx = (
     return isAnchoredImage(block) ? 0 : measure.height;
   }
   if (block.kind === "textBox" && measure.kind === "textBox") {
-    return isPositionedTextBox(block) ? 0 : measure.height;
+    return isPositionedHeaderFooterTextBoxBlock(block) ? 0 : measure.height;
   }
   return 0;
 };
@@ -382,20 +365,67 @@ const isAnchoredPictureRun = (
   run.kind === "image" &&
   (isFloatingImageRun(run) || run.position !== undefined);
 
-/**
- * The behind-text pictures (`wp:anchor` with `behindDoc="1"`) a header or
- * footer story anchors. They are the bottom of the story's layer: the caller
- * paints them before the text of either story.
- */
-export const paintHeaderFooterBehindPictures = ({
-  composer,
-  blocks,
-  measures,
-  yPx,
+/** The page facts the shared placement rules read, at a story's flow origin. */
+const storyLayoutInfo = ({
   page,
-  context,
-  label,
-}: PaintHeaderFooterStoryOptions): void => {
+  xPx,
+  yPx,
+  widthPx,
+}: Pick<
+  PaintHeaderFooterStoryOptions,
+  "page" | "xPx" | "yPx" | "widthPx"
+>): HeaderFooterLayoutInfo => ({
+  flowLeft: xPx,
+  flowTop: yPx,
+  contentWidth: widthPx,
+  pageWidth: page.size.w,
+  pageHeight: page.size.h,
+  margins: page.margins,
+});
+
+type PlacedTextBox = {
+  readonly block: Extract<FlowBlock, { kind: "textBox" }>;
+  readonly measure: Extract<Measure, { kind: "textBox" }>;
+  /** Top of the flow at the box, relative to the story's origin. */
+  readonly flowY: number;
+  readonly paragraphTopById: ReadonlyMap<ParagraphBlock["id"], number>;
+};
+
+/** A text box at the place its anchor, or the flow, gives it. */
+const paintHeaderFooterTextBox = (
+  story: PaintHeaderFooterStoryOptions,
+  { block, measure, flowY, paragraphTopById }: PlacedTextBox,
+): void => {
+  const { left, top } = resolveHeaderFooterTextBoxPosition({
+    block,
+    measure,
+    flowY,
+    paragraphTopById,
+    layout: storyLayoutInfo(story),
+  });
+  paintStoryBlock({
+    composer: story.composer,
+    block,
+    measure,
+    xPx: story.xPx + left,
+    yPx: story.yPx + top,
+    widthPx: story.widthPx,
+    context: story.context,
+    label: story.label,
+    construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
+  });
+};
+
+/**
+ * The behind-text pictures and text boxes (`wp:anchor` with `behindDoc="1"`) a
+ * header or footer story anchors. They are the bottom of the story's layer: the
+ * caller paints them before the text of either story.
+ */
+export const paintHeaderFooterBehindContent = (
+  story: PaintHeaderFooterStoryOptions,
+): void => {
+  const { composer, blocks, measures, yPx, page, context, label } = story;
+  const paragraphTopById = new Map<ParagraphBlock["id"], number>();
   let cursorYPx = yPx;
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -403,6 +433,7 @@ export const paintHeaderFooterBehindPictures = ({
       continue;
     }
     if (block.kind === "paragraph") {
+      paragraphTopById.set(block.id, cursorYPx - yPx);
       for (const run of block.runs) {
         if (isAnchoredPictureRun(run) && run.wrapType === "behind") {
           paintHeaderFooterFloatingImage({
@@ -417,29 +448,44 @@ export const paintHeaderFooterBehindPictures = ({
         }
       }
     }
+    if (
+      block.kind === "textBox" &&
+      measure.kind === "textBox" &&
+      block.wrapType === "behind"
+    ) {
+      paintHeaderFooterTextBox(story, {
+        block,
+        measure,
+        flowY: cursorYPx - yPx,
+        paragraphTopById,
+      });
+    }
     cursorYPx += headerFooterFlowHeightPx(block, measure);
   }
 };
 
 /**
  * A header or footer story: its text and its in-front pictures, while
- * {@link paintHeaderFooterBehindPictures} paints its behind-text ones. Blocks
- * out of the flow (a floating table, an anchored image, a positioned text box)
- * contribute no height, and they are reported rather than painted: their
- * position resolves against page and margin anchors the display list producer
- * does not carry.
+ * {@link paintHeaderFooterBehindContent} paints what is behind the text. Blocks
+ * out of the flow (a floating table, a positioned text box) contribute no
+ * height and paint where their anchor puts them. An anchored image block is
+ * reported: a story holds its anchored pictures as runs.
  */
-export const paintHeaderFooterBlocks = ({
-  composer,
-  blocks,
-  measures,
-  xPx,
-  yPx,
-  widthPx,
-  page,
-  context,
-  label,
-}: PaintHeaderFooterStoryOptions): void => {
+export const paintHeaderFooterBlocks = (
+  story: PaintHeaderFooterStoryOptions,
+): void => {
+  const {
+    composer,
+    blocks,
+    measures,
+    xPx,
+    yPx,
+    widthPx,
+    page,
+    context,
+    label,
+  } = story;
+  const paragraphTopById = new Map<ParagraphBlock["id"], number>();
   let cursorYPx = yPx;
 
   const reportOutOfFlow = (detail: string): void => {
@@ -468,6 +514,7 @@ export const paintHeaderFooterBlocks = ({
         if (measure.kind !== "paragraph") {
           break;
         }
+        paragraphTopById.set(block.id, blockYPx - yPx);
         paintStoryBlock({
           composer,
           block,
@@ -498,18 +545,27 @@ export const paintHeaderFooterBlocks = ({
         if (measure.kind !== "table") {
           break;
         }
-        if (block.floating) {
-          reportOutOfFlow(
-            `table ${String(block.id)} is floating (w:tblpPr) and is not painted`,
-          );
-          continue;
-        }
+        const { left, top } = block.floating
+          ? resolveHeaderFooterFloatingTablePosition(
+              block.floating,
+              measure,
+              storyLayoutInfo(story),
+              blockYPx - yPx,
+            )
+          : {
+              left: resolveTableInlineOffset({
+                table: block,
+                frameWidth: widthPx,
+                tableWidth: measure.totalWidth,
+              }),
+              top: blockYPx - yPx,
+            };
         paintStoryBlock({
           composer,
           block,
           measure,
-          xPx: xPx + inlineTableOffsetPx(block, measure.totalWidth, widthPx),
-          yPx: blockYPx,
+          xPx: xPx + left,
+          yPx: yPx + top,
           widthPx,
           context,
           label,
@@ -544,23 +600,14 @@ export const paintHeaderFooterBlocks = ({
         if (measure.kind !== "textBox") {
           break;
         }
-        if (isPositionedTextBox(block)) {
-          reportOutOfFlow(
-            `text box ${String(block.id)} is positioned and is not painted`,
-          );
-          continue;
+        if (block.wrapType !== "behind") {
+          paintHeaderFooterTextBox(story, {
+            block,
+            measure,
+            flowY: blockYPx - yPx,
+            paragraphTopById,
+          });
         }
-        paintStoryBlock({
-          composer,
-          block,
-          measure,
-          xPx,
-          yPx: blockYPx,
-          widthPx,
-          context,
-          label,
-          construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
-        });
         continue;
       }
       case "pageBreak":
