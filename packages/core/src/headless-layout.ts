@@ -424,14 +424,21 @@ const convertStories = ({
   return contentByRId;
 };
 
-/** The header and footer parts whose author left them without a paragraph. */
+/**
+ * The header and footer parts whose author left them without a paragraph. A
+ * part that could not be read as one has no content either, and keeps no
+ * source: it is not empty but missing.
+ */
 const collectEmptyParts = ({
   headers,
   footers,
 }: Document["package"]): ReadonlySet<string> =>
   new Set(
     [...(headers ?? []), ...(footers ?? [])]
-      .filter(([, { content }]) => content.length === 0)
+      .filter(
+        ([, { content, verbatimXml }]) =>
+          content.length === 0 && verbatimXml !== undefined,
+      )
       .map(([rId]) => rId),
   );
 

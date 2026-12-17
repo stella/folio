@@ -149,7 +149,10 @@ const PACKAGE_PARTS = {
   "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
 };
 
-test("an empty header is drawn as its author left it and not reported", async () => {
+test.each([
+  { name: "an empty header is not reported", root: "hdr", reports: 0 },
+  { name: "a part that is no header is", root: "ftr", reports: 1 },
+])("$name", async ({ root, reports }) => {
   const main = `xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"`;
   const zip = new ZipArchive();
   for (const [path, xml] of Object.entries(PACKAGE_PARTS)) {
@@ -159,7 +162,7 @@ test("an empty header is drawn as its author left it and not reported", async ()
     "word/_rels/document.xml.rels",
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>`,
   );
-  zip.set("word/header1.xml", `<w:hdr ${main}></w:hdr>`);
+  zip.set("word/header1.xml", `<w:${root} ${main}></w:${root}>`);
   zip.set(
     "word/document.xml",
     `<w:document ${main}><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId7"/></w:sectPr></w:body></w:document>`,
@@ -173,7 +176,7 @@ test("an empty header is drawn as its author left it and not reported", async ()
   if (result.isErr()) {
     throw result.error;
   }
-  expect(result.value.unsupported).toEqual([]);
+  expect(result.value.unsupported).toHaveLength(reports);
 });
 
 /** A shape group: it reaches the display list as an SVG, which PDF has no image for. */
