@@ -20,9 +20,9 @@ import { cssBorderStyle } from "../../utils/borderCss";
 import { resolveColor } from "../../utils/colorResolver";
 import { eighthsToPixels, pointsToPixels } from "../../utils/units";
 import type { DisplayPrimitive, DisplayStroke } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { resolveBorderStroke } from "./strokes";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 /** The section's `w:pgBorders`, as the painter already receives them. */
 export type PageBorders = NonNullable<RenderPageOptions["pageBorders"]>;

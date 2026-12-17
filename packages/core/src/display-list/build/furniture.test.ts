@@ -36,11 +36,11 @@ import type {
   DisplayList,
   DisplayPrimitive,
 } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import {
   buildDisplayList,
   type BuildDisplayListOptions,
 } from "./buildDisplayList";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 const CHAR_WIDTH_PX = 5;
 const fakeMeasure = { charWidth: fixedCharWidth(CHAR_WIDTH_PX) };

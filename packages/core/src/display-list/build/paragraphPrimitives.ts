@@ -130,6 +130,7 @@ import type {
   DisplayRect,
   DisplayStroke,
 } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import { type BuildContext, trackedChangeColor } from "./buildContext";
 import { DOC_CANVAS_TEXT, parseDisplayColor } from "./colors";
 import { buildGlyphs, glyphRunText, type Glyphs } from "./glyphs";
@@ -146,7 +147,6 @@ import {
   underlineCenterYPx,
   underlineThicknessPx,
 } from "./textDecorations";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 /** Word's default hyperlink colour, applied when the run carries no colour of its own. */
 const HYPERLINK_COLOR: DisplayColor = { r: 0x05, g: 0x63, b: 0xc1, a: 1 };
