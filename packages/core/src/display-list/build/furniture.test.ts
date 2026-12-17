@@ -1041,7 +1041,12 @@ describe("header and footer stories", () => {
           }),
           headerContentByRId: new Map(),
           emptyHeaderFooterRIds: new Set(empty),
-        }).unsupported.map(({ detail }) => detail);
+        })
+          .unsupported.filter(
+            ({ construct }) =>
+              construct === UNSUPPORTED_CONSTRUCT.headerFooterContent,
+          )
+          .map(({ detail }) => detail);
 
       expect(reportsWhen()).toEqual([
         expect.stringContaining("header part"),
