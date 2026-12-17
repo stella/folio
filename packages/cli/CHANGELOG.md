@@ -1,5 +1,30 @@
 # @stll/folio-cli
 
+## 0.10.2
+
+### Patch Changes
+
+- [#4589](https://github.com/stella/folio/pull/4589) [`331cd5a`](https://github.com/stella/folio/commit/331cd5ae8c106723c9ee6276405448041582048b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Set Arabic text in Amiri where the document's font carries no Arabic. Its widths follow Times New Roman and Arial, so lines and pages break where they do in those faces.
+
+- [#4585](https://github.com/stella/folio/pull/4585) [`15d1e15`](https://github.com/stella/folio/commit/15d1e15aae7a9abb3003e89b8cd08271b4793229) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Lay out headless documents and PDF exports on the page each section states: its own width and columns, with the body clear of tall headers and footers. Text and tables after a table held to a position on the page keep clear of it on every page, in the editor as well.
+
+- [#4592](https://github.com/stella/folio/pull/4592) [`f8c9716`](https://github.com/stella/folio/commit/f8c97167abc73dfdf532969aa44c7063f901abeb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A number or bullet counts toward the height of its line, so an item with a Symbol bullet or a larger number is as tall as its marker.
+
+- [#4577](https://github.com/stella/folio/pull/4577) [`3ba9bbc`](https://github.com/stella/folio/commit/3ba9bbcdfd9d6ee2b09083c928cf3c2affe3be8d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Draw positioned text boxes and floating tables in headers and footers in PDF exports, and keep a header or footer table anchored to its text beside that text.
+
+- [#4581](https://github.com/stella/folio/pull/4581) [`97fc8cd`](https://github.com/stella/folio/commit/97fc8cd967474c8ad58bd7ca436693284c82eac5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place right-to-left text in its visual order in display lists and PDF exports: mixed-direction lines, justified lines, list markers and mirrored brackets.
+
+- [#4576](https://github.com/stella/folio/pull/4576) [`82243dc`](https://github.com/stella/folio/commit/82243dc06049adcaa734ced658f672984ecccbcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Write a PDF when it holds a picture the format cannot represent: the picture is left out and listed in `unsupported` with its page.
+
+- [#4590](https://github.com/stella/folio/pull/4590) [`eb21d03`](https://github.com/stella/folio/commit/eb21d0333e33a90ce200a25e47be6c6c103dc9c3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paragraphs in headers and footers share the larger of the spaces between them, as in the body.
+
+- [#4561](https://github.com/stella/folio/pull/4561) [`7d1f839`](https://github.com/stella/folio/commit/7d1f8391d9c4ab9c9e96d354cd287ddc47935b87) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open, edit and save packages whose XML parts are in UTF-16.
+- Updated dependencies [[`331cd5a`](https://github.com/stella/folio/commit/331cd5ae8c106723c9ee6276405448041582048b), [`f8c9716`](https://github.com/stella/folio/commit/f8c97167abc73dfdf532969aa44c7063f901abeb), [`648eaa6`](https://github.com/stella/folio/commit/648eaa611143c85395d40a31b52a5e7a792049a3), [`a79c326`](https://github.com/stella/folio/commit/a79c3265de917ce1601e03cf9f4002e44a3648b1), [`0cd7f00`](https://github.com/stella/folio/commit/0cd7f00588d2bfa8efa1625f01feaed333d67644), [`15d1e15`](https://github.com/stella/folio/commit/15d1e15aae7a9abb3003e89b8cd08271b4793229), [`cbecd93`](https://github.com/stella/folio/commit/cbecd93f5ac8d8683e6e6190c84fa945c6e9518e), [`b73c035`](https://github.com/stella/folio/commit/b73c03574f6c44e8d181bcb317e1a896a8847ff8), [`1042c67`](https://github.com/stella/folio/commit/1042c67dbcd5d8c61ab383fc33b3739d3a11b94a), [`f8c9716`](https://github.com/stella/folio/commit/f8c97167abc73dfdf532969aa44c7063f901abeb), [`5fa409d`](https://github.com/stella/folio/commit/5fa409d24c9e069bc15ac16a47757f16999a7d6a), [`e12c507`](https://github.com/stella/folio/commit/e12c507d7273d607e80618b8dd17335ee2e43f7b), [`7304a3a`](https://github.com/stella/folio/commit/7304a3a9b7e5d958ea09dca89cd690454724c889), [`3ba9bbc`](https://github.com/stella/folio/commit/3ba9bbcdfd9d6ee2b09083c928cf3c2affe3be8d), [`97fc8cd`](https://github.com/stella/folio/commit/97fc8cd967474c8ad58bd7ca436693284c82eac5), [`82243dc`](https://github.com/stella/folio/commit/82243dc06049adcaa734ced658f672984ecccbcb), [`6056660`](https://github.com/stella/folio/commit/60566601ebd46fb46d08835a107c10bf2e7bf35f), [`eb21d03`](https://github.com/stella/folio/commit/eb21d0333e33a90ce200a25e47be6c6c103dc9c3), [`678f069`](https://github.com/stella/folio/commit/678f0690265343fdb8c39e3f1ae5a5b8db2989a4), [`7d1f839`](https://github.com/stella/folio/commit/7d1f8391d9c4ab9c9e96d354cd287ddc47935b87), [`b73c035`](https://github.com/stella/folio/commit/b73c03574f6c44e8d181bcb317e1a896a8847ff8), [`e12c507`](https://github.com/stella/folio/commit/e12c507d7273d607e80618b8dd17335ee2e43f7b)]:
+  - @stll/folio-fonts@0.3.0
+  - @stll/folio-core@0.95.0
+  - @stll/docx-core@0.56.0
+  - @stll/folio-agents@0.21.0
+
 ## 0.10.1
 
 ### Patch Changes
