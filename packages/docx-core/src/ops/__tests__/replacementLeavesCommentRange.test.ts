@@ -14,7 +14,10 @@ const DATE = "2026-01-01T00:00:00Z";
 const IDS = ["12345678", "12345679"] as const;
 
 const run = (text: string) =>
-  ({ type: "run", content: [{ type: "text", text }] }) as const;
+  ({
+    type: "run",
+    content: [{ type: "text", text }],
+  }) satisfies ParagraphContent;
 const struck = (id: number, text: string): ParagraphContent => ({
   type: "deletion",
   info: { id, author: "A", date: DATE },
