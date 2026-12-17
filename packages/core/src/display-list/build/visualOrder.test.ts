@@ -231,6 +231,47 @@ describe("a right-to-left line in the display list", () => {
     expect(visualTextOf(list)).toBe("cba");
   });
 
+  test("an override without a direction takes the paragraph's", () => {
+    const run: Run = {
+      kind: "text",
+      text: "abc",
+      bidiWrapper: { control: "override" },
+    };
+    expect(visualTextOf(buildParagraph([run], { bidi: true }))).toBe("cba");
+    expect(visualTextOf(buildParagraph([run]))).toBe("abc");
+  });
+
+  test("a run's own direction comes before its wrapper's", () => {
+    const list = buildParagraph([
+      {
+        kind: "text",
+        text: "abc",
+        rtl: true,
+        bidiWrapper: { control: "override", direction: "ltr" },
+      },
+    ]);
+    expect(visualTextOf(list)).toBe("cba");
+  });
+
+  test("a control character in the text orders it", () => {
+    const list = buildParagraph([{ kind: "text", text: "\u202Eabc\u202C" }]);
+    expect(visualTextOf(list).replaceAll(/[\u202C\u202E]/gu, "")).toBe("cba");
+  });
+
+  test("the pieces of a run cover its model range once", () => {
+    const text = `a ${HEBREW} b`;
+    const ranges = glyphRunsOf(
+      buildParagraph([
+        { kind: "text", text, pmStart: 10, pmEnd: 10 + text.length },
+      ]),
+    ).map(({ pmRange }) => [pmRange?.start, pmRange?.end]);
+    expect(ranges).toEqual([
+      [10, 12],
+      [12, 15],
+      [15, 17],
+    ]);
+  });
+
   test("a justified line fills the width from edge to edge", () => {
     const words = Array.from({ length: 30 }, () => HEBREW).join(" ");
     const runs = glyphRunsOf(

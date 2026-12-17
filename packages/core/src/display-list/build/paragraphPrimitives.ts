@@ -153,6 +153,7 @@ import {
   type LevelPiece,
   LINE_ORDER,
   resolveLineOrder,
+  statedDirection,
   visualOffsets,
 } from "./visualOrder";
 
@@ -578,9 +579,12 @@ const textRunPiece = (run: TextRun, { start, end }: LevelPiece): TextRun =>
     : {
         ...run,
         text: run.text.slice(start, end),
-        ...(run.pmStart === undefined
+        ...(run.pmStart === undefined || run.pmEnd === undefined
           ? {}
-          : { pmStart: run.pmStart + start, pmEnd: run.pmStart + end }),
+          : {
+              pmStart: run.pmStart + start,
+              pmEnd: end === run.text.length ? run.pmEnd : run.pmStart + end,
+            }),
       };
 
 type EmitGlyphRunOptions = {
@@ -614,8 +618,17 @@ const unresolvedDirection = (
   run: Run,
   paragraphIsRtl: boolean,
 ): DisplayGlyphRun["direction"] =>
-  (run.kind === "text" ? run.bidiWrapper?.direction : undefined) ??
-  (paragraphIsRtl ? "rtl" : "ltr");
+  (run.kind === "text" || run.kind === "field"
+    ? statedDirection(run)
+    : undefined) ?? (paragraphIsRtl ? "rtl" : "ltr");
+
+const reportUnresolvedOrder = (context: BuildContext): void => {
+  context.unsupported.report(
+    UNSUPPORTED_CONSTRUCT.bidiReordering,
+    context.pageIndex,
+    "a right-to-left line is placed in logical order; the text shaper is not loaded",
+  );
+};
 
 /**
  * The wrapper's control, for the backend that resolves the order itself.
@@ -1174,11 +1187,7 @@ const paintLine = ({
     shaper: resolvedShaper(),
   });
   if (order.type === LINE_ORDER.unresolved) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.bidiReordering,
-      context.pageIndex,
-      "a right-to-left line is placed in logical order; the text shaper is not loaded",
-    );
+    reportUnresolvedOrder(context);
   }
   const levelOf = (index: number): number =>
     order.type === LINE_ORDER.visual ? order.levels.levelOf(index) : 0;
@@ -1640,6 +1649,9 @@ const paintListMarker = ({
     paragraphIsRtl: markerIsRtl,
     shaper: resolvedShaper(),
   });
+  if (order.type === LINE_ORDER.unresolved) {
+    reportUnresolvedOrder(context);
+  }
   const items: {
     level: number;
     widthPx: number;

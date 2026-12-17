@@ -630,7 +630,7 @@ describe.skipIf(!SHAPING_TEST_FONTS_INSTALLED)(
       const glyphOf = async (text: string, direction: "ltr" | "rtl") => {
         const list = listFor({
           text,
-          advances: [FONT_SIZE_PX, FONT_SIZE_PX],
+          advances: [FONT_SIZE_PX, FONT_SIZE_PX, FONT_SIZE_PX],
           direction,
         });
         const result = await writePdf(list, {
@@ -644,10 +644,16 @@ describe.skipIf(!SHAPING_TEST_FONTS_INSTALLED)(
       };
 
       // Both files hold the same two glyphs, so their subsets number them alike.
-      const leftToRight = await glyphOf("()", "ltr");
-      const rightToLeft = await glyphOf("()", "rtl");
+      const leftToRight = await glyphOf("()(", "ltr");
+      const rightToLeft = await glyphOf("()(", "rtl");
       expect(new Set(leftToRight).size).toBe(2);
-      expect(rightToLeft).toEqual([...leftToRight].reverse());
+      // Reads the same from either end, so only mirroring can tell the two apart.
+      expect(leftToRight[0]).toBe(leftToRight[2]);
+      expect(rightToLeft).toEqual([
+        leftToRight[1],
+        leftToRight[0],
+        leftToRight[1],
+      ]);
     });
 
     test("a Devanagari conjunct still extracts as the characters that formed it", async () => {

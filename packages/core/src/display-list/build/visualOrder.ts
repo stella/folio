@@ -12,7 +12,7 @@ import type { Run, TextRun } from "../../layout-engine/types";
 import { isFloatingImageRun } from "../../layout-engine/types";
 import { BIDI_DIRECTION, type Shaper } from "../../shaping/shaper";
 import { maxOf } from "../../utils/extremes";
-import { hasRightToLeft } from "../../utils/scriptSegments";
+import { ordersRightToLeft } from "../../utils/scriptSegments";
 
 /** A stretch of one run's text at one level; offsets are UTF-16 units. */
 export type LevelPiece = {
@@ -57,50 +57,66 @@ const OBJECT_REPLACEMENT = "\uFFFC";
 type DirectionalRun = Pick<TextRun, "rtl" | "bidiWrapper">;
 
 /**
+ * The direction the author stated for a run. Its own `w:rtl` comes before the
+ * wrapper around it, as in the DOM painter, which writes both on one element.
+ */
+export const statedDirection = ({
+  rtl,
+  bidiWrapper,
+}: DirectionalRun): "ltr" | "rtl" | undefined => {
+  if (rtl !== undefined) {
+    return rtl ? "rtl" : "ltr";
+  }
+  return bidiWrapper?.direction;
+};
+
+/**
  * The controls that say what the author stated around a run: a `w:bdo` or
  * `w:dir` wrapper, or the run's own `w:rtl`, which the DOM painter spells as a
  * `dir` attribute and so as an isolate.
  */
-const controlsOf = ({
-  rtl,
-  bidiWrapper,
-}: DirectionalRun): Pick<BidiRun, "open" | "close"> => {
-  const direction =
-    bidiWrapper?.direction ?? (rtl === undefined ? undefined : "isolate");
-  if (direction === undefined) {
-    return { open: "", close: "" };
-  }
-  if (bidiWrapper?.direction !== undefined) {
-    const isRtl = bidiWrapper.direction === "rtl";
-    if (bidiWrapper.control === "override") {
+const controlsOf = (
+  run: DirectionalRun,
+  paragraphIsRtl: boolean,
+): Pick<BidiRun, "open" | "close"> => {
+  const stated = statedDirection(run);
+  // A wrapper that states no direction keeps the one around it.
+  const isRtl = stated === undefined ? paragraphIsRtl : stated === "rtl";
+  switch (run.bidiWrapper?.control) {
+    case "override":
       return {
         open: isRtl ? CONTROL.overrideRightToLeft : CONTROL.overrideLeftToRight,
         close: CONTROL.popEmbedding,
       };
-    }
-    return {
-      open: isRtl ? CONTROL.embedRightToLeft : CONTROL.embedLeftToRight,
-      close: CONTROL.popEmbedding,
-    };
+    case "embedding":
+      return {
+        open: isRtl ? CONTROL.embedRightToLeft : CONTROL.embedLeftToRight,
+        close: CONTROL.popEmbedding,
+      };
+    case undefined:
+      return stated === undefined
+        ? { open: "", close: "" }
+        : {
+            open: isRtl
+              ? CONTROL.isolateRightToLeft
+              : CONTROL.isolateLeftToRight,
+            close: CONTROL.popIsolate,
+          };
   }
-  return {
-    open:
-      rtl === true ? CONTROL.isolateRightToLeft : CONTROL.isolateLeftToRight,
-    close: CONTROL.popIsolate,
-  };
 };
 
 const bidiRunOf = (
   run: Run,
   textOf: (run: Extract<Run, { kind: "text" | "field" }>) => string,
+  paragraphIsRtl: boolean,
 ): BidiRun => {
   switch (run.kind) {
     case "text":
       return run.hidden
         ? { text: "", open: "", close: "" }
-        : { text: textOf(run), ...controlsOf(run) };
+        : { text: textOf(run), ...controlsOf(run, paragraphIsRtl) };
     case "field":
-      return { text: textOf(run), ...controlsOf(run) };
+      return { text: textOf(run), ...controlsOf(run, paragraphIsRtl) };
     case "tab":
       return { text: "\t", open: "", close: "" };
     case "image":
@@ -126,13 +142,7 @@ const readsRightToLeft = (
   paragraphIsRtl: boolean,
 ): boolean =>
   paragraphIsRtl ||
-  runs.some(
-    ({ text, open }) =>
-      open === CONTROL.isolateRightToLeft ||
-      open === CONTROL.embedRightToLeft ||
-      open === CONTROL.overrideRightToLeft ||
-      hasRightToLeft(text),
-  );
+  runs.some(({ text, open }) => ordersRightToLeft(open + text));
 
 export const LINE_ORDER = {
   /** Reading order is the visual order. */
@@ -162,7 +172,7 @@ export const resolveLineOrder = ({
   paragraphIsRtl,
   shaper,
 }: ResolveLineOrderOptions): LineOrder => {
-  const bidiRuns = runs.map((run) => bidiRunOf(run, textOf));
+  const bidiRuns = runs.map((run) => bidiRunOf(run, textOf, paragraphIsRtl));
   if (!readsRightToLeft(bidiRuns, paragraphIsRtl)) {
     return { type: LINE_ORDER.logical };
   }
