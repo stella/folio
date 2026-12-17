@@ -41,6 +41,7 @@ import {
   measureSignature,
 } from "../layout-engine/measure/measureSignature";
 import { hasSettledRaisedTableWrap } from "../layout-engine/measure/raisedTableWrap";
+import { noteSpaceBefore } from "../layout-engine/measure/storyParagraphSpacing";
 import { resolveTableInlineOffset } from "../layout-engine/measure/tableInlinePlacement";
 import { tableCellKeepsNoWrap } from "../layout-engine/measure/tableNoWrapWidths";
 import {
@@ -1424,13 +1425,16 @@ function renderFootnoteBlock(
   const renderBlock = stripFlowBlockPmAnchors(block);
 
   if (renderBlock.kind === "paragraph" && measure.kind === "paragraph") {
+    const spaceBefore = noteSpaceBefore(renderBlock, measure);
+    const top = y + spaceBefore;
+    const height = measure.totalHeight - spaceBefore;
     const fragment: ParagraphFragment = {
       kind: "paragraph",
       blockId: renderBlock.id,
       x: 0,
-      y,
+      y: top,
       width: contentWidth,
-      height: measure.totalHeight,
+      height,
       fromLine: 0,
       toLine: measure.lines.length,
     };
@@ -1445,7 +1449,7 @@ function renderFootnoteBlock(
         ...(nextParagraph !== undefined ? { nextParagraph } : {}),
       },
     );
-    positionFootnoteBlock(element, y, contentWidth, measure.totalHeight);
+    positionFootnoteBlock(element, top, contentWidth, height);
     return element;
   }
 
