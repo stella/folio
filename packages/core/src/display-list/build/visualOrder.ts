@@ -144,14 +144,18 @@ const readsRightToLeft = (
   paragraphIsRtl ||
   runs.some(({ text, open }) => ordersRightToLeft(open + text));
 
-export const LINE_ORDER = {
+export const LINE_ORDER: {
+  readonly logical: "logical";
+  readonly visual: "visual";
+  readonly unresolved: "unresolved";
+} = {
   /** Reading order is the visual order. */
   logical: "logical",
   /** The levels decide. */
   visual: "visual",
   /** The levels would decide, and the artifact that resolves them is not loaded. */
   unresolved: "unresolved",
-} as const;
+};
 
 export type LineOrder =
   | { readonly type: typeof LINE_ORDER.logical }
