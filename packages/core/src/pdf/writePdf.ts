@@ -18,7 +18,9 @@ import type {
   DisplayList,
   DisplayOutlineEntry,
   DisplayPage,
+  DisplayUnsupported,
 } from "../display-list/types";
+import { UNSUPPORTED_CONSTRUCT } from "../display-list/unsupportedConstructs";
 import { getShaper } from "../shaping/shaper";
 import { encodeUtf8 } from "../utils/textEncoding";
 import {
@@ -94,6 +96,12 @@ export type WritePdfResult = {
   readonly substitutions: readonly PdfSubstitution[];
   /** Code points painted as `.notdef` because no supplied face covers them. */
   readonly unencodable: readonly PdfUnencodable[];
+  /**
+   * Images this backend cannot represent, one entry per page that draws one.
+   * Their boxes are left empty: one picture does not cost a reader the rest of
+   * the document, and an empty box nobody reported would be a silent loss.
+   */
+  readonly unsupported: readonly DisplayUnsupported[];
 };
 
 const WritePdfErrorBase: TaggedErrorClass<"WritePdfError"> =
@@ -560,9 +568,10 @@ export const writePdf = async (
   }
 
   const imageRefs = new Map<number, PdfRef>();
+  const unsupported: DisplayUnsupported[] = [];
   let remainingPngPixels = MAX_PDF_DOCUMENT_PNG_PIXELS;
-  for (const imageIndex of [...usage.value.imageIndices].sort(
-    (left, right) => left - right,
+  for (const [imageIndex, pageIndices] of [...usage.value.imagePages].sort(
+    ([left], [right]) => left - right,
   )) {
     const source = list.images[imageIndex];
     if (source === undefined) {
@@ -574,18 +583,22 @@ export const writePdf = async (
     }
     const decoded = decodeImage(source, remainingPngPixels);
     if (decoded.isErr()) {
-      return Result.err(
-        new WritePdfError({
-          message: `image ${String(imageIndex)} could not be decoded: ${decoded.error.message}`,
-          cause: decoded.error,
-        }),
-      );
+      for (const pageIndex of pageIndices) {
+        unsupported.push({
+          construct: UNSUPPORTED_CONSTRUCT.imageFormat,
+          pageIndex,
+          detail: `image ${String(imageIndex)}: ${decoded.error.message}`,
+        });
+      }
+      continue;
     }
     if (source.format === "png") {
       remainingPngPixels -= decoded.value.widthPx * decoded.value.heightPx;
     }
     imageRefs.set(imageIndex, buildImageObject(document, decoded.value));
   }
+
+  const paintedImages = new Set(imageRefs.keys());
 
   const outlineRoots = buildOutlineTree(list.outline, document);
   const outlineRef =
@@ -612,7 +625,11 @@ export const writePdf = async (
         }),
       );
     }
-    const parts = paintPage({ page, fonts: byFontIndex });
+    const parts = paintPage({
+      page,
+      fonts: byFontIndex,
+      images: paintedImages,
+    });
     const resources = collectResources(parts);
     const contentRef = document.add(
       pdfFlateStream([], encodeUtf8(renderContentStream(parts, resources))),
@@ -755,5 +772,6 @@ export const writePdf = async (
     }),
     substitutions,
     unencodable,
+    unsupported,
   });
 };

@@ -68,13 +68,13 @@ import { intersectHorizontalClipViewports } from "../../utils/paragraphInlineLay
 import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
 import { HIT_REGION_KINDS } from "../primitives";
 import type { DisplayPrimitive, DisplayRect, DisplayStroke } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
 import { paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveBorderStroke } from "./strokes";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 /** A cell edge is "visible" for collapse purposes on style alone, as the painter decides it. */
 const hasVisibleBorder = (border: CellBorderSpec | undefined): boolean =>

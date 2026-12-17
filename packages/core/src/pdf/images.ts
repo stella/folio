@@ -11,8 +11,9 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
  *
  * A form this module cannot represent exactly (16-bit samples) is an error,
  * never an approximation: painting the wrong pixels silently is worse than
- * refusing the page. Adam7 interlacing is not such a form — it is seven
- * ordinary rasters of the same samples — so it is decoded rather than refused.
+ * leaving the picture out and reporting it, which is what the writer does.
+ * Adam7 interlacing is not such a form — it is seven ordinary rasters of the
+ * same samples — so it is decoded rather than refused.
  */
 import { inflateSync } from "node:zlib";
 

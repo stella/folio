@@ -9,6 +9,8 @@
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+
 import { exportDocxToPdf } from "./export-pdf";
 import type { HeadlessFontSource } from "./fonts/headlessMeasure";
 import { canvasMeasureProvider } from "./layout-engine/measure/measureContainer";
@@ -139,5 +141,57 @@ describe("exportDocxToPdf and the ambient measurement provider", () => {
       ).toBe(true);
     }
     expect(getMeasureProvider()).toBe(caller);
+  });
+});
+
+const PACKAGE_PARTS = {
+  "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+  "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+};
+
+/** A shape group: it reaches the display list as an SVG, which PDF has no image for. */
+const GROUP_RUN = `<w:r><w:drawing><wp:inline><wp:extent cx="2000000" cy="1000000"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wps:wsp><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="500000"/></a:xfrm><a:solidFill><a:srgbClr val="70AD47"/></a:solidFill></wps:spPr></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+
+const PAGE_BREAK = `<w:p><w:r><w:br w:type="page"/></w:r></w:p>`;
+
+/** A three-page document with a shape group on its first and third page. */
+const groupedDrawingDocx = async (): Promise<ArrayBuffer> => {
+  const zip = new ZipArchive();
+  for (const [path, xml] of Object.entries(PACKAGE_PARTS)) {
+    zip.set(path, xml);
+  }
+  const drawing = `<w:p>${GROUP_RUN}</w:p>`;
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body>${drawing}${PAGE_BREAK}<w:p/>${PAGE_BREAK}${drawing}</w:body></w:document>`,
+  );
+  return (await zip.generate()).buffer;
+};
+
+describe("exportDocxToPdf and a picture PDF cannot represent", () => {
+  test.each([
+    { name: "every page", pages: undefined, reported: [0, 2] },
+    { name: "the last page alone", pages: [2], reported: [0] },
+    { name: "reordered pages", pages: [2, 1, 0], reported: [0, 2] },
+    { name: "a page without one", pages: [1], reported: [] },
+  ])("reports it by the written page: $name", async ({ pages, reported }) => {
+    const result = await exportDocxToPdf(await groupedDrawingDocx(), {
+      fonts: NO_FONTS,
+      timestamp: "2026-01-01T00:00:00.000Z",
+      ...(pages === undefined ? {} : { pages }),
+    });
+
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(result.value.pageCount).toBe(pages?.length ?? 3);
+    expect(
+      result.value.unsupported.map(({ construct, pageIndex }) => ({
+        construct,
+        pageIndex,
+      })),
+    ).toEqual(
+      reported.map((pageIndex) => ({ construct: "imageFormat", pageIndex })),
+    );
   });
 });

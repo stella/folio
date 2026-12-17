@@ -30,16 +30,16 @@ import { resolveAnchoredImagePosition } from "../../layout-painter/anchoredImage
 import type { ParagraphGroupNeighbor } from "../../layout-painter/paragraphGrouping";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { HIT_REGION_KINDS } from "../primitives";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  type UnsupportedConstruct,
+} from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import {
-  UNSUPPORTED_CONSTRUCT,
-  type UnsupportedConstruct,
-} from "./unsupported";
 
 /** Mirrors `isPositionedHeaderFooterTextBoxBlock`: an explicit display mode keeps a box in the flow. */
 const isPositionedTextBox = (block: TextBoxBlock): boolean =>

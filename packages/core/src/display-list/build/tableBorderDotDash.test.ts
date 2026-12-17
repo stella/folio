@@ -124,6 +124,7 @@ test.each([
       const pdfContent = paintPage({
         page: { ...displayPage, primitives: lines },
         fonts: new Map(),
+        images: new Set(),
       });
       expect(
         pdfContent
