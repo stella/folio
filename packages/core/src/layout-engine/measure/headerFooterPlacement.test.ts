@@ -11,7 +11,7 @@ import {
   type HeaderFooterLayoutInfo,
   resolveHeaderFooterFloatLeft,
   resolveHeaderFooterIntrinsicFrameHorizontalPosition,
-} from "./renderPage";
+} from "./headerFooterPlacement";
 
 const layout: HeaderFooterLayoutInfo = {
   flowTop: 50,
