@@ -166,19 +166,41 @@ const paragraphPlainText = (paragraph: Comment["content"][number]): string => {
 
 const isFunction = (value: unknown): boolean => typeof value === "function";
 
+/** Every method the bridge calls on a ref, and whether an older ref may lack it. */
+const EDITOR_REF_METHODS = {
+  createAIEditSnapshot: "required",
+  applyAIEditOperations: "required",
+  applyDocumentOperations: "optional",
+  undoDocumentOperations: "optional",
+  scrollToBlock: "required",
+  getTotalPages: "required",
+  getTrackedChanges: "optional",
+  getCommentAnchors: "optional",
+  getSelectionText: "optional",
+  getPageText: "optional",
+  getTargetPage: "optional",
+  showInDocument: "optional",
+} as const satisfies {
+  [
+    K in keyof FolioAgentEditorRefLike
+  ]-?: undefined extends FolioAgentEditorRefLike[K] ? "optional" : "required";
+};
+
+const isEditorRef = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null) return false;
+  return Object.entries(EDITOR_REF_METHODS).every(([name, presence]) => {
+    // Read through the prototype: a ref may be a class instance.
+    const method: unknown = Reflect.get(value, name);
+    return (
+      isFunction(method) || (presence === "optional" && method === undefined)
+    );
+  });
+};
+
 const EDITOR_REF_BRIDGE_OPTIONS = {
   entry: "createEditorRefBridge",
   fields: {
-    ref: requiredOption(
-      valueRule(
-        "a DocxEditor ref",
-        (value) =>
-          typeof value === "object" &&
-          value !== null &&
-          "createAIEditSnapshot" in value &&
-          isFunction(value.createAIEditSnapshot),
-      ),
-    ),
+    ref: requiredOption(valueRule("a DocxEditor ref", isEditorRef)),
     author: requiredOption(STRING_OPTION_RULE),
     getComments: requiredOption(valueRule("a function", isFunction)),
     setComments: requiredOption(valueRule("a function", isFunction)),

@@ -14,7 +14,10 @@ import type {
   FolioAIEditSnapshot,
   FolioReviewChange,
 } from "@stll/folio-core/server";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "@stll/folio-core/server";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  InvalidFolioOptionsError,
+} from "@stll/folio-core/server";
 import type { Comment } from "@stll/folio-core/types/content";
 
 import {
@@ -39,6 +42,38 @@ const baseRef = (): FolioAgentEditorRefLike => ({
   applyAIEditOperations: () => EMPTY_APPLY_RESULT,
   scrollToBlock: () => true,
   getTotalPages: () => 3,
+});
+
+describe("createEditorRefBridge: options", () => {
+  const build = (ref: object) => () =>
+    Reflect.apply(createEditorRefBridge, undefined, [
+      { ref, author: "AI", getComments: () => [], setComments: () => {} },
+    ]);
+
+  test.each(Object.keys(baseRef()))("refuses a ref without %s", (name) => {
+    expect(build({ ...baseRef(), [name]: undefined })).toThrow(
+      InvalidFolioOptionsError,
+    );
+  });
+
+  test.each([
+    "applyDocumentOperations",
+    "undoDocumentOperations",
+    "getTrackedChanges",
+    "getCommentAnchors",
+    "getSelectionText",
+    "getPageText",
+    "getTargetPage",
+    "showInDocument",
+  ] as const satisfies readonly (keyof FolioAgentEditorRefLike)[])(
+    "refuses a ref whose optional %s is not a function",
+    (name) => {
+      expect(build({ ...baseRef(), [name]: true })).toThrow(
+        InvalidFolioOptionsError,
+      );
+      expect(build({ ...baseRef(), [name]: undefined })).not.toThrow();
+    },
+  );
 });
 
 describe("createEditorRefBridge: document operations", () => {

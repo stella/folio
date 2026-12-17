@@ -37,6 +37,10 @@ import type {
   FolioReviewerSaveOptions,
   FolioReviewReplyInput,
 } from "./headless";
+import type {
+  TableCellCoordinate,
+  TableGeometryPairing,
+} from "./table-geometry";
 import type { FolioAIEditApplyMode } from "./types";
 import type { FolioUndefinedReferencePolicy } from "./undefinedReferences";
 import type { WordDiffGranularity } from "./word-diff";
@@ -316,6 +320,29 @@ export const RESOLVE_REVIEWED_STORY_OPTIONS: FolioOptionsSpec = {
   } as const satisfies FolioOptionFields<FolioResolveReviewedStoryOptions>,
 };
 
+const TABLE_CELL_COORDINATE_KEYS = {
+  tableIndex: true,
+  rowIndex: true,
+  cellIndex: true,
+} as const satisfies Record<keyof TableCellCoordinate, true>;
+
+const TABLE_GEOMETRY_PAIRING_KEYS = {
+  base: true,
+  target: true,
+} as const satisfies Record<keyof TableGeometryPairing, true>;
+
+const isTableCellCoordinate = (value: unknown): boolean =>
+  isPlainObject(value) &&
+  Object.keys(TABLE_CELL_COORDINATE_KEYS).every((key) =>
+    Number.isSafeInteger(value[key]),
+  );
+
+const isTableGeometryPairing = (value: unknown): boolean =>
+  isPlainObject(value) &&
+  Object.keys(TABLE_GEOMETRY_PAIRING_KEYS).every((key) =>
+    isTableCellCoordinate(value[key]),
+  );
+
 export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.matchStoryTableGeometry",
   fields: {
@@ -327,7 +354,10 @@ export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS: FolioOptionsSpec = {
       ),
     ),
     pairings: requiredOption(
-      valueRule("an array of cell pairings", Array.isArray),
+      valueRule(
+        "an array of cell pairings",
+        (value) => Array.isArray(value) && value.every(isTableGeometryPairing),
+      ),
     ),
     revisionStamp: requiredOption(REVISION_STAMP_RULE),
   } as const satisfies FolioOptionFields<FolioMatchStoryTableGeometryOptions>,

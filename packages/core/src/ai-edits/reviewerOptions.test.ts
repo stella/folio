@@ -212,7 +212,15 @@ const ENTRY_CASES: readonly EntryCase[] = [
     samples: () => ({
       story: [{ type: "main" }],
       targetTables: [new Map()],
-      pairings: [[]],
+      pairings: [
+        [],
+        [
+          {
+            base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+            target: { tableIndex: 0, rowIndex: 0, cellIndex: 1 },
+          },
+        ],
+      ],
       revisionStamp: [STAMP],
     }),
     call: (reviewer, options) =>
@@ -308,6 +316,30 @@ describe("reviewer options", () => {
       .sort();
     const exercised = ENTRY_CASES.map(({ spec }) => spec.entry).sort();
     expect(exercised).toEqual(declared);
+  });
+
+  test.each([
+    null,
+    [],
+    {},
+    { base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 } },
+    {
+      base: { tableIndex: 0, rowIndex: 0 },
+      target: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+    },
+    {
+      base: { tableIndex: 0, rowIndex: 0, cellIndex: 0 },
+      target: { tableIndex: 0, rowIndex: 0, cellIndex: "0" },
+    },
+  ])("refuses a cell pairing without both coordinates: %j", async (pairing) => {
+    const refusal = await refusalOf(() =>
+      assertFolioOptions(MATCH_STORY_TABLE_GEOMETRY_OPTIONS, {
+        targetTables: new Map(),
+        pairings: [pairing],
+        revisionStamp: STAMP,
+      }),
+    );
+    expect(refusal.path).toBe("$.pairings");
   });
 
   test("every field has a sample, and no sample names a field the spec lacks", async () => {
