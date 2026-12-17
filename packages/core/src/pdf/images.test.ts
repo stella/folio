@@ -692,10 +692,32 @@ describe("PNG pixel ceiling", () => {
   });
 
   test("refuses a raster above the caller's remaining pixel budget", () => {
-    const decoded = decodeImage(declaredOnly(4, 4), 15);
+    const budget = { remainingPixels: 15 };
+    const decoded = decodeImage(declaredOnly(4, 4), budget);
     expect(decoded.isErr()).toBe(true);
     if (decoded.isErr()) {
       expect(decoded.error.message).toContain("above the 15 pixels allowed");
     }
+    expect(budget.remainingPixels).toBe(15);
+  });
+
+  test.each([
+    { name: "decodes", lastFilter: 0, decodes: true },
+    { name: "fails on its last row", lastFilter: 5, decodes: false },
+  ])("spends the budget on a raster that $name", ({ lastFilter, decodes }) => {
+    const budget = { remainingPixels: 10 };
+    const png = asSource(
+      buildPngFromScanlines({
+        width: 1,
+        height: 2,
+        bitDepth: 8,
+        colorType: 0,
+        scanlines: Uint8Array.of(0, 9, lastFilter, 9),
+      }),
+      1,
+      2,
+    );
+    expect(decodeImage(png, budget).isOk()).toBe(decodes);
+    expect(budget.remainingPixels).toBe(8);
   });
 });

@@ -24,10 +24,10 @@ import type {
   DisplayPrimitive,
   DisplayRect,
 } from "../types";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
 import { buildGlyphs, glyphRunText } from "./glyphs";
-import { UNSUPPORTED_CONSTRUCT } from "./unsupported";
 
 /**
  * `renderWatermark.ts`: Word's text-watermark preset is ~144px bold silver at

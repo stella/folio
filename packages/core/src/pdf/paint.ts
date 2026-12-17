@@ -65,6 +65,8 @@ const MAX_HATCH_SLOTS_PER_EDGE = 8192;
 type PaintContext = {
   readonly stream: ContentStream;
   readonly fonts: ReadonlyMap<number, PreparedFont>;
+  /** Images the file carries. One it does not carry leaves its box empty. */
+  readonly images: ReadonlySet<number>;
   /** Alpha inherited from enclosing opacity groups. */
   readonly alpha: number;
 };
@@ -555,6 +557,9 @@ const paintImage = (
   context: PaintContext,
   primitive: DisplayImagePrimitive,
 ) => {
+  if (!context.images.has(primitive.image)) {
+    return;
+  }
   const { rect, crop, opacity } = primitive;
   const { stream } = context;
   beginPrimitive(context, context.alpha * opacity);
@@ -676,17 +681,20 @@ const paintPrimitive = (context: PaintContext, primitive: DisplayPrimitive) => {
 export type PaintPageOptions = {
   readonly page: DisplayPage;
   readonly fonts: ReadonlyMap<number, PreparedFont>;
+  /** Indices of the images written into the file. */
+  readonly images: ReadonlySet<number>;
 };
 
 export const paintPage = ({
   page,
   fonts,
+  images,
 }: PaintPageOptions): readonly ContentPart[] => {
   const stream = createContentStream();
   // The one conversion from display-list space to PDF space, at the stream's
   // first operator. Everything after it is written in CSS px, y down.
   stream.concat(basePageMatrix(page.heightPx));
-  const context: PaintContext = { stream, fonts, alpha: OPAQUE };
+  const context: PaintContext = { stream, fonts, images, alpha: OPAQUE };
   for (const primitive of page.primitives) {
     paintPrimitive(context, primitive);
   }
@@ -702,21 +710,28 @@ export type DisplayUsage = {
    * written, and they are not reachable from any code point.
    */
   readonly shapedRunsByFont: ReadonlyMap<number, readonly ShapedRunRequest[]>;
-  readonly imageIndices: ReadonlySet<number>;
+  /** The pages each used image is drawn on, in page order. */
+  readonly imagePages: ReadonlyMap<number, ReadonlySet<number>>;
 };
 
 type UsageAccumulator = {
   readonly codePointsByFont: Map<number, Set<number>>;
   readonly shapedRunsByFont: Map<number, ShapedRunRequest[]>;
-  readonly imageIndices: Set<number>;
+  readonly imagePages: Map<number, Set<number>>;
+};
+
+type CollectContext = {
+  readonly pageIndex: number;
+  readonly fontCount: number;
+  readonly imageCount: number;
+  readonly into: UsageAccumulator;
 };
 
 const collectPrimitive = (
   primitive: DisplayPrimitive,
-  fontCount: number,
-  imageCount: number,
-  into: UsageAccumulator,
+  context: CollectContext,
 ): PaintError | null => {
+  const { pageIndex, fontCount, imageCount, into } = context;
   switch (primitive.kind) {
     case "glyphRun": {
       if (primitive.font < 0 || primitive.font >= fontCount) {
@@ -752,19 +767,22 @@ const collectPrimitive = (
     case "polygon":
     case "polyline":
       return null;
-    case "image":
+    case "image": {
       if (primitive.image < 0 || primitive.image >= imageCount) {
         return new PaintError({
           message: `image primitive refers to image ${String(primitive.image)}, outside the image table`,
         });
       }
-      into.imageIndices.add(primitive.image);
+      const pages = into.imagePages.get(primitive.image) ?? new Set<number>();
+      pages.add(pageIndex);
+      into.imagePages.set(primitive.image, pages);
       return null;
+    }
     case "clipGroup":
     case "rotateGroup":
     case "opacityGroup": {
       for (const child of primitive.children) {
-        const error = collectPrimitive(child, fontCount, imageCount, into);
+        const error = collectPrimitive(child, context);
         if (error !== null) {
           return error;
         }
@@ -792,11 +810,12 @@ export const collectUsage = (
   const into: UsageAccumulator = {
     codePointsByFont: new Map(),
     shapedRunsByFont: new Map(),
-    imageIndices: new Set(),
+    imagePages: new Map(),
   };
-  for (const page of pages) {
+  for (const [pageIndex, page] of pages.entries()) {
+    const context = { pageIndex, fontCount, imageCount, into };
     for (const primitive of page.primitives) {
-      const error = collectPrimitive(primitive, fontCount, imageCount, into);
+      const error = collectPrimitive(primitive, context);
       if (error !== null) {
         return Result.err(error);
       }

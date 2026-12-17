@@ -129,6 +129,7 @@ import {
 } from "../docx/numberingIds";
 import { getCachedNumberingMap } from "../docx/numberingParser";
 import { cloneDocumentWithParagraphPropertySources } from "../docx/paragraphPropertySource";
+import { removeReviewHistory } from "../docx/reviewHistoryRemoval";
 import {
   getEndnoteText,
   getFootnoteText,
@@ -453,6 +454,13 @@ export type FolioReviewerSaveOptions = {
    * does not apply; `"refuse"` reports the reason and writes nothing.
    */
   repack?: "allow" | "refuse";
+  /**
+   * `"keep"` (default) writes the markup folio reads to undo a decision
+   * exactly; `"omit"` leaves it out, for a file that goes to someone else,
+   * and rejects as {@link removeReviewHistory} does. The reviewer keeps it
+   * either way.
+   */
+  reviewHistory?: "keep" | "omit";
 };
 
 /** Result of {@link FolioDocxReviewer.save}. */
@@ -4432,10 +4440,15 @@ export class FolioDocxReviewer {
    * With `repack: "refuse"`, a save the selective patch cannot express
    * returns the reason instead of rewriting every part.
    */
-  save(input: FolioReviewerSaveOptions = {}): Promise<FolioReviewerSaveResult> {
+  async save(
+    input: FolioReviewerSaveOptions = {},
+  ): Promise<FolioReviewerSaveResult> {
     assertFolioOptions(SAVE_OPTIONS, input);
-    const { repack: repackPolicy = "allow" } = input;
-    return this.saveOnSession(this.engine.session, repackPolicy);
+    const { repack: repackPolicy = "allow", reviewHistory = "keep" } = input;
+    const saved = await this.saveOnSession(this.engine.session, repackPolicy);
+    if (reviewHistory === "keep" || saved.type === "repackRefused")
+      return saved;
+    return { ...saved, buffer: await removeReviewHistory(saved.buffer) };
   }
 
   /**

@@ -228,7 +228,10 @@ const ENTRY_CASES: readonly EntryCase[] = [
   },
   {
     spec: SAVE_OPTIONS,
-    samples: () => ({ repack: ["allow", "refuse"] }),
+    samples: () => ({
+      repack: ["allow", "refuse"],
+      reviewHistory: ["keep", "omit"],
+    }),
     call: (reviewer, options) =>
       Reflect.apply(reviewer.save, reviewer, [options]),
   },

@@ -80,7 +80,7 @@ export type ExportDocxToPdfOptions = {
 export type ExportDocxToPdfResult = {
   readonly bytes: Uint8Array;
   readonly pageCount: number;
-  /** Constructs the display list could not represent. */
+  /** Constructs the display list or the PDF could not represent. */
   readonly unsupported: readonly DisplayUnsupported[];
   /** Stories the headless pipeline does not paginate. */
   readonly layoutGaps: readonly HeadlessLayoutGap[];
@@ -177,7 +177,7 @@ export const exportDocxToPdf = async (
 
   return Result.ok({
     ...written.value,
-    unsupported: list.unsupported,
+    unsupported: [...list.unsupported, ...written.value.unsupported],
     layoutGaps: built.value.layoutGaps,
     measurementSubstitutions: built.value.measurementSubstitutions,
   });
@@ -190,7 +190,11 @@ export type WriteDisplayListPdfOptions = Pick<
 
 export type WriteDisplayListPdfResult = Pick<
   ExportDocxToPdfResult,
-  "bytes" | "pageCount" | "embeddingSubstitutions" | "unencodable"
+  | "bytes"
+  | "pageCount"
+  | "embeddingSubstitutions"
+  | "unencodable"
+  | "unsupported"
 >;
 
 /**
@@ -220,6 +224,7 @@ export const writeDisplayListPdf = async (
     pageCount: list.pages.length,
     embeddingSubstitutions: written.value.substitutions,
     unencodable: written.value.unencodable,
+    unsupported: written.value.unsupported,
   });
 };
 

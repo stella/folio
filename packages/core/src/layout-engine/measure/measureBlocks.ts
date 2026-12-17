@@ -18,7 +18,6 @@ import {
   bandFragmentX,
   bandTopContentY,
   isPageFrameRelativeAnchor,
-  readTextBoxAnchorBlockId,
 } from "../textBoxFlow";
 import { getTextBoxGroupId } from "../textBoxGroup";
 import {
@@ -85,6 +84,7 @@ import {
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
+import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 import {
   markTextBoxClearancePageStart,
   recordTextBoxClearance,

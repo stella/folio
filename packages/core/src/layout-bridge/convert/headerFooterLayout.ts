@@ -21,23 +21,26 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { cloneParagraphWithPropertySource } from "../../docx/paragraphPropertySource";
+import {
+  type HeaderFooterLayoutInfo,
+  isPositionedHeaderFooterTextBoxBlock,
+  resolveHeaderFooterFloatingTablePosition,
+  resolveHeaderFooterFloatTop,
+  resolveHeaderFooterTextBoxPosition,
+} from "../../layout-engine/measure/headerFooterPlacement";
 import { measureSignature } from "../../layout-engine/measure/measureSignature";
 import type {
-  FloatingTablePosition,
   FlowBlock,
   HeaderFooterContent,
   ImageRun,
-  ImageRunPosition,
   Measure,
   PageMargins,
   ParagraphBlock,
   Run,
   TableBlock,
-  TableMeasure,
 } from "../../layout-engine/types";
 import {
   isFloatingImageRun,
-  isFloatingTextBoxBlock,
   isTextWrappingFloatingImageRun,
 } from "../../layout-engine/types";
 import type { DisplayMode } from "../../managers/EditorModeManager";
@@ -341,95 +344,21 @@ function getPositionAlignment(
   return axis?.align ?? axis?.alignment;
 }
 
-export function resolveHeaderFooterPositionedVisualTop(
-  position: ImageRunPosition | undefined,
-  elementHeight: number,
-  sourceY: number,
+/** The page facts the shared placement rules read, at the story's flow origin. */
+function headerFooterLayoutInfo(
+  { section, pageSize, margins }: HeaderFooterMetrics,
   flowHeight: number,
-  metrics: HeaderFooterMetrics,
-): number {
-  const flowTop =
-    metrics.section === "header"
-      ? (metrics.margins.header ?? 48)
-      : metrics.pageSize.h - (metrics.margins.footer ?? 48) - flowHeight;
-  const vertical = position?.vertical;
-
-  if (!vertical) {
-    return sourceY;
-  }
-
-  const align = getPositionAlignment(vertical);
-  const offsetPx =
-    vertical.posOffset !== undefined
-      ? emuToPixels(vertical.posOffset)
-      : undefined;
-
-  if (vertical.relativeTo === "page") {
-    if (offsetPx !== undefined) {
-      return offsetPx - flowTop;
-    }
-    if (align === "top") {
-      return -flowTop;
-    }
-    if (align === "bottom") {
-      return metrics.pageSize.h - elementHeight - flowTop;
-    }
-    if (align === "center") {
-      return (metrics.pageSize.h - elementHeight) / 2 - flowTop;
-    }
-  }
-
-  if (vertical.relativeTo === "margin") {
-    const marginTop = metrics.margins.top;
-    const marginHeight =
-      metrics.pageSize.h - metrics.margins.top - metrics.margins.bottom;
-    if (offsetPx !== undefined) {
-      return marginTop + offsetPx - flowTop;
-    }
-    if (align === "top") {
-      return marginTop - flowTop;
-    }
-    if (align === "bottom") {
-      return marginTop + marginHeight - elementHeight - flowTop;
-    }
-    if (align === "center") {
-      return marginTop + (marginHeight - elementHeight) / 2 - flowTop;
-    }
-  }
-
-  if (offsetPx !== undefined) {
-    return sourceY + offsetPx;
-  }
-
-  return sourceY;
-}
-
-export function resolveHeaderFooterVisualTop(
-  run: ImageRun,
-  paragraphY: number,
-  flowHeight: number,
-  metrics: HeaderFooterMetrics,
-): number {
-  return resolveHeaderFooterPositionedVisualTop(
-    run.position,
-    run.height,
-    paragraphY,
-    flowHeight,
-    metrics,
-  );
-}
-
-function pageBandInHeaderFooterCoords(
-  metrics: HeaderFooterMetrics,
-  flowHeight: number,
-): { top: number; bottom: number } {
-  const flowTop =
-    metrics.section === "header"
-      ? (metrics.margins.header ?? 48)
-      : metrics.pageSize.h - (metrics.margins.footer ?? 48) - flowHeight;
+): HeaderFooterLayoutInfo {
   return {
-    top: -flowTop,
-    bottom: metrics.pageSize.h - flowTop,
+    flowLeft: margins.left,
+    flowTop:
+      section === "header"
+        ? (margins.header ?? 48)
+        : pageSize.h - (margins.footer ?? 48) - flowHeight,
+    contentWidth: pageSize.w - margins.left - margins.right,
+    pageWidth: pageSize.w,
+    pageHeight: pageSize.h,
+    margins,
   };
 }
 
@@ -437,61 +366,13 @@ function pageBandInHeaderFooterCoords(
 function floatIntersectsPageBand(
   blockTop: number,
   blockBottom: number,
-  metrics: HeaderFooterMetrics,
-  flowHeight: number,
+  { flowTop, pageHeight }: HeaderFooterLayoutInfo,
 ): boolean {
-  const band = pageBandInHeaderFooterCoords(metrics, flowHeight);
-  return blockBottom > band.top && blockTop < band.bottom;
-}
-
-function resolveHeaderFooterFloatingTableVisualTop(
-  floating: FloatingTablePosition,
-  measure: TableMeasure,
-  sourceY: number,
-  flowHeight: number,
-  metrics: HeaderFooterMetrics,
-): number {
-  const flowTop =
-    metrics.section === "header"
-      ? (metrics.margins.header ?? 48)
-      : metrics.pageSize.h - (metrics.margins.footer ?? 48) - flowHeight;
-  const vertAnchor = floating.vertAnchor ?? "margin";
-  const vertFrameHeight =
-    vertAnchor === "page"
-      ? metrics.pageSize.h
-      : metrics.pageSize.h - metrics.margins.top - metrics.margins.bottom;
-  const vertFrameOffset =
-    vertAnchor === "page" ? -flowTop : metrics.margins.top - flowTop;
-
-  if (floating.tblpYSpec === "top") {
-    return vertFrameOffset;
-  }
-  if (floating.tblpYSpec === "bottom") {
-    return vertFrameOffset + vertFrameHeight - measure.totalHeight;
-  }
-  if (floating.tblpYSpec === "center") {
-    return vertFrameOffset + (vertFrameHeight - measure.totalHeight) / 2;
-  }
-  if (floating.tblpY !== undefined) {
-    return vertFrameOffset + floating.tblpY;
-  }
-
-  return sourceY;
+  return blockBottom > -flowTop && blockTop < pageHeight - flowTop;
 }
 
 function isBehindDocImageBlock(block: FlowBlock): boolean {
   return block.kind === "image" && block.anchor?.behindDoc === true;
-}
-
-type HeaderFooterTextBoxBlock = Extract<FlowBlock, { kind: "textBox" }>;
-
-function isPositionedHeaderFooterTextBoxBlock(
-  block: HeaderFooterTextBoxBlock,
-): boolean {
-  if (block.displayMode === "block" || block.displayMode === "inline") {
-    return false;
-  }
-  return isFloatingTextBoxBlock(block);
 }
 
 export function calculateHeaderFooterVisualBounds(
@@ -500,6 +381,8 @@ export function calculateHeaderFooterVisualBounds(
   flowHeight: number,
   metrics: HeaderFooterMetrics,
 ): { visualTop: number; visualBottom: number } {
+  const layout = headerFooterLayoutInfo(metrics, flowHeight);
+  const paragraphTopById = new Map<ParagraphBlock["id"], number>();
   let visualTop = 0;
   let visualBottom = flowHeight;
   let cursorY = 0;
@@ -512,6 +395,7 @@ export function calculateHeaderFooterVisualBounds(
     }
     if (block.kind === "paragraph" && measure.kind === "paragraph") {
       const paragraphStartY = cursorY;
+      paragraphTopById.set(block.id, paragraphStartY);
       const paragraphBottomY = paragraphStartY + measure.totalHeight;
       visualTop = Math.min(visualTop, paragraphStartY);
       visualBottom = Math.max(visualBottom, paragraphBottomY);
@@ -530,14 +414,16 @@ export function calculateHeaderFooterVisualBounds(
         if (!run.position && !isFloatingImageRun(run)) {
           continue;
         }
-        const runTop = resolveHeaderFooterVisualTop(
-          run,
-          paragraphStartY,
-          flowHeight,
-          metrics,
+        const runTop = resolveHeaderFooterFloatTop(
+          {
+            height: run.height,
+            paragraphY: paragraphStartY,
+            position: run.position ?? {},
+          },
+          layout,
         );
         const runBottom = runTop + run.height;
-        if (!floatIntersectsPageBand(runTop, runBottom, metrics, flowHeight)) {
+        if (!floatIntersectsPageBand(runTop, runBottom, layout)) {
           continue;
         }
         visualTop = Math.min(visualTop, runTop);
@@ -579,17 +465,14 @@ export function calculateHeaderFooterVisualBounds(
         block.floating &&
         measure.kind === "table"
       ) {
-        const blockTop = resolveHeaderFooterFloatingTableVisualTop(
+        const { top: blockTop } = resolveHeaderFooterFloatingTablePosition(
           block.floating,
           measure,
+          layout,
           cursorY,
-          flowHeight,
-          metrics,
         );
         const blockBottom = blockTop + blockHeight;
-        if (
-          floatIntersectsPageBand(blockTop, blockBottom, metrics, flowHeight)
-        ) {
+        if (floatIntersectsPageBand(blockTop, blockBottom, layout)) {
           visualTop = Math.min(visualTop, blockTop);
           visualBottom = Math.max(visualBottom, blockBottom);
         }
@@ -598,17 +481,15 @@ export function calculateHeaderFooterVisualBounds(
         isPositionedHeaderFooterTextBoxBlock(block) &&
         measure.kind === "textBox"
       ) {
-        const blockTop = resolveHeaderFooterPositionedVisualTop(
-          block.position,
-          measure.height,
-          cursorY,
-          flowHeight,
-          metrics,
-        );
+        const { top: blockTop } = resolveHeaderFooterTextBoxPosition({
+          block,
+          measure,
+          flowY: cursorY,
+          paragraphTopById,
+          layout,
+        });
         const blockBottom = blockTop + measure.height;
-        if (
-          floatIntersectsPageBand(blockTop, blockBottom, metrics, flowHeight)
-        ) {
+        if (floatIntersectsPageBand(blockTop, blockBottom, layout)) {
           visualTop = Math.min(visualTop, blockTop);
           visualBottom = Math.max(visualBottom, blockBottom);
         }
@@ -646,6 +527,7 @@ export function calculateHeaderFooterMarginPushBounds(
     return { top: 0, bottom: 0 };
   }
 
+  const layout = headerFooterLayoutInfo(metrics, flowHeight);
   let top = 0;
   let bottom = 0;
   let cursorY = 0;
@@ -710,14 +592,16 @@ export function calculateHeaderFooterMarginPushBounds(
       } else if (
         block.kind === "table" &&
         block.floating &&
-        measure.kind === "table"
+        measure.kind === "table" &&
+        // A footer's push is read as growth up from its bottom line, and a
+        // floating table hangs down from its anchor: it reserves nothing.
+        metrics.section === "header"
       ) {
-        const blockTop = resolveHeaderFooterFloatingTableVisualTop(
+        const { top: blockTop } = resolveHeaderFooterFloatingTablePosition(
           block.floating,
           measure,
+          layout,
           cursorY,
-          flowHeight,
-          metrics,
         );
         top = Math.min(top, blockTop);
         bottom = Math.max(bottom, blockTop + blockHeight);
@@ -744,7 +628,7 @@ export function calculateHeaderFooterBodyTopClearance(
     return undefined;
   }
 
-  const flowTop = metrics.margins.header ?? 48;
+  const layout = headerFooterLayoutInfo(metrics, flowHeight);
   let clearance = 0;
   for (const block of blocks) {
     if (block.kind !== "paragraph") {
@@ -760,8 +644,11 @@ export function calculateHeaderFooterBodyTopClearance(
         continue;
       }
       const pageTop =
-        flowTop +
-        resolveHeaderFooterVisualTop(run, 0, flowHeight, metrics) -
+        layout.flowTop +
+        resolveHeaderFooterFloatTop(
+          { height: run.height, paragraphY: 0, position: run.position },
+          layout,
+        ) -
         (run.distTop ?? 0);
       if (pageTop > metrics.margins.top) {
         continue;

@@ -89,6 +89,14 @@ const SAVE_REPACK_POLICIES = {
   true
 >;
 
+const SAVE_REVIEW_HISTORY_POLICIES = {
+  keep: true,
+  omit: true,
+} as const satisfies Record<
+  NonNullable<FolioReviewerSaveOptions["reviewHistory"]>,
+  true
+>;
+
 const REVIEWER_SESSIONS = {
   canonical: true,
 } as const satisfies Record<HeadlessReviewerSession, true>;
@@ -377,5 +385,6 @@ export const SAVE_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.save",
   fields: {
     repack: optionalOption(memberRule(SAVE_REPACK_POLICIES)),
+    reviewHistory: optionalOption(memberRule(SAVE_REVIEW_HISTORY_POLICIES)),
   } as const satisfies FolioOptionFields<FolioReviewerSaveOptions>,
 };
