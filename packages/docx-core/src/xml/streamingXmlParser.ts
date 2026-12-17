@@ -37,7 +37,8 @@ import { FOLIO_XML_RESOURCE_LIMITS } from "./xmlResourceLimits";
 export type { XmlElement, XmlNamespaceScope } from "./xmlElement";
 
 type ParseXmlResult =
-  { status: "parsed"; value: XmlElement } | { status: "unsupported" };
+  | { status: "parsed"; value: XmlElement }
+  | { status: "unsupported"; refusal: XmlRefusal };
 
 type ElementFrame = {
   element: XmlElement;
@@ -79,6 +80,8 @@ export class XmlReadError extends XmlReadErrorBase<{
 /** Why a read refused its input. */
 export type XmlRefusal =
   | { type: "markup" }
+  /** Nesting deeper than `FOLIO_XML_RESOURCE_LIMITS.maxDepth`. */
+  | { type: "depth" }
   | {
       /** A reference XML refuses. */
       type: "malformedReference";
@@ -509,9 +512,11 @@ const parseStreamingXmlInternal = (
     // A self-closing element sits at the same depth an open one would, so
     // the limit applies to both, as the resource preflight counts them.
     if (stack.length >= FOLIO_XML_RESOURCE_LIMITS.maxDepth) {
-      return reject(
-        `nesting deeper than ${String(FOLIO_XML_RESOURCE_LIMITS.maxDepth)} elements`,
-      );
+      return {
+        status: "unsupported",
+        reason: `nesting deeper than ${String(FOLIO_XML_RESOURCE_LIMITS.maxDepth)} elements`,
+        refusal: { type: "depth" },
+      };
     }
     if (options.mode === "tree")
       appendElement(parent ?? root, parsedTag.element);
@@ -636,6 +641,12 @@ export const wellFormedXmlIssue = (
   return parsed.status === "parsed" ? null : parsed.reason;
 };
 
+/** What a tree read answers: the tree, or why the input was refused. */
+const treeResult = (parsed: InternalParseXmlResult): ParseXmlResult =>
+  parsed.status === "parsed"
+    ? { status: "parsed", value: parsed.value }
+    : { status: "unsupported", refusal: parsed.refusal };
+
 /**
  * @param inheritedNamespaceScope the bindings in scope around `xml`, for a
  *   fragment captured out of a part whose root declared them.
@@ -649,9 +660,7 @@ export const parseStreamingXml = (
     mode: "tree",
     inheritedNamespaceScope,
   });
-  return parsed.status === "parsed"
-    ? { status: "parsed", value: parsed.value }
-    : { status: "unsupported" };
+  return treeResult(parsed);
 };
 
 /** Retain source spans for every element without changing the parsed namespace tree. */
@@ -665,9 +674,7 @@ export const parseStreamingXmlWithSourceRanges = (
     inheritedNamespaceScope,
     sourceRanges: "tracked",
   });
-  return parsed.status === "parsed"
-    ? { status: "parsed", value: parsed.value }
-    : { status: "unsupported" };
+  return treeResult(parsed);
 };
 
 /** Retain the body tree while collecting identities for import repair. */
@@ -676,9 +683,7 @@ export const parseStreamingXmlWithIdentityVisitor = (
   visitOpenTag: OpenTagScanVisitor,
 ): ParseXmlResult => {
   const parsed = parseStreamingXmlInternal({ xml, mode: "tree", visitOpenTag });
-  return parsed.status === "parsed"
-    ? { status: "parsed", value: parsed.value }
-    : { status: "unsupported" };
+  return treeResult(parsed);
 };
 
 /** Rewrite selected decimal attribute values while preserving every other source byte. */
