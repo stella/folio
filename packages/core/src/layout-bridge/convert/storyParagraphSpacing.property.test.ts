@@ -153,11 +153,12 @@ const spacedParagraphs = fc
   );
 
 describe("paragraphs stacked in a header, a footer or a note separator", () => {
-  test.each(["header", "footer"] as const)(
-    "share the larger space between them in a %s",
-    (story) => {
+  test(
+    "share the larger space between them in a header or footer",
+    () => {
+      const stories = fc.constantFrom("header" as const, "footer" as const);
       assertProperty(
-        fc.property(spacedParagraphs, (paragraphs) => {
+        fc.property(stories, spacedParagraphs, (story, paragraphs) => {
           const content = storyMeasures[story](paragraphs.map(paragraphOf));
           const measures = content?.measures ?? [];
           expect(measures).toHaveLength(paragraphs.length);
@@ -180,7 +181,9 @@ describe("paragraphs stacked in a header, a footer or a note separator", () => {
             3,
           );
         }),
-        { id: `paragraphs in a ${story} share the larger space between them` },
+        {
+          id: "paragraphs in a header or footer share the larger space between them",
+        },
       );
     },
     propertyTestTimeout(60_000),
