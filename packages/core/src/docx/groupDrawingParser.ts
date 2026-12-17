@@ -3,7 +3,12 @@ import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 import type { Image, MediaFile, RelationshipMap } from "../types/document";
 import { sliceText } from "../utils/sliceText";
 import { emuToPixels } from "../utils/units";
-import { collectGroupTextBoxes, readTransform } from "./drawingGroupChildren";
+import {
+  collectGroupTextBoxes,
+  findDrawingGroup,
+  isNestedGroup,
+  readTransform,
+} from "./drawingGroupChildren";
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { parseImage, resolveImageData } from "./imageParser";
 import type { PreviewLedger } from "./previewBudget";
@@ -30,7 +35,10 @@ const CROP_SCALE = 100_000;
 const MAX_PATH_COMMANDS = 10_000;
 const MAX_TEXT_CHARACTERS = 20_000;
 const MAX_SVG_CHARACTERS = 1_000_000;
+/** `wpc:bg` and `wpc:whole` are drawn as the canvas's own frame. */
 const NON_RENDERING_GROUP_CHILDREN = new Set([
+  "bg",
+  "whole",
   "cNvGrpSpPr",
   "grpSpPr",
   "extLst",
@@ -361,6 +369,23 @@ type UnitScale = { x: number; y: number };
 
 const averageScale = (scale: UnitScale): number => (scale.x + scale.y) / 2 || 1;
 
+/** A canvas's own fill (`wpc:bg`) and outline (`wpc:whole`), behind its shapes. */
+const canvasFrame = (
+  group: XmlElement,
+  width: number,
+  height: number,
+): string => {
+  const fill = colorFrom(findChildByLocalName(group, "bg"), "none");
+  const line = findChildByLocalName(findChildByLocalName(group, "whole"), "ln");
+  const stroke = colorFrom(line, "none");
+  if (fill === "none" && stroke === "none") {
+    return "";
+  }
+  const strokeWidth =
+    parseNumericAttribute(line, null, "w") ?? DEFAULT_LINE_WIDTH_EMU;
+  return `<rect x="0" y="0" width="${width}" height="${height}" fill="${fill === "none" ? "none" : `#${fill}`}" stroke="${stroke === "none" ? "none" : `#${stroke}`}" stroke-width="${strokeWidth}"/>`;
+};
+
 const createSvg = (
   group: XmlElement,
   width: number,
@@ -411,7 +436,7 @@ const createSvg = (
             ? `${renderGeometry(child, unitScale)}${renderTextBox(child, unitScale)}`
             : renderGeometry(child, unitScale),
         );
-      } else if (localName === "grpSp" && depth < MAX_GROUP_DEPTH) {
+      } else if (isNestedGroup(child) && depth < MAX_GROUP_DEPTH) {
         const transform = readTransform(
           findChildByLocalName(findChildByLocalName(child, "grpSpPr"), "xfrm"),
         );
@@ -451,12 +476,13 @@ const createSvg = (
     return content;
   };
   const root = effectiveRootTransform(group, width, height);
+  const frame = canvasFrame(group, width, height);
   const content = render(
     group,
     { x: root.width / root.childWidth, y: root.height / root.childHeight },
     0,
   );
-  if (content === null || (!content && hostedTextBoxes.size === 0)) {
+  if (content === null || (!content && !frame && hostedTextBoxes.size === 0)) {
     return null;
   }
   const transformed = content
@@ -465,12 +491,7 @@ const createSvg = (
         `<g transform="${nestedGroupTransform(root)}">${content}</g>`,
       )
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" data-folio-preview="wpGroup" viewBox="0 0 ${width} ${height}" width="${emuToPixels(width)}" height="${emuToPixels(height)}">${transformed}</svg>`;
-};
-
-const groupElement = (drawing: XmlElement): XmlElement | null => {
-  const graphicData = findAllDeep(drawing, "a", "graphicData").at(0);
-  return findChildByLocalName(graphicData ?? null, "wgp");
+  return `<svg xmlns="http://www.w3.org/2000/svg" data-folio-preview="wpGroup" viewBox="0 0 ${width} ${height}" width="${emuToPixels(width)}" height="${emuToPixels(height)}">${frame}${transformed}</svg>`;
 };
 
 /**
@@ -504,21 +525,21 @@ export const groupPreviewTextBoxes = (
 ): readonly GroupTextBoxFrame[] | undefined => hostedTextBoxFrames.get(image);
 
 /**
- * Whether a `w:drawing` carries a WordprocessingGroup payload. A group this
+ * Whether a `w:drawing` carries a group or a drawing canvas. A group this
  * module declines to rasterize has no editable projection either — the shape
  * model holds one shape, not a group — so the caller must preserve it raw.
  */
 export const isGroupDrawing = (drawing: XmlElement): boolean =>
-  groupElement(drawing) !== null;
+  findDrawingGroup(drawing) !== undefined;
 
-/** Parse a WordprocessingGroup drawing into a safe SVG-backed image preview. */
+/** Parse a drawing's group or canvas into a safe SVG-backed image preview. */
 export const parseGroupDrawing = (
   drawing: XmlElement,
   previews: PreviewLedger,
   rels?: RelationshipMap,
   media?: Map<string, MediaFile>,
 ): Image | null => {
-  const group = groupElement(drawing);
+  const group = findDrawingGroup(drawing);
   if (!group) {
     return null;
   }

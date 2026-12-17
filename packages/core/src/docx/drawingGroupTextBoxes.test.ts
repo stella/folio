@@ -18,6 +18,7 @@ const NAMESPACES = [
   'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"',
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"',
   'xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"',
+  'xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"',
   'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"',
 ].join(" ");
 
@@ -67,6 +68,28 @@ const NESTED =
     { x: 20, y: 40, cx: 60, cy: 40 },
     "Gamma",
   )}</wpg:grpSp>`;
+
+/** A floating canvas at the group's place, its children in the drawing's EMUs. */
+const anchoredCanvas = (children: string): string =>
+  anchoredGroup("")
+    .replace("/wordprocessingGroup", "/wordprocessingCanvas")
+    .replace(
+      /<wpg:wgp>.*<\/wpg:wgp>/u,
+      `<wpc:wpc><wpc:bg><a:solidFill><a:srgbClr val="EEEEEE"/></a:solidFill></wpc:bg><wpc:whole><a:ln w="6350"><a:solidFill><a:srgbClr val="333333"/></a:solidFill></a:ln></wpc:whole>${children}</wpc:wpc>`,
+    );
+
+/** A text box on the canvas, and a group on it holding another. */
+const CANVAS_CHILDREN =
+  textBoxShape(
+    "Direct",
+    { x: 100_000, y: 200_000, cx: 400_000, cy: 100_000 },
+    "Alpha",
+  ) +
+  `<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="1000000" y="500000"/><a:ext cx="500000" cy="250000"/><a:chOff x="0" y="0"/><a:chExt cx="100" cy="100"/></a:xfrm></wpg:grpSpPr>${textBoxShape(
+    "Grouped",
+    { x: 20, y: 40, cx: 60, cy: 40 },
+    "Beta",
+  )}</wpg:wgp>`;
 
 const documentWith = (drawing: string, trailingText = "Anchor"): Document => ({
   package: {
@@ -242,6 +265,44 @@ describe("text boxes inside a DrawingML group", () => {
   });
 });
 
+describe("text boxes on a drawing canvas", () => {
+  test("stand at their own place, inside a group on the canvas too", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredCanvas(CANVAS_CHILDREN)),
+    );
+    const shapes = liftedShapes(paragraph);
+
+    expect(shapes.map(textOf)).toEqual(["Alpha", "Beta"]);
+    expect(shapes.map(({ size }) => size)).toEqual([
+      { width: 400_000, height: 100_000 },
+      { width: 300_000, height: 100_000 },
+    ]);
+    expect(
+      shapes.map(({ position }) => [
+        position?.horizontal.posOffset,
+        position?.vertical.posOffset,
+      ]),
+    ).toEqual([
+      [600_000, 450_000],
+      [1_600_000, 850_000],
+    ]);
+  });
+
+  test("are drawn in the preview of a canvas in line with the text", () => {
+    const inline = anchoredCanvas(CANVAS_CHILDREN)
+      .replace(/<wp:anchor\b[^>]*>.*?<wp:extent/u, "<wp:inline><wp:extent")
+      .replace("<wp:wrapNone/>", "")
+      .replace("</wp:anchor>", "</wp:inline>");
+    const svg = svgOf(groupDrawing(firstParagraph(documentWith(inline))));
+
+    expect(svg).toContain("Alpha");
+    expect(svg).toContain("Beta");
+    expect(svg).toContain(
+      'fill="#EEEEEE" stroke="#333333" stroke-width="6350"',
+    );
+  });
+});
+
 describe("saving text boxes inside a DrawingML group", () => {
   const roundTrip = (
     document: Document,
@@ -309,6 +370,34 @@ describe("saving text boxes inside a DrawingML group", () => {
     );
     expect(nested).toContain("Edited Gamma");
     expect(xml.indexOf("Edited Gamma")).toBeLessThan(xml.indexOf("</wpg:wgp>"));
+  });
+
+  test("writes an edited text box back into its place on a canvas", () => {
+    for (const name of ["Direct", "Grouped"]) {
+      const document = documentWith(anchoredCanvas(CANVAS_CHILDREN));
+      const source = groupDrawing(firstParagraph(document)).rawXml ?? "";
+      const text = name === "Direct" ? "Alpha" : "Beta";
+      const xml = serializeParagraph(
+        roundTrip(document, (state) =>
+          state.apply(
+            state.tr.insertText("Edited ", textPositionIn(state, name)),
+          ),
+        ),
+      );
+
+      expect(xml.match(/<wpc:wpc>/gu)).toHaveLength(1);
+      expect(xml.match(/<wps:txbx>/gu)).toHaveLength(2);
+      const written =
+        /<w:txbxContent>(?:(?!<\/w:txbxContent>).)*Edited (?:(?!<\/w:txbxContent>).)*<\/w:txbxContent>/u;
+      expect(written.exec(xml)?.[0]).toContain(text);
+      expect(xml).toContain(
+        source
+          .split(
+            `<w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent>`,
+          )
+          .at(0) ?? "missing",
+      );
+    }
   });
 
   test("keeps the untouched sibling's authored XML when one text box is edited", () => {
