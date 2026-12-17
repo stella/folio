@@ -204,3 +204,70 @@ for (const mode of ["direct", "tracked-changes", "suggested"] as const)
           }
         }
       });
+
+// The batch runs the later block first; one at a time it is not there yet,
+// so the join still runs into the deleted last paragraph, which keeps no
+// words, and the earlier block copies the heading it was put before.
+test("an insertion beside a join a later insertion ends as the batch runs copies as one at a time", async () => {
+  const prepare = async () => {
+    // Another author's pending changes: three breaks and the last
+    // paragraph's words.
+    const earlier = await open(
+      [
+        "# Opening words.",
+        "Joined words.",
+        "# Heading words.",
+        "Last words.",
+      ].join("\n\n"),
+    );
+    const [opening, joined, heading, last] = ids(earlier);
+    if (
+      opening === undefined ||
+      joined === undefined ||
+      heading === undefined ||
+      last === undefined
+    )
+      throw new Error("Missing fixture");
+    for (const blockId of [opening, joined, heading, last]) {
+      expect(
+        apply(earlier, [{ id: "delete", type: "deleteBlock", blockId }]),
+      ).toEqual([]);
+      if (blockId === last) continue;
+      const words = earlier
+        .getChanges()
+        .find(
+          (change) => change.type === "deletion" && change.blockId === blockId,
+        );
+      if (words === undefined) throw new Error("Missing fixture");
+      expect(earlier.rejectChange(words)).toBe(true);
+    }
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await earlier.toBuffer(),
+      { author: "Reviewer", session: "canonical" },
+    );
+    return { reviewer, opening, last };
+  };
+  const { opening, last } = await prepare();
+  const insertions: FolioDocumentOperation[] = [
+    {
+      id: "notice",
+      type: "insertBeforeBlock",
+      blockId: opening,
+      text: "Notice",
+    },
+    {
+      id: "written",
+      type: "insertBeforeBlock",
+      blockId: last,
+      text: "Written",
+    },
+  ];
+  const batch = (await prepare()).reviewer;
+  expect(apply(batch, insertions)).toEqual([]);
+  const oneAtATime = (await prepare()).reviewer;
+  for (const insertion of insertions)
+    expect(apply(oneAtATime, [insertion])).toEqual([]);
+  const result = accepted(batch);
+  expect(result).toEqual(accepted(oneAtATime));
+  expect(result.find(([text]) => text === "Notice")?.[1]).toBe("heading");
+});

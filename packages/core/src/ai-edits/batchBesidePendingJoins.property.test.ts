@@ -280,7 +280,7 @@ const examples: [Case][] = [
       ],
     },
   ],
-  // `KNOWN_FAILURES`: a join a later insertion ends.
+  // A join the second block, run first, ends.
   [
     {
       states: ["joined", "joined", "joined", "deleted"],
@@ -329,22 +329,6 @@ const pending = (states: readonly State[]) =>
   states.some((state) => state !== "kept" && state !== "blank");
 
 const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
-  // A block put before a paragraph whose break goes, then one put beside a
-  // later paragraph: the batch runs the second first, and the first copies
-  // the join as the second ends it.
-  {
-    family: "batch copies a join as a later insertion ends it",
-    fingerprint: "4a53ec9f047dd70f",
-    matches: ([
-      {
-        states,
-        insertions: [first, second],
-      },
-    ]) =>
-      pending(states) &&
-      first.side === "before" &&
-      first.anchor % states.length < second.anchor % states.length,
-  },
   // A block put before a paragraph, then one put after an earlier paragraph
   // whose join, as the batch runs, ends in the first: one at a time the
   // second copies the first, which the batch has not put in yet.

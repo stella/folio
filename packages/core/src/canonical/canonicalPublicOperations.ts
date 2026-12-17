@@ -3923,10 +3923,12 @@ const mergeIntentsAsItRuns = ({
 const joinRunsWordsOn = (
   blocks: readonly BlockContent[],
   index: number,
+  notThereYet: (block: BlockContent) => boolean,
 ): boolean => {
   for (let at = index; at >= 0; at -= 1) {
     const block = blocks[at];
-    if (block === undefined || isBlockBoundary(block)) continue;
+    if (block === undefined || isBlockBoundary(block) || notThereYet(block))
+      continue;
     if (block.type !== "paragraph") return false;
     if (at === index) {
       // An empty paragraph runs into the one its join leaves too.
@@ -3942,6 +3944,11 @@ type InsertionIntentsAsItRunsOptions = {
   story: OpStory;
   /** Each paragraph the batch joined away, to the one it now lives in. */
   survivorOf: ReadonlyMap<string, string>;
+  /**
+   * Whether an operation later in input order, which the batch ran first,
+   * put `block` in: one at a time it is not there yet.
+   */
+  insertedLater: (block: BlockContent) => boolean;
   resolvedOperation: PreparedOperation;
 };
 
@@ -3956,6 +3963,7 @@ const insertionIntentsAsItRuns = ({
   document,
   story,
   survivorOf,
+  insertedLater,
   resolvedOperation,
 }: InsertionIntentsAsItRunsOptions): readonly EditorIntent[] => {
   const { intents, inheritsFrom } = resolvedOperation;
@@ -3971,13 +3979,17 @@ const insertionIntentsAsItRuns = ({
   let source = at.paragraph;
   // A pending deletion takes its formatting from the surviving paragraph in
   // this block list, past range boundaries standing between them, as the
-  // join that accepting makes crosses them. A table or wrapper ends the chain.
+  // join that accepting makes crosses them, and past paragraphs a later
+  // operation put in. A table or wrapper ends the chain.
   if (!inheritsFrom.followsAnchor) {
     let index = at.index;
     let reached = source;
     while (markGoesWhenAccepted(reached.pPrMark)) {
       let next = at.blocks[++index];
-      while (next !== undefined && isBlockBoundary(next))
+      while (
+        next !== undefined &&
+        (isBlockBoundary(next) || insertedLater(next))
+      )
         next = at.blocks[++index];
       if (next?.type !== "paragraph") break;
       reached = next;
@@ -3992,7 +4004,7 @@ const insertionIntentsAsItRuns = ({
     else if (
       reached !== source &&
       paragraphHoldsContentOnceAccepted(reached) &&
-      joinRunsWordsOn(at.blocks, at.index)
+      joinRunsWordsOn(at.blocks, at.index, insertedLater)
     )
       source = reached;
   }
@@ -7746,17 +7758,40 @@ export class CanonicalPublicOperations {
       /** Those whose words open the paragraph they now live in. */
       openingSurvivorOf: Map<string, string>;
       deletionSurvivorOf: Map<string, string>;
+      /**
+       * Each paragraph a block insertion of the batch put in, to that
+       * operation's input index: one a later operation put in is not there
+       * yet for an insertion that copies across a join.
+       */
+      insertedBy: Map<string, number>;
     };
     const committedSurvivors: Survivors = {
       survivorOf: new Map(),
       openingSurvivorOf: new Map(),
       deletionSurvivorOf: new Map(),
+      insertedBy: new Map(),
     };
     const copySurvivors = (survivors: Survivors): Survivors => ({
       survivorOf: new Map(survivors.survivorOf),
       openingSurvivorOf: new Map(survivors.openingSurvivorOf),
       deletionSurvivorOf: new Map(survivors.deletionSurvivorOf),
+      insertedBy: new Map(survivors.insertedBy),
     });
+    /** Record in `survivors` the paragraphs `operation`'s ops put in. */
+    const recordInsertedParagraphs = (
+      { insertedBy }: Survivors,
+      operation: FolioDocumentOperation,
+      operationOps: readonly DocumentOp[],
+    ) => {
+      if (!isBlockInsertion(operation)) return;
+      const inputIndex =
+        inputIndices.get(operation.id) ??
+        panic("A batch operation lost its input index.");
+      for (const op of operationOps)
+        if (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS)
+          for (const { paraId } of op.blocks)
+            if (paraId !== undefined) insertedBy.set(idKey(paraId), inputIndex);
+    };
     /**
      * Record in `survivors` the paragraphs `operation` absorbed, read in
      * `before`, the document it ran on.
@@ -7826,6 +7861,18 @@ export class CanonicalPublicOperations {
           document: sourceDocument,
           story,
           survivorOf,
+          insertedLater: (block) => {
+            const by =
+              block.type === "paragraph" && block.paraId !== undefined
+                ? survivors.insertedBy.get(idKey(block.paraId))
+                : undefined;
+            return (
+              by !== undefined &&
+              by >
+                (inputIndices.get(operation.id) ??
+                  panic("A batch operation lost its input index."))
+            );
+          },
           resolvedOperation,
         }),
       });
@@ -8292,6 +8339,7 @@ export class CanonicalPublicOperations {
         prepared.absorbed,
         document,
       );
+      recordInsertedParagraphs(committedSurvivors, operation, prepared.ops);
       const { commentId, suggestionId, revisionIds, retiredCommentIds } =
         prepared;
       normalizations.push(...adjustments);
@@ -8668,6 +8716,11 @@ export class CanonicalPublicOperations {
           member.operation,
           prepared.absorbed,
           admissionDocument,
+        );
+        recordInsertedParagraphs(
+          admissionSurvivors,
+          member.operation,
+          prepared.ops,
         );
         admissionDocument = prepared.document;
         admissionRevisionId = prepared.nextRevisionId;
