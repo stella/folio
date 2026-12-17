@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "title": "#4596: blocks put before the first and the last of the paragraphs pending deletion share one gap, in the order the batch names them",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 329977933,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 1529708076,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "core batch",
+      "seed": 194519239,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "412DDC7F"
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 130578042,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3161873998,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "412DDC7F",
+          "text": "Written"
+        },
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "5E88C024",
+          "text": "Invoice"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 329977933"
+}

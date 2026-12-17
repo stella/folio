@@ -421,34 +421,30 @@ export const sequentialGroups = ({
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
     if (receiver >= 0) retargeted.set(operation.id, receiver);
   }
-  // A block put after a join source accepting removes whole lands in the gap
-  // before the empty receiver too, the one a block put before that receiver
-  // lands in: one gap, in batch order, whichever the batch names first.
-  const putBeforeReceiver = new Set(
-    applied.filter(({ type }) => type === "insertBeforeBlock").map(blockIdOf),
-  );
+  // A block put beside a join source with no words left, and none between it
+  // and the empty receiver, lands in the gap before that receiver too, the
+  // one a block put before the receiver lands in: one gap, in batch order,
+  // whichever the batch names first.
   for (const operation of applied) {
-    if (
-      operation.type !== "insertAfterBlock" &&
-      !(operation.type === "insertTable" && !insertsBefore(operation))
-    )
-      continue;
+    if (!INSERTIONS.has(operation.type)) continue;
     const id = blockIdOf(operation);
     const join = joinsInto.get(id);
-    if (
-      join?.keepsWords !== false ||
-      join.source !== PENDING_JOIN_SOURCES.GOES_WHOLE ||
-      !putBeforeReceiver.has(join.survivor)
-    )
+    if (join?.keepsWords !== false) continue;
+    const from = liveRows.findIndex((row) => row.id === id);
+    const to = liveRows.findIndex((row) => row.id === join.survivor);
+    if (from < 0 || to < 0) continue;
+    // One put beside the table its cell stands in lands outside the cell.
+    if (liveRows[from]?.table !== undefined && goesBesideTable(operation))
       continue;
+    if (liveRows.slice(from, to).some(({ text }) => text !== "")) continue;
     const receiver = preRows.findIndex((row) => row.id === join.survivor);
     if (receiver >= 0) retargeted.set(operation.id, receiver);
   }
   /** Insertions put after a join source whose join an earlier block ends. */
-  const besideSource = new Map<string, number>();
+  const besideSource = new Map<string, [number, number, number]>();
   const place = (operation: AnyOperation): [number, number, number] => {
     const source = besideSource.get(operation.id);
-    if (source !== undefined) return [source, 0, 0];
+    if (source !== undefined) return source;
     const receiver = retargeted.get(operation.id);
     return receiver === undefined
       ? placement(
@@ -474,12 +470,21 @@ export const sequentialGroups = ({
     if (join === undefined || from < 0 || to < 0 || !preRows[from]?.text)
       continue;
     if (place(operation)[0] !== to + 1) continue;
-    const endsJoin = applied.slice(0, index).some((earlier) => {
+    const endings = applied.slice(0, index).filter((earlier) => {
       if (!INSERTIONS.has(earlier.type)) return false;
-      const [gap, inside] = place(earlier);
-      return inside === 0 && gap > from + 1 && gap <= to;
+      const [gap] = place(earlier);
+      return gap > from && gap <= to;
     });
-    if (endsJoin) besideSource.set(operation.id, from + 1);
+    if (endings.length === 0) continue;
+    // One put before the paragraph after the source shares the gap.
+    const beside = endings.find(
+      (ending) =>
+        insertsBefore(ending) && blockIdOf(ending) === preRows[from + 1]?.id,
+    );
+    besideSource.set(
+      operation.id,
+      beside === undefined ? [from + 1, 0, 0] : place(beside),
+    );
   }
   /**
    * Where the gap at `at` starts: before the blank paragraphs right before
@@ -495,18 +500,19 @@ export const sequentialGroups = ({
    * two sides of blank paragraphs accepting removes whole are one gap: a
    * block put before the paragraph after them lands before them, beside one
    * put after the paragraph before them, in the order the batch names them.
-   * One put after such a blank paragraph runs with them too: one at a time
-   * ahead of a block put before the paragraphs after it, it would stop that
-   * block's walk back across the blanks.
+   * One put right after such a blank paragraph runs with them too: one at a
+   * time ahead of a block put before the paragraphs after it, it would stop
+   * that block's walk back across the blanks.
    */
   const insertionGapKey = (operation: AnyOperation): number => {
     const [block, inside, offset] = place(operation);
     if (inside !== 0)
       return block * 1_000_000_000 + inside * 100_000_000 + offset;
     const id = blockIdOf(operation);
+    const named = preRows.findIndex((row) => row.id === id);
     const from =
-      goWhole.has(id) && !insertsBefore(operation)
-        ? preRows.findIndex((row) => row.id === id)
+      goWhole.has(id) && !insertsBefore(operation) && block === named + 1
+        ? named
         : block;
     return gapStart(from) * 1_000_000_000 + offset;
   };
@@ -1089,13 +1095,16 @@ export const sequentialGroups = ({
     const index = inputOrder.get(operation.id);
     if (index === undefined)
       throw new Error("An applied operation has no input position.");
-    // The named paragraph's own join too: the block copies the paragraph
-    // that join leaves as the batch read it.
-    return preRows.slice(gap, named + 1).flatMap(({ id }) => {
+    // The named paragraph's own join too, up to where it ends: the block
+    // copies the paragraph that join leaves as the batch read it.
+    const survivor = joinsInto.get(blockIdOf(operation))?.survivor;
+    const end = preRows.findIndex(({ id }) => id === survivor);
+    const read = preRows.slice(gap, Math.max(end, named + 1));
+    return read.flatMap(({ id }, at) => {
       const mark = markAddress(id);
       const retarget = firstRetarget.get(mark);
       const readsOwnJoin =
-        operation.type === "insertBeforeBlock" && id === blockIdOf(operation);
+        operation.type === "insertBeforeBlock" && gap + at >= named;
       return retarget !== undefined && (index < retarget || readsOwnJoin)
         ? [mark]
         : [];
@@ -1109,6 +1118,7 @@ export const sequentialGroups = ({
   // that name a paragraph before it (one that names it reads it itself).
   const joinEndAddress = (id: string) => `join-end:${id}`;
   const joinEndWordsAddress = (id: string) => `join-end-words:${id}`;
+  const joinTakenAddress = (id: string) => `join-taken:${id}`;
   const joinSurvivors = new Map(
     [...joinsInto.values()].map(({ survivor, keepsWords }) => [
       survivor,
@@ -1122,19 +1132,31 @@ export const sequentialGroups = ({
     if (join === undefined)
       return joinSurvivors.has(id) ? [joinEndWordsAddress(id)] : [];
     const { survivor, keepsWords } = join;
+    // Put after a source with no words, one lands right after it only while
+    // the join still ends in an empty paragraph. A block put before that
+    // paragraph takes the join, and its words end it from then on.
+    const landsAtSource =
+      operation.type === "insertAfterBlock" &&
+      !keepsWords &&
+      preRows.find((row) => row.id === id)?.text === "" &&
+      !besideSource.has(operation.id) &&
+      !retargeted.has(operation.id);
+    const taken = landsAtSource ? [joinTakenAddress(survivor)] : [];
     // A table copies no paragraph's properties, and a last paragraph with
     // words leaves the gap where it is when it goes.
     const copiesProperties =
       operation.type === "insertBeforeBlock" ||
       operation.type === "insertAfterBlock";
     return copiesProperties || !keepsWords
-      ? [joinEndAddress(survivor), joinEndWordsAddress(survivor)]
+      ? [joinEndAddress(survivor), joinEndWordsAddress(survivor), ...taken]
       : [joinEndWordsAddress(survivor)];
   };
   const joinEndChangedBy = (operation: AnyOperation): string[] => {
     const id = blockIdOf(operation);
     const keepsWords = joinSurvivors.get(id);
     if (keepsWords === undefined) return [];
+    if (operation.type === "insertBeforeBlock" && !keepsWords)
+      return [joinTakenAddress(id)];
     if (operation.type === "mergeBlockWithNext")
       return [joinEndAddress(id), joinEndWordsAddress(id)];
     if (operation.type === "deleteBlock") return [joinEndAddress(id)];
