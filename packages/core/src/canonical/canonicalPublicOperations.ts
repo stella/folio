@@ -6201,6 +6201,16 @@ type DeletedRunBeforeOptions = {
   tracked: boolean;
   /** Whether a block the batch puts before the run reads `bounded`. */
   bounds?: boolean;
+  /**
+   * Whether a table before the run is gone once the batch, or the pending
+   * deletion it carries, is accepted; none is by default.
+   */
+  tableGoesWithBatch?: (table: PMNode) => boolean;
+  /**
+   * Whether paragraphs a pending deletion takes whole, which the run follows,
+   * stand from `paragraphStart` on.
+   */
+  goneAfter?: boolean;
 };
 
 /**
@@ -6210,10 +6220,13 @@ type DeletedRunBeforeOptions = {
  * kept paragraph before them, or before the first of them). The deletion is
  * claimed from `claimFrom`, before that insertion and the run's deletions,
  * so it runs after them and retires the break before the run as it stands.
+ * `pastTables`: before the run, or before paragraphs a pending deletion takes
+ * whole, stand tables that go with the batch, and before them the paragraph
+ * at `claimFrom`, which the deletion meets once they are gone.
  */
 type DeletedRun =
   | { type: FinalBreakCarrier<unknown>["type"] }
-  | { type: "bounded"; claimFrom: number };
+  | { type: "bounded" | "pastTables"; claimFrom: number };
 
 /** Whether the batch deletes none of the paragraphs right before. */
 const noDeletedRunBefore = ({ type }: DeletedRun): boolean => {
@@ -6223,6 +6236,7 @@ const noDeletedRunBefore = ({ type }: DeletedRun): boolean => {
     case "kept":
     case "runStart":
     case "bounded":
+    case "pastTables":
       return false;
     default: {
       const unreachable: never = type;
@@ -6230,6 +6244,16 @@ const noDeletedRunBefore = ({ type }: DeletedRun): boolean => {
     }
   }
 };
+
+/** Whether the batch puts a block right beside the paragraph `id` names. */
+const putsBlockBeside = (
+  { insertedBeside, paragraphsAfter, tables }: BesideDeletions,
+  id: string,
+): boolean =>
+  insertedBeside.has(id) ||
+  paragraphsAfter.has(id) ||
+  tables.before.has(id) ||
+  tables.after.has(id);
 
 /**
  * The paragraphs right before the one starting at `paragraphStart` that the
@@ -6244,17 +6268,39 @@ const deletedRunBefore = ({
   besideDeletions,
   tracked,
   bounds = tracked,
+  tableGoesWithBatch = () => false,
+  goneAfter = false,
 }: DeletedRunBeforeOptions): DeletedRun => {
   const at = doc.resolve(paragraphStart - 1);
   let deleted = 0;
+  let passedGone = goneAfter;
+  let passedTable = false;
   let position = paragraphStart - 1;
   for (let index = at.index() - 1; index >= 0; index--) {
     const previous = at.parent.child(index);
     position -= previous.nodeSize;
     if (standsBesideBlocks(previous)) continue;
+    // Right before the paragraph, such a table leaves no run.
+    if (
+      previous.type.name === "table" &&
+      (deleted > 0 || passedGone) &&
+      tableGoesWithBatch(previous)
+    ) {
+      passedTable = true;
+      continue;
+    }
     if (previous.type.name !== "paragraph") break;
-    if (tracked && goesWholeOnAcceptance(previous)) continue;
+    if (tracked && goesWholeOnAcceptance(previous)) {
+      passedGone = true;
+      continue;
+    }
     const id: unknown = previous.attrs["paraId"];
+    if (passedTable) {
+      if (typeof id !== "string" || putsBlockBeside(besideDeletions, id)) break;
+      if (!besideDeletions.deleted.has(id))
+        return { type: "pastTables", claimFrom: position + 1 };
+      continue;
+    }
     if (typeof id !== "string")
       return { type: deleted === 0 ? "none" : "kept" };
     const blockAfter =
@@ -9256,7 +9302,9 @@ export class CanonicalPublicOperations {
       let from = paragraph.start;
       if (retiresRun)
         from =
-          deletedRun.type === "bounded" ? deletedRun.claimFrom : previous.start;
+          deletedRun.type === "bounded" || deletedRun.type === "pastTables"
+            ? deletedRun.claimFrom
+            : previous.start;
       // Run after the insertion beside the paragraph that stays before the
       // join. A paragraph already pending whole deletion cannot order it.
       else if (
@@ -9389,25 +9437,30 @@ export class CanonicalPublicOperations {
         : own(paragraph.start, end);
       if (cleared.isErr()) return cleared;
       const intents: EditorIntent[] = [...cleared.value];
-      // After tables the batch removes, it joins the paragraph before them,
-      // claimed from there so it runs once they are gone.
+      // After tables the batch removes, and paragraphs that go between, it
+      // joins the paragraph before them, claimed from there so it runs once
+      // they are gone.
+      const joined =
+        deletedRun.type === "pastTables"
+          ? projection.paragraphStartingAt(deletedRun.claimFrom - 1)
+          : pastDeletedTables;
       if (
-        previous === undefined &&
+        (previous === undefined || deletedRun.type === "pastTables") &&
         after === null &&
-        pastDeletedTables !== undefined &&
+        joined !== undefined &&
         operation.moveId === undefined
       ) {
         intents.push({
           type: "joinParagraphs",
           story: projectionStory,
-          blockId: pastDeletedTables.blockId,
+          blockId: joined.blockId,
           nextBlockId: paragraph.blockId,
           survivor: directJoinSurvivor({ laterMarkRemains: true }),
         });
         return tracking({
           intents,
           normalizations: [],
-          from: pastDeletedTables.start,
+          from: joined.start,
           to: end,
         });
       }
@@ -9451,13 +9504,17 @@ export class CanonicalPublicOperations {
         ...joinOrder,
         ...(joinsIntoSectionMark ? { keepsSectionBreak: true as const } : {}),
       });
-    } else if (previous !== undefined && deletedRun.type === "bounded") {
+    } else if (
+      deletedRun.type === "pastTables" ||
+      (previous !== undefined && deletedRun.type === "bounded")
+    ) {
       // The batch deletes the paragraphs right before it and inserts a block
-      // that then stands before them. Claimed from before that insertion and
-      // the run's deletions, the block deletion runs after them and retires
-      // the break before the run as it stands then: the inserted paragraph's,
-      // whose properties this paragraph takes, or none after a table, as one
-      // at a time.
+      // that then stands before them, or tables that go stand there. Claimed
+      // from before that insertion, those tables and the run's deletions, the
+      // block deletion runs after them and retires the break before the run as
+      // it stands then: the inserted paragraph's, whose properties this
+      // paragraph takes, the one before the tables, or none after a table, as
+      // one at a time.
       return tracking({
         intents: [
           {
@@ -10548,6 +10605,14 @@ export class CanonicalPublicOperations {
                 besideDeletions,
                 tracked,
                 bounds: tracked || keepsSectionMark,
+                ...(blockAfter === null &&
+                !followed &&
+                operation.moveId === undefined
+                  ? {
+                      tableGoesWithBatch: tableWillBeRemoved,
+                      goneAfter: opening !== undefined,
+                    }
+                  : {}),
               }),
         refusal,
       });

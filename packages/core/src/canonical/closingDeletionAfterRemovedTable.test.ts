@@ -140,6 +140,198 @@ for (const paragraph of ORIGINS)
         ).toEqual(oneAtATime);
       });
 
+/** When the table and the paragraph after it are deleted: the rest in a batch. */
+const BETWEEN_GOES = [
+  "before the batch",
+  "in the batch",
+  "in the batch after the table",
+] as const;
+
+type Between = {
+  paragraph: (typeof ORIGINS)[number];
+  table: (typeof ORIGINS)[number];
+  between: (typeof ORIGINS)[number];
+  goes: (typeof BETWEEN_GOES)[number];
+  closing: "Closing." | "";
+  deletesRows: boolean;
+};
+
+/** What stands after the table, and whether its rows are deleted one by one. */
+const AFTER_TABLE = [
+  { between: "document", closing: "Closing.", deletesRows: false },
+  { between: "document", closing: "Closing.", deletesRows: true },
+  { between: "document", closing: "", deletesRows: false },
+  { between: "added", closing: "Closing.", deletesRows: false },
+  { between: "added", closing: "", deletesRows: false },
+] as const satisfies readonly Partial<Between>[];
+
+/** Opening, Before, a table, Between and Closing, and the deletions to make. */
+const pastBetween = async ({
+  paragraph,
+  table,
+  between,
+  goes,
+  closing,
+  deletesRows,
+}: Between) => {
+  const prepared = await open(
+    await createDocx(fromMarkdown("Opening.\n\nClosing.")),
+    AUTHOR,
+  );
+  apply({
+    reviewer: prepared,
+    mode: between === "added" ? "tracked-changes" : "direct",
+    operations: [
+      {
+        id: "between",
+        type: "insertAfterBlock",
+        blockId: blockWith(prepared, "Opening."),
+        text: "Between.",
+      },
+    ],
+  });
+  apply({
+    reviewer: prepared,
+    mode: paragraph === "added" ? "tracked-changes" : "direct",
+    operations: [
+      {
+        id: "before",
+        type: "insertAfterBlock",
+        blockId: blockWith(prepared, "Opening."),
+        text: "Before.",
+      },
+    ],
+  });
+  apply({
+    reviewer: prepared,
+    mode: table === "added" ? "tracked-changes" : "direct",
+    operations: [
+      {
+        id: "table",
+        type: "insertTable",
+        blockId: blockWith(prepared, "Before."),
+        rows: [["Cell 1"], ["Cell 2"]],
+      },
+    ],
+  });
+  const closingId = blockWith(prepared, "Closing.");
+  if (closing === "")
+    apply({
+      reviewer: prepared,
+      mode: "direct",
+      operations: [
+        { id: "empty", type: "replaceBlock", blockId: closingId, text: "" },
+      ],
+    });
+  const betweenGoes: FolioAIEditOperation[] = [
+    {
+      id: "delete-between",
+      type: "deleteBlock",
+      blockId: blockWith(prepared, "Between."),
+    },
+  ];
+  const tableGoes = ["Cell 1", "Cell 2"]
+    .slice(0, deletesRows ? 2 : 1)
+    .map((text, index): FolioAIEditOperation => ({
+      id: `delete-table-${index}`,
+      type: deletesRows ? "deleteTableRow" : "deleteTable",
+      blockId: blockWith(prepared, text),
+    }));
+  const inBatch = {
+    "before the batch": { before: betweenGoes, batch: tableGoes },
+    "in the batch": { before: [], batch: [...tableGoes, ...betweenGoes] },
+    "in the batch after the table": { before: tableGoes, batch: betweenGoes },
+  }[goes];
+  if (inBatch.before.length > 0)
+    apply({
+      reviewer: prepared,
+      mode: "tracked-changes",
+      operations: inBatch.before,
+    });
+  const bytes = await prepared.toBuffer();
+  const operations: FolioAIEditOperation[] = [
+    ...inBatch.batch,
+    { id: "delete-closing", type: "deleteBlock", blockId: closingId },
+  ];
+  return { bytes, operations };
+};
+
+for (const paragraph of ORIGINS)
+  for (const table of ORIGINS)
+    for (const goes of BETWEEN_GOES)
+      for (const { between, closing, deletesRows } of AFTER_TABLE)
+        test(`a ${closing === "" ? "blank " : ""}closing paragraph goes with a table, ${table}, its ${deletesRows ? "rows" : "whole"} deleted, past a paragraph, ${between}, deleted ${goes}, after a paragraph, ${paragraph}`, async () => {
+          const { bytes, operations } = await pastBetween({
+            paragraph,
+            table,
+            between,
+            goes,
+            closing,
+            deletesRows,
+          });
+          // An added break before a table that still stands is not retired.
+          const breakStays = paragraph === "added" && table === "document";
+          const recordsNothing = breakStays && closing === "";
+          const edited = async (
+            mode: Mode,
+            groups: readonly (readonly FolioAIEditOperation[])[],
+          ) => {
+            const reviewer = await open(bytes, AUTHOR);
+            const skipped = groups.flatMap(
+              (group) =>
+                reviewer.applyOperations([...group], {
+                  mode,
+                  undefinedReferences: "refuse",
+                }).skipped,
+            );
+            expect(skipped.map(({ id, reason }) => [id, reason])).toEqual(
+              mode === "tracked-changes" && recordsNothing
+                ? [["delete-closing", "noopOperation"]]
+                : [],
+            );
+            return reviewer;
+          };
+          const single = operations.map((operation) => [operation]);
+          const remains = breakStays
+            ? ["Opening.", "Before.", ""]
+            : ["Opening.", "Before."];
+          for (const groups of [
+            [operations],
+            [operations.toReversed()],
+            single,
+          ]) {
+            const reviewer = await edited("tracked-changes", groups);
+            reviewer.acceptAll();
+            expect(texts(reviewer)).toEqual(remains);
+          }
+          // Each record accepted once, in either order: the closing
+          // paragraph's waits for the table's.
+          for (const backwards of [false, true]) {
+            const reviewer = await edited("tracked-changes", [operations]);
+            const changes = reviewer.getChanges();
+            for (const change of backwards ? changes.toReversed() : changes)
+              expect(reviewer.acceptChange(change)).toBe(true);
+            expect(reviewer.getChanges()).toEqual([]);
+            expect(texts(reviewer)).toEqual(remains);
+          }
+          const rejected = await edited("tracked-changes", [operations]);
+          const untouched = await open(bytes, AUTHOR);
+          rejected.rejectAll();
+          untouched.rejectAll();
+          expect(texts(rejected)).toEqual(texts(untouched));
+          // Applied directly, what an earlier tracked deletion holds stands.
+          if (goes !== "in the batch") return;
+          for (const groups of [
+            [operations],
+            [operations.toReversed()],
+            single,
+          ])
+            expect(texts(await edited("direct", groups))).toEqual([
+              "Opening.",
+              "Before.",
+            ]);
+        });
+
 for (const paragraph of ORIGINS)
   test(`an empty closing paragraph resolves alike in a batch and alone after a table, ${paragraph} paragraph before it`, async () => {
     const prepared = await open(
