@@ -5,7 +5,7 @@ import type { Document, DocumentBody, Paragraph } from "../model/document";
 import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
-  gapBeforeExhaustedSplitComments,
+  gapOutsideExhaustedComments,
   newlyExhaustedCommentIds,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
@@ -67,7 +67,8 @@ type RangeEndAfterDeletionOptions = {
   after: Document;
   from: TextPosition;
   to: TextPosition;
-  placesText?: true;
+  /** The author of the tracked text that goes there, if any does. */
+  textBy?: string;
 };
 
 /**
@@ -85,7 +86,9 @@ type RangeEndAfterDeletionOptions = {
  *   its thread goes, replies included, directly and once the suggestion is
  *   accepted (`newlyExhaustedCommentIds`). A point comment, or a range that
  *   covered nothing before, keeps its thread and stands where the new words
- *   start.
+ *   start. While words the same author struck still hold its range open, new
+ *   text goes outside it (`gapOutsideExhaustedComments`), so it goes with
+ *   them.
  * - Tracked, the struck words keep every marker among them
  *   (`replacementDeletionSegments` ends a stretch at each), so rejecting
  *   restores each anchor exactly and accepting leaves the direct result.
@@ -106,7 +109,7 @@ export const rangeEndAfterDeletion = ({
   after,
   from,
   to,
-  placesText,
+  textBy,
 }: RangeEndAfterDeletionOptions): TextPosition => {
   const runs = selectedParagraphRuns(before, from, to);
   if (runs.isErr())
@@ -167,22 +170,28 @@ export const rangeEndAfterDeletion = ({
     zeroWidthLeavesAt(source.content, end.offset).length - end.zeroWidthBefore;
   const zeroWidthBefore =
     zeroWidthLeavesAt(target.content, offset).length - following;
-  if (
-    placesText &&
-    idKey(from.blockId) === idKey(to.blockId) &&
-    from.offset === 0 &&
-    to.offset === sourceLength &&
-    sourceLength > 0
-  ) {
-    const opening = gapBeforeExhaustedSplitComments({ body, source, target });
-    if (opening !== undefined)
-      return { story: from.story, blockId: from.blockId, ...opening };
-  }
   const gap = { offset, zeroWidthBefore };
+  const past = caret ? gap : pastEndedComments(target.content, gap);
   return {
     story: from.story,
     blockId: holder.paraId ?? to.blockId,
-    ...(caret ? gap : pastEndedComments(target.content, gap)),
+    ...(textBy !== undefined && !caret
+      ? gapOutsideExhaustedComments({
+          author: textBy,
+          before,
+          document: after,
+          story: from.story,
+          paragraph: target,
+          gap: past,
+          from:
+            idKey(from.blockId) === idKey(target.paraId ?? "")
+              ? {
+                  offset: from.offset,
+                  zeroWidthBefore: from.zeroWidthBefore ?? 0,
+                }
+              : { offset: 0, zeroWidthBefore: 0 },
+        })
+      : past),
   };
 };
 
@@ -479,7 +488,7 @@ export const planTrackedReplacement = (
     to: options.to,
     ...(replacement.paragraphs.length === 0 &&
     replacement.tail.content.length > 0
-      ? { placesText: true }
+      ? { textBy: options.revision.author }
       : {}),
   });
   const sectionBreaks: SetSectionEndpointOp[] = [];
