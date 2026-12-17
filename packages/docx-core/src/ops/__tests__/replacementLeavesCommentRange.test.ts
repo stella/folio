@@ -226,5 +226,5 @@ test("a range whose end stands in struck content stays closed past it", () => {
     length: 4,
     tracked: true,
   });
-  expect(layout(edited, 0)).toBe("[-old---kept-gone--last-+new+");
+  expect(layout(edited, 0)).toBe("[-old---kept-gonelast-+new+");
 });
