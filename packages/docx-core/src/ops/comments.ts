@@ -765,13 +765,14 @@ const coveredCommentIds = (document: Document): Set<number> => {
  * The text goes before the ranges' opening, or past their end where words
  * struck earlier stand only between that opening and `from`, so rejecting
  * one of those deletions leaves the text on the same side of its words. With
- * such words on both sides it goes before the opening.
+ * such words on both sides it goes before the opening. A range an earlier
+ * paragraph opens is left past its end alone.
  *
  * `before` is the document whose words the ranges held, when the edit has
  * already removed some, and `taken` the words it is about to remove from
- * `paragraph`. With `author`, words another author struck still hold a range:
- * that deletion is resolved on its own, and rejecting it keeps the new text
- * beside its words, in the comment.
+ * `paragraph`. Words whose author `isGone` excludes still hold a range: that
+ * deletion is resolved on its own, and rejecting it keeps the new text beside
+ * its words, in the comment.
  */
 export const gapOutsideExhaustedComments = ({
   document,
@@ -781,7 +782,7 @@ export const gapOutsideExhaustedComments = ({
   from = gap,
   before = document,
   taken,
-  author,
+  isGone = () => true,
 }: {
   document: Document;
   story: OpStory;
@@ -792,12 +793,12 @@ export const gapOutsideExhaustedComments = ({
   from?: Gap;
   before?: Document;
   taken?: { from: Gap; to: Gap };
-  author?: string | undefined;
+  /** Whether words that author struck count as gone. */
+  isGone?: (author: string) => boolean;
 }): Gap => {
   const spans = leafSpans(paragraph.content);
   const isStruck = (node: InlineNode) =>
-    isRemovedRevisionNode(node) &&
-    (author === undefined || node.info.author === author);
+    isRemovedRevisionNode(node) && isGone(node.info.author);
   const leavesOf = (candidate: Paragraph) => {
     if (candidate !== paragraph) return leafSpans(candidate.content);
     if (taken === undefined) return spans;
@@ -813,17 +814,25 @@ export const gapOutsideExhaustedComments = ({
     "unstruck",
     isStruck,
   );
-  /** The ranges around `at` that keep no words in this paragraph, outermost first. */
-  const emptiedAround = (at: Gap): Map<number, Gap> => {
-    const around = new Map<number, Gap>();
+  /**
+   * The ranges around `at` that keep no words in this paragraph with their
+   * opening: outermost first, then those an earlier paragraph opens.
+   */
+  const emptiedAround = (at: Gap): Map<number, Gap | undefined> => {
+    const around = new Map<number, Gap | undefined>();
+    const opened = new Set<number>();
     for (const { node, before: opening, after, ancestors } of spans) {
-      if (compareGaps(after, at) > 0) break;
+      if (node.type === "commentRangeStart") opened.add(node.id);
       // An opening inside struck content goes with it, whatever it covers.
       if (ancestors.some(isRemovedRevisionNode)) continue;
-      if (node.type === "commentRangeStart" && !survivesHere.has(node.id))
+      const isPast = compareGaps(after, at) > 0;
+      if (node.type === "commentRangeStart" && !isPast)
         around.set(node.id, opening);
-      if (node.type === "commentRangeEnd") around.delete(node.id);
+      if (node.type !== "commentRangeEnd") continue;
+      if (!isPast) around.delete(node.id);
+      else if (!opened.has(node.id)) around.set(node.id, undefined);
     }
+    for (const id of survivesHere) around.delete(id);
     return around;
   };
   if (emptiedAround(gap).size === 0) return gap;
@@ -846,35 +855,41 @@ export const gapOutsideExhaustedComments = ({
     [...emptiedAround(at)].filter(
       ([id]) => covers.has(id) && !survives.has(id),
     );
+  const exhausted = new Map(exhaustedAround(gap));
+  if (exhausted.size === 0) return gap;
   // The opening of one such range can stand inside another that ends before
   // the gap, which the text then leaves too.
   let opening = gap;
   for (;;) {
-    const outermost = exhaustedAround(opening).at(0);
+    const outermost = exhaustedAround(opening).find(
+      ([, at]) => at !== undefined,
+    )?.[1];
     if (outermost === undefined) break;
-    [, opening] = outermost;
+    opening = outermost;
   }
   const holdsWords = (start: Gap, end: Gap) =>
+    compareGaps(start, end) < 0 &&
     spans.some(
       ({ node, before: at, after }) =>
-        compareGaps(at, start) >= 0 &&
-        compareGaps(after, end) <= 0 &&
+        compareGaps(at, end) < 0 &&
+        compareGaps(after, start) > 0 &&
         coversContent(node),
     );
-  if (!holdsWords(opening, taken?.from ?? from)) return opening;
-  const ranges = new Set(exhaustedAround(gap).map(([id]) => id));
+  const opensEarlier = [...exhausted.values()].includes(undefined);
+  if (!opensEarlier && !holdsWords(opening, taken?.from ?? from))
+    return opening;
   const ends = spans.filter(
     ({ node, before: at, ancestors }) =>
       node.type === "commentRangeEnd" &&
-      ranges.has(node.id) &&
+      exhausted.has(node.id) &&
       compareGaps(at, gap) >= 0 &&
       !ancestors.some(isRemovedRevisionNode),
   );
   const end = ends.at(-1)?.after;
   return end !== undefined &&
-    ends.length === ranges.size &&
+    ends.length === exhausted.size &&
     exhaustedAround(end).length === 0 &&
-    !holdsWords(gap, end)
+    (opensEarlier || !holdsWords(gap, end))
     ? end
     : opening;
 };

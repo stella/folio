@@ -7,6 +7,7 @@ import { storyBody, storyParagraphs } from "./blocks";
 import {
   gapOutsideExhaustedComments,
   newlyExhaustedCommentIds,
+  openSplitCommentIds,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
@@ -67,8 +68,8 @@ type RangeEndAfterDeletionOptions = {
   after: Document;
   from: TextPosition;
   to: TextPosition;
-  /** The author of the tracked text that goes there, if any does. */
-  textBy?: string;
+  /** Text goes there, tracked by `author` or, without one, directly. */
+  placesText?: { author?: string };
 };
 
 /**
@@ -109,7 +110,7 @@ export const rangeEndAfterDeletion = ({
   after,
   from,
   to,
-  textBy,
+  placesText,
 }: RangeEndAfterDeletionOptions): TextPosition => {
   const runs = selectedParagraphRuns(before, from, to);
   if (runs.isErr())
@@ -172,12 +173,22 @@ export const rangeEndAfterDeletion = ({
     zeroWidthLeavesAt(target.content, offset).length - following;
   const gap = { offset, zeroWidthBefore };
   const past = caret ? gap : pastEndedComments(target.content, gap);
+  // Directly, struck words hold a range, except one that only they hold open
+  // in another paragraph once this one is replaced whole.
+  const replacesSplitRange =
+    idKey(from.blockId) === idKey(to.blockId) &&
+    from.offset === 0 &&
+    to.offset === sourceLength &&
+    openSplitCommentIds(source).size > 0;
   return {
     story: from.story,
     blockId: holder.paraId ?? to.blockId,
-    ...(textBy !== undefined && !caret
+    ...(placesText !== undefined && !caret
       ? gapOutsideExhaustedComments({
-          author: textBy,
+          isGone: (author) =>
+            placesText.author === undefined
+              ? replacesSplitRange
+              : placesText.author === author,
           before,
           document: after,
           story: from.story,
@@ -488,7 +499,7 @@ export const planTrackedReplacement = (
     to: options.to,
     ...(replacement.paragraphs.length === 0 &&
     replacement.tail.content.length > 0
-      ? { textBy: options.revision.author }
+      ? { placesText: { author: options.revision.author } }
       : {}),
   });
   const sectionBreaks: SetSectionEndpointOp[] = [];

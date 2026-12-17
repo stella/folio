@@ -5880,6 +5880,7 @@ const compileInStory = (
           stamp: mode.revision,
           content,
         });
+        const ownAuthor = mode.revision.author;
         // A comment left with struck words alone keeps none of the typed text,
         // which then goes outside its range, and so outside the insertion.
         if (
@@ -5891,7 +5892,7 @@ const compileInStory = (
               paragraph,
               gap: typedAt,
               taken: { from: start, to: end },
-              author: mode.revision.author,
+              isGone: (author) => author === ownAuthor,
             }),
             typedAt,
           ) === 0
@@ -6344,6 +6345,7 @@ const compileInStory = (
           after: afterDeletion,
           from,
           to,
+          ...(text === "" ? {} : { placesText: {} }),
         });
         if (text === "") {
           const remaining = paragraphAt(afterDeletion, at);

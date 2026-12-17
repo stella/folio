@@ -1,0 +1,182 @@
+/**
+ * Text that replaces the last words a comment's range keeps goes outside that
+ * range while struck words still hold it open, in whichever paragraph the
+ * range opens or ends.
+ */
+import { expect, test } from "bun:test";
+
+import type { Document, ParagraphContent } from "../../model/document";
+import { applyDocumentOps } from "../apply";
+import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
+import { OP_STORIES } from "../types";
+
+const DATE = "2026-01-01T00:00:00Z";
+const IDS = ["12345678", "12345679"] as const;
+
+const run = (text: string) =>
+  ({ type: "run", content: [{ type: "text", text }] }) as const;
+const struck = (id: number, text: string): ParagraphContent => ({
+  type: "deletion",
+  info: { id, author: "A", date: DATE },
+  content: [run(text)],
+});
+const OPENING: ParagraphContent = { type: "commentRangeStart", id: 1 };
+const ENDING: ParagraphContent[] = [
+  { type: "commentRangeEnd", id: 1 },
+  { type: "commentReference", id: 1 },
+];
+
+const documentOf = (...contents: ParagraphContent[][]): Document => ({
+  package: {
+    document: {
+      content: contents.map((content, index) => ({
+        type: "paragraph",
+        paraId: IDS[index] ?? "",
+        content,
+      })),
+      comments: contents.flat().flatMap((node) =>
+        node.type === "commentReference"
+          ? [
+              {
+                id: node.id,
+                author: "A",
+                date: DATE,
+                anchorKind: "range" as const,
+                content: [
+                  {
+                    type: "paragraph" as const,
+                    paraId: `0A00000${node.id}`,
+                    content: [run("Note.")],
+                  },
+                ],
+              },
+            ]
+          : [],
+      ),
+    },
+  },
+});
+
+type ReplaceOptions = {
+  document: Document;
+  blockId: string;
+  length: number;
+  tracked: boolean;
+};
+const replaceStart = ({
+  document,
+  blockId,
+  length,
+  tracked,
+}: ReplaceOptions): Document => {
+  const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
+  const intent = {
+    type: "replaceText" as const,
+    from: at(0),
+    to: at(length),
+    text: "new",
+  };
+  const ids = allocateEditorIntentIds(document, intent);
+  const { ops } = compileEditorIntent(document, {
+    intent,
+    mode: tracked
+      ? {
+          type: "suggesting",
+          revision: { id: ids.revisionId, author: "A", date: DATE },
+          newIds: ids.newIds,
+        }
+      : { type: "editing", newIds: ids.newIds },
+  }).unwrap();
+  return applyDocumentOps(document, ops).unwrap().document;
+};
+
+const textOf = (content: readonly unknown[]): string =>
+  JSON.stringify(content)
+    .matchAll(/"text":"([^"]*)"/gu)
+    .toArray()
+    .map(([, text]) => text)
+    .join("");
+
+/** The paragraph's content in order: words, `-struck-`, `+inserted+`, `[`, `]`. */
+const layout = (document: Document, index: number): string => {
+  const block = document.package.document.content[index];
+  if (block?.type !== "paragraph") throw new TypeError("Expected a paragraph");
+  return block.content
+    .map((node) => {
+      if (node.type === "commentRangeStart") return "[";
+      if (node.type === "commentRangeEnd") return "]";
+      if (node.type === "deletion") return `-${textOf(node.content)}-`;
+      if (node.type === "insertion") return `+${textOf(node.content)}+`;
+      return node.type === "run" ? textOf(node.content) : "";
+    })
+    .join("");
+};
+
+test("a tracked replacement leaves a range an earlier paragraph opens past its end", () => {
+  const document = documentOf(
+    [run("Before "), OPENING, struck(10, "old")],
+    [
+      run("last"),
+      { type: "bookmarkStart", id: 20, name: "mark" },
+      { type: "bookmarkEnd", id: 20 },
+      struck(11, "gone"),
+      ...ENDING,
+      run(" after."),
+    ],
+  );
+  const edited = replaceStart({
+    document,
+    blockId: IDS[1],
+    length: 4,
+    tracked: true,
+  });
+  expect([layout(edited, 0), layout(edited, 1)]).toEqual([
+    "Before [-old-",
+    "-last--gone-]+new+ after.",
+  ]);
+});
+
+for (const tracked of [false, true])
+  test(`a ${tracked ? "tracked" : "direct"} replacement goes before a range struck words hold in the next paragraph`, () => {
+    const document = documentOf(
+      [OPENING, run("last")],
+      [struck(10, "old"), ...ENDING, run(" after.")],
+    );
+    const edited = replaceStart({
+      document,
+      blockId: IDS[0],
+      length: 4,
+      tracked,
+    });
+    expect(layout(edited, 0)).toBe(tracked ? "+new+[-last-" : "new[");
+  });
+
+test("a direct replacement leaves a range it empties past another comment's opening", () => {
+  const document = documentOf([
+    OPENING,
+    run("last"),
+    { type: "commentRangeStart", id: 2 },
+    ...ENDING,
+    run("kept"),
+    { type: "commentRangeEnd", id: 2 },
+    { type: "commentReference", id: 2 },
+  ]);
+  const edited = replaceStart({
+    document,
+    blockId: IDS[0],
+    length: 4,
+    tracked: false,
+  });
+  expect(edited.package.document.comments?.map(({ id }) => id)).toEqual([2]);
+  expect(layout(edited, 0)).toBe("new[kept]");
+});
+
+test("a direct replacement keeps its text beside words struck in the range", () => {
+  const edited = replaceStart({
+    document: documentOf([OPENING, run("last"), struck(10, "old"), ...ENDING]),
+    blockId: IDS[0],
+    length: 4,
+    tracked: false,
+  });
+  expect(layout(edited, 0)).toBe("[new-old-]");
+});
