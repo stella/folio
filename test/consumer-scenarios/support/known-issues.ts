@@ -83,62 +83,27 @@ export const matchesFailureSymptom = (
   );
 };
 
-/** The pending blocks of a document read as `{ live, accepted }`. */
-const describeBlocks = (read: unknown): string[] | undefined => {
-  if (typeof read !== "object" || read === null || !("live" in read))
-    return undefined;
-  const { live } = read;
-  return Array.isArray(live)
-    ? live.map(
-        (block: { text?: unknown; styleId?: unknown } | null | undefined) =>
-          `${String(block?.styleId ?? "plain")}: ${String(block?.text)}`,
-      )
-    : undefined;
-};
-
-/** A comparison of two reads that fails with exactly these pending blocks. */
-const listsDiffer =
-  (oneAtATime: readonly string[], batch: readonly string[]) =>
+/** A comparison that fails with exactly these two values. */
+const comparisonFails =
+  (actual: unknown, expected: unknown, message?: string) =>
   (failure: unknown): boolean =>
     failure instanceof assert.AssertionError &&
-    isDeepStrictEqual(describeBlocks(failure.actual), oneAtATime) &&
-    isDeepStrictEqual(describeBlocks(failure.expected), batch);
+    (message === undefined || failure.message === message) &&
+    isDeepStrictEqual(failure.actual, actual) &&
+    isDeepStrictEqual(failure.expected, expected);
 
 export const FINDING_SYMPTOMS: Record<Finding, FailureSymptom> = {
   MARKDOWN_DROPS_TEXT_BOX: /docxToMarkdown writes no text-box paragraph/u,
   COMPARE_REDLINE_FLATTENS_INSERTED_INLINES:
     /redline accepted: main: text .*expected "[^"]*⟦(?:H|S|F:[A-Z]+)⟧/u,
-  BATCH_PLACES_BEFORE_THE_JOINS_NEW_END: listsDiffer(
-    [
-      "Heading2: ",
-      "plain: Words 1.",
-      "plain: insertAfterBlock 1.",
-      "plain: insertAfterBlock 0.",
-      "Heading2: Words 2.",
-    ],
-    [
-      "Heading2: ",
-      "Heading2: insertAfterBlock 0.",
-      "plain: Words 1.",
-      "plain: insertAfterBlock 1.",
-      "Heading2: Words 2.",
-    ],
+  BATCH_PLACES_BEFORE_THE_JOINS_NEW_END: comparisonFails(
+    ["insertAfterBlock 0.", "Words 1.", "insertAfterBlock 1.", "Words 2."],
+    ["Words 1.", "insertAfterBlock 1.", "insertAfterBlock 0.", "Words 2."],
   ),
-  BATCH_STYLES_BY_THE_JOIN_IT_READ: listsDiffer(
-    [
-      "Heading2: Words 0.",
-      "Heading2: insertAfterBlock 0.",
-      "plain: insertBeforeBlock 1.",
-      "plain: ",
-      "Heading2: Words 2.",
-    ],
-    [
-      "Heading2: Words 0.",
-      "Heading2: insertAfterBlock 0.",
-      "Heading2: insertBeforeBlock 1.",
-      "plain: ",
-      "Heading2: Words 2.",
-    ],
+  BATCH_STYLES_BY_THE_JOIN_IT_READ: comparisonFails(
+    { styleId: "Heading2", headingLevel: 2 },
+    { styleId: undefined, headingLevel: undefined },
+    "insertBeforeBlock 1.: properties",
   ),
 };
 
