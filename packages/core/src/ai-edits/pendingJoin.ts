@@ -102,7 +102,20 @@ export type PendingJoinBoundsOptions = {
    * runs them into the paragraph it leaves.
    */
   wordsWritten?: ReadonlySet<number> | undefined;
+  /**
+   * The nearest gap before the paragraph where a batch's earlier operations
+   * put one: as the batch runs it takes the words before it, so no join
+   * reaches back across it.
+   */
+  startsFrom?: number | undefined;
 };
+
+/** Whether the join read back from a paragraph reaches `previous`. */
+const reachesBackTo = (
+  previous: number | null,
+  startsFrom: number | undefined,
+): previous is number =>
+  previous !== null && (startsFrom === undefined || previous >= startsFrom);
 
 const keepsWords = ({
   doc,
@@ -191,12 +204,12 @@ export const joinedFromBefore = (
 };
 
 const incomingJoinIncludes = (
-  { doc, paragraphPos, noteReferences, wordsWritten }: PendingJoinBoundsOptions,
+  { doc, paragraphPos, noteReferences, wordsWritten, startsFrom }: PendingJoinBoundsOptions,
   include: (paragraph: PendingJoinBoundsOptions) => boolean,
 ): boolean => {
   for (
     let previous = joinedFromBefore(doc, paragraphPos);
-    previous !== null;
+    reachesBackTo(previous, startsFrom);
     previous = joinedFromBefore(doc, previous)
   )
     if (include({ doc, paragraphPos: previous, noteReferences, wordsWritten }))
@@ -276,7 +289,8 @@ export type PendingJoinParagraphs = { first: number; last: number };
 export const pendingJoinParagraphs = (
   options: PendingJoinBoundsOptions,
 ): PendingJoinParagraphs => {
-  const { doc, paragraphPos, noteReferences, wordsWritten } = options;
+  const { doc, paragraphPos, noteReferences, wordsWritten, startsFrom } =
+    options;
   const paragraph = doc.nodeAt(paragraphPos);
   let after = paragraphPos;
   if (
@@ -301,7 +315,7 @@ export const pendingJoinParagraphs = (
   ) {
     for (
       let previous = joinedFromBefore(doc, after);
-      previous !== null;
+      reachesBackTo(previous, startsFrom);
       previous = joinedFromBefore(doc, previous)
     )
       if (
@@ -330,7 +344,12 @@ export type PendingBreakInsertion =
    * took it over), or the paragraph keeps none and reads as one paragraph
    * with the one its join leaves (`pendingJoinParagraphs`).
    */
-  | { type: "afterJoin"; survivor: number };
+  | {
+      type: "afterJoin";
+      survivor: number;
+      /** Whether the paragraph itself keeps words. */
+      keepsWords: boolean;
+    };
 
 /**
  * The place of a paragraph put after the paragraph at `paragraphPos`
@@ -347,13 +366,13 @@ export const insertionAfterPendingBreak = (
     const { last } = pendingJoinParagraphs(options);
     return last === paragraphPos
       ? { type: "afterParagraph" }
-      : { type: "afterJoin", survivor: last };
+      : { type: "afterJoin", survivor: last, keepsWords: false };
   }
   const survivor = paragraphLeftAfter({ doc, paragraphPos });
   return survivor === null ||
     keepsWords({ doc, paragraphPos: survivor, noteReferences, wordsWritten })
     ? { type: "afterParagraph" }
-    : { type: "afterJoin", survivor };
+    : { type: "afterJoin", survivor, keepsWords: true };
 };
 
 /**
