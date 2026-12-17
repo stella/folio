@@ -11,7 +11,9 @@
 import { emuToPixels } from "../../utils/units";
 import { isFloatingTextBoxBlock } from "../types";
 import type {
+  FlowBlock,
   ParagraphBlock,
+  ParagraphMeasure,
   TableBlock,
   TableMeasure,
   TextBoxBlock,
@@ -33,6 +35,56 @@ export type HeaderFooterLayoutInfo = {
     left: number;
   };
 };
+
+/** Whether a paragraph has nothing but blank text. */
+export function isVisuallyEmptyParagraph(block: FlowBlock): boolean {
+  if (block.kind !== "paragraph") {
+    return false;
+  }
+  return block.runs.every(
+    (run) => run.kind === "text" && run.text.trim().length === 0,
+  );
+}
+
+/**
+ * Whether an empty paragraph was authored as a spacer, and so keeps the
+ * spacing its style gives it.
+ */
+export function preservesInheritedSpacing(block: ParagraphBlock): boolean {
+  if (!isVisuallyEmptyParagraph(block)) {
+    return false;
+  }
+  return (
+    block.attrs?.styleId !== undefined ||
+    block.attrs?.hasDirectParagraphFormatting === true ||
+    block.attrs?.hasDirectParagraphMarkFormatting === true
+  );
+}
+
+/**
+ * Whether a header or footer paragraph holds the space on this side. Spacing
+ * from a style is dropped on a paragraph with text (#380), and kept on an
+ * empty one that was authored as a spacer.
+ */
+export const headerFooterHoldsSpacing = (
+  block: ParagraphBlock,
+  side: "before" | "after",
+): boolean =>
+  block.attrs?.spacingExplicit?.[side] === true ||
+  preservesInheritedSpacing(block);
+
+/**
+ * The space above a paragraph's first line. The measure reserves it and both
+ * painters start the lines below it. A blank paragraph measured to no height
+ * holds none.
+ */
+export const headerFooterSpaceBefore = (
+  block: ParagraphBlock,
+  measure: Pick<ParagraphMeasure, "totalHeight">,
+): number =>
+  measure.totalHeight > 0 && headerFooterHoldsSpacing(block, "before")
+    ? (block.attrs?.spacing?.before ?? 0)
+    : 0;
 
 function getPositionAlignment(
   position: { align?: string; alignment?: string } | undefined,

@@ -7,8 +7,10 @@
  */
 
 import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
+import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { getExactTableRowBottomMargins } from "../../layout-engine/measure/tableCellGrid";
 import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagraphLayout";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   FootnoteContent,
@@ -369,13 +371,7 @@ export function convertFootnoteToContent(
 
   let totalHeight = 0;
   for (const measure of measures) {
-    if (measure.kind === "paragraph") {
-      totalHeight += measure.totalHeight;
-    } else if (measure.kind === "table") {
-      totalHeight += measure.totalHeight;
-    } else if (measure.kind === "image" || measure.kind === "textBox") {
-      totalHeight += measure.height;
-    }
+    totalHeight += storyBlockHeight(measure);
   }
 
   return {
@@ -960,14 +956,17 @@ export function measureFootnoteSeparatorBand(
   if (separator === undefined) {
     return undefined;
   }
-  const { flowBlocks } = convertNoteStoryToFlowBlocks(
-    separator.content,
-    options,
+  const flowBlocks = resolveEffectiveParagraphSpacingTree(
+    convertNoteStoryToFlowBlocks(separator.content, options).flowBlocks,
   );
   if (flowBlocks.length === 0) {
     return undefined;
   }
-  const measures = options.measureBlocks(flowBlocks, contentWidth);
+  const measures = collapseStoryParagraphSpacing({
+    blocks: flowBlocks,
+    measures: options.measureBlocks(flowBlocks, contentWidth),
+    flowHeightOf: (_block, measure) => storyBlockHeight(measure),
+  });
   let height = 0;
   for (const measure of measures) {
     height += storyBlockHeight(measure);

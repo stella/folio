@@ -1,0 +1,62 @@
+import { measuredLineAdvance } from "../lineFlow";
+import { collapseParagraphSpacing } from "../paragraphSpacing";
+import type { FlowBlock, Measure, ParagraphMeasure } from "../types";
+
+type CollapseStoryParagraphSpacingOptions = {
+  /** The story's blocks as measured. */
+  readonly blocks: readonly FlowBlock[];
+  /** Their measures, index for index with `blocks`. */
+  readonly measures: Measure[];
+  /** The height a block takes in the story's flow; zero when it is out of it. */
+  readonly flowHeightOf: (block: FlowBlock, measure: Measure) => number;
+};
+
+/** The space a measured paragraph holds below its last line. */
+const spaceBelowLines = (measure: ParagraphMeasure, before: number): number =>
+  measure.lines.reduce(
+    (space, line) => space - measuredLineAdvance(line),
+    measure.totalHeight - before,
+  );
+
+/**
+ * A header, a footer or a note separator stacks its blocks by their measured heights, and a
+ * paragraph's height holds its space before and its space after. Two
+ * paragraphs in a row share the larger of the spaces between them, as in the
+ * body, so the first gives up the part both hold.
+ */
+export const collapseStoryParagraphSpacing = ({
+  blocks,
+  measures,
+  flowHeightOf,
+}: CollapseStoryParagraphSpacingOptions): Measure[] => {
+  const collapsed = measures.slice();
+  let lead: { index: number; before: number; after: number } | null = null;
+  for (const [index, measure] of measures.entries()) {
+    const block = blocks[index];
+    if (block === undefined || flowHeightOf(block, measure) === 0) {
+      continue;
+    }
+    if (block.kind !== "paragraph") {
+      lead = null;
+      continue;
+    }
+    const before = block.attrs?.spacing?.before ?? 0;
+    const previous = lead === null ? undefined : collapsed[lead.index];
+    if (lead !== null && previous?.kind === "paragraph") {
+      const shared = Math.min(
+        lead.after +
+          before -
+          collapseParagraphSpacing({ before, after: lead.after }),
+        spaceBelowLines(previous, lead.before),
+      );
+      if (shared > 0) {
+        collapsed[lead.index] = {
+          ...previous,
+          totalHeight: previous.totalHeight - shared,
+        };
+      }
+    }
+    lead = { index, before, after: block.attrs?.spacing?.after ?? 0 };
+  }
+  return collapsed;
+};

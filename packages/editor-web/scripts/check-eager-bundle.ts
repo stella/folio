@@ -97,8 +97,10 @@ const BUDGETS = {
   // Keep text clear of tables held to the page after the first page, measured with #4571 and #4581 (+1,900 B minified, +600 B gzip in Vue).
   // Copy the paragraph a pending join ends in (#4586: +351 B minified, +160 B gzip in Vue).
   // Retire the break before deleted tables with the closing one (#4587: +740 B minified, +236 B gzip in Vue).
+  // Share the space between header and footer paragraphs (#4590: +251 B minified, +164 B gzip in Vue).
+  // Size a list item's first line by its marker too (#4592: +1,336 B minified, +338 B gzip in Vue).
   react: { minified: 3_826_350, gzip: 1_206_050, docxOps: 849_630 },
-  vue: { minified: 3_710_400, gzip: 1_176_000, docxOps: 849_740 },
+  vue: { minified: 3_712_000, gzip: 1_176_500, docxOps: 849_740 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
