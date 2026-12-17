@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import type { ReviewerEngine } from "./documents.ts";
 import { holdFailureMarkers } from "./failure-fingerprints.ts";
@@ -23,6 +24,10 @@ export const FINDINGS = {
     "docxToMarkdown writes nothing of a text box's paragraphs, which getContent() and read_document list as blocks (support/readers.ts leaves them out of the Markdown comparison until fixed)",
   COMPARE_REDLINE_FLATTENS_INSERTED_INLINES:
     "folio compare of a revision that inserts a paragraph holding an inline content control writes the inserted text as plain runs: accepted, the paragraph has the text but not the control (scripts/structure-oracle.test.ts)",
+  BATCH_PLACES_BEFORE_THE_JOINS_NEW_END:
+    "a block put after an emptied paragraph whose pending join an earlier block of the batch ends further on lands right after the paragraph; one at a time it lands after that earlier block (scenarios/batch-order.test.ts)",
+  BATCH_STYLES_BY_THE_JOIN_IT_READ:
+    "a block put before a paragraph pending deletion whose pending join an earlier block of the batch starts again copies the paragraph the join ended in; one at a time it copies the paragraph it names (scenarios/batch-order.test.ts)",
 } as const;
 
 export type OpenIssue = keyof typeof OPEN_ISSUES;
@@ -78,16 +83,66 @@ export const matchesFailureSymptom = (
   );
 };
 
+const describeBlocks = (blocks: unknown): string[] | undefined =>
+  Array.isArray(blocks)
+    ? blocks.map(
+        (block: { text?: unknown; styleId?: unknown } | null | undefined) =>
+          `${String(block?.styleId ?? "plain")}: ${String(block?.text)}`,
+      )
+    : undefined;
+
+/** A comparison of block lists that fails with exactly these two lists. */
+const listsDiffer =
+  (oneAtATime: readonly string[], batch: readonly string[]) =>
+  (failure: unknown): boolean =>
+    failure instanceof assert.AssertionError &&
+    isDeepStrictEqual(describeBlocks(failure.actual), oneAtATime) &&
+    isDeepStrictEqual(describeBlocks(failure.expected), batch);
+
 export const FINDING_SYMPTOMS: Record<Finding, FailureSymptom> = {
   MARKDOWN_DROPS_TEXT_BOX: /docxToMarkdown writes no text-box paragraph/u,
   COMPARE_REDLINE_FLATTENS_INSERTED_INLINES:
     /redline accepted: main: text .*expected "[^"]*⟦(?:H|S|F:[A-Z]+)⟧/u,
+  BATCH_PLACES_BEFORE_THE_JOINS_NEW_END: listsDiffer(
+    [
+      "Heading2: ",
+      "plain: Words 1.",
+      "plain: insertAfterBlock 1.",
+      "plain: insertAfterBlock 0.",
+      "Heading2: Words 2.",
+    ],
+    [
+      "Heading2: ",
+      "Heading2: insertAfterBlock 0.",
+      "plain: Words 1.",
+      "plain: insertAfterBlock 1.",
+      "Heading2: Words 2.",
+    ],
+  ),
+  BATCH_STYLES_BY_THE_JOIN_IT_READ: listsDiffer(
+    [
+      "Heading2: Words 0.",
+      "Heading2: insertAfterBlock 0.",
+      "plain: insertBeforeBlock 1.",
+      "plain: ",
+      "Heading2: Words 2.",
+    ],
+    [
+      "Heading2: Words 0.",
+      "Heading2: insertAfterBlock 0.",
+      "Heading2: insertBeforeBlock 1.",
+      "plain: ",
+      "Heading2: Words 2.",
+    ],
+  ),
 };
 
 /** The engines each finding reproduces on. */
 export const FINDING_ENGINES = {
   MARKDOWN_DROPS_TEXT_BOX: ["canonical"],
   COMPARE_REDLINE_FLATTENS_INSERTED_INLINES: ["canonical"],
+  BATCH_PLACES_BEFORE_THE_JOINS_NEW_END: ["canonical"],
+  BATCH_STYLES_BY_THE_JOIN_IT_READ: ["canonical"],
 } as const satisfies Record<Finding, readonly ReviewerEngine[]>;
 
 const isFinding = (name: string): name is Finding =>

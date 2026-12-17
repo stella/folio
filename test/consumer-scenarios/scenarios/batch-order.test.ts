@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   BATCH_ANNOTATION_KINDS,
@@ -20,6 +21,11 @@ import {
   sequentialGroups,
 } from "../support/batch-replay-order.ts";
 import { openReviewer, packDocument } from "../support/documents.ts";
+import {
+  expectedFailure,
+  type Finding,
+  FINDING_SYMPTOMS,
+} from "../support/known-issues.ts";
 import { restate } from "../support/metamorphic.ts";
 import {
   markDeletedIds,
@@ -560,7 +566,7 @@ const compareWithReplay = async (
   );
   assert.deepEqual(batch.skipped, [], `${mode}: batch`);
   const sequential = await openReviewer(fixture);
-  for (const group of sequentialGroups({
+  const groups = sequentialGroups({
     applied: operations,
     preRows,
     mode,
@@ -570,7 +576,8 @@ const compareWithReplay = async (
       wordsDeleted: wordsDeletedIds(batched),
     }),
     goWhole: blanksGoingWhole(preRows, joinSources),
-  })) {
+  });
+  for (const group of groups) {
     const replayed = sequential.applyDocumentOperations(
       {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -582,6 +589,7 @@ const compareWithReplay = async (
     assert.deepEqual(replayed.skipped, [], `${mode}: one at a time`);
   }
   assert.deepEqual(view(sequential), view(batched), mode);
+  return groups.length;
 };
 
 for (const namedFrom of ["left", "right"] as const) {
@@ -1642,3 +1650,222 @@ test("direct final deletion with a property edit and insertion on its kept carri
     );
   }
 });
+
+/**
+ * Paragraphs a reviewer left as `states` says, a letter each: `K` kept; `B`
+ * blank, its mark kept; `D` deleted, its words and mark pending; `E` emptied,
+ * its mark pending; `J` its words kept, its mark pending.
+ */
+const paragraphsLeftAs = async (states: string) => {
+  const source = await openReviewer(
+    await packDocument(
+      fromMarkdown(
+        [...states]
+          .map((_, index) => `${index % 2 === 0 ? "## " : ""}Words ${index}.`)
+          .join("\n\n"),
+      ),
+    ),
+  );
+  const ids = source.getContent().map(({ id }) => id);
+  for (const [index, state] of [...states].entries()) {
+    const blockId = ids.at(index);
+    assert.ok(blockId);
+    if (state === "K") continue;
+    const { skipped } = source.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: state === "B" ? "direct" : "tracked-changes",
+        operations: [
+          state === "B"
+            ? { id: "blank", type: "replaceBlock", blockId, text: "" }
+            : { id: "delete", type: "deleteBlock", blockId },
+        ],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    assert.deepEqual(skipped, []);
+    if (state === "B" || state === "D") continue;
+    const deletion = source
+      .getChanges()
+      .find(
+        (change) => change.type === "deletion" && change.blockId === blockId,
+      );
+    assert.ok(deletion);
+    assert.ok(
+      state === "E"
+        ? source.acceptChange(deletion)
+        : source.rejectChange(deletion),
+    );
+  }
+  return { fixture: new Uint8Array(await source.toBuffer()), ids };
+};
+
+/** Pairs a batch does not apply as one at a time, each an expected failure. */
+const KNOWN_FAILING_PAIRS: readonly {
+  states: string;
+  pair: readonly [string, string];
+  finding: Finding;
+}[] = [
+  {
+    states: "EJK",
+    pair: ["insertAfterBlock-1", "insertAfterBlock-0"],
+    finding: "BATCH_PLACES_BEFORE_THE_JOINS_NEW_END",
+  },
+  {
+    states: "JDK",
+    pair: ["insertAfterBlock-0", "insertBeforeBlock-1"],
+    finding: "BATCH_STYLES_BY_THE_JOIN_IT_READ",
+  },
+];
+
+const viewAfter = async (
+  fixture: Uint8Array,
+  batches: readonly (readonly FolioDocumentOperation[])[],
+) => {
+  const reviewer = await openReviewer(fixture);
+  for (const operations of batches) {
+    const { skipped } = reviewer.applyDocumentOperations(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        mode: "tracked-changes",
+        operations: [...operations],
+      },
+      { undefinedReferences: "refuse" },
+    );
+    assert.deepEqual(skipped, []);
+  }
+  const live = view(reviewer);
+  reviewer.acceptAll();
+  return { live, accepted: view(reviewer) };
+};
+
+type OneAtATimeOptions = {
+  fixture: Uint8Array;
+  first: FolioDocumentOperation;
+  second: FolioDocumentOperation;
+  /** Whether `sequentialGroups` replays the pair as one batch. */
+  oneGroup: boolean;
+};
+
+/**
+ * A pair as one batch reads, pending and accepted, as the two applied one at
+ * a time: in the batch's order where `sequentialGroups` replays them as one
+ * batch, which compares the batch with itself; in one order or the other
+ * where the replay splits them.
+ */
+const compareWithOneAtATime = async ({
+  fixture,
+  first,
+  second,
+  oneGroup,
+}: OneAtATimeOptions) => {
+  const batch = await viewAfter(fixture, [[first, second]]);
+  if (!oneGroup) {
+    const reversed = await viewAfter(fixture, [[second], [first]]);
+    if (isDeepStrictEqual(reversed, batch)) return;
+  }
+  const inOrder = await viewAfter(fixture, [[first], [second]]);
+  assert.deepEqual(inOrder.live, batch.live);
+  assert.deepEqual(inOrder.accepted, batch.accepted);
+};
+
+const insertionsBeside = (ids: readonly string[]) =>
+  ids.flatMap((blockId, index) =>
+    (["insertBeforeBlock", "insertAfterBlock"] as const).map((type) => ({
+      id: `${type}-${index}`,
+      type,
+      blockId,
+      text: `${type} ${index}.`,
+    })),
+  );
+
+for (const { states, pair, finding } of KNOWN_FAILING_PAIRS)
+  expectedFailure(
+    finding,
+    `${pair.join(", ")} beside paragraphs ${states} apply as one at a time`,
+    FINDING_SYMPTOMS[finding],
+    async () => {
+      const { fixture, ids } = await paragraphsLeftAs(states);
+      const insertions = insertionsBeside(ids);
+      const [first, second] = pair.map((id) =>
+        insertions.find((each) => each.id === id),
+      );
+      assert.ok(first && second);
+      await compareWithOneAtATime({ fixture, first, second, oneGroup: false });
+    },
+  );
+
+// Deleting the last paragraph leaves the mark of the one before it pending, so
+// the words of a kept one join an empty paragraph there.
+for (const states of [
+  "KDB",
+  "KDD",
+  "KED",
+  "KEB",
+  "KEK",
+  "DDB",
+  "DDD",
+  "DED",
+  "DKD",
+  "EKK",
+  "EKD",
+  "EDK",
+  "EDB",
+  "EJK",
+  "EJD",
+  "JDK",
+  "JDD",
+])
+  test(
+    `any two blocks put beside paragraphs ${states} replay in the gaps the batch gives them`,
+    { timeout: 120_000 },
+    async (t) => {
+      const { fixture, ids } = await paragraphsLeftAs(states);
+      const insertions = insertionsBeside(ids);
+      // A block that would become the last paragraph is refused where a
+      // deleted last paragraph leaves a pending property change.
+      const placed: typeof insertions = [];
+      for (const insertion of insertions) {
+        const alone = await openReviewer(fixture);
+        const { skipped } = alone.applyDocumentOperations(
+          {
+            version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+            mode: "tracked-changes",
+            operations: [insertion],
+          },
+          { undefinedReferences: "refuse" },
+        );
+        if (skipped.length === 0) placed.push(insertion);
+        else
+          assert.deepEqual(
+            [
+              states.at(-1),
+              insertion.type,
+              insertion.blockId === ids.at(-1),
+              ...skipped.map(({ reason }) => reason),
+            ],
+            ["D", "insertAfterBlock", true, "pendingParagraphPropertyChange"],
+          );
+      }
+      for (const first of placed)
+        for (const second of placed) {
+          const known = KNOWN_FAILING_PAIRS.some(
+            ({ states: left, pair }) =>
+              left === states && pair[0] === first.id && pair[1] === second.id,
+          );
+          if (first === second || known) continue;
+          await t.test(`${first.id}, ${second.id}`, async () => {
+            const groups = await compareWithReplay(fixture, "tracked-changes", [
+              first,
+              second,
+            ]);
+            await compareWithOneAtATime({
+              fixture,
+              first,
+              second,
+              oneGroup: groups === 1,
+            });
+          });
+        }
+    },
+  );
