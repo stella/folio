@@ -6,18 +6,26 @@ import {
   failureRecord,
 } from "../test/consumer-scenarios/support/failure-fingerprints";
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
+import { type Evidence, uncoveredFingerprints } from "./fuzz-closure-check";
 import { failureClass, upgradeClassKey } from "./fuzz-failure-class";
 import { type Context, type Finding, RUN_TRIGGER } from "./fuzz-failure-issues";
 import {
+  type Ancestry,
+  AWAITING_TITLE,
+  type AwaitingFamily,
   CLASS_BODY_LIMIT,
   type ClosedIssue,
   type ClosedIssueDisposition,
-  duplicateTarget,
+  familyOfIssue,
   fileClasses,
+  isAwaitingIssue,
   type Issue,
   type IssueStore,
-  MAX_NEW_ISSUES,
-  NewIssueCapError,
+  listedFingerprints,
+  NEW_ISSUE_BRAKE,
+  NEW_ISSUE_WINDOW_MS,
+  REOPEN_WITHIN_MS,
+  stateOfIssue,
 } from "./fuzz-issue-classes";
 import flood from "./fuzz-report-flood.fixtures.json";
 
@@ -46,7 +54,27 @@ const finding = (
   return { record, seeds: [seed], records: [record] };
 };
 
-const fakeStore = (initial: Issue[] = []) => {
+const FLOWS = ["insertText > save", "deleteBlock", "splitParagraph > undo"];
+/** A failure of the same family as `finding`, with its own fingerprint per flow. */
+const familyCase = (index: number): Finding => {
+  const error = new Error("listLevel is 3, expected 2");
+  const marker = failureMarker({
+    test: "consumer flow lists / direct",
+    seed: index,
+    path: `0:${index}`,
+    repro: `PROPERTY_TEST_SEED=${index} bun scripts/consumer-scenarios.ts`,
+    failure: error,
+    flow: FLOWS[index] ?? "",
+  });
+  const record = failureRecord(marker, error);
+  return { record, seeds: [index], records: [record] };
+};
+
+/** Long before any run here: an issue that never counts against the brake. */
+const OLD = "2026-01-01T00:00:00Z";
+
+/** `now` is when the fake opens an issue: the clock of the run filing it. */
+const fakeStore = (initial: Issue[] = [], now = () => context.date) => {
   const issues = initial.map((issue) => ({ ...issue }));
   const edits: number[] = [];
   const reopens: number[] = [];
@@ -65,6 +93,7 @@ const fakeStore = (initial: Issue[] = []) => {
         number,
         title,
         body,
+        createdAt: now(),
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -78,11 +107,12 @@ const fakeStore = (initial: Issue[] = []) => {
     },
     reopen: async (number: number, comment: string) => {
       const issue = requireIssue(number);
-      const { title, body } = issue;
+      const { title, body, createdAt } = issue;
       issues[issues.indexOf(issue)] = {
         number,
         title,
         body,
+        createdAt,
         state: "open",
         closedAt: null,
       };
@@ -102,12 +132,14 @@ const report = (
   fake: ReturnType<typeof fakeStore>,
   findings: Finding[],
   runContext = context,
+  awaiting?: (families: readonly AwaitingFamily[]) => void,
 ) =>
   fileClasses({
     findings,
     context: runContext,
     store: fake.store,
     known: new Map(),
+    ...(awaiting && { awaiting }),
   });
 
 const legacy = (closedAt: string | null = null): Issue => {
@@ -116,6 +148,7 @@ const legacy = (closedAt: string | null = null): Issue => {
     title:
       "Fuzz failure [0123456789abcdef]: consumer flow lists / direct: listLevel is 3, expected 2",
     body: "Legacy failure details",
+    createdAt: OLD,
   };
   return closedAt === null
     ? { ...fields, state: "open", closedAt }
@@ -185,27 +218,142 @@ describe("class issue filing", () => {
     expect(fake.created).toEqual([1, 2]);
     expect(fake.edits).toEqual([1]);
     expect(result.map(({ issue }) => issue)).toEqual(["#1", "#2"]);
-    expect(fake.issues.map(({ title }) => withoutBucket(title))).toEqual([
+    expect(fake.issues.map(({ title }) => title)).toEqual([
       "Consumer invariant: Numbering level is preserved",
       "Consumer flow: unrelated failure",
     ]);
-    expect(fake.issues.at(0)?.title).toBe(
-      `Consumer invariant: Numbering level is preserved [${finding(1).record.marker.cause?.signature.slice(0, 8)}]`,
-    );
     expect(fake.issues.at(0)?.body).toContain(
       `Root cause: \`${finding(1).record.marker.cause?.signature}\``,
     );
   });
 
-  test("a closed class without its root cause opens a linked bucket instead of reopening", async () => {
+  test("a family fixed under 14 days ago reopens with its new rows: the fix did not hold", async () => {
+    expect(REOPEN_WITHIN_MS).toBe(14 * 24 * 60 * 60 * 1_000);
     const fake = fakeStore([legacy("2026-09-18T12:00:01Z")]);
-    await report(fake, [finding(1)]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([21]);
-    expect(fake.issues.at(1)?.body).toContain("Previous occurrence: #20");
+    const result = await report(fake, [finding(1)]);
+    expect(result.map(({ issue }) => issue)).toEqual(["#20"]);
+    expect(fake.reopens).toEqual([20]);
+    expect(fake.created).toEqual([]);
+    expect(fake.issues.at(0)?.state).toBe("open");
+    expect(fake.comments.at(0)?.comment).toContain(
+      `Reopening: this family failed again in ${context.runUrl} after its fix closed it.`,
+    );
+    expect(fake.comments.at(0)?.comment).toContain(
+      finding(1).record.marker.fingerprint,
+    );
+    expect(bodyOf(fake, 20)).toContain(
+      `Regressed: this family failed again in ${context.runUrl} after its fix closed it; the fix did not hold it.`,
+    );
+    expect(rowCount(bodyOf(fake, 20))).toBe(1);
+    // Open again, it takes later rows like any open family issue.
+    await report(fake, [finding(2)], {
+      ...context,
+      runUrl: `${context.runUrl}0`,
+    });
+    expect(fake.reopens).toEqual([20]);
+    expect(rowCount(bodyOf(fake, 20))).toBe(2);
   });
 
-  test("a fixed root cause that recurs reopens, counts the recurrence, then a rerun changes nothing", async () => {
+  test("a reopen records what the fix closed; what fails again needs new evidence", async () => {
+    const fake = fakeStore();
+    await report(fake, [familyCase(0), familyCase(1)]);
+    const filed = fake.issues.at(0);
+    if (filed === undefined) throw new Error("Missing filed issue");
+    fake.issues[0] = {
+      ...filed,
+      state: "closed",
+      closedAt: "2026-10-01T12:00:00Z",
+      disposition: FIXED,
+    };
+    await report(fake, [familyCase(1), familyCase(2)], {
+      ...context,
+      runUrl: `${context.runUrl}0`,
+    });
+    expect(fake.reopens).toEqual([1]);
+    const state = stateOfIssue({ number: 1, body: bodyOf(fake, 1) });
+    if (state === null) throw new Error("Missing class state");
+    const fingerprints = [0, 1, 2].map(
+      (index) => familyCase(index).record.marker.fingerprint,
+    );
+    expect(new Set(fingerprints).size).toBe(3);
+    // The fix closed the first two; the second failed again.
+    expect(state.fixed).toEqual(fingerprints.slice(0, 1));
+    expect(listedFingerprints(state).toSorted()).toEqual(
+      fingerprints.toSorted(),
+    );
+  });
+
+  test("a fixed fingerprint failing again on the reopened issue needs evidence again", async () => {
+    const [a, b] = [familyCase(0), familyCase(1)];
+    const fake = fakeStore();
+    await report(fake, [a, b]);
+    const filed = fake.issues.at(0);
+    if (filed === undefined) throw new Error("Missing filed issue");
+    fake.issues[0] = {
+      ...filed,
+      state: "closed",
+      closedAt: "2026-10-01T12:00:00Z",
+      disposition: FIXED,
+    };
+    const fixedAfter = (): string[] =>
+      stateOfIssue({ number: 1, body: bodyOf(fake, 1) })?.fixed ?? [];
+    // Run 1 reopens on A: only B is still fixed.
+    await report(fake, [a], { ...context, runUrl: `${context.runUrl}1` });
+    expect(fake.reopens).toEqual([1]);
+    expect(fixedAfter()).toEqual([b.record.marker.fingerprint]);
+    // Run 2 sees B fail on the open issue: nothing is fixed any more, so a
+    // pull request with evidence for A alone cannot close it.
+    await report(fake, [b], { ...context, runUrl: `${context.runUrl}2` });
+    expect(fake.reopens).toEqual([1]);
+    expect(fixedAfter()).toEqual([]);
+    const state = stateOfIssue({ number: 1, body: bodyOf(fake, 1) });
+    if (state === null) throw new Error("Missing class state");
+    const evidenceForA: Evidence[] = [
+      {
+        kind: "flow",
+        issue: 1,
+        file: "test/consumer-scenarios/flows/a.json",
+        title: `Guards #1 (${a.record.marker.fingerprint})`,
+        digest: "0123abcd",
+      },
+    ];
+    expect(uncoveredFingerprints(state, evidenceForA)).toEqual([
+      b.record.marker.fingerprint,
+    ]);
+  });
+
+  test("a run of a commit without the fix files to the fixed issue and leaves it closed", async () => {
+    const closing = "c".repeat(40);
+    const asked: [string, string][] = [];
+    const file = async (ancestry: Ancestry) => {
+      const fake = fakeStore([legacy("2026-10-01T12:00:00Z")]);
+      const result = await fileClasses({
+        findings: [finding(1)],
+        context,
+        store: { ...fake.store, closingCommit: async () => closing },
+        known: new Map(),
+        isAncestor: async (ancestor, descendant) => {
+          asked.push([ancestor, descendant]);
+          return ancestry;
+        },
+      });
+      return { fake, result };
+    };
+    const before = await file("not-ancestor");
+    expect(before.result.map(({ issue }) => issue)).toEqual(["#20"]);
+    expect(before.fake.reopens).toEqual([]);
+    expect(before.fake.created).toEqual([]);
+    expect(before.fake.edits).toEqual([]);
+    expect(asked).toEqual([[closing, context.sha]]);
+    // With the fix in its history, or no way to tell, the failure recurred.
+    for (const ancestry of ["ancestor", "unknown"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const after = await file(ancestry);
+      expect(after.fake.reopens).toEqual([20]);
+    }
+  });
+
+  test("a family fixed 14 or more days ago opens one new linked issue, and later runs add rows to it", async () => {
     const fake = fakeStore();
     await report(fake, [finding(1)]);
     const filed = fake.issues.at(0);
@@ -217,25 +365,22 @@ describe("class issue filing", () => {
       disposition: FIXED,
     };
     const later = { ...context, runUrl: `${context.runUrl}0` };
-    await report(fake, [finding(1)], later);
-    expect(fake.reopens).toEqual([1]);
-    expect(fake.comments.at(0)?.comment).toBe(
-      [
-        `Reopening: this class recurred in ${later.runUrl}.`,
-        "",
-        `Recurring fingerprints: \`${finding(1).record.marker.fingerprint}\``,
-      ].join("\n"),
-    );
-    expect(fake.created).toEqual([1]);
-    expect(fake.issues.at(0)?.body).toContain("Regressed:");
-    expect(fake.issues.at(0)?.body).toContain("Recurrences: 1");
-    const edits = fake.edits.length;
-    await report(fake, [finding(1)], later);
-    expect(fake.edits).toHaveLength(edits);
-    expect(fake.reopens).toEqual([1]);
+    await report(fake, [finding(1), finding(2)], later);
+    expect(fake.reopens).toEqual([]);
+    expect(fake.created).toEqual([1, 2]);
+    expect(fake.issues.at(0)?.state).toBe("closed");
+    expect(bodyOf(fake, 2)).toContain("Previous occurrence: #1.");
+    expect(rowCount(bodyOf(fake, 2))).toBe(2);
+    await report(fake, [finding(3)], {
+      ...context,
+      runUrl: `${context.runUrl}1`,
+    });
+    expect(fake.created).toEqual([1, 2]);
+    expect(rowCount(bodyOf(fake, 2))).toBe(3);
+    expect(bodyOf(fake, 2)).toContain("Previous occurrence: #1.");
   });
 
-  test("a fixed issue does not reopen for another root cause of its class", async () => {
+  test("a fixed family reopens for another root cause of it too", async () => {
     const fake = fakeStore();
     await report(fake, [finding(1)]);
     const filed = fake.issues.at(0);
@@ -243,7 +388,7 @@ describe("class issue filing", () => {
     fake.issues[0] = {
       ...filed,
       state: "closed",
-      closedAt: "2026-09-01T12:00:00Z",
+      closedAt: "2026-10-01T12:00:00Z",
       disposition: FIXED,
     };
     const other = finding(2);
@@ -253,11 +398,11 @@ describe("class issue filing", () => {
       failure: new Error("listLevel is 7, expected 4"),
     });
     await report(fake, [other]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([1, 2]);
-    expect(fake.issues.at(0)?.state).toBe("closed");
-    // Linked to the fixed bucket of its symptom class, not reopening it.
-    expect(fake.issues.at(1)?.body).toContain("Previous occurrence: #1");
+    // The fix had to hold the family, not only the root cause it pinned.
+    expect(fake.reopens).toEqual([1]);
+    expect(fake.created).toEqual([1]);
+    expect(rowCount(bodyOf(fake, 1))).toBe(2);
+    expect(bodyOf(fake, 1)).toContain("Regressed: this family failed again");
   });
 
   const namedFinding = (
@@ -277,35 +422,60 @@ describe("class issue filing", () => {
     return { record, seeds: [seed], records: [record] };
   };
 
-  test("records of one root cause go to one issue, even when only one test has an open legacy issue", async () => {
-    const one = namedFinding("packages/core/src/a.property.test.ts::one", 1);
-    const two = namedFinding("packages/core/src/a.property.test.ts::two", 2);
-    expect(one.record.marker.cause?.signature).toBe(
-      two.record.marker.cause?.signature,
+  test("two signatures in one family give one issue with two rows", async () => {
+    const name = "packages/core/src/a.property.test.ts::one";
+    const first = namedFinding(name, 1, {
+      operations: [{ type: "insertText" }],
+    });
+    const second = namedFinding(name, 2, {
+      operations: [{ type: "deleteBlock" }],
+    });
+    expect(first.record.marker.cause?.signature).not.toBe(
+      second.record.marker.cause?.signature,
     );
-    const key = failureClass(
-      one.record.marker.test,
-      one.record.marker.assertion,
-    ).key;
-    for (const order of [
-      [two, one],
-      [one, two],
-    ]) {
-      const fake = fakeStore([
-        {
-          number: 30,
-          title: "An open issue of test one's symptom class",
-          body: `<!-- fuzz-class: ${key} -->`,
-          state: "open",
-          closedAt: null,
-        },
-      ]);
-      const result = await report(fake, order);
-      expect(fake.created).toEqual([]);
-      expect(new Set(result.map(({ issue }) => issue))).toEqual(
-        new Set(["#30"]),
+    const fake = fakeStore();
+    const result = await report(fake, [first]);
+    await report(fake, [second], {
+      ...context,
+      runUrl: `${context.runUrl}0`,
+    });
+    expect(fake.created).toEqual([1]);
+    expect(new Set(result.map(({ issue }) => issue))).toEqual(new Set(["#1"]));
+    const body = bodyOf(fake, 1);
+    expect(rowCount(body)).toBe(2);
+    expect(body).toContain(
+      `Root causes tracked here: \`${first.record.marker.cause?.signature}\`, \`${second.record.marker.cause?.signature}\``,
+    );
+  });
+
+  test("an open root-cause bucket takes every new signature of its family", async () => {
+    const name = "packages/core/src/a.property.test.ts::one";
+    const first = namedFinding(name, 1, {
+      operations: [{ type: "insertText" }],
+    });
+    const family = failureClass(name, first.record.marker.assertion);
+    const bucketKey = escaped(
+      JSON.stringify(["root-cause", "0123456789abcdef"]),
+    );
+    const bucket = (number: number) =>
+      openIssue(
+        number,
+        `${family.title} [01234567]`,
+        `<!-- fuzz-class: ${bucketKey} -->\n<!-- fuzz-class-state ${escaped(
+          JSON.stringify({
+            key: JSON.stringify(["root-cause", "0123456789abcdef"]),
+            runs: [],
+            seeds: [],
+            symptom: family.key,
+          }),
+        )} -->`,
       );
-    }
+    const fake = fakeStore([bucket(40), bucket(41)]);
+    const result = await report(fake, [first]);
+    expect(fake.created).toEqual([]);
+    expect(fake.edits).toEqual([40]);
+    expect(result.map(({ issue }) => issue)).toEqual(["#40"]);
+    expect(familyOfIssue(bucket(40))).toBe(family.key);
   });
 
   test("two root causes behind one fingerprint are both tracked", async () => {
@@ -325,6 +495,7 @@ describe("class issue filing", () => {
         number: 31,
         title: "An open issue of this symptom class",
         body: `<!-- fuzz-class: ${key} -->`,
+        createdAt: OLD,
         state: "open",
         closedAt: null,
       },
@@ -349,7 +520,7 @@ describe("class issue filing", () => {
   });
 
   for (const closedAt of ["2026-09-18T12:00:00Z", "2026-09-17T12:00:00Z"]) {
-    test(`closed class at least 14 days old creates linked issue (${closedAt})`, async () => {
+    test(`a class fixed at least 14 days ago opens a linked issue (${closedAt})`, async () => {
       const fake = fakeStore([legacy(closedAt)]);
       await report(fake, [finding(1)]);
       expect(fake.reopens).toEqual([]);
@@ -378,14 +549,21 @@ describe("class issue filing", () => {
   });
 
   test("latest closed occurrence is selected by closure time", async () => {
-    const fake = fakeStore([
+    const recent = fakeStore([
       { ...legacy("2026-10-01T12:00:00Z"), number: 19 },
       legacy("2026-09-01T12:00:00Z"),
     ]);
-    const result = await report(fake, [finding(1)]);
+    const reopened = await report(recent, [finding(1)]);
+    expect(reopened.at(0)?.issue).toBe("#19");
+    expect(recent.reopens).toEqual([19]);
+    const old = fakeStore([
+      { ...legacy("2026-09-02T12:00:00Z"), number: 19 },
+      legacy("2026-09-01T12:00:00Z"),
+    ]);
+    const result = await report(old, [finding(1)]);
     expect(result.at(0)?.issue).toBe("#21");
-    expect(fake.reopens).toEqual([]);
-    expect(bodyOf(fake, 21)).toContain("Previous occurrence: #19");
+    expect(old.reopens).toEqual([]);
+    expect(bodyOf(old, 21)).toContain("Previous occurrence: #19");
   });
 
   test("known fingerprint and primary registry entries do not create issues", async () => {
@@ -489,16 +667,32 @@ describe("class issue filing", () => {
     expect(fake.issues.at(0)?.body).toContain("\\u003e");
   });
 
-  test("malformed structured state preserves original evidence while rebuilding state", async () => {
+  test("a malformed class state fails the run instead of being rebuilt or opening a duplicate", async () => {
     const signature = failureClass(
       "consumer flow lists / direct",
       "listLevel is 3, expected 2",
     );
-    const evidence = `<!-- fuzz-class: ${signature.key} -->\n<!-- fuzz-class-state {"key":${JSON.stringify(signature.key)},"runs":[],"seeds":[{"seed":"bad"}]} -->`;
-    const fake = fakeStore([{ ...legacy(), body: evidence }]);
-    await report(fake, [finding(1)]);
-    expect(fake.edits).toEqual([20]);
-    expect(fake.issues.at(0)?.body).toContain(evidence);
+    const marker = `<!-- fuzz-class: ${signature.key} -->`;
+    for (const state of [
+      `{"key":${JSON.stringify(signature.key)},"runs":[],"seeds":[{"seed":"bad"}]}`,
+      `{"key":${JSON.stringify(signature.key)},"runs":[`,
+      `{"key":"[\\"consumer-flow\\",\\"other\\"]","runs":[],"seeds":[]}`,
+    ]) {
+      const body = `${marker}\n<!-- fuzz-class-state ${state} -->`;
+      for (const issueState of ["open", "closed"] as const) {
+        const issue: Issue =
+          issueState === "open"
+            ? { ...legacy(), body }
+            : { ...legacy(context.date), body };
+        const fake = fakeStore([issue]);
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time
+        await expect(report(fake, [finding(1)])).rejects.toThrow(
+          "Issue #20 has a malformed fuzz-class-state",
+        );
+        expect(writes(fake)).toBe(0);
+        expect(fake.issues.at(0)?.body).toBe(body);
+      }
+    }
   });
 });
 
@@ -535,6 +729,7 @@ const openIssue = (
   number,
   title,
   body,
+  createdAt: OLD,
   state: "open",
   closedAt: null,
 });
@@ -555,9 +750,6 @@ const snapshot = (fake: ReturnType<typeof fakeStore>): string =>
   JSON.stringify(fake.issues);
 
 const NUMBERING = "Consumer flow: Numbering provenance missing for <id>";
-/** A title without the root-cause bucket a new issue's title ends with. */
-const withoutBucket = (title: string): string =>
-  title.replace(/ \[[0-9a-f]{8}\]$/u, "");
 const REPACK = "Consumer flow: Cannot repack invalid DOCX document model";
 const EQUALITY = "expect(received).toEqual(expected)";
 
@@ -585,7 +777,7 @@ describe("a failure seen across fixtures and modes", () => {
     const opened = fake.issues.filter(({ number }) =>
       fake.created.includes(number),
     );
-    expect(opened.map(({ title }) => withoutBucket(title)).toSorted()).toEqual([
+    expect(opened.map(({ title }) => title).toSorted()).toEqual([
       REPACK,
       NUMBERING,
       `Fuzz checks: accepting every revision matches the direct edit: ${EQUALITY}`,
@@ -606,8 +798,7 @@ describe("a failure seen across fixtures and modes", () => {
     expect(bodyOf(fake, 1389)).toContain("| lists |  | suggested |");
     expect(bodyOf(fake, 1389)).toContain("| styleNumbered |  | direct |");
     const numbering =
-      opened.find(({ title }) => withoutBucket(title) === NUMBERING)?.body ??
-      "";
+      opened.find(({ title }) => title === NUMBERING)?.body ?? "";
     expect(rowCount(numbering)).toBe(5);
     for (const cells of [
       "| comments |  | tracked-changes |",
@@ -618,9 +809,7 @@ describe("a failure seen across fixtures and modes", () => {
     ]) {
       expect(numbering).toContain(cells);
     }
-    for (const { body } of opened.filter(
-      ({ title }) => withoutBucket(title) !== NUMBERING,
-    )) {
+    for (const { body } of opened.filter(({ title }) => title !== NUMBERING)) {
       expect(rowCount(body ?? "")).toBe(1);
     }
 
@@ -706,7 +895,7 @@ describe("a failure seen across fixtures and modes", () => {
   });
 });
 
-describe("a class issue closed as a duplicate", () => {
+describe("a family issue closed without a fix", () => {
   const numberingFinding = (): Finding => {
     const failure = flood.failures.at(0);
     if (failure === undefined) throw new Error("Missing fixture");
@@ -724,52 +913,12 @@ describe("a class issue closed as a duplicate", () => {
     body: oldMarker(signature),
     state: "closed",
     closedAt: "2026-10-02T09:00:00Z",
+    createdAt: OLD,
     disposition: SUPERSEDED,
-    duplicateOf: 1300,
     ...overrides,
   });
   const target = (body = "Human notes"): Issue =>
     openIssue(1300, "Paragraph numbering is lost after a delete", body);
-
-  test("reports to the issue it duplicates instead of reopening", async () => {
-    const fake = fakeStore([target(), duplicate()]);
-    const result = await report(fake, [numberingFinding()]);
-    expect(result.map(({ issue }) => issue)).toEqual(["#1300"]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([]);
-    expect(fake.edits).toEqual([1300]);
-    expect(bodyOf(fake, 1300)).toContain("Human notes");
-    expect(rowCount(bodyOf(fake, 1300))).toBe(1);
-    expect(bodyOf(fake, 1454)).toBe(oldMarker(signature));
-    await report(fake, [numberingFinding()]);
-    expect(writes(fake)).toBe(1);
-  });
-
-  test("follows a chain of duplicates; a loop keeps its issue closed", async () => {
-    const chain = fakeStore([
-      target(),
-      duplicate(),
-      duplicate({ number: 1457, duplicateOf: 1454 }),
-      duplicate({
-        number: 1461,
-        duplicateOf: 1457,
-        disposition: { type: "duplicate" },
-      }),
-    ]);
-    await report(chain, [numberingFinding()]);
-    expect(chain.edits).toEqual([1300]);
-    expect(chain.reopens).toEqual([]);
-    expect(chain.created).toEqual([]);
-
-    const loop = fakeStore([
-      duplicate({ duplicateOf: 1457 }),
-      duplicate({ number: 1457, duplicateOf: 1454 }),
-    ]);
-    await report(loop, [numberingFinding()]);
-    expect(loop.reopens).toEqual([]);
-    expect(loop.edits).toEqual([]);
-    expect(loop.created).toHaveLength(1);
-  });
 
   const GENERIC_FAILURE = {
     test: "browser input preserves readers",
@@ -784,6 +933,7 @@ describe("a class issue closed as a duplicate", () => {
       number: issue.number,
       title: issue.title,
       body: issue.body,
+      createdAt: issue.createdAt,
       state: "closed",
       closedAt: "2026-10-02T09:00:00Z",
       disposition: SUPERSEDED,
@@ -796,7 +946,7 @@ describe("a class issue closed as a duplicate", () => {
       for (const closedAt of ["2026-10-02T09:00:00Z", "2026-01-01T00:00:00Z"]) {
         const fake = fakeStore([
           target(),
-          duplicate({ duplicateOf: null, disposition, closedAt }),
+          duplicate({ disposition, closedAt }),
         ]);
         const result = await report(fake, [numberingFinding()]);
         const opened = fake.created.at(0);
@@ -811,7 +961,7 @@ describe("a class issue closed as a duplicate", () => {
         expect(bodyOf(fake, opened)).toContain("Previous occurrence: #1454.");
         expect(rowCount(bodyOf(fake, opened))).toBe(1);
         expect(bodyOf(fake, 1300)).toBe("Human notes");
-        // The open issue carries the class from here on.
+        // The open issue carries the family from here on.
         await report(fake, [numberingFinding()]);
         expect(fake.created).toEqual([opened]);
       }
@@ -882,6 +1032,7 @@ describe("a class issue closed as a duplicate", () => {
       number: 1341,
       title: "Table input: accepted text differs",
       body: legacyBody,
+      createdAt: OLD,
       state: "closed",
       closedAt: "2026-10-02T09:00:00Z",
       disposition: SUPERSEDED,
@@ -910,56 +1061,22 @@ describe("a class issue closed as a duplicate", () => {
     expect(bodyOf(fake, closed.number)).toBe(closed.body);
   });
 
-  test("a fixed closure without its root cause opens a linked bucket, even with a duplicate comment", async () => {
-    const fake = fakeStore([target(), duplicate({ disposition: FIXED })]);
-    const result = await report(fake, [numberingFinding()]);
-    expect(result.map(({ issue }) => issue)).toEqual(["#1455"]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([1455]);
-    expect(bodyOf(fake, 1455)).toContain("Previous occurrence: #1454");
-    expect(bodyOf(fake, 1300)).toBe("Human notes");
-  });
-
-  test("a target it cannot write to is pointed at and nothing is written", async () => {
-    const other = `<!-- fuzz-class: ${failureClass("consumer flow plain / direct", "no comment").key} -->`;
-    for (const issues of [[duplicate()], [target(other), duplicate()]]) {
-      const fake = fakeStore(issues);
-      const result = await report(fake, [numberingFinding()]);
-      expect(result.map(({ issue }) => issue)).toEqual(["#1300"]);
-      expect(writes(fake)).toBe(0);
-    }
-  });
-
-  test("a target closed long ago gets a linked new issue; the duplicate stays closed", async () => {
-    const fake = fakeStore([
-      {
-        ...target(),
-        state: "closed",
-        closedAt: "2026-08-01T00:00:00Z",
-        disposition: FIXED,
-      },
-      duplicate(),
+  test("a fixed closure reopens within 14 days and opens a new linked issue after", async () => {
+    const recent = fakeStore([target(), duplicate({ disposition: FIXED })]);
+    const reopened = await report(recent, [numberingFinding()]);
+    expect(reopened.map(({ issue }) => issue)).toEqual(["#1454"]);
+    expect(recent.reopens).toEqual([1454]);
+    expect(recent.created).toEqual([]);
+    expect(bodyOf(recent, 1300)).toBe("Human notes");
+    const old = fakeStore([
+      target(),
+      duplicate({ disposition: FIXED, closedAt: "2026-09-18T12:00:00Z" }),
     ]);
-    await report(fake, [numberingFinding()]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.edits).toEqual([]);
-    expect(fake.created).toEqual([1455]);
-    expect(bodyOf(fake, 1455)).toContain("Previous occurrence: #1300.");
-  });
-
-  test("the target is the issue the last duplicate comment names", () => {
-    expect(duplicateTarget(["Duplicate of #1453"])).toBe(1453);
-    expect(
-      duplicateTarget([
-        "Thanks.",
-        "Duplicate of #12",
-        "Also seen.\nduplicate of #34, see there",
-      ]),
-    ).toBe(34);
-    expect(
-      duplicateTarget(["This is not a duplicate of #5", "See #7"]),
-    ).toBeNull();
-    expect(duplicateTarget([])).toBeNull();
+    const result = await report(old, [numberingFinding()]);
+    expect(result.map(({ issue }) => issue)).toEqual(["#1455"]);
+    expect(old.reopens).toEqual([]);
+    expect(old.created).toEqual([1455]);
+    expect(bodyOf(old, 1455)).toContain("Previous occurrence: #1454");
   });
 });
 
@@ -999,16 +1116,29 @@ describe("a long-lived class", () => {
   });
 });
 
-describe("the cap on new issues", () => {
-  const names = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
-  const fresh = (count: number): Finding[] =>
-    names.slice(0, count).map((name, index) =>
+describe("the brake on new issues", () => {
+  const NAMES = [
+    "alpha",
+    "bravo",
+    "charlie",
+    "delta",
+    "echo",
+    "foxtrot",
+    "golf",
+    "hotel",
+    "india",
+    "juliett",
+    "kilo",
+    "lima",
+  ];
+  const fresh = (count: number, from = 0): Finding[] =>
+    NAMES.slice(from, from + count).map((name, index) =>
       failing(
         {
-          test: `consumer flow plain / direct`,
+          test: "consumer flow plain / direct",
           message: `unexpected ${name} state`,
         },
-        index,
+        from + index,
       ),
     );
   const standing = (): Issue[] =>
@@ -1018,39 +1148,339 @@ describe("the cap on new issues", () => {
       { test: "consumer flow tables / direct", message: "no comment" },
       99,
     );
+  const HOUR_MS = 60 * 60 * 1_000;
+  const at = (hours: number): string =>
+    new Date(Date.parse(context.date) + hours * HOUR_MS).toISOString();
+  const runAt = (hours: number, lane = context.lane) => ({
+    ...context,
+    runUrl: `https://github.com/stella/folio/actions/runs/${String(1_000 + hours)}`,
+    date: at(hours),
+    lane,
+  });
+  const awaitingIssues = (fake: ReturnType<typeof fakeStore>) =>
+    fake.issues.filter(isAwaitingIssue);
+  /** Every family of `findings` has an open issue or a row on the standing one. */
+  const expectVisible = (
+    fake: ReturnType<typeof fakeStore>,
+    findings: readonly Finding[],
+  ) => {
+    const open = new Set(
+      fake.issues
+        .filter((issue) => issue.state === "open" && !isAwaitingIssue(issue))
+        .map(familyOfIssue),
+    );
+    const listed = awaitingIssues(fake)
+      .filter(({ state }) => state === "open")
+      .map(({ body }) => body ?? "")
+      .join("\n");
+    for (const { record } of findings) {
+      const { key } = failureClass(record.marker.test, record.marker.assertion);
+      if (!open.has(key)) expect(listed).toContain(record.marker.fingerprint);
+    }
+  };
 
-  test("six new classes open nothing and fail; rows for known classes are still added", async () => {
-    expect(MAX_NEW_ISSUES).toBe(5);
-    const fake = fakeStore(standing());
-    const error: unknown = await report(fake, [
-      ...fresh(3),
-      comment(),
-      ...fresh(6).slice(3),
-    ]).then(
-      () => null,
-      (reason: unknown) => reason,
-    );
-    expect(error).toBeInstanceOf(NewIssueCapError);
-    const message = error instanceof Error ? error.message : "";
-    expect(message).toContain(
-      "Refusing to open 6 fuzz failure issues in one run (limit 5)",
-    );
-    for (const name of names)
-      expect(message).toContain(`Consumer flow: unexpected ${name} state`);
-    expect(fake.created).toEqual([]);
-    expect(fake.issues).toHaveLength(1);
+  test("families past it are rows of one standing issue and the run summary; none goes unfiled", async () => {
+    expect(NEW_ISSUE_BRAKE).toBe(10);
+    let clock = context.date;
+    const fake = fakeStore(standing(), () => clock);
+    const told: string[][] = [];
+    const summary = (families: readonly AwaitingFamily[]) =>
+      told.push(families.map(({ title }) => title));
+    const findings = [...fresh(12), comment()];
+    const result = await report(fake, findings, context, summary);
+    const [awaiting, ...others] = awaitingIssues(fake);
+    if (awaiting === undefined) throw new Error("No standing issue");
+    expect(others).toEqual([]);
+    expect(awaiting.title).toBe(AWAITING_TITLE);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 1);
     expect(fake.edits).toEqual([1389]);
-    expect(rowCount(bodyOf(fake, 1389))).toBe(1);
+    // The families seen most open first; ties go by key, so the last two wait.
+    expect(told).toEqual([
+      [
+        "Consumer flow: unexpected kilo state",
+        "Consumer flow: unexpected lima state",
+      ],
+    ]);
+    for (const name of ["kilo", "lima"])
+      expect(awaiting.body).toContain(`unexpected ${name} state`);
+    expect(result).toHaveLength(13);
+    expect(
+      result
+        .filter(({ issue }) => issue === `#${awaiting.number}`)
+        .map(({ fingerprint }) => fingerprint),
+    ).toEqual(fresh(2, 10).map(({ record }) => record.marker.fingerprint));
+    expectVisible(fake, findings);
+
+    // Within the day nothing more opens; the standing issue is reused.
+    clock = at(23);
+    await report(fake, fresh(12), runAt(23), summary);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 1);
+    expect(awaitingIssues(fake)).toHaveLength(1);
+    expect(told).toHaveLength(2);
+    expectVisible(fake, findings);
+
+    // A day on, the waiting families get their issues and leave the list.
+    clock = at(25);
+    const next = await report(fake, fresh(12), runAt(25), summary);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 3);
+    expect(told).toHaveLength(2);
+    expect(next.map(({ issue }) => issue)).not.toContain(`#${awaiting.number}`);
+    expect(bodyOf(fake, awaiting.number)).toContain("No family is waiting.");
+    expect(
+      new Set(
+        fake.issues
+          .filter((issue) => !isAwaitingIssue(issue))
+          .map(familyOfIssue),
+      ).size,
+    ).toBe(13);
   });
 
-  test("five new classes are opened, and only new classes count", async () => {
-    const fake = fakeStore(standing());
-    await report(fake, [...fresh(5), comment()]);
-    expect(fake.created).toHaveLength(5);
-    // Five classes now have issues: the sixth is the only new one.
-    await report(fake, fresh(6));
-    expect(fake.created).toHaveLength(6);
-    expect(new Set(fake.issues.map(({ title }) => title)).size).toBe(7);
+  test("a closed standing issue reopens when families wait again", async () => {
+    const fake = fakeStore();
+    await report(fake, fresh(12));
+    const awaiting = awaitingIssues(fake).at(0);
+    if (awaiting === undefined) throw new Error("No standing issue");
+    const index = fake.issues.indexOf(awaiting);
+    fake.issues[index] = {
+      ...awaiting,
+      state: "closed",
+      closedAt: context.date,
+      disposition: FIXED,
+    };
+    await report(fake, fresh(12), runAt(1));
+    expect(fake.reopens).toEqual([awaiting.number]);
+    expect(awaitingIssues(fake)).toHaveLength(1);
+    expectVisible(fake, fresh(12));
+  });
+
+  test("a closed standing issue that still lists families reopens without new overflow", async () => {
+    const fake = fakeStore();
+    await report(fake, fresh(12));
+    const awaiting = awaitingIssues(fake).at(0);
+    if (awaiting === undefined) throw new Error("No standing issue");
+    const index = fake.issues.indexOf(awaiting);
+    fake.issues[index] = {
+      ...awaiting,
+      state: "closed",
+      closedAt: context.date,
+      disposition: FIXED,
+    };
+    // A run that sees none of the waiting families still brings them back.
+    await report(fake, fresh(1), runAt(1));
+    expect(fake.reopens).toEqual([awaiting.number]);
+    expect(fake.comments.at(0)?.comment).toContain(
+      "2 families still wait for an issue of their own",
+    );
+    expectVisible(fake, fresh(12));
+    // Once none waits, a closed standing issue stays closed.
+    const cleared = fakeStore();
+    await report(cleared, fresh(12));
+    const standingIssue = awaitingIssues(cleared).at(0);
+    if (standingIssue === undefined) throw new Error("No standing issue");
+    await report(cleared, fresh(12), runAt(25));
+    const position = cleared.issues.findIndex(
+      ({ number }) => number === standingIssue.number,
+    );
+    cleared.issues[position] = {
+      ...standingIssue,
+      body: bodyOf(cleared, standingIssue.number),
+      state: "closed",
+      closedAt: at(26),
+      disposition: FIXED,
+    };
+    await report(cleared, [comment()], runAt(27));
+    expect(cleared.reopens).toEqual([]);
+  });
+
+  test("a long list of waiting families is compacted to a body GitHub accepts, every family kept", async () => {
+    const family = (index: number): AwaitingFamily => ({
+      key: JSON.stringify(["consumer-flow", `waiting ${index}`]),
+      title: `Consumer flow: waiting family ${index}`,
+      fingerprints: Array.from({ length: 40 }, (_, item) =>
+        (index * 100 + item).toString(16).padStart(16, "0"),
+      ),
+      repro: "x".repeat(500),
+      firstSeenRun: `${context.runUrl}/first`,
+      lastSeenRun: `${context.runUrl}/last`,
+    });
+    const listing = (count: number): Issue => ({
+      number: 5,
+      title: AWAITING_TITLE,
+      body: `<!-- fuzz-awaiting-families ${JSON.stringify(
+        Array.from({ length: count }, (_, index) => family(index)),
+      )} -->`,
+      createdAt: OLD,
+      state: "open",
+      closedAt: null,
+    });
+    // Ten issues opened today: the next family waits too.
+    const today = Array.from(
+      { length: NEW_ISSUE_BRAKE },
+      (_, index): Issue => ({
+        ...openIssue(100 + index, `Consumer flow: today ${index}`),
+        createdAt: context.date,
+      }),
+    );
+    const fake = fakeStore([listing(100), ...today]);
+    await report(fake, fresh(1));
+    const body = bodyOf(fake, 5);
+    expect(body.length).toBeLessThanOrEqual(CLASS_BODY_LIMIT);
+    for (let index = 0; index < 100; index += 1)
+      expect(body).toContain(`waiting family ${index} |`);
+    expect(body).toContain("unexpected alpha state");
+
+    // A list no body holds fails the run, after the summary named them.
+    const told: number[] = [];
+    const flooded = fakeStore([listing(2_000), ...today]);
+    await expect(
+      report(flooded, fresh(1), context, (families) =>
+        told.push(families.length),
+      ),
+    ).rejects.toThrow("families wait for an issue, more than one issue body");
+    expect(told).toEqual([1]);
+  });
+
+  test("two filers overlapping on one family open one issue between them", async () => {
+    const fake = fakeStore();
+    let created = (): void => {};
+    const firstCreated = new Promise<void>((resolve) => {
+      created = resolve;
+    });
+    // The first filer opens the issue between the second's two reads.
+    const first = {
+      ...fake.store,
+      create: async (title: string, body: string) => {
+        const issue = await fake.store.create(title, body);
+        created();
+        return issue;
+      },
+    };
+    let reads = 0;
+    const second = {
+      ...fake.store,
+      list: async () => {
+        reads += 1;
+        if (reads === 2) await firstCreated;
+        return fake.store.list();
+      },
+    };
+    const [one, two] = await Promise.all([
+      fileClasses({
+        findings: [familyCase(0)],
+        context,
+        store: first,
+        known: new Map(),
+      }),
+      fileClasses({
+        findings: [familyCase(1)],
+        context: runAt(0, "nightly-swarm-fuzz"),
+        store: second,
+        known: new Map(),
+      }),
+    ]);
+    expect(fake.created).toEqual([1]);
+    expect(one.map(({ issue }) => issue)).toEqual(["#1"]);
+    expect(two.map(({ issue }) => issue)).toEqual(["#1"]);
+    expect(rowCount(bodyOf(fake, 1))).toBe(2);
+  });
+
+  test("a run counts the issues other runs opened after its first read", async () => {
+    const fake = fakeStore();
+    let release = (): void => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    const late = {
+      ...fake.store,
+      list: async () => {
+        reads += 1;
+        const listed = await fake.store.list();
+        if (reads === 1) await gate;
+        return listed;
+      },
+    };
+    const first = fileClasses({
+      findings: fresh(6),
+      context,
+      store: late,
+      known: new Map(),
+    });
+    await report(fake, fresh(6, 6), runAt(1, "nightly-swarm-fuzz"));
+    release();
+    const filed = await first;
+    const awaiting = awaitingIssues(fake);
+    expect(awaiting).toHaveLength(1);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 1);
+    expect(
+      filed.filter(({ issue }) => issue === `#${awaiting.at(0)?.number}`),
+    ).toHaveLength(2);
+    expectVisible(fake, fresh(12));
+  });
+
+  test("holds across concurrent runs of every lane, and every family stays visible", async () => {
+    let clock = context.date;
+    const fake = fakeStore([], () => clock);
+    // The workflows' `fuzz-failure-issues` concurrency group (queue: max)
+    // runs one filer at a time, in arrival order.
+    let group: Promise<unknown> = Promise.resolve();
+    const inGroup = (job: () => Promise<unknown>): Promise<unknown> => {
+      const queued = group.then(job);
+      group = queued.catch(() => null);
+      return queued;
+    };
+    const lanes = [
+      "continuous-fuzz",
+      "nightly-swarm-fuzz",
+      "nightly-long-fuzz",
+      "nightly-browser-input",
+    ];
+    const families = NAMES.flatMap((name) =>
+      ["early", "late"].map((when) => ({
+        test: "consumer flow plain / direct",
+        message: `unexpected ${name} state ${when}`,
+      })),
+    );
+    // Every lane finishes a run at once, each day; each sees every family.
+    const fileDay = (day: number) =>
+      Promise.all(
+        lanes.map((lane, index) =>
+          inGroup(async () => {
+            const hours = day * 24 + index;
+            clock = at(hours);
+            const findings = families.map((failure, seed) =>
+              failing(failure, day * 100 + index * 10 + seed),
+            );
+            await report(fake, findings, runAt(hours, lane));
+            expectVisible(fake, findings);
+          }),
+        ),
+      );
+    for (let day = 0; day < 4; day += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- days follow each other
+      await fileDay(day);
+    }
+    const opened = fake.issues
+      .filter((issue) => !isAwaitingIssue(issue))
+      .map(({ createdAt }) => Date.parse(createdAt));
+    for (const start of opened) {
+      const inWindow = opened.filter(
+        (time) => time >= start && time < start + NEW_ISSUE_WINDOW_MS,
+      );
+      expect(inWindow.length).toBeLessThanOrEqual(NEW_ISSUE_BRAKE);
+    }
+    expect(opened).toHaveLength(families.length);
+    const byFamily = new Map<string | undefined, number>();
+    for (const issue of fake.issues.filter((item) => !isAwaitingIssue(item))) {
+      const family = familyOfIssue(issue);
+      byFamily.set(family, (byFamily.get(family) ?? 0) + 1);
+    }
+    expect([...byFamily.values()].every((count) => count === 1)).toBe(true);
+    expect(byFamily.has(undefined)).toBe(false);
+    expect(awaitingIssues(fake)).toHaveLength(1);
+    expect(bodyOf(fake, awaitingIssues(fake).at(0)?.number ?? 0)).toContain(
+      "No family is waiting.",
+    );
   });
 });
 
@@ -1068,7 +1498,7 @@ test("issue evidence preserves comparison details beyond the former row cutoff",
   expect(body).toContain("+ Received field: after");
 });
 
-describe("close reasons decide what a recurring class does", () => {
+describe("close reasons decide what a recurring family does", () => {
   const MESSAGES = [
     "listLevel is 3, expected 2",
     "Numbering provenance missing for 4f2a",
@@ -1076,9 +1506,8 @@ describe("close reasons decide what a recurring class does", () => {
   ] as const;
   const FIXTURES = ["lists", "plain", "tables"] as const;
   const MODES = ["direct", "tracked-changes"] as const;
-  /** Numbers of legacy-path class issues that nightly runs reopened. */
+  /** Numbers of legacy-path class issues that nightly runs once reopened. */
   const CLASS_ISSUES = [1379, 1384, 1385] as const;
-  const FOREIGN_ISSUE = 1300;
   const DISPOSITIONS = [
     { type: "fixed" },
     { type: "superseded" },
@@ -1105,13 +1534,12 @@ describe("close reasons decide what a recurring class does", () => {
         state: fc.constant("closed" as const),
         disposition: fc.constantFrom(...DISPOSITIONS),
         ageHours: fc.integer({ min: 0, max: 30 * 24 }),
-        duplicateOf: fc.option(fc.constantFrom(...CLASS_ISSUES, FOREIGN_ISSUE)),
       }),
     ),
   );
 
   test(
-    "superseded classes stay closed, reopens are explained, registered fingerprints write nothing",
+    "only a family fixed under 14 days ago reopens, a family has at most one open issue, registered fingerprints write nothing",
     async () => {
       await assertProperty(
         fc.asyncProperty(
@@ -1141,9 +1569,6 @@ describe("close reasons decide what a recurring class does", () => {
             const unregistered = findings.filter(
               ({ record }) => !known.has(record.marker.fingerprint),
             );
-            const unregisteredFingerprints = new Set(
-              unregistered.map(({ record }) => record.marker.fingerprint),
-            );
             const issues = issueShapes.flatMap((shape, index): Issue[] => {
               if (shape === null) return [];
               const message = MESSAGES[index] ?? MESSAGES[0];
@@ -1159,6 +1584,7 @@ describe("close reasons decide what a recurring class does", () => {
                 number: CLASS_ISSUES[index] ?? CLASS_ISSUES[0],
                 title: `Consumer flow: ${message}`,
                 body: `Owner notes\n<!-- fuzz-class: ${key} -->`,
+                createdAt: OLD,
               };
               if (shape.state === "open")
                 return [{ ...fields, state: "open", closedAt: null }];
@@ -1170,7 +1596,6 @@ describe("close reasons decide what a recurring class does", () => {
                   state: "closed",
                   closedAt: new Date(closedAt).toISOString(),
                   disposition: shape.disposition,
-                  duplicateOf: shape.duplicateOf,
                 },
               ];
             });
@@ -1183,32 +1608,37 @@ describe("close reasons decide what a recurring class does", () => {
               known,
             });
 
-            // (1) A class closed without a fix is never reopened.
+            // (1) Exactly the fixed issues closed under 14 days ago whose
+            // family failed again reopen; every other closed issue stays closed.
+            const failedFamilies = new Set(
+              unregistered.map(
+                ({ record: { marker } }) =>
+                  failureClass(marker.test, marker.assertion).key,
+              ),
+            );
+            const reopening = issues.flatMap((issue) =>
+              issue.state === "closed" &&
+              issue.disposition.type === "fixed" &&
+              Date.parse(runContext.date) - Date.parse(issue.closedAt ?? "") <
+                REOPEN_WITHIN_MS &&
+              failedFamilies.has(familyOfIssue(issue) ?? "")
+                ? [issue.number]
+                : [],
+            );
+            expect(full.reopens.toSorted()).toEqual(reopening.toSorted());
             for (const issue of issues) {
-              if (issue.state === "open" || issue.disposition.type === "fixed")
+              if (issue.state === "open" || reopening.includes(issue.number))
                 continue;
-              expect(full.reopens).not.toContain(issue.number);
               expect(
                 full.issues.find(({ number }) => number === issue.number)
                   ?.state,
               ).toBe("closed");
             }
-            // (2) Every reopen comments with the run and unregistered fingerprints.
-            expect(full.comments.map(({ number }) => number)).toEqual(
-              full.reopens,
-            );
-            for (const { comment } of full.comments) {
-              expect(comment).toContain(runContext.runUrl);
-              const named = [...comment.matchAll(/`([0-9a-f]{16})`/gu)].map(
-                (match) => match[1],
-              );
-              expect(named.length).toBeGreaterThan(0);
-              for (const fingerprint of named) {
-                expect(unregisteredFingerprints.has(fingerprint ?? "")).toBe(
-                  true,
-                );
-              }
-            }
+            // (2) Every family has at most one open issue.
+            const open = full.issues
+              .filter(({ state }) => state === "open")
+              .map(familyOfIssue);
+            expect(new Set(open).size).toBe(open.length);
             // (3) Registered fingerprints change nothing: filing only the
             // unregistered findings writes exactly the same.
             const twin = fakeStore(issues);
@@ -1218,16 +1648,15 @@ describe("close reasons decide what a recurring class does", () => {
               store: twin.store,
               known,
             });
-            expect(full.reopens).toEqual(twin.reopens);
-            expect(full.comments).toEqual(twin.comments);
             expect(full.created).toEqual(twin.created);
             expect(full.edits).toEqual(twin.edits);
+            expect(full.reopens).toEqual(twin.reopens);
             expect(snapshot(full)).toBe(snapshot(twin));
             if (unregistered.length === 0) expect(writes(full)).toBe(0);
           },
         ),
         {
-          id: "superseded classes stay closed, reopens are explained, registered fingerprints write nothing",
+          id: "only a family fixed under 14 days ago reopens, a family has at most one open issue, registered fingerprints write nothing",
         },
       );
     },

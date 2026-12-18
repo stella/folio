@@ -15,6 +15,10 @@
  * - a minimized consumer flow it adds under test/consumer-scenarios/flows/
  *   whose `title` names `#N`, which must replay; its digest is printed.
  *
+ * A family issue lists several fingerprints: the evidence must cover each one
+ * an earlier fix has not, a pin or flow whose note or title names it or a pin
+ * that replays one of its seeds.
+ *
  * Nothing else counts as a fix: a pull request without such evidence fails.
  */
 import { $ } from "bun";
@@ -28,6 +32,12 @@ import type { PinnedSeed } from "../test/property-testing";
 import { formatReplayCommand } from "../test/replay-command";
 import { parseSeedTitles, testFileForSeedFile } from "../test/seed-registry";
 import { LABEL } from "./fuzz-failure-issues";
+import {
+  type ClassState,
+  listedFingerprints,
+  stateOfIssue,
+} from "./fuzz-issue-classes";
+import { gh } from "./lib/gh";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const SEEDS_DIR = "test/property-seeds/";
@@ -63,6 +73,7 @@ export type FlowEvidence = {
   kind: "flow";
   issue: number;
   file: string;
+  title: string;
   digest: string;
 };
 export type Evidence = PinEvidence | FlowEvidence;
@@ -127,6 +138,7 @@ export const evidenceFor = (
       kind: "flow",
       issue,
       file,
+      title,
       digest: createHash("sha256")
         .update(JSON.stringify(flow))
         .digest("hex")
@@ -134,6 +146,34 @@ export const evidenceFor = (
     });
   }
   return { evidence, problems };
+};
+
+const names = (text: string, fingerprint: string): boolean =>
+  new RegExp(`(?<![0-9a-f])${fingerprint}(?![0-9a-f])`, "u").test(text);
+
+/**
+ * The fingerprints of a family issue that `evidence` leaves uncovered. Each
+ * one an earlier fix has not closed needs a pin or flow naming it, or a pin
+ * replaying one of its seeds.
+ */
+export const uncoveredFingerprints = (
+  state: Pick<ClassState, "seeds" | "signatures" | "fixed">,
+  evidence: readonly Evidence[],
+): string[] => {
+  const fixed = new Set(state.fixed);
+  return listedFingerprints(state).filter((fingerprint) => {
+    if (fixed.has(fingerprint)) return false;
+    const seeds = new Set(
+      state.seeds
+        .filter((row) => row.fingerprint === fingerprint)
+        .map(({ seed }) => seed),
+    );
+    return !evidence.some((item) =>
+      item.kind === "pin"
+        ? names(item.pin.note, fingerprint) || seeds.has(item.pin.seed)
+        : names(item.title, fingerprint),
+    );
+  });
 };
 
 /** Fresh seeds for a closure: from the head commit and the issue, never a pinned one. */
@@ -256,10 +296,16 @@ type PullRequest = {
 
 const readPullRequest = async (number: number): Promise<PullRequest> => {
   const pull = JSON.parse(
-    await $`gh api ${`repos/{owner}/{repo}/pulls/${number}`}`.text(),
+    await gh(["api", `repos/{owner}/{repo}/pulls/${number}`]),
   ) as { body: string | null; head: { sha: string }; base: { sha: string } };
   const files = (
-    await $`gh api --paginate ${`repos/{owner}/{repo}/pulls/${number}/files?per_page=100`} --jq ${".[] | {filename, status}"}`.text()
+    await gh([
+      "api",
+      "--paginate",
+      `repos/{owner}/{repo}/pulls/${number}/files?per_page=100`,
+      "--jq",
+      ".[] | {filename, status}",
+    ])
   )
     .split("\n")
     .filter((line) => line.trim() !== "")
@@ -272,11 +318,20 @@ const readPullRequest = async (number: number): Promise<PullRequest> => {
   };
 };
 
-const isFuzzIssue = async (number: number): Promise<boolean> => {
-  const labels = JSON.parse(
-    await $`gh api ${`repos/{owner}/{repo}/issues/${number}`} --jq ${"[.labels[].name]"}`.text(),
-  ) as string[];
-  return labels.includes(LABEL.name);
+type ClaimedIssue = { number: number; state: ClassState | null };
+
+/** The fuzz-failure issue `number` with its class state, or null for another issue. */
+const readFuzzIssue = async (number: number): Promise<ClaimedIssue | null> => {
+  const issue = JSON.parse(
+    await gh([
+      "api",
+      `repos/{owner}/{repo}/issues/${number}`,
+      "--jq",
+      "{body, labels: [.labels[].name]}",
+    ]),
+  ) as { body: string | null; labels: string[] };
+  if (!issue.labels.includes(LABEL.name)) return null;
+  return { number, state: stateOfIssue({ number, body: issue.body }) };
 };
 
 const fileAt = async (
@@ -300,9 +355,11 @@ const main = async (): Promise<void> => {
     );
   const fresh = Number(value("--fresh") ?? DEFAULT_FRESH_SEEDS);
   const pull = await readPullRequest(number);
-  const claimed = [];
-  for (const issue of closedIssues(pull.body))
-    if (await isFuzzIssue(issue)) claimed.push(issue);
+  const claimed: ClaimedIssue[] = [];
+  for (const closed of closedIssues(pull.body)) {
+    const issue = await readFuzzIssue(closed);
+    if (issue !== null) claimed.push(issue);
+  }
   if (claimed.length === 0) {
     console.log("This pull request closes no fuzz-failure issue.");
     return;
@@ -329,7 +386,7 @@ const main = async (): Promise<void> => {
   }
   let failed = false;
   const evidence: Evidence[] = [];
-  for (const issue of claimed) {
+  for (const { number: issue, state } of claimed) {
     const found = evidenceFor(issue, changed);
     for (const problem of found.problems) console.log(`#${issue}: ${problem}`);
     if (found.evidence.length === 0) {
@@ -344,6 +401,16 @@ const main = async (): Promise<void> => {
           ? `#${issue}: pin ${item.testFile} "${item.property}" seed ${String(item.pin.seed)} path ${String(item.pin.path)} digest ${String(item.pin.digest)}`
           : `#${issue}: flow ${item.file} digest ${item.digest}`,
       );
+    const uncovered =
+      state === null || found.evidence.length === 0
+        ? []
+        : uncoveredFingerprints(state, found.evidence);
+    if (uncovered.length > 0) {
+      failed = true;
+      console.log(
+        `::error::#${issue} lists ${uncovered.length} fingerprints no evidence here covers: ${uncovered.join(", ")}. Add a pin or flow naming each, or a pin replaying one of its seeds (see scripts/fuzz-closure-check.ts).`,
+      );
+    }
     evidence.push(...found.evidence);
   }
   if (failed) {
@@ -366,7 +433,7 @@ const main = async (): Promise<void> => {
     }
   }
   console.log(
-    `Closure evidence holds for ${claimed.map((issue) => `#${issue}`).join(", ")}.`,
+    `Closure evidence holds for ${claimed.map(({ number: issue }) => `#${issue}`).join(", ")}.`,
   );
 };
 
