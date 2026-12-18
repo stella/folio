@@ -1452,3 +1452,184 @@ describe("buildDisplayList: outline", () => {
     expect(pdf.match(/\/Title </gu)).toHaveLength(2);
   });
 });
+
+describe("buildDisplayList: split table row visibility", () => {
+  const collectGlyphRuns = (
+    primitives: readonly DisplayPrimitive[],
+  ): DisplayGlyphRun[] =>
+    primitives.flatMap((primitive) => {
+      if (primitive.kind === "glyphRun") {
+        return [primitive];
+      }
+      if (
+        primitive.kind === "clipGroup" ||
+        primitive.kind === "rotateGroup" ||
+        primitive.kind === "opacityGroup"
+      ) {
+        return collectGlyphRuns(primitive.children);
+      }
+      return [];
+    });
+
+  const buildShortPageLayout = (blocks: FlowBlock[]): Built => {
+    const shortPage = { w: 400, h: 240 };
+    const margins: PageMargins = { top: 40, right: 40, bottom: 40, left: 40 };
+    const contentWidth = shortPage.w - margins.left - margins.right;
+    const measures = measureBlocks(blocks, contentWidth);
+    const blockLookup: BlockLookup = new Map();
+    for (const [index, block] of blocks.entries()) {
+      const measure = measures[index];
+      if (measure) {
+        blockLookup.set(String(block.id), { block, measure });
+      }
+    }
+    return {
+      layout: layoutDocument(blocks, measures, {
+        pageSize: shortPage,
+        margins,
+      }),
+      blockLookup,
+    };
+  };
+
+  const lineBreakRuns = (lines: readonly string[]): ParagraphBlock["runs"] =>
+    lines.flatMap((text, index) =>
+      index === 0
+        ? [{ kind: "text" as const, text }]
+        : [{ kind: "lineBreak" as const }, { kind: "text" as const, text }],
+    );
+
+  test("omits wholly clipped lines across split table row pages without duplicating glyph runs", () => {
+    withFakeTextMeasure(() => {
+      const bodyLines = Array.from(
+        { length: 10 },
+        (_, index) => `Line ${String(index + 1).padStart(2, "0")}`,
+      );
+      const tailLines = ["Tail 01", "Tail 02"];
+      const spacing = {
+        line: 24,
+        lineUnit: "px" as const,
+        lineRule: "exact" as const,
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "split-row-table",
+        columnWidths: [320],
+        rows: [
+          {
+            id: "r0",
+            cells: [
+              {
+                id: "c0",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    id: "p-body",
+                    attrs: { spacing },
+                    runs: lineBreakRuns(bodyLines),
+                  },
+                  {
+                    kind: "paragraph",
+                    id: "p-tail",
+                    attrs: { spacing },
+                    runs: lineBreakRuns(tailLines),
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      const list = buildDisplayList({
+        ...buildShortPageLayout([table]),
+        splitRowText: "visible",
+      });
+      expect(list.pages.length).toBeGreaterThanOrEqual(2);
+
+      const perPageTexts = list.pages.map((page) =>
+        collectGlyphRuns(page.primitives).map((run) => run.text),
+      );
+      for (const texts of perPageTexts) {
+        expect(texts.length).toBeGreaterThan(0);
+      }
+      const allTexts = perPageTexts.flat();
+      expect(allTexts.join("")).toBe([...bodyLines, ...tailLines].join(""));
+    }, fakeMeasure);
+  });
+
+  test("keeps partial lines and overhanging inline pictures inside a split-row clip band", () => {
+    withFakeTextMeasure(() => {
+      const image: ImageRun = {
+        kind: "image",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 16,
+        height: 16,
+        baselineOffsetPx: 20,
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "partial-band-table",
+        columnWidths: [320],
+        rows: [
+          {
+            id: "r0",
+            cells: [
+              {
+                id: "c0",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    id: "p-overhang",
+                    attrs: {
+                      spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+                    },
+                    runs: [
+                      { kind: "text", text: "Above" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Partial" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Below" },
+                      image,
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Clipped" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      const built = buildLayout([table]);
+      const fragment = built.layout.pages[0]?.fragments[0];
+      if (fragment?.kind !== "table") {
+        throw new TypeError("Expected a table fragment");
+      }
+      fragment.topClip = 25;
+      fragment.bottomClip = 35;
+      fragment.height = 10;
+
+      const list = buildDisplayList({ ...built, splitRowText: "visible" });
+      const texts = collectGlyphRuns(list.pages[0]?.primitives ?? []).map(
+        (run) => run.text,
+      );
+      expect(texts).toEqual(["Partial"]);
+      const clip = list.pages
+        .at(0)
+        ?.primitives.find((item) => item.kind === "clipGroup");
+      const picture = clip?.children
+        .flatMap((item) => (item.kind === "clipGroup" ? item.children : [item]))
+        .find((item) => item.kind === "image");
+      if (!clip || !picture)
+        throw new TypeError("Expected clipped inline image");
+      expect(picture.rect.yPx).toBeLessThan(clip.rect.yPx + clip.rect.heightPx);
+      expect(picture.rect.yPx + picture.rect.heightPx).toBeGreaterThan(
+        clip.rect.yPx,
+      );
+    }, fakeMeasure);
+  });
+});
