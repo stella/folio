@@ -282,6 +282,14 @@ const withReports = (
 ): DisplayList => ({ ...list, unsupported: [...list.unsupported, ...reports] });
 
 describe("a clean export", () => {
+  test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:t>ITU</w:t></w:r><w:r><w:noBreakHyphen/></w:r>` +
+        `<w:r><w:t>T</w:t></w:r></w:p>`,
+    );
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
   test("places every kind of item and drops none of them", async () => {
     const audit = await exported();
     const kinds = new Set(itemsOf(audit).map(({ kind }) => kind));

@@ -68,6 +68,7 @@ import {
   getMeasureProvider,
   setMeasureProvider,
 } from "@stll/folio-core/layout-engine/measure/measureProvider";
+import { toPaintedText } from "@stll/folio-core/layout-engine/measure/textMeasurementPolicy";
 import {
   type FlowBlock,
   isFloatingImageRun,
@@ -195,10 +196,11 @@ const UNPAINTED_CODE_POINT = /[\s\p{Default_Ignorable_Code_Point}\p{Cc}]/u;
 /**
  * Upper case on both sides, because `w:caps` and small capitals paint a run's
  * text in another case than the model holds; upper rather than lower so that
- * `ß` and the `SS` it capitalises to compare equal.
+ * `ß` and the `SS` it capitalises to compare equal. The painter's own text
+ * substitutions apply first: it draws a no-break hyphen with the hyphen glyph.
  */
 const comparableCodePoints = (text: string): string[] =>
-  [...text.normalize("NFC").toUpperCase()].filter(
+  [...toPaintedText(text).normalize("NFC").toUpperCase()].filter(
     (codePoint) => !UNPAINTED_CODE_POINT.test(codePoint),
   );
 
