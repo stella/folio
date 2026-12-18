@@ -17,7 +17,6 @@ packages/core/src/compare/types.ts:COMPARE_REVISION_FORMATS
 packages/core/src/controller/canonicalInput.ts:CANONICAL_COMPOSITION_INPUT_TYPES
 packages/core/src/controller/layoutRunOptions.ts:LAYOUT_MEASURE
 packages/core/src/display-list/editor/pageRenderer.ts:PAGE_RENDERER
-packages/core/src/display-list/unsupportedConstructs.ts:UNSUPPORTED_CONSTRUCT
 packages/core/src/docx/containerChildren.gen.ts:TRACKED_RUN_WORDPROCESSING_CHILDREN
 packages/core/src/docx/encryption/containerFormat.ts:DOCX_CONTAINER_TYPES
 packages/core/src/docx/encryption/errors.ts:DOCX_ENCRYPTION_ERROR_CODES

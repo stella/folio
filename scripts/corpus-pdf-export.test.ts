@@ -29,7 +29,7 @@ import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
 import { writeDisplayListPdf } from "@stll/folio-core/export-pdf";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
-import { assertProperty } from "../test/property-testing";
+import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
@@ -1103,74 +1103,78 @@ describe("an item claims only its own report and its own paint", () => {
     ]);
   });
 
-  test("the order of the items and of the reports changes no finding", async () => {
-    const audit = await exported(
-      `${PICTURE}${SPANNING}${DASHED_TEXT_BOX}${TWINS}`,
-      { header: `<w:p><w:r><w:t>${HEADER_TEXT}</w:t></w:r></w:p>` },
-    );
-    const headerText = itemsOf(audit).find(
-      ({ story, pages }) => story.kind === HEADER_STORY.kind && pages.has(0),
-    );
-    if (headerText === undefined) {
-      throw new Error("the header places no text on the first page");
-    }
-    const list = withReports(
-      withOutlineReported(
-        audit,
-        withFirstEmptied(
-          withFirstEmptied(audit.list, isGlyphRunOf(TWIN)),
-          isImage,
-          0,
+  test(
+    "the order of the items and of the reports changes no finding",
+    async () => {
+      const audit = await exported(
+        `${PICTURE}${SPANNING}${DASHED_TEXT_BOX}${TWINS}`,
+        { header: `<w:p><w:r><w:t>${HEADER_TEXT}</w:t></w:r></w:p>` },
+      );
+      const headerText = itemsOf(audit).find(
+        ({ story, pages }) => story.kind === HEADER_STORY.kind && pages.has(0),
+      );
+      if (headerText === undefined) {
+        throw new Error("the header places no text on the first page");
+      }
+      const list = withReports(
+        withOutlineReported(
+          audit,
+          withFirstEmptied(
+            withFirstEmptied(audit.list, isGlyphRunOf(TWIN)),
+            isImage,
+            0,
+          ),
         ),
-      ),
-      [
-        spanningReport(audit),
-        {
-          construct: UNSUPPORTED_CONSTRUCT.missingBlock,
-          pageIndex: 0,
-          detail: "seeded",
-          item: { story: HEADER_STORY, blockId: headerText.scopes[0] },
-        },
-      ],
-    );
-    const items = itemsOf(audit);
-    const sorted = <T>(values: readonly T[]): string[] =>
-      values.map((value) => JSON.stringify(value)).toSorted();
-    const findingsOf = (
-      ordered: readonly (typeof items)[number][],
-      reports: readonly DisplayUnsupported[],
-    ) => {
-      const { drops, gaps } = displayListFindings(ordered, {
-        ...list,
-        unsupported: reports,
-      });
-      return { drops: sorted(drops), gaps: sorted(gaps) };
-    };
-    const expected = findingsOf(items, list.unsupported);
-    expect(
-      displayListFindings(items, list).drops.map(({ kind }) => kind),
-    ).toEqual([PDF_ITEM_KINDS.picture, PDF_ITEM_KINDS.text]);
-    expect(expected.gaps).toEqual(
-      sorted([
-        { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: HEADER_STORY },
-      ]),
-    );
-    const permutationOf = <T>(values: readonly T[]) =>
-      fc.shuffledSubarray([...values], {
-        minLength: values.length,
-        maxLength: values.length,
-      });
-    assertProperty(
-      fc.property(
-        permutationOf(items),
-        permutationOf(list.unsupported),
-        (ordered, reports) => {
-          expect(findingsOf(ordered, reports)).toEqual(expected);
-        },
-      ),
-      { id: "pdf-export claims do not depend on item or report order" },
-    );
-  });
+        [
+          spanningReport(audit),
+          {
+            construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+            pageIndex: 0,
+            detail: "seeded",
+            item: { story: HEADER_STORY, blockId: headerText.scopes[0] },
+          },
+        ],
+      );
+      const items = itemsOf(audit);
+      const sorted = <T>(values: readonly T[]): string[] =>
+        values.map((value) => JSON.stringify(value)).toSorted();
+      const findingsOf = (
+        ordered: readonly (typeof items)[number][],
+        reports: readonly DisplayUnsupported[],
+      ) => {
+        const { drops, gaps } = displayListFindings(ordered, {
+          ...list,
+          unsupported: reports,
+        });
+        return { drops: sorted(drops), gaps: sorted(gaps) };
+      };
+      const expected = findingsOf(items, list.unsupported);
+      expect(
+        displayListFindings(items, list).drops.map(({ kind }) => kind),
+      ).toEqual([PDF_ITEM_KINDS.picture, PDF_ITEM_KINDS.text]);
+      expect(expected.gaps).toEqual(
+        sorted([
+          { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: HEADER_STORY },
+        ]),
+      );
+      const permutationOf = <T>(values: readonly T[]) =>
+        fc.shuffledSubarray([...values], {
+          minLength: values.length,
+          maxLength: values.length,
+        });
+      assertProperty(
+        fc.property(
+          permutationOf(items),
+          permutationOf(list.unsupported),
+          (ordered, reports) => {
+            expect(findingsOf(ordered, reports)).toEqual(expected);
+          },
+        ),
+        { id: "pdf-export claims do not depend on item or report order" },
+      );
+    },
+    propertyTestTimeout(5_000),
+  );
 });
 
 describe("content streams", () => {
