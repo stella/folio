@@ -647,14 +647,28 @@ class PictureReader {
     reference: string | undefined,
     matrix: DisplayMatrix,
   ): readonly DisplayVectorPath[] {
+    return reference === undefined
+      ? []
+      : this.clipChain(this.clipNamed(reference), matrix);
+  }
+
+  private clipNamed(reference: string): XmlElement {
+    const id = CLIP_REFERENCE_PATTERN.exec(reference)?.at(1);
+    return (
+      (id === undefined ? undefined : this.clipPaths.get(id)) ??
+      refuse(`the SVG clip path ${reference} cannot be found`)
+    );
+  }
+
+  /** A clip path's clip, after those of the clip paths it is clipped by. */
+  private clipChain(
+    first: XmlElement,
+    matrix: DisplayMatrix,
+  ): DisplayVectorPath[] {
     const clips: DisplayVectorPath[] = [];
-    let next = reference;
+    let definition: XmlElement | undefined = first;
     let space = matrix;
-    while (next !== undefined) {
-      const id = CLIP_REFERENCE_PATTERN.exec(next)?.at(1);
-      const definition =
-        (id === undefined ? undefined : this.clipPaths.get(id)) ??
-        refuse(`the SVG clip path ${next} cannot be found`);
+    while (definition !== undefined) {
       const attributes = checkedAttributes(definition, "clipPath");
       const { child, shape } = clipShapeOf(definition);
       const shapeAttributes = checkedAttributes(child, shape);
@@ -676,7 +690,8 @@ class PictureReader {
       if (clips.length > this.clipPaths.size) {
         return refuse("an SVG clip path that names itself");
       }
-      next = attributes["clip-path"];
+      const next = attributes["clip-path"];
+      definition = next === undefined ? undefined : this.clipNamed(next);
     }
     return clips;
   }
@@ -715,9 +730,7 @@ class PictureReader {
         if (getLocalName(definition.name) !== "clipPath") {
           refuse("an SVG definition that is not a clip path");
         }
-        checkedAttributes(definition, "clipPath");
-        const { child, shape } = clipShapeOf(definition);
-        checkedAttributes(child, shape);
+        this.clipChain(definition, outer.matrix);
       }
       return;
     }

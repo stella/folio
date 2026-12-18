@@ -353,6 +353,9 @@ describe("an SVG picture as drawing instructions", () => {
         '<image width="5" height="5" preserveAspectRatio="none" href="data:,"><g/></image>',
         '<clipPath id="unused"><g><rect width="1" height="1"/></g></clipPath>',
         '<defs><clipPath id="unused"><rect width="1" height="1"><set/></rect></clipPath></defs>',
+        '<defs><clipPath id="unused"><path d="L5 5"/></clipPath></defs>',
+        '<clipPath id="unused"><rect width="1" height="1" clip-path="url(#x)"/></clipPath>',
+        '<clipPath id="unused" transform="scale()"><rect width="1" height="1"/></clipPath>',
         '<text fill="none"><tspan fill="red">a</tspan></text>',
         '<text font-size="0"><g/></text>',
       );

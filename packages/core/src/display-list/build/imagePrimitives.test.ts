@@ -60,6 +60,7 @@ describe("ImageTable.intern", () => {
     `<svg viewBox='0 0 96 48'/>`,
     '<svg viewBox = "0 0 96 48"/>',
     `<svg width='96px' height = '48'/>`,
+    `<svg data-label=' width="999" height="999"' width="96" height="48"/>`,
   ])("the size of %s is read however its attributes are quoted", (svg) => {
     const images = new ImageTable();
     images.intern(bytesToDataUrl(encodeUtf8(svg), "image/svg+xml"));

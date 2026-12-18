@@ -68,7 +68,8 @@ export const formatNumber = (value: number): string => {
  */
 export const formatCoefficient = (value: number): string => {
   const magnitude = Math.abs(value);
-  if (magnitude < MIN_COEFFICIENT || magnitude >= SMALL_COEFFICIENT) {
+  // NaN fails both tests and goes on to `formatNumber`, which refuses it.
+  if (!(magnitude >= MIN_COEFFICIENT && magnitude < SMALL_COEFFICIENT)) {
     return formatNumber(value);
   }
   const decimals = Math.ceil(-Math.log10(magnitude)) + COEFFICIENT_DIGITS;

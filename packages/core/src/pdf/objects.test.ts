@@ -43,6 +43,10 @@ describe("formatCoefficient", () => {
       expect(formatCoefficient(value)).toBe(formatNumber(value));
     },
   );
+
+  test.each([Number.NaN, Number.POSITIVE_INFINITY])("refuses %d", (value) => {
+    expect(() => formatCoefficient(value)).toThrow();
+  });
 });
 
 describe("formatNumber", () => {

@@ -209,11 +209,16 @@ const isLength = (value: number | undefined): value is number =>
 const svgSize = (svg: string): PictureSize | undefined => {
   const tag = SVG_TAG_PATTERN.exec(svg)?.at(1) ?? "";
   // XML quotes an attribute either way and allows space around its `=`.
-  const valueOf = (name: string): string | undefined =>
-    new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "u")
-      .exec(tag)
-      ?.slice(1)
-      .find((value) => value !== undefined);
+  // Attributes are read in turn, so one's value never passes for another.
+  const attributes = new Map(
+    Array.from(
+      // A name starts only after a space, so a long run without one is
+      // tried from its start alone.
+      tag.matchAll(/\s([^\s=<>/"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu),
+      ([, name = "", double, single]) => [name, double ?? single ?? ""],
+    ),
+  );
+  const valueOf = (name: string): string | undefined => attributes.get(name);
   const lengthOf = (name: string): number =>
     Number(/^\s*([0-9.]+)(?:px)?\s*$/u.exec(valueOf(name) ?? "")?.at(1));
   const [, , boxWidth, boxHeight] =
