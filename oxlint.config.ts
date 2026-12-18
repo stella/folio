@@ -613,6 +613,14 @@ export default library({
       },
     },
     {
+      // The consumer scenarios are copied out as their own package, so they
+      // cannot import `test/itemAt.ts`; they read items with `node:assert`.
+      files: ["test/consumer-scenarios/**"],
+      rules: {
+        "folio-item-at/no-inline-item-at": "off",
+      },
+    },
+    {
       // A host holds its document model as `ReadonlyDocument`, shared with the
       // session, its caches and the undo history. `readModel` is the one
       // place it is read as a plain `Document`, for readers a deep-freeze test

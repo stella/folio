@@ -29,6 +29,8 @@ const PATTERNS = [
   "test/**/*.{ts,tsx}",
   "tests/**/*.{ts,tsx}",
 ];
+// Copied out as its own package; it cannot import `test/itemAt.ts`.
+const COPIED_TREE = "test/consumer-scenarios/";
 // The helper itself, and fixtures that must keep the inline form.
 const SKIPPED = new Set([
   "test/itemAt.ts",
@@ -164,7 +166,13 @@ let total = 0;
 const manual: string[] = [];
 for (const pattern of PATTERNS) {
   for (const relative of new Glob(pattern).scanSync({ cwd: REPO_ROOT })) {
-    if (SKIPPED.has(relative) || relative.includes("/node_modules/")) continue;
+    if (
+      SKIPPED.has(relative) ||
+      relative.startsWith(COPIED_TREE) ||
+      relative.includes("/node_modules/")
+    ) {
+      continue;
+    }
     const file = path.join(REPO_ROOT, relative);
     const original = readFileSync(file, "utf8");
     if (!original.includes("panic(")) continue;
