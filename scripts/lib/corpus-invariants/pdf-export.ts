@@ -19,10 +19,19 @@
  *   images, text runs and filled or stroked paths as the page's primitives
  *   ask for.
  *
- * An item missing on either hop counts as reported when the export recorded a
- * failure of a construct that can drop that kind of item on one of the item's
- * pages. Matching is by kind and page, not by item: an unsupported entry
- * names a construct and a page, never a model position.
+ * An item missing from the display list counts as reported only when the
+ * builder reported a construct that can drop that kind of item, on one of its
+ * pages, naming that item: the same story and block, and the same run when the
+ * report names one. A report about one picture or one text box excuses one
+ * missing item; a report that a whole block was not painted (no measure, a
+ * measure of another kind, a fragment kind with no builder) excuses what that
+ * block holds. A report that names no item, such as one about page furniture,
+ * excuses nothing in the body. An image missing from the PDF counts as
+ * reported only when the writer reported that image.
+ *
+ * A layout the audit cannot enumerate fails rather than passing empty: no
+ * pages, a fragment whose block the lookup lacks, or a page whose fragments
+ * hold content the audit has no item kind for.
  *
  * Header, footer and note stories are not checked here: they reach the
  * builder as furniture rather than as layout fragments.
@@ -38,6 +47,7 @@ import type {
   DisplayHitRegion,
   DisplayList,
   DisplayPrimitive,
+  DisplayStoryRef,
   DisplayUnsupported,
 } from "@stll/folio-core/display-list/types";
 import {
@@ -88,6 +98,42 @@ export const PDF_AUDIT_LAYERS = {
 export type PdfAuditLayer =
   (typeof PDF_AUDIT_LAYERS)[keyof typeof PDF_AUDIT_LAYERS];
 
+const BODY_STORY: DisplayStoryRef = { kind: "body" };
+
+/** Why the audit could not account for a whole layout or page. */
+export const AUDIT_GAPS = {
+  noPages: "no-pages",
+  missingBlock: "missing-block",
+  unenumeratedContent: "unenumerated-content",
+} as const;
+
+export type AuditGap =
+  | { readonly kind: typeof AUDIT_GAPS.noPages }
+  | {
+      readonly kind: typeof AUDIT_GAPS.missingBlock;
+      readonly pageIndex: number;
+      readonly blockId: string;
+    }
+  | {
+      readonly kind: typeof AUDIT_GAPS.unenumeratedContent;
+      readonly pageIndex: number;
+    };
+
+export const describeAuditGap = (gap: AuditGap): string => {
+  switch (gap.kind) {
+    case AUDIT_GAPS.noPages:
+      return "the layout has no pages";
+    case AUDIT_GAPS.missingBlock:
+      return `page ${String(gap.pageIndex + 1)} places block ${gap.blockId}, which the block lookup lacks`;
+    case AUDIT_GAPS.unenumeratedContent:
+      return `page ${String(gap.pageIndex + 1)} holds content the audit has no item for`;
+    default: {
+      const unreachable: never = gap;
+      return panic(`unhandled audit gap: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
 /** One item drawn nowhere and reported by no failure. */
 export type SilentDrop = {
   /** 0-based, as the layout and the display list number pages. */
@@ -104,19 +150,17 @@ const BLOCK_CONSTRUCTS = [
   UNSUPPORTED_CONSTRUCT.fragmentKind,
 ] as const;
 
-/** The constructs whose report can account for a missing item of each kind. */
-const REPORTING_CONSTRUCTS = {
+/** The constructs whose report about an item can account for it missing. */
+const ITEM_CONSTRUCTS = {
   [PDF_ITEM_KINDS.picture]: [
     UNSUPPORTED_CONSTRUCT.imageFormat,
     UNSUPPORTED_CONSTRUCT.imageSource,
-    ...BLOCK_CONSTRUCTS,
   ],
   [PDF_ITEM_KINDS.shape]: [
     UNSUPPORTED_CONSTRUCT.textBoxGradientFill,
     UNSUPPORTED_CONSTRUCT.unresolvedColor,
-    ...BLOCK_CONSTRUCTS,
   ],
-  [PDF_ITEM_KINDS.text]: [UNSUPPORTED_CONSTRUCT.hiddenRun, ...BLOCK_CONSTRUCTS],
+  [PDF_ITEM_KINDS.text]: [],
 } as const satisfies Record<PdfItemKind, readonly UnsupportedConstruct[]>;
 
 /**
@@ -156,56 +200,86 @@ const pmRangeOf = ({
     ? ""
     : `, model ${String(pmStart)}-${String(pmEnd)}`;
 
+type ItemRun = { readonly pmStart: number; readonly pmEnd: number };
+
+/** Where an item sits, in the terms a report names an item by. */
+type ItemPlace = {
+  readonly pages: ReadonlySet<number>;
+  readonly story: DisplayStoryRef;
+  /** Its own block first, then every enclosing block, innermost first. */
+  readonly scopes: readonly string[];
+  /** The run it is, for an item that is one run of a paragraph. */
+  readonly run: ItemRun | undefined;
+  readonly item: string;
+};
+
 /** One item the layout placed, with the pages and blocks it belongs to. */
-type PlacedItem =
-  | {
-      readonly kind: typeof PDF_ITEM_KINDS.text;
-      readonly pages: ReadonlySet<number>;
-      /** Its own block first, then every enclosing block, innermost first. */
-      readonly scopes: readonly string[];
-      readonly codePoints: readonly string[];
-      readonly item: string;
-    }
-  | {
-      readonly kind: typeof PDF_ITEM_KINDS.picture;
-      readonly pages: ReadonlySet<number>;
-      readonly src: string;
-      readonly item: string;
-    }
-  | {
-      readonly kind: typeof PDF_ITEM_KINDS.shape;
-      readonly pages: ReadonlySet<number>;
-      readonly shape: "preview" | "textBox";
-      readonly scopes: readonly string[];
-      readonly item: string;
-    };
+type PlacedItem = ItemPlace &
+  (
+    | {
+        readonly kind: typeof PDF_ITEM_KINDS.text;
+        readonly codePoints: readonly string[];
+      }
+    | { readonly kind: typeof PDF_ITEM_KINDS.picture; readonly src: string }
+    | {
+        readonly kind: typeof PDF_ITEM_KINDS.shape;
+        readonly shape: "preview" | "textBox";
+      }
+  );
 
 type BlockVisit = {
   readonly pages: ReadonlySet<number>;
+  readonly story: DisplayStoryRef;
   /** Enclosing blocks, innermost first. */
   readonly enclosing: readonly string[];
   readonly into: PlacedItem[];
 };
 
+const runOf = ({
+  pmStart,
+  pmEnd,
+}: {
+  pmStart?: number;
+  pmEnd?: number;
+}): ItemRun | undefined =>
+  pmStart === undefined || pmEnd === undefined ? undefined : { pmStart, pmEnd };
+
 const visitBlock = (
   block: FlowBlock,
-  { pages, enclosing, into }: BlockVisit,
+  { pages, story, enclosing, into }: BlockVisit,
   rows?: ReadonlySet<number>,
 ): void => {
   const blockId = String(block.id);
   const scopes = [blockId, ...enclosing];
+  const place = { pages, story, scopes };
   switch (block.kind) {
     case "paragraph": {
       for (const run of block.runs) {
         if (run.kind === "text") {
           const codePoints = comparableCodePoints(run.text);
-          if (codePoints.length > 0) {
+          // `w:vanish` text does not print: the model says so, not a report.
+          if (run.hidden !== true && codePoints.length > 0) {
             into.push({
+              ...place,
               kind: PDF_ITEM_KINDS.text,
-              pages,
-              scopes,
+              run: runOf(run),
               codePoints,
               item: `text run ${JSON.stringify(snippetOf(run.text))} in block ${blockId}${pmRangeOf(run)}`,
+            });
+          }
+          continue;
+        }
+        // Math paints its plain-text form; one with none paints a stand-in
+        // the model does not hold, so there is nothing to expect of it.
+        if (run.kind === "math") {
+          const codePoints = comparableCodePoints(run.plainText);
+          if (codePoints.length > 0) {
+            into.push({
+              ...place,
+              kind: PDF_ITEM_KINDS.text,
+              run: runOf(run),
+              codePoints,
+              item: `math run ${JSON.stringify(snippetOf(run.plainText))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -214,52 +288,58 @@ const visitBlock = (
           continue;
         }
         const placement = isFloatingImageRun(run) ? "floating" : "inline";
-        if (run.preview !== undefined) {
-          into.push({
-            kind: PDF_ITEM_KINDS.shape,
-            pages,
-            shape: "preview",
-            scopes,
-            item: `${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
-          });
-        } else if (run.src !== "") {
-          into.push({
-            kind: PDF_ITEM_KINDS.picture,
-            pages,
-            src: run.src,
-            item: `${placement} picture in block ${blockId}${pmRangeOf(run)}`,
-          });
-        }
+        into.push(
+          run.preview === undefined
+            ? {
+                ...place,
+                kind: PDF_ITEM_KINDS.picture,
+                run: runOf(run),
+                src: run.src,
+                item: `${placement} picture in block ${blockId}${pmRangeOf(run)}`,
+              }
+            : {
+                ...place,
+                kind: PDF_ITEM_KINDS.shape,
+                run: runOf(run),
+                shape: "preview",
+                item: `${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
+              },
+        );
       }
       return;
     }
     case "image": {
-      if (block.preview !== undefined) {
-        into.push({
-          kind: PDF_ITEM_KINDS.shape,
-          pages,
-          shape: "preview",
-          scopes,
-          item: `${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
-        });
-      } else if (block.src !== "") {
-        into.push({
-          kind: PDF_ITEM_KINDS.picture,
-          pages,
-          src: block.src,
-          item: `picture block ${blockId}${pmRangeOf(block)}`,
-        });
-      }
+      into.push(
+        block.preview === undefined
+          ? {
+              ...place,
+              kind: PDF_ITEM_KINDS.picture,
+              run: undefined,
+              src: block.src,
+              item: `picture block ${blockId}${pmRangeOf(block)}`,
+            }
+          : {
+              ...place,
+              kind: PDF_ITEM_KINDS.shape,
+              run: undefined,
+              shape: "preview",
+              item: `${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
+            },
+      );
       return;
     }
     case "table": {
       for (const [rowIndex, row] of block.rows.entries()) {
-        if (rows !== undefined && !rows.has(rowIndex)) {
+        // A hidden row is not laid out, as a hidden run is not.
+        if (
+          row.hidden === true ||
+          (rows !== undefined && !rows.has(rowIndex))
+        ) {
           continue;
         }
         for (const cell of row.cells) {
           for (const child of cell.blocks) {
-            visitBlock(child, { pages, enclosing: scopes, into });
+            visitBlock(child, { pages, story, enclosing: scopes, into });
           }
         }
       }
@@ -276,15 +356,15 @@ const visitBlock = (
         outlined
       ) {
         into.push({
+          ...place,
           kind: PDF_ITEM_KINDS.shape,
-          pages,
+          run: undefined,
           shape: "textBox",
-          scopes,
           item: `text box ${blockId} fill or outline${pmRangeOf(block)}`,
         });
       }
       for (const child of block.content) {
-        visitBlock(child, { pages, enclosing: scopes, into });
+        visitBlock(child, { pages, story, enclosing: scopes, into });
       }
       return;
     }
@@ -299,56 +379,151 @@ const visitBlock = (
   }
 };
 
+/**
+ * Whether a block holds anything that paints. Mirrors {@link visitBlock}, but
+ * also counts what it has no item for (a field, whose text is evaluated at
+ * paint time), so a page of only those is a gap rather than a page with
+ * nothing to check.
+ */
+const holdsContent = (
+  block: FlowBlock,
+  rows?: ReadonlySet<number>,
+): boolean => {
+  switch (block.kind) {
+    case "paragraph":
+      return block.runs.some((run) => {
+        switch (run.kind) {
+          case "text":
+            return (
+              run.hidden !== true && comparableCodePoints(run.text).length > 0
+            );
+          case "math":
+            return comparableCodePoints(run.plainText).length > 0;
+          case "image":
+          case "field":
+            return true;
+          case "tab":
+          case "lineBreak":
+          case "renderedPageBreak":
+            return false;
+          default: {
+            const unreachable: never = run;
+            return panic(`unhandled run: ${JSON.stringify(unreachable)}`);
+          }
+        }
+      });
+    case "image":
+      return true;
+    case "table":
+      return block.rows.some(
+        (row, rowIndex) =>
+          row.hidden !== true &&
+          (rows === undefined || rows.has(rowIndex)) &&
+          row.cells.some((cell) =>
+            cell.blocks.some((child) => holdsContent(child)),
+          ),
+      );
+    case "textBox":
+      return true;
+    case "sectionBreak":
+    case "pageBreak":
+    case "columnBreak":
+      return false;
+    default: {
+      const unreachable: never = block;
+      return panic(`unhandled flow block: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
 type PlacedBlock = {
   readonly block: FlowBlock;
+  readonly story: DisplayStoryRef;
   readonly pages: Set<number>;
   /** For a table, the rows its fragments show; every row of a nested one. */
   readonly rows: Set<number>;
 };
 
+export type LayoutInventory = {
+  readonly items: readonly PlacedItem[];
+  readonly gaps: readonly AuditGap[];
+};
+
+const fragmentRows = ({
+  fromRow,
+  toRow,
+}: {
+  readonly fromRow: number;
+  readonly toRow: number;
+}): Set<number> => {
+  const rows = new Set<number>();
+  for (let row = fromRow; row < toRow; row += 1) {
+    rows.add(row);
+  }
+  return rows;
+};
+
 /**
- * Every item the body's fragments place, once each.
+ * Every item the body's fragments place, once each, and every part of the
+ * layout the audit could not enumerate.
  *
  * A paragraph or table split across pages has a fragment on each, so items
  * are collected per block over the union of its fragments rather than per
  * fragment, and carry every page the block appears on.
  */
-export const placedItems = (
+export const layoutInventory = (
   laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup">,
-): PlacedItem[] => {
+): LayoutInventory => {
+  const gaps: AuditGap[] = [];
+  if (laidOut.layout.pages.length === 0) {
+    gaps.push({ kind: AUDIT_GAPS.noPages });
+  }
   const blocks = new Map<string, PlacedBlock>();
+  const pagesWithContent = new Set<number>();
   for (const [pageIndex, page] of laidOut.layout.pages.entries()) {
     for (const fragment of page.fragments) {
       const blockId = String(fragment.blockId);
       const entry = laidOut.blockLookup.get(blockId);
-      // The builder reports a fragment without a block as `missingBlock`;
-      // there is nothing here to enumerate.
       if (entry === undefined) {
+        gaps.push({ kind: AUDIT_GAPS.missingBlock, pageIndex, blockId });
         continue;
+      }
+      const rows =
+        fragment.kind === "table" ? fragmentRows(fragment) : undefined;
+      if (holdsContent(entry.block, rows)) {
+        pagesWithContent.add(pageIndex);
       }
       const placed = blocks.get(blockId) ?? {
         block: entry.block,
+        story:
+          entry.noteStory === undefined
+            ? BODY_STORY
+            : { kind: entry.noteStory.kind, id: entry.noteStory.noteId },
         pages: new Set<number>(),
         rows: new Set<number>(),
       };
       placed.pages.add(pageIndex);
-      if (fragment.kind === "table") {
-        for (let row = fragment.fromRow; row < fragment.toRow; row += 1) {
-          placed.rows.add(row);
-        }
+      for (const row of rows ?? []) {
+        placed.rows.add(row);
       }
       blocks.set(blockId, placed);
     }
   }
   const items: PlacedItem[] = [];
-  for (const { block, pages, rows } of blocks.values()) {
+  for (const { block, story, pages, rows } of blocks.values()) {
     visitBlock(
       block,
-      { pages, enclosing: [], into: items },
+      { pages, story, enclosing: [], into: items },
       block.kind === "table" ? rows : undefined,
     );
   }
-  return items;
+  const pagesWithItems = new Set(items.flatMap(({ pages }) => [...pages]));
+  for (const pageIndex of pagesWithContent) {
+    if (!pagesWithItems.has(pageIndex)) {
+      gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex });
+    }
+  }
+  return { items, gaps };
 };
 
 /** A multiset that is consumed as items claim what was drawn. */
@@ -479,24 +654,79 @@ const drawnContent = (list: DisplayList): DrawnContent => {
   return drawn;
 };
 
-type ReportedPages = (kind: PdfItemKind, pages: ReadonlySet<number>) => boolean;
-
-const reportedPages = (
-  unsupported: readonly DisplayUnsupported[],
-): ReportedPages => {
-  const byConstruct = new Map<string, Set<number>>();
-  for (const { construct, pageIndex } of unsupported) {
-    const pages = byConstruct.get(construct) ?? new Set<number>();
-    pages.add(pageIndex);
-    byConstruct.set(construct, pages);
+const sameStory = (left: DisplayStoryRef, right: DisplayStoryRef): boolean => {
+  switch (left.kind) {
+    case "body":
+      return right.kind === "body";
+    case "header":
+    case "footer":
+      return right.kind === left.kind && right.rId === left.rId;
+    case "footnote":
+    case "endnote":
+      return right.kind === left.kind && right.id === left.id;
+    default: {
+      const unreachable: never = left;
+      return panic(`unhandled story: ${JSON.stringify(unreachable)}`);
+    }
   }
-  return (kind, pages) =>
-    REPORTING_CONSTRUCTS[kind].some((construct) => {
-      const reported = byConstruct.get(construct);
-      return (
-        reported !== undefined && [...pages].some((page) => reported.has(page))
-      );
-    });
+};
+
+const isBlockConstruct = (construct: string): boolean =>
+  BLOCK_CONSTRUCTS.some((candidate) => candidate === construct);
+
+const isItemConstruct = (kind: PdfItemKind, construct: string): boolean =>
+  ITEM_CONSTRUCTS[kind].some((candidate) => candidate === construct);
+
+/** Whether a report names this item, by story, block and run. */
+const namesItem = (
+  { construct, pageIndex, item }: DisplayUnsupported,
+  placed: PlacedItem,
+): boolean => {
+  if (
+    item === undefined ||
+    !placed.pages.has(pageIndex) ||
+    !sameStory(item.story, placed.story)
+  ) {
+    return false;
+  }
+  if (isBlockConstruct(construct)) {
+    return placed.scopes.includes(item.blockId);
+  }
+  if (!isItemConstruct(placed.kind, construct)) {
+    return false;
+  }
+  if (item.blockId !== placed.scopes.at(0)) {
+    return false;
+  }
+  return item.run === undefined || placed.run === undefined
+    ? item.run === placed.run
+    : item.run.pmStart === placed.run.pmStart &&
+        item.run.pmEnd === placed.run.pmEnd;
+};
+
+type ClaimReport = (placed: PlacedItem) => boolean;
+
+/**
+ * Accounts for a missing item with a report that names it. A report about one
+ * item is spent on it; a report that a block was not painted covers all of it.
+ */
+const reportClaims = (
+  unsupported: readonly DisplayUnsupported[],
+): ClaimReport => {
+  const spent = new Set<number>();
+  return (placed) => {
+    const index = unsupported.findIndex(
+      (report, candidate) => !spent.has(candidate) && namesItem(report, placed),
+    );
+    const report = unsupported[index];
+    if (report === undefined) {
+      return false;
+    }
+    if (!isBlockConstruct(report.construct)) {
+      spent.add(index);
+    }
+    return true;
+  };
 };
 
 const firstPage = (pages: ReadonlySet<number>): number => Math.min(...pages);
@@ -548,14 +778,14 @@ const claimDrawn = (
 
 /**
  * The first hop: every placed item has primitives in the display list, or the
- * display list reports a construct that can drop it on one of its pages.
+ * display list reports a construct that can drop it, naming it.
  */
 export const displayListDrops = (
-  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup">,
+  items: readonly PlacedItem[],
   list: DisplayList,
 ): SilentDrop[] => {
   const drawn = drawnContent(list);
-  const reported = reportedPages(list.unsupported);
+  const reported = reportClaims(list.unsupported);
   // Interned the way the builder interns them, so a picture is matched by the
   // bytes the display list holds rather than by how its URL happens to spell
   // them. A source that does not intern is one the builder reports.
@@ -566,11 +796,8 @@ export const displayListDrops = (
     return source === undefined ? undefined : bytesKey(source.bytes);
   };
   const drops: SilentDrop[] = [];
-  for (const placed of placedItems(laidOut)) {
-    if (
-      claimDrawn(placed, drawn, keyOfSource) ||
-      reported(placed.kind, placed.pages)
-    ) {
+  for (const placed of items) {
+    if (claimDrawn(placed, drawn, keyOfSource) || reported(placed)) {
       continue;
     }
     drops.push({
@@ -679,6 +906,8 @@ const STREAM_LENGTH = /\/Length (\d+)>>$/u;
 const STREAM_START = "stream\n";
 const STREAM_END = "\nendstream\nendobj\n";
 const OBJECT_END = "\nendobj\n";
+const STREAM_FILTER = /\/Filter\s*(\[[^\]]*\]|\/[^\s/[\]<>()]+)/gu;
+const FLATE_DECODE = "/FlateDecode";
 const PAGES_KIDS = /\/Type \/Pages\b[^\n]*?\/Kids \[([^\]]*)\]/u;
 const CONTENTS_REF = /\/Contents (\d+) 0 R/u;
 const REF = /(\d+) 0 R/gu;
@@ -737,7 +966,39 @@ const pdfObjects = (bytes: Uint8Array): Map<number, PdfObject> => {
 
 class PdfStructureError extends TaggedError("PdfStructureError")<{
   message: string;
+  cause?: unknown;
 }> {}
+
+/**
+ * A content stream's bytes as the page reads them. The writer compresses with
+ * `/FlateDecode` alone; a stream with any other filter, or several, is not
+ * one this audit can count paint in, and reading it raw would count nothing.
+ */
+const decodedStream = (
+  { dict, data }: { readonly dict: string; readonly data: Uint8Array },
+  pageId: string,
+): Result<string, PdfStructureError> => {
+  const filters = [...dict.matchAll(STREAM_FILTER)].map(([, filter]) => filter);
+  const filter = filters.at(0);
+  if (filters.length === 0) {
+    return Result.ok(Buffer.from(data).toString("latin1"));
+  }
+  if (filters.length > 1 || filter !== FLATE_DECODE) {
+    return Result.err(
+      new PdfStructureError({
+        message: `page object ${pageId} has a content stream filtered by ${filters.join(" ")}`,
+      }),
+    );
+  }
+  return Result.try({
+    try: () => Buffer.from(inflateSync(data)).toString("latin1"),
+    catch: (cause: unknown) =>
+      new PdfStructureError({
+        message: `page object ${pageId} has a content stream that does not inflate`,
+        cause,
+      }),
+  });
+};
 
 /** Each page's content stream, decompressed, in page order. */
 export const pageContentStreams = (
@@ -771,10 +1032,9 @@ export const pageContentStreams = (
         }),
       );
     }
-    const data = stream.dict.includes("/FlateDecode")
-      ? inflateSync(stream.data)
-      : stream.data;
-    streams.push(Buffer.from(data).toString("latin1"));
+    const decoded = decodedStream(stream, pageId ?? "");
+    if (decoded.isErr()) return Result.err(decoded.error);
+    streams.push(decoded.value);
   }
   return Result.ok(streams);
 };
@@ -893,23 +1153,30 @@ export const exportForAudit = async (
   }
 };
 
-/** Both hops' silent drops, in page order within each hop. */
-export const silentDrops = ({
+export type AuditFindings = {
+  /** Both hops' silent drops, in page order within each hop. */
+  readonly drops: readonly SilentDrop[];
+  readonly gaps: readonly AuditGap[];
+};
+
+export const auditFindings = ({
   laidOut,
   list,
   written,
-}: AuditableExport): Result<SilentDrop[], PdfStructureError> =>
-  pdfDrops(list, written).map((painted) =>
-    displayListDrops(laidOut, list).concat(painted),
-  );
+}: AuditableExport): Result<AuditFindings, PdfStructureError> => {
+  const { items, gaps } = layoutInventory(laidOut);
+  return pdfDrops(list, written).map((painted) => ({
+    drops: displayListDrops(items, list).concat(painted),
+    gaps,
+  }));
+};
 
 export type PdfExportAudit =
   | { readonly status: "export-failed"; readonly reason: string }
-  | {
+  | ({
       readonly status: "audited";
       readonly pageCount: number;
-      readonly drops: readonly SilentDrop[];
-    };
+    } & AuditFindings);
 
 export const auditPdfExport = async (
   input: ArrayBuffer,
@@ -919,16 +1186,16 @@ export const auditPdfExport = async (
   if (exported.isErr()) {
     return { status: "export-failed", reason: exported.error.message };
   }
-  const drops = await timeStage(timings, "audit", () =>
-    silentDrops(exported.value),
+  const findings = await timeStage(timings, "audit", () =>
+    auditFindings(exported.value),
   );
-  if (drops.isErr()) {
-    return { status: "export-failed", reason: drops.error.message };
+  if (findings.isErr()) {
+    return { status: "export-failed", reason: findings.error.message };
   }
   return {
     status: "audited",
     pageCount: exported.value.list.pages.length,
-    drops: drops.value,
+    ...findings.value,
   };
 };
 
@@ -965,16 +1232,17 @@ export const runPdfExportInvariant = async ({
       timings,
     };
   }
-  // One failure per kind and hop: the census groups by message, and the item
-  // itself is in the scoped run's artifact.
-  const seen = new Set<string>();
-  const failures = audit.drops.flatMap(({ kind, layer }) => {
-    const message = `${kind} missing from the ${layer} with no reported failure`;
-    if (seen.has(message)) return [];
-    seen.add(message);
-    return [
-      failureFromAssertion(EXTENDED_CORPUS_INVARIANTS.pdfExport, message),
-    ];
-  });
+  // One failure per kind and hop, and per gap kind: the census groups by
+  // message, and the item itself is in the scoped run's artifact.
+  const messages = new Set([
+    ...audit.gaps.map(({ kind }) => `the audit could not enumerate: ${kind}`),
+    ...audit.drops.map(
+      ({ kind, layer }) =>
+        `${kind} missing from the ${layer} with no reported failure`,
+    ),
+  ]);
+  const failures = [...messages].map((message) =>
+    failureFromAssertion(EXTENDED_CORPUS_INVARIANTS.pdfExport, message),
+  );
   return { status: "evaluated", failures, timings };
 };

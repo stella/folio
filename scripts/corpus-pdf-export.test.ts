@@ -8,11 +8,14 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import type {
   DisplayList,
   DisplayPrimitive,
+  DisplayUnsupported,
+  DisplayUnsupportedItem,
 } from "@stll/folio-core/display-list/types";
 import { UNSUPPORTED_CONSTRUCT } from "@stll/folio-core/display-list/unsupportedConstructs";
 import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
@@ -21,15 +24,16 @@ import { base64ToBytes } from "@stll/utf8-boundaries";
 
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
+  AUDIT_GAPS,
   type AuditableExport,
+  auditFindings,
   displayListDrops,
   exportForAudit,
+  layoutInventory,
   pageContentStreams,
   PDF_AUDIT_LAYERS,
   PDF_ITEM_KINDS,
   pdfDrops,
-  placedItems,
-  silentDrops,
 } from "./lib/corpus-invariants/pdf-export";
 
 const DOCUMENT_PART = "word/document.xml";
@@ -117,8 +121,8 @@ const packageWithBody = async (body: string): Promise<ArrayBuffer> => {
   return zip.generate({ compression: "store" }).then((bytes) => bytes.buffer);
 };
 
-const exported = async (): Promise<AuditableExport> => {
-  const result = await exportForAudit(await packageWithBody(BODY));
+const exported = async (body = BODY): Promise<AuditableExport> => {
+  const result = await exportForAudit(await packageWithBody(body));
   if (result.isErr()) {
     throw result.error;
   }
@@ -182,10 +186,36 @@ const kindsAndLayers = (
   drops: readonly { kind: string; layer: string }[],
 ): string[] => drops.map(({ kind, layer }) => `${kind}/${layer}`);
 
+const itemsOf = (audit: AuditableExport) =>
+  layoutInventory(audit.laidOut).items;
+
+const BODY_STORY = { kind: "body" } as const;
+
+/** How the builder names the export's one picture in a report about it. */
+const pictureItem = (audit: AuditableExport): DisplayUnsupportedItem => {
+  const picture = itemsOf(audit).find(
+    ({ kind }) => kind === PDF_ITEM_KINDS.picture,
+  );
+  const blockId = picture?.scopes.at(0);
+  if (picture === undefined || blockId === undefined) {
+    throw new Error("the export places no picture");
+  }
+  return {
+    story: BODY_STORY,
+    blockId,
+    ...(picture.run === undefined ? {} : { run: picture.run }),
+  };
+};
+
+const withReports = (
+  list: DisplayList,
+  reports: readonly DisplayUnsupported[],
+): DisplayList => ({ ...list, unsupported: [...list.unsupported, ...reports] });
+
 describe("a clean export", () => {
   test("places every kind of item and drops none of them", async () => {
     const audit = await exported();
-    const kinds = new Set(placedItems(audit.laidOut).map(({ kind }) => kind));
+    const kinds = new Set(itemsOf(audit).map(({ kind }) => kind));
     expect([...kinds].sort()).toEqual(
       [
         PDF_ITEM_KINDS.picture,
@@ -193,7 +223,7 @@ describe("a clean export", () => {
         PDF_ITEM_KINDS.text,
       ].sort(),
     );
-    expect(silentDrops(audit).unwrap()).toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
   test("reads one content stream per page", async () => {
@@ -208,7 +238,7 @@ describe("a seeded drop in the display list", () => {
   test("a picture the builder skipped is reported as dropped", async () => {
     const audit = await exported();
     const drops = displayListDrops(
-      audit.laidOut,
+      itemsOf(audit),
       withFirstEmptied(audit.list, isImage),
     );
     expect(kindsAndLayers(drops)).toEqual([
@@ -217,27 +247,99 @@ describe("a seeded drop in the display list", () => {
     expect(drops.at(0)?.pageIndex).toBe(0);
   });
 
-  test("a skipped picture the builder reported is not a silent drop", async () => {
+  test("a skipped picture the builder reported by item is not a silent drop", async () => {
     const audit = await exported();
-    const seeded = withFirstEmptied(audit.list, isImage);
-    const reported = {
-      ...seeded,
-      unsupported: [
-        ...seeded.unsupported,
+    const reported = withReports(withFirstEmptied(audit.list, isImage), [
+      {
+        construct: UNSUPPORTED_CONSTRUCT.imageSource,
+        pageIndex: 0,
+        detail: "inline image: seeded",
+        item: pictureItem(audit),
+      },
+    ]);
+    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+  });
+
+  test("a report on the same page that names no item, or another one, excuses nothing", async () => {
+    const audit = await exported();
+    const picture = pictureItem(audit);
+    const unrelated = [
+      { item: undefined },
+      { item: { ...picture, blockId: `${picture.blockId}-other` } },
+      { item: { ...picture, story: { kind: "header", rId: "rId1" } } },
+      { item: { story: BODY_STORY, blockId: picture.blockId } },
+    ] as const;
+    for (const { item } of unrelated) {
+      const reported = withReports(withFirstEmptied(audit.list, isImage), [
         {
           construct: UNSUPPORTED_CONSTRUCT.imageSource,
           pageIndex: 0,
-          detail: "inline image: seeded",
+          detail: "inline image: unrelated",
+          ...(item === undefined ? {} : { item }),
+        },
+      ]);
+      expect(
+        kindsAndLayers(displayListDrops(itemsOf(audit), reported)),
+      ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
+    }
+  });
+
+  test("one report about an item excuses one missing item", async () => {
+    const audit = await exported(PICTURE);
+    const reported = withReports(withFirstEmptied(audit.list, isImage), [
+      {
+        construct: UNSUPPORTED_CONSTRUCT.imageSource,
+        pageIndex: 0,
+        detail: "inline image: seeded",
+        item: pictureItem(audit),
+      },
+    ]);
+    // The same picture placed twice, as two items the one report names.
+    const items = itemsOf(audit);
+    expect(
+      kindsAndLayers(displayListDrops([...items, ...items], reported)),
+    ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
+  });
+
+  test("a report that a block was not painted covers what it holds", async () => {
+    const audit = await exported();
+    const cellText = itemsOf(audit).find(
+      (placed) =>
+        placed.kind === PDF_ITEM_KINDS.text &&
+        placed.item.includes(JSON.stringify(CELL_TEXT)),
+    );
+    const table = cellText?.scopes.at(1);
+    if (table === undefined) {
+      throw new Error("the cell text has no enclosing table");
+    }
+    const reported = withReports(
+      withFirstEmptied(audit.list, isGlyphRunOf(CELL_TEXT)),
+      [
+        {
+          construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+          pageIndex: 0,
+          detail: "seeded",
+          item: { story: BODY_STORY, blockId: table },
         },
       ],
-    };
-    expect(displayListDrops(audit.laidOut, reported)).toEqual([]);
+    );
+    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+  });
+
+  test("a picture whose media is missing is reported by item and is no drop", async () => {
+    const audit = await exported(
+      PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing"),
+    );
+    expect(
+      audit.list.unsupported.filter(({ item }) => item !== undefined),
+    ).not.toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
   test("a table cell's text run the builder skipped names the run", async () => {
     const audit = await exported();
     const drops = displayListDrops(
-      audit.laidOut,
+      itemsOf(audit),
       withFirstEmptied(audit.list, isGlyphRunOf(CELL_TEXT)),
     );
     expect(kindsAndLayers(drops)).toEqual([
@@ -249,12 +351,124 @@ describe("a seeded drop in the display list", () => {
   test("a text box fill the builder skipped is reported as dropped", async () => {
     const audit = await exported();
     const drops = displayListDrops(
-      audit.laidOut,
+      itemsOf(audit),
       withFirstEmptied(audit.list, isBoxFill),
     );
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
+  });
+
+  test("a paragraph of math is audited as its plain text", async () => {
+    const audit = await exported(
+      `<w:p><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">` +
+        `<m:r><m:t>x=1</m:t></m:r></m:oMath></w:p>`,
+    );
+    expect(
+      itemsOf(audit)
+        .map(({ item }) => item)
+        .join(),
+    ).toContain(JSON.stringify("x=1"));
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isGlyphRunOf("x")),
+    );
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+  });
+
+  test("a hidden run is not expected on the page", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:rPr><w:vanish/></w:rPr><w:t>Hidden words</w:t></w:r>` +
+        `<w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`,
+    );
+    expect(
+      itemsOf(audit)
+        .map(({ item }) => item)
+        .join(),
+    ).not.toContain("Hidden words");
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+});
+
+describe("a layout the audit cannot enumerate fails", () => {
+  test("a layout with no pages", async () => {
+    const { laidOut } = await exported();
+    const empty = { ...laidOut, layout: { ...laidOut.layout, pages: [] } };
+    expect(layoutInventory(empty).gaps).toEqual([{ kind: AUDIT_GAPS.noPages }]);
+  });
+
+  test("a fragment whose block the lookup lacks", async () => {
+    const { laidOut } = await exported();
+    const fragment = laidOut.layout.pages.at(0)?.fragments.at(0);
+    if (fragment === undefined) {
+      throw new Error("the first page places nothing");
+    }
+    const blockLookup = new Map(laidOut.blockLookup);
+    blockLookup.delete(String(fragment.blockId));
+    expect(layoutInventory({ ...laidOut, blockLookup }).gaps).toContainEqual({
+      kind: AUDIT_GAPS.missingBlock,
+      pageIndex: 0,
+      blockId: String(fragment.blockId),
+    });
+  });
+
+  test("a page whose only content has no item kind", async () => {
+    const audit = await exported(
+      `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+    );
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([
+      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 0 },
+    ]);
+  });
+});
+
+describe("content streams", () => {
+  /** A one-page PDF whose page content stream has the given filter entry. */
+  const pdfWith = (filter: string, data: Uint8Array): Uint8Array => {
+    const head =
+      `%PDF-1.7\n1 0 obj\n<</Type /Catalog /Pages 2 0 R>>\nendobj\n` +
+      `2 0 obj\n<</Type /Pages /Kids [3 0 R] /Count 1>>\nendobj\n` +
+      `3 0 obj\n<</Type /Page /Parent 2 0 R /Contents 4 0 R>>\nendobj\n` +
+      `4 0 obj\n<<${filter}/Length ${String(data.length)}>>\nstream\n`;
+    const tail = `\nendstream\nendobj\n%%EOF\n`;
+    return new Uint8Array([
+      ...Buffer.from(head, "latin1"),
+      ...data,
+      ...Buffer.from(tail, "latin1"),
+    ]);
+  };
+  const CONTENT = Buffer.from("BT\nET\n", "latin1");
+
+  test.each([
+    { name: "no filter", filter: "", data: CONTENT },
+    {
+      name: "FlateDecode",
+      filter: "/Filter /FlateDecode",
+      data: deflateSync(CONTENT),
+    },
+  ])("reads a stream with $name", ({ filter, data }) => {
+    expect(pageContentStreams(pdfWith(filter, data)).unwrap()).toEqual([
+      "BT\nET\n",
+    ]);
+  });
+
+  test.each([
+    { name: "another filter", filter: "/Filter /LZWDecode", data: CONTENT },
+    {
+      name: "a filter array",
+      filter: "/Filter [/FlateDecode]",
+      data: deflateSync(CONTENT),
+    },
+    {
+      name: "data that does not inflate",
+      filter: "/Filter /FlateDecode",
+      data: CONTENT,
+    },
+  ])("fails a stream with $name, without throwing", ({ filter, data }) => {
+    expect(pageContentStreams(pdfWith(filter, data)).isErr()).toBe(true);
   });
 });
 

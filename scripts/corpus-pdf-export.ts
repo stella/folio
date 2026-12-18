@@ -9,7 +9,8 @@
  * and exports each package directly. The artifact lists every silent drop by
  * document, page, kind and item, which the census cannot: its signatures erase
  * per-file values so that files group. The run fails when any document drops
- * something silently, fails to export, or cannot be read.
+ * something silently, has a layout the audit cannot enumerate, fails to
+ * export, or cannot be read, and when it audits no document at all.
  */
 
 import { panic, Result, TaggedError } from "better-result";
@@ -20,7 +21,9 @@ import path from "node:path";
 import { buildFileList } from "./corpus-gate";
 import { classifyCorpusFile } from "./lib/corpus-classify";
 import {
+  type AuditGap,
   auditPdfExport,
+  describeAuditGap,
   type PdfAuditLayer,
   type PdfItemKind,
 } from "./lib/corpus-invariants/pdf-export";
@@ -142,6 +145,7 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
   }
 
   const drops: DropRow[] = [];
+  const gaps: (DocumentRef & { kind: AuditGap["kind"]; reason: string })[] = [];
   const exportFailures: (DocumentRef & { reason: string })[] = [];
   const unreadable: (DocumentRef & { reason: string })[] = [];
   const notADocx: (DocumentRef & { reason: string })[] = [];
@@ -219,10 +223,14 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     for (const { pageIndex, kind, layer, item } of audit.drops) {
       drops.push({ ...ref, page: pageIndex + 1, kind, layer, item });
     }
+    for (const gap of audit.gaps) {
+      gaps.push({ ...ref, kind: gap.kind, reason: describeAuditGap(gap) });
+    }
   }
 
   const failing = new Set([
     ...drops.map(({ document }) => document),
+    ...gaps.map(({ document }) => document),
     ...exportFailures.map(({ document }) => document),
     ...unreadable.map(({ document }) => document),
   ]);
@@ -238,6 +246,7 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     duplicates,
     failingFiles: failing.size,
     drops,
+    gaps,
     exportFailures,
     unreadable,
     notADocx,
@@ -253,7 +262,7 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
   const lines = [
     `PDF export audit, ${scope}, in ${seconds}s -> ${outPath}`,
     `  ${String(audited)} documents, ${String(pages)} pages audited; ${String(duplicates)} duplicates, ${String(notADocx.length)} not a DOCX`,
-    `  ${String(drops.length)} silent drops in ${String(new Set(drops.map(({ document }) => document)).size)} documents; ${String(exportFailures.length)} export failures; ${String(unreadable.length)} unreadable`,
+    `  ${String(drops.length)} silent drops in ${String(new Set(drops.map(({ document }) => document)).size)} documents; ${String(gaps.length)} unenumerable layouts; ${String(exportFailures.length)} export failures; ${String(unreadable.length)} unreadable`,
     ...drops
       .slice(0, REPORTED_DROPS)
       .map(
@@ -263,12 +272,15 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     ...(drops.length > REPORTED_DROPS
       ? [`  … ${String(drops.length - REPORTED_DROPS)} more in the artifact`]
       : []),
-    ...[...exportFailures, ...unreadable].map(
+    ...[...gaps, ...exportFailures, ...unreadable].map(
       ({ document, reason }) => `  FAILED ${document}: ${reason}`,
     ),
+    ...(audited === 0
+      ? ["  FAILED: no document in the selection was audited"]
+      : []),
   ];
   process.stdout.write(`${lines.join("\n")}\n`);
-  if (failing.size > 0) {
+  if (failing.size > 0 || audited === 0) {
     process.exitCode = 1;
   }
 };
