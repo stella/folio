@@ -690,11 +690,14 @@ const paintVectorMark = (context: PaintContext, mark: DisplayVectorMark) => {
         stream.concat(matrix);
       }
       if (fill !== undefined) {
+        beginPrimitive(context, context.alpha * fill.a);
         stream.setFillColor(fill);
         appendPath(stream, path);
         stream.fill(path.rule);
+        stream.restore();
       }
       if (stroke !== undefined) {
+        beginPrimitive(context, context.alpha * stroke.color.a);
         stream.setStrokeColor(stroke.color);
         stream.setLineWidth(stroke.widthPx);
         stream.setLineCap(stroke.cap);
@@ -702,6 +705,7 @@ const paintVectorMark = (context: PaintContext, mark: DisplayVectorMark) => {
         stream.setMiterLimit(stroke.miterLimit);
         appendPath(stream, path);
         stream.stroke();
+        stream.restore();
       }
       break;
     }

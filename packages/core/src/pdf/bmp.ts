@@ -28,10 +28,24 @@ const FIVE_BIT_MAX = 31;
 
 const fail = (message: string) => Result.err(new BmpError({ message }));
 
+/** Pixels left to decode, spent before decoding starts. */
+export type BmpPixelBudget = { remainingPixels: number };
+
+export type DecodeBmpLimits = {
+  readonly budget: BmpPixelBudget;
+  /** The most one picture may have, whatever the budget holds. */
+  readonly maxPixels: number;
+};
+
+/**
+ * Decoded pixels as RGB. A picture that fits spends its pixels from the
+ * budget before they are decoded, so one that fails late has still spent them.
+ */
 export const decodeBmp = (
   bytes: Uint8Array,
-  pixelLimit: number,
+  { budget, maxPixels }: DecodeBmpLimits,
 ): Result<BmpPixels, BmpError> => {
+  const pixelLimit = Math.min(budget.remainingPixels, maxPixels);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.length < FILE_HEADER_BYTES + MIN_INFO_HEADER_BYTES) {
     return fail("BMP is shorter than its headers");
@@ -73,6 +87,7 @@ export const decodeBmp = (
     return fail("BMP palette runs into its pixels");
   }
 
+  budget.remainingPixels -= widthPx * heightPx;
   const rgb = new Uint8Array(widthPx * heightPx * CHANNELS);
   let out = 0;
   for (let row = 0; row < heightPx; row += 1) {

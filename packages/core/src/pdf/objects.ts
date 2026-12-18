@@ -36,6 +36,15 @@ const NUMBER_DECIMALS = 4;
  */
 const MAX_ABS_NUMBER = 1e10;
 
+/** Below this, four decimals keep fewer than two of a coefficient's digits. */
+const SMALL_COEFFICIENT = 0.01;
+const COEFFICIENT_DIGITS = 3;
+/**
+ * Below this a coefficient moves no coordinate a page reaches by a hundredth
+ * of a pixel; it is the rounding left by a quarter turn's cosine.
+ */
+const MIN_COEFFICIENT = 1e-9;
+
 /** The one number formatter. Every number in the file is emitted through it. */
 export const formatNumber = (value: number): string => {
   if (!Number.isFinite(value)) {
@@ -51,6 +60,23 @@ export const formatNumber = (value: number): string => {
   // A signed zero, or any value that rounds to zero from below, collapses to
   // "0": "-0" and "0" are the same point but different bytes.
   return trimmed === "" || trimmed === "-" || trimmed === "-0" ? "0" : trimmed;
+};
+
+/**
+ * A matrix coefficient multiplies every coordinate after it, so a small one
+ * keeps its leading digits where `formatNumber` would round it to zero.
+ */
+export const formatCoefficient = (value: number): string => {
+  const magnitude = Math.abs(value);
+  if (magnitude < MIN_COEFFICIENT || magnitude >= SMALL_COEFFICIENT) {
+    return formatNumber(value);
+  }
+  const decimals = Math.ceil(-Math.log10(magnitude)) + COEFFICIENT_DIGITS;
+  const trimmed = value
+    .toFixed(decimals)
+    .replace(/0+$/u, "")
+    .replace(/\.$/u, "");
+  return trimmed === "-0" ? "0" : trimmed;
 };
 
 export type PdfRef = { readonly kind: "ref"; readonly id: number };

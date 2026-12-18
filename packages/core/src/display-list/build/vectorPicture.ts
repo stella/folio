@@ -58,6 +58,9 @@ const MIN_VIEW_BOX_SIDE = 1e-6;
 /** The longer side of every picture's own space, whatever its view box says. */
 const PICTURE_SIDE_PX = 1000;
 
+/** A thinner side is lost to the four decimals a PDF writes it with. */
+const MIN_PICTURE_SIDE_PX = 0.01;
+
 /** Far outside any picture, and well inside the numbers a backend can write. */
 const MAX_COORDINATE_PX = 1e7;
 
@@ -371,6 +374,9 @@ const pathCommands = (
     offset = PATH_TOKEN_PATTERN.lastIndex;
   }
 
+  if (tokens.length > 0 && tokens[0] !== "M") {
+    return refuse("SVG path data that does not start with a move");
+  }
   const commands: DisplayPathCommand[] = [];
   let command = "";
   let x = 0;
@@ -570,6 +576,23 @@ const collectClipPaths = (
 const hasOwnText = ({ elements = [] }: XmlElement): boolean =>
   elements.some(({ text, cdata }) => String(text ?? cdata ?? "").trim() !== "");
 
+/** The one shape a clip path holds, which holds nothing itself. */
+const clipShapeOf = (
+  definition: XmlElement,
+): { readonly child: XmlElement; readonly shape: Shape } => {
+  const [child, ...others] = getChildElements(definition);
+  const shape = SHAPES.find((name) => name === getLocalName(child?.name));
+  if (
+    child === undefined ||
+    shape === undefined ||
+    others.length > 0 ||
+    getChildElements(child).length > 0
+  ) {
+    return refuse("an SVG clip path that is not one shape");
+  }
+  return { child, shape };
+};
+
 /** What a mark is drawn under: the space, clips and paint of its ancestors. */
 type Scope = {
   readonly matrix: DisplayMatrix;
@@ -633,11 +656,7 @@ class PictureReader {
         (id === undefined ? undefined : this.clipPaths.get(id)) ??
         refuse(`the SVG clip path ${next} cannot be found`);
       const attributes = checkedAttributes(definition, "clipPath");
-      const [child, ...others] = getChildElements(definition);
-      const shape = SHAPES.find((name) => name === getLocalName(child?.name));
-      if (child === undefined || shape === undefined || others.length > 0) {
-        return refuse("an SVG clip path that is not one shape");
-      }
+      const { child, shape } = clipShapeOf(definition);
       const shapeAttributes = checkedAttributes(child, shape);
       if (shapeAttributes["clip-path"] !== undefined) {
         return refuse("an SVG clip path whose shape is clipped itself");
@@ -688,16 +707,29 @@ class PictureReader {
     const name = getLocalName(element.name);
     const attributes = checkedAttributes(element, name);
     if (name === "defs" || name === "clipPath") {
-      // Clip paths are read where they are named.
-      for (const child of getChildElements(element)) {
-        if (name === "defs" && getLocalName(child.name) !== "clipPath") {
+      // Clip paths are drawn where they are named, and checked here as well
+      // so that one named by nothing cannot hold what the reader refuses.
+      const definitions =
+        name === "defs" ? getChildElements(element) : [element];
+      for (const definition of definitions) {
+        if (getLocalName(definition.name) !== "clipPath") {
           refuse("an SVG definition that is not a clip path");
         }
+        checkedAttributes(definition, "clipPath");
+        const { child, shape } = clipShapeOf(definition);
+        checkedAttributes(child, shape);
       }
       return;
     }
     const scope = this.scopeOf(attributes, outer);
     const shape = SHAPES.find((candidate) => candidate === name);
+    if (
+      name !== "g" &&
+      name !== "text" &&
+      getChildElements(element).length > 0
+    ) {
+      refuse(`an SVG ${name} that holds other elements`);
+    }
     if (shape !== undefined) {
       this.readShape(shape, attributes, scope);
     } else if (name === "g") {
@@ -835,15 +867,7 @@ class PictureReader {
     if (paint.stroke !== undefined || hasOwnText(element)) {
       refuse("SVG text that is outlined or not in lines");
     }
-    if (paint.fill === undefined || !(fontSizePx > 0)) {
-      return;
-    }
-    const style: FontStyle = {
-      fontFamily: attributes["font-family"] ?? "Arial",
-      fontSize: pxToPt(fontSizePx),
-    };
-    let y = numberIn(attributes["y"] ?? "0");
-    for (const line of getChildElements(element)) {
+    const lines = getChildElements(element).map((line) => {
       const {
         x = attributes["x"] ?? "0",
         dy = "0",
@@ -856,6 +880,17 @@ class PictureReader {
       ) {
         refuse("SVG text that is not plain lines");
       }
+      return { line, x, dy };
+    });
+    if (paint.fill === undefined || !(fontSizePx > 0)) {
+      return;
+    }
+    const style: FontStyle = {
+      fontFamily: attributes["font-family"] ?? "Arial",
+      fontSize: pxToPt(fontSizePx),
+    };
+    let y = numberIn(attributes["y"] ?? "0");
+    for (const { line, x, dy } of lines) {
       y += numberIn(dy);
       const text = getTextContent(line).replaceAll(/\s+/gu, " ").trim();
       if (text === "") {
@@ -1062,10 +1097,20 @@ const readPicture = ({
   if (Math.min(width, height) < MIN_VIEW_BOX_SIDE || rest.length > 0) {
     return refuse("the SVG has no view box");
   }
+  const scale = PICTURE_SIDE_PX / Math.max(width, height);
+  if (Math.min(width, height) * scale < MIN_PICTURE_SIDE_PX) {
+    return refuse("the SVG view box is too thin to draw");
+  }
+  // Nothing places the outermost picture but the view box and its frame.
+  if (
+    attributes["transform"] !== undefined ||
+    attributes["clip-path"] !== undefined
+  ) {
+    return refuse("an SVG that moves or clips its own root");
+  }
   const clipPaths = new Map<string, XmlElement>();
   collectClipPaths(root, clipPaths);
   const reader = new PictureReader({ clipPaths, fonts, images });
-  const scale = PICTURE_SIDE_PX / Math.max(width, height);
   reader.readChildren(root, {
     matrix: [scale, 0, 0, scale, -x * scale, -y * scale],
     clips: [],

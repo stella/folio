@@ -902,6 +902,37 @@ describe("vector pictures", () => {
     );
   });
 
+  test("a mark's own alpha is painted, fill and outline apart", async () => {
+    const [box] = PICTURE.marks;
+    if (box?.kind !== "path") {
+      throw new Error("expected the picture to start with its box");
+    }
+    const { bytes } = await write(
+      pictureList({
+        ...PICTURE,
+        marks: [
+          {
+            ...box,
+            fill: { ...RED, a: 0.5 },
+            stroke: {
+              color: { ...RED, a: 0.25 },
+              widthPx: 1,
+              cap: "butt",
+              join: "miter",
+              miterLimit: 4,
+            },
+          },
+        ],
+      }),
+    );
+    const file = latin1(bytes);
+    const [content = ""] = textStreams(bytes);
+
+    expect(file).toContain("/ca 0.5 /CA 0.5");
+    expect(file).toContain("/ca 0.25 /CA 0.25");
+    expect(content.match(/ gs$/gmu)).toHaveLength(2);
+  });
+
   test("what a picture leaves out is reported on every page that draws it", async () => {
     const { unsupported } = await write(
       pictureList({ ...PICTURE, omissions: ["GIF is not PNG or JPEG"] }),

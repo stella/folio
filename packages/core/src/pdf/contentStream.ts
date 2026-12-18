@@ -18,7 +18,7 @@ import type {
   DisplayVectorPath,
   DisplayVectorStroke,
 } from "../display-list/types";
-import { formatNumber } from "./objects";
+import { formatCoefficient, formatNumber } from "./objects";
 import type { PdfMatrix } from "./pageSpace";
 
 export type PdfResourceUse =
@@ -126,7 +126,10 @@ export const createContentStream = (): ContentStream => {
   return {
     save: () => line("q"),
     restore: () => line("Q"),
-    concat: (matrix) => line(`${matrix.map(formatNumber).join(" ")} cm`),
+    concat: ([a, b, c, d, e, f]) =>
+      line(
+        `${[a, b, c, d].map(formatCoefficient).join(" ")} ${formatNumber(e)} ${formatNumber(f)} cm`,
+      ),
     setFillColor: (color) => line(`${colorComponents(color)} rg`),
     setStrokeColor: (color) => line(`${colorComponents(color)} RG`),
     setLineWidth: (widthPx) => line(`${formatNumber(widthPx)} w`),

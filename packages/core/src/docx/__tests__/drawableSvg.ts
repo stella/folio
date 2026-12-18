@@ -51,6 +51,24 @@ export const drawnPicture = (svg: string): DisplayVectorPicture => {
   return picture;
 };
 
+/** Why the reader refuses an SVG, or undefined when it reads it. */
+export const refusalOf = (svg: string): string | undefined => {
+  let reason: string | undefined;
+  withFakeTextMeasure(
+    () => {
+      const fonts = new FontTable();
+      const images: ImageTable = new ImageTable(() => ({
+        status: "undrawable",
+        reason: "a nested picture",
+      }));
+      const read = readVectorPicture({ svg, fonts, images });
+      reason = read.isErr() ? read.error.message : undefined;
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+  return reason;
+};
+
 /** `render`, failing the test whose input it turns into an undrawable SVG. */
 export const drawable =
   <Input>(render: (input: Input) => string | null) =>

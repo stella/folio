@@ -13,7 +13,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import { drawnPicture } from "../../docx/__tests__/drawableSvg";
+import { drawnPicture, refusalOf } from "../../docx/__tests__/drawableSvg";
 import { parseGroupDrawing } from "../../docx/groupDrawingParser";
 import { standalonePreviewLedger } from "../../docx/previewBudget";
 import {
@@ -222,6 +222,7 @@ describe("an SVG picture as drawing instructions", () => {
   test.each([
     {
       name: "a long clip path named by shapes that draw nothing",
+      reason: "more than one picture may draw",
       svg: () =>
         svgOf(
           `<clipPath id="a"><path d="M0 0${"L1 1".repeat(10_000)}"/></clipPath>${'<g clip-path="url(#a)"/>'.repeat(10_000)}`,
@@ -229,19 +230,23 @@ describe("an SVG picture as drawing instructions", () => {
     },
     {
       name: "elements nested without end",
+      reason: "cannot be read",
       svg: () => svgOf("<g>".repeat(50_000) + "</g>".repeat(50_000)),
     },
     {
       name: "a number that never ends and is none",
+      reason: "not a plain number",
       svg: () =>
         svgOf(`<rect x="${"1".repeat(200_000)}a" width="1" height="1"/>`),
     },
     {
       name: "a shape beyond any picture",
+      reason: "not a plain number",
       svg: () => svgOf('<rect x="1e999" width="5" height="5"/>'),
     },
     {
       name: "a transform past every number",
+      reason: "not a plain number",
       svg: () =>
         svgOf(
           `<g transform="${"scale(1e99)".repeat(5)}"><rect x="1" width="5" height="5"/></g>`,
@@ -249,6 +254,7 @@ describe("an SVG picture as drawing instructions", () => {
     },
     {
       name: "text larger than any page",
+      reason: "too far outside",
       svg: () =>
         svgOf(
           '<g transform="scale(1e9)"><text font-size="16"><tspan>a</tspan></text></g>',
@@ -256,21 +262,42 @@ describe("an SVG picture as drawing instructions", () => {
     },
     {
       name: "a miter limit without end",
+      reason: "not a plain number",
       svg: () =>
         svgOf('<path d="M0 0L1 1" stroke="red" stroke-miterlimit="1e309"/>'),
     },
     {
       name: "a view box without end",
+      reason: "not a plain number",
       svg: () => '<svg width="1" height="1" viewBox="0 0 1e309 10"/>',
     },
     {
       name: "a view box of nearly nothing",
+      reason: "no view box",
       svg: () => '<svg width="1" height="1" viewBox="0 0 1e-320 1e-320"/>',
+    },
+    {
+      name: "a view box too thin for its digits",
+      reason: "too thin",
+      svg: () =>
+        '<svg viewBox="0 0 10000000000 0.000001"><rect width="1" height="1"/></svg>',
+    },
+    {
+      name: "a moved root",
+      reason: "its own root",
+      svg: () =>
+        '<svg viewBox="0 0 10 10" transform="translate(20 0)"><rect width="5" height="5"/></svg>',
+    },
+    {
+      name: "a clipped root",
+      reason: "its own root",
+      svg: () =>
+        '<svg viewBox="0 0 10 10" clip-path="url(#a)"><clipPath id="a"><rect width="1" height="1"/></clipPath><rect width="5" height="5"/></svg>',
     },
   ])(
     "$name is refused",
-    ({ svg }) => {
-      expect(() => drawnPicture(svg())).toThrow();
+    ({ svg, reason }) => {
+      expect(refusalOf(svg())).toContain(reason);
     },
     propertyTestTimeout(20_000),
   );
@@ -321,6 +348,13 @@ describe("an SVG picture as drawing instructions", () => {
         '<text stroke="red"><tspan>a</tspan></text>',
         '<g transform="scale()"><rect width="5" height="5"/></g>',
         '<rect width="5" height="5" stroke="red" stroke-miterlimit="0"/>',
+        '<path d="L5 5"/>',
+        '<rect width="5" height="5"><animate attributeName="x"/></rect>',
+        '<image width="5" height="5" preserveAspectRatio="none" href="data:,"><g/></image>',
+        '<clipPath id="unused"><g><rect width="1" height="1"/></g></clipPath>',
+        '<defs><clipPath id="unused"><rect width="1" height="1"><set/></rect></clipPath></defs>',
+        '<text fill="none"><tspan fill="red">a</tspan></text>',
+        '<text font-size="0"><g/></text>',
       );
       assertProperty(
         fc.property(
@@ -333,7 +367,7 @@ describe("an SVG picture as drawing instructions", () => {
             const picture = svgOf(
               "<g>".repeat(depth) + body + "</g>".repeat(depth),
             );
-            expect(() => drawnPicture(picture)).toThrow();
+            expect(refusalOf(picture)).toBeString();
           },
         ),
         { id: "SVG picture refuses what it does not know", numRuns: 100 },

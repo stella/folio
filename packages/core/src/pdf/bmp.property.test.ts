@@ -95,13 +95,18 @@ const gridArbitrary: fc.Arbitrary<Grid> = fc
       }),
   );
 
+const limitsOf = (pixels: number) => ({
+  budget: { remainingPixels: pixels },
+  maxPixels: pixels,
+});
+
 describe("decodeBmp", () => {
   test(
     "gives back every pixel of every depth and row order",
     () => {
       assertProperty(
         fc.property(gridArbitrary, (grid) => {
-          const decoded = decodeBmp(writeBmp(grid), 1000);
+          const decoded = decodeBmp(writeBmp(grid), limitsOf(1000));
           if (decoded.isErr()) {
             throw decoded.error;
           }
@@ -129,7 +134,7 @@ describe("decodeBmp", () => {
           (grid, cut) => {
             const bytes = writeBmp(grid);
             const kept = bytes.subarray(0, Math.max(0, bytes.length - cut));
-            expect(decodeBmp(kept, 1000).isErr()).toBe(true);
+            expect(decodeBmp(kept, limitsOf(1000)).isErr()).toBe(true);
           },
         ),
         { id: "BMP cut short is refused", numRuns: 200 },
@@ -146,7 +151,41 @@ describe("decodeBmp", () => {
       topDown: false,
       pixels: Array.from({ length: 12 }, () => 0),
     });
-    expect(decodeBmp(bytes, 11).isErr()).toBe(true);
-    expect(decodeBmp(bytes, 12).isOk()).toBe(true);
+    expect(decodeBmp(bytes, limitsOf(11)).isErr()).toBe(true);
+    expect(decodeBmp(bytes, limitsOf(12)).isOk()).toBe(true);
+  });
+
+  test("spends a picture's pixels even when its last one fails", () => {
+    const bytes = writeBmp({
+      bitCount: 8,
+      width: 4,
+      height: 3,
+      topDown: true,
+      pixels: [...Array.from({ length: 11 }, () => 0), 1],
+    });
+    // A palette of one colour, which the last pixel names past.
+    new DataView(bytes.buffer, bytes.byteOffset).setUint32(46, 1, true);
+    const limits = limitsOf(1000);
+
+    const decoded = decodeBmp(bytes, limits);
+
+    expect(decoded.isErr() ? decoded.error.message : "").toContain("palette");
+    expect(limits.budget.remainingPixels).toBe(1000 - 12);
+  });
+
+  test("spends nothing on a picture refused before decoding", () => {
+    const limits = limitsOf(11);
+    decodeBmp(
+      writeBmp({
+        bitCount: 24,
+        width: 4,
+        height: 3,
+        topDown: false,
+        pixels: Array.from({ length: 12 }, () => 0),
+      }),
+      limits,
+    );
+
+    expect(limits.budget.remainingPixels).toBe(11);
   });
 });

@@ -120,17 +120,27 @@ const decodeJpeg = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
   return { reason: "JPEG carries no frame header" };
 };
 
-/** Where `BITMAPINFOHEADER` and its successors keep the size. */
+/** Where the DIB header, which states its own length, starts. */
+const BMP_HEADER_OFFSET = 14;
+/** Where every DIB header keeps the size. */
 const BMP_WIDTH_OFFSET = 18;
+/** `BITMAPCOREHEADER`, which keeps the size in two 16-bit fields. */
+const BMP_CORE_HEADER_BYTES = 12;
 
 const decodeBmp = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
   if (bytes.length < BMP_WIDTH_OFFSET + 8) {
     return { reason: "BMP shorter than its headers" };
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const pixelWidth = view.getInt32(BMP_WIDTH_OFFSET, true);
+  const core =
+    view.getUint32(BMP_HEADER_OFFSET, true) === BMP_CORE_HEADER_BYTES;
+  const pixelWidth = core
+    ? view.getUint16(BMP_WIDTH_OFFSET, true)
+    : view.getInt32(BMP_WIDTH_OFFSET, true);
   // A negative height marks rows stored from the top down.
-  const pixelHeight = Math.abs(view.getInt32(BMP_WIDTH_OFFSET + 4, true));
+  const pixelHeight = core
+    ? view.getUint16(BMP_WIDTH_OFFSET + 2, true)
+    : Math.abs(view.getInt32(BMP_WIDTH_OFFSET + 4, true));
   return pixelWidth > 0 && pixelHeight > 0
     ? { format: "bmp", bytes, pixelWidth, pixelHeight }
     : { reason: "BMP carries no positive size" };
@@ -198,12 +208,16 @@ const isLength = (value: number | undefined): value is number =>
 /** The size an SVG states for itself, or else its view box's. */
 const svgSize = (svg: string): PictureSize | undefined => {
   const tag = SVG_TAG_PATTERN.exec(svg)?.at(1) ?? "";
-  const lengthOf = (name: string): number =>
-    Number(new RegExp(`\\s${name}="([0-9.]+)(?:px)?"`, "u").exec(tag)?.at(1));
-  const [, , boxWidth, boxHeight] =
-    /\sviewBox="([^"]*)"/u
+  // XML quotes an attribute either way and allows space around its `=`.
+  const valueOf = (name: string): string | undefined =>
+    new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "u")
       .exec(tag)
-      ?.at(1)
+      ?.slice(1)
+      .find((value) => value !== undefined);
+  const lengthOf = (name: string): number =>
+    Number(/^\s*([0-9.]+)(?:px)?\s*$/u.exec(valueOf(name) ?? "")?.at(1));
+  const [, , boxWidth, boxHeight] =
+    valueOf("viewBox")
       ?.trim()
       .split(/[\s,]+/u)
       .map(Number) ?? [];

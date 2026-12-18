@@ -824,9 +824,8 @@ const bmpSamples = (
   bytes: Uint8Array,
   budget: PngPixelBudget,
 ): Result<PdfImageSamples, PdfImageError> =>
-  decodeBmp(bytes, Math.min(budget.remainingPixels, MAX_PDF_PNG_PIXELS))
+  decodeBmp(bytes, { budget, maxPixels: MAX_PDF_PNG_PIXELS })
     .map(({ widthPx, heightPx, rgb }): PdfImageSamples => {
-      budget.remainingPixels -= widthPx * heightPx;
       return {
         widthPx,
         heightPx,
@@ -840,7 +839,7 @@ const bmpSamples = (
 
 /**
  * Decode one image for painting. A PNG spends from `budget` whether or not it
- * decodes, and a BMP when it does; JPEG passes through undecoded and spends
+ * decodes, and a BMP once its headers hold; JPEG passes through undecoded and spends
  * nothing.
  */
 export const decodeImage = (

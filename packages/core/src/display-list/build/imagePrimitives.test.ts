@@ -56,6 +56,42 @@ describe("ImageTable.intern", () => {
     });
   });
 
+  test.each([
+    `<svg viewBox='0 0 96 48'/>`,
+    '<svg viewBox = "0 0 96 48"/>',
+    `<svg width='96px' height = '48'/>`,
+  ])("the size of %s is read however its attributes are quoted", (svg) => {
+    const images = new ImageTable();
+    images.intern(bytesToDataUrl(encodeUtf8(svg), "image/svg+xml"));
+
+    expect(images.snapshot().at(0)).toMatchObject({
+      pixelWidth: 96,
+      pixelHeight: 48,
+    });
+  });
+
+  test("a BMP with the oldest header keeps its size", () => {
+    // `BITMAPCOREHEADER`: 16-bit width and height where later headers keep 32.
+    const bytes = new Uint8Array(14 + 12 + 100 * 50 * 3);
+    const view = new DataView(bytes.buffer);
+    bytes.set([0x42, 0x4d]);
+    view.setUint32(2, bytes.length, true);
+    view.setUint32(10, 26, true);
+    view.setUint32(14, 12, true);
+    view.setUint16(18, 100, true);
+    view.setUint16(20, 50, true);
+    view.setUint16(22, 1, true);
+    view.setUint16(24, 24, true);
+    const images = new ImageTable();
+    images.intern(bytesToDataUrl(bytes, "image/bmp"));
+
+    expect(images.snapshot().at(0)).toMatchObject({
+      format: "bmp",
+      pixelWidth: 100,
+      pixelHeight: 50,
+    });
+  });
+
   test("an SVG's size is its own root's, whatever a comment says", () => {
     const svg = `<?xml version="1.0"?><!-- <svg width="999" height="999"> --><svg width="20" height="10"/>`;
     const images = new ImageTable();
