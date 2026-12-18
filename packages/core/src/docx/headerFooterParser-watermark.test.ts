@@ -397,9 +397,17 @@ describe("parseHeader watermark detection", () => {
     expect(parseColor("#c0c0c0")).toBe("C0C0C0");
     expect(parseColor("c0c0c0")).toBe("C0C0C0");
     expect(parseColor("#f0a")).toBe("F0A");
-    expect(parseColor("cornflowerblue")).toBe("CORNFLOWERBLUE");
-    expect(parseColor("#silver")).toBe("SILVER");
-    expect(parseColor("   ")).toBeUndefined();
+    for (const invalid of [
+      "cornflowerblue",
+      "#silver",
+      "#C0C0C0XYZ",
+      "##abc",
+      "abcd",
+      "#auto",
+      "   ",
+    ]) {
+      expect(parseColor(invalid)).toBeUndefined();
+    }
   });
 
   test("recovers a DrawingML watermark when behindDoc is the xsd:boolean 'true'", () => {

@@ -484,12 +484,11 @@ function readVmlFillColor(shape: XmlElement): string | undefined {
   if (namedColor !== undefined) {
     return namedColor;
   }
-  // Strip the leading `#` so the model holds the bare hex. The documented
-  // `"auto"` sentinel is preserved lowercase: the renderer and serializer
-  // special-case the exact lowercase form when mapping back to the preset silver
-  // default; an uppercased `"AUTO"` would round-trip as invalid `#AUTO`.
-  const stripped = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
-  return stripped.toLowerCase() === "auto" ? "auto" : stripped.toUpperCase();
+  if (trimmed.toLowerCase() === "auto") return "auto";
+  // A malformed colour must not suppress the watermark itself. Leave its
+  // fill unset so the renderer uses the standard silver.
+  const rgb = /^#?([a-f0-9]{3}(?:[a-f0-9]{3})?)$/iu.exec(trimmed);
+  return rgb?.[1]?.toUpperCase();
 }
 
 // ---------------------------------------------------------------------------
