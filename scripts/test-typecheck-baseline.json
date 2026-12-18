@@ -967,7 +967,6 @@
   },
   "packages/core/src/controller/listReaderParity.property.test.ts": {
     "TS2322": 3,
-    "TS2339": 1,
     "TS2345": 1,
     "TS2379": 1,
     "TS2769": 1
@@ -1577,7 +1576,7 @@
   },
   "packages/core/src/layout-bridge/convert/footnoteLayout-table.test.ts": {
     "TS2322": 1,
-    "TS2339": 4
+    "TS2339": 3
   },
   "packages/core/src/layout-bridge/convert/list-marker-complex-script.test.ts": {
     "TS2322": 1
@@ -1619,7 +1618,7 @@
   },
   "packages/core/src/layout-bridge/convert/toFlowBlocks.test.ts": {
     "TS18048": 11,
-    "TS2339": 94,
+    "TS2339": 4,
     "TS2345": 3,
     "TS2379": 1,
     "TS2769": 4,
@@ -1700,9 +1699,6 @@
   },
   "packages/core/src/layout-engine/paragraphInlineLayout.test.ts": {
     "TS2379": 1
-  },
-  "packages/core/src/layout-engine/paragraphSpacing.test.ts": {
-    "TS2339": 3
   },
   "packages/core/src/layout-engine/performance.test.ts": {
     "TS18048": 3,
@@ -2043,7 +2039,7 @@
   },
   "packages/core/src/prosemirror/extensions/core/ParagraphExtension.test.ts": {
     "TS18048": 2,
-    "TS2339": 3,
+    "TS2339": 1,
     "TS4111": 2
   },
   "packages/core/src/prosemirror/extensions/features/documentStructureCounts.property.test.ts": {
