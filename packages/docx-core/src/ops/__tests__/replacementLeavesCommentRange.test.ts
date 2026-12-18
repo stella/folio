@@ -168,7 +168,7 @@ for (const tracked of [false, true])
     expect(layout(edited, 0)).toBe(tracked ? "+new+[-last-" : "new[");
   });
 
-test("a direct replacement leaves a range it empties past another comment's opening", () => {
+test("a direct replacement goes into a range that ends past it, beside another comment's opening", () => {
   const document = documentOf([
     OPENING,
     run("last"),
@@ -183,8 +183,8 @@ test("a direct replacement leaves a range it empties past another comment's open
     length: 4,
     tracked: false,
   });
-  expect(edited.package.document.comments?.map(({ id }) => id)).toEqual([2]);
-  expect(layout(edited, 0)).toBe("new[kept]");
+  expect(edited.package.document.comments?.map(({ id }) => id)).toEqual([1, 2]);
+  expect(layout(edited, 0)).toBe("[new[]kept]");
 });
 
 test("a direct replacement keeps its text beside words struck in the range", () => {

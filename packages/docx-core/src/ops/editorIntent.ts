@@ -5892,6 +5892,7 @@ const compileInStory = (
               paragraph,
               gap: typedAt,
               taken: { from: start, to: end },
+              replaced: new Map([[paragraph, { from: start, to: end }]]),
               isGone: (info) => isSameAuthorRecord(info, owner),
             }),
             typedAt,

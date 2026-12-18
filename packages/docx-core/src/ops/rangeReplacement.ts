@@ -8,6 +8,7 @@ import {
   gapOutsideExhaustedComments,
   newlyExhaustedCommentIds,
   openSplitCommentIds,
+  type ReplacedWords,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
@@ -185,6 +186,34 @@ export const rangeEndAfterDeletion = ({
     from.offset === 0 &&
     to.offset === sourceLength &&
     openSplitCommentIds(source).size > 0;
+  const selected = runs.value.flat();
+  const replaced: ReplacedWords = new Map(
+    selected.map(({ paragraph }, index) => {
+      const length = paragraphLength(paragraph);
+      const isLast =
+        index === selected.length - 1 &&
+        idKey(paragraph.paraId ?? "") === idKey(to.blockId);
+      return [
+        paragraph,
+        {
+          from:
+            index === 0
+              ? {
+                  offset: from.offset,
+                  zeroWidthBefore: from.zeroWidthBefore ?? 0,
+                }
+              : { offset: 0, zeroWidthBefore: 0 },
+          to: isLast
+            ? end
+            : {
+                offset: length,
+                zeroWidthBefore: zeroWidthLeavesAt(paragraph.content, length)
+                  .length,
+              },
+        },
+      ];
+    }),
+  );
   return {
     story: from.story,
     blockId: holder.paraId ?? to.blockId,
@@ -195,6 +224,7 @@ export const rangeEndAfterDeletion = ({
             (placesText.owner !== undefined &&
               isSameAuthorRecord(info, placesText.owner)),
           before,
+          replaced,
           document: after,
           story: from.story,
           paragraph: target,

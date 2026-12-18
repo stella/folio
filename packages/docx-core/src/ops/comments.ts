@@ -719,16 +719,21 @@ const coversContent = (node: InlineNode): boolean =>
   !(isParagraphContent(node) && isRangeBoundary(node)) &&
   !(node.type === "preservedInline" && isPreservedAnnotationMarker(node));
 
-/** Range coverage in source order; comment anchors and range boundaries are only carriers. */
+/**
+ * Range coverage in source order; comment anchors and range boundaries are
+ * only carriers. `unstruck` skips struck content, markers included; `struck`
+ * counts struck words alone.
+ */
 const coveredRangeIdsIn = (
   leaves: readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[],
-  view: "source" | "unstruck",
+  view: "source" | "unstruck" | "struck",
   isStruck: (node: InlineNode) => boolean = isRemovedRevisionNode,
 ): Set<number> => {
   const covered = new Set<number>();
   const open = new Set<number>();
   for (const { node, ancestors } of leaves) {
-    if (view === "unstruck" && ancestors?.some(isStruck)) continue;
+    const struck = ancestors?.some(isStruck) === true;
+    if (view === "unstruck" && struck) continue;
     if (node.type === "commentRangeStart") {
       open.add(node.id);
       continue;
@@ -738,30 +743,50 @@ const coveredRangeIdsIn = (
       continue;
     }
     if (!coversContent(node)) continue;
+    if (view === "struck" && !struck) continue;
     for (const id of open) covered.add(id);
   }
   return covered;
 };
 
-const coveredCommentIds = (document: Document): Set<number> => {
+type CoverageOptions = {
+  view: "source" | "struck";
+  isStruck?: (node: InlineNode) => boolean;
+  leavesOf?: Parameters<typeof storyCoverageNodes>[1];
+};
+
+const coveredCommentIds = (
+  document: Document,
+  { view, isStruck, leavesOf }: CoverageOptions = { view: "source" },
+): Set<number> => {
   const covered = new Set<number>();
   for (const story of documentStories(document))
     for (const body of storyBodiesIncludingTextBoxes(
       storyBody(document, story),
       keptParagraphAnchorFacts,
     ))
-      for (const id of coveredRangeIdsIn(storyCoverageNodes(body), "source"))
+      for (const id of coveredRangeIdsIn(
+        storyCoverageNodes(body, leavesOf),
+        view,
+        isStruck,
+      ))
         covered.add(id);
   return covered;
 };
 
+/** The words an edit replaces, by the paragraphs of the document before it. */
+export type ReplacedWords = ReadonlyMap<Paragraph, { from: Gap; to: Gap }>;
+
 /**
- * Where text added at `gap` goes, outside any range around the gap none of
- * whose words survive acceptance: a direct edit retired that comment with its
- * last word, so a tracked one adds no word to its range. Only struck content
- * stands between the two gaps, so the accepted text reads the same. A range
- * crossing one that keeps words still goes: the text then joins the other
- * range, which its comment outlives either way.
+ * Where text added at `gap` goes, outside any range around the gap that only
+ * words struck before this edit, outside the words it replaces (`replaced`),
+ * hold open: accepting them retires that comment, so the edit adds no word to
+ * its range. Only struck content stands between the two gaps, so the accepted
+ * text reads the same. A range crossing one that keeps words still goes: the
+ * text then joins the other range, which its comment outlives either way. A
+ * range nothing else holds, whose last words the edit removes, takes the text
+ * wherever it ends: where no gap leaves the held ranges and stays in it, the
+ * text stays at `gap`, in every range there, and every comment stays.
  *
  * The text goes before the ranges' opening, or past their end where words
  * struck earlier stand only between that opening and `from`, so rejecting
@@ -783,6 +808,7 @@ export const gapOutsideExhaustedComments = ({
   from = gap,
   before = document,
   taken,
+  replaced,
   isGone = () => true,
 }: {
   document: Document;
@@ -794,6 +820,7 @@ export const gapOutsideExhaustedComments = ({
   from?: Gap;
   before?: Document;
   taken?: { from: Gap; to: Gap };
+  replaced: ReplacedWords;
   /** Whether words struck by the deletion with that info count as gone. */
   isGone?: (info: TrackedChangeInfo) => boolean;
 }): Gap => {
@@ -852,9 +879,34 @@ export const gapOutsideExhaustedComments = ({
     isStruck,
   );
   const covers = coveredCommentIds(before);
+  const heldOpen = coveredCommentIds(before, {
+    view: "struck",
+    isStruck,
+    leavesOf: (candidate) => {
+      const words = replaced.get(candidate);
+      const all = leafSpans(candidate.content);
+      return words === undefined
+        ? all
+        : all.filter(
+            (span) =>
+              isCommentAnchor(span.node) ||
+              compareGaps(span.after, words.from) <= 0 ||
+              compareGaps(span.before, words.to) >= 0,
+          );
+    },
+  });
+  const unheld = [...emptiedAround(gap)].flatMap(([id]) =>
+    covers.has(id) && !heldOpen.has(id) && !survives.has(id) ? [id] : [],
+  );
+  // A range nothing else holds, whose last words the edit removes, keeps
+  // the text: a placement that leaves it falls back to `gap`.
+  const keepingUnheld = (placed: Gap): Gap => {
+    const around = emptiedAround(placed);
+    return unheld.every((id) => around.has(id)) ? placed : gap;
+  };
   const exhaustedAround = (at: Gap) =>
     [...emptiedAround(at)].filter(
-      ([id]) => covers.has(id) && !survives.has(id),
+      ([id]) => heldOpen.has(id) && !survives.has(id),
     );
   // The opening of one such range can stand inside another that ends before
   // the gap, which the text then leaves too.
@@ -877,13 +929,13 @@ export const gapOutsideExhaustedComments = ({
         coversContent(node),
     );
   if (!opensEarlier && !holdsWords(opening, taken?.from ?? from))
-    return opening;
+    return keepingUnheld(opening);
   let end: Gap | undefined = gap;
   while (end !== undefined) {
     const at: Gap = end;
     const open = exhaustedAround(at);
     if (open.length === 0)
-      return opensEarlier || !holdsWords(gap, at) ? at : opening;
+      return keepingUnheld(opensEarlier || !holdsWords(gap, at) ? at : opening);
     end = spans.findLast(
       ({ node, after, ancestors }) =>
         node.type === "commentRangeEnd" &&
@@ -892,7 +944,7 @@ export const gapOutsideExhaustedComments = ({
         !ancestors.some(isRemovedRevisionNode),
     )?.after;
   }
-  return opening;
+  return keepingUnheld(opening);
 };
 
 export type CommentExhaustionInput =

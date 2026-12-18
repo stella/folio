@@ -1,0 +1,6 @@
+---
+"@stll/docx-core": patch
+"@stll/folio-core": patch
+---
+
+Keep a comment whose range ends past the replaced words, such as in the next paragraph, and put the new words in its range.
