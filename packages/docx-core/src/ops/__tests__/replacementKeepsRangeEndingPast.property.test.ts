@@ -24,7 +24,12 @@ import { applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import { leafSpans } from "../leaves";
 import { contentWidth } from "../offsets";
-import { DOCUMENT_OP_TYPES, OP_STORIES, REVISION_DECISIONS } from "../types";
+import {
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+  REVISION_DECISIONS,
+  type RevisionDecision,
+} from "../types";
 
 const DATE = "2026-01-01T00:00:00Z";
 const COVERAGE_RUNS = 1000;
@@ -164,7 +169,11 @@ const revisionsBy = (document: Document, author: string): number[] => {
   return [...found];
 };
 
-const accept = (document: Document, revisionIds: readonly number[]) =>
+const resolve = (
+  document: Document,
+  revisionIds: readonly number[],
+  decision: RevisionDecision,
+) =>
   revisionIds.length === 0
     ? document
     : applyDocumentOps(document, [
@@ -172,9 +181,48 @@ const accept = (document: Document, revisionIds: readonly number[]) =>
           type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
           story: OP_STORIES.MAIN,
           revisionIds,
-          decision: REVISION_DECISIONS.ACCEPT,
+          decision,
         },
       ]).unwrap().document;
+const accept = (document: Document, revisionIds: readonly number[]) =>
+  resolve(document, revisionIds, REVISION_DECISIONS.ACCEPT);
+
+/**
+ * Each paragraph's text and markers, with the records around them; text
+ * under the same records reads as one piece, whatever runs split it.
+ */
+const layoutOf = (document: Document): string[] =>
+  document.package.document.content.map((block) => {
+    if (block.type !== "paragraph") return block.type;
+    const pieces: { records: string; leaf: string; text: boolean }[] = [];
+    for (const { node, ancestors } of leafSpans(block.content)) {
+      const records = ancestors
+        .flatMap((record) =>
+          record.type === "deletion" || record.type === "insertion"
+            ? [`${record.type}:${record.info.author}`]
+            : [],
+        )
+        .join("/");
+      const last = pieces.at(-1);
+      if (node.type === "text" && last?.text && last.records === records) {
+        last.leaf += node.text;
+        continue;
+      }
+      pieces.push({
+        records,
+        leaf:
+          node.type === "text"
+            ? node.text
+            : `${node.type}${"id" in node ? `:${node.id}` : ""}`,
+        text: node.type === "text",
+      });
+    }
+    return pieces
+      .map(({ records, leaf }) =>
+        records === "" ? leaf : `${records}(${leaf})`,
+      )
+      .join("|");
+  });
 
 const commentIds = (document: Document): number[] =>
   (document.package.document.comments ?? []).map(({ id }) => id);
@@ -629,10 +677,22 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
   expect(commentIds(direct)).toEqual(expect.arrayContaining(kept));
   for (const id of retires) expect(commentIds(direct)).not.toContain(id);
   const pending = replace({ ...options, author: drawn.author });
-  const accepted = accept(pending, revisionsBy(pending, drawn.author));
+  const mine = revisionsBy(pending, drawn.author);
+  const accepted = accept(pending, mine);
   expect(commentIds(accepted)).toEqual(commentIds(direct));
   expect(commentIds(accepted)).toEqual(expect.arrayContaining(kept));
   for (const id of retires) expect(commentIds(accepted)).not.toContain(id);
+  // Rejecting the replacement restores the document. The new deletion joins
+  // the author's adjacent pending one, so it is rejected with all of the
+  // author's revisions, on both sides.
+  const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
+  const restored = resolve(
+    document,
+    revisionsBy(document, drawn.author),
+    REVISION_DECISIONS.REJECT,
+  );
+  expect(layoutOf(rejected)).toEqual(layoutOf(restored));
+  expect(commentIds(rejected)).toEqual(commentIds(restored));
 };
 
 const KEEPS_RANGE_FAILURES = [
@@ -653,6 +713,33 @@ test(
         numRuns: 300,
         expectedFailures: [...KEEPS_RANGE_FAILURES],
         examples: [
+          // A range opening before the words, in a range that held nothing:
+          // rejecting the replacement keeps the empty range.
+          [
+            {
+              paragraphs: [
+                [{ text: "ab", struck: "B" }],
+                [{ text: "ab", struck: "B" }, { text: "f" }],
+                [
+                  { text: "cde", struck: "B" },
+                  { text: "f", struck: "B" },
+                ],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 1, at: 0 },
+                  end: { paragraph: 2, at: 0 },
+                },
+                {
+                  start: { paragraph: 0, at: 1 },
+                  end: { paragraph: 1, at: 0 },
+                  reference: "last",
+                },
+              ],
+              replaced: { paragraph: 1, from: 0, to: 2, fromCut: 1, toCut: 0 },
+              author: "A",
+            },
+          ],
           // The replacement takes another author's deletion in a range.
           [
             {

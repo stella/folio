@@ -18,7 +18,7 @@ import {
 } from "../types";
 
 const DATE = "2026-01-01T00:00:00Z";
-const IDS = ["12345678", "12345679"] as const;
+const IDS = ["12345678", "12345679", "1234567A"] as const;
 
 const run = (text: string) =>
   ({
@@ -260,6 +260,67 @@ for (const tracked of [false, true])
     expect(
       (accepted.package.document.comments ?? []).map(({ id }) => id),
     ).toEqual([1]);
+  });
+
+for (const tracked of [false, true])
+  // A range opening before the words that keeps only struck words would take
+  // none of them, but its opening stands in a range that held nothing
+  // (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement never makes new words the only content of a range, so rejecting it keeps that range`, () => {
+    const struckBy = (id: number, text: string): ParagraphContent => ({
+      type: "deletion",
+      info: { id, author: "B", date: DATE },
+      content: [run(text)],
+    });
+    const document = documentOf(
+      [struckBy(11, "ab"), openingOf(2)],
+      [
+        OPENING,
+        { type: "commentRangeEnd", id: 2 },
+        struckBy(12, "ab"),
+        run("f"),
+      ],
+      [...ENDING, struckBy(13, "cdef"), { type: "commentReference", id: 2 }],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[1],
+      start: 1,
+      startPast: "unstated",
+      length: 2,
+      tracked,
+    });
+    const byA = (decision: RevisionDecision) =>
+      applyDocumentOps(edited, [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: edited.package.document.content.flatMap((block) =>
+            block.type === "paragraph"
+              ? block.content.flatMap((node) =>
+                  (node.type === "insertion" || node.type === "deletion") &&
+                  node.info.author === "A"
+                    ? [node.info.id]
+                    : [],
+                )
+              : [],
+          ),
+          decision,
+        },
+      ]).unwrap().document;
+    const accepted = tracked ? byA(REVISION_DECISIONS.ACCEPT) : edited;
+    expect([layout(accepted, 0), layout(accepted, 1)]).toEqual([
+      "-ab-[",
+      "[]-ab-new",
+    ]);
+    if (!tracked) return;
+    const rejected = byA(REVISION_DECISIONS.REJECT);
+    expect(rejected.package.document.content).toEqual(
+      document.package.document.content,
+    );
+    expect(rejected.package.document.comments).toEqual(
+      document.package.document.comments,
+    );
   });
 
 for (const tracked of [false, true])
