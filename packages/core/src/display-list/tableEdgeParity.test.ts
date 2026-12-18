@@ -31,6 +31,7 @@ import {
 } from "../layout-painter/renderTable";
 import type { CellTextMode } from "./build/buildContext";
 import { buildDisplayList } from "./build/buildDisplayList";
+import { STROKE_DASH_FACTORS } from "./primitives";
 import type {
   DisplayHitRegion,
   DisplayLine,
@@ -436,6 +437,22 @@ describe("table top edges on both painters", () => {
     ).toEqual(NO_EDGE);
   });
 
+  test("a repeated header row without a bottom edge leaves the edge to the body row", async () => {
+    const edges = (sides: string): string =>
+      `<w:tcBorders>${sides}</w:tcBorders>`;
+    const header = oneLineRow("Header", { rowProperties: "<w:tblHeader/>" });
+    const bodyRows = oneLineRows(
+      edges(
+        '<w:top w:val="single" w:sz="12" w:color="000000"/>' +
+          '<w:bottom w:val="single" w:sz="12" w:color="000000"/>',
+      ),
+    );
+
+    expect(
+      await continuationTopInsets({ borders: "", rows: header + bodyRows }),
+    ).toEqual({ displayList: BORDER_PX, pagePainter: BORDER_PX });
+  });
+
   test("a continuation without a repeated header opens with its own edge", async () => {
     expect(
       await continuationTopInsets({
@@ -446,9 +463,61 @@ describe("table top edges on both painters", () => {
   });
 });
 
+/** Splits a CSS list at its top-level commas, not those inside a function. */
+const cssLayers = (value: string | undefined): string[] => {
+  const layers: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of value ?? "") {
+    if (char === "," && depth === 0) {
+      layers.push(current.trim());
+      current = "";
+      continue;
+    }
+    if (char === "(") depth += 1;
+    if (char === ")") depth -= 1;
+    current += char;
+  }
+  if (current.trim() !== "") layers.push(current.trim());
+  return layers;
+};
+
+type PainterBand = {
+  readonly image: string;
+  /** How thick the band is across its edge. */
+  readonly widthPx: number;
+};
+
+/** The background layer the page painter paints a cell's `side` edge with. */
+const painterBand = (
+  cellEl: FakeElement,
+  side: EdgeSide,
+): PainterBand | undefined => {
+  const layer = cssLayers(cellEl.style["backgroundPosition"]).indexOf(side);
+  if (layer < 0) {
+    return undefined;
+  }
+  const image = cssLayers(cellEl.style["backgroundImage"]).at(layer);
+  const [width, height] = (
+    cssLayers(cellEl.style["backgroundSize"]).at(layer) ?? ""
+  ).split(" ");
+  const widthPx = pxOf(EDGE_SIDES[side].across ? height : width);
+  return image === undefined || widthPx === undefined
+    ? undefined
+    : { image, widthPx };
+};
+
+/** The ink and gap lengths of one cycle of a `repeating-linear-gradient`. */
+const gradientCycle = (image: string): number[] =>
+  [...image.matchAll(/ ([\d.]+)px ([\d.]+)px/gu)].map(
+    ([, start = "0", end = "0"]) => Number(end) - Number(start),
+  );
+
+const SUB_PIXEL_EDGE_SIDES = ["top", "right", "bottom", "left"] as const;
+
 describe("sub-pixel table borders on both painters", () => {
-  test.each(["top", "left"] as const)(
-    "a %s border thinner than a pixel insets the cell by its own width",
+  test.each(SUB_PIXEL_EDGE_SIDES)(
+    "a %s border thinner than a pixel paints a band of its own width",
     async (side) => {
       const painted = await paint(
         table({ borders: tableBorders(4), rows: oneLineRow("Thin") }),
@@ -458,11 +527,40 @@ describe("sub-pixel table borders on both painters", () => {
         key: cellKey(0, 0),
         side,
       });
+      const { cellEl } = paintedCellAt(painted, cellKey(0, 0));
 
       expect(displayList).toBeCloseTo(2 / 3, 6);
       expect(pagePainter).toBeCloseTo(displayList, 6);
+      expect(painterBand(cellEl, side)?.widthPx).toBeCloseTo(displayList, 6);
     },
   );
+
+  test("a dotted border thinner than a pixel paints the display list's dots", async () => {
+    const painted = await paint(
+      table({
+        borders: "",
+        rows: oneLineRow("Dotted", {
+          cellProperties:
+            '<w:tcBorders><w:top w:val="dotted" w:sz="4" w:color="000000"/></w:tcBorders>',
+        }),
+      }),
+    );
+    const { displayCell, cellEl } = paintedCellAt(painted, cellKey(0, 0));
+    const stroke = displayEdge(displayCell, "top")?.stroke;
+    const band = painterBand(cellEl, "top");
+    const factors =
+      stroke === undefined ? null : STROKE_DASH_FACTORS[stroke.pattern];
+    if (!stroke || !factors) {
+      throw new Error("The display list strokes no dotted top edge");
+    }
+
+    expect(stroke.thicknessPx).toBeCloseTo(2 / 3, 6);
+    expect(band?.widthPx).toBeCloseTo(stroke.thicknessPx, 6);
+    const cycle = gradientCycle(band?.image ?? "");
+    expect(cycle).toHaveLength(2);
+    expect(cycle[0]).toBeCloseTo(stroke.thicknessPx * factors.dash, 6);
+    expect(cycle[1]).toBeCloseTo(stroke.thicknessPx * factors.gap, 6);
+  });
 });
 
 type Point = { readonly x: number; readonly y: number };
