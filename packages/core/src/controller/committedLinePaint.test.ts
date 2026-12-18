@@ -55,7 +55,7 @@ const page = () => {
   body.append(box);
   box.append(line);
   line.append(run);
-  return { pages, run, line };
+  return { pages, box, run, line };
 };
 
 test("a staged insertion paints only after publication and restores the measured run", () => {
@@ -142,6 +142,39 @@ test("stale, wrapped, crowded and multi-character edits keep the normal paint", 
       line.append(document.createElement("span"));
       expect(paintCommittedLine(pages, update)).toBeUndefined();
       expect(run.textContent).toBe(source);
+    }
+  } finally {
+    release();
+  }
+});
+
+test("line constraints keep paragraph width out of the early paint decision", () => {
+  const release = acquireHarnessDom();
+  try {
+    const published = publishCanonicalProjection(stage("x")).unwrap();
+    const update = {
+      transactions: published.transactions,
+      newState: published.state,
+      docChanged: true,
+    };
+    for (const [target, property] of [
+      ["box", "paddingLeft"],
+      ["box", "paddingRight"],
+      ["line", "paddingLeft"],
+      ["line", "paddingRight"],
+      ["line", "marginLeft"],
+      ["line", "marginRight"],
+      ["line", "marginTop"],
+      ["line", "width"],
+    ] as const) {
+      const fixture = page();
+      fixture[target].style[property] = "120px";
+      expect(paintCommittedLine(fixture.pages, update)).toBeUndefined();
+      expect(fixture.run.textContent).toBe(source);
+      fixture[target].style[property] = "";
+      const clear = paintCommittedLine(fixture.pages, update);
+      expect(clear).toBeDefined();
+      clear?.();
     }
   } finally {
     release();
