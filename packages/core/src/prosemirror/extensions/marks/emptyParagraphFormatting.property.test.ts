@@ -74,9 +74,9 @@ const tokens = (doc: PMNode) => {
         revision: revision
           ? {
               type: revision.type.name,
-              author: revision.attrs.author,
-              date: revision.attrs.date
-                ? new Date(revision.attrs.date).toISOString()
+              author: revision.attrs["author"],
+              date: revision.attrs["date"]
+                ? new Date(revision.attrs["date"]).toISOString()
                 : null,
             }
           : null,

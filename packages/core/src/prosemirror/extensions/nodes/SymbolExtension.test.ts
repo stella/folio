@@ -11,7 +11,7 @@ class FakeHTMLElement {
 }
 
 const parseSymbolAttrs = (dataset: Record<string, string>) => {
-  const getAttrs = schema.nodes.symbol.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = schema.nodes["symbol"].spec.parseDOM?.at(0)?.getAttrs;
   if (!getAttrs) {
     throw new Error("SymbolExtension must define parseDOM[0].getAttrs");
   }
@@ -65,7 +65,7 @@ describe("SymbolExtension display", () => {
     ["Wingdings", "F0A7", "\u25A0"],
     ["Wingdings", "F0FC", "\u2713"],
   ])("uses the verified Unicode twin for %s %s", (font, char, display) => {
-    const symbol = schema.nodes.symbol.create({ font, char });
+    const symbol = schema.nodes["symbol"].create({ font, char });
     const rendered = symbol.type.spec.toDOM?.(symbol);
 
     expect(symbol.attrs).toEqual({ font, char });
@@ -81,7 +81,7 @@ describe("SymbolExtension display", () => {
   });
 
   test("keeps unmapped symbol codes unchanged", () => {
-    const symbol = schema.nodes.symbol.create({
+    const symbol = schema.nodes["symbol"].create({
       font: "Wingdings",
       char: "F06C",
     });
@@ -102,7 +102,7 @@ describe("SymbolExtension display", () => {
     ["Wingdings 2", "F06E"],
     ["Other Font", "F06E"],
   ])("keeps unverified %s code %s unchanged", (font, char) => {
-    const symbol = schema.nodes.symbol.create({ font, char });
+    const symbol = schema.nodes["symbol"].create({ font, char });
 
     expect(symbol.type.spec.toDOM?.(symbol)).toEqual([
       "span",

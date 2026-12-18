@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   assertProperty,
   propertyTestTimeout,
@@ -19,6 +21,7 @@ import type {
 import { expectParagraphAttrs } from "../attrs";
 import { fromProseDoc } from "../conversion/fromProseDoc";
 import { toProseDoc } from "../conversion/toProseDoc";
+import { paragraphNumberingAttr } from "../numberingAttr";
 import {
   createDocumentStylesPlugin,
   getDocumentStyleResolver,
@@ -55,7 +58,7 @@ type Indents = {
 };
 
 const reference = (numId: number) =>
-  ({ kind: "reference", numId, ilvl: 0 }) as const;
+  paragraphNumberingReference({ numId, ilvl: 0 });
 
 const currentNumberingForScenario = ({ type }: Scenario) => {
   switch (type) {
@@ -260,8 +263,12 @@ const resolveAndRoundtrip = async (
       expect(reopenedAttrs.indentFirstLine).toBe(indents.styleFirstLine);
       break;
     case "style-numbering-level-only":
-      expect(restoredAttrs.numPr).toEqual({ kind: "levelOnly", ilvl: 0 });
-      expect(restoredAttrs.numPrFromStyle).toEqual(reference(1));
+      expect(restoredAttrs.numPr).toEqual(
+        paragraphNumberingAttr({ kind: "levelOnly", ilvl: 0 }),
+      );
+      expect(restoredAttrs.numPrFromStyle).toEqual(
+        paragraphNumberingAttr(reference(1)),
+      );
       expect(reopenedParagraph.formatting?.numPr).toEqual({
         kind: "levelOnly",
         ilvl: 0,
@@ -315,7 +322,7 @@ const resolveAndRoundtrip = async (
       ).toBeUndefined();
       break;
     case "resolver-free-change-numbering":
-      expect(reopenedAttrs.numPr).toEqual(reference(1));
+      expect(reopenedAttrs.numPr).toEqual(paragraphNumberingAttr(reference(1)));
       expect(reopenedAttrs.indentLeft).toBe(indents.restoredLevelLeft);
       expect(reopenedAttrs.indentFirstLine).toBe(
         indents.restoredLevelFirstLine,
@@ -326,7 +333,9 @@ const resolveAndRoundtrip = async (
       ).toBeUndefined();
       break;
     case "resolver-free-style-numbering":
-      expect(reopenedAttrs.numPrFromStyle).toEqual(reference(1));
+      expect(reopenedAttrs.numPrFromStyle).toEqual(
+        paragraphNumberingAttr(reference(1)),
+      );
       expect(reopenedAttrs.indentLeft).toBe(indents.styleLeft);
       expect(reopenedAttrs.indentFirstLine).toBe(indents.styleFirstLine);
       break;

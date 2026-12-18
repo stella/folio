@@ -139,16 +139,107 @@ export type DisplayFontRef = number;
 /** Index into {@link DisplayList.images}. */
 export type DisplayImageRef = number;
 
-/**
- * Raw image bytes plus the format they are already in. `png` and `jpeg`
- * pass through to PDF unchanged. SVG is retained for vector previews in the
- * DOM backend; PDF reports it as unsupported rather than silently rasterizing.
- */
-export type DisplayImageSource = {
-  readonly format: "png" | "jpeg" | "svg";
+type DisplayImageBytes = {
   readonly bytes: Uint8Array;
   readonly pixelWidth: number;
   readonly pixelHeight: number;
+};
+
+export type DisplayRasterSource = DisplayImageBytes & {
+  readonly format: "png" | "jpeg" | "bmp";
+};
+
+/**
+ * `vector` is the picture as drawing instructions, for a backend without an
+ * SVG renderer. Absent: the list was built for a backend that has one.
+ */
+export type DisplaySvgSource = DisplayImageBytes & {
+  readonly format: "svg";
+  readonly vector?:
+    | { readonly status: "drawn"; readonly picture: DisplayVectorPicture }
+    | { readonly status: "undrawable"; readonly reason: string };
+};
+
+/**
+ * Raw image bytes plus the format they are already in, each of which a browser
+ * draws. PDF writes the rasters as its own image objects and an SVG from its
+ * `vector`.
+ */
+export type DisplayImageSource = DisplayRasterSource | DisplaySvgSource;
+
+/** `[a, b, c, d, e, f]`: x' = ax + cy + e, y' = bx + dy + f. */
+export type DisplayMatrix = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+export type DisplayPathCommand =
+  | { readonly op: "M" | "L"; readonly xPx: number; readonly yPx: number }
+  | {
+      readonly op: "C";
+      readonly x1Px: number;
+      readonly y1Px: number;
+      readonly x2Px: number;
+      readonly y2Px: number;
+      readonly xPx: number;
+      readonly yPx: number;
+    }
+  | { readonly op: "Z" };
+
+export type DisplayVectorPath = {
+  readonly commands: readonly DisplayPathCommand[];
+  /** Which regions of a path that crosses itself are inside it. */
+  readonly rule: "nonzero" | "evenodd";
+};
+
+export type DisplayVectorStroke = {
+  readonly color: DisplayColor;
+  readonly widthPx: number;
+  readonly cap: "butt" | "round" | "square";
+  readonly join: "miter" | "round" | "bevel";
+  readonly miterLimit: number;
+};
+
+/** One thing a vector picture draws, inside every one of `clips`. */
+export type DisplayVectorMark =
+  | {
+      readonly kind: "path";
+      readonly path: DisplayVectorPath;
+      readonly fill?: DisplayColor;
+      readonly stroke?: DisplayVectorStroke;
+      /**
+       * The space `path` is written in, for an outline that is stretched more
+       * one way than the other. Absent: the picture's own.
+       */
+      readonly matrix?: DisplayMatrix;
+      readonly clips: readonly DisplayVectorPath[];
+    }
+  | {
+      readonly kind: "text";
+      /** A run starting at the origin, which `matrix` places and turns. */
+      readonly run: DisplayGlyphRun;
+      readonly matrix: DisplayMatrix;
+      readonly clips: readonly DisplayVectorPath[];
+    }
+  | {
+      readonly kind: "image";
+      readonly image: DisplayImageRef;
+      /** Where the unit square, y down, lands. */
+      readonly matrix: DisplayMatrix;
+      readonly clips: readonly DisplayVectorPath[];
+    };
+
+/** A picture in its own space, `widthPx` by `heightPx`, y down. */
+export type DisplayVectorPicture = {
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly marks: readonly DisplayVectorMark[];
+  /** What the picture holds and `marks` does not, for a backend to report. */
+  readonly omissions: readonly string[];
 };
 
 /**

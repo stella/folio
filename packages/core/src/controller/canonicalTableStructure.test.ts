@@ -16,6 +16,7 @@ import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { schema, singletonManager } from "../prosemirror/schema";
 import type { Document, TableCell } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 const cell = (paraId: string, text: string, gridSpan?: number): TableCell => ({
@@ -274,11 +275,15 @@ describe("table structure commands in the canonical session", () => {
         EditorState.create({ schema, doc: session.projection.doc }),
         entry.selection,
       );
-      const expected = editorOutcome(state, session.document, entry.command);
+      const expected = editorOutcome(
+        state,
+        readModel(session.document),
+        entry.command,
+      );
       const before = session.document;
       const commit = run(session, state, entry.command).unwrap();
       expect(commit.publish().isOk()).toBe(true);
-      expect(shapeOf(session.document)).toEqual(expected);
+      expect(shapeOf(readModel(session.document))).toEqual(expected);
       const afterState = state.apply(commit.transaction);
       expect(afterState.doc.eq(session.projection.doc)).toBe(true);
       const saved = await serializeCanonicalSave({

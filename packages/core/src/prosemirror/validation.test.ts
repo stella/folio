@@ -496,7 +496,7 @@ describe("ProseMirror document validation", () => {
   });
 
   test("rejects children forged onto an ordinary field leaf", () => {
-    const field = schema.nodes.field.create(
+    const field = schema.nodes["field"].create(
       {
         fieldType: "PAGE",
         instruction: " PAGE ",

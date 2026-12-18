@@ -120,19 +120,34 @@ const bundledFamilyAliases = (): readonly string[] =>
     ),
   ].sort((a, b) => a.localeCompare(b, "en"));
 
+const lookupBundledFamily = (family: string): BundledFamily | undefined =>
+  FAMILY_INDEX.get(family.trim().toLowerCase());
+
 /**
- * The bundled family a requested name resolves to: directly, or through the
- * same fallback chain the editor's font resolver walks.
+ * The bundled family a requested name resolves to: directly, then through any
+ * caller-supplied fallback stack (from the resolved font stack), or else
+ * through the editor's font resolver.
  */
-const resolveBundledFamily = (family: string): BundledFamily | null => {
-  const direct = FAMILY_INDEX.get(family.trim().toLowerCase());
+const resolveBundledFamily = (
+  family: string,
+  fallbacks?: readonly string[],
+): BundledFamily | null => {
+  const direct = lookupBundledFamily(family);
   if (direct !== undefined) {
     return direct;
+  }
+  if (fallbacks !== undefined) {
+    for (const candidate of fallbacks) {
+      const resolved = lookupBundledFamily(candidate);
+      if (resolved !== undefined) {
+        return resolved;
+      }
+    }
   }
   for (const candidate of parseFontFamilyList(
     resolveFontFamily(family).cssFallback,
   )) {
-    const resolved = FAMILY_INDEX.get(candidate.trim().toLowerCase());
+    const resolved = lookupBundledFamily(candidate);
     if (resolved !== undefined) {
       return resolved;
     }
@@ -144,6 +159,7 @@ type FaceOptions = {
   family: string;
   weight: number;
   italic: boolean;
+  fallbacks?: readonly string[];
   script?: string;
 };
 
@@ -420,9 +436,10 @@ export const createFontsourceFaces = (
     family,
     weight,
     italic,
+    fallbacks,
     script,
   }: FaceOptions): readonly FaceBinary[] => {
-    const bundled = resolveBundledFamily(family);
+    const bundled = resolveBundledFamily(family, fallbacks);
     if (bundled === null) return [];
     const packageName = FONTSOURCE_PACKAGES[bundled];
     const style = italic ? "italic" : "normal";
@@ -562,11 +579,18 @@ export const createFontsourceFaces = (
     // A face with no file returns an empty list rather than a stand-in: the
     // measurer records the substitution and the caller reports it.
     source: {
-      load: ({ family, bold, italic, script }: HeadlessFontRequest) =>
+      load: ({
+        family,
+        bold,
+        italic,
+        fallbacks,
+        script,
+      }: HeadlessFontRequest) =>
         faceBinaries({
           family,
           weight: weightOf(bold),
           italic,
+          ...(fallbacks === undefined ? {} : { fallbacks }),
           ...(script === undefined ? {} : { script }),
         }).map(({ bytes }) => bytes),
     },

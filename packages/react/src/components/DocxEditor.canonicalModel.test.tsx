@@ -11,6 +11,7 @@ import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import type { Document } from "@stll/folio-core/types/document";
+import { readModel } from "@stll/folio-core/types/documentModel";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 import { DocxEditor } from "./DocxEditor";
@@ -96,7 +97,7 @@ test("a settled canonical edit hands the host one copy and keeps the session's d
     const model =
       editor.current?.getEditor()?.getDocument() ??
       panic("Expected the canonical document");
-    expect(changes[0]).toEqual(model);
+    expect(changes[0]).toEqual(readModel(model));
     // The host owns its copy: emptying it leaves the editor's document alone.
     const notified = changes[0] ?? panic("Expected a notified document");
     notified.package.document.content.length = 0;

@@ -24,12 +24,17 @@ import {
 import type {
   DisplayGlyphRun,
   DisplayImagePrimitive,
+  DisplayImageSource,
   DisplayLine,
   DisplayPage,
   DisplayPolyline,
   DisplayPrimitive,
+  DisplayRect,
   DisplayRectPrimitive,
   DisplayStroke,
+  DisplayVectorMark,
+  DisplayVectorPath,
+  DisplayVectorPicture,
 } from "../display-list/types";
 import { isMirroredIn, needsShaping } from "../shaping/placeRun";
 import {
@@ -67,6 +72,8 @@ type PaintContext = {
   readonly fonts: ReadonlyMap<number, PreparedFont>;
   /** Images the file carries. One it does not carry leaves its box empty. */
   readonly images: ReadonlySet<number>;
+  /** Those of them that are vector pictures, in their own space. */
+  readonly pictures: ReadonlyMap<number, DisplayVectorPicture>;
   /** Alpha inherited from enclosing opacity groups. */
   readonly alpha: number;
 };
@@ -396,6 +403,13 @@ type GlyphSpan = {
   readonly glyphs: PositionedGlyph[];
 };
 
+type PlaceEmbeddedRunOptions = {
+  readonly run: DisplayGlyphRun;
+  readonly font: EmbeddedPdfFont;
+  readonly origins: readonly number[];
+  readonly horizontalScale: number;
+};
+
 /**
  * Where each glyph of an embedded run goes.
  *
@@ -405,11 +419,12 @@ type GlyphSpan = {
  * contributes is which glyphs there are and where they sit inside their
  * cluster.
  */
-const placeEmbeddedRun = (
-  run: DisplayGlyphRun,
-  font: EmbeddedPdfFont,
-  origins: readonly number[],
-): readonly PlacedRunGlyph[] => {
+const placeEmbeddedRun = ({
+  run,
+  font,
+  origins,
+  horizontalScale,
+}: PlaceEmbeddedRunOptions): readonly PlacedRunGlyph[] => {
   const shaped = font.placeShapedRun({
     text: run.text,
     direction: run.direction,
@@ -440,29 +455,39 @@ const placeEmbeddedRun = (
       penPx = origins[glyph.clusterIndex] ?? penPx;
       openCluster = glyph.clusterIndex;
     }
-    const displaced = glyph.xOffsetPx !== 0 || glyph.yOffsetPx !== 0;
+    const xOffsetPx = glyph.xOffsetPx * horizontalScale;
+    const xAdvancePx = glyph.xAdvancePx * horizontalScale;
+    const displaced = xOffsetPx !== 0 || glyph.yOffsetPx !== 0;
     placed.push({
       resourceIndex: glyph.resourceIndex,
       glyphId: glyph.glyphId,
       widthUnits: glyph.widthUnits,
-      xPx: penPx + glyph.xOffsetPx,
+      xPx: penPx + xOffsetPx,
       // Display-list space runs y down, so a mark raised above the baseline
       // sits at a smaller y.
       yPx: run.baselineYPx - glyph.yOffsetPx,
-      advancePx: glyph.xAdvancePx,
+      advancePx: xAdvancePx,
       displaced,
     });
-    penPx += glyph.xAdvancePx;
+    penPx += xAdvancePx;
   }
   return placed;
 };
 
+type SpanGlyphsOptions = {
+  readonly placed: readonly PlacedRunGlyph[];
+  readonly fontSizePx: number;
+  readonly horizontalScale: number;
+};
+
 /** Glyphs one text-showing operator can draw together, in painting order. */
-const spanGlyphs = (
-  placed: readonly PlacedRunGlyph[],
-  fontSizePx: number,
-): readonly GlyphSpan[] => {
+const spanGlyphs = ({
+  placed,
+  fontSizePx,
+  horizontalScale,
+}: SpanGlyphsOptions): readonly GlyphSpan[] => {
   const spans: GlyphSpan[] = [];
+  const scaledFontSizePx = fontSizePx * horizontalScale;
   for (const [index, glyph] of placed.entries()) {
     const next = placed[index + 1];
     const open = spans.at(-1);
@@ -475,7 +500,8 @@ const spanGlyphs = (
     // and pagination were decided on these numbers, so a page positioned on
     // the font's metrics is a page the engine never laid out. The correction
     // is against the width *this file* declares for the glyph, which is what a
-    // reader will actually advance by.
+    // reader will actually advance by; dividing by `fontSizePx * horizontalScale`
+    // expresses the painted page-space delta in the text matrix's scaled units.
     const delta =
       next === undefined || next.displaced || next.yPx !== glyph.yPx
         ? glyph.advancePx
@@ -483,7 +509,7 @@ const spanGlyphs = (
     const positioned = {
       glyphId: glyph.glyphId,
       adjustment:
-        glyph.widthUnits - (delta * TEXT_SPACE_UNITS_PER_EM) / fontSizePx,
+        glyph.widthUnits - (delta * TEXT_SPACE_UNITS_PER_EM) / scaledFontSizePx,
     };
     if (continues && open !== undefined) {
       open.glyphs.push(positioned);
@@ -501,9 +527,15 @@ const spanGlyphs = (
 
 const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
   const codePoints = [...run.text];
-  // A run at zero size has zero extent: there is nothing to paint, and the
-  // adjustment arithmetic below divides by the size.
-  if (codePoints.length === 0 || run.fontSizePx <= 0) {
+  const horizontalScale = run.adjustments?.horizontalScale ?? 1;
+  // A run at zero size or zero horizontal scale has zero extent: there is
+  // nothing to paint, and the adjustment arithmetic below divides by both.
+  if (
+    codePoints.length === 0 ||
+    run.fontSizePx <= 0 ||
+    !Number.isFinite(horizontalScale) ||
+    horizontalScale <= 0
+  ) {
     return;
   }
   const font =
@@ -522,10 +554,11 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
 
   switch (font.kind) {
     case "embedded": {
-      const spans = spanGlyphs(
-        placeEmbeddedRun(run, font, origins),
-        run.fontSizePx,
-      );
+      const spans = spanGlyphs({
+        placed: placeEmbeddedRun({ run, font, origins, horizontalScale }),
+        fontSizePx: run.fontSizePx,
+        horizontalScale,
+      });
       for (const [spanIndex, span] of spans.entries()) {
         stream.setFont(span.resourceIndex, run.fontSizePx);
         // The render mode is text state, not font state: one setting covers
@@ -533,10 +566,9 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
         if (spanIndex === 0 && run.stroke !== undefined) {
           stream.setTextRenderMode(TEXT_RENDER_MODE.fillThenStroke);
         }
-        // The text matrix flips y back: the page CTM already turned the page
-        // upside down so that display-list coordinates work, and glyphs must
-        // not come along for that ride.
-        stream.setTextMatrix([1, 0, 0, -1, span.xPx, span.yPx]);
+        // The text matrix flips y back and applies any horizontal glyph scale
+        // (`w:w`) without scaling the span's positioned origin.
+        stream.setTextMatrix([horizontalScale, 0, 0, -1, span.xPx, span.yPx]);
         stream.showGlyphs(span.glyphs);
       }
       break;
@@ -551,7 +583,7 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
       // in this process knows.
       for (const [index, codePoint] of codePoints.entries()) {
         stream.setTextMatrix([
-          1,
+          horizontalScale,
           0,
           0,
           -1,
@@ -576,6 +608,36 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
   stream.restore();
 };
 
+/** Draws an image over `box`, in the space its object is written in. */
+const drawInBox = (
+  { stream, pictures }: PaintContext,
+  image: number,
+  { xPx, yPx, widthPx, heightPx }: DisplayRect,
+) => {
+  const picture = pictures.get(image);
+  if (picture === undefined) {
+    // The unit square's v axis runs bottom-to-top through the image, so the
+    // height is negated to land the image's first row at the box's top edge
+    // in this y-down space.
+    stream.concat([widthPx, 0, 0, -heightPx, xPx, yPx + heightPx]);
+  } else {
+    // As a browser does, a vector picture keeps its proportions in the box.
+    const scale = Math.min(
+      widthPx / picture.widthPx,
+      heightPx / picture.heightPx,
+    );
+    stream.concat([
+      scale,
+      0,
+      0,
+      scale,
+      xPx + (widthPx - picture.widthPx * scale) / 2,
+      yPx + (heightPx - picture.heightPx * scale) / 2,
+    ]);
+  }
+  stream.drawImage(image);
+};
+
 const paintImage = (
   context: PaintContext,
   primitive: DisplayImagePrimitive,
@@ -587,18 +649,7 @@ const paintImage = (
   const { stream } = context;
   beginPrimitive(context, context.alpha * opacity);
   if (crop === undefined) {
-    // The unit square's v axis runs bottom-to-top through the image, so the
-    // height is negated to land the image's first row at the box's top edge
-    // in this y-down space.
-    stream.concat([
-      rect.widthPx,
-      0,
-      0,
-      -rect.heightPx,
-      rect.xPx,
-      rect.yPx + rect.heightPx,
-    ]);
-    stream.drawImage(primitive.image);
+    drawInBox(context, primitive.image, rect);
     stream.restore();
     return;
   }
@@ -613,10 +664,94 @@ const paintImage = (
   stream.clipToCurrentPath();
   const fullWidth = rect.widthPx / visibleWidth;
   const fullHeight = rect.heightPx / visibleHeight;
-  const left = rect.xPx - crop.l * fullWidth;
-  const top = rect.yPx - crop.t * fullHeight;
-  stream.concat([fullWidth, 0, 0, -fullHeight, left, top + fullHeight]);
-  stream.drawImage(primitive.image);
+  drawInBox(context, primitive.image, {
+    xPx: rect.xPx - crop.l * fullWidth,
+    yPx: rect.yPx - crop.t * fullHeight,
+    widthPx: fullWidth,
+    heightPx: fullHeight,
+  });
+  stream.restore();
+};
+
+/** Appends a path's commands, as they stand in the picture's own space. */
+const appendPath = (stream: ContentStream, { commands }: DisplayVectorPath) => {
+  for (const command of commands) {
+    switch (command.op) {
+      case "M":
+        stream.moveTo(command.xPx, command.yPx);
+        break;
+      case "L":
+        stream.lineTo(command.xPx, command.yPx);
+        break;
+      case "C":
+        stream.curveTo(
+          { xPx: command.x1Px, yPx: command.y1Px },
+          { xPx: command.x2Px, yPx: command.y2Px },
+          command,
+        );
+        break;
+      case "Z":
+        stream.closePath();
+        break;
+      default: {
+        const unreachable: never = command;
+        panic(`unhandled path command: ${JSON.stringify(unreachable)}`);
+      }
+    }
+  }
+};
+
+const paintVectorMark = (context: PaintContext, mark: DisplayVectorMark) => {
+  const { stream } = context;
+  stream.save();
+  for (const clip of mark.clips) {
+    appendPath(stream, clip);
+    stream.clipToCurrentPath(clip.rule);
+  }
+  switch (mark.kind) {
+    case "path": {
+      const { path, fill, stroke, matrix } = mark;
+      if (matrix !== undefined) {
+        stream.concat(matrix);
+      }
+      if (fill !== undefined) {
+        beginPrimitive(context, context.alpha * fill.a);
+        stream.setFillColor(fill);
+        appendPath(stream, path);
+        stream.fill(path.rule);
+        stream.restore();
+      }
+      if (stroke !== undefined) {
+        beginPrimitive(context, context.alpha * stroke.color.a);
+        stream.setStrokeColor(stroke.color);
+        stream.setLineWidth(stroke.widthPx);
+        stream.setLineCap(stroke.cap);
+        stream.setLineJoin(stroke.join);
+        stream.setMiterLimit(stroke.miterLimit);
+        appendPath(stream, path);
+        stream.stroke();
+        stream.restore();
+      }
+      break;
+    }
+    case "text":
+      stream.concat(mark.matrix);
+      paintGlyphRun(context, mark.run);
+      break;
+    case "image": {
+      if (context.images.has(mark.image)) {
+        const [a, b, c, d, e, f] = mark.matrix;
+        // An image's own rows run upwards, so its unit square is turned over.
+        stream.concat([a, b, -c, -d, e + c, f + d]);
+        stream.drawImage(mark.image);
+      }
+      break;
+    }
+    default: {
+      const unreachable: never = mark;
+      panic(`unhandled vector mark: ${JSON.stringify(unreachable)}`);
+    }
+  }
   stream.restore();
 };
 
@@ -706,20 +841,52 @@ export type PaintPageOptions = {
   readonly fonts: ReadonlyMap<number, PreparedFont>;
   /** Indices of the images written into the file. */
   readonly images: ReadonlySet<number>;
+  /** The vector pictures among the images, by image index. */
+  readonly pictures: ReadonlyMap<number, DisplayVectorPicture>;
 };
 
 export const paintPage = ({
   page,
   fonts,
   images,
+  pictures,
 }: PaintPageOptions): readonly ContentPart[] => {
   const stream = createContentStream();
   // The one conversion from display-list space to PDF space, at the stream's
   // first operator. Everything after it is written in CSS px, y down.
   stream.concat(basePageMatrix(page.heightPx));
-  const context: PaintContext = { stream, fonts, images, alpha: OPAQUE };
+  const context: PaintContext = {
+    stream,
+    fonts,
+    images,
+    pictures,
+    alpha: OPAQUE,
+  };
   for (const primitive of page.primitives) {
     paintPrimitive(context, primitive);
+  }
+  return stream.parts();
+};
+
+/** A vector picture's own content, in its own y-down space. */
+export const paintPicture = ({
+  picture,
+  fonts,
+  images,
+}: Pick<PaintPageOptions, "fonts" | "images"> & {
+  readonly picture: DisplayVectorPicture;
+}): readonly ContentPart[] => {
+  const stream = createContentStream();
+  const context: PaintContext = {
+    stream,
+    fonts,
+    images,
+    // The builder flattens a picture inside a picture into its marks.
+    pictures: new Map(),
+    alpha: OPAQUE,
+  };
+  for (const mark of picture.marks) {
+    paintVectorMark(context, mark);
   }
   return stream.parts();
 };
@@ -746,15 +913,50 @@ type UsageAccumulator = {
 type CollectContext = {
   readonly pageIndex: number;
   readonly fontCount: number;
-  readonly imageCount: number;
+  readonly images: readonly DisplayImageSource[];
   readonly into: UsageAccumulator;
 };
+
+function collectImage(
+  image: number,
+  context: CollectContext,
+): PaintError | null {
+  const { pageIndex, images, into } = context;
+  const source = images[image];
+  if (source === undefined) {
+    return new PaintError({
+      message: `image primitive refers to image ${String(image)}, outside the image table`,
+    });
+  }
+  const pages = into.imagePages.get(image) ?? new Set<number>();
+  if (pages.has(pageIndex)) {
+    return null;
+  }
+  pages.add(pageIndex);
+  into.imagePages.set(image, pages);
+  if (source.format !== "svg" || source.vector?.status !== "drawn") {
+    return null;
+  }
+  for (const mark of source.vector.picture.marks) {
+    if (mark.kind === "path") {
+      continue;
+    }
+    const error =
+      mark.kind === "text"
+        ? collectPrimitive(mark.run, context)
+        : collectImage(mark.image, context);
+    if (error !== null) {
+      return error;
+    }
+  }
+  return null;
+}
 
 const collectPrimitive = (
   primitive: DisplayPrimitive,
   context: CollectContext,
 ): PaintError | null => {
-  const { pageIndex, fontCount, imageCount, into } = context;
+  const { fontCount, into } = context;
   switch (primitive.kind) {
     case "glyphRun": {
       if (primitive.font < 0 || primitive.font >= fontCount) {
@@ -794,15 +996,7 @@ const collectPrimitive = (
     case "polyline":
       return null;
     case "image": {
-      if (primitive.image < 0 || primitive.image >= imageCount) {
-        return new PaintError({
-          message: `image primitive refers to image ${String(primitive.image)}, outside the image table`,
-        });
-      }
-      const pages = into.imagePages.get(primitive.image) ?? new Set<number>();
-      pages.add(pageIndex);
-      into.imagePages.set(primitive.image, pages);
-      return null;
+      return collectImage(primitive.image, context);
     }
     case "clipGroup":
     case "rotateGroup":
@@ -831,7 +1025,7 @@ const collectPrimitive = (
 export const collectUsage = (
   pages: readonly DisplayPage[],
   fontCount: number,
-  imageCount: number,
+  images: readonly DisplayImageSource[],
 ): Result<DisplayUsage, PaintError> => {
   const into: UsageAccumulator = {
     codePointsByFont: new Map(),
@@ -839,7 +1033,7 @@ export const collectUsage = (
     imagePages: new Map(),
   };
   for (const [pageIndex, page] of pages.entries()) {
-    const context = { pageIndex, fontCount, imageCount, into };
+    const context = { pageIndex, fontCount, images, into };
     for (const primitive of page.primitives) {
       const error = collectPrimitive(primitive, context);
       if (error !== null) {

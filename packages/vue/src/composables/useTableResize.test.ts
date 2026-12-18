@@ -11,14 +11,17 @@ import { schema } from "@stll/folio-core/prosemirror/schema";
 import { useTableResize } from "./useTableResize";
 
 const resizedRowHeight = (height: number, pointerDelta: number): number => {
-  const paragraph = schema.nodes.paragraph.create(null, schema.text("before"));
-  const cell = schema.nodes.tableCell.createAndFill();
+  const paragraph = schema.nodes["paragraph"].create(
+    null,
+    schema.text("before"),
+  );
+  const cell = schema.nodes["tableCell"].createAndFill();
   if (!cell) throw new Error("Expected a table cell");
-  const row = schema.nodes.tableRow.create({ height, heightRule: "exact" }, [
+  const row = schema.nodes["tableRow"].create({ height, heightRule: "exact" }, [
     cell,
   ]);
-  const table = schema.nodes.table.create({ columnWidths: [3000] }, [row]);
-  const doc = schema.nodes.doc.create(null, [paragraph, table]);
+  const table = schema.nodes["table"].create({ columnWidths: [3000] }, [row]);
+  const doc = schema.nodes["doc"].create(null, [paragraph, table]);
   const tablePosition = paragraph.nodeSize;
   const container = document.createElement("div");
   document.body.append(container);

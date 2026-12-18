@@ -165,7 +165,7 @@ test(
               expect(state.selection.empty).toBe(true);
             }
             const { ids: revisionIds } = getTrackedChangeStatsFromDoc(
-              toProseDoc(session.document),
+              toProseDoc(readModel(session.document)),
             );
             if (revisionIds.length > 0) {
               const rejected = createCanonicalSession(

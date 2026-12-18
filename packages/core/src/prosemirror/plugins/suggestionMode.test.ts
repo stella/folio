@@ -145,8 +145,8 @@ describe("SuggestionMode Plugin", () => {
       expect(state.selection.empty).toBe(false);
 
       // Now simulate what handleSuggestionDelete does for a selection delete
-      const insertionType = state.schema.marks.insertion;
-      const deletionType = state.schema.marks.deletion;
+      const insertionType = state.schema.marks["insertion"];
+      const deletionType = state.schema.marks["deletion"];
       const tr = state.tr;
       tr.setMeta("suggestionModeApplied", true);
 
@@ -165,7 +165,7 @@ describe("SuggestionMode Plugin", () => {
           return;
         }
         const isOwnInsert = node.marks.some(
-          (m) => m.type === insertionType && m.attrs.author === "TestUser",
+          (m) => m.type === insertionType && m.attrs["author"] === "TestUser",
         );
         ranges.push({ from: start, to: end, isOwnInsert });
       });

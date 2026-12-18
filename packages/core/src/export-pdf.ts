@@ -28,6 +28,7 @@ import { survivingComments } from "@stll/docx-core/ops";
 
 import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
+import { readVectorPicture } from "./display-list/build/vectorPicture";
 import { selectDisplayPages } from "./display-list/selectDisplayPages";
 import type {
   DisplayFontFace,
@@ -37,6 +38,7 @@ import type {
 } from "./display-list/types";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import type {
+  HeadlessFontRequest,
   HeadlessFontSource,
   HeadlessFontSubstitution,
 } from "./fonts/headlessMeasure";
@@ -46,6 +48,8 @@ import {
   getMeasureProvider,
   setMeasureProvider,
 } from "./layout-engine/measure/measureProvider";
+import { MAX_PDF_DOCUMENT_PNG_PIXELS, MAX_PDF_PNG_PIXELS } from "./pdf/images";
+import { convertTiffToPng } from "./pdf/tiff";
 import { writePdf } from "./pdf/writePdf";
 import type { PdfSubstitution, PdfUnencodable } from "./pdf/writePdf";
 import type { DocxInput } from "./utils/docxInput";
@@ -92,10 +96,17 @@ export type ExportDocxToPdfResult = {
   readonly unencodable: readonly PdfUnencodable[];
 };
 
-const toFontRequest = ({ family, weight, italic }: DisplayFontFace) => ({
+const toFontRequest = ({
+  family,
+  weight,
+  italic,
+  fallbacks,
+  generic,
+}: DisplayFontFace): HeadlessFontRequest => ({
   family,
   bold: weight >= 700,
   italic,
+  fallbacks: [...fallbacks, generic],
 });
 
 /**
@@ -244,6 +255,7 @@ const buildWithHeadlessProvider = async (
     );
   }
 
+  const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   const list = buildDisplayList({
     layout: laidOut.value.layout,
     blockLookup: laidOut.value.blockLookup,
@@ -255,6 +267,21 @@ const buildWithHeadlessProvider = async (
     // that omits them prints the body of a page rather than the page.
     ...laidOut.value.furniture,
     embeddedFonts: laidOut.value.embeddedFonts,
+    readVectorPicture,
+    readTiffImage: (bytes) => {
+      const converted = convertTiffToPng(bytes, {
+        budget: tiffPixelBudget,
+        maxPixels: MAX_PDF_PNG_PIXELS,
+      });
+      return converted.isOk()
+        ? {
+            format: "png",
+            bytes: converted.value.bytes,
+            pixelWidth: converted.value.pixelWidth,
+            pixelHeight: converted.value.pixelHeight,
+          }
+        : { reason: converted.error.message };
+    },
     ...(laidOut.value.document.package.document.comments === undefined
       ? {}
       : {

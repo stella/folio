@@ -13,6 +13,7 @@ import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { schema, singletonManager } from "../prosemirror/schema";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 const source = async () =>
@@ -82,7 +83,7 @@ describe("insert table in the canonical session", () => {
         edited = state.apply(transaction);
       });
       const expected = shapeOf(
-        fromProseDoc(edited.doc, session.document, {
+        fromProseDoc(edited.doc, readModel(session.document), {
           stylesheetSource: { type: "package" },
         }),
       );
@@ -91,7 +92,7 @@ describe("insert table in the canonical session", () => {
       if (intents === undefined) return panic("insertTable has no lowering.");
       const commit = prepareCanonicalCommands(session, state, intents).unwrap();
       expect(commit.publish().isOk()).toBe(true);
-      expect(shapeOf(session.document)).toEqual(expected);
+      expect(shapeOf(readModel(session.document))).toEqual(expected);
       if (mode === "suggesting")
         expect(JSON.stringify(session.document.package.document)).toMatch(
           /tableRowInsertion/u,
@@ -172,7 +173,7 @@ describe("insert table with the caret in an inline content control", () => {
       edited = state.apply(transaction);
     });
     const expected = shapeOf(
-      fromProseDoc(edited.doc, session.document, {
+      fromProseDoc(edited.doc, readModel(session.document), {
         stylesheetSource: { type: "package" },
       }),
     );
@@ -180,7 +181,7 @@ describe("insert table with the caret in an inline content control", () => {
     if (intents === undefined) return panic("insertTable has no lowering.");
     const commit = prepareCanonicalCommands(session, state, intents).unwrap();
     expect(commit.publish().isOk()).toBe(true);
-    expect(shapeOf(session.document)).toEqual(expected);
+    expect(shapeOf(readModel(session.document))).toEqual(expected);
   });
 });
 
@@ -271,7 +272,7 @@ describe("insert table from a selection with no caret paragraph", () => {
           edited = state.apply(transaction);
         });
         const expected = shapeOf(
-          fromProseDoc(edited.doc, session.document, {
+          fromProseDoc(edited.doc, readModel(session.document), {
             stylesheetSource: { type: "package" },
           }),
         );
@@ -283,6 +284,6 @@ describe("insert table from a selection with no caret paragraph", () => {
           intents,
         ).unwrap();
         expect(commit.publish().isOk()).toBe(true);
-        expect(shapeOf(session.document)).toEqual(expected);
+        expect(shapeOf(readModel(session.document))).toEqual(expected);
       });
 });

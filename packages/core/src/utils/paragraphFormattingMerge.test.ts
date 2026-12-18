@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import type { ParagraphFormatting } from "../types/document";
 import { mergeParagraphFormatting } from "./paragraphFormattingMerge";
 
@@ -19,7 +21,7 @@ describe("mergeParagraphFormatting", () => {
       {
         borders: { top: { style: "single", color: { rgb: "FF0000" } } },
         frame: { width: 1200, hAnchor: "margin" },
-        numPr: { kind: "reference", numId: 4 },
+        numPr: paragraphNumberingReference({ numId: 4 }),
       },
       {
         borders: { bottom: { style: "double" } },
@@ -37,7 +39,9 @@ describe("mergeParagraphFormatting", () => {
       hAnchor: "margin",
       height: 800,
     });
-    expect(result?.numPr).toEqual({ kind: "reference", numId: 4, ilvl: 2 });
+    expect(result?.numPr).toEqual(
+      paragraphNumberingReference({ numId: 4, ilvl: 2 }),
+    );
   });
 
   test("explicit first-line indent clears an inherited hanging indent", () => {

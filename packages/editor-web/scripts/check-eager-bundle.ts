@@ -18,92 +18,15 @@ type Adapter = (typeof ADAPTERS)[number];
 type Metrics = { minified: number; gzip: number; docxOps: number };
 
 const BUDGETS = {
-  // Main measures about React 3,856/1,212/762 kB and Vue 3,550/1,108/762 kB
-  // (minified/gzip/ops). While tracked-change work is landing, the ceilings
-  // keep about 25/8/20 kB of room so a change needs no edit here; they are
-  // ratcheted down to measured plus a small margin once a week. Raise one
-  // only when CI exceeds it, with the reason and delta.
-  // Preserve range-boundary order during table run-in (+161 B React, +106 B Vue).
-  // Preserve marker placement during review (+369 B of eager ops per adapter on the queue tree).
-  // Preserve source edges past released markers (+99 B of eager ops per adapter with split formatting).
-  // Preserve closed ends on rejoined inline controls (+124 B of eager ops per adapter).
-  // Combined marker, range and replacement fixes (+1,036 B of eager ops per adapter).
-  // Preserve closed ends through nested folds (+326 B of eager ops per adapter).
-  // Keep pending decisions through independent edits (+1,290 B of eager ops per adapter).
-  // Preserve generated heading spacing metadata (+67 B minified per adapter).
-  // Keep comparison cell insertions in their cells (+520 B minified per adapter; +180 B React, +100 B Vue gzip).
-  // Keep table dividers in tracked deletion runs (+16 B React gzip).
-  // Preserve selective save state when forking (+362 B minified per adapter).
-  // Preserve boundaries through nested review (+3,968 B React and +3,961 B Vue eager ops).
-  // Keep text beside field characters when parsing, hidden where an enclosing field code hides it (+1,060 B minified, +400 B gzip per adapter).
-  // Carry paragraph sources inside content controls (+20 B React, +28 B Vue minified).
-  // Keep vertical merges through row reviews (+1,051 B minified per adapter, +336 B React and +300 B Vue gzip, +912 B React and +913 B Vue eager ops).
-  // One signature column per party with its signatories, laid out by docx-core's shared `signatureCellLines` (+683 B React and +684 B Vue minified; +318 B React and +282 B Vue gzip).
-  // Drop text box slots of replaced blocks from the paragraph index (+39 B minified; +9 B React, +6 B Vue gzip).
-  // Restore selections beside inline controls exactly (+706 B minified per adapter; +196 B React, +201 B Vue gzip).
-  // Judge locks when an edit is made, not again on undo or redo (+42 B minified per adapter; +9 B Vue gzip).
-  // Keep VML text boxes of every shape (+294 B React, +283 B Vue minified; +130 B React, +113 B Vue gzip).
-  // Own suggested comments by the story they anchor in (+21 B React, +23 B Vue minified; +15 B React, +46 B Vue gzip; +21 B eager ops).
-  // Record joined properties on pending property changes (+278 B React, +286 B Vue minified; +105 B React, +55 B Vue gzip; +204 B React, +205 B Vue eager ops).
-  // Restore +25/+8/+20 kB landing headroom while the fuzz-fix wave lands (ratcheted weekly per #3825).
-  // Break vertically merged rows across pages as one band (+1,566 B React, +1,485 B Vue minified; +732 B React, +542 B Vue gzip).
-  // Keep row rules and footnotes in split merged rows (+1,511 B React, +1,564 B Vue minified; +698 B React, +657 B Vue gzip).
-  // Hold a header or footer to half the page height (+836 B minified per adapter; +281 B React, +294 B Vue gzip).
-  // Restore the +8 kB Vue gzip landing headroom while the fuzz-fix wave lands (ratcheted weekly per #3825).
-  // Review-order fixes for recorded fuzz runs (+2,000 B eager ops per adapter).
-  // Hand kept markers to a later closed join in every review order (+1,000 B eager ops per adapter).
-  // Restore the +8 kB Vue gzip landing headroom again; React gzip still has room (ratcheted weekly per #3825).
-  // Place markers kept between pieces of an accepted deletion in the record it joins (+1,500 B eager ops per adapter).
-  // Keep markers made inside a control split across a paragraph mark in that control (+1,500 B eager ops per adapter).
-  // Edit an author's own pending insertion in place (+1,859 B React, +1,832 B Vue eager ops).
-  // Account for measured gated hints, page furniture layers, and hanging punctuation (+4,683 B Vue minified).
-  // Land each block a batch puts in one gap as one at a time does (+719 B Vue minified).
-  // Join past tables pending deletion when a final deletion is accepted (+2,757 B Vue minified; +1,644 B React, +1,643 B Vue eager ops).
-  // Place replacements after closing annotations (+306 B Vue minified).
-  // Read a deleted paragraph's join as the batch's earlier blocks end it (+350 B Vue minified).
-  // Headroom for the queued review-resolution fixes (+8,000 B minified, +2,000 B gzip, +6,000 B eager ops per adapter).
-  // Pass revision decisions over splits and joins of other paragraphs (+108 B Vue minified; +8 B Vue gzip; +108 B eager ops per adapter).
-  // Reserve a paragraph-relative text box's wrap from its anchor paragraph (+577 B Vue minified; +158 B Vue gzip).
-  // Validate numbering indentation provenance (+68 B eager ops per adapter).
-  // Clear anchored text box spacing at a page transition (+1,300 B Vue minified; +420 B Vue gzip).
-  // Give a rejected split back the original paragraph's properties (+12 B eager ops per adapter, +3 B Vue minified; React stays within its budget).
-  // Five queued review-resolution fixes measured together (+1,122 B React, +1,111 B Vue eager ops; +1,080 B Vue minified; +279 B Vue gzip).
-  // Order an insertion moved past a deleted paragraph where it was placed (+61 B Vue minified).
-  // Seven more queued tracked-edit fixes, measured together with the one above on main (+178 B eager ops per adapter; +781 B Vue minified; +344 B Vue gzip).
-  // Keep markers a removed insertion floats within its own join's depth (+46 B eager ops per adapter; +46 B Vue minified).
-  // Reject C0/DEL in external URLs, normalize backslash ZIP entry separators, and preserve unreadable optional customXml/docProps parts (+1,235 B Vue minified, +448 B Vue gzip).
-  // Isolate failed font faces and order script fallbacks (+1,000 B Vue minified, +500 B Vue gzip).
-  // Paragraph line-edge formatting, symbol-font space quads, and border-group shading/between layout (+3,110 B Vue minified; +1,057 B Vue gzip).
-  // Per-member w:vMerge borders, continued exact-row height, and side-rule alignment (+6,532 B Vue minified, +2,598 B Vue gzip).
-  // Tracked content-control boundary handling and list toggle ergonomics (+10,097 B Vue minified; +3,650 B Vue gzip; +1,357 B React, +1,343 B Vue eager ops).
-  // Preserve range-marker ownership across closed joins and queued docx-core ops fixes (+500 B eager ops per adapter).
-  // Track current paragraphLength for insertContent sequencing effects (+900 B eager ops per adapter).
-  // Track handedSide on deferred seam joins (+200 B eager ops per adapter).
-  // Refuse concurrent table restructures and unnamed-block comment ops (+400 B eager ops per adapter).
-  // Measure equation structure, fit table columns, and resolve running fields
-  // (measured +4,502 B minified and +2,144 B gzip in Vue with review follow-up).
-  // Five tracked-edit and bookmark fixes measured together (+1,800 B React, +2,000 B Vue eager ops; +2,800 B Vue minified; +800 B Vue gzip).
-  // Ratchet React down to measured plus the 25/8 kB landing headroom (-128,011 B minified, -37,383 B gzip).
-  // Keep a section break through a batch deletion (+82 B eager ops per adapter; +1,700 B minified, +491 B gzip in Vue).
-  // Keep an insertion's join beside a rejected one (+151 B eager ops per adapter; +151 B minified, +40 B gzip in Vue).
-  // Keep range boundaries beside a pending deletion in every review order (+476 B eager ops per adapter; +476 B minified, +158 B gzip in Vue).
-  // Keep selections outside a field's result (+1,319 B minified, +548 B gzip in Vue).
-  // Place blocks beside a paragraph with a text box (+800 B minified, +300 B gzip in Vue).
-  // Find the block beside a gap past text boxes everywhere (+100 B gzip in Vue).
-  // Draw EMF and WMF bitmaps, and EMF line paths, clips and outlines (+6,740 B minified, +3,190 B gzip in Vue).
-  // Track template slash input and live toggles (+900 B minified and +410 B gzip in Vue).
-  // Lend no inserted text type from hidden runs or shown placeholders, measured on main with #4562 and #4564 (+1,500 B minified, +490 B gzip in Vue).
-  // Share the paragraph id part reader with saves that omit review history (+100 B gzip in Vue).
-  // Keep text clear of tables held to the page after the first page, measured with #4571 and #4581 (+1,900 B minified, +600 B gzip in Vue).
-  // Copy the paragraph a pending join ends in (#4586: +351 B minified, +160 B gzip in Vue).
-  // Retire the break before deleted tables with the closing one (#4587: +740 B minified, +236 B gzip in Vue).
-  // Share the space between header and footer paragraphs (#4590: +251 B minified, +164 B gzip in Vue).
-  // Size a list item's first line by its marker too (#4592: +1,336 B minified, +338 B gzip in Vue).
-  // Place replacements outside a comment range with no words left (#4594: +814 B eager ops per adapter; +468 B gzip in Vue).
-  // Place a click across the whole height of a line (#4592: +108 B minified, +42 B gzip in Vue; both parts +356 B gzip in React), measured on main with #4594.
-  // Keep a moved or copied picture's markup under ids of its own (#4603: +2,199 B eager ops per adapter; +1,032 B gzip in React; +2,808 B minified, +939 B gzip in Vue).
-  react: { minified: 3_826_350, gzip: 1_207_250, docxOps: 852_200 },
-  vue: { minified: 3_716_100, gzip: 1_178_000, docxOps: 852_150 },
+  // Main measures about React 3,825/1,207/852 kB and Vue 3,717/1,178/852 kB
+  // (minified/gzip/ops, 2026-12-18). The ceilings keep about 25/8/20 kB of
+  // room, so an ordinary fix needs no edit here (queued pull requests that
+  // each raise these lines drop one another's merge groups) and a large eager
+  // addition still fails. A ratchet lowers them to measured plus that room,
+  // never to measured. When CI exceeds one, raise it with the reason and
+  // delta, or move the addition out of the eager graph.
+  react: { minified: 3_850_000, gzip: 1_215_000, docxOps: 872_000 },
+  vue: { minified: 3_742_000, gzip: 1_186_000, docxOps: 872_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

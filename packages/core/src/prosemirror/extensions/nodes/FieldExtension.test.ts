@@ -250,7 +250,7 @@ describe("FieldExtension", () => {
     const { parsed } = roundTripThroughDom(field);
 
     expect(parsed.firstChild?.firstChild).toMatchObject({
-      type: schema.nodes.structuredField,
+      type: schema.nodes["structuredField"],
       attrs: { fieldKind: "complex", displayText: "Target" },
     });
     expect(
@@ -290,8 +290,8 @@ describe("FieldExtension", () => {
   });
 
   test("keeps ordinary and structured DOM parse rules disjoint", () => {
-    const parseRules = schema.nodes.field.spec.parseDOM ?? [];
-    const structuredRules = schema.nodes.structuredField.spec.parseDOM ?? [];
+    const parseRules = schema.nodes["field"].spec.parseDOM ?? [];
+    const structuredRules = schema.nodes["structuredField"].spec.parseDOM ?? [];
     const leafRule = parseRules.at(0);
     const structuredRule = structuredRules.at(0);
 
@@ -299,8 +299,8 @@ describe("FieldExtension", () => {
       'span.docx-field[data-field-structured="true"]',
     );
     expect(leafRule?.tag).toBe("span.docx-field:not([data-field-structured])");
-    expect(schema.nodes.field.isLeaf).toBe(true);
-    expect(schema.nodes.structuredField.isLeaf).toBe(false);
+    expect(schema.nodes["field"].isLeaf).toBe(true);
+    expect(schema.nodes["structuredField"].isLeaf).toBe(false);
   });
 
   test.each([
@@ -309,7 +309,8 @@ describe("FieldExtension", () => {
   ])(
     "rejects malformed structured field DOM ($fieldKind, link=$hasHyperlink)",
     (input) => {
-      const structuredRule = schema.nodes.structuredField.spec.parseDOM?.at(0);
+      const structuredRule =
+        schema.nodes["structuredField"].spec.parseDOM?.at(0);
       const dom = Object.assign(Object.create(null), {
         dataset: { fieldKind: input.fieldKind },
         textContent: "forged",

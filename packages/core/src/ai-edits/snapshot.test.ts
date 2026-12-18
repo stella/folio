@@ -13,7 +13,10 @@
 import { describe, expect, test } from "bun:test";
 import { type Node as PMNode, Schema } from "prosemirror-model";
 
-import { paragraphNumberingFromSlots } from "@stll/docx-core/model";
+import {
+  paragraphNumberingFromSlots,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import { compareContent } from "../compare/content";
@@ -711,7 +714,7 @@ describe("createFolioAIEditSnapshot", () => {
         headingLevel: 2,
         displayLabel: "1.",
         listReference: { numId: 5, level: 0 },
-        statedNumbering: { kind: "reference", numId: 5, ilvl: 0 },
+        statedNumbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
       },
       {
         text: "Hidden marker heading",
@@ -719,7 +722,7 @@ describe("createFolioAIEditSnapshot", () => {
         headingLevel: 2,
         displayLabel: undefined,
         listReference: null,
-        statedNumbering: { kind: "reference", numId: 5, ilvl: 0 },
+        statedNumbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
       },
       {
         text: "Hidden marker",
@@ -727,7 +730,7 @@ describe("createFolioAIEditSnapshot", () => {
         headingLevel: undefined,
         displayLabel: undefined,
         listReference: null,
-        statedNumbering: { kind: "reference", numId: 5, ilvl: 0 },
+        statedNumbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
       },
       {
         text: "Cancelled",
@@ -743,7 +746,7 @@ describe("createFolioAIEditSnapshot", () => {
         headingLevel: undefined,
         displayLabel: "4.",
         listReference: { numId: 5, level: 0 },
-        statedNumbering: { kind: "reference", numId: 5, ilvl: 0 },
+        statedNumbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
       },
       {
         text: "Empty marker item",
@@ -751,7 +754,7 @@ describe("createFolioAIEditSnapshot", () => {
         headingLevel: undefined,
         displayLabel: "",
         listReference: { numId: 5, level: 0 },
-        statedNumbering: { kind: "reference", numId: 5, ilvl: 0 },
+        statedNumbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
       },
     ]);
   });
@@ -771,7 +774,7 @@ describe("createFolioAIEditSnapshot", () => {
     );
     expect(block).toMatchObject({
       kind: "paragraph",
-      statedNumbering: { kind: "reference", numId: 5, ilvl: 0 },
+      statedNumbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
     });
     expect(block).not.toHaveProperty("listReference");
     expect(block).not.toHaveProperty("displayLabel");
@@ -862,11 +865,9 @@ describe("createFolioAIEditSnapshot", () => {
       createFolioAIEditSnapshot(doc).blocks.at(0),
     );
     expect(block.kind).toBe("paragraph");
-    expect(block.statedNumbering).toEqual({
-      kind: "reference",
-      numId: 5,
-      ilvl: 1,
-    });
+    expect(block.statedNumbering).toEqual(
+      paragraphNumberingReference({ numId: 5, ilvl: 1 }),
+    );
     expect(block).not.toHaveProperty("listReference");
     expect(block).not.toHaveProperty("displayLabel");
   });

@@ -1315,7 +1315,7 @@ describe("canonical clipboard", () => {
                 state,
                 commit: prepared.unwrap(),
               }).unwrap().state;
-              const after = session.document;
+              const after = readModel(session.document);
               const foreignRelations = [
                 ...(after.package.relationships?.values() ?? []),
               ].filter(
@@ -1495,7 +1495,7 @@ describe("canonical clipboard", () => {
       state,
       commit: prepareCanonicalPaste({ session, state, slice }).unwrap(),
     }).unwrap().state;
-    const pasted = session.document.package.document.content.find(
+    const pasted = readModel(session.document).package.document.content.find(
       (paragraph) =>
         paragraph.type === "paragraph" &&
         paragraphLogicalText(paragraph).includes("unowned style"),
@@ -1566,7 +1566,9 @@ describe("canonical clipboard", () => {
           state,
           commit: prepareCanonicalPaste({ session, state, slice }).unwrap(),
         }).unwrap().state;
-        const pasted = session.document.package.document.content.find(
+        const pasted = readModel(
+          session.document,
+        ).package.document.content.find(
           (paragraph) =>
             paragraph.type === "paragraph" &&
             paragraphLogicalText(paragraph).includes("foreign list"),
@@ -1699,7 +1701,7 @@ describe("canonical clipboard", () => {
         sourceDocument,
       }).unwrap(),
     }).unwrap().state;
-    const pasted = session.document.package.document.content.find(
+    const pasted = readModel(session.document).package.document.content.find(
       (paragraph) =>
         paragraph.type === "paragraph" &&
         paragraphLogicalText(paragraph).includes("foreign styled"),
@@ -1731,9 +1733,12 @@ describe("canonical clipboard", () => {
     if (rendered?.kind !== "paragraph")
       throw new TypeError("Imported style layout paragraph disappeared.");
     expect(rendered.attrs?.listMarker).toBe("VIII)");
-    const reopened = await parseDocx(await createDocx(session.document), {
-      preloadFonts: false,
-    });
+    const reopened = await parseDocx(
+      await createDocx(readModel(session.document)),
+      {
+        preloadFonts: false,
+      },
+    );
     const parsed = reopened.package.document.content.find(
       (paragraph) =>
         paragraph.type === "paragraph" && paragraph.paraId === pasted.paraId,
@@ -2240,7 +2245,7 @@ describe("canonical clipboard", () => {
         state,
         commit: prepareCanonicalPaste({ session, state, slice }).unwrap(),
       }).unwrap().state;
-      const after = session.document;
+      const after = readModel(session.document);
       expect(modelTexts(after).at(0)).toContain("image\uFFFC");
       const media = [...(after.package.media?.values() ?? [])];
       expect(media).toHaveLength(1);
@@ -2403,7 +2408,7 @@ describe("canonical clipboard", () => {
             moveSource: { from, to },
           }).unwrap(),
         }).unwrap().state;
-        const after = session.document;
+        const after = readModel(session.document);
         const tables = after.package.document.content.filter(
           (block) => block.type === "table",
         );
@@ -2546,9 +2551,9 @@ describe("canonical clipboard", () => {
           state,
           commit: commit.value,
         }).unwrap().state;
-        const tables = session.document.package.document.content.filter(
-          (block) => block.type === "table",
-        );
+        const tables = readModel(
+          session.document,
+        ).package.document.content.filter((block) => block.type === "table");
         // The pasted table goes in after "lead", ahead of the source table.
         expect(tables).toHaveLength(2);
         const first = tables.at(0);

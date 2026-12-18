@@ -111,7 +111,7 @@ describe("toFlowBlocks — blockSdt grouping", () => {
   test.each(["", "  ", "https://example.invalid/image.png"])(
     "keeps a picture control's authored line box for rejected source %j",
     (src) => {
-      const image = schema.nodes.image.create({
+      const image = schema.nodes["image"].create({
         src,
         rId: "rId4",
         width: 200,

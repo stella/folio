@@ -11,6 +11,7 @@
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { DOCUMENT_SHAPES } from "../../__tests__/documentShapes";
@@ -22,6 +23,7 @@ import { carryParagraphPropertySource } from "../../docx/paragraphPropertySource
 import { parseDocx } from "../../docx/parser";
 import { createDocx } from "../../docx/rezip";
 import type { BlockContent, Document, Paragraph } from "../../types/document";
+import { readModel } from "../../types/documentModel";
 import { createEmptyDocument } from "../../utils/createDocument";
 import { prepareCanonicalCommands } from "../canonicalStructure";
 
@@ -139,7 +141,10 @@ const listLevelsPackage = async (): Promise<Uint8Array> => {
             };
             if (ilvl !== undefined)
               item.formatting = {
-                numPr: { kind: "reference", numId: minted.numId, ilvl },
+                numPr: paragraphNumberingReference({
+                  numId: minted.numId,
+                  ilvl,
+                }),
               };
             return item;
           }),
@@ -242,7 +247,7 @@ export const applyEdit = (
       case "accept":
       case "reject":
         return session.prepareResolve(selected, {
-          revisionIds: revisionIdsOf(session.document),
+          revisionIds: revisionIdsOf(readModel(session.document)),
           resolution: edit.kind,
         });
       case "undo":

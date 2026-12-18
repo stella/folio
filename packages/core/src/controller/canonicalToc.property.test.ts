@@ -25,6 +25,7 @@ import { createDocx } from "../docx/rezip";
 import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
 import { schema, singletonManager } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
+import { readModel, type ReadonlyDocument } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
@@ -204,7 +205,7 @@ test("generated TOC histories preserve anchors, canonical styles, fields, sectio
               state.selection.$to.parentOffset,
             ),
           ).toBe("Body😀text".slice(offset));
-          const all = paragraphs(session.document);
+          const all = paragraphs(readModel(session.document));
           const headings = all.filter(
             (paragraph) =>
               paragraph.paraId === "12345678" ||
@@ -273,8 +274,10 @@ test("generated TOC histories preserve anchors, canonical styles, fields, sectio
           });
         }
         expect(
-          semantic(await parseDocx(await createDocx(session.document))),
-        ).toEqual(semantic(session.document));
+          semantic(
+            await parseDocx(await createDocx(readModel(session.document))),
+          ),
+        ).toEqual(semantic(readModel(session.document)));
         for (const entry of history.toReversed()) {
           state = publishCanonicalProjection({
             session,
@@ -335,7 +338,7 @@ const resolvedAll = (document: Document, decision: RevisionDecision) => {
 };
 
 /** Each block's text, as a reader sees it: links, fields' results and tabs. */
-const blockTexts = (document: Document): string[] => {
+const blockTexts = (document: ReadonlyDocument): string[] => {
   const text = (items: readonly unknown[]): string =>
     items
       .map((item): string => {
@@ -411,12 +414,18 @@ test("a suggested TOC records what it inserts and resolves to the direct edit or
         expect(revisionIds(tracked.session.document).size).toBeGreaterThan(0);
         expect(
           blockTexts(
-            resolvedAll(tracked.session.document, REVISION_DECISIONS.ACCEPT),
+            resolvedAll(
+              readModel(tracked.session.document),
+              REVISION_DECISIONS.ACCEPT,
+            ),
           ),
         ).toEqual(blockTexts(direct.session.document));
         expect(
           blockTexts(
-            resolvedAll(tracked.session.document, REVISION_DECISIONS.REJECT),
+            resolvedAll(
+              readModel(tracked.session.document),
+              REVISION_DECISIONS.REJECT,
+            ),
           ),
         ).toEqual(blockTexts(tracked.before));
         const suggested = tracked.session.document;
@@ -521,7 +530,9 @@ test("TOC after undo never reuses retired paragraph identities", () => {
           state.tr.setSelection(TextSelection.create(state.doc, at)),
         );
         const originalIds = new Set(
-          paragraphs(session.document).map((paragraph) => paragraph.paraId),
+          paragraphs(readModel(session.document)).map(
+            (paragraph) => paragraph.paraId,
+          ),
         );
         const execute = (title: string) => {
           const command = singletonManager.requireCommand("generateTOC")({
@@ -539,7 +550,7 @@ test("TOC after undo never reuses retired paragraph identities", () => {
         };
         execute("Contents");
         const retired = new Set(
-          paragraphs(session.document)
+          paragraphs(readModel(session.document))
             .filter((paragraph) => !originalIds.has(paragraph.paraId))
             .map((paragraph) => paragraph.paraId),
         );
@@ -549,7 +560,7 @@ test("TOC after undo never reuses retired paragraph identities", () => {
           commit: session.prepareUndo(state).unwrap(),
         }).unwrap().state;
         execute("New contents");
-        const fresh = paragraphs(session.document)
+        const fresh = paragraphs(readModel(session.document))
           .filter((paragraph) => !originalIds.has(paragraph.paraId))
           .map((paragraph) => paragraph.paraId);
         expect(fresh.some((id) => retired.has(id))).toBe(false);

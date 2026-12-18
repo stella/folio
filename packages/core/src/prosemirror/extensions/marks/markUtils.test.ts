@@ -26,7 +26,7 @@ describe("rtl run direction round-trips through the mark helpers", () => {
   // `marksToTextFormatting`) had no rtl branch, so an Arabic/Hebrew run lost
   // its direction the moment it was re-marked in the editor.
   test("textFormattingToMarks emits the rtl mark", () => {
-    const rtl = schema.marks.rtl;
+    const rtl = schema.marks["rtl"];
     if (!rtl) {
       panic("Expected rtl mark in schema");
     }
@@ -35,7 +35,7 @@ describe("rtl run direction round-trips through the mark helpers", () => {
   });
 
   test("setMark(rtl) records rtl in the paragraph default text formatting", () => {
-    const rtl = schema.marks.rtl;
+    const rtl = schema.marks["rtl"];
     if (!rtl) {
       panic("Expected rtl mark in schema");
     }
@@ -51,7 +51,7 @@ describe("rtl run direction round-trips through the mark helpers", () => {
       state = state.apply(tr);
     });
 
-    expect(state.doc.firstChild?.attrs.defaultTextFormatting).toEqual({
+    expect(state.doc.firstChild?.attrs["defaultTextFormatting"]).toEqual({
       rtl: true,
     });
   });
@@ -88,7 +88,7 @@ test("every specialized run mark survives the paragraph-default conversion", () 
 
 describe("mark commands", () => {
   test("preserve stored marks when setting formatting in an empty paragraph", () => {
-    const fontSize = schema.marks.fontSize;
+    const fontSize = schema.marks["fontSize"];
     if (!fontSize) {
       panic("Expected fontSize mark in schema");
     }
@@ -109,13 +109,13 @@ describe("mark commands", () => {
     expect(state.storedMarks?.some((mark) => mark.type === fontSize)).toBe(
       true,
     );
-    expect(state.doc.firstChild?.attrs.defaultTextFormatting).toEqual({
+    expect(state.doc.firstChild?.attrs["defaultTextFormatting"]).toEqual({
       fontSize: 32,
     });
   });
 
   test("selection font-family writes preserve untouched script slots and hint", () => {
-    const fontFamily = schema.marks.fontFamily;
+    const fontFamily = schema.marks["fontFamily"];
     if (!fontFamily) {
       panic("Expected fontFamily mark in schema");
     }
@@ -194,7 +194,7 @@ describe("mark commands", () => {
   });
 
   test("collapsed-caret font-family writes preserve untouched script slots", () => {
-    const fontFamily = schema.marks.fontFamily;
+    const fontFamily = schema.marks["fontFamily"];
     if (!fontFamily) {
       panic("Expected fontFamily mark in schema");
     }
@@ -235,7 +235,7 @@ describe("mark commands", () => {
   });
 
   test("selection underline toggles preserve authored color across off and on", () => {
-    const underline = schema.marks.underline;
+    const underline = schema.marks["underline"];
     if (!underline) {
       panic("Expected underline mark in schema");
     }
@@ -270,7 +270,7 @@ describe("mark commands", () => {
   });
 
   test("collapsed-caret underline toggles preserve authored color across off and on", () => {
-    const underline = schema.marks.underline;
+    const underline = schema.marks["underline"];
     if (!underline) {
       panic("Expected underline mark in schema");
     }
@@ -303,7 +303,7 @@ describe("mark commands", () => {
   });
 
   test("collapsed-caret underline toggles on when no underline mark is present", () => {
-    const underline = schema.marks.underline;
+    const underline = schema.marks["underline"];
     if (!underline) {
       panic("Expected underline mark in schema");
     }
@@ -325,7 +325,7 @@ describe("mark commands", () => {
   });
 
   test("underline none removes the visual decoration", () => {
-    const underline = schema.marks.underline;
+    const underline = schema.marks["underline"];
     if (!underline) {
       panic("Expected underline mark in schema");
     }
@@ -345,7 +345,7 @@ describe("mark commands", () => {
   });
 
   test("underline none survives the text-decoration parser", () => {
-    const underline = schema.marks.underline;
+    const underline = schema.marks["underline"];
     if (!underline) {
       panic("Expected underline mark in schema");
     }
@@ -375,7 +375,7 @@ test("reference-only formatting does not decide a text selection toggle", () => 
           schema.node("paragraph", null, [
             schema.text("Prose", proseMarked ? [mark.create()] : []),
             schema.text("1", [
-              schema.marks.footnoteRef.create({
+              schema.marks["footnoteRef"].create({
                 id: "1",
                 occurrenceId: "note-reference-1",
                 noteType,

@@ -10,6 +10,7 @@ import { Step } from "prosemirror-transform";
 
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import {
   acceptAllChanges,
   acceptChange,
@@ -1743,7 +1744,7 @@ describe("fromProseDoc", () => {
                       type: "drawing",
                       image: {
                         type: "image",
-                        rId: "rId1",
+                        rId: fixtureRelationshipId("rId1"),
                         size: { width: 914_400, height: 914_400 },
                         wrap: { type: "square" },
                         anchor: { layoutInCell: true },
@@ -3147,7 +3148,7 @@ describe("fromProseDoc", () => {
                           type: "drawing",
                           image: {
                             type: "image",
-                            rId: "rIdImage",
+                            rId: fixtureRelationshipId("rIdImage"),
                             src: "data:image/png;base64,AA==",
                             size: { width: 914_400, height: 457_200 },
                             wrap: { type: "inFront" },
@@ -4798,7 +4799,7 @@ describe("fromProseDoc", () => {
     if (importedTextBox?.type.name !== "textBox") {
       throw new Error("Expected imported text box");
     }
-    expect(importedTextBox.attrs.wordArt).toEqual(
+    expect(importedTextBox.attrs["wordArt"]).toEqual(
       sourceShape.shape.textBody.wordArt,
     );
 
@@ -5725,7 +5726,7 @@ describe("fromProseDoc", () => {
     );
 
     expect(markedText?.text).toBe("commented");
-    expect(comment?.attrs.commentId).toBe(123);
+    expect(comment?.attrs["commentId"]).toBe(123);
   });
 
   test("keeps one comment range across an interrupting tracked-change run (eigenpal/docx-editor#927)", () => {
@@ -5800,7 +5801,7 @@ describe("fromProseDoc", () => {
         node.isText &&
         node.marks.some(
           (mark) =>
-            mark.type.name === "comment" && mark.attrs.commentId === 456,
+            mark.type.name === "comment" && mark.attrs["commentId"] === 456,
         )
       ) {
         markedTexts.push(node.text ?? "");
@@ -5840,7 +5841,7 @@ describe("fromProseDoc", () => {
         node.isText &&
         node.marks.some(
           (mark) =>
-            mark.type.name === "comment" && mark.attrs.commentId === 789,
+            mark.type.name === "comment" && mark.attrs["commentId"] === 789,
         )
       ) {
         markedTexts.push(node.text ?? "");
@@ -5876,8 +5877,8 @@ describe("fromProseDoc", () => {
     );
 
     expect(markedText?.text).toBe("linked");
-    expect(comment?.attrs.commentId).toBe(321);
-    expect(hyperlink?.attrs.href).toBe("https://stella.law");
+    expect(comment?.attrs["commentId"]).toBe(321);
+    expect(hyperlink?.attrs["href"]).toBe("https://stella.law");
   });
 
   test("keeps adjacent same-target hyperlinks with distinct relationship ids separate", () => {
@@ -6003,7 +6004,8 @@ describe("fromProseDoc", () => {
         node.isText &&
         node.marks.some(
           (mark) =>
-            mark.type.name === "comment" && mark.attrs.commentId === commentId,
+            mark.type.name === "comment" &&
+            mark.attrs["commentId"] === commentId,
         )
       ) {
         markedTexts.push(node.text ?? "");

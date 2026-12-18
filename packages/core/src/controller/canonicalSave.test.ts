@@ -31,6 +31,7 @@ import type { SaveDiagnostic } from "../docx/saveDiagnostics";
 import { createSimpleDocument } from "../docx/serializer/documentSerializer";
 import { schema } from "../prosemirror/schema";
 import type { Style } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 
 const IDS = ["11111111", "22222222", "33333333"] as const;
@@ -97,21 +98,22 @@ test("generated canonical histories save the model and preserve every block outs
             "The generated canonical source is missing its baseline",
           );
         const sourceStylesXml = await stylesXmlOf(sourceBuffer);
+        const current = readModel(session.document);
         const withResources = {
-          ...session.document,
+          ...current,
           package: {
-            ...session.document.package,
+            ...current.package,
             styles: {
-              ...session.document.package.styles,
+              ...current.package.styles,
               styles: [
-                ...(session.document.package.styles?.styles ?? []),
+                ...(current.package.styles?.styles ?? []),
                 ...addedStyles,
               ],
             },
           },
         };
         const resourceOp = packageResourcesOpOf({
-          before: session.document,
+          before: current,
           after: withResources,
         });
         const resourceCommit = session

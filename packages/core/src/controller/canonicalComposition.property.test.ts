@@ -1282,7 +1282,7 @@ const reviewMark = (name: "insertion" | "deletion") => {
 };
 
 test("a native proposal may omit a non-inclusive mark from untouched text, and nothing else", () => {
-  const bold = canonicalSchema.marks.bold?.create();
+  const bold = canonicalSchema.marks["bold"]?.create();
   if (bold === undefined) throw new TypeError("Missing bold mark");
   const stateOf = (
     markedText: string,
@@ -1804,7 +1804,7 @@ test("native carrier identity omission preserves the canonical suffix and histor
             ?.marks.find((mark) => mark.type.name === RUN_IDENTITY_MARK_NAME);
           if (identity === undefined)
             throw new TypeError("Missing source identity");
-          expect(identity?.attrs.preservedAttributes).toEqual([
+          expect(identity?.attrs["preservedAttributes"]).toEqual([
             { name: "rsidR", value: "00A1B2C3" },
           ]);
           try {
@@ -1874,8 +1874,8 @@ test("native carrier identity omission preserves the canonical suffix and histor
                 .nodeAt(1 + text.length)
                 ?.marks.find(
                   (mark) => mark.type.name === RUN_IDENTITY_MARK_NAME,
-                )?.attrs.preservedAttributes,
-            ).toEqual(identity.attrs.preservedAttributes);
+                )?.attrs["preservedAttributes"],
+            ).toEqual(identity.attrs["preservedAttributes"]);
             const committed = structuredClone(rig.session.document);
             const suffix = committed.package.document.content.at(0);
             expect(
@@ -2027,7 +2027,7 @@ test("native carrier identity tolerance refuses every other mark or attribute dr
               );
             }
             case "bold": {
-              const bold = state.schema.marks.bold;
+              const bold = state.schema.marks["bold"];
               if (bold === undefined) throw new TypeError("Missing bold mark");
               return transaction.addMark(1, 6, bold.create());
             }

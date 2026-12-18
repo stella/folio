@@ -98,17 +98,17 @@ const tokens = (doc: PMNode) => {
     for (const text of node.text ?? "")
       result.push({
         text,
-        ref: ref ? { id: ref.attrs.id, kind: ref.attrs.noteType } : null,
+        ref: ref ? { id: ref.attrs["id"], kind: ref.attrs["noteType"] } : null,
         bold: node.marks.some((mark) => mark.type.name === "bold"),
         italic: node.marks.some((mark) => mark.type.name === "italic"),
         revision: revision
           ? {
               type: revision.type.name,
-              author: revision.attrs.author,
-              date: revision.attrs.date
-                ? new Date(revision.attrs.date).toISOString()
+              author: revision.attrs["author"],
+              date: revision.attrs["date"]
+                ? new Date(revision.attrs["date"]).toISOString()
                 : null,
-              moveKind: revision.attrs.moveKind,
+              moveKind: revision.attrs["moveKind"],
             }
           : null,
       });
@@ -122,7 +122,7 @@ const occurrences = (doc: PMNode) => {
     const reference = node.marks.find(
       (mark) => mark.type.name === "footnoteRef",
     );
-    if (reference) ids.add(reference.attrs.occurrenceId);
+    if (reference) ids.add(reference.attrs["occurrenceId"]);
   });
   return ids;
 };
@@ -549,7 +549,7 @@ test("pasted note formatting survives empty splits without paragraph-mark defaul
             expect(view.pressKey("Enter")).toBe(true);
             expect(view.state.selection.$from.parent.content.size).toBe(0);
             expect(
-              view.state.selection.$from.parent.attrs._originalFormatting
+              view.state.selection.$from.parent.attrs["_originalFormatting"]
                 ?.runProperties,
             ).toBeUndefined();
           }
@@ -617,7 +617,9 @@ test("DOM and clipboard preserve unit attribution while pasted occurrences get f
   const nextMark = view.state.doc
     .nodeAt(FROM)
     ?.marks.find((mark) => mark.type.name === "footnoteRef");
-  expect(nextMark?.attrs.occurrenceId).not.toBe(reference.attrs.occurrenceId);
+  expect(nextMark?.attrs["occurrenceId"]).not.toBe(
+    reference.attrs["occurrenceId"],
+  );
   expect(occurrences(view.state.doc).size).toBe(4);
   await assertRoundtrip(view.state, base);
 });

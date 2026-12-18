@@ -11,13 +11,16 @@
 
 import { describe, expect, test } from "bun:test";
 
+import type { RelationshipId } from "@stll/docx-core/model";
+
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type { Insertion, Paragraph } from "../types/document";
 import { attemptSelectiveSave } from "./selectiveSave";
 
 const PNG_DATA_URL = "data:image/png;base64,AA==";
-const SYNTHETIC_RID = "rId_img_123";
+const SYNTHETIC_RID = fixtureRelationshipId("rId_img_123");
 
-function trackedNewImageParagraph(rId?: string): Paragraph {
+function trackedNewImageParagraph(rId?: RelationshipId): Paragraph {
   const insertion: Insertion = {
     type: "insertion",
     info: {
@@ -35,7 +38,7 @@ function trackedNewImageParagraph(rId?: string): Paragraph {
               type: "image",
               // No rId or a synthetic editor rId means this is a fresh image
               // needing media write.
-              rId,
+              ...(rId === undefined ? {} : { rId }),
               src: PNG_DATA_URL,
               size: { width: 914_400, height: 457_200 },
               wrap: { type: "inline" },

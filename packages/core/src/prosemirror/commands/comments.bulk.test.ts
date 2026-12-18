@@ -151,7 +151,7 @@ const paragraphMark = (
 
 describe("generic bulk acceptance with suggestions", () => {
   test("refuses a mixed story without changing either revision", () => {
-    const suggested = schema.marks.insertion.create({
+    const suggested = schema.marks["insertion"].create({
       revisionId: 2,
       author: "AI",
       date: DATE,
@@ -195,10 +195,10 @@ const paragraph = (
   const insertionId = nextId();
   const deletionId = nextId();
   const runPropertyId = nextId();
-  const comment = schema.marks.comment.create({
+  const comment = schema.marks["comment"].create({
     commentId: seed * 100 + index,
   });
-  const runProperty = schema.marks.runPropertyChange.create({
+  const runProperty = schema.marks["runPropertyChange"].create({
     changes: [
       {
         type: "runPropertyChange",
@@ -208,7 +208,7 @@ const paragraph = (
       },
     ],
   });
-  const fieldHyperlink = schema.marks.hyperlink.create({
+  const fieldHyperlink = schema.marks["hyperlink"].create({
     href: `#field-${seed}`,
     anchor: `field-${seed}`,
     _docxHyperlinkIndex: seed,
@@ -223,7 +223,7 @@ const paragraph = (
     ]),
     ...(index === 0
       ? [
-          schema.nodes.bookmarkBoundary.create({
+          schema.nodes["bookmarkBoundary"].create({
             type: "start",
             id: seed,
             name: `seed-${seed}`,
@@ -231,9 +231,9 @@ const paragraph = (
         ]
       : []),
     schema.text(` anchor-${index} `, [comment]),
-    schema.nodes.commentReference.create({ commentId: seed * 100 + index }),
+    schema.nodes["commentReference"].create({ commentId: seed * 100 + index }),
     ...(index === 0
-      ? [schema.nodes.bookmarkBoundary.create({ type: "end", id: seed })]
+      ? [schema.nodes["bookmarkBoundary"].create({ type: "end", id: seed })]
       : []),
     schema.text(`new-${seed}-${index}`, [
       revisionMark(
@@ -242,8 +242,11 @@ const paragraph = (
         index % 5 === 0 ? "moveTo" : undefined,
       ),
     ]),
-    schema.text(` format-${index}`, [schema.marks.bold.create(), runProperty]),
-    schema.nodes.hardBreak.create(
+    schema.text(` format-${index}`, [
+      schema.marks["bold"].create(),
+      runProperty,
+    ]),
+    schema.nodes["hardBreak"].create(
       { breakType: index % 2 === 0 ? "column" : null },
       null,
       [revisionMark(index % 2 === 0 ? "insertion" : "deletion", nextId())],
@@ -276,7 +279,7 @@ const paragraph = (
                     fieldHyperlink,
                     revisionMark("deletion", nextId()),
                   ]),
-                  schema.nodes.bookmarkBoundary.create(
+                  schema.nodes["bookmarkBoundary"].create(
                     {
                       type: "start",
                       id: seed + 1000,
@@ -289,7 +292,7 @@ const paragraph = (
                     fieldHyperlink,
                     revisionMark("insertion", nextId()),
                   ]),
-                  schema.nodes.bookmarkBoundary.create(
+                  schema.nodes["bookmarkBoundary"].create(
                     { type: "end", id: seed + 1000 },
                     null,
                     [fieldHyperlink],
@@ -339,7 +342,7 @@ const paragraph = (
 };
 
 const nestedTable = (seed: number, nextId: () => number): PMNode => {
-  const emptyRunProperty = schema.marks.runPropertyChange.create({
+  const emptyRunProperty = schema.marks["runPropertyChange"].create({
     changes: [],
   });
   const nested = schema.node("table", null, [

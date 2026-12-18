@@ -71,9 +71,9 @@ const paragraphCase = fc.record({
 
 const paragraph = (item: ParagraphCase, index: number): PMNode => {
   const id = index * 10 + 1;
-  const inserted = schema.marks.insertion.create(revision(id));
-  const deleted = schema.marks.deletion.create(revision(id + 1));
-  const formatting = schema.marks.runPropertyChange.create({
+  const inserted = schema.marks["insertion"].create(revision(id));
+  const deleted = schema.marks["deletion"].create(revision(id + 1));
+  const formatting = schema.marks["runPropertyChange"].create({
     changes: [
       {
         type: "runPropertyChange",
@@ -101,7 +101,7 @@ const paragraph = (item: ParagraphCase, index: number): PMNode => {
       break;
     case "property":
       content.push(
-        schema.text(" format", [schema.marks.bold.create(), formatting]),
+        schema.text(" format", [schema.marks["bold"].create(), formatting]),
       );
       break;
     default:
@@ -316,7 +316,7 @@ describe("resolve-all command equivalence", () => {
       schema.node(
         "paragraph",
         { paraId: "000000a1", pPrMark: paragraphMark("del", 101) },
-        schema.text("gone", [schema.marks.deletion.create(revision(102))]),
+        schema.text("gone", [schema.marks["deletion"].create(revision(102))]),
       ),
       schema.node(
         "paragraph",
@@ -330,7 +330,9 @@ describe("resolve-all command equivalence", () => {
           pPrMark: paragraphMark("del", 103),
           _sectionProperties: { sectionStart: "continuous" },
         },
-        schema.text("removed", [schema.marks.deletion.create(revision(104))]),
+        schema.text("removed", [
+          schema.marks["deletion"].create(revision(104)),
+        ]),
       ),
       table("trIns", "del"),
       schema.node("paragraph", { paraId: "000000a4" }, schema.text("tail")),

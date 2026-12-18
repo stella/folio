@@ -9,6 +9,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { parseDocumentBody } from "../docx/documentParser";
 import { resolveFieldValues } from "../fields/resolveFieldValues";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
@@ -916,12 +918,12 @@ describe("Layout Engine - Page Production", () => {
     test("stale rendered page break remains advisory after a whole paragraph moves", () => {
       const previousItem = {
         ...makeParagraphBlock(1, "Moves intact", 23),
-        attrs: { numPr: { kind: "reference" as const, numId: 4, ilvl: 1 } },
+        attrs: { numPr: paragraphNumberingReference({ numId: 4, ilvl: 1 }) },
       };
       const marker = {
         ...makeParagraphBlock(2, "Cached boundary", 50),
         attrs: {
-          numPr: { kind: "reference" as const, numId: 4, ilvl: 0 },
+          numPr: paragraphNumberingReference({ numId: 4, ilvl: 0 }),
           renderedPageBreakBefore: true,
         },
       };
@@ -947,12 +949,12 @@ describe("Layout Engine - Page Production", () => {
     test("rendered page break reuses a page opened within one numbered sequence", () => {
       const previousItem = {
         ...makeParagraphBlock(1, "Moves intact", 23),
-        attrs: { numPr: { kind: "reference" as const, numId: 4, ilvl: 1 } },
+        attrs: { numPr: paragraphNumberingReference({ numId: 4, ilvl: 1 }) },
       };
       const marker = {
         ...makeParagraphBlock(2, "Cached boundary", 50),
         attrs: {
-          numPr: { kind: "reference" as const, numId: 4, ilvl: 1 },
+          numPr: paragraphNumberingReference({ numId: 4, ilvl: 1 }),
           renderedPageBreakBefore: true,
         },
       };

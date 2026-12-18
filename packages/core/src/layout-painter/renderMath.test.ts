@@ -314,7 +314,7 @@ describe("painter — OMML math run", () => {
       el.className.includes("docx-math-inline"),
     );
 
-    expect(host?.style.fontSize).toBe("24px");
+    expect(host?.style["fontSize"]).toBe("24px");
   });
 
   test("renders an inline `<math>` element with the MathML namespace", () => {
@@ -362,7 +362,7 @@ describe("painter — OMML math run", () => {
       bidi: true,
     });
 
-    expect(line.style.textAlign).toBe("center");
+    expect(line.style["textAlign"]).toBe("center");
   });
 
   test("preserves explicit physical-right display math alignment under bidi", () => {
@@ -371,7 +371,7 @@ describe("painter — OMML math run", () => {
       bidi: true,
     });
 
-    expect(line.style.textAlign).toBe("");
+    expect(line.style["textAlign"]).toBe("");
   });
 
   test("centres display math in RTL with no explicit alignment", () => {
@@ -380,7 +380,7 @@ describe("painter — OMML math run", () => {
       { bidi: true },
     );
 
-    expect(line.style.textAlign).toBe("center");
+    expect(line.style["textAlign"]).toBe("center");
   });
 
   test("falls back to italic plain-text span when OMML XML is malformed", () => {
@@ -428,10 +428,10 @@ describe("painter — OMML math run", () => {
     );
 
     for (const host of [mathHost, fallbackHost]) {
-      expect(host?.style.display).toBe("inline-block");
-      expect(host?.style.transform).toBe("scaleX(0)");
-      expect(host?.style.transformOrigin).toBe("left center");
-      expect(host?.style.width).toBe("0px");
+      expect(host?.style["display"]).toBe("inline-block");
+      expect(host?.style["transform"]).toBe("scaleX(0)");
+      expect(host?.style["transformOrigin"]).toBe("left center");
+      expect(host?.style["width"]).toBe("0px");
     }
   });
 
@@ -551,6 +551,6 @@ describe("painter — OMML math run", () => {
     const tab = findElement(rendered, (el) =>
       el.className.includes("layout-run-tab"),
     );
-    expect(tab?.style.width).toBe("265px");
+    expect(tab?.style["width"]).toBe("265px");
   });
 });

@@ -102,7 +102,6 @@ import {
 } from "./vmlImageParser";
 import {
   cloneWithXmlnsDeclarations,
-  findAllDeep,
   findChild,
   findChildren,
   getAttribute,
@@ -1316,7 +1315,7 @@ function parseRunContents(
           ? getChildElements(choiceEl).find(
               (element) =>
                 getLocalName(element.name) === "drawing" &&
-                findAllDeep(element, "wpg", "wgp").length > 0,
+                isGroupDrawing(element),
             )
           : undefined;
         if (groupedChoiceDrawing) {

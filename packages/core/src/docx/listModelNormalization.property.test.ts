@@ -12,6 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
   DOCUMENT_OP_TYPES,
@@ -87,7 +88,7 @@ const level = (ilvl: number) => ({
 const paragraphOf = ({ kind, numId, ilvl }: Item, text: string): Paragraph => ({
   type: "paragraph",
   ...(kind === "reference" && {
-    formatting: { numPr: { kind: "reference", numId, ilvl } },
+    formatting: { numPr: paragraphNumberingReference({ numId, ilvl }) },
   }),
   ...(kind === "style" && { formatting: { styleId: "ListStyle" } }),
   content: [{ type: "run", content: [{ type: "text", text }] }],
@@ -147,7 +148,7 @@ const generatedDocument = (blocks: readonly GeneratedBlock[]): Document => {
           {
             styleId: "ListStyle",
             type: "paragraph",
-            pPr: { numPr: { kind: "reference", numId: 3, ilvl: 0 } },
+            pPr: { numPr: paragraphNumberingReference({ numId: 3, ilvl: 0 }) },
           },
         ],
       },
@@ -282,7 +283,7 @@ describe("derived list formatting inverses", () => {
                 ...(styleNumbering
                   ? { styleId: "ListStyle" }
                   : {
-                      numPr: { kind: "reference" as const, numId: 1, ilvl: 0 },
+                      numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
                     }),
                 ...(keepNext === undefined ? {} : { keepNext }),
               },
@@ -306,7 +307,12 @@ describe("derived list formatting inverses", () => {
                     {
                       styleId: "ListStyle",
                       type: "paragraph",
-                      pPr: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+                      pPr: {
+                        numPr: paragraphNumberingReference({
+                          numId: 1,
+                          ilvl: 0,
+                        }),
+                      },
                     },
                   ],
                 },

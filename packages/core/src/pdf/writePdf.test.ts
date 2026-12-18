@@ -17,6 +17,7 @@ import type {
   DisplayImageSource,
   DisplayList,
   DisplayPrimitive,
+  DisplayVectorPicture,
 } from "../display-list/types";
 import { formatNumber } from "./objects";
 import { displayPointToPdf } from "./pageSpace";
@@ -683,6 +684,12 @@ describe("images the file cannot represent", () => {
       pixelWidth: 10,
       pixelHeight: 10,
     },
+    bmp: {
+      format: "bmp",
+      bytes: Uint8Array.from([0x42, 0x4d]),
+      pixelWidth: 10,
+      pixelHeight: 10,
+    },
   } as const satisfies {
     [Format in DisplayImageSource["format"]]: DisplayImageSource & {
       readonly format: Format;
@@ -775,6 +782,169 @@ describe("images the file cannot represent", () => {
   });
 });
 
+const RED = { r: 255, g: 0, b: 0, a: 1 } as const;
+
+/**
+ * A picture 40 by 20: a red box over its top left quarter, a word, and a
+ * raster, the second image of the table, over its bottom right quarter.
+ */
+const PICTURE: DisplayVectorPicture = {
+  widthPx: 40,
+  heightPx: 20,
+  marks: [
+    {
+      kind: "path",
+      path: {
+        commands: [
+          { op: "M", xPx: 0, yPx: 0 },
+          { op: "L", xPx: 40, yPx: 0 },
+          { op: "L", xPx: 40, yPx: 20 },
+          { op: "L", xPx: 0, yPx: 20 },
+          { op: "Z" },
+        ],
+        rule: "evenodd",
+      },
+      fill: RED,
+      clips: [
+        {
+          commands: [
+            { op: "M", xPx: 0, yPx: 0 },
+            { op: "L", xPx: 20, yPx: 0 },
+            { op: "L", xPx: 20, yPx: 10 },
+            { op: "L", xPx: 0, yPx: 10 },
+            { op: "Z" },
+          ],
+          rule: "nonzero",
+        },
+      ],
+    },
+    {
+      kind: "text",
+      run: {
+        kind: "glyphRun",
+        font: 0,
+        fontSizePx: 4,
+        color: BLACK,
+        xPx: 0,
+        baselineYPx: 0,
+        text: "word",
+        advancesPx: [2, 2, 2, 2],
+        direction: "ltr",
+        kerning: false,
+        smallCaps: false,
+      },
+      matrix: [1, 0, 0, 1, 2, 18],
+      clips: [],
+    },
+    { kind: "image", image: 1, matrix: [20, 0, 0, 10, 20, 10], clips: [] },
+  ],
+  omissions: [],
+};
+
+/** One pixel wide and two high: blue above green. */
+const BLUE_OVER_GREEN = Uint8Array.from([
+  0x42, 0x4d, 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 2,
+  0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 255, 0, 0, 255, 0, 0, 0,
+]);
+
+const pictureList = (picture: DisplayVectorPicture): DisplayList => {
+  const base = listWith([]);
+  const page = base.pages[0]!;
+  const image: DisplayPrimitive = {
+    kind: "image",
+    image: 0,
+    // Wider than the picture, which keeps its proportions in the middle.
+    rect: { xPx: 100, yPx: 200, widthPx: 600, heightPx: 200 },
+    opacity: 1,
+  };
+  return {
+    ...base,
+    images: [
+      {
+        format: "svg",
+        bytes: new Uint8Array(),
+        pixelWidth: 40,
+        pixelHeight: 20,
+        vector: { status: "drawn", picture },
+      },
+      {
+        format: "bmp",
+        bytes: BLUE_OVER_GREEN,
+        pixelWidth: 1,
+        pixelHeight: 2,
+      },
+    ],
+    pages: [
+      { ...page, primitives: [image] },
+      { ...page, primitives: [image, { ...image, opacity: 0.5 }] },
+    ],
+  };
+};
+
+describe("vector pictures", () => {
+  test("a picture is written once for every page that draws it", async () => {
+    const { bytes, unsupported } = await write(pictureList(PICTURE));
+    const file = latin1(bytes);
+
+    expect(unsupported).toEqual([]);
+    expect(file.match(/\/Subtype \/Form/gu)).toHaveLength(1);
+    expect(file.match(/\/Subtype \/Image/gu)).toHaveLength(1);
+    const [content = "", ...pages] = textStreams(bytes);
+    expect(pages.map((page) => page.match(/\/Im1 Do/gu)?.length)).toEqual([
+      1, 2,
+    ]);
+    expect(content).toContain("W n");
+    expect(content).toContain("f*");
+    expect(content).toContain("BT");
+    expect(content.match(/^q$/gmu)?.length).toBe(
+      content.match(/^Q$/gmu)?.length ?? 0,
+    );
+  });
+
+  test("a mark's own alpha is painted, fill and outline apart", async () => {
+    const [box] = PICTURE.marks;
+    if (box?.kind !== "path") {
+      throw new Error("expected the picture to start with its box");
+    }
+    const { bytes } = await write(
+      pictureList({
+        ...PICTURE,
+        marks: [
+          {
+            ...box,
+            fill: { ...RED, a: 0.5 },
+            stroke: {
+              color: { ...RED, a: 0.25 },
+              widthPx: 1,
+              cap: "butt",
+              join: "miter",
+              miterLimit: 4,
+            },
+          },
+        ],
+      }),
+    );
+    const file = latin1(bytes);
+    const [content = ""] = textStreams(bytes);
+
+    expect(file).toContain("/ca 0.5 /CA 0.5");
+    expect(file).toContain("/ca 0.25 /CA 0.25");
+    expect(content.match(/ gs$/gmu)).toHaveLength(2);
+  });
+
+  test("what a picture leaves out is reported on every page that draws it", async () => {
+    const { unsupported } = await write(
+      pictureList({ ...PICTURE, omissions: ["GIF is not PNG or JPEG"] }),
+    );
+    const detail = "image 0: GIF is not PNG or JPEG";
+    expect(unsupported).toEqual([
+      { construct: "imageFormat", pageIndex: 0, detail },
+      { construct: "imageFormat", pageIndex: 1, detail },
+    ]);
+  });
+});
+
 const mutool = Bun.which("mutool");
 
 describe.skipIf(mutool === null)("mutool", () => {
@@ -803,5 +973,44 @@ describe.skipIf(mutool === null)("mutool", () => {
     // inserts synthetic spaces where the measurer's advances are wider than
     // the stand-in's: the characters and their order are what survive.
     expect(characters.join("").replace(/\s/gu, "")).toBe("HelloPDF");
+  });
+
+  test("draws a picture and the raster in it the right way up, in place", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "folio-pdf-"));
+    const file = join(directory, "out.pdf");
+    const raster = join(directory, "out.ppm");
+    await Bun.write(file, (await write(pictureList(PICTURE))).bytes);
+    const drawn = expectExited(
+      // 96 dots to the inch: one pixel of the raster per CSS pixel.
+      runChild([
+        mutool ?? "mutool",
+        "draw",
+        "-F",
+        "ppm",
+        "-r",
+        "96",
+        "-o",
+        raster,
+        file,
+        "1",
+      ]),
+    );
+    expect(drawn.exitCode).toBe(0);
+    const bytes = await Bun.file(raster).bytes();
+    const pixelsFrom = bytes.length - PAGE_WIDTH_PX * PAGE_HEIGHT_PX * 3;
+    const colorAt = (x: number, y: number) => [
+      ...bytes.subarray(
+        pixelsFrom + (y * PAGE_WIDTH_PX + x) * 3,
+        pixelsFrom + (y * PAGE_WIDTH_PX + x) * 3 + 3,
+      ),
+    ];
+
+    // The picture is 400 by 200, centred in a box 600 wide from 100: 200 to 600.
+    expect(colorAt(190, 250)).toEqual([255, 255, 255]);
+    expect(colorAt(210, 250)).toEqual([255, 0, 0]);
+    expect(colorAt(410, 250)).toEqual([255, 255, 255]);
+    expect(colorAt(500, 310)).toEqual([0, 0, 255]);
+    expect(colorAt(500, 390)).toEqual([0, 255, 0]);
+    expect(colorAt(610, 350)).toEqual([255, 255, 255]);
   });
 });

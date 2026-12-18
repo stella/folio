@@ -35,7 +35,7 @@ class FakeHTMLElement {
 }
 
 const parseRangeAnchor = (value: string | null) => {
-  const getAttrs = schema.nodes.rangeAnchor.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = schema.nodes["rangeAnchor"].spec.parseDOM?.at(0)?.getAttrs;
   if (!getAttrs) {
     throw new Error("RangeAnchorExtension must define parseDOM[0].getAttrs");
   }

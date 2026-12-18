@@ -4,22 +4,29 @@ import { Result } from "better-result";
  *
  * The display list carries raw bytes plus the format they are already in, so a
  * backend never owns a codec. This module therefore decodes only far enough to
- * fill `pixelWidth`/`pixelHeight` and identify PNG, JPEG, or a generated SVG
- * preview. It transcodes nothing: WMF, EMF, TIFF, GIF, and BMP are reported
- * through `unsupported` and paint nothing, because a silently missing picture
- * is worse than a named one.
+ * fill `pixelWidth`/`pixelHeight` and identify PNG, JPEG, BMP or SVG.
+ * It transcodes nothing: WMF, EMF, TIFF and GIF are reported through
+ * `unsupported` and paint nothing, because a silently missing picture is worse
+ * than a named one.
  */
 
 import type { ImageBlock, ImageFragment } from "../../layout-engine/types";
 import { parseRotationDegrees } from "../../utils/rotationBoundingBox";
 import { sanitizeImageSrc } from "../../utils/sanitizeImageSrc";
-import { base64ToBytes, encodeUtf8 } from "../../utils/textEncoding";
+import {
+  base64ToBytes,
+  decodeText,
+  encodeUtf8,
+} from "../../utils/textEncoding";
+import { PICTURE_PLACEHOLDER_MARK } from "../../utils/unpaintableImages";
 import type {
   DisplayImagePrimitive,
   DisplayImageRef,
   DisplayImageSource,
   DisplayPrimitive,
+  DisplayRasterSource,
   DisplayRect,
+  DisplaySvgSource,
 } from "../types";
 import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
@@ -29,13 +36,32 @@ import { resolveBorderStroke } from "./strokes";
 const DATA_URL_PATTERN = /^data:([^;,]*)(?:;charset=[^;,]*)?(;base64)?,(.*)$/su;
 
 type DecodedImage = {
-  readonly format: "png" | "jpeg" | "svg";
+  readonly format: DisplayRasterSource["format"];
   readonly bytes: Uint8Array;
   readonly pixelWidth: number;
   readonly pixelHeight: number;
 };
 
-type DecodeFailure = { readonly reason: string };
+type DecodeFailure = {
+  readonly reason: string;
+  readonly formatFailure?: true;
+};
+
+export type TiffReaderResult =
+  | {
+      readonly format: "png";
+      readonly bytes: Uint8Array;
+      readonly pixelWidth: number;
+      readonly pixelHeight: number;
+    }
+  | { readonly reason: string };
+
+/**
+ * Converts supported TIFF bytes into PNG bytes for a backend without a browser
+ * TIFF decoder. Returns a reason string when the TIFF is outside the supported
+ * subset or malformed.
+ */
+export type TiffReader = (bytes: Uint8Array) => TiffReaderResult;
 
 /**
  * `undefined` for a payload `atob` rejects: a malformed `data:` URL is a
@@ -63,6 +89,7 @@ const startsWith = (bytes: Uint8Array, signature: readonly number[]): boolean =>
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const JPEG_SIGNATURE = [0xff, 0xd8, 0xff] as const;
+const BMP_SIGNATURE = [0x42, 0x4d] as const;
 
 /** PNG's IHDR is always the first chunk: 8-byte signature, 8-byte header, then w/h. */
 const PNG_WIDTH_OFFSET = 16;
@@ -113,17 +140,43 @@ const decodeJpeg = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
   return { reason: "JPEG carries no frame header" };
 };
 
+/** Where the DIB header, which states its own length, starts. */
+const BMP_HEADER_OFFSET = 14;
+/** Where every DIB header keeps the size. */
+const BMP_WIDTH_OFFSET = 18;
+/** `BITMAPCOREHEADER`, which keeps the size in two 16-bit fields. */
+const BMP_CORE_HEADER_BYTES = 12;
+
+const decodeBmp = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
+  if (bytes.length < BMP_WIDTH_OFFSET + 8) {
+    return { reason: "BMP shorter than its headers" };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const core =
+    view.getUint32(BMP_HEADER_OFFSET, true) === BMP_CORE_HEADER_BYTES;
+  const pixelWidth = core
+    ? view.getUint16(BMP_WIDTH_OFFSET, true)
+    : view.getInt32(BMP_WIDTH_OFFSET, true);
+  // A negative height marks rows stored from the top down.
+  const pixelHeight = core
+    ? view.getUint16(BMP_WIDTH_OFFSET + 2, true)
+    : Math.abs(view.getInt32(BMP_WIDTH_OFFSET + 4, true));
+  return pixelWidth > 0 && pixelHeight > 0
+    ? { format: "bmp", bytes, pixelWidth, pixelHeight }
+    : { reason: "BMP carries no positive size" };
+};
+
+const isTiffBytes = (bytes: Uint8Array): boolean =>
+  startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) ||
+  startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a]) ||
+  startsWith(bytes, [0x49, 0x49, 0x2b, 0x00]) ||
+  startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2b]);
+
 const sniffOtherFormat = (bytes: Uint8Array): string | undefined => {
   if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) {
     return "GIF";
   }
-  if (startsWith(bytes, [0x42, 0x4d])) {
-    return "BMP";
-  }
-  if (
-    startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) ||
-    startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])
-  ) {
+  if (isTiffBytes(bytes)) {
     return "TIFF";
   }
   if (
@@ -141,12 +194,24 @@ const sniffOtherFormat = (bytes: Uint8Array): string | undefined => {
   return undefined;
 };
 
-const decodeImageBytes = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
+const decodeImageBytes = (
+  bytes: Uint8Array,
+  readTiff?: TiffReader,
+): DecodedImage | DecodeFailure => {
   if (startsWith(bytes, PNG_SIGNATURE)) {
     return decodePng(bytes);
   }
   if (startsWith(bytes, JPEG_SIGNATURE)) {
     return decodeJpeg(bytes);
+  }
+  if (startsWith(bytes, BMP_SIGNATURE)) {
+    return decodeBmp(bytes);
+  }
+  if (readTiff !== undefined && isTiffBytes(bytes)) {
+    const converted = readTiff(bytes);
+    return "reason" in converted
+      ? { reason: converted.reason, formatFailure: true }
+      : converted;
   }
   const other = sniffOtherFormat(bytes);
   return {
@@ -154,8 +219,59 @@ const decodeImageBytes = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
       other === undefined
         ? "unrecognised image bytes"
         : `${other} is not PNG or JPEG`,
+    ...(other === undefined ? {} : { formatFailure: true as const }),
   };
 };
+
+const SVG_MIME_TYPE = "image/svg+xml";
+
+type PictureSize = { readonly widthPx: number; readonly heightPx: number };
+
+/**
+ * The root tag of an SVG, past what may stand before it. Each alternative ends
+ * at the first place it can, so there is one way to read any prolog and a file
+ * without a root cannot make the search try others.
+ */
+const SVG_TAG_PATTERN =
+  /^(?:\s|<\?[^>]*>|<!--(?:(?!-->)[\s\S])*-->|<!DOCTYPE[^>]*>)*(<svg\b[^>]*>)/u;
+
+const isLength = (value: number | undefined): value is number =>
+  value !== undefined && Number.isFinite(value) && value > 0;
+
+/** The size an SVG states for itself, or else its view box's. */
+const svgSize = (svg: string): PictureSize | undefined => {
+  const tag = SVG_TAG_PATTERN.exec(svg)?.at(1) ?? "";
+  // XML quotes an attribute either way and allows space around its `=`.
+  // Attributes are read in turn, so one's value never passes for another.
+  const attributes = new Map(
+    Array.from(
+      // A name starts only after a space, so a long run without one is
+      // tried from its start alone.
+      tag.matchAll(/\s([^\s=<>/"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu),
+      ([, name = "", double, single]) => [name, double ?? single ?? ""],
+    ),
+  );
+  const valueOf = (name: string): string | undefined => attributes.get(name);
+  const lengthOf = (name: string): number =>
+    Number(/^\s*([0-9.]+)(?:px)?\s*$/u.exec(valueOf(name) ?? "")?.at(1));
+  const [, , boxWidth, boxHeight] =
+    valueOf("viewBox")
+      ?.trim()
+      .split(/[\s,]+/u)
+      .map(Number) ?? [];
+  const stated = { widthPx: lengthOf("width"), heightPx: lengthOf("height") };
+  if (isLength(stated.widthPx) && isLength(stated.heightPx)) {
+    return stated;
+  }
+  return isLength(boxWidth) && isLength(boxHeight)
+    ? { widthPx: boxWidth, heightPx: boxHeight }
+    : undefined;
+};
+
+/** Turns an interned SVG into drawing instructions, for a backend that asks. */
+export type SvgReader = (
+  svg: string,
+) => NonNullable<DisplaySvgSource["vector"]>;
 
 /**
  * Sources interned in first-use order, so two builds of one layout produce the
@@ -165,6 +281,14 @@ export class ImageTable {
   private readonly sources: DisplayImageSource[] = [];
   private readonly refBySrc = new Map<string, DisplayImageRef | null>();
   private readonly failureBySrc = new Map<string, string>();
+  private readonly formatFailureSrcs = new Set<string>();
+  private readonly readSvg: SvgReader | undefined;
+  private readonly readTiff: TiffReader | undefined;
+
+  constructor(readSvg?: SvgReader, readTiff?: TiffReader) {
+    this.readSvg = readSvg;
+    this.readTiff = readTiff;
+  }
 
   /** `undefined` means "do not paint"; the reason is available via {@link failureFor}. */
   intern(src: string): DisplayImageRef | undefined {
@@ -173,9 +297,12 @@ export class ImageTable {
       return cached ?? undefined;
     }
 
-    const fail = (reason: string): undefined => {
+    const fail = (reason: string, formatFailure = false): undefined => {
       this.refBySrc.set(src, null);
       this.failureBySrc.set(src, reason);
+      if (formatFailure) {
+        this.formatFailureSrcs.add(src);
+      }
       return undefined;
     };
 
@@ -191,43 +318,41 @@ export class ImageTable {
         "image bytes are not inline (blob: URLs need a fetch the builder cannot do)",
       );
     }
-    // Generated group previews are percent-encoded SVG. Keeping their source
-    // bytes lets the DOM display-list backend paint the same vector image as
-    // the layout painter, without turning it into a resolution-bound bitmap.
-    if (match[1] === "image/svg+xml" && match[2] === undefined) {
-      const decoded = Result.try(() => decodeURIComponent(match[3]!));
+    // An SVG keeps its source bytes, so a browser draws the vector picture
+    // rather than a resolution-bound copy. Previews are percent-encoded and
+    // converted metafiles are base64.
+    if (match[1] === SVG_MIME_TYPE) {
+      const decoded = Result.try(() =>
+        match[2] === undefined
+          ? decodeURIComponent(match[3]!)
+          : decodeText(base64ToBytes(match[3]!)),
+      );
       if (decoded.isErr()) {
-        return fail("SVG data: URL payload is not valid percent-encoding");
+        return fail("SVG data: URL payload cannot be decoded");
       }
-      if (!decoded.value.includes('data-folio-preview="wpGroup"')) {
-        return fail("SVG is not a supported generated group preview");
+      if (decoded.value.includes(PICTURE_PLACEHOLDER_MARK)) {
+        return fail("the picture's format cannot be drawn");
       }
-      const width = /<svg\b[^>]*\bwidth="([0-9.]+)"/u
-        .exec(decoded.value)
-        ?.at(1);
-      const height = /<svg\b[^>]*\bheight="([0-9.]+)"/u
-        .exec(decoded.value)
-        ?.at(1);
-      const pixelWidth = width === undefined ? 0 : Number(width);
-      const pixelHeight = height === undefined ? 0 : Number(height);
-      if (!(pixelWidth > 0 && pixelHeight > 0)) {
-        return fail("SVG carries no positive numeric width and height");
+      const size = svgSize(decoded.value);
+      if (size === undefined) {
+        return fail("SVG carries no positive numeric size");
       }
+      // Read first: the pictures inside it take their places in the table.
+      const vector = this.readSvg?.(decoded.value);
       const ref = this.sources.length;
       this.sources.push({
         format: "svg",
         bytes: encodeUtf8(decoded.value),
-        pixelWidth,
-        pixelHeight,
+        pixelWidth: size.widthPx,
+        pixelHeight: size.heightPx,
+        ...(vector === undefined ? {} : { vector }),
       });
       this.refBySrc.set(src, ref);
       return ref;
     }
     // SAFETY: groups 2 and 3 exist whenever the pattern matched.
     if (match[2] === undefined) {
-      return fail(
-        "only base64 data: URLs and SVG previews carry decodable bytes",
-      );
+      return fail("only base64 data: URLs and SVG carry decodable bytes");
     }
     const bytes = decodeBase64(match[3]!);
     if (bytes === undefined) {
@@ -237,9 +362,9 @@ export class ImageTable {
       return fail("image data: URL decoded to no bytes");
     }
 
-    const decoded = decodeImageBytes(bytes);
+    const decoded = decodeImageBytes(bytes, this.readTiff);
     if ("reason" in decoded) {
-      return fail(decoded.reason);
+      return fail(decoded.reason, decoded.formatFailure === true);
     }
 
     const ref = this.sources.length;
@@ -250,6 +375,10 @@ export class ImageTable {
 
   failureFor(src: string): string | undefined {
     return this.failureBySrc.get(src);
+  }
+
+  isFormatFailure(src: string): boolean {
+    return this.formatFailureSrcs.has(src);
   }
 
   snapshot(): readonly DisplayImageSource[] {
@@ -315,7 +444,7 @@ const paintBitmap = ({
   if (ref === undefined) {
     const reason =
       context.images.failureFor(source.src) ?? "image could not be decoded";
-    const construct = reason.includes("not PNG or JPEG")
+    const construct = context.images.isFormatFailure(source.src)
       ? UNSUPPORTED_CONSTRUCT.imageFormat
       : UNSUPPORTED_CONSTRUCT.imageSource;
     context.unsupported.report(

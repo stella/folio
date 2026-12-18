@@ -70,7 +70,7 @@ describe("ProseMirror attr readers", () => {
     Number.POSITIVE_INFINITY,
     Number.NEGATIVE_INFINITY,
   ])("normalizes out-of-range character scale %p", (scale) => {
-    const mark = schema.marks.characterSpacing.create({ scale });
+    const mark = schema.marks["characterSpacing"].create({ scale });
     const result = readCharacterSpacingMarkAttrs(mark);
 
     expect(result.ok).toBe(true);
@@ -80,7 +80,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("preserves zero-width character scale", () => {
-    const mark = schema.marks.characterSpacing.create({ scale: 0 });
+    const mark = schema.marks["characterSpacing"].create({ scale: 0 });
     const result = readCharacterSpacingMarkAttrs(mark);
 
     expect(result.ok).toBe(true);
@@ -90,7 +90,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("accepts valid paragraph attrs with preservation payloads", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       paraId: "para-1",
       alignment: "center",
       alignmentFromStyle: "right",
@@ -109,7 +109,9 @@ describe("ProseMirror attr readers", () => {
     if (!result.ok) {
       throw new Error("Expected paragraph attrs to parse");
     }
-    expect(result.value.numPr?.numId).toBe(4);
+    expect(
+      result.value.numPr?.kind === "reference" && result.value.numPr.numId,
+    ).toBe(4);
     expect(result.value.alignment).toBe("center");
     expect(result.value.alignmentFromStyle).toBe("right");
     expect(result.value.bookmarks?.at(0)?.name).toBe("_Ref7");
@@ -121,11 +123,11 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("shares one frozen paragraph attrs result per node", () => {
-    const valid = schema.nodes.paragraph.create({
+    const valid = schema.nodes["paragraph"].create({
       paraId: "para-1",
       alignment: "center",
     });
-    const invalid = schema.nodes.paragraph.create({ alignment: "sideways" });
+    const invalid = schema.nodes["paragraph"].create({ alignment: "sideways" });
 
     const result = readParagraphAttrs(valid);
     expect(readParagraphAttrs(valid)).toBe(result);
@@ -145,7 +147,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects paragraph preservation payloads that can escape their XML container", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       _originalFormatting: {
         preserved: {
           children: [{ index: 0, xml: "</w:pPr><w:sectPr/>" }],
@@ -166,7 +168,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects paragraph preservation payloads over the aggregate budget", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       _originalFormatting: {
         preserved: {
           children: Array.from({ length: 4097 }, () => ({
@@ -188,7 +190,9 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("accepts the legacy boolean line-spacing provenance marker", () => {
-    const node = schema.nodes.paragraph.create({ lineSpacingExplicit: true });
+    const node = schema.nodes["paragraph"].create({
+      lineSpacingExplicit: true,
+    });
     const result = readParagraphAttrs(node);
 
     expect(result.ok).toBe(true);
@@ -198,7 +202,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("validates paragraph property change suggestion provenance", () => {
-    const suggested = schema.nodes.paragraph.create({
+    const suggested = schema.nodes["paragraph"].create({
       _propertyChanges: [
         {
           type: "paragraphPropertyChange",
@@ -213,7 +217,7 @@ describe("ProseMirror attr readers", () => {
         },
       ],
     });
-    const accepted = schema.nodes.paragraph.create({
+    const accepted = schema.nodes["paragraph"].create({
       _propertyChanges: [
         {
           type: "paragraphPropertyChange",
@@ -242,7 +246,7 @@ describe("ProseMirror attr readers", () => {
         "paragraph.attrs._propertyChanges[0].info.suggestionId",
       ],
     ] as const) {
-      const node = schema.nodes.paragraph.create({
+      const node = schema.nodes["paragraph"].create({
         _propertyChanges: [
           {
             type: "paragraphPropertyChange",
@@ -262,7 +266,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed paragraph attrs", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       alignmentFromStyle: "sideways",
       lineSpacingExplicit: "invalid",
       numPr: { numId: "bad" },
@@ -304,7 +308,7 @@ describe("ProseMirror attr readers", () => {
 
   test("bounds empty hyperlink wrapper stacks before validating every stack", () => {
     const wrapperStacks = Array.from({ length: 4097 }, () => []);
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       _emptyHyperlinks: [{ offset: 0, _docxEmptyWrapperStacks: wrapperStacks }],
     });
 
@@ -332,7 +336,7 @@ describe("ProseMirror attr readers", () => {
     ["no kind at all", { numId: 1, ilvl: 0 }],
     ["an unknown kind", { kind: "sentinel", numId: 1 }],
   ])("rejects paragraph numbering stating %s", (_name, numPr) => {
-    const node = schema.nodes.paragraph.create({ numPr });
+    const node = schema.nodes["paragraph"].create({ numPr });
 
     const result = readParagraphAttrs(node);
 
@@ -346,7 +350,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed paragraph preservation payloads", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       borders: { top: { style: 4, size: "wide" } },
       shading: { pattern: "confetti", fill: { rgb: 12 } },
       tabs: [{ position: "720", alignment: "edge", leader: "spark" }],
@@ -399,7 +403,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed nested text formatting and paragraph property changes", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       defaultTextFormatting: {
         fontFamily: { csTheme: 42 },
         language: { bidi: 7 },
@@ -445,7 +449,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("accepts a null previous numPr tombstone for an added list", () => {
-    const node = schema.nodes.paragraph.create({
+    const node = schema.nodes["paragraph"].create({
       _propertyChanges: [
         {
           type: "paragraphPropertyChange",
@@ -459,7 +463,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed table column widths", () => {
-    const node = schema.nodes.table.create({
+    const node = schema.nodes["table"].create({
       columnWidths: [1200, "bad"],
     });
 
@@ -475,7 +479,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects invalid table row finite attrs", () => {
-    const node = schema.nodes.tableRow.create({
+    const node = schema.nodes["tableRow"].create({
       heightRule: "sometimes",
     });
 
@@ -521,10 +525,10 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed UTC metadata on structural table revisions", () => {
-    const row = schema.nodes.tableRow.create({
+    const row = schema.nodes["tableRow"].create({
       trIns: { revisionId: 7, author: "Reviewer", utcDate: 42 },
     });
-    const cell = schema.nodes.tableCell.create({
+    const cell = schema.nodes["tableCell"].create({
       colspan: 1,
       rowspan: 1,
       cellMarker: {
@@ -544,7 +548,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("accepts nullable ProseMirror table cell colwidth", () => {
-    const node = schema.nodes.tableCell.create({
+    const node = schema.nodes["tableCell"].create({
       colspan: 1,
       rowspan: 1,
       colwidth: null,
@@ -556,7 +560,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed table cell identity metadata", () => {
-    const node = schema.nodes.tableCell.create({
+    const node = schema.nodes["tableCell"].create({
       colspan: 1,
       rowspan: 1,
       _docxCellId: 7,
@@ -574,10 +578,10 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("accepts unknown OOXML border style strings", () => {
-    const paragraph = schema.nodes.paragraph.create({
+    const paragraph = schema.nodes["paragraph"].create({
       borders: { top: { style: "dashDotDot", size: 8 } },
     });
-    const cell = schema.nodes.tableCell.create({
+    const cell = schema.nodes["tableCell"].create({
       colspan: 1,
       rowspan: 1,
       borders: { bottom: { style: "0", size: 0 } },
@@ -588,10 +592,10 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed table preservation payloads", () => {
-    const table = schema.nodes.table.create({
+    const table = schema.nodes["table"].create({
       cellMargins: { top: "tight" },
     });
-    const cell = schema.nodes.tableCell.create({
+    const cell = schema.nodes["tableCell"].create({
       colspan: 1,
       rowspan: 1,
       borders: { left: { style: 4, color: { auto: "yes" } } },
@@ -620,7 +624,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects invalid image finite and nested position attrs", () => {
-    const node = schema.nodes.image.create({
+    const node = schema.nodes["image"].create({
       src: "media/image.png",
       wrapText: "diagonal",
       position: {
@@ -648,7 +652,7 @@ describe("ProseMirror attr readers", () => {
   test("rejects classified image attrs without replayable XML", () => {
     for (const mode of ["preserveOnly", "previewOnly"]) {
       for (const rawXml of [undefined, "", "   "]) {
-        const node = schema.nodes.image.create({
+        const node = schema.nodes["image"].create({
           src: "",
           _docxRawXml: rawXml,
           _docxRawXmlMode: mode,
@@ -669,7 +673,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("clears image attrs with explicit undefined patches", () => {
-    const node = schema.nodes.image.create({
+    const node = schema.nodes["image"].create({
       src: "media/image.png",
       transform: "rotate(90deg)",
       alt: "Existing alt text",
@@ -678,13 +682,13 @@ describe("ProseMirror attr readers", () => {
       borderStyle: "solid",
     });
 
-    const retainedNode = schema.nodes.image.create(
+    const retainedNode = schema.nodes["image"].create(
       mergeImageAttrs(node, { width: 120 }),
     );
     expect(retainedNode.attrs["transform"]).toBe("rotate(90deg)");
     expect(retainedNode.attrs["alt"]).toBe("Existing alt text");
 
-    const clearedNode = schema.nodes.image.create(
+    const clearedNode = schema.nodes["image"].create(
       mergeImageAttrs(node, {
         transform: undefined,
         alt: undefined,
@@ -703,7 +707,7 @@ describe("ProseMirror attr readers", () => {
 
   test("invalidates editable raw drawing XML only when image presentation changes", () => {
     const rawXml = "<w:drawing><wp:inline/></w:drawing>";
-    const node = schema.nodes.image.create({
+    const node = schema.nodes["image"].create({
       src: "data:image/png;base64,AA==",
       width: 100,
       rId: "rId1",
@@ -714,7 +718,7 @@ describe("ProseMirror attr readers", () => {
     expect(mergeImageAttrs(node, { rId: "rId2" })._docxRawXml).toBe(rawXml);
     expect(mergeImageAttrs(node, { width: 120 })._docxRawXml).toBeUndefined();
 
-    const preserveOnly = schema.nodes.image.create({
+    const preserveOnly = schema.nodes["image"].create({
       src: "",
       width: 100,
       _docxRawXml: rawXml,
@@ -726,12 +730,12 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed field and math attrs", () => {
-    const field = schema.nodes.field.create({
+    const field = schema.nodes["field"].create({
       fieldType: "NOT_A_FIELD",
       fieldKind: "nested",
       fldLock: "true",
     });
-    const math = schema.nodes.math.create({
+    const math = schema.nodes["math"].create({
       display: "display",
       ommlXml: 42,
     });
@@ -763,7 +767,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed retained empty field result runs", () => {
-    const field = schema.nodes.field.create({
+    const field = schema.nodes["field"].create({
       fieldType: "PAGE",
       instruction: " PAGE ",
       displayText: "",
@@ -798,7 +802,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects complex-field metadata on a simple field", () => {
-    const field = schema.nodes.field.create({
+    const field = schema.nodes["field"].create({
       fieldType: "FORMCHECKBOX",
       instruction: " FORMCHECKBOX ",
       displayText: "",
@@ -815,7 +819,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed hard break attrs", () => {
-    const node = schema.nodes.hardBreak.create({
+    const node = schema.nodes["hardBreak"].create({
       breakType: "page",
       clear: "both",
     });
@@ -835,7 +839,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects break attributes on a carriage-return element", () => {
-    const node = schema.nodes.hardBreak.create({
+    const node = schema.nodes["hardBreak"].create({
       sourceElement: "cr",
       breakType: "column",
       clear: "left",
@@ -854,7 +858,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed page-break run attrs", () => {
-    const node = schema.nodes.pageBreakRun.create({ clear: "both" });
+    const node = schema.nodes["pageBreakRun"].create({ clear: "both" });
 
     const result = readPageBreakRunAttrs(node);
 
@@ -867,7 +871,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed page-break source-run ownership", () => {
-    const mark = schema.marks.runIdentity.create({ id: -1 });
+    const mark = schema.marks["runIdentity"].create({ id: -1 });
 
     const result = readRunIdentityMarkAttrs(mark);
 
@@ -880,7 +884,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed SDT list item attrs", () => {
-    const sdt = schema.nodes.sdt.create({
+    const sdt = schema.nodes["sdt"].create({
       sdtType: "custom",
       lock: "frozen",
       listItems: JSON.stringify([{ displayText: 7, value: null }]),
@@ -908,13 +912,13 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed shape and text box attrs", () => {
-    const shape = schema.nodes.shape.create({
+    const shape = schema.nodes["shape"].create({
       fillType: "custom",
       gradientStops: JSON.stringify([{ position: "0", color: 7 }]),
       displayMode: "sideways",
       outlineHeadEnd: { type: "hook", width: "wide" },
     });
-    const textBox = schema.nodes.textBox.create({
+    const textBox = schema.nodes["textBox"].create({
       width: "wide",
       cssFloat: "center",
       wrapType: "sideways",
@@ -981,7 +985,7 @@ describe("ProseMirror attr readers", () => {
 
   test("accepts the legacy center text-box alignment", () => {
     const result = readTextBoxAttrs(
-      schema.nodes.textBox.create({ verticalAlign: "center" }),
+      schema.nodes["textBox"].create({ verticalAlign: "center" }),
     );
 
     expect(result.ok).toBe(true);
@@ -991,7 +995,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed text-box anchor attrs", () => {
-    const anchor = schema.nodes.textBoxAnchor.create({ anchorId: 7 });
+    const anchor = schema.nodes["textBoxAnchor"].create({ anchorId: 7 });
     const result = readTextBoxAnchorAttrs(anchor);
 
     expect(result.ok).toBe(false);
@@ -1009,10 +1013,10 @@ describe("ProseMirror attr readers", () => {
     // unchanged. See OUTLINE_STYLE_ATTR_VALUES. eigenpal #694.
     for (const outlineStyle of ["none", "dashed", "dotted"] as const) {
       const shapeResult = readShapeAttrs(
-        schema.nodes.shape.create({ outlineStyle }),
+        schema.nodes["shape"].create({ outlineStyle }),
       );
       const textBoxResult = readTextBoxAttrs(
-        schema.nodes.textBox.create({ outlineStyle }),
+        schema.nodes["textBox"].create({ outlineStyle }),
       );
 
       expect(shapeResult.ok).toBe(true);
@@ -1027,7 +1031,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed hyperlink mark attrs", () => {
-    const mark = schema.marks.hyperlink.create({
+    const mark = schema.marks["hyperlink"].create({
       href: 42,
       target: 7,
       history: "yes",
@@ -1057,7 +1061,7 @@ describe("ProseMirror attr readers", () => {
     "rejects an unsafe imported hyperlink index %p",
     (_docxHyperlinkIndex) => {
       const result = readHyperlinkMarkAttrs(
-        schema.marks.hyperlink.create({
+        schema.marks["hyperlink"].create({
           href: "https://example.com/doc",
           _docxHyperlinkIndex,
         }),
@@ -1073,7 +1077,7 @@ describe("ProseMirror attr readers", () => {
   );
 
   test("rejects a malformed note-reference custom-mark decision", () => {
-    const mark = schema.marks.footnoteRef.create({
+    const mark = schema.marks["footnoteRef"].create({
       occurrenceId: "fixture-note",
       id: "7",
       customMarkFollows: "yes",
@@ -1091,15 +1095,17 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed text formatting mark attrs", () => {
-    const underline = schema.marks.underline.create({
+    const underline = schema.marks["underline"].create({
       style: "diagonal",
       color: { rgb: 123, themeColor: "brandAccent" },
     });
-    const textColor = schema.marks.textColor.create({
+    const textColor = schema.marks["textColor"].create({
       themeColor: "brandAccent",
     });
-    const fontSize = schema.marks.fontSize.create({ size: "24" });
-    const highlight = schema.marks.highlight.create({ color: "customYellow" });
+    const fontSize = schema.marks["fontSize"].create({ size: "24" });
+    const highlight = schema.marks["highlight"].create({
+      color: "customYellow",
+    });
 
     const underlineResult = readUnderlineMarkAttrs(underline);
     const textColorResult = readTextColorMarkAttrs(textColor);
@@ -1140,8 +1146,8 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects malformed comment and tracked-change mark attrs", () => {
-    const comment = schema.marks.comment.create({ commentId: "7" });
-    const insertion = schema.marks.insertion.create({
+    const comment = schema.marks["comment"].create({ commentId: "7" });
+    const insertion = schema.marks["insertion"].create({
       revisionId: "42",
       author: 12,
       utcDate: 42,
@@ -1176,7 +1182,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("tracked-change marks round-trip provenance and suggestionId", () => {
-    const userInsertion = schema.marks.insertion.create({
+    const userInsertion = schema.marks["insertion"].create({
       revisionId: 1,
       author: "A",
     });
@@ -1189,7 +1195,7 @@ describe("ProseMirror attr readers", () => {
       expect(userResult.value.suggestionId).toBeUndefined();
     }
 
-    const suggested = schema.marks.deletion.create({
+    const suggested = schema.marks["deletion"].create({
       revisionId: 2,
       author: "AI",
       provenance: "suggested",
@@ -1210,7 +1216,7 @@ describe("ProseMirror attr readers", () => {
       fill: { themeColor: "accent1" as const, themeShade: "80" },
     };
     const valid = readRunFormattingOverrideMarkAttrs(
-      schema.marks.runFormattingOverride.create({ shading }),
+      schema.marks["runFormattingOverride"].create({ shading }),
     );
     expect(valid).toEqual({
       ok: true,
@@ -1218,7 +1224,7 @@ describe("ProseMirror attr readers", () => {
     });
 
     const invalid = readRunFormattingOverrideMarkAttrs(
-      schema.marks.runFormattingOverride.create({
+      schema.marks["runFormattingOverride"].create({
         shading: { pattern: "not-a-pattern", fill: { rgb: 123 } },
       }),
     );
@@ -1233,7 +1239,7 @@ describe("ProseMirror attr readers", () => {
     }
 
     const active = readRunFormattingOverrideMarkAttrs(
-      schema.marks.runFormattingOverride.create({
+      schema.marks["runFormattingOverride"].create({
         shading: { pattern: "clear", fill: { rgb: "AABBCC" } },
       }),
     );
@@ -1247,7 +1253,7 @@ describe("ProseMirror attr readers", () => {
   });
 
   test("rejects an invalid tracked-change provenance", () => {
-    const insertion = schema.marks.insertion.create({
+    const insertion = schema.marks["insertion"].create({
       revisionId: 1,
       author: "A",
       provenance: "bogus",
@@ -1263,7 +1269,7 @@ describe("ProseMirror attr readers", () => {
 
   test("accepts a current complex-script clear against an imported direct baseline", () => {
     const result = readRunFormattingOverrideMarkAttrs(
-      schema.marks.runFormattingOverride.create({
+      schema.marks["runFormattingOverride"].create({
         _authoredOn: ["boldCs"],
         complexScriptPropertyAbsences: ["boldCs"],
       }),

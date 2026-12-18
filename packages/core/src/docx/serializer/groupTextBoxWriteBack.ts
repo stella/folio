@@ -28,6 +28,7 @@ import type {
 import {
   groupTextContentFingerprint,
   groupXmlFingerprint,
+  mayHoldDrawingGroup,
   replaceGroupTextBoxContent,
 } from "../drawingGroupChildren";
 import type { GroupTextBoxEdit } from "../drawingGroupChildren";
@@ -96,7 +97,7 @@ const isGroupDrawing = (
 ): content is DrawingContent & { rawXml: string } =>
   content.type === "drawing" &&
   content.rawXml !== undefined &&
-  content.rawXml.includes("wgp");
+  mayHoldDrawingGroup(content.rawXml);
 
 const isGroupChild = (content: RunContent): content is ShapeContent =>
   content.type === "shape" && content.shape.groupChild !== undefined;

@@ -13,6 +13,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import type { Document, ParagraphContent } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 type Lock = "contentLocked" | "sdtLocked" | "sdtContentLocked";
 
@@ -104,7 +105,7 @@ const select = (state: EditorState, from: number, to = from) =>
 
 /** The control's text and the paragraph's text outside it, from the model. */
 const parts = (current: CanonicalSession) => {
-  const paragraph = current.document.package.document.content[0];
+  const paragraph = readModel(current.document).package.document.content[0];
   if (paragraph?.type !== "paragraph") return panic("No paragraph");
   const textOf = (items: readonly ParagraphContent[]): string =>
     items
@@ -230,7 +231,7 @@ describe("inline content controls in the canonical session", () => {
           visit(item.content as ParagraphContent[]);
       }
     };
-    for (const block of current.document.package.document.content)
+    for (const block of readModel(current.document).package.document.content)
       if (block.type === "paragraph") visit(block.content);
     return [...new Set(ids)];
   };
