@@ -2458,10 +2458,6 @@
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}altName|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_String@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val": {
       "disposition": "modelled"
     },
-    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}attachedTemplate|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Rel@{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id": {
-      "disposition": "dropped",
-      "reason": "containerNotKept"
-    },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}attr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Attr@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}name": {
       "disposition": "captured-verbatim"
     },
@@ -7952,10 +7948,6 @@
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sectPrChange|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_SectPrChange/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}sectPr": {
       "disposition": "modelled"
-    },
-    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}settings|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Settings/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}attachedTemplate": {
-      "disposition": "dropped",
-      "reason": "neverParsed"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}shadow|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_OnOff@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val": {
       "disposition": "modelled"
