@@ -36,6 +36,42 @@ export type TextBoxPaintOptions = {
   readonly context: BuildContext;
 };
 
+type TextBoxVerticalAlignResolution =
+  | { readonly kind: "aligned"; readonly offsetPx: number }
+  | {
+      readonly kind: "unsupported";
+      readonly anchor: "distributed" | "justified";
+    };
+
+type ResolveTextBoxVerticalAlignOptions = {
+  readonly verticalAlign: TextBoxBlock["verticalAlign"];
+  readonly innerHeightPx: number;
+  readonly contentHeightPx: number;
+};
+
+const resolveTextBoxVerticalAlign = ({
+  verticalAlign,
+  innerHeightPx,
+  contentHeightPx,
+}: ResolveTextBoxVerticalAlignOptions): TextBoxVerticalAlignResolution => {
+  const extraHeightPx = Math.max(0, innerHeightPx - contentHeightPx);
+  switch (verticalAlign) {
+    case undefined:
+    case "top":
+      return { kind: "aligned", offsetPx: 0 };
+    case "middle":
+      return { kind: "aligned", offsetPx: extraHeightPx / 2 };
+    case "bottom":
+      return { kind: "aligned", offsetPx: extraHeightPx };
+    case "distributed":
+    case "justified":
+      return { kind: "unsupported", anchor: verticalAlign };
+    default:
+      verticalAlign satisfies never;
+      return { kind: "aligned", offsetPx: 0 };
+  }
+};
+
 export const paintTextBoxFragment = ({
   composer,
   fragment,
@@ -155,9 +191,25 @@ const paintUnrotatedTextBoxFragment = ({
   // The measurer wrapped against `width - margins`, ignoring the outline, so
   // paint must use the same width or the text would rewrap.
   const innerWidthPx = fragment.width - margins.left - margins.right;
+  const innerHeightPx =
+    box.heightPx - outlineWidthPx * 2 - margins.top - margins.bottom;
   const layout = layoutTextBoxContent(block.content, measure.innerMeasures);
+  const verticalAlignment = resolveTextBoxVerticalAlign({
+    verticalAlign: block.verticalAlign,
+    innerHeightPx,
+    contentHeightPx: layout.totalHeight,
+  });
+  if (verticalAlignment.kind === "unsupported") {
+    context.unsupported.report(
+      UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
+      context.pageIndex,
+      `text box anchor ${verticalAlignment.anchor} paints from the top`,
+    );
+  }
+  const verticalOffsetPx =
+    verticalAlignment.kind === "aligned" ? verticalAlignment.offsetPx : 0;
 
-  let cursorYPx = box.yPx + outlineWidthPx + margins.top;
+  let cursorYPx = box.yPx + outlineWidthPx + margins.top + verticalOffsetPx;
   for (let index = 0; index < block.content.length; index += 1) {
     const contentBlock = block.content[index];
     const contentMeasure = measure.innerMeasures[index];
@@ -264,14 +316,6 @@ const paintUnrotatedTextBoxFragment = ({
     }
 
     cursorYPx += placement.contentHeight;
-  }
-
-  if (block.verticalAlign === "middle" || block.verticalAlign === "bottom") {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
-      context.pageIndex,
-      `text box anchor ${block.verticalAlign} paints from the top`,
-    );
   }
 
   composer.push(primitives);
