@@ -510,7 +510,7 @@ const paragraphContaining = (documentXml: string, needle: string): string => {
 
 const blockText = (block: FolioAIBlock): string => block.text;
 
-const findBlock = (blocks: FolioAIBlock[], needle: string) => {
+const findBlock = (blocks: readonly FolioAIBlock[], needle: string) => {
   const block = blocks.find((b) => b.text.includes(needle));
   if (!block) {
     throw new Error(`no block containing ${JSON.stringify(needle)}`);

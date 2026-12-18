@@ -61,7 +61,7 @@ describe("run consolidation boundaries", () => {
   ])(
     "keeps a run-property revision range $name",
     ({ runs, expectedText, expectedChangedIndex }) => {
-      const result = consolidateRuns(runs);
+      const result = consolidateRuns([...runs]);
 
       expect(result.map(runText)).toEqual(expectedText);
       expect(result.at(expectedChangedIndex)).toEqual(changedRun("changed"));

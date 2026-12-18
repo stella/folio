@@ -237,7 +237,7 @@ describe("a join applied directly", () => {
       const kinds = ["last", "third", "merge", "insert"] as const;
       await assertProperty(
         fc.asyncProperty(
-          fc.shuffledSubarray(kinds, {
+          fc.shuffledSubarray([...kinds], {
             minLength: kinds.length,
             maxLength: kinds.length,
           }),

@@ -67,7 +67,8 @@ test("a split beside a pending merge of list items applies and rejects to the or
       .applied.map(({ id }) => id),
   );
   reviewer.rejectAll();
-  const texts = (blocks: { text: string }[]) => blocks.map(({ text }) => text);
+  const texts = (blocks: readonly { text: string }[]) =>
+    blocks.map(({ text }) => text);
   expect(texts(reviewer.snapshot().blocks)).toEqual(
     texts(
       (
