@@ -12,6 +12,7 @@ import fc from "fast-check";
 import {
   paragraphNumberingFromSlots,
   type ParagraphNumberingOverride,
+  paragraphNumberingReference,
   resolveParagraphNumbering,
 } from "@stll/docx-core/model";
 
@@ -77,13 +78,17 @@ const SPELLINGS = [
   [
     "a reference with a level",
     { numId: 3, ilvl: 2 },
-    { kind: "reference", numId: 3, ilvl: 2 },
+    paragraphNumberingReference({ numId: 3, ilvl: 2 }),
   ],
-  ["a reference with no level", { numId: 3 }, { kind: "reference", numId: 3 }],
+  [
+    "a reference with no level",
+    { numId: 3 },
+    paragraphNumberingReference({ numId: 3 }),
+  ],
   [
     "a reference stating level zero",
     { numId: 3, ilvl: 0 },
-    { kind: "reference", numId: 3, ilvl: 0 },
+    paragraphNumberingReference({ numId: 3, ilvl: 0 }),
   ],
   ["a level with no reference", { ilvl: 2 }, { kind: "levelOnly", ilvl: 2 }],
   ["the reserved id alone", { numId: 0 }, { kind: "none" }],
@@ -177,7 +182,7 @@ const NUMBERED_STYLES = {
       type: "paragraph",
       styleId: "Numbered",
       name: "Numbered",
-      pPr: { numPr: { kind: "reference", numId: 5, ilvl: 0 } },
+      pPr: { numPr: paragraphNumberingReference({ numId: 5, ilvl: 0 }) },
     },
     {
       type: "paragraph",
@@ -321,7 +326,10 @@ describe("bullet detection reads the level, not the instance id", () => {
             });
 
             expect(
-              resolveListState(numbering, { kind: "reference", numId, ilvl }),
+              resolveListState(
+                numbering,
+                paragraphNumberingReference({ numId, ilvl }),
+              ),
             ).toEqual({
               type: numFmt === "bullet" ? "bullet" : "numbered",
               level: ilvl,

@@ -13,6 +13,7 @@
  * (whose snapshot IS the as-accepted view).
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -832,7 +833,7 @@ for (const session of SESSIONS)
           textId: paraId,
           ...(numId !== undefined && {
             formatting: {
-              numPr: { kind: "reference", numId, ilvl: ilvl ?? 0 },
+              numPr: paragraphNumberingReference({ numId, ilvl: ilvl ?? 0 }),
             },
           }),
           content: [{ type: "run", content: [{ type: "text", text }] }],
@@ -1129,11 +1130,14 @@ for (const session of SESSIONS)
         revisedNumbering: [DECIMAL],
       });
       expect((await numIdsOf(redline)).referenced.size).toBe(1);
-      expect(accepted.blocks.at(-1)?.statedNumbering).toEqual({
-        kind: "reference",
-        numId: accepted.blocks.at(-1)?.listReference?.numId,
-        ilvl: 0,
-      });
+      expect(accepted.blocks.at(-1)?.statedNumbering).toEqual(
+        paragraphNumberingReference({
+          numId:
+            accepted.blocks.at(-1)?.listReference?.numId ??
+            panic("The block has no list reference."),
+          ilvl: 0,
+        }),
+      );
     });
 
     test("a numId the base uses for a different list is remapped, not reused", async () => {
@@ -1158,16 +1162,22 @@ for (const session of SESSIONS)
       });
       expect(accepted.blocks.map(({ label }) => label)).toEqual(["1.", "•"]);
       const [numbered, bullet] = accepted.blocks;
-      expect(numbered?.statedNumbering).toEqual({
-        kind: "reference",
-        numId: numbered?.listReference?.numId,
-        ilvl: 0,
-      });
-      expect(bullet?.statedNumbering).toEqual({
-        kind: "reference",
-        numId: bullet?.listReference?.numId,
-        ilvl: 0,
-      });
+      expect(numbered?.statedNumbering).toEqual(
+        paragraphNumberingReference({
+          numId:
+            numbered?.listReference?.numId ??
+            panic("The block has no list reference."),
+          ilvl: 0,
+        }),
+      );
+      expect(bullet?.statedNumbering).toEqual(
+        paragraphNumberingReference({
+          numId:
+            bullet?.listReference?.numId ??
+            panic("The block has no list reference."),
+          ilvl: 0,
+        }),
+      );
       expect(numbered?.listReference?.numId).not.toBe(
         bullet?.listReference?.numId,
       );

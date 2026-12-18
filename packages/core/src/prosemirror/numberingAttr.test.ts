@@ -12,6 +12,11 @@
 import { Panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import {
+  type ParagraphNumberingOverride,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
+
 import { paragraphRejectOriginalFormatting } from "./commands/propertyChangeScope";
 import {
   effectiveParagraphNumbering,
@@ -23,21 +28,27 @@ import {
 
 describe("paragraphNumberingFromAttrValue", () => {
   test.each([
-    ["a cancellation", { kind: "none" }, { kind: "none" }],
+    [
+      "a cancellation",
+      { kind: "none" },
+      paragraphNumberingAttr({ kind: "none" }),
+    ],
     [
       "a reference with a level",
       { kind: "reference", numId: 4, ilvl: 2 },
-      { kind: "reference", numId: 4, ilvl: 2 },
+      paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 4, ilvl: 2 }),
+      ),
     ],
     [
       "a reference without one",
       { kind: "reference", numId: 4 },
-      { kind: "reference", numId: 4 },
+      paragraphNumberingAttr(paragraphNumberingReference({ numId: 4 })),
     ],
     [
       "a level alone",
       { kind: "levelOnly", ilvl: 3 },
-      { kind: "levelOnly", ilvl: 3 },
+      paragraphNumberingAttr({ kind: "levelOnly", ilvl: 3 }),
     ],
   ])("accepts %s", (_name, stored, expected) => {
     expect(paragraphNumberingFromAttrValue(stored)).toEqual(expected);
@@ -68,13 +79,16 @@ describe("paragraphNumberingAttr", () => {
   test("mints a value the shape check accepts, for every arm", () => {
     for (const numbering of [
       { kind: "none" },
-      { kind: "reference", numId: 2 },
-      { kind: "reference", numId: 2, ilvl: 5 },
+      paragraphNumberingReference({ numId: 2 }),
+      paragraphNumberingReference({ numId: 2, ilvl: 5 }),
       { kind: "levelOnly", ilvl: 5 },
     ] as const) {
-      const minted = paragraphNumberingAttr(numbering);
+      const minted: ParagraphNumberingOverride =
+        paragraphNumberingAttr(numbering);
       expect(minted).toEqual(numbering);
-      expect(paragraphNumberingFromAttrValue(minted)).toEqual(numbering);
+      const decoded: ParagraphNumberingOverride | null =
+        paragraphNumberingFromAttrValue(minted);
+      expect(decoded).toEqual(numbering);
     }
   });
 });
@@ -97,15 +111,13 @@ describe("a rejected w:pPrChange rebuilds the serializer's pPr source", () => {
     expect(
       paragraphRejectOriginalFormatting(
         {
-          numPr: paragraphNumberingAttr({
-            kind: "reference",
-            numId: 1,
-            ilvl: 0,
-          }),
+          numPr: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+          ),
         },
         null,
       ),
-    ).toEqual({ numPr: { kind: "reference", numId: 1, ilvl: 0 } });
+    ).toEqual({ numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) });
   });
 
   test("drops the numbering a record states nothing about", () => {
@@ -153,17 +165,17 @@ describe("effective paragraph numbering", () => {
   });
 
   test("only an existing reference defaults an omitted level to zero", () => {
-    const stated = paragraphNumberingAttr({ kind: "reference", numId: 4 });
+    const stated = paragraphNumberingAttr(
+      paragraphNumberingReference({ numId: 4 }),
+    );
     expect(
       effectiveParagraphNumberingReference({
         numPr: stated,
         numPrFromStyle: undefined,
       }),
-    ).toEqual({
-      kind: "reference",
-      numId: 4,
-      ilvl: 0,
-    });
-    expect(stated).toEqual({ kind: "reference", numId: 4 });
+    ).toEqual(paragraphNumberingReference({ numId: 4, ilvl: 0 }));
+    expect(stated).toEqual(
+      paragraphNumberingAttr(paragraphNumberingReference({ numId: 4 })),
+    );
   });
 });

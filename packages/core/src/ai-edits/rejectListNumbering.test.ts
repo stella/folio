@@ -6,7 +6,10 @@
  * package does not have.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import type { FolioDocumentOperation } from "../document-operations";
@@ -66,16 +69,16 @@ const numberingChanges: Record<
     type: "setBlockParagraphProperties",
     blockId: blockId(reviewer, "Closing remarks."),
     properties: {
-      numbering: {
-        kind: "reference",
+      numbering: paragraphNumberingReference({
         numId:
           expectParagraphBlock(
             reviewer
               .getContent()
               .find(({ text }) => text === "Deposit on signature"),
-          ).listReference?.numId ?? 0,
+          ).listReference?.numId ??
+          panic("The list paragraph has no list reference."),
         ilvl: 0,
-      },
+      }),
     },
   }),
   "numbering removed": (reviewer) => ({

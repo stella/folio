@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { createNumberingMap } from "../../docx/numberingParser";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { createListLabelCounter } from "../../prosemirror/listLabels";
@@ -29,7 +31,11 @@ function listParagraph(options: {
   const ilvl = options.ilvl ?? 0;
   return {
     type: "paragraph",
-    formatting: { numPr: { kind: "reference", numId: options.numId, ilvl } },
+    formatting: {
+      numPr: paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: options.numId, ilvl }),
+      ),
+    },
     content: [{ type: "run", content: [{ type: "text", text: options.text }] }],
     listRendering: {
       marker: options.marker ?? "(%1)",
@@ -84,7 +90,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
         original: createListCounterState(),
       };
       const changed = {
-        numPr: paragraphNumberingAttr({ kind: "reference", numId: 7, ilvl: 0 }),
+        numPr: paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+        ),
         listMarkerTemplate: "%1.",
         listNumFmt: "decimal",
         _propertyChanges: [
@@ -116,7 +124,12 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
 
       expect(
         advanceListMarker(
-          { numPr: { kind: "reference", numId: 1, ilvl }, listMarker: "%1." },
+          {
+            numPr: paragraphNumberingAttr(
+              paragraphNumberingReference({ numId: 1, ilvl }),
+            ),
+            listMarker: "%1.",
+          },
           state,
         ),
       ).toBeNull();
@@ -147,7 +160,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(
       advanceListMarker(
         {
-          numPr: { kind: "reference", numId: 1, ilvl: 0 },
+          numPr: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+          ),
           listNumFmt: "decimal",
         },
         state,
@@ -156,7 +171,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(
       advanceListMarker(
         {
-          numPr: { kind: "reference", numId: 2, ilvl: 0 },
+          numPr: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+          ),
           listNumFmt: "decimal",
         },
         state,
@@ -165,7 +182,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(
       advanceListMarker(
         {
-          numPr: { kind: "reference", numId: 1, ilvl: 0 },
+          numPr: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+          ),
           listNumFmt: "decimal",
         },
         state,
@@ -174,7 +193,11 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     const cloned = cloneListCounterState(state);
     expect(
       advanceListMarker(
-        { numPr: { kind: "none" }, listMarker: "(%1)", listIsBullet: false },
+        {
+          numPr: paragraphNumberingAttr({ kind: "none" }),
+          listMarker: "(%1)",
+          listIsBullet: false,
+        },
         cloned,
       ),
     ).toBe("(2)");
@@ -263,11 +286,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
 
   test("style-only numbering supplies counter membership, level, and id", () => {
     const attrs = {
-      numPrFromStyle: paragraphNumberingAttr({
-        kind: "reference",
-        numId: 7,
-        ilvl: 1,
-      }),
+      numPrFromStyle: paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 7, ilvl: 1 }),
+      ),
       listMarkerTemplate: "(%1.%2)",
       listNumFmt: "decimal",
       listAbstractNumId: 4,
@@ -303,11 +324,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
             info: INS_MARK.info,
             resolvesWith: 2,
             previousFormatting: {
-              numPrFromStyle: paragraphNumberingFromAttrValue({
-                kind: "reference",
-                numId: 7,
-                ilvl: 0,
-              }),
+              numPrFromStyle: paragraphNumberingFromAttrValue(
+                paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+              ),
               listMarkerTemplate: "(%1)",
               listNumFmt: "decimal",
             },
@@ -321,7 +340,7 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
       marker: "(1)",
       stream: "original",
       counterAttrs: {
-        numPrFromStyle: { kind: "reference", numId: 7, ilvl: 0 },
+        numPrFromStyle: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
       },
     });
     expect(streams.final.counters.size).toBe(0);
@@ -341,11 +360,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
       }),
     );
     const attrs = {
-      numPrFromStyle: paragraphNumberingAttr({
-        kind: "reference",
-        numId: 7,
-        ilvl: 0,
-      }),
+      numPrFromStyle: paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+      ),
       listMarkerTemplate: "(%1)",
       listNumFmt: "decimal",
     } satisfies ParagraphAttrs;
@@ -380,22 +397,18 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     );
     const attrs = {
       numPr: paragraphNumberingAttr({ kind: "levelOnly", ilvl: 0 }),
-      numPrFromStyle: paragraphNumberingAttr({
-        kind: "reference",
-        numId: 2,
-        ilvl: 0,
-      }),
+      numPrFromStyle: paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+      ),
       _propertyChanges: [
         {
           type: "paragraphPropertyChange",
           info: INS_MARK.info,
           previousFormatting: {
             numPr: paragraphNumberingAttr({ kind: "levelOnly", ilvl: 0 }),
-            numPrFromStyle: paragraphNumberingAttr({
-              kind: "reference",
-              numId: 1,
-              ilvl: 0,
-            }),
+            numPrFromStyle: paragraphNumberingAttr(
+              paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+            ),
           },
         },
       ],
@@ -404,7 +417,7 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(nextLabel(attrs)).toMatchObject({
       kind: "marker",
       label: "•",
-      numbering: { kind: "reference", numId: 2, ilvl: 0 },
+      numbering: paragraphNumberingReference({ numId: 2, ilvl: 0 }),
     });
     expect(streams.final.counters.has(1)).toBe(false);
     expect(streams.original.counters.has(1)).toBe(true);
@@ -433,13 +446,25 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     );
 
     expect(
-      nextLabel({ numPr: { kind: "reference", numId: 7, ilvl: 0 } }).label,
+      nextLabel({
+        numPr: paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+        ),
+      }).label,
     ).toBeUndefined();
     expect(
-      nextLabel({ numPr: { kind: "reference", numId: 7, ilvl: 0 } }).label,
+      nextLabel({
+        numPr: paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+        ),
+      }).label,
     ).toBeUndefined();
     expect(
-      nextLabel({ numPr: { kind: "reference", numId: 7, ilvl: 1 } }).label,
+      nextLabel({
+        numPr: paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: 7, ilvl: 1 }),
+        ),
+      }).label,
     ).toBe("(2.1)");
   });
 
@@ -449,7 +474,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(
       advanceListMarker(
         {
-          numPr: { kind: "reference", numId: 1, ilvl: 0 },
+          numPr: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+          ),
           listMarker: "(%1)",
           listAbstractNumId: 4,
           listLevelNumFmts: ["decimal"],
@@ -460,7 +487,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(
       advanceListMarker(
         {
-          numPr: { kind: "reference", numId: 1, ilvl: 1 },
+          numPr: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 1, ilvl: 1 }),
+          ),
           listMarker: "(%1.%2)",
           listAbstractNumId: 4,
           listLevelNumFmts: ["decimal", "decimal"],
@@ -472,11 +501,9 @@ describe("toFlowBlocks counter sharing by abstractNumId", () => {
     expect(
       advanceListMarker(
         {
-          numPrFromStyle: paragraphNumberingAttr({
-            kind: "reference",
-            numId: 2,
-            ilvl: 1,
-          }),
+          numPrFromStyle: paragraphNumberingAttr(
+            paragraphNumberingReference({ numId: 2, ilvl: 1 }),
+          ),
           listMarker: "(%1.%2)",
           listAbstractNumId: 4,
           listLevelNumFmts: ["decimal", "decimal"],

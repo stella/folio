@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createDocx } from "../docx/rezip";
@@ -16,7 +18,7 @@ const paragraph = (text: string, paraId: string, numId?: number) => ({
   ...(numId === undefined
     ? {}
     : {
-        formatting: { numPr: { kind: "reference" as const, numId, ilvl: 0 } },
+        formatting: { numPr: paragraphNumberingReference({ numId, ilvl: 0 }) },
       }),
   content: [
     { type: "run" as const, content: [{ type: "text" as const, text }] },
@@ -53,7 +55,7 @@ const retainedListLevelDocument = (hasExplicitLevel: boolean) => {
       formatting: {
         styleId: "RetainedNumbered",
         ...(hasExplicitLevel
-          ? { numPr: { kind: "reference", numId: 5, ilvl: 0 } }
+          ? { numPr: paragraphNumberingReference({ numId: 5, ilvl: 0 }) }
           : {}),
       },
       content: [
@@ -71,7 +73,7 @@ const retainedListLevelDocument = (hasExplicitLevel: boolean) => {
         type: "paragraph",
         styleId: "RetainedNumbered",
         name: "Retained Numbered",
-        pPr: { numPr: { kind: "reference", numId: 5 } },
+        pPr: { numPr: paragraphNumberingReference({ numId: 5 }) },
       },
     ],
   };
@@ -110,7 +112,7 @@ const restyledAbsentLevelDocument = (numbered: boolean) => {
         type: "paragraph",
         styleId: "RetainedNumbered",
         name: "Retained Numbered",
-        pPr: { numPr: { kind: "reference", numId: 5 } },
+        pPr: { numPr: paragraphNumberingReference({ numId: 5 }) },
       },
     ],
   };
@@ -159,7 +161,9 @@ const styleSourcedIntroducedListDocument = (introduced: boolean) => {
         type: "paragraph",
         styleId: "TargetNumbered",
         name: "Target Numbered",
-        pPr: { numPr: { kind: "reference", numId: introduced ? 5 : 3 } },
+        pPr: {
+          numPr: paragraphNumberingReference({ numId: introduced ? 5 : 3 }),
+        },
       },
     ],
   };
@@ -311,10 +315,9 @@ test("preserves an absent authored list level on a retained paragraph", async ()
     throw new Error("Expected the retained paragraph after acceptance");
   }
   expect(acceptedParagraph.formatting?.numPr).toBeUndefined();
-  expect(acceptedParagraph.formatting?.numPrFromStyle).toEqual({
-    kind: "reference",
-    numId: 5,
-  });
+  expect(acceptedParagraph.formatting?.numPrFromStyle).toEqual(
+    paragraphNumberingReference({ numId: 5 }),
+  );
   expect(paragraphBlocksOf(accepted).at(0)?.statedNumbering).toEqual({
     kind: "inherit",
   });
@@ -334,17 +337,13 @@ test("preserves an absent authored list level on a retained paragraph", async ()
   if (rejectedParagraph?.type !== "paragraph") {
     throw new Error("Expected the retained paragraph after rejection");
   }
-  expect(rejectedParagraph.formatting?.numPr).toEqual({
-    kind: "reference",
-    numId: 5,
-    ilvl: 0,
-  });
+  expect(rejectedParagraph.formatting?.numPr).toEqual(
+    paragraphNumberingReference({ numId: 5, ilvl: 0 }),
+  );
   expect(rejectedParagraph.formatting?.numPrFromStyle).toBeUndefined();
-  expect(paragraphBlocksOf(rejected).at(0)?.statedNumbering).toEqual({
-    kind: "reference",
-    numId: 5,
-    ilvl: 0,
-  });
+  expect(paragraphBlocksOf(rejected).at(0)?.statedNumbering).toEqual(
+    paragraphNumberingReference({ numId: 5, ilvl: 0 }),
+  );
 });
 
 test("preserves an absent list level when restyling a retained paragraph into a list", async () => {
@@ -372,10 +371,9 @@ test("preserves an absent list level when restyling a retained paragraph into a 
   }
   expect(acceptedParagraph.formatting?.styleId).toBe("RetainedNumbered");
   expect(acceptedParagraph.formatting?.numPr).toBeUndefined();
-  expect(acceptedParagraph.formatting?.numPrFromStyle).toEqual({
-    kind: "reference",
-    numId: 5,
-  });
+  expect(acceptedParagraph.formatting?.numPrFromStyle).toEqual(
+    paragraphNumberingReference({ numId: 5 }),
+  );
   expect(paragraphBlocksOf(accepted).at(0)?.listReference).toEqual({
     numId: 5,
     level: 0,
@@ -429,19 +427,18 @@ test("preserves a style-sourced introduced list instance without materializing l
       .toDocument()
       .package.styles?.styles.find(({ styleId }) => styleId === importedStyleId)
       ?.pPr?.numPr,
-  ).toEqual({ kind: "reference", numId: 5 });
+  ).toEqual(paragraphNumberingReference({ numId: 5 }));
   expect(
     accepted
       .toDocument()
       .package.styles?.styles.find(
         ({ styleId }) => styleId === "TargetNumbered",
       )?.pPr?.numPr,
-  ).toEqual({ kind: "reference", numId: 3 });
+  ).toEqual(paragraphNumberingReference({ numId: 3 }));
   expect(introduced.formatting?.numPr).toBeUndefined();
-  expect(introduced.formatting?.numPrFromStyle).toEqual({
-    kind: "reference",
-    numId: 5,
-  });
+  expect(introduced.formatting?.numPrFromStyle).toEqual(
+    paragraphNumberingReference({ numId: 5 }),
+  );
   expect(paragraphBlocksOf(accepted).at(1)?.listReference).toEqual({
     numId: 5,
     level: 0,
@@ -613,7 +610,7 @@ const unresolvableLevelDocument = (indented: boolean) => {
       paraId: "77777777",
       textId: "77777777",
       formatting: {
-        numPr: { kind: "reference", numId: 5, ilvl: 1 },
+        numPr: paragraphNumberingReference({ numId: 5, ilvl: 1 }),
         ...(indented ? { indentLeft: 720, hangingIndent: true } : {}),
       },
       content: [

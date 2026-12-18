@@ -11,6 +11,7 @@
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { DOCUMENT_SHAPES } from "../../__tests__/documentShapes";
@@ -139,7 +140,10 @@ const listLevelsPackage = async (): Promise<Uint8Array> => {
             };
             if (ilvl !== undefined)
               item.formatting = {
-                numPr: { kind: "reference", numId: minted.numId, ilvl },
+                numPr: paragraphNumberingReference({
+                  numId: minted.numId,
+                  ilvl,
+                }),
               };
             return item;
           }),

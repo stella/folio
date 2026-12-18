@@ -5,7 +5,10 @@
  * restarts list items, and a save and reopen reads the same numbers.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import type { FolioDocumentOperation } from "../document-operations";
@@ -139,9 +142,13 @@ describe("list labels after an operation", () => {
         "Closing remarks.",
       ].join("\n\n"),
     );
-    const numId = expectParagraphBlock(
-      reviewer.getContent().find(({ text }) => text === "Balance on delivery"),
-    ).listReference?.numId;
+    const numId =
+      expectParagraphBlock(
+        reviewer
+          .getContent()
+          .find(({ text }) => text === "Balance on delivery"),
+      ).listReference?.numId ??
+      panic("The list paragraph has no list reference.");
     expect(numId).toBeDefined();
     apply(reviewer, "direct", [
       {
@@ -149,7 +156,10 @@ describe("list labels after an operation", () => {
         type: "setBlockParagraphProperties",
         blockId: blockId(reviewer, "Balance on delivery"),
         properties: {
-          numbering: { kind: "reference", numId: numId ?? 0, ilvl: 1 },
+          numbering: paragraphNumberingReference({
+            numId,
+            ilvl: 1,
+          }),
         },
       },
     ]);
@@ -238,9 +248,13 @@ describe("list labels after an operation", () => {
 describe("a paragraph numbered at a level its list does not define", () => {
   test("shows no marker, reads as a paragraph that keeps its level, and does not count", async () => {
     const reviewer = await reviewerOf(LIST);
-    const numId = expectParagraphBlock(
-      reviewer.getContent().find(({ text }) => text === "Deposit on signature"),
-    ).listReference?.numId;
+    const numId =
+      expectParagraphBlock(
+        reviewer
+          .getContent()
+          .find(({ text }) => text === "Deposit on signature"),
+      ).listReference?.numId ??
+      panic("The list paragraph has no list reference.");
     expect(numId).toBeDefined();
     apply(reviewer, "direct", [
       {
@@ -248,7 +262,10 @@ describe("a paragraph numbered at a level its list does not define", () => {
         type: "insertAfterBlock",
         blockId: blockId(reviewer, "Deposit on signature"),
         text: "Level eight.",
-        numbering: { kind: "reference", numId: numId ?? 0, ilvl: 8 },
+        numbering: paragraphNumberingReference({
+          numId,
+          ilvl: 8,
+        }),
       },
     ]);
 
@@ -268,7 +285,7 @@ describe("a paragraph numbered at a level its list does not define", () => {
         current.getContent().find(({ text }) => text === "Level eight."),
       ).toMatchObject({
         kind: "paragraph",
-        statedNumbering: { kind: "reference", numId, ilvl: 8 },
+        statedNumbering: paragraphNumberingReference({ numId, ilvl: 8 }),
       });
       expect(
         current.getContent().find(({ text }) => text === "Level eight."),

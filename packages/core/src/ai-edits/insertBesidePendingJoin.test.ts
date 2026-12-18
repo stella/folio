@@ -13,6 +13,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -55,7 +57,7 @@ type MergedProperties = Extract<
 
 const requests: Record<string, (numId: number) => MergedProperties> = {
   "the next paragraph's list": (numId) => ({
-    numbering: { kind: "reference", numId, ilvl: 0 },
+    numbering: paragraphNumberingReference({ numId, ilvl: 0 }),
   }),
   "another style": () => ({ styleId: "Heading2" }),
   "no list": () => ({ numbering: { kind: "none" } }),
