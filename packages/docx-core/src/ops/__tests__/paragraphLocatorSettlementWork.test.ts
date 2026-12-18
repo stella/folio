@@ -192,7 +192,7 @@ test("non-hex names keep case folding, first occurrence and removals across sett
   );
 });
 
-test("first lookup on dense plain paragraphs bounds Map.set work", () => {
+test("initial full index on dense plain paragraphs bounds Map.set work", () => {
   for (const width of [2048, 8192]) {
     const target = paragraph(hex(0));
     const last = paragraph(hex(width - 1));
@@ -206,7 +206,7 @@ test("first lookup on dense plain paragraphs bounds Map.set work", () => {
     let firstWrites = 0;
     let found;
     try {
-      found = findStoryParagraph(source, hex(0));
+      found = findLastStoryParagraph(source, hex(0));
       firstWrites = writes.mock.calls.length;
     } finally {
       writes.mockRestore();
