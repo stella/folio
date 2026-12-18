@@ -22,11 +22,21 @@ const PARA_ID = "10000001";
 const WORDS = ["ab", "c", "de"] as const;
 
 type Marker = { kind: "comment" | "bookmark"; start: number; end: number };
+/**
+ * A word, standing or in a pending insertion by the typing author or another,
+ * and in a link or not.
+ */
+type Piece = {
+  text: (typeof WORDS)[number];
+  inserted?: "A" | "B";
+  linked?: true;
+};
 type Case = {
-  words: (typeof WORDS)[number][];
+  words: Piece[];
   markers: Marker[];
   at: number;
   named: number;
+  text: "new" | "";
   mode: "direct" | "suggesting";
 };
 
@@ -40,7 +50,7 @@ const documentOf = ({ words, markers }: Case): Document => {
   const content: ParagraphContent[] = [];
   for (let at = 0; at <= words.length; at++) {
     for (const [id, { kind, start, end }] of markers.entries()) {
-      if (end === at)
+      if (end === at && start !== at)
         content.push(
           ...(kind === "comment"
             ? [
@@ -55,9 +65,37 @@ const documentOf = ({ words, markers }: Case): Document => {
             ? { type: "commentRangeStart", id }
             : { type: "bookmarkStart", id, name: `mark${String(id)}` },
         );
+      // An empty range opens before it ends.
+      if (end === at && start === at)
+        content.push(
+          ...(kind === "comment"
+            ? [
+                { type: "commentRangeEnd" as const, id },
+                { type: "commentReference" as const, id },
+              ]
+            : [{ type: "bookmarkEnd" as const, id }]),
+        );
     }
     const word = words[at];
-    if (word !== undefined) content.push(run(word));
+    if (word === undefined) continue;
+    const linked: ParagraphContent =
+      word.linked === undefined
+        ? run(word.text)
+        : {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [run(word.text)],
+          };
+    content.push(
+      word.inserted === undefined
+        ? linked
+        : {
+            type: "insertion",
+            info: { id: 50 + at, author: word.inserted, date: DATE },
+            content: [linked],
+          },
+    );
   }
   return {
     package: {
@@ -89,12 +127,14 @@ const documentOf = ({ words, markers }: Case): Document => {
 
 type End = Pick<TextPosition, "offset" | "zeroWidthBefore">;
 
-const typed = (document: Document, from: End, to: End, mode: Case["mode"]) => {
+type Typed = { from: End; to: End; text: Case["text"]; mode: Case["mode"] };
+
+const typed = (document: Document, { from, to, text, mode }: Typed) => {
   const intent = {
     type: "replaceText" as const,
     from: { story: OP_STORIES.MAIN, blockId: PARA_ID, ...from },
     to: { story: OP_STORIES.MAIN, blockId: PARA_ID, ...to },
-    text: "new",
+    text,
   };
   const ids = allocateEditorIntentIds(document, intent);
   const compiled = compileEditorIntent(document, {
@@ -111,11 +151,24 @@ const typed = (document: Document, from: End, to: End, mode: Case["mode"]) => {
   if (compiled.isErr()) return { refused: compiled.error.message };
   const applied = applyDocumentOps(document, compiled.value.ops);
   if (applied.isErr()) return { refused: applied.error.message };
-  return { document: applied.value.document };
+  return {
+    document: applied.value.document,
+    selection: compiled.value.selection,
+  };
 };
 
 const caseArbitrary: fc.Arbitrary<Case> = fc
-  .array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 })
+  .array(
+    fc.record(
+      {
+        text: fc.constantFrom(...WORDS),
+        inserted: fc.constantFrom("A" as const, "B" as const),
+        linked: fc.constant(true as const),
+      },
+      { requiredKeys: ["text"] },
+    ),
+    { minLength: 1, maxLength: 3 },
+  )
   .chain((words) => {
     const boundary = fc.nat({ max: words.length });
     return fc.record({
@@ -131,7 +184,9 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
         { minLength: 1, maxLength: 3 },
       ),
       at: boundary,
-      named: fc.nat({ max: 6 }),
+      // Up to three empty comments' nine leaves can stand at one boundary.
+      named: fc.nat({ max: 12 }),
+      text: fc.constantFrom("new" as const, "" as const),
       mode: fc.constantFrom("direct", "suggesting"),
     });
   });
@@ -145,17 +200,24 @@ test(
         const paragraph = document.package.document.content[0];
         if (paragraph?.type !== "paragraph")
           throw new TypeError("Missing paragraph");
-        const offset = drawn.words.slice(0, drawn.at).join("").length;
+        const offset = drawn.words
+          .slice(0, drawn.at)
+          .map(({ text }) => text)
+          .join("").length;
         const markers = zeroWidthLeavesAt(paragraph.content, offset).length;
         const gap = { offset, zeroWidthBefore: drawn.named % (markers + 1) };
         const unnamed = { offset };
-        const both = typed(document, gap, gap, drawn.mode);
-        expect(typed(document, gap, unnamed, drawn.mode)).toEqual(both);
-        expect(typed(document, unnamed, gap, drawn.mode)).toEqual(both);
+        const at = (from: End, to: End) =>
+          typed(document, { from, to, text: drawn.text, mode: drawn.mode });
+        const both = at(gap, gap);
+        // Typing at a caret is never refused, so no case passes vacuously.
+        expect(both).toHaveProperty("document");
+        expect(at(gap, unnamed)).toEqual(both);
+        expect(at(unnamed, gap)).toEqual(both);
         const fallback = defaultInsertionGap(paragraph.content, offset);
-        expect(typed(document, unnamed, unnamed, drawn.mode)).toEqual(
-          typed(document, fallback, fallback, drawn.mode),
-        );
+        const defaulted = at(fallback, fallback);
+        expect(defaulted).toHaveProperty("document");
+        expect(at(unnamed, unnamed)).toEqual(defaulted);
       }),
       { id: "a caret's ends name one gap", numRuns: 200 },
     );

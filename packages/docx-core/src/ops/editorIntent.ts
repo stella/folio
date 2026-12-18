@@ -1585,22 +1585,30 @@ const placeAnchoredBlocks = (
     // A caret names one gap: two endpoints at one offset may still hold the
     // markers between their gaps, which the clear must take.
     const source = paragraphAt(document, intent.from);
-    const collapsed =
+    const caretAt =
       source !== undefined &&
-      idKey(intent.from.blockId) === idKey(intent.to.blockId) &&
-      caretGapOf(source.content, intent.from, intent.to) !== undefined;
-    const cleared = collapsed
-      ? Result.ok({ ops: [], selection: intent.from })
-      : compileEditorIntent(document, {
-          intent: {
-            type: "replaceText",
-            from: intent.from,
-            to: intent.to,
-            text: "",
-          },
-          mode,
-          ...(firstBlockId === undefined ? {} : { firstBlockId }),
-        });
+      idKey(intent.from.blockId) === idKey(intent.to.blockId)
+        ? caretGapOf(source.content, intent.from, intent.to)
+        : undefined;
+    const cleared =
+      caretAt !== undefined
+        ? Result.ok({
+            ops: [],
+            selection: {
+              ...intent.from,
+              zeroWidthBefore: caretAt.zeroWidthBefore,
+            },
+          })
+        : compileEditorIntent(document, {
+            intent: {
+              type: "replaceText",
+              from: intent.from,
+              to: intent.to,
+              text: "",
+            },
+            mode,
+            ...(firstBlockId === undefined ? {} : { firstBlockId }),
+          });
     if (cleared.isErr()) return Result.err(cleared.error);
     const applied = applyDocumentOps(document, cleared.value.ops);
     if (applied.isErr()) return Result.err(applied.error);
@@ -6254,16 +6262,10 @@ const compileInStory = (
           }
         }
       }
-      // A replacement goes after what the deletion keeps in the range, where
-      // accepting the tracked replacement puts it. A caret insertion resolves
-      // its affinity in the input.
-      let at: TextPosition = {
-        ...from,
-        blockId: survivorId,
-        zeroWidthBefore:
-          from.zeroWidthBefore ??
-          defaultInsertionGap(paragraph.content, from.offset).zeroWidthBefore,
-      };
+      // A caret's ends already name its gap. A replacement goes after what
+      // the deletion keeps in the range, where accepting the tracked
+      // replacement puts it (`at` is set below).
+      let at: TextPosition = { ...from, blockId: survivorId };
       const inside = intent.inside;
       const resumed =
         text !== "" && idKey(from.blockId) === idKey(to.blockId)
@@ -7384,7 +7386,7 @@ const continuation = (
   // start meets the last of them, or the leaf before the range where none
   // stood in it.
   const kept =
-    struck || caret
+    struck || caret !== undefined
       ? undefined
       : leavesKeptByDirectDeletion({
           story: from.story,
@@ -7401,7 +7403,9 @@ const continuation = (
   // comment goes with the words a direct edit took, and with it the link
   // piece holding only its start (`linksEmptiedByRetirement`).
   const passedEnd =
-    caret || containers.length === 0 ? end : pastEndedComments(items, end);
+    caret !== undefined || containers.length === 0
+      ? end
+      : pastEndedComments(items, end);
   const passed =
     compareGaps(passedEnd, end) === 0
       ? undefined
