@@ -15,6 +15,7 @@ import { describe, expect, test } from "bun:test";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type {
   BlockContent,
   Document,
@@ -249,7 +250,7 @@ describe("VML w:pict inline images", () => {
     const drawing = firstDrawing(doc.package.document.content.at(0));
     expect(drawing).toBeDefined();
     expect(drawing?.image.type).toBe("image");
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
 
     // 2in = 192px = 1,828,800 EMU; 1in = 96px = 914,400 EMU (1px = 9525 EMU).
     expect(drawing?.image.size.width).toBe(1_828_800);
@@ -384,7 +385,7 @@ describe("VML w:pict inline images", () => {
     );
 
     const drawing = firstDrawing(doc.package.document.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.size).toEqual({ width: 254_000, height: 228_600 });
     expect(drawing?.image.wrap.type).toBe("inline");
     expect(drawing?.image.src).toStartWith("data:image/png");
@@ -681,7 +682,7 @@ describe("VML w:pict inline images", () => {
     expect(second?.image.src).toBeUndefined();
     expect(second?.rawXml).toBe(unbounded.at(1)?.rawXml);
     // A picture the package carries is not a preview, whatever the allowance.
-    expect(picture?.image.rId).toBe("rIdImg");
+    expect(picture?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(picture?.image.src).toBe(unbounded.at(2)?.image.src);
     expect(picture?.image.src).toStartWith("data:image/png");
   });
@@ -796,7 +797,7 @@ describe("VML w:pict inline images", () => {
 
     const drawing = firstDrawing(doc.package.document.content.at(0));
     expect(drawing).toBeDefined();
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     // Unresolved relationship: no binary, but the reference is not dropped.
     expect(drawing?.image.src).toBeUndefined();
 
@@ -860,7 +861,7 @@ describe("VML w:pict inline images", () => {
     );
 
     const drawing = firstDrawing(doc.package.document.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
   });
 
@@ -913,7 +914,7 @@ describe("VML w:pict inline images", () => {
 
     const doc = await parseDocx(original, { preloadFonts: false });
     const drawing = firstDrawing(doc.package.document.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
     expect(drawing?.image.size.width).toBe(1_828_800);
 
@@ -930,7 +931,7 @@ describe("VML w:pict inline images", () => {
     // Re-parsing the saved output still resolves the picture (lossless).
     const reparsed = await parseDocx(out, { preloadFonts: false });
     const reDrawing = firstDrawing(reparsed.package.document.content.at(0));
-    expect(reDrawing?.image.rId).toBe("rIdImg");
+    expect(reDrawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(reDrawing?.image.src?.startsWith("data:image/png")).toBe(true);
   });
 
@@ -990,7 +991,7 @@ describe("VML w:pict inline images", () => {
     const doc = await parseDocx(original, { preloadFonts: false });
     const drawing = firstDrawing(doc.package.document.content.at(0));
     // The Fallback's VML picture is preferred over the Choice's DrawingML image.
-    expect(drawing?.image.rId).toBe("rIdFallback");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdFallback"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
     expect(drawing?.image.size.width).toBe(1_828_800);
 
@@ -1056,7 +1057,7 @@ describe("VML w:pict inline images", () => {
 
     const doc = await parseDocx(original, { preloadFonts: false });
     const drawing = firstDrawing(doc.package.document.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
 
     const out = await repackDocx(doc, { updateModifiedDate: false });
@@ -1071,7 +1072,7 @@ describe("VML w:pict inline images", () => {
 
     const reparsed = await parseDocx(out, { preloadFonts: false });
     const reDrawing = firstDrawing(reparsed.package.document.content.at(0));
-    expect(reDrawing?.image.rId).toBe("rIdImg");
+    expect(reDrawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(reDrawing?.image.src?.startsWith("data:image/png")).toBe(true);
   });
 
@@ -1130,7 +1131,7 @@ describe("VML w:pict inline images", () => {
     const doc = await parseDocx(original, { preloadFonts: false });
     const drawing = firstDrawing(doc.package.document.content.at(0));
     // The resolvable Choice image is used, not the unresolvable Fallback pict.
-    expect(drawing?.image.rId).toBe("rIdChoice");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdChoice"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
   });
 
@@ -1196,7 +1197,7 @@ describe("VML w:pict inline images", () => {
       throw new Error("expected a table");
     }
     const drawing = firstDrawing(table.rows.at(0)?.cells.at(0)?.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
 
     const out = await repackDocx(doc, { updateModifiedDate: false });
@@ -1220,7 +1221,7 @@ describe("VML w:pict inline images", () => {
 
     const doc = await parseDocx(original, { preloadFonts: false });
     const drawing = firstDrawingInHyperlink(doc.package.document.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
     expect(drawing?.image.size.width).toBe(1_828_800);
 
@@ -1239,7 +1240,7 @@ describe("VML w:pict inline images", () => {
     const reDrawing = firstDrawingInHyperlink(
       reparsed.package.document.content.at(0),
     );
-    expect(reDrawing?.image.rId).toBe("rIdImg");
+    expect(reDrawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(reDrawing?.image.src?.startsWith("data:image/png")).toBe(true);
   });
 
@@ -1253,7 +1254,7 @@ describe("VML w:pict inline images", () => {
 
     const doc = await parseDocx(original, { preloadFonts: false });
     const drawing = firstDrawingInInlineSdt(doc.package.document.content.at(0));
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
     expect(drawing?.image.size.width).toBe(1_828_800);
 
@@ -1272,7 +1273,7 @@ describe("VML w:pict inline images", () => {
     const reDrawing = firstDrawingInInlineSdt(
       reparsed.package.document.content.at(0),
     );
-    expect(reDrawing?.image.rId).toBe("rIdImg");
+    expect(reDrawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(reDrawing?.image.src?.startsWith("data:image/png")).toBe(true);
   });
 
@@ -1295,7 +1296,7 @@ describe("VML w:pict inline images", () => {
       throw new Error("Expected block content control inside the table cell");
     }
     const drawing = firstDrawing(cellControl);
-    expect(drawing?.image.rId).toBe("rIdImg");
+    expect(drawing?.image.rId).toBe(fixtureRelationshipId("rIdImg"));
     expect(drawing?.image.src?.startsWith("data:image/png")).toBe(true);
 
     const out = await repackDocx(doc, { updateModifiedDate: false });
@@ -1323,7 +1324,9 @@ describe("VML w:pict inline images", () => {
         "Expected block content control inside the table cell after save",
       );
     }
-    expect(firstDrawing(reCellControl)?.image.rId).toBe("rIdImg");
+    expect(firstDrawing(reCellControl)?.image.rId).toBe(
+      fixtureRelationshipId("rIdImg"),
+    );
   });
 });
 

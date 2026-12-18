@@ -11,13 +11,12 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { relationshipIdOf } from "@stll/docx-core/model";
-
 import { coverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import {
   FolioDocxReviewer,
   getFolioDocxComparisonAccess,
@@ -118,7 +117,7 @@ const contentOf = (segment: Segment): ParagraphContent => {
         type: "drawing",
         image: {
           type: "image",
-          rId: relationshipIdOf(`rId_img_${String(segment.picture)}`),
+          rId: fixtureRelationshipId(`rId_img_${String(segment.picture)}`),
           src: PICTURES[segment.picture],
           size: { width: 914_400, height: 914_400 },
           wrap: { type: "inline" },
