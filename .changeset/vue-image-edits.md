@@ -1,7 +1,7 @@
 ---
-"@stll/folio-core": patch
-"@stll/folio-react": patch
-"@stll/folio-vue": patch
+"@stll/folio-core": minor
+"@stll/folio-react": minor
+"@stll/folio-vue": minor
 ---
 
 Apply the Vue editor's image wrap, rotate, flip, properties and replace edits through the core image commands, so a preserved drawing or a group preview keeps its markup and an ordinary picture keeps its authored rotation.
