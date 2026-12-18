@@ -262,10 +262,13 @@ const runOf = ({
 }): ItemRun | undefined =>
   pmStart === undefined || pmEnd === undefined ? undefined : { pmStart, pmEnd };
 
+/** A split table's rows, each with the pages its fragments show it on. */
+type RowPages = ReadonlyMap<number, ReadonlySet<number>>;
+
 const visitBlock = (
   block: FlowBlock,
   { pages, story, enclosing, into }: BlockVisit,
-  rows?: ReadonlySet<number>,
+  rowPages?: RowPages,
 ): void => {
   const blockId = String(block.id);
   const scopes = [blockId, ...enclosing];
@@ -348,16 +351,21 @@ const visitBlock = (
     }
     case "table": {
       for (const [rowIndex, row] of block.rows.entries()) {
+        // A row's content is on the pages that show the row, not on every
+        // page the table reaches; a nested table's rows are on its cell's.
+        const shownOn = rowPages === undefined ? pages : rowPages.get(rowIndex);
         // A hidden row is not laid out, as a hidden run is not.
-        if (
-          row.hidden === true ||
-          (rows !== undefined && !rows.has(rowIndex))
-        ) {
+        if (row.hidden === true || shownOn === undefined) {
           continue;
         }
         for (const cell of row.cells) {
           for (const child of cell.blocks) {
-            visitBlock(child, { pages, story, enclosing: scopes, into });
+            visitBlock(child, {
+              pages: shownOn,
+              story,
+              enclosing: scopes,
+              into,
+            });
           }
         }
       }
@@ -464,8 +472,8 @@ type PlacedBlock = {
   readonly block: FlowBlock;
   readonly story: DisplayStoryRef;
   readonly pages: Set<number>;
-  /** For a table, the rows its fragments show; every row of a nested one. */
-  readonly rows: Set<number>;
+  /** For a table, the rows its fragments show, by row. */
+  readonly rowPages: Map<number, Set<number>>;
 };
 
 export type LayoutInventory = {
@@ -493,7 +501,8 @@ const fragmentRows = ({
  *
  * A paragraph or table split across pages has a fragment on each, so items
  * are collected per block over the union of its fragments rather than per
- * fragment, and carry every page the block appears on.
+ * fragment. A paragraph's items carry every page the paragraph appears on; a
+ * table row's carry the pages that show that row.
  */
 export const layoutInventory = (
   laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup">,
@@ -524,21 +533,23 @@ export const layoutInventory = (
             ? BODY_STORY
             : { kind: entry.noteStory.kind, id: entry.noteStory.noteId },
         pages: new Set<number>(),
-        rows: new Set<number>(),
+        rowPages: new Map<number, Set<number>>(),
       };
       placed.pages.add(pageIndex);
       for (const row of rows ?? []) {
-        placed.rows.add(row);
+        const shownOn = placed.rowPages.get(row) ?? new Set<number>();
+        shownOn.add(pageIndex);
+        placed.rowPages.set(row, shownOn);
       }
       blocks.set(blockId, placed);
     }
   }
   const items: PlacedItem[] = [];
-  for (const { block, story, pages, rows } of blocks.values()) {
+  for (const { block, story, pages, rowPages } of blocks.values()) {
     visitBlock(
       block,
       { pages, story, enclosing: [], into: items },
-      block.kind === "table" ? rows : undefined,
+      block.kind === "table" ? rowPages : undefined,
     );
   }
   const pagesWithItems = new Set(items.flatMap(({ pages }) => [...pages]));

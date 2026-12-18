@@ -255,6 +255,27 @@ const pictureItem = (audit: AuditableExport): DisplayUnsupportedItem => {
   };
 };
 
+/** A table of two rows, each a page tall: its cell text, then `second`. */
+const twoPageTable = (second: string): string => {
+  const row = (content: string): string =>
+    `<w:tr><w:trPr><w:trHeight w:val="12000" w:hRule="exact"/></w:trPr>` +
+    `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr>`;
+  return (
+    `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
+    row(`<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p>`) +
+    row(second) +
+    `</w:tbl>`
+  );
+};
+
+/** Each page's table fragments, as the rows they show. */
+const tableRowsByPage = (audit: AuditableExport): number[][][] =>
+  audit.laidOut.layout.pages.map((page) =>
+    page.fragments.flatMap((fragment) =>
+      fragment.kind === "table" ? [[fragment.fromRow, fragment.toRow]] : [],
+    ),
+  );
+
 const withReports = (
   list: DisplayList,
   reports: readonly DisplayUnsupported[],
@@ -372,6 +393,35 @@ describe("a seeded drop in the display list", () => {
       ],
     );
     expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+  });
+
+  test("a report that a table was not painted on one page excuses no row on another", async () => {
+    const audit = await exported(
+      twoPageTable(`<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`),
+    );
+    expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
+    const table = itemsOf(audit)
+      .find(({ item }) => item.includes(JSON.stringify(BODY_TEXT)))
+      ?.scopes.at(1);
+    if (table === undefined) {
+      throw new Error("the second row's text has no enclosing table");
+    }
+    const reported = withReports(
+      withFirstEmptied(audit.list, isGlyphRunOf(BODY_TEXT)),
+      [
+        {
+          construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+          pageIndex: 0,
+          detail: "seeded",
+          item: { story: BODY_STORY, blockId: table },
+        },
+      ],
+    );
+    const drops = displayListDrops(itemsOf(audit), reported);
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+    expect(drops.at(0)?.pageIndex).toBe(1);
   });
 
   test("a picture whose media is missing is reported by item and is no drop", async () => {
@@ -496,6 +546,18 @@ describe("a layout the audit cannot enumerate fails", () => {
       pageIndex: 0,
       blockId: String(fragment.blockId),
     });
+  });
+
+  test("a table row of only a field on a page of its own", async () => {
+    const audit = await exported(
+      twoPageTable(
+        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+      ),
+    );
+    expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([
+      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 1 },
+    ]);
   });
 
   test("a page whose only content has no item kind", async () => {
