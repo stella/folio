@@ -649,13 +649,6 @@ export type DisplayMetadata = {
 };
 
 /**
- * One construct the producer could not turn into primitives.
- *
- * Reported rather than dropped, on the same principle as `compareDocx`'s
- * `unsupported`: a page that is missing paint must say so, because a backend
- * cannot tell an empty region from an unimplemented one.
- */
-/**
  * Every construct a report can name. `UNSUPPORTED_CONSTRUCT` spells each one
  * and is checked to hold exactly these.
  */
@@ -682,6 +675,13 @@ export type DisplayUnsupportedConstruct =
   | "missingBlock"
   | "measureMismatch";
 
+/**
+ * One construct the producer could not turn into primitives.
+ *
+ * Reported rather than dropped, on the same principle as `compareDocx`'s
+ * `unsupported`: a page that is missing paint must say so, because a backend
+ * cannot tell an empty region from an unimplemented one.
+ */
 export type DisplayUnsupported = {
   /** A document-wide issue follows any nonempty selection to its first page. */
   readonly scope?: "document";
