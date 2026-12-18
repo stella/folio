@@ -284,7 +284,7 @@ const FONT_MAPPINGS: Record<string, FontMapping> = {
   verdana: {
     googleFont: "Montserrat", // Bundled sans-serif stand-in
     category: "sans-serif",
-    fallbackStack: ["Verdana", "Montserrat", "Arial", "sans-serif"],
+    fallbackStack: ["Verdana", "Montserrat", "Arimo", "Arial", "sans-serif"],
     singleLineRatio: singleLineRatioOf({
       source: "hhea",
       hheaAscent: 2059,

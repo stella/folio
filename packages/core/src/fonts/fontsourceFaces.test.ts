@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseFontFamilyList, resolveFontFamily } from "../utils/fontResolver";
 import {
   createFontsourceFaces,
   cssString,
@@ -253,18 +254,36 @@ describe("createFontsourceFaces", () => {
   ] as const) {
     test(`preflight maps ${family} to ${bundledFamily} before generic fallbacks`, () => {
       const faces = createFontsourceFaces({
-        read: (pkg, file) =>
-          pkg === packageName &&
-          file === `files/${packageName}-latin-400-normal.woff`
+        read: (pkg, file) => {
+          if (pkg === "arimo" && file === "files/arimo-latin-400-normal.woff")
+            return encode("generic");
+          return pkg === packageName &&
+            file === `files/${packageName}-latin-400-normal.woff`
             ? encode(payload)
-            : null,
+            : null;
+        },
       });
       const request = { family, bold: false, italic: false };
       expect(faces.preflight(request)).toEqual({
         classification: "mapped",
         bundledFamily,
       });
-      expect(faces.source.load(request)).toEqual([encode(payload)]);
+      expect(faces.source.load(request)).toEqual([
+        encode(payload),
+        encode("generic"),
+      ]);
+      const alternate = resolveFontFamily(family, {
+        alternateFontName: "Arial",
+      });
+      const withAlternate = {
+        ...request,
+        fallbacks: parseFontFamilyList(alternate.cssFallback).slice(1),
+      };
+      expect(faces.preflight(withAlternate)).toEqual({
+        classification: "fallback",
+        bundledFamily: "Arimo",
+      });
+      expect(faces.source.load(withAlternate)).toEqual([encode("generic")]);
     });
   }
 

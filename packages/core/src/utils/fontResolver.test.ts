@@ -115,6 +115,7 @@ describe("fontResolver — Verdana falls back to bundled Montserrat", () => {
     expect(parseFontFamilyList(resolved.cssFallback)).toEqual([
       "Verdana",
       "Montserrat",
+      "Arimo",
       "Arial",
       "Amiri",
       "sans-serif",
