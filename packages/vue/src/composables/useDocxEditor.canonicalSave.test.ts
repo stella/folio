@@ -53,6 +53,7 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
+import { itemAt } from "../../../../test/itemAt";
 import { reviewDifferences } from "../../../../test/reviewDifferences";
 import { canonicalReviewBlocks } from "../../../../test/reviewProjection";
 import {
@@ -688,9 +689,7 @@ test.each([
           "header",
           false,
         ) ?? panic("Expected document with header");
-      const rId =
-        [...(source.package.headers?.keys() ?? [])].at(0) ??
-        panic("Expected header identity");
+      const rId = itemAt([...(source.package.headers?.keys() ?? [])], 0);
       await adapter.loadBuffer(await createDocx(source));
       editorMode.value = "suggesting";
       await nextTick();
