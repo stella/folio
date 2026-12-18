@@ -28,7 +28,6 @@
     "TS2769": 6
   },
   "packages/agents/src/reader-consistency.test.ts": {
-    "TS2322": 3,
     "TS2379": 1
   },
   "packages/agents/tsdown.config.ts": {
@@ -99,12 +98,10 @@
     "TS2741": 1
   },
   "packages/core/src/__tests__/headerFooterList.integration.test.ts": {
-    "TS2379": 2,
-    "TS2769": 1
+    "TS2379": 2
   },
   "packages/core/src/__tests__/layout-pipeline.integration.test.ts": {
     "TS18048": 17,
-    "TS2322": 4,
     "TS2339": 4,
     "TS2345": 6,
     "TS2375": 2,
@@ -187,9 +184,6 @@
   "packages/core/src/ai-edits/contentControlLockResolution.property.test.ts": {
     "TS2740": 3
   },
-  "packages/core/src/ai-edits/deleteBlockPendingJoins.test.ts": {
-    "TS2375": 1
-  },
   "packages/core/src/ai-edits/directTableEditsBesideReviews.test.ts": {
     "TS2339": 5
   },
@@ -224,7 +218,7 @@
     "TS2339": 1
   },
   "packages/core/src/ai-edits/headlessCanonicalListRendering.property.test.ts": {
-    "TS2322": 4
+    "TS2322": 2
   },
   "packages/core/src/ai-edits/headlessCanonicalSave.property.test.ts": {
     "TS2769": 2
@@ -263,7 +257,6 @@
     "TS2345": 1
   },
   "packages/core/src/ai-edits/insertBesidePendingJoin.test.ts": {
-    "TS2322": 1,
     "TS2339": 3,
     "TS2344": 1,
     "TS2345": 1,
@@ -296,9 +289,6 @@
   "packages/core/src/ai-edits/lastParagraphFormatAndDelete.test.ts": {
     "TS2339": 1
   },
-  "packages/core/src/ai-edits/listIndentationProvenance.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/ai-edits/listSnapshotPaths.property.test.ts": {
     "TS2314": 1
   },
@@ -307,7 +297,6 @@
     "TS2740": 1
   },
   "packages/core/src/ai-edits/liveListLabels.test.ts": {
-    "TS2322": 2,
     "TS2740": 1
   },
   "packages/core/src/ai-edits/markdownInsertion.test.ts": {
@@ -339,17 +328,16 @@
     "TS2769": 1
   },
   "packages/core/src/ai-edits/numberedHeadingFormatting.property.test.ts": {
-    "TS2322": 3
+    "TS2322": 2
   },
   "packages/core/src/ai-edits/operationHeadingStyleLookup.test.ts": {
     "TS2740": 1
   },
   "packages/core/src/ai-edits/operationReferences.test.ts": {
-    "TS2322": 6,
     "TS2740": 2
   },
   "packages/core/src/ai-edits/operationSaveability.property.test.ts": {
-    "TS2322": 5,
+    "TS2322": 2,
     "TS2740": 3
   },
   "packages/core/src/ai-edits/operationStyleReferences.test.ts": {
@@ -385,11 +373,7 @@
     "TS2345": 1,
     "TS2769": 2
   },
-  "packages/core/src/ai-edits/rejectedParagraphPropertyIndentation.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/ai-edits/rejectListNumbering.test.ts": {
-    "TS2322": 1,
     "TS2740": 1
   },
   "packages/core/src/ai-edits/removeStyleNumbering.test.ts": {
@@ -409,7 +393,6 @@
     "TS2769": 3
   },
   "packages/core/src/ai-edits/revisionIdAllocation.test.ts": {
-    "TS2322": 3,
     "TS2345": 1,
     "TS2769": 1
   },
@@ -436,7 +419,7 @@
     "TS2322": 1,
     "TS2344": 1,
     "TS2741": 3,
-    "TS2769": 7
+    "TS2769": 1
   },
   "packages/core/src/ai-edits/splitAfterPendingMerge.test.ts": {
     "TS2339": 2,
@@ -479,9 +462,6 @@
     "TS2322": 1,
     "TS2379": 2,
     "TS2769": 1
-  },
-  "packages/core/src/ai-edits/undefinedReferences.test.ts": {
-    "TS2322": 1
   },
   "packages/core/src/canonical/canonicalBatchReviewPropertySources.test.ts": {
     "TS4104": 2
@@ -570,8 +550,7 @@
     "TS2353": 1
   },
   "packages/core/src/compare/introducedNumbering.test.ts": {
-    "TS2322": 13,
-    "TS2769": 7
+    "TS2322": 1
   },
   "packages/core/src/compare/noteReferences.test.ts": {
     "TS2339": 1
@@ -594,8 +573,7 @@
     "TS2769": 1
   },
   "packages/core/src/compare/paragraphSplitMergeFormatting.test.ts": {
-    "TS2322": 1,
-    "TS2769": 4
+    "TS2769": 2
   },
   "packages/core/src/compare/pictureRoundTrip.test.ts": {
     "TS2375": 1
@@ -608,7 +586,7 @@
   "packages/core/src/compare/probes.test.ts": {
     "TS2339": 5,
     "TS2375": 1,
-    "TS2769": 2
+    "TS2769": 1
   },
   "packages/core/src/compare/resolveAllGeneratedCorpus.test.ts": {
     "TS2339": 4
@@ -635,7 +613,7 @@
   },
   "packages/core/src/controller/__tests__/canonicalEditRuns.ts": {
     "TS2314": 2,
-    "TS2322": 3,
+    "TS2322": 2,
     "TS2379": 1,
     "TS7006": 1
   },
@@ -660,11 +638,9 @@
     "TS2345": 3
   },
   "packages/core/src/controller/canonicalBlockContentControls.test.ts": {
-    "TS2322": 1,
     "TS2345": 1,
     "TS2375": 1,
-    "TS2379": 7,
-    "TS2769": 1
+    "TS2379": 7
   },
   "packages/core/src/controller/canonicalBlockMarkers.test.ts": {
     "TS2379": 2
@@ -766,19 +742,15 @@
     "TS2379": 1
   },
   "packages/core/src/controller/canonicalListConformance.test.ts": {
-    "TS2769": 1,
     "TS4111": 5
   },
   "packages/core/src/controller/canonicalListRemoval.property.test.ts": {
-    "TS2322": 1,
     "TS2379": 6
   },
   "packages/core/src/controller/canonicalListSave.test.ts": {
-    "TS1360": 1,
-    "TS2322": 16,
     "TS2345": 3,
     "TS2379": 5,
-    "TS2769": 7
+    "TS2769": 3
   },
   "packages/core/src/controller/canonicalOperations.test.ts": {
     "TS2322": 1
@@ -850,7 +822,7 @@
     "TS2379": 10
   },
   "packages/core/src/controller/canonicalSession.test.ts": {
-    "TS2322": 2,
+    "TS2322": 1,
     "TS2345": 3,
     "TS2375": 2,
     "TS2379": 19,
@@ -863,9 +835,6 @@
   "packages/core/src/controller/canonicalSourceOwners.property.test.ts": {
     "TS2379": 4
   },
-  "packages/core/src/controller/canonicalStoryListIndentation.property.test.ts": {
-    "TS2322": 2
-  },
   "packages/core/src/controller/canonicalStorySave.property.test.ts": {
     "TS2741": 1
   },
@@ -873,13 +842,13 @@
     "TS2379": 7
   },
   "packages/core/src/controller/canonicalStructure.test.ts": {
-    "TS2322": 4,
+    "TS2322": 1,
     "TS2339": 1,
     "TS2345": 5,
     "TS2375": 7,
     "TS2379": 10,
     "TS2540": 1,
-    "TS2769": 3
+    "TS2769": 2
   },
   "packages/core/src/controller/canonicalSuggestedComments.test.ts": {
     "TS2379": 2
@@ -961,14 +930,12 @@
   "packages/core/src/controller/listNormalizationCache.property.test.ts": {
     "TS1360": 1,
     "TS2314": 3,
-    "TS2322": 6,
-    "TS2375": 1,
+    "TS2322": 1,
     "TS2379": 2
   },
   "packages/core/src/controller/listReaderParity.property.test.ts": {
-    "TS2322": 3,
+    "TS2322": 2,
     "TS2339": 1,
-    "TS2345": 1,
     "TS2379": 1,
     "TS2769": 1
   },
@@ -1100,9 +1067,6 @@
     "TS18048": 1
   },
   "packages/core/src/docx/__tests__/runFormatting-rtl-effect.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/docx/__tests__/tracked-change-records-roundtrip.test.ts": {
     "TS2322": 1
   },
   "packages/core/src/docx/acceptedPlainText.property.test.ts": {
@@ -1255,10 +1219,6 @@
   "packages/core/src/docx/linkedRevisionWrapper.test.ts": {
     "TS2769": 1
   },
-  "packages/core/src/docx/listModelNormalization.property.test.ts": {
-    "TS2322": 3,
-    "TS2375": 1
-  },
   "packages/core/src/docx/metafileSvg.test.ts": {
     "TS2769": 2
   },
@@ -1298,15 +1258,7 @@
     "TS2554": 3
   },
   "packages/core/src/docx/numberingReferenceNormalization.test.ts": {
-    "TS18048": 1,
-    "TS2322": 10,
-    "TS2339": 10,
-    "TS2769": 2
-  },
-  "packages/core/src/docx/numberingRoundTrip.property.test.ts": {
-    "TS2322": 5,
-    "TS2345": 1,
-    "TS2769": 2
+    "TS2339": 10
   },
   "packages/core/src/docx/numericIdAllocator.test.ts": {
     "TS2769": 1
@@ -1329,17 +1281,11 @@
     "TS2532": 1
   },
   "packages/core/src/docx/paragraphFormattingEmissionRoundTrip.test.ts": {
-    "TS2322": 6,
-    "TS2339": 1,
-    "TS2345": 1,
-    "TS2769": 2
+    "TS2339": 1
   },
   "packages/core/src/docx/paragraphMarkToggleSave.property.test.ts": {
     "TS2314": 1,
     "TS2769": 1
-  },
-  "packages/core/src/docx/paragraphParser-numbering-indent.test.ts": {
-    "TS2769": 2
   },
   "packages/core/src/docx/paragraphParser.test.ts": {
     "TS18048": 22,
@@ -1377,7 +1323,7 @@
     "TS2345": 1
   },
   "packages/core/src/docx/rezip.test.ts": {
-    "TS2322": 3
+    "TS2322": 2
   },
   "packages/core/src/docx/runConsolidator.test.ts": {
     "TS2769": 1,
@@ -1432,9 +1378,6 @@
   "packages/core/src/docx/serializer/sdt-content-roundtrip.test.ts": {
     "TS2532": 6
   },
-  "packages/core/src/docx/serializer/styleNumPrRoundtrip.test.ts": {
-    "TS2322": 7
-  },
   "packages/core/src/docx/server/bilingualBodyBlocks.property.test.ts": {
     "TS2322": 2
   },
@@ -1443,8 +1386,7 @@
     "TS4111": 1
   },
   "packages/core/src/docx/server/createBilingualDocument.test.ts": {
-    "TS2322": 1,
-    "TS2345": 4,
+    "TS2345": 2,
     "TS2769": 1
   },
   "packages/core/src/docx/server/evaluateDocxXmlPatchProposal.test.ts": {
@@ -1476,15 +1418,11 @@
     "TS2769": 1
   },
   "packages/core/src/docx/structuralSelectiveSave.test.ts": {
-    "TS2322": 1,
     "TS2769": 2
   },
   "packages/core/src/docx/styledParagraphMarkSave.property.test.ts": {
     "TS2314": 1,
     "TS2379": 1
-  },
-  "packages/core/src/docx/styleNumberingReferences.property.test.ts": {
-    "TS2322": 1
   },
   "packages/core/src/docx/styleReferenceResolution.property.test.ts": {
     "TS2339": 2
@@ -1546,8 +1484,6 @@
     "TS2769": 1
   },
   "packages/core/src/internal/paragraphFormattingSerialization.test.ts": {
-    "TS2322": 2,
-    "TS2345": 7,
     "TS4104": 1
   },
   "packages/core/src/internal/rejectedRangeBoundaries.test.ts": {
@@ -1563,7 +1499,7 @@
     "TS2345": 1
   },
   "packages/core/src/internal/subtreeHolds.property.test.ts": {
-    "TS2322": 4
+    "TS2322": 3
   },
   "packages/core/src/internal/wholeStoryRevisionResolution.sharing.test.ts": {
     "TS2741": 2
@@ -1578,15 +1514,6 @@
   "packages/core/src/layout-bridge/convert/footnoteLayout-table.test.ts": {
     "TS2322": 1,
     "TS2339": 4
-  },
-  "packages/core/src/layout-bridge/convert/list-marker-complex-script.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/layout-bridge/convert/list-marker-paragraph-mark.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/layout-bridge/convert/list-number-tab-stops.test.ts": {
-    "TS2322": 1
   },
   "packages/core/src/layout-bridge/convert/paragraphBlockCache.property.test.ts": {
     "TS2314": 1,
@@ -1614,8 +1541,7 @@
     "TS2339": 1
   },
   "packages/core/src/layout-bridge/convert/toFlowBlocks.list-counters.test.ts": {
-    "TS2322": 12,
-    "TS2345": 6
+    "TS2322": 1
   },
   "packages/core/src/layout-bridge/convert/toFlowBlocks.test.ts": {
     "TS18048": 11,
@@ -1644,9 +1570,6 @@
   "packages/core/src/layout-bridge/engine/selectionRects.test.ts": {
     "TS2353": 3,
     "TS2741": 9
-  },
-  "packages/core/src/layout-engine/automaticListSpacing.test.ts": {
-    "TS2322": 1
   },
   "packages/core/src/layout-engine/continuousSectionGeometry.test.ts": {
     "TS18048": 2,
@@ -1777,8 +1700,7 @@
     "TS2769": 2
   },
   "packages/core/src/markdown/blockBoundaries.test.ts": {
-    "TS2322": 1,
-    "TS2375": 1
+    "TS2322": 1
   },
   "packages/core/src/markdown/emptyListItems.property.test.ts": {
     "TS2694": 1
@@ -1830,7 +1752,6 @@
   },
   "packages/core/src/prosemirror/attrs/index.test.ts": {
     "TS18048": 65,
-    "TS2339": 1,
     "TS2769": 2,
     "TS4111": 65
   },
@@ -1865,10 +1786,6 @@
     "TS2532": 4,
     "TS2769": 1
   },
-  "packages/core/src/prosemirror/commands/restoredNumberingIndentation.property.test.ts": {
-    "TS2322": 6,
-    "TS2769": 5
-  },
   "packages/core/src/prosemirror/commands/sectionBreak.test.ts": {
     "TS2769": 1
   },
@@ -1877,9 +1794,7 @@
     "TS2769": 2
   },
   "packages/core/src/prosemirror/commands/trackedStyleNumbering.property.test.ts": {
-    "TS2322": 2,
     "TS2740": 1,
-    "TS2769": 6,
     "TS4111": 5
   },
   "packages/core/src/prosemirror/conversion/characterStyleRoundtrip.test.ts": {
@@ -1956,7 +1871,7 @@
   },
   "packages/core/src/prosemirror/conversion/modelFixedPoint.property.test.ts": {
     "TS1360": 1,
-    "TS2322": 2,
+    "TS2322": 1,
     "TS2379": 1
   },
   "packages/core/src/prosemirror/conversion/noteReferenceOccurrences.property.test.ts": {
@@ -2031,7 +1946,7 @@
     "TS2322": 7
   },
   "packages/core/src/prosemirror/conversion/toProseDoc.test.ts": {
-    "TS2322": 16,
+    "TS2322": 13,
     "TS2339": 2,
     "TS2379": 18,
     "TS2532": 1,
@@ -2054,7 +1969,6 @@
     "TS2322": 1
   },
   "packages/core/src/prosemirror/extensions/features/listCommands.matrix.test.ts": {
-    "TS2322": 1,
     "TS2375": 2,
     "TS2379": 3,
     "TS2412": 1,
@@ -2064,7 +1978,6 @@
     "TS2554": 1
   },
   "packages/core/src/prosemirror/extensions/features/ListExtension-enter.test.ts": {
-    "TS2322": 7,
     "TS2353": 1,
     "TS2379": 2,
     "TS2769": 1,
@@ -2156,16 +2069,6 @@
   "packages/core/src/prosemirror/extensions/pluginStepMapping.property.test.ts": {
     "TS2769": 1
   },
-  "packages/core/src/prosemirror/listState.test.ts": {
-    "TS2345": 6
-  },
-  "packages/core/src/prosemirror/numberedRefFields.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/prosemirror/numberingAttr.test.ts": {
-    "TS2345": 3,
-    "TS2769": 6
-  },
   "packages/core/src/prosemirror/paragraphList.property.test.ts": {
     "TS2339": 3,
     "TS2412": 2
@@ -2231,10 +2134,7 @@
     "TS4111": 1
   },
   "packages/core/src/prosemirror/styles/resolvedStyleAttrs-list.test.ts": {
-    "TS2322": 5,
-    "TS2345": 5,
-    "TS2379": 15,
-    "TS2769": 4
+    "TS2379": 15
   },
   "packages/core/src/prosemirror/styles/styleResolver.test.ts": {
     "TS2532": 4,
@@ -2252,8 +2152,7 @@
     "TS4111": 1
   },
   "packages/core/src/redline.test.ts": {
-    "TS2322": 2,
-    "TS2769": 3,
+    "TS2322": 1,
     "TS6133": 1
   },
   "packages/core/src/render-dom/commentAnchorAttributes.test.ts": {
@@ -2263,7 +2162,6 @@
     "TS2769": 1
   },
   "packages/core/src/style-sets/styleSetNormalization.property.test.ts": {
-    "TS2322": 1,
     "TS2769": 1
   },
   "packages/core/src/style-sets/styleSets.test.ts": {
@@ -2300,12 +2198,6 @@
   "packages/core/src/utils/headerFooter.test.ts": {
     "TS2322": 3
   },
-  "packages/core/src/utils/mergeDocumentContent.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/utils/paragraphFormattingMerge.test.ts": {
-    "TS2769": 2
-  },
   "packages/core/src/utils/tableOperations.test.ts": {
     "TS2769": 1
   },
@@ -2322,11 +2214,7 @@
     "TS5097": 2
   },
   "packages/docx-core/src/legal-source/legal-source.test.ts": {
-    "TS2769": 2,
     "TS7006": 1
-  },
-  "packages/docx-core/src/model/paragraphNumbering.property.test.ts": {
-    "TS2322": 10
   },
   "packages/docx-core/src/model/propertyRevisions.test.ts": {
     "TS2769": 1
@@ -2537,8 +2425,7 @@
     "TS2554": 5
   },
   "packages/docx-core/src/ops/__tests__/paragraphRenderings.property.test.ts": {
-    "TS2314": 1,
-    "TS2322": 1
+    "TS2314": 1
   },
   "packages/docx-core/src/ops/__tests__/paragraphSnapshotTransfers.property.test.ts": {
     "TS2769": 2
@@ -2641,9 +2528,6 @@
   "packages/docx-core/src/ops/__tests__/storyPartsSnapshots.property.test.ts": {
     "TS2375": 1
   },
-  "packages/docx-core/src/ops/__tests__/suggestionPropertyChangeFold.test.ts": {
-    "TS2322": 1
-  },
   "packages/docx-core/src/ops/__tests__/tableBoundaryInsertion.property.test.ts": {
     "TS1360": 1,
     "TS2305": 1,
@@ -2692,10 +2576,6 @@
   },
   "packages/docx-core/src/ops/__tests__/trackedInsertionGroup.test.ts": {
     "TS2322": 1
-  },
-  "packages/docx-core/src/ops/__tests__/trackedOwnMarkJoinProperties.test.ts": {
-    "TS2322": 1,
-    "TS2412": 2
   },
   "packages/docx-core/src/ops/__tests__/trackedParagraphBeforePendingTable.property.test.ts": {
     "TS2305": 1,
@@ -2782,11 +2662,7 @@
     "TS2769": 3
   },
   "packages/docx-core/src/serialize/docx.test.ts": {
-    "TS2322": 1,
-    "TS2345": 2
-  },
-  "packages/docx-core/src/validate/docx.test.ts": {
-    "TS2322": 2
+    "TS2322": 1
   },
   "packages/editor-web/tests/webview.spec.ts": {
     "TS2790": 1
