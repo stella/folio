@@ -9,6 +9,7 @@ import {
   OP_STORIES,
 } from "@stll/docx-core/ops";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -23,7 +24,7 @@ const shape = fc.record({
   orphan: fc.boolean(),
   reply: fc.boolean(),
 });
-type Shape = fc.RecordValue<typeof shape>;
+type Shape = ArbitraryValue<typeof shape>;
 
 const documentOf = ({ depth, orphan, reply }: Shape): Document => {
   let content: ParagraphContent[] = [{ type: "commentReference", id: 7 }];

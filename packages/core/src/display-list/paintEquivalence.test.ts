@@ -263,6 +263,7 @@ const PRIMITIVE_SAMPLES = {
     originXPx: 5,
     originYPx: 5,
     children: [],
+    regions: [],
   },
   opacityGroup: {
     kind: "opacityGroup",

@@ -155,6 +155,7 @@ import {
   LayoutPainter,
   releaseDisplayPageResources,
 } from "@stll/folio-core/layout-painter";
+import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
 import type {
   FootnoteRenderItem,
@@ -258,7 +259,6 @@ import {
 } from "@stll/folio-core/utils/domGuards";
 import { resolveEffectiveSectionProperties } from "@stll/folio-core/utils/headerFooter";
 import {
-  hasPaintedStart,
   readPaintedStart,
   readPaintedTableStart,
 } from "@stll/folio-core/utils/paintedPositions";
@@ -3878,44 +3878,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       [findCellPosInDoc],
     );
 
-    /**
-     * Find the closest image element from a click target.
-     * Returns the element with data-pm-start if it's an image, or null.
-     */
-    const findImageElement = useCallback(
-      (target: HTMLElement): HTMLElement | null => {
-        const IMAGE_CONTAINER_CLASSES = [
-          "layout-block-image",
-          "layout-image",
-          "layout-page-floating-image",
-        ];
-        const isImageContainer = (el: HTMLElement) =>
-          hasPaintedStart(el) &&
-          IMAGE_CONTAINER_CLASSES.some((c) => el.classList.contains(c));
-
-        // Inline images: <img class="layout-run layout-run-image" data-pm-start="X">
-        if (
-          target.tagName === "IMG" &&
-          target.classList.contains("layout-run-image")
-        ) {
-          return target;
-        }
-        // Click on <img> inside a container div, or directly on the container
-        if (
-          target.tagName === "IMG" &&
-          target.parentElement &&
-          isImageContainer(target.parentElement)
-        ) {
-          return target.parentElement;
-        }
-        if (isImageContainer(target)) {
-          return target;
-        }
-        return null;
-      },
-      [],
-    );
-
     /** Scroll visible pages to a ProseMirror position. */
     const scrollToPositionImpl = useCallback((pmPos: number) => {
       const pageContainer = pagesContainerRef.current;
@@ -4499,7 +4461,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         startPointerTextSelection,
         queueHiddenEditorSelection,
         buildImageSelectionInfo,
-        findImageElement,
         findCellPosInDoc,
         setSelectionRects,
         setCaretPosition,

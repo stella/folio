@@ -122,9 +122,10 @@ const suppliesWatermark = (furniture: PageFurnitureInputs): boolean =>
 /**
  * The header, footer and watermark this page paints, chosen by the painter's
  * own rule (`w:titlePg` first-page swap, `w:evenAndOddHeaders`, section-scoped
- * parts) rather than by a second implementation of it.
+ * parts) rather than by a second implementation of it. Exported for the PDF
+ * audit, which expects on each page what this selects.
  */
-const selectForPage = (
+export const selectForPage = (
   page: Page,
   furniture: PageFurnitureInputs,
 ): RenderPageOptions => {

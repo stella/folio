@@ -8,23 +8,34 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { buildEveryPage } from "@stll/folio-core/display-list/build/buildDisplayList";
 import type {
   DisplayList,
   DisplayPrimitive,
   DisplayUnsupported,
   DisplayUnsupportedItem,
 } from "@stll/folio-core/display-list/types";
-import { UNSUPPORTED_CONSTRUCT } from "@stll/folio-core/display-list/unsupportedConstructs";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  UNSUPPORTED_ITEM_PARTS,
+} from "@stll/folio-core/display-list/unsupportedConstructs";
 import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
 import { writeDisplayListPdf } from "@stll/folio-core/export-pdf";
+import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessMeasure";
+import {
+  getMeasureProvider,
+  setMeasureProvider,
+} from "@stll/folio-core/layout-engine/measure/measureProvider";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
@@ -32,6 +43,7 @@ import {
   type AuditableExport,
   auditFindings,
   displayListDrops,
+  displayListFindings,
   exportForAudit,
   layoutInventory,
   pageContentStreams,
@@ -49,6 +61,13 @@ const ENDNOTES_PART = "word/endnotes.xml";
 const PNG_1X1_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const PICTURE_RELATIONSHIP_ID = "rIdArt";
+
+/** A 1x1 RGB TIFF, which the export converts before drawing it. */
+const TIFF_1X1_BASE64 =
+  "SUkqAAgAAAAKAAABBAABAAAAAQAAAAEBBAABAAAAAQAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAAAQAAABcBBAABAAAAAwAAABwBAwABAAAAAQAAAAAAAAAIAAgACAD/AAA=";
+const TIFF_RELATIONSHIP_ID = "rIdTiff";
+/** A TIFF cut off after its header, which no conversion can read. */
+const BROKEN_TIFF_RELATIONSHIP_ID = "rIdBrokenTiff";
 
 const WORDPROCESSING =
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -113,51 +132,120 @@ const NAMESPACES =
   `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
   `xmlns:wps="${WORD_SHAPE}" xmlns:pic="${DRAWING_PICTURE}"`;
 
-/** A package with `body`, and an endnotes part holding `endnote` as note 1. */
+const WORDPROCESSING_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml";
+
+/** Header, footer, footnote 1 and endnote 1, each the given paragraph markup. */
+type Stories = {
+  readonly header?: string;
+  readonly footer?: string;
+  readonly footnote?: string;
+  readonly endnote?: string;
+};
+
+const STORY_PARTS = {
+  header: {
+    relationshipId: "rIdHeader",
+    part: "header1.xml",
+    type: "header",
+    root: "hdr",
+  },
+  footer: {
+    relationshipId: "rIdFooter",
+    part: "footer1.xml",
+    type: "footer",
+    root: "ftr",
+  },
+} as const;
+
+const NOTE_SEPARATORS =
+  `<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>` +
+  `<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>`;
+
+/** A package with `body` and the given header, footer and notes. */
 const packageWithBody = async (
   body: string,
-  endnote?: string,
+  stories: Stories = {},
 ): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   const rels = await zip.entry(DOCUMENT_RELS_PART)?.text();
-  if (rels === undefined) {
+  const types = await zip.entry(CONTENT_TYPES_PART)?.text();
+  if (rels === undefined || types === undefined) {
     throw new Error("the empty package has no main-part relationships");
   }
-  const endnotesRelationship =
-    endnote === undefined
-      ? ""
-      : `<Relationship Id="rIdEndnotes" Type="${OFFICE_RELATIONSHIP}/endnotes" Target="endnotes.xml"/>`;
-  zip.set(
-    DOCUMENT_RELS_PART,
-    rels.replace(
-      "</Relationships>",
-      `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/>${endnotesRelationship}</Relationships>`,
-    ),
-  );
-  if (endnote !== undefined) {
-    const types = await zip.entry(CONTENT_TYPES_PART)?.text();
-    if (types === undefined) {
-      throw new Error("the empty package has no content types");
+  const pictureRelationship =
+    `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/>` +
+    `<Relationship Id="${TIFF_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.tif"/>` +
+    `<Relationship Id="${BROKEN_TIFF_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/broken.tif"/>`;
+  const relationships = [pictureRelationship];
+  const overrides = [`<Default Extension="tif" ContentType="image/tiff"/>`];
+  const references: string[] = [];
+  for (const section of ["header", "footer"] as const) {
+    const content = stories[section];
+    if (content === undefined) {
+      continue;
     }
+    const { relationshipId, part, type, root } = STORY_PARTS[section];
+    relationships.push(
+      `<Relationship Id="${relationshipId}" Type="${OFFICE_RELATIONSHIP}/${type}" Target="${part}"/>`,
+    );
+    overrides.push(
+      `<Override PartName="/word/${part}" ContentType="${WORDPROCESSING_TYPE}.${type}+xml"/>`,
+    );
+    references.push(
+      `<w:${type}Reference w:type="default" r:id="${relationshipId}"/>`,
+    );
     zip.set(
-      CONTENT_TYPES_PART,
-      types.replace(
-        "</Types>",
-        `<Override PartName="/${ENDNOTES_PART}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/></Types>`,
-      ),
+      `word/_rels/${part}.rels`,
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${pictureRelationship}</Relationships>`,
+    );
+    zip.set(`word/${part}`, `<w:${root} ${NAMESPACES}>${content}</w:${root}>`);
+  }
+  if (stories.footnote !== undefined) {
+    relationships.push(
+      `<Relationship Id="rIdFootnotes" Type="${OFFICE_RELATIONSHIP}/footnotes" Target="footnotes.xml"/>`,
+    );
+    overrides.push(
+      `<Override PartName="/word/footnotes.xml" ContentType="${WORDPROCESSING_TYPE}.footnotes+xml"/>`,
+    );
+    zip.set(
+      "word/footnotes.xml",
+      `<w:footnotes ${NAMESPACES}>${NOTE_SEPARATORS}` +
+        `<w:footnote w:id="1">${stories.footnote}</w:footnote></w:footnotes>`,
+    );
+  }
+  if (stories.endnote !== undefined) {
+    relationships.push(
+      `<Relationship Id="rIdEndnotes" Type="${OFFICE_RELATIONSHIP}/endnotes" Target="endnotes.xml"/>`,
+    );
+    overrides.push(
+      `<Override PartName="/${ENDNOTES_PART}" ContentType="${WORDPROCESSING_TYPE}.endnotes+xml"/>`,
     );
     zip.set(
       ENDNOTES_PART,
       `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-        `<w:endnotes ${NAMESPACES}><w:endnote w:id="1">${endnote}</w:endnote></w:endnotes>`,
+        `<w:endnotes ${NAMESPACES}><w:endnote w:id="1">${stories.endnote}</w:endnote></w:endnotes>`,
     );
   }
+  zip.set(
+    DOCUMENT_RELS_PART,
+    rels.replace(
+      "</Relationships>",
+      `${relationships.join("")}</Relationships>`,
+    ),
+  );
+  zip.set(
+    CONTENT_TYPES_PART,
+    types.replace("</Types>", `${overrides.join("")}</Types>`),
+  );
   zip.set("word/media/art.png", base64ToBytes(PNG_1X1_BASE64));
+  zip.set("word/media/art.tif", base64ToBytes(TIFF_1X1_BASE64));
+  zip.set("word/media/broken.tif", base64ToBytes(TIFF_1X1_BASE64).slice(0, 8));
   zip.set(
     DOCUMENT_PART,
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document ${NAMESPACES}>` +
-      `<w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body>` +
+      `<w:body>${body}<w:sectPr>${references.join("")}<w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body>` +
       `</w:document>`,
   );
   return zip.generate({ compression: "store" }).then((bytes) => bytes.buffer);
@@ -165,9 +253,9 @@ const packageWithBody = async (
 
 const exported = async (
   body = BODY,
-  endnote?: string,
+  stories: Stories = {},
 ): Promise<AuditableExport> => {
-  const result = await exportForAudit(await packageWithBody(body, endnote));
+  const result = await exportForAudit(await packageWithBody(body, stories));
   if (result.isErr()) {
     throw result.error;
   }
@@ -175,7 +263,8 @@ const exported = async (
 };
 
 /**
- * The list with the first primitive `matches` accepts painted as nothing.
+ * The list with the first primitive `matches` accepts, on `onPage` when given,
+ * painted as nothing.
  *
  * Replaced by an empty group rather than removed, so every hit region's range
  * still addresses the primitives it did: what is seeded is a missing item,
@@ -184,6 +273,7 @@ const exported = async (
 const withFirstEmptied = (
   list: DisplayList,
   matches: (primitive: DisplayPrimitive) => boolean,
+  onPage?: number,
 ): DisplayList => {
   let emptied = false;
   const visit = (primitive: DisplayPrimitive): DisplayPrimitive => {
@@ -203,10 +293,11 @@ const withFirstEmptied = (
         return primitive;
     }
   };
-  const pages = list.pages.map((page) => ({
-    ...page,
-    primitives: page.primitives.map(visit),
-  }));
+  const pages = list.pages.map((page, pageIndex) =>
+    onPage === undefined || onPage === pageIndex
+      ? { ...page, primitives: page.primitives.map(visit) }
+      : page,
+  );
   if (!emptied) {
     throw new Error("no primitive matched the seeded drop");
   }
@@ -408,10 +499,10 @@ describe("a clean export", () => {
 describe("a seeded drop in the display list", () => {
   test("a picture the builder skipped is reported as dropped", async () => {
     const audit = await exported();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isImage),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isImage),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -420,10 +511,10 @@ describe("a seeded drop in the display list", () => {
 
   test("a field result the builder skipped is reported as dropped", async () => {
     const audit = await exported(`${MERGE_FIELD}${BODY}`);
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT)),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT)),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -440,7 +531,9 @@ describe("a seeded drop in the display list", () => {
         item: pictureItem(audit),
       },
     ]);
-    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+    ).toEqual([]);
   });
 
   test("a report on the same page that names no item, or another one, excuses nothing", async () => {
@@ -462,7 +555,9 @@ describe("a seeded drop in the display list", () => {
         },
       ]);
       expect(
-        kindsAndLayers(displayListDrops(itemsOf(audit), reported)),
+        kindsAndLayers(
+          displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+        ),
       ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
     }
   });
@@ -480,7 +575,9 @@ describe("a seeded drop in the display list", () => {
     // The same picture placed twice, as two items the one report names.
     const items = itemsOf(audit);
     expect(
-      kindsAndLayers(displayListDrops([...items, ...items], reported)),
+      kindsAndLayers(
+        displayListDrops([...items, ...items], { ...audit, list: reported }),
+      ),
     ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
   });
 
@@ -506,7 +603,9 @@ describe("a seeded drop in the display list", () => {
         },
       ],
     );
-    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+    ).toEqual([]);
   });
 
   test("a report that a table was not painted on one page excuses no row on another", async () => {
@@ -531,7 +630,10 @@ describe("a seeded drop in the display list", () => {
         },
       ],
     );
-    const drops = displayListDrops(itemsOf(audit), reported);
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: reported,
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -561,7 +663,7 @@ describe("a seeded drop in the display list", () => {
     const audit = await exported(
       `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r>` +
         `<w:r><w:endnoteReference w:id="1"/></w:r></w:p>`,
-      floating,
+      { endnote: floating },
     );
     const stories = audit.list.unsupported.flatMap(({ item }) =>
       item === undefined ? [] : [item.story],
@@ -577,7 +679,7 @@ describe("a seeded drop in the display list", () => {
     const audit = await exported(
       `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r>` +
         `<w:r><w:endnoteReference w:id="1"/></w:r></w:p>`,
-      `<w:p>${pictureRun}${pictureRun}</w:p>`,
+      { endnote: `<w:p>${pictureRun}${pictureRun}</w:p>` },
     );
     const reportedRuns = audit.list.unsupported.flatMap(({ item }) =>
       item?.run === undefined ? [] : [item.run],
@@ -588,10 +690,10 @@ describe("a seeded drop in the display list", () => {
 
   test("a table cell's text run the builder skipped names the run", async () => {
     const audit = await exported();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf(CELL_TEXT)),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf(CELL_TEXT)),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -600,10 +702,10 @@ describe("a seeded drop in the display list", () => {
 
   test("a text box fill the builder skipped is reported as dropped", async () => {
     const audit = await exported();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isBoxFill),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isBoxFill),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -612,14 +714,113 @@ describe("a seeded drop in the display list", () => {
   test("a text box outline the builder skipped is reported apart from its fill", async () => {
     const audit = await exported(DASHED_TEXT_BOX);
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isDashedOutline),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isDashedOutline),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
     expect(drops.at(0)?.item).toContain("outline");
+  });
+
+  describe("a picture in a rotated text box", () => {
+    /** A text box holding `content` beside its text. */
+    const boxWith = (content: string): string =>
+      TEXT_BOX.replace(
+        `<w:p><w:r><w:t>${BOX_TEXT}</w:t></w:r></w:p>`,
+        `<w:p><w:r><w:t>${BOX_TEXT}</w:t></w:r></w:p>${content}`,
+      );
+
+    /** The export rebuilt with its text box turned a quarter. */
+    const rotated = async (content: string): Promise<AuditableExport> => {
+      const audit = await exported(boxWith(content));
+      const { layout, blockLookup, documentFeatures, furniture } =
+        audit.laidOut;
+      const turned = new Map(
+        [...blockLookup].map(([id, entry]) => [
+          id,
+          entry.block.kind === "textBox"
+            ? {
+                ...entry,
+                block: { ...entry.block, transform: "rotate(90deg)" },
+              }
+            : entry,
+        ]),
+      );
+      const callerProvider = getMeasureProvider();
+      installHeadlessMeasureProvider(NO_FONTS);
+      try {
+        const builder = buildEveryPage({
+          cellTextMode: "print",
+          layout,
+          blockLookup: turned,
+          documentFeatures,
+          ...furniture,
+        });
+        const list = builder.snapshot();
+        expect(
+          list.pages
+            .at(0)
+            ?.primitives.some(({ kind }) => kind === "rotateGroup"),
+        ).toBe(true);
+        return { ...audit, list, imageOf: builder.imageOf };
+      } finally {
+        setMeasureProvider(callerProvider);
+      }
+    };
+
+    test("is owned by its own paragraph through the rotation", async () => {
+      const audit = await rotated(PICTURE);
+      expect(
+        itemsOf(audit).filter(({ kind }) => kind === PDF_ITEM_KINDS.picture),
+      ).toHaveLength(1);
+      expect(displayListFindings(itemsOf(audit), audit)).toEqual({
+        drops: [],
+        gaps: [],
+      });
+    });
+
+    test("takes no paint of a picture in another paragraph of the box", async () => {
+      const audit = await rotated(`${PICTURE}${PICTURE}`);
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isImage),
+      });
+      expect(kindsAndLayers(drops)).toEqual([
+        `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+      ]);
+    });
+  });
+
+  test("a picture the export converts is matched by what it was converted to", async () => {
+    const audit = await exported(
+      PICTURE.replace(PICTURE_RELATIONSHIP_ID, TIFF_RELATIONSHIP_ID),
+    );
+    expect(audit.list.images.map(({ format }) => format)).toEqual(["png"]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isImage),
+    });
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+  });
+
+  test("a picture the export could not convert is excused only by its report", async () => {
+    const audit = await exported(
+      PICTURE.replace(PICTURE_RELATIONSHIP_ID, BROKEN_TIFF_RELATIONSHIP_ID),
+    );
+    expect(audit.list.images).toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: { ...audit.list, unsupported: [] },
+    });
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
   });
 
   test("a paragraph of math is audited as its plain text", async () => {
@@ -633,10 +834,10 @@ describe("a seeded drop in the display list", () => {
         .join(),
     ).toContain(JSON.stringify("x=1"));
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf("x")),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf("x")),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -653,6 +854,190 @@ describe("a seeded drop in the display list", () => {
         .join(),
     ).not.toContain("Hidden words");
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+});
+
+describe("headers, footers and footnotes", () => {
+  const HEADER_TEXT = "Masthead words";
+  const FOOTER_TEXT = "Footline words";
+  const NOTE_TEXT = "Noted words";
+  const BEHIND_TEXT = "Letterhead words";
+
+  /** A text box behind the header's text, painted before the header slot. */
+  const BEHIND_BOX = TEXT_BOX.replace('behindDoc="0"', 'behindDoc="1"')
+    .replace("<wp:wrapTopAndBottom/>", "<wp:wrapNone/>")
+    .replace(BOX_TEXT, BEHIND_TEXT);
+
+  const TWO_PAGES =
+    `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>` +
+    `<w:p><w:r><w:br w:type="page"/></w:r><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`;
+
+  const STORIES = {
+    header: `<w:p><w:r><w:t>${HEADER_TEXT}</w:t></w:r></w:p>${PICTURE}${BEHIND_BOX}`,
+    footer: `<w:p><w:r><w:t>${FOOTER_TEXT}</w:t></w:r></w:p>`,
+    footnote: `<w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> ${NOTE_TEXT}</w:t></w:r></w:p>`,
+  } as const satisfies Stories;
+
+  const withStories = () => exported(TWO_PAGES, STORIES);
+
+  const pagesOf = (audit: AuditableExport, text: string): number[] =>
+    itemsOf(audit)
+      .filter(({ item }) => item.includes(text))
+      .flatMap(({ pages }) => Array.from(pages))
+      .toSorted((left, right) => left - right);
+
+  test("are expected on every page that shows them, and a clean export drops none", async () => {
+    const audit = await withStories();
+    expect(audit.list.pages).toHaveLength(2);
+    expect(pagesOf(audit, HEADER_TEXT)).toEqual([0, 1]);
+    expect(pagesOf(audit, BEHIND_TEXT)).toEqual([0, 1]);
+    expect(pagesOf(audit, FOOTER_TEXT)).toEqual([0, 1]);
+    expect(pagesOf(audit, NOTE_TEXT)).toEqual([0]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test.each([0, 1])(
+    "a header picture the builder skipped on page %i is a drop on that page",
+    async (pageIndex) => {
+      const audit = await withStories();
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isImage, pageIndex),
+      });
+      expect(drops).toEqual([
+        {
+          pageIndex,
+          kind: PDF_ITEM_KINDS.picture,
+          layer: PDF_AUDIT_LAYERS.displayList,
+          item: expect.stringContaining("header:rIdHeader: "),
+        },
+      ]);
+    },
+  );
+
+  test("drops come in page order, whatever story they are in", async () => {
+    const audit = await withStories();
+    const list = withFirstEmptied(
+      withFirstEmptied(audit.list, isGlyphRunOf(BODY_TEXT), 1),
+      isImage,
+      0,
+    );
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list }).map(
+        ({ pageIndex, kind }) => [pageIndex, kind],
+      ),
+    ).toEqual([
+      [0, PDF_ITEM_KINDS.picture],
+      [1, PDF_ITEM_KINDS.text],
+    ]);
+  });
+
+  test("a header picture reported on one page does not take the one drawn on the next", async () => {
+    const audit = await withStories();
+    const picture = itemsOf(audit).find(
+      ({ kind, pages }) => kind === PDF_ITEM_KINDS.picture && pages.has(0),
+    );
+    const blockId = picture?.scopes.at(0);
+    if (picture === undefined || blockId === undefined) {
+      throw new Error("the header places no picture on the first page");
+    }
+    const reported = withReports(withFirstEmptied(audit.list, isImage, 0), [
+      {
+        construct: UNSUPPORTED_CONSTRUCT.imageSource,
+        pageIndex: 0,
+        detail: "header image: seeded",
+        item: {
+          story: picture.story,
+          blockId,
+          ...(picture.run === undefined ? {} : { run: picture.run }),
+        },
+      },
+    ]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["header", HEADER_TEXT, 1],
+    ["header", BEHIND_TEXT, 0],
+    ["footer", FOOTER_TEXT, 1],
+    ["footnote", NOTE_TEXT, 0],
+  ] as const)(
+    "%s text the builder skipped is a drop on its page, whatever the body paints",
+    async (story, text, pageIndex) => {
+      const audit = await withStories();
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isGlyphRunOf(text), pageIndex),
+      });
+      expect(drops).toEqual([
+        {
+          pageIndex,
+          kind: PDF_ITEM_KINDS.text,
+          layer: PDF_AUDIT_LAYERS.displayList,
+          item: expect.stringContaining(`${story}:`),
+        },
+      ]);
+    },
+  );
+
+  describe("a footnote continued on the next page", () => {
+    const NOTE_LINES = Array.from(
+      { length: 60 },
+      (_, index) =>
+        `Annotation${String.fromCodePoint(0x41 + (index % 26))}${String(index)}`,
+    );
+    const LONG_NOTE =
+      `<w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> ${NOTE_LINES[0] ?? ""}</w:t></w:r></w:p>` +
+      NOTE_LINES.slice(1)
+        .map((line) => `<w:p><w:r><w:t>${line}</w:t></w:r></w:p>`)
+        .join("");
+    const withLongNote = () =>
+      exported(
+        `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`,
+        { footnote: LONG_NOTE },
+      );
+
+    /** The pages the audit expects a note line on. */
+    const notePages = (audit: AuditableExport, line: string): number[] =>
+      itemsOf(audit)
+        .filter(({ item }) => item.includes(`${line}" in block`))
+        .flatMap(({ pages }) => Array.from(pages));
+
+    test("each line is expected once, on the page that shows it, and a clean export drops none", async () => {
+      const audit = await withLongNote();
+      expect(audit.laidOut.layout.pages.at(1)?.footnoteWindows).toHaveLength(1);
+      const pages = NOTE_LINES.map((line) => notePages(audit, line));
+      expect(pages.every((linePages) => linePages.length === 1)).toBe(true);
+      // In note order, from the reference's page through every page after it.
+      const lastPage = audit.list.pages.length - 1;
+      expect(pages.flat()).toEqual(pages.flat().toSorted((a, b) => a - b));
+      expect(new Set(pages.flat())).toEqual(
+        new Set(Array.from({ length: lastPage + 1 }, (_, index) => index)),
+      );
+      expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    });
+
+    test("a line the builder skipped on a later page is a drop there", async () => {
+      const audit = await withLongNote();
+      const lastPage = audit.list.pages.length - 1;
+      expect(lastPage).toBeGreaterThan(0);
+      const line = NOTE_LINES.at(-1) ?? "";
+      expect(notePages(audit, line)).toEqual([lastPage]);
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isGlyphRunOf(line), lastPage),
+      });
+      expect(drops).toEqual([
+        {
+          pageIndex: lastPage,
+          kind: PDF_ITEM_KINDS.text,
+          layer: PDF_AUDIT_LAYERS.displayList,
+          item: expect.stringContaining(`footnote:1: text run "${line}"`),
+        },
+      ]);
+    });
   });
 });
 
@@ -678,24 +1063,313 @@ describe("a layout the audit cannot enumerate fails", () => {
     });
   });
 
-  test("a table row of only a field that draws nothing, on a page of its own", async () => {
+  test("a row split over pages whose only content is a PAGE field expects the page its paragraph is on", async () => {
+    const audit = await exported(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>` +
+        `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>` +
+        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>` +
+        "<w:p/>".repeat(70) +
+        `</w:tc></w:tr></w:tbl>`,
+    );
+    const pages = tableRowsByPage(audit);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.every((rows) => rows.length === 1)).toBe(true);
+    const items = itemsOf(audit);
+    expect(items).toHaveLength(1);
+    expect(
+      items.flatMap((placed) =>
+        placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
+      ),
+    ).toEqual([["1"]]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
+  });
+
+  test("a table row of only a field that draws nothing, on a page of its own, holds nothing", async () => {
     const audit = await exported(
       twoPageTable(`<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`),
     );
     expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
-    expect(layoutInventory(audit.laidOut).gaps).toEqual([
-      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 1 },
-    ]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
   });
 
-  test("a page whose only content is a field that draws nothing", async () => {
+  test("a page whose only content is a field that draws nothing holds nothing", async () => {
     const audit = await exported(
       `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`,
     );
-    expect(layoutInventory(audit.laidOut).gaps).toEqual([
-      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 0 },
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
+  });
+});
+
+describe("a story the audit checks nothing in fails", () => {
+  const EMPTY_FIELD = `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`;
+  const HEADER_STORY = { kind: "header", rId: "rIdHeader" } as const;
+  const ONE_PAGE = `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`;
+
+  test("a header of only a field that draws nothing holds no content", async () => {
+    const audit = await exported(ONE_PAGE, { header: EMPTY_FIELD });
+    expect(
+      itemsOf(audit).filter(({ story }) => story.kind === "header"),
+    ).toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a header field that draws text the builder skipped is a drop", async () => {
+    const audit = await exported(ONE_PAGE, { header: MERGE_FIELD });
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT), 0),
+    });
+    expect(drops).toEqual([
+      {
+        pageIndex: 0,
+        kind: PDF_ITEM_KINDS.text,
+        layer: PDF_AUDIT_LAYERS.displayList,
+        item: expect.stringContaining("header:rIdHeader: field"),
+      },
     ]);
   });
+
+  /** The export with its first picture on the first page unpainted, and reported. */
+  const withPictureReported = (
+    audit: AuditableExport,
+    story: DisplayUnsupportedItem["story"],
+    construct: DisplayUnsupported["construct"],
+  ): AuditableExport => {
+    const picture = itemsOf(audit).find(
+      ({ kind }) => kind === PDF_ITEM_KINDS.picture,
+    );
+    const blockId = picture?.scopes.at(0);
+    if (picture === undefined || blockId === undefined) {
+      throw new Error("the export places no picture");
+    }
+    return {
+      ...audit,
+      list: withReports(withFirstEmptied(audit.list, isImage, 0), [
+        {
+          construct,
+          pageIndex: 0,
+          detail: "image: seeded",
+          item: {
+            story,
+            blockId,
+            ...(picture.run === undefined ? {} : { run: picture.run }),
+          },
+        },
+      ]),
+    };
+  };
+
+  test.each([
+    ["a document", PICTURE, {}, BODY_STORY],
+    ["a header", ONE_PAGE, { header: PICTURE }, HEADER_STORY],
+  ] as const)(
+    "%s whose every item a layout integrity report excuses",
+    async (_, body, stories, story) => {
+      const audit = withPictureReported(
+        await exported(body, stories),
+        story,
+        UNSUPPORTED_CONSTRUCT.missingBlock,
+      );
+      expect(auditFindings(audit).unwrap()).toEqual({
+        drops: [],
+        gaps: [{ kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story }],
+      });
+    },
+  );
+
+  test.each([
+    ["a document", PICTURE, {}, BODY_STORY],
+    ["a header", ONE_PAGE, { header: PICTURE }, HEADER_STORY],
+  ] as const)(
+    "%s whose every item an item-level report excuses is a known gap, not an audit gap",
+    async (_, body, stories, story) => {
+      const audit = withPictureReported(
+        await exported(body, stories),
+        story,
+        UNSUPPORTED_CONSTRUCT.imageFormat,
+      );
+      expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    },
+  );
+
+  test("a reported picture does not take the paint of an identical one drawn beside it", async () => {
+    const audit = await exported(ONE_PAGE, { header: `${PICTURE}${PICTURE}` });
+    const pictures = itemsOf(audit).filter(
+      ({ kind }) => kind === PDF_ITEM_KINDS.picture,
+    );
+    expect(pictures).toHaveLength(2);
+    const reported = withPictureReported(
+      audit,
+      HEADER_STORY,
+      UNSUPPORTED_CONSTRUCT.imageFormat,
+    );
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported.list }),
+    ).toEqual([]);
+  });
+});
+
+describe("an item claims only its own report and its own paint", () => {
+  const HEADER_STORY = { kind: "header", rId: "rIdHeader" } as const;
+  const HEADER_TEXT = "Masthead words";
+  const PICTURE_RUN = PICTURE.replace("<w:p>", "").replace("</w:p>", "");
+  /** A paragraph that opens with the picture and runs onto the next page. */
+  const SPANNING = `<w:p>${PICTURE_RUN}<w:r><w:t>${"Spanning words ".repeat(250)}</w:t></w:r></w:p>`;
+  const TWIN = "Twin";
+  /** Two alike runs of one paragraph, which glyphs cannot tell apart. */
+  const TWINS = `<w:p><w:r><w:t>${TWIN}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>${TWIN}</w:t></w:r></w:p>`;
+
+  const spanningPicture = (audit: AuditableExport) => {
+    const picture = itemsOf(audit).find(
+      ({ kind, pages }) => kind === PDF_ITEM_KINDS.picture && pages.size > 1,
+    );
+    if (picture === undefined) {
+      throw new Error("no picture is placed on more than one page");
+    }
+    return picture;
+  };
+
+  /** The spanning paragraph reported unpainted on its second page. */
+  const spanningReport = (audit: AuditableExport): DisplayUnsupported => ({
+    construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+    pageIndex: 1,
+    detail: "seeded",
+    item: { story: BODY_STORY, blockId: spanningPicture(audit).scopes[0] },
+  });
+
+  /**
+   * The text box's outline left unpainted and reported as the builder reports
+   * an outline colour it cannot resolve, its drawn fill kept.
+   */
+  const withOutlineReported = (
+    audit: AuditableExport,
+    list = audit.list,
+  ): DisplayList => {
+    const outline = itemsOf(audit).find(
+      (placed) =>
+        placed.kind === PDF_ITEM_KINDS.shape &&
+        placed.shape === UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+    );
+    if (outline === undefined) {
+      throw new Error("the export places no text box outline");
+    }
+    return withReports(withFirstEmptied(list, isDashedOutline), [
+      {
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: Math.min(...outline.pages),
+        detail: "text box outline: seeded",
+        item: {
+          story: BODY_STORY,
+          blockId: outline.scopes[0],
+          part: UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+        },
+      },
+    ]);
+  };
+
+  test("a text box's drawn fill is not excused by the report about its outline", async () => {
+    const audit = await exported(DASHED_TEXT_BOX);
+    expect(
+      displayListFindings(itemsOf(audit), {
+        ...audit,
+        list: withOutlineReported(audit),
+      }),
+    ).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a reported picture on two pages leaves its paint to no other picture", async () => {
+    const audit = await exported(`${PICTURE}${SPANNING}`);
+    expect([...spanningPicture(audit).pages]).toEqual([0, 1]);
+    const list = withReports(withFirstEmptied(audit.list, isImage, 0), [
+      spanningReport(audit),
+    ]);
+    expect(displayListDrops(itemsOf(audit), { ...audit, list: list })).toEqual([
+      {
+        pageIndex: 0,
+        kind: PDF_ITEM_KINDS.picture,
+        layer: PDF_AUDIT_LAYERS.displayList,
+        item: expect.not.stringContaining(spanningPicture(audit).scopes[0]),
+      },
+    ]);
+  });
+
+  test(
+    "the order of the items and of the reports changes no finding",
+    async () => {
+      const audit = await exported(
+        `${PICTURE}${SPANNING}${DASHED_TEXT_BOX}${TWINS}`,
+        { header: `<w:p><w:r><w:t>${HEADER_TEXT}</w:t></w:r></w:p>` },
+      );
+      const headerText = itemsOf(audit).find(
+        ({ story, pages }) => story.kind === HEADER_STORY.kind && pages.has(0),
+      );
+      if (headerText === undefined) {
+        throw new Error("the header places no text on the first page");
+      }
+      const list = withReports(
+        withOutlineReported(
+          audit,
+          withFirstEmptied(
+            withFirstEmptied(audit.list, isGlyphRunOf(TWIN)),
+            isImage,
+            0,
+          ),
+        ),
+        [
+          spanningReport(audit),
+          {
+            construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+            pageIndex: 0,
+            detail: "seeded",
+            item: { story: HEADER_STORY, blockId: headerText.scopes[0] },
+          },
+        ],
+      );
+      const items = itemsOf(audit);
+      const sorted = <T>(values: readonly T[]): string[] =>
+        values.map((value) => JSON.stringify(value)).toSorted();
+      const findingsOf = (
+        ordered: readonly (typeof items)[number][],
+        reports: readonly DisplayUnsupported[],
+      ) => {
+        const { drops, gaps } = displayListFindings(ordered, {
+          ...audit,
+          list: {
+            ...list,
+            unsupported: reports,
+          },
+        });
+        return { drops: sorted(drops), gaps: sorted(gaps) };
+      };
+      const expected = findingsOf(items, list.unsupported);
+      expect(
+        displayListFindings(items, { ...audit, list: list }).drops.map(
+          ({ kind }) => kind,
+        ),
+      ).toEqual([PDF_ITEM_KINDS.picture, PDF_ITEM_KINDS.text]);
+      expect(expected.gaps).toEqual(
+        sorted([
+          { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: HEADER_STORY },
+        ]),
+      );
+      const permutationOf = <T>(values: readonly T[]) =>
+        fc.shuffledSubarray([...values], {
+          minLength: values.length,
+          maxLength: values.length,
+        });
+      assertProperty(
+        fc.property(
+          permutationOf(items),
+          permutationOf(list.unsupported),
+          (ordered, reports) => {
+            expect(findingsOf(ordered, reports)).toEqual(expected);
+          },
+        ),
+        { id: "pdf-export claims do not depend on item or report order" },
+      );
+    },
+    propertyTestTimeout(5_000),
+  );
 });
 
 describe("content streams", () => {

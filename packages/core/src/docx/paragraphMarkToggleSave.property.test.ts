@@ -13,6 +13,7 @@ import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -63,7 +64,7 @@ const caseArbitrary = fc.record({
 });
 
 const documentOf = async (
-  example: fc.RecordValue<typeof caseArbitrary>,
+  example: ArbitraryValue<typeof caseArbitrary>,
 ): Promise<ArrayBuffer> => {
   const styles =
     `${HEAD}<w:styles xmlns:w="${W}">` +

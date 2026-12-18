@@ -13,6 +13,8 @@ import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 
 export type DependencyManifest = {
   name: string;
+  imports?: Record<string, string>;
+  publishConfig?: { imports?: Record<string, string> };
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -123,11 +125,24 @@ export const checkImports = ({
         /^(?:https?:|data:)/u.test(specifier)
       )
         return [];
-      const name = packageName(specifier);
+      const alias = specifier.startsWith("#")
+        ? manifest.imports?.[specifier]
+        : undefined;
+      const packed =
+        alias === undefined
+          ? undefined
+          : manifest.publishConfig?.imports?.[specifier];
+      const inSource = fileName.startsWith("src/");
+      const target = (inSource ? alias : (packed ?? alias)) ?? specifier;
+      if (target.startsWith("./")) return [];
+      const name = packageName(target);
       // Source declaration references and stylesheet preprocessors are build inputs.
       // Emitted declarations and CSS must resolve from the consumer manifest.
       const sourceBuildInput =
-        fileName.startsWith("src/") && (typeOnly || fileName.endsWith(".css"));
+        inSource &&
+        (typeOnly ||
+          fileName.endsWith(".css") ||
+          packed?.startsWith("./dist/"));
       const declared = sourceBuildInput ? development : runtime;
       if (declared.has(name)) return [];
       // TypeScript resolves ambient type packages through @types when a package

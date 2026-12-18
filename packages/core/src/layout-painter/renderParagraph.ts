@@ -80,6 +80,7 @@ import type {
   TextRun,
 } from "../layout-engine/types";
 import { writeCommentAnchorIds } from "../render-dom/commentAnchorAttributes";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { AUTHOR_COLORS, getAuthorColorIdx } from "../utils/authorColors";
 import { resolveFontFamily } from "../utils/fontResolver";
 import { DOCX_BOLD_FONT_WEIGHT } from "../utils/fontWeights";
@@ -156,7 +157,7 @@ export const PARAGRAPH_CLASS_NAMES = {
   run: "layout-run",
   text: "layout-run-text",
   tab: "layout-run-tab",
-  image: "layout-run-image",
+  image: LAYOUT_IMAGE_CLASSES.runImage,
   lineBreak: "layout-run-linebreak",
 };
 
@@ -1309,7 +1310,7 @@ function renderInlineImageRun({
  */
 function renderBlockImage(run: ImageRun, doc: Document): HTMLElement {
   const container = doc.createElement("div");
-  container.className = "layout-block-image";
+  container.className = LAYOUT_IMAGE_CLASSES.blockImage;
   container.style.display = "block";
   container.style.textAlign = "center";
   container.style.marginTop = `${run.distTop ?? 6}px`;
@@ -1489,7 +1490,7 @@ function isStyleableHTMLElement(
 }
 
 function getImageRevisionStyleTarget(el: HTMLElement): HTMLElement {
-  if (!el.className.split(/\s+/u).includes("layout-block-image")) {
+  if (!el.className.split(/\s+/u).includes(LAYOUT_IMAGE_CLASSES.blockImage)) {
     return el;
   }
 

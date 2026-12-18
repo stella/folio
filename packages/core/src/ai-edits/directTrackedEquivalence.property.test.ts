@@ -18,6 +18,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -409,8 +410,7 @@ const editArbitrary = fc.record({
   ),
 });
 
-type Edit =
-  typeof editArbitrary extends fc.Arbitrary<infer Value> ? Value : never;
+type Edit = ArbitraryValue<typeof editArbitrary>;
 
 const mutate = (text: string, mutations: Edit["mutations"]): string => {
   let result = text;

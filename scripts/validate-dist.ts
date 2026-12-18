@@ -81,6 +81,7 @@ import { scanDistUrlTargets } from "./dist-url-targets";
 import { createLiteralChecklist } from "./lib/literal-checklist";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 import {
+  assertStandaloneInstall,
   buildAndPack,
   hostPeerInstallArgs,
   REACT_PEER_FLOOR,
@@ -264,7 +265,7 @@ await writeFile(
 
 const installArgs: string[] = [tarball];
 if (!isLeafTarget) {
-  installArgs.push(...hostPeerInstallArgs());
+  installArgs.push(...hostPeerInstallArgs("standalone"));
 }
 if (fontsTarball && target !== "fonts") {
   installArgs.push(fontsTarball);
@@ -313,6 +314,7 @@ if (target === "nuxt") {
   installArgs.push(coreTarball, vueTarball, "vue@^3");
 }
 await installCleanRoomDependencies({ consumerDir, dependencies: installArgs });
+if (!isLeafTarget) await assertStandaloneInstall(consumerDir);
 
 const installedDir = path.join(
   consumerDir,
@@ -320,6 +322,25 @@ const installedDir = path.join(
   ...pkgName.split("/"),
 );
 const installedDist = path.join(installedDir, "dist");
+
+if (target === "core") {
+  const lock: { packages: Record<string, unknown> } = Bun.JSONC.parse(
+    await readFile(path.join(consumerDir, "bun.lock"), "utf8"),
+  );
+  const installsPatterns = Object.keys(lock.packages).some(
+    (name) => name === "hyphen" || name.endsWith("/hyphen"),
+  );
+  record(
+    "hyphenation: standalone install uses packaged engine",
+    !installsPatterns,
+    installsPatterns ? "consumer includes the full pattern package" : "",
+  );
+  record(
+    "hyphenation: licence ships alongside the dictionaries",
+    existsSync(path.join(installedDir, "assets/hyphenation/LICENSE")),
+    "assets/hyphenation/LICENSE",
+  );
+}
 
 // --- runtime expectations ---------------------------------------------------
 const runtimeExpect: Record<string, Record<string, string[]>> = {

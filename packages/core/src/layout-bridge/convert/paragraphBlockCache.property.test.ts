@@ -17,6 +17,7 @@ import { TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertProperty,
@@ -188,7 +189,7 @@ const editArbitrary = fc.record({
   to: fc.double({ min: 0, max: 1, noNaN: true }),
   text: fc.constantFrom("x", "new words", " "),
 });
-type Edit = fc.RecordValue<typeof editArbitrary>;
+type Edit = ArbitraryValue<typeof editArbitrary>;
 
 /** Put the selection on the text nearest `from`, spanning `span` of the document. */
 const select = (view: HeadlessEditorView, edit: Edit): void => {

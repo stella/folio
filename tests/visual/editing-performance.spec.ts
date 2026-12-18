@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { TRANSACTION_LAYOUT_TIMING } from "../../packages/core/src/controller/layoutScheduler";
 import type {
   HiddenEditorPhase,
   HiddenEditorStateReason,
@@ -21,9 +22,19 @@ const MIN_DEMO_DOC_PAGES = 3;
 const INITIAL_LOAD_MEASURE_BLOCK_BUDGET = PARAGRAPH_COUNT + 10;
 const DEMO_INITIAL_MEASURE_BLOCK_BUDGET = 60;
 const INITIAL_RENDERED_PAGE_BUDGET = 4;
-const BURST_LAYOUT_COMPLETION_BUDGET = 2;
-const BURST_MEASURE_BLOCK_BUDGET = 50;
-const IDLE_MEASURE_BLOCK_BUDGET = 50;
+// On a paused clock a typed burst coalesces into one layout pass that
+// remeasures only the edited block.
+const BURST_LAYOUT_COMPLETIONS = 1;
+const BURST_MEASURED_BLOCKS = 1;
+
+// Playwright's fake clock runs requestAnimationFrame callbacks every 16 ms.
+const FAKE_CLOCK_FRAME_MS = 16;
+// A burst's last pass starts within the scheduler's latency cap and runs after
+// two frames: one to present the committed line, one for the pass.
+const BURST_SETTLE_MS =
+  TRANSACTION_LAYOUT_TIMING.maxDelayMs + 2 * FAKE_CLOCK_FRAME_MS;
+// Covers the round trip between reading the page's time and pausing at it.
+const CLOCK_PAUSE_LEAD_MS = 5_000;
 
 type LayoutWorkStats = {
   hiddenEditorPhases: Record<HiddenEditorPhase, number>;
@@ -80,6 +91,7 @@ test("typing in a large document does not remeasure every block during the burst
   page,
 }) => {
   await installLayoutMeasurement(page);
+  await page.clock.install();
 
   await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
   await waitForLargeDocumentReady(page);
@@ -110,13 +122,11 @@ test("typing in a large document does not remeasure every block during the burst
   expect(totalHiddenStateCreations(initialStats)).toBe(0);
   expect(initialStats.hiddenEditorPhases["editor-view"]).toBe(1);
 
-  await resetLayoutMeasurementStats(page);
-
   const docTextLengthBefore = await readLiveDocTextLength(page);
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
   await clickFirstParagraph(page);
-  await page.keyboard.type(TYPING_TEXT);
+  await typeBurstOnPausedClock(page, TYPING_TEXT);
   await waitForTypedEditSettled({
     browserPage: page,
     expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
@@ -157,16 +167,10 @@ test("typing in a large document does not remeasure every block during the burst
 
   expect(stats.layoutErrors).toEqual([]);
   expect(stats.measureBlockErrors).toEqual([]);
-  expect(stats.layoutCompletions).toBeGreaterThan(0);
-  expect(stats.layoutCompletions).toBeLessThanOrEqual(
-    BURST_LAYOUT_COMPLETION_BUDGET,
-  );
+  expect(stats.layoutCompletions).toBe(BURST_LAYOUT_COMPLETIONS);
   expect(stats.layoutReasons.initial).toBe(0);
   expect(stats.layoutReasons.transaction).toBeGreaterThan(0);
-  expect(stats.measureBlockCalls).toBeGreaterThan(0);
-  expect(stats.measureBlockCalls).toBeLessThanOrEqual(
-    BURST_MEASURE_BLOCK_BUDGET,
-  );
+  expect(stats.measureBlockCalls).toBe(BURST_MEASURED_BLOCKS);
   expect(downstreamPmStartAfter).toBe(
     downstreamPmStartBefore + TYPING_TEXT.length,
   );
@@ -202,6 +206,7 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   page,
 }) => {
   await installLayoutMeasurement(page);
+  await page.clock.install();
 
   await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
   await waitForLargeDocumentReady(page);
@@ -210,10 +215,8 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   const docTextLengthBefore = await readLiveDocTextLength(page);
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
-  await resetLayoutMeasurementStats(page);
-
   await clickFirstParagraph(page);
-  await page.keyboard.type(TYPING_TEXT);
+  await typeBurstOnPausedClock(page, TYPING_TEXT);
   await waitForTypedEditSettled({
     browserPage: page,
     expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
@@ -223,13 +226,10 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   const idleStats = await readLayoutMeasurementStats(page);
   expect(idleStats.layoutErrors).toEqual([]);
   expect(idleStats.measureBlockErrors).toEqual([]);
-  expect(idleStats.layoutCompletions).toBeGreaterThan(0);
+  expect(idleStats.layoutCompletions).toBe(BURST_LAYOUT_COMPLETIONS);
   expect(idleStats.layoutReasons.initial).toBe(0);
   expect(idleStats.layoutReasons.transaction).toBeGreaterThan(0);
-  expect(idleStats.measureBlockCalls).toBeGreaterThan(0);
-  expect(idleStats.measureBlockCalls).toBeLessThanOrEqual(
-    IDLE_MEASURE_BLOCK_BUDGET,
-  );
+  expect(idleStats.measureBlockCalls).toBe(BURST_MEASURED_BLOCKS);
 
   const idleSnapshot = await readLayoutSnapshot(page);
   expect(idleSnapshot.pages.length).toBeGreaterThanOrEqual(MIN_LARGE_DOC_PAGES);
@@ -574,6 +574,26 @@ async function waitForTypedEditSettled({
     editor.getDocument();
   });
   await flushAnimationFrames(browserPage);
+}
+
+/**
+ * Type `text` with the page clock paused, so every keystroke lands at the same
+ * instant, then run the clock past the burst's last layout pass. The number of
+ * passes then follows the scheduler's coalescing policy, not how long each
+ * keystroke takes to handle on the machine. Layout stats restart at the
+ * pause point. Requires `page.clock.install()` before navigation.
+ */
+async function typeBurstOnPausedClock(
+  browserPage: Page,
+  text: string,
+): Promise<void> {
+  const pageNow = await browserPage.evaluate(() => Date.now());
+  await browserPage.clock.pauseAt(pageNow + CLOCK_PAUSE_LEAD_MS);
+  // The jump to the pause point fires pending timers; their work is not the burst's.
+  await resetLayoutMeasurementStats(browserPage);
+  await browserPage.keyboard.type(text);
+  await browserPage.clock.runFor(BURST_SETTLE_MS);
+  await browserPage.clock.resume();
 }
 
 async function flushAnimationFrames(browserPage: Page): Promise<void> {

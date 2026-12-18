@@ -18,7 +18,6 @@ import type {
   RefObject,
 } from "react";
 
-import { SquarePenIcon } from "lucide-react";
 /**
  * DocxEditor Component
  *
@@ -260,6 +259,7 @@ import {
   DefaultPlaceholder,
   ParseError,
 } from "./DocxEditorHelpers";
+import { SquarePenIcon } from "./editorIcons";
 import { ErrorBoundary, ErrorProvider } from "./ErrorBoundary";
 import { useActiveHeading } from "./hooks/useActiveHeading";
 import { useContextMenu } from "./hooks/useContextMenu";

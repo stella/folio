@@ -15,9 +15,11 @@ import {
   type PageGeometry,
   resolveAnchoredImagePosition,
 } from "../../layout-painter/anchoredImagePosition";
+import { HIT_REGION_KINDS } from "../primitives";
 import type { DisplayPrimitive } from "../types";
 import type { BuildContext } from "./buildContext";
 import { paintImage } from "./imagePrimitives";
+import { blockRegion, type RegionDescriptor } from "./regions";
 import { unsupportedRunItem } from "./unsupported";
 
 export const pageGeometryOf = (page: Page): PageGeometry => ({
@@ -38,6 +40,8 @@ export type FloatingImagePlacement = {
   readonly run: ImageRun;
   /** `w:wrap behind` paints under the body text; everything else paints over it. */
   readonly behindDoc: boolean;
+  /** The picture's own region, as an anchored picture in a header has. */
+  readonly region: RegionDescriptor;
   readonly primitives: readonly DisplayPrimitive[];
 };
 
@@ -72,16 +76,26 @@ export const collectFloatingImages = ({
       fragmentYPx - geometry.marginTop,
       geometry,
     );
+    const fragment = {
+      blockId: block.id,
+      x: geometry.marginLeft + anchor.x,
+      y: geometry.marginTop + anchor.y,
+      width: run.width,
+      height: run.height,
+      ...(run.pmStart === undefined ? {} : { pmStart: run.pmStart }),
+      ...(run.pmEnd === undefined ? {} : { pmEnd: run.pmEnd }),
+    };
     placements.push({
       run,
       behindDoc: run.wrapType === "behind",
+      region: blockRegion({ fragment, kind: HIT_REGION_KINDS.image, context }),
       primitives: paintImage({
         source: run,
         rect: {
-          xPx: geometry.marginLeft + anchor.x,
-          yPx: geometry.marginTop + anchor.y,
-          widthPx: run.width,
-          heightPx: run.height,
+          xPx: fragment.x,
+          yPx: fragment.y,
+          widthPx: fragment.width,
+          heightPx: fragment.height,
         },
         context,
         label: "floating image",

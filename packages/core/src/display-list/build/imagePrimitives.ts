@@ -383,6 +383,11 @@ export class ImageTable {
     return this.formatFailureSrcs.has(src);
   }
 
+  /** The entry `src` was interned as; `undefined` if it was not, or could not be. */
+  internedAs(src: string): DisplayImageRef | undefined {
+    return this.refBySrc.get(src) ?? undefined;
+  }
+
   snapshot(): readonly DisplayImageSource[] {
     return this.sources;
   }
@@ -507,6 +512,7 @@ export const paintImage = ({
         originXPx: rect.xPx + rect.widthPx / 2,
         originYPx: rect.yPx + rect.heightPx / 2,
         children: drawn,
+        regions: [],
       });
     }
   }
