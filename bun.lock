@@ -219,6 +219,7 @@
         "@fontsource/carlito": "5.3.1",
         "@fontsource/cousine": "5.3.1",
         "@fontsource/lato": "5.3.1",
+        "@fontsource/montserrat": "5.3.1",
         "@fontsource/noto-sans-arabic": "5.3.1",
         "@fontsource/noto-sans-math": "5.3.1",
         "@fontsource/noto-sans-symbols-2": "5.3.1",
@@ -628,6 +629,8 @@
     "@fontsource/cousine": ["@fontsource/cousine@5.3.1", "", {}, "sha512-uwmubVPWWAgbwvanGrzApCdO51/jZeoHZ54rS7AFMXPgqYA+OD3Atq3IzT8UOoB6IsdzrwltX7Dsc59X+L5AiA=="],
 
     "@fontsource/lato": ["@fontsource/lato@5.3.1", "", {}, "sha512-3fCexcl0jgsXaKforqhq4OW8R+Fumi0hJMwQGFfbr6yOBWpKhv8HF5DeLnNMB2LKGbTnh8Mv2jvXIXSsEeZHGg=="],
+
+    "@fontsource/montserrat": ["@fontsource/montserrat@5.3.1", "", {}, "sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ=="],
 
     "@fontsource/noto-sans-arabic": ["@fontsource/noto-sans-arabic@5.3.1", "", {}, "sha512-kQoLozJlnAR0r5FUiY/oeZ1B73CDFvETdtgG4nmmDaZli8R4jWWxoBQbeq2LB/jDmf9k35/NwgnZe4xfwBITcg=="],
 
