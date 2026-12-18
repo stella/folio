@@ -15,6 +15,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseHeader } from "./headerFooterParser";
+import { VML_NAMED_COLOR_HEX } from "./vmlNamedColors";
 
 const NS =
   'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"' +
@@ -363,6 +364,42 @@ describe("parseHeader watermark detection", () => {
       throw new TypeError("expected text watermark");
     }
     expect(header.watermark.color).toBe("auto");
+  });
+
+  test("normalizes VML watermark color names without reinterpreting hex or auto", () => {
+    const parseColor = (fillcolor: string): string | undefined => {
+      const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:hdr ${NS}>
+  <w:p>
+    <w:r>
+      <w:pict>
+        <v:shape id="PowerPlusWaterMarkObject1" type="#_x0000_t136" fillcolor="${fillcolor}">
+          <v:textpath string="DRAFT"/>
+        </v:shape>
+      </w:pict>
+    </w:r>
+  </w:p>
+</w:hdr>`;
+      const header = parseHeader(xml);
+      if (!header.watermark || header.watermark.kind !== "text") {
+        throw new TypeError("expected text watermark");
+      }
+      return header.watermark.color;
+    };
+
+    for (const [name, hex] of Object.entries(VML_NAMED_COLOR_HEX)) {
+      expect(parseColor(name)).toBe(hex);
+      expect(parseColor(`  ${name.toUpperCase()}  `)).toBe(hex);
+    }
+    expect(parseColor("Silver")).toBe("C0C0C0");
+    expect(parseColor("green")).toBe("008000");
+    expect(parseColor("AUTO")).toBe("auto");
+    expect(parseColor("#c0c0c0")).toBe("C0C0C0");
+    expect(parseColor("c0c0c0")).toBe("C0C0C0");
+    expect(parseColor("#f0a")).toBe("F0A");
+    expect(parseColor("cornflowerblue")).toBe("CORNFLOWERBLUE");
+    expect(parseColor("#silver")).toBe("SILVER");
+    expect(parseColor("   ")).toBeUndefined();
   });
 
   test("recovers a DrawingML watermark when behindDoc is the xsd:boolean 'true'", () => {

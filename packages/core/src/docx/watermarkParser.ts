@@ -23,6 +23,7 @@
 import type { Watermark } from "../types/document";
 import { parseAnchorBehindDoc } from "./drawingUtils";
 import { captureVerbatimXml } from "./verbatimCapture";
+import { resolveVmlNamedColor } from "./vmlNamedColors";
 import {
   cloneWithXmlnsDeclarations,
   collectXmlnsDeclarations,
@@ -471,13 +472,23 @@ function readVmlFillColor(shape: XmlElement): string | undefined {
   if (!raw) {
     return undefined;
   }
-  // Word emits `fillcolor="#C0C0C0"` for the default light-gray text
-  // watermark. Strip the leading `#` so the model holds the bare hex.
-  // The documented `"auto"` sentinel is preserved lowercase — the
-  // renderer/serializer special-case the exact lowercase form when
-  // mapping back to Word's silver default; an uppercased `"AUTO"`
-  // would round-trip as the invalid CSS color `#AUTO`.
-  const stripped = raw.startsWith("#") ? raw.slice(1) : raw;
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  // Word emits named VML colors such as `fillcolor="silver"` alongside hex
+  // values like `fillcolor="#C0C0C0"`. Resolve supported VML named colors to
+  // bare uppercase RGB hex so downstream CSS/serializer paths never emit
+  // invalid `#SILVER`.
+  const namedColor = resolveVmlNamedColor(trimmed);
+  if (namedColor !== undefined) {
+    return namedColor;
+  }
+  // Strip the leading `#` so the model holds the bare hex. The documented
+  // `"auto"` sentinel is preserved lowercase: the renderer and serializer
+  // special-case the exact lowercase form when mapping back to Word's silver
+  // default; an uppercased `"AUTO"` would round-trip as invalid `#AUTO`.
+  const stripped = trimmed.startsWith("#") ? trimmed.slice(1) : trimmed;
   return stripped.toLowerCase() === "auto" ? "auto" : stripped.toUpperCase();
 }
 
