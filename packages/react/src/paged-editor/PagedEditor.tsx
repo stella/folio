@@ -91,7 +91,6 @@ import {
   type PageRendererName,
 } from "@stll/folio-core/display-list/editor/pageRenderer";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
-import { allowsDirectDrawingEdit } from "@stll/folio-core/docx/imageRawXml";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
 import { FontFaceLifecycle } from "@stll/folio-core/fonts/FontFaceLifecycle";
 import {
@@ -201,7 +200,6 @@ import {
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
-import { expectImageAttrs } from "@stll/folio-core/prosemirror/attrs";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -209,6 +207,7 @@ import {
   commitImageFloatMove,
   commitImageInlineMove,
   commitImageResize,
+  editableImageAt,
   isFloatingImage,
 } from "@stll/folio-core/prosemirror/imageCommit";
 import {
@@ -1997,16 +1996,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // The commit helpers refuse a drawing whose raw XML says more than the
         // model does. Resolve that here too, so the overlay never offers a
         // handle that would do nothing.
-        const node = hiddenPMRef.current?.getView()?.state.doc.nodeAt(pmPos);
+        const view = hiddenPMRef.current?.getView();
         return {
           element,
           pmPos,
           width: Math.round(rect.width / zoom),
           height: Math.round(rect.height / zoom),
-          allowsDirectEdit:
-            node?.type.name === "image"
-              ? allowsDirectDrawingEdit(expectImageAttrs(node)._docxRawXmlMode)
-              : true,
+          allowsDirectEdit: !!view && editableImageAt(view, pmPos) !== null,
         };
       },
       [zoom],
