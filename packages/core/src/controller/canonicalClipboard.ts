@@ -64,6 +64,7 @@ import {
   type XmlElement,
 } from "../docx/xmlParser";
 import {
+  groupDrawingAnchorIdsIn,
   outsideGroupDrawing,
   rangeAcrossGroupDrawings,
 } from "../prosemirror/anchoredTextBoxes";
@@ -1308,16 +1309,21 @@ export const prepareCanonicalPaste = ({
   if (slice === undefined)
     return refuse("The clipboard table holds no cells.", INVALID_CLIPBOARD);
   // The text boxes a moved or copied group drawing takes along, with the
-  // edits made in them.
+  // edits made in them: only a picture pasted with its group's markup holds
+  // them.
   const textBoxes = new Map<string, ProseNode>();
   if (moveTarget !== undefined)
     for (const [anchorId, box] of textBoxesLeftOut(state.doc, slice))
       textBoxes.set(anchorId, box);
-  else if (sourceCopy !== undefined)
+  else if (sourceCopy !== undefined) {
+    const held = groupDrawingAnchorIdsIn(slice.content);
     for (const anchorId of anchorsLeftBare(slice)) {
-      const box = sourceCopy.textBoxes.get(anchorId);
+      const box = held.has(anchorId)
+        ? sourceCopy.textBoxes.get(anchorId)
+        : undefined;
       if (box !== undefined) textBoxes.set(anchorId, box);
     }
+  }
   if (slice.openStart > 1 || slice.openEnd > 1)
     return refuse(
       "Clipboard tables and nested block containers require canonical table editing.",

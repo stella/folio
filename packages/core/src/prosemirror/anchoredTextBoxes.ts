@@ -178,6 +178,37 @@ export const characterAcrossGroupDrawing = (
 });
 
 /**
+ * The anchor ids in `content` that follow the picture of a group drawing
+ * carrying its markup, past nothing but other anchors. A group's text boxes
+ * are in its markup: a picture without it holds none.
+ */
+export const groupDrawingAnchorIdsIn = (content: Fragment): Set<string> => {
+  const ids = new Set<string>();
+  const collect = (fragment: Fragment): void => {
+    let inGroup = false;
+    fragment.forEach((node) => {
+      if (!node.isInline) {
+        inGroup = false;
+        collect(node.content);
+        return;
+      }
+      const anchorId = textBoxAnchorIdOf(node);
+      if (anchorId !== undefined) {
+        if (inGroup) ids.add(anchorId);
+        return;
+      }
+      const markup =
+        node.type.name === "image"
+          ? expectImageAttrs(node)._docxRawXml
+          : undefined;
+      inGroup = markup !== undefined && carriesDrawingGroup(markup);
+    });
+  };
+  collect(content);
+  return ids;
+};
+
+/**
  * Whether the editor holds `node` beside a container's blocks while the file
  * holds no block there: a range boundary, or a text box drawn in the
  * paragraph before it. A walk from one block to its neighbour passes these.

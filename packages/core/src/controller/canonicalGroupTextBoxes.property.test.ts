@@ -7,7 +7,7 @@ import { panic } from "better-result";
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
-import { type Node as ProseNode, Slice } from "prosemirror-model";
+import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
@@ -33,6 +33,7 @@ import { parseDocx } from "../docx/parser";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
+import { bytesToDataUrl } from "../utils/base64";
 import {
   type CanonicalCopy,
   canonicalCopy,
@@ -631,6 +632,68 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
     {
       numRuns: 100,
       id: "a group is saved with each of its text boxes once, inside it, whatever is done to it",
+    },
+  );
+});
+
+test("a picture pasted without its group's markup takes none of the group's text boxes", async () => {
+  await assertProperty(
+    fc.asyncProperty(group, async (generated) => {
+      const from = await packageWith(generated, null);
+      const shown = createCanonicalSession(from).unwrap().projection.doc;
+      const copy = canonicalCopy(
+        EditorState.create({
+          doc: shown,
+          selection: NodeSelection.create(shown, positionOf(shown, isImage)),
+        }),
+      );
+      // A picture read without the markup the clipboard does not carry,
+      // which another package pastes from its bytes.
+      const withoutMarkup = (fragment: Fragment): Fragment => {
+        const nodes: ProseNode[] = [];
+        fragment.forEach((node) => {
+          if (isImage(node))
+            nodes.push(
+              node.type.create({
+                ...node.attrs,
+                src: bytesToDataUrl(PNG, "image/png"),
+                _docxRawXml: null,
+                _docxRawXmlMode: null,
+                _docxRawImageFingerprint: null,
+              }),
+            );
+          else
+            nodes.push(
+              node.isLeaf ? node : node.copy(withoutMarkup(node.content)),
+            );
+        });
+        return Fragment.from(nodes);
+      };
+      const received = new Slice(
+        withoutMarkup(copy.slice.content),
+        copy.slice.openStart,
+        copy.slice.openEnd,
+      );
+      const session = createCanonicalSession(
+        await packageWith(generated, null),
+      ).unwrap();
+      const state = EditorState.create({ doc: session.projection.doc });
+      const commit = prepareCanonicalPaste({
+        session,
+        state,
+        slice: received,
+        pasteTarget: positionOf(state.doc, ({ text }) => text === "Tail") + 2,
+        sourceDocument: readModel(from),
+        sourceCopy: copy,
+      }).unwrap();
+      publish(session, state, commit);
+      expect(drawingTextBoxes(await savedXml(session))).toEqual(
+        [generated.texts.join("|"), ""].toSorted(),
+      );
+    }),
+    {
+      numRuns: 20,
+      id: "a picture pasted without its group's markup takes none of the group's text boxes",
     },
   );
 });
