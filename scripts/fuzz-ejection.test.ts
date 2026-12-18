@@ -184,6 +184,7 @@ const withStore = async (
         number: writes.length + 1,
         title,
         body: issueBody,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -455,6 +456,7 @@ test("ejection workflow pins main and separates replay from issue writes", () =>
   expect(report.needs).toBe("replay");
   expect(report.concurrency).toEqual({
     group: "fuzz-failure-issues",
+    queue: "max",
     "cancel-in-progress": false,
   });
   const pin = replay.steps.find((step: { id?: string }) => step.id === "base");

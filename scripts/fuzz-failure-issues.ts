@@ -300,6 +300,7 @@ export const parseIssueResponse = (value: unknown): Issue => {
   const body = value["body"];
   const state =
     typeof value["state"] === "string" ? value["state"].toLowerCase() : null;
+  const createdAt = value["created_at"] ?? value["createdAt"];
   const closedAt = value["closed_at"] ?? value["closedAt"] ?? null;
   const stateReason = value["state_reason"] ?? value["stateReason"] ?? null;
   if (
@@ -309,14 +310,18 @@ export const parseIssueResponse = (value: unknown): Issue => {
     typeof title !== "string" ||
     (body !== null && typeof body !== "string") ||
     (state !== "open" && state !== "closed") ||
+    typeof createdAt !== "string" ||
+    Number.isNaN(Date.parse(createdAt)) ||
     (closedAt !== null && typeof closedAt !== "string")
   )
     throw new IssueResponseError({ message: "Invalid GitHub issue fields" });
-  if (state === "open") return { number, title, body, state, closedAt: null };
+  if (state === "open")
+    return { number, title, body, createdAt, state, closedAt: null };
   return {
     number,
     title,
     body,
+    createdAt,
     state,
     closedAt,
     disposition: closedIssueDisposition(stateReason),
@@ -408,7 +413,7 @@ export const githubIssueStore = () =>
       ).trim();
       return parseIssueResponse(
         JSON.parse(
-          await $`gh issue view ${url} --json number,title,state,body,closedAt,stateReason`.text(),
+          await $`gh issue view ${url} --json number,title,state,body,createdAt,closedAt,stateReason`.text(),
         ),
       );
     },
@@ -433,17 +438,13 @@ export const githubIssueStore = () =>
     comments: (number: number) => Promise<string[]>;
   };
 
-const githubClassIssueStore = (): IssueStore => {
+export const githubClassIssueStore = (): Omit<IssueStore, "reopen"> => {
   const issues = githubIssueStore();
   return {
     list: issues.list,
     create: issues.create,
     edit: async (number, body) => {
       await $`gh issue edit ${number} --body-file ${writeBody(body)}`.quiet();
-    },
-    reopen: async (number, comment) => {
-      await issues.reopen(number);
-      await $`gh issue comment ${number} --body ${comment}`.quiet();
     },
     label: async (number, name, present) => {
       if (present) {
@@ -1408,12 +1409,12 @@ const main = async (): Promise<void> => {
               number: 1,
               title,
               body,
+              createdAt: context.date,
               state: "open",
               closedAt: null,
             });
           },
           edit: () => Promise.resolve(),
-          reopen: () => Promise.resolve(),
           label: () => Promise.resolve(),
         }
       : githubClassIssueStore(),
@@ -1422,7 +1423,9 @@ const main = async (): Promise<void> => {
     countsClean: options.result === RUN_RESULT.success,
   });
   for (const { fingerprint, issue } of filed) {
-    console.log(`${fingerprint}: ${issue ?? "not filed"}`);
+    console.log(
+      `${fingerprint}: ${issue ?? "not filed: the daily cap on new issues is reached"}`,
+    );
   }
   // Filed, and still red: the lane did not do its job.
   if (broken) requireFindings(findings);

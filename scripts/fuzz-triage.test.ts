@@ -78,7 +78,7 @@ describe("triage records", () => {
     expect(record.repro.digest).toMatch(/^[0-9a-f]{16}$/u);
     expect(record.cause).toMatchObject({
       invariant: "review.accept-equals-direct",
-      ops: "insertText > accept",
+      ops: "accept+insertText",
     });
   });
 
@@ -205,6 +205,7 @@ describe("filing buckets", () => {
   const store = () => {
     const issues: Issue[] = [];
     const created: string[] = [];
+    const edits: number[] = [];
     const value: IssueStore = {
       list: () => Promise.resolve([...issues]),
       create: (title, body) => {
@@ -212,6 +213,7 @@ describe("filing buckets", () => {
           number: issues.length + 100,
           title,
           body,
+          createdAt: "2026-10-01T00:00:00Z",
           state: "open",
           closedAt: null,
         };
@@ -219,10 +221,16 @@ describe("filing buckets", () => {
         created.push(title);
         return Promise.resolve(issue);
       },
-      edit: () => Promise.reject(new Error("edited")),
+      edit: (number, body) => {
+        const issue = issues.find((item) => item.number === number);
+        if (issue === undefined) throw new Error("Missing issue");
+        issue.body = body;
+        edits.push(number);
+        return Promise.resolve();
+      },
       reopen: () => Promise.reject(new Error("reopened")),
     };
-    return { issues, created, value };
+    return { issues, created, edits, value };
   };
 
   const context = {
@@ -234,22 +242,23 @@ describe("filing buckets", () => {
     trigger: RUN_TRIGGER.manual,
   };
 
-  test("files at most K confirmed, untracked buckets, one issue each", async () => {
+  test("files at most K confirmed, untracked buckets, one issue per family", async () => {
     const buckets = bucketsOf(DEFAULT_MAX_FILED + 2);
     const fake = store();
     const plan = planFiling(buckets, [], DEFAULT_MAX_FILED);
     expect(plan.file).toHaveLength(DEFAULT_MAX_FILED);
     expect(plan.deferred).toHaveLength(2);
-    const filed = await fileBuckets(plan, fake.value, context);
-    expect(filed).toHaveLength(DEFAULT_MAX_FILED);
-    expect(fake.created).toHaveLength(DEFAULT_MAX_FILED);
+    // Every bucket fails one property: one family, one issue.
+    expect(await fileBuckets(plan, fake.value, context)).toEqual(["#100"]);
+    expect(fake.created).toHaveLength(1);
 
-    // A second run skips what is tracked now and files the deferred ones.
+    // A second run skips what is tracked now; the deferred ones add rows.
     const next = planFiling(buckets, fake.issues, DEFAULT_MAX_FILED);
     expect(next.tracked).toHaveLength(DEFAULT_MAX_FILED);
     expect(next.file).toHaveLength(2);
-    await fileBuckets(next, fake.value, context);
-    expect(fake.created).toHaveLength(DEFAULT_MAX_FILED + 2);
+    expect(await fileBuckets(next, fake.value, context)).toEqual(["#100"]);
+    expect(fake.created).toHaveLength(1);
+    expect(fake.edits).toEqual([100]);
   });
 
   test("unconfirmed buckets are never filed", () => {

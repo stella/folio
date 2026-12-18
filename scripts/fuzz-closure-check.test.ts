@@ -108,6 +108,39 @@ describe("closure evidence", () => {
   });
 });
 
+test("a family issue that lists several signatures closes with evidence for each one a pull request pins", () => {
+  const other =
+    "test/property-seeds/packages%2Fdocx-core%2Fsrc%2Fops%2F__tests__%2Freview.property.test.ts.json";
+  const flow = { version: 1, title: "Guards #3783", steps: [] };
+  const { evidence, problems } = evidenceFor(3783, {
+    seeds: [
+      { file: SEEDS, before: null, after: registry([pin()]) },
+      {
+        file: other,
+        before: null,
+        after: registry([pin({ seed: 12, path: "1:0" })]),
+      },
+    ],
+    flows: [
+      {
+        file: "test/consumer-scenarios/flows/x.json",
+        contents: JSON.stringify(flow),
+      },
+    ],
+  });
+  expect(problems).toEqual([]);
+  expect(evidence.map((item) => item.kind)).toEqual(["pin", "pin", "flow"]);
+  const commands = closureCommands(evidence, "f".repeat(40), 2, new Map());
+  // Every pinned property runs its fresh seeds; the flow replays.
+  expect(commands).toHaveLength(5);
+  expect(
+    commands.filter((command) => command.includes("review.property.test.ts")),
+  ).toHaveLength(2);
+  expect(
+    commands.filter((command) => command.includes("law.property.test.ts")),
+  ).toHaveLength(2);
+});
+
 describe("closure commands", () => {
   const head = "f".repeat(40);
   const propertyEvidence = (properties: Record<string, unknown[]>) =>

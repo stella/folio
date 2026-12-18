@@ -4,14 +4,18 @@
  *
  *   bun scripts/fuzz-file-buckets.ts findings.jsonl [--max 5] [--confirm 2] [--apply]
  *
- * Dry run by default: prints what it would file. A bucket is filed once, as one
- * issue keyed by its root-cause signature (the reporter's own format, so later
- * nightly sightings update the same issue); a bucket an issue already tracks is
- * skipped, and unconfirmed buckets are never filed. Existing issues are never
- * edited, closed or reopened here.
+ * Dry run by default: prints what it would file. Buckets file as the reporter
+ * files a run (`fileClasses`): rows on their family's open issue, else one new
+ * issue per family within the daily cap. A bucket an issue already tracks is
+ * skipped, and unconfirmed buckets are never filed. Issues are never closed
+ * or reopened here.
  */
 import type { Context, Finding } from "./fuzz-failure-issues";
-import { githubIssueStore, LABEL, RUN_TRIGGER } from "./fuzz-failure-issues";
+import {
+  githubClassIssueStore,
+  LABEL,
+  RUN_TRIGGER,
+} from "./fuzz-failure-issues";
 import {
   causesTrackedBy,
   fileClasses,
@@ -67,48 +71,47 @@ export const bucketFinding = (bucket: Bucket): Finding => {
   };
 };
 
-/** File `plan.file` into `store` (only creates: every planned bucket is untracked). */
+type BucketStore = Omit<IssueStore, "reopen" | "label">;
+
+/** File `plan.file` into `store`; the issues it filed to, `null` for a bucket past the daily cap. */
 export const fileBuckets = async (
   plan: FilePlan,
-  store: IssueStore,
+  store: BucketStore,
   context: Context,
-): Promise<string[]> => {
+): Promise<(string | null)[]> => {
   if (plan.file.length === 0) return [];
   const filed = await fileClasses({
     findings: plan.file.map(bucketFinding),
     context,
     store,
     known: new Map(),
-    maxNewIssues: plan.file.length,
     countsClean: false,
-    adoptLegacy: false,
   });
   return [...new Set(filed.map(({ issue }) => issue))];
 };
 
-const dryRunStore = (issues: readonly Issue[]): IssueStore => {
+const dryRunStore = (issues: readonly Issue[], now: string): BucketStore => {
+  const listed = [...issues];
   let next = Math.max(0, ...issues.map(({ number }) => number)) + 1;
   return {
-    list: () => Promise.resolve([...issues]),
+    list: () => Promise.resolve([...listed]),
     create: (title, body) => {
       console.log(`=== would file: ${title}\n${body}\n`);
       const issue: Issue = {
         number: next,
         title,
         body,
+        createdAt: now,
         state: "open",
         closedAt: null,
       };
+      listed.push(issue);
       next += 1;
       return Promise.resolve(issue);
     },
-    edit: (number) => {
-      throw new Error(
-        `file-buckets never edits an existing issue (#${number})`,
-      );
-    },
-    reopen: (number) => {
-      throw new Error(`file-buckets never reopens an issue (#${number})`);
+    edit: (number, body) => {
+      console.log(`=== would update #${number}\n${body}\n`);
+      return Promise.resolve();
     },
   };
 };
@@ -132,7 +135,7 @@ const main = async (): Promise<void> => {
     readTriageRecords(file),
     Number(value("--confirm") ?? "2"),
   );
-  const github = githubIssueStore();
+  const github = githubClassIssueStore();
   const issues = await github.list();
   const plan = planFiling(buckets, issues, max);
   console.log(
@@ -148,26 +151,19 @@ const main = async (): Promise<void> => {
     lane: "local-triage",
     trigger: RUN_TRIGGER.manual,
   };
-  const store: IssueStore = apply
-    ? {
-        list: () => Promise.resolve(issues),
-        create: github.create,
-        edit: (number) => {
-          throw new Error(
-            `file-buckets never edits an existing issue (#${number})`,
-          );
-        },
-        reopen: (number) => {
-          throw new Error(`file-buckets never reopens an issue (#${number})`);
-        },
-      }
-    : dryRunStore(issues);
-  const filed = await fileBuckets(plan, store, context);
+  const filed = await fileBuckets(
+    plan,
+    apply ? github : dryRunStore(issues, context.date),
+    context,
+  );
+  const issuesFiled = filed.filter((issue) => issue !== null);
   console.log(
     apply
-      ? `Filed ${filed.join(", ") || "nothing"} with label ${LABEL.name}.`
+      ? `Filed ${issuesFiled.join(", ") || "nothing"} with label ${LABEL.name}.`
       : "Dry run: nothing was filed. Pass --apply to file.",
   );
+  if (filed.includes(null))
+    console.log("Some buckets wait: the daily cap on new issues is reached.");
 };
 
 if (import.meta.main) await main();

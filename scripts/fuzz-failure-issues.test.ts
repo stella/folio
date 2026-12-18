@@ -159,6 +159,7 @@ test("GitHub REST and CLI issue identities validate before filing", () => {
     number: 20,
     title: "List numbering: listLevel mismatch",
     body: null,
+    createdAt: "2026-09-30T00:00:00Z",
   };
   expect(
     parseIssueResponse({ ...fields, state: "open", closed_at: null }),
@@ -214,6 +215,19 @@ test("GitHub REST and CLI issue identities validate before filing", () => {
       state_reason: "reopened",
     }),
   ).toEqual({ ...fields, state: "open", closedAt: null });
+  // REST spells the creation time `created_at`; one without it is refused.
+  const { createdAt, ...rest } = fields;
+  expect(
+    parseIssueResponse({
+      ...rest,
+      created_at: createdAt,
+      state: "open",
+      closed_at: null,
+    }),
+  ).toEqual({ ...fields, state: "open", closedAt: null });
+  expect(() =>
+    parseIssueResponse({ ...rest, state: "open", closed_at: null }),
+  ).toThrow("Invalid GitHub issue fields");
   expect(
     parseCommentPages([[{ body: "Duplicate of #7" }], [{ body: "later" }]]),
   ).toEqual(["Duplicate of #7", "later"]);
@@ -234,6 +248,7 @@ test("paginated issue responses fail before matching malformed issue data", () =
     number: 20,
     title: "Standing report",
     body: "Evidence",
+    createdAt: "2026-10-01T00:00:00Z",
     state: "open",
     closed_at: null,
   };
@@ -286,6 +301,7 @@ test("a second signature in one invariant edits the open class issue", async () 
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -344,6 +360,7 @@ test("an absent class keeps its regression note and legacy report", async () => 
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -391,6 +408,7 @@ test("a class filed before signatures were tracked turns quiet only on clean run
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -508,6 +526,7 @@ test("a run that failed without findings never counts as clean", async () => {
         number: issues.length + 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -557,6 +576,7 @@ test("reproducing one fingerprint of a legacy class keeps it from turning quiet"
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -665,6 +685,7 @@ const fakeClient = (
         number: issues.length + 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -679,10 +700,11 @@ const fakeClient = (
     },
     reopen: (number) => {
       reopens.push(number);
-      replace(number, ({ title, body }) => ({
+      replace(number, ({ title, body, createdAt }) => ({
         number,
         title,
         body,
+        createdAt,
         state: "open",
         closedAt: null,
       }));
@@ -690,10 +712,11 @@ const fakeClient = (
     },
     close: (number, reason) => {
       closes.push({ number, reason });
-      replace(number, ({ title, body }) => ({
+      replace(number, ({ title, body, createdAt }) => ({
         number,
         title,
         body,
+        createdAt,
         state: "closed",
         closedAt: "2026-10-17T00:00:00Z",
         disposition: CLOSED_AS[reason],
@@ -1585,6 +1608,7 @@ test("a malformed signature body fails instead of opening a duplicate", async ()
       number: 1,
       title: "x",
       body: "Signature: 0123456789abcdef\n",
+      createdAt: "2026-10-01T00:00:00Z",
       state: "open",
       closedAt: null,
     },
