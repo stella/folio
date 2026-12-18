@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock, TableBlock, TableCell, TableRow } from "../types";
+import { measureParagraph } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
 import {
   expandAutoFitColumns,
@@ -57,7 +58,20 @@ const measureFromMap =
     return mode === "unwrapped" ? entry.unwrapped : entry.minimum;
   };
 
+const widthsFor = (options: Parameters<typeof expandAutoFitColumns>[0]) =>
+  expandAutoFitColumns(options).widths;
+
 describe("intrinsic autofit column distribution", () => {
+  test("a fractional reduction below the unwrapped width breaks at a space", () => {
+    const block = paragraph("label", "ID 001");
+    const line = measureParagraph(block, 400).lines.at(0);
+    if (!line) throw new TypeError("Expected a text line");
+    const limit = line.width - 0.125;
+    expect(measureParagraph(block, limit).lines).toHaveLength(1);
+    expect(
+      measureParagraph(block, limit, { widthMode: "intrinsic-cell" }).lines,
+    ).toHaveLength(2);
+  });
   test("distributes room between interval minima and max preferred widths across rows", () => {
     const r0c0 = autoCell("r0c0", {
       padding: { top: 0, right: 5, bottom: 0, left: 5 },
@@ -91,7 +105,7 @@ describe("intrinsic autofit column distribution", () => {
     const grid = buildTableCellGrid(table.rows, columnWidths.length);
 
     // totalMin = 140, totalPreferred = 800, availableWidth = 470 => fraction = 0.5.
-    const result = expandAutoFitColumns({
+    const result = widthsFor({
       table,
       grid,
       columnWidths,
@@ -127,7 +141,7 @@ describe("intrinsic autofit column distribution", () => {
 
     // totalMin = 150, totalPreferred = 550, availableWidth = 350 => fraction = 0.5.
     // Span [0, 2) target = 250 split 40:120 (1:3) => [62.5, 187.5]; col 2 => 100.
-    const result = expandAutoFitColumns({
+    const result = widthsFor({
       table,
       grid,
       columnWidths,
@@ -145,7 +159,7 @@ describe("intrinsic autofit column distribution", () => {
     const columnWidths = [180, 180];
     const grid = buildTableCellGrid(table.rows, columnWidths.length);
 
-    const nonOverflow = expandAutoFitColumns({
+    const nonOverflow = widthsFor({
       table,
       grid,
       columnWidths,
@@ -159,7 +173,7 @@ describe("intrinsic autofit column distribution", () => {
     });
     expect(nonOverflow).toEqual([180, 180]);
 
-    const minimaExceed = expandAutoFitColumns({
+    const minimaExceed = widthsFor({
       table,
       grid,
       columnWidths: [100, 100],
@@ -178,7 +192,7 @@ describe("intrinsic autofit column distribution", () => {
     const table = autoTable([row("r", [autoCell("a"), autoCell("b")])]);
     const columnWidths = [120, 279.5];
     expect(
-      expandAutoFitColumns({
+      widthsFor({
         table,
         grid: buildTableCellGrid(table.rows, columnWidths.length),
         columnWidths,
@@ -201,7 +215,7 @@ describe("intrinsic autofit column distribution", () => {
       const columnWidths = [150, 150];
       const grid = buildTableCellGrid(table.rows, columnWidths.length);
 
-      const result = expandAutoFitColumns({
+      const result = widthsFor({
         table,
         grid,
         columnWidths,
@@ -221,7 +235,7 @@ describe("intrinsic autofit column distribution", () => {
   test("falls back on zero grid, gaps, mismatched partitions, mixed cell widths, and nested tables", () => {
     const emptyTable = autoTable([row("r0", [autoCell("c0")])]);
     expect(
-      expandAutoFitColumns({
+      widthsFor({
         table: emptyTable,
         grid: buildTableCellGrid(emptyTable.rows, 0),
         columnWidths: [],
@@ -233,7 +247,7 @@ describe("intrinsic autofit column distribution", () => {
     const gappedC0 = autoCell("g0");
     const gappedTable = autoTable([row("r0", [gappedC0], { gridBefore: 1 })]);
     expect(
-      expandAutoFitColumns({
+      widthsFor({
         table: gappedTable,
         grid: buildTableCellGrid(gappedTable.rows, 2),
         columnWidths: [150, 150],
@@ -253,7 +267,7 @@ describe("intrinsic autofit column distribution", () => {
       row("r1", [m2, m3]),
     ]);
     expect(
-      expandAutoFitColumns({
+      widthsFor({
         table: mismatchedTable,
         grid: buildTableCellGrid(mismatchedTable.rows, 3),
         columnWidths: [100, 100, 100],
@@ -275,7 +289,7 @@ describe("intrinsic autofit column distribution", () => {
     });
     const mixedTable = autoTable([row("r0", [autoC, fixedC])]);
     expect(
-      expandAutoFitColumns({
+      widthsFor({
         table: mixedTable,
         grid: buildTableCellGrid(mixedTable.rows, 2),
         columnWidths: [150, 150],
@@ -298,7 +312,7 @@ describe("intrinsic autofit column distribution", () => {
     const nestedC1 = autoCell("nested-c1");
     const nestedTable = autoTable([row("r0", [nestedC0, nestedC1])]);
     expect(
-      expandAutoFitColumns({
+      widthsFor({
         table: nestedTable,
         grid: buildTableCellGrid(nestedTable.rows, 2),
         columnWidths: [150, 150],

@@ -100,9 +100,12 @@ export const expandAutoFitColumns = ({
   columnWidths,
   availableWidth,
   measureContentWidth,
-}: ExpandAutoFitColumnsOptions): number[] => {
+}: ExpandAutoFitColumnsOptions): {
+  widths: number[];
+  mode: "grid" | "intrinsic";
+} => {
   if (table.layout === "fixed" || columnWidths.length === 0) {
-    return columnWidths;
+    return { widths: columnWidths, mode: "grid" };
   }
 
   const columnCount = columnWidths.length;
@@ -242,12 +245,12 @@ export const expandAutoFitColumns = ({
       availableWidth,
     });
     if (distributed !== undefined) {
-      return distributed;
+      return { widths: distributed, mode: "intrinsic" };
     }
   }
 
   if (!requiresGrowth) {
-    return columnWidths;
+    return { widths: columnWidths, mode: "grid" };
   }
   const bounds = Array.from(constraints.values());
   const expanded = [...columnWidths];
@@ -292,5 +295,5 @@ export const expandAutoFitColumns = ({
       interval.slack -= reclaimed;
     }
   }
-  return expanded;
+  return { widths: expanded, mode: "grid" };
 };
