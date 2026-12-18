@@ -11,6 +11,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type {
   Page,
   ParagraphBlock,
@@ -179,7 +180,12 @@ describe("renderFootnoteArea overflow clamp", () => {
     const fn = makeParagraphFootnote(50);
     const pageEl = renderPage(
       { ...basePage, footnoteReservedHeight: reserved, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 
@@ -203,7 +209,12 @@ describe("renderFootnoteArea overflow clamp", () => {
         footnoteReservedHeight: reservedTooSmall,
         fragments: [],
       },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument, footnoteArea: footnotes },
     ) as unknown as FakeElement;
 
@@ -227,7 +238,12 @@ describe("renderFootnoteArea overflow clamp", () => {
     const fn = makeParagraphFootnote(oversized);
     const pageEl = renderPage(
       { ...basePage, footnoteReservedHeight: 0, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 
@@ -260,7 +276,12 @@ describe("footnote separator height parity", () => {
     const fn = makeParagraphFootnote(20);
     const pageEl = renderPage(
       { ...basePage, footnoteReservedHeight: 100, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 
@@ -290,7 +311,12 @@ describe("footnote separator height parity", () => {
         footnoteSeparator,
         fragments: [],
       },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 

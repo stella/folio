@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type {
   MeasuredLine,
   ParagraphBlock,
@@ -508,7 +509,12 @@ describe("renderLine right-tab flex anchor", () => {
       leftIndentPx: 0,
       contentWidthPx: 400,
       lineRightEdgePx: 400,
-      context: { pageNumber: 1, totalPages: 1, section: "header" },
+      context: {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "header",
+      },
     }) as unknown as FakeElement;
 
     expect(lineEl.dataset["flexLine"]).toBeUndefined();
@@ -833,6 +839,7 @@ describe("renderLine right-tab flex anchor", () => {
     const lineEl = renderLine(block, line, undefined, fakeDocument, {
       availableWidth: 600,
       context: {
+        fieldClock: DEFAULT_FIELD_CLOCK,
         pageNumber: 1,
         totalPages: 10,
         section: "body",

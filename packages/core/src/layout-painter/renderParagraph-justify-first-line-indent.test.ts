@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
@@ -183,7 +184,12 @@ function renderJustifiedFirstLine(
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument },
     );
     return { firstLineEl: fragmentEl.children[0] as HTMLElement, fragmentEl };
@@ -456,6 +462,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isFirstLine: false,
       finalLineStretches: false,
       context: {
+        fieldClock: DEFAULT_FIELD_CLOCK,
         pageNumber: 1,
         totalPages: 1,
         section: "body",
@@ -591,7 +598,12 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isLastLine: true,
       isFirstLine: false,
       finalLineStretches: false,
-      context: { pageNumber: 1, totalPages: 1, section: "body" },
+      context: {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
     }) as unknown as FakeElement;
 
     expect(lineEl.children.at(0)?.style.transform).toBe("scaleX(0)");
@@ -675,6 +687,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isFirstLine: true,
       finalLineStretches: false,
       context: {
+        fieldClock: DEFAULT_FIELD_CLOCK,
         pageNumber: 1,
         totalPages: 1,
         section: "body",

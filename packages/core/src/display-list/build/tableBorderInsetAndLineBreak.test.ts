@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../../fields/fieldClock";
 import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
@@ -56,7 +57,12 @@ const paintTableBlock = (block: TableBlock) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      {
+        fieldClock: DEFAULT_FIELD_CLOCK,
+        pageNumber: 1,
+        totalPages: 1,
+        section: "body",
+      },
       { document: fakeDocument },
     );
     output = { lines, texts, dom, fragmentX: fragment.x };

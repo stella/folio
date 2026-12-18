@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { measureTextBoxBlock } from "../layout-engine/measure/measureBlocks";
@@ -456,6 +457,7 @@ describe("renderPages watermark overlays", () => {
   test("removes a stale per-header watermark during an incremental rerender", () => {
     const container = fakeDocument.createElement("div");
     const options = {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       document: fakeDocument as unknown as Document,
       watermarkByHeaderRId,
     };
@@ -480,6 +482,7 @@ describe("renderPages watermark overlays", () => {
   test("an incremental rerender puts a new watermark under the header and footer", () => {
     const container = fakeDocument.createElement("div");
     const options = {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       document: fakeDocument as unknown as Document,
       watermarkByHeaderRId,
     };
@@ -513,6 +516,7 @@ describe("renderPages watermark overlays", () => {
     };
 
     renderPages(pages, container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       ...options,
       bookmarkPages: new Map([["_Target", 2]]),
     });
@@ -523,6 +527,7 @@ describe("renderPages watermark overlays", () => {
     expect(firstShell.textContent).toBe("2");
 
     renderPages(pages, container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       ...options,
       bookmarkPages: new Map([["_Target", 4]]),
     });
@@ -540,6 +545,7 @@ describe("renderPages watermark overlays", () => {
     };
 
     renderPages(pages, container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       ...options,
       bookmarkPages: new Map([["_Target", 2]]),
     });
@@ -550,6 +556,7 @@ describe("renderPages watermark overlays", () => {
     expect(firstShell.textContent).toBe("2");
 
     renderPages(pages, container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       ...options,
       bookmarkPages: new Map([["_Target", 4]]),
     });
@@ -569,6 +576,7 @@ describe("renderPages watermark overlays", () => {
     container.append(overlay);
 
     renderPages(makePages("h1"), container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       document: fakeDocument as unknown as Document,
     });
 
@@ -673,6 +681,7 @@ describe("renderPages repaint after a font load", () => {
     const container = fakeDocument.createElement("div");
     const pages = makeHeadingPages();
     renderPages(pages, container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       blockLookup: headingLookup(beforeLoad),
       document: fakeDocument as unknown as Document,
     });
@@ -687,6 +696,7 @@ describe("renderPages repaint after a font load", () => {
     expect(lineCount()).toBe(2);
 
     renderPages(pages, container as unknown as HTMLElement, {
+      fieldClock: DEFAULT_FIELD_CLOCK,
       blockLookup: headingLookup(afterLoad),
       document: fakeDocument as unknown as Document,
     });

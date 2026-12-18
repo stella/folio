@@ -174,7 +174,8 @@ export const startPreviewServer = async ({
         };
       if (rendered !== null && rendered.fileVersion === file.value.fileVersion)
         return rendered;
-      const list = await buildDisplayList(file.value);
+      // A live preview shows fields as of this render.
+      const list = await buildDisplayList(file.value, new Date().toISOString());
       if (list.isErr()) {
         return {
           type: "error",

@@ -1375,8 +1375,7 @@
     "TS2352": 1
   },
   "packages/core/src/layout-painter/renderParagraph-inline-image.test.ts": {
-    "TS2339": 2,
-    "TS2741": 1
+    "TS2339": 2
   },
   "packages/core/src/layout-painter/renderParagraph-list-hanging-indent.test.ts": {
     "TS2339": 1,

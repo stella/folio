@@ -18,6 +18,10 @@ import {
   buildDocxDisplayList,
   writeDisplayListPdf,
 } from "@stll/folio-core/export-pdf";
+import {
+  DEFAULT_FIELD_LOCALE,
+  DEFAULT_FIELD_TIME_ZONE,
+} from "@stll/folio-core/fields/fieldClock";
 
 import { cliFontFaces } from "./cli-fonts";
 import type { LoadedFile } from "./document";
@@ -33,12 +37,22 @@ const renderError = (message: string): FolioCliError =>
 const describe = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** The document's display list, measured with the CLI's faces. */
+/**
+ * The document's display list, measured with the CLI's faces. `DATE` and
+ * `TIME` fields read `timestamp` in the export's default zone and locale, as
+ * `exportDocxToPdf` does, so `--date` makes a render reproducible anywhere.
+ */
 export const buildDisplayList = async (
   file: LoadedFile,
+  timestamp: string,
 ): Promise<Result<DisplayList, FolioCliError>> => {
   const built = await buildDocxDisplayList(file.bytes.slice().buffer, {
     fonts: cliFontFaces().source,
+    clock: {
+      instant: new Date(timestamp),
+      timeZone: DEFAULT_FIELD_TIME_ZONE,
+      locale: DEFAULT_FIELD_LOCALE,
+    },
   });
   return built.isOk()
     ? Result.ok(built.value.list)
@@ -98,7 +112,7 @@ export const renderPdf = async ({
   pages,
   timestamp,
 }: RenderPdfOptions): Promise<Result<RenderedOutput, FolioCliError>> => {
-  const list = await buildDisplayList(file);
+  const list = await buildDisplayList(file, timestamp);
   if (list.isErr()) return Result.err(list.error);
   const selected = checkPages(list.value, pages);
   if (selected.isErr()) return Result.err(selected.error);
@@ -158,6 +172,8 @@ type RenderPngOptions = {
   /** One-based page numbers; `undefined` renders every page. */
   pages: readonly number[] | undefined;
   scale: number;
+  /** The instant `DATE` and `TIME` fields are read at. */
+  timestamp: string;
 };
 
 /** Each page, in the order asked, as one PNG. */
@@ -168,8 +184,9 @@ export const renderPng = async ({
   file,
   pages,
   scale,
+  timestamp,
 }: RenderPngOptions): Promise<Result<RenderedPages, FolioCliError>> => {
-  const list = await buildDisplayList(file);
+  const list = await buildDisplayList(file, timestamp);
   if (list.isErr()) return Result.err(list.error);
   const numbers =
     pages ??

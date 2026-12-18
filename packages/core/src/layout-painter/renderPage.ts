@@ -10,6 +10,7 @@ import { panic } from "better-result";
 import { statesNoBorder } from "@stll/docx-core/model";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import type { FieldClock } from "../fields/fieldClock";
 import type { RunningStyleReferences } from "../fields/runningStyleReferences";
 import {
   type DocumentFontFacts,
@@ -1271,7 +1272,7 @@ export function renderFootnoteArea(
   footnotes: FootnoteRenderItem[],
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   windows?: readonly FootnoteWindow[],
   separatorBand: FootnoteSeparatorBand = DEFAULT_FOOTNOTE_SEPARATOR_BAND,
 ): HTMLElement {
@@ -1336,7 +1337,7 @@ function renderFootnoteContent(
   footnote: FootnoteRenderItem,
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   noteWindow?: FootnoteWindow,
 ): HTMLElement {
   const content = footnote.content;
@@ -1362,12 +1363,13 @@ function renderFootnoteContent(
   }
 
   const renderContext: RenderContext = {
-    pageNumber: context?.pageNumber ?? 0,
-    ...(context?.pageNumberFormat === undefined
+    pageNumber: context.pageNumber,
+    ...(context.pageNumberFormat === undefined
       ? {}
       : { pageNumberFormat: context.pageNumberFormat }),
-    totalPages: context?.totalPages ?? 0,
-    section: context?.section ?? "body",
+    totalPages: context.totalPages,
+    section: context.section,
+    fieldClock: context.fieldClock,
     contentWidth,
     inlinePictureSizing: "textColumnFit",
     inlinePictureViewport: { left: 0, right: contentWidth },
@@ -2341,6 +2343,8 @@ function liftBehindHeaderFooterElements(
  */
 type FullPageOptions = RenderPageOptions & {
   footnotesByPage?: Map<number, FootnoteRenderItem[]>;
+  /** The clock `DATE` and `TIME` fields are painted with. */
+  fieldClock: FieldClock;
 };
 
 /**
@@ -2471,6 +2475,7 @@ function buildPageRenderArgs(
       : { pageNumberFormat: page.logicalNumberFormat }),
     totalPages,
     section: "body",
+    fieldClock: options.fieldClock,
     ...(options.bookmarkPages ? { bookmarkPages: options.bookmarkPages } : {}),
     ...(options.bookmarkText ? { bookmarkText: options.bookmarkText } : {}),
     ...(options.seqValues ? { seqValues: options.seqValues } : {}),
@@ -3194,10 +3199,7 @@ const VIRTUALIZATION_THRESHOLD = 8;
 export function renderPages(
   pages: Page[],
   container: HTMLElement,
-  options: RenderPageOptions & {
-    pageGap?: number;
-    footnotesByPage?: Map<number, FootnoteRenderItem[]>;
-  } = {},
+  options: FullPageOptions & { pageGap?: number },
 ): void {
   const totalPages = pages.length;
   const pageGap = options.pageGap ?? 24;

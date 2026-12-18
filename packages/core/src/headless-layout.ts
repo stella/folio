@@ -40,6 +40,7 @@ import { resolveDocumentGridLinePitch } from "./docx/documentGrid";
 import { createParseWarningCollector } from "./docx/parseContext";
 import { parseDocx } from "./docx/parser";
 import { formatParseWarnings } from "./docx/parseWarningMessage";
+import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fields/fieldClock";
 import { buildHeaderFooterFieldValues } from "./fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
@@ -156,11 +157,12 @@ export type HeadlessLayoutOptions = {
   /** Gap between pages. Only a viewer cares; export passes 0. */
   readonly pageGap?: number;
   /**
-   * The instant `DATE` and `TIME` fields in a header or footer are measured
-   * with. Defaults to the wall clock; pass a fixed instant when two runs over
-   * one package must produce byte-identical output.
+   * The instant, time zone and locale `DATE` and `TIME` fields in a header or
+   * footer are measured with. Defaults to {@link DEFAULT_FIELD_CLOCK}, never
+   * to the process's clock, zone or locale, so a layout depends only on its
+   * arguments.
    */
-  readonly now?: Date;
+  readonly clock?: FieldClock;
 };
 
 export type HeadlessLayoutResult = {
@@ -315,14 +317,14 @@ type ConvertStoriesOptions = {
    * number rather than of the page it happens to be measured for.
    */
   readonly pageCount: number;
-  readonly now: Date;
+  readonly clock: FieldClock;
   /** Absent until the body is laid out: there are no pages to read. */
   readonly getRunningStyleReferences?: () => RunningStyleReferences;
 };
 
 type StoryFields = Pick<
   ConvertStoriesOptions,
-  "pageCount" | "now" | "getRunningStyleReferences"
+  "pageCount" | "clock" | "getRunningStyleReferences"
 >;
 
 type HeadlessStories = {
@@ -347,7 +349,7 @@ const convertStories = ({
   metrics,
   storyOptions,
   pageCount,
-  now,
+  clock,
   getRunningStyleReferences,
 }: ConvertStoriesOptions): ReadonlyMap<string, HeaderFooterContent> => {
   const contentByRId = new Map<string, HeaderFooterContent>();
@@ -363,7 +365,7 @@ const convertStories = ({
           buildHeaderFooterFieldValues(
             blocks,
             pageCount,
-            now,
+            clock,
             getRunningStyleReferences === undefined
               ? {}
               : { getRunningStyleReferences },
@@ -875,7 +877,7 @@ export const layoutDocxHeadless = async (
     // measure against.
     const stories = Result.try(() => {
       const pageCount = layout.pages.length;
-      const now = options.now ?? new Date();
+      const clock = options.clock ?? DEFAULT_FIELD_CLOCK;
       const styleReferences: { value?: RunningStyleReferences } = {};
       const getRunningStyleReferences = () =>
         (styleReferences.value ??= collectRunningStyleReferences({
@@ -883,7 +885,7 @@ export const layoutDocxHeadless = async (
           blocks,
           styles: document.package.styles,
         }));
-      const fields = { pageCount, now, getRunningStyleReferences };
+      const fields = { pageCount, clock, getRunningStyleReferences };
       const { headerContentByRId, footerContentByRId } =
         convertHeadersAndFooters(fields);
       return {
@@ -924,7 +926,7 @@ export const layoutDocxHeadless = async (
   const layOut = () => {
     const first = layOutOnce({
       pageCount: 1,
-      now: options.now ?? new Date(),
+      clock: options.clock ?? DEFAULT_FIELD_CLOCK,
     });
     return first.isErr() || first.value.bodyStays
       ? first

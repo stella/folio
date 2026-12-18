@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { buildRawPackage } from "../../__tests__/documentShapes";
+import { DEFAULT_FIELD_CLOCK } from "../../fields/fieldClock";
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
 import {
@@ -224,7 +225,12 @@ describe("distributed alignment", () => {
         fragment,
         block,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        {
+          fieldClock: DEFAULT_FIELD_CLOCK,
+          pageNumber: 1,
+          totalPages: 1,
+          section: "body",
+        },
         { document: fakeDocument },
       ) as unknown as FakeElement;
       const line = element.children.at(0);

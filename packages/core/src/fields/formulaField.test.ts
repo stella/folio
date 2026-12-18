@@ -8,6 +8,7 @@ import type { FieldRun } from "../layout-engine/types";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document } from "../types/document";
 import { evaluateField } from "./evaluateField";
+import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -41,7 +42,7 @@ const context = (overrides: Partial<FieldContext> = {}): FieldContext => ({
   bookmarkPages: new Map(),
   bookmarkText: new Map(),
   seqValues: new Map(),
-  now: new Date(0),
+  clock: DEFAULT_FIELD_CLOCK,
   ...overrides,
 });
 

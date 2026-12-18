@@ -10,11 +10,17 @@ import type {
   TableBlock,
   TableFragment,
 } from "../layout-engine/types";
+import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fieldClock";
 import {
   buildHeaderFooterFieldValues,
   resolveFieldValues,
 } from "./resolveFieldValues";
 import type { SharedFieldInputs } from "./resolveFieldValues";
+
+const NEW_YEAR_2026: FieldClock = {
+  ...DEFAULT_FIELD_CLOCK,
+  instant: new Date("2026-01-01T00:00:00Z"),
+};
 
 const MARGINS: PageMargins = { top: 96, right: 96, bottom: 96, left: 96 };
 
@@ -72,7 +78,7 @@ const shared = (over: Partial<SharedFieldInputs> = {}): SharedFieldInputs => ({
   bookmarkText: new Map(),
   seqValues: new Map(),
   sectionPageCounts: new Map(),
-  now: new Date(2026, 0, 1),
+  clock: NEW_YEAR_2026,
   ...over,
 });
 
@@ -114,9 +120,9 @@ describe("resolveFieldValues", () => {
 
     expect(values.get(10)).toBe("5");
     expect(values.get(20)).toBe("7");
-    expect(
-      buildHeaderFooterFieldValues(blocks, 6, new Date(2026, 0, 1)).get(10),
-    ).toBe("10");
+    expect(buildHeaderFooterFieldValues(blocks, 6, NEW_YEAR_2026).get(10)).toBe(
+      "10",
+    );
     // Reserved at the widest page: `NUMPAGES - PAGE` is widest on page 1.
     const remaining: FieldRun = {
       ...field(30, " = NUMPAGES - PAGE "),
@@ -131,7 +137,7 @@ describe("resolveFieldValues", () => {
       buildHeaderFooterFieldValues(
         [para("f", [remaining])],
         100,
-        new Date(2026, 0, 1),
+        NEW_YEAR_2026,
       ).get(30),
     ).toBe("99");
   });
@@ -273,8 +279,6 @@ describe("resolveFieldValues", () => {
 });
 
 describe("buildHeaderFooterFieldValues", () => {
-  const now = new Date(2026, 0, 1);
-
   test("reserves page-number fields at the widest page width", () => {
     const blocks: FlowBlock[] = [
       para("p", [
@@ -284,7 +288,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 42, now);
+    const values = buildHeaderFooterFieldValues(blocks, 42, NEW_YEAR_2026);
 
     // All three reserve the largest page count's width.
     expect(values.get(10)).toBe("42");
@@ -302,7 +306,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 4, now, {
+    const values = buildHeaderFooterFieldValues(blocks, 4, NEW_YEAR_2026, {
       bookmarkPages: new Map([["_x", 12]]),
       bookmarkText: new Map([["_caption", "Figure 2: Caption"]]),
       seqValues: new Map([[40, 3]]),
@@ -319,7 +323,7 @@ describe("buildHeaderFooterFieldValues", () => {
       para("p", [field(10, "PAGE \\* ROMAN"), field(20, "PAGE")]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 9, now);
+    const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026);
 
     expect(values.get(10)).toBe("VIII");
     expect(values.get(20)).toBe("9");
@@ -333,7 +337,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 9, now, {
+    const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026, {
       sectionPageCounts: new Map([
         [0, 1],
         [1, 8],

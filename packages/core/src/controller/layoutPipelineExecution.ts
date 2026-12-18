@@ -11,6 +11,7 @@ import {
 import { resolveDocumentGridLinePitch } from "../docx/documentGrid";
 import { buildBookmarkPageMap } from "../fields/bookmarkPages";
 import { buildBookmarkText } from "../fields/bookmarkText";
+import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
 import {
   buildHeaderFooterFieldValues,
   fieldValuesEqual,
@@ -424,6 +425,10 @@ function runLayoutPipelineMeasured<THfPMs>(
   syncCoordinator.onLayoutStart();
 
   try {
+    // The editor's environment, read once per layout run: every field the run
+    // measures and paints reads this one clock.
+    const fieldClock = environmentFieldClock();
+
     // Step 1: Convert PM doc to flow blocks
     let phaseStartedAt = performance.now();
     const pageContentHeight = pageSize.h - margins.top - margins.bottom;
@@ -620,7 +625,6 @@ function runLayoutPipelineMeasured<THfPMs>(
     // after body layout stabilizes so digit-boundary changes are reflected
     // before paint.
     const hfPageCountEstimate = layout?.pages.length ?? 1;
-    const hfClock = new Date();
     const buildHfOptions = (
       pageCount: number,
       fieldInputs?: HeaderFooterFieldInputs,
@@ -634,7 +638,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           buildHeaderFooterFieldValues(
             hfBlocks,
             pageCount,
-            hfClock,
+            fieldClock,
             fieldInputs,
           ),
           { allowEndTabOverflow: true },
@@ -1011,7 +1015,6 @@ function runLayoutPipelineMeasured<THfPMs>(
         return;
       }
       const MAX_FIELD_STABILIZATION_PASSES = 3;
-      const fieldClock = new Date();
       let previousFieldValues: Map<number, string> | null = null;
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
         const seqValues = buildSeqValues(newBlocks);
@@ -1028,7 +1031,7 @@ function runLayoutPipelineMeasured<THfPMs>(
             bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
             seqValues,
             sectionPageCounts: buildSectionPageCounts(newLayout.pages),
-            now: fieldClock,
+            clock: fieldClock,
           },
         );
         const settled =
@@ -1236,6 +1239,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       const renderOpts: RenderPageOptions & {
         pageGap?: number;
         footnotesByPage?: Map<number, FootnoteRenderItem[]>;
+        fieldClock: FieldClock;
       } = {
         ...embeddedFontFamilies,
         ...(documentFontFacts === undefined ? {} : { documentFontFacts }),
@@ -1243,6 +1247,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         showShadow: true,
         blockLookup,
         titlePg: hasTitlePg,
+        fieldClock,
       };
       if (showMarginGuides) {
         renderOpts.showMarginGuides = true;

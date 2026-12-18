@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../../fields/fieldClock";
 import { convertCellBorderSpecToLayout } from "../../layout-bridge/convert/flowBorders";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
@@ -86,7 +87,12 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
         fragment,
         table,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        {
+          fieldClock: DEFAULT_FIELD_CLOCK,
+          pageNumber: 1,
+          totalPages: 1,
+          section: "body",
+        },
         { document: fakeDocument },
       );
       const cell = legacy.querySelector<HTMLElement>(

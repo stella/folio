@@ -8,6 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { buildDocumentFontFacts } from "../fonts/documentFontFacts";
 import { setHyperlinkInstanceIndex } from "../layout-engine/measure/hyperlinkInstance";
 import type {
@@ -126,7 +127,12 @@ function render(
     fragment,
     block,
     measure,
-    { pageNumber: 1, totalPages: 1, section: "body" },
+    {
+      fieldClock: DEFAULT_FIELD_CLOCK,
+      pageNumber: 1,
+      totalPages: 1,
+      section: "body",
+    },
     { document: fakeDocument },
   );
 }

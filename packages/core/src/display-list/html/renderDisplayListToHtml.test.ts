@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { buildDocxDisplayList, exportDocxToPdf } from "../../export-pdf";
+import { DEFAULT_FIELD_CLOCK } from "../../fields/fieldClock";
 import type { HeadlessFontSource } from "../../fonts/headlessMeasure";
 import { UnsupportedCollector } from "../build/unsupported";
 import { selectDisplayPages } from "../selectDisplayPages";
@@ -18,6 +19,7 @@ const NO_FONTS: HeadlessFontSource = { load: () => [] };
 const demoList = async () => {
   const built = await buildDocxDisplayList(await Bun.file(DEMO).arrayBuffer(), {
     fonts: NO_FONTS,
+    clock: DEFAULT_FIELD_CLOCK,
   });
   if (built.isErr()) throw built.error;
   return built.value.list;

@@ -12,6 +12,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import {
   convertHeaderFooterPmDocToContent,
   convertHeaderFooterToContent,
@@ -245,7 +246,12 @@ describe("header/footer list toggling", () => {
 
         const pageEl = renderPage(
           page,
-          { pageNumber: 1, totalPages: 1, section: "body" },
+          {
+            fieldClock: DEFAULT_FIELD_CLOCK,
+            pageNumber: 1,
+            totalPages: 1,
+            section: "body",
+          },
           { document: fakeDocument, headerContent },
         ) as unknown as FakeElement;
         const markers = collectMarkers(pageEl);
@@ -276,7 +282,12 @@ describe("header/footer list toggling", () => {
 
       const pageEl = renderPage(
         page,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        {
+          fieldClock: DEFAULT_FIELD_CLOCK,
+          pageNumber: 1,
+          totalPages: 1,
+          section: "body",
+        },
         { document: fakeDocument, headerContent },
       ) as unknown as FakeElement;
       const markers = collectMarkers(pageEl);

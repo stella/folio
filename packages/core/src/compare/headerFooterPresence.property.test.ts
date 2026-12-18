@@ -17,6 +17,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { createDocx } from "../docx/rezip";
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
 import {
@@ -210,7 +211,7 @@ type PageView = {
 
 const pagesOf = async (document: Document): Promise<PageView[]> => {
   const laid = await layoutDocxHeadless(await createDocx(document), {
-    now: new Date(0),
+    clock: DEFAULT_FIELD_CLOCK,
   });
   if (laid.isErr()) throw laid.error;
   const { headerContentByRId, footerContentByRId } = laid.value.furniture;

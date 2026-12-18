@@ -13,6 +13,7 @@ import { paragraphNumberingReference } from "@stll/docx-core/model";
 
 import { itemAt } from "../../../../test/itemAt";
 import { parseDocumentBody } from "../docx/documentParser";
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { resolveFieldValues } from "../fields/resolveFieldValues";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import {
@@ -205,7 +206,7 @@ describe("Layout Engine - Page Production", () => {
         bookmarkText: new Map(),
         seqValues: new Map(),
         sectionPageCounts: new Map([[0, 1]]),
-        now: new Date(0),
+        clock: DEFAULT_FIELD_CLOCK,
       });
 
       expect(layout.pages.at(0)).toMatchObject({

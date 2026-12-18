@@ -3,6 +3,7 @@
  * Extracted to break import cycles between renderPage, renderParagraph, renderTable, etc.
  */
 
+import type { FieldClock } from "../fields/fieldClock";
 import type { RunningStyleContext } from "../fields/runningStyleReferences";
 import type { NumberFormat } from "../types/document";
 import type { HorizontalClipViewport } from "../utils/paragraphInlineLayout";
@@ -44,6 +45,8 @@ export type RenderContext = {
   bookmarkPages?: ReadonlyMap<string, number>;
   /** Bookmark name -> paragraph text, for resolving REF fields. */
   bookmarkText?: ReadonlyMap<string, string>;
+  /** The clock `DATE` and `TIME` fields are painted with. */
+  fieldClock: FieldClock;
   /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
   seqValues?: ReadonlyMap<number, number>;
   runningStyle?: RunningStyleContext;

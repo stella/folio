@@ -1581,7 +1581,7 @@ function resolveFieldText(
     ...(context.section === "body" || context.runningStyle === undefined
       ? {}
       : { runningStyle: context.runningStyle }),
-    now: new Date(),
+    clock: context.fieldClock,
     ...(context.sectionPages === undefined
       ? {}
       : { sectionPages: context.sectionPages }),

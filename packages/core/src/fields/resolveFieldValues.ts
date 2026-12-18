@@ -14,6 +14,7 @@ import type {
 import type { NumberFormat } from "../types/document";
 import { maxOf } from "../utils/extremes";
 import { evaluateField } from "./evaluateField";
+import type { FieldClock } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 import { evaluateFieldFormula } from "./formulaField";
 import {
@@ -29,7 +30,7 @@ export type SharedFieldInputs = {
   seqValues: ReadonlyMap<number, number>;
   /** Section index -> page count, for SECTIONPAGES. */
   sectionPageCounts: ReadonlyMap<number, number>;
-  now: Date;
+  clock: FieldClock;
 };
 
 export type HeaderFooterFieldInputs = Pick<
@@ -96,7 +97,7 @@ export function resolveFieldValues(
       bookmarkPages: shared.bookmarkPages,
       bookmarkText: shared.bookmarkText,
       seqValues: shared.seqValues,
-      now: shared.now,
+      clock: shared.clock,
       ...(sectionPages === undefined ? {} : { sectionPages }),
     };
     const value = evaluateField(
@@ -133,7 +134,7 @@ const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
 export function buildHeaderFooterFieldValues(
   blocks: readonly FlowBlock[],
   pageCount: number,
-  now: Date,
+  clock: FieldClock,
   inputs?: Partial<HeaderFooterFieldInputs>,
 ): Map<number, string> {
   const values = new Map<number, string>();
@@ -152,7 +153,7 @@ export function buildHeaderFooterFieldValues(
     bookmarkPages: inputs?.bookmarkPages ?? EMPTY_STRING_NUMBER,
     bookmarkText: inputs?.bookmarkText ?? EMPTY_STRING_STRING,
     seqValues: inputs?.seqValues ?? EMPTY_NUMBER_NUMBER,
-    now,
+    clock,
   };
   for (const run of fields) {
     if (run.pmStart === undefined) {

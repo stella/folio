@@ -7,6 +7,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { layoutDocument } from "../layout-engine/index";
 import {
   fixedCharWidth,
@@ -318,6 +319,7 @@ const tableFragments = (layout: Layout): [TableFragment, number][] =>
   );
 
 const context: RenderContext = {
+  fieldClock: DEFAULT_FIELD_CLOCK,
   pageNumber: 1,
   totalPages: 1,
   section: "body",

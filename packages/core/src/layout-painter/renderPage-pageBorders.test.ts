@@ -11,6 +11,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type { Page } from "../layout-engine/types";
 import { eighthsToPixels, pointsToPixels } from "../utils/units";
 import { renderPage } from "./renderPage";
@@ -153,7 +154,12 @@ const renderWithBorders = (
 ): FakeElement =>
   renderPage(
     page,
-    { pageNumber: page.number, totalPages: 1, section: "body" },
+    {
+      fieldClock: DEFAULT_FIELD_CLOCK,
+      pageNumber: page.number,
+      totalPages: 1,
+      section: "body",
+    },
     {
       document: fakeDocument,
       pageBorders,
