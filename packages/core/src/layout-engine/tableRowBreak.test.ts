@@ -15,6 +15,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { pointsToPixels } from "../utils/units";
+import { fieldCell, fieldTable } from "./__tests__/tableFieldRows";
 import { layoutDocument } from "./index";
 import { clearAllCaches } from "./measure";
 import { measureBlocks } from "./measure/measureBlocks";
@@ -30,6 +31,7 @@ import {
   getRowContinuationSkip,
   perCellRowCut,
   snapRowBreak,
+  tableRowFieldLines,
 } from "./tableRowBreak";
 import type {
   FlowBlock,
@@ -3350,5 +3352,54 @@ describe("minimum-height table row pagination", () => {
     expect(pageTables(layout, 0)).toHaveLength(0);
     expect(pageTables(layout, 1)).toHaveLength(1);
     expect(pageTables(layout, 1).at(0)?.y).toBe(MARGIN);
+  });
+});
+
+describe("tableRowFieldLines", () => {
+  test("places each field at the bottom of its line, in its own cell", () => {
+    const { block, measure } = fieldTable("t", [
+      {
+        cells: [
+          fieldCell({ id: "a", pmStarts: [1, 2] }),
+          fieldCell({ id: "b", pmStarts: [3, 4], lineHeight: 30 }),
+        ],
+      },
+    ]);
+    const lines = tableRowFieldLines(block, measure, 0);
+    expect(
+      [...lines].map(([run, line]) => [
+        run.pmStart,
+        line.cellIndex,
+        line.bottom,
+      ]),
+    ).toEqual([
+      [1, 0, 20],
+      [2, 0, 40],
+      [3, 1, 30],
+      [4, 1, 60],
+    ]);
+  });
+
+  test("places a field in a nested table below what precedes the table", () => {
+    const nested = fieldTable("inner", [
+      { cells: [fieldCell({ id: "inner-a", pmStarts: [10, 11, 12] })] },
+    ]);
+    const { block, measure } = fieldTable("outer", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], nested })] },
+    ]);
+    const lines = tableRowFieldLines(block, measure, 0);
+    expect(
+      [...lines].map(([run, line]) => [
+        run.pmStart,
+        line.cellIndex,
+        line.bottom,
+      ]),
+    ).toEqual([
+      [1, 0, 20],
+      [2, 0, 40],
+      [10, 0, 60],
+      [11, 0, 80],
+      [12, 0, 100],
+    ]);
   });
 });

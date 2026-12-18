@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  fieldCell,
+  type FieldTable,
+  fieldTable,
+} from "../layout-engine/__tests__/tableFieldRows";
 import type {
   FieldRun,
   FlowBlock,
@@ -527,5 +532,142 @@ describe("resolveNoteFieldValues", () => {
         10,
       ),
     ).toEqual(fixed("2"));
+  });
+});
+
+describe("a field in a table row split over pages", () => {
+  type Showing = Partial<
+    Pick<
+      TableFragment,
+      "topClip" | "bottomClip" | "cellLineBand" | "headerRowCount"
+    >
+  > & { readonly fromRow: number; readonly toRow: number };
+
+  const showingPage = (number: number, showing: Showing): Page => ({
+    number,
+    logicalNumber: number,
+    fragments: [
+      { ...tableFragment("t", showing.fromRow, showing.toRow), ...showing },
+    ],
+    margins: MARGINS,
+    size: { w: 816, h: 1056 },
+  });
+
+  const pagesOf = (
+    { block, measure }: FieldTable,
+    showings: readonly Showing[],
+  ): Map<number, string> => {
+    const { values } = resolveFieldValues({
+      blocks: [block],
+      measures: [measure],
+      pages: showings.map((showing, index) => showingPage(index + 1, showing)),
+      shared: shared(),
+    });
+    return new Map(
+      [...values].map(([pmStart, value]) => [
+        pmStart,
+        value.type === "fixed" ? value.text : value.measureText,
+      ]),
+    );
+  };
+
+  test("a line ending exactly at the cut stays on the page above it", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })] },
+    ]);
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 40 },
+      { fromRow: 0, toRow: 1, topClip: 40 },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "1"],
+      [3, "2"],
+      [4, "2"],
+    ]);
+  });
+
+  test("a cut that runs per cell places each cell's field by its own band", () => {
+    const table = fieldTable("t", [
+      {
+        cells: [
+          fieldCell({ id: "a", pmStarts: [1, 2] }),
+          fieldCell({ id: "b", pmStarts: [3, 4] }),
+        ],
+      },
+    ]);
+    // Both second lines end 40px into the row; the first page shows cell a
+    // through 40px and cell b only through 20px.
+    const pages = pagesOf(table, [
+      {
+        fromRow: 0,
+        toRow: 1,
+        bottomClip: 40,
+        cellLineBand: {
+          shownThrough: 0,
+          cut: 40,
+          rows: [
+            [
+              { top: 0, bottom: 40 },
+              { top: 0, bottom: 20 },
+            ],
+          ],
+        },
+      },
+      {
+        fromRow: 0,
+        toRow: 1,
+        topClip: 20,
+        cellLineBand: {
+          shownThrough: 20,
+          cut: 80,
+          rows: [
+            [
+              { top: 40, bottom: 80 },
+              { top: 20, bottom: 80 },
+            ],
+          ],
+        },
+      },
+    ]);
+    expect(pages.get(2)).toBe("1");
+    expect(pages.get(3)).toBe("1");
+    expect(pages.get(4)).toBe("2");
+  });
+
+  test("a field in a nested table takes the page showing its line of the outer row", () => {
+    const nested = fieldTable("inner", [
+      { cells: [fieldCell({ id: "inner-a", pmStarts: [10, 11, 12] })] },
+    ]);
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], nested })] },
+    ]);
+    // The nested lines end 60, 80 and 100px into the outer row.
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 80 },
+      { fromRow: 0, toRow: 1, topClip: 80 },
+    ]);
+    expect(pages.get(11)).toBe("1");
+    expect(pages.get(12)).toBe("2");
+  });
+
+  test("a repeated header row's field takes the page it first shows on", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "head", pmStarts: [1] })], isHeader: true },
+      { cells: [fieldCell({ id: "a", pmStarts: [2] })] },
+      { cells: [fieldCell({ id: "b", pmStarts: [3, 4, 5] })] },
+    ]);
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 2 },
+      { fromRow: 2, toRow: 3, headerRowCount: 1, bottomClip: 40 },
+      { fromRow: 2, toRow: 3, headerRowCount: 1, topClip: 40 },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "1"],
+      [3, "2"],
+      [4, "2"],
+      [5, "3"],
+    ]);
   });
 });
