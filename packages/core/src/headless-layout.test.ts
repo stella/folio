@@ -45,7 +45,7 @@ import {
   resetMeasureProvider,
   setMeasureProvider,
 } from "./layout-engine/measure/measureProvider";
-import type { Measure } from "./layout-engine/types";
+import type { FlowBlock, Measure, ParagraphBlock } from "./layout-engine/types";
 import { getPageTextFromLayout } from "./paged-layout/pageText";
 import type { Paragraph, TableRow } from "./types/document";
 import { createEmptyDocument } from "./utils/createDocument";
@@ -1061,4 +1061,203 @@ describe("footnote separator story", () => {
       ptToPx(24) - 0.01,
     );
   });
+});
+
+describe("layoutDocxHeadless justification compatibility", () => {
+  // At 12pt with the fixed-width provider, each character is 8px wide and the
+  // 200px measure fits 25 characters. The eighth word pushes line 1 to 208px
+  // (8px overflow across 56px of spaces), which modern mode (compatibilityMode
+  // >= 15) contracts onto line 1 (2 lines total) while legacy mode wraps
+  // strictly (3 lines total).
+  const JUSTIFIED_TEXT = "a b c d e fgh ijkl mnopqrs zzzzzzzzzzzzzzzzzzzz";
+  const JUSTIFIED_PARAGRAPH =
+    `<w:p><w:pPr><w:jc w:val="both"/></w:pPr>` +
+    `<w:r><w:rPr><w:sz w:val="24"/></w:rPr>` +
+    `<w:t>${JUSTIFIED_TEXT}</w:t></w:r></w:p>`;
+  const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+
+  type StoryEntry = { block: ParagraphBlock; measure: Measure };
+
+  const findJustifiedEntry = (
+    entries: readonly { block: FlowBlock; measure: Measure }[],
+  ): StoryEntry | undefined => {
+    for (const entry of entries) {
+      if (
+        entry.block.kind === "paragraph" &&
+        entry.block.runs.some(
+          (run) => run.kind === "text" && run.text === JUSTIFIED_TEXT,
+        )
+      ) {
+        return { block: entry.block, measure: entry.measure };
+      }
+    }
+    return undefined;
+  };
+
+  const zipBlocksAndMeasures = (
+    story:
+      | {
+          readonly blocks: readonly FlowBlock[];
+          readonly measures: readonly Measure[];
+        }
+      | undefined,
+  ): { block: FlowBlock; measure: Measure }[] =>
+    (story?.blocks ?? []).flatMap((block, index) => {
+      const measure = story?.measures.at(index);
+      return measure === undefined ? [] : [{ block, measure }];
+    });
+
+  const summarizeStory = (entry: StoryEntry | undefined) => ({
+    compatibility: entry?.block.attrs?.justificationCompatibility,
+    lines: entry?.measure.kind === "paragraph" ? entry.measure.lines.length : 0,
+  });
+
+  test.each([
+    {
+      label: "omitted compatibilityMode (legacy)",
+      mode: undefined,
+      expectedCompatibility: { type: "legacy" as const },
+      expectedLines: 3,
+    },
+    {
+      label: "compatibilityMode 14 (legacy)",
+      mode: 14,
+      expectedCompatibility: { type: "legacy" as const },
+      expectedLines: 3,
+    },
+    {
+      label: "compatibilityMode 15 (modern)",
+      mode: 15,
+      expectedCompatibility: undefined,
+      expectedLines: 2,
+    },
+  ])(
+    "forwards justification compatibility to body, headers, footers, and notes for $label",
+    async ({ mode, expectedCompatibility, expectedLines }) => {
+      installFixedWidthProvider();
+      const bytes = await buildRawPackage({
+        styles: null,
+        body:
+          JUSTIFIED_PARAGRAPH +
+          '<w:p><w:r><w:t>Refs</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r><w:r><w:endnoteReference w:id="1"/></w:r></w:p>' +
+          '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/>' +
+          '<w:footerReference w:type="default" r:id="rIdFooter"/>' +
+          '<w:pgSz w:w="4500" w:h="6000"/>' +
+          '<w:pgMar w:top="750" w:right="750" w:bottom="750" w:left="750" w:header="300" w:footer="300" w:gutter="0"/>' +
+          "</w:sectPr>",
+        parts: [
+          {
+            path: "word/header1.xml",
+            contentType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+            relationshipType: "header",
+            relationshipId: "rIdHeader",
+            body: `${XML_DECL}<w:hdr ${WORDPROCESSING_NS}>${JUSTIFIED_PARAGRAPH}</w:hdr>`,
+          },
+          {
+            path: "word/footer1.xml",
+            contentType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
+            relationshipType: "footer",
+            relationshipId: "rIdFooter",
+            body: `${XML_DECL}<w:ftr ${WORDPROCESSING_NS}>${JUSTIFIED_PARAGRAPH}</w:ftr>`,
+          },
+          {
+            path: "word/footnotes.xml",
+            contentType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+            relationshipType: "footnotes",
+            relationshipId: "rIdFootnotes",
+            body:
+              `${XML_DECL}<w:footnotes ${WORDPROCESSING_NS}>` +
+              '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+              '<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>' +
+              `<w:footnote w:id="1"><w:p><w:r><w:footnoteRef/></w:r></w:p>${JUSTIFIED_PARAGRAPH}</w:footnote>` +
+              "</w:footnotes>",
+          },
+          {
+            path: "word/endnotes.xml",
+            contentType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml",
+            relationshipType: "endnotes",
+            relationshipId: "rIdEndnotes",
+            body:
+              `${XML_DECL}<w:endnotes ${WORDPROCESSING_NS}>` +
+              '<w:endnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:endnote>' +
+              '<w:endnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:endnote>' +
+              `<w:endnote w:id="1"><w:p><w:r><w:endnoteRef/></w:r></w:p>${JUSTIFIED_PARAGRAPH}</w:endnote>` +
+              "</w:endnotes>",
+          },
+          ...(mode === undefined
+            ? []
+            : [
+                {
+                  path: "word/settings.xml",
+                  contentType:
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml",
+                  relationshipType: "settings",
+                  relationshipId: "rIdSettings",
+                  body:
+                    `${XML_DECL}<w:settings ${WORDPROCESSING_NS}><w:compat>` +
+                    `<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${String(mode)}"/>` +
+                    "</w:compat></w:settings>",
+                },
+              ]),
+        ],
+      });
+
+      const result = await layoutDocxHeadless(bytes);
+      expect(result.isErr()).toBe(false);
+      if (result.isErr()) {
+        return;
+      }
+
+      const { blockLookup, furniture } = result.value;
+      const lookupEntries = [...blockLookup.values()];
+      const expected = {
+        compatibility: expectedCompatibility,
+        lines: expectedLines,
+      };
+
+      expect({
+        body: summarizeStory(
+          findJustifiedEntry(
+            lookupEntries.filter(({ noteStory }) => noteStory === undefined),
+          ),
+        ),
+        header: summarizeStory(
+          findJustifiedEntry(
+            zipBlocksAndMeasures(
+              furniture.headerContentByRId?.get("rIdHeader"),
+            ),
+          ),
+        ),
+        footer: summarizeStory(
+          findJustifiedEntry(
+            zipBlocksAndMeasures(
+              furniture.footerContentByRId?.get("rIdFooter"),
+            ),
+          ),
+        ),
+        footnote: summarizeStory(
+          findJustifiedEntry(
+            zipBlocksAndMeasures(furniture.footnoteContentById?.get(1)),
+          ),
+        ),
+        endnote: summarizeStory(
+          findJustifiedEntry(
+            lookupEntries.filter(
+              ({ noteStory }) => noteStory?.kind === "endnote",
+            ),
+          ),
+        ),
+      }).toEqual({
+        body: expected,
+        header: expected,
+        footer: expected,
+        footnote: expected,
+        endnote: expected,
+      });
+    },
+  );
 });
