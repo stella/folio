@@ -435,10 +435,13 @@ export const createFontsourceFaces = (
   ): ResolvedBundledFamily | null => {
     const key = family.trim().toLowerCase();
     const direct = FAMILY_INDEX.get(key);
-    // A mapped family is a substitute. When the resolver explicitly puts
-    // it in the stack, honor any authored alternate ahead of it. Exact
-    // faces and callers supplying only a backup list retain precedence.
-    if (direct?.classification === "mapped" && fallbacks) {
+    // These visual approximations follow authored alternates. Metric
+    // replacements such as Arial's Arimo still act as the primary face.
+    if (
+      (key === "verdana" || key === "segoe ui") &&
+      direct?.classification === "mapped" &&
+      fallbacks
+    ) {
       const substitute = direct.bundledFamily.toLowerCase();
       const position = fallbacks.findIndex(
         (name) => name.trim().toLowerCase() === substitute,
