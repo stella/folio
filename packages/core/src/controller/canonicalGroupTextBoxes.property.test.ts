@@ -38,6 +38,7 @@ import {
   type CanonicalCopy,
   canonicalCopy,
   canonicalCopyContent,
+  prepareCanonicalDrop,
   prepareCanonicalPaste,
 } from "./canonicalClipboard";
 import {
@@ -223,6 +224,7 @@ const KEPT = { editing: 1, pending: 1, accept: 1, reject: 1 } as const;
  */
 const GESTURES = [
   { name: "copyDrawing", takes: "drawing", groups: PLACED },
+  { name: "dragCopyDrawing", takes: "drawing", groups: PLACED },
   { name: "copyDrawingAcross", takes: "drawing", groups: KEPT },
   { name: "replaceAfterPicture", takes: "drawing", groups: KEPT },
   { name: "deleteAfterPicture", takes: "drawing", groups: KEPT },
@@ -404,6 +406,18 @@ const perform = async ({
         }),
         commits: 2,
       };
+    }
+    case "dragCopyDrawing": {
+      // The editor drags the selected picture, without its anchors.
+      const commit = prepareCanonicalDrop({
+        session,
+        state,
+        slice: drawing.content(),
+        target: beside ? image + 1 : tailOf(doc),
+        drag: { type: "copy", selection: drawing },
+      }).unwrap();
+      expect(commit.warnings).toEqual([]);
+      return { state: publish(session, state, commit), commits: 1 };
     }
     case "deleteForward":
     case "deleteBackward": {

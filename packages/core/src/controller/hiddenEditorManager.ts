@@ -164,6 +164,7 @@ import {
   type CanonicalPasteCommit,
   type CanonicalPasteError,
   type CanonicalPasteWarning,
+  prepareCanonicalDrop,
   prepareCanonicalPaste,
 } from "./canonicalClipboard";
 import {
@@ -1055,8 +1056,7 @@ export const createHiddenEditorManager = (
         type: "dragging";
         session: CanonicalSession;
         version: number;
-        from: number;
-        to: number;
+        selection: PMSelection;
       } = {
     type: "idle",
   };
@@ -1646,45 +1646,35 @@ export const createHiddenEditorManager = (
         }
         const captured = clipboardDrag;
         clipboardDrag = { type: "idle" };
-        if (
-          moved &&
-          (captured.type !== "dragging" ||
-            captured.session !== editorSession.session ||
-            captured.version !== editorSession.session.version)
-        ) {
+        // A drag this editor took from the document it still shows.
+        const own =
+          captured.type === "dragging" &&
+          captured.session === editorSession.session &&
+          captured.version === editorSession.session.version
+            ? captured.selection
+            : undefined;
+        if (moved && own === undefined) {
           refuse("The dragged content changed or has no captured source.", {
             condition: CANONICAL_CONDITION.stale,
           });
           return true;
         }
-        const source =
-          captured.type === "dragging"
-            ? { from: captured.from, to: captured.to }
-            : pmView.state.selection;
-        if (moved && target >= source.from && target <= source.to) return true;
-        // A drag that copies within the editor pastes its own document.
-        const copiesOwn =
-          captured.type === "dragging" &&
-          captured.session === editorSession.session &&
-          captured.version === editorSession.session.version;
+        if (
+          moved &&
+          own !== undefined &&
+          target >= own.from &&
+          target <= own.to
+        )
+          return true;
         syncCanonicalMode();
-        const prepared = prepareCanonicalPaste({
+        const prepared = prepareCanonicalDrop({
           session: editorSession.session,
           state: pmView.state,
           slice,
-          ...(moved
-            ? {
-                moveTarget: target,
-                moveSource: { from: source.from, to: source.to },
-              }
-            : {
-                pasteTarget: target,
-                ...(copiesOwn
-                  ? {
-                      sourceDocument: readModel(editorSession.session.document),
-                    }
-                  : {}),
-              }),
+          target,
+          ...(own === undefined
+            ? {}
+            : { drag: { type: moved ? "move" : "copy", selection: own } }),
         });
         publishPaste(prepared, publishCommit);
         return true;
@@ -1775,8 +1765,7 @@ export const createHiddenEditorManager = (
               type: "dragging",
               session: editorSession.session,
               version: editorSession.session.version,
-              from: pmView.state.selection.from,
-              to: pmView.state.selection.to,
+              selection: pmView.state.selection,
             };
           return false;
         },

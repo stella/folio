@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
-import type { EditorState } from "prosemirror-state";
+import type { EditorState, Selection } from "prosemirror-state";
 import { CellSelection, tableNodeTypes } from "prosemirror-tables";
 
 import {
@@ -2493,4 +2493,68 @@ export const prepareCanonicalPaste = ({
       semantic: "paste",
     }),
   );
+};
+
+/** A drag the editor that shows the document took from it. */
+type CanonicalDrag = {
+  type: "move" | "copy";
+  /** What was selected when the drag began. */
+  selection: Selection;
+};
+
+type PrepareCanonicalDropOptions = {
+  session: CanonicalSession;
+  state: EditorState;
+  /** What the drop carries, as the editor reads it. */
+  slice: Slice;
+  target: number;
+  /** Absent for a drag from anywhere else. */
+  drag?: CanonicalDrag;
+};
+
+/**
+ * Prepare a drop. A drag within the editor moves its selection, or copies
+ * it as Copy and Paste do: with the text boxes a group drawing in it takes
+ * along and the edits made in them.
+ */
+export const prepareCanonicalDrop = ({
+  session,
+  state,
+  slice,
+  target,
+  drag,
+}: PrepareCanonicalDropOptions): Result<
+  CanonicalPasteCommit,
+  CanonicalPasteError
+> => {
+  if (drag === undefined)
+    return prepareCanonicalPaste({
+      session,
+      state,
+      slice,
+      pasteTarget: target,
+    });
+  switch (drag.type) {
+    case "move":
+      return prepareCanonicalPaste({
+        session,
+        state,
+        slice,
+        moveTarget: target,
+        moveSource: { from: drag.selection.from, to: drag.selection.to },
+      });
+    case "copy": {
+      const copy = canonicalCopy({ doc: state.doc, selection: drag.selection });
+      return prepareCanonicalPaste({
+        session,
+        state,
+        slice: copy.slice,
+        pasteTarget: target,
+        sourceDocument: readModel(session.document),
+        sourceCopy: copy,
+      });
+    }
+    default:
+      return drag.type satisfies never;
+  }
 };
