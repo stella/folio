@@ -808,6 +808,7 @@ export const gapOutsideExhaustedComments: (input: {
     gap: Gap;
     from?: Gap;
     isGone?: (info: TrackedChangeInfo) => boolean;
+    keepsOut?: (commentId: number) => boolean;
 }) => Gap;
 
 // @public

@@ -316,20 +316,42 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
       ranges: fc.array(
         fc
           .tuple(
-            boundary,
-            boundary,
+            fc.oneof(
+              {
+                weight: 3,
+                arbitrary: fc
+                  .tuple(boundary, boundary)
+                  .map(([left, right]) =>
+                    compare(left, right) <= 0
+                      ? { start: left, end: right }
+                      : { start: right, end: left },
+                  ),
+              },
+              // A range holding only a paragraph mark, which held nothing:
+              // the new words must stay out of it.
+              {
+                weight: 1,
+                arbitrary: fc
+                  .nat({ max: paragraphs.length - 2 })
+                  .map((paragraph) => ({
+                    start: {
+                      paragraph,
+                      at: paragraphs[paragraph]?.length ?? 0,
+                    },
+                    end: { paragraph: paragraph + 1, at: 0 },
+                  })),
+              },
+            ),
             fc.oneof(
               { weight: 3, arbitrary: fc.constant(undefined) },
               { weight: 1, arbitrary: fc.constant("last" as const) },
             ),
           )
-          .map(([left, right, reference]) => {
-            const [start, end] =
-              compare(left, right) <= 0 ? [left, right] : [right, left];
-            return reference === undefined
+          .map(([{ start, end }, reference]) =>
+            reference === undefined
               ? { start, end }
-              : { start, end, reference };
-          }),
+              : { start, end, reference },
+          ),
         { minLength: 1, maxLength: 2 },
       ),
       replaced: fc
@@ -367,6 +389,61 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
       (from < to || (from === to && fromCut < toCut)) &&
       ranges.every(({ start, end }) => compare(start, end) < 0),
   );
+
+/**
+ * The guard's kind, which uniform boundaries rarely draw: a range holding
+ * only a whole replaced paragraph, with a range that held nothing (a
+ * paragraph mark) open at its opening or at its end.
+ */
+const guardCaseArbitrary: fc.Arbitrary<Case> = fc
+  .array(fc.array(segment, { minLength: 1, maxLength: 3 }), {
+    minLength: 2,
+    maxLength: 3,
+  })
+  .chain((paragraphs) =>
+    fc
+      .tuple(
+        fc.nat({ max: paragraphs.length - 2 }),
+        fc.constantFrom("opening" as const, "end" as const),
+        fc.constantFrom(...AUTHORS, "C" as const),
+      )
+      .map(([mark, side, author]): Case => {
+        // The replaced paragraph meets the mark at its opening or its end.
+        const paragraph = side === "opening" ? mark + 1 : mark;
+        const length = paragraphs[paragraph]?.length ?? 0;
+        return {
+          paragraphs,
+          ranges: [
+            {
+              start: { paragraph, at: 0 },
+              end:
+                side === "opening"
+                  ? { paragraph, at: length }
+                  : { paragraph: paragraph + 1, at: 0 },
+            },
+            {
+              start: { paragraph: mark, at: paragraphs[mark]?.length ?? 0 },
+              end: { paragraph: mark + 1, at: 0 },
+            },
+          ],
+          replaced: {
+            paragraph,
+            from: 0,
+            to: length,
+            fromCut: 0,
+            toCut: 0,
+            fromSide: "pastMarkers",
+          },
+          author,
+        };
+      }),
+  );
+
+/** Every case the rule's properties draw. */
+const drawnCase = fc.oneof(
+  { weight: 4, arbitrary: caseArbitrary },
+  { weight: 1, arbitrary: guardCaseArbitrary },
+);
 
 /** The segments of the replaced paragraph the replacement takes words of. */
 const touchedSegments = (drawn: Case) => {
@@ -497,7 +574,7 @@ const ONLY_STRUCK_REPLACED = {
 } as const satisfies KnownPropertyFailure<[Case]>;
 
 /** The branches of the rule a case reached. */
-type Reached = { among: number; before: number };
+type Reached = { among: number; before: number; guard: number };
 
 /**
  * The rule (`rangeEndAfterDeletion`) for one case, directly and accepted,
@@ -611,7 +688,43 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
       ? [id]
       : [],
   );
-  const retires = drawn.ranges.flatMap((range, id) =>
+  // A range that held nothing: no words, struck or standing, between its
+  // markers.
+  const heldNothing = ({ start, end }: Case["ranges"][number]) =>
+    !drawn.paragraphs.some((pieces, index) =>
+      pieces.some(
+        (_, at) =>
+          compare(start, { paragraph: index, at }) <= 0 &&
+          compare({ paragraph: index, at: at + 1 }, end) <= 0,
+      ),
+    );
+  // Markers in document order: at a shared boundary ranges come in the
+  // order drawn, each range's end before its start (`build`).
+  type Marker = {
+    at: Case["ranges"][number]["start"];
+    id: number;
+    end: boolean;
+  };
+  const precedes = (left: Marker, right: Marker) => {
+    const order = compare(left.at, right.at);
+    if (order !== 0) return order < 0;
+    if (left.id !== right.id) return left.id < right.id;
+    return left.end && !right.end;
+  };
+  // Whether a marker stands inside another range that held nothing.
+  const inEmpty = (marker: Marker) =>
+    drawn.ranges.some(
+      (other, id) =>
+        id !== marker.id &&
+        heldNothing(other) &&
+        precedes({ at: other.start, id, end: false }, marker) &&
+        precedes(marker, { at: other.end, id, end: true }),
+    );
+  const opensInEmpty = (range: Case["ranges"][number], id: number) =>
+    inEmpty({ at: range.start, id, end: false });
+  // The new words never go into a range that held nothing, so a range
+  // whose opening stands in one may take them rather than retire.
+  const wouldRetire = drawn.ranges.flatMap((range, id) =>
     opensBefore(range) &&
     holdsReplaced(range) &&
     !holdsElse(range) &&
@@ -619,6 +732,11 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
       ? [id]
       : [],
   );
+  const retires = wouldRetire.filter((id) => {
+    const range = drawn.ranges[id];
+    if (range === undefined) throw new TypeError("Missing range");
+    return !opensInEmpty(range, id);
+  });
   if (
     drawn.ranges.some(
       (range, id) =>
@@ -631,6 +749,9 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
     reached.among += 1;
   if (drawn.ranges.some((range, id) => retires.includes(id) && endsPast(range)))
     reached.before += 1;
+  // Where the rule would put the words, before such a range's opening, a
+  // range that held nothing is open: the guard moves them.
+  if (retires.length < wouldRetire.length) reached.guard += 1;
   // A comment its author's earlier deletions retire is gone before the
   // replacement.
   const kept = keeps.filter((id) => !retired.has(id));
@@ -705,8 +826,8 @@ test(
   "a replacement keeps a comment whose range opens among the replaced words and ends past them, and retires one opening before them that keeps nothing else, directly and accepted",
   async () => {
     await assertKnownProperty(
-      fc.property(caseArbitrary, (drawn) =>
-        checkKeepsRange(drawn, { among: 0, before: 0 }),
+      fc.property(drawnCase, (drawn) =>
+        checkKeepsRange(drawn, { among: 0, before: 0, guard: 0 }),
       ),
       {
         id: "replacement keeps a range ending past it",
@@ -737,6 +858,59 @@ test(
                 },
               ],
               replaced: { paragraph: 1, from: 0, to: 2, fromCut: 1, toCut: 0 },
+              author: "A",
+            },
+          ],
+          // A range opening before the words, its opening inside a range
+          // that held nothing: the words stay out of that range.
+          [
+            {
+              paragraphs: [
+                [{ text: "ab" }],
+                [{ text: "f" }],
+                [{ text: "cde" }],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 1, at: 0 },
+                  end: { paragraph: 2, at: 0 },
+                },
+                {
+                  start: { paragraph: 0, at: 1 },
+                  end: { paragraph: 1, at: 0 },
+                  reference: "last",
+                },
+              ],
+              replaced: {
+                paragraph: 1,
+                from: 0,
+                to: 1,
+                fromCut: 0,
+                toCut: 0,
+                fromSide: "pastMarkers",
+              },
+              author: "A",
+            },
+          ],
+          // An earlier deletion of the author's sends the words past a
+          // range's end, where a range that held nothing is open.
+          [
+            {
+              paragraphs: [
+                [{ text: "ab", struck: "A" }, { text: "f" }],
+                [{ text: "cde" }],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 2 },
+                  end: { paragraph: 1, at: 0 },
+                },
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 0, at: 2 },
+                },
+              ],
+              replaced: { paragraph: 0, from: 1, to: 2, fromCut: 0, toCut: 0 },
               author: "A",
             },
           ],
@@ -963,11 +1137,11 @@ test(
 );
 
 test(
-  "the rule's branches are both reached on a fixed sample of the generator",
+  "the rule's branches and its guard are reached on a fixed sample of the generator",
   () => {
-    const reached = { among: 0, before: 0 };
+    const reached = { among: 0, before: 0, guard: 0 };
     checkCoverageSample(
-      fc.property(caseArbitrary, (drawn) => {
+      fc.property(drawnCase, (drawn) => {
         // A case a known family matches proves nothing here.
         fc.pre(!KEEPS_RANGE_FAILURES.some(({ matches }) => matches([drawn])));
         checkKeepsRange(drawn, reached);
@@ -976,6 +1150,7 @@ test(
     );
     expect(reached.among).toBeGreaterThan(0);
     expect(reached.before).toBeGreaterThan(0);
+    expect(reached.guard).toBeGreaterThan(0);
   },
   propertyTestTimeout(60_000),
 );

@@ -114,9 +114,12 @@ type RangeEndAfterDeletionOptions = {
  *   resolved. A range opening among
  *   the replaced words keeps its marker before the new words, as above; if
  *   it stays open past them, a range opening before it takes the new words
- *   too, as it does when its opening stands in a range that held nothing:
- *   the new words do not go back into that range, which rejecting them
- *   would leave empty and retire. The paragraph mark alone keeps no range.
+ *   too. The paragraph mark alone keeps no range.
+ * - The new words never go into a comment range that held nothing, as
+ *   resolving reads it (`commentExhaustionCheck`): rejecting them would leave
+ *   it empty and retire its comment. Of the gaps the rules above choose,
+ *   they take the first no such range encloses, and stay past the ended
+ *   comments when every one is (`gapOutsideExhaustedComments`, `keepsOut`).
  * - Tracked, the struck words keep every marker among them
  *   (`replacementDeletionSegments` ends a stretch at each), so rejecting
  *   restores each anchor exactly and accepting leaves the direct result.
@@ -219,8 +222,9 @@ export const rangeEndAfterDeletion = ({
           : [],
       ),
     );
-    // The document-wide coverage scan runs only for a range opening before.
+    // The document-wide scans run only when a range is in question.
     let covered: ReadonlySet<number> | undefined;
+    let heldNothing: ((id: number) => boolean) | undefined;
     const passed = pastEndedComments(target.content, gap, ownView);
     const placed = gapOutsideExhaustedComments({
       document: after,
@@ -237,40 +241,34 @@ export const rangeEndAfterDeletion = ({
       gap: passed,
       from: start,
       isGone,
+      keepsOut: (id) => {
+        heldNothing ??= commentExhaustionCheck(before);
+        return heldNothing(id);
+      },
     });
     // A range opening among the replaced words and still open past them
     // keeps its marker before the new words, so they stay past its opening.
-    // Nor do they go back into a range that held nothing: rejecting them
-    // would then leave it exhausted, and its comment would retire.
     const ended = new Set<number>();
+    let crossesKept = false;
     for (const { node, before: at } of leafSpans(target.content)) {
       if (compareGaps(at, passed) >= 0) break;
       if (node.type === "commentRangeEnd") ended.add(node.id);
     }
-    let heldNothing: ((id: number) => boolean) | undefined;
-    const openedPastPlaced = new Set<number>();
-    let staysPast = false;
     for (const { node, before: at } of leafSpans(target.content)) {
       if (compareGaps(at, passed) >= 0) break;
-      if (compareGaps(at, placed) < 0) continue;
-      if (node.type === "commentRangeStart") {
-        openedPastPlaced.add(node.id);
-        if (
-          !opensBefore.has(node.id) &&
-          !ended.has(node.id) &&
-          ownView?.isRetired(node.id) !== true
-        )
-          staysPast = true;
-      }
-      if (node.type === "commentRangeEnd" && !openedPastPlaced.has(node.id)) {
-        heldNothing ??= commentExhaustionCheck(before);
-        if (heldNothing(node.id)) staysPast = true;
-      }
+      if (
+        node.type === "commentRangeStart" &&
+        compareGaps(at, placed) >= 0 &&
+        !opensBefore.has(node.id) &&
+        !ended.has(node.id) &&
+        ownView?.isRetired(node.id) !== true
+      )
+        crossesKept = true;
     }
     return {
       story: from.story,
       blockId: holder.paraId ?? to.blockId,
-      ...(staysPast ? passed : placed),
+      ...(crossesKept ? passed : placed),
     };
   }
   return {

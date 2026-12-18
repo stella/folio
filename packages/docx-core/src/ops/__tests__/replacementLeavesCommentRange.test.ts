@@ -263,59 +263,52 @@ for (const tracked of [false, true])
     ).toEqual([1]);
   });
 
+/** Every pending change of author A, resolved one way. */
+const resolvedByA = (document: Document, decision: RevisionDecision) =>
+  applyDocumentOps(document, [
+    {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: document.package.document.content.flatMap((block) =>
+        block.type === "paragraph"
+          ? block.content.flatMap((node) =>
+              (node.type === "insertion" || node.type === "deletion") &&
+              node.info.author === "A"
+                ? [node.info.id]
+                : [],
+            )
+          : [],
+      ),
+      decision,
+    },
+  ]).unwrap().document;
+
 for (const tracked of [false, true])
-  // A range opening before the words that keeps only struck words would take
+  // A range opening before the words that keeps nothing else would take
   // none of them, but its opening stands in a range that held nothing
   // (`rangeEndAfterDeletion`).
   test(`a ${tracked ? "tracked" : "direct"} replacement keeps its words out of a range that held nothing, so rejecting it keeps that range`, () => {
-    const struckBy = (id: number, text: string): ParagraphContent => ({
-      type: "deletion",
-      info: { id, author: "B", date: DATE },
-      content: [run(text)],
-    });
     const document = documentOf(
-      [struckBy(11, "ab"), openingOf(2)],
-      [
-        OPENING,
-        { type: "commentRangeEnd", id: 2 },
-        struckBy(12, "ab"),
-        run("f"),
-      ],
-      [...ENDING, struckBy(13, "cdef"), { type: "commentReference", id: 2 }],
+      [run("ab"), openingOf(2)],
+      [OPENING, { type: "commentRangeEnd", id: 2 }, run("f")],
+      [...ENDING, run("cde"), { type: "commentReference", id: 2 }],
     );
     const edited = replaceWords({
       document,
       blockId: IDS[1],
-      start: 1,
       startPast: "unstated",
-      length: 2,
+      length: 1,
       tracked,
     });
-    const byA = (decision: RevisionDecision) =>
-      applyDocumentOps(edited, [
-        {
-          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-          story: OP_STORIES.MAIN,
-          revisionIds: edited.package.document.content.flatMap((block) =>
-            block.type === "paragraph"
-              ? block.content.flatMap((node) =>
-                  (node.type === "insertion" || node.type === "deletion") &&
-                  node.info.author === "A"
-                    ? [node.info.id]
-                    : [],
-                )
-              : [],
-          ),
-          decision,
-        },
-      ]).unwrap().document;
-    const accepted = tracked ? byA(REVISION_DECISIONS.ACCEPT) : edited;
+    const accepted = tracked
+      ? resolvedByA(edited, REVISION_DECISIONS.ACCEPT)
+      : edited;
     expect([layout(accepted, 0), layout(accepted, 1)]).toEqual([
-      "-ab-[",
-      "[]-ab-new",
+      "ab[",
+      "[]new",
     ]);
     if (!tracked) return;
-    const rejected = byA(REVISION_DECISIONS.REJECT);
+    const rejected = resolvedByA(edited, REVISION_DECISIONS.REJECT);
     expect(rejected.package.document.content).toEqual(
       document.package.document.content,
     );
@@ -323,6 +316,54 @@ for (const tracked of [false, true])
       document.package.document.comments,
     );
   });
+
+// The author's earlier deletion sends the words past the end of the range
+// they empty, where a range that held nothing is still open
+// (`rangeEndAfterDeletion`).
+test("a tracked replacement sent past a range's end keeps its words out of a range that held nothing there", () => {
+  const document = documentOf([
+    OPENING,
+    {
+      type: "deletion",
+      info: { id: 11, author: "A", date: DATE },
+      content: [run("prev")],
+    },
+    run("old"),
+    openingOf(2),
+    { type: "commentRangeEnd", id: 1 },
+    { type: "commentRangeEnd", id: 2 },
+    { type: "commentReference", id: 1 },
+    { type: "commentReference", id: 2 },
+  ]);
+  const edited = replaceWords({
+    document,
+    blockId: IDS[0],
+    start: 4,
+    length: 3,
+    tracked: true,
+  });
+  const rejected = resolvedByA(edited, REVISION_DECISIONS.REJECT);
+  const restored = resolvedByA(document, REVISION_DECISIONS.REJECT);
+  expect(rejected.package.document.content).toEqual(
+    restored.package.document.content,
+  );
+  expect(rejected.package.document.comments).toEqual(
+    restored.package.document.comments,
+  );
+  const view = resolvedByA(document, REVISION_DECISIONS.ACCEPT);
+  const direct = replaceWords({
+    document: view,
+    blockId: IDS[0],
+    startPast: 1,
+    length: 3,
+    tracked: false,
+  });
+  const accepted = resolvedByA(edited, REVISION_DECISIONS.ACCEPT);
+  expect(layout(accepted, 0)).toBe(layout(direct, 0));
+  expect(accepted.package.document.comments).toEqual(
+    direct.package.document.comments,
+  );
+});
 
 for (const tracked of [false, true])
   // A range opening among the replaced words keeps its marker before the

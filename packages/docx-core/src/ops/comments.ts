@@ -797,7 +797,9 @@ export const commentsRetiredOnceAccepted = (
  * paragraph opens is left past its end alone.
  *
  * Words in a deletion `isGone` excludes still hold a range: it is resolved
- * on its own, and rejecting it keeps the new text beside its words.
+ * on its own, and rejecting it keeps the new text beside its words. Of the
+ * gaps it would choose, the text takes the first that no range `keepsOut`
+ * names encloses, and `gap` when every one is enclosed.
  */
 export const gapOutsideExhaustedComments = ({
   document,
@@ -807,6 +809,7 @@ export const gapOutsideExhaustedComments = ({
   gap,
   from = gap,
   isGone = () => true,
+  keepsOut,
 }: {
   document: Document;
   /**
@@ -822,8 +825,35 @@ export const gapOutsideExhaustedComments = ({
   from?: Gap;
   /** Whether words struck by the deletion with that info count as gone. */
   isGone?: (info: TrackedChangeInfo) => boolean;
+  /** Comments whose range the text never goes into. */
+  keepsOut?: (commentId: number) => boolean;
 }): Gap => {
   const spans = leafSpans(paragraph.content);
+  // A range with no marker in the paragraph encloses every gap in it alike.
+  let keptOut: { starts: Map<number, Gap>; ends: Map<number, Gap> } | undefined;
+  const enclosed = (at: Gap) => {
+    if (keepsOut === undefined) return false;
+    if (keptOut === undefined) {
+      keptOut = { starts: new Map(), ends: new Map() };
+      for (const { node, before: marker } of spans) {
+        if (node.type === "commentRangeStart" && keepsOut(node.id))
+          keptOut.starts.set(node.id, marker);
+        if (node.type === "commentRangeEnd" && keepsOut(node.id))
+          keptOut.ends.set(node.id, marker);
+      }
+    }
+    const { starts, ends } = keptOut;
+    return [...new Set([...starts.keys(), ...ends.keys()])].some((id) => {
+      const start = starts.get(id);
+      const end = ends.get(id);
+      return (
+        (start === undefined || compareGaps(start, at) < 0) &&
+        (end === undefined || compareGaps(end, at) >= 0)
+      );
+    });
+  };
+  const settle = (...candidates: Gap[]) =>
+    candidates.find((candidate) => !enclosed(candidate)) ?? gap;
   const isStruck = (node: InlineNode) =>
     isRemovedRevisionNode(node) && isGone(node.info);
   const survivesHere = coveredRangeIdsIn(spans, "unstruck", isStruck);
@@ -890,13 +920,15 @@ export const gapOutsideExhaustedComments = ({
         compareGaps(after, start) > 0 &&
         coversContent(node),
     );
-  if (!opensEarlier && !holdsWords(opening, from)) return opening;
+  if (!opensEarlier && !holdsWords(opening, from)) return settle(opening);
   let end: Gap | undefined = gap;
   while (end !== undefined) {
     const at: Gap = end;
     const open = exhaustedAround(at);
     if (open.length === 0)
-      return opensEarlier || !holdsWords(gap, at) ? at : opening;
+      return opensEarlier || !holdsWords(gap, at)
+        ? settle(at, opening)
+        : settle(opening);
     end = spans.findLast(
       ({ node, after, ancestors }) =>
         node.type === "commentRangeEnd" &&
@@ -905,7 +937,7 @@ export const gapOutsideExhaustedComments = ({
         !ancestors.some(isRemovedRevisionNode),
     )?.after;
   }
-  return opening;
+  return settle(opening);
 };
 
 export type CommentExhaustionInput =
