@@ -78,6 +78,7 @@ import {
 } from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
+import { resolveJustificationCompatibility } from "./layout-engine/justificationCompatibility";
 import { keepNextOverflowForCompatibility } from "./layout-engine/keepNextCompatibility";
 import { resolveLineBreakRules } from "./layout-engine/lineBreakRulesCompatibility";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
@@ -250,6 +251,12 @@ const buildFlowOptions = (
   if (lineBreakRules) {
     options.lineBreakRules = lineBreakRules;
   }
+  const justificationCompatibility = resolveJustificationCompatibility(
+    settings?.compatibilityMode,
+  );
+  if (justificationCompatibility) {
+    options.justificationCompatibility = justificationCompatibility;
+  }
   const tableIndentCompatibility = resolveTableIndentCompatibility(
     settings?.compatibilityMode,
   );
@@ -344,6 +351,9 @@ const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
   ...(flowOptions.doNotUseHTMLParagraphAutoSpacing === undefined
     ? {}
     : { doNotUseHTMLParagraphAutoSpacing: true as const }),
+  ...(flowOptions.justificationCompatibility === undefined
+    ? {}
+    : { justificationCompatibility: flowOptions.justificationCompatibility }),
   ...(flowOptions.automaticHyphenation === undefined
     ? {}
     : { automaticHyphenation: flowOptions.automaticHyphenation }),
