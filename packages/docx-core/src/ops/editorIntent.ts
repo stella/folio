@@ -46,10 +46,13 @@ import {
   storyParagraphs,
 } from "./blocks";
 import {
+  type AcceptedView,
+  acceptedViewOf,
   commentExhaustionCheck,
   freshCommentId,
   linksEmptiedByRetirement,
   openSplitCommentIds,
+  ParagraphView,
 } from "./comments";
 import {
   isCustomXmlProperties,
@@ -158,8 +161,6 @@ import {
 } from "./plan";
 import { blockFollower, isBlockBoundary } from "./rangeBoundaries";
 import {
-  type AcceptedView,
-  acceptedViewOf,
   cutPieceHandoffs,
   pastEndedComments,
   planTrackedReplace,
@@ -5884,7 +5885,10 @@ const compileInStory = (
         };
         // Where a tracked replacement puts its words, so a comment the
         // range ends keeps none of them.
-        const typedAt = pastEndedComments(paragraph.content, end);
+        const typedAt = pastEndedComments(
+          ParagraphView.of(paragraph.content),
+          end,
+        );
         // Where the author's own deletions or the comments their acceptance
         // retires move the words, the tracked replacement places them.
         const ownView = acceptedViewOf(document, (info) =>
@@ -5892,7 +5896,10 @@ const compileInStory = (
         );
         const inPlaceFits =
           compareGaps(
-            pastEndedComments(paragraph.content, end, ownView),
+            pastEndedComments(
+              ParagraphView.of(paragraph.content, ownView),
+              end,
+            ),
             typedAt,
           ) === 0;
         const start = {
@@ -7426,7 +7433,7 @@ const continuation = (
   const passedEnd =
     caret !== undefined || containers.length === 0
       ? end
-      : pastEndedComments(items, end, view);
+      : pastEndedComments(ParagraphView.of(items, view), end);
   const passed =
     compareGaps(passedEnd, end) === 0
       ? undefined

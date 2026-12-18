@@ -16,13 +16,14 @@ import assert from "node:assert/strict";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertKnownProperty,
+  assertProperty,
   type KnownPropertyFailure,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
-import { leafSpans } from "../leaves";
+import { type LeafSpan, leafSpans, zeroWidthLeavesAt } from "../leaves";
 import { contentWidth } from "../offsets";
 import {
   DOCUMENT_OP_TYPES,
@@ -60,6 +61,8 @@ type Case = {
     fromSide?: "pastMarkers";
   };
   author: (typeof AUTHORS)[number] | "C";
+  /** Bookmarks standing before the comment markers at these boundaries. */
+  blockers?: Boundary[];
 };
 
 const compare = (left: Boundary, right: Boundary) =>
@@ -76,7 +79,7 @@ const run = (text: string): ParagraphContent => ({
  * Each paragraph's content, with the content before each of its boundaries
  * and before the segment after each.
  */
-const build = ({ paragraphs, ranges }: Case) => {
+const build = ({ paragraphs, ranges, blockers = [] }: Case) => {
   let revision = 100;
   const before: ParagraphContent[][][] = [];
   const segmentStarts: ParagraphContent[][][] = [];
@@ -90,6 +93,16 @@ const build = ({ paragraphs, ranges }: Case) => {
           for (let at = 0; at <= segments.length; at++) {
             const here = { paragraph, at };
             prefixes.push([...content]);
+            for (const [index, blocker] of blockers.entries())
+              if (compare(blocker, here) === 0)
+                content.push(
+                  {
+                    type: "bookmarkStart",
+                    id: 900 + index,
+                    name: `_Ref${String(index)}`,
+                  },
+                  { type: "bookmarkEnd", id: 900 + index },
+                );
             // Markers sharing a boundary stand in the order the ranges were
             // drawn, so ranges there cross as well as nest.
             for (const [id, { start, end, reference }] of ranges.entries()) {
@@ -191,11 +204,12 @@ const accept = (document: Document, revisionIds: readonly number[]) =>
  * Each paragraph's text and markers, with the records around them; text
  * under the same records reads as one piece, whatever runs split it.
  */
-const layoutOf = (document: Document): string[] =>
+const layoutOf = (document: Document, textOnly = false): string[] =>
   document.package.document.content.map((block) => {
     if (block.type !== "paragraph") return block.type;
     const pieces: { records: string; leaf: string; text: boolean }[] = [];
     for (const { node, ancestors } of leafSpans(block.content)) {
+      if (textOnly && node.type !== "text") continue;
       const records = ancestors
         .flatMap((record) =>
           record.type === "deletion" || record.type === "insertion"
@@ -234,6 +248,8 @@ const atOffset = (offset: number): At => ({ offset, zeroWidthBefore: 0 });
 type ReplaceOptions = {
   document: Document;
   blockId: string;
+  /** The paragraph `to` is in, when not `blockId`. */
+  toBlockId?: string;
   from: At;
   to: At;
   author?: string | undefined;
@@ -242,6 +258,7 @@ type ReplaceOptions = {
 const replace = ({
   document,
   blockId,
+  toBlockId = blockId,
   from,
   to,
   author,
@@ -250,7 +267,7 @@ const replace = ({
   const intent = {
     type: "replaceText" as const,
     from: { story: OP_STORIES.MAIN, blockId, ...from },
-    to: { story: OP_STORIES.MAIN, blockId, ...to },
+    to: { story: OP_STORIES.MAIN, blockId: toBlockId, ...to },
     text: "new",
   };
   const ids = allocateEditorIntentIds(document, intent);
@@ -392,44 +409,39 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
 
 /**
  * The guard's kind, which uniform boundaries rarely draw: a range holding
- * only a whole replaced paragraph, with a range that held nothing (a
- * paragraph mark) open at its opening or at its end.
+ * only a whole replaced paragraph and ending in the next one, whose opening
+ * stands in a range that held nothing (a paragraph mark): the rule would put
+ * the new words before that opening, inside the empty range.
  */
 const guardCaseArbitrary: fc.Arbitrary<Case> = fc
   .array(fc.array(segment, { minLength: 1, maxLength: 3 }), {
-    minLength: 2,
-    maxLength: 3,
+    minLength: 3,
+    maxLength: 4,
   })
   .chain((paragraphs) =>
     fc
       .tuple(
-        fc.nat({ max: paragraphs.length - 2 }),
-        fc.constantFrom("opening" as const, "end" as const),
+        fc.nat({ max: paragraphs.length - 3 }),
         fc.constantFrom(...AUTHORS, "C" as const),
       )
-      .map(([mark, side, author]): Case => {
-        // The replaced paragraph meets the mark at its opening or its end.
-        const paragraph = side === "opening" ? mark + 1 : mark;
-        const length = paragraphs[paragraph]?.length ?? 0;
+      .map(([mark, author]): Case => {
+        const paragraph = mark + 1;
         return {
           paragraphs,
           ranges: [
             {
               start: { paragraph, at: 0 },
-              end:
-                side === "opening"
-                  ? { paragraph, at: length }
-                  : { paragraph: paragraph + 1, at: 0 },
+              end: { paragraph: paragraph + 1, at: 0 },
             },
             {
               start: { paragraph: mark, at: paragraphs[mark]?.length ?? 0 },
-              end: { paragraph: mark + 1, at: 0 },
+              end: { paragraph, at: 0 },
             },
           ],
           replaced: {
             paragraph,
             from: 0,
-            to: length,
+            to: paragraphs[paragraph]?.length ?? 0,
             fromCut: 0,
             toCut: 0,
             fromSide: "pastMarkers",
@@ -513,54 +525,6 @@ const takesOthersDeletionInRange = ([drawn]: [Case]): boolean => {
   });
 };
 
-/**
- * Whether a range only the author's earlier deletions hold meets the replaced
- * stretch, with nothing but struck words between them in its paragraph:
- * accepting those deletions retires the range, so the direct edit never sees
- * it, while the tracked one places its words among its markers.
- */
-const meetsRangeOnlyAuthorHolds = (value: [Case]): boolean => {
-  const [drawn] = value;
-  const { paragraph, from, to, toCut } = drawn.replaced;
-  const segments = drawn.paragraphs[paragraph] ?? [];
-  const last = toCut > 0 ? to + 1 : to;
-  return (
-    !replacesOnlyStruck(value) &&
-    drawn.ranges.some(({ start, end }) => {
-      if (start.paragraph > paragraph || end.paragraph < paragraph)
-        return false;
-      const held = drawn.paragraphs.flatMap((others, index) =>
-        others.filter(
-          (_, at) =>
-            index >= start.paragraph &&
-            index <= end.paragraph &&
-            (index > start.paragraph || at >= start.at) &&
-            (index < end.paragraph || at < end.at),
-        ),
-      );
-      if (
-        held.length === 0 ||
-        !held.every(({ struck }) => struck === drawn.author)
-      )
-        return false;
-      // The range's segments in the replaced paragraph, and those between
-      // it and the replaced stretch.
-      const first = start.paragraph === paragraph ? start.at : 0;
-      const after = end.paragraph === paragraph ? end.at : segments.length;
-      let between: Segment[] = [];
-      if (after <= from) between = segments.slice(after, from);
-      else if (first >= last) between = segments.slice(last, first);
-      return between.every(({ struck }) => struck !== undefined);
-    })
-  );
-};
-
-const RANGE_ONLY_AUTHOR_HOLDS = {
-  family: "range only the author's deletions hold",
-  fingerprint: "bcb334e39cded98d",
-  matches: meetsRangeOnlyAuthorHolds,
-} as const satisfies KnownPropertyFailure<[Case]>;
-
 const OTHERS_DELETION_IN_RANGE_REPLACED = {
   family: "replacement taking another author's deletion in a range",
   fingerprint: "bcb334e39cded98d",
@@ -572,6 +536,51 @@ const ONLY_STRUCK_REPLACED = {
   fingerprint: "bcb334e39cded98d",
   matches: replacesOnlyStruck,
 } as const satisfies KnownPropertyFailure<[Case]>;
+
+/**
+ * Whether a leaf is absent from the view `author`'s deletions leave once
+ * accepted: struck by them, or a marker of a comment that retires.
+ */
+const goneIn =
+  (author: string, retired: ReadonlySet<number>) =>
+  ({ node, ancestors }: LeafSpan): boolean =>
+    ancestors.some(
+      (record) => record.type === "deletion" && record.info.author === author,
+    ) ||
+    ((node.type === "commentReference" ||
+      node.type === "commentRangeStart" ||
+      node.type === "commentRangeEnd") &&
+      retired.has(node.id));
+
+/**
+ * The gap `raw` of `content` in the view without the leaves `gone` names:
+ * the characters and the markers that stand before it there, so a stretch
+ * keeps the markers it held.
+ */
+const inViewOf = (
+  content: readonly ParagraphContent[],
+  raw: At,
+  gone: (span: LeafSpan) => boolean,
+): At => {
+  const at = atOffset(0);
+  let markersAtRaw = 0;
+  for (const span of leafSpans(content)) {
+    const { before: start, after: end } = span;
+    if (start.offset > raw.offset) break;
+    if (start.offset === raw.offset) {
+      if (end.offset > start.offset) break;
+      markersAtRaw += 1;
+      if (markersAtRaw > raw.zeroWidthBefore) break;
+    }
+    if (gone(span)) continue;
+    const width = Math.min(raw.offset, end.offset) - start.offset;
+    if (width > 0) {
+      at.offset += width;
+      at.zeroWidthBefore = 0;
+    } else at.zeroWidthBefore += 1;
+  }
+  return at;
+};
 
 /** The branches of the rule a case reached. */
 type Reached = { among: number; before: number; guard: number };
@@ -749,46 +758,24 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
     reached.among += 1;
   if (drawn.ranges.some((range, id) => retires.includes(id) && endsPast(range)))
     reached.before += 1;
-  // Where the rule would put the words, before such a range's opening, a
-  // range that held nothing is open: the guard moves them.
-  if (retires.length < wouldRetire.length) reached.guard += 1;
+  // Where the rule would put the words, before the opening of such a range
+  // ending past them, a range that held nothing is open: the guard moves
+  // them, and the range keeps them.
+  if (
+    wouldRetire.some((id) => {
+      const range = drawn.ranges[id];
+      if (range === undefined) throw new TypeError("Missing range");
+      return !retires.includes(id) && endsPast(range);
+    })
+  )
+    reached.guard += 1;
   // A comment its author's earlier deletions retire is gone before the
   // replacement.
   const kept = keeps.filter((id) => !retired.has(id));
   const source = document.package.document.content[paragraph];
   if (source?.type !== "paragraph") throw new TypeError("Missing paragraph");
-  // The same gap in the view: the characters and the markers that
-  // stand before it there, so a stretch keeps the markers it held.
-  const inView = (raw: At): At => {
-    const at = atOffset(0);
-    let markersAtRaw = 0;
-    for (const { node, before: start, after: end, ancestors } of leafSpans(
-      source.content,
-    )) {
-      if (start.offset > raw.offset) break;
-      if (start.offset === raw.offset) {
-        if (end.offset > start.offset) break;
-        markersAtRaw += 1;
-        if (markersAtRaw > raw.zeroWidthBefore) break;
-      }
-      const gone =
-        ancestors.some(
-          (record) =>
-            record.type === "deletion" && record.info.author === drawn.author,
-        ) ||
-        ((node.type === "commentReference" ||
-          node.type === "commentRangeStart" ||
-          node.type === "commentRangeEnd") &&
-          retired.has(node.id));
-      if (gone) continue;
-      const width = Math.min(raw.offset, end.offset) - start.offset;
-      if (width > 0) {
-        at.offset += width;
-        at.zeroWidthBefore = 0;
-      } else at.zeroWidthBefore += 1;
-    }
-    return at;
-  };
+  const inView = (raw: At) =>
+    inViewOf(source.content, raw, goneIn(drawn.author, retired));
   const direct = replace({
     ...options,
     document: view,
@@ -818,7 +805,6 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
 
 const KEEPS_RANGE_FAILURES = [
   ONLY_STRUCK_REPLACED,
-  RANGE_ONLY_AUTHOR_HOLDS,
   OTHERS_DELETION_IN_RANGE_REPLACED,
 ] as const;
 
@@ -834,6 +820,35 @@ test(
         numRuns: 300,
         expectedFailures: [...KEEPS_RANGE_FAILURES],
         examples: [
+          // A replacement of the author's struck words only: the known
+          // family, reached in every run.
+          [
+            {
+              paragraphs: [
+                [{ text: "ab", struck: "B" }],
+                [{ text: "ab", struck: "A" }],
+                [
+                  { text: "f", struck: "B" },
+                  { text: "f", struck: "B" },
+                ],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 1 },
+                  end: { paragraph: 2, at: 0 },
+                },
+              ],
+              replaced: {
+                paragraph: 1,
+                from: 0,
+                to: 1,
+                fromCut: 0,
+                toCut: 0,
+                fromSide: "pastMarkers",
+              },
+              author: "A",
+            },
+          ],
           // A range opening before the words, in a range that held nothing:
           // rejecting the replacement keeps the empty range.
           [
@@ -1278,98 +1293,10 @@ const replaceInTurn = ({
   return current;
 };
 
-/**
- * Whether, before some edit, a range only the author's deletions hold, drawn
- * or struck by the edits before it, crosses another range in a paragraph that
- * edit or a later one reaches: the new words must then stand in one of the
- * two, while the direct edits, with that range already retired, need not.
- */
-const crossesRangeOnlyAuthorHolds = ([{ drawn, steps, mode }]: [
-  Sequence,
-]): boolean => {
-  const { document } = build(drawn);
-  return steps.some((_, index) => {
-    const before = replaceInTurn({
-      document,
-      steps: steps.slice(0, index),
-      mode,
-      author: drawn.author,
-    });
-    const order: { id: number; side: "start" | "end" }[] = [];
-    const open = new Set<number>();
-    const held = new Map<number, "author" | "other">();
-    const spans = new Map<number, { first: number; last: number }>();
-    for (const [
-      paragraph,
-      block,
-    ] of before.package.document.content.entries()) {
-      if (block.type !== "paragraph") continue;
-      for (const node of block.content) {
-        if (node.type === "commentRangeStart") {
-          open.add(node.id);
-          order.push({ id: node.id, side: "start" });
-          spans.set(node.id, { first: paragraph, last: paragraph });
-        } else if (node.type === "commentRangeEnd") {
-          open.delete(node.id);
-          order.push({ id: node.id, side: "end" });
-          const span = spans.get(node.id);
-          if (span !== undefined) span.last = paragraph;
-        } else if (
-          node.type === "run" ||
-          node.type === "insertion" ||
-          node.type === "deletion"
-        )
-          // Inserted words, the earlier edits' own, hold a range too.
-          for (const id of open)
-            if (
-              node.type !== "deletion" ||
-              node.info.author !== drawn.author ||
-              held.get(id) === "other"
-            )
-              held.set(id, "other");
-            else held.set(id, "author");
-      }
-    }
-    const at = (id: number, side: "start" | "end") =>
-      order.findIndex((marker) => marker.id === id && marker.side === side);
-    const inside = (id: number, other: number, side: "start" | "end") =>
-      at(id, "start") < at(other, side) && at(other, side) < at(id, "end");
-    // An edit reaches the range: it replaces words in a paragraph it spans.
-    const reached = (id: number) => {
-      const span = spans.get(id);
-      return (
-        span !== undefined &&
-        steps
-          .slice(index)
-          .some(
-            ({ paragraph }) =>
-              span.first <= paragraph && paragraph <= span.last,
-          )
-      );
-    };
-    return [...held].some(
-      ([id, by]) =>
-        by === "author" &&
-        reached(id) &&
-        [...held.keys()].some(
-          (other) =>
-            other !== id &&
-            inside(id, other, "start") !== inside(id, other, "end"),
-        ),
-    );
-  });
-};
-
-const CROSSING_RETIRED_RANGE = {
-  family: "crossing range only the author's deletions hold",
-  fingerprint: "ef128d91f8799318",
-  matches: crossesRangeOnlyAuthorHolds,
-} as const satisfies KnownPropertyFailure<[Sequence]>;
-
 test(
   "replacements in turn keep the comments the same ones made directly keep, accepted",
   async () => {
-    await assertKnownProperty(
+    await assertProperty(
       fc.property(sequenceArbitrary, ({ drawn, steps, mode }) => {
         const { document } = build(drawn);
         const inTurn = (initial: Document, author?: string) =>
@@ -1394,7 +1321,6 @@ test(
       {
         id: "replacements in turn keep the direct comments",
         numRuns: 300,
-        expectedFailures: [CROSSING_RETIRED_RANGE],
         examples: [
           // The first edit strikes the only words of a crossing range.
           [
@@ -1505,6 +1431,186 @@ test(
         ],
       },
     );
+  },
+  propertyTestTimeout(60_000),
+);
+
+/** A boundary the stretch starts or ends at, before or past its markers. */
+type SpanEnd = Boundary & { past: boolean };
+type LawCase = { drawn: Case; from: SpanEnd; to: SpanEnd };
+
+const lawCaseArbitrary: fc.Arbitrary<LawCase> = caseArbitrary
+  .chain((drawn) => {
+    const boundary = fc
+      .nat({ max: drawn.paragraphs.length - 1 })
+      .chain((paragraph) =>
+        fc
+          .nat({ max: drawn.paragraphs[paragraph]?.length ?? 0 })
+          .map((at) => ({ paragraph, at })),
+      );
+    const end = fc
+      .tuple(boundary, fc.boolean())
+      .map(([{ paragraph, at }, past]) => ({ paragraph, at, past }));
+    return fc
+      .tuple(fc.array(boundary, { maxLength: 2 }), end, end)
+      .map(([blockers, left, right]) => {
+        const [from, to] =
+          compare(left, right) <= 0 ? [left, right] : [right, left];
+        return { drawn: { ...drawn, blockers }, from, to };
+      });
+  })
+  .filter(({ from, to }) => compare(from, to) < 0);
+
+/** The segments between the stretch's ends. */
+const spanned = ({ drawn, from, to }: LawCase) =>
+  drawn.paragraphs.flatMap((segments, paragraph) =>
+    segments.filter(
+      (_, at) =>
+        compare(from, { paragraph, at }) <= 0 &&
+        compare({ paragraph, at: at + 1 }, to) <= 0,
+    ),
+  );
+
+/** The shapes a law case reached. */
+type LawShapes = { across: number; pastOpening: number; blocked: number };
+
+/**
+ * Over any stretch, across paragraphs and from either side of the markers at
+ * its ends: a tracked replacement, accepted, keeps the comments and text the
+ * same edit made directly on its author's accepted view keeps, and rejected
+ * gives what rejecting the author's revisions gives.
+ */
+const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
+  const { drawn, from, to } = lawCase;
+  const { document, segmentStarts } = build(drawn);
+  const pieces = spanned(lawCase);
+  // The known families: words another author struck, or only the author's.
+  fc.pre(
+    pieces.some(({ struck }) => struck === undefined) &&
+      pieces.every(
+        ({ struck }) => struck === undefined || struck === drawn.author,
+      ),
+  );
+  // Past the markers: past the zero-width leaves at the boundary, after
+  // any reference there, which is a character wide.
+  const gapAt = ({ paragraph, at, past }: SpanEnd): At => {
+    const starts = segmentStarts[paragraph]?.[at] ?? [];
+    const offset = contentWidth(starts);
+    return {
+      offset,
+      zeroWidthBefore: past ? zeroWidthLeavesAt(starts, offset).length : 0,
+    };
+  };
+  const ends = drawn.ranges.map(({ end }) => end);
+  if (from.paragraph < to.paragraph) shapes.across += 1;
+  if (to.past && drawn.ranges.some(({ start }) => compare(start, to) === 0))
+    shapes.pastOpening += 1;
+  if (
+    (drawn.blockers ?? []).some((at) =>
+      ends.some((end) => compare(at, end) === 0),
+    )
+  )
+    shapes.blocked += 1;
+  const options = {
+    blockId: paraId(from.paragraph),
+    toBlockId: paraId(to.paragraph),
+    from: gapAt(from),
+    to: gapAt(to),
+  };
+  const pending = replace({ ...options, document, author: drawn.author });
+  const view = accept(document, revisionsBy(document, drawn.author));
+  const retired = new Set(commentIds(document));
+  for (const id of commentIds(view)) retired.delete(id);
+  const paragraphOf = (index: number) => {
+    const block = document.package.document.content[index];
+    if (block?.type !== "paragraph") throw new TypeError("Missing paragraph");
+    return block.content;
+  };
+  const gone = goneIn(drawn.author, retired);
+  const direct = replace({
+    ...options,
+    document: view,
+    from: inViewOf(paragraphOf(from.paragraph), options.from, gone),
+    to: inViewOf(paragraphOf(to.paragraph), options.to, gone),
+  });
+  const mine = revisionsBy(pending, drawn.author);
+  const accepted = accept(pending, mine);
+  expect(commentIds(accepted)).toEqual(commentIds(direct));
+  expect(layoutOf(accepted, true)).toEqual(layoutOf(direct, true));
+  const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
+  const restored = resolve(
+    document,
+    revisionsBy(document, drawn.author),
+    REVISION_DECISIONS.REJECT,
+  );
+  expect(layoutOf(rejected)).toEqual(layoutOf(restored));
+  expect(commentIds(rejected)).toEqual(commentIds(restored));
+};
+
+test(
+  "a replacement over any stretch, accepted, gives the direct one, and rejected, restores the document",
+  async () => {
+    await assertProperty(
+      fc.property(lawCaseArbitrary, (lawCase) =>
+        checkLaws(lawCase, { across: 0, pastOpening: 0, blocked: 0 }),
+      ),
+      {
+        id: "replacement laws over any stretch",
+        numRuns: 300,
+        examples: [
+          // The author's earlier deletion before the words, a bookmark
+          // before a range's end, and a range that held nothing open at the
+          // opening of the one the words empty.
+          [
+            {
+              drawn: {
+                paragraphs: [
+                  [{ text: "ab" }],
+                  [{ text: "ab", struck: "A" }, { text: "cde" }, { text: "f" }],
+                ],
+                ranges: [
+                  {
+                    start: { paragraph: 1, at: 0 },
+                    end: { paragraph: 1, at: 2 },
+                  },
+                  {
+                    start: { paragraph: 0, at: 1 },
+                    end: { paragraph: 1, at: 0 },
+                    reference: "last",
+                  },
+                ],
+                replaced: {
+                  paragraph: 1,
+                  from: 1,
+                  to: 2,
+                  fromCut: 0,
+                  toCut: 0,
+                },
+                author: "A",
+                blockers: [{ paragraph: 1, at: 2 }],
+              },
+              from: { paragraph: 1, at: 1, past: false },
+              to: { paragraph: 1, at: 2, past: false },
+            },
+          ],
+        ],
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+test(
+  "the law cases reach stretches across paragraphs, past an opening and with a blocked end",
+  () => {
+    const shapes = { across: 0, pastOpening: 0, blocked: 0 };
+    checkCoverageSample(
+      fc.property(lawCaseArbitrary, (lawCase) => checkLaws(lawCase, shapes)),
+      COVERAGE_RUNS,
+    );
+    expect(shapes.across).toBeGreaterThan(0);
+    expect(shapes.pastOpening).toBeGreaterThan(0);
+    expect(shapes.blocked).toBeGreaterThan(0);
   },
   propertyTestTimeout(60_000),
 );

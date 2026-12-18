@@ -38,6 +38,14 @@ const endingOf = (id: number): ParagraphContent[] => [
   { type: "commentRangeEnd", id },
   { type: "commentReference", id },
 ];
+const closingOf = (id: number): ParagraphContent => ({
+  type: "commentRangeEnd",
+  id,
+});
+const referenceOf = (id: number): ParagraphContent => ({
+  type: "commentReference",
+  id,
+});
 const OPENING = openingOf(1);
 const ENDING = endingOf(1);
 
@@ -601,4 +609,142 @@ for (const tracked of [false, true])
         .map(({ id }) => id)
         .toSorted((left, right) => left - right),
     ).toEqual([1, 2, 3]);
+  });
+
+type Point = { blockId: string; offset: number; zeroWidthBefore?: number };
+
+/** `document` with the words between `from` and `to` replaced by "new". */
+const replaceSpan = (
+  document: Document,
+  { from, to }: { from: Point; to: Point },
+  tracked: boolean,
+): Document => {
+  const intent = {
+    type: "replaceText" as const,
+    from: { story: OP_STORIES.MAIN, ...from },
+    to: { story: OP_STORIES.MAIN, ...to },
+    text: "new",
+  };
+  const ids = allocateEditorIntentIds(document, intent);
+  const { ops } = compileEditorIntent(document, {
+    intent,
+    mode: tracked
+      ? {
+          type: "suggesting",
+          revision: { id: ids.revisionId, author: "A", date: DATE },
+          newIds: ids.newIds,
+        }
+      : { type: "editing", newIds: ids.newIds },
+  }).unwrap();
+  return applyDocumentOps(document, ops).unwrap().document;
+};
+
+const bookmark: ParagraphContent[] = [
+  { type: "bookmarkStart", id: 9, name: "_Ref9" },
+  { type: "bookmarkEnd", id: 9 },
+];
+
+/** Rejecting A's replacement gives what rejecting A's revisions gave. */
+const expectRejectRestores = (document: Document, edited: Document) => {
+  const rejected = resolvedByA(edited, REVISION_DECISIONS.REJECT);
+  const restored = resolvedByA(document, REVISION_DECISIONS.REJECT);
+  expect(rejected.package.document.comments).toEqual(
+    restored.package.document.comments,
+  );
+  expect(
+    rejected.package.document.content.map((_, index) =>
+      layout(rejected, index),
+    ),
+  ).toEqual(
+    restored.package.document.content.map((_, index) =>
+      layout(restored, index),
+    ),
+  );
+};
+
+// The author's earlier deletion before the words decides nothing: the
+// placement reads the paragraph without it (`authorViewOf`).
+test("a tracked replacement past the author's earlier deletion keeps the comments the direct one keeps", () => {
+  const document = documentOf(
+    [run("ab"), openingOf(2)],
+    [
+      OPENING,
+      { type: "commentRangeEnd", id: 2 },
+      struck(11, "prev"),
+      run("old"),
+      ...bookmark,
+      { type: "commentRangeEnd", id: 1 },
+      { type: "commentReference", id: 1 },
+      { type: "commentReference", id: 2 },
+      run("tail"),
+    ],
+  );
+  const edited = replaceSpan(
+    document,
+    {
+      from: { blockId: IDS[1], offset: 4, zeroWidthBefore: 0 },
+      to: { blockId: IDS[1], offset: 7, zeroWidthBefore: 0 },
+    },
+    true,
+  );
+  const direct = replaceSpan(
+    resolvedByA(document, REVISION_DECISIONS.ACCEPT),
+    {
+      from: { blockId: IDS[1], offset: 0, zeroWidthBefore: 2 },
+      to: { blockId: IDS[1], offset: 3, zeroWidthBefore: 0 },
+    },
+    false,
+  );
+  const accepted = resolvedByA(edited, REVISION_DECISIONS.ACCEPT);
+  expect(accepted.package.document.comments).toEqual(
+    direct.package.document.comments,
+  );
+  expect(textOf(accepted.package.document.content)).toBe(
+    textOf(direct.package.document.content),
+  );
+  expectRejectRestores(document, edited);
+});
+
+// Where every gap the rule picks stands in a range that held nothing, the
+// words go next to the content beside them (`rangeEndAfterDeletion`).
+for (const { name, contents, span } of [
+  {
+    name: "across paragraphs, past a range holding only the paragraph mark",
+    contents: [
+      [run("foo"), openingOf(2)],
+      [openingOf(3), closingOf(2), run("bar")],
+      [closingOf(3), referenceOf(2), referenceOf(3)],
+    ],
+    span: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[1], offset: 0, zeroWidthBefore: 0 },
+    },
+  },
+  {
+    name: "across paragraphs, into an empty one a range spans",
+    contents: [
+      [run("foo"), openingOf(2)],
+      [],
+      [closingOf(2), run("baz"), referenceOf(2)],
+    ],
+    span: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[1], offset: 0, zeroWidthBefore: 0 },
+    },
+  },
+  {
+    name: "with its end stated past the opening of a range ending in the next paragraph",
+    contents: [
+      [run("foo"), openingOf(2)],
+      [closingOf(2), run("x"), referenceOf(2)],
+    ],
+    span: {
+      from: { blockId: IDS[0], offset: 0, zeroWidthBefore: 0 },
+      to: { blockId: IDS[0], offset: 3, zeroWidthBefore: 1 },
+    },
+  },
+])
+  test(`a tracked replacement ${name} keeps its words out of a range that held nothing`, () => {
+    const document = documentOf(...contents);
+    expectRejectRestores(document, replaceSpan(document, span, true));
   });

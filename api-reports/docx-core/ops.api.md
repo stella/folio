@@ -802,13 +802,9 @@ export const freshLeasedIds: (input: FreshLeasedIdsOptions) => number[];
 // @public
 export const gapOutsideExhaustedComments: (input: {
     document: Document_2;
-    empties?: (commentId: number) => boolean;
     story: OpStory;
     paragraph: Paragraph;
     gap: Gap;
-    from?: Gap;
-    isGone?: (info: TrackedChangeInfo) => boolean;
-    keepsOut?: (commentId: number) => boolean;
 }) => Gap;
 
 // @public
