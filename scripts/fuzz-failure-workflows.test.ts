@@ -370,7 +370,7 @@ const ISSUE_FILER =
   /scripts\/(?:fuzz-failure-issues|fuzz-file-buckets)\.ts|scripts\/fuzz-ejection\.ts report/u;
 
 test("every job that files fuzz issues queues in the one shared group", () => {
-  // The daily cap reads the issues when a run files: two filers at once
+  // The brake reads the issues when a run files: two filers at once
   // could both see room for the same last issue.
   const filers = readdirSync(WORKFLOWS)
     .filter((file) => file.endsWith(".yml"))

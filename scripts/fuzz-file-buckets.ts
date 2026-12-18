@@ -5,16 +5,19 @@
  *   bun scripts/fuzz-file-buckets.ts findings.jsonl [--max 5] [--confirm 2] [--apply]
  *
  * Dry run by default: prints what it would file. Buckets file as the reporter
- * files a run (`fileClasses`): rows on their family's open issue, else one new
- * issue per family within the daily cap. A bucket an issue already tracks is
- * skipped, and unconfirmed buckets are never filed. Issues are never closed
- * or reopened here.
+ * files a run (`fileClasses`): rows on their family's open issue, its recently
+ * fixed issue reopened, or one new issue per family. A bucket an issue already
+ * tracks is skipped, and unconfirmed buckets are never filed. Issues are never
+ * closed here.
  */
-import type { Context, Finding } from "./fuzz-failure-issues";
 import {
+  awaitingSummary,
+  type Context,
+  type Finding,
   githubClassIssueStore,
   LABEL,
   RUN_TRIGGER,
+  writeSummary,
 } from "./fuzz-failure-issues";
 import {
   causesTrackedBy,
@@ -71,14 +74,12 @@ export const bucketFinding = (bucket: Bucket): Finding => {
   };
 };
 
-type BucketStore = Omit<IssueStore, "reopen" | "label">;
-
-/** File `plan.file` into `store`; the issues it filed to, `null` for a bucket past the daily cap. */
+/** File `plan.file` into `store`; the issues it filed to. */
 export const fileBuckets = async (
   plan: FilePlan,
-  store: BucketStore,
+  store: IssueStore,
   context: Context,
-): Promise<(string | null)[]> => {
+): Promise<string[]> => {
   if (plan.file.length === 0) return [];
   const filed = await fileClasses({
     findings: plan.file.map(bucketFinding),
@@ -86,11 +87,12 @@ export const fileBuckets = async (
     store,
     known: new Map(),
     countsClean: false,
+    awaiting: (families) => writeSummary(awaitingSummary(families)),
   });
   return [...new Set(filed.map(({ issue }) => issue))];
 };
 
-const dryRunStore = (issues: readonly Issue[], now: string): BucketStore => {
+const dryRunStore = (issues: readonly Issue[], now: string): IssueStore => {
   const listed = [...issues];
   let next = Math.max(0, ...issues.map(({ number }) => number)) + 1;
   return {
@@ -111,6 +113,10 @@ const dryRunStore = (issues: readonly Issue[], now: string): BucketStore => {
     },
     edit: (number, body) => {
       console.log(`=== would update #${number}\n${body}\n`);
+      return Promise.resolve();
+    },
+    reopen: (number, comment) => {
+      console.log(`=== would reopen #${number}: ${comment}`);
       return Promise.resolve();
     },
   };
@@ -156,14 +162,11 @@ const main = async (): Promise<void> => {
     apply ? github : dryRunStore(issues, context.date),
     context,
   );
-  const issuesFiled = filed.filter((issue) => issue !== null);
   console.log(
     apply
-      ? `Filed ${issuesFiled.join(", ") || "nothing"} with label ${LABEL.name}.`
+      ? `Filed ${filed.join(", ") || "nothing"} with label ${LABEL.name}.`
       : "Dry run: nothing was filed. Pass --apply to file.",
   );
-  if (filed.includes(null))
-    console.log("Some buckets wait: the daily cap on new issues is reached.");
 };
 
 if (import.meta.main) await main();

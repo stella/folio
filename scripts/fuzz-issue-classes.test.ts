@@ -9,15 +9,20 @@ import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { failureClass, upgradeClassKey } from "./fuzz-failure-class";
 import { type Context, type Finding, RUN_TRIGGER } from "./fuzz-failure-issues";
 import {
+  type Ancestry,
+  AWAITING_TITLE,
+  type AwaitingFamily,
   CLASS_BODY_LIMIT,
   type ClosedIssue,
   type ClosedIssueDisposition,
-  DAILY_NEW_ISSUES,
   familyOfIssue,
   fileClasses,
+  isAwaitingIssue,
   type Issue,
   type IssueStore,
+  NEW_ISSUE_BRAKE,
   NEW_ISSUE_WINDOW_MS,
+  REOPEN_WITHIN_MS,
 } from "./fuzz-issue-classes";
 import flood from "./fuzz-report-flood.fixtures.json";
 
@@ -46,7 +51,7 @@ const finding = (
   return { record, seeds: [seed], records: [record] };
 };
 
-/** Long before any run here: an issue that never counts against the cap. */
+/** Long before any run here: an issue that never counts against the brake. */
 const OLD = "2026-01-01T00:00:00Z";
 
 /** `now` is when the fake opens an issue: the clock of the run filing it. */
@@ -108,14 +113,14 @@ const report = (
   fake: ReturnType<typeof fakeStore>,
   findings: Finding[],
   runContext = context,
-  dailyCap = DAILY_NEW_ISSUES,
+  awaiting?: (families: readonly AwaitingFamily[]) => void,
 ) =>
   fileClasses({
     findings,
     context: runContext,
     store: fake.store,
     known: new Map(),
-    dailyCap,
+    ...(awaiting && { awaiting }),
   });
 
 const legacy = (closedAt: string | null = null): Issue => {
@@ -203,15 +208,65 @@ describe("class issue filing", () => {
     );
   });
 
-  test("a closed family issue gets a new linked issue instead of reopening", async () => {
+  test("a family fixed under 14 days ago reopens with its new rows: the fix did not hold", async () => {
+    expect(REOPEN_WITHIN_MS).toBe(14 * 24 * 60 * 60 * 1_000);
     const fake = fakeStore([legacy("2026-09-18T12:00:01Z")]);
-    await report(fake, [finding(1)]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([21]);
-    expect(fake.issues.at(1)?.body).toContain("Previous occurrence: #20");
+    const result = await report(fake, [finding(1)]);
+    expect(result.map(({ issue }) => issue)).toEqual(["#20"]);
+    expect(fake.reopens).toEqual([20]);
+    expect(fake.created).toEqual([]);
+    expect(fake.issues.at(0)?.state).toBe("open");
+    expect(fake.comments.at(0)?.comment).toContain(
+      `Reopening: this family failed again in ${context.runUrl} after its fix closed it.`,
+    );
+    expect(fake.comments.at(0)?.comment).toContain(
+      finding(1).record.marker.fingerprint,
+    );
+    expect(bodyOf(fake, 20)).toContain(
+      `Regressed: this family failed again in ${context.runUrl} after its fix closed it; the fix did not hold it.`,
+    );
+    expect(rowCount(bodyOf(fake, 20))).toBe(1);
+    // Open again, it takes later rows like any open family issue.
+    await report(fake, [finding(2)], {
+      ...context,
+      runUrl: `${context.runUrl}0`,
+    });
+    expect(fake.reopens).toEqual([20]);
+    expect(rowCount(bodyOf(fake, 20))).toBe(2);
   });
 
-  test("a fixed family that recurs opens one new linked issue, and later runs add rows to it", async () => {
+  test("a run of a commit without the fix files to the fixed issue and leaves it closed", async () => {
+    const closing = "c".repeat(40);
+    const asked: [string, string][] = [];
+    const file = async (ancestry: Ancestry) => {
+      const fake = fakeStore([legacy("2026-10-01T12:00:00Z")]);
+      const result = await fileClasses({
+        findings: [finding(1)],
+        context,
+        store: { ...fake.store, closingCommit: async () => closing },
+        known: new Map(),
+        isAncestor: async (ancestor, descendant) => {
+          asked.push([ancestor, descendant]);
+          return ancestry;
+        },
+      });
+      return { fake, result };
+    };
+    const before = await file("not-ancestor");
+    expect(before.result.map(({ issue }) => issue)).toEqual(["#20"]);
+    expect(before.fake.reopens).toEqual([]);
+    expect(before.fake.created).toEqual([]);
+    expect(before.fake.edits).toEqual([]);
+    expect(asked).toEqual([[closing, context.sha]]);
+    // With the fix in its history, or no way to tell, the failure recurred.
+    for (const ancestry of ["ancestor", "unknown"] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      const after = await file(ancestry);
+      expect(after.fake.reopens).toEqual([20]);
+    }
+  });
+
+  test("a family fixed 14 or more days ago opens one new linked issue, and later runs add rows to it", async () => {
     const fake = fakeStore();
     await report(fake, [finding(1)]);
     const filed = fake.issues.at(0);
@@ -238,7 +293,7 @@ describe("class issue filing", () => {
     expect(bodyOf(fake, 2)).toContain("Previous occurrence: #1.");
   });
 
-  test("a fixed issue does not reopen for another root cause of its family", async () => {
+  test("a fixed family reopens for another root cause of it too", async () => {
     const fake = fakeStore();
     await report(fake, [finding(1)]);
     const filed = fake.issues.at(0);
@@ -246,7 +301,7 @@ describe("class issue filing", () => {
     fake.issues[0] = {
       ...filed,
       state: "closed",
-      closedAt: "2026-09-01T12:00:00Z",
+      closedAt: "2026-10-01T12:00:00Z",
       disposition: FIXED,
     };
     const other = finding(2);
@@ -256,11 +311,11 @@ describe("class issue filing", () => {
       failure: new Error("listLevel is 7, expected 4"),
     });
     await report(fake, [other]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([1, 2]);
-    expect(fake.issues.at(0)?.state).toBe("closed");
-    // Linked to the fixed issue of its family, not reopening it.
-    expect(fake.issues.at(1)?.body).toContain("Previous occurrence: #1");
+    // The fix had to hold the family, not only the root cause it pinned.
+    expect(fake.reopens).toEqual([1]);
+    expect(fake.created).toEqual([1]);
+    expect(rowCount(bodyOf(fake, 1))).toBe(2);
+    expect(bodyOf(fake, 1)).toContain("Regressed: this family failed again");
   });
 
   const namedFinding = (
@@ -378,7 +433,7 @@ describe("class issue filing", () => {
   });
 
   for (const closedAt of ["2026-09-18T12:00:00Z", "2026-09-17T12:00:00Z"]) {
-    test(`closed class at least 14 days old creates linked issue (${closedAt})`, async () => {
+    test(`a class fixed at least 14 days ago opens a linked issue (${closedAt})`, async () => {
       const fake = fakeStore([legacy(closedAt)]);
       await report(fake, [finding(1)]);
       expect(fake.reopens).toEqual([]);
@@ -407,14 +462,21 @@ describe("class issue filing", () => {
   });
 
   test("latest closed occurrence is selected by closure time", async () => {
-    const fake = fakeStore([
+    const recent = fakeStore([
       { ...legacy("2026-10-01T12:00:00Z"), number: 19 },
       legacy("2026-09-01T12:00:00Z"),
     ]);
-    const result = await report(fake, [finding(1)]);
+    const reopened = await report(recent, [finding(1)]);
+    expect(reopened.at(0)?.issue).toBe("#19");
+    expect(recent.reopens).toEqual([19]);
+    const old = fakeStore([
+      { ...legacy("2026-09-02T12:00:00Z"), number: 19 },
+      legacy("2026-09-01T12:00:00Z"),
+    ]);
+    const result = await report(old, [finding(1)]);
     expect(result.at(0)?.issue).toBe("#21");
-    expect(fake.reopens).toEqual([]);
-    expect(bodyOf(fake, 21)).toContain("Previous occurrence: #19");
+    expect(old.reopens).toEqual([]);
+    expect(bodyOf(old, 21)).toContain("Previous occurrence: #19");
   });
 
   test("known fingerprint and primary registry entries do not create issues", async () => {
@@ -607,7 +669,7 @@ describe("a failure seen across fixtures and modes", () => {
 
   test("files one issue per failure and adds rows to the open issues it already has", async () => {
     const fake = fakeStore(standingIssues());
-    const result = await report(fake, floodFindings(), context, 5);
+    const result = await report(fake, floodFindings());
 
     const opened = fake.issues.filter(({ number }) =>
       fake.created.includes(number),
@@ -655,7 +717,7 @@ describe("a failure seen across fixtures and modes", () => {
 
     const after = snapshot(fake);
     const written = writes(fake);
-    await report(fake, floodFindings(), context, 5);
+    await report(fake, floodFindings());
     expect(writes(fake)).toBe(written);
     expect(snapshot(fake)).toBe(after);
   });
@@ -896,14 +958,22 @@ describe("a family issue closed without a fix", () => {
     expect(bodyOf(fake, closed.number)).toBe(closed.body);
   });
 
-  test("a fixed closure opens a new linked issue", async () => {
-    const fake = fakeStore([target(), duplicate({ disposition: FIXED })]);
-    const result = await report(fake, [numberingFinding()]);
+  test("a fixed closure reopens within 14 days and opens a new linked issue after", async () => {
+    const recent = fakeStore([target(), duplicate({ disposition: FIXED })]);
+    const reopened = await report(recent, [numberingFinding()]);
+    expect(reopened.map(({ issue }) => issue)).toEqual(["#1454"]);
+    expect(recent.reopens).toEqual([1454]);
+    expect(recent.created).toEqual([]);
+    expect(bodyOf(recent, 1300)).toBe("Human notes");
+    const old = fakeStore([
+      target(),
+      duplicate({ disposition: FIXED, closedAt: "2026-09-18T12:00:00Z" }),
+    ]);
+    const result = await report(old, [numberingFinding()]);
     expect(result.map(({ issue }) => issue)).toEqual(["#1455"]);
-    expect(fake.reopens).toEqual([]);
-    expect(fake.created).toEqual([1455]);
-    expect(bodyOf(fake, 1455)).toContain("Previous occurrence: #1454");
-    expect(bodyOf(fake, 1300)).toBe("Human notes");
+    expect(old.reopens).toEqual([]);
+    expect(old.created).toEqual([1455]);
+    expect(bodyOf(old, 1455)).toContain("Previous occurrence: #1454");
   });
 });
 
@@ -943,10 +1013,23 @@ describe("a long-lived class", () => {
   });
 });
 
-describe("the daily cap on new issues", () => {
-  const names = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
+describe("the brake on new issues", () => {
+  const NAMES = [
+    "alpha",
+    "bravo",
+    "charlie",
+    "delta",
+    "echo",
+    "foxtrot",
+    "golf",
+    "hotel",
+    "india",
+    "juliett",
+    "kilo",
+    "lima",
+  ];
   const fresh = (count: number, from = 0): Finding[] =>
-    names.slice(from, from + count).map((name, index) =>
+    NAMES.slice(from, from + count).map((name, index) =>
       failing(
         {
           test: "consumer flow plain / direct",
@@ -971,25 +1054,100 @@ describe("the daily cap on new issues", () => {
     date: at(hours),
     lane,
   });
+  const awaitingIssues = (fake: ReturnType<typeof fakeStore>) =>
+    fake.issues.filter(isAwaitingIssue);
+  /** Every family of `findings` has an open issue or a row on the standing one. */
+  const expectVisible = (
+    fake: ReturnType<typeof fakeStore>,
+    findings: readonly Finding[],
+  ) => {
+    const open = new Set(
+      fake.issues
+        .filter((issue) => issue.state === "open" && !isAwaitingIssue(issue))
+        .map(familyOfIssue),
+    );
+    const listed = awaitingIssues(fake)
+      .filter(({ state }) => state === "open")
+      .map(({ body }) => body ?? "")
+      .join("\n");
+    for (const { record } of findings) {
+      const { key } = failureClass(record.marker.test, record.marker.assertion);
+      if (!open.has(key)) expect(listed).toContain(record.marker.fingerprint);
+    }
+  };
 
-  test("families beyond it wait for a later run; open families still take rows", async () => {
-    expect(DAILY_NEW_ISSUES).toBe(3);
+  test("families past it are rows of one standing issue and the run summary; none goes unfiled", async () => {
+    expect(NEW_ISSUE_BRAKE).toBe(10);
     let clock = context.date;
     const fake = fakeStore(standing(), () => clock);
-    const result = await report(fake, [...fresh(5), comment()]);
-    expect(fake.created).toHaveLength(3);
+    const told: string[][] = [];
+    const summary = (families: readonly AwaitingFamily[]) =>
+      told.push(families.map(({ title }) => title));
+    const findings = [...fresh(12), comment()];
+    const result = await report(fake, findings, context, summary);
+    const [awaiting, ...others] = awaitingIssues(fake);
+    if (awaiting === undefined) throw new Error("No standing issue");
+    expect(others).toEqual([]);
+    expect(awaiting.title).toBe(AWAITING_TITLE);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 1);
     expect(fake.edits).toEqual([1389]);
-    expect(rowCount(bodyOf(fake, 1389))).toBe(1);
-    expect(result.filter(({ issue }) => issue === null)).toHaveLength(2);
-    // Within the day nothing more opens; the next day the waiting ones do.
+    // The families seen most open first; ties go by key, so the last two wait.
+    expect(told).toEqual([
+      [
+        "Consumer flow: unexpected kilo state",
+        "Consumer flow: unexpected lima state",
+      ],
+    ]);
+    for (const name of ["kilo", "lima"])
+      expect(awaiting.body).toContain(`unexpected ${name} state`);
+    expect(result).toHaveLength(13);
+    expect(
+      result
+        .filter(({ issue }) => issue === `#${awaiting.number}`)
+        .map(({ fingerprint }) => fingerprint),
+    ).toEqual(fresh(2, 10).map(({ record }) => record.marker.fingerprint));
+    expectVisible(fake, findings);
+
+    // Within the day nothing more opens; the standing issue is reused.
     clock = at(23);
-    await report(fake, fresh(5), runAt(23));
-    expect(fake.created).toHaveLength(3);
+    await report(fake, fresh(12), runAt(23), summary);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 1);
+    expect(awaitingIssues(fake)).toHaveLength(1);
+    expect(told).toHaveLength(2);
+    expectVisible(fake, findings);
+
+    // A day on, the waiting families get their issues and leave the list.
     clock = at(25);
-    const next = await report(fake, fresh(5), runAt(25));
-    expect(fake.created).toHaveLength(5);
-    expect(next.every(({ issue }) => issue !== null)).toBe(true);
-    expect(new Set(fake.issues.map(({ title }) => title)).size).toBe(6);
+    const next = await report(fake, fresh(12), runAt(25), summary);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 3);
+    expect(told).toHaveLength(2);
+    expect(next.map(({ issue }) => issue)).not.toContain(`#${awaiting.number}`);
+    expect(bodyOf(fake, awaiting.number)).toContain("No family is waiting.");
+    expect(
+      new Set(
+        fake.issues
+          .filter((issue) => !isAwaitingIssue(issue))
+          .map(familyOfIssue),
+      ).size,
+    ).toBe(13);
+  });
+
+  test("a closed standing issue reopens when families wait again", async () => {
+    const fake = fakeStore();
+    await report(fake, fresh(12));
+    const awaiting = awaitingIssues(fake).at(0);
+    if (awaiting === undefined) throw new Error("No standing issue");
+    const index = fake.issues.indexOf(awaiting);
+    fake.issues[index] = {
+      ...awaiting,
+      state: "closed",
+      closedAt: context.date,
+      disposition: FIXED,
+    };
+    await report(fake, fresh(12), runAt(1));
+    expect(fake.reopens).toEqual([awaiting.number]);
+    expect(awaitingIssues(fake)).toHaveLength(1);
+    expectVisible(fake, fresh(12));
   });
 
   test("a run counts the issues other runs opened after its first read", async () => {
@@ -1009,19 +1167,24 @@ describe("the daily cap on new issues", () => {
       },
     };
     const first = fileClasses({
-      findings: fresh(3),
+      findings: fresh(6),
       context,
       store: late,
       known: new Map(),
     });
-    await report(fake, fresh(3, 3), runAt(1, "nightly-swarm-fuzz"));
+    await report(fake, fresh(6, 6), runAt(1, "nightly-swarm-fuzz"));
     release();
-    const waiting = await first;
-    expect(fake.created).toHaveLength(3);
-    expect(waiting.every(({ issue }) => issue === null)).toBe(true);
+    const filed = await first;
+    const awaiting = awaitingIssues(fake);
+    expect(awaiting).toHaveLength(1);
+    expect(fake.created).toHaveLength(NEW_ISSUE_BRAKE + 1);
+    expect(
+      filed.filter(({ issue }) => issue === `#${awaiting.at(0)?.number}`),
+    ).toHaveLength(2);
+    expectVisible(fake, fresh(12));
   });
 
-  test("holds across concurrent runs of every lane, read from the issues alone", async () => {
+  test("holds across concurrent runs of every lane, and every family stays visible", async () => {
     let clock = context.date;
     const fake = fakeStore([], () => clock);
     // The workflows' `fuzz-failure-issues` concurrency group (queue: max)
@@ -1038,7 +1201,7 @@ describe("the daily cap on new issues", () => {
       "nightly-long-fuzz",
       "nightly-browser-input",
     ];
-    const families = names.flatMap((name) =>
+    const families = NAMES.flatMap((name) =>
       ["early", "late"].map((when) => ({
         test: "consumer flow plain / direct",
         message: `unexpected ${name} state ${when}`,
@@ -1051,35 +1214,39 @@ describe("the daily cap on new issues", () => {
           inGroup(async () => {
             const hours = day * 24 + index;
             clock = at(hours);
-            return report(
-              fake,
-              families.map((failure, seed) =>
-                failing(failure, day * 100 + index * 10 + seed),
-              ),
-              runAt(hours, lane),
+            const findings = families.map((failure, seed) =>
+              failing(failure, day * 100 + index * 10 + seed),
             );
+            await report(fake, findings, runAt(hours, lane));
+            expectVisible(fake, findings);
           }),
         ),
       );
-    for (let day = 0; day < 5; day += 1) {
+    for (let day = 0; day < 4; day += 1) {
       // oxlint-disable-next-line no-await-in-loop -- days follow each other
       await fileDay(day);
     }
-    const opened = fake.issues.map(({ createdAt }) => Date.parse(createdAt));
+    const opened = fake.issues
+      .filter((issue) => !isAwaitingIssue(issue))
+      .map(({ createdAt }) => Date.parse(createdAt));
     for (const start of opened) {
       const inWindow = opened.filter(
         (time) => time >= start && time < start + NEW_ISSUE_WINDOW_MS,
       );
-      expect(inWindow.length).toBeLessThanOrEqual(DAILY_NEW_ISSUES);
+      expect(inWindow.length).toBeLessThanOrEqual(NEW_ISSUE_BRAKE);
     }
-    expect(fake.created).toHaveLength(families.length);
+    expect(opened).toHaveLength(families.length);
     const byFamily = new Map<string | undefined, number>();
-    for (const issue of fake.issues) {
+    for (const issue of fake.issues.filter((item) => !isAwaitingIssue(item))) {
       const family = familyOfIssue(issue);
       byFamily.set(family, (byFamily.get(family) ?? 0) + 1);
     }
     expect([...byFamily.values()].every((count) => count === 1)).toBe(true);
     expect(byFamily.has(undefined)).toBe(false);
+    expect(awaitingIssues(fake)).toHaveLength(1);
+    expect(bodyOf(fake, awaitingIssues(fake).at(0)?.number ?? 0)).toContain(
+      "No family is waiting.",
+    );
   });
 });
 
@@ -1138,7 +1305,7 @@ describe("close reasons decide what a recurring family does", () => {
   );
 
   test(
-    "nothing reopens, a family has at most one open issue, registered fingerprints write nothing",
+    "only a family fixed under 14 days ago reopens, a family has at most one open issue, registered fingerprints write nothing",
     async () => {
       await assertProperty(
         fc.asyncProperty(
@@ -1207,10 +1374,27 @@ describe("close reasons decide what a recurring family does", () => {
               known,
             });
 
-            // (1) Nothing reopens, and a closed issue stays closed.
-            expect(full.reopens).toEqual([]);
+            // (1) Exactly the fixed issues closed under 14 days ago whose
+            // family failed again reopen; every other closed issue stays closed.
+            const failedFamilies = new Set(
+              unregistered.map(
+                ({ record: { marker } }) =>
+                  failureClass(marker.test, marker.assertion).key,
+              ),
+            );
+            const reopening = issues.flatMap((issue) =>
+              issue.state === "closed" &&
+              issue.disposition.type === "fixed" &&
+              Date.parse(runContext.date) - Date.parse(issue.closedAt ?? "") <
+                REOPEN_WITHIN_MS &&
+              failedFamilies.has(familyOfIssue(issue) ?? "")
+                ? [issue.number]
+                : [],
+            );
+            expect(full.reopens.toSorted()).toEqual(reopening.toSorted());
             for (const issue of issues) {
-              if (issue.state === "open") continue;
+              if (issue.state === "open" || reopening.includes(issue.number))
+                continue;
               expect(
                 full.issues.find(({ number }) => number === issue.number)
                   ?.state,
@@ -1232,12 +1416,13 @@ describe("close reasons decide what a recurring family does", () => {
             });
             expect(full.created).toEqual(twin.created);
             expect(full.edits).toEqual(twin.edits);
+            expect(full.reopens).toEqual(twin.reopens);
             expect(snapshot(full)).toBe(snapshot(twin));
             if (unregistered.length === 0) expect(writes(full)).toBe(0);
           },
         ),
         {
-          id: "nothing reopens, a family has at most one open issue, registered fingerprints write nothing",
+          id: "only a family fixed under 14 days ago reopens, a family has at most one open issue, registered fingerprints write nothing",
         },
       );
     },

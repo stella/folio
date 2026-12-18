@@ -141,6 +141,31 @@ test("a family issue that lists several signatures closes with evidence for each
   ).toHaveLength(2);
 });
 
+test("a reopened family issue closes again only with evidence its new pull request adds", () => {
+  // The first fix's pin and flow are in the base: they held nothing, so they prove nothing now.
+  const firstFix = registry([pin()]);
+  expect(
+    evidenceFor(3783, {
+      seeds: [{ file: SEEDS, before: firstFix, after: firstFix }],
+      flows: [],
+    }).evidence,
+  ).toEqual([]);
+  const refix = evidenceFor(3783, {
+    seeds: [
+      {
+        file: SEEDS,
+        before: firstFix,
+        after: registry([pin(), pin({ seed: 12, path: "1:0" })]),
+      },
+    ],
+    flows: [],
+  });
+  expect(refix.problems).toEqual([]);
+  expect(
+    refix.evidence.map((item) => (item.kind === "pin" ? item.pin.seed : null)),
+  ).toEqual([12]);
+});
+
 describe("closure commands", () => {
   const head = "f".repeat(40);
   const propertyEvidence = (properties: Record<string, unknown[]>) =>

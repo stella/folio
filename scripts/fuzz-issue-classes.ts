@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import {
   isRootCauseSignature,
@@ -15,9 +15,9 @@ import {
 import type { Context, Filed, Finding } from "./fuzz-failure-issues";
 
 /**
- * Why a closed issue was closed, from GitHub's close reason. Nothing reopens:
- * a failure of a family whose issue is closed opens a new issue that links
- * it. A `superseded` (not planned) or `duplicate` closure keeps the exact
+ * Why a closed issue was closed, from GitHub's close reason. A `fixed` family
+ * that fails again within `REOPEN_WITHIN_MS` reopens: the fix did not hold.
+ * A `superseded` (not planned) or `duplicate` closure keeps the exact
  * failures it listed closed.
  */
 export type ClosedIssueDisposition =
@@ -27,7 +27,7 @@ type IssueFields = {
   number: number;
   title: string;
   body: string | null;
-  /** ISO time GitHub opened it; the daily cap counts these. */
+  /** ISO time GitHub opened it; the brake on new issues counts these. */
   createdAt: string;
 };
 export type OpenIssue = IssueFields & { state: "open"; closedAt: null };
@@ -46,6 +46,8 @@ export type IssueStore = {
   reopen: (number: number, comment: string) => Promise<void>;
   /** Add (`present`) or remove a label; the reporter never closes an issue. */
   label?: (number: number, name: string, present: boolean) => Promise<void>;
+  /** The commit a closing pull request merged, or null for a manual close. */
+  closingCommit?: (number: number) => Promise<string | null>;
 };
 export type SeedRow = {
   fingerprint: string;
@@ -80,13 +82,18 @@ export type ClassState = {
   quiet: boolean;
 };
 const STATE_MARKER = "fuzz-class-state";
+const DAY_MS = 24 * 60 * 60 * 1_000;
+/** A fixed family that fails again this soon after its close reopens. */
+export const REOPEN_WITHIN_MS = 14 * DAY_MS;
 /**
- * New issues every lane together may open in `NEW_ISSUE_WINDOW_MS`, counted
- * from the issues' own creation times when a run files: each lane reports
- * through the `fuzz-failure-issues` concurrency group, one run at a time.
+ * A brake against a runaway generator: new issues every lane together may
+ * open in `NEW_ISSUE_WINDOW_MS`, counted from the issues' own creation times
+ * when a run files (each lane reports through the `fuzz-failure-issues`
+ * concurrency group, one run at a time). A family past it is listed on the
+ * standing issue of families awaiting one, never left unfiled.
  */
-export const DAILY_NEW_ISSUES = 3;
-export const NEW_ISSUE_WINDOW_MS = 24 * 60 * 60 * 1_000;
+export const NEW_ISSUE_BRAKE = 10;
+export const NEW_ISSUE_WINDOW_MS = DAY_MS;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -351,7 +358,7 @@ const renderClassBody = ({
           `Quiet: every lane that saw it ran clean ${QUIET_AFTER_CLEAN_RUNS} scheduled times.`,
         ]
       : []),
-    "One issue per invariant family: new signatures and seeds of it are added here as rows. Closes only through a merged fix that pins a minimized counterexample by value with its digest and passes fresh seeds of its property; a failure after that opens a new issue linking this one.",
+    "One issue per invariant family: new signatures and seeds of it are added here as rows. Closes only through a merged fix that pins a minimized counterexample by value with its digest and passes fresh seeds of its property; a failure within 14 days of that reopens it, and it closes again only through a fix that adds new evidence; a later failure opens a new issue linking this one.",
     "",
     "| Fingerprint | Fixture | Flow | Mode | Seed | Path | One-line repro | First seen run |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -532,10 +539,12 @@ export const QUIET_AFTER_CLEAN_RUNS = 7;
 type FileClassesOptions = {
   findings: readonly Finding[];
   context: Context;
-  store: Omit<IssueStore, "reopen">;
+  store: IssueStore;
   known: ReadonlyMap<string, string>;
-  /** New issues all lanes together may open in a window (`DAILY_NEW_ISSUES`). */
-  dailyCap?: number;
+  /** Whether the commit a fix merged is in the run's history. */
+  isAncestor?: (ancestor: string, descendant: string) => Promise<Ancestry>;
+  /** Told the families the brake listed on the standing issue, for the run's summary. */
+  awaiting?: (families: readonly AwaitingFamily[]) => void;
   /**
    * Whether this run may count as clean for the families it did not see. A
    * run that failed without producing findings broke before it checked
@@ -639,29 +648,184 @@ const recordEntries = ({
 
 const TITLE_LIMIT = 240;
 
+/** Whether one commit is in another's history, as git answers it. */
+export type Ancestry = "ancestor" | "not-ancestor" | "unknown";
+
+class AncestryError extends TaggedError("AncestryError")<{
+  message: string;
+}> {}
+
+/**
+ * `unknown` when the checkout lacks one of the commits (a shallow clone, or a
+ * merge group's commit that is gone): then the run cannot be shown to predate
+ * a fix, and a recurrence counts.
+ */
+const gitAncestry = async (
+  ancestor: string,
+  descendant: string,
+): Promise<Ancestry> => {
+  const result = Bun.spawn(
+    ["git", "merge-base", "--is-ancestor", ancestor, descendant],
+    { stdout: "ignore", stderr: "pipe" },
+  );
+  const [exitCode, stderr] = await Promise.all([
+    result.exited,
+    new Response(result.stderr).text(),
+  ]);
+  if (exitCode === 0) return "ancestor";
+  if (exitCode === 1) return "not-ancestor";
+  if (/Not a valid (?:commit name|object name)/u.test(stderr)) return "unknown";
+  throw new AncestryError({
+    message: stderr.trim() || "git merge-base --is-ancestor failed",
+  });
+};
+
+export const AWAITING_TITLE = "Fuzz families awaiting an issue";
+const AWAITING_STATE = /<!-- fuzz-awaiting-families (\[[^\n]*\]) -->/u;
+const AWAITING_REPRO_LIMIT = 500;
+
+/** A failure family the brake kept from opening an issue of its own. */
+export type AwaitingFamily = {
+  key: string;
+  title: string;
+  fingerprints: string[];
+  repro: string;
+  firstSeenRun: string;
+  lastSeenRun: string;
+};
+
+const isAwaitingFamily = (value: unknown): value is AwaitingFamily =>
+  isRecord(value) &&
+  typeof value["key"] === "string" &&
+  typeof value["title"] === "string" &&
+  Array.isArray(value["fingerprints"]) &&
+  value["fingerprints"].every((item: unknown) => typeof item === "string") &&
+  typeof value["repro"] === "string" &&
+  typeof value["firstSeenRun"] === "string" &&
+  typeof value["lastSeenRun"] === "string";
+
+/** The standing issue of families awaiting one: it reports no family itself. */
+export const isAwaitingIssue = (issue: Issue): boolean =>
+  issue.body !== null && AWAITING_STATE.test(issue.body);
+
+/** The families a standing issue lists; its state is ours, so a bad one is a bug. */
+const readAwaiting = ({ number, body }: Issue): AwaitingFamily[] => {
+  const json = body?.match(AWAITING_STATE)?.at(1);
+  const parsed =
+    json === undefined ? null : Result.try((): unknown => JSON.parse(json));
+  if (
+    parsed === null ||
+    parsed.isErr() ||
+    !Array.isArray(parsed.value) ||
+    !parsed.value.every(isAwaitingFamily)
+  )
+    return panic(`Issue #${number} has malformed awaiting-family state`);
+  return parsed.value;
+};
+
+const awaitingBody = (families: readonly AwaitingFamily[]): string =>
+  [
+    `Failure families with no issue of their own: new issues stopped at the brake of ${NEW_ISSUE_BRAKE} a day. A later run opens each one its issue, and it leaves this list.`,
+    "",
+    ...(families.length === 0
+      ? ["No family is waiting."]
+      : [
+          "| Family | Fingerprints | One-line repro | First seen run | Last seen run |",
+          "| --- | --- | --- | --- | --- |",
+          ...families.map(
+            (family) =>
+              `| ${tableCell(family.title)} | ${family.fingerprints.join(", ")} | ${tableCell(family.repro)} | ${tableCell(family.firstSeenRun)} | ${tableCell(family.lastSeenRun)} |`,
+          ),
+        ]),
+    "",
+    `<!-- fuzz-awaiting-families ${JSON.stringify(families)
+      .replaceAll("<", "\\u003c")
+      .replaceAll(">", "\\u003e")} -->`,
+  ].join("\n");
+
+type UpdateAwaitingOptions = {
+  store: IssueStore;
+  issues: readonly Issue[];
+  overflow: readonly AwaitingFamily[];
+  /** Families with an open issue of their own after this run. */
+  visible: ReadonlySet<string>;
+  run: string;
+};
+/**
+ * Add this run's overflow to the one standing issue (opened the first time,
+ * reopened when it was closed) and drop the families that have an issue now.
+ */
+const updateAwaiting = async ({
+  store,
+  issues,
+  overflow,
+  visible,
+  run,
+}: UpdateAwaitingOptions): Promise<number | null> => {
+  const standing = lowestNumbered(issues.filter(isAwaitingIssue));
+  if (standing === undefined && overflow.length === 0) return null;
+  if (standing?.state === "closed" && overflow.length === 0) return null;
+  const families = new Map(
+    (standing === undefined ? [] : readAwaiting(standing)).map((family) => [
+      family.key,
+      family,
+    ]),
+  );
+  for (const family of overflow) {
+    const known = families.get(family.key);
+    families.set(
+      family.key,
+      known === undefined
+        ? family
+        : {
+            ...known,
+            fingerprints: [
+              ...new Set([...known.fingerprints, ...family.fingerprints]),
+            ],
+            lastSeenRun: run,
+          },
+    );
+  }
+  const body = awaitingBody(
+    [...families.values()].filter(({ key }) => !visible.has(key)),
+  );
+  if (standing === undefined)
+    return (await store.create(AWAITING_TITLE, body)).number;
+  if (standing.state === "closed")
+    await store.reopen(
+      standing.number,
+      `Reopening: families wait for an issue of their own again after ${run}.`,
+    );
+  if (body !== standing.body) await store.edit(standing.number, body);
+  return standing.number;
+};
+
 /**
  * File a run's findings by invariant family (`failureClass`): at most one
  * open issue per family. A family with an open issue gets rows there,
- * whatever root causes they have. One without opens a new issue that links
- * its latest closed one; nothing reopens. Failures a closure without a fix
- * listed stay closed. New issues count against `dailyCap`, read from the
- * issues' creation times; a family beyond it is filed by a later run.
+ * whatever root causes they have. One whose fix closed its issue within
+ * `REOPEN_WITHIN_MS` reopens it: the fix did not hold. Any other opens a new
+ * issue linking its latest closed one, within `NEW_ISSUE_BRAKE`; a family
+ * past the brake is listed on the standing issue of families awaiting one.
+ * Failures a closure without a fix listed stay closed.
  */
 export const fileClasses = async ({
   findings,
   context,
   store,
   known,
-  dailyCap = DAILY_NEW_ISSUES,
+  isAncestor = gitAncestry,
+  awaiting,
   countsClean = true,
 }: FileClassesOptions): Promise<Filed[]> => {
   const run =
     context.runUrl ?? `${context.source}:${context.sha ?? context.date}`;
+  const now = Date.parse(context.date);
   const filed = new Map<string, Set<string>>();
-  const file = (fingerprints: Iterable<string>, issue: number | null): void => {
+  const file = (fingerprints: Iterable<string>, issue: number): void => {
     for (const fingerprint of fingerprints) {
       const references = filed.get(fingerprint) ?? new Set<string>();
-      if (issue !== null) references.add(`#${issue}`);
+      references.add(`#${issue}`);
       filed.set(fingerprint, references);
     }
   };
@@ -727,47 +891,82 @@ export const fileClasses = async ({
         entries.some(({ identities }) => identities.includes(identity)),
       ));
   const touched = new Set<number>();
+  /** Families with an open issue of their own after this run. */
+  const visible = new Set<string>();
+  type AppendOptions = {
+    issue: Issue;
+    signature: FailureClass;
+    entries: readonly Entry[];
+    reopen: boolean;
+  };
+  const append = async ({
+    issue,
+    signature,
+    entries,
+    reopen,
+  }: AppendOptions): Promise<void> => {
+    const key = markedKey(issue) ?? signature.key;
+    const previousState = readClassState(issue.body, key);
+    const preserved = preservedBodyFields(issue.body);
+    const state = previousState ?? emptyState(key);
+    const wasQuiet = state.quiet;
+    let changed = recordEntries({ state, entries, run, context });
+    let { note } = preserved;
+    if (reopen) {
+      note = `Regressed: this family failed again in ${run} after its fix closed it; the fix did not hold it.`;
+    } else if (wasQuiet) {
+      note = `Regressed: this class recurred in ${run}.`;
+    }
+    // Seen again after it went quiet or after its fix: it recurred.
+    if (reopen || wasQuiet) {
+      state.recurrences += 1;
+      state.quiet = false;
+      changed = true;
+    }
+    if (reopen) {
+      await store.reopen(
+        issue.number,
+        [
+          `Reopening: this family failed again in ${run} after its fix closed it.`,
+          "",
+          `Recurring fingerprints: ${[...new Set(entries.map(({ row }) => `\`${row.fingerprint}\``))].join(", ")}`,
+        ].join("\n"),
+      );
+    }
+    if (changed) {
+      const body = classBody({
+        signature: { ...signature, key },
+        state,
+        note,
+        legacyReport:
+          previousState === null ? issue.body : preserved.legacyReport,
+      });
+      issue.body = body;
+      await store.edit(issue.number, body);
+    }
+    if (wasQuiet) await store.label?.(issue.number, QUIET_LABEL.name, false);
+    touched.add(issue.number);
+    visible.add(signature.key);
+    file(
+      entries.map(({ fingerprint }) => fingerprint),
+      issue.number,
+    );
+  };
   const pending: { family: FamilyGroup; previous: Issue | undefined }[] = [];
   for (const family of families.values()) {
+    const { signature } = family;
     const matching = issues.filter((issue) => belongs(issue, family));
     const open = lowestNumbered(
       matching.filter(({ state }) => state === "open"),
     );
-    const fingerprints = family.entries.map(({ fingerprint }) => fingerprint);
     if (open !== undefined) {
-      const key = markedKey(open) ?? family.signature.key;
-      const previousState = readClassState(open.body, key);
-      const preserved = preservedBodyFields(open.body);
-      const state = previousState ?? emptyState(key);
-      const wasQuiet = state.quiet;
-      let changed = recordEntries({
-        state,
+      // oxlint-disable-next-line no-await-in-loop -- one family at a time
+      await append({
+        issue: open,
+        signature,
         entries: family.entries,
-        run,
-        context,
+        reopen: false,
       });
-      // Seen again after it went quiet: it recurred.
-      if (wasQuiet) {
-        state.recurrences += 1;
-        state.quiet = false;
-        changed = true;
-      }
-      if (changed) {
-        const body = classBody({
-          signature: { ...family.signature, key },
-          state,
-          note: wasQuiet
-            ? `Regressed: this class recurred in ${run}.`
-            : preserved.note,
-          legacyReport:
-            previousState === null ? open.body : preserved.legacyReport,
-        });
-        open.body = body;
-        await store.edit(open.number, body);
-      }
-      if (wasQuiet) await store.label?.(open.number, QUIET_LABEL.name, false);
-      touched.add(open.number);
-      file(fingerprints, open.number);
       continue;
     }
     const closed = matching
@@ -780,19 +979,45 @@ export const fileClasses = async ({
       return false;
     });
     if (entries.length === 0) continue;
-    pending.push({
-      family: { signature: family.signature, entries },
-      previous: latestClosed(closed.map(({ issue }) => issue)),
-    });
+    const latest = latestClosed(closed.map(({ issue }) => issue));
+    const fixedRecently =
+      latest?.state === "closed" &&
+      latest.disposition.type === "fixed" &&
+      now - Date.parse(latest.closedAt ?? "") < REOPEN_WITHIN_MS;
+    if (latest === undefined || !fixedRecently) {
+      pending.push({ family: { signature, entries }, previous: latest });
+      continue;
+    }
+    // A run of a commit without the fix saw what the fix removed.
+    // oxlint-disable-next-line no-await-in-loop -- one family at a time
+    const closing = (await store.closingCommit?.(latest.number)) ?? null;
+    if (
+      closing !== null &&
+      context.sha !== null &&
+      // oxlint-disable-next-line no-await-in-loop -- one family at a time
+      (await isAncestor(closing, context.sha)) === "not-ancestor"
+    ) {
+      file(
+        entries.map(({ fingerprint }) => fingerprint),
+        latest.number,
+      );
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- one family at a time
+    await append({ issue: latest, signature, entries, reopen: true });
   }
+  let listed = issues;
+  const overflow: AwaitingFamily[] = [];
+  const waiting: string[] = [];
   if (pending.length > 0) {
     // Read again: other lanes' runs may have opened issues since the list.
-    const since = Date.parse(context.date) - NEW_ISSUE_WINDOW_MS;
-    const opened = (await store.list()).filter(
-      ({ createdAt }) => Date.parse(createdAt) > since,
+    listed = await store.list();
+    const since = now - NEW_ISSUE_WINDOW_MS;
+    const opened = listed.filter(
+      (issue) => !isAwaitingIssue(issue) && Date.parse(issue.createdAt) > since,
     ).length;
-    const budget = Math.max(0, dailyCap - opened);
-    // The families seen most get the issues the cap allows.
+    const budget = Math.max(0, NEW_ISSUE_BRAKE - opened);
+    // The families seen most get the issues the brake allows.
     const ranked = pending.toSorted(
       (a, b) =>
         b.family.entries.length - a.family.entries.length ||
@@ -802,7 +1027,20 @@ export const fileClasses = async ({
     for (const [index, { family, previous }] of ranked.entries()) {
       const fingerprints = family.entries.map(({ fingerprint }) => fingerprint);
       if (index >= budget) {
-        file(fingerprints, null);
+        waiting.push(...fingerprints);
+        overflow.push({
+          key: family.signature.key,
+          title: family.signature.title,
+          fingerprints: [
+            ...new Set(family.entries.map(({ row }) => row.fingerprint)),
+          ],
+          repro: clip(
+            family.entries.at(0)?.row.repro ?? "",
+            AWAITING_REPRO_LIMIT,
+          ),
+          firstSeenRun: run,
+          lastSeenRun: run,
+        });
         continue;
       }
       const state = emptyState(family.signature.key);
@@ -824,8 +1062,27 @@ export const fileClasses = async ({
           : title,
         body,
       );
+      visible.add(family.signature.key);
       file(fingerprints, issue.number);
     }
+  }
+  for (const issue of listed) {
+    if (issue.state !== "open") continue;
+    const family = familyOf.get(issue.number) ?? familyOfIssue(issue);
+    if (family !== undefined) visible.add(family);
+  }
+  const standing = await updateAwaiting({
+    store,
+    issues: listed,
+    overflow,
+    visible,
+    run,
+  });
+  if (overflow.length > 0) {
+    if (standing === null)
+      return panic("Families past the brake have no standing issue");
+    file(waiting, standing);
+    awaiting?.(overflow);
   }
   // Clean runs never close an issue: a class that stops showing up is quiet,
   // not fixed. It closes only through a fix that pins its counterexample.
@@ -871,10 +1128,7 @@ export const fileClasses = async ({
       if (turnsQuiet) await store.label?.(issue.number, QUIET_LABEL.name, true);
     }
   }
-  // A finding with no reference waits for a later run's share of the cap.
-  return [...filed].flatMap(([fingerprint, references]): Filed[] =>
-    references.size === 0
-      ? [{ fingerprint, issue: null }]
-      : [...references].map((issue) => ({ fingerprint, issue })),
+  return [...filed].flatMap(([fingerprint, references]) =>
+    [...references].map((issue) => ({ fingerprint, issue })),
   );
 };
