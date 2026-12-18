@@ -1320,7 +1320,7 @@ export const prepareCanonicalPaste = ({
   if (moveTarget !== undefined)
     for (const [anchorId, box] of textBoxesLeftOut(state.doc, slice))
       textBoxes.set(anchorId, box);
-  else if (sourceCopy !== undefined) {
+  else if (sourceCopy !== undefined && sourceCopy.textBoxes.size > 0) {
     const held = groupDrawingAnchorIdsIn(slice.content);
     for (const anchorId of anchorsLeftBare(slice)) {
       const box = held.has(anchorId)
