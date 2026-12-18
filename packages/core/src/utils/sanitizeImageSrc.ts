@@ -1,3 +1,4 @@
+import { svgPreviewDataUrl } from "../docx/previewBudget";
 import {
   isMetafileMimeType,
   isTiffMimeType,
@@ -33,7 +34,7 @@ export function sanitizeImageSrc(
   return undefined;
 }
 
-const PLACEHOLDER_SRC = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(PICTURE_PLACEHOLDER_SVG)}`;
+const PLACEHOLDER_SRC = svgPreviewDataUrl(PICTURE_PLACEHOLDER_SVG);
 
 /** What a browser paints for a source: the placeholder for a format it cannot draw. */
 export const paintedImageSrc = (safeSrc: string): string => {
