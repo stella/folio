@@ -9,8 +9,11 @@
 //   list.at(0) ?? panic("The list has a first item.")
 //   rows.at(-1) ?? panic("...")
 //
+// Also flagged: `list["at"](0)`, parenthesised and optional-chain forms.
+//
 // Not flagged:
 //   itemAt(list, 0)
+//   list.at(...indexes) ?? panic("...")
 //   list.at(0) ?? fallback
 //   list.at(0)
 
@@ -32,6 +35,15 @@ const unwrap = (node: unknown): unknown =>
   (node.type === "ParenthesizedExpression" || node.type === "ChainExpression")
     ? unwrap(node["expression"])
     : node;
+
+// `list.at` and `list["at"]` name the same method.
+const namesAt = (member: AstNode): boolean => {
+  const property = member["property"];
+  if (!isAstNode(property)) return false;
+  return member["computed"] === true
+    ? property.type === "Literal" && property["value"] === "at"
+    : property["name"] === "at";
+};
 
 /** The parts of a `list.at(index) ?? panic(...)` expression. */
 export type InlineItemAt = {
@@ -70,9 +82,7 @@ export const inlineItemAtOf = (node: unknown): InlineItemAt | undefined => {
   if (
     !isAstNode(callee) ||
     callee.type !== "MemberExpression" ||
-    callee["computed"] === true ||
-    !isAstNode(callee["property"]) ||
-    callee["property"]["name"] !== "at" ||
+    !namesAt(callee) ||
     !Array.isArray(args) ||
     args.length !== 1
   ) {
@@ -80,7 +90,10 @@ export const inlineItemAtOf = (node: unknown): InlineItemAt | undefined => {
   }
   const list = callee["object"];
   const index: unknown = args.at(0);
-  return isAstNode(list) && isAstNode(index) ? { list, index } : undefined;
+  // `list.at(...indexes)` is not a single index `itemAt` can take.
+  return isAstNode(list) && isAstNode(index) && index.type !== "SpreadElement"
+    ? { list, index }
+    : undefined;
 };
 
 export default {

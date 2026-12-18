@@ -604,7 +604,9 @@ export default library({
         "packages/*/src/**/*.test.*",
         "packages/*/src/**/__tests__/**",
         "packages/*/test/**",
+        "scripts/**/*.test.*",
         "test/**",
+        "tests/**",
       ],
       rules: {
         "folio-item-at/no-inline-item-at": "error",
