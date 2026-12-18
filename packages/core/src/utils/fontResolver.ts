@@ -326,7 +326,7 @@ const FONT_MAPPINGS: Record<string, FontMapping> = {
   montserrat: {
     googleFont: "Montserrat",
     category: "sans-serif",
-    fallbackStack: ["Montserrat", "Arial", "Helvetica", "sans-serif"],
+    fallbackStack: ["Montserrat", "Arimo", "Arial", "Helvetica", "sans-serif"],
     singleLineRatio: singleLineRatioOf({
       source: "hhea",
       hheaAscent: 968,
