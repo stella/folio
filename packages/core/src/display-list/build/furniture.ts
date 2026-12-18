@@ -82,6 +82,11 @@ export type PageFurnitureInputs = {
   readonly headerContentByRId?: ReadonlyMap<string, HeaderFooterContent>;
   /** Footers by part relationship id. */
   readonly footerContentByRId?: ReadonlyMap<string, HeaderFooterContent>;
+  /**
+   * Header and footer parts that were read and hold nothing. Absent: a part a
+   * page selects and no map carries is reported.
+   */
+  readonly emptyHeaderFooterRIds?: ReadonlySet<string>;
   /** Body text available to header/footer STYLEREF fields. */
   readonly runningStyleReferences?: RunningStyleReferences;
   /** The first page's header when `titlePg` is set and the layout carries no section refs. */
@@ -191,8 +196,10 @@ const reportMissingStories = (
   // a first-page header and is not the first page selects none, and reporting
   // that as an absent story would be a gap the document does not have.
   const { headerRId, footerRId } = selectSectionHeaderFooterRIds(page);
-  const namesHeader = headerRId !== undefined;
-  const namesFooter = footerRId !== undefined;
+  const isEmpty = (rId: string): boolean =>
+    furniture.emptyHeaderFooterRIds?.has(rId) === true;
+  const namesHeader = headerRId !== undefined && !isEmpty(headerRId);
+  const namesFooter = footerRId !== undefined && !isEmpty(footerRId);
   // A watermark from that same part proves the part reached the producer and
   // was read. Word's own watermark lives in a header that holds nothing else,
   // so a header with no story content is that document's normal shape rather

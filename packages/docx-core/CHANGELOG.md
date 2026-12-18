@@ -1,5 +1,23 @@
 # @stll/docx-core
 
+## 0.56.0
+
+### Minor Changes
+
+- [#4560](https://github.com/stella/folio/pull/4560) [`e12c507`](https://github.com/stella/folio/commit/e12c507d7273d607e80618b8dd17335ee2e43f7b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `XmlRefusal` names nesting past the depth limit as `{ type: "depth" }`, and `parseStreamingXml`, `parseStreamingXmlWithSourceRanges` and `parseStreamingXmlWithIdentityVisitor` return the refusal.
+
+### Patch Changes
+
+- [#4587](https://github.com/stella/folio/pull/4587) [`648eaa6`](https://github.com/stella/folio/commit/648eaa611143c85395d40a31b52a5e7a792049a3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove a deleted closing paragraph completely when a deleted table and deleted paragraphs stand before it.
+
+- [#4564](https://github.com/stella/folio/pull/4564) [`cbecd93`](https://github.com/stella/folio/commit/cbecd93f5ac8d8683e6e6190c84fa945c6e9518e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a tracked paragraph after one whose own insertion changed the properties at the end of the document, when both have the same properties.
+
+- [#4594](https://github.com/stella/folio/pull/4594) [`6056660`](https://github.com/stella/folio/commit/60566601ebd46fb46d08835a107c10bf2e7bf35f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the same comments when a tracked replacement is accepted as when it is applied directly, after some of the commented words were already deleted.
+
+- [#4561](https://github.com/stella/folio/pull/4561) [`7d1f839`](https://github.com/stella/folio/commit/7d1f8391d9c4ab9c9e96d354cd287ddc47935b87) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open, edit and save packages whose XML parts are in UTF-16.
+
+- [#4568](https://github.com/stella/folio/pull/4568) [`b73c035`](https://github.com/stella/folio/commit/b73c03574f6c44e8d181bcb317e1a896a8847ff8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `paragraphVisibleTextRuns`: each piece of run text a paragraph's accepted view shows, with its run and whether it is content or a content control's placeholder, inline or around the paragraph's block. `locateParagraphInBlockList` also returns the content controls around the paragraph.
+
 ## 0.55.7
 
 ### Patch Changes

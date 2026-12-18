@@ -24,7 +24,10 @@
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
 import { isOoxmlNumericIdAttributeName } from "../serialize/numericIdNames";
-import { hasIllegalXmlCharacters } from "../serialize/xmlEscape";
+import {
+  escapeXmlAttribute,
+  hasIllegalXmlCharacters,
+} from "../serialize/xmlEscape";
 import type { XmlElement, XmlNamespaceScope } from "./xmlElement";
 import {
   attachXmlNamespaceContext,
@@ -686,11 +689,21 @@ export const parseStreamingXmlWithIdentityVisitor = (
   return treeResult(parsed);
 };
 
-/** Rewrite selected decimal attribute values while preserving every other source byte. */
-export const rewriteStreamingXmlDecimalAttributes = (
-  xml: string,
-  visitOpenTag: OpenTagVisitor,
-): { status: "rewritten"; value: string } | { status: "unsupported" } => {
+type XmlRewriteResult =
+  { status: "rewritten"; value: string } | { status: "unsupported" };
+
+type RewriteAttributesOptions = {
+  xml: string;
+  visitOpenTag: OpenTagVisitor;
+  /** The written form of a value; undefined refuses the rewrite. */
+  spell: (value: string) => string | undefined;
+};
+
+const rewriteAttributes = ({
+  xml,
+  visitOpenTag,
+  spell,
+}: RewriteAttributesOptions): XmlRewriteResult => {
   const parsed = parseStreamingXmlInternal({
     xml,
     mode: "attributes",
@@ -704,15 +717,32 @@ export const rewriteStreamingXmlDecimalAttributes = (
   for (const replacement of parsed.replacements.toSorted(
     (left, right) => left.start - right.start,
   )) {
-    if (!/^\d+$/u.test(replacement.value)) {
-      return { status: "unsupported" };
-    }
-    chunks.push(xml.slice(cursor, replacement.start), replacement.value);
+    const spelled = spell(replacement.value);
+    if (spelled === undefined) return { status: "unsupported" };
+    chunks.push(xml.slice(cursor, replacement.start), spelled);
     cursor = replacement.end;
   }
   chunks.push(xml.slice(cursor));
   return { status: "rewritten", value: chunks.join("") };
 };
+
+/** Rewrite selected decimal attribute values while preserving every other source byte. */
+export const rewriteStreamingXmlDecimalAttributes = (
+  xml: string,
+  visitOpenTag: OpenTagVisitor,
+): XmlRewriteResult =>
+  rewriteAttributes({
+    xml,
+    visitOpenTag,
+    spell: (value) => (/^\d+$/u.test(value) ? value : undefined),
+  });
+
+/** Rewrite selected attribute values, escaped, while preserving every other source byte. */
+export const rewriteStreamingXmlAttributes = (
+  xml: string,
+  visitOpenTag: OpenTagVisitor,
+): XmlRewriteResult =>
+  rewriteAttributes({ xml, visitOpenTag, spell: escapeXmlAttribute });
 
 /** Visit identity attributes and namespace bindings without building an XML tree. */
 export const scanStreamingXmlNumericIdAttributes = (

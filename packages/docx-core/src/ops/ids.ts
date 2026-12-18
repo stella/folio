@@ -16,7 +16,11 @@ import { capturedMathBookmarks } from "./capturedBookmarks";
 import { structurallyEqual } from "./equality";
 import { changedListBounds } from "./listSplice";
 import { recentValues } from "./recentValues";
-import { readDrawingIds } from "./tablePictureMove";
+import {
+  type DrawingIdentities,
+  noDrawingIdentities,
+  readDrawingIdentities,
+} from "./tablePictureMove";
 
 const isObjectValue = (value: unknown): value is object =>
   typeof value === "object" && value !== null;
@@ -239,9 +243,18 @@ export const packageMoveRangeCensus = (
   return { ids, names };
 };
 
-/** Drawing IDs in editable objects and in retained drawing markup. */
-export const packageDrawingIds = (pkg: DocxPackage): Set<number> => {
-  const ids = new Set<number>();
+/** Markup that can hold a drawing identity: DrawingML's, VML's, or an embedded object's. */
+const DRAWING_MARKUP = /docPr|OLEObject|urn:schemas-microsoft-com:|<v:/u;
+
+/**
+ * Drawing identities in editable objects and in retained markup. Markup is told
+ * by its value, not by a list of the fields that retain it, so a field the
+ * model gains is covered too.
+ */
+export const packageDrawingIdentities = (
+  pkg: DocxPackage,
+): DrawingIdentities => {
+  const identities = noDrawingIdentities();
   walk({
     value: storiesOf(pkg),
     visit: (entries) => {
@@ -249,18 +262,18 @@ export const packageDrawingIds = (pkg: DocxPackage): Set<number> => {
       if (type === "image" || type === "shape") {
         const value = fieldOf(entries, "id");
         if (typeof value === "string" && /^\d+$/u.test(value))
-          ids.add(Number(value));
+          identities.numbers.add(Number(value));
       }
-      for (const [key, value] of entries)
+      for (const [, value] of entries)
         if (
           typeof value === "string" &&
-          (key === "rawXml" || key === "xml") &&
-          value.includes("docPr")
+          /^\s*</u.test(value) &&
+          DRAWING_MARKUP.test(value)
         )
-          readDrawingIds(value, ids);
+          readDrawingIdentities(value, identities);
     },
   });
-  return ids;
+  return identities;
 };
 
 /**

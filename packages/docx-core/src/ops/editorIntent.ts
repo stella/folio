@@ -48,6 +48,7 @@ import {
 import {
   commentExhaustionCheck,
   freshCommentId,
+  gapOutsideExhaustedComments,
   linksEmptiedByRetirement,
   openSplitCommentIds,
 } from "./comments";
@@ -176,7 +177,7 @@ import {
   ownInsertionReplacementSlice,
   ownInsertionSlice,
 } from "./revisionGrouping";
-import { isOwnRecord } from "./revisionOwner";
+import { isOwnRecord, isSameAuthorRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
@@ -5865,20 +5866,37 @@ const compileInStory = (
         // Where a tracked replacement puts its words, so a comment the
         // range ends keeps none of them.
         const typedAt = pastEndedComments(paragraph.content, end);
+        const start = {
+          offset: from.offset,
+          zeroWidthBefore:
+            from.zeroWidthBefore ??
+            zeroWidthLeavesAt(paragraph.content, from.offset).length,
+        };
         const inPlace = ownInsertionReplacementSlice({
           items: paragraph.content,
-          from: {
-            offset: from.offset,
-            zeroWidthBefore:
-              from.zeroWidthBefore ??
-              zeroWidthLeavesAt(paragraph.content, from.offset).length,
-          },
+          from: start,
           to: end,
           at: typedAt,
           stamp: mode.revision,
           content,
         });
-        if (inPlace !== undefined) {
+        const owner = mode.revision;
+        // A comment left with struck words alone keeps none of the typed text,
+        // which then goes outside its range, and so outside the insertion.
+        if (
+          inPlace !== undefined &&
+          compareGaps(
+            gapOutsideExhaustedComments({
+              document,
+              story: from.story,
+              paragraph,
+              gap: typedAt,
+              taken: { from: start, to: end },
+              isGone: (info) => isSameAuthorRecord(info, owner),
+            }),
+            typedAt,
+          ) === 0
+        ) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it
           // holding the words, after the words, which then go outright, so
@@ -6327,7 +6345,7 @@ const compileInStory = (
           after: afterDeletion,
           from,
           to,
-          ...(text === "" ? {} : { placesText: true }),
+          ...(text === "" ? {} : { placesText: {} }),
         });
         if (text === "") {
           const remaining = paragraphAt(afterDeletion, at);
