@@ -939,8 +939,10 @@ export type AuthorView = {
   /** Comments whose range keeps a standing word in the story, in the view. */
   survives: (commentId: number) => boolean;
   /**
-   * Comments whose range held nothing before the edit, as resolving reads it
-   * (`commentExhaustionCheck`): it retires those left empty.
+   * Comments whose markers enclosed no content before the edit, struck
+   * content included, whatever anchor kind they carry: a load reads such a
+   * range as a point (`loadedAnchorKinds`), and one holding words after the
+   * edit as a range again, which resolving retires once left empty.
    */
   heldNothing: (commentId: number) => boolean;
   /** Comments whose range an earlier paragraph opens and leaves open. */
@@ -970,7 +972,7 @@ export const authorViewOf = ({
     isRemovedRevisionNode(node) && isGone(node.info);
   let covered: ReadonlySet<number> | undefined;
   let survives: ReadonlySet<number> | undefined;
-  let heldNothing: ((commentId: number) => boolean) | undefined;
+  let held: ReadonlySet<number> | undefined;
   let open: ReadonlySet<number> | undefined;
   let body: { found: DocumentBody | undefined } | undefined;
   const bodyOf = () => {
@@ -1028,8 +1030,8 @@ export const authorViewOf = ({
     },
     openAtStart,
     heldNothing: (commentId) => {
-      heldNothing ??= commentExhaustionCheck(before);
-      return heldNothing(commentId);
+      held ??= coveredCommentIds(before);
+      return !held.has(commentId);
     },
   };
 };
@@ -1362,6 +1364,22 @@ export const withoutCommentThreads = (
   }
 
   return comments.filter(({ id }) => !removedIds.has(id));
+};
+
+/**
+ * The anchor kind a load gives each root comment with an anchor: a range
+ * while its markers cover content, a point once they cover none.
+ */
+export const loadedAnchorKinds = (
+  document: Document,
+): Map<number, NonNullable<Comment["anchorKind"]>> => {
+  const orphaned = orphanRootCommentIds(document);
+  const covered = coveredCommentIds(document);
+  return new Map(
+    (document.package.document.comments ?? [])
+      .filter(({ id, parentId }) => parentId === undefined && !orphaned.has(id))
+      .map(({ id }) => [id, covered.has(id) ? "range" : "point"]),
+  );
 };
 
 /**

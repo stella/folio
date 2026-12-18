@@ -9,6 +9,7 @@ import { expect, test } from "bun:test";
 
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
+import { loadedAnchorKinds } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import {
   DOCUMENT_OP_TYPES,
@@ -330,6 +331,57 @@ for (const tracked of [false, true])
       document.package.document.comments,
     );
   });
+
+/** `document` once saved and reloaded: its comments as a load reads them. */
+const asLoaded = (document: Document): Document => {
+  const { comments } = document.package.document;
+  if (comments === undefined) return document;
+  const kinds = loadedAnchorKinds(document);
+  const loaded = [];
+  for (const comment of comments) {
+    const anchorKind = kinds.get(comment.id);
+    loaded.push(
+      anchorKind === undefined ? comment : { ...comment, anchorKind },
+    );
+  }
+  return {
+    ...document,
+    package: {
+      ...document.package,
+      document: { ...document.package.document, comments: loaded },
+    },
+  };
+};
+
+// A load reads a range holding nothing as a point; the placement reads the
+// markers, not that kind.
+test("a tracked replacement keeps its words out of a range that held nothing in a reloaded document, so rejecting it after a reload keeps that range", () => {
+  const built = documentOf(
+    [run("ab"), openingOf(2)],
+    [OPENING, { type: "commentRangeEnd", id: 2 }, run("f")],
+    [...ENDING, run("cde"), { type: "commentReference", id: 2 }],
+  );
+  const document = asLoaded(built);
+  const replaceIn = (source: Document) =>
+    replaceWords({
+      document: source,
+      blockId: IDS[1],
+      startPast: "unstated",
+      length: 1,
+      tracked: true,
+    });
+  const edited = asLoaded(replaceIn(document));
+  expect(edited.package.document.content).toEqual(
+    replaceIn(built).package.document.content,
+  );
+  const rejected = resolvedByA(edited, REVISION_DECISIONS.REJECT);
+  expect(rejected.package.document.content).toEqual(
+    document.package.document.content,
+  );
+  expect(
+    (rejected.package.document.comments ?? []).map(({ id }) => id),
+  ).toEqual([1, 2]);
+});
 
 // The author's earlier deletion sends the words past the end of the range
 // they empty, where a range that held nothing is still open

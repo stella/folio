@@ -22,6 +22,7 @@ import {
 } from "../../../../../test/property-testing";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
+import { loadedAnchorKinds } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import { type LeafSpan, leafSpans, zeroWidthLeavesAt } from "../leaves";
 import { contentWidth } from "../offsets";
@@ -155,6 +156,27 @@ const build = ({ paragraphs, ranges, blockers = [] }: Case) => {
     },
   };
   return { document, before, segmentStarts };
+};
+
+/** `document` once saved and reloaded: its comments as a load reads them. */
+const asLoaded = (document: Document): Document => {
+  const { comments } = document.package.document;
+  if (comments === undefined) return document;
+  const kinds = loadedAnchorKinds(document);
+  const loaded = [];
+  for (const comment of comments) {
+    const anchorKind = kinds.get(comment.id);
+    loaded.push(
+      anchorKind === undefined ? comment : { ...comment, anchorKind },
+    );
+  }
+  return {
+    ...document,
+    package: {
+      ...document.package,
+      document: { ...document.package.document, comments: loaded },
+    },
+  };
 };
 
 /** The ids of the revisions `author` made. */
@@ -1482,7 +1504,7 @@ type LawShapes = { across: number; pastOpening: number; blocked: number };
  */
 const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
   const { drawn, from, to } = lawCase;
-  const { document, segmentStarts } = build(drawn);
+  const { document: built, segmentStarts } = build(drawn);
   const pieces = spanned(lawCase);
   // The known family: only the author's struck words.
   fc.pre(pieces.some(({ struck }) => struck === undefined));
@@ -1512,40 +1534,50 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
     from: gapAt(from),
     to: gapAt(to),
   };
-  const pending = replace({ ...options, document, author: drawn.author });
-  const mine = revisionsBy(pending, drawn.author);
-  const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
-  const restored = resolve(
-    document,
-    revisionsBy(document, drawn.author),
-    REVISION_DECISIONS.REJECT,
-  );
-  expect(layoutOf(rejected)).toEqual(layoutOf(restored));
-  expect(commentIds(rejected)).toEqual(commentIds(restored));
+  // As built, and saved and reloaded before and after the edit.
+  const trips = [(document: Document) => document, asLoaded].map((trip) => {
+    const document = trip(built);
+    const pending = trip(
+      replace({ ...options, document, author: drawn.author }),
+    );
+    return { document, pending, mine: revisionsBy(pending, drawn.author) };
+  });
+  for (const { document, pending, mine } of trips) {
+    const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
+    const restored = resolve(
+      document,
+      revisionsBy(document, drawn.author),
+      REVISION_DECISIONS.REJECT,
+    );
+    expect(layoutOf(rejected)).toEqual(layoutOf(restored));
+    expect(commentIds(rejected)).toEqual(commentIds(restored));
+  }
   // The known family: words another author struck.
   fc.pre(
     pieces.every(
       ({ struck }) => struck === undefined || struck === drawn.author,
     ),
   );
-  const view = accept(document, revisionsBy(document, drawn.author));
-  const retired = new Set(commentIds(document));
-  for (const id of commentIds(view)) retired.delete(id);
   const paragraphOf = (index: number) => {
-    const block = document.package.document.content[index];
+    const block = built.package.document.content[index];
     if (block?.type !== "paragraph") throw new TypeError("Missing paragraph");
     return block.content;
   };
-  const gone = goneIn(drawn.author, retired);
-  const direct = replace({
-    ...options,
-    document: view,
-    from: inViewOf(paragraphOf(from.paragraph), options.from, gone),
-    to: inViewOf(paragraphOf(to.paragraph), options.to, gone),
-  });
-  const accepted = accept(pending, mine);
-  expect(commentIds(accepted)).toEqual(commentIds(direct));
-  expect(layoutOf(accepted, true)).toEqual(layoutOf(direct, true));
+  for (const { document, pending, mine } of trips) {
+    const view = accept(document, revisionsBy(document, drawn.author));
+    const retired = new Set(commentIds(document));
+    for (const id of commentIds(view)) retired.delete(id);
+    const gone = goneIn(drawn.author, retired);
+    const direct = replace({
+      ...options,
+      document: view,
+      from: inViewOf(paragraphOf(from.paragraph), options.from, gone),
+      to: inViewOf(paragraphOf(to.paragraph), options.to, gone),
+    });
+    const accepted = accept(pending, mine);
+    expect(commentIds(accepted)).toEqual(commentIds(direct));
+    expect(layoutOf(accepted, true)).toEqual(layoutOf(direct, true));
+  }
 };
 
 test(

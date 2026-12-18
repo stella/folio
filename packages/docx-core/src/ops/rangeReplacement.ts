@@ -120,9 +120,10 @@ type RangeEndAfterDeletionOptions = {
  *   the replaced words keeps its marker before the new words, as above; if
  *   it stays open past them, a range opening before it takes the new words
  *   too. The paragraph mark alone keeps no range.
- * - The new words never go into a comment range that held nothing, as
- *   resolving reads it (`commentExhaustionCheck`): rejecting them would
- *   leave it empty and retire its comment. The gaps are tried in one order:
+ * - The new words never go into a comment range whose markers enclosed no
+ *   content, struck content included, whatever anchor kind it carries:
+ *   a reload reads it as a range once it holds them, and rejecting them
+ *   would then leave it empty and retire its comment. The gaps are tried in one order:
  *   those the rules above choose (`gapExits`), then the gap past the ended
  *   comments, then every boundary between the view's leaves, nearest
  *   first, and, across paragraphs, those of the paragraph where the
