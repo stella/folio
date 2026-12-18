@@ -35,6 +35,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { BlockLookup } from "../../layout-painter/index";
+import { HIT_REGION_KINDS } from "../primitives";
 import type {
   DisplayGlyphRun,
   DisplayHitRegion,
@@ -448,6 +449,40 @@ describe("footnote bodies", () => {
       );
       expect(list.unsupported.at(-1)?.detail).toContain(String(FOOTNOTE_ID));
       expect(glyphRuns(list).map((run) => run.text)).toEqual(["Body", "1"]);
+    }, fakeMeasure);
+  });
+
+  test("a note block whose measure is of another kind is reported unpainted by its story and block", () => {
+    withFakeTextMeasure(() => {
+      const picture: ImageBlock = {
+        kind: "image",
+        id: "fn-picture",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 20,
+        height: 10,
+      };
+      const note = footnoteContent(FOOTNOTE_ID, "Note text");
+      const list = buildDisplayList({
+        ...footnoteBearingLayout(),
+        documentFeatures: { pageBorders: false, watermark: false },
+        footnoteContentById: new Map([
+          [
+            FOOTNOTE_ID,
+            { ...note, measures: measureBlocks([picture], CONTENT_WIDTH) },
+          ],
+        ]),
+      });
+      expect(
+        list.unsupported.map(({ construct, item }) => [construct, item]),
+      ).toEqual([
+        [
+          UNSUPPORTED_CONSTRUCT.measureMismatch,
+          {
+            story: { kind: "footnote", id: FOOTNOTE_ID },
+            blockId: `fn-${String(FOOTNOTE_ID)}`,
+          },
+        ],
+      ]);
     }, fakeMeasure);
   });
 
@@ -1302,6 +1337,30 @@ describe("header and footer stories", () => {
         );
         expect(boxes).toHaveLength(1);
         expect(glyphIndex(list, "Box")).toBeLessThan(glyphIndex(list, "Line"));
+      }, fakeMeasure);
+    });
+
+    test("names its story on the regions of what it paints behind its text, without model positions", () => {
+      withFakeTextMeasure(() => {
+        const anchoring = anchoringStory("anchor", "Anchor", "behind").blocks;
+        const { list } = placedStory(section, [
+          ...anchoring,
+          positionedBox(
+            {
+              horizontal: { relativeTo: "page", posOffset: 0 },
+              vertical: { relativeTo: "page", posOffset: 0 },
+            },
+            "behind",
+          ),
+        ]);
+        const storyOf = (kind: DisplayHitRegion["kind"], blockId: string) =>
+          flattenRegions(list.pages.at(0)?.regions ?? []).find(
+            (region) =>
+              region.kind === kind && region.model?.blockId === blockId,
+          )?.model?.story;
+        const story = { kind: section, rId: null };
+        expect(storyOf(HIT_REGION_KINDS.textBox, "box")).toEqual(story);
+        expect(storyOf(HIT_REGION_KINDS.image, "anchor")).toEqual(story);
       }, fakeMeasure);
     });
 

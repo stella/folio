@@ -18,7 +18,6 @@ import React, {
   useState,
 } from "react";
 
-import { CheckIcon, MoreVerticalIcon } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
@@ -30,6 +29,7 @@ import { getFindParagraphText } from "@stll/folio-core/utils/findReplace";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
 import { containedHandler } from "../utils/contained-handler";
+import { CheckIcon, MoreVerticalIcon } from "./editorIcons";
 import { useDrawerFocus } from "./panelDrawer";
 
 const renderCommentText = (comment: Comment) =>

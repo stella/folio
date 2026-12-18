@@ -1,6 +1,7 @@
 import {
   documentStories,
   findStoryBody,
+  OP_STORIES,
   type OpStory,
   withParagraphCopies,
 } from "@stll/docx-core/ops";
@@ -203,4 +204,34 @@ export const ownedSourceCopies = (
     if (carried !== block) owned.set(block, carried);
   }
   return owned;
+};
+
+type PreserveOwnedSourcesOptions = {
+  owners: ReadonlyMap<string, Paragraph>;
+  previous: Document;
+  target: Document;
+};
+
+// Only newly placed blocks can take sources from an id's owner. Remember
+// the actual paragraphs committed, including copies carrying private data.
+export const preserveOwnedSources = ({
+  owners,
+  previous,
+  target,
+}: PreserveOwnedSourcesOptions) => {
+  const before = previous.package.document.content;
+  const after = target.package.document.content;
+  if (before === after) return { document: target, remembered: [] };
+  const { added } = changedWindow(before, after);
+  const copies = ownedSourceCopies(owners, added);
+  if (copies.size === 0) return { document: target, remembered: added };
+  const document = withParagraphCopies({
+    document: target,
+    story: OP_STORIES.MAIN,
+    copies,
+  });
+  return {
+    document,
+    remembered: changedWindow(before, document.package.document.content).added,
+  };
 };

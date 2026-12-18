@@ -7,11 +7,11 @@
  * - the comments, with the number of open threads as a badge.
  */
 
-import { ListTreeIcon, MessageSquareTextIcon } from "lucide-react";
 import type { JSX } from "react/jsx-runtime";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { cn } from "../lib/utils";
+import { ListTreeIcon, MessageSquareTextIcon } from "./editorIcons";
 import { ToolbarButton } from "./Toolbar";
 
 /** Counts above this read as "99+". */

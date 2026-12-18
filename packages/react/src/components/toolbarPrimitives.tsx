@@ -8,8 +8,6 @@
 import React from "react";
 import type { ComponentPropsWithRef, CSSProperties, ReactNode } from "react";
 
-import { ChevronDownIcon } from "lucide-react";
-
 import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
 import type {
   ColorValue,
@@ -22,6 +20,7 @@ import type { TableAction } from "@stll/folio-core/utils/tableOperations";
 
 import { cn } from "../lib/utils";
 import { ControlReasonHint } from "../ui/control-reason-hint";
+import { ChevronDownIcon } from "./editorIcons";
 import {
   INERT_CONTROL_CLASS,
   readOnlyButtonProps,

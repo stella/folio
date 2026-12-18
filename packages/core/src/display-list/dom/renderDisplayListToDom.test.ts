@@ -249,6 +249,7 @@ const PRIMITIVE_SAMPLES = {
     originXPx: 5,
     originYPx: 5,
     children: [],
+    regions: [],
   },
   opacityGroup: {
     kind: "opacityGroup",
@@ -736,6 +737,7 @@ describe("renderDisplayListToDom", () => {
         scaleX: -1,
         scaleY: -1,
         children: [PRIMITIVE_SAMPLES.rect],
+        regions: [],
       },
     ]).children.at(0);
 

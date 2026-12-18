@@ -7,19 +7,19 @@ import { useCallback, useMemo } from "react";
 import type { CSSProperties, JSX, MouseEvent } from "react";
 
 import { panic } from "better-result";
-import {
-  AlignCenterIcon,
-  AlignJustifyIcon,
-  AlignLeftIcon,
-  AlignRightIcon,
-  ChevronDownIcon,
-} from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import type { ParagraphAlignment } from "@stll/folio-core/types/document";
 
 import { cn } from "../../lib/utils";
 import { useFolioUI } from "../../ui/folio-ui";
+import {
+  AlignCenterIcon,
+  AlignJustifyIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  ChevronDownIcon,
+} from "../editorIcons";
 import { ReadOnlyPicker } from "../toolbarPrimitives";
 import type { ReadOnlyGate } from "../toolbarReadOnly";
 

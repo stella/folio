@@ -3,7 +3,14 @@
  * free-form so a consumer can switch over them, and so a typo cannot invent a
  * new category.
  */
-export const UNSUPPORTED_CONSTRUCT = {
+import type {
+  DisplayUnsupportedConstruct,
+  DisplayUnsupportedItemPart,
+} from "./types";
+
+export const UNSUPPORTED_CONSTRUCT: {
+  readonly [Construct in DisplayUnsupportedConstruct]: Construct;
+} = {
   /** `w:effect` animations (blinkBackground, shimmer, …). */
   textEffect: "textEffect",
   /** `w:w` horizontal scale: folded into advances, but the glyphs are not narrowed. */
@@ -46,7 +53,17 @@ export const UNSUPPORTED_CONSTRUCT = {
   missingBlock: "missingBlock",
   /** A block/measure pair whose kinds disagree. */
   measureMismatch: "measureMismatch",
-} as const;
+};
 
-export type UnsupportedConstruct =
-  (typeof UNSUPPORTED_CONSTRUCT)[keyof typeof UNSUPPORTED_CONSTRUCT];
+/**
+ * Which of a block's paints a report is about, for a block that paints more
+ * than one item of its own: a text box's fill and its outline.
+ */
+export const UNSUPPORTED_ITEM_PARTS: {
+  readonly [Part in DisplayUnsupportedItemPart]: Part;
+} = {
+  textBoxFill: "textBoxFill",
+  textBoxOutline: "textBoxOutline",
+};
+
+export type UnsupportedConstruct = DisplayUnsupportedConstruct;

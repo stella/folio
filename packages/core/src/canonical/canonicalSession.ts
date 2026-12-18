@@ -62,7 +62,6 @@ import {
   type TextPosition,
   type TouchedBlocks,
   validateOpsDocument,
-  withParagraphCopies,
 } from "@stll/docx-core/ops";
 
 import {
@@ -184,7 +183,6 @@ import {
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 import {
   type CanonicalSeedIssue,
-  changedWindow,
   unsupportedEditReason,
   unsupportedSeedReason,
 } from "./canonicalSeedContent";
@@ -198,7 +196,7 @@ import {
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
 import {
-  ownedSourceCopies,
+  preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
 } from "./propertySourcePreservation";
@@ -4656,23 +4654,12 @@ class CanonicalSession {
         target: applied.value.document,
         source: propertySourceDocument,
       });
-    // Every main-story paragraph the session holds is its id's owner, so
-    // only the blocks this edit put in place can take an owner's sources.
-    applied.value.document = withParagraphCopies({
-      document: applied.value.document,
-      story: OP_STORIES.MAIN,
-      copies: ownedSourceCopies(
-        this.sourceOwners,
-        changedWindow(
-          this.currentDocument.package.document.content,
-          applied.value.document.package.document.content,
-        ).added,
-      ),
+    const { document: ownedDocument, remembered } = preserveOwnedSources({
+      owners: this.sourceOwners,
+      previous: this.currentDocument,
+      target: applied.value.document,
     });
-    const remembered = changedWindow(
-      this.currentDocument.package.document.content,
-      applied.value.document.package.document.content,
-    ).added;
+    applied.value.document = ownedDocument;
     const projectedStory = findStoryBody(applied.value.document, story)
       ? story
       : OP_STORIES.MAIN;

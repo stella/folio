@@ -13,7 +13,10 @@ import { Result } from "better-result";
 import { survivingComments } from "@stll/docx-core/ops";
 
 import type { CellTextMode } from "./display-list/build/buildContext";
-import { buildDisplayList } from "./display-list/build/buildDisplayList";
+import {
+  buildEveryPage,
+  type DisplayListBuilder,
+} from "./display-list/build/buildDisplayList";
 import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
 import { readVectorPicture } from "./display-list/build/vectorPicture";
 import type { DisplayList, DisplayMetadata } from "./display-list/types";
@@ -29,6 +32,8 @@ import type { DocxInput } from "./utils/docxInput";
 export type HeadlessDisplayList = {
   readonly laidOut: HeadlessLayoutResult;
   readonly list: DisplayList;
+  /** The image table entry each picture source was painted from. */
+  readonly imageOf: DisplayListBuilder["imageOf"];
 };
 
 export type HeadlessDisplayListOptions = {
@@ -46,7 +51,7 @@ export const layoutHeadlessDisplayList = async (
   if (laidOut.isErr()) return Result.err(laidOut.error);
   const { value } = laidOut;
   const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
-  const list = buildDisplayList({
+  const builder = buildEveryPage({
     cellTextMode,
     splitRowText: "visible",
     splitFootnoteText: "visible",
@@ -80,5 +85,9 @@ export const layoutHeadlessDisplayList = async (
       : { comments: displayCommentsFrom(survivingComments(value.document)) }),
     ...(metadata === undefined ? {} : { metadata }),
   });
-  return Result.ok({ laidOut: value, list });
+  return Result.ok({
+    laidOut: value,
+    list: builder.snapshot(),
+    imageOf: builder.imageOf,
+  });
 };

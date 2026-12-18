@@ -32,7 +32,10 @@ import type {
   DisplayList,
   DisplayPrimitive,
 } from "../types";
-import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  UNSUPPORTED_ITEM_PARTS,
+} from "../unsupportedConstructs";
 import { buildDisplayList } from "./buildDisplayList";
 
 const CHAR_WIDTH_PX = 5;
@@ -1600,6 +1603,72 @@ describe("buildDisplayList: paint order", () => {
       }, fakeMeasure);
     },
   );
+
+  test("names which of a text box's paints a colour report is about", () => {
+    withFakeTextMeasure(() => {
+      const textBox: TextBoxBlock = {
+        kind: "textBox",
+        id: "unresolved-box",
+        width: 120,
+        height: 40,
+        fillColor: "not-a-colour",
+        outlineWidth: 2,
+        outlineColor: "not-a-colour-either",
+        content: [para("unresolved-box-paragraph", "Boxed")],
+      };
+      expect(
+        buildDisplayList({
+          ...buildLayout([textBox]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        }).unsupported.map(({ construct, item }) => [
+          construct,
+          item?.blockId,
+          item?.part,
+        ]),
+      ).toEqual([
+        [
+          UNSUPPORTED_CONSTRUCT.unresolvedColor,
+          "unresolved-box",
+          UNSUPPORTED_ITEM_PARTS.textBoxFill,
+        ],
+        [
+          UNSUPPORTED_CONSTRUCT.unresolvedColor,
+          "unresolved-box",
+          UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+        ],
+      ]);
+    }, fakeMeasure);
+  });
+
+  test("a floating picture paints in an image region of its paragraph and run", () => {
+    withFakeTextMeasure(() => {
+      const picture: ImageRun = {
+        kind: "image",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 40,
+        height: 30,
+        wrapType: "square",
+        pmStart: 3,
+        pmEnd: 4,
+      };
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "float-host",
+        runs: [{ kind: "text", text: "Beside" }, picture],
+      };
+      const page = buildFrom([block]).pages.at(0);
+      const image = page?.primitives.findIndex(({ kind }) => kind === "image");
+      const region = flattenRegions(page?.regions ?? []).find(
+        ({ kind }) => kind === "image",
+      );
+      expect(region?.model).toEqual({
+        blockId: "float-host",
+        pmRange: { start: 3, end: 4, story: { kind: "body" } },
+      });
+      expect(region?.from).toBe(image);
+      expect(region?.to).toBe((image ?? 0) + 1);
+    }, fakeMeasure);
+  });
 });
 
 describe("buildDisplayList: contract obligations", () => {
