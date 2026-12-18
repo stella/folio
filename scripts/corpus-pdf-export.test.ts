@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,11 +21,15 @@ import type {
   DisplayUnsupported,
   DisplayUnsupportedItem,
 } from "@stll/folio-core/display-list/types";
-import { UNSUPPORTED_CONSTRUCT } from "@stll/folio-core/display-list/unsupportedConstructs";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  UNSUPPORTED_ITEM_PARTS,
+} from "@stll/folio-core/display-list/unsupportedConstructs";
 import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
 import { writeDisplayListPdf } from "@stll/folio-core/export-pdf";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { assertProperty } from "../test/property-testing";
 import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
@@ -32,6 +37,7 @@ import {
   type AuditableExport,
   auditFindings,
   displayListDrops,
+  displayListFindings,
   exportForAudit,
   layoutInventory,
   pageContentStreams,
@@ -1013,6 +1019,157 @@ describe("a story the audit checks nothing in fails", () => {
       UNSUPPORTED_CONSTRUCT.imageFormat,
     );
     expect(displayListDrops(itemsOf(audit), reported.list)).toEqual([]);
+  });
+});
+
+describe("an item claims only its own report and its own paint", () => {
+  const HEADER_STORY = { kind: "header", rId: "rIdHeader" } as const;
+  const HEADER_TEXT = "Masthead words";
+  const PICTURE_RUN = PICTURE.replace("<w:p>", "").replace("</w:p>", "");
+  /** A paragraph that opens with the picture and runs onto the next page. */
+  const SPANNING = `<w:p>${PICTURE_RUN}<w:r><w:t>${"Spanning words ".repeat(250)}</w:t></w:r></w:p>`;
+  const TWIN = "Twin";
+  /** Two alike runs of one paragraph, which glyphs cannot tell apart. */
+  const TWINS = `<w:p><w:r><w:t>${TWIN}</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>${TWIN}</w:t></w:r></w:p>`;
+
+  const spanningPicture = (audit: AuditableExport) => {
+    const picture = itemsOf(audit).find(
+      ({ kind, pages }) => kind === PDF_ITEM_KINDS.picture && pages.size > 1,
+    );
+    if (picture === undefined) {
+      throw new Error("no picture is placed on more than one page");
+    }
+    return picture;
+  };
+
+  /** The spanning paragraph reported unpainted on its second page. */
+  const spanningReport = (audit: AuditableExport): DisplayUnsupported => ({
+    construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+    pageIndex: 1,
+    detail: "seeded",
+    item: { story: BODY_STORY, blockId: spanningPicture(audit).scopes[0] },
+  });
+
+  /**
+   * The text box's outline left unpainted and reported as the builder reports
+   * an outline colour it cannot resolve, its drawn fill kept.
+   */
+  const withOutlineReported = (
+    audit: AuditableExport,
+    list = audit.list,
+  ): DisplayList => {
+    const outline = itemsOf(audit).find(
+      (placed) =>
+        placed.kind === PDF_ITEM_KINDS.shape &&
+        placed.shape === UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+    );
+    if (outline === undefined) {
+      throw new Error("the export places no text box outline");
+    }
+    return withReports(withFirstEmptied(list, isDashedOutline), [
+      {
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: Math.min(...outline.pages),
+        detail: "text box outline: seeded",
+        item: {
+          story: BODY_STORY,
+          blockId: outline.scopes[0],
+          part: UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+        },
+      },
+    ]);
+  };
+
+  test("a text box's drawn fill is not excused by the report about its outline", async () => {
+    const audit = await exported(DASHED_TEXT_BOX);
+    expect(
+      displayListFindings(itemsOf(audit), withOutlineReported(audit)),
+    ).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a reported picture on two pages leaves its paint to no other picture", async () => {
+    const audit = await exported(`${PICTURE}${SPANNING}`);
+    expect([...spanningPicture(audit).pages]).toEqual([0, 1]);
+    const list = withReports(withFirstEmptied(audit.list, isImage, 0), [
+      spanningReport(audit),
+    ]);
+    expect(displayListDrops(itemsOf(audit), list)).toEqual([
+      {
+        pageIndex: 0,
+        kind: PDF_ITEM_KINDS.picture,
+        layer: PDF_AUDIT_LAYERS.displayList,
+        item: expect.not.stringContaining(spanningPicture(audit).scopes[0]),
+      },
+    ]);
+  });
+
+  test("the order of the items and of the reports changes no finding", async () => {
+    const audit = await exported(
+      `${PICTURE}${SPANNING}${DASHED_TEXT_BOX}${TWINS}`,
+      { header: `<w:p><w:r><w:t>${HEADER_TEXT}</w:t></w:r></w:p>` },
+    );
+    const headerText = itemsOf(audit).find(
+      ({ story, pages }) => story.kind === HEADER_STORY.kind && pages.has(0),
+    );
+    if (headerText === undefined) {
+      throw new Error("the header places no text on the first page");
+    }
+    const list = withReports(
+      withOutlineReported(
+        audit,
+        withFirstEmptied(
+          withFirstEmptied(audit.list, isGlyphRunOf(TWIN)),
+          isImage,
+          0,
+        ),
+      ),
+      [
+        spanningReport(audit),
+        {
+          construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+          pageIndex: 0,
+          detail: "seeded",
+          item: { story: HEADER_STORY, blockId: headerText.scopes[0] },
+        },
+      ],
+    );
+    const items = itemsOf(audit);
+    const sorted = <T>(values: readonly T[]): string[] =>
+      values.map((value) => JSON.stringify(value)).toSorted();
+    const findingsOf = (
+      ordered: readonly (typeof items)[number][],
+      reports: readonly DisplayUnsupported[],
+    ) => {
+      const { drops, gaps } = displayListFindings(ordered, {
+        ...list,
+        unsupported: reports,
+      });
+      return { drops: sorted(drops), gaps: sorted(gaps) };
+    };
+    const expected = findingsOf(items, list.unsupported);
+    expect(
+      displayListFindings(items, list).drops.map(({ kind }) => kind),
+    ).toEqual([PDF_ITEM_KINDS.picture, PDF_ITEM_KINDS.text]);
+    expect(expected.gaps).toEqual(
+      sorted([
+        { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: HEADER_STORY },
+      ]),
+    );
+    const permutationOf = <T>(values: readonly T[]) =>
+      fc.shuffledSubarray([...values], {
+        minLength: values.length,
+        maxLength: values.length,
+      });
+    assertProperty(
+      fc.property(
+        permutationOf(items),
+        permutationOf(list.unsupported),
+        (ordered, reports) => {
+          expect(findingsOf(ordered, reports)).toEqual(expected);
+        },
+      ),
+      { id: "pdf-export claims do not depend on item or report order" },
+    );
   });
 });
 

@@ -655,10 +655,37 @@ export type DisplayMetadata = {
  * `unsupported`: a page that is missing paint must say so, because a backend
  * cannot tell an empty region from an unimplemented one.
  */
+/**
+ * Every construct a report can name. `UNSUPPORTED_CONSTRUCT` spells each one
+ * and is checked to hold exactly these.
+ */
+export type DisplayUnsupportedConstruct =
+  | "textEffect"
+  | "horizontalScale"
+  | "emphasisMark"
+  | "textShadowEffect"
+  | "hiddenRun"
+  | "mathRun"
+  | "imageFormat"
+  | "pictureOmission"
+  | "imageSource"
+  | "unresolvedColor"
+  | "bidiReordering"
+  | "verticalCellText"
+  | "pageBorders"
+  | "watermark"
+  | "footnoteContent"
+  | "headerFooterContent"
+  | "textBoxVerticalAlign"
+  | "textBoxGradientFill"
+  | "fragmentKind"
+  | "missingBlock"
+  | "measureMismatch";
+
 export type DisplayUnsupported = {
   /** A document-wide issue follows any nonempty selection to its first page. */
   readonly scope?: "document";
-  readonly construct: string;
+  readonly construct: DisplayUnsupportedConstruct;
   readonly pageIndex: number;
   readonly detail: string;
   /** The placed item left unpainted, where the producer knows which one. */
@@ -674,7 +701,12 @@ export type DisplayUnsupportedItem = {
   readonly story: DisplayStoryRef;
   readonly blockId: string;
   readonly run?: DisplayUnsupportedRun;
+  /** Which of the block's own paints, for a block that paints more than one. */
+  readonly part?: DisplayUnsupportedItemPart;
 };
+
+/** A text box's fill and its outline, each painted and reported on its own. */
+export type DisplayUnsupportedItemPart = "textBoxFill" | "textBoxOutline";
 
 /**
  * One run of the item's block: by its model range, or, in a story laid out

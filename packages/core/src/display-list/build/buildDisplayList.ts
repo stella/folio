@@ -45,7 +45,6 @@ import type {
   DisplayMetadata,
   DisplayOutlineEntry,
   DisplayPage,
-  DisplayPrimitive,
   DisplayRect,
   DisplayStoryRef,
 } from "../types";
@@ -53,9 +52,17 @@ import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import { AuthorColorTable, type BuildContext } from "./buildContext";
 import { DOC_CANVAS } from "./colors";
 import type { DisplayCommentInput } from "./commentAnnotations";
-import { collectFloatingImages, pageGeometryOf } from "./floatingImages";
+import {
+  collectFloatingImages,
+  type FloatingImagePlacement,
+  pageGeometryOf,
+} from "./floatingImages";
 import { FontTable } from "./fontTable";
-import { type PageFurnitureInputs, paintPageFurniture } from "./furniture";
+import {
+  fieldContextForPage,
+  type PageFurnitureInputs,
+  paintPageFurniture,
+} from "./furniture";
 import {
   ImageTable,
   paintImageFragment,
@@ -383,6 +390,17 @@ type BuildPageOptions = {
   readonly commentsById: Map<number, DisplayCommentInput>;
 };
 
+const paintFloats = (
+  composer: PageComposer,
+  placements: readonly FloatingImagePlacement[],
+): void => {
+  for (const { region, primitives } of placements) {
+    composer.region(region, () => {
+      composer.push(primitives);
+    });
+  }
+};
+
 /**
  * The story of an endnote flowed with the body. It is its own story, as a
  * footnote in the band is: a click on it edits that note.
@@ -426,16 +444,7 @@ const buildPage = ({
     bookmarkTargets,
     story: { kind: "body" },
     pageIndex,
-    pageNumber: page.logicalNumber,
-    totalPages,
-    ...(furniture.runningStyleReferences === undefined
-      ? {}
-      : {
-          runningStyle: {
-            page: page.number,
-            references: furniture.runningStyleReferences,
-          },
-        }),
+    ...fieldContextForPage(page, totalPages, furniture),
   };
 
   const entries = page.fragments.map((fragment) =>
@@ -453,8 +462,8 @@ const buildPage = ({
     contentWidth: page.size.w - page.margins.left - page.margins.right,
   });
   const placedFloats = new Set<ImageRun>();
-  const behindFloats: DisplayPrimitive[] = [];
-  const frontFloats: DisplayPrimitive[] = [];
+  const behindFloats: FloatingImagePlacement[] = [];
+  const frontFloats: FloatingImagePlacement[] = [];
   for (const [index, fragment] of page.fragments.entries()) {
     const entry = entries[index];
     const block = entry?.block;
@@ -470,9 +479,7 @@ const buildPage = ({
       context: story === undefined ? context : { ...context, story },
       placed: placedFloats,
     })) {
-      (placement.behindDoc ? behindFloats : frontFloats).push(
-        ...placement.primitives,
-      );
+      (placement.behindDoc ? behindFloats : frontFloats).push(placement);
     }
   }
 
@@ -502,7 +509,7 @@ const buildPage = ({
   // The main document, back to front: behind-document floats, body fragments
   // in `page.fragments` order, front floats, column separators and the
   // footnote band.
-  composer.push(behindFloats);
+  paintFloats(composer, behindFloats);
 
   // The body's own box. A click outside it is in a margin, where the caret
   // belongs to whichever line is nearest rather than to the page.
@@ -585,7 +592,7 @@ const buildPage = ({
     },
   );
 
-  composer.push(frontFloats);
+  paintFloats(composer, frontFloats);
   composer.push(paintColumnSeparators(page));
   composer.push(paintFlowedNoteSeparators(page));
   pageFurniture.footnoteBand(composer);
