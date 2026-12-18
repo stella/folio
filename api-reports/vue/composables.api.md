@@ -4,58 +4,42 @@
 
 ```ts
 
+import { AnonymizationMatch } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
 import { App } from 'vue';
-import { CanonicalHistoryDrop } from '@stll/folio-core/canonical/canonicalSession';
-import { CanonicalHistoryEffect } from '@stll/folio-core/canonical/canonicalSession';
-import { CanonicalPasteWarning } from '@stll/folio-core/controller/canonicalClipboard';
-import { CanonicalReviewEditor } from '@stll/folio-core/controller/canonicalReview';
-import { CanonicalRoomCollaboration } from '@stll/folio-core/controller/canonicalRoomEditor';
 import { CellCoordinates } from '@stll/folio-core/managers/types';
 import { ClipboardSelection } from '@stll/folio-core/managers/ClipboardManager';
-import { Command } from 'prosemirror-state';
 import { CommandMap } from '@stll/folio-core/prosemirror/extensions/types';
 import { ComputedRef } from 'vue';
 import { createSelectionFromDOM } from '@stll/folio-core/managers/ClipboardManager';
 import { createVisualLineState } from '@stll/folio-core/prosemirror/utils/visualLineNavigation';
 import { CSSProperties } from 'vue';
-import { DisplayMode } from '@stll/folio-core/managers/EditorModeManager';
 import { Document as Document_2 } from '@stll/folio-core/types/document';
 import { DocxInput } from '@stll/folio-core/utils/docxInput';
-import { EditorReadOnlyReason } from '@stll/folio-core/managers/EditorModeManager';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { extractTrackedChanges } from '@stll/folio-core/prosemirror/utils/extractTrackedChanges';
-import { FindMatch } from '@stll/folio-core/utils/findReplace';
 import { FindOptions } from '@stll/folio-core/utils/findReplace';
-import { FindResult } from '@stll/folio-core/utils/findReplace';
 import { FlowBlock } from '@stll/folio-core/layout-engine/types';
-import { FolioAnonymizationTerm } from '@stll/folio-core/controller/anonymizationHighlights';
-import { FolioAutocompleteState } from '@stll/folio-core/types/autocomplete';
-import { FolioDerivedFields } from '@stll/folio-core/types/fields';
 import { FolioEditor } from '@stll/folio-core/controller/folioEditor';
-import { FolioSaveOptions } from '@stll/folio-core/controller/folioEditor';
 import { FolioSelectiveSaveFlags } from '@stll/folio-core/docx/selectiveSaveFlags';
 import { getSelectionRuns } from '@stll/folio-core/managers/ClipboardManager';
 import { HeaderFooterPartKind } from '@stll/folio-core/controller/headerFooterEditorManager';
+import { HiddenProseMirrorCollaboration } from '@stll/folio-core/controller/hiddenEditorManager';
 import { HiddenProseMirrorRemoteSelection } from '@stll/folio-core/controller/hiddenEditorManager';
-import { HistoryShortcutOwner } from '@stll/folio-core/prosemirror/extensions/core/historyCommands';
 import { Layout } from '@stll/folio-core/layout-engine/types';
-import { Layout as Layout_2 } from '@stll/folio-core/layout-engine';
 import { LayoutSelectionGate } from '@stll/folio-core/paged-layout/LayoutSelectionGate';
 import { MaybeRefOrGetter } from 'vue';
 import { Measure } from '@stll/folio-core/layout-engine/types';
 import { NoteStoryKey } from '@stll/folio-core/controller/noteEditorManager';
-import { PageRendererName } from '@stll/folio-core/display-list/editor/pageRenderer';
 import { ParsedClipboardContent } from '@stll/folio-core/utils/clipboard';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
-import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
+import { ProseMirrorFindMatch } from '@stll/folio-core/prosemirror/findReplaceSelection';
 import { Ref } from 'vue';
-import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
 import { runsToClipboardContent } from '@stll/folio-core/utils/clipboard';
 import { ShallowRef } from 'vue';
 import { TemplateSlashMenuKeyAction } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { TemplateSlashMenuState } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
-import { TrackedChangeEntry as TrackedChangeEntry_2 } from '@stll/folio-core/prosemirror/utils/extractTrackedChanges';
+import { TrackedChangeEntry } from '@stll/folio-core/prosemirror/utils/extractTrackedChanges';
 import { TrackedChangesResult } from '@stll/folio-core/prosemirror/utils/extractTrackedChanges';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 
@@ -97,13 +81,7 @@ export const provideColorMode: (colorMode?: MaybeRefOrGetter<ColorMode>) => void
 
 export { runsToClipboardContent }
 
-// @public
-export type TrackedChangeEntry = TrackedChangeEntry_2 & {
-    heldByLock?: {
-        accept: boolean;
-        reject: boolean;
-    };
-};
+export { TrackedChangeEntry }
 
 export { TrackedChangesResult }
 
@@ -136,6 +114,11 @@ export function useColorMode(): ComputedRef<boolean>;
 export function useDocxEditor(options: UseDocxEditorOptions): UseDocxEditorReturn;
 
 // @public (undocumented)
+export type UseDocxEditorCollaboration = HiddenProseMirrorCollaboration & {
+    plugins?: Plugin_2[] | undefined;
+};
+
+// @public (undocumented)
 export type UseDocxEditorOptions = {
     hiddenContainer: Ref<HTMLElement | null>;
     hiddenHeaderFooterContainer?: Ref<HTMLElement | null>;
@@ -143,27 +126,18 @@ export type UseDocxEditorOptions = {
     pagesContainer: Ref<HTMLElement | null>;
     readOnly?: MaybeRefOrGetter<boolean>;
     pageGap?: number;
-    pageRenderer?: MaybeRefOrGetter<PageRendererName | undefined>;
-    markupView?: MaybeRefOrGetter<DisplayMode>;
-    showCommentHighlights?: MaybeRefOrGetter<boolean>;
-    altChunkMarkerText?: MaybeRefOrGetter<string>;
     showMarginGuides?: MaybeRefOrGetter<boolean | undefined>;
     marginGuideColor?: MaybeRefOrGetter<string | undefined>;
+    documentKey?: MaybeRefOrGetter<string | undefined>;
     password?: MaybeRefOrGetter<string | undefined>;
     editorMode?: MaybeRefOrGetter<"editing" | "suggesting" | "viewing">;
     author?: MaybeRefOrGetter<string>;
-    externalPlugins?: readonly Plugin_2[];
-    historyShortcuts?: HistoryShortcutOwner;
-    onCanonicalHistory?: (effect: CanonicalHistoryEffect) => void;
-    onCanonicalHistoryDrop?: (drop: CanonicalHistoryDrop) => void;
-    onCanonicalPasteWarnings?: (warnings: readonly CanonicalPasteWarning[]) => void;
-    collaboration?: MaybeRefOrGetter<CanonicalRoomCollaboration | undefined>;
-    getAnonymizationTerms?: () => readonly FolioAnonymizationTerm[] | undefined;
-    getDerivedFields?: () => FolioDerivedFields | undefined;
+    externalPlugins?: Plugin_2[];
+    collaboration?: MaybeRefOrGetter<UseDocxEditorCollaboration | undefined>;
+    onAnonymizationMatchesChange?: (matches: readonly AnonymizationMatch[]) => void;
     showTemplateDirectives?: MaybeRefOrGetter<boolean | undefined>;
     onSlashMenuChange?: (state: TemplateSlashMenuState) => void;
     onSlashMenuKeyAction?: (action: TemplateSlashMenuKeyAction) => boolean;
-    onAutocompleteChange?: (state: FolioAutocompleteState) => void;
     onChange?: (doc: Document_2) => void;
     onError?: (error: Error) => void;
     onSelectionUpdate?: (state: EditorState) => void;
@@ -178,7 +152,6 @@ export type UseDocxEditorOptions = {
 
 // @public (undocumented)
 export type UseDocxEditorReturn = {
-    setEmbeddedFontFamilies: (families: ReadonlyMap<string, string> | null) => void;
     editor: FolioEditor;
     editorView: Ref<EditorView | null>;
     editorState: Ref<EditorState | null>;
@@ -189,18 +162,15 @@ export type UseDocxEditorReturn = {
     isDirty: Ref<boolean>;
     parseError: Ref<string | null>;
     layout: Ref<Layout | null>;
-    modelDocument: Readonly<Ref<ReadonlyDocument | null>>;
-    readDocumentModel: () => ReadonlyDocument | null;
-    sourceBuffer: Readonly<Ref<ArrayBuffer | null>>;
-    hiddenEditorWidth: Ref<number>;
     blocks: Ref<FlowBlock[]>;
     measures: Ref<Measure[]>;
     syncCoordinator: LayoutSelectionGate;
     loadBuffer: (buffer: DocxInput) => Promise<void>;
     loadDocument: (doc: Document_2) => void;
-    save: (options?: FolioSaveOptions) => Promise<Blob | null>;
+    save: (options?: {
+        selective?: boolean;
+    }) => Promise<Blob | null>;
     getDocument: () => Document_2 | null;
-    readDocument: () => ReadonlyDocument | null;
     setDocument: (doc: Document_2) => void;
     getHeaderFooterView: (rId: string) => EditorView | null;
     syncHeaderFooterViews: () => void;
@@ -223,49 +193,30 @@ export type UseDragAutoScrollReturn = {
 };
 
 // @public (undocumented)
-export function useFindReplace(input: UseFindReplaceOptions): {
-    searchText: Ref<string, string>;
-    replaceText: Ref<string, string>;
-    options: {
-        matchCase: boolean;
-        matchWholeWord: boolean;
-        useRegex?: boolean;
-        displayMode?: DisplayMode;
-        includeComments?: boolean;
-    };
-    matches: ShallowRef<FindMatch[], FindMatch[]>;
-    currentIndex: Ref<number, number>;
-    currentMatch: ComputedRef<FindMatch | null>;
-    canReplaceCurrent: ComputedRef<boolean>;
-    replacementRefusal: ComputedRef<EditorReadOnlyReason | null>;
-    performSearch: (cause?: "query" | "refresh") => FindMatch[];
-    scheduleSearch: () => void;
-    find: (text: string, nextOptions?: Partial<FindOptions>) => FindResult | null;
-    getFindResult: () => FindResult | null;
-    goToMatch: (index: number) => boolean;
-    findNext: () => FindMatch | null;
-    findPrevious: () => FindMatch | null;
-    replaceCurrent: () => boolean;
-    replaceAll: () => ReplaceAllSummary;
-    clear: () => void;
-};
+export function useFindReplace(input: UseFindReplaceOptions): UseFindReplaceReturn;
 
 // @public (undocumented)
 export type UseFindReplaceOptions = {
     editorView: Readonly<Ref<EditorView | null>>;
-    pagesRef: Readonly<Ref<HTMLElement | null>>;
-    getDocument: () => Document_2 | null;
-    layout: Readonly<Ref<Layout_2 | null>>;
-    commentRoot?: Readonly<Ref<HTMLElement | null>>;
-    revealComment?: (commentId: number) => void;
-    displayMode: Readonly<Ref<DisplayMode>>;
-    readOnly: Readonly<Ref<boolean>>;
-    onReadonlyEditAttempt?: (reason: EditorReadOnlyReason) => void;
-    onResultChange: (result: FindResult | null) => void;
+    scrollVisiblePositionIntoView?: (pmPos: number) => void;
 };
 
 // @public (undocumented)
-export type UseFindReplaceReturn = ReturnType<typeof useFindReplace>;
+export type UseFindReplaceReturn = {
+    searchText: Ref<string>;
+    replaceText: Ref<string>;
+    options: FindOptions;
+    matches: ShallowRef<ProseMirrorFindMatch[]>;
+    currentIndex: Ref<number>;
+    currentMatch: ComputedRef<ProseMirrorFindMatch | null>;
+    performSearch: () => ProseMirrorFindMatch[];
+    goToMatch: (index: number) => boolean;
+    findNext: () => ProseMirrorFindMatch | null;
+    findPrevious: () => ProseMirrorFindMatch | null;
+    replaceCurrent: () => boolean;
+    replaceAll: () => number;
+    clear: () => void;
+};
 
 // @public (undocumented)
 export function useFixedDropdown(input: UseFixedDropdownOptions): UseFixedDropdownReturn;
@@ -320,12 +271,7 @@ export type UseSelectionHighlightReturn = {
 };
 
 // @public (undocumented)
-export function useTableResize(input: UseTableResizeOptions): UseTableResizeReturn;
-
-// @public (undocumented)
-export type UseTableResizeOptions = {
-    runCommand: (view: EditorView, command: Command) => void;
-};
+export function useTableResize(): UseTableResizeReturn;
 
 // @public (undocumented)
 export type UseTableResizeReturn = {
@@ -347,9 +293,7 @@ export type UseTableSelectionReturn = {
 };
 
 // @public
-export function useTrackedChanges(view: Ref<EditorView | null>, stateTick: Ref<number>, editor?: CanonicalReviewEditor): ComputedRef<TrackedChangesResult & {
-entries: TrackedChangeEntry[];
-}>;
+export function useTrackedChanges(view: Ref<EditorView | null>, stateTick: Ref<number>): ComputedRef<TrackedChangesResult>;
 
 // @public (undocumented)
 export function useVisualLineNavigation(pagesContainer: Ref<HTMLElement | null>): UseVisualLineNavigationReturn;

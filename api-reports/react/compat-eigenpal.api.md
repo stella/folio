@@ -4,11 +4,7 @@
 
 ```ts
 
-import { BlockRect } from '@stll/folio-core/paged-layout/blockGeometry';
-import { CanonicalHistoryDrop } from '@stll/folio-core/canonical/canonicalSession';
-import { CanonicalHistoryEffect } from '@stll/folio-core/canonical/canonicalSession';
-import { CanonicalPasteWarning } from '@stll/folio-core/controller/canonicalClipboard';
-import { CanonicalRoomCollaboration } from '@stll/folio-core/controller/canonicalRoomEditor';
+import { AnonymizationMatch } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
 import { Checkbox } from '@base-ui/react/checkbox';
 import { Comment as Comment_2 } from '@stll/folio-core/types/content';
 import { ComponentProps } from 'react';
@@ -18,71 +14,49 @@ import { createDocumentWithText } from '@stll/folio-core/utils/createDocument';
 import { createEmptyDocument } from '@stll/folio-core/utils/createDocument';
 import { CreateEmptyDocumentOptions } from '@stll/folio-core/utils/createDocument';
 import { CSSProperties } from 'react';
-import { DeepReadonly } from '@stll/folio-core/types/documentModel';
 import { Dialog } from '@base-ui/react/dialog';
 import { Document as Document_2 } from '@stll/folio-core/types/document';
 import { DocxCompatibility } from '@stll/folio-core/docx/compatibility';
 import { DocxInput } from '@stll/folio-core/utils/docxInput';
 import { EditorMode } from '@stll/folio-core/managers/EditorModeManager';
-import { EditorReadOnlyReason } from '@stll/folio-core/managers/EditorModeManager';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { FindMatch } from '@stll/folio-core/utils/findReplace';
-import { FindOptions } from '@stll/folio-core/utils/findReplace';
-import { FindResult } from '@stll/folio-core/utils/findReplace';
 import { FolioAIEditApplyMode } from '@stll/folio-core/ai-edits';
 import { FolioAIEditApplyResult } from '@stll/folio-core/ai-edits';
 import { FolioAIEditOperation } from '@stll/folio-core/ai-edits';
 import { FolioAIEditSnapshot } from '@stll/folio-core/ai-edits';
-import { FolioAnonymizationMatch } from '@stll/folio-core/controller/anonymizationHighlights';
-import { FolioAnonymizationTerm } from '@stll/folio-core/controller/anonymizationHighlights';
-import { FolioAutocompleteApi } from '@stll/folio-core/controller/autocompleteSuggestion';
-import { FolioAutocompleteState } from '@stll/folio-core/controller/autocompleteSuggestion';
 import { FolioCommentAnchor } from '@stll/folio-core/ai-edits';
-import { FolioDerivedFields } from '@stll/folio-core/types/fields';
 import { FolioDocumentNavigationTarget } from '@stll/folio-core/ai-edits';
 import { FolioDocumentOperationBatch } from '@stll/folio-core/server';
 import { FolioDocumentOperationResult } from '@stll/folio-core/server';
 import { FolioDocumentOperationUndoHandle } from '@stll/folio-core/server';
 import { FolioDocumentOperationUndoResult } from '@stll/folio-core/server';
 import { FolioEditor } from '@stll/folio-core/controller/folioEditor';
-import { FolioFieldInsertion } from '@stll/folio-core/types/fields';
-import { FolioPendingSuggestionLoadResult } from '@stll/folio-core/ai-edits';
-import { FolioPendingSuggestionRecord } from '@stll/folio-core/ai-edits';
 import { FolioReviewChange } from '@stll/folio-core/ai-edits';
-import { FolioSaveOptions } from '@stll/folio-core/controller/folioEditor';
 import { FolioSelectiveSaveFlags } from '@stll/folio-core/docx/selectiveSaveFlags';
-import { FolioSuggestion } from '@stll/folio-core/prosemirror/suggestionQueries';
-import { FolioUndefinedReferencePolicy } from '@stll/folio-core/ai-edits';
+import { FolioSuggestion } from '@stll/folio-core/prosemirror/commands/comments';
 import { ForwardRefExoticComponent } from 'react';
-import { HostShortcut } from '@stll/folio-core/managers/editorShortcuts';
 import { JSX } from 'react';
-import { KeyboardShortcutScope } from '@stll/folio-core/managers/editorShortcuts';
 import { Layout } from '@stll/folio-core/layout-engine/types';
 import { Menu } from '@base-ui/react/menu';
-import { OutlineDepth } from '@stll/folio-core/utils/outlineDepth';
-import { PageRendererName } from '@stll/folio-core/display-list/editor/pageRenderer';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
 import { Popover } from '@base-ui/react/popover';
-import { ReactElement } from 'react';
 import { ReactNode } from 'react';
-import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import { RefAttributes } from 'react';
 import { RefObject } from 'react';
-import { ReviewDisplayMode } from '@stll/folio-core/managers/reviewDisplayMode';
 import { ScrollToParaIdOptions } from '@stll/folio-core/paged-layout/paragraphFlash';
 import { SdtProperties } from '@stll/folio-core/types/document';
 import { Select } from '@base-ui/react/select';
 import { SelectionState } from '@stll/folio-core/prosemirror';
 import { SetContentControlContentInput } from '@stll/folio-core/content-controls';
 import { SetContentControlValueInput } from '@stll/folio-core/content-controls';
-import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/suggestionQueries';
+import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/commands/comments';
 import { TemplateSlashMenuKeyAction } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { TemplateSlashMenuState } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
-import { TextPosition } from '@stll/folio-core/controller/folioEditor';
 import { Theme } from '@stll/folio-core/types/document';
 import { Transaction } from 'prosemirror-state';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
+import { XmlFragment } from 'yjs';
 
 export { createDocumentWithText }
 
@@ -97,34 +71,34 @@ export const de: {
 
 // @public (undocumented)
 export const DocxEditor: ForwardRefExoticComponent<DocxEditorProps & {
-    agentPanel?: unknown;
-    colorMode?: "light" | "dark" | "system";
-    commentsSidebarOpen?: boolean;
-    disableFindReplaceShortcuts?: boolean;
-    documentName?: string;
-    documentNameEditable?: boolean;
-    externalContent?: boolean;
-    externalPlugins?: unknown[];
-    i18n?: LegacyTranslations;
-    locale?: string;
-    onCommentAdd?: unknown;
-    onCommentDelete?: unknown;
-    onCommentReply?: unknown;
-    onCommentResolve?: unknown;
-    onCommentsSidebarOpenChange?: unknown;
-    onDocumentNameChange?: unknown;
-    onOpen?: unknown;
-    onRenderedDomContextReady?: unknown;
-    pluginOverlays?: ReactNode;
-    pluginRenderedDomContext?: unknown;
-    pluginSidebarItems?: unknown[];
-    printOptions?: unknown;
-    renderLogo?: unknown;
-    renderTitleBarRight?: unknown;
-    showFileOpen?: boolean;
-    showHelpMenu?: boolean;
-    showOutlineButton?: boolean;
-    watermarkPresets?: readonly string[];
+agentPanel?: unknown;
+colorMode?: "light" | "dark" | "system";
+commentsSidebarOpen?: boolean;
+disableFindReplaceShortcuts?: boolean;
+documentName?: string;
+documentNameEditable?: boolean;
+externalContent?: boolean;
+externalPlugins?: unknown[];
+i18n?: LegacyTranslations;
+locale?: string;
+onCommentAdd?: unknown;
+onCommentDelete?: unknown;
+onCommentReply?: unknown;
+onCommentResolve?: unknown;
+onCommentsSidebarOpenChange?: unknown;
+onDocumentNameChange?: unknown;
+onOpen?: unknown;
+onRenderedDomContextReady?: unknown;
+pluginOverlays?: ReactNode;
+pluginRenderedDomContext?: unknown;
+pluginSidebarItems?: unknown[];
+printOptions?: unknown;
+renderLogo?: unknown;
+renderTitleBarRight?: unknown;
+showFileOpen?: boolean;
+showHelpMenu?: boolean;
+showOutlineButton?: boolean;
+watermarkPresets?: readonly string[];
 } & RefAttributes<DocxEditorRef>>;
 
 // @public
@@ -136,17 +110,13 @@ export type DocxEditorHandle = EditorHandle & {
 
 // @public
 export type DocxEditorRef = {
-    getReadOnlyReason: () => EditorReadOnlyReason | null;
-    find: (searchText: string, options?: Partial<FindOptions>) => FindResult | null;
-    findNext: () => FindMatch | null;
-    findPrevious: () => FindMatch | null;
-    getFindResult: () => FindResult | null;
-    clearFind: () => void;
     getDocument: () => Document_2 | null;
     hasPendingChanges: () => boolean;
     getEditorRef: () => PagedEditorRef | null;
     getEditor: () => FolioEditor | null;
-    save: (options?: FolioSaveOptions) => Promise<ArrayBuffer | null>;
+    save: (options?: {
+        selective?: boolean;
+    }) => Promise<ArrayBuffer | null>;
     setZoom: (zoom: number) => void;
     getZoom: () => number;
     focus: () => void;
@@ -156,8 +126,6 @@ export type DocxEditorRef = {
     scrollToParaId: (paraId: string, options?: ScrollToParaIdOptions) => boolean;
     openPrintPreview: () => void;
     print: () => void;
-    openFind: () => void;
-    openReplace: () => void;
     loadDocument: (doc: Document_2) => void;
     loadDocumentBuffer: (buffer: DocxInput) => Promise<void>;
     ensureEditorView: (options?: {
@@ -167,7 +135,6 @@ export type DocxEditorRef = {
     applyDocumentOperations: (options: DocxEditorApplyDocumentOperationsOptions) => FolioDocumentOperationResult;
     undoDocumentOperations: (undoHandle: FolioDocumentOperationUndoHandle) => FolioDocumentOperationUndoResult;
     applyAIEditOperations: (options: {
-        undefinedReferences: FolioUndefinedReferencePolicy;
         snapshot: FolioAIEditSnapshot;
         operations: FolioAIEditOperation[];
         mode?: FolioAIEditApplyMode;
@@ -183,8 +150,6 @@ export type DocxEditorRef = {
     clearPassageHighlight: () => void;
     showInDocument: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => boolean;
     getSuggestions: () => FolioSuggestion[];
-    exportPendingSuggestions: () => FolioPendingSuggestionRecord[];
-    loadPendingSuggestions: (records: readonly unknown[]) => FolioPendingSuggestionLoadResult[];
     acceptSuggestion: (suggestionId: string, options?: {
         author?: string;
     }) => {
@@ -198,14 +163,6 @@ export type DocxEditorRef = {
     getSelectionText: () => string;
     getPageText: (page: number) => string | null;
     getTargetPage: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => number | null;
-    getPositionPage: (position: TextPosition) => number | null;
-    autocomplete: FolioAutocompleteApi;
-    getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
-    insertField: (field: FolioFieldInsertion) => boolean;
-    getBlockRect: (blockId: string) => BlockRect | null;
-    getBlockRects: (blockIds: readonly string[]) => ReadonlyMap<string, BlockRect>;
-    getScrollRoot: () => HTMLElement | null;
-    onLayoutChange: (listener: () => void) => () => void;
     getContentControls: (filter?: ContentControlFilter) => {
         properties: SdtProperties;
         path: number[];
@@ -295,7 +252,6 @@ export type LocaleProviderProps = {
     children?: ReactNode | undefined;
     i18n?: LegacyTranslations | undefined;
     locale?: string | undefined;
-    onError?: ((error: Error) => void) | undefined;
 };
 
 // @public (undocumented)
@@ -312,7 +268,7 @@ export const ptBR: {
 };
 
 // @public
-export const renderAsync: (input: DocxInput, container: HTMLElement, options: RenderAsyncOptions) => Promise<DocxEditorHandle>;
+export const renderAsync: (input: DocxInput, container: HTMLElement, options?: RenderAsyncOptions) => Promise<DocxEditorHandle>;
 
 // @public
 export type RenderAsyncOptions = Omit<DocxEditorProps, "documentBuffer" | "document"> & {

@@ -142,7 +142,6 @@ export type RenderContext = {
     bookmarkPages?: ReadonlyMap<string, number>;
     bookmarkText?: ReadonlyMap<string, string>;
     seqValues?: ReadonlyMap<number, number>;
-    runningStyle?: RunningStyleContext;
     sectionPages?: number;
     contentWidth?: number;
     insideTableCell?: boolean;

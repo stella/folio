@@ -19,12 +19,17 @@ import {
 import { spliceXml, type XmlSplice } from "./selectiveXmlPatch";
 import { getLocalName, type XmlElement } from "./xmlParser";
 
-export const LETTERHEAD_ERROR_CODES = {
+export const LETTERHEAD_ERROR_CODES: {
+  readonly invalidDocument: "invalid_document";
+  readonly invalidLetterhead: "invalid_letterhead";
+  readonly unsupportedMultipleSections: "unsupported_multiple_sections";
+  readonly unsupportedLinkedMedia: "unsupported_linked_media";
+} = {
   invalidDocument: "invalid_document",
   invalidLetterhead: "invalid_letterhead",
   unsupportedMultipleSections: "unsupported_multiple_sections",
   unsupportedLinkedMedia: "unsupported_linked_media",
-} as const;
+};
 
 export type LetterheadErrorCode =
   (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];
@@ -480,14 +485,35 @@ const ensureEvenAndOddHeadersSetting = async ({
     targetEntry.text(),
     lhEntry.text(),
   ]);
-  if (!/<w:evenAndOddHeaders\b/u.test(lhSettingsXml)) return;
-  if (/<w:evenAndOddHeaders\b/u.test(targetSettingsXml)) return;
+  const lhSettingsRoot = parseXmlRoot(
+    lhSettingsXml,
+    LETTERHEAD_ERROR_CODES.invalidLetterhead,
+    lhSettingsPath,
+  );
+  const targetSettingsRoot = parseXmlRoot(
+    targetSettingsXml,
+    LETTERHEAD_ERROR_CODES.invalidDocument,
+    targetSettingsPath,
+  );
+  if (Result.isError(lhSettingsRoot) || Result.isError(targetSettingsRoot)) {
+    return;
+  }
+  const lhEvenAndOdd = findChildByLocalName(
+    lhSettingsRoot.value,
+    "evenAndOddHeaders",
+  );
+  if (!lhEvenAndOdd) return;
+  if (findChildByLocalName(targetSettingsRoot.value, "evenAndOddHeaders")) {
+    return;
+  }
+  const evenAndOddSlice = extractElementSlice(lhSettingsXml, lhEvenAndOdd);
+  if (!evenAndOddSlice) return;
 
   const closingIdx = targetSettingsXml.lastIndexOf("</w:settings>");
   if (closingIdx === -1) return;
   targetZip.set(
     targetSettingsPath,
-    `${targetSettingsXml.slice(0, closingIdx)}<w:evenAndOddHeaders/>${targetSettingsXml.slice(closingIdx)}`,
+    `${targetSettingsXml.slice(0, closingIdx)}${evenAndOddSlice}${targetSettingsXml.slice(closingIdx)}`,
   );
 };
 

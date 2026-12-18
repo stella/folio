@@ -4,66 +4,43 @@
 
 ```ts
 
-import { ComponentOptionsMixin } from 'vue';
-import { ComponentProvideOptions } from 'vue';
-import { ComputedRef } from 'vue';
-import { DeepReadonly } from '@stll/folio-core/types/documentModel';
-import { DefineComponent } from 'vue';
-import { DisplayMode } from '@stll/folio-core/managers/EditorModeManager';
-import { Document as Document_2 } from '@stll/folio-core/types/document';
-import { EditorReadOnlyReason } from '@stll/folio-core/managers/EditorModeManager';
-import { EditorView } from 'prosemirror-view';
-import { EndnoteProperties } from '@stll/folio-core/types/content';
-import { FindMatch } from '@stll/folio-core/utils/findReplace';
-import { FindOptions } from '@stll/folio-core/utils/findReplace';
-import { FindResult } from '@stll/folio-core/utils/findReplace';
-import { FootnoteProperties } from '@stll/folio-core/types/content';
-import { Layout } from '@stll/folio-core/layout-engine';
-import { PublicProps } from 'vue';
-import { Ref } from 'vue';
-import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
-import { SectionProperties } from '@stll/folio-core/types/document';
-import { ShallowRef } from 'vue';
-import { TablePropertiesCommand } from '@stll/folio-core/utils/tableOperations';
-import { Watermark } from '@stll/folio-core/watermark';
+// @public
+export const FindReplaceDialog: any;
 
 // @public (undocumented)
-export const FindReplaceDialog: typeof __VLS_export;
+export const FootnotePropertiesDialog: any;
 
 // @public (undocumented)
-export const FootnotePropertiesDialog: typeof __VLS_export_2;
+export const HyperlinkDialog: any;
 
 // @public (undocumented)
-export const HyperlinkDialog: typeof __VLS_export_3;
+export const ImagePositionDialog: any;
 
 // @public (undocumented)
-export const ImagePositionDialog: typeof __VLS_export_4;
+export const ImagePropertiesDialog: any;
 
 // @public (undocumented)
-export const ImagePropertiesDialog: typeof __VLS_export_5;
+export const InsertImageDialog: any;
 
 // @public (undocumented)
-export const InsertImageDialog: typeof __VLS_export_6;
+export const InsertSymbolDialog: any;
 
 // @public (undocumented)
-export const InsertSymbolDialog: typeof __VLS_export_7;
+export const InsertTableDialog: any;
 
 // @public (undocumented)
-export const InsertTableDialog: typeof __VLS_export_8;
+export const PageSetupDialog: any;
 
 // @public (undocumented)
-export const PageSetupDialog: typeof __VLS_export_9;
+export const PasteSpecialDialog: any;
 
 // @public (undocumented)
-export const PasteSpecialDialog: typeof __VLS_export_10;
+export const SplitCellDialog: any;
 
 // @public (undocumented)
-export const SplitCellDialog: typeof __VLS_export_11;
+export const TablePropertiesDialog: any;
 
 // @public (undocumented)
-export const TablePropertiesDialog: typeof __VLS_export_12;
-
-// @public (undocumented)
-export const WatermarkDialog: typeof __VLS_export_13;
+export const WatermarkDialog: any;
 
 ```

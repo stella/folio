@@ -190,7 +190,6 @@ export type FieldRun = RunFormatting & {
     fieldType: "PAGE" | "NUMPAGES" | "DATE" | "TIME" | "OTHER";
     instruction?: string;
     fallback?: string;
-    resultShape?: "checkbox";
     fldLock?: boolean;
     formula?: readonly FieldFormulaPart[];
     pmStart?: number;
@@ -551,7 +550,6 @@ export type MathRun = RunFormatting & {
     display: "inline" | "block";
     ommlXml: string;
     plainText: string;
-    mathLayout?: MathLayoutNode | undefined;
     pmStart?: number;
     pmEnd?: number;
 };

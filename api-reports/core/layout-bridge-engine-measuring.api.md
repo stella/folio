@@ -211,7 +211,6 @@ export type MeasureParagraphOptions = {
     paragraphYOffset?: number;
     fieldValues?: ReadonlyMap<number, string>;
     allowEndTabOverflow?: boolean;
-    widthMode?: "minimum-content";
 };
 
 // @public

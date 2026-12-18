@@ -303,7 +303,6 @@ export type DocumentBody = WritableRecord & {
 
 // @public
 export type DocumentSettings = WritableRecord & {
-    enforcedReview?: "trackedChanges";
     compatibilityMode?: number;
     noColumnBalance?: boolean;
     defaultTabStop: number;
@@ -1173,7 +1172,6 @@ export type Paragraph = WritableRecord & {
     paraId?: string;
     textId?: string;
     formatting?: ParagraphFormatting;
-    instructionContinues?: boolean;
     propertyChanges?: ParagraphPropertyChange[];
     markPropertyChange?: ParagraphMarkPropertyChange;
     pPrMark?: ParagraphMarkChange;

@@ -590,14 +590,6 @@ export type DocumentOpType = (typeof DOCUMENT_OP_TYPES)[keyof typeof DOCUMENT_OP
 export const documentStories: (document: Document_2) => OpStory[];
 
 // @public
-export type DrawingIdentities = {
-    numbers: Set<number>;
-    names: Set<string>;
-    nextNumber: number;
-    nextNames: Map<string, number>;
-};
-
-// @public
 export type EditorIntent = HyperlinkEditorIntent | GenerateTOCIntent | {
     type: "table";
     operation: TableIntentOperation;
@@ -798,21 +790,6 @@ export const freshCommentId: (document: Document_2, lease?: IdLease) => Result<n
 
 // @public
 export const freshLeasedIds: (input: FreshLeasedIdsOptions) => number[];
-
-// @public
-export const gapOutsideExhaustedComments: (input: {
-    document: Document_2;
-    story: OpStory;
-    paragraph: Paragraph;
-    gap: Gap;
-    from?: Gap;
-    before?: Document_2;
-    taken?: {
-        from: Gap;
-        to: Gap;
-    };
-    isGone?: (info: TrackedChangeInfo) => boolean;
-}) => Gap;
 
 // @public
 export const groupInsertionRuns: <T>(operations: readonly T[], insertionPositionOf: (operation: T) => number | null, keepsGap?: (operation: T) => boolean) => T[][];
@@ -1084,7 +1061,6 @@ export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) =
     paragraph: Paragraph;
     blocks: readonly BlockContent[];
     index: number;
-    controls: readonly SdtProperties[];
 } | undefined;
 
 // @public
@@ -1165,9 +1141,6 @@ export const orderBatchOperations: <T>(operations: readonly T[], addressOf: (ope
 
 // @public
 export const orphanRootCommentIds: (document: Document_2) => Set<number>;
-
-// @public
-export const packageDrawingIdentities: (pkg: DocxPackage) => DrawingIdentities;
 
 // @public
 export const packageHoldsRevisionId: (pkg: DocxPackage, id: number) => boolean;
@@ -1313,16 +1286,6 @@ export const paragraphsThroughTextBoxes: (document: Document_2, story: OpStory) 
 
 // @public
 export const paragraphVisibleText: (paragraph: Paragraph) => string;
-
-// @public
-export const paragraphVisibleTextRuns: (located: {
-    paragraph: Paragraph;
-    controls: readonly SdtProperties[];
-}) => {
-    run: Run;
-    text: string;
-    kind: "content" | "placeholder";
-}[];
 
 // @public
 export const parseDocumentBatch: (json: string) => Result<DocumentBatch, BatchRejection>;
@@ -1859,9 +1822,6 @@ export const suggestedCommentOwnersInStory: (document: Document_2, story: OpStor
 export const suggestionOwnersInStory: (document: Document_2, story: OpStory) => ReadonlyMap<number, string>;
 
 // @public
-export const suggestionRevisionIds: (document: Document_2, story: OpStory, suggestionId: string) => number[];
-
-// @public
 export const suggestionRevisionInfos: (document: Document_2, story: OpStory, suggestionId: string) => TrackedChangeInfo[];
 
 // @public
@@ -1997,9 +1957,6 @@ export type WellFormedRangePlan = {
 
 // @public
 export const withBodyContent: (body: DocumentBody, content: BlockContent[]) => DocumentBody;
-
-// @public
-export const withFreshDrawingIdentity: (drawing: DrawingContent, used: DrawingIdentities) => DrawingContent;
 
 // @public
 export const withoutCommentThreads: (comments: readonly Comment_2[], removedRootIds: ReadonlySet<number>) => Comment_2[];

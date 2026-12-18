@@ -8,11 +8,6 @@ import { Result } from 'better-result';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
-export const decodePartText: (bytes: Uint8Array, input?: {
-    byteOrderMark?: "keep" | "drop";
-}) => string;
-
-// @public
 export const DOCX_MAX_COMPRESSION_RATIO = 200;
 
 // @public

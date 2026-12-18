@@ -297,7 +297,6 @@ export type Paragraph = WritableRecord & {
     paraId?: string;
     textId?: string;
     formatting?: ParagraphFormatting;
-    instructionContinues?: boolean;
     propertyChanges?: ParagraphPropertyChange[];
     markPropertyChange?: ParagraphMarkPropertyChange;
     pPrMark?: ParagraphMarkChange;
