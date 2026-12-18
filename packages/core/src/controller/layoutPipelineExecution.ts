@@ -57,13 +57,10 @@ import type { ToFlowBlocksOptions } from "../layout-bridge/convert/toFlowBlocks"
 import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
 import { layoutDocument } from "../layout-engine";
 import type { ColumnLayout } from "../layout-engine";
-import { resolveAnchorLayoutInCellCompatibility } from "../layout-engine/anchorLayoutInCellCompatibility";
 import {
   footnoteHeadHeights,
   settleFootnoteContinuation,
 } from "../layout-engine/footnoteContinuation";
-import { resolveJustificationCompatibility } from "../layout-engine/justificationCompatibility";
-import { keepNextOverflowForCompatibility } from "../layout-engine/keepNextCompatibility";
 import {
   recordLayoutComplete,
   recordLayoutError,
@@ -72,7 +69,6 @@ import {
   recordMarkupViewIncomplete,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
-import { resolveLineBreakRules } from "../layout-engine/lineBreakRulesCompatibility";
 import {
   labelMeasureCachesFontSet,
   syncMeasureCachesToFontSet,
@@ -91,17 +87,10 @@ import {
   settleBodyFloatingWrap,
 } from "../layout-engine/measure/raisedTableWrap";
 import { forgetTableMeasures } from "../layout-engine/measure/tableMeasureMemo";
-import { columnBalancingForCompatibility } from "../layout-engine/noColumnBalanceCompatibility";
 import {
   resolveBodyTableLeadingSpacing,
   resolveEffectiveParagraphSpacingTree,
 } from "../layout-engine/paragraphSpacing";
-import { paragraphStartBreakSpacingForCompatibility } from "../layout-engine/paragraphStartBreakCompatibility";
-import { tableHeaderGroupStartForCompatibility } from "../layout-engine/tableHeaderCompatibility";
-import {
-  resolveTableIndentCompatibility,
-  resolveTableSideBorderAlignment,
-} from "../layout-engine/tableIndentCompatibility";
 import type {
   FlowBlock,
   FootnoteContent,
@@ -123,6 +112,7 @@ import {
   attachAuthoredMarginsToLayoutPages,
   resolveBodyPageGeometry,
 } from "../paged-layout/bodyPageGeometry";
+import { resolveDocumentLayoutSettings } from "../paged-layout/documentLayoutSettings";
 import { tryBuildIncrementalMeasures } from "../paged-layout/incrementalMeasure";
 import type { DirtyRange } from "../paged-layout/incrementalMeasure";
 import type { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
@@ -170,7 +160,7 @@ const sameMeasureInputs = (
     right.documentFontFactsCacheIdentity &&
   left.styles === right.styles &&
   left.theme === right.theme &&
-  left.defaultTabStop === right.defaultTabStop &&
+  left.bodyFlowSettingsKey === right.bodyFlowSettingsKey &&
   left.pageContentHeight === right.pageContentHeight &&
   left.fontSet === right.fontSet &&
   left.fontAlternates.size === right.fontAlternates.size &&
@@ -448,13 +438,20 @@ function runLayoutPipelineMeasured<THfPMs>(
     const embeddedFontFamilies = session.embeddedFontFamilyMap
       ? { embeddedFontFamilyMap: session.embeddedFontFamilyMap }
       : {};
+    const documentSettings = document?.package.settings;
+    const resolvedDocumentSettings = resolveDocumentLayoutSettings(
+      documentSettings,
+      { defaultTabStopTwips: defaultTabStop },
+    );
     const measureInputs: LayoutMeasureInputs = {
       ...embeddedFontFamilies,
       documentFontFactsCacheIdentity:
         documentFontFactsCacheIdentity(documentFontFacts),
       styles,
       theme: _theme,
-      defaultTabStop,
+      bodyFlowSettingsKey: JSON.stringify(
+        resolvedDocumentSettings.bodyFlowOptions,
+      ),
       pageContentHeight,
       fontSet,
       fontAlternates,
@@ -470,6 +467,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     )
       forgetTableMeasures();
     const flowOpts: ToFlowBlocksOptions = {
+      ...resolvedDocumentSettings.bodyFlowOptions,
       showCommentHighlights: displayCommentHighlights,
       ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
       ...embeddedFontFamilies,
@@ -482,66 +480,6 @@ function runLayoutPipelineMeasured<THfPMs>(
     };
     if (_theme !== undefined) {
       flowOpts.theme = _theme;
-    }
-    // Stamp the document's `w:defaultTabStop` onto every paragraph so
-    // list-marker tab-stop math (renderParagraph + measureParagraph)
-    // uses the right grid. Absent settings.xml falls back to the
-    // OOXML default inside `getListMarkerInlineWidth`.
-    if (defaultTabStop !== undefined) {
-      flowOpts.defaultTabStopTwips = defaultTabStop;
-    }
-    if (document?.package.settings?.splitPageBreakAndParagraphMark === true) {
-      flowOpts.splitPageBreakAndParagraphMark = true;
-    }
-    const lineBreakRules = resolveLineBreakRules(document?.package.settings);
-    if (lineBreakRules) {
-      flowOpts.lineBreakRules = lineBreakRules;
-    }
-    if (document?.package.settings?.doNotUseHTMLParagraphAutoSpacing === true) {
-      flowOpts.doNotUseHTMLParagraphAutoSpacing = true;
-    }
-    const documentSettings = document?.package.settings;
-    const justificationCompatibility = resolveJustificationCompatibility(
-      documentSettings?.compatibilityMode,
-    );
-    if (justificationCompatibility) {
-      flowOpts.justificationCompatibility = justificationCompatibility;
-    }
-    const tableIndentCompatibility = resolveTableIndentCompatibility(
-      documentSettings?.compatibilityMode,
-    );
-    if (tableIndentCompatibility) {
-      flowOpts.tableIndentCompatibility = tableIndentCompatibility;
-    }
-    const tableSideBorderAlignment = resolveTableSideBorderAlignment(
-      documentSettings?.compatibilityMode,
-    );
-    if (tableSideBorderAlignment) {
-      flowOpts.tableSideBorderAlignment = tableSideBorderAlignment;
-    }
-    if (
-      resolveAnchorLayoutInCellCompatibility(
-        documentSettings?.compatibilityMode,
-      )
-    ) {
-      flowOpts.forceAnchorLayoutInCell = true;
-    }
-    if (documentSettings?.gutterAtTop === true) {
-      flowOpts.gutterAtTop = true;
-    }
-    if (documentSettings?.autoHyphenation === true) {
-      flowOpts.automaticHyphenation = {
-        enabled: true,
-        ...(documentSettings.doNotHyphenateCaps !== undefined
-          ? { doNotHyphenateCaps: documentSettings.doNotHyphenateCaps }
-          : {}),
-        ...(documentSettings.consecutiveHyphenLimit !== undefined
-          ? { consecutiveLineLimit: documentSettings.consecutiveHyphenLimit }
-          : {}),
-        ...(documentSettings.hyphenationZoneTwips !== undefined
-          ? { hyphenationZoneTwips: documentSettings.hyphenationZoneTwips }
-          : {}),
-      };
     }
     const finalSectionDocumentGridLinePitchTwips = resolveDocumentGridLinePitch(
       document?.package.document.sections?.at(-1)?.properties.docGrid,
@@ -702,6 +640,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           { allowEndTabOverflow: true },
         );
       return {
+        ...resolvedDocumentSettings.storyFlowOptions,
         markupView,
         showCommentHighlights: displayCommentHighlights,
         ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
@@ -719,24 +658,6 @@ function runLayoutPipelineMeasured<THfPMs>(
           ? {}
           : { documentFontFacts: flowOpts.documentFontFacts }),
         measureBlocks: hfMeasureBlocks,
-        ...(defaultTabStop !== undefined
-          ? { defaultTabStopTwips: defaultTabStop }
-          : {}),
-        ...(flowOpts.lineBreakRules
-          ? { lineBreakRules: flowOpts.lineBreakRules }
-          : {}),
-        ...(flowOpts.doNotUseHTMLParagraphAutoSpacing
-          ? { doNotUseHTMLParagraphAutoSpacing: true as const }
-          : {}),
-        ...(flowOpts.justificationCompatibility
-          ? { justificationCompatibility: flowOpts.justificationCompatibility }
-          : {}),
-        ...(flowOpts.tableIndentCompatibility
-          ? { tableIndentCompatibility: flowOpts.tableIndentCompatibility }
-          : {}),
-        ...(flowOpts.automaticHyphenation
-          ? { automaticHyphenation: flowOpts.automaticHyphenation }
-          : {}),
       };
     };
     const hfOptions = buildHfOptions(hfPageCountEstimate);
@@ -863,6 +784,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       const noteOptions: Parameters<typeof buildFootnoteContentMap>[3] & {
         measureBlocks: MeasureBlocksFn;
       } = {
+        ...resolvedDocumentSettings.storyFlowOptions,
         measureBlocks,
         showCommentHighlights: displayCommentHighlights,
         ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
@@ -886,26 +808,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       if (flowOpts.documentFontFacts !== undefined) {
         noteOptions.documentFontFacts = flowOpts.documentFontFacts;
-      }
-      if (defaultTabStop !== undefined) {
-        noteOptions.defaultTabStopTwips = defaultTabStop;
-      }
-      if (flowOpts.lineBreakRules) {
-        noteOptions.lineBreakRules = flowOpts.lineBreakRules;
-      }
-      if (flowOpts.doNotUseHTMLParagraphAutoSpacing) {
-        noteOptions.doNotUseHTMLParagraphAutoSpacing = true;
-      }
-      if (flowOpts.justificationCompatibility) {
-        noteOptions.justificationCompatibility =
-          flowOpts.justificationCompatibility;
-      }
-      if (flowOpts.tableIndentCompatibility) {
-        noteOptions.tableIndentCompatibility =
-          flowOpts.tableIndentCompatibility;
-      }
-      if (flowOpts.automaticHyphenation) {
-        noteOptions.automaticHyphenation = flowOpts.automaticHyphenation;
       }
       return noteOptions;
     };
@@ -1009,21 +911,9 @@ function runLayoutPipelineMeasured<THfPMs>(
     const buildLayoutOpts = (): Parameters<typeof layoutDocument>[2] => {
       const nextLayoutOpts: Parameters<typeof layoutDocument>[2] = {
         ...pageGeometry.layoutOptions,
+        ...resolvedDocumentSettings.layoutOptions,
         pageGap,
         mirrorMargins,
-        columnBalancing: columnBalancingForCompatibility(
-          document?.package.settings?.noColumnBalance,
-          document?.package.settings?.compatibilityMode,
-        ),
-        tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
-          document?.package.settings?.compatibilityMode,
-        ),
-        keepNextOverflow: keepNextOverflowForCompatibility(
-          document?.package.settings?.compatibilityMode,
-        ),
-        paragraphStartBreakSpacing: paragraphStartBreakSpacingForCompatibility(
-          document?.package.settings?.compatibilityMode,
-        ),
       };
       if (document?.package.document.sections !== undefined) {
         nextLayoutOpts.sectionVerticalAlignments =

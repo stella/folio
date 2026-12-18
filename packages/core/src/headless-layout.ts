@@ -78,25 +78,15 @@ import {
 } from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
-import { resolveJustificationCompatibility } from "./layout-engine/justificationCompatibility";
-import { keepNextOverflowForCompatibility } from "./layout-engine/keepNextCompatibility";
-import { resolveLineBreakRules } from "./layout-engine/lineBreakRulesCompatibility";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
 import { getMeasureProvider } from "./layout-engine/measure/measureProvider";
 import { settleBodyFloatingWrap } from "./layout-engine/measure/raisedTableWrap";
-import { columnBalancingForCompatibility } from "./layout-engine/noColumnBalanceCompatibility";
 import {
   resolveBodyTableLeadingSpacing,
   resolveEffectiveParagraphSpacingTree,
 } from "./layout-engine/paragraphSpacing";
-import { paragraphStartBreakSpacingForCompatibility } from "./layout-engine/paragraphStartBreakCompatibility";
-import { tableHeaderGroupStartForCompatibility } from "./layout-engine/tableHeaderCompatibility";
-import {
-  resolveTableIndentCompatibility,
-  resolveTableSideBorderAlignment,
-} from "./layout-engine/tableIndentCompatibility";
 import { FOOTNOTE_ENTRY_MARGIN_BOTTOM } from "./layout-engine/types";
 import type {
   FlowBlock,
@@ -111,6 +101,10 @@ import {
   attachAuthoredMarginsToLayoutPages,
   resolveBodyPageGeometry,
 } from "./paged-layout/bodyPageGeometry";
+import {
+  type DocumentLayoutSettings,
+  resolveDocumentLayoutSettings,
+} from "./paged-layout/documentLayoutSettings";
 import {
   getMargins,
   getPageNumbering,
@@ -226,13 +220,20 @@ const readPaintFeatures = (document: Document): DocumentPaintFeatures => ({
   watermark: getDocumentWatermark(document) !== undefined,
 });
 
-const buildFlowOptions = (
-  document: Document,
-  pageContentHeight: number,
-): ToFlowBlocksOptions => {
-  const settings = document.package.settings;
+type BuildFlowOptionsArgs = {
+  readonly document: Document;
+  readonly pageContentHeight: number;
+  readonly bodyFlowSettings: DocumentLayoutSettings["bodyFlowOptions"];
+};
+
+const buildFlowOptions = ({
+  document,
+  pageContentHeight,
+  bodyFlowSettings,
+}: BuildFlowOptionsArgs): ToFlowBlocksOptions => {
   const documentFontFacts = buildDocumentFontFacts(document.package.fontTable);
   const options: ToFlowBlocksOptions = {
+    ...bodyFlowSettings,
     pageContentHeight,
     mathPresentation: "plain-text",
     defaultSize: WORD_UNSPECIFIED_FONT_SIZE,
@@ -243,51 +244,6 @@ const buildFlowOptions = (
   const theme = document.package.theme;
   if (theme) {
     options.theme = theme;
-  }
-  if (settings?.defaultTabStop !== undefined) {
-    options.defaultTabStopTwips = settings.defaultTabStop;
-  }
-  const lineBreakRules = resolveLineBreakRules(settings);
-  if (lineBreakRules) {
-    options.lineBreakRules = lineBreakRules;
-  }
-  const justificationCompatibility = resolveJustificationCompatibility(
-    settings?.compatibilityMode,
-  );
-  if (justificationCompatibility) {
-    options.justificationCompatibility = justificationCompatibility;
-  }
-  const tableIndentCompatibility = resolveTableIndentCompatibility(
-    settings?.compatibilityMode,
-  );
-  if (tableIndentCompatibility) {
-    options.tableIndentCompatibility = tableIndentCompatibility;
-  }
-  const tableSideBorderAlignment = resolveTableSideBorderAlignment(
-    settings?.compatibilityMode,
-  );
-  if (tableSideBorderAlignment) {
-    options.tableSideBorderAlignment = tableSideBorderAlignment;
-  }
-  if (settings?.doNotUseHTMLParagraphAutoSpacing === true) {
-    options.doNotUseHTMLParagraphAutoSpacing = true;
-  }
-  if (settings?.gutterAtTop === true) {
-    options.gutterAtTop = true;
-  }
-  if (settings?.autoHyphenation === true) {
-    options.automaticHyphenation = {
-      enabled: true,
-      ...(settings.doNotHyphenateCaps === undefined
-        ? {}
-        : { doNotHyphenateCaps: settings.doNotHyphenateCaps }),
-      ...(settings.consecutiveHyphenLimit === undefined
-        ? {}
-        : { consecutiveLineLimit: settings.consecutiveHyphenLimit }),
-      ...(settings.hyphenationZoneTwips === undefined
-        ? {}
-        : { hyphenationZoneTwips: settings.hyphenationZoneTwips }),
-    };
   }
   const finalSectionDocumentGridLinePitchTwips = resolveDocumentGridLinePitch(
     document.package.document.sections?.at(-1)?.properties.docGrid,
@@ -324,7 +280,11 @@ const buildBlockLookup = (
  */
 type StoryOptions = Omit<ConvertFootnoteOptions, "measureBlocks">;
 
-const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
+const buildStoryOptions = (
+  flowOptions: ToFlowBlocksOptions,
+  storyFlowSettings: DocumentLayoutSettings["storyFlowOptions"],
+): StoryOptions => ({
+  ...storyFlowSettings,
   ...(flowOptions.mathPresentation === undefined
     ? {}
     : { mathPresentation: flowOptions.mathPresentation }),
@@ -342,21 +302,6 @@ const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
   ...(flowOptions.fontAlternates === undefined
     ? {}
     : { fontAlternates: flowOptions.fontAlternates }),
-  ...(flowOptions.defaultTabStopTwips === undefined
-    ? {}
-    : { defaultTabStopTwips: flowOptions.defaultTabStopTwips }),
-  ...(flowOptions.lineBreakRules === undefined
-    ? {}
-    : { lineBreakRules: flowOptions.lineBreakRules }),
-  ...(flowOptions.doNotUseHTMLParagraphAutoSpacing === undefined
-    ? {}
-    : { doNotUseHTMLParagraphAutoSpacing: true as const }),
-  ...(flowOptions.justificationCompatibility === undefined
-    ? {}
-    : { justificationCompatibility: flowOptions.justificationCompatibility }),
-  ...(flowOptions.automaticHyphenation === undefined
-    ? {}
-    : { automaticHyphenation: flowOptions.automaticHyphenation }),
 });
 
 type ConvertStoriesOptions = {
@@ -688,7 +633,14 @@ export const layoutDocxHeadless = async (
     document.package.settings?.endnotePr?.position,
     finalSection,
   );
-  const flowOptions = buildFlowOptions(document, pageContentHeight);
+  const documentLayoutSettings = resolveDocumentLayoutSettings(
+    document.package.settings,
+  );
+  const flowOptions = buildFlowOptions({
+    document,
+    pageContentHeight,
+    bodyFlowSettings: documentLayoutSettings.bodyFlowOptions,
+  });
   const bodyTrailingEndnoteIds = trailingEndnoteIds(
     document.package.endnotes,
     endnotePosition,
@@ -696,7 +648,12 @@ export const layoutDocxHeadless = async (
   if (bodyTrailingEndnoteIds.size > 0) {
     flowOptions.trailingEndnoteIds = bodyTrailingEndnoteIds;
   }
-  const storyOptions = buildStoryOptions(flowOptions);
+  const storyOptions: StoryOptions = {
+    ...buildStoryOptions(flowOptions, documentLayoutSettings.storyFlowOptions),
+    ...(document.package.numbering === undefined
+      ? {}
+      : { numbering: document.package.numbering }),
+  };
 
   const convertHeadersAndFooters = (fields: StoryFields): HeadlessStories => {
     const shared = { contentWidth, storyOptions, ...fields } as const;
@@ -814,6 +771,7 @@ export const layoutDocxHeadless = async (
       });
       const layoutOptions: LayoutOptions = {
         ...pageGeometry.layoutOptions,
+        ...documentLayoutSettings.layoutOptions,
         sectionVerticalAlignments: sections.map(
           ({ properties }) => properties.verticalAlign,
         ),
@@ -822,19 +780,6 @@ export const layoutDocxHeadless = async (
         evenAndOddHeaders:
           document.package.settings?.evenAndOddHeaders === true,
         mirrorMargins: readsMirrorMargins(document.package.settings),
-        columnBalancing: columnBalancingForCompatibility(
-          document.package.settings?.noColumnBalance,
-          document.package.settings?.compatibilityMode,
-        ),
-        tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
-          document.package.settings?.compatibilityMode,
-        ),
-        keepNextOverflow: keepNextOverflowForCompatibility(
-          document.package.settings?.compatibilityMode,
-        ),
-        paragraphStartBreakSpacing: paragraphStartBreakSpacingForCompatibility(
-          document.package.settings?.compatibilityMode,
-        ),
         // A note that does not fit below its reference continues on the next
         // page, as in the editor.
         ...(footnoteHeightById.size === 0 || footnoteContentById === undefined
