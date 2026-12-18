@@ -2370,6 +2370,13 @@ describe("measureTableBlock AutoFit table indent", () => {
     }, fakeMeasure);
   });
 
+  test("uses the same inline budget to seed a missing automatic grid", () => {
+    withFakeTextMeasure(() => {
+      const table = indentedAutoFitTable({ columnWidths: [] });
+      expect(measureTableBlock(table, 440).columnWidths).toEqual([196, 196]);
+    }, fakeMeasure);
+  });
+
   test("does not deduct table indent when justification ignores it", () => {
     withFakeTextMeasure(() => {
       expect(
