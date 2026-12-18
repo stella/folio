@@ -141,10 +141,18 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
   };
 }
 
-// Both AOT source and emitted JS load the same lazy engine. Its licence and
-// the supported dictionaries ship in assets/hyphenation.
-if (pkg.imports?.["#hyphen"] === "hyphen") {
-  pkg.imports["#hyphen"] = "./dist/internal/hyphen.js";
+// AOT source and emitted JS must resolve the same private imports after packing.
+if (pkg.publishConfig?.imports) {
+  for (const [key, file] of Object.entries(pkg.publishConfig.imports)) {
+    if (
+      typeof file !== "string" ||
+      !file.startsWith("./dist/") ||
+      !existsSync(path.join(pkgDir, file))
+    ) {
+      panic(`${pkg.name}: missing built module for ${key}`);
+    }
+  }
+  pkg.imports = { ...pkg.imports, ...pkg.publishConfig.imports };
 }
 
 const root = distExports["."];

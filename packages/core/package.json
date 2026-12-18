@@ -84,7 +84,10 @@
     "./*": "./src/*.ts"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "imports": {
+      "#hyphen": "./dist/internal/hyphen.js"
+    }
   },
   "scripts": {
     "build": "rm -rf dist && tsdown",

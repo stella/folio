@@ -78,6 +78,7 @@ export default defineConfig([
     platform: "neutral",
     minify: true,
     deps: { onlyBundle: ["hyphen"] },
+    plugins: [stableRelativeImportOrder()],
     clean: false,
     dts: false,
   },
