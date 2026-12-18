@@ -18,6 +18,7 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { schema } from "../prosemirror/schema";
+import { readModel } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -79,7 +80,7 @@ test("canonical tracked terminal deletion preserves the preceding formatting req
             })
             .unwrap(),
         }).unwrap().state;
-        const accepted = session.document.package.document.content;
+        const accepted = readModel(session.document).package.document.content;
         expect(
           accepted.flatMap((block) =>
             block.type === "paragraph" ? [paragraphVisibleText(block)] : [],

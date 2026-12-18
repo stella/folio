@@ -21,6 +21,7 @@ import {
 import { parseDocx } from "../docx/parser";
 import { RELATIONSHIP_TYPES } from "../docx/relsParser";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -100,7 +101,7 @@ const revisions = (document: Document): Revision[] => {
 const acceptBy = (document: Document, author: string) => {
   const session = createCanonicalSession(document).unwrap();
   const state = EditorState.create({ doc: session.projection.doc });
-  const ids = revisions(session.document)
+  const ids = revisions(readModel(session.document))
     .filter((revision) => revision.author === author)
     .map(({ id }) => id);
   const commit = session

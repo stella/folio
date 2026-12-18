@@ -32,6 +32,7 @@ import type {
   ParagraphContent,
   Run,
 } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -369,7 +370,9 @@ test("a comment range carried by native comment marks activates and keeps its bo
       state,
       commit: commit.unwrap(),
     }).unwrap();
-    const paragraph = session.document.package.document.content.at(0);
+    const paragraph = readModel(session.document).package.document.content.at(
+      0,
+    );
     if (paragraph?.type !== "paragraph") panic("The edit lost its paragraph");
     expect(paragraphLogicalText(paragraph)).toBe(edit.expected);
     const boundaries = inlineLeafSpans(paragraph.content).flatMap(
@@ -478,7 +481,9 @@ test("generated erased containers keep unique source seams beside text and colla
         inlineLeafSpans(paragraph.content)
           .filter(({ before, after }) => before.offset === after.offset)
           .map(({ node }) => node);
-      const preserved = session.document.package.document.content.at(0);
+      const preserved = readModel(session.document).package.document.content.at(
+        0,
+      );
       expect(preserved?.type).toBe("paragraph");
       if (preserved?.type !== "paragraph") return;
       expect(zeroWidth(preserved)).toEqual(zeroWidth(source));

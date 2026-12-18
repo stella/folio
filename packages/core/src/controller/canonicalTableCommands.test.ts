@@ -21,6 +21,7 @@ import {
   rowResizeCommand,
 } from "../prosemirror/tableResize";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 const cell = (paraId: string, text: string) => ({
@@ -239,11 +240,11 @@ describe("table attribute commands in the canonical session", () => {
         EditorState.create({ schema, doc: editing.projection.doc }),
         entry.selection,
       );
-      const expected = editorOutcome(state, editing.document, entry);
+      const expected = editorOutcome(state, readModel(editing.document), entry);
       const before = editing.document;
       const commit = run(editing, state, entry);
       expect(commit.publish().isOk()).toBe(true);
-      expect(tableOf(editing.document)).toEqual(expected);
+      expect(tableOf(readModel(editing.document))).toEqual(expected);
       expect(editing.canUndo).toBe(true);
       const afterState = state.apply(commit.transaction);
       const undone = editing.prepareUndo(afterState).unwrap();
@@ -253,7 +254,7 @@ describe("table attribute commands in the canonical session", () => {
         .prepareRedo(afterState.apply(undone.transaction))
         .unwrap();
       expect(redone.publish().isOk()).toBe(true);
-      expect(tableOf(editing.document)).toEqual(expected);
+      expect(tableOf(readModel(editing.document))).toEqual(expected);
 
       // The editor's save, which splices only what changed into the source.
       const saved = await serializeCanonicalSave({
@@ -262,7 +263,7 @@ describe("table attribute commands in the canonical session", () => {
       });
       // The file the session writes reads back as the file the editor writes.
       const editorSaved = await createDocx(
-        editorDocument(state, editing.document, entry),
+        editorDocument(state, readModel(editing.document), entry),
       );
       expect(
         withoutSource(
@@ -395,7 +396,7 @@ describe("table resizes in the canonical session", () => {
           direct = state.apply(transaction);
         }),
       ).toBe(true);
-      const expected = fromProseDoc(direct.doc, session.document, {
+      const expected = fromProseDoc(direct.doc, readModel(session.document), {
         stylesheetSource: { type: "package" },
       });
       const before = session.document;
@@ -403,10 +404,10 @@ describe("table resizes in the canonical session", () => {
       if (intents === undefined) return panic(`${name} has no lowering.`);
       const commit = prepareCanonicalCommands(session, state, intents).unwrap();
       expect(commit.publish().isOk()).toBe(true);
-      expect([tableOf(session.document), grid(session.document)]).toEqual([
-        tableOf(expected),
-        grid(expected),
-      ]);
+      expect([
+        tableOf(readModel(session.document)),
+        grid(readModel(session.document)),
+      ]).toEqual([tableOf(expected), grid(expected)]);
       const undone = session
         .prepareUndo(state.apply(commit.transaction))
         .unwrap();

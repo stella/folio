@@ -46,6 +46,7 @@ import {
   TAB_LEADER_VALUES,
   TAB_STOP_ALIGNMENT_VALUES,
 } from "../types/documentEnumValues";
+import { type DeepReadonly, readModel } from "../types/documentModel";
 import {
   prepareCanonicalAutoformat,
   prepareCanonicalCommands,
@@ -75,7 +76,7 @@ const seed = (): Document => ({
 });
 
 const paragraphs = (session: CanonicalSession) =>
-  session.document.package.document.content.map((paragraph) => {
+  readModel(session.document).package.document.content.map((paragraph) => {
     if (paragraph.type !== "paragraph" || paragraph.paraId === undefined)
       return panic("Canonical test lost a paragraph identity.");
     return paragraph;
@@ -200,7 +201,7 @@ test.each([
     }).unwrap().state;
     // Numbering continues through the table's cells, so the list paragraph
     // after the table may count on; nothing else of the body changes.
-    const withoutMarker = (block: BlockContent | undefined) =>
+    const withoutMarker = (block: DeepReadonly<BlockContent> | undefined) =>
       block?.type === "paragraph" && block.listRendering !== undefined
         ? { ...block, listRendering: { ...block.listRendering, marker: "" } }
         : block;
@@ -683,7 +684,7 @@ describe("canonical structural commands", () => {
             state = select(state, address.start + offset);
             let prepare: ReturnType<typeof session.prepareIntent>;
             let expectedCaret: TextPosition | undefined;
-            const before = session.document;
+            const before = readModel(session.document);
             const previousVersion = session.version;
             const previousUndo = session.canUndo;
             const previousRedo = session.canRedo;
@@ -867,7 +868,7 @@ describe("canonical structural commands", () => {
               );
             history.push({
               before,
-              after: session.document,
+              after: readModel(session.document),
               preSelection,
               postSelection: state.selection.toJSON(),
             });
@@ -1311,7 +1312,7 @@ describe("canonical structural commands", () => {
           const apply = (
             commands: Parameters<typeof prepareCanonicalCommands>[2],
           ) => {
-            const before = session.document;
+            const before = readModel(session.document);
             const preSelection = state.selection.toJSON();
             state = accept(
               session,
@@ -1320,7 +1321,7 @@ describe("canonical structural commands", () => {
             );
             history.push({
               before,
-              after: session.document,
+              after: readModel(session.document),
               preSelection,
               postSelection: state.selection.toJSON(),
             });
@@ -1390,7 +1391,7 @@ describe("canonical structural commands", () => {
             "outdent",
             "restartNumbering",
           ]);
-          const saved = await createDocx(session.document);
+          const saved = await createDocx(readModel(session.document));
           const reopened = await parseDocx(saved, { preloadFonts: false });
           expect(reopened.package.numbering?.nums).toEqual(
             session.document.package.numbering?.nums,
@@ -1603,7 +1604,7 @@ describe("canonical structural commands", () => {
     );
     const authored = paragraphs(session).at(0)?.formatting?.numPr;
     expect(authored?.kind).toBe("reference");
-    const buffer = await createDocx(session.document);
+    const buffer = await createDocx(readModel(session.document));
     const zip = await ZipArchive.read(buffer);
     expect(await zip.entry("word/numbering.xml")?.text()).toContain(
       'w:numFmt w:val="decimal"',
@@ -1734,7 +1735,7 @@ test("generated direction and tab command histories preserve authored values and
               input.reverse ? from : to,
             );
             const command = factory(input);
-            const before = session.document;
+            const before = readModel(session.document);
             const version = session.version;
             const preSelection = state.selection.toJSON();
             const storedMarks = state.storedMarks;
@@ -1778,7 +1779,7 @@ test("generated direction and tab command histories preserve authored values and
               state = accept(session, state, prepared.value);
               history.push({
                 before,
-                after: session.document,
+                after: readModel(session.document),
                 preSelection,
                 postSelection: state.selection.toJSON(),
               });
@@ -1802,7 +1803,9 @@ test("generated direction and tab command histories preserve authored values and
           expect([...exercised].sort()).toEqual(
             Object.keys(paragraphCommandFactories).sort(),
           );
-          const saved = await parseDocx(await createDocx(session.document));
+          const saved = await parseDocx(
+            await createDocx(readModel(session.document)),
+          );
           // OOXML omits empty tabs and the default leader; compare their semantic values.
           // History below separately checks exact authored arrays and optional fields.
           const emittedFormatting = (

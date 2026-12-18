@@ -34,6 +34,7 @@ import { fromMarkdown } from "../markdown/fromMarkdown";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import * as conversion from "../prosemirror/conversion/toProseDoc";
 import { schema } from "../prosemirror/schema";
+import { type DeepReadonly, readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 
 setDefaultTimeout(propertyTestTimeout(240_000));
@@ -1378,7 +1379,7 @@ describe("canonical session", () => {
                 ),
               ),
             );
-            const before = session.document;
+            const before = readModel(session.document);
             const preSelection = state.selection.toJSON();
             const version = session.version;
             if (kind !== "insert" && kind !== "delete" && kind !== "replace") {
@@ -1521,13 +1522,15 @@ describe("canonical session", () => {
               session,
             }).unwrap().state;
             expect(session.version).toBe(version + 1);
-            expect(state.doc.eq(toProseDoc(session.document))).toBe(true);
+            expect(state.doc.eq(toProseDoc(readModel(session.document)))).toBe(
+              true,
+            );
             expect(state.doc.eq(session.projection.doc)).toBe(true);
             expect(state.selection.from).toBe(from + text.length);
             expect(state.selection.to).toBe(from + text.length);
             journal.push({
               before,
-              after: session.document,
+              after: readModel(session.document),
               preSelection,
               postSelection: state.selection.toJSON(),
             });
@@ -1544,7 +1547,9 @@ describe("canonical session", () => {
             expect(session.document).toStrictEqual(entry.before);
             expect(state.selection.toJSON()).toEqual(entry.preSelection);
             expect(session.version).toBe(version + 1);
-            expect(state.doc.eq(toProseDoc(session.document))).toBe(true);
+            expect(state.doc.eq(toProseDoc(readModel(session.document)))).toBe(
+              true,
+            );
           }
           expect(session.document).toStrictEqual(initial);
           expect(session.canUndo).toBe(false);
@@ -1559,7 +1564,9 @@ describe("canonical session", () => {
             expect(session.document).toStrictEqual(entry.after);
             expect(state.selection.toJSON()).toEqual(entry.postSelection);
             expect(session.version).toBe(version + 1);
-            expect(state.doc.eq(toProseDoc(session.document))).toBe(true);
+            expect(state.doc.eq(toProseDoc(readModel(session.document)))).toBe(
+              true,
+            );
           }
           expect(session.canRedo).toBe(false);
         },
@@ -1604,7 +1611,7 @@ describe("canonical session", () => {
     }).unwrap().state;
     expect(
       state.doc.eq(
-        toProseDoc(session.document, {
+        toProseDoc(readModel(session.document), {
           styles: {
             styles: [
               {
@@ -1816,7 +1823,9 @@ describe("canonical session", () => {
           state,
           session.prepareReplace(state, { from: 1, to: 1, text: "X" }).unwrap(),
         );
-        const authored = session.document.package.document.content.at(0);
+        const authored = readModel(
+          session.document,
+        ).package.document.content.at(0);
         if (authored?.type !== "paragraph")
           panic("Stored-mark input lost its paragraph.");
         const authoredRuns = authored.content.flatMap((item) =>
@@ -1952,8 +1961,9 @@ describe("canonical session", () => {
               } else {
                 if (prepared.isErr()) refusals[prepared.error.reason] += 1;
                 state = accept(state, prepared.unwrap());
-                const authored =
-                  session.document.package.document.content.at(0);
+                const authored = readModel(
+                  session.document,
+                ).package.document.content.at(0);
                 if (authored?.type !== "paragraph")
                   panic("Style trace lost its authored paragraph.");
                 const insertedRuns: Run[] = [];
@@ -2171,16 +2181,21 @@ describe("canonical session", () => {
     const session = createCanonicalSession(document).unwrap();
     let state = stateFor(session);
     const check = () => {
-      const current = session.document.package.document.content.at(0);
+      const current = readModel(session.document).package.document.content.at(
+        0,
+      );
       if (current?.type !== "paragraph")
         throw new TypeError("The session lost its paragraph.");
       expect(getParagraphPropertySource(current)?.xml).toBe(xml);
       expect(getParagraphPropertySourceToken(current)).toBe(token);
-      expect(getDocumentParagraphPropertySourceContract(session.document)).toBe(
-        contract,
-      );
       expect(
-        paragraphPropertySourceBelongsToDocument(current, session.document),
+        getDocumentParagraphPropertySourceContract(readModel(session.document)),
+      ).toBe(contract);
+      expect(
+        paragraphPropertySourceBelongsToDocument(
+          current,
+          readModel(session.document),
+        ),
       ).toBe(true);
     };
     check();
@@ -2364,9 +2379,10 @@ describe("canonical tracked input", () => {
               .unwrap(),
           );
           expect(
-            editorParagraphGroups(session.document, OP_STORIES.MAIN).map(
-              ({ text }) => text,
-            ),
+            editorParagraphGroups(
+              readModel(session.document),
+              OP_STORIES.MAIN,
+            ).map(({ text }) => text),
           ).toEqual(["LR"]);
           const paragraph = session.document.package.document.content.at(0);
           if (paragraph?.type !== "paragraph")
@@ -2386,7 +2402,7 @@ describe("canonical tracked input", () => {
           );
           const revisionIds = new Set<number>();
           const collect = (
-            items: readonly Paragraph["content"][number][],
+            items: readonly DeepReadonly<Paragraph["content"][number]>[],
           ): void => {
             for (const item of items) {
               if (item.type !== "insertion" && item.type !== "deletion")
@@ -2413,9 +2429,10 @@ describe("canonical tracked input", () => {
                 ? `L${ownership === "existing" ? adjacentText : ""}${originalText}R`
                 : `L${originalText}${ownership === "existing" ? adjacentText : ""}R`;
             expect(
-              editorParagraphGroups(resolved.document, OP_STORIES.MAIN).map(
-                ({ text }) => text,
-              ),
+              editorParagraphGroups(
+                readModel(resolved.document),
+                OP_STORIES.MAIN,
+              ).map(({ text }) => text),
             ).toEqual([resolution === "accept" ? "LR" : rejectedText]);
             expect(resolvedState.doc.eq(resolved.projection.doc)).toBe(true);
           }
@@ -2452,7 +2469,9 @@ describe("canonical tracked input", () => {
           let trackedState = stateFor(tracked);
           const snapshots = [tracked.document];
           for (const input of trace) {
-            const paragraph = tracked.document.package.document.content.at(0);
+            const paragraph = readModel(
+              tracked.document,
+            ).package.document.content.at(0);
             if (paragraph?.type !== "paragraph")
               panic("Trace lost its paragraph");
             const gaps = [0];
@@ -2487,9 +2506,9 @@ describe("canonical tracked input", () => {
                 })
                 .unwrap(),
             );
-            expect(trackedState.doc.eq(toProseDoc(tracked.document))).toBe(
-              true,
-            );
+            expect(
+              trackedState.doc.eq(toProseDoc(readModel(tracked.document))),
+            ).toBe(true);
             snapshots.push(tracked.document);
           }
           const suggested = tracked.document;
@@ -2542,8 +2561,14 @@ describe("canonical tracked input", () => {
             if (expected === undefined)
               panic("The resolution oracle lost its baseline.");
             expect(
-              canonicalReviewBlocks(resolved.document.package.document.content),
-            ).toEqual(canonicalReviewBlocks(expected.package.document.content));
+              canonicalReviewBlocks(
+                readModel(resolved.document).package.document.content,
+              ),
+            ).toEqual(
+              canonicalReviewBlocks(
+                readModel(expected).package.document.content,
+              ),
+            );
             if (revisions.size > 0) {
               state = accept(state, resolved.prepareUndo(state).unwrap());
               expect(resolved.document).toStrictEqual(suggested);
@@ -2637,7 +2662,7 @@ describe("canonical tracked input", () => {
         session.prepareReplace(state, { ...range, text: "" }).unwrap(),
       );
       expect(
-        editorParagraphGroups(session.document, OP_STORIES.MAIN).map(
+        editorParagraphGroups(readModel(session.document), OP_STORIES.MAIN).map(
           ({ text }) => text,
         ),
       ).toEqual([direction === "backward" ? "acd" : "abd"]);
@@ -2664,9 +2689,10 @@ describe("canonical tracked input", () => {
         );
         if (resolution === "accept") {
           expect(
-            editorParagraphGroups(resolved.document, OP_STORIES.MAIN).map(
-              ({ text }) => text,
-            ),
+            editorParagraphGroups(
+              readModel(resolved.document),
+              OP_STORIES.MAIN,
+            ).map(({ text }) => text),
           ).toEqual([direction === "backward" ? "acd" : "abd"]);
         } else {
           expect(resolved.document.package.document.content).toEqual(
@@ -2759,9 +2785,12 @@ test.each([
       );
       accept(state, suggesting.prepareSplit(state).unwrap());
     }
-    const loaded = await parseDocx(await createDocx(suggesting.document), {
-      preloadFonts: false,
-    });
+    const loaded = await parseDocx(
+      await createDocx(readModel(suggesting.document)),
+      {
+        preloadFonts: false,
+      },
+    );
     const session = createCanonicalSession(loaded).unwrap();
     const revisionIds = session.document.package.document.content.flatMap(
       (block) => {
@@ -2786,7 +2815,7 @@ test.each([
     );
     const paragraphs = (value: Document) =>
       editorParagraphGroups(value, OP_STORIES.MAIN).map(({ text }) => text);
-    expect(paragraphs(session.document)).toEqual(expected);
+    expect(paragraphs(readModel(session.document))).toEqual(expected);
     const snapshot = session.captureSaveSnapshot();
     expect(snapshot.structure).toBe("changed");
     for (const mode of Object.values(FOLIO_DOCX_SERIALIZATION_MODE)) {

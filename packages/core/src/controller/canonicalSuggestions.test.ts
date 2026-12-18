@@ -11,6 +11,7 @@ import { createCanonicalSession } from "../canonical/canonicalSession";
 import { getSuggestions } from "../prosemirror/commands/comments";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph, ParagraphContent } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const run = (text: string): ParagraphContent => ({
   type: "run",
@@ -231,7 +232,7 @@ for (const resolution of ["accept", "reject"] as const)
       },
     };
     const session = createCanonicalSession(document).unwrap();
-    const before = session.document;
+    const before = readModel(session.document);
     const projectionBefore = session.projection.doc.toJSON();
     const stories = documentStories(before);
     expect(stories).toHaveLength(5);
@@ -249,7 +250,7 @@ for (const resolution of ["accept", "reject"] as const)
       })
       .unwrap();
     expect(commit.publish().isOk()).toBe(true);
-    const after = session.document;
+    const after = readModel(session.document);
     const projectionAfter = session.projection.doc.toJSON();
     for (const story of stories)
       expect(suggestionRevisionInfos(after, story, "shared-proposal")).toEqual(
@@ -303,7 +304,7 @@ test("a suggested whole table is adopted as an ordinary tracked table insertion,
       },
     },
   }).unwrap();
-  const before = session.document;
+  const before = readModel(session.document);
   const story = OP_STORIES.MAIN;
   expect(suggestionRevisionInfos(before, story, "table-proposal")).toHaveLength(
     3,
@@ -319,7 +320,11 @@ test("a suggested whole table is adopted as an ordinary tracked table insertion,
     .unwrap();
   expect(commit.publish().isOk()).toBe(true);
   expect(
-    suggestionRevisionInfos(session.document, story, "table-proposal"),
+    suggestionRevisionInfos(
+      readModel(session.document),
+      story,
+      "table-proposal",
+    ),
   ).toEqual([]);
   const [, table] = session.document.package.document.content;
   expect(
