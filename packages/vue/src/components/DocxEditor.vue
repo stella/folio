@@ -355,7 +355,6 @@
                   :measures="measures"
                 />
                 <AutocompleteSuggestionOverlay
-                  v-if="autocompleteSuggestion.status !== 'idle'"
                   :get-pages-container="() => pagesRef"
                   :editor-state="editorState"
                   :zoom="zoom"
@@ -647,6 +646,7 @@ import { LocaleLoading } from "../i18n/LocaleLoading";
 import { provideFolioUI } from "../ui/folio-ui";
 import type { FontOption } from "../utils/fontOptions";
 import AnonymizationRectsOverlay from "./AnonymizationRectsOverlay.vue";
+import AutocompleteSuggestionOverlay from "./AutocompleteSuggestionOverlay.vue";
 import CommentMarginMarkers from "./CommentMarginMarkers.vue";
 import DecorationLayer from "./DecorationLayer.vue";
 import DocxEditorMenuBar from "./DocxEditor/DocxEditorMenuBar.vue";
@@ -673,9 +673,6 @@ const HorizontalRuler = defineAsyncComponent({
 });
 const VerticalRuler = defineAsyncComponent(
   () => import("./ui/VerticalRuler.vue"),
-);
-const AutocompleteSuggestionOverlay = defineAsyncComponent(
-  () => import("./AutocompleteSuggestionOverlay.vue"),
 );
 const ImageSelectionOverlay = defineAsyncComponent(
   () => import("./ImageSelectionOverlay.vue"),
