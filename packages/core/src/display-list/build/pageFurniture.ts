@@ -141,11 +141,11 @@ export const paintFootnoteArea = ({
     content === undefined ? [noteId] : [],
   );
   if (missing.length > 0) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.footnoteContent,
-      context.pageIndex,
-      `footnote bodies ${missing.join(", ")} were not supplied to the builder, so the band reserves their height and paints nothing`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.footnoteContent,
+      pageIndex: context.pageIndex,
+      detail: `footnote bodies ${missing.join(", ")} were not supplied to the builder, so the band reserves their height and paints nothing`,
+    });
   }
 
   const noteWindowOf = (noteId: number) =>

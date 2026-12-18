@@ -49,6 +49,7 @@ import {
   type FacingTableOffsets,
   isTextAnchoredTable,
   resolveFloatingTablePageX,
+  resolveFloatingTableWrapMargins,
   resolveFloatingTableY,
 } from "./floatingTablePosition";
 import { getFloatingAvailableWidth } from "./floatingZones";
@@ -1363,36 +1364,17 @@ function projectFloatingTablePageRect({
   contentTop,
   contentWidth,
 }: ProjectFloatingTablePageRectOptions): FloatingImageZone {
-  const rectLeft = rect.pageLeft - contentLeft;
-  const rectRight = rect.pageRight - contentLeft;
-  const topY = rect.pageTop - contentTop;
-  const bottomY = rect.pageBottom - contentTop;
-  if (rectRight <= 0 || rectLeft >= contentWidth) {
-    return {
-      source: "floatingTable",
-      leftMargin: 0,
-      rightMargin: 0,
-      topY,
-      bottomY,
-    };
-  }
-
-  if (rectLeft < contentWidth / 2) {
-    return {
-      source: "floatingTable",
-      leftMargin: Math.max(0, Math.min(rectRight, contentWidth)),
-      rightMargin: 0,
-      topY,
-      bottomY,
-    };
-  }
-
+  const { leftMargin, rightMargin } = resolveFloatingTableWrapMargins({
+    exclusionLeft: rect.pageLeft - contentLeft,
+    exclusionRight: rect.pageRight - contentLeft,
+    frameWidth: contentWidth,
+  });
   return {
     source: "floatingTable",
-    leftMargin: 0,
-    rightMargin: Math.max(0, Math.min(contentWidth - rectLeft, contentWidth)),
-    topY,
-    bottomY,
+    leftMargin,
+    rightMargin,
+    topY: rect.pageTop - contentTop,
+    bottomY: rect.pageBottom - contentTop,
   };
 }
 
@@ -1946,9 +1928,22 @@ export function measureBlocks(
         activeZones.length > 0 || projectedTableZones.length > 0
           ? [...activeZones, ...projectedTableZones]
           : undefined;
-      const blockZones = isUndecoratedParagraphMark(block)
-        ? zones?.filter((zone) => zone.source !== "floatingTable")
-        : zones;
+      const blockZones =
+        zones && isUndecoratedParagraphMark(block)
+          ? zones.flatMap((zone) => {
+              if (zone.source !== "floatingTable") {
+                return [zone];
+              }
+              if (
+                zone.topY < cumulativeY &&
+                getFloatingAvailableWidth(zone, blockWidth) <
+                  MIN_WRAP_SEGMENT_WIDTH
+              ) {
+                return [{ ...zone, fullWidthBlock: true }];
+              }
+              return [];
+            })
+          : zones;
       ({ measure, outcome } = measureBlockWithOutcome(
         block,
         blockWidth,

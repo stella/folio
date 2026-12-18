@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
@@ -85,8 +86,7 @@ for (const session of ["canonical"] as const) {
           count: 1,
         },
       ]);
-      const block =
-        reviewer.getContent().at(0) ?? panic("Expected the body paragraph");
+      const block = itemAt(reviewer.getContent(), 0);
       expect(block.text).toBe("Before after.");
       const applied = reviewer.applyOperations(
         [
@@ -155,8 +155,7 @@ for (const namespace of [
           parseXmlDocument(
             `<root xmlns:w="${TRANSITIONAL}">${serialized}</root>`,
           ) ?? panic("Expected serialized run");
-        const savedRun =
-          getChildElements(wrapper).at(0) ?? panic("Expected serialized child");
+        const savedRun = itemAt(getChildElements(wrapper), 0);
         expect(parseRun(savedRun, null, null).content).toEqual(run.content);
       });
     }

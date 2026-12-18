@@ -367,6 +367,81 @@ describe("saving text boxes inside a DrawingML group", () => {
     expect(xml).not.toContain("wordprocessingShape");
   });
 
+  test("writes each text box into its own group once both are under new ids", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredGroup(TWO_TEXT_BOXES)),
+    );
+    const copy = structuredClone(paragraph);
+    const drawing = groupDrawing(copy);
+    drawing.rawXml =
+      drawing.rawXml?.replaceAll(/ id="\d+"/gu, ' id="71"') ?? "";
+    for (const shape of liftedShapes(copy))
+      if (shape.textBody)
+        shape.textBody.content = [
+          {
+            type: "paragraph",
+            content: [
+              { type: "run", content: [{ type: "text", text: "New" }] },
+            ],
+          },
+        ];
+    const xml = serializeParagraph({
+      ...paragraph,
+      content: [...paragraph.content, ...copy.content],
+    });
+
+    const [first, second, ...rest] = xml.split("</w:drawing>");
+    expect(rest).toEqual([expect.not.stringContaining("<wps:txbx>")]);
+    expect(first).toContain("Alpha");
+    expect(first).toContain("Beta");
+    expect(second?.match(/>New</gu)).toHaveLength(2);
+    expect(second).toContain('<wp:docPr id="71"');
+    expect(xml.match(/<wps:txbx>/gu)).toHaveLength(4);
+  });
+
+  test("writes a text box whose place the group before it lacks as a text box of its own", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredGroup(TWO_TEXT_BOXES)),
+    );
+    const [, second] = liftedShapes(paragraph);
+    if (second?.groupChild === undefined)
+      throw new Error("Expected a second lifted text box");
+    second.groupChild.path = [9];
+    const xml = serializeParagraph(paragraph);
+
+    const [group, ...rest] = xml.split("</w:drawing>");
+    expect(group?.match(/<wps:txbx>/gu)).toHaveLength(2);
+    expect(rest.join("").match(/wordprocessingShape/gu)).toHaveLength(1);
+    expect(xml.match(/>Beta</gu)).toHaveLength(2);
+  });
+
+  test("writes text boxes a field separates from the group before them as text boxes of their own", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredGroup(TWO_TEXT_BOXES)),
+    );
+    const drawing = groupDrawing(paragraph);
+    const shapes = runContents(paragraph).filter(
+      (content) => content.type === "shape",
+    );
+    const xml = serializeParagraph({
+      ...paragraph,
+      content: [
+        { type: "run", content: [drawing] },
+        {
+          type: "simpleField",
+          instruction: "PAGE",
+          fieldType: "PAGE",
+          content: [{ type: "run", content: [{ type: "text", text: "1" }] }],
+        },
+        { type: "run", content: shapes },
+      ],
+    });
+
+    const [group, ...rest] = xml.split("</w:drawing>");
+    expect(group?.match(/<wps:txbx>/gu)).toHaveLength(2);
+    expect(rest.join("").match(/wordprocessingShape/gu)).toHaveLength(2);
+  });
+
   test("writes an edited text box back into its place in the group", () => {
     const document = documentWith(anchoredGroup(NESTED));
     const paragraph = roundTrip(document, (state) =>

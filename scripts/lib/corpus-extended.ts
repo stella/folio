@@ -29,6 +29,7 @@ import { runEditorRoundTripInvariant } from "./corpus-invariants/editor-round-tr
 import { runKernelDifferentialInvariant } from "./corpus-invariants/kernel-differential";
 import { runOpInverseInvariant } from "./corpus-invariants/op-inverse";
 import { runOpLocalityInvariant } from "./corpus-invariants/op-locality";
+import { runPdfExportInvariant } from "./corpus-invariants/pdf-export";
 import { runPipelineTotalityInvariant } from "./corpus-invariants/pipeline-totality";
 import { runReserializeInvariant } from "./corpus-invariants/reserialize";
 import { runSaveIdempotenceInvariant } from "./corpus-invariants/save-idempotence";
@@ -68,6 +69,7 @@ const INVARIANT_RUNNERS = {
   [EXTENDED_CORPUS_INVARIANTS.opInverse]: runOpInverseInvariant,
   [EXTENDED_CORPUS_INVARIANTS.opLocality]: runOpLocalityInvariant,
   [EXTENDED_CORPUS_INVARIANTS.pipelineTotality]: runPipelineTotalityInvariant,
+  [EXTENDED_CORPUS_INVARIANTS.pdfExport]: runPdfExportInvariant,
   [EXTENDED_CORPUS_INVARIANTS.trackedStructure]: runTrackedStructureInvariant,
 } as const satisfies Record<
   RunnableInvariant,
@@ -87,6 +89,7 @@ export const INVARIANT_ORDER = [
   EXTENDED_CORPUS_INVARIANTS.editLocality,
   EXTENDED_CORPUS_INVARIANTS.trackedStructure,
   EXTENDED_CORPUS_INVARIANTS.pipelineTotality,
+  EXTENDED_CORPUS_INVARIANTS.pdfExport,
 ] as const satisfies readonly RunnableInvariant[];
 
 export type ExtendedChecksOptions = Omit<CorpusInvariantInput, "budgetMs"> & {
@@ -152,7 +155,7 @@ export const runExtendedChecks = async ({
         failures.push(
           failureFromAssertion(
             invariant,
-            "the file time budget prevented an operation invariant verdict",
+            "the file time budget prevented a zero-finding invariant verdict",
           ),
         );
       }

@@ -1,3 +1,4 @@
+import { DRAWING_RAW_XML_MODES } from "../../model/content";
 /**
  * Bounded validation of the model records operations embed on the wire.
  *
@@ -17,9 +18,12 @@ import type {
   BlockContent,
   Comment,
   DocumentSettings,
+  DrawingContent,
+  DrawingRawXmlMode,
   Endnote,
   Footnote,
   HeaderFooter,
+  LiftedGroupTextBox,
   NumberingDefinitions,
   NumberingInstance,
   Paragraph,
@@ -317,17 +321,77 @@ const runContentKinds = {
   noBreakHyphen: { type: string },
   renderedPageBreak: { type: string },
   preservedXml: { type: string, xml: string, text: string },
-  drawing: {
+  shape: { type: string, shape: present, alternateContent: boundedJson },
+} satisfies Kinds<Exclude<RunContent, DrawingContent>>;
+
+/** The drawing branch a raw XML mode selects; an unclassified drawing states none. */
+type DrawingBranch<Mode extends DrawingRawXmlMode | undefined> =
+  Mode extends DrawingRawXmlMode
+    ? Extract<DrawingContent, { rawXmlMode: Mode }>
+    : Extract<DrawingContent, { rawXmlMode?: undefined }>;
+
+const nonEmptyArray =
+  (check: Validator): Validator =>
+  (value) =>
+    Array.isArray(value) && value.length > 0 && value.every(check);
+
+const liftedTextBox = object({
+  path: nonEmptyArray(natural),
+  text: string,
+} satisfies RecordFields<LiftedGroupTextBox>);
+
+const liftedTextBoxes = nonEmptyArray(liftedTextBox);
+
+/**
+ * A drawing's fields by its raw XML mode, each exhaustive over the model's
+ * branch for that mode: a field only one branch declares, such as the text
+ * boxes a preview lifted, decodes only beside that branch's mode.
+ */
+const drawingBranches: {
+  readonly unclassified: RecordFields<DrawingBranch<undefined>>;
+} & {
+  readonly [Mode in DrawingRawXmlMode]: RecordFields<DrawingBranch<Mode>>;
+} = {
+  unclassified: {
     type: string,
     image: present,
     rawXml: optional(string),
     rawImageFingerprint: optional(string),
-    rawXmlMode: boundedJson,
+    rawXmlMode: absent,
+    liftedTextBoxes: absent,
   },
-  shape: { type: string, shape: present, alternateContent: boundedJson },
-} satisfies Kinds<RunContent>;
+  [DRAWING_RAW_XML_MODES.PRESERVE_ONLY]: {
+    type: string,
+    image: present,
+    rawXml: string,
+    rawXmlMode: literal(DRAWING_RAW_XML_MODES.PRESERVE_ONLY),
+    liftedTextBoxes: absent,
+  },
+  [DRAWING_RAW_XML_MODES.PREVIEW_ONLY]: {
+    type: string,
+    image: present,
+    rawXml: string,
+    rawImageFingerprint: string,
+    rawXmlMode: literal(DRAWING_RAW_XML_MODES.PREVIEW_ONLY),
+    liftedTextBoxes: optional(liftedTextBoxes),
+  },
+};
 
-const runContent = kinded(runContentKinds);
+const drawing: Validator = (value) => {
+  if (!isRecord(value)) return false;
+  const mode = value["rawXmlMode"];
+  if (mode === undefined) return object(drawingBranches.unclassified)(value);
+  const branch = Object.entries(drawingBranches).find(
+    ([key]) => key !== "unclassified" && key === mode,
+  )?.[1];
+  return branch !== undefined && object(branch)(value);
+};
+
+const otherRunContent = kinded(runContentKinds);
+const runContent: Validator = (value) =>
+  isRecord(value) && value["type"] === "drawing"
+    ? drawing(value)
+    : otherRunContent(value);
 
 /** Review state on a kept range marker: the model's own check of `KeptCut`. */
 const keptCut = optional(isKeptCut);

@@ -14,6 +14,7 @@ import {
 } from "@stll/docx-core/ops";
 
 import { assertExactModel } from "../../../../test/exactModel";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -229,12 +230,11 @@ test("generated tracked secondary replacements preserve shared history and saved
               gaps.push(offset);
             }
             const index = input.index % gaps.length;
-            const from =
-              gaps.at(index) ??
-              panic("The story generator lost its start gap.");
-            const to =
-              gaps.at(Math.min(index + input.count, gaps.length - 1)) ??
-              panic("The story generator lost its end gap.");
+            const from = itemAt(gaps, index);
+            const to = itemAt(
+              gaps,
+              Math.min(index + input.count, gaps.length - 1),
+            );
             if (from === to && input.text === "") continue;
             const directPrepared = direct.prepareReplace(directState, {
               from: direct

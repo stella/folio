@@ -23,6 +23,7 @@ import {
 import { preservedCommentRangeMarkersAt } from "@stll/docx-core/ops";
 
 import { rangedCommentIds } from "../../docx/commentAnchorIndex";
+import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
 import { resolveColorValueToHex } from "../../docx/drawingUtils";
 import { withFieldWrapperCaptures } from "../../docx/fieldWrapperCaptures";
 import { canReplayEditableImageRawXml } from "../../docx/imageRawXml";
@@ -91,6 +92,7 @@ import type {
   InlineSdt,
   InlineWrapper,
   Insertion,
+  LiftedGroupTextBoxes,
   MathEquation,
   MoveFrom,
   MoveTo,
@@ -5354,6 +5356,7 @@ function convertRunContent({
               content.rawXmlMode === DRAWING_RAW_XML_MODES.PRESERVE_ONLY
                 ? undefined
                 : content.rawImageFingerprint,
+            liftedTextBoxes: content.liftedTextBoxes,
             runFormatting: carriedRunFormatting(authoredFormatting),
           }),
           marks,
@@ -5507,6 +5510,7 @@ type ConvertImageOptions = {
   rawXml: DrawingContent["rawXml"];
   rawXmlMode: DrawingContent["rawXmlMode"];
   rawImageFingerprint: string | undefined;
+  liftedTextBoxes: LiftedGroupTextBoxes | undefined;
   /** The `w:rPr` of the run the drawing came from; see `carriedRunFormatting`. */
   runFormatting: TextFormatting | undefined;
 };
@@ -5602,6 +5606,7 @@ function convertImage({
   rawXml,
   rawXmlMode,
   rawImageFingerprint,
+  liftedTextBoxes,
   runFormatting,
 }: ConvertImageOptions): PMNode {
   // Convert EMU to pixels for proper sizing
@@ -5819,6 +5824,11 @@ function convertImage({
     _docxRawXml: rawXml,
     _docxRawXmlMode: rawXmlMode,
     _docxRawImageFingerprint: rawImageFingerprint,
+    // Copy: ProseMirror keeps object-valued attrs by reference.
+    _docxLiftedTextBoxes:
+      liftedTextBoxes === undefined
+        ? undefined
+        : copyLiftedTextBoxes(liftedTextBoxes),
     _docxObjectPreview:
       rawXml !== undefined &&
       /<(?:[A-Za-z_][\w.-]*:)?object(?:\s|>)/u.test(rawXml),

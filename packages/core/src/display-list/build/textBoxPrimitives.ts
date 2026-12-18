@@ -27,6 +27,7 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveOutlineStroke } from "./strokes";
 import { paintTableBlock } from "./tablePrimitives";
+import { unsupportedItem } from "./unsupported";
 
 export type TextBoxPaintOptions = {
   readonly composer: PageComposer;
@@ -136,18 +137,20 @@ const paintUnrotatedTextBoxFragment = ({
     if (fill) {
       primitives.push({ kind: "rect", rect: box, fill });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `text box fill ${block.fillColor}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `text box fill ${block.fillColor}`,
+        item: unsupportedItem(context, block.id),
+      });
     }
   } else if (block.fillGradient) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textBoxGradientFill,
-      context.pageIndex,
-      "text box gradient fill",
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textBoxGradientFill,
+      pageIndex: context.pageIndex,
+      detail: "text box gradient fill",
+      item: unsupportedItem(context, block.id),
+    });
   }
 
   let outlineWidthPx = 0;
@@ -166,11 +169,12 @@ const paintUnrotatedTextBoxFragment = ({
       color: block.outlineColor ?? "#000000",
     });
     if (unresolvedColor !== undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `text box outline ${unresolvedColor}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `text box outline ${unresolvedColor}`,
+        item: unsupportedItem(context, block.id),
+      });
     }
     if (stroke) {
       outlineWidthPx = stroke.thicknessPx;
@@ -202,11 +206,11 @@ const paintUnrotatedTextBoxFragment = ({
     contentHeightPx: layout.totalHeight,
   });
   if (verticalAlignment.kind === "unsupported") {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
-      context.pageIndex,
-      `text box anchor ${verticalAlignment.anchor} paints from the top`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
+      pageIndex: context.pageIndex,
+      detail: `text box anchor ${verticalAlignment.anchor} paints from the top`,
+    });
   }
   const verticalOffsetPx =
     verticalAlignment.kind === "aligned" ? verticalAlignment.offsetPx : 0;
@@ -310,11 +314,12 @@ const paintUnrotatedTextBoxFragment = ({
         },
       );
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.fragmentKind,
-        context.pageIndex,
-        `text box content of kind ${contentBlock.kind} is not painted`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+        pageIndex: context.pageIndex,
+        detail: `text box content of kind ${contentBlock.kind} is not painted`,
+        item: unsupportedItem(context, contentBlock.id),
+      });
     }
 
     cursorYPx += placement.contentHeight;

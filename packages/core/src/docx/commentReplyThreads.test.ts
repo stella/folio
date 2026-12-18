@@ -15,6 +15,7 @@ import fc from "fast-check";
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -448,7 +449,7 @@ describe("comment reply threads — create-reply API", () => {
               author: "Reviewer",
               content: [textParagraph("Root")],
             }));
-            const parentId = ids.at(0) ?? panic("Expected a loaded comment");
+            const parentId = itemAt(ids, 0);
             const issued = new Set(ids);
             const commentIds = createCommentIdAllocator();
             for (let batch = 0; batch < 4; batch += 1) {

@@ -331,9 +331,56 @@ describe("measureBlocks", () => {
         throw new Error("Expected paragraph measure");
       }
 
-      expect(bodyMeasure.lines.at(0)?.leftOffset).toBe(472);
+      expect(bodyMeasure.lines.at(0)?.leftOffset).toBeUndefined();
+      expect(bodyMeasure.lines.at(0)?.rightOffset).toBe(352);
     }, fakeMeasure);
   });
+
+  test.each([367, 311])(
+    "wraps body text on the left of a right-aligned text-anchored table whose exclusion crosses the midpoint (%ipx)",
+    (tableWidth) => {
+      withFakeTextMeasure(() => {
+        const dist = 9;
+        const table: TableBlock = {
+          kind: "table",
+          id: `wide-right-table-${tableWidth}`,
+          columnWidths: [tableWidth],
+          floating: {
+            horzAnchor: "text",
+            vertAnchor: "text",
+            tblpXSpec: "right",
+            tblpY: 1,
+            leftFromText: dist,
+            rightFromText: dist,
+          },
+          rows: [
+            {
+              id: "row",
+              cells: [{ id: "cell", blocks: [para("cell", "cell")] }],
+            },
+          ],
+        };
+        const contentWidth = 624;
+        const body = para("body", "word ".repeat(30).trim());
+        const measures = measureBlocks([table, body], contentWidth, 96, {
+          pageWidth: 816,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+        });
+        const bodyMeasure = measures.at(1);
+        if (bodyMeasure?.kind !== "paragraph") {
+          throw new Error("Expected paragraph measure");
+        }
+
+        const firstLine = bodyMeasure.lines.at(0);
+        expect(firstLine?.floatSkipBefore).toBeUndefined();
+        expect(firstLine?.leftOffset).toBeUndefined();
+        expect(firstLine?.rightOffset).toBe(tableWidth + dist);
+      }, fakeMeasure);
+    },
+  );
 
   test("wraps from the physically clamped position of a page-anchored floating table", () => {
     withFakeTextMeasure(() => {
@@ -825,6 +872,59 @@ describe("measureBlocks", () => {
 
       expect(empty.lines.at(0)?.lineHeight).toBeGreaterThan(0);
       expect(empty.lines.at(0)?.floatSkipBefore).toBeUndefined();
+    }, fakeMeasure);
+  });
+
+  test("clears an empty paragraph below a full-width floating table with negative tblpY", () => {
+    withFakeTextMeasure(() => {
+      const marginTop = 96;
+      const tableHeight = 48;
+      const protrusion = 7.56;
+      const table: TableBlock = {
+        kind: "table",
+        id: "full-width-negative-y-float",
+        columnWidths: [624],
+        floating: { horzAnchor: "margin", tblpY: protrusion - tableHeight },
+        rows: [
+          {
+            id: "row",
+            height: tableHeight,
+            heightRule: "exact",
+            cells: [
+              {
+                id: "cell",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [para("cell", "header")],
+              },
+            ],
+          },
+        ],
+      };
+      const measures = measureBlocks(
+        [table, para("blank", ""), para("body", "body")],
+        624,
+        marginTop,
+        {
+          pageWidth: 816,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+          contentLeft: 96,
+        },
+      );
+      const empty = measures.at(1);
+      const body = measures.at(2);
+      if (empty?.kind !== "paragraph" || body?.kind !== "paragraph") {
+        throw new Error("Expected paragraph measures");
+      }
+
+      const emptyLineHeight = empty.lines.at(0)?.lineHeight ?? 0;
+      expect(emptyLineHeight).toBeGreaterThan(0);
+      expect(empty.lines.at(0)?.floatSkipBefore).toBeCloseTo(protrusion, 5);
+      expect(empty.totalHeight).toBeCloseTo(emptyLineHeight + protrusion, 5);
+      expect(body.lines.at(0)?.floatSkipBefore).toBeUndefined();
+      expect(body.lines.at(0)?.leftOffset).toBeUndefined();
     }, fakeMeasure);
   });
 

@@ -80,3 +80,31 @@ test("non-hex names keep case folding, first occurrence and removals across sett
     suffixedName,
   );
 });
+
+test("first lookup on dense plain paragraphs bounds Map.set work", () => {
+  for (const width of [2048, 8192]) {
+    const target = paragraph(hex(0));
+    const last = paragraph(hex(width - 1));
+    const content = Array.from({ length: width }, (_, index) =>
+      paragraph(hex(index)),
+    );
+    content[0] = target;
+    content[width - 1] = last;
+    const source = { content };
+    const writes = spyOn(Map.prototype, "set");
+    let firstWrites = 0;
+    let found;
+    try {
+      found = findStoryParagraph(source, hex(0));
+      firstWrites = writes.mock.calls.length;
+    } finally {
+      writes.mockRestore();
+    }
+    expect(found?.paragraph).toBe(target);
+    expect(firstWrites).toBeGreaterThan(0);
+    expect(firstWrites).toBeLessThanOrEqual(
+      2 * width + Math.ceil(width / 256) + 8,
+    );
+    expect(findStoryParagraph(source, hex(width - 1))?.paragraph).toBe(last);
+  }
+});

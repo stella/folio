@@ -15,6 +15,7 @@ import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -131,7 +132,7 @@ const run = async ({ session, mode, batches }: RunOptions) => {
     author: "Reviewer",
     session,
   });
-  const block = reviewer.snapshot().blocks.at(0) ?? panic("Expected a block");
+  const block = itemAt(reviewer.snapshot().blocks, 0);
   const all = batches
     .flat()
     .map(({ start, end, formatting }, index): FolioDocumentOperation => ({

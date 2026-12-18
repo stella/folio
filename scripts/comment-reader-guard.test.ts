@@ -7,7 +7,7 @@ const REQUIRED_DERIVED_READERS = {
     "survivingComments",
   "packages/core/src/docx/rezip.ts": "withoutExhaustedComments",
   "packages/core/src/docx/selectiveSave.ts": "withoutExhaustedComments",
-  "packages/core/src/export-pdf.ts": "survivingComments",
+  "packages/core/src/headless-display-list.ts": "survivingComments",
   "packages/core/src/markdown/index.ts": "withoutExhaustedComments",
 } as const;
 

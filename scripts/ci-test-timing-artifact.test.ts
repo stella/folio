@@ -1,4 +1,3 @@
-import { panic } from "better-result";
 import { afterEach, expect, test } from "bun:test";
 import {
   mkdirSync,
@@ -10,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { itemAt } from "../test/itemAt";
 import {
   expectExited,
   runChild,
@@ -79,7 +79,7 @@ for (const shards of [4, 6]) {
 
 test("duplicate shard, inconsistent plan and duplicate file ownership are distinct failures", () => {
   const inputs = complete(6);
-  const first = inputs.at(0) ?? panic("A fixture shard is missing");
+  const first = itemAt(inputs, 0);
   expect(() => fullSuiteTimingSets([...inputs, first])).toThrow(
     "repeats an executed shard",
   );
@@ -136,7 +136,7 @@ test("local execution has an explicit origin and cannot refresh GitHub measureme
 });
 
 test("invalid shard facts and malformed measurements do not masquerade as old provenance", () => {
-  const first = complete(4).at(0) ?? panic("A fixture shard is missing");
+  const first = itemAt(complete(4), 0);
   for (const change of [
     { shard: 0 },
     { shard: 5 },

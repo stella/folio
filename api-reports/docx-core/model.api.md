@@ -408,23 +408,26 @@ export type DrawingContent = WritableRecord & ({
     rawXml?: string;
     rawImageFingerprint?: string;
     rawXmlMode?: never;
+    liftedTextBoxes?: never;
 } | {
     type: "drawing";
     image: Image_2;
     rawXml: string;
     rawXmlMode: typeof DRAWING_RAW_XML_MODES.PRESERVE_ONLY;
+    liftedTextBoxes?: never;
 } | {
     type: "drawing";
     image: Image_2;
     rawXml: string;
     rawImageFingerprint: string;
     rawXmlMode: typeof DRAWING_RAW_XML_MODES.PREVIEW_ONLY;
+    liftedTextBoxes?: LiftedGroupTextBoxes;
 });
 
 // @public
 export type DrawingGroupChild = WritableRecord & {
     path: number[];
-    group: string;
+    text: string;
     content: string;
 };
 
@@ -880,6 +883,12 @@ export const levelShowsMarker: (definitions: NumberingDefinitions, numId: number
 
 // @public
 export type LevelSuffix = "tab" | "space" | "nothing";
+
+// @public
+export type LiftedGroupTextBox = WritableRecord & Pick<DrawingGroupChild, "path" | "text">;
+
+// @public
+export type LiftedGroupTextBoxes = [LiftedGroupTextBox, ...LiftedGroupTextBox[]];
 
 // @public
 export type LineNumberRestart = "continuous" | "newPage" | "newSection";

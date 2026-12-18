@@ -15,6 +15,10 @@
  * EMUs.
  */
 
+import type {
+  LiftedGroupTextBox,
+  LiftedGroupTextBoxes,
+} from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
@@ -60,10 +64,6 @@ export const findDrawingGroup = (root: XmlElement): XmlElement | undefined => {
 /** Whether an element inside a group or canvas is a group itself. */
 export const isNestedGroup = (element: XmlElement): boolean =>
   NESTED_GROUPS.has(getLocalName(element.name ?? ""));
-
-/** Whether captured drawing XML can hold a group or canvas at all. */
-export const mayHoldDrawingGroup = (rawXml: string): boolean =>
-  rawXml.includes("wgp") || rawXml.includes("wpc");
 
 /** Child coordinates to group EMUs, per axis: `emu = child * scale + offset`. */
 type AxisMap = {
@@ -254,9 +254,39 @@ const fingerprint = (text: string): string => {
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
 };
 
-/** Identity of a group drawing's authored XML. */
-export const groupXmlFingerprint = (rawXml: string): string =>
-  fingerprint(rawXml);
+/**
+ * Identity of the text a group's `w:txbxContent` holds, read from its markup
+ * alone: its text, tabs and breaks, and where each paragraph ends.
+ */
+const textBoxTextFingerprint = (content: XmlElement): string => {
+  let text = "";
+  const visit = (node: XmlElement, inText: boolean): void => {
+    if (node.type === "text" || node.type === "cdata") {
+      if (inText) text += String(node.text ?? node.cdata ?? "");
+      return;
+    }
+    const name = getLocalName(node.name ?? "");
+    if (name === "tab") text += "\t";
+    else if (name === "br" || name === "cr") text += "\n";
+    for (const child of node.elements ?? [])
+      visit(child, inText || name === "t" || name === "delText");
+    if (name === "p") text += "\u2029";
+  };
+  visit(content, false);
+  return fingerprint(text);
+};
+
+/**
+ * Identity of the text the group text box `wsp` holds. A text box lifted out
+ * of a group goes back only into a group holding this text at its path.
+ */
+export const groupTextBoxText = (wsp: XmlElement): string => {
+  const content = findChildByLocalName(
+    findChildByLocalName(wsp, "txbx"),
+    "txbxContent",
+  );
+  return content ? textBoxTextFingerprint(content) : "";
+};
 
 /** Identity of a text box's content, compared on save to tell an edit. */
 export const groupTextContentFingerprint = (content: unknown): string =>
@@ -300,6 +330,20 @@ const textBoxContentAt = (
     undefined
   );
 };
+
+const copyLiftedTextBox = ({
+  path,
+  text,
+}: LiftedGroupTextBox): LiftedGroupTextBox => ({ path: [...path], text });
+
+/** A copy of the text boxes a group drawing lifted, sharing nothing with them. */
+export const copyLiftedTextBoxes = ([
+  first,
+  ...rest
+]: LiftedGroupTextBoxes): LiftedGroupTextBoxes => [
+  copyLiftedTextBox(first),
+  ...rest.map(copyLiftedTextBox),
+];
 
 /**
  * The captured group XML with each edited text box's content replaced, or
