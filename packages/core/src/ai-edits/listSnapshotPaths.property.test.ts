@@ -10,6 +10,7 @@ import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -27,13 +28,15 @@ const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const numPr = (numId: number, ilvl: number) =>
   `<w:numPr><w:ilvl w:val="${ilvl}"/><w:numId w:val="${numId}"/></w:numPr>`;
 
+const PREVIOUS_NUMBERINGS = ["absent", "none", 1, 2] as const;
+
 const paragraphArbitrary = fc.record({
   current: fc.constantFrom(null, 1, 2),
   level: fc.integer({ min: 0, max: 1 }),
-  previous: fc.constantFrom("absent", "none", 1, 2),
+  previous: fc.constantFrom(...PREVIOUS_NUMBERINGS),
   mark: fc.constantFrom("none", "ins", "del"),
 });
-type Generated = fc.RecordValue<typeof paragraphArbitrary>;
+type Generated = ArbitraryValue<typeof paragraphArbitrary>;
 
 const paragraphXml = (generated: Generated, index: number) => {
   const id = 100 + index * 3;

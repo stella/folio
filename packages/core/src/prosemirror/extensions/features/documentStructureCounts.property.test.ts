@@ -9,6 +9,7 @@ import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 
+import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -77,7 +78,7 @@ const editArbitrary = fc.record({
   span: fc.double({ min: 0, max: 0.3, noNaN: true }),
   to: fc.double({ min: 0, max: 1, noNaN: true }),
 });
-type Edit = fc.RecordValue<typeof editArbitrary>;
+type Edit = ArbitraryValue<typeof editArbitrary>;
 
 const select = (view: HeadlessEditorView, edit: Edit): void => {
   const { doc } = view.state;

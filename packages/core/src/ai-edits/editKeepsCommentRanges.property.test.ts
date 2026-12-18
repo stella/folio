@@ -21,6 +21,7 @@ import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -103,9 +104,7 @@ const generatedCase = fc.record({
 const toCase = ({
   comments,
   ...rest
-}: typeof generatedCase extends fc.Arbitrary<infer T>
-  ? T
-  : never): GeneratedCase => ({
+}: ArbitraryValue<typeof generatedCase>): GeneratedCase => ({
   ...rest,
   comments: comments.map(({ span, author, text }) => ({
     ...span,

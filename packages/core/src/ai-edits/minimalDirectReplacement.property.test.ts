@@ -36,6 +36,7 @@ import type { EditorState, Transaction } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -534,8 +535,7 @@ const editArbitrary = fc.record({
   ),
 });
 
-type Edit =
-  typeof editArbitrary extends fc.Arbitrary<infer Value> ? Value : never;
+type Edit = ArbitraryValue<typeof editArbitrary>;
 
 type PickedEdit = { start: number; end: number; find: string; replace: string };
 

@@ -13,6 +13,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { DOCUMENT_SHAPES } from "../../__tests__/documentShapes";
 import { type CanonicalSession } from "../../canonical/canonicalSession";
 import { prepareCanonicalDocxInput } from "../../docx/canonicalSessionInput";
@@ -167,27 +168,40 @@ export const SOURCES = [
   { id: "text-boxes", bytes: textBoxPackage },
 ];
 
-export const editArbitrary = fc.record({
-  kind: fc.constantFrom(
-    "type",
-    "replace",
-    "delete",
-    "split",
-    "join",
-    "bullet",
-    "numbered",
-    "accept",
-    "reject",
-    "undo",
-    "redo",
-  ),
+const EDIT_KINDS = [
+  "type",
+  "replace",
+  "delete",
+  "split",
+  "join",
+  "bullet",
+  "numbered",
+  "accept",
+  "reject",
+  "undo",
+  "redo",
+] as const;
+
+/**
+ * One edit a run applies. The arbitrary draws `text` from a few strings;
+ * fixed runs also type the empty string, which `applyEdit` takes as any text.
+ */
+export type Edit = {
+  kind: (typeof EDIT_KINDS)[number];
+  from: number;
+  span: number;
+  text: string;
+  suggesting: boolean;
+};
+
+export const editArbitrary: fc.Arbitrary<Edit> = fc.record({
+  kind: fc.constantFrom(...EDIT_KINDS),
   from: fc.double({ min: 0, max: 1, noNaN: true }),
   // Wide enough to take markers, links and paragraph breaks with it.
   span: fc.double({ min: 0, max: 0.6, noNaN: true }),
   text: fc.constantFrom("x", "new words", " "),
   suggesting: fc.boolean(),
 });
-export type Edit = fc.RecordValue<typeof editArbitrary>;
 
 /** Every revision id the document's records carry. */
 const revisionIdsOf = (document: Document): number[] => [
@@ -357,7 +371,7 @@ export const modelEditArbitrary = fc.record({
   to: fc.nat(),
   markers: fc.array(fc.nat({ max: MARKERS.length - 1 }), { maxLength: 3 }),
 });
-export type ModelEdit = fc.RecordValue<typeof modelEditArbitrary>;
+export type ModelEdit = ArbitraryValue<typeof modelEditArbitrary>;
 
 /**
  * A new version of the story sharing every block the edit leaves, as the

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 import { TextSelection } from "prosemirror-state";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   createCanonicalEditorHarness,
   resolveReopenedCanonicalHarnessDocument,
@@ -41,7 +42,7 @@ const besideReference = fc.record({
 });
 
 const cases = fc.oneof(pasteThenDelete, besideReference);
-type Case = typeof cases extends fc.Arbitrary<infer Value> ? Value : never;
+type Case = ArbitraryValue<typeof cases>;
 
 const read = async (document: Document) => {
   const { bytes } = await saveCanonicalHarnessDocument(document);

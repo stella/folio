@@ -16,6 +16,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
@@ -69,7 +70,7 @@ const stepArbitrary = fc.record({
   indent: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
   inherited: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
 });
-type Step = fc.RecordValue<typeof stepArbitrary>;
+type Step = ArbitraryValue<typeof stepArbitrary>;
 
 const paragraphAt = (index: number, indent: number | undefined): Paragraph => ({
   type: "paragraph",

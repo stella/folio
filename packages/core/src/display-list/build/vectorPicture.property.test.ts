@@ -9,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -426,7 +427,7 @@ describe("an SVG picture as drawing instructions", () => {
         left,
         width,
         stroked,
-      }: typeof shape extends fc.Arbitrary<infer T> ? T : never): string =>
+      }: ArbitraryValue<typeof shape>): string =>
         `<v:${tag} xmlns:v="urn:schemas-microsoft-com:vml" style="position:absolute;left:${String(left)};top:0;width:${String(width)}pt;height:20pt" fillcolor="${color}" stroked="${stroked ? "t" : "f"}"/>`;
       const previewOf = (xml: string, group: boolean): string => {
         const element = parseXmlDocument(xml);
