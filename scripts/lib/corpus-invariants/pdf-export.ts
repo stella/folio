@@ -31,14 +31,16 @@
  * reported only when the writer reported that image.
  *
  * A layout the audit cannot enumerate fails rather than passing empty: no
- * pages, a fragment whose block the lookup lacks, or a page whose fragments
- * hold content the audit has no item kind for.
+ * pages, a fragment whose block the lookup lacks, a story on a page that holds
+ * content the audit has no item kind for, or a story of which a report excuses
+ * every item, so that nothing in it was checked.
  *
  * Headers, footers and footnotes reach the builder as furniture rather than as
- * fragments, and are painted whole on every page that shows them. Their items
- * are expected once per such page, inside that page's story: the header and
- * footer the builder's own rule selects for the page, and each footnote the
- * page carries.
+ * fragments. A header or footer is painted whole on every page that shows it;
+ * a footnote continued across pages shows each page the slice of it that the
+ * page's window holds. Their items are expected once per such page, inside
+ * that page's story: the header and footer the builder's own rule selects for
+ * the page, and each footnote's slice the page carries.
  */
 
 import { panic, Result, TaggedError } from "better-result";
@@ -70,6 +72,10 @@ import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessM
 import { layoutHeadlessDisplayList } from "@stll/folio-core/headless-display-list";
 import type { HeadlessLayoutResult } from "@stll/folio-core/headless-layout";
 import {
+  footnoteBlockExtents,
+  footnoteWindowShows,
+} from "@stll/folio-core/layout-engine/footnoteContinuation";
+import {
   getMeasureProvider,
   setMeasureProvider,
 } from "@stll/folio-core/layout-engine/measure/measureProvider";
@@ -77,9 +83,15 @@ import { toPaintedText } from "@stll/folio-core/layout-engine/measure/textMeasur
 import {
   type FieldRun,
   type FlowBlock,
+  type FootnoteContent,
+  type FootnoteWindow,
   type HeaderFooterContent,
   isFloatingImageRun,
+  type MeasuredLine,
+  type ParagraphBlock,
+  type Run,
 } from "@stll/folio-core/layout-engine/types";
+import { sliceRunsForLine } from "@stll/folio-core/layout-painter/renderParagraph";
 import { presetDashForOutlineAttr } from "@stll/folio-core/types/documentEnumValues";
 
 import { describeError, failureFromAssertion } from "../corpus-signature";
@@ -117,6 +129,7 @@ export const AUDIT_GAPS = {
   noPages: "no-pages",
   missingBlock: "missing-block",
   unenumeratedContent: "unenumerated-content",
+  excusedStory: "excused-story",
 } as const;
 
 export type AuditGap =
@@ -127,8 +140,10 @@ export type AuditGap =
       readonly blockId: string;
     }
   | {
-      readonly kind: typeof AUDIT_GAPS.unenumeratedContent;
+      readonly kind:
+        typeof AUDIT_GAPS.unenumeratedContent | typeof AUDIT_GAPS.excusedStory;
       readonly pageIndex: number;
+      readonly story: DisplayStoryRef;
     };
 
 export const describeAuditGap = (gap: AuditGap): string => {
@@ -138,7 +153,9 @@ export const describeAuditGap = (gap: AuditGap): string => {
     case AUDIT_GAPS.missingBlock:
       return `page ${String(gap.pageIndex + 1)} places block ${gap.blockId}, which the block lookup lacks`;
     case AUDIT_GAPS.unenumeratedContent:
-      return `page ${String(gap.pageIndex + 1)} holds content the audit has no item for`;
+      return `page ${String(gap.pageIndex + 1)}: ${storyKey(gap.story)} holds content the audit has no item for`;
+    case AUDIT_GAPS.excusedStory:
+      return `page ${String(gap.pageIndex + 1)}: a report excuses every item of ${storyKey(gap.story)}, so none of it was checked`;
     default: {
       const unreachable: never = gap;
       return panic(`unhandled audit gap: ${JSON.stringify(unreachable)}`);
@@ -357,17 +374,69 @@ const fieldCodePoints = (
 /** A split table's rows, each with the pages its fragments show it on. */
 type RowPages = ReadonlyMap<number, ReadonlySet<number>>;
 
+/** A paragraph's run, with its index among the paragraph's runs. */
+type IndexedRun = readonly [number, Run];
+
+const SHOWN = { whole: "whole", rows: "rows", runs: "runs" } as const;
+
+/**
+ * What of a block the visited pages show: all of it, the rows of a split
+ * table, or the runs of the lines a footnote's window shows.
+ */
+type Shown =
+  | { readonly kind: typeof SHOWN.whole }
+  | { readonly kind: typeof SHOWN.rows; readonly rowPages: RowPages }
+  | { readonly kind: typeof SHOWN.runs; readonly runs: readonly IndexedRun[] };
+
+const WHOLE: Shown = { kind: SHOWN.whole };
+
+const runsShown = (
+  block: ParagraphBlock,
+  shown: Shown,
+): readonly IndexedRun[] => {
+  switch (shown.kind) {
+    case SHOWN.whole:
+      return [...block.runs.entries()];
+    case SHOWN.runs:
+      return shown.runs;
+    case SHOWN.rows:
+      return panic(`paragraph ${String(block.id)} is shown by table rows`);
+    default:
+      shown satisfies never;
+      return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
+  }
+};
+
+/** The pages a table row is on: a nested table's rows are on its cell's. */
+const rowShownOn = (
+  shown: Shown,
+  rowIndex: number,
+  pages: ReadonlySet<number>,
+): ReadonlySet<number> | undefined => {
+  switch (shown.kind) {
+    case SHOWN.whole:
+      return pages;
+    case SHOWN.rows:
+      return shown.rowPages.get(rowIndex);
+    case SHOWN.runs:
+      return panic("a table is shown by paragraph runs");
+    default:
+      shown satisfies never;
+      return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
+  }
+};
+
 const visitBlock = (
   block: FlowBlock,
   { pages, story, pageNumbers, owner, label, enclosing, into }: BlockVisit,
-  rowPages?: RowPages,
+  shown: Shown = WHOLE,
 ): void => {
   const blockId = String(block.id);
   const scopes = [blockId, ...enclosing];
   const place = { pages, story, owner, scopes };
   switch (block.kind) {
     case "paragraph": {
-      for (const [runIndex, run] of block.runs.entries()) {
+      for (const [runIndex, run] of runsShown(block, shown)) {
         if (run.kind === "text") {
           const codePoints = comparableCodePoints(run.text);
           // `w:vanish` text does not print: the model says so, not a report.
@@ -461,8 +530,8 @@ const visitBlock = (
     case "table": {
       for (const [rowIndex, row] of block.rows.entries()) {
         // A row's content is on the pages that show the row, not on every
-        // page the table reaches; a nested table's rows are on its cell's.
-        const shownOn = rowPages === undefined ? pages : rowPages.get(rowIndex);
+        // page the table reaches.
+        const shownOn = rowShownOn(shown, rowIndex, pages);
         // A hidden row is not laid out, as a hidden run is not.
         if (row.hidden === true || shownOn === undefined) {
           continue;
@@ -537,33 +606,33 @@ const visitBlock = (
  * audit can expect on every page it is on), so a page of only those is a gap
  * rather than a page with nothing to check.
  */
+const runHoldsContent = (run: Run): boolean => {
+  switch (run.kind) {
+    case "text":
+      return run.hidden !== true && comparableCodePoints(run.text).length > 0;
+    case "math":
+      return comparableCodePoints(run.plainText).length > 0;
+    case "image":
+    case "field":
+      return true;
+    case "tab":
+    case "lineBreak":
+    case "renderedPageBreak":
+      return false;
+    default: {
+      const unreachable: never = run;
+      return panic(`unhandled run: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
 const holdsContent = (
   block: FlowBlock,
   rows?: ReadonlySet<number>,
 ): boolean => {
   switch (block.kind) {
     case "paragraph":
-      return block.runs.some((run) => {
-        switch (run.kind) {
-          case "text":
-            return (
-              run.hidden !== true && comparableCodePoints(run.text).length > 0
-            );
-          case "math":
-            return comparableCodePoints(run.plainText).length > 0;
-          case "image":
-          case "field":
-            return true;
-          case "tab":
-          case "lineBreak":
-          case "renderedPageBreak":
-            return false;
-          default: {
-            const unreachable: never = run;
-            return panic(`unhandled run: ${JSON.stringify(unreachable)}`);
-          }
-        }
-      });
+      return block.runs.some(runHoldsContent);
     case "image":
       return true;
     case "table":
@@ -585,6 +654,20 @@ const holdsContent = (
       const unreachable: never = block;
       return panic(`unhandled flow block: ${JSON.stringify(unreachable)}`);
     }
+  }
+};
+
+const shownHoldsContent = ({ block, shown }: ShownBlock): boolean => {
+  switch (shown.kind) {
+    case SHOWN.whole:
+      return holdsContent(block);
+    case SHOWN.rows:
+      return holdsContent(block, new Set(shown.rowPages.keys()));
+    case SHOWN.runs:
+      return shown.runs.some(([, run]) => runHoldsContent(run));
+    default:
+      shown satisfies never;
+      return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
   }
 };
 
@@ -617,6 +700,9 @@ const fragmentRows = ({
 
 /** The body flow's owner namespace: body text and the endnotes it carries. */
 const FLOW_OWNER = "";
+
+const pageStoryKey = (pageIndex: number, story: DisplayStoryRef): string =>
+  `${String(pageIndex)}|${storyKey(story)}`;
 
 const storyKey = (story: DisplayStoryRef): string => {
   switch (story.kind) {
@@ -657,10 +743,15 @@ const ownerOf = (story: DisplayStoryRef, pageIndex: number): string => {
   }
 };
 
+type ShownBlock = { readonly block: FlowBlock; readonly shown: Shown };
+
 type PageStory = {
   readonly story: DisplayStoryRef;
-  readonly blocks: readonly FlowBlock[];
+  readonly parts: readonly ShownBlock[];
 };
+
+const wholly = (blocks: readonly FlowBlock[]): ShownBlock[] =>
+  blocks.map((block) => ({ block, shown: WHOLE }));
 
 const headerFooterStory = (
   kind: "header" | "footer",
@@ -668,11 +759,86 @@ const headerFooterStory = (
 ): PageStory[] =>
   content === undefined
     ? []
-    : [{ story: { kind, rId: content.rId ?? null }, blocks: content.blocks }];
+    : [
+        {
+          story: { kind, rId: content.rId ?? null },
+          parts: wholly(content.blocks),
+        },
+      ];
+
+/** A line's runs as the painter slices them, by their index in the paragraph. */
+const lineRuns = (block: ParagraphBlock, line: MeasuredLine): IndexedRun[] => {
+  const indexes: number[] = [];
+  for (let index = line.fromRun; index <= line.toRun; index += 1) {
+    if (block.runs[index] !== undefined) {
+      indexes.push(index);
+    }
+  }
+  return sliceRunsForLine(block, line).map((run, at) => [
+    indexes[at] ?? panic(`line run ${String(at)} has no paragraph run`),
+    run,
+  ]);
+};
+
+/**
+ * What of a note one page's window shows, by the heights the window is cut
+ * at: whole lines of a paragraph, whole rows of a table, whole other blocks.
+ */
+const windowParts = (
+  content: FootnoteContent,
+  window: FootnoteWindow,
+  pageIndex: number,
+): ShownBlock[] => {
+  const extents = footnoteBlockExtents(content);
+  return content.blocks.flatMap((block, index): ShownBlock[] => {
+    const extent = extents.at(index);
+    const measure = content.measures.at(index);
+    // The builder reports a block it has no measure for on each page.
+    if (extent === undefined || measure === undefined) {
+      return [{ block, shown: WHOLE }];
+    }
+    const shows = (part: number): boolean => {
+      const bottom = extent.partBottoms.at(part);
+      return bottom !== undefined && footnoteWindowShows(window, bottom);
+    };
+    if (block.kind === "paragraph" && measure.kind === "paragraph") {
+      const lines = measure.lines.filter((_, line) => shows(line));
+      if (lines.length === measure.lines.length) {
+        return [{ block, shown: WHOLE }];
+      }
+      return lines.length === 0
+        ? []
+        : [
+            {
+              block,
+              shown: {
+                kind: SHOWN.runs,
+                runs: lines.flatMap((line) => lineRuns(block, line)),
+              },
+            },
+          ];
+    }
+    if (block.kind === "table" && measure.kind === "table") {
+      const rowPages = new Map<number, ReadonlySet<number>>();
+      for (const row of measure.rows.keys()) {
+        if (shows(row)) {
+          rowPages.set(row, new Set([pageIndex]));
+        }
+      }
+      return rowPages.size === 0
+        ? []
+        : [{ block, shown: { kind: SHOWN.rows, rowPages } }];
+    }
+    return footnoteWindowShows(window, extent.bottom)
+      ? [{ block, shown: WHOLE }]
+      : [];
+  });
+};
 
 /** The furniture stories one page paints, by the builder's own selection. */
 const pageStories = (
   page: HeadlessLayoutResult["layout"]["pages"][number],
+  pageIndex: number,
   furniture: HeadlessLayoutResult["furniture"],
 ): PageStory[] => {
   const selected = selectForPage(page, furniture);
@@ -683,7 +849,16 @@ const pageStories = (
       return [];
     }
     const story: DisplayStoryRef = { kind: "footnote", id: noteId };
-    return [{ story, blocks: content.blocks }];
+    // A note continued across pages shows each page the slice of it that the
+    // page's window holds; the builder paints no line outside that slice.
+    const window = page.footnoteWindows?.find(
+      (candidate) => candidate.noteId === noteId,
+    );
+    const parts =
+      window === undefined
+        ? wholly(content.blocks)
+        : windowParts(content, window, pageIndex);
+    return [{ story, parts }];
   });
   return [
     ...headerFooterStory("header", selected.headerContent),
@@ -699,8 +874,9 @@ const pageStories = (
  * A paragraph or table split across pages has a fragment on each, so body
  * items are collected per block over the union of its fragments rather than
  * per fragment. A paragraph's items carry every page the paragraph appears on;
- * a table row's carry the pages that show that row. A furniture story is
- * painted whole on each of its pages, so its items are collected per page.
+ * a table row's carry the pages that show that row. A header or footer is
+ * painted whole on each of its pages, and a footnote as the slice of it each
+ * page shows, so their items are collected per page.
  */
 export const layoutInventory = (
   laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
@@ -710,7 +886,11 @@ export const layoutInventory = (
     gaps.push({ kind: AUDIT_GAPS.noPages });
   }
   const blocks = new Map<string, PlacedBlock>();
-  const pagesWithContent = new Set<number>();
+  /** Each page's flow stories that hold content, by page and story. */
+  const flowContent = new Map<
+    string,
+    { readonly pageIndex: number; readonly story: DisplayStoryRef }
+  >();
   for (const [pageIndex, page] of laidOut.layout.pages.entries()) {
     for (const fragment of page.fragments) {
       const blockId = String(fragment.blockId);
@@ -721,9 +901,6 @@ export const layoutInventory = (
       }
       const rows =
         fragment.kind === "table" ? fragmentRows(fragment) : undefined;
-      if (holdsContent(entry.block, rows)) {
-        pagesWithContent.add(pageIndex);
-      }
       const placed = blocks.get(blockId) ?? {
         block: entry.block,
         story:
@@ -733,6 +910,12 @@ export const layoutInventory = (
         pages: new Set<number>(),
         rowPages: new Map<number, Set<number>>(),
       };
+      if (holdsContent(entry.block, rows)) {
+        flowContent.set(pageStoryKey(pageIndex, placed.story), {
+          pageIndex,
+          story: placed.story,
+        });
+      }
       placed.pages.add(pageIndex);
       for (const row of rows ?? []) {
         const shownOn = placed.rowPages.get(row) ?? new Set<number>();
@@ -761,18 +944,23 @@ export const layoutInventory = (
         enclosing: [],
         into: items,
       },
-      block.kind === "table" ? rowPages : undefined,
+      block.kind === "table" ? { kind: SHOWN.rows, rowPages } : WHOLE,
     );
   }
-  const pagesWithItems = new Set(items.flatMap(({ pages }) => [...pages]));
-  for (const pageIndex of pagesWithContent) {
-    if (!pagesWithItems.has(pageIndex)) {
-      gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex });
+  const flowItems = new Set(
+    items.flatMap(({ pages, story }) =>
+      [...pages].map((pageIndex) => pageStoryKey(pageIndex, story)),
+    ),
+  );
+  for (const [key, { pageIndex, story }] of flowContent) {
+    if (!flowItems.has(key)) {
+      gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex, story });
     }
   }
   for (const [pageIndex, page] of laidOut.layout.pages.entries()) {
-    for (const { story, blocks: storyBlocks } of pageStories(
+    for (const { story, parts } of pageStories(
       page,
+      pageIndex,
       laidOut.furniture,
     )) {
       const visit: BlockVisit = {
@@ -784,8 +972,12 @@ export const layoutInventory = (
         enclosing: [],
         into: items,
       };
-      for (const block of storyBlocks) {
-        visitBlock(block, visit);
+      const before = items.length;
+      for (const { block, shown } of parts) {
+        visitBlock(block, visit, shown);
+      }
+      if (items.length === before && parts.some(shownHoldsContent)) {
+        gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex, story });
       }
     }
   }
@@ -816,10 +1008,10 @@ const UNOWNED = "";
 type DrawnContent = {
   /** Painted code points, by owner namespace plus the block whose region holds them. */
   readonly glyphs: Map<string, Bag>;
-  /** Image primitives, by the bytes they paint. */
+  /** Image primitives, by the story and page they are painted for, and their bytes. */
   readonly pictures: Bag;
-  /** How many chart or diagram backdrops were painted. */
-  previews: number;
+  /** Chart or diagram backdrops, by the story and page they are painted for. */
+  readonly previews: Map<string, number>;
   /** Filled primitives, by owner namespace plus block. */
   readonly fills: Map<string, number>;
   /** Stroked primitives, by owner namespace plus block. */
@@ -856,6 +1048,14 @@ const bytesKey = (bytes: Uint8Array): string =>
 type Owner = { readonly namespace: string; readonly blockId: string };
 
 const ownerKey = ({ namespace, blockId }: Owner): string => namespace + blockId;
+
+/**
+ * Where paint that names no block is counted: a story's paint on one page. A
+ * picture can float outside its block's region, so it is matched by story and
+ * page, never by paint another page holds.
+ */
+const pageKey = (namespace: string, pageIndex: number): string =>
+  `${namespace}@${String(pageIndex)}|`;
 
 /**
  * Which story and block own each of a list of primitives: the innermost
@@ -896,7 +1096,7 @@ const drawnContent = (list: DisplayList): DrawnContent => {
   const drawn: DrawnContent = {
     glyphs: new Map(),
     pictures: new Bag(),
-    previews: 0,
+    previews: new Map(),
     fills: new Map(),
     strokes: new Map(),
   };
@@ -918,14 +1118,16 @@ const drawnContent = (list: DisplayList): DrawnContent => {
       case "image": {
         const source = list.images[primitive.image];
         if (source !== undefined) {
-          drawn.pictures.add(bytesKey(source.bytes));
+          drawn.pictures.add(
+            pageKey(owner.namespace, pageIndex) + bytesKey(source.bytes),
+          );
         }
         return;
       }
       case "rect":
         if (primitive.fill !== undefined) {
           if (sameColor(primitive.fill, PREVIEW_BACKGROUND)) {
-            drawn.previews += 1;
+            addTo(drawn.previews, pageKey(owner.namespace, pageIndex));
           }
           addTo(drawn.fills, key);
         }
@@ -942,7 +1144,7 @@ const drawnContent = (list: DisplayList): DrawnContent => {
         return;
       case "clipGroup": {
         // A clip carries its own regions over its children: a footnote
-        // continued from the page before is painted whole inside one.
+        // continued across pages is painted inside one, as its page's slice.
         const owners = primitiveOwners(
           primitive.children.length,
           primitive.regions,
@@ -1062,6 +1264,9 @@ const reportClaims = (
 
 const firstPage = (pages: ReadonlySet<number>): number => Math.min(...pages);
 
+const pagesOf = ({ pages }: ItemPlace): number[] =>
+  [...pages].toSorted((left, right) => left - right);
+
 /** The keys an item's paint is counted under, its own block first. */
 const ownedScopes = ({ owner, scopes }: ItemPlace): string[] =>
   scopes.map((scope) => owner + scope);
@@ -1085,16 +1290,22 @@ const claimDrawn = (
     }
     case PDF_ITEM_KINDS.picture: {
       const key = keyOfSource(placed.src);
-      return key !== undefined && drawn.pictures.take(key);
+      return (
+        key !== undefined &&
+        pagesOf(placed).some((pageIndex) =>
+          drawn.pictures.take(pageKey(placed.owner, pageIndex) + key),
+        )
+      );
     }
     case PDF_ITEM_KINDS.shape:
       switch (placed.shape) {
         case SHAPE_ITEMS.preview:
-          if (drawn.previews === 0) {
-            return false;
-          }
-          drawn.previews -= 1;
-          return true;
+          return takeFrom(
+            drawn.previews,
+            pagesOf(placed).map((pageIndex) =>
+              pageKey(placed.owner, pageIndex),
+            ),
+          );
         case SHAPE_ITEMS.textBoxFill:
           return takeFrom(drawn.fills, ownedScopes(placed));
         case SHAPE_ITEMS.textBoxOutline:
@@ -1111,14 +1322,25 @@ const claimDrawn = (
   }
 };
 
+const CLAIMS = {
+  drawn: "drawn",
+  reported: "reported",
+  dropped: "dropped",
+} as const;
+
+type ClaimedItem = {
+  readonly placed: PlacedItem;
+  readonly claim: (typeof CLAIMS)[keyof typeof CLAIMS];
+};
+
 /**
- * The first hop: every placed item has primitives in the display list, or the
- * display list reports a construct that can drop it, naming it.
+ * How the display list accounts for each placed item, in the order given:
+ * drawn, or reported by a construct that can drop it, naming it, or neither.
  */
-export const displayListDrops = (
+const claimItems = (
   items: readonly PlacedItem[],
   list: DisplayList,
-): SilentDrop[] => {
+): ClaimedItem[] => {
   const drawn = drawnContent(list);
   const reported = reportClaims(list.unsupported);
   // Interned the way the builder interns them, so a picture is matched by the
@@ -1130,20 +1352,79 @@ export const displayListDrops = (
     const source = ref === undefined ? undefined : images.snapshot()[ref];
     return source === undefined ? undefined : bytesKey(source.bytes);
   };
-  const drops: SilentDrop[] = [];
-  for (const placed of items) {
-    if (claimDrawn(placed, drawn, keyOfSource) || reported(placed)) {
-      continue;
+  const claimOf = (placed: PlacedItem): ClaimedItem["claim"] => {
+    if (claimDrawn(placed, drawn, keyOfSource)) {
+      return CLAIMS.drawn;
     }
-    drops.push({
-      pageIndex: firstPage(placed.pages),
-      kind: placed.kind,
-      layer: PDF_AUDIT_LAYERS.displayList,
-      item: placed.item,
+    return reported(placed) ? CLAIMS.reported : CLAIMS.dropped;
+  };
+  // An item on one page claims before one that may be on several, so the
+  // paint it was matched against cannot be taken by an item of a split block.
+  const claims = new Map<number, ClaimedItem["claim"]>();
+  for (const { placed, index } of items
+    .map((item, at) => ({ placed: item, index: at }))
+    .toSorted(
+      (left, right) => left.placed.pages.size - right.placed.pages.size,
+    )) {
+    claims.set(index, claimOf(placed));
+  }
+  return items.map((placed, index) => ({
+    placed,
+    claim: claims.get(index) ?? panic(`item ${String(index)} was not claimed`),
+  }));
+};
+
+const dropsOf = (claimed: readonly ClaimedItem[]): SilentDrop[] =>
+  claimed.flatMap(({ placed, claim }) =>
+    claim === CLAIMS.dropped
+      ? [
+          {
+            pageIndex: firstPage(placed.pages),
+            kind: placed.kind,
+            layer: PDF_AUDIT_LAYERS.displayList,
+            item: placed.item,
+          },
+        ]
+      : [],
+  );
+
+/**
+ * Stories with items of which a report excuses every one, so nothing in them
+ * was checked: a header, footer or footnote on one page, or a flow story
+ * (the body, an endnote) over the whole document.
+ */
+const excusedStories = (claimed: readonly ClaimedItem[]): AuditGap[] => {
+  const stories = new Map<
+    string,
+    {
+      readonly pageIndex: number;
+      readonly story: DisplayStoryRef;
+      readonly excused: boolean;
+    }
+  >();
+  for (const { placed, claim } of claimed) {
+    const key = placed.owner + storyKey(placed.story);
+    const pageIndex = firstPage(placed.pages);
+    const seen = stories.get(key);
+    stories.set(key, {
+      pageIndex: Math.min(seen?.pageIndex ?? pageIndex, pageIndex),
+      story: placed.story,
+      excused: (seen?.excused ?? true) && claim === CLAIMS.reported,
     });
   }
-  return drops;
+  return [...stories.values()].flatMap(({ pageIndex, story, excused }) =>
+    excused ? [{ kind: AUDIT_GAPS.excusedStory, pageIndex, story }] : [],
+  );
 };
+
+/**
+ * The first hop: every placed item has primitives in the display list, or the
+ * display list reports a construct that can drop it, naming it.
+ */
+export const displayListDrops = (
+  items: readonly PlacedItem[],
+  list: DisplayList,
+): SilentDrop[] => dropsOf(claimItems(items, list));
 
 /**
  * What a page's content stream is counted by. Fills and strokes are kept
@@ -1528,9 +1809,10 @@ export const auditFindings = ({
   written,
 }: AuditableExport): Result<AuditFindings, PdfStructureError> => {
   const { items, gaps } = layoutInventory(laidOut);
+  const claimed = claimItems(items, list);
   return pdfDrops(list, written).map((painted) => ({
-    drops: displayListDrops(items, list).concat(painted),
-    gaps,
+    drops: dropsOf(claimed).concat(painted),
+    gaps: [...gaps, ...excusedStories(claimed)],
   }));
 };
 

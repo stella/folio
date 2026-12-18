@@ -568,8 +568,10 @@ describe("a seeded drop in the display list", () => {
   });
 
   test("a picture whose media is missing is reported by item and is no drop", async () => {
+    // Beside text the audit checks: a story of only excused items is a gap.
     const audit = await exported(
-      PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing"),
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>` +
+        PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing"),
     );
     expect(
       audit.list.unsupported.filter(({ item }) => item !== undefined),
@@ -724,15 +726,47 @@ describe("headers, footers and footnotes", () => {
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
-  test("a header picture the builder skipped on one page is a drop on that page", async () => {
+  test.each([0, 1])(
+    "a header picture the builder skipped on page %i is a drop on that page",
+    async (pageIndex) => {
+      const audit = await withStories();
+      const drops = displayListDrops(
+        itemsOf(audit),
+        withFirstEmptied(audit.list, isImage, pageIndex),
+      );
+      expect(drops).toEqual([
+        {
+          pageIndex,
+          kind: PDF_ITEM_KINDS.picture,
+          layer: PDF_AUDIT_LAYERS.displayList,
+          item: expect.stringContaining("header:rIdHeader: "),
+        },
+      ]);
+    },
+  );
+
+  test("a header picture reported on one page does not take the one drawn on the next", async () => {
     const audit = await withStories();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isImage, 1),
+    const picture = itemsOf(audit).find(
+      ({ kind, pages }) => kind === PDF_ITEM_KINDS.picture && pages.has(0),
     );
-    expect(kindsAndLayers(drops)).toEqual([
-      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+    const blockId = picture?.scopes.at(0);
+    if (picture === undefined || blockId === undefined) {
+      throw new Error("the header places no picture on the first page");
+    }
+    const reported = withReports(withFirstEmptied(audit.list, isImage, 0), [
+      {
+        construct: UNSUPPORTED_CONSTRUCT.imageSource,
+        pageIndex: 0,
+        detail: "header image: seeded",
+        item: {
+          story: picture.story,
+          blockId,
+          ...(picture.run === undefined ? {} : { run: picture.run }),
+        },
+      },
     ]);
+    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
   });
 
   test.each([
@@ -758,6 +792,64 @@ describe("headers, footers and footnotes", () => {
       ]);
     },
   );
+
+  describe("a footnote continued on the next page", () => {
+    const NOTE_LINES = Array.from(
+      { length: 60 },
+      (_, index) =>
+        `Annotation${String.fromCodePoint(0x41 + (index % 26))}${String(index)}`,
+    );
+    const LONG_NOTE =
+      `<w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> ${NOTE_LINES[0] ?? ""}</w:t></w:r></w:p>` +
+      NOTE_LINES.slice(1)
+        .map((line) => `<w:p><w:r><w:t>${line}</w:t></w:r></w:p>`)
+        .join("");
+    const withLongNote = () =>
+      exported(
+        `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>`,
+        { footnote: LONG_NOTE },
+      );
+
+    /** The pages the audit expects a note line on. */
+    const notePages = (audit: AuditableExport, line: string): number[] =>
+      itemsOf(audit)
+        .filter(({ item }) => item.includes(`${line}" in block`))
+        .flatMap(({ pages }) => Array.from(pages));
+
+    test("each line is expected once, on the page that shows it, and a clean export drops none", async () => {
+      const audit = await withLongNote();
+      expect(audit.laidOut.layout.pages.at(1)?.footnoteWindows).toHaveLength(1);
+      const pages = NOTE_LINES.map((line) => notePages(audit, line));
+      expect(pages.every((linePages) => linePages.length === 1)).toBe(true);
+      // In note order, from the reference's page through every page after it.
+      const lastPage = audit.list.pages.length - 1;
+      expect(pages.flat()).toEqual(pages.flat().toSorted((a, b) => a - b));
+      expect(new Set(pages.flat())).toEqual(
+        new Set(Array.from({ length: lastPage + 1 }, (_, index) => index)),
+      );
+      expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    });
+
+    test("a line the builder skipped on a later page is a drop there", async () => {
+      const audit = await withLongNote();
+      const lastPage = audit.list.pages.length - 1;
+      expect(lastPage).toBeGreaterThan(0);
+      const line = NOTE_LINES.at(-1) ?? "";
+      expect(notePages(audit, line)).toEqual([lastPage]);
+      const drops = displayListDrops(
+        itemsOf(audit),
+        withFirstEmptied(audit.list, isGlyphRunOf(line), lastPage),
+      );
+      expect(drops).toEqual([
+        {
+          pageIndex: lastPage,
+          kind: PDF_ITEM_KINDS.text,
+          layer: PDF_AUDIT_LAYERS.displayList,
+          item: expect.stringContaining(`footnote:1: text run "${line}"`),
+        },
+      ]);
+    });
+  });
 });
 
 describe("a layout the audit cannot enumerate fails", () => {
@@ -788,7 +880,11 @@ describe("a layout the audit cannot enumerate fails", () => {
     );
     expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
     expect(layoutInventory(audit.laidOut).gaps).toEqual([
-      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 1 },
+      {
+        kind: AUDIT_GAPS.unenumeratedContent,
+        pageIndex: 1,
+        story: BODY_STORY,
+      },
     ]);
   });
 
@@ -797,8 +893,87 @@ describe("a layout the audit cannot enumerate fails", () => {
       `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`,
     );
     expect(layoutInventory(audit.laidOut).gaps).toEqual([
-      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 0 },
+      {
+        kind: AUDIT_GAPS.unenumeratedContent,
+        pageIndex: 0,
+        story: BODY_STORY,
+      },
     ]);
+  });
+});
+
+describe("a story the audit checks nothing in fails", () => {
+  const EMPTY_FIELD = `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`;
+  const HEADER_STORY = { kind: "header", rId: "rIdHeader" } as const;
+
+  test("a header whose only content is a field that draws nothing", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`,
+      {
+        header: EMPTY_FIELD,
+      },
+    );
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([
+      {
+        kind: AUDIT_GAPS.unenumeratedContent,
+        pageIndex: 0,
+        story: HEADER_STORY,
+      },
+    ]);
+  });
+
+  /** The export with its first picture on the first page unpainted, and reported. */
+  const withPictureReported = (
+    audit: AuditableExport,
+    story: DisplayUnsupportedItem["story"],
+  ): AuditableExport => {
+    const picture = itemsOf(audit).find(
+      ({ kind }) => kind === PDF_ITEM_KINDS.picture,
+    );
+    const blockId = picture?.scopes.at(0);
+    if (picture === undefined || blockId === undefined) {
+      throw new Error("the export places no picture");
+    }
+    return {
+      ...audit,
+      list: withReports(withFirstEmptied(audit.list, isImage, 0), [
+        {
+          construct: UNSUPPORTED_CONSTRUCT.imageSource,
+          pageIndex: 0,
+          detail: "image: seeded",
+          item: {
+            story,
+            blockId,
+            ...(picture.run === undefined ? {} : { run: picture.run }),
+          },
+        },
+      ]),
+    };
+  };
+
+  test("a document whose every item a report excuses", async () => {
+    const audit = withPictureReported(await exported(PICTURE), BODY_STORY);
+    expect(auditFindings(audit).unwrap()).toEqual({
+      drops: [],
+      gaps: [
+        { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: BODY_STORY },
+      ],
+    });
+  });
+
+  test("a header whose every item a report excuses", async () => {
+    const audit = withPictureReported(
+      await exported(`<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`, {
+        header: PICTURE,
+      }),
+      HEADER_STORY,
+    );
+    expect(auditFindings(audit).unwrap()).toEqual({
+      drops: [],
+      gaps: [
+        { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: HEADER_STORY },
+      ],
+    });
   });
 });
 

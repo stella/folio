@@ -43,7 +43,7 @@ import {
 import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
-import { blockRegion, type PageComposer } from "./regions";
+import { blockRegion, type PageComposer, storyBlockRegion } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { unsupportedItem, unsupportedRunItem } from "./unsupported";
@@ -157,8 +157,6 @@ const paintStoryBlock = ({
   }
 
   if (block.kind === "textBox" && measure.kind === "textBox") {
-    // A behind-text box paints outside its story's slot region, so its own
-    // region carries the model range that names the story.
     const fragment = {
       kind: "textBox",
       blockId: block.id,
@@ -166,11 +164,9 @@ const paintStoryBlock = ({
       y: yPx,
       width: measure.width,
       height: measure.height,
-      ...(block.pmStart === undefined ? {} : { pmStart: block.pmStart }),
-      ...(block.pmEnd === undefined ? {} : { pmEnd: block.pmEnd }),
     } as const;
     composer.region(
-      blockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
+      storyBlockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
       () => {
         paintTextBoxFragment({ composer, fragment, block, measure, context });
       },
@@ -266,7 +262,7 @@ const paintHeaderFooterFloatingImage = ({
     ...(run.pmEnd === undefined ? {} : { pmEnd: run.pmEnd }),
   };
   composer.region(
-    blockRegion({ fragment, kind: HIT_REGION_KINDS.image, context }),
+    storyBlockRegion({ fragment, kind: HIT_REGION_KINDS.image, context }),
     () => {
       composer.push(
         paintImage({

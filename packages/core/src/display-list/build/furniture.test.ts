@@ -35,6 +35,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { BlockLookup } from "../../layout-painter/index";
+import { HIT_REGION_KINDS } from "../primitives";
 import type {
   DisplayGlyphRun,
   DisplayHitRegion,
@@ -1302,6 +1303,30 @@ describe("header and footer stories", () => {
         );
         expect(boxes).toHaveLength(1);
         expect(glyphIndex(list, "Box")).toBeLessThan(glyphIndex(list, "Line"));
+      }, fakeMeasure);
+    });
+
+    test("names its story on the regions of what it paints behind its text, without model positions", () => {
+      withFakeTextMeasure(() => {
+        const anchoring = anchoringStory("anchor", "Anchor", "behind").blocks;
+        const { list } = placedStory(section, [
+          ...anchoring,
+          positionedBox(
+            {
+              horizontal: { relativeTo: "page", posOffset: 0 },
+              vertical: { relativeTo: "page", posOffset: 0 },
+            },
+            "behind",
+          ),
+        ]);
+        const storyOf = (kind: DisplayHitRegion["kind"], blockId: string) =>
+          flattenRegions(list.pages.at(0)?.regions ?? []).find(
+            (region) =>
+              region.kind === kind && region.model?.blockId === blockId,
+          )?.model?.story;
+        const story = { kind: section, rId: null };
+        expect(storyOf(HIT_REGION_KINDS.textBox, "box")).toEqual(story);
+        expect(storyOf(HIT_REGION_KINDS.image, "anchor")).toEqual(story);
       }, fakeMeasure);
     });
 
