@@ -44,6 +44,7 @@ import {
   measureFieldWidth,
   runToFontStyle,
 } from "../layout-engine/measure/paragraphMeasureShared";
+import { defaultTabStopPastLineEnd } from "../layout-engine/measure/paragraphTabs";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -2239,7 +2240,11 @@ export const startsAfterSoftWrap = (
   }
 
   const previousRun = itemBefore(block.runs, line.fromRun);
-  return previousRun !== undefined && !isLineBreakRun(previousRun);
+  return (
+    previousRun !== undefined &&
+    !isLineBreakRun(previousRun) &&
+    !isTabRun(previousRun)
+  );
 };
 
 /**
@@ -3453,6 +3458,20 @@ export function renderLine(
           followingContentEndsOnLine &&
           authoredEndpoint <= activeContentRightEdge + RIGHT_EDGE_EPSILON_PX);
       if (
+        !preservesAuthoredStop &&
+        !landsOnLeftIndent &&
+        i > 0 &&
+        i === runsForLine.length - 1 &&
+        options?.isLastLine !== true &&
+        lineRightEdgeX !== undefined &&
+        defaultTabStopPastLineEnd(
+          tabResult,
+          currentX + tabWidth,
+          lineRightEdgeX,
+        )
+      ) {
+        tabWidth = 0;
+      } else if (
         !preservesAuthoredStop &&
         !landsOnLeftIndent &&
         lineRightEdgeX !== undefined &&
