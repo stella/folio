@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -528,10 +529,7 @@ test.each([false, true])(
           let reverse = applied.value.document;
           for (const group of groups.toReversed())
             reverse = reject(reverse, group);
-          const partial = reject(
-            applied.value.document,
-            groups.at(1) ?? panic("The bookmark-start group exists."),
-          );
+          const partial = reject(applied.value.document, itemAt(groups, 1));
           const partialThenRest = reject(
             partial,
             groups.filter((_, index) => index !== 1).flat(),
@@ -561,10 +559,7 @@ test.each([false, true])(
             projectReview({ document: partialThenRest, projection: "π′" }),
           );
           const endFirstThenRest = reject(
-            reject(
-              applied.value.document,
-              groups.at(2) ?? panic("The bookmark-end group exists."),
-            ),
+            reject(applied.value.document, itemAt(groups, 2)),
             groups.filter((_, index) => index !== 2).flat(),
           );
           expect(projectReview({ document: batch, projection: "π′" })).toEqual(
