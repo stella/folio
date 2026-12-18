@@ -137,10 +137,18 @@ test("a staged insertion paints only after publication and restores the measured
       session: input.session,
       commit,
     }).unwrap();
-    const restore = paintCommittedLine(pages, {
+    const resumed = {
       transactions: warm.transactions,
       newState: warm.state,
       docChanged: true,
+    };
+    expect(paintCommittedLine(pages, resumed)).toBeUndefined();
+    expect(paintCommittedLine(pages, resumed, () => false)).toBeUndefined();
+    expect(run.textContent).toBe("Plxain text");
+    const restore = paintCommittedLine(pages, resumed, (text, offset) => {
+      expect(text).toBe(run.firstChild);
+      expect(text.data.slice(0, offset)).toBe("Plxy");
+      return true;
     });
     expect(restore).toBeDefined();
     expect(run.textContent).toBe("Plxyain text");

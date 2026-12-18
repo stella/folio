@@ -4906,10 +4906,10 @@ class CanonicalSession {
           origin,
         };
         if (typing !== undefined) {
-          recordCanonicalTyping(committed, typing);
-          // The scheduler decides when typing resumes after idle, including
-          // after an undo or an earlier non-typing transaction.
-          recordCanonicalTyping(transaction, typing);
+          recordCanonicalTyping(committed, transaction, {
+            typing,
+            baseVersion,
+          });
         }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);
