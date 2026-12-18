@@ -56,7 +56,10 @@ export const trackedChangeColor = (
  */
 export type DisplayStory = DisplayStoryRef;
 
+export type CellTextMode = "interactive" | "print";
+
 export type BuildContext = {
+  readonly cellTextMode?: CellTextMode;
   readonly splitRowText?: "complete" | "visible";
   readonly fonts: FontTable;
   readonly images: ImageTable;

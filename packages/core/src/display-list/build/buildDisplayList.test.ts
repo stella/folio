@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { BODY_TEXT_OUTLINE_LEVEL } from "@stll/docx-core/model";
+import {
+  BODY_TEXT_OUTLINE_LEVEL,
+  type TextDirection,
+} from "@stll/docx-core/model";
 
 import { layoutDocument } from "../../layout-engine/index";
 import {
@@ -20,6 +23,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { BlockLookup } from "../../layout-painter/index";
+import { applyMatrix, transformMatrix } from "../../pdf/pageSpace";
 import { writePdf } from "../../pdf/writePdf";
 import type {
   DisplayGlyphRun,
@@ -1146,6 +1150,211 @@ describe("buildDisplayList: paint order", () => {
       ).toBe(true);
     }, fakeMeasure);
   });
+
+  const rotatedCellTable = (
+    textDirection: TextDirection,
+    blocks: ParagraphBlock[],
+  ): TableBlock => {
+    const border = { width: 1, style: "solid", color: "#333333" } as const;
+    return {
+      kind: "table",
+      id: `rotated-${textDirection}`,
+      columnWidths: [40],
+      rows: [
+        {
+          id: "r0",
+          height: 120,
+          heightRule: "exact",
+          cells: [
+            {
+              id: "c0",
+              background: "#EEEEEE",
+              borders: {
+                top: border,
+                bottom: border,
+                left: border,
+                right: border,
+              },
+              padding: { top: 6, right: 4, bottom: 6, left: 4 },
+              textDirection,
+              blocks,
+            },
+          ],
+        },
+      ],
+    };
+  };
+
+  test.each([
+    ["btLr", -90],
+    ["lr", -90],
+    ["tbRl", 90],
+    ["rl", 90],
+  ] as const)(
+    "rotates %s table cell text in a rotateGroup while keeping background and borders fixed",
+    (textDirection, expectedDegrees) => {
+      withFakeTextMeasure(() => {
+        // "Vertical" is 40px wide: wider than the 32px horizontal cell inner
+        // width, so staying on one line proves measurement swapped to the cell's
+        // vertical span (less the two padding insets).
+        const list = buildDisplayList({
+          cellTextMode: "print",
+          ...buildLayout([
+            rotatedCellTable(textDirection, [para("cp", "Vertical")]),
+          ]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        });
+        const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+
+        const backgroundIndex = primitives.findIndex(
+          ({ kind }) => kind === "rect",
+        );
+        const firstBorderIndex = primitives.findIndex(
+          ({ kind }) => kind === "line",
+        );
+        const rotateIndex = primitives.findIndex(
+          ({ kind }) => kind === "rotateGroup",
+        );
+
+        expect(backgroundIndex).toBe(0);
+        expect(firstBorderIndex).toBeGreaterThan(backgroundIndex);
+        expect(rotateIndex).toBeGreaterThan(firstBorderIndex);
+        expect(primitives.filter(({ kind }) => kind === "line")).toHaveLength(
+          4,
+        );
+        expect(glyphRuns(primitives)).toHaveLength(0);
+        expect(list.unsupported).toEqual([]);
+
+        const background = primitives.at(backgroundIndex);
+        const rotated = primitives.at(rotateIndex);
+        if (background?.kind !== "rect" || rotated?.kind !== "rotateGroup") {
+          throw new Error("Expected unrotated cell chrome and a rotateGroup");
+        }
+
+        const cellRect = background.rect;
+        expect(cellRect).toMatchObject({
+          xPx: MARGINS.left,
+          yPx: MARGINS.top,
+          widthPx: 40,
+        });
+        expect(cellRect.heightPx).toBeGreaterThanOrEqual(120);
+        expect(rotated.degrees).toBe(expectedDegrees);
+        expect(rotated.originXPx).toBeCloseTo(
+          cellRect.xPx + cellRect.widthPx / 2,
+          6,
+        );
+        expect(rotated.originYPx).toBeCloseTo(
+          cellRect.yPx + cellRect.heightPx / 2,
+          6,
+        );
+
+        const runs = glyphRuns(rotated.children);
+        expect(runs).toHaveLength(1);
+        const run = runs.at(0);
+        if (run === undefined) {
+          throw new Error("Expected rotated glyph run");
+        }
+        expect(run.text).toBe("Vertical");
+
+        const runWidthPx = "Vertical".length * CHAR_WIDTH_PX;
+        const matrix = transformMatrix(rotated);
+        const start = applyMatrix(matrix, run.xPx, run.baselineYPx);
+        const end = applyMatrix(matrix, run.xPx + runWidthPx, run.baselineYPx);
+
+        expect(start.x).toBeCloseTo(end.x, 6);
+        expect(start.x).toBeGreaterThan(cellRect.xPx);
+        expect(start.x).toBeLessThan(cellRect.xPx + cellRect.widthPx);
+        if (expectedDegrees === -90) {
+          expect(start.y).toBeCloseTo(cellRect.yPx + cellRect.heightPx - 6, 6);
+          expect(end.y).toBeCloseTo(start.y - runWidthPx, 6);
+        } else {
+          expect(start.y).toBeCloseTo(cellRect.yPx + 6, 6);
+          expect(end.y).toBeCloseTo(start.y + runWidthPx, 6);
+        }
+      }, fakeMeasure);
+    },
+  );
+
+  test("retains interactive glyphs when a cell requests a quarter turn", () => {
+    withFakeTextMeasure(() => {
+      const list = buildFrom([rotatedCellTable("btLr", [para("cp", "Cell")])]);
+      expect(glyphRuns(list.pages.at(0)?.primitives ?? []).at(0)?.text).toBe(
+        "Cell",
+      );
+      expect(
+        list.unsupported.some(
+          (entry) => entry.construct === UNSUPPORTED_CONSTRUCT.verticalCellText,
+        ),
+      ).toBe(true);
+    }, fakeMeasure);
+  });
+
+  test("advances rotated cell lines left-to-right for btLr and right-to-left for tbRl", () => {
+    withFakeTextMeasure(() => {
+      const lineXs = (textDirection: "btLr" | "tbRl"): readonly number[] => {
+        const list = buildDisplayList({
+          ...buildLayout([
+            rotatedCellTable(textDirection, [
+              para("p0", "First"),
+              para("p1", "Second"),
+            ]),
+          ]),
+          cellTextMode: "print",
+        });
+        const primitives = list.pages.at(0)?.primitives ?? [];
+        const rotated = primitives.find(({ kind }) => kind === "rotateGroup");
+        if (rotated?.kind !== "rotateGroup") {
+          throw new Error(`Expected rotateGroup for ${textDirection}`);
+        }
+        const matrix = transformMatrix(rotated);
+        return glyphRuns(rotated.children).map(
+          (run) => applyMatrix(matrix, run.xPx, run.baselineYPx).x,
+        );
+      };
+
+      const [btLrFirst, btLrSecond] = lineXs("btLr");
+      const [tbRlFirst, tbRlSecond] = lineXs("tbRl");
+      if (
+        btLrFirst === undefined ||
+        btLrSecond === undefined ||
+        tbRlFirst === undefined ||
+        tbRlSecond === undefined
+      ) {
+        throw new Error("Expected two lines in each rotated cell");
+      }
+
+      expect(btLrSecond).toBeGreaterThan(btLrFirst);
+      expect(tbRlSecond).toBeLessThan(tbRlFirst);
+    }, fakeMeasure);
+  });
+
+  test.each(["tbRlV", "rlV", "tbLrV", "lrV"] as const)(
+    "preserves unsupported verticalCellText reporting for %s",
+    (textDirection) => {
+      withFakeTextMeasure(() => {
+        const list = buildDisplayList({
+          cellTextMode: "print",
+          ...buildLayout([
+            rotatedCellTable(textDirection, [para("cp", "Cell")]),
+          ]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        });
+        const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+
+        expect(primitives.some(({ kind }) => kind === "rotateGroup")).toBe(
+          false,
+        );
+        expect(glyphRuns(primitives).at(0)?.text).toBe("Cell");
+        expect(list.unsupported).toEqual([
+          {
+            construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
+            pageIndex: 0,
+            detail: `w:textDirection ${textDirection} paints horizontally`,
+          },
+        ]);
+      }, fakeMeasure);
+    },
+  );
 
   test.each([
     ["sysDash", "dashed"],
