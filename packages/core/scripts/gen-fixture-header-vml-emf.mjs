@@ -24,6 +24,10 @@ import { ZipArchive } from "@stll/docx-core/zip";
 // ---------------------------------------------------------------------------
 // 1. Build a tiny PNG (96×80 solid teal) without external assets.
 // ---------------------------------------------------------------------------
+/**
+ * @param {string} type
+ * @param {Buffer} data
+ */
 function chunk(type, data) {
   const len = Buffer.alloc(4);
   len.writeUInt32BE(data.length);
@@ -32,6 +36,11 @@ function chunk(type, data) {
   crc.writeUInt32BE(crc32(Buffer.concat([t, data])));
   return Buffer.concat([len, t, data, crc]);
 }
+/**
+ * @param {number} w
+ * @param {number} h
+ * @param {readonly [number, number, number]} rgb
+ */
 function makePng(w, h, [r, g, b]) {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdr = Buffer.alloc(13);
@@ -62,6 +71,7 @@ function makePng(w, h, [r, g, b]) {
 // ---------------------------------------------------------------------------
 // 2. Wrap the PNG in a minimal EMF: EMR_HEADER + PNG payload + EMR_EOF.
 // ---------------------------------------------------------------------------
+/** @param {Buffer} png */
 function wrapAsEmf(png) {
   const header = Buffer.alloc(88);
   header.writeUInt32LE(1, 0); // EMR_HEADER
