@@ -1946,9 +1946,22 @@ export function measureBlocks(
         activeZones.length > 0 || projectedTableZones.length > 0
           ? [...activeZones, ...projectedTableZones]
           : undefined;
-      const blockZones = isUndecoratedParagraphMark(block)
-        ? zones?.filter((zone) => zone.source !== "floatingTable")
-        : zones;
+      const blockZones =
+        zones && isUndecoratedParagraphMark(block)
+          ? zones.flatMap((zone) => {
+              if (zone.source !== "floatingTable") {
+                return [zone];
+              }
+              if (
+                zone.topY < cumulativeY &&
+                getFloatingAvailableWidth(zone, blockWidth) <
+                  MIN_WRAP_SEGMENT_WIDTH
+              ) {
+                return [{ ...zone, fullWidthBlock: true }];
+              }
+              return [];
+            })
+          : zones;
       ({ measure, outcome } = measureBlockWithOutcome(
         block,
         blockWidth,
