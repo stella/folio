@@ -63,7 +63,7 @@ type Owner = {
   readonly bottom: number;
   readonly width: number;
   readonly height: number;
-  /** Whether it or an element above it, up to the page, is transformed or zoomed. */
+  /** Whether it or any element above it, up to the root, is transformed or zoomed. */
   readonly transformed: boolean;
 };
 
@@ -84,9 +84,15 @@ const paintedLineBoxes = (page: Page): Promise<PaintedLine[]> =>
   page.evaluate(() => {
     const found: PaintedLine[] = [];
     const pages = [...document.querySelectorAll<HTMLElement>(".layout-page")];
-    const flat = (element: HTMLElement): boolean => {
+    const flat = (element: Element): boolean => {
       const style = getComputedStyle(element);
-      return style.transform === "none" && style.zoom === "1";
+      return (
+        style.transform === "none" &&
+        style.scale === "none" &&
+        style.rotate === "none" &&
+        style.translate === "none" &&
+        style.zoom === "1"
+      );
     };
     for (const [index, pageElement] of pages.entries()) {
       const walker = document.createTreeWalker(
@@ -94,6 +100,15 @@ const paintedLineBoxes = (page: Page): Promise<PaintedLine[]> =>
         NodeFilter.SHOW_TEXT,
       );
       const pageBox = pageElement.getBoundingClientRect();
+      // The editor zooms by scaling a wrapper above the page.
+      const pageAndAbove: Element[] = [];
+      for (
+        let element: Element | null = pageElement;
+        element;
+        element = element.parentElement
+      ) {
+        pageAndAbove.push(element);
+      }
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = (node.textContent ?? "").trim();
         if (!/^(?:A|B\d?)\d{3}$/u.test(text)) continue;
@@ -118,7 +133,7 @@ const paintedLineBoxes = (page: Page): Promise<PaintedLine[]> =>
             bottom: rect.bottom,
             width: rect.width,
             height: rect.height,
-            transformed: ![...chain.slice(at), pageElement].every(flat),
+            transformed: ![...chain.slice(at), ...pageAndAbove].every(flat),
           };
         });
         found.push({
