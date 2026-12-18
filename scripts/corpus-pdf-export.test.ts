@@ -475,6 +475,32 @@ describe("a clean export", () => {
     ).toEqual([["1"]]);
   });
 
+  describe("a row split over pages whose only content is a PAGE field", () => {
+    const splitRow = (cell: string): string =>
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>` +
+      `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${cell}</w:tc></w:tr></w:tbl>`;
+    const PAGE_FIELD = `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`;
+    // Enough empty lines to carry the row onto a second page, not a third.
+    const EMPTY_LINES = "<w:p/>".repeat(40);
+
+    const fieldTexts = async (cell: string): Promise<string[][]> => {
+      const audit = await exported(splitRow(cell));
+      expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[0, 1]]]);
+      expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
+      return itemsOf(audit).flatMap((placed) =>
+        placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
+      );
+    };
+
+    test("expects the page of its line, at the top of the row", async () => {
+      expect(await fieldTexts(PAGE_FIELD + EMPTY_LINES)).toEqual([["1"]]);
+    });
+
+    test("expects the page of its line, below the cut", async () => {
+      expect(await fieldTexts(EMPTY_LINES + PAGE_FIELD)).toEqual([["2"]]);
+    });
+  });
+
   test("places every kind of item and drops none of them", async () => {
     const audit = await exported();
     const kinds = new Set(itemsOf(audit).map(({ kind }) => kind));
@@ -1061,27 +1087,6 @@ describe("a layout the audit cannot enumerate fails", () => {
       pageIndex: 0,
       blockId: String(fragment.blockId),
     });
-  });
-
-  test("a row split over pages whose only content is a PAGE field expects the page its paragraph is on", async () => {
-    const audit = await exported(
-      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>` +
-        `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>` +
-        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>` +
-        "<w:p/>".repeat(70) +
-        `</w:tc></w:tr></w:tbl>`,
-    );
-    const pages = tableRowsByPage(audit);
-    expect(pages.length).toBeGreaterThan(1);
-    expect(pages.every((rows) => rows.length === 1)).toBe(true);
-    const items = itemsOf(audit);
-    expect(items).toHaveLength(1);
-    expect(
-      items.flatMap((placed) =>
-        placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
-      ),
-    ).toEqual([["1"]]);
-    expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
   });
 
   test("a table row of only a field that draws nothing, on a page of its own, holds nothing", async () => {

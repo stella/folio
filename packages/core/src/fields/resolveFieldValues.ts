@@ -8,6 +8,15 @@ import {
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { measuredFieldText } from "../layout-engine/measure/paragraphMeasureShared";
+import {
+  type TableFragmentRowClip,
+  tableFragmentRowClips,
+} from "../layout-engine/measure/tableFragmentRows";
+import {
+  BREAK_OFFSET_EPSILON,
+  type TableRowFieldLine,
+  tableRowFieldLines,
+} from "../layout-engine/tableRowBreak";
 import type {
   BlockId,
   FieldFormulaPart,
@@ -17,6 +26,7 @@ import type {
   Measure,
   MeasuredFieldText,
   Page,
+  TableBlock,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
 import type { NoteStoryKey } from "../types/editor-story";
@@ -83,7 +93,7 @@ export type ResolveFieldValuesOptions = {
  * Resolve every body field run to its text against a finished layout, keyed
  * by the run's `pmStart`. The body is painted once, so every field is `fixed`:
  * evaluated for the page the line holding it lands on (a field inside a table
- * takes its row's first page, one inside a text box the box's page) and
+ * the page showing its line of the row, one inside a text box the box's page) and
  * painted exactly as measured. Feed `values` back into
  * `measureBlocks({ fieldValues })` and lay out again until they settle.
  */
@@ -99,13 +109,39 @@ export function resolveFieldValues({
     );
   }
   const measureById = new Map<BlockId, Measure>();
+  const tableById = new Map<BlockId, TableBlock>();
   for (const [index, block] of blocks.entries()) {
     // SAFETY: the lengths are equal, checked above.
     measureById.set(block.id, measures[index]!);
+    if (block.kind === "table") {
+      tableById.set(block.id, block);
+    }
   }
   const blockPage = buildBlockPageMap(pages);
   const linePages = buildParagraphLinePageMap(pages);
-  const tableRowPage = buildTableRowPageMap(pages);
+  const tableRowShowings = buildTableRowShowings(pages, measureById);
+  const rowFieldLines = new Map<
+    string,
+    ReadonlyMap<FieldRun, TableRowFieldLine>
+  >();
+  const tableRowFieldLine = (
+    tableId: BlockId,
+    rowIndex: number,
+    run: FieldRun,
+  ): TableRowFieldLine | undefined => {
+    const key = tableRowKey(tableId, rowIndex);
+    let lines = rowFieldLines.get(key);
+    if (lines === undefined) {
+      const table = tableById.get(tableId);
+      const measure = measureById.get(tableId);
+      lines =
+        table && measure?.kind === "table"
+          ? tableRowFieldLines(table, measure, rowIndex)
+          : new Map();
+      rowFieldLines.set(key, lines);
+    }
+    return lines.get(run);
+  };
   const fields: FieldAnchor[] = [];
   for (const block of blocks) {
     collectFieldAnchors(block, fields);
@@ -121,7 +157,8 @@ export function resolveFieldValues({
     const place = resolveAnchorPlace(field, {
       blockPage,
       linePages,
-      tableRowPage,
+      tableRowShowings,
+      tableRowFieldLine,
       measureById,
     });
     const measured = fixedFieldText(run, run.pmStart, place, shared);
@@ -537,27 +574,61 @@ function buildParagraphLinePageMap(
   return map;
 }
 
-function buildTableRowPageMap(pages: readonly Page[]): Map<string, FieldPlace> {
-  const map = new Map<string, FieldPlace>();
+/** A page showing a table row, and the part of the row it shows. */
+type TableRowShowing = {
+  readonly place: FieldPlace;
+  /** Undefined when the page shows the row whole. */
+  readonly clip: TableFragmentRowClip | undefined;
+};
+
+/** Each table row's showings, in page order. */
+function buildTableRowShowings(
+  pages: readonly Page[],
+  measureById: ReadonlyMap<BlockId, Measure>,
+): Map<string, TableRowShowing[]> {
+  const map = new Map<string, TableRowShowing[]>();
   for (const page of pages) {
     for (const fragment of page.fragments) {
       if (fragment.kind !== "table") {
         continue;
       }
+      const measure = measureById.get(fragment.blockId);
+      const clips =
+        measure?.kind === "table"
+          ? tableFragmentRowClips(fragment, measure)
+          : undefined;
       for (
         let rowIndex = fragment.fromRow;
         rowIndex < fragment.toRow;
         rowIndex++
       ) {
         const key = tableRowKey(fragment.blockId, rowIndex);
-        if (!map.has(key)) {
-          map.set(key, pagePlace(page));
-        }
+        const showings = map.get(key) ?? [];
+        showings.push({
+          place: pagePlace(page),
+          clip: clips?.[rowIndex - fragment.fromRow],
+        });
+        map.set(key, showings);
       }
     }
   }
   return map;
 }
+
+/** Whether a page shows the line: a split row shows the lines ending in its part. */
+const showsLine = (
+  { clip }: TableRowShowing,
+  { cellIndex, bottom }: TableRowFieldLine,
+): boolean => {
+  if (clip === undefined) {
+    return true;
+  }
+  const band = clip.cells?.[cellIndex] ?? clip;
+  return (
+    bottom > band.top + BREAK_OFFSET_EPSILON &&
+    bottom <= band.bottom + BREAK_OFFSET_EPSILON
+  );
+};
 
 function tableRowKey(blockId: BlockId, rowIndex: number): string {
   return `${blockId}:${rowIndex}`;
@@ -566,14 +637,25 @@ function tableRowKey(blockId: BlockId, rowIndex: number): string {
 type AnchorPlaces = {
   readonly blockPage: ReadonlyMap<BlockId, FieldPlace>;
   readonly linePages: ReadonlyMap<BlockId, readonly LineRange[]>;
-  readonly tableRowPage: ReadonlyMap<string, FieldPlace>;
+  readonly tableRowShowings: ReadonlyMap<string, readonly TableRowShowing[]>;
+  readonly tableRowFieldLine: (
+    tableId: BlockId,
+    rowIndex: number,
+    run: FieldRun,
+  ) => TableRowFieldLine | undefined;
   readonly measureById: ReadonlyMap<BlockId, Measure>;
 };
 
 /** The page a field is painted on; absent for a block no page places. */
 function resolveAnchorPlace(
   field: FieldAnchor,
-  { blockPage, linePages, tableRowPage, measureById }: AnchorPlaces,
+  {
+    blockPage,
+    linePages,
+    tableRowShowings,
+    tableRowFieldLine,
+    measureById,
+  }: AnchorPlaces,
 ): FieldPlace | undefined {
   switch (field.type) {
     case "line": {
@@ -594,11 +676,15 @@ function resolveAnchorPlace(
     }
     case "block":
       return blockPage.get(field.blockId);
-    case "tableRow":
-      return (
-        tableRowPage.get(tableRowKey(field.blockId, field.rowIndex)) ??
-        blockPage.get(field.blockId)
-      );
+    case "tableRow": {
+      const showings =
+        tableRowShowings.get(tableRowKey(field.blockId, field.rowIndex)) ?? [];
+      const line = tableRowFieldLine(field.blockId, field.rowIndex, field.run);
+      const showing =
+        (line && showings.find((candidate) => showsLine(candidate, line))) ??
+        showings.at(0);
+      return showing?.place ?? blockPage.get(field.blockId);
+    }
     default:
       field satisfies never;
       return panic("unhandled field anchor");
