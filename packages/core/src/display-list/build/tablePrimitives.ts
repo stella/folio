@@ -391,8 +391,9 @@ const paintCell = ({
 
   const padding = resolveTableCellPadding(cell);
   const directionMode = cellTextDirectionMode(cell.textDirection);
-  // A rotateGroup carries paint only. Interactive regions, links, comments
-  // and nested block layouts still need their original coordinate space.
+  // A rotateGroup carries its children's regions in its unturned space, but
+  // links and comment rectangles are collected in page space, so only a print
+  // cell of plain text runs rotates; any other paints horizontally, reported.
   const isRotated =
     directionMode === "rotated" &&
     context.cellTextMode === "print" &&
