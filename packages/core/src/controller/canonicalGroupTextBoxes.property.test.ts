@@ -8,7 +8,12 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
-import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
+import {
+  EditorState,
+  NodeSelection,
+  type Selection,
+  TextSelection,
+} from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -40,6 +45,7 @@ import {
   type CanonicalCopy,
   canonicalCopy,
   canonicalCopyContent,
+  draggedSelection,
   prepareCanonicalDrop,
   prepareCanonicalPaste,
 } from "./canonicalClipboard";
@@ -235,6 +241,8 @@ const KEPT = { editing: 1, pending: 1, accept: 1, reject: 1 } as const;
 const GESTURES = [
   { name: "copyDrawing", takes: "drawing", groups: PLACED },
   { name: "dragCopyDrawing", takes: "drawing", groups: PLACED },
+  { name: "dragCopyUnselected", takes: "drawing", groups: PLACED },
+  { name: "dragMoveUnselected", takes: "drawing", groups: MOVED },
   { name: "copyDrawingAcross", takes: "drawing", groups: KEPT },
   { name: "replaceAfterPicture", takes: "drawing", groups: KEPT },
   { name: "deleteAfterPicture", takes: "drawing", groups: KEPT },
@@ -318,6 +326,38 @@ const preparePasteCopy = async ({
     sourceCopy: copy,
     ...(sourceParts === undefined ? {} : { sourceParts }),
   });
+};
+
+/**
+ * Start a drag of the first picture the editor showing `state` draws, as a
+ * pointer does: what the editor drags, and what was selected.
+ */
+const dragPicture = (
+  state: EditorState,
+): {
+  dragging: NonNullable<EditorView["dragging"]>;
+  captured: Selection;
+} => {
+  const release = acquireHarnessDom();
+  try {
+    const view = new EditorView(document.createElement("div"), { state });
+    const event = new DragEvent("dragstart", {
+      bubbles: true,
+      cancelable: true,
+    });
+    // The DOM this runs in leaves a constructed drag event without one.
+    Object.defineProperty(event, "dataTransfer", { value: new DataTransfer() });
+    const captured = view.state.selection;
+    view.dom.querySelector("img")?.dispatchEvent(event);
+    const { dragging } = view;
+    view.destroy();
+    return {
+      dragging: dragging ?? panic("The picture did not start a drag."),
+      captured,
+    };
+  } finally {
+    release();
+  }
 };
 
 /** Paste what `copy` took from `from` into `session` at `target`. */
@@ -428,6 +468,32 @@ const perform = async ({
       }).unwrap();
       expect(commit.warnings).toEqual([]);
       return { state: publish(session, state, commit), commits: 1 };
+    }
+    case "dragCopyUnselected":
+    case "dragMoveUnselected": {
+      // A drag of the picture while something else is selected: a caret in
+      // "One", or "On" itself.
+      const selected = state.apply(
+        state.tr.setSelection(
+          extent.start % 2 === 0
+            ? TextSelection.create(doc, 2)
+            : TextSelection.create(doc, 1, 3),
+        ),
+      );
+      const { dragging, captured } = dragPicture(selected);
+      const move = name === "dragMoveUnselected";
+      const commit = prepareCanonicalDrop({
+        session,
+        state: selected,
+        slice: dragging.slice,
+        target: besideOrTail(doc),
+        drag: {
+          type: move ? "move" : "copy",
+          selection: draggedSelection(dragging, captured),
+        },
+      }).unwrap();
+      expect(commit.warnings).toEqual([]);
+      return { state: publish(session, selected, commit), commits: 1 };
     }
     case "deleteForward":
     case "deleteBackward": {
@@ -578,7 +644,12 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
       async (generated, other, gesture, outcome, beside, edited, extent) => {
         const { name } = gesture;
         // A move onto its own group lands where it was: give it another.
-        if (name === "moveDrawing" && beside && other === null) return;
+        if (
+          (name === "moveDrawing" || name === "dragMoveUnselected") &&
+          beside &&
+          other === null
+        )
+          return;
         const source = await packageWith({ group: generated, other });
         const copiedFrom =
           name === "pasteParagraph" || name === "copyDrawingAcross"

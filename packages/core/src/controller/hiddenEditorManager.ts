@@ -164,6 +164,7 @@ import {
   type CanonicalPasteCommit,
   type CanonicalPasteError,
   type CanonicalPasteWarning,
+  draggedSelection,
   prepareCanonicalDrop,
   prepareCanonicalPaste,
 } from "./canonicalClipboard";
@@ -1651,7 +1652,7 @@ export const createHiddenEditorManager = (
           captured.type === "dragging" &&
           captured.session === editorSession.session &&
           captured.version === editorSession.session.version
-            ? captured.selection
+            ? draggedSelection(pmView.dragging, captured.selection)
             : undefined;
         if (moved && own === undefined) {
           refuse("The dragged content changed or has no captured source.", {

@@ -1,7 +1,12 @@
 import { panic, Result } from "better-result";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
-import type { EditorState, Selection } from "prosemirror-state";
+import {
+  type EditorState,
+  NodeSelection,
+  type Selection,
+} from "prosemirror-state";
 import { CellSelection, tableNodeTypes } from "prosemirror-tables";
+import type { EditorView } from "prosemirror-view";
 
 import {
   DRAWING_RAW_XML_MODES,
@@ -2495,10 +2500,25 @@ export const prepareCanonicalPaste = ({
   );
 };
 
+/**
+ * What a drag that began in the editor takes: the node ProseMirror drags in
+ * place of the selection, as for a picture dragged while something else is
+ * selected, or else the selection the drag began with.
+ */
+export const draggedSelection = (
+  dragging: EditorView["dragging"],
+  selection: Selection,
+): Selection => {
+  // ProseMirror keeps that node on the drag outside its typings.
+  const node =
+    dragging !== null && "node" in dragging ? dragging.node : undefined;
+  return node instanceof NodeSelection ? node : selection;
+};
+
 /** A drag the editor that shows the document took from it. */
 type CanonicalDrag = {
   type: "move" | "copy";
-  /** What was selected when the drag began. */
+  /** What the drag takes, from {@link draggedSelection}. */
   selection: Selection;
 };
 
