@@ -1326,6 +1326,30 @@ describe("buildDisplayList: paint order", () => {
     }, fakeMeasure);
   });
 
+  test("clips turned cell lines that run past the cell's width", () => {
+    withFakeTextMeasure(() => {
+      const list = buildDisplayList({
+        ...buildLayout([
+          rotatedCellTable(
+            "btLr",
+            ["p0", "p1", "p2", "p3", "p4", "p5"].map((id) => para(id, "Line")),
+          ),
+        ]),
+        cellTextMode: "print",
+      });
+      // The first primitive is the page background.
+      const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+      const background = primitives.find(({ kind }) => kind === "rect");
+      const clip = primitives.find(({ kind }) => kind === "clipGroup");
+      if (background?.kind !== "rect" || clip?.kind !== "clipGroup") {
+        throw new Error("Expected the cell background and a clipGroup");
+      }
+      expect(clip.rect).toEqual(background.rect);
+      expect(clip.children.map(({ kind }) => kind)).toEqual(["rotateGroup"]);
+      expect(primitives.some(({ kind }) => kind === "rotateGroup")).toBe(false);
+    }, fakeMeasure);
+  });
+
   test.each(["tbRlV", "rlV", "tbLrV", "lrV"] as const)(
     "preserves unsupported verticalCellText reporting for %s",
     (textDirection) => {
