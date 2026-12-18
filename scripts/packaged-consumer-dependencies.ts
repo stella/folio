@@ -5,7 +5,9 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { Lock } from "./ci-scoped-install";
 import { installCleanRoomDependencies } from "./clean-room-install";
+import { ROOM_PEERS } from "./host-peer-policy";
 import { publicEntries } from "./lib/packed-exports";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 import { buildAndPack, repoRoot } from "./packaged-consumer-lib";
@@ -68,6 +70,20 @@ try {
         dependencies: [archive, ...peers],
         linker: "isolated",
       });
+      // Core exercises the complete surface, including its Yjs room. Every
+      // other package must install and type-check without the room peers.
+      if (pkg.name !== "@stll/folio-core") {
+        const lock: Lock = Bun.JSONC.parse(
+          await Bun.file(path.join(consumer, "bun.lock")).text(),
+        );
+        for (const [resolution] of Object.values(lock.packages)) {
+          if (ROOM_PEERS.some((peer) => resolution.startsWith(`${peer}@`))) {
+            throw new TypeError(
+              `${pkg.name} installed ${resolution} without collaboration`,
+            );
+          }
+        }
+      }
       // Keep package resolution isolated even if Bun's global config chooses hoisting.
       // No repository tool/runtime packages are added to the consumer.
       const entries = publicEntries({
