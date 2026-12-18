@@ -22,6 +22,7 @@ import {
   resolveHeaderFooterFloatingTablePosition,
   resolveHeaderFooterTextBoxPosition,
 } from "../../layout-engine/measure/headerFooterPlacement";
+import { noteSpaceBefore } from "../../layout-engine/measure/storyParagraphSpacing";
 import { resolveTableInlineOffset } from "../../layout-engine/measure/tableInlinePlacement";
 import type {
   FlowBlock,
@@ -55,6 +56,8 @@ type PaintStoryBlockOptions = {
   readonly measure: Measure;
   readonly xPx: number;
   readonly yPx: number;
+  /** The space a paragraph holds above its lines. */
+  readonly spaceBeforePx?: number;
   readonly widthPx: number;
   readonly context: BuildContext;
   /** Names the story in an `unsupported` entry, e.g. `"footnote 3"`. */
@@ -71,6 +74,7 @@ const paintStoryBlock = ({
   measure,
   xPx,
   yPx,
+  spaceBeforePx = 0,
   widthPx,
   context,
   label,
@@ -83,9 +87,9 @@ const paintStoryBlock = ({
       kind: "paragraph",
       blockId: block.id,
       x: xPx,
-      y: yPx,
+      y: yPx + spaceBeforePx,
       width: widthPx,
-      height: measure.totalHeight,
+      height: measure.totalHeight - spaceBeforePx,
       fromLine: 0,
       toLine: measure.lines.length,
     } as const;
@@ -303,21 +307,29 @@ export const paintFootnoteBlocks = ({
     }
     const prevBlock = blocks[index - 1];
     const nextBlock = blocks[index + 1];
+    const nextMeasure = measures[index + 1];
+    const spaceBeforePx = noteSpaceBefore(block, measure);
     paintStoryBlock({
       composer,
       block,
       measure,
       xPx,
       yPx: cursorYPx,
+      spaceBeforePx,
       widthPx,
       context,
       label,
       construct: UNSUPPORTED_CONSTRUCT.footnoteContent,
       ...(prevBlock?.kind === "paragraph"
-        ? { prevParagraph: { block: prevBlock, gapPx: 0 } }
+        ? { prevParagraph: { block: prevBlock, gapPx: spaceBeforePx } }
         : {}),
-      ...(nextBlock?.kind === "paragraph"
-        ? { nextParagraph: { block: nextBlock, gapPx: 0 } }
+      ...(nextBlock?.kind === "paragraph" && nextMeasure !== undefined
+        ? {
+            nextParagraph: {
+              block: nextBlock,
+              gapPx: noteSpaceBefore(nextBlock, nextMeasure),
+            },
+          }
         : {}),
     });
     cursorYPx += measuredHeightPx(measure);
@@ -510,7 +522,8 @@ export const paintHeaderFooterBlocks = (
           block,
           measure,
           xPx,
-          yPx: blockYPx + headerFooterSpaceBefore(block, measure),
+          yPx: blockYPx,
+          spaceBeforePx: headerFooterSpaceBefore(block, measure),
           widthPx,
           context,
           label,

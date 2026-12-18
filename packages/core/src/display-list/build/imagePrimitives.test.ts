@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 
 import { bytesToDataUrl } from "../../utils/base64";
 import { encodeUtf8 } from "../../utils/textEncoding";
+import { PICTURE_PLACEHOLDER_SVG } from "../../utils/unpaintableImages";
 import { ImageTable } from "./imagePrimitives";
 
 const MALFORMED_BASE64_URL = "data:image/png;base64,!!!not-base64!!!";
@@ -41,6 +42,19 @@ describe("ImageTable.intern", () => {
       pixelHeight: 48,
     });
   });
+
+  test.each([
+    `data:image/svg+xml;charset=utf-8,${encodeURIComponent(PICTURE_PLACEHOLDER_SVG)}`,
+    bytesToDataUrl(encodeUtf8(PICTURE_PLACEHOLDER_SVG), "image/svg+xml"),
+  ])(
+    "the placeholder of an undrawable picture is reported, not drawn",
+    (src) => {
+      const images = new ImageTable();
+
+      expect(images.intern(src)).toBeUndefined();
+      expect(images.failureFor(src)).toContain("cannot be drawn");
+    },
+  );
 
   test("a converted metafile's SVG takes its size from its view box", () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 48"/>';

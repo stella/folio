@@ -14,6 +14,7 @@ import fc from "fast-check";
 
 import {
   MAX_REVISION_ID,
+  paragraphNumberingReference,
   paragraphNumberingReferenceId,
 } from "@stll/docx-core/model";
 
@@ -46,7 +47,7 @@ const CLEAN = {
 const clauseParagraph = (text: string): Paragraph => ({
   type: "paragraph",
   formatting: {
-    numPr: { kind: "reference", numId: 1, ilvl: 0 },
+    numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
     styleId: "ClauseParagraph1",
   },
   content: [{ type: "run", formatting: {}, content: [{ type: "text", text }] }],

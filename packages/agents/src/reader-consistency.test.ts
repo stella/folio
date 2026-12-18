@@ -20,6 +20,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { paragraphNumberingFromSlots } from "@stll/folio-core/docx";
 import { fromMarkdown, toMarkdown } from "@stll/folio-core/markdown";
 import {
@@ -586,11 +587,10 @@ const LIST_EDITS: Record<string, ListEdit> = {
             type: "insertBeforeBlock",
             blockId: anchor.id,
             text: `Joined ${step}`,
-            numbering: {
-              kind: "reference",
+            numbering: paragraphNumberingReference({
               numId: member.numId,
               ilvl: member.level,
-            },
+            }),
           },
         ]
       : null;
@@ -612,11 +612,10 @@ const LIST_EDITS: Record<string, ListEdit> = {
             type: "insertAfterBlock",
             blockId: to.id,
             text: item.text,
-            numbering: {
-              kind: "reference",
+            numbering: paragraphNumberingReference({
               numId: reference.numId,
               ilvl: reference.level,
-            },
+            }),
           },
           { id: "remove", type: "deleteBlock", blockId: item.id },
         ]
@@ -637,11 +636,10 @@ const LIST_EDITS: Record<string, ListEdit> = {
         type: "setBlockParagraphProperties",
         blockId: item.id,
         properties: {
-          numbering: {
-            kind: "reference",
+          numbering: paragraphNumberingReference({
             numId: reference.numId,
             ilvl: nextLevel,
-          },
+          }),
         },
       },
     ];

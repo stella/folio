@@ -11,6 +11,21 @@ type CollapseStoryParagraphSpacingOptions = {
   readonly flowHeightOf: (block: FlowBlock, measure: Measure) => number;
 };
 
+/**
+ * The space above the lines of a footnote's block. Its measured height holds
+ * the paragraph's spacing, so both painters and the page cuts start its lines
+ * below this. A block measured to no height holds none.
+ */
+export const noteSpaceBefore = (
+  block: FlowBlock | undefined,
+  measure: Measure,
+): number =>
+  block?.kind === "paragraph" &&
+  measure.kind === "paragraph" &&
+  measure.totalHeight > 0
+    ? (block.attrs?.spacing?.before ?? 0)
+    : 0;
+
 /** The space a measured paragraph holds below its last line. */
 const spaceBelowLines = (measure: ParagraphMeasure, before: number): number =>
   measure.lines.reduce(
@@ -19,8 +34,9 @@ const spaceBelowLines = (measure: ParagraphMeasure, before: number): number =>
   );
 
 /**
- * A header, a footer or a note separator stacks its blocks by their measured heights, and a
- * paragraph's height holds its space before and its space after. Two
+ * A header, a footer, a footnote or a note separator stacks its blocks by their
+ * measured heights, and a paragraph's height holds its space before and its
+ * space after. Two
  * paragraphs in a row share the larger of the spaces between them, as in the
  * body, so the first gives up the part both hold.
  */

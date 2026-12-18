@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   assertProperty,
   propertyTestTimeout,
@@ -50,7 +52,9 @@ const fixture = async (styleId: string | undefined): Promise<Document> => {
       type: "paragraph",
       styleId: "Numbered",
       name: "Numbered",
-      pPr: { numPr: { kind: "reference", numId: minted.numId, ilvl: 0 } },
+      pPr: {
+        numPr: paragraphNumberingReference({ numId: minted.numId, ilvl: 0 }),
+      },
     },
     {
       type: "paragraph",

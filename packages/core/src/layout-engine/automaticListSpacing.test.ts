@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { layoutDocument } from "./index";
 import type { LayoutOptions, ParagraphBlock, ParagraphMeasure } from "./types";
 
@@ -43,7 +45,7 @@ const numberedParagraph = ({
   attrs: {
     spacing: { before: 18, after: 18 },
     ...(automaticSpacing ? { automaticSpacing } : {}),
-    numPr: { kind: "reference", numId, ilvl: 0 },
+    numPr: paragraphNumberingReference({ numId, ilvl: 0 }),
     listNumbering: { numId, ilvl: 0 },
   },
 });

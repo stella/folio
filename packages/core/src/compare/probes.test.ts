@@ -20,6 +20,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
@@ -1100,7 +1101,7 @@ describe("single-mutation probes", () => {
     ]);
     const [change] = result.value.changes;
     expect(change?.kind === "paragraph-format" && change.properties).toEqual({
-      numbering: { kind: "reference", numId: 1, ilvl: 1 },
+      numbering: paragraphNumberingReference({ numId: 1, ilvl: 1 }),
     });
 
     expect(await projectView(result.value.buffer, "final")).toEqual(

@@ -15,6 +15,7 @@ import { describe, expect, test } from "bun:test";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import { getDocumentWatermark, setDocumentWatermark } from "../watermark";
 import { withParagraphIds } from "./__tests__/paragraphIds";
 import {
@@ -398,7 +399,7 @@ describe("picture watermark relationship rebinding (eigenpal #684)", () => {
                   type: "drawing",
                   image: {
                     type: "image",
-                    rId: "rId_img_1",
+                    rId: fixtureRelationshipId("rId_img_1"),
                     src: `data:image/png;base64,${ONE_PIXEL_PNG_BASE64}`,
                     filename: "h.png",
                     size: { width: 9525, height: 9525 },

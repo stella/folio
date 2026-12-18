@@ -23,6 +23,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type {
   Document,
   Image,
@@ -115,7 +116,7 @@ const buildShape = (authored: AuthoredTransform): Shape => ({
 
 const buildImage = (authored: AuthoredTransform): Image => ({
   type: "image",
-  rId: "rIdTransform",
+  rId: fixtureRelationshipId("rIdTransform"),
   size: { width: 914_400, height: 914_400 },
   wrap: { type: "inline" },
   ...(transformOf(authored) === undefined

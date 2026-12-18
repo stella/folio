@@ -32,7 +32,10 @@ import {
   type Transaction,
 } from "prosemirror-state";
 
-import { finalizeParagraphFormatting } from "@stll/docx-core/model";
+import {
+  finalizeParagraphFormatting,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 
 import {
   assertProperty,
@@ -121,7 +124,7 @@ const styleNumberedHeadings = (): Document => {
   }
   heading.pPr = {
     ...heading.pPr,
-    numPr: { kind: "reference", numId: 5, ilvl: 0 },
+    numPr: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
   };
   return model;
 };
