@@ -4,6 +4,7 @@ import { Transform } from "prosemirror-transform";
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import { FolioDocxReviewer } from "../../ai-edits/headless";
 import { parseDocx } from "../../docx/parser";
 import { createDocx } from "../../docx/rezip";
@@ -66,7 +67,7 @@ const NON_TEXT_CARRIERS = {
     type: "drawing",
     image: {
       type: "image",
-      rId: "rIdImage1",
+      rId: fixtureRelationshipId("rIdImage1"),
       src: "data:image/png;base64,AA==",
       size: { width: 914_400, height: 457_200 },
       wrap: { type: "inline" },

@@ -7,6 +7,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { footnoteBreakOffsets } from "../../layout-engine/footnoteContinuation";
 import { installFixedWidthProvider } from "../../layout-engine/measure/__tests__/fixedWidthProvider";
 import { headerFooterSpaceBefore } from "../../layout-engine/measure/headerFooterPlacement";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
@@ -15,12 +16,16 @@ import {
   type MeasureProvider,
   setMeasureProvider,
 } from "../../layout-engine/measure/measureProvider";
+import { noteSpaceBefore } from "../../layout-engine/measure/storyParagraphSpacing";
 import {
   type Measure,
   NOTE_SEPARATOR_RULE_THICKNESS,
 } from "../../layout-engine/types";
 import { twipsToPixels } from "../../utils/units";
-import { measureFootnoteSeparatorBand } from "./footnoteLayout";
+import {
+  buildFootnoteContentMap,
+  measureFootnoteSeparatorBand,
+} from "./footnoteLayout";
 import { convertHeaderFooterToContent } from "./headerFooterLayout";
 
 const CONTENT_WIDTH = 600;
@@ -152,7 +157,7 @@ const spacedParagraphs = fc
     ),
   );
 
-describe("paragraphs stacked in a header, a footer or a note separator", () => {
+describe("paragraphs stacked in a header, a footer, a footnote or a note separator", () => {
   test(
     "share the larger space between them in a header or footer",
     () => {
@@ -232,6 +237,78 @@ describe("paragraphs stacked in a header, a footer or a note separator", () => {
     },
     propertyTestTimeout(60_000),
   );
+
+  test(
+    "share the larger space between them in a footnote",
+    () => {
+      assertProperty(
+        fc.property(spacedParagraphs, (paragraphs) => {
+          const note = buildFootnoteContentMap(
+            [
+              {
+                type: "footnote",
+                id: 1,
+                noteType: "normal",
+                content: paragraphs.map(paragraphOf),
+              },
+            ],
+            [{ footnoteId: 1 }],
+            CONTENT_WIDTH,
+            { styles, measureBlocks },
+          ).get(1);
+          const measures = note?.measures ?? [];
+          expect(measures).toHaveLength(paragraphs.length);
+          expect(note?.height).toBeCloseTo(stackedHeight(measures), 3);
+          for (const [index, measure] of measures.entries()) {
+            const above = measures.slice(0, index);
+            expect(
+              stackedHeight(above) +
+                noteSpaceBefore(note?.blocks[index], measure) -
+                lineHeights(above),
+            ).toBeCloseTo(spaceAboveLines(paragraphs, index), 3);
+          }
+          expect(stackedHeight(measures) - lineHeights(measures)).toBeCloseTo(
+            spaceAboveLines(paragraphs, paragraphs.length),
+            3,
+          );
+        }),
+        { id: "paragraphs in a footnote share the larger space between them" },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
+  test("a footnote is cut below a line, not inside the space above it", () => {
+    const LINE_HEIGHT = 10;
+    const SPACE = 30;
+    const line = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 0,
+      toChar: 0,
+      width: 0,
+      ascent: 8,
+      descent: 2,
+      lineHeight: LINE_HEIGHT,
+    };
+    const height = SPACE + 2 * LINE_HEIGHT;
+    expect(
+      footnoteBreakOffsets({
+        blocks: [
+          {
+            kind: "paragraph",
+            id: "note",
+            runs: [],
+            attrs: { spacing: { before: SPACE }, widowControl: false },
+          },
+        ],
+        measures: [
+          { kind: "paragraph", lines: [line, line], totalHeight: height },
+        ],
+        height,
+      }),
+    ).toEqual([SPACE + LINE_HEIGHT, height]);
+  });
 
   test("a blank paragraph measured to no height starts where it stands", () => {
     const spacer = {
