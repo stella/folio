@@ -11,17 +11,24 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
+import { layoutDocument } from "../layout-engine/index";
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../layout-engine/measure/cache";
+import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import {
   getMeasureProvider,
   setMeasureProvider,
 } from "../layout-engine/measure/measureProvider";
+import type { CellBorderSpec, TableBlock } from "../layout-engine/types";
 import {
   fakeDocument,
   type FakeElement,
 } from "../layout-painter/__tests__/fakeDom";
 import { renderPage } from "../layout-painter/renderPage";
-import { TABLE_CLASS_NAMES } from "../layout-painter/renderTable";
+import {
+  renderTableFragment,
+  TABLE_CLASS_NAMES,
+} from "../layout-painter/renderTable";
 import type { CellTextMode } from "./build/buildContext";
 import { buildDisplayList } from "./build/buildDisplayList";
 import type {
@@ -560,5 +567,148 @@ describe("turned table cells on both painters", () => {
 
     expect(displayList?.x).toBeCloseTo(pagePainter.x, 6);
     expect(displayList?.y).toBeCloseTo(pagePainter.y, 6);
+  });
+});
+
+/** Lays out and paints one table built from blocks, with fixed-width text. */
+const paintBlock = (block: TableBlock): Painted => {
+  let painted: Painted | undefined;
+  withFakeTextMeasure(() => {
+    const pageSize = { w: 480, h: 640 };
+    const margins = { top: 40, right: 40, bottom: 40, left: 40 };
+    const measures = measureBlocks(
+      [block],
+      pageSize.w - margins.left - margins.right,
+    );
+    const measure = measures.at(0);
+    if (measure?.kind !== "table") {
+      throw new Error("Expected a table measure");
+    }
+    const layout = layoutDocument([block], measures, { pageSize, margins });
+    const fragment = layout.pages.at(0)?.fragments.at(0);
+    if (fragment?.kind !== "table") {
+      throw new Error("Expected a table fragment");
+    }
+    const list = buildDisplayList({
+      layout,
+      blockLookup: new Map([[String(block.id), { block, measure }]]),
+    });
+    const tableEl = renderTableFragment(
+      fragment,
+      block,
+      measure,
+      { pageNumber: 1, totalPages: 1, section: "body" },
+      { document: fakeDocument },
+      // SAFETY: the painter built this element through `fakeDocument`.
+    ) as unknown as FakeElement;
+    painted = { list, pages: [tableEl] };
+  });
+  if (!painted) {
+    throw new Error("Expected a painted table");
+  }
+  return painted;
+};
+
+type PaintedCell = {
+  readonly displayCell: DisplayCell;
+  readonly cellEl: FakeElement;
+};
+
+const paintedCellAt = ({ list, pages }: Painted, key: string): PaintedCell => {
+  const page = list.pages[0];
+  const pageEl = pages[0];
+  const displayCell =
+    page && displayCells(page.primitives, page.regions).get(key);
+  const cellEl = pageEl && painterCells(pageEl).get(key);
+  if (!displayCell || !cellEl) {
+    throw new Error(`cell ${key} was not painted on both sides`);
+  }
+  return { displayCell, cellEl };
+};
+
+/** Elements under `element` whose class list holds `className`. */
+const withClass = (element: FakeElement, className: string): FakeElement[] => [
+  ...(element.className.split(" ").includes(className) ? [element] : []),
+  ...element.children.flatMap((child) => withClass(child, className)),
+];
+
+const CENTERED_SIDE_RULE_CLASS = "layout-table-cell-centered-side-rule";
+const DIAGONAL_BORDER_CLASS = "layout-table-cell-diagonal-border";
+
+describe("centred side rules on both painters", () => {
+  test("a side rule with no stated width paints the hairline", () => {
+    const unsized: CellBorderSpec = { style: "solid", color: "#000000" };
+    const painted = paintBlock({
+      kind: "table",
+      id: "centred",
+      columnWidths: [120],
+      sideBorderAlignment: "gridCenter",
+      rows: [
+        {
+          id: "row",
+          cells: [
+            {
+              id: "cell",
+              borders: { left: unsized, right: unsized },
+              blocks: [
+                {
+                  kind: "paragraph",
+                  id: "line",
+                  runs: [{ kind: "text", text: "Ruled" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const { displayCell } = paintedCellAt(painted, cellKey(0, 0));
+    const gridLine = displayCell.primitives.find(
+      (primitive): primitive is DisplayLine =>
+        primitive.kind === "line" &&
+        primitive.x1Px === primitive.x2Px &&
+        Math.abs(primitive.x1Px - displayCell.rect.xPx) < 1e-6,
+    );
+    const rules = painted.pages.flatMap((pageEl) =>
+      withClass(pageEl, CENTERED_SIDE_RULE_CLASS).filter(
+        (rule) => rule.dataset["side"] === "left",
+      ),
+    );
+
+    expect({
+      displayList: gridLine?.stroke.thicknessPx ?? 0,
+      pagePainter: rules.map((rule) => pxOf(rule.style["width"]) ?? 0),
+    }).toEqual({ displayList: 1, pagePainter: [1] });
+  });
+});
+
+describe("cell diagonals on both painters", () => {
+  test("a diagonal thinner than a pixel keeps its width", async () => {
+    const painted = await paint(
+      table({
+        borders: "",
+        rows: tableRow(
+          cell(
+            paragraph(text("Crossed")),
+            '<w:tcBorders><w:tl2br w:val="single" w:sz="4" w:color="000000"/></w:tcBorders>',
+          ),
+        ),
+      }),
+    );
+    const { displayCell, cellEl } = paintedCellAt(painted, cellKey(0, 0));
+    const diagonal = displayCell.primitives.find(
+      (primitive): primitive is DisplayLine =>
+        primitive.kind === "line" &&
+        primitive.x1Px !== primitive.x2Px &&
+        primitive.y1Px !== primitive.y2Px,
+    );
+    const painterDiagonals = withClass(cellEl, DIAGONAL_BORDER_CLASS);
+
+    expect(diagonal?.stroke.thicknessPx).toBeCloseTo(2 / 3, 6);
+    expect(painterDiagonals).toHaveLength(1);
+    expect(pxOf(painterDiagonals[0]?.style["height"])).toBeCloseTo(
+      diagonal?.stroke.thicknessPx ?? NaN,
+      6,
+    );
   });
 });

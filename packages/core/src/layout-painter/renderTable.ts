@@ -24,7 +24,6 @@ import {
   tableCellBorderBands,
   tableCellBorderDash,
   tableCellBorderHatch,
-  tableCellBorderWidth,
   tableCellEdgeInset,
 } from "../layout-engine/measure/tableBorderBands";
 import { tableCellContentBox } from "../layout-engine/measure/tableCellContentBox";
@@ -94,7 +93,7 @@ import {
   resolveTableCellPadding,
 } from "../layout-engine/types";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
-import { paintsCssBorder } from "../utils/borderCss";
+import { paintedStrokeWidth, paintsCssBorder } from "../utils/borderCss";
 import { diagonalHatchGradient } from "../utils/diagonalHatch";
 import {
   writePaintedRange,
@@ -936,9 +935,8 @@ function renderCellDiagonalBorder({
   }
 
   const line = doc.createElement("div");
-  const stroke = resolveCssBorderStroke(border ?? {});
-  const strokeWidth = stroke.width;
-  const color = stroke.color;
+  const strokeWidth = paintedStrokeWidth(border?.width);
+  const color = border?.color ?? "#000000";
   const length = Math.hypot(cellWidth, cellHeight);
   const angle = Math.atan2(cellHeight, cellWidth);
 
@@ -1596,7 +1594,7 @@ function renderTableRow({
       if (!border) {
         return;
       }
-      const strokeWidth = tableCellBorderWidth(border);
+      const strokeWidth = tableCellEdgeInset(border);
       if (strokeWidth <= 0) {
         return;
       }
