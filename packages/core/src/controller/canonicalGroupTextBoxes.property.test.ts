@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * The text boxes of a shape group are in the group's markup and are lifted out
  * of it to be edited. Whatever a gesture does to a group, beside another group
@@ -8,10 +9,12 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { type Node as ProseNode, Slice } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
+import { EditorView } from "prosemirror-view";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { assertExactModel } from "../../../../test/exactModel";
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -212,11 +215,18 @@ const DELETED = { editing: 0, pending: 1, accept: 0, reject: 1 } as const;
 const KEPT = { editing: 1, pending: 1, accept: 1, reject: 1 } as const;
 /**
  * What each gesture does to the first group, or, for a paragraph, to both.
- * `copyDrawingAcross` and `pasteParagraph` copy from another document.
+ * `copyDrawingAcross` and `pasteParagraph` copy from another document; the
+ * clipboard carries no picture's markup across, so a group copied through it
+ * does not paste. A gesture `AfterPicture` takes a range that starts past the
+ * picture, among its text box anchors, and so leaves the group alone.
  */
 const GESTURES = [
   { name: "copyDrawing", takes: "drawing", groups: PLACED },
-  { name: "copyDrawingAcross", takes: "drawing", groups: PLACED },
+  { name: "copyDrawingAcross", takes: "drawing", groups: KEPT },
+  { name: "replaceAfterPicture", takes: "drawing", groups: KEPT },
+  { name: "deleteAfterPicture", takes: "drawing", groups: KEPT },
+  { name: "copyAfterPicture", takes: "drawing", groups: KEPT },
+  { name: "cutAfterPicture", takes: "drawing", groups: KEPT },
   { name: "copyParagraph", takes: "paragraph", groups: PLACED },
   { name: "pasteParagraph", takes: "paragraph", groups: PLACED },
   { name: "moveDrawing", takes: "drawing", groups: MOVED },
@@ -240,35 +250,68 @@ const publish = (
 
 type Performed = { state: EditorState; commits: number };
 
-/** Paste what `copy` took from `from` into `session` at `target`. */
-const pasteCopy = async ({
-  session,
-  state,
-  copy,
-  from,
-  target,
-}: {
+/**
+ * The slice the editor showing `state` reads from the clipboard HTML a copy
+ * of `slice` writes, which carries no picture's markup.
+ */
+const throughClipboard = (state: EditorState, slice: Slice): Slice => {
+  const release = acquireHarnessDom();
+  try {
+    let pasted: Slice | undefined;
+    const view = new EditorView(document.createElement("div"), {
+      state,
+      handlePaste: (_view, _event, read) => {
+        pasted = read;
+        return true;
+      },
+    });
+    view.pasteHTML(view.serializeForClipboard(slice).dom.innerHTML);
+    view.destroy();
+    return pasted ?? panic("The clipboard HTML pasted nothing.");
+  } finally {
+    release();
+  }
+};
+
+type PasteCopyOptions = {
   session: CanonicalSession;
   state: EditorState;
   copy: CanonicalCopy;
   from: Document;
   target: number;
-}): Promise<EditorState> => {
+};
+
+/**
+ * Prepare a paste of what `copy` took from `from` into `session` at
+ * `target`, read from the clipboard as the editor reads it.
+ */
+const preparePasteCopy = async ({
+  session,
+  state,
+  copy,
+  from,
+  target,
+}: PasteCopyOptions) => {
   const sourceParts = await readClipboardPackageParts({
     document: from,
     markup: sliceKeptMarkup(new Slice(canonicalCopyContent(copy), 0, 0)),
   });
-  const commit = prepareCanonicalPaste({
+  return prepareCanonicalPaste({
     session,
     state,
-    slice: copy.slice,
+    slice: throughClipboard(state, copy.slice),
     pasteTarget: target,
     sourceDocument: from,
     sourceCopy: copy,
     ...(sourceParts === undefined ? {} : { sourceParts }),
-  }).unwrap();
+  });
+};
+
+/** Paste what `copy` took from `from` into `session` at `target`. */
+const pasteCopy = async (options: PasteCopyOptions): Promise<EditorState> => {
+  const commit = (await preparePasteCopy(options)).unwrap();
   expect(commit.warnings).toEqual([]);
-  return publish(session, state, commit);
+  return publish(options.session, options.state, commit);
 };
 
 /** Publish the gesture's edits, each on what the one before left. */
@@ -278,6 +321,7 @@ const perform = async ({
   state,
   copiedFrom,
   beside,
+  extent,
 }: {
   name: GestureName;
   session: CanonicalSession;
@@ -285,6 +329,11 @@ const perform = async ({
   copiedFrom: Document;
   /** Paste right after the last group's picture, ahead of its anchors. */
   beside: boolean;
+  /**
+   * Where a range `AfterPicture` starts, from right after the picture to
+   * right after its last anchor, and how far into "two" it ends.
+   */
+  extent: { start: number; end: number };
 }): Promise<Performed> => {
   const { doc } = state;
   const [image = -1] = positionsOf(doc, isImage);
@@ -295,7 +344,66 @@ const perform = async ({
     return beside && last !== undefined ? last + 1 : tailOf(current);
   };
   const drawing = NodeSelection.create(doc, image);
+  const anchorsEnd = afterAnchors(doc, image);
+  const afterPicture = state.apply(
+    state.tr.setSelection(
+      TextSelection.create(
+        doc,
+        image + 1 + (extent.start % (anchorsEnd - image)),
+        anchorsEnd + extent.end,
+      ),
+    ),
+  );
   switch (name) {
+    case "replaceAfterPicture":
+    case "deleteAfterPicture": {
+      const { from, to } = afterPicture.selection;
+      const commit = session
+        .prepareReplace(afterPicture, {
+          from,
+          to,
+          text: name === "replaceAfterPicture" ? "x" : "",
+        })
+        .unwrap();
+      return { state: publish(session, afterPicture, commit), commits: 1 };
+    }
+    case "copyAfterPicture":
+      return {
+        state: await pasteCopy({
+          session,
+          state,
+          copy: canonicalCopy(afterPicture),
+          from: readModel(session.document),
+          target: tailOf(doc),
+        }),
+        commits: 1,
+      };
+    case "cutAfterPicture": {
+      const copy = canonicalCopy(afterPicture);
+      const from = readModel(session.document);
+      const { selection } = afterPicture;
+      const cut = publish(
+        session,
+        afterPicture,
+        session
+          .prepareReplace(afterPicture, {
+            from: selection.from,
+            to: selection.to,
+            text: "",
+          })
+          .unwrap(),
+      );
+      return {
+        state: await pasteCopy({
+          session,
+          state: cut,
+          copy,
+          from,
+          target: tailOf(cut.doc),
+        }),
+        commits: 2,
+      };
+    }
     case "deleteForward":
     case "deleteBackward": {
       // A key press beside the picture, as the editor reads it.
@@ -370,16 +478,19 @@ const perform = async ({
           ),
         ),
       );
-      return {
-        state: await pasteCopy({
-          session,
-          state,
-          copy,
-          from: readModel(other.document),
-          target: besideOrTail(doc),
-        }),
-        commits: 1,
-      };
+      // The clipboard carries the group's preview, not its markup: a picture
+      // the paste cannot import.
+      const refused = await preparePasteCopy({
+        session,
+        state,
+        copy,
+        from: readModel(other.document),
+        target: besideOrTail(doc),
+      });
+      expect(refused.isErr() && refused.error.message).toBe(
+        "Clipboard images require image bytes or an HTTP image URL.",
+      );
+      return { state, commits: 0 };
     }
     case "copyParagraph":
     case "pasteParagraph":
@@ -435,7 +546,11 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
       fc.constantFrom("editing" as const, "accept" as const, "reject" as const),
       fc.boolean(),
       fc.boolean(),
-      async (generated, other, gesture, outcome, beside, edited) => {
+      fc.record({
+        start: fc.nat({ max: 8 }),
+        end: fc.integer({ min: 1, max: 3 }),
+      }),
+      async (generated, other, gesture, outcome, beside, edited, extent) => {
         const { name } = gesture;
         // A move onto its own group lands where it was: give it another.
         if (name === "moveDrawing" && beside && other === null) return;
@@ -463,6 +578,7 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
           state: EditorState.create({ doc: session.projection.doc }),
           copiedFrom,
           beside,
+          extent,
         });
         let { state } = performed;
         const expected = (stands: Outcome) =>
@@ -485,7 +601,8 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
         expect(drawingTextBoxes(await savedXml(session))).toEqual(
           expected(outcome === "editing" ? "editing" : "pending"),
         );
-        if (outcome !== "editing") {
+        // A gesture the editor refused leaves nothing to resolve.
+        if (outcome !== "editing" && performed.commits > 0) {
           const resolved = createCanonicalSession(
             readModel(session.document),
           ).unwrap();

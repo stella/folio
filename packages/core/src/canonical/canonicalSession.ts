@@ -107,6 +107,7 @@ import {
   recordCanonicalTyping,
 } from "../internal/canonicalTyping";
 import {
+  characterAcrossGroupDrawing,
   outsideGroupDrawing,
   rangeAcrossGroupDrawings,
 } from "../prosemirror/anchoredTextBoxes";
@@ -5180,7 +5181,7 @@ export const deletionRange = (
   );
   if (from === undefined || to === undefined)
     panic("Canonical deletion lost a grapheme boundary.");
-  return Result.ok({ from, to });
+  return Result.ok(characterAcrossGroupDrawing(state.doc, { from, to }));
 };
 
 /**

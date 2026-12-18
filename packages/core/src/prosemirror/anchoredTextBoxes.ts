@@ -97,9 +97,10 @@ const groupTextBoxAnchorIds = ($in: ResolvedPos): Set<string> => {
 
 /**
  * The picture of a group drawing and the anchors of the text boxes lifted out
- * of it, when `position` falls between the two: from the picture's start to
- * the last anchor's end. They are one drawing, which the group's markup holds
- * whole: an edit takes all of them or none, and nothing goes between them.
+ * of it, when `position` falls between the two or among the anchors: from
+ * the picture's start to the last anchor's end. They are one drawing, which
+ * the group's markup holds whole: nothing goes between them, and an edit
+ * takes all of them or none.
  */
 const groupDrawingAround = (
   doc: PMNode,
@@ -150,23 +151,31 @@ export const outsideGroupDrawing = (doc: PMNode, position: number): number =>
   groupDrawingAround(doc, position)?.to ?? position;
 
 /**
- * The range an edit of `from` to `to` takes: an empty one moved past the group
- * drawing it falls in, and an edge of any other falling in one widened to take
- * the whole drawing.
+ * The range an edit of `from` to `to` takes: an edge falling between a group
+ * drawing's picture and the anchors of its text boxes moves past the anchors.
+ * A range starting there does not hold the picture and leaves the drawing
+ * whole; one ending there holds it and takes the anchors along.
  */
 export const rangeAcrossGroupDrawings = (
   doc: PMNode,
   { from, to }: { from: number; to: number },
-): { from: number; to: number } => {
-  if (from === to) {
-    const at = outsideGroupDrawing(doc, from);
-    return { from: at, to: at };
-  }
-  return {
-    from: groupDrawingAround(doc, from)?.from ?? from,
-    to: outsideGroupDrawing(doc, to),
-  };
-};
+): { from: number; to: number } => ({
+  from: outsideGroupDrawing(doc, from),
+  to: outsideGroupDrawing(doc, to),
+});
+
+/**
+ * The character deletion of `from` to `to` takes. The editor holds a group
+ * drawing's text box anchors as characters after its picture, which shows
+ * them: deleting one deletes the whole drawing.
+ */
+export const characterAcrossGroupDrawing = (
+  doc: PMNode,
+  { from, to }: { from: number; to: number },
+): { from: number; to: number } => ({
+  from: groupDrawingAround(doc, from)?.from ?? from,
+  to: outsideGroupDrawing(doc, to),
+});
 
 /**
  * Whether the editor holds `node` beside a container's blocks while the file
