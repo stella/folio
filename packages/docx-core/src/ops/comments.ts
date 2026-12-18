@@ -808,7 +808,7 @@ export const gapOutsideExhaustedComments = ({
   from = gap,
   before = document,
   taken,
-  replaced,
+  replaced = new Map(),
   isGone = () => true,
 }: {
   document: Document;
@@ -820,7 +820,8 @@ export const gapOutsideExhaustedComments = ({
   from?: Gap;
   before?: Document;
   taken?: { from: Gap; to: Gap };
-  replaced: ReplacedWords;
+  /** The words the edit replaces, which hold no range open. */
+  replaced?: ReplacedWords;
   /** Whether words struck by the deletion with that info count as gone. */
   isGone?: (info: TrackedChangeInfo) => boolean;
 }): Gap => {
@@ -890,8 +891,8 @@ export const gapOutsideExhaustedComments = ({
         : all.filter(
             (span) =>
               isCommentAnchor(span.node) ||
-              compareGaps(span.after, words.from) <= 0 ||
-              compareGaps(span.before, words.to) >= 0,
+              compareGaps(span.before, words.from) < 0 ||
+              compareGaps(span.after, words.to) > 0,
           );
     },
   });

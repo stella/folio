@@ -811,6 +811,7 @@ export const gapOutsideExhaustedComments: (input: {
         from: Gap;
         to: Gap;
     };
+    replaced?: ReplacedWords;
     isGone?: (info: TrackedChangeInfo) => boolean;
 }) => Gap;
 
@@ -1446,6 +1447,12 @@ export type ReplaceBlocksOp = {
     sectionBoundaries?: typeof SECTION_BOUNDARY_POLICIES.REPLACE;
     sectionView?: SectionViewChange;
 };
+
+// @public
+export type ReplacedWords = ReadonlyMap<Paragraph, {
+    from: Gap;
+    to: Gap;
+}>;
 
 // @public
 export type ReplaceInlineOp = {

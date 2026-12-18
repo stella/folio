@@ -27,7 +27,17 @@ type Boundary = { paragraph: number; at: number };
 type Case = {
   paragraphs: Segment[][];
   ranges: { start: Boundary; end: Boundary }[];
-  replaced: { paragraph: number; from: number; to: number };
+  /**
+   * Boundaries of the paragraph, and characters into the segment after each,
+   * so the replacement can start or end inside a struck segment.
+   */
+  replaced: {
+    paragraph: number;
+    from: number;
+    to: number;
+    fromCut: number;
+    toCut: number;
+  };
   author: (typeof AUTHORS)[number] | "C";
 };
 
@@ -41,16 +51,21 @@ const run = (text: string): ParagraphContent => ({
   content: [{ type: "text", text }],
 });
 
-/** Each paragraph's content, with the content before each of its boundaries. */
+/**
+ * Each paragraph's content, with the content before each of its boundaries
+ * and before the segment after each.
+ */
 const build = ({ paragraphs, ranges }: Case) => {
   let revision = 100;
   const before: ParagraphContent[][][] = [];
+  const segmentStarts: ParagraphContent[][][] = [];
   const document: Document = {
     package: {
       document: {
         content: paragraphs.map((segments, paragraph) => {
           const content: ParagraphContent[] = [];
           const prefixes: ParagraphContent[][] = [];
+          const starts: ParagraphContent[][] = [];
           for (let at = 0; at <= segments.length; at++) {
             const here = { paragraph, at };
             prefixes.push([...content]);
@@ -65,6 +80,7 @@ const build = ({ paragraphs, ranges }: Case) => {
               if (compare(start, here) === 0)
                 content.push({ type: "commentRangeStart", id });
             }
+            starts.push([...content]);
             const segment = segments[at];
             if (segment === undefined) continue;
             content.push(
@@ -82,6 +98,7 @@ const build = ({ paragraphs, ranges }: Case) => {
             );
           }
           before.push(prefixes);
+          segmentStarts.push(starts);
           return { type: "paragraph", paraId: paraId(paragraph), content };
         }),
         comments: ranges.map((_, id) => ({
@@ -100,7 +117,7 @@ const build = ({ paragraphs, ranges }: Case) => {
       },
     },
   };
-  return { document, before };
+  return { document, before, segmentStarts };
 };
 
 /** Each revision's id, with what its records hold. */
@@ -222,6 +239,7 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
             })),
         );
       });
+    const cut = fc.nat({ max: 2 });
     return fc.record({
       paragraphs: fc.constant(paragraphs),
       ranges: fc.array(
@@ -234,13 +252,30 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
           ),
         { minLength: 1, maxLength: 2 },
       ),
-      replaced,
+      replaced: fc
+        .tuple(replaced, cut, cut)
+        .map(([{ paragraph, from, to }, fromCut, toCut]) => {
+          // Characters into the segment after a boundary; none past the last.
+          const into = (at: number, count: number) =>
+            Math.min(
+              count,
+              (paragraphs[paragraph]?.[at]?.text.length ?? 1) - 1,
+            );
+          return {
+            paragraph,
+            from,
+            to,
+            fromCut: into(from, fromCut),
+            toCut: into(to, toCut),
+          };
+        }),
       author: fc.constantFrom(...AUTHORS, "C" as const),
     });
   })
   .filter(
-    ({ ranges, replaced: { from, to } }) =>
-      from < to && ranges.every(({ start, end }) => compare(start, end) < 0),
+    ({ ranges, replaced: { from, to, fromCut, toCut } }) =>
+      (from < to || (from === to && fromCut < toCut)) &&
+      ranges.every(({ start, end }) => compare(start, end) < 0),
   );
 
 test(
@@ -248,16 +283,21 @@ test(
   async () => {
     await assertProperty(
       fc.property(caseArbitrary, (drawn) => {
-        const { document, before } = build(drawn);
-        const { paragraph, from, to } = drawn.replaced;
+        const { document, before, segmentStarts } = build(drawn);
+        const { paragraph, from, to, fromCut, toCut } = drawn.replaced;
         const prefixes = before[paragraph];
-        if (prefixes === undefined) throw new TypeError("Missing paragraph");
-        const offset = (at: number) => contentWidth(prefixes[at] ?? []);
+        const starts = segmentStarts[paragraph];
+        if (prefixes === undefined || starts === undefined)
+          throw new TypeError("Missing paragraph");
+        const offset = (at: number, cut: number) =>
+          cut === 0
+            ? contentWidth(prefixes[at] ?? [])
+            : contentWidth(starts[at] ?? []) + cut;
         const options = {
           document,
           blockId: paraId(paragraph),
-          from: offset(from),
-          to: offset(to),
+          from: offset(from, fromCut),
+          to: offset(to, toCut),
         };
         const endsPast = drawn.ranges.flatMap(({ end }, id) =>
           end.paragraph > paragraph ||

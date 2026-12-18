@@ -204,7 +204,7 @@ export const rangeEndAfterDeletion = ({
                 }
               : { offset: 0, zeroWidthBefore: 0 },
           to: isLast
-            ? end
+            ? { offset: to.offset, zeroWidthBefore: to.zeroWidthBefore ?? 0 }
             : {
                 offset: length,
                 zeroWidthBefore: zeroWidthLeavesAt(paragraph.content, length)

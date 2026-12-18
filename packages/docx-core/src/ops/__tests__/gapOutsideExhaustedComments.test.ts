@@ -57,7 +57,6 @@ const gapAtEnd = (
     story: OP_STORIES.MAIN,
     paragraph,
     gap: { offset: paragraphLength(paragraph), zeroWidthBefore: 0 },
-    replaced: new Map(),
   }).offset;
 };
 
