@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { measuredLineBaseline } from "../lineFlow";
-import type { ParagraphBlock } from "../types";
+import type { ImageRun, ParagraphBlock, ParagraphSpacing } from "../types";
 import {
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
@@ -147,6 +147,96 @@ describe("line typography font-box baseline placement", () => {
       );
       expect(empty.ascent).toBeCloseTo(expected.fontBoxAscent, 6);
       expect(empty.descent).toBeCloseTo(expected.fontBoxDescent, 6);
+    });
+  });
+});
+
+describe("standalone inline picture spacing", () => {
+  const image: ImageRun = {
+    kind: "image",
+    src: "inline.png",
+    displayMode: "inline",
+    width: 80,
+    height: 120,
+  };
+  const measure = (spacing: ParagraphSpacing, runs: ParagraphBlock["runs"]) => {
+    const line = measureParagraph(
+      {
+        kind: "paragraph",
+        id: "image-spacing",
+        attrs: { defaultFontSize: 12, spacing },
+        runs,
+      },
+      400,
+    ).lines.at(0);
+    if (!line) throw new TypeError("Expected an image line");
+    return line;
+  };
+
+  test("keeps the image top fixed and adds the paragraph mark's extra spacing below", () => {
+    withSyntheticProvider(() => {
+      const single = ptToPx(12) * syntheticMetrics(12).singleLineRatio;
+      for (const multiplier of [1, 1.25, 1.5, 2]) {
+        for (const height of [single * 1.4, 120]) {
+          const line = measure(
+            { line: multiplier, lineUnit: "multiplier", lineRule: "auto" },
+            [{ ...image, height }],
+          );
+          expect(measuredLineBaseline(line) - height).toBeCloseTo(0, 6);
+          expect(line.lineHeight).toBeCloseTo(
+            height + single * (multiplier - 1),
+            6,
+          );
+        }
+      }
+    });
+  });
+
+  test("does not multiply fixed, preview, block or mixed image lines", () => {
+    withSyntheticProvider(() => {
+      const spacing: ParagraphSpacing = {
+        line: 2,
+        lineUnit: "multiplier",
+        lineRule: "auto",
+      };
+      for (const lineRule of ["exact", "atLeast"] as const) {
+        expect(
+          measure({ line: 20, lineUnit: "px", lineRule }, [image]).lineHeight,
+        ).toBe(image.height);
+      }
+      expect(
+        measure(spacing, [{ ...image, exactLineHeight: true }]).descent,
+      ).toBe(0);
+      expect(
+        measure(spacing, [
+          { ...image, displayMode: "block", distTop: 0, distBottom: 0 },
+        ]).descent,
+      ).toBe(0);
+      const mixed = measure(spacing, [
+        image,
+        { kind: "text", text: "Caption", fontSize: 12 },
+      ]);
+      expect(mixed.descent).toBeCloseTo(syntheticMetrics(12).fontBoxDescent, 6);
+    });
+  });
+
+  test("adds the same trailing space when a baseline offset raises the image", () => {
+    withSyntheticProvider(() => {
+      const shifted = [{ ...image, baselineOffsetPx: 10 }];
+      const delta = ptToPx(12) * syntheticMetrics(12).singleLineRatio * 0.5;
+      const single = measure(
+        { line: 1, lineUnit: "multiplier", lineRule: "auto" },
+        shifted,
+      );
+      const spaced = measure(
+        { line: 1.5, lineUnit: "multiplier", lineRule: "auto" },
+        shifted,
+      );
+      expect(spaced.lineHeight - single.lineHeight).toBeCloseTo(delta, 6);
+      expect(measuredLineBaseline(spaced)).toBeCloseTo(
+        measuredLineBaseline(single),
+        6,
+      );
     });
   });
 });
