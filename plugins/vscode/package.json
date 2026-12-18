@@ -35,7 +35,7 @@
     "package": "vsce package --no-dependencies --out folio.vsix",
     "publish": "vsce publish --no-dependencies --azure-credential",
     "publish:open-vsx": "ovsx publish folio.vsix",
-    "test": "bun test src",
+    "test": "bun test src test/portable-fuzzy.test.ts",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json",
     "test:smoke": "bun test/smoke/run.ts"
   },

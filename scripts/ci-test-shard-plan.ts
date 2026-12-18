@@ -32,15 +32,45 @@ const median = (values: number[]) => {
   );
 };
 
+/**
+ * The root `bun test` command: its roots and the globs it leaves to another
+ * runner. The root `test` script is built from this, and the CI coverage
+ * guard names the runner for every ignored glob.
+ */
+export const ROOT_TEST_COMMAND = {
+  roots: ["scripts", "benchmarks", "parity", "test", "tests"],
+  ignored: [
+    "test/consumer-scenarios/scenarios/**",
+    "test/packaged-consumer/**",
+    "tests/**/*.spec.ts",
+  ],
+} as const;
+
+export const rootTestScript = () =>
+  [
+    "bun --filter '*' test && bun test",
+    ...ROOT_TEST_COMMAND.roots.map((root) => `./${root}`),
+    ...ROOT_TEST_COMMAND.ignored.map(
+      (glob) => `--path-ignore-patterns='${glob}'`,
+    ),
+  ].join(" ");
+
 export const discoverTestSuites = (repoRoot = REPO_ROOT): TestSuite[] => {
-  const discoverFiles = (cwd: string, roots: string[]) => {
+  const discoverFiles = (
+    cwd: string,
+    roots: readonly string[],
+    ignored: readonly string[] = [],
+  ) => {
+    const ignoredGlobs = ignored.map((glob) => new Bun.Glob(glob));
     const files = new Set<string>();
     for (const root of roots) {
       for (const file of new Bun.Glob(`${root}/**/*`).scanSync({
         cwd: path.join(repoRoot, cwd),
         onlyFiles: true,
       })) {
-        if (TEST_FILE.test(file)) files.add(path.posix.join(cwd, file));
+        if (!TEST_FILE.test(file)) continue;
+        if (ignoredGlobs.some((glob) => glob.match(file))) continue;
+        files.add(path.posix.join(cwd, file));
       }
     }
     return [...files].toSorted();
@@ -95,9 +125,15 @@ export const discoverTestSuites = (repoRoot = REPO_ROOT): TestSuite[] => {
     }
     suites.push({ cwd, preloads, files: discoverFiles(cwd, roots) });
   }
-  for (const root of ["scripts", "benchmarks/compare"]) {
-    suites.push({ cwd: ".", preloads: [], files: discoverFiles(".", [root]) });
-  }
+  suites.push({
+    cwd: ".",
+    preloads: [],
+    files: discoverFiles(
+      ".",
+      ROOT_TEST_COMMAND.roots,
+      ROOT_TEST_COMMAND.ignored,
+    ),
+  });
   return suites.toSorted((a, b) => a.cwd.localeCompare(b.cwd));
 };
 
