@@ -341,7 +341,10 @@ describe("resolveDocumentLayoutSettings", () => {
       [14, { sideBorderAlignment: undefined, layoutInCell: false }],
       [15, { sideBorderAlignment: "gridCenter", layoutInCell: true }],
     ] as const) {
-      const resolved = resolveDocumentLayoutSettings({ compatibilityMode });
+      const resolved = resolveDocumentLayoutSettings({
+        defaultTabStop: 720,
+        compatibilityMode,
+      });
       const bodyResult = extractTableAndAnchor(
         toFlowBlocks(bodyDoc, resolved.bodyFlowOptions),
       );
