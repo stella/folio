@@ -51,7 +51,6 @@ import {
   type PageFieldContext,
   selectForPage,
 } from "@stll/folio-core/display-list/build/furniture";
-import { ImageTable } from "@stll/folio-core/display-list/build/imagePrimitives";
 import { resolveFieldText } from "@stll/folio-core/display-list/build/paragraphPrimitives";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
 import type {
@@ -75,7 +74,10 @@ import {
   type WriteDisplayListPdfResult,
 } from "@stll/folio-core/export-pdf";
 import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessMeasure";
-import { layoutHeadlessDisplayList } from "@stll/folio-core/headless-display-list";
+import {
+  type HeadlessDisplayList,
+  layoutHeadlessDisplayList,
+} from "@stll/folio-core/headless-display-list";
 import type { HeadlessLayoutResult } from "@stll/folio-core/headless-layout";
 import {
   footnoteBlockExtents,
@@ -1106,9 +1108,6 @@ const sameColor = (left: DisplayColor, right: DisplayColor): boolean =>
   left.b === right.b &&
   left.a === right.a;
 
-const bytesKey = (bytes: Uint8Array): string =>
-  `${String(bytes.length)}:${String(Bun.hash(bytes))}`;
-
 /** The story and block a primitive is painted for. */
 type Owner = { readonly namespace: string; readonly blockId: string };
 
@@ -1179,13 +1178,9 @@ const drawnContent = (list: DisplayList): DrawnContent => {
         drawn.glyphs.set(key, bag);
         return;
       }
-      case "image": {
-        const source = list.images[primitive.image];
-        if (source !== undefined) {
-          drawn.pictures.add(pageKey(key, pageIndex) + bytesKey(source.bytes));
-        }
+      case "image":
+        drawn.pictures.add(pageKey(key, pageIndex) + String(primitive.image));
         return;
-      }
       case "rect":
         if (primitive.fill !== undefined) {
           if (sameColor(primitive.fill, PREVIEW_BACKGROUND)) {
@@ -1204,9 +1199,11 @@ const drawnContent = (list: DisplayList): DrawnContent => {
       case "polyline":
         drawn.strokes.add(key);
         return;
-      case "clipGroup": {
-        // A clip carries its own regions over its children: a footnote
-        // continued across pages is painted inside one, as its page's slice.
+      case "clipGroup":
+      case "rotateGroup": {
+        // A clip or a transform carries its own regions over its children: a
+        // footnote continued across pages is painted inside a clip, as its
+        // page's slice, and a rotated text box's paragraphs inside a transform.
         const owners = primitiveOwners(
           primitive.children.length,
           primitive.regions,
@@ -1218,7 +1215,6 @@ const drawnContent = (list: DisplayList): DrawnContent => {
         }
         return;
       }
-      case "rotateGroup":
       case "opacityGroup":
         for (const child of primitive.children) {
           collect(child, owner, pageIndex);
@@ -1356,7 +1352,7 @@ const ownedScopes = ({ owner, scopes }: ItemPlace): string[] =>
 const claimDrawn = (
   placed: PlacedItem,
   drawn: DrawnContent,
-  keyOfSource: (src: string) => string | undefined,
+  imageOf: AuditableExport["imageOf"],
 ): boolean => {
   switch (placed.kind) {
     case PDF_ITEM_KINDS.text: {
@@ -1370,11 +1366,13 @@ const claimDrawn = (
       return complete;
     }
     case PDF_ITEM_KINDS.picture: {
-      const key = keyOfSource(placed.src);
+      const image = imageOf(placed.src);
       return (
-        key !== undefined &&
+        image !== undefined &&
         pagesOf(placed).some((pageIndex) =>
-          drawn.pictures.take(pageKey(ownKey(placed), pageIndex) + key),
+          drawn.pictures.take(
+            pageKey(ownKey(placed), pageIndex) + String(image),
+          ),
         )
       );
     }
@@ -1412,24 +1410,22 @@ type ClaimedItem = { readonly placed: PlacedItem } & (
 );
 
 /**
+ * The display list an audit reads, with the builder's own identity for each
+ * picture source: a picture is matched by the table entry the builder painted
+ * it from, converted or not, never by a second reading of its source.
+ */
+type ListedExport = Pick<AuditableExport, "list" | "imageOf">;
+
+/**
  * How the display list accounts for each placed item, in the order given:
  * reported by a construct that can drop it, naming it, or drawn, or neither.
  */
 const claimItems = (
   items: readonly PlacedItem[],
-  list: DisplayList,
+  { list, imageOf }: ListedExport,
 ): ClaimedItem[] => {
   const drawn = drawnContent(list);
   const reported = reportClaims(list.unsupported);
-  // Interned the way the builder interns them, so a picture is matched by the
-  // bytes the display list holds rather than by how its URL happens to spell
-  // them. A source that does not intern is one the builder reports.
-  const images = new ImageTable();
-  const keyOfSource = (src: string): string | undefined => {
-    const ref = images.intern(src);
-    const source = ref === undefined ? undefined : images.snapshot()[ref];
-    return source === undefined ? undefined : bytesKey(source.bytes);
-  };
   // Items claim in an order of their own content, never the order given:
   // glyphs name their block but not their run, so items of one block contend
   // for them, and identical items are interchangeable. An item on one page
@@ -1459,9 +1455,7 @@ const claimItems = (
   for (const { placed, index } of unreported) {
     claims.set(index, {
       placed,
-      claim: claimDrawn(placed, drawn, keyOfSource)
-        ? CLAIMS.drawn
-        : CLAIMS.dropped,
+      claim: claimDrawn(placed, drawn, imageOf) ? CLAIMS.drawn : CLAIMS.dropped,
     });
   }
   return items.map(
@@ -1470,19 +1464,22 @@ const claimItems = (
   );
 };
 
+/** The dropped items in page order, in layout order within a page. */
 const dropsOf = (claimed: readonly ClaimedItem[]): SilentDrop[] =>
-  claimed.flatMap(({ placed, claim }) =>
-    claim === CLAIMS.dropped
-      ? [
-          {
-            pageIndex: firstPage(placed.pages),
-            kind: placed.kind,
-            layer: PDF_AUDIT_LAYERS.displayList,
-            item: placed.item,
-          },
-        ]
-      : [],
-  );
+  claimed
+    .flatMap(({ placed, claim }) =>
+      claim === CLAIMS.dropped
+        ? [
+            {
+              pageIndex: firstPage(placed.pages),
+              kind: placed.kind,
+              layer: PDF_AUDIT_LAYERS.displayList,
+              item: placed.item,
+            },
+          ]
+        : [],
+    )
+    .toSorted((left, right) => left.pageIndex - right.pageIndex);
 
 /**
  * Stories with items of which a report excuses every one, at least one of
@@ -1532,16 +1529,16 @@ const excusedStories = (claimedItems: readonly ClaimedItem[]): AuditGap[] => {
  */
 export const displayListFindings = (
   items: readonly PlacedItem[],
-  list: DisplayList,
+  listed: ListedExport,
 ): AuditFindings => {
-  const claimed = claimItems(items, list);
+  const claimed = claimItems(items, listed);
   return { drops: dropsOf(claimed), gaps: excusedStories(claimed) };
 };
 
 export const displayListDrops = (
   items: readonly PlacedItem[],
-  list: DisplayList,
-): readonly SilentDrop[] => displayListFindings(items, list).drops;
+  listed: ListedExport,
+): readonly SilentDrop[] => displayListFindings(items, listed).drops;
 
 /**
  * What a page's content stream is counted by. Fills and strokes are kept
@@ -1870,6 +1867,8 @@ class PdfExportFailedError extends TaggedError("PdfExportFailedError")<{
 export type AuditableExport = {
   readonly laidOut: HeadlessLayoutResult;
   readonly list: DisplayList;
+  /** The builder's own image table entry for each picture source. */
+  readonly imageOf: HeadlessDisplayList["imageOf"];
   readonly written: WriteDisplayListPdfResult;
 };
 
@@ -1896,7 +1895,7 @@ export const exportForAudit = async (
         new PdfExportFailedError({ message: describeError(built.error) }),
       );
     }
-    const { laidOut, list } = built.value;
+    const { laidOut, list, imageOf } = built.value;
     const written = await timeStage(timings, "write", () =>
       writeDisplayListPdf(list, {
         fonts: NO_FONTS,
@@ -1908,7 +1907,7 @@ export const exportForAudit = async (
         new PdfExportFailedError({ message: describeError(written.error) }),
       );
     }
-    return Result.ok({ laidOut, list, written: written.value });
+    return Result.ok({ laidOut, list, imageOf, written: written.value });
   } finally {
     setMeasureProvider(callerProvider);
   }
@@ -1923,10 +1922,11 @@ export type AuditFindings = {
 export const auditFindings = ({
   laidOut,
   list,
+  imageOf,
   written,
 }: AuditableExport): Result<AuditFindings, PdfStructureError> => {
   const { items, gaps } = layoutInventory(laidOut);
-  const listed = displayListFindings(items, list);
+  const listed = displayListFindings(items, { list, imageOf });
   return pdfDrops(list, written).map((painted) => ({
     drops: [...listed.drops, ...painted],
     gaps: [...gaps, ...listed.gaps],

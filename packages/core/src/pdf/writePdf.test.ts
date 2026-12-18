@@ -645,6 +645,7 @@ const SAMPLE_BY_KIND = {
         fill: BLACK,
       },
     ],
+    regions: [],
   },
   opacityGroup: {
     kind: "opacityGroup",

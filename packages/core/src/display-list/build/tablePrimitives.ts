@@ -482,6 +482,7 @@ const paintCell = ({
               originXPx,
               originYPx,
               children,
+              regions: [...contentComposer.regions()],
             },
           ]
         : children;

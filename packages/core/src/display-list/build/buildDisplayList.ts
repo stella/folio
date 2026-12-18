@@ -39,6 +39,7 @@ import type {
   DisplayColor,
   DisplayCommentAnnotation,
   DisplayHitRegionKind,
+  DisplayImageRef,
   DisplayLink,
   DisplayLinkTarget,
   DisplayList,
@@ -659,6 +660,12 @@ export type DisplayListBuilder = {
    * so a backend reads them after the page it is about to paint, never before.
    */
   readonly snapshot: () => DisplayList;
+  /**
+   * The image table entry a picture source was painted from, as this builder
+   * interned it: a converted picture's entry holds the converted bytes.
+   * `undefined` for a source no page built so far painted.
+   */
+  readonly imageOf: (src: string) => DisplayImageRef | undefined;
 };
 
 export const createDisplayListBuilder = ({
@@ -768,6 +775,7 @@ export const createDisplayListBuilder = ({
       metadata: metadata ?? {},
       unsupported: unsupported.snapshot(),
     }),
+    imageOf: (src) => images.internedAs(src),
   };
 };
 
@@ -778,10 +786,15 @@ export const createDisplayListBuilder = ({
  */
 export const buildDisplayList = (
   options: BuildDisplayListOptions,
-): DisplayList => {
+): DisplayList => buildEveryPage(options).snapshot();
+
+/** A builder with every page built, for a caller that reads its tables too. */
+export const buildEveryPage = (
+  options: BuildDisplayListOptions,
+): DisplayListBuilder => {
   const builder = createDisplayListBuilder(options);
   for (let pageIndex = 0; pageIndex < builder.pageCount; pageIndex += 1) {
     builder.pageAt(pageIndex);
   }
-  return builder.snapshot();
+  return builder;
 };

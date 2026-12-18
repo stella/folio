@@ -116,6 +116,7 @@ export const paintTextBoxFragment = ({
       ...(flipH ? { scaleX: -1 } : {}),
       ...(flipV ? { scaleY: -1 } : {}),
       children: inner.primitives(),
+      regions: inner.regions(),
     },
   ]);
 };

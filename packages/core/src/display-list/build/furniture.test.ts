@@ -452,6 +452,40 @@ describe("footnote bodies", () => {
     }, fakeMeasure);
   });
 
+  test("a note block whose measure is of another kind is reported unpainted by its story and block", () => {
+    withFakeTextMeasure(() => {
+      const picture: ImageBlock = {
+        kind: "image",
+        id: "fn-picture",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 20,
+        height: 10,
+      };
+      const note = footnoteContent(FOOTNOTE_ID, "Note text");
+      const list = buildDisplayList({
+        ...footnoteBearingLayout(),
+        documentFeatures: { pageBorders: false, watermark: false },
+        footnoteContentById: new Map([
+          [
+            FOOTNOTE_ID,
+            { ...note, measures: measureBlocks([picture], CONTENT_WIDTH) },
+          ],
+        ]),
+      });
+      expect(
+        list.unsupported.map(({ construct, item }) => [construct, item]),
+      ).toEqual([
+        [
+          UNSUPPORTED_CONSTRUCT.measureMismatch,
+          {
+            story: { kind: "footnote", id: FOOTNOTE_ID },
+            blockId: `fn-${String(FOOTNOTE_ID)}`,
+          },
+        ],
+      ]);
+    }, fakeMeasure);
+  });
+
   test("a footnote run carries no model range: the body's positions are not its own", () => {
     withFakeTextMeasure(() => {
       const list = buildDisplayList({

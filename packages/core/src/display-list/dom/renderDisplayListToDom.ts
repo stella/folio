@@ -780,6 +780,7 @@ const paintRotateGroup = (
     scaleX,
     scaleY,
     children,
+    regions,
   }: DisplayRotateGroup,
   context: PaintContext,
 ) => {
@@ -795,10 +796,10 @@ const paintRotateGroup = (
   element.style.transform = transforms.join(" ");
   context.parent.append(element);
 
-  const inner = { ...context, parent: element };
-  for (const child of children) {
-    paintPrimitive(child, inner);
-  }
+  paintRegionTree(
+    { primitives: children, regions },
+    { ...context, parent: element },
+  );
 };
 
 const paintOpacityGroup = (

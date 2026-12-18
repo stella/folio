@@ -482,6 +482,11 @@ export type DisplayRotateGroup = {
   /** Optional vertical reflection about the transform origin. */
   readonly scaleY?: -1;
   readonly children: readonly DisplayPrimitive[];
+  /**
+   * Hit regions over `children`, in the coordinate space the transform
+   * applies to, so what a rotated story holds keeps its own blocks.
+   */
+  readonly regions: readonly DisplayHitRegion[];
 };
 
 /** Uniform alpha over a subtree, for watermark washout and image opacity. */

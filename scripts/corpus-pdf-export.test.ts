@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { buildEveryPage } from "@stll/folio-core/display-list/build/buildDisplayList";
 import type {
   DisplayList,
   DisplayPrimitive,
@@ -27,6 +28,11 @@ import {
 } from "@stll/folio-core/display-list/unsupportedConstructs";
 import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
 import { writeDisplayListPdf } from "@stll/folio-core/export-pdf";
+import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessMeasure";
+import {
+  getMeasureProvider,
+  setMeasureProvider,
+} from "@stll/folio-core/layout-engine/measure/measureProvider";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
@@ -55,6 +61,13 @@ const ENDNOTES_PART = "word/endnotes.xml";
 const PNG_1X1_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const PICTURE_RELATIONSHIP_ID = "rIdArt";
+
+/** A 1x1 RGB TIFF, which the export converts before drawing it. */
+const TIFF_1X1_BASE64 =
+  "SUkqAAgAAAAKAAABBAABAAAAAQAAAAEBBAABAAAAAQAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAAAQAAABcBBAABAAAAAwAAABwBAwABAAAAAQAAAAAAAAAIAAgACAD/AAA=";
+const TIFF_RELATIONSHIP_ID = "rIdTiff";
+/** A TIFF cut off after its header, which no conversion can read. */
+const BROKEN_TIFF_RELATIONSHIP_ID = "rIdBrokenTiff";
 
 const WORDPROCESSING =
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -160,9 +173,12 @@ const packageWithBody = async (
   if (rels === undefined || types === undefined) {
     throw new Error("the empty package has no main-part relationships");
   }
-  const pictureRelationship = `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/>`;
+  const pictureRelationship =
+    `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/>` +
+    `<Relationship Id="${TIFF_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.tif"/>` +
+    `<Relationship Id="${BROKEN_TIFF_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/broken.tif"/>`;
   const relationships = [pictureRelationship];
-  const overrides: string[] = [];
+  const overrides = [`<Default Extension="tif" ContentType="image/tiff"/>`];
   const references: string[] = [];
   for (const section of ["header", "footer"] as const) {
     const content = stories[section];
@@ -223,6 +239,8 @@ const packageWithBody = async (
     types.replace("</Types>", `${overrides.join("")}</Types>`),
   );
   zip.set("word/media/art.png", base64ToBytes(PNG_1X1_BASE64));
+  zip.set("word/media/art.tif", base64ToBytes(TIFF_1X1_BASE64));
+  zip.set("word/media/broken.tif", base64ToBytes(TIFF_1X1_BASE64).slice(0, 8));
   zip.set(
     DOCUMENT_PART,
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
@@ -443,10 +461,10 @@ describe("a clean export", () => {
 describe("a seeded drop in the display list", () => {
   test("a picture the builder skipped is reported as dropped", async () => {
     const audit = await exported();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isImage),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isImage),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -455,10 +473,10 @@ describe("a seeded drop in the display list", () => {
 
   test("a field result the builder skipped is reported as dropped", async () => {
     const audit = await exported(`${MERGE_FIELD}${BODY}`);
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT)),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT)),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -475,7 +493,9 @@ describe("a seeded drop in the display list", () => {
         item: pictureItem(audit),
       },
     ]);
-    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+    ).toEqual([]);
   });
 
   test("a report on the same page that names no item, or another one, excuses nothing", async () => {
@@ -497,7 +517,9 @@ describe("a seeded drop in the display list", () => {
         },
       ]);
       expect(
-        kindsAndLayers(displayListDrops(itemsOf(audit), reported)),
+        kindsAndLayers(
+          displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+        ),
       ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
     }
   });
@@ -515,7 +537,9 @@ describe("a seeded drop in the display list", () => {
     // The same picture placed twice, as two items the one report names.
     const items = itemsOf(audit);
     expect(
-      kindsAndLayers(displayListDrops([...items, ...items], reported)),
+      kindsAndLayers(
+        displayListDrops([...items, ...items], { ...audit, list: reported }),
+      ),
     ).toEqual([`${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`]);
   });
 
@@ -541,7 +565,9 @@ describe("a seeded drop in the display list", () => {
         },
       ],
     );
-    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+    ).toEqual([]);
   });
 
   test("a report that a table was not painted on one page excuses no row on another", async () => {
@@ -566,7 +592,10 @@ describe("a seeded drop in the display list", () => {
         },
       ],
     );
-    const drops = displayListDrops(itemsOf(audit), reported);
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: reported,
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -623,10 +652,10 @@ describe("a seeded drop in the display list", () => {
 
   test("a table cell's text run the builder skipped names the run", async () => {
     const audit = await exported();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf(CELL_TEXT)),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf(CELL_TEXT)),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -635,10 +664,10 @@ describe("a seeded drop in the display list", () => {
 
   test("a text box fill the builder skipped is reported as dropped", async () => {
     const audit = await exported();
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isBoxFill),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isBoxFill),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -647,14 +676,113 @@ describe("a seeded drop in the display list", () => {
   test("a text box outline the builder skipped is reported apart from its fill", async () => {
     const audit = await exported(DASHED_TEXT_BOX);
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isDashedOutline),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isDashedOutline),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
     expect(drops.at(0)?.item).toContain("outline");
+  });
+
+  describe("a picture in a rotated text box", () => {
+    /** A text box holding `content` beside its text. */
+    const boxWith = (content: string): string =>
+      TEXT_BOX.replace(
+        `<w:p><w:r><w:t>${BOX_TEXT}</w:t></w:r></w:p>`,
+        `<w:p><w:r><w:t>${BOX_TEXT}</w:t></w:r></w:p>${content}`,
+      );
+
+    /** The export rebuilt with its text box turned a quarter. */
+    const rotated = async (content: string): Promise<AuditableExport> => {
+      const audit = await exported(boxWith(content));
+      const { layout, blockLookup, documentFeatures, furniture } =
+        audit.laidOut;
+      const turned = new Map(
+        [...blockLookup].map(([id, entry]) => [
+          id,
+          entry.block.kind === "textBox"
+            ? {
+                ...entry,
+                block: { ...entry.block, transform: "rotate(90deg)" },
+              }
+            : entry,
+        ]),
+      );
+      const callerProvider = getMeasureProvider();
+      installHeadlessMeasureProvider(NO_FONTS);
+      try {
+        const builder = buildEveryPage({
+          cellTextMode: "print",
+          layout,
+          blockLookup: turned,
+          documentFeatures,
+          ...furniture,
+        });
+        const list = builder.snapshot();
+        expect(
+          list.pages
+            .at(0)
+            ?.primitives.some(({ kind }) => kind === "rotateGroup"),
+        ).toBe(true);
+        return { ...audit, list, imageOf: builder.imageOf };
+      } finally {
+        setMeasureProvider(callerProvider);
+      }
+    };
+
+    test("is owned by its own paragraph through the rotation", async () => {
+      const audit = await rotated(PICTURE);
+      expect(
+        itemsOf(audit).filter(({ kind }) => kind === PDF_ITEM_KINDS.picture),
+      ).toHaveLength(1);
+      expect(displayListFindings(itemsOf(audit), audit)).toEqual({
+        drops: [],
+        gaps: [],
+      });
+    });
+
+    test("takes no paint of a picture in another paragraph of the box", async () => {
+      const audit = await rotated(`${PICTURE}${PICTURE}`);
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isImage),
+      });
+      expect(kindsAndLayers(drops)).toEqual([
+        `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+      ]);
+    });
+  });
+
+  test("a picture the export converts is matched by what it was converted to", async () => {
+    const audit = await exported(
+      PICTURE.replace(PICTURE_RELATIONSHIP_ID, TIFF_RELATIONSHIP_ID),
+    );
+    expect(audit.list.images.map(({ format }) => format)).toEqual(["png"]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isImage),
+    });
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+  });
+
+  test("a picture the export could not convert is excused only by its report", async () => {
+    const audit = await exported(
+      PICTURE.replace(PICTURE_RELATIONSHIP_ID, BROKEN_TIFF_RELATIONSHIP_ID),
+    );
+    expect(audit.list.images).toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: { ...audit.list, unsupported: [] },
+    });
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
   });
 
   test("a paragraph of math is audited as its plain text", async () => {
@@ -668,10 +796,10 @@ describe("a seeded drop in the display list", () => {
         .join(),
     ).toContain(JSON.stringify("x=1"));
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf("x")),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf("x")),
+    });
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
@@ -734,10 +862,10 @@ describe("headers, footers and footnotes", () => {
     "a header picture the builder skipped on page %i is a drop on that page",
     async (pageIndex) => {
       const audit = await withStories();
-      const drops = displayListDrops(
-        itemsOf(audit),
-        withFirstEmptied(audit.list, isImage, pageIndex),
-      );
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isImage, pageIndex),
+      });
       expect(drops).toEqual([
         {
           pageIndex,
@@ -748,6 +876,23 @@ describe("headers, footers and footnotes", () => {
       ]);
     },
   );
+
+  test("drops come in page order, whatever story they are in", async () => {
+    const audit = await withStories();
+    const list = withFirstEmptied(
+      withFirstEmptied(audit.list, isGlyphRunOf(BODY_TEXT), 1),
+      isImage,
+      0,
+    );
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list }).map(
+        ({ pageIndex, kind }) => [pageIndex, kind],
+      ),
+    ).toEqual([
+      [0, PDF_ITEM_KINDS.picture],
+      [1, PDF_ITEM_KINDS.text],
+    ]);
+  });
 
   test("a header picture reported on one page does not take the one drawn on the next", async () => {
     const audit = await withStories();
@@ -770,7 +915,9 @@ describe("headers, footers and footnotes", () => {
         },
       },
     ]);
-    expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported }),
+    ).toEqual([]);
   });
 
   test.each([
@@ -782,10 +929,10 @@ describe("headers, footers and footnotes", () => {
     "%s text the builder skipped is a drop on its page, whatever the body paints",
     async (story, text, pageIndex) => {
       const audit = await withStories();
-      const drops = displayListDrops(
-        itemsOf(audit),
-        withFirstEmptied(audit.list, isGlyphRunOf(text), pageIndex),
-      );
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isGlyphRunOf(text), pageIndex),
+      });
       expect(drops).toEqual([
         {
           pageIndex,
@@ -840,10 +987,10 @@ describe("headers, footers and footnotes", () => {
       expect(lastPage).toBeGreaterThan(0);
       const line = NOTE_LINES.at(-1) ?? "";
       expect(notePages(audit, line)).toEqual([lastPage]);
-      const drops = displayListDrops(
-        itemsOf(audit),
-        withFirstEmptied(audit.list, isGlyphRunOf(line), lastPage),
-      );
+      const drops = displayListDrops(itemsOf(audit), {
+        ...audit,
+        list: withFirstEmptied(audit.list, isGlyphRunOf(line), lastPage),
+      });
       expect(drops).toEqual([
         {
           pageIndex: lastPage,
@@ -930,10 +1077,10 @@ describe("a story the audit checks nothing in fails", () => {
 
   test("a header field that draws text the builder skipped is a drop", async () => {
     const audit = await exported(ONE_PAGE, { header: MERGE_FIELD });
-    const drops = displayListDrops(
-      itemsOf(audit),
-      withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT), 0),
-    );
+    const drops = displayListDrops(itemsOf(audit), {
+      ...audit,
+      list: withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT), 0),
+    });
     expect(drops).toEqual([
       {
         pageIndex: 0,
@@ -1018,7 +1165,9 @@ describe("a story the audit checks nothing in fails", () => {
       HEADER_STORY,
       UNSUPPORTED_CONSTRUCT.imageFormat,
     );
-    expect(displayListDrops(itemsOf(audit), reported.list)).toEqual([]);
+    expect(
+      displayListDrops(itemsOf(audit), { ...audit, list: reported.list }),
+    ).toEqual([]);
   });
 });
 
@@ -1083,7 +1232,10 @@ describe("an item claims only its own report and its own paint", () => {
   test("a text box's drawn fill is not excused by the report about its outline", async () => {
     const audit = await exported(DASHED_TEXT_BOX);
     expect(
-      displayListFindings(itemsOf(audit), withOutlineReported(audit)),
+      displayListFindings(itemsOf(audit), {
+        ...audit,
+        list: withOutlineReported(audit),
+      }),
     ).toEqual({ drops: [], gaps: [] });
   });
 
@@ -1093,7 +1245,7 @@ describe("an item claims only its own report and its own paint", () => {
     const list = withReports(withFirstEmptied(audit.list, isImage, 0), [
       spanningReport(audit),
     ]);
-    expect(displayListDrops(itemsOf(audit), list)).toEqual([
+    expect(displayListDrops(itemsOf(audit), { ...audit, list: list })).toEqual([
       {
         pageIndex: 0,
         kind: PDF_ITEM_KINDS.picture,
@@ -1143,14 +1295,19 @@ describe("an item claims only its own report and its own paint", () => {
         reports: readonly DisplayUnsupported[],
       ) => {
         const { drops, gaps } = displayListFindings(ordered, {
-          ...list,
-          unsupported: reports,
+          ...audit,
+          list: {
+            ...list,
+            unsupported: reports,
+          },
         });
         return { drops: sorted(drops), gaps: sorted(gaps) };
       };
       const expected = findingsOf(items, list.unsupported);
       expect(
-        displayListFindings(items, list).drops.map(({ kind }) => kind),
+        displayListFindings(items, { ...audit, list: list }).drops.map(
+          ({ kind }) => kind,
+        ),
       ).toEqual([PDF_ITEM_KINDS.picture, PDF_ITEM_KINDS.text]);
       expect(expected.gaps).toEqual(
         sorted([
