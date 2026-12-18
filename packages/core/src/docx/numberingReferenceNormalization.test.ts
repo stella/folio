@@ -1,7 +1,10 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { paragraphNumberingReferenceId } from "@stll/docx-core/model";
+import {
+  paragraphNumberingReference,
+  paragraphNumberingReferenceId,
+} from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { extractDocumentStyleSet } from "../style-sets/extract";
@@ -43,7 +46,9 @@ describe("normalizeNumberingReferences", () => {
       content: [
         {
           type: "paragraph",
-          formatting: { numPr: { kind: "reference", numId: 2, ilvl: 0 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+          },
           content: [],
         },
       ],
@@ -72,12 +77,16 @@ describe("normalizeNumberingReferences", () => {
       content: [
         {
           type: "paragraph",
-          formatting: { numPr: { kind: "reference", numId: 7, ilvl: 0 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+          },
           content: [],
         },
         {
           type: "paragraph",
-          formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+          },
           content: [],
         },
       ],
@@ -95,11 +104,9 @@ describe("normalizeNumberingReferences", () => {
     expect(documentBody.content.at(0)?.formatting?.numPr).toEqual({
       kind: "none",
     });
-    expect(documentBody.content.at(1)?.formatting?.numPr).toEqual({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    });
+    expect(documentBody.content.at(1)?.formatting?.numPr).toEqual(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    );
   });
 
   test("keeps a reference whose full level override stands without its abstract", () => {
@@ -107,7 +114,9 @@ describe("normalizeNumberingReferences", () => {
       content: [
         {
           type: "paragraph",
-          formatting: { numPr: { kind: "reference", numId: 8, ilvl: 0 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 8, ilvl: 0 }),
+          },
           content: [],
         },
       ],
@@ -139,11 +148,9 @@ describe("normalizeNumberingReferences", () => {
       unnumberedDanglingReferences: 0,
       danglingNumIds: new Set(),
     });
-    expect(documentBody.content.at(0)?.formatting?.numPr).toEqual({
-      kind: "reference",
-      numId: 8,
-      ilvl: 0,
-    });
+    expect(documentBody.content.at(0)?.formatting?.numPr).toEqual(
+      paragraphNumberingReference({ numId: 8, ilvl: 0 }),
+    );
   });
 
   test("leaves the no-numbering sentinel untouched", () => {
@@ -181,7 +188,9 @@ describe("normalizeNumberingReferences", () => {
           content: [
             {
               type: "paragraph",
-              formatting: { numPr: { kind: "reference", numId: 2, ilvl: 0 } },
+              formatting: {
+                numPr: paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+              },
               content: [],
             },
           ],
@@ -279,7 +288,7 @@ describe("normalizeStyleNumberingReferences", () => {
       {
         styleId: "Dangling",
         type: "paragraph",
-        pPr: { numPr: { kind: "reference", numId: 4, ilvl: 0 } },
+        pPr: { numPr: paragraphNumberingReference({ numId: 4, ilvl: 0 }) },
       },
     ];
 
@@ -300,7 +309,7 @@ describe("normalizeStyleNumberingReferences", () => {
       {
         styleId: "NoAbstract",
         type: "paragraph",
-        pPr: { numPr: { kind: "reference", numId: 7, ilvl: 0 } },
+        pPr: { numPr: paragraphNumberingReference({ numId: 7, ilvl: 0 }) },
       },
     ];
 
@@ -326,7 +335,7 @@ describe("normalizeStyleNumberingReferences", () => {
       {
         styleId: "Numbered",
         type: "paragraph",
-        pPr: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+        pPr: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
       },
       { styleId: "Plain", type: "paragraph" },
     ];
@@ -341,11 +350,9 @@ describe("normalizeStyleNumberingReferences", () => {
       danglingNumIds: new Set(),
     });
     expect(styles.at(0)?.pPr?.numPr).toEqual({ kind: "none" });
-    expect(styles.at(1)?.pPr?.numPr).toEqual({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    });
+    expect(styles.at(1)?.pPr?.numPr).toEqual(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    );
     expect(styles.at(2)?.pPr).toBeUndefined();
   });
 
@@ -354,7 +361,7 @@ describe("normalizeStyleNumberingReferences", () => {
       {
         styleId: "Dangling",
         type: "paragraph",
-        pPr: { numPr: { kind: "reference", numId: 1 } },
+        pPr: { numPr: paragraphNumberingReference({ numId: 1 }) },
       },
     ];
 
@@ -421,7 +428,7 @@ describe("normalizeStyleNumberingReferences", () => {
         {
           styleId: "Dangling",
           type: "paragraph",
-          pPr: { numPr: { kind: "reference", numId: 42 } },
+          pPr: { numPr: paragraphNumberingReference({ numId: 42 }) },
         },
       ],
     };
@@ -441,10 +448,7 @@ describe("normalizeStyleNumberingReferences", () => {
         ).styles,
         "Dangling",
       )?.pPr?.numPr,
-    ).toEqual({
-      kind: "reference",
-      numId: 42,
-    });
+    ).toEqual(paragraphNumberingReference({ numId: 42 }));
 
     const savedStyles = await readPart(
       await createDocx(createEmptyDocument({ styleSet })),

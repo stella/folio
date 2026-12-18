@@ -25,6 +25,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import { projectReferenceDocument } from "../../__tests__/reference-editor/projectReferenceDocument";
 import type {
   BorderSpec,
@@ -157,7 +158,7 @@ const OBJECT_RUN: Run = {
       type: "drawing",
       image: {
         type: "image",
-        rId: "rId8",
+        rId: fixtureRelationshipId("rId8"),
         size: { width: 685_800, height: 485_775 },
         wrap: { type: "inline" },
       },

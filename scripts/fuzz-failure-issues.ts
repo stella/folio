@@ -1,9 +1,14 @@
 #!/usr/bin/env bun
 
-import { panic, TaggedError } from "better-result";
-import { $ } from "bun";
+import { TaggedError } from "better-result";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -20,12 +25,16 @@ import {
 import { extractFailureMarkers } from "./failure-fingerprints";
 import { normalizeFailureMessage } from "./fuzz-failure-class";
 import {
+  AWAITING_TITLE,
+  type AwaitingFamily,
   type ClosedIssueDisposition,
   fileClasses,
   type Issue,
   type IssueStore,
+  NEW_ISSUE_BRAKE,
   QUIET_LABEL,
 } from "./fuzz-issue-classes";
+import { gh, GH_RETRY } from "./lib/gh";
 import { escapeRegExp, shellQuote } from "./lib/shell-quote";
 
 export const LABEL = {
@@ -300,6 +309,7 @@ export const parseIssueResponse = (value: unknown): Issue => {
   const body = value["body"];
   const state =
     typeof value["state"] === "string" ? value["state"].toLowerCase() : null;
+  const createdAt = value["created_at"] ?? value["createdAt"];
   const closedAt = value["closed_at"] ?? value["closedAt"] ?? null;
   const stateReason = value["state_reason"] ?? value["stateReason"] ?? null;
   if (
@@ -309,14 +319,18 @@ export const parseIssueResponse = (value: unknown): Issue => {
     typeof title !== "string" ||
     (body !== null && typeof body !== "string") ||
     (state !== "open" && state !== "closed") ||
+    typeof createdAt !== "string" ||
+    Number.isNaN(Date.parse(createdAt)) ||
     (closedAt !== null && typeof closedAt !== "string")
   )
     throw new IssueResponseError({ message: "Invalid GitHub issue fields" });
-  if (state === "open") return { number, title, body, state, closedAt: null };
+  if (state === "open")
+    return { number, title, body, createdAt, state, closedAt: null };
   return {
     number,
     title,
     body,
+    createdAt,
     state,
     closedAt,
     disposition: closedIssueDisposition(stateReason),
@@ -346,12 +360,12 @@ export const parseIssuePages = (pages: unknown): Issue[] => {
   return pages.flat().map(parseIssueResponse);
 };
 
-/** Where a finding was filed: `#<number>`, or null when it was not. */
-export type Filed = { fingerprint: string; issue: string | null };
+/** The issue a finding was filed to, as `#<number>`. */
+export type Filed = { fingerprint: string; issue: string };
 
 export type IssueContent = { title: string; body: string };
 
-export type SignatureIssueStore = Pick<IssueStore, "list" | "create"> & {
+type SignatureIssueStore = Pick<IssueStore, "list" | "create"> & {
   edit: (number: number, content: IssueContent) => Promise<void>;
   reopen: (number: number) => Promise<void>;
   close: (number: number, reason: CloseReason) => Promise<void>;
@@ -360,12 +374,48 @@ export type SignatureIssueStore = Pick<IssueStore, "list" | "create"> & {
 
 const PAGE_SIZE = 100;
 
+/**
+ * Two calls, so each retries what it safely can: a reopen is idempotent, a
+ * comment would post twice on a blind retry.
+ */
+export const reopenWithComment = async (
+  number: number,
+  comment: string,
+): Promise<void> => {
+  await gh(["issue", "reopen", String(number)]);
+  await gh(["issue", "comment", String(number), "--body", comment], {
+    retry: GH_RETRY.rateLimitOnly,
+  });
+};
+
+type Label = { name: string; color: string; description: string };
+export const createLabel = async ({
+  name,
+  color,
+  description,
+}: Label): Promise<void> => {
+  await gh([
+    "label",
+    "create",
+    name,
+    "--color",
+    color,
+    "--description",
+    description,
+    "--force",
+  ]);
+};
+
 const ghPages = async (endpoint: string): Promise<unknown[]> => {
   const pages: unknown[] = [];
   for (let page = 1; ; page += 1) {
     const separator = endpoint.includes("?") ? "&" : "?";
     const response: unknown = JSON.parse(
-      await $`gh api ${`${endpoint}${separator}per_page=${PAGE_SIZE}&page=${page}`}`.text(),
+      // oxlint-disable-next-line no-await-in-loop -- pages follow each other
+      await gh([
+        "api",
+        `${endpoint}${separator}per_page=${PAGE_SIZE}&page=${page}`,
+      ]),
     );
     pages.push(response);
     if (!Array.isArray(response) || response.length < PAGE_SIZE) return pages;
@@ -402,24 +452,59 @@ export const githubIssueStore = () =>
         ),
       ),
     create: async (title, body) => {
-      await $`gh label create ${LABEL.name} --color ${LABEL.color} --description ${LABEL.description} --force`.quiet();
+      await createLabel(LABEL);
       const url = (
-        await $`gh issue create --title ${title} --label ${LABEL.name} --body-file ${writeBody(body)}`.text()
+        await gh(
+          [
+            "issue",
+            "create",
+            "--title",
+            title,
+            "--label",
+            LABEL.name,
+            "--body-file",
+            writeBody(body),
+          ],
+          { retry: GH_RETRY.rateLimitOnly },
+        )
       ).trim();
       return parseIssueResponse(
         JSON.parse(
-          await $`gh issue view ${url} --json number,title,state,body,closedAt,stateReason`.text(),
+          await gh([
+            "issue",
+            "view",
+            url,
+            "--json",
+            "number,title,state,body,createdAt,closedAt,stateReason",
+          ]),
         ),
       );
     },
     edit: async (number, { title, body }) => {
-      await $`gh issue edit ${number} --title ${title} --body-file ${writeBody(body)}`.quiet();
+      await gh([
+        "issue",
+        "edit",
+        String(number),
+        "--title",
+        title,
+        "--body-file",
+        writeBody(body),
+      ]);
     },
     reopen: async (number) => {
-      await $`gh issue reopen ${number}`.quiet();
+      await gh(["issue", "reopen", String(number)]);
     },
     close: async (number, reason) => {
-      await $`gh api -X PATCH ${`repos/{owner}/{repo}/issues/${number}`} -f state=closed -f ${`state_reason=${reason}`}`.quiet();
+      await gh([
+        "api",
+        "-X",
+        "PATCH",
+        `repos/{owner}/{repo}/issues/${number}`,
+        "-f",
+        "state=closed",
+        "-f",
+        `state_reason=${reason}`,
+      ]);
     },
     closingCommit: async (number) =>
       parseClosingCommitPages(
@@ -433,27 +518,53 @@ export const githubIssueStore = () =>
     comments: (number: number) => Promise<string[]>;
   };
 
-const githubClassIssueStore = (): IssueStore => {
+export const githubClassIssueStore = (): IssueStore => {
   const issues = githubIssueStore();
   return {
     list: issues.list,
     create: issues.create,
     edit: async (number, body) => {
-      await $`gh issue edit ${number} --body-file ${writeBody(body)}`.quiet();
+      await gh([
+        "issue",
+        "edit",
+        String(number),
+        "--body-file",
+        writeBody(body),
+      ]);
     },
-    reopen: async (number, comment) => {
-      await issues.reopen(number);
-      await $`gh issue comment ${number} --body ${comment}`.quiet();
-    },
+    reopen: reopenWithComment,
+    closingCommit: issues.closingCommit,
     label: async (number, name, present) => {
-      if (present) {
-        await $`gh label create ${QUIET_LABEL.name} --color ${QUIET_LABEL.color} --description ${QUIET_LABEL.description} --force`.quiet();
-        await $`gh issue edit ${number} --add-label ${name}`.quiet();
-      } else {
-        await $`gh issue edit ${number} --remove-label ${name}`.quiet();
-      }
+      if (present) await createLabel(QUIET_LABEL);
+      await gh([
+        "issue",
+        "edit",
+        String(number),
+        present ? "--add-label" : "--remove-label",
+        name,
+      ]);
     },
   };
+};
+
+/** The families past the brake, for the workflow run's summary. */
+export const awaitingSummary = (families: readonly AwaitingFamily[]): string =>
+  [
+    `### Fuzz families awaiting an issue (${families.length})`,
+    "",
+    `New issues reached the brake of ${NEW_ISSUE_BRAKE} a day; these families are listed on the standing issue "${AWAITING_TITLE}" until a later run opens theirs.`,
+    "",
+    ...families.map(
+      ({ title, fingerprints }) => `- ${title} (${fingerprints.join(", ")})`,
+    ),
+    "",
+  ].join("\n");
+
+/** Append to the job summary in Actions, else print. */
+export const writeSummary = (markdown: string): void => {
+  const file = process.env["GITHUB_STEP_SUMMARY"];
+  if (file === undefined || file === "") console.log(markdown);
+  else appendFileSync(file, `${markdown}\n`);
 };
 
 class MissingFailuresError extends TaggedError("MissingFailuresError")<{
@@ -1060,278 +1171,6 @@ export const mergeSeeds = (
   return merged.slice(-MAX_LISTED_SEEDS);
 };
 
-type SignatureFinding = {
-  signature: Signature;
-  seeds: number[];
-  fingerprints: string[];
-  record: FailureRecord;
-};
-
-export const groupBySignature = (
-  findings: readonly Finding[],
-): SignatureFinding[] => {
-  const groups = new Map<string, SignatureFinding>();
-  for (const { record, records } of findings) {
-    const signature = signatureOf(record.marker);
-    const group = groups.get(signature.id);
-    const seeds = records.map(({ marker }) => marker.seed);
-    if (group === undefined) {
-      groups.set(signature.id, {
-        signature,
-        seeds: [...new Set(seeds)],
-        fingerprints: [record.marker.fingerprint],
-        record,
-      });
-      continue;
-    }
-    for (const seed of seeds)
-      if (!group.seeds.includes(seed)) group.seeds.push(seed);
-    if (!group.fingerprints.includes(record.marker.fingerprint)) {
-      group.fingerprints.push(record.marker.fingerprint);
-    }
-    if (stepsOf(record) < stepsOf(group.record)) group.record = record;
-  }
-  return [...groups.values()];
-};
-
-const runKeyOf = (context: Context): string =>
-  context.runUrl ?? `local:${context.date}`;
-
-type RecordReproductionOptions = {
-  state: SignatureState | null;
-  finding: SignatureFinding;
-  context: Context;
-};
-
-export const recordReproduction = ({
-  state,
-  finding,
-  context,
-}: RecordReproductionOptions): SignatureState => {
-  const run = runKeyOf(context);
-  if (state?.lastSeen.lane === context.lane && state.lastSeen.run === run)
-    return state;
-  const lanes = (state?.lanes ?? []).map(({ lane, lastRun }) => ({
-    lane,
-    lastRun,
-    cleanRuns: 0,
-  }));
-  if (context.trigger === RUN_TRIGGER.scheduled) {
-    const row = { lane: context.lane, lastRun: run, cleanRuns: 0 };
-    const index = lanes.findIndex(({ lane }) => lane === context.lane);
-    if (index < 0) lanes.push(row);
-    else lanes[index] = row;
-  }
-  const { record } = finding;
-  return {
-    signature: state?.signature ?? finding.signature,
-    occurrences: (state?.occurrences ?? 0) + finding.seeds.length,
-    seeds: mergeSeeds(state?.seeds ?? [], finding.seeds),
-    lastSeen: { lane: context.lane, run },
-    lanes,
-    assertion: record.marker.assertion,
-    repro: {
-      seed: record.marker.seed,
-      command: cliRepro(record.replays.at(0) ?? record.marker.repro),
-      ...(record.flow === undefined
-        ? {}
-        : {
-            flowPath: `findings/${record.marker.fingerprint}-${record.marker.seed}.flow.json`,
-          }),
-    },
-  };
-};
-
-export const recordCleanRun = (
-  state: SignatureState,
-  context: Context,
-): SignatureState => {
-  const run = runKeyOf(context);
-  const row = state.lanes.find(({ lane }) => lane === context.lane);
-  if (
-    context.trigger !== RUN_TRIGGER.scheduled ||
-    row === undefined ||
-    row.lastRun === run
-  ) {
-    return state;
-  }
-  return {
-    signature: state.signature,
-    occurrences: state.occurrences,
-    seeds: state.seeds,
-    lastSeen: state.lastSeen,
-    lanes: state.lanes.map((item) =>
-      item.lane === context.lane
-        ? { lane: item.lane, lastRun: run, cleanRuns: item.cleanRuns + 1 }
-        : item,
-    ),
-    assertion: state.assertion,
-    repro: state.repro,
-  };
-};
-
-export const resolved = ({ lanes }: SignatureState): boolean =>
-  lanes.length > 0 &&
-  lanes.every(({ cleanRuns }) => cleanRuns >= AUTO_CLOSE_CLEAN_RUNS);
-
-type Tracked = { issue: Issue; state: SignatureState };
-
-/** A closure without a fix decided about the seeds it listed, not the signature's next one. */
-const closureCoversSeeds = (
-  { issue, state }: Tracked,
-  seeds: readonly number[],
-): boolean =>
-  issue.state === "closed" &&
-  issue.disposition.type !== "fixed" &&
-  seeds.every((seed) => state.seeds.includes(seed));
-
-const trackedIssue = (
-  tracked: readonly Tracked[],
-  { signature, seeds }: Pick<SignatureFinding, "signature" | "seeds">,
-): Tracked | undefined => {
-  const matching = tracked.filter(
-    (entry) =>
-      entry.state.signature.id === signature.id &&
-      (entry.issue.state === "open" ||
-        entry.issue.disposition.type === "fixed" ||
-        closureCoversSeeds(entry, seeds)),
-  );
-  const open = matching
-    .filter(({ issue }) => issue.state === "open")
-    .toSorted((a, b) => a.issue.number - b.issue.number)
-    .at(0);
-  if (open !== undefined) return open;
-  return matching
-    .toSorted(
-      (a, b) =>
-        (Date.parse(b.issue.closedAt ?? "") || 0) -
-          (Date.parse(a.issue.closedAt ?? "") || 0) ||
-        b.issue.number - a.issue.number,
-    )
-    .at(0);
-};
-
-type RecurOptions = {
-  store: SignatureIssueStore;
-  issue: Issue;
-  state: SignatureState;
-};
-const recur = async ({ store, issue, state }: RecurOptions): Promise<void> => {
-  if (issue.state === "closed") {
-    const { disposition } = issue;
-    switch (disposition.type) {
-      case "fixed":
-        await store.reopen(issue.number);
-        break;
-      case "superseded":
-      case "duplicate":
-        break;
-      default: {
-        const unhandled: never = disposition;
-        panic(
-          `Unhandled closed issue disposition ${JSON.stringify(unhandled)}`,
-        );
-      }
-    }
-  }
-  await store.edit(issue.number, renderSignatureIssue(state));
-};
-
-type FileFindingsOptions = {
-  findings: readonly Finding[];
-  context: Context;
-  store?: SignatureIssueStore;
-  isAncestor?: (
-    ancestor: string,
-    descendant: string,
-  ) => boolean | Promise<boolean>;
-};
-type FileFindingsResult = { filed: Filed[]; closed: number[] };
-
-export const gitIsAncestor = (
-  ancestor: string,
-  descendant: string,
-): boolean => {
-  const result = Bun.spawnSync(
-    ["git", "merge-base", "--is-ancestor", ancestor, descendant],
-    {
-      stdout: "ignore",
-      stderr: "pipe",
-    },
-  );
-  if (result.exitCode === 0) return true;
-  if (result.exitCode === 1) return false;
-  throw new Error(
-    result.stderr.toString().trim() || "git merge-base --is-ancestor failed",
-  );
-};
-
-export const fileFindings = async ({
-  findings,
-  context,
-  store = githubIssueStore(),
-  isAncestor = gitIsAncestor,
-}: FileFindingsOptions): Promise<FileFindingsResult> => {
-  const tracked = (await store.list()).flatMap((issue) => {
-    const state = parseSignatureState(issue);
-    return state === null ? [] : [{ issue, state }];
-  });
-  const filed: Filed[] = [];
-  const seen = new Set<string>();
-  // A caller may hand us repeated records; identity always comes from the fingerprint.
-  const unique = collectFindings(
-    findings.flatMap(({ records }) => records),
-    findings.map(({ record }) => record.marker),
-  );
-  for (const finding of groupBySignature(unique)) {
-    seen.add(finding.signature.id);
-    const existing = trackedIssue(tracked, finding);
-    if (
-      existing?.issue.state === "closed" &&
-      existing.issue.disposition.type === "fixed"
-    ) {
-      const closingCommit = await store.closingCommit?.(existing.issue.number);
-      // A manual close has no commit to compare, so preserve the established reopen behavior.
-      if (
-        closingCommit !== null &&
-        closingCommit !== undefined &&
-        context.sha !== null &&
-        !(await isAncestor(closingCommit, context.sha))
-      ) {
-        for (const fingerprint of finding.fingerprints)
-          filed.push({ fingerprint, issue: null });
-        continue;
-      }
-    }
-    const state = recordReproduction({
-      state: existing?.state ?? null,
-      finding,
-      context,
-    });
-    let number: number;
-    if (existing === undefined) {
-      const { title, body } = renderSignatureIssue(state);
-      const issue = await store.create(title, body);
-      tracked.push({ issue, state });
-      number = issue.number;
-    } else {
-      if (state !== existing.state)
-        await recur({ store, issue: existing.issue, state });
-      number = existing.issue.number;
-    }
-    for (const fingerprint of finding.fingerprints)
-      filed.push({ fingerprint, issue: `#${number}` });
-  }
-  // Clean runs are recorded, but never close an issue.
-  for (const { issue, state } of tracked) {
-    if (issue.state !== "open" || seen.has(state.signature.id)) continue;
-    const next = recordCleanRun(state, context);
-    if (next === state) continue;
-    await store.edit(issue.number, renderSignatureIssue(next));
-  }
-  return { filed, closed: [] };
-};
-
 /** Discover selected logs without merging matrix artifacts with identical filenames. */
 export const artifactInputs = (root: string, pattern = "**/*.log") => {
   const logs = [
@@ -1408,6 +1247,7 @@ const main = async (): Promise<void> => {
               number: 1,
               title,
               body,
+              createdAt: context.date,
               state: "open",
               closedAt: null,
             });
@@ -1420,9 +1260,10 @@ const main = async (): Promise<void> => {
     known: new Map(),
     // Only a run that finished says anything about what it did not see.
     countsClean: options.result === RUN_RESULT.success,
+    awaiting: (families) => writeSummary(awaitingSummary(families)),
   });
   for (const { fingerprint, issue } of filed) {
-    console.log(`${fingerprint}: ${issue ?? "not filed"}`);
+    console.log(`${fingerprint}: ${issue}`);
   }
   // Filed, and still red: the lane did not do its job.
   if (broken) requireFindings(findings);

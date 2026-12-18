@@ -664,6 +664,34 @@ export const defaultInsertionGap = (
   return { offset, zeroWidthBefore: opening === -1 ? leaves.length : opening };
 };
 
+/** One end of a selection in a paragraph; it may leave its gap unnamed. */
+type SelectionEnd = { offset: number; zeroWidthBefore?: number | undefined };
+
+/**
+ * The gap two ends of a selection in one paragraph stand at when they select
+ * nothing, or `undefined` when they select something. An end that names no
+ * gap stands where a deletion takes it, a start after the zero-width leaves at
+ * its offset and an end before them, so with one end unnamed the two meet or
+ * cross: the caret stands at the gap the other end names. With neither named
+ * it stands at the default insertion gap.
+ */
+export const caretGapOf = (
+  items: readonly InlineNode[],
+  from: SelectionEnd,
+  to: SelectionEnd,
+): Gap | undefined => {
+  if (from.offset !== to.offset) return undefined;
+  const named = from.zeroWidthBefore ?? to.zeroWidthBefore;
+  if (named === undefined) return defaultInsertionGap(items, from.offset);
+  if (
+    from.zeroWidthBefore !== undefined &&
+    to.zeroWidthBefore !== undefined &&
+    from.zeroWidthBefore !== to.zeroWidthBefore
+  )
+    return undefined;
+  return { offset: from.offset, zeroWidthBefore: named };
+};
+
 /** Every run text in a list, nested ones included. */
 export const textsIn = (items: readonly InlineNode[]): string[] => {
   const out: string[] = [];

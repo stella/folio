@@ -15,7 +15,7 @@ import {
   fileBuckets,
   planFiling,
 } from "./fuzz-file-buckets";
-import type { Issue, IssueStore } from "./fuzz-issue-classes";
+import { fileClasses, type Issue, type IssueStore } from "./fuzz-issue-classes";
 import {
   bucketRecords,
   collectFailureRecords,
@@ -78,7 +78,7 @@ describe("triage records", () => {
     expect(record.repro.digest).toMatch(/^[0-9a-f]{16}$/u);
     expect(record.cause).toMatchObject({
       invariant: "review.accept-equals-direct",
-      ops: "insertText > accept",
+      ops: "accept+insertText",
     });
   });
 
@@ -196,7 +196,8 @@ describe("filing buckets", () => {
     bucketRecords(
       Array.from({ length: count }, (_, index) => ({
         ...triage(index, {
-          message: `[invariant:law.n${index}] Law ${index}\n.x: 1 → 2`,
+          // One family; the field name gives each case its own fingerprint.
+          message: `[invariant:law.n${index}] Law ${index}\n.${String.fromCodePoint(97 + index)}: 1 → 2`,
         }),
         replays: { attempts: 3, reproduced: 3 },
       })),
@@ -205,6 +206,7 @@ describe("filing buckets", () => {
   const store = () => {
     const issues: Issue[] = [];
     const created: string[] = [];
+    const edits: number[] = [];
     const value: IssueStore = {
       list: () => Promise.resolve([...issues]),
       create: (title, body) => {
@@ -212,6 +214,7 @@ describe("filing buckets", () => {
           number: issues.length + 100,
           title,
           body,
+          createdAt: "2026-10-01T00:00:00Z",
           state: "open",
           closedAt: null,
         };
@@ -219,10 +222,16 @@ describe("filing buckets", () => {
         created.push(title);
         return Promise.resolve(issue);
       },
-      edit: () => Promise.reject(new Error("edited")),
+      edit: (number, body) => {
+        const issue = issues.find((item) => item.number === number);
+        if (issue === undefined) throw new Error("Missing issue");
+        issue.body = body;
+        edits.push(number);
+        return Promise.resolve();
+      },
       reopen: () => Promise.reject(new Error("reopened")),
     };
-    return { issues, created, value };
+    return { issues, created, edits, value };
   };
 
   const context = {
@@ -234,22 +243,86 @@ describe("filing buckets", () => {
     trigger: RUN_TRIGGER.manual,
   };
 
-  test("files at most K confirmed, untracked buckets, one issue each", async () => {
+  test("files at most K confirmed, untracked buckets, one issue per family", async () => {
     const buckets = bucketsOf(DEFAULT_MAX_FILED + 2);
     const fake = store();
     const plan = planFiling(buckets, [], DEFAULT_MAX_FILED);
     expect(plan.file).toHaveLength(DEFAULT_MAX_FILED);
     expect(plan.deferred).toHaveLength(2);
-    const filed = await fileBuckets(plan, fake.value, context);
-    expect(filed).toHaveLength(DEFAULT_MAX_FILED);
-    expect(fake.created).toHaveLength(DEFAULT_MAX_FILED);
+    // Every bucket fails one property: one family, one issue.
+    expect(await fileBuckets(plan, fake.value, context)).toEqual(["#100"]);
+    expect(fake.created).toHaveLength(1);
 
-    // A second run skips what is tracked now and files the deferred ones.
+    // A second run skips what is tracked now; the deferred ones add rows.
     const next = planFiling(buckets, fake.issues, DEFAULT_MAX_FILED);
     expect(next.tracked).toHaveLength(DEFAULT_MAX_FILED);
     expect(next.file).toHaveLength(2);
-    await fileBuckets(next, fake.value, context);
-    expect(fake.created).toHaveLength(DEFAULT_MAX_FILED + 2);
+    expect(await fileBuckets(next, fake.value, context)).toEqual(["#100"]);
+    expect(fake.created).toHaveLength(1);
+    expect(fake.edits).toEqual([100]);
+  });
+
+  test("a fixed issue sharing a bucket's root cause does not keep the bucket from filing", async () => {
+    const buckets = bucketsOf(1);
+    const fake = store();
+    await fileBuckets(planFiling(buckets, [], 5), fake.value, context);
+    // Its cases are rows of the open issue: nothing to add.
+    expect(planFiling(buckets, fake.issues, 5).tracked).toHaveLength(1);
+    const filed = fake.issues.at(0);
+    if (filed === undefined) throw new Error("Missing issue");
+    const closed: Issue = {
+      ...filed,
+      state: "closed",
+      closedAt: "2026-11-01T00:00:00Z",
+      disposition: { type: "fixed" },
+    };
+    const plan = planFiling(buckets, [closed], 5);
+    expect(plan.tracked).toEqual([]);
+    expect(plan.file).toHaveLength(1);
+  });
+
+  test("filing buckets while a CI run files the same family opens one issue", async () => {
+    const [bucket, other] = bucketsOf(2);
+    if (bucket === undefined || other === undefined)
+      throw new Error("Missing buckets");
+    const fake = store();
+    let created = (): void => {};
+    const ciCreated = new Promise<void>((resolve) => {
+      created = resolve;
+    });
+    let reads = 0;
+    const local = {
+      ...fake.value,
+      list: async () => {
+        reads += 1;
+        if (reads === 2) await ciCreated;
+        return fake.value.list();
+      },
+    };
+    const ci = {
+      ...fake.value,
+      create: async (title: string, body: string) => {
+        const issue = await fake.value.create(title, body);
+        created();
+        return issue;
+      },
+    };
+    const [filed] = await Promise.all([
+      fileBuckets(
+        { file: [bucket], tracked: [], unconfirmed: [], deferred: [] },
+        local,
+        context,
+      ),
+      fileClasses({
+        findings: [bucketFinding(other)],
+        context: { ...context, lane: "continuous-fuzz" },
+        store: ci,
+        known: new Map(),
+      }),
+    ]);
+    expect(fake.created).toHaveLength(1);
+    expect(filed).toEqual(["#100"]);
+    expect(fake.edits).toEqual([100]);
   });
 
   test("unconfirmed buckets are never filed", () => {

@@ -37,6 +37,8 @@ export type UseImageHandlersDeps = {
   focusActiveEditor: () => void;
   /** Image context when cursor is on an image node */
   pmImageContext: ImageContext | null;
+  /** Receives a picked image file that could not be read */
+  onError: ((error: Error) => void) | undefined;
 };
 
 export type UseImageHandlersReturn = {
@@ -70,6 +72,7 @@ export const useImageHandlers = ({
   getActiveEditorView,
   focusActiveEditor,
   pmImageContext,
+  onError,
 }: UseImageHandlersDeps): UseImageHandlersReturn => {
   // Image position dialog state
   const [imagePositionOpen, setImagePositionOpen] = useState(false);
@@ -89,14 +92,14 @@ export const useImageHandlers = ({
         return;
       }
 
-      void insertImageFromFile(view, file, focusActiveEditor).catch(() => {
-        // Image decode/read failures should not escape as unhandled rejections.
-      });
+      void insertImageFromFile(view, file, focusActiveEditor).then((inserted) =>
+        inserted.tapError((error) => onError?.(error)),
+      );
 
       // Reset the input so the same file can be selected again
       e.target.value = "";
     },
-    [getActiveEditorView, focusActiveEditor],
+    [getActiveEditorView, focusActiveEditor, onError],
   );
 
   const handleImageWrapType = useCallback(

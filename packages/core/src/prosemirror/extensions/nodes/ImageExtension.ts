@@ -86,6 +86,7 @@ export const ImageExtension: (
       _docxRawXml: { default: null },
       _docxRawXmlMode: { default: null },
       _docxRawImageFingerprint: { default: null },
+      _docxLiftedTextBoxes: { default: null },
       _docxObjectPreview: { default: null },
       _docxRunFormatting: { default: null },
     },

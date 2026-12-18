@@ -105,6 +105,64 @@ describe("fontResolver — Aptos falls back to bundled Lato", () => {
   );
 });
 
+describe("fontResolver — Verdana falls back to bundled Montserrat", () => {
+  test("keeps installed Verdana first, uses Montserrat stand-in, and preserves metrics and fallback coverage", () => {
+    const resolved = resolveFontFamily("Verdana");
+
+    expect(resolved.googleFont).toBe("Montserrat");
+    expect(resolved.hasGoogleEquivalent).toBe(true);
+    expect(resolved.singleLineRatio).toBeCloseTo(1.2153, 4);
+    expect(parseFontFamilyList(resolved.cssFallback)).toEqual([
+      "Verdana",
+      "Montserrat",
+      "Arimo",
+      "Arial",
+      "Amiri",
+      "sans-serif",
+    ]);
+  });
+
+  test("respects an authored alternate ahead of Montserrat while keeping Verdana metrics", () => {
+    const resolved = resolveFontFamily("Verdana", {
+      alternateFontName: "Calibri",
+    });
+    const families = parseFontFamilyList(resolved.cssFallback);
+
+    expect(families.slice(0, 2)).toEqual(["Verdana", "Calibri"]);
+    expect(families.indexOf("Calibri")).toBeLessThan(
+      families.indexOf("Montserrat"),
+    );
+    expect(resolved.singleLineRatio).toBeCloseTo(1.2153, 4);
+  });
+
+  test("respects embedded Verdana ahead of alternates and Montserrat", () => {
+    const embeddedFontFamilyMap = new Map([
+      ["Verdana", "folio-embedded-doc1-verdana"],
+    ]);
+    const withoutAlternate = parseFontFamilyList(
+      resolveFontFamily("Verdana", { embeddedFontFamilyMap }).cssFallback,
+    );
+    expect(withoutAlternate.slice(0, 2)).toEqual([
+      "folio-embedded-doc1-verdana",
+      "Montserrat",
+    ]);
+    expect(withoutAlternate).not.toContain("Verdana");
+
+    const withAlternate = parseFontFamilyList(
+      resolveFontFamily("Verdana", {
+        alternateFontName: "Calibri",
+        embeddedFontFamilyMap,
+      }).cssFallback,
+    );
+    expect(withAlternate.slice(0, 2)).toEqual([
+      "folio-embedded-doc1-verdana",
+      "Calibri",
+    ]);
+    expect(withAlternate).toContain("Montserrat");
+    expect(withAlternate).not.toContain("Verdana");
+  });
+});
+
 describe("fontResolver — David uses a Hebrew serif fallback", () => {
   test("keeps the authored face first and loads Noto Serif Hebrew", () => {
     const resolved = resolveFontFamily("David");
@@ -252,6 +310,113 @@ describe("fontResolver — alternate families", () => {
         ),
       ).not.toContain("Noto Serif KR");
     }
+  });
+
+  const latinFace = {
+    name: "LedgerFace",
+    family: "swiss",
+    pitch: "variable",
+    charset: { val: "00" },
+    panose1: "020b0604020202020204",
+    sig: { usb0: "00000007" },
+  } as const;
+
+  for (const [family, panose1, fallback] of [
+    ["swiss", latinFace.panose1, "Calibri"],
+    ["roman", "02050604020202020204", "Cambria"],
+  ] as const) {
+    test(`uses consistent faces and metrics for a classified ${family} font`, () => {
+      const documentFontFacts = buildDocumentFontFacts({
+        fonts: [{ ...latinFace, family, panose1 }],
+      });
+      const name = latinFace.name;
+      const resolved = resolveFontFamily(name, { documentFontFacts });
+      const expected = resolveFontFamily(fallback);
+      expect(parseFontFamilyList(resolved.cssFallback)).toEqual([
+        name,
+        ...parseFontFamilyList(expected.cssFallback),
+      ]);
+      expect(resolved.googleFont).toBeNull();
+      expect(getResolvedData(name, { documentFontFacts }).singleLineRatio).toBe(
+        expected.singleLineRatio,
+      );
+      const arabic = resolveFontFamily(name, {
+        documentFontFacts,
+        script: "Arab",
+      });
+      expect(parseFontFamilyList(arabic.cssFallback).slice(0, 3)).toEqual([
+        name,
+        "Amiri",
+        fallback,
+      ]);
+    });
+  }
+
+  test("keeps ambiguous classifications out of the classified font cache", () => {
+    const name = latinFace.name;
+    const classified = buildDocumentFontFacts({ fonts: [latinFace] });
+    expect(
+      getResolvedData(name, { documentFontFacts: classified }).cssFallback,
+    ).toContain("Carlito");
+    const fixed = { ...latinFace, pitch: "fixed" } as const;
+    expect(
+      documentFontFactsCacheIdentity(
+        buildDocumentFontFacts({ fonts: [fixed] }),
+      ),
+    ).toBe(
+      documentFontFactsCacheIdentity(
+        buildDocumentFontFacts({ fonts: [{ ...fixed, sig: {} }] }),
+      ),
+    );
+    for (const changes of [
+      { pitch: "fixed" },
+      { charset: { val: "cc" } },
+      { family: "roman" },
+      { sig: { usb0: "00008003" } },
+      { sig: { usb0: "00000004" } },
+      { panose1: "02050604020202020204" },
+      { sig: { usb0: "7invalid" } },
+      { panose1: "020b" },
+      { panose1: "00000000000000000000" },
+    ] as const) {
+      const documentFontFacts = buildDocumentFontFacts({
+        fonts: [{ ...latinFace, ...changes }],
+      });
+      expect(
+        getResolvedData(name, { documentFontFacts }).cssFallback,
+      ).not.toContain("Carlito");
+      expect(documentFontFactsCacheIdentity(documentFontFacts)).not.toBe(
+        documentFontFactsCacheIdentity(classified),
+      );
+      expect(getResolvedData(name, { documentFontFacts }).singleLineRatio).toBe(
+        getResolvedData(name).singleLineRatio,
+      );
+    }
+  });
+
+  test("preserves embedded, known and alternate faces before classified substitutes", () => {
+    const documentFontFacts = buildDocumentFontFacts({
+      fonts: [latinFace, { ...latinFace, name: "Arial" }],
+    });
+    const name = latinFace.name;
+    const embedded = resolveFontFamily(name, {
+      documentFontFacts,
+      embeddedFontFamilyMap: new Map([[name, "embedded-face"]]),
+    });
+    expect(parseFontFamilyList(embedded.cssFallback).at(0)).toBe(
+      "embedded-face",
+    );
+    expect(embedded.cssFallback).not.toContain("Carlito");
+    expect(resolveFontFamily("Arial", { documentFontFacts })).toEqual(
+      resolveFontFamily("Arial"),
+    );
+    const alternate = resolveFontFamily(name, {
+      documentFontFacts,
+      alternateFontName: "Times New Roman",
+    });
+    expect(parseFontFamilyList(alternate.cssFallback).at(1)).toBe(
+      "Times New Roman",
+    );
   });
 
   test("tries an alternate immediately after a mapped primary", () => {

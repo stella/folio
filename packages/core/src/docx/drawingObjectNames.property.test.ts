@@ -33,6 +33,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, Image, RunContent, Shape } from "../types/document";
@@ -143,7 +144,7 @@ const buildShape = ({ kind, placement, names }: DrawingCase): Shape => ({
 const buildImage = ({ placement, names }: DrawingCase): Image => ({
   type: "image",
   id: "7",
-  rId: "rIdPropPicture",
+  rId: fixtureRelationshipId("rIdPropPicture"),
   size: SIZE,
   ...(names.name !== undefined ? { docPrName: names.name } : {}),
   ...(names.alt !== undefined ? { alt: names.alt } : {}),

@@ -929,54 +929,132 @@ export function resolveStyleInheritance(
 
   // Merge table properties if this is a table style
   if (style.type === "table") {
-    if (resolvedParent.tblPr || style.tblPr) {
-      const tblPr: TableFormatting = {
-        ...resolvedParent.tblPr,
-        ...style.tblPr,
-      };
-      const borders = mergeSides(
-        resolvedParent.tblPr?.borders,
-        style.tblPr?.borders,
-      );
-      if (borders) {
-        tblPr.borders = borders;
-      }
-      const cellMargins = mergeSides(
-        resolvedParent.tblPr?.cellMargins,
-        style.tblPr?.cellMargins,
-      );
-      if (cellMargins) {
-        tblPr.cellMargins = cellMargins;
-      }
+    const tblPr = mergeTableFormatting(resolvedParent.tblPr, style.tblPr);
+    if (tblPr) {
       resolved.tblPr = tblPr;
     }
-    if (resolvedParent.trPr || style.trPr) {
-      resolved.trPr = { ...resolvedParent.trPr, ...style.trPr };
+    const trPr = mergeTableRowFormatting(resolvedParent.trPr, style.trPr);
+    if (trPr) {
+      resolved.trPr = trPr;
     }
-    if (resolvedParent.tcPr || style.tcPr) {
-      const tcPr: TableCellFormatting = {
-        ...resolvedParent.tcPr,
-        ...style.tcPr,
-      };
-      const borders = mergeSides(
-        resolvedParent.tcPr?.borders,
-        style.tcPr?.borders,
-      );
-      if (borders) {
-        tcPr.borders = borders;
-      }
-      const margins = mergeSides(
-        resolvedParent.tcPr?.margins,
-        style.tcPr?.margins,
-      );
-      if (margins) {
-        tcPr.margins = margins;
-      }
+    const tcPr = mergeTableCellFormatting(resolvedParent.tcPr, style.tcPr);
+    if (tcPr) {
       resolved.tcPr = tcPr;
+    }
+    const tblStylePr = mergeTableStyleConditionals(
+      resolvedParent.tblStylePr,
+      style.tblStylePr,
+    );
+    if (tblStylePr) {
+      resolved.tblStylePr = tblStylePr;
     }
   }
 
   return resolved;
+}
+
+type ConditionalTableStyle = NonNullable<Style["tblStylePr"]>[number];
+
+function mergeTableFormatting(
+  parent: TableFormatting | undefined,
+  child: TableFormatting | undefined,
+): TableFormatting | undefined {
+  if (!parent && !child) {
+    return undefined;
+  }
+  const tblPr: TableFormatting = { ...parent, ...child };
+  const borders = mergeSides(parent?.borders, child?.borders);
+  if (borders) {
+    tblPr.borders = borders;
+  }
+  const cellMargins = mergeSides(parent?.cellMargins, child?.cellMargins);
+  if (cellMargins) {
+    tblPr.cellMargins = cellMargins;
+  }
+  return tblPr;
+}
+
+function mergeTableRowFormatting(
+  parent: TableRowFormatting | undefined,
+  child: TableRowFormatting | undefined,
+): TableRowFormatting | undefined {
+  if (!parent && !child) {
+    return undefined;
+  }
+  return { ...parent, ...child };
+}
+
+function mergeTableCellFormatting(
+  parent: TableCellFormatting | undefined,
+  child: TableCellFormatting | undefined,
+): TableCellFormatting | undefined {
+  if (!parent && !child) {
+    return undefined;
+  }
+  const tcPr: TableCellFormatting = { ...parent, ...child };
+  const borders = mergeSides(parent?.borders, child?.borders);
+  if (borders) {
+    tcPr.borders = borders;
+  }
+  const margins = mergeSides(parent?.margins, child?.margins);
+  if (margins) {
+    tcPr.margins = margins;
+  }
+  return tcPr;
+}
+
+function mergeConditionalTableStyle(
+  parent: ConditionalTableStyle,
+  child: ConditionalTableStyle,
+): ConditionalTableStyle {
+  const merged: ConditionalTableStyle = { type: child.type };
+  const mergedPPr = mergeParagraphFormatting(parent.pPr, child.pPr);
+  if (mergedPPr) {
+    merged.pPr = writableCopy<NonNullable<Style["pPr"]>>(mergedPPr);
+  }
+  const mergedRPr = mergeStyleTextFormatting(parent.rPr, child.rPr);
+  if (mergedRPr) {
+    merged.rPr = writableCopy<NonNullable<Style["rPr"]>>(mergedRPr);
+  }
+  const mergedTblPr = mergeTableFormatting(parent.tblPr, child.tblPr);
+  if (mergedTblPr) {
+    merged.tblPr = mergedTblPr;
+  }
+  const mergedTrPr = mergeTableRowFormatting(parent.trPr, child.trPr);
+  if (mergedTrPr) {
+    merged.trPr = mergedTrPr;
+  }
+  const mergedTcPr = mergeTableCellFormatting(parent.tcPr, child.tcPr);
+  if (mergedTcPr) {
+    merged.tcPr = mergedTcPr;
+  }
+  return merged;
+}
+
+function mergeTableStyleConditionals(
+  parent: Style["tblStylePr"],
+  child: Style["tblStylePr"],
+): Style["tblStylePr"] {
+  if (!parent?.length && !child?.length) {
+    return undefined;
+  }
+  const byType = new Map<
+    ConditionalTableStyle["type"],
+    ConditionalTableStyle
+  >();
+  for (const entry of parent ?? []) {
+    byType.set(entry.type, writableCopy<ConditionalTableStyle>(entry));
+  }
+  for (const entry of child ?? []) {
+    const inherited = byType.get(entry.type);
+    byType.set(
+      entry.type,
+      inherited
+        ? mergeConditionalTableStyle(inherited, entry)
+        : writableCopy<ConditionalTableStyle>(entry),
+    );
+  }
+  return Array.from(byType.values());
 }
 
 /**

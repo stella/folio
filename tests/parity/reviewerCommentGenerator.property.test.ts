@@ -29,6 +29,7 @@ import {
   bodyReviewerDocumentArbitrary,
   reviewerDocumentArbitrary,
 } from "../../test/generators/reviewerDocumentArbitraries";
+import { itemAt } from "../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -330,13 +331,14 @@ test("blank-root construction derives its identity and author from the raw fixtu
       { type: "commentReference", id: 37 },
     ]),
   ]);
-  const original =
-    input.package.document.comments?.at(0) ??
-    panic("The synthetic fixture needs its blank root.");
+  const original = itemAt(
+    input.package.document.comments ??
+      panic("The synthetic fixture needs its comments."),
+    0,
+  );
   original.id = 37;
   original.author = "Fixture";
-  const blank =
-    original.content.at(0) ?? panic("The synthetic root needs its paragraph.");
+  const blank = itemAt(original.content, 0);
   blank.paraId = "21212121";
   const output = withCoherentSyntheticReviewComments(input);
   expect(commentDocumentIssue(output, "all")).toBeUndefined();
@@ -371,9 +373,14 @@ test("coherent comment and reply definitions remain untouched", () => {
 
 test("repair refuses an invalid arbitrary comment graph outside the blank-root precondition", () => {
   const input = rawDuplicate();
-  const root =
-    input.package.document.comments?.at(0)?.content.at(0) ??
-    panic("The synthetic fixture needs its root paragraph.");
+  const root = itemAt(
+    itemAt(
+      input.package.document.comments ??
+        panic("The synthetic fixture needs its comments."),
+      0,
+    ).content,
+    0,
+  );
   root.content.push({
     type: "run",
     content: [{ type: "text", text: "Authored body" }],

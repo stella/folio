@@ -50,6 +50,7 @@ import { joinBookmarkRangesAcrossParagraphs } from "../../docx/bookmarkRangeJoin
 import { joinCommentRangesAcrossParagraphs } from "../../docx/commentRangeJoin";
 import { completeCommentReferences } from "../../docx/commentReferenceCompletion";
 import { buildSections } from "../../docx/documentParser";
+import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
 import { normalizeFoldedListNumbers } from "../../docx/foldedListNumberFields";
 import { getDocumentSourceStyles } from "../../docx/headerFooterVerbatim";
 import {
@@ -6161,6 +6162,11 @@ const drawingFromImageAttrs = (
             ? EDITED_PREVIEW_FINGERPRINT
             : imageRawXmlFingerprint(image),
         rawXmlMode: DRAWING_RAW_XML_MODES.PREVIEW_ONLY,
+        ...(attrs._docxLiftedTextBoxes === undefined
+          ? {}
+          : {
+              liftedTextBoxes: copyLiftedTextBoxes(attrs._docxLiftedTextBoxes),
+            }),
       };
     default:
       return mode satisfies never;
@@ -6920,6 +6926,8 @@ function createVerticalMergeContinuationCell(colspan: number): TableCell {
 export function tableRowAttrsToFormatting(
   attrs: TableRowAttrs,
 ): TableRowFormatting | undefined {
+  const liveHeader = attrs.isHeader === true;
+
   // If we have the original formatting from the DOCX, use it as a base
   // for lossless round-trip. This preserves properties like cantSplit,
   // justification, hidden, conditionalFormat that aren't tracked as PM attrs.
@@ -6942,9 +6950,12 @@ export function tableRowAttrsToFormatting(
         delete result.heightRule;
       }
     }
-    if (attrs.isHeader !== (orig.header ?? undefined)) {
-      if (attrs.isHeader) {
-        result.header = attrs.isHeader;
+    const importedHeader = orig.header ?? attrs._resolvedHeader ?? false;
+    if (liveHeader !== importedHeader) {
+      if (liveHeader) {
+        result.header = true;
+      } else if (attrs._resolvedHeader === true) {
+        result.header = false;
       } else {
         delete result.header;
       }
@@ -6961,8 +6972,10 @@ export function tableRowAttrsToFormatting(
   }
 
   // Fallback: reconstruct formatting from individual attrs
+  const authoredHeader =
+    liveHeader === (attrs._resolvedHeader === true) ? undefined : liveHeader;
   const hasFormatting =
-    attrs.height || attrs.isHeader || attrs.hidden !== undefined;
+    attrs.height || authoredHeader !== undefined || attrs.hidden !== undefined;
 
   if (!hasFormatting) {
     return undefined;
@@ -6975,8 +6988,8 @@ export function tableRowAttrsToFormatting(
   if (attrs.heightRule) {
     f.heightRule = attrs.heightRule;
   }
-  if (attrs.isHeader) {
-    f.header = attrs.isHeader;
+  if (authoredHeader !== undefined) {
+    f.header = authoredHeader;
   }
   if (attrs.hidden !== undefined) {
     f.hidden = attrs.hidden;
@@ -7485,7 +7498,7 @@ function convertPMTextBox(
   if (attrs._docxGroupChild) {
     shape.groupChild = {
       path: [...attrs._docxGroupChild.path],
-      group: attrs._docxGroupChild.group,
+      text: attrs._docxGroupChild.text,
       content: attrs._docxGroupChild.content,
     };
   }

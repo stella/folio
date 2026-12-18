@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
   editorParagraphGroups,
@@ -1708,7 +1709,7 @@ describe("canonical session", () => {
     const paragraph: Paragraph = {
       type: "paragraph",
       paraId: "34567890",
-      formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+      formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
       content: [
         { type: "run", content: [{ type: "text", text: "Nested list" }] },
       ],

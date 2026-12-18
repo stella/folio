@@ -56,7 +56,11 @@ import type { DisplayCommentInput } from "./commentAnnotations";
 import { collectFloatingImages, pageGeometryOf } from "./floatingImages";
 import { FontTable } from "./fontTable";
 import { type PageFurnitureInputs, paintPageFurniture } from "./furniture";
-import { ImageTable, paintImageFragment } from "./imagePrimitives";
+import {
+  ImageTable,
+  paintImageFragment,
+  type TiffReader,
+} from "./imagePrimitives";
 import {
   paintColumnSeparators,
   paintFlowedNoteSeparators,
@@ -66,10 +70,10 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import { UnsupportedCollector } from "./unsupported";
+import { UnsupportedCollector, unsupportedItem } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
 
-/** Document-wide gaps are attributed to the first page, the only one certain to exist. */
+/** A document-wide gap is attributed to the first page, the only one certain to exist. */
 const FIRST_PAGE_INDEX = 0;
 
 /**
@@ -116,6 +120,12 @@ export type DocumentFeatures = {
 };
 
 export type BuildDisplayListOptions = PageFurnitureInputs & {
+  /** Rotate printable cell text only where the consumer needs no caret regions. */
+  readonly cellTextMode?: BuildContext["cellTextMode"];
+  /** Editors need the full text for hit testing. PDF search sees even clipped glyphs. */
+  readonly splitRowText?: "complete" | "visible";
+  /** Editors need the full footnote for hit testing. PDF search sees even clipped glyphs. */
+  readonly splitFootnoteText?: "complete" | "visible";
   readonly layout: Layout;
   readonly blockLookup: BlockLookup;
   readonly metadata?: DisplayMetadata;
@@ -140,6 +150,11 @@ export type BuildDisplayListOptions = PageFurnitureInputs & {
    * has no SVG renderer; a browser draws them from their bytes.
    */
   readonly readVectorPicture?: VectorPictureReader;
+  /**
+   * Converts supported TIFF bytes into PNG bytes for a backend without a
+   * browser TIFF decoder. Absent: TIFFs remain reported as unsupported.
+   */
+  readonly readTiffImage?: TiffReader;
   /** Comment bodies keyed by the `commentIds` already carried on layout runs. */
   readonly comments?: readonly DisplayCommentInput[];
 };
@@ -269,11 +284,12 @@ const paintFragment = ({
 }: PaintFragmentOptions): void => {
   const { block, measure } = entry;
   const mismatch = (): void => {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.measureMismatch,
-      context.pageIndex,
-      `${fragment.kind} fragment ${String(fragment.blockId)} has a ${block.kind} block and a ${measure.kind} measure`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+      pageIndex: context.pageIndex,
+      detail: `${fragment.kind} fragment ${String(fragment.blockId)} has a ${block.kind} block and a ${measure.kind} measure`,
+      item: unsupportedItem(context, fragment.blockId),
+    });
   };
 
   switch (fragment.kind) {
@@ -338,16 +354,21 @@ const paintFragment = ({
       return;
     default: {
       const unreachable: never = fragment;
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.fragmentKind,
-        context.pageIndex,
-        `fragment kind ${JSON.stringify(unreachable)} has no builder`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+        pageIndex: context.pageIndex,
+        detail: `fragment kind ${JSON.stringify(unreachable)} has no builder`,
+      });
     }
   }
 };
 
 type BuildPageOptions = {
+  readonly cellTextMode: NonNullable<BuildContext["cellTextMode"]>;
+  readonly splitRowText: NonNullable<BuildDisplayListOptions["splitRowText"]>;
+  readonly splitFootnoteText: NonNullable<
+    BuildDisplayListOptions["splitFootnoteText"]
+  >;
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
@@ -362,7 +383,21 @@ type BuildPageOptions = {
   readonly commentsById: Map<number, DisplayCommentInput>;
 };
 
+/**
+ * The story of an endnote flowed with the body. It is its own story, as a
+ * footnote in the band is: a click on it edits that note.
+ */
+const flowedNoteStoryOf = (
+  entry: BlockLookupEntry | undefined,
+): DisplayStoryRef | undefined =>
+  entry?.noteStory === undefined
+    ? undefined
+    : { kind: entry.noteStory.kind, id: entry.noteStory.noteId };
+
 const buildPage = ({
+  cellTextMode,
+  splitRowText,
+  splitFootnoteText,
   page,
   pageIndex,
   totalPages,
@@ -379,6 +414,9 @@ const buildPage = ({
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
   const context: BuildContext = {
+    cellTextMode,
+    splitRowText,
+    splitFootnoteText,
     fonts,
     images,
     unsupported,
@@ -418,15 +456,18 @@ const buildPage = ({
   const behindFloats: DisplayPrimitive[] = [];
   const frontFloats: DisplayPrimitive[] = [];
   for (const [index, fragment] of page.fragments.entries()) {
-    const block = entries[index]?.block;
+    const entry = entries[index];
+    const block = entry?.block;
     if (fragment.kind !== "paragraph" || block?.kind !== "paragraph") {
       continue;
     }
+    // A float in a flowed endnote belongs to that note's story, as its text does.
+    const story = flowedNoteStoryOf(entry);
     for (const placement of collectFloatingImages({
       block,
       fragmentYPx: fragment.y,
       geometry,
-      context,
+      context: story === undefined ? context : { ...context, story },
       placed: placedFloats,
     })) {
       (placement.behindDoc ? behindFloats : frontFloats).push(
@@ -479,11 +520,12 @@ const buildPage = ({
       for (const [index, fragment] of page.fragments.entries()) {
         const entry = entries[index];
         if (!entry) {
-          unsupported.report(
-            UNSUPPORTED_CONSTRUCT.missingBlock,
+          unsupported.report({
+            construct: UNSUPPORTED_CONSTRUCT.missingBlock,
             pageIndex,
-            `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
-          );
+            detail: `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
+            item: unsupportedItem(context, fragment.blockId),
+          });
           continue;
         }
         const paint = (fragmentContext: BuildContext): void => {
@@ -519,17 +561,11 @@ const buildPage = ({
             },
           );
         };
-        const noteStory = entry.noteStory;
-        if (noteStory === undefined) {
+        const story = flowedNoteStoryOf(entry);
+        if (story === undefined) {
           paint(context);
           continue;
         }
-        // An endnote flowed with the body is its own story, as a footnote in
-        // the band is: a click on it edits that note.
-        const story: DisplayStoryRef = {
-          kind: noteStory.kind,
-          id: noteStory.noteId,
-        };
         composer.region(
           {
             kind: HIT_REGION_KINDS.note,
@@ -619,6 +655,9 @@ export type DisplayListBuilder = {
 };
 
 export const createDisplayListBuilder = ({
+  cellTextMode = "interactive",
+  splitRowText = "complete",
+  splitFootnoteText = "complete",
   layout,
   blockLookup,
   metadata,
@@ -626,6 +665,7 @@ export const createDisplayListBuilder = ({
   documentFeatures,
   embeddedFonts,
   readVectorPicture,
+  readTiffImage,
   comments,
   ...furniture
 }: BuildDisplayListOptions): DisplayListBuilder => {
@@ -639,6 +679,7 @@ export const createDisplayListBuilder = ({
             ? { status: "drawn", picture: read.value }
             : { status: "undrawable", reason: read.error.message };
         },
+    readTiffImage,
   );
   const unsupported = new UnsupportedCollector();
   const authorColors = new AuthorColorTable();
@@ -664,11 +705,12 @@ export const createDisplayListBuilder = ({
       if (documentFeatures !== undefined && !documentFeatures[feature]) {
         continue;
       }
-      unsupported.report(
-        UNSUPPORTED_CONSTRUCT[feature],
-        FIRST_PAGE_INDEX,
+      unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT[feature],
+        pageIndex: FIRST_PAGE_INDEX,
+        scope: "document",
         detail,
-      );
+      });
     }
   }
 
@@ -684,6 +726,9 @@ export const createDisplayListBuilder = ({
       return undefined;
     }
     const display = buildPage({
+      cellTextMode,
+      splitRowText,
+      splitFootnoteText,
       page,
       pageIndex,
       totalPages: layout.pages.length,

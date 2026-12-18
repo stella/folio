@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type { BlockContent, Endnote, Footnote, Image } from "../types/document";
 import { parseDocx } from "./parser";
 import { RELATIONSHIP_TYPES } from "./relsParser";
@@ -31,7 +32,7 @@ const PNG_BYTES = Uint8Array.from(
 const MEDIA_PATH = "word/media/note.png";
 // Note parts number their relationships independently of the document; the
 // document part deliberately has no relationship with this id.
-const NOTE_IMAGE_RID = "rId7";
+const NOTE_IMAGE_RID = fixtureRelationshipId("rId7");
 
 const picture = (docPrId: number): string =>
   `<w:r><w:drawing><wp:inline><wp:extent cx="9525" cy="9525"/><wp:docPr id="${docPrId}" name="Picture ${docPrId}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${docPrId}" name="Picture ${docPrId}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${NOTE_IMAGE_RID}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="9525" cy="9525"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;

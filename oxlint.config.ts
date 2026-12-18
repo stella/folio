@@ -65,7 +65,7 @@ export default library({
   rules: {
     "folio-editor-commands/command-owner-boundary": "error",
     "folio-editor-commands/run-formatting-lock-boundary": "error",
-    "folio-editor-commands/table-resize-owner": "error",
+    "folio-editor-commands/node-markup-owner": "error",
     "folio-canonical-load/evaluation-owner": "error",
     "folio-deletion-marks/preserve-pending-deletions": "error",
     "folio-held-block-ids/reread-after-resolution": "error",
@@ -604,10 +604,20 @@ export default library({
         "packages/*/src/**/*.test.*",
         "packages/*/src/**/__tests__/**",
         "packages/*/test/**",
+        "scripts/**/*.test.*",
         "test/**",
+        "tests/**",
       ],
       rules: {
         "folio-item-at/no-inline-item-at": "error",
+      },
+    },
+    {
+      // The consumer scenarios are copied out as their own package, so they
+      // cannot import `test/itemAt.ts`; they read items with `node:assert`.
+      files: ["test/consumer-scenarios/**"],
+      rules: {
+        "folio-item-at/no-inline-item-at": "off",
       },
     },
     {

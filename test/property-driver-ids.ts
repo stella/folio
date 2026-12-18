@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type CallExpression,
   type Identifier,
   isArrowFunction,
   isCallExpression,
@@ -268,6 +269,13 @@ const bunTestImports = (source: SourceFile): Identifier[] =>
     );
   });
 
+/** A call that may invoke a driver: `driver(...)` or `namespace.driver(...)`. */
+type DriverCandidate = {
+  readonly node: CallExpression;
+  readonly binding: Identifier;
+  readonly member?: string;
+};
+
 /** Inspect imported assertion calls, including aliases, without matching source-string fixtures. */
 const callsFromSource = async ({
   source,
@@ -284,7 +292,7 @@ const callsFromSource = async ({
   }[] = [];
   const imports = bunTestImports(source);
   const testNames = new Set(imports.map(({ text }) => text));
-  const candidates = descendants(source).flatMap((node) => {
+  const candidates = descendants(source).flatMap((node): DriverCandidate[] => {
     if (!isCallExpression(node)) return [];
     const callee = node.expression;
     if (isIdentifier(callee)) return [{ node, binding: callee }];

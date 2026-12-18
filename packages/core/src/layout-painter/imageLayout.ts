@@ -12,7 +12,6 @@ import type { FlowBlock, Measure } from "../layout-engine/types";
 import type { ImageAttrs } from "../prosemirror/schema/nodes";
 import type { WrapType } from "../types/wrap";
 import { hasPaintedStart } from "../utils/paintedPositions";
-import { pixelsToEmu } from "../utils/units";
 import type { BlockLookup } from "./index";
 
 /**
@@ -89,53 +88,6 @@ export function findImageElement(
     return container;
   }
   return null;
-}
-
-// ============================================================================
-// Position capture for inline → anchor transitions
-// ============================================================================
-
-/**
- * Capture the rendered position of an inline image as EMUs, normalised to
- * unzoomed coordinates. Returns horizontal offset relative to the page
- * content area (column origin) and vertical offset relative to the
- * containing paragraph — matches the OOXML attrs the resolver writes
- * (`relativeFrom: 'column'` / `relativeFrom: 'paragraph'`).
- *
- * `zoom` defaults to 1; pass the editor's current zoom factor when the
- * pages container has a CSS scale applied so `getBoundingClientRect` deltas
- * are converted back to authored-pixel space before going to EMU.
- *
- * Returns undefined for non-inline images or detached DOM.
- */
-export function captureInlinePositionEmu(
-  imageEl: HTMLElement,
-  zoom = 1,
-): { horizontalEmu: number; verticalEmu: number } | undefined {
-  if (!imageEl.classList.contains(LAYOUT_IMAGE_CLASSES.runImage)) {
-    return undefined;
-  }
-  const pageContent = imageEl.closest<HTMLElement>(
-    `.${LAYOUT_IMAGE_CLASSES.pageContent}`,
-  );
-  const paragraph = imageEl.closest<HTMLElement>(
-    `.${LAYOUT_IMAGE_CLASSES.paragraph}`,
-  );
-  if (!pageContent || !paragraph) {
-    return undefined;
-  }
-  const imgRect = imageEl.getBoundingClientRect();
-  const pageRect = pageContent.getBoundingClientRect();
-  const paraRect = paragraph.getBoundingClientRect();
-  const safeZoom = zoom > 0 ? zoom : 1;
-  return {
-    horizontalEmu: Math.round(
-      pixelsToEmu((imgRect.left - pageRect.left) / safeZoom),
-    ),
-    verticalEmu: Math.round(
-      pixelsToEmu((imgRect.top - paraRect.top) / safeZoom),
-    ),
-  };
 }
 
 // ============================================================================
@@ -238,44 +190,6 @@ export function isImageLayoutOptionEnabled(
   _currentWrapType: WrapType,
 ): boolean {
   return true;
-}
-
-// ============================================================================
-// Toolbar-vocabulary mapping
-// ============================================================================
-
-/**
- * Translate the legacy toolbar wrap-type vocabulary (`wrapLeft` / `wrapRight`
- * / `square` / `tight` / `through` / `topAndBottom` / `behind` / `inFront` /
- * `inline`) into an `ImageLayoutTarget` so toolbar dispatch shares the same PM
- * command path as the right-click menu.
- *
- * Returns `undefined` for unknown values; callers should treat that as
- * "no-op".
- */
-export function toolbarValueToLayoutTarget(
-  value: string,
-): ImageLayoutTarget | undefined {
-  switch (value) {
-    case "inline":
-      return "inline";
-    case "square":
-    case "tight":
-    case "through":
-      return "squareLeft";
-    case "topAndBottom":
-      return "topAndBottom";
-    case "behind":
-      return "behind";
-    case "inFront":
-      return "inFront";
-    case "wrapRight":
-      return "squareLeft";
-    case "wrapLeft":
-      return "squareRight";
-    default:
-      return undefined;
-  }
 }
 
 // ============================================================================

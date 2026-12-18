@@ -3,6 +3,8 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -72,7 +74,7 @@ test(
           pPr: {
             outlineLevel: { kind: "heading", level: entry.styleLevel },
             ...(entry.styleNumbered && {
-              numPr: { kind: "reference", numId: 7, ilvl: 0 },
+              numPr: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
             }),
           },
           rPr: { bold: entry.bold, italic: entry.italic },
@@ -130,7 +132,10 @@ test(
                   type: "setBlockParagraphProperties",
                   blockId: block.id,
                   properties: {
-                    numbering: { kind: "reference", numId: 7, ilvl: level },
+                    numbering: paragraphNumberingReference({
+                      numId: 7,
+                      ilvl: level,
+                    }),
                   },
                 },
               ],

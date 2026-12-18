@@ -2,6 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { twipsToPixels } from "../../packages/core/src/utils/units";
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -13,6 +15,10 @@ const lines = (count: number) =>
     { length: count },
     (_, index) => `G${String(index).padStart(3, "0")}`,
   );
+
+/** The twips around each of the note's spaced paragraphs. */
+const SPACE_BEFORE = 120;
+const SPACE_AFTER = 200;
 
 type Note = {
   count: number;
@@ -35,7 +41,7 @@ const noteBody = ({ count, noteAs = "paragraphs" }: Note) => {
     return lines(count)
       .map(
         (text) =>
-          `<w:p><w:pPr><w:spacing w:before="120" w:after="200"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`,
+          `<w:p><w:pPr><w:spacing w:before="${String(SPACE_BEFORE)}" w:after="${String(SPACE_AFTER)}"/></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`,
       )
       .join("");
   }
@@ -164,10 +170,69 @@ const bodyLinesInsideNotes = (page: Page): Promise<string[]> =>
     return inside;
   });
 
+const openNote = async (page: Page, url: string, note: Note) => {
+  await page.goto(url);
+  await page.locator("#file-input").setInputFiles({
+    name: "note.docx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: await documentWith(note),
+  });
+  await expect
+    .poll(
+      async () =>
+        (await page.locator(".layout-page").allTextContents()).join(""),
+      { timeout: 30_000 },
+    )
+    .toContain("TAIL");
+  await page.waitForTimeout(1000);
+};
+
+/** Where the text of each of the note's lines lies, top to bottom. */
+const noteLineBoxes = (page: Page, count: number) =>
+  Promise.all(
+    lines(count).map(async (text) => {
+      const box = await page
+        .locator(".layout-page")
+        .getByText(text, { exact: true })
+        .boundingBox();
+      if (!box) throw new TypeError(`${text} is not painted`);
+      return { top: box.y, bottom: box.y + box.height };
+    }),
+  );
+
 for (const [painter, url] of [
   ["the default painter", "/?session=canonical"],
   ["the display-list painter", "/?session=canonical&pageRenderer=display-list"],
 ] as const) {
+  test(`a footnote's paragraphs share the space between them, on ${painter}`, async ({
+    page,
+  }) => {
+    const count = 3;
+    await openNote(page, url, { count, bodyLines: 0 });
+    const plain = await noteLineBoxes(page, count);
+    await openNote(page, url, {
+      count,
+      noteAs: "spaced paragraphs",
+      bodyLines: 0,
+    });
+    const spaced = await noteLineBoxes(page, count);
+
+    const between = Math.max(SPACE_BEFORE, SPACE_AFTER);
+    for (const index of [1, 2]) {
+      const step = (boxes: typeof plain) =>
+        (boxes[index]?.top ?? Number.NaN) -
+        (boxes[index - 1]?.top ?? Number.NaN);
+      expect(step(spaced) - step(plain)).toBeCloseTo(twipsToPixels(between), 0);
+    }
+    // The note ends at the foot of the column, with only the space after its
+    // last paragraph below the text.
+    expect(
+      (plain.at(-1)?.bottom ?? Number.NaN) -
+        (spaced.at(-1)?.bottom ?? Number.NaN),
+    ).toBeCloseTo(twipsToPixels(SPACE_AFTER), 0);
+  });
+
   for (const [shape, note] of [
     ["the next page", { count: 150, bodyLines: 0 }],
     ["several pages", { count: 300, bodyLines: 40 }],
@@ -181,21 +246,7 @@ for (const [painter, url] of [
     test(`a long footnote continues across ${shape}, on ${painter}`, async ({
       page,
     }) => {
-      await page.goto(url);
-      await page.locator("#file-input").setInputFiles({
-        name: "note.docx",
-        mimeType:
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        buffer: await documentWith(note),
-      });
-      await expect
-        .poll(
-          async () =>
-            (await page.locator(".layout-page").allTextContents()).join(""),
-          { timeout: 30_000 },
-        )
-        .toContain("TAIL");
-      await page.waitForTimeout(1000);
+      await openNote(page, url, note);
       const painted = await paintedLines(page);
       const whole = painted.filter((line) => line.whole);
       expect(

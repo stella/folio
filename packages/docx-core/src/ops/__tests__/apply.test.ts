@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { Document, Paragraph, Run } from "../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
+import { validateOpsDocument } from "../contract";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import {
   DOCUMENT_OP_TYPES,
@@ -814,6 +815,81 @@ describe("refusals", () => {
     }
     expect(untouchedReads).toBe(0);
     expect(refusalOf(source, replace("0000000a"))).toBeUndefined();
+  });
+
+  test("plain edits avoid the reserved id census while fresh ids still reject reserved collisions", () => {
+    let untouchedReads = 0;
+    const reservedId = 42;
+    const plain = {
+      type: "paragraph",
+      paraId: "00000010",
+      content: [run("ab")],
+    } satisfies Paragraph;
+    const cuttable = {
+      type: "paragraph",
+      paraId: "00000011",
+      content: [
+        {
+          type: "insertion",
+          info: { id: 1, author: "A" },
+          content: [run("cd")],
+        },
+      ],
+    } satisfies Paragraph;
+    const untouched = {
+      type: "paragraph",
+      paraId: "00000012",
+      content: [
+        {
+          type: "deletion",
+          info: { id: 2, author: "A" },
+          resolutionJoins: {
+            before: 0,
+            after: 0,
+            remove: 0,
+            deferredRemove: [{ depth: 0, blockers: [reservedId] }],
+          },
+          content: [run("e")],
+        },
+      ],
+      get preservedAttributes() {
+        untouchedReads += 1;
+        return RSID;
+      },
+    } satisfies Paragraph;
+    const source = documentOf(plain, cuttable, untouched);
+    expect(validateOpsDocument(source).isOk()).toBe(true);
+    untouchedReads = 0;
+
+    const edited = applied(source, {
+      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+      at: at(plain.paraId, 1),
+      text: "X",
+      runProps: INHERIT_RUN_PROPS,
+    });
+    expect(untouchedReads).toBe(0);
+
+    expect(
+      refusalOf(edited.document, {
+        type: DOCUMENT_OP_TYPES.SPLIT_INLINE,
+        at: at(cuttable.paraId, 1),
+        depth: 3,
+        newIds: { revision: [reservedId] },
+      }),
+    ).toBe(DOCUMENT_OP_REFUSAL_REASONS.NEEDS_NEW_IDS);
+    expect(untouchedReads).toBeGreaterThan(0);
+
+    const split = applied(edited.document, {
+      type: DOCUMENT_OP_TYPES.SPLIT_INLINE,
+      at: at(cuttable.paraId, 1),
+      depth: 3,
+      newIds: { revision: [reservedId, 43] },
+    });
+    const splitParagraph = paragraphs(split.document).at(1);
+    const ids = splitParagraph?.content.flatMap((node) =>
+      node.type === "insertion" ? [node.info.id] : [],
+    );
+    expect(ids).toEqual([1, 43]);
   });
 
   test("a replacement does not move a section break", () => {

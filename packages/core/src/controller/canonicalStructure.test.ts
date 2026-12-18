@@ -3,7 +3,10 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
-import { finalizeParagraphFormatting } from "@stll/docx-core/model";
+import {
+  finalizeParagraphFormatting,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 import {
   paragraphIdsIn,
   paragraphLogicalText,
@@ -152,17 +155,18 @@ test.each([
       { type: "run", content: [{ type: "text", text: "Cell list" }] },
     ];
     preceding.formatting = {
-      numPr: {
-        kind: "reference",
+      numPr: paragraphNumberingReference({
         numId: command.type === "toggleList" ? 2 : 1,
         ilvl: 0,
-      },
+      }),
     };
     // The canonical model has no empty formatting: an unformatted paragraph omits it.
     if (command.type === "toggleList")
       Reflect.deleteProperty(target, "formatting");
     else
-      target.formatting = { numPr: { kind: "reference", numId: 2, ilvl: 0 } };
+      target.formatting = {
+        numPr: paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+      };
     cell.content = [preceding, target];
     let paragraphId = 1;
     for (const block of document.package.document.content) {
@@ -217,11 +221,7 @@ test.each([
     if (command.type === "toggleList" && command.kind === "decimal")
       expect(
         changed?.type === "paragraph" ? changed.formatting?.numPr : undefined,
-      ).toEqual({
-        kind: "reference",
-        numId: 2,
-        ilvl: 0,
-      });
+      ).toEqual(paragraphNumberingReference({ numId: 2, ilvl: 0 }));
     state = publishCanonicalProjection({
       session,
       state,
@@ -1014,7 +1014,7 @@ describe("canonical structural commands", () => {
         type: "paragraph" as const,
         paraId: "00000002",
         formatting: {
-          numPr: { kind: "reference" as const, numId: 901, ilvl: 0 },
+          numPr: paragraphNumberingReference({ numId: 901, ilvl: 0 }),
         },
         ...(use === "outgoing"
           ? { pPrMark: { kind: "del" as const, info: { ...info, id: 8 } } }

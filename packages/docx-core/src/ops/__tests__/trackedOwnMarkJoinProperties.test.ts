@@ -7,6 +7,7 @@ import {
   type Paragraph,
   type ParagraphFormatting,
 } from "../../model/document";
+import { paragraphNumberingReference } from "../../model/paragraphNumbering";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { compileEditorIntent, type EditorIntent } from "../editorIntent";
 import { paragraphLength } from "../offsets";
@@ -19,7 +20,7 @@ const paragraph = ({
 }: {
   id: string;
   text: string;
-  formatting?: ParagraphFormatting;
+  formatting?: ParagraphFormatting | undefined;
 }): Paragraph => {
   // A parsed source and block insertion both represent an empty pPr as absent.
   const properties = finalizeParagraphFormatting(formatting);
@@ -35,7 +36,10 @@ const formats = [
   undefined,
   {},
   { alignment: "right" },
-  { numPr: { kind: "reference", numId: 1, ilvl: 0 }, indentLeft: 720 },
+  {
+    numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    indentLeft: 720,
+  },
   { styleId: "Heading", spaceBefore: 240 },
 ] as const satisfies readonly (ParagraphFormatting | undefined)[];
 

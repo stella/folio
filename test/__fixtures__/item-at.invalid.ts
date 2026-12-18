@@ -16,3 +16,9 @@ export const computedIndex = (list: readonly string[], index: number) =>
 
 export const optionalLink = (rows: readonly Row[]) =>
   rows.at(0)?.cells.at(0) ?? panic("The first row has a first cell.");
+
+export const computedMethod = (list: readonly string[]) =>
+  list["at"](0) ?? panic("The list has a first item.");
+
+export const parenthesizedMethod = (list: readonly string[]) =>
+  (list.at)(0) ?? panic("The list has a first item.");

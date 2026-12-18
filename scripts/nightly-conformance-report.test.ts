@@ -32,6 +32,7 @@ const fakeStore = (initial: Issue[] = []) => {
         number: issues.length + 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       };
@@ -53,6 +54,7 @@ const fakeStore = (initial: Issue[] = []) => {
         number,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       };
@@ -69,6 +71,7 @@ test("arbitrary group counts and later runs update one standing issue, preservin
   const legacy = {
     number: 99,
     title: "Nightly conformance failure: standing report",
+    createdAt: "2026-10-01T00:00:00Z",
     state: "open",
     body: "Legacy evidence",
     closedAt: null,
@@ -79,6 +82,7 @@ test("arbitrary group counts and later runs update one standing issue, preservin
       number: 1404,
       title: "Conformance tracker",
       body: "Keep owner notes.\n<!-- standing-conformance -->\nKeep footer.",
+      createdAt: "2026-10-01T00:00:00Z",
       state: "open",
       closedAt: null,
     },
@@ -125,6 +129,7 @@ test("a closed standing issue reopens even after fourteen days", async () => {
     {
       number: 100,
       title: "Nightly conformance failure: standing report",
+      createdAt: "2026-10-01T00:00:00Z",
       state: "closed",
       body: `<!-- standing-conformance -->\n\n${conformanceReportBody(failures, context)}`,
       closedAt: "2026-01-01T00:00:00Z",
@@ -148,6 +153,7 @@ test("marker matches anywhere in the body independently of the title", async () 
     {
       number: 1,
       title: "Nightly conformance failure: standing report",
+      createdAt: "2026-10-01T00:00:00Z",
       state: "closed",
       body: "old",
       closedAt: "2026-10-01T00:00:00Z",
@@ -156,6 +162,7 @@ test("marker matches anywhere in the body independently of the title", async () 
     {
       number: 2,
       title: "Renamed standing report",
+      createdAt: "2026-10-01T00:00:00Z",
       state: "open",
       body,
       closedAt: null,
@@ -173,10 +180,18 @@ test("out-of-order runs never replace or reopen newer evidence", async () => {
       const body = `<!-- standing-conformance -->\n\n${conformanceReportBody(failures, context)}`;
       const { store, writes, issues } = fakeStore([
         state === "open"
-          ? { number: 1404, title: "Tracker", body, state, closedAt: null }
+          ? {
+              number: 1404,
+              title: "Tracker",
+              body,
+              createdAt: "2026-10-01T00:00:00Z",
+              state,
+              closedAt: null,
+            }
           : {
               number: 1404,
               title: "Tracker",
+              createdAt: "2026-10-01T00:00:00Z",
               body,
               state,
               closedAt: null,
@@ -207,6 +222,7 @@ test("missing or ambiguous standing markers never create or update an issue", as
           ({
             number: 1404 + index,
             title: "Tracker",
+            createdAt: "2026-10-01T00:00:00Z",
             state: "open",
             body: "<!-- standing-conformance -->",
             closedAt: null,

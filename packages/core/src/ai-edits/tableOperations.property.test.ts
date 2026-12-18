@@ -730,7 +730,9 @@ describe.each(SESSIONS)("%s session", (session) => {
           },
         );
       },
-      propertyTestTimeout(120_000),
+      // This batch opens both review modes and replays pinned cases before
+      // generating 150 documents. Allow the full batch on slower runners.
+      propertyTestTimeout(240_000),
     );
 
     // Row edits beside, inside and at the ends of vertical merges, batched so

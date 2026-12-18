@@ -134,6 +134,7 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: fuzz-failure-issues
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
@@ -178,6 +179,7 @@ jobs:
     timeout-minutes: 10
     concurrency:
       group: fuzz-failure-issues
+      queue: max
       cancel-in-progress: false
     permissions:
       actions: read

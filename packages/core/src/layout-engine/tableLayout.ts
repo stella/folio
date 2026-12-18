@@ -372,6 +372,9 @@ export function layoutTable({
         rowOpensFlowRegion(rowIndex, state)
       );
     }
+    if (!multiRow && row.heightSource === "minimum" && !oversized) {
+      return false;
+    }
     if (
       !oversized &&
       (state.footnoteHeight > 0 || bandFootnoteIds(rowIndex).length > 0)
@@ -568,6 +571,21 @@ export function layoutTable({
           bandTop: consumed,
           shownThrough: Math.max(shownThrough, consumed),
         };
+        const sliceEnd = consumed + sliceAvail;
+        // A minimum can extend past the last line by more than a page.
+        // Consume its empty tail without inventing an additional line break.
+        if (
+          splitEnd === bandStart + 1 &&
+          rows[bandStart]?.heightSource === "minimum" &&
+          sliceAvail > 0 &&
+          cellCutFrom.cellLines.every((lines) =>
+            lines.every(
+              (line) => line.bottom <= sliceEnd + BREAK_OFFSET_EPSILON,
+            ),
+          )
+        ) {
+          slice = Math.min(sliceAvail, splitHeight - consumed);
+        }
         if (slice <= 0) {
           if (!isFreshPage) {
             // Not even one line fits in the space left; continue in the next
@@ -675,7 +693,13 @@ export function layoutTable({
           renderedBreakHintIndex += 1;
           forceRenderedPageBreak = true;
         }
-        const sliceBottom = consumed + slice;
+        // Reconstructing a snapped offset after subtraction can leave a
+        // fractional-pixel tail and force a blank continuation page.
+        const endOffset = consumed + slice;
+        const sliceBottom =
+          Math.abs(splitHeight - endOffset) <= BREAK_OFFSET_EPSILON
+            ? splitHeight
+            : endOffset;
         const continuationSkip =
           sliceBottom < splitHeight
             ? getRowContinuationSkip(breakInfo, currentRowIndex, sliceBottom)

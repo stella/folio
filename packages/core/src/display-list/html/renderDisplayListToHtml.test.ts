@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { buildDocxDisplayList, exportDocxToPdf } from "../../export-pdf";
 import type { HeadlessFontSource } from "../../fonts/headlessMeasure";
+import { UnsupportedCollector } from "../build/unsupported";
 import { selectDisplayPages } from "../selectDisplayPages";
 import {
   renderDisplayListPagesToHtml,
@@ -56,6 +57,41 @@ describe("renderDisplayListToHtml", () => {
 });
 
 describe("selectDisplayPages", () => {
+  test("keeps document gaps even when the first page is excluded", async () => {
+    const list = await demoList();
+    const page = list.pages.at(0);
+    if (!page) throw new TypeError("expected a page");
+    const collector = new UnsupportedCollector();
+    collector.report({
+      construct: "watermark",
+      pageIndex: 0,
+      scope: "document",
+      detail: "missing",
+    });
+    collector.report({
+      construct: "watermark",
+      pageIndex: 0,
+      detail: "missing",
+    });
+    const input = {
+      ...list,
+      pages: [page, page],
+      unsupported: collector.snapshot(),
+    };
+    expect(selectDisplayPages(input, [1]).unsupported).toEqual([
+      {
+        construct: "watermark",
+        scope: "document",
+        pageIndex: 0,
+        detail: "missing",
+      },
+    ]);
+    expect(
+      selectDisplayPages(input, [1, 0]).unsupported.map((e) => e.pageIndex),
+    ).toEqual([0, 1]);
+    expect(selectDisplayPages(input, []).unsupported).toEqual([]);
+  });
+
   test("keeps the chosen pages and re-indexes what points at pages", async () => {
     const list = await demoList();
     const last = list.pages.length - 1;
