@@ -142,6 +142,7 @@ import {
 } from "../types/documentModel";
 import { getDocumentWatermark } from "../watermark";
 import { diffAgainstCommittedLayout } from "./committedLayoutDiff";
+import { clearCommittedLine } from "./committedLinePaint";
 import type { HyphenationReadiness } from "./hyphenationReadiness";
 import { LAYOUT_MEASURE, type LayoutRunOptions } from "./layoutRunOptions";
 import type {
@@ -340,6 +341,7 @@ export function runLayoutPipelineWithPainter<THfPMs>(
   state: EditorState,
   options: LayoutRunOptions = {},
 ): LayoutOutcome {
+  clearCommittedLine(deps.pagesContainer);
   const { result, missing } = collectRequestedHyphenationDictionaries(() =>
     runLayoutPipelineMeasured(deps, state, options),
   );
