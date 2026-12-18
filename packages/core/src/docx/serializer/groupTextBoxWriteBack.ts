@@ -19,8 +19,6 @@
  * not hold it, nor into a group it does not stand behind.
  */
 
-import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
-
 import type {
   DrawingContent,
   DrawingGroupChild,
@@ -157,11 +155,7 @@ export const writeGroupTextBoxesBack = (
     revision: "",
     onRun: (run, revision) => {
       for (const content of run.content) {
-        if (
-          content.type === "drawing" &&
-          content.rawXmlMode === DRAWING_RAW_XML_MODES.PREVIEW_ONLY &&
-          content.liftedTextBoxes !== undefined
-        )
+        if (content.type === "drawing" && content.liftedTextBoxes !== undefined)
           behind = {
             drawing: content,
             revision,

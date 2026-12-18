@@ -24,7 +24,7 @@ import type {
   ImagePosition,
   ImageWrap,
   ImageWrapPolygon,
-  LiftedGroupTextBox,
+  LiftedGroupTextBoxes,
   LineSpacingRule,
   ListMarkerFormatting,
   NonVisualDrawingNames,
@@ -701,7 +701,7 @@ export type ImageAttrs = {
    * The text boxes the parser lifted out of the group a preview-only drawing
    * draws: they stand after it, and only they go back into its XML.
    */
-  _docxLiftedTextBoxes?: LiftedGroupTextBox[];
+  _docxLiftedTextBoxes?: LiftedGroupTextBoxes;
   /** Embedded-object previews use their authored box as the exact line height. */
   _docxObjectPreview?: boolean;
   /**

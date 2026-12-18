@@ -15,6 +15,10 @@
  * EMUs.
  */
 
+import type {
+  LiftedGroupTextBox,
+  LiftedGroupTextBoxes,
+} from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
@@ -326,6 +330,20 @@ const textBoxContentAt = (
     undefined
   );
 };
+
+const copyLiftedTextBox = ({
+  path,
+  text,
+}: LiftedGroupTextBox): LiftedGroupTextBox => ({ path: [...path], text });
+
+/** A copy of the text boxes a group drawing lifted, sharing nothing with them. */
+export const copyLiftedTextBoxes = ([
+  first,
+  ...rest
+]: LiftedGroupTextBoxes): LiftedGroupTextBoxes => [
+  copyLiftedTextBox(first),
+  ...rest.map(copyLiftedTextBox),
+];
 
 /**
  * The captured group XML with each edited text box's content replaced, or

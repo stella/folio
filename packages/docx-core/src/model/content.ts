@@ -217,6 +217,7 @@ export type DrawingContent = WritableRecord &
         /** Editable image projection fingerprint when `rawXml` was captured, used to invalidate replay after model edits. */
         rawImageFingerprint?: string;
         rawXmlMode?: never;
+        liftedTextBoxes?: never;
       }
     | {
         type: "drawing";
@@ -226,6 +227,7 @@ export type DrawingContent = WritableRecord &
         rawXml: string;
         /** Explicitly classifies raw XML that has no editable projected representation. */
         rawXmlMode: typeof DRAWING_RAW_XML_MODES.PRESERVE_ONLY;
+        liftedTextBoxes?: never;
       }
     | {
         type: "drawing";
@@ -241,7 +243,7 @@ export type DrawingContent = WritableRecord &
          * stand after it as text boxes of their own; absent when it lifted
          * none. Only these go back into its XML.
          */
-        liftedTextBoxes?: LiftedGroupTextBox[];
+        liftedTextBoxes?: LiftedGroupTextBoxes;
       }
   );
 
@@ -1306,6 +1308,12 @@ export type DrawingGroupChild = WritableRecord & {
 /** A text box read out of a group drawing, as the group's XML holds it. */
 export type LiftedGroupTextBox = WritableRecord &
   Pick<DrawingGroupChild, "path" | "text">;
+
+/** The text boxes a group drawing lifted: at least one, or none recorded. */
+export type LiftedGroupTextBoxes = [
+  LiftedGroupTextBox,
+  ...LiftedGroupTextBox[],
+];
 
 /**
  * Shape/drawing object (wps:wsp)

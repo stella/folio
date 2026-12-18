@@ -50,6 +50,7 @@ import { joinBookmarkRangesAcrossParagraphs } from "../../docx/bookmarkRangeJoin
 import { joinCommentRangesAcrossParagraphs } from "../../docx/commentRangeJoin";
 import { completeCommentReferences } from "../../docx/commentReferenceCompletion";
 import { buildSections } from "../../docx/documentParser";
+import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
 import { normalizeFoldedListNumbers } from "../../docx/foldedListNumberFields";
 import { getDocumentSourceStyles } from "../../docx/headerFooterVerbatim";
 import {
@@ -6164,9 +6165,7 @@ const drawingFromImageAttrs = (
         ...(attrs._docxLiftedTextBoxes === undefined
           ? {}
           : {
-              liftedTextBoxes: attrs._docxLiftedTextBoxes.map(
-                ({ path, text }) => ({ path: [...path], text }),
-              ),
+              liftedTextBoxes: copyLiftedTextBoxes(attrs._docxLiftedTextBoxes),
             }),
       };
     default:

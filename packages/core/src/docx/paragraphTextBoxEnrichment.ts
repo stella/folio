@@ -413,7 +413,8 @@ const liftGroupTextBoxesInRun = (
         });
       }
     }
-    if (liftedTextBoxes.length > 0) item.liftedTextBoxes = liftedTextBoxes;
+    const [first, ...rest] = liftedTextBoxes;
+    if (first !== undefined) item.liftedTextBoxes = [first, ...rest];
   }
   run.content = lifted;
 };

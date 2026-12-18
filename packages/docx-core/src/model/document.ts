@@ -334,6 +334,7 @@ export type {
   ShapeTextBody,
   DrawingGroupChild,
   LiftedGroupTextBox,
+  LiftedGroupTextBoxes,
   Shape,
   TextBox,
   TableCell,

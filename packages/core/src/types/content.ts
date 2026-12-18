@@ -47,6 +47,7 @@ export type {
   Insertion,
   InstrTextContent,
   LiftedGroupTextBox,
+  LiftedGroupTextBoxes,
   LineNumberRestart,
   MathEquation,
   MoveFrom,
