@@ -8,6 +8,8 @@
 import { panic } from "better-result";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import { layoutPageFieldContext } from "../fields/paintedFieldText";
+import { buildSectionPageCounts } from "../fields/sectionPageCounts";
 import type {
   FlowBlock,
   Fragment,
@@ -197,14 +199,16 @@ export class LayoutPainter {
     this.container.innerHTML = "";
     this.pageStates = [];
 
+    const sectionPageCounts = buildSectionPageCounts(pages);
     for (const i_item of pages) {
       const page = i_item;
       const context: RenderContext = {
-        pageNumber: page.logicalNumber,
-        ...(page.logicalNumberFormat === undefined
-          ? {}
-          : { pageNumberFormat: page.logicalNumberFormat }),
-        totalPages: this.totalPages,
+        ...layoutPageFieldContext({
+          page,
+          totalPages: this.totalPages,
+          sectionPageCounts,
+          runningStyleReferences: undefined,
+        }),
         section: "body",
       };
 

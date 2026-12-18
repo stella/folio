@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { layoutPageFieldContext } from "../fields/paintedFieldText";
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
 import { clearAllCaches } from "../layout-engine/measure/cache";
@@ -272,8 +273,12 @@ const paintHeadless = async (body: string): Promise<Painted> => {
       renderPage(
         page,
         {
-          pageNumber: page.logicalNumber,
-          totalPages: layout.pages.length,
+          ...layoutPageFieldContext({
+            page,
+            totalPages: layout.pages.length,
+            sectionPageCounts: new Map(),
+            runningStyleReferences: undefined,
+          }),
           section: "body",
         },
         { blockLookup, document },

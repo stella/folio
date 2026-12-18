@@ -10,6 +10,7 @@ import { panic } from "better-result";
 import { statesNoBorder } from "@stll/docx-core/model";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import { layoutPageFieldContext } from "../fields/paintedFieldText";
 import type { RunningStyleReferences } from "../fields/runningStyleReferences";
 import {
   type DocumentFontFacts,
@@ -2462,18 +2463,8 @@ export function applySectionHeaderFooterOptions(
   return true;
 }
 
-/** SECTIONPAGES context fragment for `page`: the page count of its section, or
- *  nothing when section counts were not supplied (field then falls back). */
-function sectionPagesContext(
-  page: Page,
-  counts: ReadonlyMap<number, number> | undefined,
-): { sectionPages?: number } {
-  if (!counts) {
-    return {};
-  }
-  const value = counts.get(page.sectionIndex ?? 0);
-  return value === undefined ? {} : { sectionPages: value };
-}
+/** Without section page counts, a SECTIONPAGES field paints its cached result. */
+const NO_SECTION_PAGE_COUNTS: ReadonlyMap<number, number> = new Map();
 
 /**
  * Build a RenderContext and resolved page options (with footnotes) for a page.
@@ -2485,21 +2476,13 @@ function buildPageRenderArgs(
   options: FullPageOptions,
 ): { context: RenderContext; pageOptions: RenderPageOptions } {
   const context: RenderContext = {
-    pageNumber: page.logicalNumber,
-    ...(page.logicalNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: page.logicalNumberFormat }),
-    totalPages,
+    ...layoutPageFieldContext({
+      page,
+      totalPages,
+      sectionPageCounts: options.sectionPageCounts ?? NO_SECTION_PAGE_COUNTS,
+      runningStyleReferences: options.runningStyleReferences,
+    }),
     section: "body",
-    ...(options.runningStyleReferences === undefined
-      ? {}
-      : {
-          runningStyle: {
-            page: page.number,
-            references: options.runningStyleReferences,
-          },
-        }),
-    ...sectionPagesContext(page, options.sectionPageCounts),
   };
   const pageOptions: RenderPageOptions = { ...options };
   const hasSectionHeaderFooter = applySectionHeaderFooterOptions(

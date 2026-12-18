@@ -46,6 +46,7 @@ import {
 } from "../layout-painter/renderPage";
 import type { RenderContext } from "../layout-painter/renderUtils";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
+import { layoutPageFieldContext } from "./paintedFieldText";
 import { buildSectionPageCounts } from "./sectionPageCounts";
 
 const WORDPROCESSING =
@@ -371,23 +372,14 @@ const paintedByPagePainter = (
   // SAFETY: the fake implements every DOM member the painter calls.
   const document = fakeDocument as unknown as Document;
   return layout.pages.flatMap((page) => {
-    const sectionPages = sectionPageCounts.get(page.sectionIndex ?? 0);
     const context: RenderContext = {
-      pageNumber: page.logicalNumber,
-      ...(page.logicalNumberFormat === undefined
-        ? {}
-        : { pageNumberFormat: page.logicalNumberFormat }),
-      totalPages: layout.pages.length,
+      ...layoutPageFieldContext({
+        page,
+        totalPages: layout.pages.length,
+        sectionPageCounts,
+        runningStyleReferences: furniture.runningStyleReferences,
+      }),
       section: "body",
-      ...(sectionPages === undefined ? {} : { sectionPages }),
-      ...(furniture.runningStyleReferences === undefined
-        ? {}
-        : {
-            runningStyle: {
-              page: page.number,
-              references: furniture.runningStyleReferences,
-            },
-          }),
     };
     const refs = page.headerFooterRefs;
     const headerContent =
