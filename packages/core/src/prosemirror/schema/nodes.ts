@@ -1248,6 +1248,8 @@ export type TableRowAttrs = {
   heightRule?: NonNullable<TableRowFormatting["heightRule"]>;
   /** Is header row */
   isHeader?: boolean;
+  /** Style-derived repeating header flag. PM-only; never serialized. */
+  _resolvedHeader?: boolean;
   /** Whether the row is hidden (`w:hidden`) */
   hidden?: boolean;
   /** Style-derived row justification fallback. PM-only; never serialized. */

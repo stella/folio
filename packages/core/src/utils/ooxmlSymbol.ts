@@ -98,6 +98,14 @@ export const displayOoxmlSymbolCharacter = (
       return spaceQuad;
     }
   }
+  // The box in this face is empty. The same byte in another symbol
+  // encoding can mean a checked box, so keep it out of the bullet map.
+  if (
+    normalizedFont === "wingdings" &&
+    (codePoint === 0xf0_a8 || codePoint === 0x00_a8)
+  ) {
+    return "\u25fb";
+  }
   const displayTwinCodes = SYMBOL_DISPLAY_TWIN_CODES.get(normalizedFont);
   if (!displayTwinCodes?.has(codePoint)) {
     return decodeOoxmlSymbolCharacter(value);

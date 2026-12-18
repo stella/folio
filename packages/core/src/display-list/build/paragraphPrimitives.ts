@@ -93,7 +93,6 @@ import {
 } from "../../layout-painter/renderParagraph";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { resolvedShaper } from "../../shaping/shaper";
-import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import { getParagraphFrame } from "../../utils/paragraphFrame";
 import {
   hangingPunctuationOverflow,
@@ -1072,13 +1071,6 @@ const emitDecorations = ({
  */
 const reportRunEffects = (run: TextRun, context: BuildContext): void => {
   const { unsupported, pageIndex } = context;
-  if (getHorizontalScaleFactor(run.horizontalScale) !== 1) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.horizontalScale,
-      pageIndex,
-      `w:w ${String(run.horizontalScale)}% is carried on the run and painted by the DOM backend; the PDF backend paints unnarrowed glyphs at the measured advances`,
-    );
-  }
   if (run.textEffect) {
     unsupported.report(
       UNSUPPORTED_CONSTRUCT.textEffect,

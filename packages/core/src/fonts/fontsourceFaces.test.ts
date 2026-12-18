@@ -150,4 +150,73 @@ describe("createFontsourceFaces", () => {
       .map((bytes) => new TextDecoder().decode(bytes));
     expect(loaded).toEqual(["tinos-italic", "amiri-italic"]);
   });
+
+  test("resolves an unavailable primary through caller-supplied fallbacks without cross-document cache bleed", () => {
+    const files = new Map<string, Uint8Array>([
+      ["arimo/files/arimo-latin-400-normal.woff", encode("arimo")],
+      ["carlito/files/carlito-latin-400-normal.woff", encode("carlito")],
+      ["tinos/files/tinos-latin-400-normal.woff", encode("tinos")],
+    ]);
+    const faces = createFontsourceFaces({
+      read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
+    });
+    const decode = (binaries: readonly Uint8Array[]) =>
+      binaries.map((bytes) => new TextDecoder().decode(bytes));
+
+    const withCalibriFallback = faces.source.load({
+      family: "UnavailableSans",
+      bold: false,
+      italic: false,
+      fallbacks: ["Calibri", "Carlito", "Arial", "sans-serif"],
+    });
+    const withSerifFallback = faces.source.load({
+      family: "UnavailableSans",
+      bold: false,
+      italic: false,
+      fallbacks: ["Times New Roman", "Tinos", "serif"],
+    });
+    const withoutFallbacks = faces.source.load({
+      family: "UnavailableSans",
+      bold: false,
+      italic: false,
+    });
+
+    expect(decode(withCalibriFallback)).toEqual(["carlito", "arimo"]);
+    expect(decode(withSerifFallback)).toEqual(["tinos"]);
+    expect(decode(withoutFallbacks)).toEqual(["arimo"]);
+  });
+
+  test("preserves primary precedence over caller-supplied fallbacks when the primary is available", () => {
+    const files = new Map<string, Uint8Array>([
+      ["arimo/files/arimo-latin-400-normal.woff", encode("arimo")],
+      ["carlito/files/carlito-latin-400-normal.woff", encode("carlito")],
+      ["tinos/files/tinos-latin-400-normal.woff", encode("tinos")],
+    ]);
+    const faces = createFontsourceFaces({
+      read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
+    });
+    const decode = (binaries: readonly Uint8Array[]) =>
+      binaries.map((bytes) => new TextDecoder().decode(bytes));
+
+    expect(
+      decode(
+        faces.source.load({
+          family: "Arial",
+          bold: false,
+          italic: false,
+          fallbacks: ["Calibri", "Carlito", "sans-serif"],
+        }),
+      ),
+    ).toEqual(["arimo"]);
+    expect(
+      decode(
+        faces.source.load({
+          family: "Calibri",
+          bold: false,
+          italic: false,
+          fallbacks: ["Times New Roman", "Tinos", "serif"],
+        }),
+      ),
+    ).toEqual(["carlito", "arimo"]);
+  });
 });
