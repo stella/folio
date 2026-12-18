@@ -5,6 +5,7 @@ import { EditorState, type Transaction } from "prosemirror-state";
 
 import { paragraphNumberingReferenceId } from "@stll/docx-core/model";
 
+import { itemAt } from "../../../../test/itemAt";
 import { applyFolioAIEditOperations } from "../__tests__/reference-editor/apply";
 import {
   acceptAIEditRevision,
@@ -1216,8 +1217,7 @@ describe("revision ids sized to what an operation writes", () => {
         mode: "tracked-changes",
       });
       const firstIds = batchRevisionIds(first);
-      const firstStart =
-        firstIds.at(0) ?? panic("expected the first batch's ids");
+      const firstStart = itemAt(firstIds, 0);
       expect(firstIds).toEqual(contiguousFrom(firstStart, firstIds.length));
       expect(first.nextRevisionId).toBe(firstStart + firstIds.length);
 

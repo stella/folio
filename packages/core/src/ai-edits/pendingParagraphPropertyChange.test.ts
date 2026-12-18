@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -65,7 +66,7 @@ const edit = async ({ author, properties }: EditOptions) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
     author,
   });
-  const block = reviewer.snapshot().blocks.at(0) ?? panic("Expected a block");
+  const block = itemAt(reviewer.snapshot().blocks, 0);
   const result = reviewer.applyDocumentOperations(
     {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
