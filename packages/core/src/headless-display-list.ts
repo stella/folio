@@ -12,6 +12,7 @@ import { Result } from "better-result";
 
 import { survivingComments } from "@stll/docx-core/ops";
 
+import type { CellTextMode } from "./display-list/build/buildContext";
 import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
 import { readVectorPicture } from "./display-list/build/vectorPicture";
@@ -30,17 +31,25 @@ export type HeadlessDisplayList = {
   readonly list: DisplayList;
 };
 
+export type HeadlessDisplayListOptions = {
+  /** `print` for a PDF, `interactive` for a list a viewer hit-tests. */
+  readonly cellTextMode: CellTextMode;
+  readonly metadata?: DisplayMetadata;
+};
+
 /** Measures with whatever provider is installed; the caller installs one. */
 export const layoutHeadlessDisplayList = async (
   input: DocxInput,
-  metadata?: DisplayMetadata,
+  { cellTextMode, metadata }: HeadlessDisplayListOptions,
 ): Promise<Result<HeadlessDisplayList, HeadlessLayoutError>> => {
   const laidOut = await layoutDocxHeadless(input, { pageGap: 0 });
   if (laidOut.isErr()) return Result.err(laidOut.error);
   const { value } = laidOut;
   const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   const list = buildDisplayList({
+    cellTextMode,
     splitRowText: "visible",
+    splitFootnoteText: "visible",
     layout: value.layout,
     blockLookup: value.blockLookup,
     // Without these the producer must assume every render-option construct

@@ -21,7 +21,6 @@
  */
 
 import { TaggedError } from "better-result";
-import { $ } from "bun";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -37,13 +36,17 @@ import { stripVTControlCharacters } from "node:util";
 import { hash32 } from "../test/commit-seed";
 import { extractFailureMarkers } from "./failure-fingerprints";
 import {
+  awaitingSummary,
   type Context,
-  fileFindings,
+  createLabel,
   type Finding,
+  githubClassIssueStore,
   readFindings,
   RUN_TRIGGER,
-  type SignatureIssueStore,
+  writeSummary,
 } from "./fuzz-failure-issues";
+import { fileClasses, type IssueStore } from "./fuzz-issue-classes";
+import { gh } from "./lib/gh";
 
 export const LABEL = {
   name: "queue-ejection-pre-existing",
@@ -400,8 +403,9 @@ type FileMainFindingsOptions = {
   findings: Finding[];
   attempts: ReplayAttempt[];
   context: Context;
-  store?: SignatureIssueStore;
+  store: IssueStore;
 };
+/** File what main reproduces as every lane files: by invariant family. */
 export const fileMainFindings = async ({
   findings,
   attempts,
@@ -414,10 +418,14 @@ export const fileMainFindings = async ({
     reproduced.has(record.marker.fingerprint),
   );
   if (confirmed.length > 0) {
-    const { filed } = await fileFindings({
+    const filed = await fileClasses({
       findings: confirmed,
       context,
-      ...(store && { store }),
+      store,
+      known: new Map(),
+      // A merge group's replay checks only what failed in the group.
+      countsClean: false,
+      awaiting: (families) => writeSummary(awaitingSummary(families)),
     });
     for (const entry of judged.fingerprints) {
       entry.issue =
@@ -496,7 +504,7 @@ const report = async (options: Options): Promise<void> => {
     runUrl: options.runUrl,
     sha: options.baseSha,
     source: "a merge queue run, reproduced on main",
-    date: new Date().toISOString().slice(0, 10),
+    date: new Date().toISOString(),
     lane: MERGE_QUEUE_LANE,
     trigger: RUN_TRIGGER.mergeGroup,
   };
@@ -506,6 +514,7 @@ const report = async (options: Options): Promise<void> => {
         findings,
         attempts,
         context,
+        store: githubClassIssueStore(),
       });
   const ejection: Ejection = {
     pr: options.pr,
@@ -514,12 +523,8 @@ const report = async (options: Options): Promise<void> => {
     ...judged,
   };
   if (!options.dryRun && ejection.requeue && options.pr !== null) {
-    await $`gh label create ${LABEL.name} --color ${LABEL.color} --description ${LABEL.description} --force`
-      .quiet()
-      .nothrow();
-    await $`gh pr edit ${String(options.pr)} --add-label ${LABEL.name}`
-      .quiet()
-      .nothrow();
+    await createLabel(LABEL);
+    await gh(["pr", "edit", String(options.pr), "--add-label", LABEL.name]);
   }
   console.log(`FOLIO_QUEUE_EJECTION ${JSON.stringify(ejection)}`);
   const summary = process.env["GITHUB_STEP_SUMMARY"];

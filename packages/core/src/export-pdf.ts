@@ -24,6 +24,7 @@
 
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
+import type { CellTextMode } from "./display-list/build/buildContext";
 import { selectDisplayPages } from "./display-list/selectDisplayPages";
 import type {
   DisplayFontFace,
@@ -148,12 +149,19 @@ export const buildDocxDisplayList = (
   input: DocxInput,
   options: BuildDocxDisplayListOptions,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
+  buildForTarget(input, options, "interactive");
+
+const buildForTarget = (
+  input: DocxInput,
+  options: BuildDocxDisplayListOptions,
+  cellTextMode: CellTextMode,
+): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
   runExclusively(async () => {
     // A caller that also has an editor open must get its canvas backend back
     // on every exit path, including a throw.
     const callerProvider = getMeasureProvider();
     try {
-      return await buildWithHeadlessProvider(input, options);
+      return await buildWithHeadlessProvider(input, cellTextMode, options);
     } finally {
       setMeasureProvider(callerProvider);
     }
@@ -163,10 +171,14 @@ export const exportDocxToPdf = async (
   input: DocxInput,
   options: ExportDocxToPdfOptions,
 ): Promise<Result<ExportDocxToPdfResult, ExportPdfError>> => {
-  const built = await buildDocxDisplayList(input, {
-    fonts: options.fonts,
-    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
-  });
+  const built = await buildForTarget(
+    input,
+    {
+      fonts: options.fonts,
+      ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
+    },
+    "print",
+  );
   if (built.isErr()) return Result.err(built.error);
   const list =
     options.pages === undefined
@@ -239,11 +251,15 @@ export const writeDisplayListPdf = async (
 
 const buildWithHeadlessProvider = async (
   input: DocxInput,
+  cellTextMode: CellTextMode,
   options: BuildDocxDisplayListOptions,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> => {
   const headless = installHeadlessMeasureProvider(options.fonts);
 
-  const built = await layoutHeadlessDisplayList(input, options.metadata);
+  const built = await layoutHeadlessDisplayList(input, {
+    cellTextMode,
+    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
+  });
   if (built.isErr()) {
     return Result.err(
       new ExportPdfError({

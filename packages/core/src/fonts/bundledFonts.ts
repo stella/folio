@@ -43,7 +43,7 @@ export const BUNDLED_FAMILY_SUBSTITUTES: Readonly<
   Carlito: "Calibri",
   Cousine: "Courier New, and the generic monospace",
   Lato: "Aptos and Aptos Display",
-  Montserrat: "Montserrat",
+  Montserrat: "Montserrat and Verdana",
   "Noto Sans Arabic": "Dubai",
   "Source Sans 3": "Segoe UI",
   Tinos: "Times New Roman, and the generic serif",

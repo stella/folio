@@ -30,13 +30,8 @@ import {
   type ReplayAttempt,
   replayOutcome,
 } from "./fuzz-ejection";
-import {
-  type Context,
-  RUN_TRIGGER,
-  type SignatureIssueStore,
-  signatureOf,
-} from "./fuzz-failure-issues";
-import type { Issue } from "./fuzz-issue-classes";
+import { type Context, RUN_TRIGGER } from "./fuzz-failure-issues";
+import type { Issue, IssueStore } from "./fuzz-issue-classes";
 
 setDefaultTimeout(subprocessTestTimeout());
 
@@ -156,12 +151,12 @@ const finding = (fixture: string) => {
   const record = failureRecord(marker, error);
   return { record, seeds: [marker.seed], records: [record] };
 };
-const signatureIdOf = (fixture: string): string =>
-  signatureOf(finding(fixture).record.marker).id;
+const fingerprintOf = (fixture: string): string =>
+  finding(fixture).record.marker.fingerprint;
 const withStore = async (
   body: (fixture: {
     root: string;
-    store: SignatureIssueStore;
+    store: IssueStore;
     writes: Issue[];
     reads: () => number;
   }) => Promise<void>,
@@ -184,6 +179,7 @@ const withStore = async (
         number: writes.length + 1,
         title,
         body: issueBody,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -196,10 +192,7 @@ const withStore = async (
     reopen: async () => {
       throw new Error("Unexpected issue reopen");
     },
-    close: async () => {
-      throw new Error("Unexpected issue close");
-    },
-  } satisfies SignatureIssueStore;
+  } satisfies IssueStore;
   try {
     await body({ root, store, writes, reads: () => reads });
   } finally {
@@ -228,7 +221,7 @@ test("group-only failures file nothing through the issue store", async () => {
   });
 });
 
-test("matching main failures file one issue per reproduced fingerprint", async () => {
+test("matching main failures file what main reproduces, one issue per family", async () => {
   await withStore(async ({ store, writes }) => {
     const findings = [
       finding("stories"),
@@ -250,14 +243,14 @@ test("matching main failures file one issue per reproduced fingerprint", async (
       store,
     });
     expect(judged.verdict).toBe("mixed");
-    expect(writes).toHaveLength(2);
-    for (const [index, fixture] of ["stories", "comments"].entries())
-      expect(writes.at(index)?.body).toContain(signatureIdOf(fixture));
-    for (const issue of writes)
-      expect(issue.body).not.toContain(signatureIdOf("lists"));
+    // One failure in two fixtures is one family: one issue, a row for each.
+    expect(writes).toHaveLength(1);
+    for (const fixture of ["stories", "comments"])
+      expect(writes.at(0)?.body).toContain(fingerprintOf(fixture));
+    expect(writes.at(0)?.body).not.toContain(fingerprintOf("lists"));
     expect(judged.fingerprints.map(({ issue }) => issue)).toEqual([
       "#1",
-      "#2",
+      "#1",
       null,
     ]);
   });
@@ -295,9 +288,9 @@ test("a failing base replay reproduces only requested fingerprints present in it
       judged.fingerprints.map(({ reproducedOnBase }) => reproducedOnBase),
     ).toEqual([true, false]);
     expect(writes).toHaveLength(1);
-    expect(writes[0]?.body).toContain(signatureIdOf("stories"));
-    expect(writes[0]?.body).not.toContain(signatureIdOf("comments"));
-    expect(writes[0]?.body).not.toContain(signatureIdOf("lists"));
+    expect(writes[0]?.body).toContain(fingerprintOf("stories"));
+    expect(writes[0]?.body).not.toContain(fingerprintOf("comments"));
+    expect(writes[0]?.body).not.toContain(fingerprintOf("lists"));
   });
 });
 
@@ -330,8 +323,8 @@ test("a fingerprint counts only in the replay that requested it", async () => {
       judged.fingerprints.map(({ reproducedOnBase }) => reproducedOnBase),
     ).toEqual([true, false]);
     expect(writes).toHaveLength(1);
-    expect(writes[0]?.body).toContain(signatureIdOf("stories"));
-    expect(writes[0]?.body).not.toContain(signatureIdOf("comments"));
+    expect(writes[0]?.body).toContain(fingerprintOf("stories"));
+    expect(writes[0]?.body).not.toContain(fingerprintOf("comments"));
   });
 });
 
@@ -455,6 +448,7 @@ test("ejection workflow pins main and separates replay from issue writes", () =>
   expect(report.needs).toBe("replay");
   expect(report.concurrency).toEqual({
     group: "fuzz-failure-issues",
+    queue: "max",
     "cancel-in-progress": false,
   });
   const pin = replay.steps.find((step: { id?: string }) => step.id === "base");

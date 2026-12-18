@@ -197,6 +197,8 @@ export type { CapturedTextFormatting } from "./commands";
 
 // View-level insert helpers (image / table / page break / table of contents)
 export {
+  ImageFileError,
+  type ImageFileOutcome,
   insertImageFromFile,
   insertPageBreakInView,
   insertTableInView,

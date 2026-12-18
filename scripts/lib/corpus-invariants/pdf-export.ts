@@ -1128,7 +1128,8 @@ export const exportForAudit = async (
   installHeadlessMeasureProvider(NO_FONTS);
   try {
     const built = await timeStage(timings, "layout", () =>
-      layoutHeadlessDisplayList(input),
+      // As `exportDocxToPdf`, which builds its list for print.
+      layoutHeadlessDisplayList(input, { cellTextMode: "print" }),
     );
     if (built.isErr()) {
       return Result.err(

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { BODY_TEXT_OUTLINE_LEVEL } from "@stll/docx-core/model";
+import {
+  BODY_TEXT_OUTLINE_LEVEL,
+  type TextDirection,
+} from "@stll/docx-core/model";
 
 import { layoutDocument } from "../../layout-engine/index";
 import {
@@ -20,6 +23,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { BlockLookup } from "../../layout-painter/index";
+import { applyMatrix, transformMatrix } from "../../pdf/pageSpace";
 import { writePdf } from "../../pdf/writePdf";
 import type {
   DisplayGlyphRun,
@@ -1147,6 +1151,209 @@ describe("buildDisplayList: paint order", () => {
     }, fakeMeasure);
   });
 
+  const rotatedCellTable = (
+    textDirection: TextDirection,
+    blocks: ParagraphBlock[],
+  ): TableBlock => {
+    const border = { width: 1, style: "solid", color: "#333333" } as const;
+    return {
+      kind: "table",
+      id: `rotated-${textDirection}`,
+      columnWidths: [40],
+      rows: [
+        {
+          id: "r0",
+          height: 120,
+          heightRule: "exact",
+          cells: [
+            {
+              id: "c0",
+              background: "#EEEEEE",
+              borders: {
+                top: border,
+                bottom: border,
+                left: border,
+                right: border,
+              },
+              padding: { top: 6, right: 4, bottom: 6, left: 4 },
+              textDirection,
+              blocks,
+            },
+          ],
+        },
+      ],
+    };
+  };
+
+  test.each([
+    ["btLr", -90],
+    ["lr", -90],
+    ["tbRl", 90],
+    ["rl", 90],
+  ] as const)(
+    "rotates %s table cell text in a rotateGroup while keeping background and borders fixed",
+    (textDirection, expectedDegrees) => {
+      withFakeTextMeasure(() => {
+        // A single unbreakable word widens the column to its minimum content
+        // width. Use breakable words so only a quarter turn fits one line.
+        const text = "Turn cell text";
+        const runWidthPx = text.length * CHAR_WIDTH_PX;
+        const list = buildDisplayList({
+          cellTextMode: "print",
+          ...buildLayout([rotatedCellTable(textDirection, [para("cp", text)])]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        });
+        const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+
+        const backgroundIndex = primitives.findIndex(
+          ({ kind }) => kind === "rect",
+        );
+        const firstBorderIndex = primitives.findIndex(
+          ({ kind }) => kind === "line",
+        );
+        const rotateIndex = primitives.findIndex(
+          ({ kind }) => kind === "rotateGroup",
+        );
+
+        expect(backgroundIndex).toBe(0);
+        expect(firstBorderIndex).toBeGreaterThan(backgroundIndex);
+        expect(rotateIndex).toBeGreaterThan(firstBorderIndex);
+        expect(primitives.filter(({ kind }) => kind === "line")).toHaveLength(
+          4,
+        );
+        expect(glyphRuns(primitives)).toHaveLength(0);
+        expect(list.unsupported).toEqual([]);
+
+        const background = primitives.at(backgroundIndex);
+        const rotated = primitives.at(rotateIndex);
+        if (background?.kind !== "rect" || rotated?.kind !== "rotateGroup") {
+          throw new Error("Expected unrotated cell chrome and a rotateGroup");
+        }
+
+        const cellRect = background.rect;
+        expect(cellRect).toMatchObject({
+          xPx: MARGINS.left,
+          yPx: MARGINS.top,
+        });
+        expect(cellRect.widthPx).toBeLessThan(runWidthPx);
+        expect(cellRect.heightPx - 12).toBeGreaterThan(runWidthPx);
+        expect(rotated.degrees).toBe(expectedDegrees);
+        expect(rotated.originXPx).toBeCloseTo(
+          cellRect.xPx + cellRect.widthPx / 2,
+          6,
+        );
+        expect(rotated.originYPx).toBeCloseTo(
+          cellRect.yPx + cellRect.heightPx / 2,
+          6,
+        );
+
+        const runs = glyphRuns(rotated.children);
+        expect(runs).toHaveLength(1);
+        const run = runs.at(0);
+        if (run === undefined) {
+          throw new Error("Expected rotated glyph run");
+        }
+        expect(run.text).toBe(text);
+
+        const matrix = transformMatrix(rotated);
+        const start = applyMatrix(matrix, run.xPx, run.baselineYPx);
+        const end = applyMatrix(matrix, run.xPx + runWidthPx, run.baselineYPx);
+
+        expect(start.x).toBeCloseTo(end.x, 6);
+        expect(start.x).toBeGreaterThan(cellRect.xPx);
+        expect(start.x).toBeLessThan(cellRect.xPx + cellRect.widthPx);
+        if (expectedDegrees === -90) {
+          expect(start.y).toBeCloseTo(cellRect.yPx + cellRect.heightPx - 6, 6);
+          expect(end.y).toBeCloseTo(start.y - runWidthPx, 6);
+        } else {
+          expect(start.y).toBeCloseTo(cellRect.yPx + 6, 6);
+          expect(end.y).toBeCloseTo(start.y + runWidthPx, 6);
+        }
+      }, fakeMeasure);
+    },
+  );
+
+  test("retains interactive glyphs when a cell requests a quarter turn", () => {
+    withFakeTextMeasure(() => {
+      const list = buildFrom([rotatedCellTable("btLr", [para("cp", "Cell")])]);
+      expect(glyphRuns(list.pages.at(0)?.primitives ?? []).at(0)?.text).toBe(
+        "Cell",
+      );
+      expect(
+        list.unsupported.some(
+          (entry) => entry.construct === UNSUPPORTED_CONSTRUCT.verticalCellText,
+        ),
+      ).toBe(true);
+    }, fakeMeasure);
+  });
+
+  test("advances rotated cell lines left-to-right for btLr and right-to-left for tbRl", () => {
+    withFakeTextMeasure(() => {
+      const lineXs = (textDirection: "btLr" | "tbRl"): readonly number[] => {
+        const list = buildDisplayList({
+          ...buildLayout([
+            rotatedCellTable(textDirection, [
+              para("p0", "First"),
+              para("p1", "Second"),
+            ]),
+          ]),
+          cellTextMode: "print",
+        });
+        const primitives = list.pages.at(0)?.primitives ?? [];
+        const rotated = primitives.find(({ kind }) => kind === "rotateGroup");
+        if (rotated?.kind !== "rotateGroup") {
+          throw new Error(`Expected rotateGroup for ${textDirection}`);
+        }
+        const matrix = transformMatrix(rotated);
+        return glyphRuns(rotated.children).map(
+          (run) => applyMatrix(matrix, run.xPx, run.baselineYPx).x,
+        );
+      };
+
+      const [btLrFirst, btLrSecond] = lineXs("btLr");
+      const [tbRlFirst, tbRlSecond] = lineXs("tbRl");
+      if (
+        btLrFirst === undefined ||
+        btLrSecond === undefined ||
+        tbRlFirst === undefined ||
+        tbRlSecond === undefined
+      ) {
+        throw new Error("Expected two lines in each rotated cell");
+      }
+
+      expect(btLrSecond).toBeGreaterThan(btLrFirst);
+      expect(tbRlSecond).toBeLessThan(tbRlFirst);
+    }, fakeMeasure);
+  });
+
+  test.each(["tbRlV", "rlV", "tbLrV", "lrV"] as const)(
+    "preserves unsupported verticalCellText reporting for %s",
+    (textDirection) => {
+      withFakeTextMeasure(() => {
+        const list = buildDisplayList({
+          cellTextMode: "print",
+          ...buildLayout([
+            rotatedCellTable(textDirection, [para("cp", "Cell")]),
+          ]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        });
+        const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+
+        expect(primitives.some(({ kind }) => kind === "rotateGroup")).toBe(
+          false,
+        );
+        expect(glyphRuns(primitives).at(0)?.text).toBe("Cell");
+        expect(list.unsupported).toEqual([
+          {
+            construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
+            pageIndex: 0,
+            detail: `w:textDirection ${textDirection} paints horizontally`,
+          },
+        ]);
+      }, fakeMeasure);
+    },
+  );
+
   test.each([
     ["sysDash", "dashed"],
     ["lgDashDot", "dashed"],
@@ -1205,6 +1412,130 @@ describe("buildDisplayList: paint order", () => {
       );
     }, fakeMeasure);
   });
+
+  const buildAlignedTextBox = (
+    verticalAlign: TextBoxBlock["verticalAlign"],
+    options: {
+      readonly height: number;
+      readonly content: TextBoxBlock["content"];
+    },
+  ) => {
+    const textBox: TextBoxBlock = {
+      kind: "textBox",
+      id: `vertical-align-box-${verticalAlign ?? "default"}`,
+      width: 140,
+      height: options.height,
+      outlineWidth: 2,
+      outlineColor: "#000000",
+      margins: { top: 6, right: 7, bottom: 10, left: 7 },
+      ...(verticalAlign === undefined ? {} : { verticalAlign }),
+      content: options.content,
+    };
+    const list = buildDisplayList({
+      ...buildLayout([textBox]),
+      documentFeatures: { pageBorders: false, watermark: false },
+    });
+    const page = list.pages.at(0);
+    if (page === undefined) {
+      throw new Error("Expected a built page");
+    }
+    const run = glyphRuns(page.primitives).at(0);
+    const paragraphRegion = flattenRegions(page.regions).find(
+      (region) => region.kind === "paragraph",
+    );
+    if (run === undefined || paragraphRegion === undefined) {
+      throw new Error("Expected a painted paragraph inside the text box");
+    }
+    return { list, run, paragraphRegion };
+  };
+
+  test("aligns measured text-box content to top, middle, and bottom inside outline and margin insets", () => {
+    withFakeTextMeasure(() => {
+      const content = [
+        para("aligned-box-p", "Aligned", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+      ];
+      // Box height 120 minus 2px top+bottom outline (4px) and 6px+10px margins
+      // leaves 100px inner height; a 20px line leaves 80px vertical slack.
+      const top = buildAlignedTextBox("top", { height: 120, content });
+      const middle = buildAlignedTextBox("middle", { height: 120, content });
+      const bottom = buildAlignedTextBox("bottom", { height: 120, content });
+
+      const innerTopPx = MARGINS.top + 2 + 6;
+      expect(top.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(top.paragraphRegion.rect.heightPx).toBeCloseTo(20, 6);
+      expect(top.list.unsupported).toEqual([]);
+
+      expect(middle.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx + 40, 6);
+      expect(middle.run.baselineYPx).toBeCloseTo(top.run.baselineYPx + 40, 6);
+      expect(middle.list.unsupported).toEqual([]);
+
+      expect(bottom.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx + 80, 6);
+      expect(
+        bottom.paragraphRegion.rect.yPx + bottom.paragraphRegion.rect.heightPx,
+      ).toBeCloseTo(MARGINS.top + 120 - 2 - 10, 6);
+      expect(bottom.run.baselineYPx).toBeCloseTo(top.run.baselineYPx + 80, 6);
+      expect(bottom.list.unsupported).toEqual([]);
+    }, fakeMeasure);
+  });
+
+  test("clamps overflowing middle and bottom text boxes to the top inset without negative offset", () => {
+    withFakeTextMeasure(() => {
+      const content = [
+        para("overflow-box-p1", "First", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+        para("overflow-box-p2", "Second", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+      ];
+      // Inner height is 36 - 4 - 6 - 10 = 16px, smaller than 40px content.
+      const top = buildAlignedTextBox("top", { height: 36, content });
+      const middle = buildAlignedTextBox("middle", { height: 36, content });
+      const bottom = buildAlignedTextBox("bottom", { height: 36, content });
+
+      const innerTopPx = MARGINS.top + 2 + 6;
+      expect(top.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(middle.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(bottom.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(middle.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+      expect(bottom.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+      expect(middle.list.unsupported).toEqual([]);
+      expect(bottom.list.unsupported).toEqual([]);
+    }, fakeMeasure);
+  });
+
+  test.each(["distributed", "justified"] as const)(
+    "reports unsupported text-box vertical anchor %s and paints from the top",
+    (verticalAlign) => {
+      withFakeTextMeasure(() => {
+        const content = [
+          para("unsupported-anchor-p", "Anchored", {
+            spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+          }),
+        ];
+        const top = buildAlignedTextBox("top", { height: 120, content });
+        const unsupported = buildAlignedTextBox(verticalAlign, {
+          height: 120,
+          content,
+        });
+
+        expect(unsupported.paragraphRegion.rect.yPx).toBeCloseTo(
+          top.paragraphRegion.rect.yPx,
+          6,
+        );
+        expect(unsupported.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+        expect(unsupported.list.unsupported).toEqual([
+          {
+            construct: UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
+            pageIndex: 0,
+            detail: `text box anchor ${verticalAlign} paints from the top`,
+          },
+        ]);
+      }, fakeMeasure);
+    },
+  );
 });
 
 describe("buildDisplayList: contract obligations", () => {
@@ -1630,6 +1961,51 @@ describe("buildDisplayList: split table row visibility", () => {
       expect(picture.rect.yPx + picture.rect.heightPx).toBeGreaterThan(
         clip.rect.yPx,
       );
+    }, fakeMeasure);
+  });
+});
+
+describe("overflowing default tab before preserved leading spaces", () => {
+  test("starts the continuation line at the left indent with all leading spaces preserved", () => {
+    withFakeTextMeasure(() => {
+      const leftIndent = 20;
+      const rightIndent = 10;
+      const leadingSpaces = 106;
+      const continuationText = `${" ".repeat(leadingSpaces)}alpha beta`;
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "overflowing-default-tab-spaces-paint",
+        runs: [
+          ...Array.from({ length: 13 }, () => ({ kind: "tab" as const })),
+          { kind: "text", text: continuationText },
+        ],
+        attrs: {
+          defaultTabStopTwips: 720,
+          indent: { left: leftIndent, right: rightIndent },
+        },
+      };
+
+      const list = buildFrom([block]);
+      const page = list.pages.at(0);
+      expect(page).toBeDefined();
+      const painted = glyphRuns(page?.primitives ?? []);
+      expect(painted).toHaveLength(1);
+      const continuationRun = painted.at(0);
+      expect(continuationRun?.text).toBe(continuationText);
+      expect(continuationRun?.xPx).toBe(MARGINS.left + leftIndent);
+      expect(continuationRun?.advancesPx.slice(0, leadingSpaces)).toEqual(
+        Array.from({ length: leadingSpaces }, () => CHAR_WIDTH_PX),
+      );
+      const tabRegions = flattenRegions(page?.regions ?? []).filter(
+        (region) => region.kind === "tab",
+      );
+      expect(tabRegions).toHaveLength(13);
+      expect(tabRegions.at(-1)?.rect.widthPx).toBe(0);
+      for (const region of tabRegions) {
+        expect(region.rect.xPx + region.rect.widthPx).toBeLessThanOrEqual(
+          MARGINS.left + CONTENT_WIDTH - rightIndent,
+        );
+      }
     }, fakeMeasure);
   });
 });
