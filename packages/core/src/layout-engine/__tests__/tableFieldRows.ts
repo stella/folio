@@ -1,11 +1,17 @@
+import { expect } from "bun:test";
+
 import type {
   FieldRun,
+  FlowBlock,
+  Measure,
   ParagraphBlock,
   ParagraphMeasure,
   TableBlock,
   TableCell,
   TableCellMeasure,
   TableMeasure,
+  TextBoxBlock,
+  TextBoxMeasure,
 } from "../types";
 
 /** Unpadded cells, so a line's place in its row is the sum of the lines above it. */
@@ -52,22 +58,58 @@ const fieldParagraph = (
   },
 });
 
+/** An inline text box of one paragraph of fields. */
+export const fieldTextBox = (
+  id: string,
+  pmStarts: readonly number[],
+): Measured<TextBoxBlock, TextBoxMeasure> => {
+  const paragraph = fieldParagraph(`${id}-p`, pmStarts, FIELD_LINE_HEIGHT_PX);
+  const height = paragraph.measure.totalHeight;
+  return {
+    block: {
+      kind: "textBox",
+      id,
+      width: CELL_WIDTH_PX,
+      height,
+      content: [paragraph.block],
+    },
+    measure: {
+      kind: "textBox",
+      width: CELL_WIDTH_PX,
+      height,
+      innerMeasures: [paragraph.measure],
+    },
+  };
+};
+
+const blockHeight = (measure: Measure): number => {
+  switch (measure.kind) {
+    case "paragraph":
+    case "table":
+      return measure.totalHeight;
+    case "textBox":
+      return measure.height;
+    default:
+      return expect.unreachable(`no fixture height for a ${measure.kind}`);
+  }
+};
+
 type FieldCellOptions = {
   readonly id: string;
   readonly pmStarts: readonly number[];
   readonly lineHeight?: number;
-  /** A table below the paragraph. */
-  readonly nested?: FieldTable;
+  /** A table or text box below the paragraph. */
+  readonly after?: Measured<FlowBlock, Measure>;
 };
 
 export const fieldCell = ({
   id,
   pmStarts,
   lineHeight = FIELD_LINE_HEIGHT_PX,
-  nested,
+  after,
 }: FieldCellOptions): FieldCell => {
   const paragraph = fieldParagraph(`${id}-p`, pmStarts, lineHeight);
-  const blocks = nested ? [paragraph, nested] : [paragraph];
+  const blocks = after ? [paragraph, after] : [paragraph];
   return {
     block: {
       id,
@@ -77,8 +119,10 @@ export const fieldCell = ({
     measure: {
       blocks: blocks.map(({ measure }) => measure),
       width: CELL_WIDTH_PX,
-      height:
-        paragraph.measure.totalHeight + (nested?.measure.totalHeight ?? 0),
+      height: blocks.reduce(
+        (sum, { measure }) => sum + blockHeight(measure),
+        0,
+      ),
     },
   };
 };

@@ -85,7 +85,10 @@ import {
   type HeadlessDisplayList,
   layoutHeadlessDisplayList,
 } from "@stll/folio-core/headless-display-list";
-import type { HeadlessLayoutResult } from "@stll/folio-core/headless-layout";
+import {
+  HEADLESS_LAYOUT_GAPS,
+  type HeadlessLayoutResult,
+} from "@stll/folio-core/headless-layout";
 import {
   footnoteBlockExtents,
   footnoteWindowShows,
@@ -147,10 +150,17 @@ export const AUDIT_GAPS = {
   missingBlock: "missing-block",
   unenumeratedContent: "unenumerated-content",
   excusedStory: "excused-story",
+  unplacedField: "unplaced-field",
 } as const;
 
 export type AuditGap =
   | { readonly kind: typeof AUDIT_GAPS.noPages }
+  | {
+      /** The layout found no page for a field, so the audit cannot say which it paints. */
+      readonly kind: typeof AUDIT_GAPS.unplacedField;
+      readonly pmStart: number;
+      readonly detail: string;
+    }
   | {
       readonly kind: typeof AUDIT_GAPS.missingBlock;
       readonly pageIndex: number;
@@ -167,6 +177,8 @@ export const describeAuditGap = (gap: AuditGap): string => {
   switch (gap.kind) {
     case AUDIT_GAPS.noPages:
       return "the layout has no pages";
+    case AUDIT_GAPS.unplacedField:
+      return `the field at ${String(gap.pmStart)} has no page: ${gap.detail}`;
     case AUDIT_GAPS.missingBlock:
       return `page ${String(gap.pageIndex + 1)} places block ${gap.blockId}, which the block lookup lacks`;
     case AUDIT_GAPS.unenumeratedContent:
@@ -1046,11 +1058,23 @@ const pageStories = (
  * page shows, so their items are collected per page.
  */
 export const layoutInventory = (
-  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
+  laidOut: Pick<
+    HeadlessLayoutResult,
+    "layout" | "blockLookup" | "furniture" | "unsupported"
+  >,
 ): LayoutInventory => {
   const gaps: AuditGap[] = [];
   if (laidOut.layout.pages.length === 0) {
     gaps.push({ kind: AUDIT_GAPS.noPages });
+  }
+  for (const gap of laidOut.unsupported) {
+    if (gap.kind === HEADLESS_LAYOUT_GAPS.unplacedField) {
+      gaps.push({
+        kind: AUDIT_GAPS.unplacedField,
+        pmStart: gap.pmStart,
+        detail: gap.detail,
+      });
+    }
   }
   const totalPages = laidOut.layout.pages.length;
   const sectionPageCounts = buildSectionPageCounts(laidOut.layout.pages);

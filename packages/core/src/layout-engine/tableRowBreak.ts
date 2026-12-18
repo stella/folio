@@ -21,6 +21,7 @@
 import { panic } from "better-result";
 
 import { minOf } from "../utils/extremes";
+import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance } from "./lineFlow";
 import { measuredFieldValues, measureParagraph } from "./measure";
 import {
@@ -529,7 +530,8 @@ export type TableRowFieldLine = {
 
 /**
  * Where each field run in a row's cells is painted, through tables nested in
- * them. A run in a text box is left out: it paints with the box.
+ * them. A run in a text box takes the box's bottom: a row never breaks
+ * through a box.
  */
 export function tableRowFieldLines(
   block: TableBlock,
@@ -575,6 +577,11 @@ function collectCellFieldLines(
       case "box": {
         const { block, measure: nested, contentTop } = placed;
         if (block.kind !== "table" || nested.kind !== "table") {
+          const runs: FieldRun[] = [];
+          collectFieldRuns(block, runs);
+          for (const run of runs) {
+            into(run, contentTop + placed.contentHeight);
+          }
           return;
         }
         let rowTop = contentTop;

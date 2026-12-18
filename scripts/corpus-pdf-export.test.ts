@@ -501,6 +501,46 @@ describe("a clean export", () => {
     });
   });
 
+  test("a PAGE field in a repeated header row paints each copy's own page", async () => {
+    const row = (content: string, properties: string): string =>
+      `<w:tr><w:trPr>${properties}</w:trPr><w:tc>` +
+      `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr>`;
+    const bodyRow = row(
+      `<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p>`,
+      `<w:trHeight w:val="12000" w:hRule="exact"/>`,
+    );
+    const audit = await exported(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
+        row(
+          `<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r>` +
+            `<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+          "<w:tblHeader/>",
+        ) +
+        bodyRow.repeat(3) +
+        `</w:tbl>`,
+    );
+    expect(audit.list.pages).toHaveLength(3);
+    const glyphTexts = (primitives: readonly DisplayPrimitive[]): string[] =>
+      primitives.flatMap((primitive) => {
+        switch (primitive.kind) {
+          case "glyphRun":
+            return [primitive.text];
+          case "clipGroup":
+          case "rotateGroup":
+          case "opacityGroup":
+            return glyphTexts(primitive.children);
+          default:
+            return [];
+        }
+      });
+    expect(
+      audit.list.pages.map(({ primitives }) =>
+        glyphTexts(primitives).filter((text) => /^\d+$/u.test(text)),
+      ),
+    ).toEqual([["1"], ["2"], ["3"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
   test("places every kind of item and drops none of them", async () => {
     const audit = await exported();
     const kinds = new Set(itemsOf(audit).map(({ kind }) => kind));

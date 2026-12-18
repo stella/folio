@@ -3385,7 +3385,7 @@ describe("tableRowFieldLines", () => {
       { cells: [fieldCell({ id: "inner-a", pmStarts: [10, 11, 12] })] },
     ]);
     const { block, measure } = fieldTable("outer", [
-      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], nested })] },
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], after: nested })] },
     ]);
     const lines = tableRowFieldLines(block, measure, 0);
     expect(

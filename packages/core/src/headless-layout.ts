@@ -162,9 +162,11 @@ export type DocumentPaintFeatures = DocumentFeatures;
 export const HEADLESS_LAYOUT_GAPS: {
   readonly unpaginatedStory: "unpaginatedStory";
   readonly unsettledFields: "unsettledFields";
+  readonly unplacedField: "unplacedField";
 } = {
   unpaginatedStory: "unpaginatedStory",
   unsettledFields: "unsettledFields",
+  unplacedField: "unplacedField",
 } as const;
 
 export type HeadlessLayoutGap =
@@ -180,6 +182,15 @@ export type HeadlessLayoutGap =
        */
       readonly kind: typeof HEADLESS_LAYOUT_GAPS.unsettledFields;
       readonly layouts: number;
+      readonly detail: string;
+    }
+  | {
+      /**
+       * A field in a table row split over pages whose line no part of the row
+       * holds. It paints its value for the row's first page.
+       */
+      readonly kind: typeof HEADLESS_LAYOUT_GAPS.unplacedField;
+      readonly pmStart: number;
       readonly detail: string;
     };
 
@@ -1017,6 +1028,7 @@ export const layoutDocxHeadless = async (
         headerContentByRId,
         footerContentByRId,
         runningStyleReferences: styleReferences.value,
+        unplacedFields: body.unplaced,
       };
     });
     if (stories.isErr()) {
@@ -1093,6 +1105,7 @@ export const layoutDocxHeadless = async (
     footerContentByRId,
     settled,
     layouts,
+    unplacedFields,
   } = pass.result.value;
   const unsettled: HeadlessLayoutGap[] = settled
     ? []
@@ -1103,6 +1116,13 @@ export const layoutDocxHeadless = async (
           detail: `fields or header and footer heights still moved after ${String(layouts)} layouts, so a page number may name the page it was on in the layout before`,
         },
       ];
+  const unplaced: HeadlessLayoutGap[] = unplacedFields.map(
+    ({ pmStart, detail }) => ({
+      kind: HEADLESS_LAYOUT_GAPS.unplacedField,
+      pmStart,
+      detail,
+    }),
+  );
 
   const embeddedFonts = declaresEmbeddedFonts(document)
     ? await Result.tryPromise({
@@ -1178,6 +1198,7 @@ export const layoutDocxHeadless = async (
     unsupported: [
       ...Object.values<HeadlessLayoutGap>(UNPAGINATED_STORIES),
       ...unsettled,
+      ...unplaced,
     ],
   });
 };

@@ -4,6 +4,7 @@ import {
   fieldCell,
   type FieldTable,
   fieldTable,
+  fieldTextBox,
 } from "../layout-engine/__tests__/tableFieldRows";
 import type {
   FieldRun,
@@ -553,16 +554,24 @@ describe("a field in a table row split over pages", () => {
     size: { w: 816, h: 1056 },
   });
 
-  const pagesOf = (
+  const resolveShown = (
     { block, measure }: FieldTable,
     showings: readonly Showing[],
-  ): Map<number, string> => {
-    const { values } = resolveFieldValues({
+  ) =>
+    resolveFieldValues({
       blocks: [block],
       measures: [measure],
       pages: showings.map((showing, index) => showingPage(index + 1, showing)),
       shared: shared(),
     });
+
+  /** Each field's text; placement finds a page for every one. */
+  const pagesOf = (
+    table: FieldTable,
+    showings: readonly Showing[],
+  ): Map<number, string> => {
+    const { values, unplaced } = resolveShown(table, showings);
+    expect(unplaced).toEqual([]);
     return new Map(
       [...values].map(([pmStart, value]) => [
         pmStart,
@@ -640,7 +649,7 @@ describe("a field in a table row split over pages", () => {
       { cells: [fieldCell({ id: "inner-a", pmStarts: [10, 11, 12] })] },
     ]);
     const table = fieldTable("t", [
-      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], nested })] },
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], after: nested })] },
     ]);
     // The nested lines end 60, 80 and 100px into the outer row.
     const pages = pagesOf(table, [
@@ -651,7 +660,88 @@ describe("a field in a table row split over pages", () => {
     expect(pages.get(12)).toBe("2");
   });
 
-  test("a repeated header row's field takes the page it first shows on", () => {
+  test("a page number in a repeated header row paints each copy's page", () => {
+    const table = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "head", pmStarts: [1, 2] })],
+        isHeader: true,
+      },
+      { cells: [fieldCell({ id: "a", pmStarts: [3] })] },
+    ]);
+    const locked = table.block.rows[0]?.cells[0]?.blocks[0];
+    if (locked?.kind !== "paragraph" || locked.runs[1]?.kind !== "field") {
+      throw new Error("Expected the header paragraph's second field");
+    }
+    locked.runs[1].fldLock = true;
+    const pages = Array.from({ length: 10 }, (_page, index) =>
+      index === 0
+        ? { fromRow: 0, toRow: 2 }
+        : { fromRow: 1, toRow: 2, headerRowCount: 1 },
+    );
+    const { values, unplaced } = resolveShown(table, pages);
+    expect(unplaced).toEqual([]);
+    expect(values.get(1)).toEqual({ type: "perPage", measureText: "10" });
+    // A locked field keeps its cached result on every copy.
+    expect(values.get(2)).toEqual(fixed("?"));
+  });
+
+  test("a field in a text box takes the page showing the box", () => {
+    const table = fieldTable("t", [
+      {
+        cells: [
+          fieldCell({
+            id: "a",
+            pmStarts: [1, 2],
+            after: fieldTextBox("box", [10, 11]),
+          }),
+        ],
+      },
+    ]);
+    // The box runs from 40 to 80px into the row.
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 40 },
+      { fromRow: 0, toRow: 1, topClip: 40 },
+    ]);
+    expect(pages.get(2)).toBe("1");
+    expect(pages.get(10)).toBe("2");
+    expect(pages.get(11)).toBe("2");
+  });
+
+  test("a line a fixed-height row clips away takes the row's first page", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })] },
+    ]);
+    // The row is laid out 40px tall; its last two lines lie below it.
+    const row = table.measure.rows[0];
+    if (row === undefined) throw new Error("Expected the row's measure");
+    row.height = 40;
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 20 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 40 },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "2"],
+      [3, "1"],
+      [4, "1"],
+    ]);
+  });
+
+  test("a line no part of its row holds is reported, on the row's first page", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })] },
+    ]);
+    // Nothing shows 40 to 60px into the row.
+    const { values, unplaced } = resolveShown(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 40 },
+      { fromRow: 0, toRow: 1, topClip: 60 },
+    ]);
+    expect(unplaced.map(({ pmStart }) => pmStart)).toEqual([3]);
+    expect(values.get(3)).toEqual(fixed("1"));
+    expect(values.get(4)).toEqual(fixed("2"));
+  });
+
+  test("a split row under a repeated header row places its fields by line", () => {
     const table = fieldTable("t", [
       { cells: [fieldCell({ id: "head", pmStarts: [1] })], isHeader: true },
       { cells: [fieldCell({ id: "a", pmStarts: [2] })] },
