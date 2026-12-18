@@ -4912,7 +4912,10 @@ class CanonicalSession {
           version: this.currentVersion,
           origin,
         };
-        if (typing !== undefined) recordCanonicalTyping(committed, typing);
+        if (typing !== undefined) {
+          recordCanonicalTyping(committed, typing);
+          recordCanonicalTyping(transaction, typing);
+        }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);
       },

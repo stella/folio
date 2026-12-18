@@ -60,6 +60,7 @@ import {
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { createFolioEditor } from "@stll/folio-core/controller/folioEditor";
@@ -3421,7 +3422,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * Handle PM transaction - re-layout on content/selection change.
      */
     const handleTransaction = useCallback(
-      ({ newState, docChanged }: HiddenEditorTransactionUpdate) => {
+      (update: HiddenEditorTransactionUpdate) => {
+        const { newState, docChanged } = update;
         const nextDirectives =
           templateDirectivesKey.getState(newState)?.ranges ?? [];
         if (nextDirectives !== directivesRef.current) {
@@ -3494,7 +3496,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         if (docChanged) {
-          // Increment state sequence to signal document changed
+          const current = syncCoordinator.isSafeToRender();
           syncCoordinator.incrementStateSeq();
 
           // A passage highlight is a pointer into the pre-edit document; once
@@ -3508,8 +3510,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
           hideSelectionOverlayDuringInput(newState);
 
-          // Content changed - schedule layout (coalesced via rAF)
-          scheduleLayout();
+          layoutScheduler.schedule(
+            current
+              ? () => paintCommittedLine(pagesContainerRef.current, update)
+              : undefined,
+          );
 
           // Convert back to the Folio document model off the keypress path.
           scheduleDocumentChangeNotification();
@@ -3527,6 +3532,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
       },
       [
+        layoutScheduler,
         scheduleLayout,
         scheduleDocumentChangeNotification,
         hideSelectionOverlayDuringInput,
