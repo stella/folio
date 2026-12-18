@@ -13,6 +13,7 @@
  */
 
 import type { FloatingTablePosition, FlowBlock, TableBlock } from "../types";
+import { largestSideMargins } from "./floatingZones";
 import { resolveLegacyTableLeadingCellInset } from "./tableInlinePlacement";
 
 export type FacingTableOffsets = ReadonlyMap<FlowBlock["id"], number>;
@@ -129,6 +130,33 @@ export function resolveFloatingTablePageX({
       : 0;
   const maxX = Math.max(0, pageWidth - tableWidth);
   return Math.max(0, Math.min(resolvedX - leadingCellInset, maxX));
+}
+
+type FloatingTableWrapOptions = {
+  /** Left edge of the table's exclusion box relative to the frame left, px. */
+  exclusionLeft: number;
+  /** Right edge of the table's exclusion box relative to the frame left, px. */
+  exclusionRight: number;
+  /** Width of the text frame being wrapped against, px. */
+  frameWidth: number;
+};
+
+/** Use the same single wrapping strip for normal, raised and painted tables.
+ * A table wider than half the frame can start in its left half but leave
+ * room for text only on its left. */
+export function resolveFloatingTableWrapMargins({
+  exclusionLeft,
+  exclusionRight,
+  frameWidth,
+}: FloatingTableWrapOptions) {
+  if (exclusionRight <= 0 || exclusionLeft >= frameWidth) {
+    return { leftMargin: 0, rightMargin: 0 };
+  }
+  const margins = largestSideMargins(exclusionLeft, exclusionRight, frameWidth);
+  return {
+    leftMargin: Math.min(margins.leftMargin, frameWidth),
+    rightMargin: Math.min(margins.rightMargin, frameWidth),
+  };
 }
 
 type FloatingTableYOptions = {

@@ -1292,6 +1292,8 @@ export type TableCellMeasure = {
 export type TableRowMeasure = {
   cells: TableCellMeasure[];
   height: number;
+  /** The explicit floor determines the base height before spanning cells expand the band. */
+  heightSource?: "minimum";
 };
 
 /**

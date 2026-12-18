@@ -14,6 +14,7 @@ const ROUND_GROUPS: Readonly<Record<string, string>> = {
   "ci.yml": "format('ci-{0}-{1}', github.workflow, github.ref)",
   "continuous-fuzz.yml": "'continuous-fuzz'",
   "engine-measurements.yml": "format('engine-measurements-{0}', github.ref)",
+  "nightly-corpus-pdf.yml": "format('nightly-corpus-pdf-{0}', github.ref)",
   "nightly-long-fuzz.yml": "format('nightly-long-fuzz-{0}', github.ref)",
   "nightly-public-corpus-flows.yml":
     "format('nightly-public-corpus-flows-{0}', github.ref)",

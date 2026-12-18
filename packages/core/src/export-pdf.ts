@@ -24,31 +24,31 @@
 
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import { survivingComments } from "@stll/docx-core/ops";
-
-import { buildDisplayList } from "./display-list/build/buildDisplayList";
-import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
-import { readVectorPicture } from "./display-list/build/vectorPicture";
+import type { CellTextMode } from "./display-list/build/buildContext";
 import { selectDisplayPages } from "./display-list/selectDisplayPages";
 import type {
   DisplayFontFace,
   DisplayList,
   DisplayMetadata,
-  DisplayUnsupported,
 } from "./display-list/types";
+import {
+  buildPdfExportFidelityReport,
+  type PdfExportDiagnostics,
+  type PdfExportFidelityReport,
+} from "./export-pdf-fidelity";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import type {
+  HeadlessFontRequest,
   HeadlessFontSource,
   HeadlessFontSubstitution,
 } from "./fonts/headlessMeasure";
-import { layoutDocxHeadless } from "./headless-layout";
+import { layoutHeadlessDisplayList } from "./headless-display-list";
 import type { HeadlessLayoutGap } from "./headless-layout";
 import {
   getMeasureProvider,
   setMeasureProvider,
 } from "./layout-engine/measure/measureProvider";
 import { writePdf } from "./pdf/writePdf";
-import type { PdfSubstitution, PdfUnencodable } from "./pdf/writePdf";
 import type { DocxInput } from "./utils/docxInput";
 
 const ExportPdfErrorBase: TaggedErrorClass<"ExportPdfError"> =
@@ -78,25 +78,26 @@ export type ExportDocxToPdfOptions = {
   readonly pages?: readonly number[];
 };
 
-export type ExportDocxToPdfResult = {
+export type ExportDocxToPdfResult = PdfExportDiagnostics & {
   readonly bytes: Uint8Array;
   readonly pageCount: number;
-  /** Constructs the display list or the PDF could not represent. */
-  readonly unsupported: readonly DisplayUnsupported[];
-  /** Stories the headless pipeline does not paginate. */
-  readonly layoutGaps: readonly HeadlessLayoutGap[];
-  /** Faces measured with a stand-in. */
-  readonly measurementSubstitutions: readonly HeadlessFontSubstitution[];
-  /** Faces embedded as a stand-in. */
-  readonly embeddingSubstitutions: readonly PdfSubstitution[];
-  /** Code points painted as `.notdef` because no supplied face covers them. */
-  readonly unencodable: readonly PdfUnencodable[];
+  /** Layout and measurement diagnostics cover the document. Painting and
+   * embedding diagnostics cover the selected pages. No reported loss does
+   * not establish visual equivalence. */
+  readonly fidelity: PdfExportFidelityReport;
 };
 
-const toFontRequest = ({ family, weight, italic }: DisplayFontFace) => ({
+const toFontRequest = ({
+  family,
+  weight,
+  italic,
+  fallbacks,
+  generic,
+}: DisplayFontFace): HeadlessFontRequest => ({
   family,
   bold: weight >= 700,
   italic,
+  fallbacks: [...fallbacks, generic],
 });
 
 /**
@@ -148,12 +149,19 @@ export const buildDocxDisplayList = (
   input: DocxInput,
   options: BuildDocxDisplayListOptions,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
+  buildForTarget(input, options, "interactive");
+
+const buildForTarget = (
+  input: DocxInput,
+  options: BuildDocxDisplayListOptions,
+  cellTextMode: CellTextMode,
+): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
   runExclusively(async () => {
     // A caller that also has an editor open must get its canvas backend back
     // on every exit path, including a throw.
     const callerProvider = getMeasureProvider();
     try {
-      return await buildWithHeadlessProvider(input, options);
+      return await buildWithHeadlessProvider(input, cellTextMode, options);
     } finally {
       setMeasureProvider(callerProvider);
     }
@@ -163,10 +171,14 @@ export const exportDocxToPdf = async (
   input: DocxInput,
   options: ExportDocxToPdfOptions,
 ): Promise<Result<ExportDocxToPdfResult, ExportPdfError>> => {
-  const built = await buildDocxDisplayList(input, {
-    fonts: options.fonts,
-    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
-  });
+  const built = await buildForTarget(
+    input,
+    {
+      fonts: options.fonts,
+      ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
+    },
+    "print",
+  );
   if (built.isErr()) return Result.err(built.error);
   const list =
     options.pages === undefined
@@ -176,11 +188,19 @@ export const exportDocxToPdf = async (
   const written = await writeDisplayListPdf(list, options);
   if (written.isErr()) return Result.err(written.error);
 
-  return Result.ok({
-    ...written.value,
+  const diagnostics = {
     unsupported: [...list.unsupported, ...written.value.unsupported],
     layoutGaps: built.value.layoutGaps,
     measurementSubstitutions: built.value.measurementSubstitutions,
+    embeddingSubstitutions: written.value.embeddingSubstitutions,
+    unencodable: written.value.unencodable,
+  } satisfies PdfExportDiagnostics;
+
+  return Result.ok({
+    bytes: written.value.bytes,
+    pageCount: written.value.pageCount,
+    ...diagnostics,
+    fidelity: buildPdfExportFidelityReport(diagnostics),
   });
 };
 
@@ -231,45 +251,28 @@ export const writeDisplayListPdf = async (
 
 const buildWithHeadlessProvider = async (
   input: DocxInput,
+  cellTextMode: CellTextMode,
   options: BuildDocxDisplayListOptions,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> => {
   const headless = installHeadlessMeasureProvider(options.fonts);
 
-  const laidOut = await layoutDocxHeadless(input, { pageGap: 0 });
-  if (laidOut.isErr()) {
+  const built = await layoutHeadlessDisplayList(input, {
+    cellTextMode,
+    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
+  });
+  if (built.isErr()) {
     return Result.err(
       new ExportPdfError({
-        message: laidOut.error.message,
-        cause: laidOut.error,
+        message: built.error.message,
+        cause: built.error,
       }),
     );
   }
-
-  const list = buildDisplayList({
-    layout: laidOut.value.layout,
-    blockLookup: laidOut.value.blockLookup,
-    // Without these the producer must assume every render-option construct
-    // might be present, and reports a gap for a document that has none.
-    documentFeatures: laidOut.value.documentFeatures,
-    // The page furniture the layout does not carry: page borders, the
-    // watermark, the header and footer stories, the footnote bodies. An export
-    // that omits them prints the body of a page rather than the page.
-    ...laidOut.value.furniture,
-    embeddedFonts: laidOut.value.embeddedFonts,
-    readVectorPicture,
-    ...(laidOut.value.document.package.document.comments === undefined
-      ? {}
-      : {
-          comments: displayCommentsFrom(
-            survivingComments(laidOut.value.document),
-          ),
-        }),
-    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
-  });
+  const { laidOut, list } = built.value;
 
   return Result.ok({
     list,
-    layoutGaps: laidOut.value.unsupported,
+    layoutGaps: laidOut.unsupported,
     measurementSubstitutions: headless.substitutions(),
   });
 };

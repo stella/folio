@@ -16,10 +16,14 @@ import {
   insertTable,
 } from "./commands";
 import type { GenerateTableOfContentsOptions } from "./commands";
-import { insertImageFromFile } from "./commands/image";
+import {
+  ImageFileError,
+  type ImageFileOutcome,
+  insertImageFromFile,
+} from "./commands/image";
 import { executeEditorCommand } from "./executeEditorCommand";
 
-export { insertImageFromFile };
+export { ImageFileError, type ImageFileOutcome, insertImageFromFile };
 
 /** Insert a `rows × columns` table at the current selection. */
 export function insertTableInView(

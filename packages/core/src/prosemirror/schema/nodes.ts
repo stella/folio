@@ -24,6 +24,7 @@ import type {
   ImagePosition,
   ImageWrap,
   ImageWrapPolygon,
+  LiftedGroupTextBoxes,
   LineSpacingRule,
   ListMarkerFormatting,
   NonVisualDrawingNames,
@@ -696,6 +697,11 @@ export type ImageAttrs = {
    * compare against this rather than re-baseline on its own edited projection.
    */
   _docxRawImageFingerprint?: string;
+  /**
+   * The text boxes the parser lifted out of the group a preview-only drawing
+   * draws: they stand after it, and only they go back into its XML.
+   */
+  _docxLiftedTextBoxes?: LiftedGroupTextBoxes;
   /** Embedded-object previews use their authored box as the exact line height. */
   _docxObjectPreview?: boolean;
   /**
@@ -1248,6 +1254,8 @@ export type TableRowAttrs = {
   heightRule?: NonNullable<TableRowFormatting["heightRule"]>;
   /** Is header row */
   isHeader?: boolean;
+  /** Style-derived repeating header flag. PM-only; never serialized. */
+  _resolvedHeader?: boolean;
   /** Whether the row is hidden (`w:hidden`) */
   hidden?: boolean;
   /** Style-derived row justification fallback. PM-only; never serialized. */

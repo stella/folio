@@ -404,7 +404,50 @@ type GlyphSpan = {
 };
 
 /**
- * Where each glyph of an embedded run goes.
+ * Literal horizontal tab (U+0009): non-inking layout whitespace whose advance
+ * is carried in `advancesPx`, not a glyph to look up in a font's `cmap` or
+ * WinAnsi table.
+ */
+const HORIZONTAL_TAB = "\t";
+
+type PaintableRunSegment = {
+  /** Code-point offset into the enclosing run's `origins` and `advancesPx`. */
+  readonly startIndex: number;
+  readonly codePoints: readonly string[];
+  readonly text: string;
+};
+
+const paintableRunSegments = (
+  text: string,
+  codePoints: readonly string[],
+): readonly PaintableRunSegment[] => {
+  if (!text) return [];
+  if (!text.includes(HORIZONTAL_TAB))
+    return [{ startIndex: 0, text, codePoints }];
+
+  const segments: PaintableRunSegment[] = [];
+  let startIndex = 0;
+  for (const part of text.split(HORIZONTAL_TAB)) {
+    const points = [...part];
+    if (points.length > 0) {
+      segments.push({ startIndex, codePoints: points, text: part });
+    }
+    // Advances index Unicode scalars, including consecutive and leading tabs.
+    startIndex += points.length + 1;
+  }
+  return segments;
+};
+
+type PlaceEmbeddedSegmentOptions = {
+  readonly run: DisplayGlyphRun;
+  readonly segment: PaintableRunSegment;
+  readonly font: EmbeddedPdfFont;
+  readonly origins: readonly number[];
+  readonly horizontalScale: number;
+};
+
+/**
+ * Where each glyph of an embedded run segment goes.
  *
  * Cluster origins come from the display list's own advances whichever path
  * produced the glyphs, so letter spacing and every other adjustment the
@@ -412,18 +455,21 @@ type GlyphSpan = {
  * contributes is which glyphs there are and where they sit inside their
  * cluster.
  */
-const placeEmbeddedRun = (
-  run: DisplayGlyphRun,
-  font: EmbeddedPdfFont,
-  origins: readonly number[],
-): readonly PlacedRunGlyph[] => {
+const placeEmbeddedSegment = ({
+  run,
+  segment,
+  font,
+  origins,
+  horizontalScale,
+}: PlaceEmbeddedSegmentOptions): readonly PlacedRunGlyph[] => {
   const shaped = font.placeShapedRun({
-    text: run.text,
+    text: segment.text,
     direction: run.direction,
     fontSizePx: run.fontSizePx,
   });
   if (shaped === null) {
-    return [...run.text].map((character, index) => {
+    return segment.codePoints.map((character, offset) => {
+      const index = segment.startIndex + offset;
       const { resourceIndex, glyphId, widthUnits } = font.glyphFor(
         character.codePointAt(0) ?? 0,
       );
@@ -440,36 +486,46 @@ const placeEmbeddedRun = (
   }
 
   const placed: PlacedRunGlyph[] = [];
-  let penPx = run.xPx;
+  let penPx = origins[segment.startIndex] ?? run.xPx;
   let openCluster: number | null = null;
   for (const glyph of shaped) {
     if (glyph.clusterIndex !== openCluster) {
-      penPx = origins[glyph.clusterIndex] ?? penPx;
+      penPx = origins[segment.startIndex + glyph.clusterIndex] ?? penPx;
       openCluster = glyph.clusterIndex;
     }
-    const displaced = glyph.xOffsetPx !== 0 || glyph.yOffsetPx !== 0;
+    const xOffsetPx = glyph.xOffsetPx * horizontalScale;
+    const xAdvancePx = glyph.xAdvancePx * horizontalScale;
+    const displaced = xOffsetPx !== 0 || glyph.yOffsetPx !== 0;
     placed.push({
       resourceIndex: glyph.resourceIndex,
       glyphId: glyph.glyphId,
       widthUnits: glyph.widthUnits,
-      xPx: penPx + glyph.xOffsetPx,
+      xPx: penPx + xOffsetPx,
       // Display-list space runs y down, so a mark raised above the baseline
       // sits at a smaller y.
       yPx: run.baselineYPx - glyph.yOffsetPx,
-      advancePx: glyph.xAdvancePx,
+      advancePx: xAdvancePx,
       displaced,
     });
-    penPx += glyph.xAdvancePx;
+    penPx += xAdvancePx;
   }
   return placed;
 };
 
+type SpanGlyphsOptions = {
+  readonly placed: readonly PlacedRunGlyph[];
+  readonly fontSizePx: number;
+  readonly horizontalScale: number;
+};
+
 /** Glyphs one text-showing operator can draw together, in painting order. */
-const spanGlyphs = (
-  placed: readonly PlacedRunGlyph[],
-  fontSizePx: number,
-): readonly GlyphSpan[] => {
+const spanGlyphs = ({
+  placed,
+  fontSizePx,
+  horizontalScale,
+}: SpanGlyphsOptions): readonly GlyphSpan[] => {
   const spans: GlyphSpan[] = [];
+  const scaledFontSizePx = fontSizePx * horizontalScale;
   for (const [index, glyph] of placed.entries()) {
     const next = placed[index + 1];
     const open = spans.at(-1);
@@ -482,7 +538,8 @@ const spanGlyphs = (
     // and pagination were decided on these numbers, so a page positioned on
     // the font's metrics is a page the engine never laid out. The correction
     // is against the width *this file* declares for the glyph, which is what a
-    // reader will actually advance by.
+    // reader will actually advance by; dividing by `fontSizePx * horizontalScale`
+    // expresses the painted page-space delta in the text matrix's scaled units.
     const delta =
       next === undefined || next.displaced || next.yPx !== glyph.yPx
         ? glyph.advancePx
@@ -490,7 +547,7 @@ const spanGlyphs = (
     const positioned = {
       glyphId: glyph.glyphId,
       adjustment:
-        glyph.widthUnits - (delta * TEXT_SPACE_UNITS_PER_EM) / fontSizePx,
+        glyph.widthUnits - (delta * TEXT_SPACE_UNITS_PER_EM) / scaledFontSizePx,
     };
     if (continues && open !== undefined) {
       open.glyphs.push(positioned);
@@ -508,9 +565,17 @@ const spanGlyphs = (
 
 const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
   const codePoints = [...run.text];
-  // A run at zero size has zero extent: there is nothing to paint, and the
-  // adjustment arithmetic below divides by the size.
-  if (codePoints.length === 0 || run.fontSizePx <= 0) {
+  const segments = paintableRunSegments(run.text, codePoints);
+  const horizontalScale = run.adjustments?.horizontalScale ?? 1;
+  // A run with no paintable glyphs, or at zero size or zero horizontal scale,
+  // has zero extent: there is nothing to paint, and the adjustment arithmetic
+  // below divides by both.
+  if (
+    segments.length === 0 ||
+    run.fontSizePx <= 0 ||
+    !Number.isFinite(horizontalScale) ||
+    horizontalScale <= 0
+  ) {
     return;
   }
   const font =
@@ -529,9 +594,18 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
 
   switch (font.kind) {
     case "embedded": {
-      const spans = spanGlyphs(
-        placeEmbeddedRun(run, font, origins),
-        run.fontSizePx,
+      const spans = segments.flatMap((segment) =>
+        spanGlyphs({
+          placed: placeEmbeddedSegment({
+            run,
+            segment,
+            font,
+            origins,
+            horizontalScale,
+          }),
+          fontSizePx: run.fontSizePx,
+          horizontalScale,
+        }),
       );
       for (const [spanIndex, span] of spans.entries()) {
         stream.setFont(span.resourceIndex, run.fontSizePx);
@@ -540,10 +614,9 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
         if (spanIndex === 0 && run.stroke !== undefined) {
           stream.setTextRenderMode(TEXT_RENDER_MODE.fillThenStroke);
         }
-        // The text matrix flips y back: the page CTM already turned the page
-        // upside down so that display-list coordinates work, and glyphs must
-        // not come along for that ride.
-        stream.setTextMatrix([1, 0, 0, -1, span.xPx, span.yPx]);
+        // The text matrix flips y back and applies any horizontal glyph scale
+        // (`w:w`) without scaling the span's positioned origin.
+        stream.setTextMatrix([horizontalScale, 0, 0, -1, span.xPx, span.yPx]);
         stream.showGlyphs(span.glyphs);
       }
       break;
@@ -556,20 +629,23 @@ const paintGlyphRun = (context: PaintContext, run: DisplayGlyphRun) => {
       // A base-14 stand-in has no width table here, so every code point is
       // positioned outright rather than corrected against an advance nobody
       // in this process knows.
-      for (const [index, codePoint] of codePoints.entries()) {
-        stream.setTextMatrix([
-          1,
-          0,
-          0,
-          -1,
-          origins[index] ?? run.xPx,
-          run.baselineYPx,
-        ]);
-        const shown =
-          run.direction === "rtl"
-            ? (WIN_ANSI_MIRROR[codePoint] ?? codePoint)
-            : codePoint;
-        stream.showBytes([font.byteFor(shown.codePointAt(0) ?? 0)]);
+      for (const segment of segments) {
+        for (const [offset, codePoint] of segment.codePoints.entries()) {
+          const index = segment.startIndex + offset;
+          stream.setTextMatrix([
+            horizontalScale,
+            0,
+            0,
+            -1,
+            origins[index] ?? run.xPx,
+            run.baselineYPx,
+          ]);
+          const shown =
+            run.direction === "rtl"
+              ? (WIN_ANSI_MIRROR[codePoint] ?? codePoint)
+              : codePoint;
+          stream.showBytes([font.byteFor(shown.codePointAt(0) ?? 0)]);
+        }
       }
       break;
     }
@@ -945,24 +1021,30 @@ const collectPrimitive = (
           message: `glyph run carries ${String(primitive.advancesPx.length)} advances for ${String(codePoints.length)} code points`,
         });
       }
+      const segments = paintableRunSegments(primitive.text, codePoints);
+      if (segments.length === 0) {
+        return null;
+      }
       const seen =
         into.codePointsByFont.get(primitive.font) ?? new Set<number>();
-      for (const codePoint of codePoints) {
-        seen.add(codePoint.codePointAt(0) ?? 0);
+      for (const segment of segments) {
+        for (const codePoint of segment.codePoints) {
+          seen.add(codePoint.codePointAt(0) ?? 0);
+        }
+        if (
+          needsShaping(segment.text) ||
+          isMirroredIn(segment.text, primitive.direction)
+        ) {
+          const runs = into.shapedRunsByFont.get(primitive.font) ?? [];
+          runs.push({
+            text: segment.text,
+            direction: primitive.direction,
+            fontSizePx: primitive.fontSizePx,
+          });
+          into.shapedRunsByFont.set(primitive.font, runs);
+        }
       }
       into.codePointsByFont.set(primitive.font, seen);
-      if (
-        needsShaping(primitive.text) ||
-        isMirroredIn(primitive.text, primitive.direction)
-      ) {
-        const runs = into.shapedRunsByFont.get(primitive.font) ?? [];
-        runs.push({
-          text: primitive.text,
-          direction: primitive.direction,
-          fontSizePx: primitive.fontSizePx,
-        });
-        into.shapedRunsByFont.set(primitive.font, runs);
-      }
       return null;
     }
     case "rect":

@@ -73,11 +73,11 @@ const strokeOf = (
     color: resolveColor(border.color, theme),
   });
   if (unresolvedColor !== undefined) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.unresolvedColor,
-      context.pageIndex,
-      `page border colour ${unresolvedColor}`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+      pageIndex: context.pageIndex,
+      detail: `page border colour ${unresolvedColor}`,
+    });
   }
   return stroke;
 };

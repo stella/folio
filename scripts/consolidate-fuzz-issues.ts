@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 
 import { TaggedError } from "better-result";
-import { $ } from "bun";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -20,10 +19,7 @@ import {
   type SignatureState,
 } from "./fuzz-failure-issues";
 import type { Issue } from "./fuzz-issue-classes";
-import {
-  planRootCauseConsolidation,
-  renderRootCausePlan,
-} from "./fuzz-root-cause-consolidation";
+import { gh } from "./lib/gh";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const REPORTER = "./.github/workflows/fuzz-failure-report.yml";
@@ -392,7 +388,12 @@ const githubConsolidationStore = (): ConsolidationStore => {
       if (cached !== undefined) return cached;
       const id = runNumber(runUrl);
       const [file = "", event = ""] = (
-        await $`gh api ${`repos/{owner}/{repo}/actions/runs/${id}`} --jq ${"[.path, .event] | @tsv"}`.text()
+        await gh([
+          "api",
+          `repos/{owner}/{repo}/actions/runs/${id}`,
+          "--jq",
+          "[.path, .event] | @tsv",
+        ])
       )
         .trim()
         .split("\t");
@@ -410,26 +411,6 @@ const githubConsolidationStore = (): ConsolidationStore => {
 
 const main = async (): Promise<void> => {
   const args = process.argv.slice(2);
-  const planIndex = args.indexOf("--root-cause-plan");
-  if (planIndex >= 0) {
-    // A preview by root-cause signature: it writes a plan and changes nothing.
-    const file = args.at(planIndex + 1);
-    const rest = args.filter(
-      (_, index) => index !== planIndex && index !== planIndex + 1,
-    );
-    if (file === undefined || rest.length > 0) {
-      throw new ConsolidationError({
-        message:
-          "--root-cause-plan <file> takes no other arguments and never applies",
-      });
-    }
-    const plan = planRootCauseConsolidation(await githubIssueStore().list());
-    writeFileSync(file, renderRootCausePlan(plan));
-    console.log(
-      `Wrote the root-cause consolidation preview to ${file}: ${plan.merges.length} merge candidates, ${plan.splits.length} split candidates. Nothing changed.`,
-    );
-    return;
-  }
   const checkpointIndex = args.indexOf("--checkpoint");
   const checkpoint =
     checkpointIndex < 0 ? undefined : args.at(checkpointIndex + 1);

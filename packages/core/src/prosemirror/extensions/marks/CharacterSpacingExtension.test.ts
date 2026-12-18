@@ -53,6 +53,12 @@ describe("CharacterSpacingExtension horizontal scale parsing", () => {
     },
   );
 
+  test("keeps an authored zero without collapsing the DOM text", () => {
+    const attrs = serializeScale(0);
+    expect(attrs["data-scale"]).toBe("0");
+    expect(attrs["style"]).toEqual(serializeScale(100)["style"]);
+  });
+
   test("preserves an explicit 100% override through DOM serialization", () => {
     expect(serializeScale(100)["data-scale"]).toBe("100");
   });

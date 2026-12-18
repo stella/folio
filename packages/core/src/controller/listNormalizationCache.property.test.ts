@@ -302,11 +302,10 @@ const sharedListsDocument = async (): Promise<Document> => {
     };
     if (index % 7 !== 6)
       paragraph.formatting = {
-        numPr: {
-          kind: "reference",
+        numPr: paragraphNumberingReference({
           numId: [1, 2, 3, 2, 3, 1][Math.floor(index / 8)] ?? 1,
           ilvl: index % 3,
-        },
+        }),
       };
     return paragraph;
   });
@@ -361,11 +360,10 @@ const styledListsDocument = async (): Promise<Document> => {
       index % 3 === 0
         ? { styleId: "ListStyle" }
         : {
-            numPr: {
-              kind: "reference",
+            numPr: paragraphNumberingReference({
               numId: [2, 3, 1, 4][Math.floor(index / 5) % 4] ?? 1,
               ilvl: index % 2,
-            },
+            }),
           };
     return paragraph;
   });
@@ -489,7 +487,7 @@ const generatedListsModel = (
         if (kind === "style") paragraph.formatting = { styleId: "ListStyle" };
         if (kind === "reference" || kind === "control")
           paragraph.formatting = {
-            numPr: { kind: "reference", numId, ilvl },
+            numPr: paragraphNumberingReference({ numId, ilvl }),
           };
         return kind === "control"
           ? ({
@@ -553,7 +551,7 @@ const editLists = (document: Document, edit: ListEdit): Document => {
       if (numId === undefined) return document;
       formatting = {
         ...block.formatting,
-        numPr: { kind: "reference", numId, ilvl: edit.ilvl },
+        numPr: paragraphNumberingReference({ numId, ilvl: edit.ilvl }),
       };
       break;
     case "unnumber": {
@@ -744,7 +742,7 @@ const longListDocument = async (items: number): Promise<Document> => {
   const content: Paragraph[] = Array.from({ length: items }, (_, index) => ({
     type: "paragraph",
     paraId: (0x50000000 + index).toString(16).toUpperCase(),
-    formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+    formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
     content: [
       {
         type: "run",

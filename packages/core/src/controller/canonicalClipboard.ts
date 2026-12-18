@@ -1,7 +1,12 @@
 import { panic, Result } from "better-result";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
-import type { EditorState } from "prosemirror-state";
+import {
+  type EditorState,
+  NodeSelection,
+  type Selection,
+} from "prosemirror-state";
 import { CellSelection, tableNodeTypes } from "prosemirror-tables";
+import type { EditorView } from "prosemirror-view";
 
 import {
   DRAWING_RAW_XML_MODES,
@@ -63,11 +68,18 @@ import {
   selectAlternateContentBranch,
   type XmlElement,
 } from "../docx/xmlParser";
+import {
+  groupDrawingAnchorIdsIn,
+  outsideGroupDrawing,
+  rangeAcrossGroupDrawings,
+} from "../prosemirror/anchoredTextBoxes";
+import { expectTextBoxAttrs } from "../prosemirror/attrs";
 import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
 import { completeNumberingForDoc } from "../prosemirror/listInstanceReferences";
 import { marksToTextFormatting } from "../prosemirror/runFormattingFromMarks";
 import { pastedCells } from "../prosemirror/tableCellPaste";
+import { expectTextBoxAnchorAttrs } from "../prosemirror/textBoxAnchorAttrs";
 import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
@@ -911,6 +923,77 @@ const rangeHoldings = (
   return { relationshipIds, markup };
 };
 
+/** The anchor ids `slice` holds without the text boxes they stand for. */
+const anchorsLeftBare = (slice: Slice): Set<string> => {
+  const anchors = new Set<string>();
+  const held = new Set<string | undefined>();
+  slice.content.descendants((node) => {
+    if (node.type.name === "textBoxAnchor")
+      anchors.add(expectTextBoxAnchorAttrs(node).anchorId);
+    else if (node.type.name === "textBox")
+      held.add(expectTextBoxAttrs(node)._docxAnchorId);
+  });
+  for (const anchorId of held)
+    if (anchorId !== undefined) anchors.delete(anchorId);
+  return anchors;
+};
+
+/**
+ * The text boxes of `doc` whose anchors `slice` holds without them. Only a
+ * slice holding such anchors walks the document.
+ */
+const textBoxesLeftOut = (
+  doc: ProseNode,
+  slice: Slice,
+): Map<string, ProseNode> => {
+  const boxes = new Map<string, ProseNode>();
+  const anchors = anchorsLeftBare(slice);
+  if (anchors.size === 0) return boxes;
+  // A group in a table inside a text box lifts its boxes into that text box.
+  doc.descendants((node) => {
+    if (boxes.size === anchors.size) return false;
+    if (node.type.name !== "textBox") return !node.isTextblock;
+    const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
+    if (anchorId === undefined || !anchors.has(anchorId)) return true;
+    boxes.set(anchorId, node);
+    return false;
+  });
+  return boxes;
+};
+
+/**
+ * What a copy of a selection takes: its content, and the text boxes lifted
+ * out of the group drawings in it, which stand after their paragraph and so
+ * outside it. A group's picture takes them along, with the edits made in them.
+ */
+export type CanonicalCopy = {
+  slice: Slice;
+  /** By anchor id. */
+  textBoxes: ReadonlyMap<string, ProseNode>;
+};
+
+export const canonicalCopy = ({
+  doc,
+  selection,
+}: Pick<EditorState, "doc" | "selection">): CanonicalCopy => {
+  const { from, to } = rangeAcrossGroupDrawings(doc, selection);
+  const slice =
+    from === selection.from && to === selection.to
+      ? selection.content()
+      : doc.slice(from, to, true);
+  const textBoxes = textBoxesLeftOut(doc, slice);
+  for (const [anchorId, box] of textBoxes)
+    if (!expectTextBoxAttrs(box)._docxGroupChild) textBoxes.delete(anchorId);
+  return { slice, textBoxes };
+};
+
+/** Everything `copy` holds: its content, then the text boxes it takes along. */
+export const canonicalCopyContent = ({
+  slice,
+  textBoxes,
+}: CanonicalCopy): Fragment =>
+  slice.content.append(Fragment.from([...textBoxes.values()]));
+
 /** A picture's data URL a paste imports: its image type and base64 payload. */
 const CLIPBOARD_IMAGE_DATA_URL =
   /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/u;
@@ -1107,9 +1190,10 @@ type PrepareCanonicalPasteOptions = {
   sourceDocument?: Document;
   /**
    * What was copied from `sourceDocument`: the clipboard's HTML, which
-   * `slice` was read from, does not carry a picture's markup.
+   * `slice` was read from, carries neither a picture's markup nor the text
+   * boxes drawn in it.
    */
-  sourceSlice?: Slice;
+  sourceCopy?: CanonicalCopy;
   /**
    * The parts `sourceDocument`'s package holds that the copied markup names,
    * read ahead of the paste: with them, markup naming parts pastes into
@@ -1120,6 +1204,7 @@ type PrepareCanonicalPasteOptions = {
   sourceStory?: OpStory;
   /** The story `state` shows, which the paste lands in; the body when absent. */
   story?: OpStory;
+  /** The range a move takes, across any group drawing it holds part of. */
   moveSource?: { from: number; to: number };
 };
 
@@ -1172,10 +1257,10 @@ export const prepareCanonicalPaste = ({
   state,
   slice: received,
   plain = false,
-  moveTarget,
-  pasteTarget,
+  moveTarget: dropTarget,
+  pasteTarget: requestedTarget,
   sourceDocument,
-  sourceSlice,
+  sourceCopy,
   sourceParts,
   sourceStory = OP_STORIES.MAIN,
   story = OP_STORIES.MAIN,
@@ -1189,12 +1274,40 @@ export const prepareCanonicalPaste = ({
     return refuse("Composition must finish before using the clipboard.", {
       condition: CANONICAL_CONDITION.composing,
     });
+  const pasteTarget =
+    requestedTarget === undefined
+      ? undefined
+      : outsideGroupDrawing(state.doc, requestedTarget);
+  const moveTarget =
+    dropTarget === undefined
+      ? undefined
+      : outsideGroupDrawing(state.doc, dropTarget);
+  if (moveSource !== undefined) {
+    const across = rangeAcrossGroupDrawings(state.doc, moveSource);
+    if (across.from !== moveSource.from || across.to !== moveSource.to)
+      panic("A move must take the group drawings it holds part of whole.");
+  }
+  // A drop inside what it drags moves nothing. Decided before the paste is
+  // read, so no resource it would import, warning or refusal comes of it.
+  if (
+    moveTarget !== undefined &&
+    moveSource !== undefined &&
+    moveTarget >= moveSource.from &&
+    moveTarget <= moveSource.to
+  )
+    return Result.err(
+      new CanonicalSessionError({
+        ground: INVALID_CLIPBOARD,
+        message: "The drop lands inside the dragged content.",
+        reason: "noChange",
+      }),
+    );
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
   const copied =
-    samePackage && sourceSlice !== undefined
-      ? withCopiedPictures({ pasted: received, copied: sourceSlice })
+    samePackage && sourceCopy !== undefined
+      ? withCopiedPictures({ pasted: received, copied: sourceCopy.slice })
       : received;
   if (copied.content.size === 0)
     return Result.err(
@@ -1215,6 +1328,22 @@ export const prepareCanonicalPaste = ({
   const slice = withClosedTableEdges(withOpenContainersUnwrapped(closed));
   if (slice === undefined)
     return refuse("The clipboard table holds no cells.", INVALID_CLIPBOARD);
+  // The text boxes a moved or copied group drawing takes along, with the
+  // edits made in them: only a picture pasted with its group's markup holds
+  // them.
+  const textBoxes = new Map<string, ProseNode>();
+  if (moveTarget !== undefined)
+    for (const [anchorId, box] of textBoxesLeftOut(state.doc, slice))
+      textBoxes.set(anchorId, box);
+  else if (sourceCopy !== undefined && sourceCopy.textBoxes.size > 0) {
+    const held = groupDrawingAnchorIdsIn(slice.content);
+    for (const anchorId of anchorsLeftBare(slice)) {
+      const box = held.has(anchorId)
+        ? sourceCopy.textBoxes.get(anchorId)
+        : undefined;
+      if (box !== undefined) textBoxes.set(anchorId, box);
+    }
+  }
   if (slice.openStart > 1 || slice.openEnd > 1)
     return refuse(
       "Clipboard tables and nested block containers require canonical table editing.",
@@ -1245,7 +1374,10 @@ export const prepareCanonicalPaste = ({
     // must not attach a durable paragraph owner from either document.
     try: () =>
       proseDocToBlocks(
-        state.schema.topNodeType.create(null, importedSlice.content),
+        state.schema.topNodeType.create(
+          null,
+          importedSlice.content.append(Fragment.from([...textBoxes.values()])),
+        ),
         [],
       ),
     catch: (cause) =>
@@ -1304,9 +1436,8 @@ export const prepareCanonicalPaste = ({
       "Pasting over selected cells requires a per-cell paste operation.",
       INVALID_CLIPBOARD,
     );
-  const selectionRange = overCells
-    ? { from: state.selection.from, to: state.selection.to }
-    : canonicalSelectionRange(state);
+  const selected = overCells ? state.selection : canonicalSelectionRange(state);
+  const selectionRange = rangeAcrossGroupDrawings(state.doc, selected);
   // The projection of the story the paste lands in, which `state` shows.
   const projected = session.projectStory(story);
   if (projected.isErr()) return projected;
@@ -2382,4 +2513,94 @@ export const prepareCanonicalPaste = ({
       semantic: "paste",
     }),
   );
+};
+
+/**
+ * What a drag that began in the editor takes: the node ProseMirror drags in
+ * place of the selection, as for a picture dragged while something else is
+ * selected, or else the selection the drag began with.
+ */
+export const draggedSelection = (
+  dragging: EditorView["dragging"],
+  selection: Selection,
+): Selection => {
+  // ProseMirror keeps that node on the drag outside its typings.
+  const node =
+    dragging !== null && "node" in dragging ? dragging.node : undefined;
+  return node instanceof NodeSelection ? node : selection;
+};
+
+/** A drag the editor that shows the document took from it. */
+type CanonicalDrag = {
+  type: "move" | "copy";
+  /** What the drag takes, from {@link draggedSelection}. */
+  selection: Selection;
+  /**
+   * The editor's clipboard transforms, which the drop's slice went through:
+   * a drag that also takes a group drawing's anchors passes its wider slice
+   * through them too.
+   */
+  transform: (slice: Slice) => Slice;
+};
+
+type PrepareCanonicalDropOptions = {
+  session: CanonicalSession;
+  state: EditorState;
+  /** What the drop carries, as the editor reads it. */
+  slice: Slice;
+  target: number;
+  /** Absent for a drag from anywhere else. */
+  drag?: CanonicalDrag;
+};
+
+/**
+ * Prepare a drop. A drag within the editor moves its selection, or copies
+ * it as Copy and Paste do: with the text boxes a group drawing in it takes
+ * along and the edits made in them.
+ */
+export const prepareCanonicalDrop = ({
+  session,
+  state,
+  slice,
+  target,
+  drag,
+}: PrepareCanonicalDropOptions): Result<
+  CanonicalPasteCommit,
+  CanonicalPasteError
+> => {
+  if (drag === undefined)
+    return prepareCanonicalPaste({
+      session,
+      state,
+      slice,
+      pasteTarget: target,
+    });
+  const range = rangeAcrossGroupDrawings(state.doc, drag.selection);
+  const widened =
+    range.from !== drag.selection.from || range.to !== drag.selection.to;
+  switch (drag.type) {
+    case "move":
+      return prepareCanonicalPaste({
+        session,
+        state,
+        slice: widened
+          ? drag.transform(state.doc.slice(range.from, range.to))
+          : slice,
+        moveTarget: target,
+        moveSource: range,
+      });
+    case "copy": {
+      const copy = canonicalCopy({ doc: state.doc, selection: drag.selection });
+      return prepareCanonicalPaste({
+        session,
+        state,
+        slice: widened ? drag.transform(copy.slice) : slice,
+        pasteTarget: target,
+        sourceDocument: readModel(session.document),
+        sourceCopy: copy,
+      });
+    }
+    default:
+      return drag.type satisfies never;
+  }
 };

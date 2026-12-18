@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document, ParagraphFormatting } from "../../types/document";
 import { serializeParagraphFormatting } from "./paragraphSerializer";
@@ -8,7 +10,7 @@ describe("serializeParagraphFormatting style-sourced numPr (#765)", () => {
   test("a style-sourced numPr serializes no direct <w:numPr>", () => {
     const formatting: ParagraphFormatting = {
       styleId: "AppBody-Claim",
-      numPrFromStyle: { kind: "reference", numId: 2 },
+      numPrFromStyle: paragraphNumberingReference({ numId: 2 }),
     };
     const xml = serializeParagraphFormatting(formatting);
     expect(xml).not.toContain("<w:numPr>");
@@ -18,8 +20,8 @@ describe("serializeParagraphFormatting style-sourced numPr (#765)", () => {
   test("an authored reference equal to the style remains direct", () => {
     const xml = serializeParagraphFormatting({
       styleId: "AppBody-Claim",
-      numPr: { kind: "reference", numId: 2 },
-      numPrFromStyle: { kind: "reference", numId: 2 },
+      numPr: paragraphNumberingReference({ numId: 2 }),
+      numPrFromStyle: paragraphNumberingReference({ numId: 2 }),
     });
     expect(xml).toContain('<w:numId w:val="2"/>');
   });
@@ -27,8 +29,8 @@ describe("serializeParagraphFormatting style-sourced numPr (#765)", () => {
   test("a diverged numPr (user changed numbering) still serializes <w:numPr>", () => {
     const formatting: ParagraphFormatting = {
       styleId: "AppBody-Claim",
-      numPr: { kind: "reference" as const, numId: 5, ilvl: 0 },
-      numPrFromStyle: { kind: "reference", numId: 2 },
+      numPr: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
+      numPrFromStyle: paragraphNumberingReference({ numId: 2 }),
     };
     const xml = serializeParagraphFormatting(formatting);
     expect(xml).toContain("<w:numPr>");
@@ -37,7 +39,7 @@ describe("serializeParagraphFormatting style-sourced numPr (#765)", () => {
 
   test("a direct numPr with no provenance serializes <w:numPr>", () => {
     const formatting: ParagraphFormatting = {
-      numPr: { kind: "reference" as const, numId: 2, ilvl: 0 },
+      numPr: paragraphNumberingReference({ numId: 2, ilvl: 0 }),
     };
     const xml = serializeParagraphFormatting(formatting);
     expect(xml).toContain("<w:numPr>");
@@ -67,7 +69,7 @@ const STYLE_DEFS = {
       styleId: "Numbered",
       type: "paragraph" as const,
       pPr: {
-        numPr: { kind: "reference" as const, numId: 1 },
+        numPr: paragraphNumberingReference({ numId: 1 }),
         indentLeft: 357,
         indentFirstLine: -357,
         hangingIndent: true,
@@ -124,6 +126,8 @@ describe("style vs direct w:ind merge in toProseDoc (#765)", () => {
     expect(attrs["hangingIndent"]).toBe(true);
     // Inherited membership stays separate from the absent stated source.
     expect(attrs["numPr"]).toBeNull();
-    expect(attrs["numPrFromStyle"]).toEqual({ kind: "reference", numId: 1 });
+    expect(attrs["numPrFromStyle"]).toEqual(
+      paragraphNumberingReference({ numId: 1 }),
+    );
   });
 });

@@ -29,8 +29,8 @@ describe("extended invariant registration", () => {
   });
 });
 
-describe("a skipped operation invariant cannot silently pass", () => {
-  test("a file budget exhausted before the runners records both missing verdicts", async () => {
+describe("a skipped zero-finding invariant cannot silently pass", () => {
+  test("a file budget exhausted before the runners records every missing verdict", async () => {
     const empty = new Uint8Array(0);
     const result = await runExtendedChecks({
       bytes: empty,
@@ -44,12 +44,13 @@ describe("a skipped operation invariant cannot silently pass", () => {
     const missing = result.failures.filter(
       (failure) =>
         failure.message ===
-        "the file time budget prevented an operation invariant verdict",
+        "the file time budget prevented a zero-finding invariant verdict",
     );
     expect(missing.map((failure) => failure.invariant).sort()).toEqual(
       [
         EXTENDED_CORPUS_INVARIANTS.opInverse,
         EXTENDED_CORPUS_INVARIANTS.opLocality,
+        EXTENDED_CORPUS_INVARIANTS.pdfExport,
       ].sort(),
     );
     expect(result.truncatedAt).toBe(EXTENDED_CORPUS_INVARIANTS.opInverse);

@@ -365,3 +365,37 @@ test("every reporter names a distinct lane, passes its fuzz result, and reports 
     );
   }
 });
+
+const ISSUE_FILER =
+  /scripts\/(?:fuzz-failure-issues|fuzz-file-buckets)\.ts|scripts\/fuzz-ejection\.ts report/u;
+
+test("every job that files fuzz issues queues in the one shared group", () => {
+  // The brake reads the issues when a run files: two filers at once
+  // could both see room for the same last issue.
+  const filers = readdirSync(WORKFLOWS)
+    .filter((file) => file.endsWith(".yml"))
+    .flatMap((file) =>
+      Object.entries(
+        parseWorkflow(readFileSync(path.join(WORKFLOWS, file), "utf8"), file)
+          .jobs,
+      ).flatMap(([name, value]) => {
+        const job = record(value, `${file} ${name}`);
+        const steps = Array.isArray(job["steps"]) ? job["steps"] : [];
+        return steps.some(
+          (step) => isRecord(step) && ISSUE_FILER.test(String(step["run"])),
+        )
+          ? [{ job: `${file} ${name}`, concurrency: job["concurrency"] }]
+          : [];
+      }),
+    );
+  expect(filers.length).toBeGreaterThanOrEqual(4);
+  for (const { job, concurrency } of filers)
+    expect({ job, concurrency }).toEqual({
+      job,
+      concurrency: {
+        group: "fuzz-failure-issues",
+        queue: "max",
+        "cancel-in-progress": false,
+      },
+    });
+});

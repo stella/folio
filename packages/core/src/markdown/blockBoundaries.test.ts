@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { MARKDOWN_BLOCK_BOUNDARY_FIXTURES } from "../../typecheck/markdown/blockBoundaries.typecheck";
 import type {
   BlockContent,
@@ -17,11 +19,10 @@ const paragraph = (text: string, listRendering?: ListRendering): Paragraph => ({
     ? {}
     : {
         formatting: {
-          numPr: {
-            kind: "reference" as const,
+          numPr: paragraphNumberingReference({
             numId: listRendering.numId,
             ilvl: listRendering.level,
-          },
+          }),
         },
         listRendering,
       }),

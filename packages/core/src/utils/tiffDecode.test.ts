@@ -4,13 +4,13 @@ import * as UTIF from "utif2";
 import {
   configureTiffDecoding,
   convertTiffToPngDataUrl,
-  TIFF_PLACEHOLDER_SVG,
 } from "./tiffConverter";
 import {
   decodeFirstTiffImage,
   isDecodedTiff,
   tiffDecoderOf,
 } from "./tiffDecode";
+import { PICTURE_PLACEHOLDER_SVG } from "./unpaintableImages";
 
 // 2x1: one red pixel, one blue pixel, opaque.
 const PIXELS = [255, 0, 0, 255, 0, 0, 255, 255];
@@ -87,6 +87,6 @@ describe("convertTiffToPngDataUrl", () => {
   });
 
   test("the placeholder is a drawing that fills the image frame", () => {
-    expect(TIFF_PLACEHOLDER_SVG).toContain('preserveAspectRatio="none"');
+    expect(PICTURE_PLACEHOLDER_SVG).toContain('preserveAspectRatio="none"');
   });
 });

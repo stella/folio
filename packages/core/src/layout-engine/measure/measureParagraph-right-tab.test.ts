@@ -675,4 +675,104 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
       { charWidth: () => 5 },
     );
   });
+
+  test("closes the line on an overflowing default tab before preserved leading spaces without extra continuation advance", () => {
+    withFakeTextMeasure(
+      () => {
+        // Left indent 20 px leaves 280 px on the 300 px line. Six 48 px grid
+        // tabs reach 288 px; the seventh default stop (336 px) lies past the
+        // 300 px edge. Starting line 2 at the indent (no extra 28 px tab
+        // advance) fits 40 spaces (200 px) plus "alpha beta gam" (70 px) =
+        // 270 px on one continuation line instead of wrapping to a third line.
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "overflowing-default-tab-before-leading-spaces",
+            runs: [
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "text", text: `${" ".repeat(40)}alpha beta gam` },
+            ],
+            attrs: {
+              defaultTabStopTwips: 720,
+              indent: { left: 20 },
+            },
+          },
+          300,
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[0]?.toRun).toBe(6);
+        expect(measure.lines[0]?.width).toBe(268);
+        expect(measure.lines[1]?.fromRun).toBe(7);
+        expect(measure.lines[1]?.fromChar).toBe(0);
+        expect(measure.lines[1]?.width).toBe(270);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("only consumes the tab when the padding spans its stop and repeating it would wrap", () => {
+    withFakeTextMeasure(
+      () => {
+        for (const [spaces, letters, firstRun] of [
+          [10, 2, 1],
+          [1, 35, 1],
+          [10, 26, 2],
+        ] as const) {
+          const measure = measureParagraph(
+            {
+              kind: "paragraph",
+              id: "split-padding",
+              runs: [
+                { kind: "text", text: "a".repeat(39) },
+                { kind: "tab" },
+                { kind: "text", text: " " },
+                {
+                  kind: "text",
+                  text: " ".repeat(spaces - 1) + "b".repeat(letters),
+                },
+              ],
+              attrs: { defaultTabStopTwips: 720 },
+            },
+            200,
+          );
+          expect(measure.lines[1]?.fromRun).toBe(firstRun);
+        }
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("keeps an authored explicit stop before leading spaces", () => {
+    withFakeTextMeasure(
+      () => {
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "explicit-start-tab-before-leading-spaces",
+            runs: [
+              { kind: "text", text: "Title", fontSize: 11 },
+              { kind: "tab" },
+              { kind: "text", text: "  7", fontSize: 11 },
+            ],
+            attrs: {
+              indent: { right: 50 },
+              tabs: [{ val: "start", pos: 5700 }],
+            },
+          },
+          400,
+        );
+
+        expect(measure.lines).toHaveLength(1);
+        expect(measure.lines[0]?.width).toBe(395);
+      },
+      { charWidth: () => 5 },
+    );
+  });
 });

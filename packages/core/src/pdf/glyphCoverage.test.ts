@@ -24,6 +24,7 @@ import {
 import { parseSfnt, type SfntFont } from "../fonts/sfnt/parse";
 import { toSfntBytes } from "../fonts/sfnt/woff";
 import { shaperLoaded } from "../shaping/shaper";
+import { formatNumber } from "./objects";
 import { type PdfFontSource, writePdf } from "./writePdf";
 
 setDefaultTimeout(subprocessTestTimeout());
@@ -440,6 +441,72 @@ describe.skipIf(!TEST_FONTS_INSTALLED)(
         throw result.error;
       }
       expect(result.value.unencodable).toEqual([]);
+    });
+
+    test("treats literal U+0009 tabs as non-inking advances without reporting missing glyphs", async () => {
+      const subsets = await loadSubsets();
+      const TAB_ADVANCE_PX = 48;
+      const advanceA = naturalAdvance(subsets, "A".codePointAt(0) ?? 0);
+      const advanceB = naturalAdvance(subsets, "B".codePointAt(0) ?? 0);
+      const list: DisplayList = {
+        ...listFor({
+          text: "A\tB",
+          advances: [advanceA, TAB_ADVANCE_PX, advanceB],
+        }),
+        fonts: [{ ...FACE, family: "Arial" }],
+      };
+
+      const result = await writePdf(list, {
+        fonts: { load: () => subsets.binaries },
+        timestamp: TIMESTAMP,
+        strictGlyphCoverage: true,
+      });
+      if (result.isErr()) {
+        throw result.error;
+      }
+      expect(result.value.unencodable).toEqual([]);
+      const stream = contentStreamOf(result.value.bytes);
+      const glyphIds = shownGlyphIds(stream);
+      expect(glyphIds).toHaveLength(2);
+      expect(glyphIds).not.toContain(NOTDEF_HEX);
+      expect(stream).toContain(
+        `1 0 0 -1 ${formatNumber(RUN_X_PX)} ${formatNumber(BASELINE_Y_PX)} Tm`,
+      );
+      expect(stream).toContain(
+        `1 0 0 -1 ${formatNumber(RUN_X_PX + advanceA + TAB_ADVANCE_PX)} ${formatNumber(BASELINE_Y_PX)} Tm`,
+      );
+    });
+
+    test("still reports real missing glyphs alongside a literal U+0009 tab", async () => {
+      const subsets = await loadSubsets();
+      const TAB_ADVANCE_PX = 48;
+      const list: DisplayList = {
+        ...listFor({
+          text: `A\t${CJK_TEXT}`,
+          advances: [10, TAB_ADVANCE_PX, 10, 10],
+        }),
+        fonts: [{ ...FACE, family: "Arial" }],
+      };
+
+      const result = await writePdf(list, {
+        fonts: { load: () => subsets.binaries },
+        timestamp: TIMESTAMP,
+      });
+      if (result.isErr()) {
+        throw result.error;
+      }
+      expect(result.value.unencodable).toEqual(
+        CJK_CODE_POINTS.map((codePoint) => ({
+          codePoint,
+          family: "Arial",
+          weight: FACE.weight,
+          italic: FACE.italic,
+        })),
+      );
+      const stream = contentStreamOf(result.value.bytes);
+      expect(stream).toContain(
+        `1 0 0 -1 ${formatNumber(RUN_X_PX + 10 + TAB_ADVANCE_PX)} ${formatNumber(BASELINE_Y_PX)} Tm`,
+      );
     });
   },
 );

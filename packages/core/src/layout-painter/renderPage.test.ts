@@ -58,6 +58,165 @@ describe("floating table wrap zones", () => {
       }),
     ).toBe(false);
   });
+
+  test("wraps column paragraphs within their column frame and leaves sibling columns untouched", () => {
+    withFakeTextMeasure(() => {
+      const tableBlock: TableBlock = {
+        kind: "table",
+        id: "col-float-table",
+        columnWidths: [100],
+        floating: {
+          vertAnchor: "text",
+          leftFromText: 12,
+          rightFromText: 12,
+          topFromText: 0,
+          bottomFromText: 0,
+        },
+        rows: [
+          {
+            id: "r1",
+            cells: [
+              {
+                id: "c1",
+                blocks: [],
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              },
+            ],
+          },
+        ],
+      };
+      const tableMeasure: TableMeasure = {
+        kind: "table",
+        rows: [{ cells: [{ blocks: [], width: 100, height: 40 }], height: 40 }],
+        columnWidths: [100],
+        totalWidth: 100,
+        totalHeight: 40,
+      };
+      const col1Block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "col-1-p",
+        runs: [{ kind: "text", text: "alpha" }],
+      };
+      const col1Measure: ParagraphMeasure = {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 0,
+            toChar: 5,
+            width: 25,
+            ascent: 8,
+            descent: 2,
+            lineHeight: 12,
+            leftOffset: 0,
+            rightOffset: 152,
+          },
+        ],
+        totalHeight: 12,
+      };
+      const col2Block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "col-2-p",
+        runs: [{ kind: "text", text: "beta" }],
+      };
+      const col2Measure: ParagraphMeasure = {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 0,
+            toChar: 4,
+            width: 20,
+            ascent: 8,
+            descent: 2,
+            lineHeight: 12,
+          },
+        ],
+        totalHeight: 12,
+      };
+
+      const twoColumnPage: Page = {
+        number: 1,
+        logicalNumber: 1,
+        margins: { top: 72, right: 72, bottom: 72, left: 72 },
+        size: { w: 644, h: 1056 },
+        fragments: [
+          {
+            kind: "table",
+            blockId: tableBlock.id,
+            x: 152,
+            y: 72,
+            width: 100,
+            height: 40,
+            fromRow: 0,
+            toRow: 1,
+          },
+          {
+            kind: "paragraph",
+            blockId: col1Block.id,
+            x: 72,
+            y: 72,
+            width: 220,
+            height: 12,
+            fromLine: 0,
+            toLine: 1,
+          },
+          {
+            kind: "paragraph",
+            blockId: col2Block.id,
+            x: 352,
+            y: 72,
+            width: 220,
+            height: 12,
+            fromLine: 0,
+            toLine: 1,
+          },
+        ],
+      };
+
+      const blockLookup: BlockLookup = new Map();
+      blockLookup.set(String(tableBlock.id), {
+        block: tableBlock,
+        measure: tableMeasure,
+      });
+      blockLookup.set(String(col1Block.id), {
+        block: col1Block,
+        measure: col1Measure,
+      });
+      blockLookup.set(String(col2Block.id), {
+        block: col2Block,
+        measure: col2Measure,
+      });
+      const rendered = renderPage(
+        twoColumnPage,
+        { pageNumber: 1, totalPages: 1, section: "body" },
+        { document: fakeDocument, blockLookup },
+      );
+      if (!(rendered instanceof FakeElement))
+        throw new Error("Missing test page");
+
+      const paragraphs = collectByClass(rendered, "layout-paragraph");
+      const col1Line = findByClass(
+        paragraphs.find((el) => el.dataset["blockId"] === "col-1-p")!,
+        "layout-line",
+      );
+      const col2Line = findByClass(
+        paragraphs.find((el) => el.dataset["blockId"] === "col-2-p")!,
+        "layout-line",
+      );
+
+      // Exclusion [68, 192] in a 220px column leaves 68px on the left vs 28px on the right.
+      expect(col1Line?.style["marginLeft"]).toBe("0px");
+      expect(col1Line?.style["marginRight"]).toBe("152px");
+      expect(col1Line?.style["width"]).toBe("68px");
+
+      expect(col2Line?.style["marginLeft"]).toBeUndefined();
+      expect(col2Line?.style["marginRight"]).toBeUndefined();
+      expect(col2Line).toBeDefined();
+    });
+  });
 });
 
 describe("header/footer inline picture paper clipping", () => {
@@ -1508,6 +1667,70 @@ describe("footnote rendering", () => {
     expect(collectPmAnchors(footnoteArea as unknown as FakeElement)).toEqual(
       [],
     );
+  });
+});
+
+describe("footnote paragraph spacing", () => {
+  test("starts the lines below the space and shades it between shaded paragraphs", () => {
+    const SPACE = 12;
+    const LINE = 10;
+    const note = ["First", "Second"].map((text) => ({
+      block: {
+        kind: "paragraph",
+        id: text,
+        runs: [{ kind: "text", text }],
+        attrs: { shading: "ABCDEF", spacing: { before: SPACE } },
+      } satisfies ParagraphBlock,
+      measure: {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 0,
+            toChar: text.length,
+            width: 24,
+            ascent: 8,
+            descent: 2,
+            lineHeight: LINE,
+          },
+        ],
+        totalHeight: SPACE + LINE,
+      } satisfies ParagraphMeasure,
+    }));
+    const area = renderFootnoteArea(
+      [
+        {
+          displayNumber: "1",
+          noteId: 7,
+          content: {
+            blocks: note.map(({ block }) => block),
+            measures: note.map(({ measure }) => measure),
+            height: 2 * (SPACE + LINE),
+          },
+        },
+      ],
+      400,
+      fakeDocument,
+    );
+    const elements: FakeElement[] = [];
+    const collect = (element: FakeElement) => {
+      elements.push(element);
+      for (const child of element.children) collect(child);
+    };
+    collect(area as unknown as FakeElement);
+    const withClass = (name: string) =>
+      elements.filter(({ className }) => className.split(" ").includes(name));
+
+    expect(
+      withClass("layout-paragraph").map(({ style }) => style["top"]),
+    ).toEqual([`${SPACE}px`, `${2 * SPACE + LINE}px`]);
+    expect(
+      withClass("layout-paragraph-shading-gap").map(({ style }) => [
+        style["top"],
+        style["height"],
+      ]),
+    ).toEqual([[`${-SPACE}px`, `${SPACE}px`]]);
   });
 });
 

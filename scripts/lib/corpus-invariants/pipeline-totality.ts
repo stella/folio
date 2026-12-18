@@ -4,10 +4,11 @@
  * The gate's other invariants all run down one road: parse, edit, save, parse
  * again. That road proves the DOCX round trip and nothing else. A package that
  * round-trips perfectly can still abort the layout engine on a section it has
- * no measure for, walk off the end of a display list, write a PDF that never
- * finishes, or throw on the markdown projection, and none of those defects
- * would be visible to an invariant that only re-serializes. They are the
- * defects a user meets first, because the editor lays out before it saves.
+ * no measure for, walk off the end of a display list, or throw on the
+ * markdown projection, and none of those defects would be visible to an
+ * invariant that only re-serializes. They are the defects a user meets first,
+ * because the editor lays out before it saves. The PDF export has its own
+ * invariant, `pdf-export`, which checks what it draws as well as that it runs.
  *
  * So this invariant runs the downstream entry points instead, over a package
  * that has already proven it parses. Nothing here asserts that any stage
@@ -19,7 +20,7 @@
  * Stages are independent by construction. A stage that throws is recorded and
  * the next stage still runs, because a package that breaks layout usually
  * breaks something else too, and learning that in one pass costs one parse
- * instead of six. Each stage's failure carries the stage name in its message,
+ * instead of five. Each stage's failure carries the stage name in its message,
  * so two stages dying of the same error stay two signatures.
  */
 
@@ -27,11 +28,7 @@ import { Result } from "better-result";
 
 import { compareDocx } from "@stll/folio-core/compare/compare";
 import { buildDisplayList } from "@stll/folio-core/display-list/build/buildDisplayList";
-import { exportDocxToPdf } from "@stll/folio-core/export-pdf";
-import {
-  type HeadlessFontSource,
-  installHeadlessMeasureProvider,
-} from "@stll/folio-core/fonts/headlessMeasure";
+import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessMeasure";
 import {
   type HeadlessLayoutResult,
   layoutDocxHeadless,
@@ -49,6 +46,8 @@ import {
   type CorpusEvaluatedOutcome,
   type CorpusInvariantInput,
   EXTENDED_CORPUS_INVARIANTS,
+  FIXED_TIMESTAMP,
+  NO_FONTS,
   type StageTimings,
   timeStage,
 } from "./contract";
@@ -56,20 +55,10 @@ import {
 const STAGE_NAMES = {
   layout: "layout",
   displayList: "display-list",
-  pdf: "pdf",
   markdown: "markdown",
   agentsSnapshot: "agents-snapshot",
   compareSelf: "compare-self",
 } as const;
-
-/**
- * An instant, rather than the clock, everywhere a stage stamps one.
- *
- * A PDF's creation date and a tracked change's timestamp both reach the output
- * bytes. Reading them from the clock would make a stage's result differ between
- * two runs over one package, which is the opposite of what a gate wants.
- */
-const FIXED_TIMESTAMP = "2026-01-01T00:00:00.000Z";
 
 const COMPARE_AUTHOR = "corpus-gate";
 
@@ -78,25 +67,11 @@ const VERIFIED = "verified";
 const STANDARD_OOXML = "standard-ooxml";
 
 /**
- * No face binaries at all.
- *
- * The provider measures every face with its documented stand-in, which lays out
- * pages nobody should trust and is exactly right here: this invariant asks
- * whether the engines run, not where the lines break. Shipping a font set would
- * make the gate's verdict depend on which fonts the machine had.
- */
-const NO_FONTS = {
-  load: () => [],
-} as const satisfies HeadlessFontSource;
-
-/**
  * Whether the process-wide measure provider is installed.
  *
  * Installed lazily and once, never at import: the provider is global state, and
  * a module that installed one on import would silently change how anything else
- * in the process measures. `exportDocxToPdf` installs its own for the duration
- * of an export and restores whatever it found, so the order of the stages does
- * not matter.
+ * in the process measures.
  */
 let measureProviderInstalled = false;
 
@@ -155,17 +130,6 @@ export const PIPELINE_STAGE_TABLE = [
         });
       }
       return Promise.resolve([]);
-    },
-  },
-  {
-    name: STAGE_NAMES.pdf,
-    run: async ({ input }) => {
-      ensureMeasureProvider();
-      const exported = await exportDocxToPdf(input.buffer, {
-        fonts: NO_FONTS,
-        timestamp: FIXED_TIMESTAMP,
-      });
-      return exported.isErr() ? [describeError(exported.error)] : [];
     },
   },
   {

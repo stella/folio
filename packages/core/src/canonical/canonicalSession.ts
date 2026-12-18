@@ -107,6 +107,11 @@ import {
   recordCanonicalTyping,
 } from "../internal/canonicalTyping";
 import {
+  backwardRangeAcrossGroupDrawings,
+  outsideGroupDrawing,
+  rangeAcrossGroupDrawings,
+} from "../prosemirror/anchoredTextBoxes";
+import {
   canonicalCellSelectionRanges,
   canonicalContentPosition,
   canonicalSelectionRange,
@@ -792,6 +797,9 @@ class CanonicalProjection {
       )
         destination = paragraph.start + start + node.nodeSize;
     });
+    // Nothing goes between a group drawing and its text boxes, and a range
+    // ending on the drawing takes them with it.
+    destination = outsideGroupDrawing(this.doc, destination);
     return destination === position
       ? address
       : this.addressAt(destination, edge);
@@ -3217,9 +3225,13 @@ class CanonicalSession {
       }
       return this.prepareIntents(state, { intents, semantic });
     }
-    const range = canonicalSelectionRange(state);
-    const inputFrom = replacesStructuralSelection ? range.from : from;
-    const inputTo = replacesStructuralSelection ? range.to : to;
+    // A group drawing's picture and text box anchors go together.
+    const { from: inputFrom, to: inputTo } = rangeAcrossGroupDrawings(
+      state.doc,
+      replacesStructuralSelection
+        ? canonicalSelectionRange(state)
+        : { from, to },
+    );
     const edges =
       inputFrom === inputTo
         ? { start: "caret" as const, end: "caret" as const }
@@ -4900,7 +4912,12 @@ class CanonicalSession {
           version: this.currentVersion,
           origin,
         };
-        if (typing !== undefined) recordCanonicalTyping(committed, typing);
+        if (typing !== undefined) {
+          recordCanonicalTyping(committed, typing);
+          // Only the first edit pays for cold indexes. Later edits can
+          // update the line and caret together in the usual layout frame.
+          if (baseVersion === 0) recordCanonicalTyping(transaction, typing);
+        }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);
       },
@@ -5063,6 +5080,12 @@ const visibleDeletionContext = (state: EditorState) => {
       const value = cell.type === "text" ? cell.text : "\uFFFC";
       const from = containerStart + paragraphOffset + 1 + cell.from;
       const to = containerStart + paragraphOffset + 1 + cell.to;
+      if (cell.type !== "text" && outsideGroupDrawing(state.doc, from) !== from)
+        continue;
+      // A group drawing's picture shows the text box anchors after it: they
+      // are one character, which ends past the last of them.
+      const end =
+        cell.type === "text" ? to : outsideGroupDrawing(state.doc, to);
       if (
         cell.type !== "text" &&
         selection.from > from &&
@@ -5079,7 +5102,7 @@ const visibleDeletionContext = (state: EditorState) => {
         const position = from + (cell.type === "text" ? unit : 0);
         physicalStarts.push(position);
         text += value.charAt(unit);
-        physicalEnds.push(cell.type === "text" ? position + 1 : to);
+        physicalEnds.push(cell.type === "text" ? position + 1 : end);
         if (position < selection.from) visibleOffset += 1;
       }
     }
@@ -5172,28 +5195,49 @@ export const deletionRange = (
   return Result.ok({ from, to });
 };
 
+type MeasuredDeletionRangeOptions = {
+  state: EditorState;
+  measured: { from: number; to: number };
+  direction: "backward" | "forward";
+};
+
 /**
  * The deletion a browser measured (by word or by line) as the visible
  * characters its range covers whole, in the caret's paragraph: from the first
  * such character's start to the last one's end. Zero-width anchors at the
  * range's edges stay, as they do beside a plain character deletion; an inline
  * atom only partly covered stays; `null` when the range covers no visible
- * character.
+ * character. A group drawing's text box anchors, which the browser does not
+ * show, belong to its picture: a deletion reaching back into them from the
+ * caret takes the picture, and one forward from them, or over a selection
+ * starting among them, starts past them.
  */
-export const measuredDeletionRange = (
-  state: EditorState,
-  measured: { from: number; to: number },
-): Result<{ from: number; to: number } | null, CanonicalSessionError> => {
+export const measuredDeletionRange = ({
+  state,
+  measured,
+  direction,
+}: MeasuredDeletionRangeOptions): Result<
+  { from: number; to: number } | null,
+  CanonicalSessionError
+> => {
   const context = visibleDeletionContext(state);
   if (context.isErr()) return context;
   const { physicalStarts, physicalEnds } = context.value;
+  const { selection } = state;
+  // Only a deletion reaching back from a caret takes the picture before the
+  // anchors it starts among; one over a selection takes what it covers.
+  const covered =
+    direction === "backward" &&
+    (selection.empty || measured.from < selection.from)
+      ? backwardRangeAcrossGroupDrawings(state.doc, measured)
+      : rangeAcrossGroupDrawings(state.doc, measured);
   let from: number | undefined;
   let to: number | undefined;
   for (const [unit, start] of physicalStarts.entries()) {
     const end = physicalEnds.at(unit);
     if (end === undefined)
       panic("Canonical deletion lost a visible character's end.");
-    if (start < measured.from || end > measured.to) continue;
+    if (start < covered.from || end > covered.to) continue;
     from ??= start;
     to = end;
   }

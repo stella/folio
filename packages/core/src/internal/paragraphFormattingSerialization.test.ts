@@ -1,7 +1,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { paragraphNumberingFromSlots } from "@stll/docx-core/model";
+import {
+  paragraphNumberingFromSlots,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 
 import {
   propertyConfig,
@@ -136,11 +139,12 @@ describe("paragraph formatting emission model", () => {
     const formattingArbitrary = fc.record({
       alignment: fc.constantFrom("left", "center", "both"),
       keepNext: fc.boolean(),
-      numPr: fc.record({
-        kind: fc.constant("reference" as const),
-        numId: fc.integer({ min: 1, max: 100 }),
-        ilvl: fc.integer({ min: 0, max: 8 }),
-      }),
+      numPr: fc
+        .record({
+          numId: fc.integer({ min: 1, max: 100 }),
+          ilvl: fc.integer({ min: 0, max: 8 }),
+        })
+        .map((reference) => paragraphNumberingReference(reference)),
       spaceAfter: fc.integer({ min: 0, max: 2_000 }),
     });
 
@@ -189,7 +193,7 @@ describe("paragraph formatting emission model", () => {
     ],
     [
       "direct",
-      { kind: "reference", numId: 7, ilvl: 1 },
+      paragraphNumberingReference({ numId: 7, ilvl: 1 }),
       undefined,
       {
         propertiesXml:
@@ -198,8 +202,8 @@ describe("paragraph formatting emission model", () => {
     ],
     [
       "authored reference equal to its style",
-      { kind: "reference", numId: 7, ilvl: 1 },
-      { kind: "reference", numId: 7, ilvl: 1 },
+      paragraphNumberingReference({ numId: 7, ilvl: 1 }),
+      paragraphNumberingReference({ numId: 7, ilvl: 1 }),
       {
         propertiesXml:
           '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr>',
@@ -207,14 +211,14 @@ describe("paragraph formatting emission model", () => {
     ],
     [
       "authored id equal to its style",
-      { kind: "reference", numId: 7 },
-      { kind: "reference", numId: 7, ilvl: 0 },
+      paragraphNumberingReference({ numId: 7 }),
+      paragraphNumberingReference({ numId: 7, ilvl: 0 }),
       { propertiesXml: '<w:numPr><w:numId w:val="7"/></w:numPr>' },
     ],
     [
       "inherited style reference",
       undefined,
-      { kind: "reference", numId: 7, ilvl: 0 },
+      paragraphNumberingReference({ numId: 7, ilvl: 0 }),
       {},
     ],
     [
@@ -225,8 +229,8 @@ describe("paragraph formatting emission model", () => {
     ],
     [
       "changed from style",
-      { kind: "reference", numId: 7, ilvl: 1 },
-      { kind: "reference", numId: 8, ilvl: 1 },
+      paragraphNumberingReference({ numId: 7, ilvl: 1 }),
+      paragraphNumberingReference({ numId: 8, ilvl: 1 }),
       {
         propertiesXml:
           '<w:numPr><w:ilvl w:val="1"/><w:numId w:val="7"/></w:numPr>',
@@ -247,7 +251,7 @@ describe("paragraph formatting emission model", () => {
         fc.integer({ min: 1, max: 100 }),
         fc.integer({ min: 0, max: 8 }),
         (numId, ilvl) => {
-          const inherited = { kind: "reference", numId, ilvl } as const;
+          const inherited = paragraphNumberingReference({ numId, ilvl });
           expect(isStyleSourcedParagraphNumbering(inherited, inherited)).toBe(
             false,
           );

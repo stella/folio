@@ -77,6 +77,7 @@ const SOURCE_PROJECTS: Readonly<Record<ShippedFamily, string>> = {
   Carlito: "https://github.com/googlefonts/carlito",
   Cousine: "https://github.com/googlefonts/cousine",
   Lato: "https://www.latofonts.com",
+  Montserrat: "https://github.com/JulietaUla/Montserrat",
   "Noto Sans Arabic": "https://github.com/notofonts/arabic",
   "Noto Sans Math": "https://github.com/notofonts/math",
   "Noto Sans Symbols 2": "https://github.com/notofonts/symbols",

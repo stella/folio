@@ -1493,6 +1493,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       getActiveEditorView,
       focusActiveEditor,
       pmImageContext: state.pmImageContext,
+      onError,
     });
 
     // A built change still in progress (a margin drag) tells the host once it

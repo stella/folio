@@ -5,6 +5,7 @@ import { Fragment, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { validateDocxPackage } from "@stll/docx-core";
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -14,6 +15,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { CANONICAL_SAVE_FALLBACK_DIAGNOSTIC } from "../../../../test/canonicalSaveDiagnostics";
 import { canonicalReviewModel } from "../../../../test/consumer-scenarios/support/review-comparison";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -91,7 +93,10 @@ test(
             type: "paragraph",
             paraId: "10000001",
             formatting: {
-              numPr: { kind: "reference", numId: minted.numId, ilvl: 0 },
+              numPr: paragraphNumberingReference({
+                numId: minted.numId,
+                ilvl: 0,
+              }),
             },
             content:
               position === "leading" ? [...fields, text] : [text, ...fields],
@@ -100,11 +105,10 @@ test(
             type: "paragraph",
             paraId: "10000002",
             formatting: {
-              numPr: {
-                kind: "reference",
+              numPr: paragraphNumberingReference({
                 numId: minted.numId,
                 ilvl: level + 1,
-              },
+              }),
             },
             content: [text],
           } satisfies Paragraph;
@@ -132,11 +136,10 @@ test(
                 type: "formatParagraph",
                 at,
                 patch: {
-                  numPr: {
-                    kind: "reference",
+                  numPr: paragraphNumberingReference({
                     numId: minted.numId,
                     ilvl: level,
-                  },
+                  }),
                 },
               })
               .unwrap(),
@@ -215,8 +218,14 @@ test(
           const authored = [
             undefined,
             { kind: "levelOnly", ilvl: directLevel },
-            { kind: "reference", numId: original.numId, ilvl: styleLevel },
-            { kind: "reference", numId: original.numId, ilvl: directLevel },
+            paragraphNumberingReference({
+              numId: original.numId,
+              ilvl: styleLevel,
+            }),
+            paragraphNumberingReference({
+              numId: original.numId,
+              ilvl: directLevel,
+            }),
           ] as const;
           const parsed = await parseDocx(
             await createDocx({
@@ -229,11 +238,10 @@ test(
                       styleId: "Numbered",
                       name: "Numbered",
                       pPr: {
-                        numPr: {
-                          kind: "reference",
+                        numPr: paragraphNumberingReference({
                           numId: original.numId,
                           ilvl: styleLevel,
-                        },
+                        }),
                       },
                     },
                   ],
@@ -330,11 +338,10 @@ test(
             expect(style).toBeDefined();
             if (style === undefined) return;
             style.pPr = {
-              numPr: {
-                kind: "reference",
+              numPr: paragraphNumberingReference({
                 numId: replacement.numId,
                 ilvl: styleLevel,
-              },
+              }),
             };
             const restyled = await parseDocx(
               await createDocx({ package: restyledPackage }),
@@ -555,11 +562,10 @@ test(
                           styleId: "List",
                           name: "List",
                           pPr: {
-                            numPr: {
-                              kind: "reference",
+                            numPr: paragraphNumberingReference({
                               numId: minted.numId,
                               ilvl: level,
-                            },
+                            }),
                           },
                         },
                       ],
@@ -578,11 +584,10 @@ test(
                   const formatting = (
                     provenance === "direct"
                       ? {
-                          numPr: {
-                            kind: "reference",
+                          numPr: paragraphNumberingReference({
                             numId: minted.numId,
                             ilvl,
-                          },
+                          }),
                         }
                       : { styleId: "List", numPr: { kind: "levelOnly", ilvl } }
                   ) satisfies NonNullable<Paragraph["formatting"]>;
@@ -665,11 +670,10 @@ test(
                     type: "formatParagraph",
                     at,
                     patch: {
-                      numPr: {
-                        kind: "reference",
+                      numPr: paragraphNumberingReference({
                         numId: minted.numId,
                         ilvl: edit === "outdent" ? level - 1 : level + 1,
-                      },
+                      }),
                     },
                   });
                 case "levelOnly":
@@ -685,7 +689,9 @@ test(
                     type: "formatParagraph",
                     at,
                     patch: {
-                      numPr: { kind: "reference", numId: minted.numId },
+                      numPr: paragraphNumberingReference({
+                        numId: minted.numId,
+                      }),
                     },
                   });
                 case "split":
@@ -831,11 +837,10 @@ test(
           document.package.document.content = levels.map((ilvl) => ({
             type: "paragraph",
             formatting: {
-              numPrFromStyle: {
-                kind: "reference",
+              numPrFromStyle: paragraphNumberingReference({
                 numId: minted.numId,
                 ilvl: 0,
-              },
+              }),
               numPr: { kind: "levelOnly", ilvl },
             },
             content: [
@@ -861,11 +866,10 @@ test(
             const ilvl = levels.at(index);
             if (ilvl === undefined) continue;
             block.formatting = {
-              numPrFromStyle: {
-                kind: "reference",
+              numPrFromStyle: paragraphNumberingReference({
                 numId: minted.numId,
                 ilvl: 0,
-              },
+              }),
               numPr: { kind: "levelOnly", ilvl },
             };
           }
@@ -895,7 +899,7 @@ test(
             if (block.paraId !== undefined) identities.add(block.paraId);
             expect(block.formatting?.numPr).toEqual({
               kind: "levelOnly",
-              ilvl: levels.at(index),
+              ilvl: itemAt(levels, index),
             });
             expect(block.listRendering?.level).toBe(levels.at(index));
           }
@@ -912,11 +916,10 @@ test(
               type: "paragraph",
               ...(identity === undefined ? {} : { paraId: identity }),
               formatting: {
-                numPrFromStyle: {
-                  kind: "reference",
+                numPrFromStyle: paragraphNumberingReference({
                   numId: minted.numId,
                   ilvl: 0,
-                },
+                }),
                 numPr: { kind: "levelOnly", ilvl: levels.at(0) ?? 0 },
               },
               content: [
@@ -983,11 +986,10 @@ test(
                     styleId: "Numbered",
                     name: "Numbered",
                     pPr: {
-                      numPr: {
-                        kind: "reference",
+                      numPr: paragraphNumberingReference({
                         numId: minted.numId,
                         ilvl: 0,
-                      },
+                      }),
                     },
                   },
                 ],
@@ -1114,7 +1116,12 @@ test("changing to a style without numbering drops style numbering before and aft
             type: "paragraph",
             styleId: "Numbered",
             name: "Numbered",
-            pPr: { numPr: { kind: "reference", numId: minted.numId, ilvl: 0 } },
+            pPr: {
+              numPr: paragraphNumberingReference({
+                numId: minted.numId,
+                ilvl: 0,
+              }),
+            },
           },
           { type: "paragraph", styleId: "Plain", name: "Plain" },
         ],

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -35,8 +36,8 @@ import {
 setDefaultTimeout(propertyTestTimeout(30_000));
 
 const PARAGRAPH_ID = "12345678";
-const NUM_PR = { kind: "reference", numId: 7, ilvl: 1 } as const;
-const OTHER_NUM_PR = { kind: "reference", numId: 8, ilvl: 1 } as const;
+const NUM_PR = paragraphNumberingReference({ numId: 7, ilvl: 1 });
+const OTHER_NUM_PR = paragraphNumberingReference({ numId: 8, ilvl: 1 });
 const UNKNOWN_PROPERTY = '<x:unknown x:value="preserve-me"/>';
 const NUMBERING_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml";
@@ -320,11 +321,12 @@ describe("captured paragraph properties follow modeled fallback emission", () =>
       alignment: fc.constantFrom("left", "center", "right", "both"),
       keepNext: fc.boolean(),
       numPr: fc.option(
-        fc.record({
-          kind: fc.constant("reference" as const),
-          numId: fc.integer({ min: 1, max: 100 }),
-          ilvl: fc.integer({ min: 0, max: 8 }),
-        }),
+        fc
+          .record({
+            numId: fc.integer({ min: 1, max: 100 }),
+            ilvl: fc.integer({ min: 0, max: 8 }),
+          })
+          .map((reference) => paragraphNumberingReference(reference)),
         { nil: undefined },
       ),
     });
