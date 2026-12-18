@@ -38,6 +38,7 @@ import {
 
 const DOCUMENT_PART = "word/document.xml";
 const DOCUMENT_RELS_PART = "word/_rels/document.xml.rels";
+const CONTENT_TYPES_PART = "[Content_Types].xml";
 
 /** A 1x1 PNG, so the picture has media its relationship can reach. */
 const PNG_1X1_BASE64 =
@@ -95,34 +96,115 @@ const TEXT_BOX =
 const BODY =
   `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>` + PICTURE + TABLE + TEXT_BOX;
 
-const packageWithBody = async (body: string): Promise<ArrayBuffer> => {
+const NAMESPACES =
+  `xmlns:w="${WORDPROCESSING}" xmlns:r="${OFFICE_RELATIONSHIP}" ` +
+  `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
+  `xmlns:wps="${WORD_SHAPE}" xmlns:pic="${DRAWING_PICTURE}"`;
+
+const WORDPROCESSING_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml";
+
+/** Header, footer and footnote 1, each the given paragraph markup. */
+type Stories = {
+  readonly header?: string;
+  readonly footer?: string;
+  readonly footnote?: string;
+};
+
+const STORY_PARTS = {
+  header: {
+    relationshipId: "rIdHeader",
+    part: "header1.xml",
+    type: "header",
+    root: "hdr",
+  },
+  footer: {
+    relationshipId: "rIdFooter",
+    part: "footer1.xml",
+    type: "footer",
+    root: "ftr",
+  },
+} as const;
+
+const NOTE_SEPARATORS =
+  `<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>` +
+  `<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>`;
+
+const packageWithBody = async (
+  body: string,
+  stories: Stories = {},
+): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   const rels = await zip.entry(DOCUMENT_RELS_PART)?.text();
-  if (rels === undefined) {
+  const types = await zip.entry(CONTENT_TYPES_PART)?.text();
+  if (rels === undefined || types === undefined) {
     throw new Error("the empty package has no main-part relationships");
+  }
+  const pictureRelationship = `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/>`;
+  const relationships = [pictureRelationship];
+  const overrides: string[] = [];
+  const references: string[] = [];
+  for (const section of ["header", "footer"] as const) {
+    const content = stories[section];
+    if (content === undefined) {
+      continue;
+    }
+    const { relationshipId, part, type, root } = STORY_PARTS[section];
+    relationships.push(
+      `<Relationship Id="${relationshipId}" Type="${OFFICE_RELATIONSHIP}/${type}" Target="${part}"/>`,
+    );
+    overrides.push(
+      `<Override PartName="/word/${part}" ContentType="${WORDPROCESSING_TYPE}.${type}+xml"/>`,
+    );
+    references.push(
+      `<w:${type}Reference w:type="default" r:id="${relationshipId}"/>`,
+    );
+    zip.set(
+      `word/_rels/${part}.rels`,
+      `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${pictureRelationship}</Relationships>`,
+    );
+    zip.set(`word/${part}`, `<w:${root} ${NAMESPACES}>${content}</w:${root}>`);
+  }
+  if (stories.footnote !== undefined) {
+    relationships.push(
+      `<Relationship Id="rIdFootnotes" Type="${OFFICE_RELATIONSHIP}/footnotes" Target="footnotes.xml"/>`,
+    );
+    overrides.push(
+      `<Override PartName="/word/footnotes.xml" ContentType="${WORDPROCESSING_TYPE}.footnotes+xml"/>`,
+    );
+    zip.set(
+      "word/footnotes.xml",
+      `<w:footnotes ${NAMESPACES}>${NOTE_SEPARATORS}` +
+        `<w:footnote w:id="1">${stories.footnote}</w:footnote></w:footnotes>`,
+    );
   }
   zip.set(
     DOCUMENT_RELS_PART,
     rels.replace(
       "</Relationships>",
-      `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/></Relationships>`,
+      `${relationships.join("")}</Relationships>`,
     ),
+  );
+  zip.set(
+    CONTENT_TYPES_PART,
+    types.replace("</Types>", `${overrides.join("")}</Types>`),
   );
   zip.set("word/media/art.png", base64ToBytes(PNG_1X1_BASE64));
   zip.set(
     DOCUMENT_PART,
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-      `<w:document xmlns:w="${WORDPROCESSING}" xmlns:r="${OFFICE_RELATIONSHIP}" ` +
-      `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
-      `xmlns:wps="${WORD_SHAPE}" xmlns:pic="${DRAWING_PICTURE}">` +
-      `<w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body>` +
+      `<w:document ${NAMESPACES}>` +
+      `<w:body>${body}<w:sectPr>${references.join("")}<w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body>` +
       `</w:document>`,
   );
   return zip.generate({ compression: "store" }).then((bytes) => bytes.buffer);
 };
 
-const exported = async (body = BODY): Promise<AuditableExport> => {
-  const result = await exportForAudit(await packageWithBody(body));
+const exported = async (
+  body = BODY,
+  stories: Stories = {},
+): Promise<AuditableExport> => {
+  const result = await exportForAudit(await packageWithBody(body, stories));
   if (result.isErr()) {
     throw result.error;
   }
@@ -130,7 +212,8 @@ const exported = async (body = BODY): Promise<AuditableExport> => {
 };
 
 /**
- * The list with the first primitive `matches` accepts painted as nothing.
+ * The list with the first primitive `matches` accepts, on `onPage` when given,
+ * painted as nothing.
  *
  * Replaced by an empty group rather than removed, so every hit region's range
  * still addresses the primitives it did: what is seeded is a missing item,
@@ -139,6 +222,7 @@ const exported = async (body = BODY): Promise<AuditableExport> => {
 const withFirstEmptied = (
   list: DisplayList,
   matches: (primitive: DisplayPrimitive) => boolean,
+  onPage?: number,
 ): DisplayList => {
   let emptied = false;
   const visit = (primitive: DisplayPrimitive): DisplayPrimitive => {
@@ -158,10 +242,11 @@ const withFirstEmptied = (
         return primitive;
     }
   };
-  const pages = list.pages.map((page) => ({
-    ...page,
-    primitives: page.primitives.map(visit),
-  }));
+  const pages = list.pages.map((page, pageIndex) =>
+    onPage === undefined || onPage === pageIndex
+      ? { ...page, primitives: page.primitives.map(visit) }
+      : page,
+  );
   if (!emptied) {
     throw new Error("no primitive matched the seeded drop");
   }
@@ -391,6 +476,81 @@ describe("a seeded drop in the display list", () => {
     ).not.toContain("Hidden words");
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
+});
+
+describe("headers, footers and footnotes", () => {
+  const HEADER_TEXT = "Masthead words";
+  const FOOTER_TEXT = "Footline words";
+  const NOTE_TEXT = "Noted words";
+  const BEHIND_TEXT = "Letterhead words";
+
+  /** A text box behind the header's text, painted before the header slot. */
+  const BEHIND_BOX = TEXT_BOX.replace('behindDoc="0"', 'behindDoc="1"')
+    .replace("<wp:wrapTopAndBottom/>", "<wp:wrapNone/>")
+    .replace(BOX_TEXT, BEHIND_TEXT);
+
+  const TWO_PAGES =
+    `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r><w:r><w:footnoteReference w:id="1"/></w:r></w:p>` +
+    `<w:p><w:r><w:br w:type="page"/></w:r><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`;
+
+  const STORIES = {
+    header: `<w:p><w:r><w:t>${HEADER_TEXT}</w:t></w:r></w:p>${PICTURE}${BEHIND_BOX}`,
+    footer: `<w:p><w:r><w:t>${FOOTER_TEXT}</w:t></w:r></w:p>`,
+    footnote: `<w:p><w:r><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> ${NOTE_TEXT}</w:t></w:r></w:p>`,
+  } as const satisfies Stories;
+
+  const withStories = () => exported(TWO_PAGES, STORIES);
+
+  const pagesOf = (audit: AuditableExport, text: string): number[] =>
+    itemsOf(audit)
+      .filter(({ item }) => item.includes(text))
+      .flatMap(({ pages }) => Array.from(pages))
+      .toSorted((left, right) => left - right);
+
+  test("are expected on every page that shows them, and a clean export drops none", async () => {
+    const audit = await withStories();
+    expect(audit.list.pages).toHaveLength(2);
+    expect(pagesOf(audit, HEADER_TEXT)).toEqual([0, 1]);
+    expect(pagesOf(audit, BEHIND_TEXT)).toEqual([0, 1]);
+    expect(pagesOf(audit, FOOTER_TEXT)).toEqual([0, 1]);
+    expect(pagesOf(audit, NOTE_TEXT)).toEqual([0]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a header picture the builder skipped on one page is a drop on that page", async () => {
+    const audit = await withStories();
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isImage, 1),
+    );
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+  });
+
+  test.each([
+    ["header", HEADER_TEXT, 1],
+    ["header", BEHIND_TEXT, 0],
+    ["footer", FOOTER_TEXT, 1],
+    ["footnote", NOTE_TEXT, 0],
+  ] as const)(
+    "%s text the builder skipped is a drop on its page, whatever the body paints",
+    async (story, text, pageIndex) => {
+      const audit = await withStories();
+      const drops = displayListDrops(
+        itemsOf(audit),
+        withFirstEmptied(audit.list, isGlyphRunOf(text), pageIndex),
+      );
+      expect(drops).toEqual([
+        {
+          pageIndex,
+          kind: PDF_ITEM_KINDS.text,
+          layer: PDF_AUDIT_LAYERS.displayList,
+          item: expect.stringContaining(`${story}:`),
+        },
+      ]);
+    },
+  );
 });
 
 describe("a layout the audit cannot enumerate fails", () => {

@@ -33,13 +33,17 @@
  * pages, a fragment whose block the lookup lacks, or a page whose fragments
  * hold content the audit has no item kind for.
  *
- * Header, footer and note stories are not checked here: they reach the
- * builder as furniture rather than as layout fragments.
+ * Headers, footers and footnotes reach the builder as furniture rather than as
+ * fragments, and are painted whole on every page that shows them. Their items
+ * are expected once per such page, inside that page's story: the header and
+ * footer the builder's own rule selects for the page, and each footnote the
+ * page carries.
  */
 
 import { panic, Result, TaggedError } from "better-result";
 import { inflateSync } from "node:zlib";
 
+import { selectForPage } from "@stll/folio-core/display-list/build/furniture";
 import { ImageTable } from "@stll/folio-core/display-list/build/imagePrimitives";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
 import type {
@@ -67,6 +71,7 @@ import {
 } from "@stll/folio-core/layout-engine/measure/measureProvider";
 import {
   type FlowBlock,
+  type HeaderFooterContent,
   isFloatingImageRun,
 } from "@stll/folio-core/layout-engine/types";
 
@@ -206,6 +211,8 @@ type ItemRun = { readonly pmStart: number; readonly pmEnd: number };
 type ItemPlace = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
+  /** The namespace its paint is owned under: see {@link ownerOf}. */
+  readonly owner: string;
   /** Its own block first, then every enclosing block, innermost first. */
   readonly scopes: readonly string[];
   /** The run it is, for an item that is one run of a paragraph. */
@@ -230,6 +237,10 @@ type PlacedItem = ItemPlace &
 type BlockVisit = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
+  /** The namespace its paint is owned under: see {@link ownerOf}. */
+  readonly owner: string;
+  /** Names the story in an item's description; empty in the body flow. */
+  readonly label: string;
   /** Enclosing blocks, innermost first. */
   readonly enclosing: readonly string[];
   readonly into: PlacedItem[];
@@ -246,12 +257,12 @@ const runOf = ({
 
 const visitBlock = (
   block: FlowBlock,
-  { pages, story, enclosing, into }: BlockVisit,
+  { pages, story, owner, label, enclosing, into }: BlockVisit,
   rows?: ReadonlySet<number>,
 ): void => {
   const blockId = String(block.id);
   const scopes = [blockId, ...enclosing];
-  const place = { pages, story, scopes };
+  const place = { pages, story, owner, scopes };
   switch (block.kind) {
     case "paragraph": {
       for (const run of block.runs) {
@@ -264,7 +275,7 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.text,
               run: runOf(run),
               codePoints,
-              item: `text run ${JSON.stringify(snippetOf(run.text))} in block ${blockId}${pmRangeOf(run)}`,
+              item: `${label}text run ${JSON.stringify(snippetOf(run.text))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -279,7 +290,7 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.text,
               run: runOf(run),
               codePoints,
-              item: `math run ${JSON.stringify(snippetOf(run.plainText))} in block ${blockId}${pmRangeOf(run)}`,
+              item: `${label}math run ${JSON.stringify(snippetOf(run.plainText))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -295,14 +306,14 @@ const visitBlock = (
                 kind: PDF_ITEM_KINDS.picture,
                 run: runOf(run),
                 src: run.src,
-                item: `${placement} picture in block ${blockId}${pmRangeOf(run)}`,
+                item: `${label}${placement} picture in block ${blockId}${pmRangeOf(run)}`,
               }
             : {
                 ...place,
                 kind: PDF_ITEM_KINDS.shape,
                 run: runOf(run),
                 shape: "preview",
-                item: `${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
+                item: `${label}${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
               },
         );
       }
@@ -316,14 +327,14 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.picture,
               run: undefined,
               src: block.src,
-              item: `picture block ${blockId}${pmRangeOf(block)}`,
+              item: `${label}picture block ${blockId}${pmRangeOf(block)}`,
             }
           : {
               ...place,
               kind: PDF_ITEM_KINDS.shape,
               run: undefined,
               shape: "preview",
-              item: `${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
+              item: `${label}${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
             },
       );
       return;
@@ -339,7 +350,14 @@ const visitBlock = (
         }
         for (const cell of row.cells) {
           for (const child of cell.blocks) {
-            visitBlock(child, { pages, story, enclosing: scopes, into });
+            visitBlock(child, {
+              pages,
+              story,
+              owner,
+              label,
+              enclosing: scopes,
+              into,
+            });
           }
         }
       }
@@ -360,11 +378,18 @@ const visitBlock = (
           kind: PDF_ITEM_KINDS.shape,
           run: undefined,
           shape: "textBox",
-          item: `text box ${blockId} fill or outline${pmRangeOf(block)}`,
+          item: `${label}text box ${blockId} fill or outline${pmRangeOf(block)}`,
         });
       }
       for (const child of block.content) {
-        visitBlock(child, { pages, story, enclosing: scopes, into });
+        visitBlock(child, {
+          pages,
+          story,
+          owner,
+          label,
+          enclosing: scopes,
+          into,
+        });
       }
       return;
     }
@@ -463,16 +488,94 @@ const fragmentRows = ({
   return rows;
 };
 
+/** The body flow's owner namespace: body text and the endnotes it carries. */
+const FLOW_OWNER = "";
+
+const storyKey = (story: DisplayStoryRef): string => {
+  switch (story.kind) {
+    case "body":
+      return story.kind;
+    case "header":
+    case "footer":
+      return `${story.kind}:${story.rId ?? ""}`;
+    case "footnote":
+    case "endnote":
+      return `${story.kind}:${String(story.id)}`;
+    default: {
+      const unreachable: never = story;
+      return panic(`unhandled story: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
 /**
- * Every item the body's fragments place, once each, and every part of the
- * layout the audit could not enumerate.
+ * The namespace a story's paint on a page is owned under. Block ids restart in
+ * every story, and a header, footer or footnote is painted whole on each page
+ * that shows it, so its paint is owned per page and per story; the body flow's
+ * blocks are unique across it and may split over pages, so they share one.
+ */
+const ownerOf = (story: DisplayStoryRef, pageIndex: number): string => {
+  switch (story.kind) {
+    case "body":
+    case "endnote":
+      return FLOW_OWNER;
+    case "header":
+    case "footer":
+    case "footnote":
+      return `${String(pageIndex)}|${storyKey(story)}|`;
+    default: {
+      const unreachable: never = story;
+      return panic(`unhandled story: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
+type PageStory = {
+  readonly story: DisplayStoryRef;
+  readonly blocks: readonly FlowBlock[];
+};
+
+const headerFooterStory = (
+  kind: "header" | "footer",
+  content: HeaderFooterContent | undefined,
+): PageStory[] =>
+  content === undefined
+    ? []
+    : [{ story: { kind, rId: content.rId ?? null }, blocks: content.blocks }];
+
+/** The furniture stories one page paints, by the builder's own selection. */
+const pageStories = (
+  page: HeadlessLayoutResult["layout"]["pages"][number],
+  furniture: HeadlessLayoutResult["furniture"],
+): PageStory[] => {
+  const selected = selectForPage(page, furniture);
+  const footnotes = (page.footnoteIds ?? []).flatMap((noteId) => {
+    // A body that was not supplied is reported by the builder for the page.
+    const content = furniture.footnoteContentById?.get(noteId);
+    if (content === undefined) {
+      return [];
+    }
+    const story: DisplayStoryRef = { kind: "footnote", id: noteId };
+    return [{ story, blocks: content.blocks }];
+  });
+  return [
+    ...headerFooterStory("header", selected.headerContent),
+    ...headerFooterStory("footer", selected.footerContent),
+    ...footnotes,
+  ];
+};
+
+/**
+ * Every item the layout places, and every part of the body the audit could
+ * not enumerate.
  *
- * A paragraph or table split across pages has a fragment on each, so items
- * are collected per block over the union of its fragments rather than per
- * fragment, and carry every page the block appears on.
+ * A paragraph or table split across pages has a fragment on each, so body
+ * items are collected per block over the union of its fragments rather than
+ * per fragment, and carry every page the block appears on. A furniture story
+ * is painted whole on each of its pages, so its items are collected per page.
  */
 export const layoutInventory = (
-  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup">,
+  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
 ): LayoutInventory => {
   const gaps: AuditGap[] = [];
   if (laidOut.layout.pages.length === 0) {
@@ -513,7 +616,14 @@ export const layoutInventory = (
   for (const { block, story, pages, rows } of blocks.values()) {
     visitBlock(
       block,
-      { pages, story, enclosing: [], into: items },
+      {
+        pages,
+        story,
+        owner: FLOW_OWNER,
+        label: "",
+        enclosing: [],
+        into: items,
+      },
       block.kind === "table" ? rows : undefined,
     );
   }
@@ -521,6 +631,24 @@ export const layoutInventory = (
   for (const pageIndex of pagesWithContent) {
     if (!pagesWithItems.has(pageIndex)) {
       gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex });
+    }
+  }
+  for (const [pageIndex, page] of laidOut.layout.pages.entries()) {
+    for (const { story, blocks: storyBlocks } of pageStories(
+      page,
+      laidOut.furniture,
+    )) {
+      const visit: BlockVisit = {
+        pages: new Set([pageIndex]),
+        story,
+        owner: ownerOf(story, pageIndex),
+        label: `${storyKey(story)}: `,
+        enclosing: [],
+        into: items,
+      };
+      for (const block of storyBlocks) {
+        visitBlock(block, visit);
+      }
     }
   }
   return { items, gaps };
@@ -548,13 +676,13 @@ class Bag {
 const UNOWNED = "";
 
 type DrawnContent = {
-  /** Painted code points, by the block whose region holds them. */
+  /** Painted code points, by owner namespace plus the block whose region holds them. */
   readonly glyphs: Map<string, Bag>;
   /** Image primitives, by the bytes they paint. */
   readonly pictures: Bag;
   /** How many chart or diagram backdrops were painted. */
   previews: number;
-  /** Filled or stroked primitives, by the block whose region holds them. */
+  /** Filled or stroked primitives, by owner namespace plus block. */
   readonly shapes: Map<string, number>;
 };
 
@@ -567,20 +695,33 @@ const sameColor = (left: DisplayColor, right: DisplayColor): boolean =>
 const bytesKey = (bytes: Uint8Array): string =>
   `${String(bytes.length)}:${String(Bun.hash(bytes))}`;
 
+/** The story and block a primitive is painted for. */
+type Owner = { readonly namespace: string; readonly blockId: string };
+
+const ownerKey = ({ namespace, blockId }: Owner): string => namespace + blockId;
+
 /**
- * Which block owns each of a page's primitives: the innermost region with a
- * block id whose range covers it.
+ * Which story and block own each of a list of primitives: the innermost
+ * region with a block id whose range covers it, in the story the innermost
+ * region naming one (a slot, a note, or a model range) places it in.
  */
 const primitiveOwners = (
   primitiveCount: number,
   regions: readonly DisplayHitRegion[],
-): string[] => {
-  const owners: string[] = Array.from(
-    { length: primitiveCount },
-    () => UNOWNED,
-  );
-  const claim = (region: DisplayHitRegion, inherited: string): void => {
-    const owner = region.model?.blockId ?? inherited;
+  pageIndex: number,
+  outer: Owner,
+): Owner[] => {
+  const owners: Owner[] = Array.from({ length: primitiveCount }, () => outer);
+  const claim = (region: DisplayHitRegion, inherited: Owner): void => {
+    const story = region.model?.story ?? region.model?.pmRange?.story;
+    const namespace =
+      story === undefined ? inherited.namespace : ownerOf(story, pageIndex);
+    const owner: Owner = {
+      namespace,
+      blockId:
+        region.model?.blockId ??
+        (namespace === inherited.namespace ? inherited.blockId : UNOWNED),
+    };
     for (let index = region.from; index < region.to; index += 1) {
       owners[index] = owner;
     }
@@ -589,7 +730,7 @@ const primitiveOwners = (
     }
   };
   for (const region of regions) {
-    claim(region, UNOWNED);
+    claim(region, outer);
   }
   return owners;
 };
@@ -601,14 +742,19 @@ const drawnContent = (list: DisplayList): DrawnContent => {
     previews: 0,
     shapes: new Map(),
   };
-  const collect = (primitive: DisplayPrimitive, owner: string): void => {
+  const collect = (
+    primitive: DisplayPrimitive,
+    owner: Owner,
+    pageIndex: number,
+  ): void => {
+    const key = ownerKey(owner);
     switch (primitive.kind) {
       case "glyphRun": {
-        const bag = drawn.glyphs.get(owner) ?? new Bag();
+        const bag = drawn.glyphs.get(key) ?? new Bag();
         for (const codePoint of comparableCodePoints(primitive.text)) {
           bag.add(codePoint);
         }
-        drawn.glyphs.set(owner, bag);
+        drawn.glyphs.set(key, bag);
         return;
       }
       case "image": {
@@ -625,18 +771,31 @@ const drawnContent = (list: DisplayList): DrawnContent => {
         ) {
           drawn.previews += 1;
         }
-        drawn.shapes.set(owner, (drawn.shapes.get(owner) ?? 0) + 1);
+        drawn.shapes.set(key, (drawn.shapes.get(key) ?? 0) + 1);
         return;
       case "line":
       case "polygon":
       case "polyline":
-        drawn.shapes.set(owner, (drawn.shapes.get(owner) ?? 0) + 1);
+        drawn.shapes.set(key, (drawn.shapes.get(key) ?? 0) + 1);
         return;
-      case "clipGroup":
+      case "clipGroup": {
+        // A clip carries its own regions over its children: a footnote
+        // continued from the page before is painted whole inside one.
+        const owners = primitiveOwners(
+          primitive.children.length,
+          primitive.regions,
+          pageIndex,
+          owner,
+        );
+        for (const [index, child] of primitive.children.entries()) {
+          collect(child, owners[index] ?? owner, pageIndex);
+        }
+        return;
+      }
       case "rotateGroup":
       case "opacityGroup":
         for (const child of primitive.children) {
-          collect(child, owner);
+          collect(child, owner, pageIndex);
         }
         return;
       default: {
@@ -645,10 +804,16 @@ const drawnContent = (list: DisplayList): DrawnContent => {
       }
     }
   };
-  for (const page of list.pages) {
-    const owners = primitiveOwners(page.primitives.length, page.regions);
+  const unowned: Owner = { namespace: FLOW_OWNER, blockId: UNOWNED };
+  for (const [pageIndex, page] of list.pages.entries()) {
+    const owners = primitiveOwners(
+      page.primitives.length,
+      page.regions,
+      pageIndex,
+      unowned,
+    );
     for (const [index, primitive] of page.primitives.entries()) {
-      collect(primitive, owners[index] ?? UNOWNED);
+      collect(primitive, owners[index] ?? unowned, pageIndex);
     }
   }
   return drawn;
@@ -742,7 +907,8 @@ const claimDrawn = (
       let complete = true;
       for (const codePoint of placed.codePoints) {
         const found = placed.scopes.some(
-          (scope) => drawn.glyphs.get(scope)?.take(codePoint) === true,
+          (scope) =>
+            drawn.glyphs.get(placed.owner + scope)?.take(codePoint) === true,
         );
         complete &&= found;
       }
@@ -760,13 +926,13 @@ const claimDrawn = (
         drawn.previews -= 1;
         return true;
       }
-      const scope = placed.scopes.find(
-        (candidate) => (drawn.shapes.get(candidate) ?? 0) > 0,
-      );
-      if (scope === undefined) {
+      const key = placed.scopes
+        .map((scope) => placed.owner + scope)
+        .find((candidate) => (drawn.shapes.get(candidate) ?? 0) > 0);
+      if (key === undefined) {
         return false;
       }
-      drawn.shapes.set(scope, (drawn.shapes.get(scope) ?? 0) - 1);
+      drawn.shapes.set(key, (drawn.shapes.get(key) ?? 0) - 1);
       return true;
     }
     default: {
