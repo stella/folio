@@ -34,6 +34,14 @@ export {
 } from "./metadataPrivacy";
 export { removeReviewHistory } from "./reviewHistoryRemoval";
 export {
+  applyLetterhead,
+  LETTERHEAD_ERROR_CODES,
+  LetterheadError,
+  type ApplyLetterheadOptions,
+  type ApplyLetterheadResult,
+  type LetterheadErrorCode,
+} from "./letterhead";
+export {
   DOCX_ENCRYPTION_ERROR_CODES,
   DocxEncryptionError,
   decryptDocxIfNeeded,

@@ -107,6 +107,14 @@ export {
   type FinalParagraphMarkRevision,
 } from "./compare/verification";
 export { createDocx, type DocumentPropertiesOptions } from "./docx/rezip";
+export {
+  applyLetterhead,
+  LETTERHEAD_ERROR_CODES,
+  LetterheadError,
+  type ApplyLetterheadOptions,
+  type ApplyLetterheadResult,
+  type LetterheadErrorCode,
+} from "./docx/letterhead";
 export { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
 export {
   OP_STORIES,

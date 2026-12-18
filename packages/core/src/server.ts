@@ -348,6 +348,14 @@ export {
   type RewriteDocxMetadataPrivacyResult,
 } from "./docx/metadataPrivacy";
 export { removeReviewHistory } from "./docx/reviewHistoryRemoval";
+export {
+  applyLetterhead,
+  LETTERHEAD_ERROR_CODES,
+  LetterheadError,
+  type ApplyLetterheadOptions,
+  type ApplyLetterheadResult,
+  type LetterheadErrorCode,
+} from "./docx/letterhead";
 export { analyzeDocxBlocks } from "./docx/server/templatePlan/blocks";
 export { inspectDocxTemplate } from "./docx/server/templatePlan/inspect";
 export { applyTemplatePlan } from "./docx/server/templatePlan/apply";

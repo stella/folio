@@ -1,0 +1,254 @@
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+
+import { readDocxZip, ZipArchive } from "@stll/docx-core/zip";
+
+import { applyLetterhead, LETTERHEAD_ERROR_CODES } from "./letterhead";
+
+const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const R_NS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
+const CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types";
+const HEADER_REL =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/header";
+const FOOTER_REL =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
+const IMAGE_REL =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const STYLES_REL =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles";
+const SETTINGS_REL =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings";
+
+const PNG_BYTES = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
+
+const buildDocx = async (entries: Record<string, string | Uint8Array>) => {
+  const zip = new ZipArchive();
+  zip.set(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${RELS_NS}"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+  );
+  zip.set(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${CT_NS}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+  );
+  for (const [path, data] of Object.entries(entries)) {
+    zip.set(path, data);
+  }
+  return await zip.generate();
+};
+
+const makePlainDocument = async ({
+  bodyXml = `<w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:t>Contract body</w:t></w:r></w:p>`,
+  sectPrXml = `<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr>`,
+  extraRels = "",
+  extraParts = {},
+}: {
+  bodyXml?: string;
+  sectPrXml?: string;
+  extraRels?: string;
+  extraParts?: Record<string, string | Uint8Array>;
+} = {}) =>
+  await buildDocx({
+    "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>${bodyXml}${sectPrXml}</w:body></w:document>`,
+    "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${RELS_NS}"><Relationship Id="rIdStyles" Type="${STYLES_REL}" Target="styles.xml"/><Relationship Id="rIdSettings" Type="${SETTINGS_REL}" Target="settings.xml"/>${extraRels}</Relationships>`,
+    "word/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W_NS}"><w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text"/><w:rPr><w:sz w:val="22"/></w:rPr></w:style></w:styles>`,
+    "word/settings.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}"></w:settings>`,
+    ...extraParts,
+  });
+
+const makeLetterhead = async ({
+  includeFirst = true,
+  includeEven = false,
+  linkedImage = false,
+}: {
+  includeFirst?: boolean;
+  includeEven?: boolean;
+  linkedImage?: boolean;
+} = {}) => {
+  const refs = [
+    `<w:headerReference w:type="default" r:id="rIdH1"/>`,
+    ...(includeFirst
+      ? [`<w:headerReference w:type="first" r:id="rIdH2"/>`]
+      : []),
+    ...(includeEven ? [`<w:headerReference w:type="even" r:id="rIdH3"/>`] : []),
+    `<w:footerReference w:type="default" r:id="rIdF1"/>`,
+  ].join("");
+  const rels = [
+    `<Relationship Id="rIdStyles" Type="${STYLES_REL}" Target="styles.xml"/>`,
+    `<Relationship Id="rIdSettings" Type="${SETTINGS_REL}" Target="settings.xml"/>`,
+    `<Relationship Id="rIdH1" Type="${HEADER_REL}" Target="header1.xml"/>`,
+    ...(includeFirst
+      ? [`<Relationship Id="rIdH2" Type="${HEADER_REL}" Target="header2.xml"/>`]
+      : []),
+    ...(includeEven
+      ? [`<Relationship Id="rIdH3" Type="${HEADER_REL}" Target="header3.xml"/>`]
+      : []),
+    `<Relationship Id="rIdF1" Type="${FOOTER_REL}" Target="footer1.xml"/>`,
+  ].join("");
+  const header1Rels = linkedImage
+    ? `<Relationship Id="rIdImg1" Type="${IMAGE_REL}" Target="https://example.test/logo.png" TargetMode="External"/>`
+    : `<Relationship Id="rIdImg1" Type="${IMAGE_REL}" Target="media/image1.png"/>`;
+
+  return await buildDocx({
+    "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:p/><w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2160" w:right="1134" w:bottom="1700" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>${includeFirst ? "<w:titlePg/>" : ""}</w:sectPr></w:body></w:document>`,
+    "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${RELS_NS}">${rels}</Relationships>`,
+    "word/header1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:p><w:pPr><w:pStyle w:val="LetterheadHeader"/></w:pPr><w:r><w:t>Acme Legal LLP</w:t></w:r></w:p></w:hdr>`,
+    "word/_rels/header1.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${RELS_NS}">${header1Rels}</Relationships>`,
+    ...(includeFirst
+      ? {
+          "word/header2.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}"><w:p><w:r><w:t>First Page Banner</w:t></w:r></w:p></w:hdr>`,
+        }
+      : {}),
+    ...(includeEven
+      ? {
+          "word/header3.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}"><w:p><w:r><w:t>Even Page Header</w:t></w:r></w:p></w:hdr>`,
+        }
+      : {}),
+    "word/footer1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="${W_NS}"><w:p><w:r><w:t>Confidential</w:t></w:r></w:p></w:ftr>`,
+    ...(linkedImage ? {} : { "word/media/image1.png": PNG_BYTES }),
+    "word/styles.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${W_NS}"><w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text"/><w:rPr><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="LetterheadHeader"><w:name w:val="Letterhead Header"/><w:rPr><w:b/></w:rPr></w:style></w:styles>`,
+    "word/settings.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="${W_NS}">${includeEven ? "<w:evenAndOddHeaders/>" : ""}</w:settings>`,
+  });
+};
+
+describe("applyLetterhead", () => {
+  test("copies headers, footers, media, page setup, and missing header styles without altering body styles", async () => {
+    const doc = await makePlainDocument();
+    const lh = await makeLetterhead({ includeFirst: true });
+
+    const applied = await applyLetterhead({ document: doc, letterhead: lh });
+    expect(Result.isOk(applied)).toBe(true);
+    if (Result.isError(applied)) return;
+
+    expect(applied.value.applied).toBe(true);
+    expect(applied.value.copiedParts).toEqual({
+      headers: 2,
+      footers: 1,
+      media: 1,
+    });
+
+    const outZip = await readDocxZip(applied.value.docx);
+    const outDocXml = await outZip.entry("word/document.xml")?.text();
+    expect(outDocXml).toContain("Contract body");
+    expect(outDocXml).toContain('<w:headerReference w:type="default"');
+    expect(outDocXml).toContain('<w:headerReference w:type="first"');
+    expect(outDocXml).toContain('<w:footerReference w:type="default"');
+    expect(outDocXml).toContain('w:top="2160"');
+    expect(outDocXml).toContain("<w:titlePg/>");
+
+    const outStylesXml = await outZip.entry("word/styles.xml")?.text();
+    expect(outStylesXml).toContain('w:styleId="LetterheadHeader"');
+    // BodyText keeps the target's sz="22", not the letterhead's sz="36"
+    expect(outStylesXml).toContain('w:sz w:val="22"');
+    expect(outStylesXml).not.toContain('w:sz w:val="36"');
+
+    const outContentTypes = await outZip.entry("[Content_Types].xml")?.text();
+    expect(outContentTypes).toContain('Extension="png"');
+    expect(outContentTypes).toContain("wordprocessingml.header+xml");
+    expect(outContentTypes).toContain("wordprocessingml.footer+xml");
+
+    const copiedMedia = await outZip
+      .entry("word/media/letterhead_1.png")
+      ?.bytes();
+    expect(copiedMedia).toEqual(PNG_BYTES);
+  });
+
+  test("skips target documents that already have headers by default, and replaces when requested", async () => {
+    const docWithHeader = await makePlainDocument({
+      sectPrXml: `<w:sectPr><w:headerReference w:type="default" r:id="rIdOwnH"/></w:sectPr>`,
+      extraRels: `<Relationship Id="rIdOwnH" Type="${HEADER_REL}" Target="header1.xml"/>`,
+      extraParts: {
+        "word/header1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}"><w:p><w:r><w:t>Existing header</w:t></w:r></w:p></w:hdr>`,
+      },
+    });
+    const lh = await makeLetterhead({ includeFirst: false });
+
+    const skipped = await applyLetterhead({
+      document: docWithHeader,
+      letterhead: lh,
+    });
+    expect(Result.isOk(skipped)).toBe(true);
+    if (Result.isOk(skipped)) {
+      expect(skipped.value.applied).toBe(false);
+      expect(skipped.value.reason).toBe("document_has_headers");
+      expect(skipped.value.docx).toBe(docWithHeader);
+    }
+
+    const replaced = await applyLetterhead({
+      document: docWithHeader,
+      letterhead: lh,
+      ifDocumentHasHeaders: "replace",
+    });
+    expect(Result.isOk(replaced)).toBe(true);
+    if (Result.isOk(replaced)) {
+      expect(replaced.value.applied).toBe(true);
+      const outZip = await readDocxZip(replaced.value.docx);
+      const outDocXml = await outZip.entry("word/document.xml")?.text();
+      expect(outDocXml).not.toContain('r:id="rIdOwnH"');
+      expect(outDocXml).toContain('<w:headerReference w:type="default"');
+    }
+  });
+
+  test("enables evenAndOddHeaders in settings.xml when letterhead uses even headers", async () => {
+    const doc = await makePlainDocument();
+    const lh = await makeLetterhead({ includeFirst: false, includeEven: true });
+
+    const applied = await applyLetterhead({ document: doc, letterhead: lh });
+    expect(Result.isOk(applied)).toBe(true);
+    if (Result.isError(applied)) return;
+
+    const outZip = await readDocxZip(applied.value.docx);
+    const settingsXml = await outZip.entry("word/settings.xml")?.text();
+    expect(settingsXml).toContain("<w:evenAndOddHeaders/>");
+  });
+
+  test("refuses target documents with multiple sections", async () => {
+    const multiSectionDoc = await makePlainDocument({
+      bodyXml: `<w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>Section 1</w:t></w:r></w:p><w:p><w:r><w:t>Section 2</w:t></w:r></w:p>`,
+    });
+    const lh = await makeLetterhead();
+
+    const result = await applyLetterhead({
+      document: multiSectionDoc,
+      letterhead: lh,
+    });
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error.code).toBe(
+        LETTERHEAD_ERROR_CODES.unsupportedMultipleSections,
+      );
+    }
+  });
+
+  test("refuses letterhead headers with externally linked images", async () => {
+    const doc = await makePlainDocument();
+    const lh = await makeLetterhead({ linkedImage: true });
+
+    const result = await applyLetterhead({ document: doc, letterhead: lh });
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isError(result)) {
+      expect(result.error.code).toBe(
+        LETTERHEAD_ERROR_CODES.unsupportedLinkedMedia,
+      );
+    }
+  });
+
+  test("returns applied: false when letterhead has no headers or footers", async () => {
+    const doc = await makePlainDocument();
+    const emptyLh = await makePlainDocument();
+
+    const result = await applyLetterhead({
+      document: doc,
+      letterhead: emptyLh,
+    });
+    expect(Result.isOk(result)).toBe(true);
+    if (Result.isOk(result)) {
+      expect(result.value.applied).toBe(false);
+      expect(result.value.reason).toBe("letterhead_has_no_headers");
+    }
+  });
+});
