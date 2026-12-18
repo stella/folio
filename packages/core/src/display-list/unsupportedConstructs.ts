@@ -16,7 +16,7 @@ export const UNSUPPORTED_CONSTRUCT = {
   hiddenRun: "hiddenRun",
   /** OMML equations, painted as `renderMathFallback`'s plain text. */
   mathRun: "mathRun",
-  /** An image whose bytes are not PNG or JPEG (WMF/EMF/TIFF/SVG/GIF/BMP). */
+  /** An image whose bytes are in no format a backend draws (WMF/EMF/TIFF/GIF). */
   imageFormat: "imageFormat",
   /** An image whose bytes the builder could not reach (remote or opaque `src`). */
   imageSource: "imageSource",

@@ -2604,6 +2604,11 @@ class CanonicalSession {
     return structuredClone(survivingComments(this.currentDocument));
   }
 
+  /** Whether the session's edits apply directly or as suggestions. */
+  get editingMode(): CanonicalSessionMode["type"] {
+    return this.mode.type;
+  }
+
   setMode(mode: CanonicalSessionMode): void {
     if (
       this.mode.type !== mode.type ||

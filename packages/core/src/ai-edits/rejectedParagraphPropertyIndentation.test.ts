@@ -8,6 +8,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { createDocx } from "../docx/rezip";
@@ -44,7 +45,7 @@ const numberedWithStatedPrevious = async (): Promise<ArrayBuffer> => {
     {
       type: "paragraph",
       paraId: "10000002",
-      formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+      formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
       propertyChanges: [
         {
           type: "paragraphPropertyChange",

@@ -9,6 +9,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   assertProperty,
   propertyTestTimeout,
@@ -38,7 +40,7 @@ const numberedParagraph = (
   reference: { bookmark: string; displayText: string } | undefined,
 ): Paragraph => ({
   type: "paragraph",
-  formatting: { numPr: { kind: "reference", numId: 5, ilvl: level } },
+  formatting: { numPr: paragraphNumberingReference({ numId: 5, ilvl: level }) },
   content: [
     ...(bookmark === undefined
       ? []

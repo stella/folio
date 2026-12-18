@@ -18,6 +18,7 @@ import {
 } from "../canonical/canonicalSession";
 import { schema } from "../prosemirror/schema";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
 
@@ -186,7 +187,7 @@ describe("canonical semantic undo partition", () => {
               }
               if (selected) session.breakUndoGroup();
               const preSelection = state.selection.toJSON();
-              const before = session.document;
+              const before = readModel(session.document);
               let from = state.selection.from;
               let to = state.selection.to;
               const text =
@@ -279,7 +280,7 @@ describe("canonical semantic undo partition", () => {
                   .unwrap(),
                 joins ? "joined" : "opened",
               );
-              const after = session.document;
+              const after = readModel(session.document);
               const postSelection = state.selection.toJSON();
               if (joins) {
                 const group = groups.at(-1) ?? panic("Missing expected group");

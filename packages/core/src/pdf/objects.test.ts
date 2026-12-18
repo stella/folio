@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   createPdfDocument,
+  formatCoefficient,
   formatNumber,
   pdfArray,
   pdfAsciiString,
@@ -24,6 +25,29 @@ const serializeOne = (
     document.serialize({ rootRef: root, infoRef: info, idHex: () => "00" }),
   );
 };
+
+describe("formatCoefficient", () => {
+  test.each([1e-5, -3.2e-7, 0.004567, 2e-9])(
+    "keeps the leading digits of %d",
+    (value) => {
+      const written = formatCoefficient(value);
+
+      expect(written).toMatch(/^-?\d+\.\d+$/u);
+      expect(Math.abs(Number(written) / value - 1)).toBeLessThan(1e-2);
+    },
+  );
+
+  test.each([0, 0.5, -1.25, 1234.56789, Math.cos(Math.PI / 2)])(
+    "writes %d as a number would be",
+    (value) => {
+      expect(formatCoefficient(value)).toBe(formatNumber(value));
+    },
+  );
+
+  test.each([Number.NaN, Number.POSITIVE_INFINITY])("refuses %d", (value) => {
+    expect(() => formatCoefficient(value)).toThrow();
+  });
+});
 
 describe("formatNumber", () => {
   test("prints integers without a fraction", () => {

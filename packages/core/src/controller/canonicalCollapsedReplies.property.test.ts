@@ -35,6 +35,7 @@ import { CommentReferenceExtension } from "../prosemirror/extensions/nodes/Comme
 import { expectRangeAnchorAttrs } from "../prosemirror/rangeAnchorAttrs";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph, ParagraphContent } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const run = (text: string) =>
   ({
@@ -247,7 +248,7 @@ test(
       { type: "commentRangeEnd", id: 103 },
     ]);
     expect(
-      fromProseDoc(state.doc, session.document, {
+      fromProseDoc(state.doc, readModel(session.document), {
         stylesheetSource: { type: "package" },
       }).package.document.content,
     ).toEqual(session.document.package.document.content);
@@ -452,13 +453,16 @@ test(
                 ],
               },
             } as const satisfies Parameters<typeof applyDocumentOp>[1];
-            const applied = applyDocumentOp(session.document, op).unwrap();
+            const applied = applyDocumentOp(
+              readModel(session.document),
+              op,
+            ).unwrap();
             expect(
               applyDocumentOps(
                 applied.document,
                 JSON.parse(JSON.stringify(applied.inverse)),
               ).unwrap().document,
-            ).toEqual(session.document);
+            ).toEqual(readModel(session.document));
             state = publishCanonicalProjection({
               state,
               session,
@@ -467,17 +471,17 @@ test(
             expect(session.document).toEqual(applied.document);
             expect(
               bodyParagraph(
-                fromProseDoc(state.doc, session.document, {
+                fromProseDoc(state.doc, readModel(session.document), {
                   stylesheetSource: { type: "package" },
                 }),
               ).content,
-            ).toEqual(bodyParagraph(session.document).content);
+            ).toEqual(bodyParagraph(readModel(session.document)).content);
             expect(
               [...commentIdsNamedIn(state.doc)].sort((a, b) => a - b),
             ).toEqual([...ids, id]);
             ids.push(id);
           }
-          const final = session.document;
+          const final = readModel(session.document);
           const saved = await serializeCanonicalSave({
             snapshot: session.captureSaveSnapshot(),
             featureFlags: { selectiveSave: true },

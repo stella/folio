@@ -9,6 +9,7 @@ import { readDocxZip } from "@stll/docx-core/zip";
 
 import { registerContentTypeParts } from "../../contentTypeRegistry";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "../../relsParser";
+import { documentContentTypes } from "../../templateContentTypes";
 import { getLocalName, NAMESPACES, type XmlElement } from "../../xmlParser";
 import { appendToXmlRoot } from "../../xmlRootInsertion";
 import {
@@ -29,6 +30,7 @@ import {
   withoutContained,
   withSourceHyphenation,
 } from "./builders";
+import { outputDocumentProperties } from "./documentProperties";
 import { removeInvisibleEffects } from "./effects";
 import {
   embeddedContentType,
@@ -2069,12 +2071,20 @@ const writeOutput = async ({
   if (documentRelationshipsOut !== null) {
     parts.set(pkg.documentRelationshipsPath, documentRelationshipsOut);
   }
+  const contentTypes = await readTemplateText(CONTENT_TYPES_PATH);
+  if (Result.isError(contentTypes)) {
+    return contentTypes;
+  }
+  // The output is a document, whatever the template's own type.
+  const documentTypes =
+    contentTypes.value === null
+      ? null
+      : documentContentTypes(contentTypes.value, `/${pkg.documentPath}`);
+  if (documentTypes !== null && documentTypes !== contentTypes.value) {
+    parts.set(CONTENT_TYPES_PATH, documentTypes);
+  }
   if (newContentTypes.length > 0) {
-    const contentTypes = await readTemplateText(CONTENT_TYPES_PATH);
-    if (Result.isError(contentTypes)) {
-      return contentTypes;
-    }
-    if (contentTypes.value === null) {
+    if (documentTypes === null) {
       return Result.err(
         new TemplatePlanError({
           code: "part-missing",
@@ -2083,7 +2093,7 @@ const writeOutput = async ({
         }),
       );
     }
-    const typesRoot = readRawPart(CONTENT_TYPES_PATH, contentTypes.value)?.root;
+    const typesRoot = readRawPart(CONTENT_TYPES_PATH, documentTypes)?.root;
     if (
       typesRoot === undefined ||
       getLocalName(typesRoot.name) !== "Types" ||
@@ -2098,7 +2108,7 @@ const writeOutput = async ({
     }
     parts.set(
       CONTENT_TYPES_PATH,
-      registerContentTypeParts(contentTypes.value, newContentTypes),
+      registerContentTypeParts(documentTypes, newContentTypes),
     );
   }
 
@@ -2456,6 +2466,14 @@ const writeOutput = async ({
         parts.set(path, plain.xml);
       }
     }
+  }
+
+  const properties = await outputDocumentProperties({
+    source: source.pkg,
+    template: pkg,
+  });
+  for (const [path, xml] of properties) {
+    parts.set(path, xml);
   }
 
   return await Result.tryPromise({

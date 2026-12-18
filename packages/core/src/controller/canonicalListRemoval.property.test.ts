@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   assertProperty,
   propertyTestTimeout,
@@ -20,6 +22,7 @@ import { createDocx } from "../docx/rezip";
 import type { CanonicalCommandIntent } from "../prosemirror/canonicalCommands";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph, Style } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 import {
   isCanonicalListParagraph,
@@ -49,7 +52,9 @@ const fixture = async (styleId: string | undefined): Promise<Document> => {
       type: "paragraph",
       styleId: "Numbered",
       name: "Numbered",
-      pPr: { numPr: { kind: "reference", numId: minted.numId, ilvl: 0 } },
+      pPr: {
+        numPr: paragraphNumberingReference({ numId: minted.numId, ilvl: 0 }),
+      },
     },
     {
       type: "paragraph",
@@ -120,9 +125,9 @@ test(
           const session = createCanonicalSession(opened).unwrap();
           // Enter and Backspace take a paragraph its style numbers out of the
           // list as they take one numbered by its own properties.
-          expect(isCanonicalListParagraph(first(session.document))).toBe(
-            style.numbers,
-          );
+          expect(
+            isCanonicalListParagraph(first(readModel(session.document))),
+          ).toBe(style.numbers);
           let state = EditorState.create({
             schema,
             doc: session.projection.doc,
@@ -132,7 +137,7 @@ test(
           );
           for (const kind of toggles)
             state = run(session, state, { type: "toggleList", kind });
-          const listed = first(session.document).listRendering;
+          const listed = first(readModel(session.document)).listRendering;
           if (listed !== undefined) {
             const clears = {
               toggle: {
@@ -145,7 +150,7 @@ test(
             state = run(session, state, clears[clear]);
           }
 
-          const cleared = first(session.document);
+          const cleared = first(readModel(session.document));
           expect(cleared.listRendering).toBeUndefined();
           expect(isCanonicalListParagraph(cleared)).toBe(false);
           // Only a style that numbers the paragraph needs the cancellation.
@@ -204,14 +209,16 @@ test("the removal law catches the previous rules", async () => {
       })
       .unwrap(),
   }).unwrap().state;
-  expect(first(session.document).listRendering).toBeUndefined();
-  expect(first(session.document).formatting?.numPr).not.toEqual(
+  expect(first(readModel(session.document)).listRendering).toBeUndefined();
+  expect(first(readModel(session.document)).formatting?.numPr).not.toEqual(
     first(opened).formatting?.numPr,
   );
   // The previous membership: only a paragraph's own numbering.
   const styled = first(
-    createCanonicalSession(await fixture(STYLES.numbered.styleId)).unwrap()
-      .document,
+    readModel(
+      createCanonicalSession(await fixture(STYLES.numbered.styleId)).unwrap()
+        .document,
+    ),
   );
   expect(styled.formatting?.numPr?.kind === "reference").toBe(false);
   expect(isCanonicalListParagraph(styled)).toBe(true);

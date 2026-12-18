@@ -42,6 +42,7 @@ import {
 } from "../prosemirror/conversion/toProseDoc";
 import { schema } from "../prosemirror/schema";
 import type { BlockContent, Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   applyEdit,
   type Edit,
@@ -128,11 +129,14 @@ describe("a projection reusing converted blocks", () => {
             schema,
             doc: session.projection.doc,
           });
-          const first = projections(session.document, cache);
+          const first = projections(readModel(session.document), cache);
           expect(first.cached.eq(first.full)).toBe(true);
           for (const edit of edits) {
             state = applyEdit(session, state, edit);
-            const { cached, full } = projections(session.document, cache);
+            const { cached, full } = projections(
+              readModel(session.document),
+              cache,
+            );
             expect(cached.toJSON()).toEqual(full.toJSON());
             // The session's own projection, built with its cache while it
             // staged the edit, against its document converted afresh.
@@ -142,7 +146,7 @@ describe("a projection reusing converted blocks", () => {
             // Its addresses, built from the paragraphs' kept gaps, against
             // every paragraph's gaps computed afresh.
             const fresh = projectCanonicalStory({
-              document: session.document,
+              document: readModel(session.document),
               styles: session.document.package.styles,
             }).unwrap();
             expect(addressesOf(session.projection, fresh)).toEqual(
@@ -336,13 +340,16 @@ describe("a projection reusing converted blocks through a list suggestion", () =
               { kind: "undo", from, span: 0, text: "", suggesting: false },
             ] as const satisfies readonly Edit[]) {
               reviewState = applyEdit(reviewer, reviewState, edit);
-              const { cached, full } = projections(reviewer.document, cache);
+              const { cached, full } = projections(
+                readModel(reviewer.document),
+                cache,
+              );
               expect(cached.toJSON()).toEqual(full.toJSON());
               expect(withoutSalt(reviewer.projection.doc.toJSON())).toEqual(
                 withoutSalt(full.toJSON()),
               );
               const fresh = projectCanonicalStory({
-                document: reviewer.document,
+                document: readModel(reviewer.document),
                 styles: reviewer.document.package.styles,
               }).unwrap();
               expect(addressesOf(reviewer.projection, fresh)).toEqual(

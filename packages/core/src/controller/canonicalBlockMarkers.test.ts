@@ -13,6 +13,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import type { BlockContent, Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const paragraph = (paraId: string, text: string): Paragraph => ({
   type: "paragraph",
@@ -124,7 +125,7 @@ describe("bookmark markers between paragraphs in the canonical session", () => {
     let state = stateFor(current);
     state = select(state, at(state, "Inside", 3));
     state = accept(state, current.prepareSplit(state).unwrap());
-    expect(outline(current.document)).toEqual([
+    expect(outline(readModel(current.document))).toEqual([
       "Before",
       "bookmarkStart",
       "Ins",
@@ -143,7 +144,7 @@ describe("bookmark markers between paragraphs in the canonical session", () => {
     state = select(state, at(state, "After", 0));
     state = accept(state, current.prepareJoin(state, "backward").unwrap());
     const joined = ["Before", "bookmarkStart", "InsidebookmarkEndAfter"];
-    expect(outline(current.document)).toEqual(joined);
+    expect(outline(readModel(current.document))).toEqual(joined);
     expect(outline(await reopened(current))).toEqual(joined);
     state = accept(state, current.prepareUndo(state).unwrap());
     expect(current.document).toEqual(before);

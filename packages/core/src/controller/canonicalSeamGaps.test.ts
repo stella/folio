@@ -24,6 +24,7 @@ import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { parseDocx } from "../docx/parser";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const SHAPES = ["comments", "invisible-markers"] as const;
 afterEach(() => setSystemTime());
@@ -128,7 +129,9 @@ const replaceAndAccept = (
     state = publishCanonicalProjection({ session, state, commit }).unwrap()
       .state;
   }
-  const { ids } = getTrackedChangeStatsFromDoc(toProseDoc(session.document));
+  const { ids } = getTrackedChangeStatsFromDoc(
+    toProseDoc(readModel(session.document)),
+  );
   if (ids.length > 0) {
     const commit = session
       .prepareResolve(state, { revisionIds: ids, resolution: "accept" })
@@ -136,7 +139,7 @@ const replaceAndAccept = (
     state = publishCanonicalProjection({ session, state, commit }).unwrap()
       .state;
   }
-  const projected = toProseDoc(session.document);
+  const projected = toProseDoc(readModel(session.document));
   let covered = "";
   projected.descendants((node) => {
     if (node.isText && node.marks.some((mark) => mark.type.name === "comment"))
