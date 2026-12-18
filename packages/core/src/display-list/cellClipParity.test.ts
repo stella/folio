@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readCellClipRect } from "../../../../tests/support/cellClipInset";
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
 import { clearAllCaches } from "../layout-engine/measure/cache";
@@ -248,23 +249,7 @@ const cssBordersOf = (cell: FakeElement) => ({
   bottom: cssBorderOf(cell.style["borderBottom"]),
 });
 
-/** One `clip-path: inset()` length: `Npx`, or `calc(P% + Npx)` of `size`. */
-const insetLength = (value: string, size: number): number => {
-  const plain = pxOf(value);
-  if (plain !== undefined) {
-    return plain;
-  }
-  const match = /^calc\((-?[\d.]+)% ([+-]) ([\d.]+)px\)$/u.exec(value);
-  if (!match) {
-    throw new Error(`Unread clip-path inset length: ${value}`);
-  }
-  const [, percent = "0", sign, px = "0"] = match;
-  return (
-    (Number(percent) / 100) * size + (sign === "-" ? -Number(px) : Number(px))
-  );
-};
-
-/** An element's `clip-path: inset()` in its own box, `width` by `height`. */
+/** An element's `clip-path` in its own box, `width` by `height`. */
 const clipPathRect = (
   element: FakeElement,
   width: number,
@@ -274,18 +259,7 @@ const clipPathRect = (
   if (clipPath === undefined || clipPath === "") {
     return EVERYWHERE;
   }
-  const inner = /^inset\((.*)\)$/u.exec(clipPath)?.[1];
-  const lengths = inner?.match(/calc\([^)]*\)|\S+/gu);
-  if (!lengths || lengths.length !== 4) {
-    throw new Error(`Unread clip-path: ${clipPath}`);
-  }
-  const [top = "", right = "", bottom = "", left = ""] = lengths;
-  return {
-    top: insetLength(top, height),
-    right: width - insetLength(right, width),
-    bottom: height - insetLength(bottom, height),
-    left: insetLength(left, width),
-  };
+  return readCellClipRect(clipPath, { width, height });
 };
 
 /** The quarter turn a content element's `transform` puts on it, if any. */
