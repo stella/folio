@@ -1051,13 +1051,13 @@ jobs:
       - name: Install Playwright Chromium
         uses: ./.github/actions/playwright-deps
 
-      - name: Run interaction specs
-        run: bun run test:interactions
-
       # Compare work counts and geometry in one browser. Wall-clock timings
       # and machine-specific screenshot baselines stay outside this gate.
       - name: Check editor work budgets and incremental layout
         run: bunx playwright test --project=performance --workers=1
+
+      - name: Run interaction specs
+        run: bun run test:interactions
 
       - name: Run pinned revision interleaving seeds
         env:

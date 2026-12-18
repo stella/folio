@@ -1810,6 +1810,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const pendingInitialFontWaitsRef = useRef(
       new Set<{ doc: EditorState["doc"] }>(),
     );
+    const viewLayoutIdentityRef = useRef<string | null>(null);
     /** A layout-input change arrived during the initial font wait. */
     const layoutInputDeferredByFontWaitRef = useRef(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -5888,17 +5889,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return undefined;
       }
 
-      // A seeded view starts its own layout before this effect runs. The
-      // host also echoes edits as new document objects. Only a genuinely
-      // different projection in the same view needs another initial pass.
+      // A seeded view can receive its load identity after its first layout.
+      // During typing the view can also be ahead of the last laid-out state
+      // when the host echoes an edit. Neither transition is a new document.
       const view = hiddenPMRef.current?.getView();
       if (
         view &&
-        (layoutSessionRef.current.lastPmDoc === view.state.doc ||
-          [...pendingInitialFontWaitsRef.current].some(
-            (wait) => wait.doc === view.state.doc,
+        (viewLayoutIdentityRef.current === documentIdentity ||
+          layoutSessionRef.current.lastPmDoc === view.state.doc ||
+          [...pendingInitialFontWaitsRef.current].some((wait) =>
+            wait.doc.eq(view.state.doc),
           ))
       ) {
+        viewLayoutIdentityRef.current = documentIdentity;
         return undefined;
       }
       const initialState = view?.state ?? readPrecomputedInitialState();
@@ -5917,6 +5920,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         pendingInitialFontWaitsRef.current.delete(fontWait);
+        if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
         recordLayoutPhase(
           "initial",
@@ -5946,6 +5950,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
     }, [
       document,
+      documentIdentity,
       readPrecomputedInitialState,
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
@@ -6093,6 +6098,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
+      viewLayoutIdentityRef.current = null;
       onEditorViewReadyRef.current?.(null);
     }, []);
 
