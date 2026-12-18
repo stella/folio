@@ -337,7 +337,6 @@
                    find-in-document, agent tool). Renders nothing until a range
                    is pushed in via the ref API. -->
                 <PassageHighlightOverlay
-                  v-if="passageHighlightRange"
                   :range="passageHighlightRange"
                   :get-pages-container="() => pagesRef"
                   :zoom="zoom"
@@ -356,6 +355,7 @@
                   :measures="measures"
                 />
                 <AutocompleteSuggestionOverlay
+                  v-if="autocompleteSuggestion.status !== 'idle'"
                   :get-pages-container="() => pagesRef"
                   :editor-state="editorState"
                   :zoom="zoom"
@@ -647,7 +647,6 @@ import { LocaleLoading } from "../i18n/LocaleLoading";
 import { provideFolioUI } from "../ui/folio-ui";
 import type { FontOption } from "../utils/fontOptions";
 import AnonymizationRectsOverlay from "./AnonymizationRectsOverlay.vue";
-import AutocompleteSuggestionOverlay from "./AutocompleteSuggestionOverlay.vue";
 import CommentMarginMarkers from "./CommentMarginMarkers.vue";
 import DecorationLayer from "./DecorationLayer.vue";
 import DocxEditorMenuBar from "./DocxEditor/DocxEditorMenuBar.vue";
@@ -656,6 +655,7 @@ import type { DocxEditorProps, EditorMode } from "./DocxEditor/types";
 import HeaderFooterSelectionOverlay from "./HeaderFooterSelectionOverlay.vue";
 import InlineHeaderFooterEditor from "./InlineHeaderFooterEditor.vue";
 import PageIndicator from "./PageIndicator.vue";
+import PassageHighlightOverlay from "./PassageHighlightOverlay.vue";
 import type { TrackedChangeEntry } from "./sidebar/sidebarUtils";
 import HyperlinkPopup from "./ui/HyperlinkPopup.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
@@ -674,8 +674,8 @@ const HorizontalRuler = defineAsyncComponent({
 const VerticalRuler = defineAsyncComponent(
   () => import("./ui/VerticalRuler.vue"),
 );
-const PassageHighlightOverlay = defineAsyncComponent(
-  () => import("./PassageHighlightOverlay.vue"),
+const AutocompleteSuggestionOverlay = defineAsyncComponent(
+  () => import("./AutocompleteSuggestionOverlay.vue"),
 );
 const ImageSelectionOverlay = defineAsyncComponent(
   () => import("./ImageSelectionOverlay.vue"),

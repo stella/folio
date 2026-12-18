@@ -146,7 +146,7 @@ test("a staged insertion paints only after publication and restores the measured
     expect(paintCommittedLine(pages, resumed, () => false)).toBeUndefined();
     expect(run.textContent).toBe("Plxain text");
     const restore = paintCommittedLine(pages, resumed, (text, offset) => {
-      expect(text).toBe(run.firstChild);
+      expect(run.firstChild).toBe(text);
       expect(text.data.slice(0, offset)).toBe("Plxy");
       return true;
     });
