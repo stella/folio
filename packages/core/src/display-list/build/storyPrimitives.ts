@@ -157,6 +157,8 @@ const paintStoryBlock = ({
   }
 
   if (block.kind === "textBox" && measure.kind === "textBox") {
+    // A behind-text box paints outside its story's slot region, so its own
+    // region carries the model range that names the story.
     const fragment = {
       kind: "textBox",
       blockId: block.id,
@@ -164,6 +166,8 @@ const paintStoryBlock = ({
       y: yPx,
       width: measure.width,
       height: measure.height,
+      ...(block.pmStart === undefined ? {} : { pmStart: block.pmStart }),
+      ...(block.pmEnd === undefined ? {} : { pmEnd: block.pmEnd }),
     } as const;
     composer.region(
       blockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
