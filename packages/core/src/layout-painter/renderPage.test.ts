@@ -1505,6 +1505,70 @@ describe("footnote rendering", () => {
   });
 });
 
+describe("footnote paragraph spacing", () => {
+  test("starts the lines below the space and shades it between shaded paragraphs", () => {
+    const SPACE = 12;
+    const LINE = 10;
+    const note = ["First", "Second"].map((text) => ({
+      block: {
+        kind: "paragraph",
+        id: text,
+        runs: [{ kind: "text", text }],
+        attrs: { shading: "ABCDEF", spacing: { before: SPACE } },
+      } satisfies ParagraphBlock,
+      measure: {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 0,
+            toChar: text.length,
+            width: 24,
+            ascent: 8,
+            descent: 2,
+            lineHeight: LINE,
+          },
+        ],
+        totalHeight: SPACE + LINE,
+      } satisfies ParagraphMeasure,
+    }));
+    const area = renderFootnoteArea(
+      [
+        {
+          displayNumber: "1",
+          noteId: 7,
+          content: {
+            blocks: note.map(({ block }) => block),
+            measures: note.map(({ measure }) => measure),
+            height: 2 * (SPACE + LINE),
+          },
+        },
+      ],
+      400,
+      fakeDocument,
+    );
+    const elements: FakeElement[] = [];
+    const collect = (element: FakeElement) => {
+      elements.push(element);
+      for (const child of element.children) collect(child);
+    };
+    collect(area as unknown as FakeElement);
+    const withClass = (name: string) =>
+      elements.filter(({ className }) => className.split(" ").includes(name));
+
+    expect(
+      withClass("layout-paragraph").map(({ style }) => style["top"]),
+    ).toEqual([`${SPACE}px`, `${2 * SPACE + LINE}px`]);
+    expect(
+      withClass("layout-paragraph-shading-gap").map(({ style }) => [
+        style["top"],
+        style["height"],
+      ]),
+    ).toEqual([[`${-SPACE}px`, `${SPACE}px`]]);
+  });
+});
+
 describe("flowed endnote painting", () => {
   test("addresses endnote fragments by note and draws the separator rules", () => {
     withFakeTextMeasure(() => {

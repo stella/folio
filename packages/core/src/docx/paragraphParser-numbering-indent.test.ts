@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   assertProperty,
   propertyTestTimeout,
@@ -397,10 +399,9 @@ describe("style-attached numbering and indentation (#765)", () => {
       numbering,
     );
     expect(para.formatting?.numPr).toBeUndefined();
-    expect(para.formatting?.numPrFromStyle).toEqual({
-      kind: "reference",
-      numId: 2,
-    });
+    expect(para.formatting?.numPrFromStyle).toEqual(
+      paragraphNumberingReference({ numId: 2 }),
+    );
   });
 
   test("direct numPr records no provenance", () => {
@@ -489,11 +490,9 @@ describe("w:numId and w:ilvl inherit independently", () => {
     expect(para.formatting?.numPr).toEqual({ kind: "levelOnly", ilvl: 1 });
     // The style tier, not the merged value: the serializer drops only a numPr
     // the paragraph never stated.
-    expect(para.formatting?.numPrFromStyle).toEqual({
-      kind: "reference",
-      numId: 3,
-      ilvl: 0,
-    });
+    expect(para.formatting?.numPrFromStyle).toEqual(
+      paragraphNumberingReference({ numId: 3, ilvl: 0 }),
+    );
   });
 
   test('a direct w:numId w:val="0" switches the style numbering off', () => {

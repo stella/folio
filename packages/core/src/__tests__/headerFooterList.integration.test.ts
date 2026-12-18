@@ -10,6 +10,8 @@
 import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   convertHeaderFooterPmDocToContent,
   convertHeaderFooterToContent,
@@ -218,11 +220,9 @@ describe("header/footer list toggling", () => {
     const doc = toggleListInHeader(toggleBulletList, "Header line");
     const para = doc.child(0);
     expect(para.type.name).toBe("paragraph");
-    expect(para.attrs["numPr"]).toEqual({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    });
+    expect(para.attrs["numPr"]).toEqual(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    );
     expect(para.attrs["listIsBullet"]).toBe(true);
   });
 
@@ -295,7 +295,7 @@ describe("header/footer list toggling", () => {
         savedParagraph?.type === "paragraph"
           ? savedParagraph.formatting?.numPr
           : null,
-      ).toEqual({ kind: "reference", numId: 1, ilvl: 0 });
+      ).toEqual(paragraphNumberingReference({ numId: 1, ilvl: 0 }));
 
       // Reload paints from HeaderFooter.content; the bullet marker is recomputed.
       const savedHf: HeaderFooter = {

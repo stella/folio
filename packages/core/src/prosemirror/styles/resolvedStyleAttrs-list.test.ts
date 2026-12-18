@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { createNumberingMap, parseNumbering } from "../../docx/numberingParser";
 import { expectParagraphAttrs } from "../attrs/index";
 import { paragraphNumberingAttr } from "../numberingAttr";
@@ -69,7 +71,7 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
     const attrs = listAttrsFromResolvedStyle(
       {
         paragraphFormatting: {
-          numPr: { kind: "reference", numId: 2 },
+          numPr: paragraphNumberingReference({ numId: 2 }),
           indentLeft: 1134,
         },
       },
@@ -77,11 +79,11 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
     );
     expect(attrs).not.toBeNull();
     expect(attrs?.["numPr"]).toBeNull();
-    expect(attrs?.["numPrFromStyle"]).toEqual({
-      kind: "reference",
-      numId: 2,
-      ilvl: 0,
-    });
+    expect(attrs?.["numPrFromStyle"]).toEqual(
+      paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+      ),
+    );
     expect(attrs?.["listMarker"]).toBe("[Claim %1]");
     expect(attrs?.["listNumFmt"]).toBe("decimal");
     expect(attrs?.["listAbstractNumId"]).toBe(10);
@@ -91,7 +93,11 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
 
   test("projects a custom zero-padded style numbering", () => {
     const attrs = listAttrsFromResolvedStyle(
-      { paragraphFormatting: { numPr: { kind: "reference", numId: 1 } } },
+      {
+        paragraphFormatting: {
+          numPr: paragraphNumberingReference({ numId: 1 }),
+        },
+      },
       map,
     );
     expect(attrs?.["listMarker"]).toBe("[%1]");
@@ -101,7 +107,11 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
 
   test("falls back to the numbering level indents when the style has none", () => {
     const attrs = listAttrsFromResolvedStyle(
-      { paragraphFormatting: { numPr: { kind: "reference", numId: 2 } } },
+      {
+        paragraphFormatting: {
+          numPr: paragraphNumberingReference({ numId: 2 }),
+        },
+      },
       map,
     );
     expect(attrs?.["indentLeft"]).toBe(360);
@@ -131,7 +141,11 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
 
   test("without numbering definitions returns numPr but null marker attrs", () => {
     const attrs = listAttrsFromResolvedStyle(
-      { paragraphFormatting: { numPr: { kind: "reference", numId: 2 } } },
+      {
+        paragraphFormatting: {
+          numPr: paragraphNumberingReference({ numId: 2 }),
+        },
+      },
       null,
     );
     expect(attrs?.["numPr"]).toBeNull();
@@ -140,7 +154,11 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
 
   test("keeps markerless level indentation without an empty hanging slot", () => {
     const attrs = listAttrsFromResolvedStyle(
-      { paragraphFormatting: { numPr: { kind: "reference", numId: 3 } } },
+      {
+        paragraphFormatting: {
+          numPr: paragraphNumberingReference({ numId: 3 }),
+        },
+      },
       map,
     );
 
@@ -153,7 +171,9 @@ describe("listAttrsFromResolvedStyle (#765 applyStyle)", () => {
   test("clears the hanging slot when a list command targets a markerless level", () => {
     const before = {
       ...expectParagraphAttrs(schema.node("paragraph")),
-      numPr: paragraphNumberingAttr({ kind: "reference", numId: 3, ilvl: 0 }),
+      numPr: paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 3, ilvl: 0 }),
+      ),
     };
     const attrs = listLevelAttrPatch(before, 0, map);
 
@@ -221,15 +241,13 @@ test.each(LEVEL_PROVENANCE_CASES)(
     const attrs = {
       ...PARAGRAPH_ATTRS,
       ...styleAttrs,
-      numPr: paragraphNumberingAttr({
-        kind: "reference",
-        numId: 1,
-        ilvl: from,
-      }),
+      numPr: paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 1, ilvl: from }),
+      ),
       ...inherited,
       ...direct,
       _originalFormatting: {
-        numPr: { kind: "reference", numId: 1, ilvl: from },
+        numPr: paragraphNumberingReference({ numId: 1, ilvl: from }),
         ...direct,
       },
       _resolvedFormatting: { ...styleAttrs._resolvedFormatting, ...inherited },
@@ -240,7 +258,11 @@ test.each(LEVEL_PROVENANCE_CASES)(
       ...attrs,
       ...listLevelAttrPatch(attrs, to, LEVEL_MAP),
     };
-    expect(changed.numPr).toEqual({ kind: "reference", numId: 1, ilvl: to });
+    expect(changed.numPr).toEqual(
+      paragraphNumberingAttr(
+        paragraphNumberingReference({ numId: 1, ilvl: to }),
+      ),
+    );
     expect(changed.indentLeft).toBe(direct?.indentLeft ?? 720 * (to + 1));
     expect(changed.indentFirstLine).toBe(direct?.indentFirstLine ?? -360);
     expect(changed.hangingIndent).toBe(direct?.hangingIndent ?? true);
@@ -279,13 +301,17 @@ test("an authored attr edit equal to the next level stays authored", () => {
     ...listLevelAttrPatch(
       {
         ...PARAGRAPH_ATTRS,
-        numPr: paragraphNumberingAttr({ kind: "reference", numId: 1, ilvl: 0 }),
+        numPr: paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+        ),
       },
       0,
       LEVEL_MAP,
     ),
     indentLeft: 1440,
-    _originalFormatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+    _originalFormatting: {
+      numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    },
   };
   expect(directParagraphIndentation(attrs)).toEqual({ indentLeft: 1440 });
   const changed = {
@@ -311,23 +337,21 @@ test("style-owned numbering keeps its baseline when its effective level changes"
     ),
     styleId: "IndentedList",
     numPr: null,
-    numPrFromStyle: paragraphNumberingAttr({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    }),
+    numPrFromStyle: paragraphNumberingAttr(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    ),
     _originalFormatting: { styleId: "IndentedList" },
   };
   const changed = {
     ...attrs,
     ...listLevelAttrPatch(attrs, 1, LEVEL_MAP),
   };
-  expect(changed.numPr).toEqual({ kind: "levelOnly", ilvl: 1 });
-  expect(changed.numPrFromStyle).toEqual({
-    kind: "reference",
-    numId: 1,
-    ilvl: 0,
-  });
+  expect(changed.numPr).toEqual(
+    paragraphNumberingAttr({ kind: "levelOnly", ilvl: 1 }),
+  );
+  expect(changed.numPrFromStyle).toEqual(
+    paragraphNumberingAttr(paragraphNumberingReference({ numId: 1, ilvl: 0 })),
+  );
   expect(changed.indentLeft).toBe(100);
   expect(changed.indentFirstLine).toBe(20);
   expect(changed.hangingIndent).toBe(false);
@@ -335,11 +359,9 @@ test("style-owned numbering keeps its baseline when its effective level changes"
 });
 
 test.each(LEVELS)("style-owned indentation wins over list level %s", (ilvl) => {
-  const numPr = paragraphNumberingAttr({
-    kind: "reference",
-    numId: 1,
-    ilvl: 0,
-  });
+  const numPr = paragraphNumberingAttr(
+    paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+  );
   const styleFormatting = {
     indentLeft: 100,
     indentFirstLine: 0,
