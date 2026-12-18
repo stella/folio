@@ -601,4 +601,33 @@ describe("markers at the edges of words typed over in one's own insertion", () =
     const tracked = replace({ ...range, author: "Other" });
     expect(accepted(own)).toEqual(accepted(tracked));
   });
+
+  // The words begin past the markers at their start, as the deletion's
+  // unstated gap does.
+  test("a comment opening at the start of the paragraph, just before the words, ends as the tracked replacement does once accepted", () => {
+    const document: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: PARA_ID,
+              content: [
+                { type: "commentRangeStart", id: 1 },
+                insertion({ id: 5, author: AUTHOR }, [run("alpha")]),
+                { type: "commentRangeEnd", id: 1 },
+                { type: "commentReference", id: 1 },
+                run("."),
+              ],
+            },
+          ],
+          comments: [{ id: 1, author: "Owner", content: [] }],
+        },
+      },
+    };
+    const range = { document, from: 0, to: 5, text: "beta" };
+    const own = replace(range);
+    const tracked = replace({ ...range, author: "Other" });
+    expect(accepted(own)).toEqual(accepted(tracked));
+  });
 });

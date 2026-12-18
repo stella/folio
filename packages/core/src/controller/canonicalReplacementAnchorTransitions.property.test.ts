@@ -388,7 +388,6 @@ test(
     setSystemTime(new Date("2026-01-02T03:04:05Z"));
     await assertProperty(policyHolds(caseArbitrary), {
       id: "replacement anchor transitions",
-      seed: 3_640_001,
       numRuns: 120,
     });
   },

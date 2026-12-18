@@ -107,7 +107,10 @@ type RangeEndAfterDeletionOptions = {
  *   author's struck words stand: their deletion is resolved on its own.
  * - A range opening before the replaced words, in their paragraph, that
  *   keeps no other content takes none of the new words: they go before its
- *   opening, and its comment retires with the words. A range opening among
+ *   opening, and its comment retires with the words. Words struck by anyone
+ *   are no content it keeps: another author's pending deletion past the
+ *   words leaves the comment holding only those struck words, whichever
+ *   way that deletion is resolved. A range opening among
  *   the replaced words keeps its marker before the new words, as above; if
  *   it stays open past them, a range opening before it takes the new words
  *   too. The paragraph mark alone keeps no range.
@@ -198,10 +201,13 @@ export const rangeEndAfterDeletion = ({
       ? undefined
       : acceptedViewOf(before, (info) => isSameAuthorRecord(info, owner));
   if (placesText !== undefined && idKey(from.blockId) === idKey(to.blockId)) {
-    // Ranges opening before the replaced words (see the doc comment).
+    // Ranges opening before the replaced words (see the doc comment), from
+    // where the deletion starts: an unstated gap begins past every marker.
     const start = {
       offset: from.offset,
-      zeroWidthBefore: from.zeroWidthBefore ?? 0,
+      zeroWidthBefore:
+        from.zeroWidthBefore ??
+        zeroWidthLeavesAt(source.content, from.offset).length,
     };
     const opensBefore = new Set(
       leafSpans(source.content).flatMap(({ node, before: opening }) =>
@@ -210,11 +216,16 @@ export const rangeEndAfterDeletion = ({
           : [],
       ),
     );
-    const covered = coveredCommentIds(before, { view: "unstruck" });
+    // The document-wide coverage scan runs only for a range opening before.
+    let covered: ReadonlySet<number> | undefined;
     const passed = pastEndedComments(target.content, gap, ownView);
     const placed = gapOutsideExhaustedComments({
       document: after,
-      empties: (id) => covered.has(id) && opensBefore.has(id),
+      empties: (id) => {
+        if (!opensBefore.has(id)) return false;
+        covered ??= coveredCommentIds(before, { view: "unstruck" });
+        return covered.has(id);
+      },
       story: from.story,
       paragraph: target,
       gap: passed,

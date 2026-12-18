@@ -76,8 +76,11 @@ type ReplaceOptions = {
   document: Document;
   blockId: string;
   start?: number;
-  /** Markers at `start` the replaced words begin past. */
-  startPast?: number;
+  /**
+   * Markers at `start` the replaced words begin past; `"unstated"` leaves
+   * `zeroWidthBefore` out, so the range begins past them all.
+   */
+  startPast?: number | "unstated";
   length: number;
   tracked: boolean;
   suggestionId?: string;
@@ -94,7 +97,10 @@ const replaceWords = ({
   const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
   const intent = {
     type: "replaceText" as const,
-    from: { ...at(start), zeroWidthBefore: startPast },
+    from:
+      startPast === "unstated"
+        ? at(start)
+        : { ...at(start), zeroWidthBefore: startPast },
     to: at(start + length),
     text: "new",
   };
@@ -183,25 +189,77 @@ test("a tracked replacement goes into a range an earlier paragraph opens, before
 });
 
 for (const tracked of [false, true])
-  // A range opening before the replaced words (`rangeEndAfterDeletion`).
-  test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held up to the next paragraph's start, past its opening, leaves it`, () => {
-    const document = documentOf([OPENING, run("T")], [...ENDING, run("x")]);
+  for (const startPast of [1, "unstated"] as const)
+    // A range opening before the replaced words (`rangeEndAfterDeletion`).
+    test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held up to the next paragraph's start, past its opening (${startPast}), leaves it`, () => {
+      const document = documentOf([OPENING, run("T")], [...ENDING, run("x")]);
+      const edited = replaceWords({
+        document,
+        blockId: IDS[0],
+        startPast,
+        length: 1,
+        tracked,
+      });
+      const accepted = tracked
+        ? resolveAll(edited, REVISION_DECISIONS.ACCEPT)
+        : edited;
+      expect([layout(accepted, 0), layout(accepted, 1)]).toEqual(["new", "x"]);
+      expect(accepted.package.document.comments ?? []).toEqual([]);
+      if (!tracked) return;
+      expect(layout(edited, 0)).toBe("+new+[-T-");
+      const rejected = resolveAll(edited, REVISION_DECISIONS.REJECT);
+      expect([layout(rejected, 0), layout(rejected, 1)]).toEqual(["[T", "]x"]);
+    });
+
+for (const tracked of [false, true])
+  // Struck words are no content a range keeps (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held, past its opening, leaves it to another author's deletion in the next paragraph`, () => {
+    const document = documentOf(
+      [run("x "), OPENING, run("old")],
+      [
+        {
+          type: "deletion",
+          info: { id: 9, author: "B", date: DATE },
+          content: [run("gone")],
+        },
+        ...ENDING,
+        run(" after"),
+      ],
+    );
     const edited = replaceWords({
       document,
       blockId: IDS[0],
+      start: 2,
       startPast: 1,
-      length: 1,
+      length: 3,
       tracked,
     });
     const accepted = tracked
-      ? resolveAll(edited, REVISION_DECISIONS.ACCEPT)
+      ? applyDocumentOps(edited, [
+          {
+            type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+            story: OP_STORIES.MAIN,
+            revisionIds: edited.package.document.content.flatMap((block) =>
+              block.type === "paragraph"
+                ? block.content.flatMap((node) =>
+                    (node.type === "insertion" || node.type === "deletion") &&
+                    node.info.author === "A"
+                      ? [node.info.id]
+                      : [],
+                  )
+                : [],
+            ),
+            decision: REVISION_DECISIONS.ACCEPT,
+          },
+        ]).unwrap().document
       : edited;
-    expect([layout(accepted, 0), layout(accepted, 1)]).toEqual(["new", "x"]);
-    expect(accepted.package.document.comments ?? []).toEqual([]);
-    if (!tracked) return;
-    expect(layout(edited, 0)).toBe("+new+[-T-");
-    const rejected = resolveAll(edited, REVISION_DECISIONS.REJECT);
-    expect([layout(rejected, 0), layout(rejected, 1)]).toEqual(["[T", "]x"]);
+    expect([layout(accepted, 0), layout(accepted, 1)]).toEqual([
+      "x new[",
+      "-gone-] after",
+    ]);
+    expect(
+      (accepted.package.document.comments ?? []).map(({ id }) => id),
+    ).toEqual([1]);
   });
 
 for (const tracked of [false, true])
