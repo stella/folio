@@ -634,9 +634,8 @@ describe("toFlowBlocks paragraph formatting", () => {
     expect(blocks.at(1)).toMatchObject({ pmStart: 2, pmEnd: 3 });
     expect(blocks.at(2)).toMatchObject({ pmStart: 3, pmEnd: 4 });
     expect(
-      blocks.at(2)?.kind === "paragraph" &&
-        expectParagraphFlowBlock(blocks.at(2)).attrs
-          ?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(blocks.at(2)).attrs
+        ?.suppressEmptyParagraphHeight,
     ).toBeFalsy();
   });
 
@@ -1182,14 +1181,11 @@ describe("toFlowBlocks paragraph formatting", () => {
       "paragraph",
     ]);
     expect(
-      compact.at(1)?.kind === "paragraph" &&
-        expectParagraphFlowBlock(compact.at(1)).attrs
-          ?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(compact.at(1)).attrs
+        ?.suppressEmptyParagraphHeight,
     ).toBe(true);
     expect(
-      split.at(1)?.kind === "paragraph" &&
-        expectParagraphFlowBlock(split.at(1)).attrs
-          ?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(split.at(1)).attrs?.suppressEmptyParagraphHeight,
     ).toBeFalsy();
     expect(compact.at(0)).toMatchObject({ pmStart: 1, pmEnd: 2 });
     expect(compact.at(1)).toMatchObject({ pmStart: 2, pmEnd: 3 });
@@ -1761,7 +1757,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.defaultFontSize).toBe(1);
     expect(paragraph.attrs?.defaultFontFamily).toBe("Arial");
     expect(paragraph.attrs?.outlineLevel).toEqual({
@@ -1793,7 +1788,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.defaultFontSize).toBe(8);
     expect(paragraph.attrs?.defaultFontFamily).toBe("Arial Narrow");
   });
@@ -1887,7 +1881,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.hasDirectParagraphFormatting).toBe(true);
   });
 
@@ -1896,7 +1889,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.hasDirectParagraphFormatting).toBeUndefined();
   });
 
@@ -1909,7 +1901,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.hasDirectParagraphFormatting).toBeUndefined();
     expect(paragraph.attrs?.hasDirectParagraphMarkFormatting).toBe(true);
   });
@@ -1921,7 +1912,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.hasDirectParagraphMarkFormatting).toBeUndefined();
   });
 
@@ -1934,7 +1924,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.renderedPageBreakBefore).toBe(true);
   });
 
@@ -2182,7 +2171,6 @@ describe("toFlowBlocks paragraph formatting", () => {
     const blocks = toFlowBlocks(doc);
     const paragraph = expectParagraphFlowBlock(blocks.at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.spacing).toBeUndefined();
     expect(paragraph.attrs?.indent).toBeUndefined();
   });
@@ -2211,7 +2199,6 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
     expect(paragraph.attrs?.spacing?.after).toBe(AUTO_PARAGRAPH_SPACING_PX);
     expect(paragraph.attrs?.automaticSpacing).toEqual({
@@ -2495,7 +2482,6 @@ describe("toFlowBlocks paragraph formatting", () => {
     const blocks = toFlowBlocks(doc);
     const paragraph = expectParagraphFlowBlock(blocks.at(0));
 
-    expect(paragraph.kind).toBe("paragraph");
     expect(paragraph.attrs?.spacing).toEqual({
       line: 1,
       lineRule: "auto",
