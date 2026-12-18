@@ -20,10 +20,6 @@ import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { sizeProportionalCharWidth } from "@stll/folio-core/layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "@stll/folio-core/layout-engine/measure/cache";
 import { resetCanvasContext } from "@stll/folio-core/layout-engine/measure/measureContainer";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "@stll/folio-core/layout-engine/measure/measureProvider";
 import type { EditorReadOnlyReason } from "@stll/folio-core/managers/EditorModeManager";
 
 import { itemAt } from "../../../../test/itemAt";
@@ -139,7 +135,6 @@ test("host review display modes change visible layout without changing saved DOC
   const commentIdsByMode: string[][] = [];
   const savedByMode: Uint8Array[] = [];
   let initialDoc: PMNode | null = null;
-  const previousMeasureProvider = getMeasureProvider();
   const originalGetContext =
     Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
@@ -310,9 +305,7 @@ test("host review display modes change visible layout without changing saved DOC
       "getContext",
       originalGetContext,
     );
-    setMeasureProvider(previousMeasureProvider);
     resetCanvasContext();
-    clearAllCaches();
     container.remove();
   }
 });

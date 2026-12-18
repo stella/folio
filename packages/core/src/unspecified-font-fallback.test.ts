@@ -4,7 +4,7 @@
  * reference in `w:docDefaults`, keeps the fallback out of layout entirely.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildRawPackage, SECTION } from "./__tests__/documentShapes";
 import { createDocx } from "./docx/rezip";
@@ -13,14 +13,10 @@ import {
   DEFAULT_FONT_FAMILY,
   ptToPx,
 } from "./layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "./layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "./layout-engine/measure/measureProvider";
 import type { FontStyle } from "./layout-engine/measure/measureTypes";
 import type { Document, StyleDefinitions, Theme } from "./types/document";
 
-let installed = getMeasureProvider();
 let measuredFamilies = new Set<string | undefined>();
 
 const metricsOf = (fontSize: number | undefined) => {
@@ -42,7 +38,6 @@ const widthOf = (text: string, style: FontStyle) => {
 };
 
 beforeEach(() => {
-  installed = getMeasureProvider();
   measuredFamilies = new Set();
   setMeasureProvider({
     getFontMetrics: (style) => {
@@ -74,10 +69,6 @@ beforeEach(() => {
       };
     },
   });
-});
-
-afterEach(() => {
-  setMeasureProvider(installed);
 });
 
 const documentWith = (styles: StyleDefinitions, theme?: Theme): Document => ({

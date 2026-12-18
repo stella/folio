@@ -27,14 +27,11 @@
  * whole-document assertion below carries the load for the rest.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { layoutDocxHeadless } from "../headless-layout";
 import { ptToPx } from "../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../layout-engine/measure/measureProvider";
 import { getPageTextFromLayout } from "../paged-layout/pageText";
 import { buildDisplayList } from "./build/buildDisplayList";
 import type { DisplayPage, DisplayPrimitive } from "./types";
@@ -145,16 +142,6 @@ const firstUncoveredIndex = (needle: string, haystack: string): number => {
 };
 
 describe("every character the engine placed on a page is painted", () => {
-  // The provider is process-wide state that the bun preload installs once, so
-  // it is restored after every test rather than at the end of the happy path:
-  // a failed assertion would otherwise leave the fixed-width provider in place
-  // and fail whichever file bun runs next, as that file's bug.
-  const installed = getMeasureProvider();
-
-  afterEach(() => {
-    setMeasureProvider(installed);
-  });
-
   for (const fixture of FIXTURES) {
     const name = fixture.pathname.split("/").at(-1) ?? "fixture";
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
@@ -20,9 +20,7 @@ const ratioOf = (name: string | undefined): number => {
   return RATIOS[FAMILIES.find((family) => family === name) ?? "Text"];
 };
 
-let installedProvider = getMeasureProvider();
-beforeAll(() => {
-  installedProvider = getMeasureProvider();
+beforeEach(() => {
   installFixedWidthProvider();
   const fixed = getMeasureProvider();
   setMeasureProvider({
@@ -32,9 +30,6 @@ beforeAll(() => {
       singleLineRatio: ratioOf(style.fontFamily),
     }),
   });
-});
-afterAll(() => {
-  setMeasureProvider(installedProvider);
 });
 
 const face = fc.record({

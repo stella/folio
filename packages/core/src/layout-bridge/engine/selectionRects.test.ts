@@ -5,10 +5,6 @@ import {
   installCanvasMeasureProvider,
   resetCanvasContext,
 } from "../../layout-engine/measure/measureContainer";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
 import type {
   Layout,
   Measure,
@@ -20,7 +16,6 @@ import { hitTestTableCell } from "./hitTest";
 import { getCaretPosition, selectionToRects } from "./selectionRects";
 
 const originalDocument = globalThis.document;
-const originalMeasureProvider = getMeasureProvider();
 
 beforeEach(() => {
   Object.defineProperty(globalThis, "document", {
@@ -53,8 +48,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  setMeasureProvider(originalMeasureProvider);
-  clearAllCaches();
   resetCanvasContext();
 });
 
