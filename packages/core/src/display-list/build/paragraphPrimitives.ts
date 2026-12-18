@@ -39,6 +39,7 @@ import {
 } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
 import { measureFieldWidth } from "../../layout-engine/measure/paragraphMeasureShared";
+import { defaultTabStopPastLineEnd } from "../../layout-engine/measure/paragraphTabs";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -1477,6 +1478,7 @@ const paintLine = ({
           tabContext,
           layoutXPx,
           layoutRightEdgeXPx: geometry.layoutRightEdgeXPx,
+          isLastLine,
         });
         place(levelOf(index), tab.widthPx, (paintXPx) => {
           paintTabLeader({
@@ -1774,6 +1776,7 @@ type ResolveTabOptions = {
   readonly tabContext: TabContext;
   readonly layoutXPx: number;
   readonly layoutRightEdgeXPx: number;
+  readonly isLastLine: boolean;
 };
 
 type ResolvedTab = {
@@ -1797,6 +1800,7 @@ const resolveTab = ({
   tabContext,
   layoutXPx,
   layoutRightEdgeXPx,
+  isLastLine,
 }: ResolveTabOptions): ResolvedTab => {
   let followingWidthPx = 0;
   let followingText = "";
@@ -1844,6 +1848,13 @@ const resolveTab = ({
 
   let widthPx = result.width;
   if (
+    !isLastLine &&
+    index > 0 &&
+    index === runs.length - 1 &&
+    defaultTabStopPastLineEnd(result, layoutXPx + widthPx, layoutRightEdgeXPx)
+  ) {
+    widthPx = 0;
+  } else if (
     result.alignment === "end" &&
     layoutXPx + widthPx + followingWidthPx >
       layoutRightEdgeXPx + WIDTH_EPSILON_PX

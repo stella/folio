@@ -1633,3 +1633,48 @@ describe("buildDisplayList: split table row visibility", () => {
     }, fakeMeasure);
   });
 });
+
+describe("overflowing default tab before preserved leading spaces", () => {
+  test("starts the continuation line at the left indent with all leading spaces preserved", () => {
+    withFakeTextMeasure(() => {
+      const leftIndent = 20;
+      const rightIndent = 10;
+      const leadingSpaces = 106;
+      const continuationText = `${" ".repeat(leadingSpaces)}alpha beta`;
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "overflowing-default-tab-spaces-paint",
+        runs: [
+          ...Array.from({ length: 13 }, () => ({ kind: "tab" as const })),
+          { kind: "text", text: continuationText },
+        ],
+        attrs: {
+          defaultTabStopTwips: 720,
+          indent: { left: leftIndent, right: rightIndent },
+        },
+      };
+
+      const list = buildFrom([block]);
+      const page = list.pages.at(0);
+      expect(page).toBeDefined();
+      const painted = glyphRuns(page?.primitives ?? []);
+      expect(painted).toHaveLength(1);
+      const continuationRun = painted.at(0);
+      expect(continuationRun?.text).toBe(continuationText);
+      expect(continuationRun?.xPx).toBe(MARGINS.left + leftIndent);
+      expect(continuationRun?.advancesPx.slice(0, leadingSpaces)).toEqual(
+        Array.from({ length: leadingSpaces }, () => CHAR_WIDTH_PX),
+      );
+      const tabRegions = flattenRegions(page?.regions ?? []).filter(
+        (region) => region.kind === "tab",
+      );
+      expect(tabRegions).toHaveLength(13);
+      expect(tabRegions.at(-1)?.rect.widthPx).toBe(0);
+      for (const region of tabRegions) {
+        expect(region.rect.xPx + region.rect.widthPx).toBeLessThanOrEqual(
+          MARGINS.left + CONTENT_WIDTH - rightIndent,
+        );
+      }
+    }, fakeMeasure);
+  });
+});
