@@ -586,8 +586,16 @@ const displayTurnCenter = ({
         if (found) return found;
         break;
       }
-      default:
+      case "glyphRun":
+      case "rect":
+      case "line":
+      case "polygon":
+      case "polyline":
+      case "image":
         break;
+      default:
+        primitive satisfies never;
+        return expect.unreachable("unhandled display primitive");
     }
   }
   return undefined;
