@@ -316,6 +316,17 @@ export const drawCoverageAssertions = (
     }
     return undefined;
   };
+  const importedNames = new Set(
+    program.body.flatMap((statement) =>
+      statement.type === "ImportDeclaration"
+        ? statement.specifiers.map((specifier) => specifier.local.name)
+        : [],
+    ),
+  );
+  /** Whether `identifier` names an import binding of this module. */
+  const imported = (identifier: Node & { name: string }): boolean =>
+    importedNames.has(identifier.name) &&
+    resolve(identifier)?.scope === program;
   const scopeOfKey = new Map<string, Node>();
   const bindingKey = (binding: Binding): string => {
     const key = keyOf(binding);
@@ -486,6 +497,11 @@ export const drawCoverageAssertions = (
     if (visiting.has(scope)) return { writes, asserts };
     visiting.add(scope);
     const addWrite = (target: Node) => {
+      // An import is another module's value: a call such as
+      // `EditorState.create(...).tr.delete(...)` writes what the call made,
+      // never a tally this module keeps.
+      const identifier = rootIdentifier(target);
+      if (identifier !== undefined && imported(identifier)) return;
       const key = resolveKey(target);
       if (key !== undefined) writes.add(key);
     };

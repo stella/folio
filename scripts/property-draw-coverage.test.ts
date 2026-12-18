@@ -125,4 +125,19 @@ describe("assertions over a property's draw", () => {
       ).map(({ site, tallies }) => `${site} ${tallies.join(",")}`),
     ).toEqual(["probe.ts:7 tally"]);
   });
+
+  test("a call on an import writes what the call made, not the import", () => {
+    expect(
+      drawCoverageAssertions(
+        "probe.ts",
+        [
+          'import fc from "fast-check";',
+          'import { Builder } from "builder";',
+          "const run = (p: unknown) => p;",
+          "run(fc.property(fc.nat(), () => { Builder.create().items.push(1); }));",
+          "expect(Builder.create().items).toEqual([1]);",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
 });
