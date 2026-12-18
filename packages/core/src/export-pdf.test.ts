@@ -207,6 +207,151 @@ const groupedDrawingDocx = async (picture = ""): Promise<ArrayBuffer> => {
   return (await zip.generate()).buffer;
 };
 
+type MinimalTiffOptions = {
+  readonly littleEndian: boolean;
+  readonly channels: 3 | 4;
+  readonly compression?: number;
+};
+
+/** Minimal 2x1 classic TIFF built from scratch for headless PDF export tests. */
+const minimalTiff = ({
+  littleEndian,
+  channels,
+  compression = 1,
+}: MinimalTiffOptions): Uint8Array => {
+  const width = 2;
+  const height = 1;
+  const entries: { tag: number; type: number; values: number[] }[] = [
+    { tag: 256, type: 4, values: [width] },
+    { tag: 257, type: 4, values: [height] },
+    { tag: 258, type: 3, values: Array.from({ length: channels }, () => 8) },
+    { tag: 259, type: 3, values: [compression] },
+    { tag: 262, type: 3, values: [2] },
+    { tag: 273, type: 4, values: [0] },
+    { tag: 274, type: 3, values: [1] },
+    { tag: 277, type: 3, values: [channels] },
+    { tag: 278, type: 4, values: [height] },
+    { tag: 279, type: 4, values: [width * height * channels] },
+    { tag: 284, type: 3, values: [1] },
+    ...(channels === 4 ? [{ tag: 338, type: 3, values: [2] }] : []),
+  ];
+  const ifdOffset = 8;
+  const bitsOffset = ifdOffset + 2 + entries.length * 12 + 4;
+  const pixelOffset = bitsOffset + channels * 2;
+  const pixelBytes =
+    channels === 4
+      ? Uint8Array.from([255, 0, 0, 255, 0, 0, 255, 128])
+      : Uint8Array.from([255, 0, 0, 0, 0, 255]);
+  const out = new Uint8Array(pixelOffset + pixelBytes.length);
+  const view = new DataView(out.buffer);
+  out[0] = littleEndian ? 0x49 : 0x4d;
+  out[1] = littleEndian ? 0x49 : 0x4d;
+  view.setUint16(2, 42, littleEndian);
+  view.setUint32(4, ifdOffset, littleEndian);
+  view.setUint16(ifdOffset, entries.length, littleEndian);
+
+  for (const [index, entry] of entries.entries()) {
+    const pos = ifdOffset + 2 + index * 12;
+    view.setUint16(pos, entry.tag, littleEndian);
+    view.setUint16(pos + 2, entry.type, littleEndian);
+    view.setUint32(pos + 4, entry.values.length, littleEndian);
+    if (entry.tag === 258) {
+      view.setUint32(pos + 8, bitsOffset, littleEndian);
+      for (let channel = 0; channel < channels; channel += 1) {
+        view.setUint16(bitsOffset + channel * 2, 8, littleEndian);
+      }
+    } else if (entry.tag === 273) {
+      view.setUint32(pos + 8, pixelOffset, littleEndian);
+    } else if (entry.type === 3) {
+      view.setUint16(pos + 8, entry.values[0] ?? 0, littleEndian);
+    } else {
+      view.setUint32(pos + 8, entry.values[0] ?? 0, littleEndian);
+    }
+  }
+  out.set(pixelBytes, pixelOffset);
+  return out;
+};
+
+const tiffInlineDocx = async (tiffBytes: Uint8Array): Promise<ArrayBuffer> => {
+  const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="tif" ContentType="image/tiff"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+  );
+  zip.set("_rels/.rels", PACKAGE_PARTS["_rels/.rels"]);
+  zip.set(
+    "word/_rels/document.xml.rels",
+    `<Relationships xmlns="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.tif"/></Relationships>`,
+  );
+  zip.set("word/media/image1.tif", tiffBytes);
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><w:body><w:p><w:r><w:drawing><wp:inline><wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="TIFF"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="image1.tif"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId9"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>`,
+  );
+  return (await zip.generate()).buffer;
+};
+
+describe("exportDocxToPdf with uncompressed classic TIFF images", () => {
+  test.each([true, false])(
+    "embeds uncompressed RGB TIFF (littleEndian=%s) without unsupported reports",
+    async (littleEndian) => {
+      const docx = await tiffInlineDocx(
+        minimalTiff({ littleEndian, channels: 3 }),
+      );
+      const result = await exportDocxToPdf(docx, {
+        fonts: NO_FONTS,
+        timestamp: "2026-01-01T00:00:00.000Z",
+      });
+      if (result.isErr()) {
+        throw result.error;
+      }
+      expect(result.value.unsupported).toEqual([]);
+      const pdf = new TextDecoder("latin1").decode(result.value.bytes);
+      expect(pdf).toContain("/Subtype /Image");
+      expect(pdf).toContain("/ColorSpace /DeviceRGB");
+      expect(pdf).not.toContain("/SMask");
+    },
+  );
+
+  test("embeds straight-alpha RGBA TIFF with an /SMask soft mask", async () => {
+    const docx = await tiffInlineDocx(
+      minimalTiff({ littleEndian: false, channels: 4 }),
+    );
+    const result = await exportDocxToPdf(docx, {
+      fonts: NO_FONTS,
+      timestamp: "2026-01-01T00:00:00.000Z",
+    });
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(result.value.unsupported).toEqual([]);
+    const pdf = new TextDecoder("latin1").decode(result.value.bytes);
+    expect(pdf).toContain("/Subtype /Image");
+    expect(pdf).toContain("/ColorSpace /DeviceRGB");
+    expect(pdf).toContain("/SMask");
+    expect(pdf).toContain("/ColorSpace /DeviceGray");
+  });
+
+  test("reports an unsupported compressed TIFF as imageFormat without failing export", async () => {
+    const docx = await tiffInlineDocx(
+      minimalTiff({ littleEndian: true, channels: 3, compression: 5 }),
+    );
+    const result = await exportDocxToPdf(docx, {
+      fonts: NO_FONTS,
+      timestamp: "2026-01-01T00:00:00.000Z",
+    });
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(
+      result.value.unsupported.map(({ construct, pageIndex }) => ({
+        construct,
+        pageIndex,
+      })),
+    ).toEqual([{ construct: "imageFormat", pageIndex: 0 }]);
+  });
+});
+
 describe("exportDocxToPdf and a picture PDF cannot represent", () => {
   test("a shape group is drawn, once for both pages that show it", async () => {
     const result = await exportDocxToPdf(await groupedDrawingDocx(), {
