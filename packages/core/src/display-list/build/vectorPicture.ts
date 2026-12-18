@@ -669,31 +669,49 @@ class PictureReader {
     let definition: XmlElement | undefined = first;
     let space = matrix;
     while (definition !== undefined) {
-      const attributes = checkedAttributes(definition, "clipPath");
-      const { child, shape } = clipShapeOf(definition);
-      const shapeAttributes = checkedAttributes(child, shape);
-      if (shapeAttributes["clip-path"] !== undefined) {
-        return refuse("an SVG clip path whose shape is clipped itself");
-      }
-      space = composeMatrix(space, transformIn(attributes["transform"]));
-      const commands = shapeCommands(
-        shape,
-        shapeAttributes,
-        composeMatrix(space, transformIn(shapeAttributes["transform"])),
-      );
-      this.spend(commands.length + 1);
-      clips.unshift({
-        commands,
-        rule: paintOf(shapeAttributes, paintOf(attributes, INITIAL_PAINT))
-          .clipRule,
-      });
+      const own = this.clipOf(definition, space);
+      this.spend(own.clip.commands.length + 1);
+      clips.unshift(own.clip);
       if (clips.length > this.clipPaths.size) {
         return refuse("an SVG clip path that names itself");
       }
-      const next = attributes["clip-path"];
-      definition = next === undefined ? undefined : this.clipNamed(next);
+      space = own.space;
+      definition = own.next;
     }
     return clips;
+  }
+
+  /** One clip path's own clip, and the clip path it is clipped by. */
+  private clipOf(
+    definition: XmlElement,
+    outer: DisplayMatrix,
+  ): {
+    readonly clip: DisplayVectorPath;
+    readonly space: DisplayMatrix;
+    readonly next: XmlElement | undefined;
+  } {
+    const attributes = checkedAttributes(definition, "clipPath");
+    const { child, shape } = clipShapeOf(definition);
+    const shapeAttributes = checkedAttributes(child, shape);
+    if (shapeAttributes["clip-path"] !== undefined) {
+      return refuse("an SVG clip path whose shape is clipped itself");
+    }
+    const space = composeMatrix(outer, transformIn(attributes["transform"]));
+    const commands = shapeCommands(
+      shape,
+      shapeAttributes,
+      composeMatrix(space, transformIn(shapeAttributes["transform"])),
+    );
+    const next = attributes["clip-path"];
+    return {
+      clip: {
+        commands,
+        rule: paintOf(shapeAttributes, paintOf(attributes, INITIAL_PAINT))
+          .clipRule,
+      },
+      space,
+      next: next === undefined ? undefined : this.clipNamed(next),
+    };
   }
 
   private scopeOf(
@@ -730,7 +748,11 @@ class PictureReader {
         if (getLocalName(definition.name) !== "clipPath") {
           refuse("an SVG definition that is not a clip path");
         }
-        this.clipChain(definition, outer.matrix);
+        // Each definition once: a chain is checked link by link, whatever
+        // number of clip paths name it.
+        this.spend(
+          this.clipOf(definition, outer.matrix).clip.commands.length + 1,
+        );
       }
       return;
     }

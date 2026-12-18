@@ -318,6 +318,28 @@ describe("an SVG picture as drawing instructions", () => {
     },
   );
 
+  test("a long chain of clip paths is checked once a link", () => {
+    // One large clip under 255 small ones, as a converted metafile writes an
+    // intersection of clip regions.
+    const corners = Array.from(
+      { length: 400 },
+      (_, index) =>
+        `M${String(index)} 0L${String(index + 1)} 0L${String(index + 1)} 1Z`,
+    ).join("");
+    const chain = Array.from(
+      { length: 255 },
+      (_, index) =>
+        `<clipPath id="c${String(index + 1)}" clip-path="url(#c${String(index)})"><rect width="10" height="10"/></clipPath>`,
+    ).join("");
+    const { marks } = drawnPicture(
+      svgOf(
+        `<defs><clipPath id="c0"><path d="${corners}"/></clipPath>${chain}</defs><rect width="5" height="5" clip-path="url(#c255)"/>`,
+      ),
+    );
+
+    expect(marks).toHaveLength(1);
+  });
+
   test("a clip path that names itself is refused", () => {
     expect(() =>
       drawnPicture(
