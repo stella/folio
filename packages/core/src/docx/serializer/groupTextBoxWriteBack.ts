@@ -63,36 +63,56 @@ type ForEachRunOptions = {
   /** The tracked changes `content` is in, outermost first. */
   revision: string;
   onRun: (run: Run, revision: string) => void;
+  /** Content shown between runs, which no text box is lifted out of. */
+  onShown: () => void;
 };
 
 /**
  * Every run in document order, through the containers a text box is lifted
  * from, with the tracked changes it is in.
  */
-const forEachRun = ({ content, revision, onRun }: ForEachRunOptions): void => {
+const forEachRun = (options: ForEachRunOptions): void => {
+  const { content, revision, onRun, onShown } = options;
   for (const item of content) {
     switch (item.type) {
       case "run":
         onRun(item, revision);
         break;
       case "hyperlink":
-        forEachRun({ content: item.children, revision, onRun });
+        forEachRun({ ...options, content: item.children });
         break;
       case "inlineSdt":
-        forEachRun({ content: item.content, revision, onRun });
+        forEachRun({ ...options, content: item.content });
         break;
       case "insertion":
       case "deletion":
       case "moveFrom":
       case "moveTo":
         forEachRun({
+          ...options,
           content: item.content,
           revision: `${revision}/${item.type}:${item.info.id}`,
-          onRun,
         });
         break;
-      default:
+      case "simpleField":
+      case "complexField":
+      case "mathEquation":
+      case "inlineWrapper":
+      case "preservedInline":
+        onShown();
         break;
+      case "bookmarkStart":
+      case "bookmarkEnd":
+      case "commentRangeStart":
+      case "commentRangeEnd":
+      case "commentReference":
+      case "moveFromRangeStart":
+      case "moveFromRangeEnd":
+      case "moveToRangeStart":
+      case "moveToRangeEnd":
+        break;
+      default:
+        return item satisfies never;
     }
   }
 };
@@ -170,6 +190,9 @@ export const writeGroupTextBoxesBack = (
         )
           absorbed.set(content, behind.drawing);
       }
+    },
+    onShown: () => {
+      behind = undefined;
     },
   });
   if (absorbed.size === 0) {

@@ -690,6 +690,7 @@ test("a drawing record decodes only as one of the model's drawings", () => {
     { ...preview, rawXmlMode: "editable" },
     { ...preview, liftedTextBoxes: [] },
     { ...preview, liftedTextBoxes: [{ path: ["0"], text: "fingerprint" }] },
+    { ...preview, liftedTextBoxes: [{ path: [], text: "x" }] },
     { ...preview, liftedTextBoxes: [{ path: [0] }] },
     { ...preview, liftedTextBoxes: [{ path: [0], text: "x", extra: 1 }] },
   ])

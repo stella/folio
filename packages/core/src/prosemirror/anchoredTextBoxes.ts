@@ -79,10 +79,14 @@ export const anchoredTextBoxId = (node: PMNode): string | undefined => {
  */
 const groupTextBoxAnchorIds = ($in: ResolvedPos): Set<string> => {
   const ids = new Set<string>();
-  if ($in.depth === 0) return ids;
-  const container = $in.node($in.depth - 1);
+  // The drawing may sit in an inline container, such as a content control,
+  // inside the paragraph.
+  let paragraph = $in.depth;
+  while (paragraph > 0 && !$in.node(paragraph).isTextblock) paragraph -= 1;
+  if (paragraph === 0) return ids;
+  const container = $in.node(paragraph - 1);
   for (
-    let index = $in.index($in.depth - 1) + 1;
+    let index = $in.index(paragraph - 1) + 1;
     index < container.childCount;
     index += 1
   ) {
@@ -186,7 +190,7 @@ export const groupDrawingAnchorIdsIn = (content: Fragment): Set<string> => {
   const collect = (fragment: Fragment): void => {
     let inGroup = false;
     fragment.forEach((node) => {
-      if (!node.isInline) {
+      if (!node.isLeaf) {
         inGroup = false;
         collect(node.content);
         return;

@@ -42,6 +42,7 @@ import {
   outsideGroupDrawing,
   textBoxAnchorIdOf,
 } from "../prosemirror/anchoredTextBoxes";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
@@ -139,16 +140,8 @@ type PackageOptions = {
   before?: UnliftedHost;
 };
 
-/**
- * "One", the group, `after`, the other group if any and "three" in one
- * paragraph, then "Tail".
- */
-const packageWith = async ({
-  group,
-  other = null,
-  after = "two",
-  before,
-}: PackageOptions): Promise<Document> => {
+/** A package whose body is `body`, with a picture part. */
+const packageOf = async (body: string): Promise<Document> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -163,15 +156,30 @@ const packageWith = async ({
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="rIdImage" Type="${OFFICE}/image" Target="media/dot.png"/></Relationships>`,
   );
   zip.set("word/media/dot.png", PNG);
+  zip.set(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body>${body}</w:body></w:document>`,
+  );
+  return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
+};
+
+/**
+ * "One", the group, `after`, the other group if any and "three" in one
+ * paragraph, then "Tail".
+ */
+const packageWith = async ({
+  group,
+  other = null,
+  after = "two",
+  before,
+}: PackageOptions): Promise<Document> => {
   const second =
     other === null
       ? ""
       : `<w:r>${groupXml({ ...other, id: other.id + 10 })}</w:r><w:r><w:t>three</w:t></w:r>`;
-  zip.set(
-    "word/document.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r>${before === undefined ? "" : `<w:r>${unliftedHostXml(before, group)}</w:r>`}<w:r>${groupXml(group)}</w:r>${after === "" ? "" : `<w:r><w:t>${after}</w:t></w:r>`}${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
+  return packageOf(
+    `<w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r>${before === undefined ? "" : `<w:r>${unliftedHostXml(before, group)}</w:r>`}<w:r>${groupXml(group)}</w:r>${after === "" ? "" : `<w:r><w:t>${after}</w:t></w:r>`}${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p>`,
   );
-  return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
 };
 
 /** Mark the text of every lifted text box of `document` edited, as typing does. */
@@ -234,6 +242,9 @@ const positionOf = (
 };
 
 const isImage = ({ type }: ProseNode) => type.name === "image";
+
+/** The clipboard transforms of an editor that has none. */
+const UNTRANSFORMED = (slice: Slice): Slice => slice;
 
 /** Where the caret stands right after the picture at `image` and its anchors. */
 const afterAnchors = (doc: ProseNode, image: number): number => {
@@ -493,7 +504,7 @@ const perform = async ({
         state,
         slice: drawing.content(),
         target: beside ? image + 1 : tailOf(doc),
-        drag: { type: "copy", selection: drawing },
+        drag: { type: "copy", selection: drawing, transform: UNTRANSFORMED },
       }).unwrap();
       expect(commit.warnings).toEqual([]);
       return { state: publish(session, state, commit), commits: 1 };
@@ -519,6 +530,7 @@ const perform = async ({
         drag: {
           type: move ? "move" : "copy",
           selection: draggedSelection(dragging, captured),
+          transform: UNTRANSFORMED,
         },
       }).unwrap();
       expect(commit.warnings).toEqual([]);
@@ -612,42 +624,47 @@ const perform = async ({
       );
       return { state, commits: 0 };
     }
-    case "copyParagraph":
-    case "pasteParagraph":
     case "moveDrawing": {
+      // A move ahead of the anchors of the group it leaves: the drop lands
+      // after them, past the moved group itself.
+      const commit = prepareCanonicalDrop({
+        session,
+        state,
+        slice: doc.slice(image, image + 1),
+        target: besideOrTail(doc),
+        drag: {
+          type: "move",
+          selection: NodeSelection.create(doc, image),
+          transform: UNTRANSFORMED,
+        },
+      }).unwrap();
+      expect(commit.warnings).toEqual([]);
+      return { state: publish(session, state, commit), commits: 1 };
+    }
+    case "copyParagraph":
+    case "pasteParagraph": {
       const copied =
         name === "pasteParagraph"
           ? createCanonicalSession(copiedFrom).unwrap().projection.doc
           : doc;
-      const range =
-        name === "moveDrawing"
-          ? { from: image, to: image + 1 }
-          : {
-              from: 0,
-              to: positionOf(copied, ({ text }) => text === "Tail") - 1,
-            };
-      const slice = copied.slice(range.from, range.to);
+      const slice = copied.slice(
+        0,
+        positionOf(copied, ({ text }) => text === "Tail") - 1,
+      );
       const sourceParts = await readClipboardPackageParts({
         document: copiedFrom,
         markup: sliceKeptMarkup(slice),
       });
-      // A move ahead of the anchors of the group it leaves: the drop lands
-      // after them, past the moved group itself.
-      const target = besideOrTail(doc);
       const commit = prepareCanonicalPaste({
         session,
         state,
         slice,
-        ...(name === "moveDrawing"
-          ? { moveTarget: target, moveSource: range }
-          : {
-              pasteTarget: target,
-              // The editor names the session's own document as a copy's source.
-              sourceDocument: readModel(
-                name === "pasteParagraph" ? copiedFrom : session.document,
-              ),
-              ...(sourceParts === undefined ? {} : { sourceParts }),
-            }),
+        pasteTarget: besideOrTail(doc),
+        // The editor names the session's own document as a copy's source.
+        sourceDocument: readModel(
+          name === "pasteParagraph" ? copiedFrom : session.document,
+        ),
+        ...(sourceParts === undefined ? {} : { sourceParts }),
       }).unwrap();
       expect(commit.warnings).toEqual([]);
       return { state: publish(session, state, commit), commits: 1 };
@@ -1019,7 +1036,7 @@ test("a drag dropped onto itself changes nothing", async () => {
             state,
             slice,
             target,
-            drag: { type: "move", selection },
+            drag: { type: "move", selection, transform: UNTRANSFORMED },
           });
           expect(prepared.isErr() && prepared.error.reason).toBe("noChange");
           // Nothing is read from the paste, so nothing warns either.
@@ -1079,4 +1096,81 @@ test("a drawing that lifted no text boxes holds none of those standing after it"
       id: "a drawing that lifted no text boxes holds none of those standing after it",
     },
   );
+});
+
+/** The paragraph a group sits in, inside each container that holds one. */
+const GROUP_HOSTS = {
+  contentControl: (paragraph: string) =>
+    paragraph.replace(
+      /<w:r>(<w:drawing>.*<\/w:drawing>)<\/w:r>/su,
+      '<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent><w:r>$1</w:r></w:sdtContent></w:sdt>',
+    ),
+  textBoxTable: (paragraph: string) =>
+    `<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="8" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="90" name="Text box"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>${frame(0)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>${paragraph}</w:tc></w:tr></w:tbl><w:p/></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>`,
+} as const;
+
+test.each(Object.entries(GROUP_HOSTS))(
+  "a copy of a group's picture in a %s takes its text boxes along",
+  async (_host, wrap) => {
+    const texts = ["Alpha", "Beta"];
+    const doc = toProseDoc(
+      await packageOf(
+        wrap(
+          `<w:p><w:r><w:t>One</w:t></w:r><w:r>${groupXml({ id: 1, texts, nested: false, picture: true })}</w:r><w:r><w:t>two</w:t></w:r></w:p>`,
+        ),
+      ),
+    );
+    const image = positionOf(doc, isImage);
+    const copy = canonicalCopy(
+      EditorState.create({
+        doc,
+        selection: NodeSelection.create(doc, image),
+      }),
+    );
+    expect(groupDrawingAnchorIdsIn(copy.slice.content).size).toBe(texts.length);
+    expect(copy.textBoxes.size).toBe(texts.length);
+    expect(outsideGroupDrawing(doc, image + 1)).toBe(image + 1 + texts.length);
+  },
+);
+
+test("a drop takes what the editor's clipboard transforms made of the drag", async () => {
+  const session = createCanonicalSession(
+    await packageWith({
+      group: { id: 1, texts: ["Alpha"], nested: false, picture: false },
+    }),
+  ).unwrap();
+  const { doc } = session.projection;
+  const state = EditorState.create({ doc });
+  const image = positionOf(doc, isImage);
+  const target = positionOf(doc, ({ text }) => text === "Tail") + 2;
+  const transformed: Slice[] = [];
+  const transform = (slice: Slice): Slice => {
+    transformed.push(slice);
+    return slice;
+  };
+
+  // What the view dropped already went through the transforms.
+  const one = TextSelection.create(doc, 1, 4);
+  const word = prepareCanonicalDrop({
+    session,
+    state,
+    slice: new Slice(Fragment.from(state.schema.text("Uno")), 0, 0),
+    target,
+    drag: { type: "copy", selection: one, transform },
+  }).unwrap();
+  expect(transformed).toEqual([]);
+
+  // A picture dragged alone: its anchors come along, through the transforms.
+  const picture = NodeSelection.create(doc, image);
+  prepareCanonicalDrop({
+    session,
+    state,
+    slice: picture.content(),
+    target,
+    drag: { type: "copy", selection: picture, transform },
+  }).unwrap();
+  expect(
+    transformed.map((slice) => groupDrawingAnchorIdsIn(slice.content).size),
+  ).toEqual([1]);
+  expect(publish(session, state, word).doc.textContent).toContain("TaUnoil");
 });

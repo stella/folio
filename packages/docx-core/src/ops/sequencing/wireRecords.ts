@@ -330,13 +330,17 @@ type DrawingBranch<Mode extends DrawingRawXmlMode | undefined> =
     ? Extract<DrawingContent, { rawXmlMode: Mode }>
     : Extract<DrawingContent, { rawXmlMode?: undefined }>;
 
+const nonEmptyArray =
+  (check: Validator): Validator =>
+  (value) =>
+    Array.isArray(value) && value.length > 0 && value.every(check);
+
 const liftedTextBox = object({
-  path: array(natural),
+  path: nonEmptyArray(natural),
   text: string,
 } satisfies RecordFields<LiftedGroupTextBox>);
 
-const liftedTextBoxes: Validator = (value) =>
-  Array.isArray(value) && value.length > 0 && value.every(liftedTextBox);
+const liftedTextBoxes = nonEmptyArray(liftedTextBox);
 
 /**
  * A drawing's fields by its raw XML mode, each exhaustive over the model's

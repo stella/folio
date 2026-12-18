@@ -949,11 +949,13 @@ const textBoxesLeftOut = (
   const boxes = new Map<string, ProseNode>();
   const anchors = anchorsLeftBare(slice);
   if (anchors.size === 0) return boxes;
+  // A group in a table inside a text box lifts its boxes into that text box.
   doc.descendants((node) => {
+    if (boxes.size === anchors.size) return false;
     if (node.type.name !== "textBox") return !node.isTextblock;
     const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
-    if (anchorId !== undefined && anchors.has(anchorId))
-      boxes.set(anchorId, node);
+    if (anchorId === undefined || !anchors.has(anchorId)) return true;
+    boxes.set(anchorId, node);
     return false;
   });
   return boxes;
@@ -1202,6 +1204,7 @@ type PrepareCanonicalPasteOptions = {
   sourceStory?: OpStory;
   /** The story `state` shows, which the paste lands in; the body when absent. */
   story?: OpStory;
+  /** The range a move takes, across any group drawing it holds part of. */
   moveSource?: { from: number; to: number };
 };
 
@@ -1261,7 +1264,7 @@ export const prepareCanonicalPaste = ({
   sourceParts,
   sourceStory = OP_STORIES.MAIN,
   story = OP_STORIES.MAIN,
-  moveSource: dragged,
+  moveSource,
 }: PrepareCanonicalPasteOptions): Result<
   CanonicalPasteCommit,
   CanonicalPasteError
@@ -1279,10 +1282,11 @@ export const prepareCanonicalPaste = ({
     dropTarget === undefined
       ? undefined
       : outsideGroupDrawing(state.doc, dropTarget);
-  const moveSource =
-    dragged === undefined
-      ? undefined
-      : rangeAcrossGroupDrawings(state.doc, dragged);
+  if (moveSource !== undefined) {
+    const across = rangeAcrossGroupDrawings(state.doc, moveSource);
+    if (across.from !== moveSource.from || across.to !== moveSource.to)
+      panic("A move must take the group drawings it holds part of whole.");
+  }
   // A drop inside what it drags moves nothing. Decided before the paste is
   // read, so no resource it would import, warning or refusal comes of it.
   if (
@@ -1301,14 +1305,10 @@ export const prepareCanonicalPaste = ({
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
-  let copied = received;
-  if (
-    moveSource !== undefined &&
-    (moveSource.from !== dragged?.from || moveSource.to !== dragged?.to)
-  )
-    copied = state.doc.slice(moveSource.from, moveSource.to);
-  else if (samePackage && sourceCopy !== undefined)
-    copied = withCopiedPictures({ pasted: received, copied: sourceCopy.slice });
+  const copied =
+    samePackage && sourceCopy !== undefined
+      ? withCopiedPictures({ pasted: received, copied: sourceCopy.slice })
+      : received;
   if (copied.content.size === 0)
     return Result.err(
       new CanonicalSessionError({
@@ -2535,6 +2535,12 @@ type CanonicalDrag = {
   type: "move" | "copy";
   /** What the drag takes, from {@link draggedSelection}. */
   selection: Selection;
+  /**
+   * The editor's clipboard transforms, which the drop's slice went through:
+   * a drag that also takes a group drawing's anchors passes its wider slice
+   * through them too.
+   */
+  transform: (slice: Slice) => Slice;
 };
 
 type PrepareCanonicalDropOptions = {
@@ -2569,21 +2575,26 @@ export const prepareCanonicalDrop = ({
       slice,
       pasteTarget: target,
     });
+  const range = rangeAcrossGroupDrawings(state.doc, drag.selection);
+  const widened =
+    range.from !== drag.selection.from || range.to !== drag.selection.to;
   switch (drag.type) {
     case "move":
       return prepareCanonicalPaste({
         session,
         state,
-        slice,
+        slice: widened
+          ? drag.transform(state.doc.slice(range.from, range.to))
+          : slice,
         moveTarget: target,
-        moveSource: { from: drag.selection.from, to: drag.selection.to },
+        moveSource: range,
       });
     case "copy": {
       const copy = canonicalCopy({ doc: state.doc, selection: drag.selection });
       return prepareCanonicalPaste({
         session,
         state,
-        slice: copy.slice,
+        slice: widened ? drag.transform(copy.slice) : slice,
         pasteTarget: target,
         sourceDocument: readModel(session.document),
         sourceCopy: copy,

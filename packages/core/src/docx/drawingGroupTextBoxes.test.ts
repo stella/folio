@@ -415,6 +415,33 @@ describe("saving text boxes inside a DrawingML group", () => {
     expect(xml.match(/>Beta</gu)).toHaveLength(2);
   });
 
+  test("writes text boxes a field separates from the group before them as text boxes of their own", () => {
+    const paragraph = firstParagraph(
+      documentWith(anchoredGroup(TWO_TEXT_BOXES)),
+    );
+    const drawing = groupDrawing(paragraph);
+    const shapes = runContents(paragraph).filter(
+      (content) => content.type === "shape",
+    );
+    const xml = serializeParagraph({
+      ...paragraph,
+      content: [
+        { type: "run", content: [drawing] },
+        {
+          type: "simpleField",
+          instruction: "PAGE",
+          fieldType: "PAGE",
+          content: [{ type: "run", content: [{ type: "text", text: "1" }] }],
+        },
+        { type: "run", content: shapes },
+      ],
+    });
+
+    const [group, ...rest] = xml.split("</w:drawing>");
+    expect(group?.match(/<wps:txbx>/gu)).toHaveLength(2);
+    expect(rest.join("").match(/wordprocessingShape/gu)).toHaveLength(2);
+  });
+
   test("writes an edited text box back into its place in the group", () => {
     const document = documentWith(anchoredGroup(NESTED));
     const paragraph = roundTrip(document, (state) =>

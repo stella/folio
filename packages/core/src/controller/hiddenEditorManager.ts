@@ -1668,7 +1668,21 @@ export const createHiddenEditorManager = (
           target,
           ...(own === undefined
             ? {}
-            : { drag: { type: moved ? "move" : "copy", selection: own } }),
+            : {
+                drag: {
+                  type: moved ? "move" : "copy",
+                  selection: own,
+                  transform: (dragged) => {
+                    // As the view did to the slice it dropped.
+                    let transformed =
+                      pmView.serializeForClipboard(dragged).slice;
+                    pmView.someProp("transformPasted", (transform) => {
+                      transformed = transform(transformed, pmView, false);
+                    });
+                    return transformed;
+                  },
+                },
+              }),
         });
         publishPaste(prepared, publishCommit);
         return true;
