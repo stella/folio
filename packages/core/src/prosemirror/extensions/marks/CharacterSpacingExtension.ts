@@ -11,6 +11,7 @@ import {
   getHorizontalScaleFactor,
   normalizeHorizontalScalePercent,
   parseHorizontalScalePercent,
+  resolveTextScalePercent,
 } from "../../../utils/horizontalScale";
 import { formatPx, twipsToPixels } from "../../../utils/units";
 import { expectCharacterSpacingMarkAttrs } from "../../attrs";
@@ -77,8 +78,11 @@ export const CharacterSpacingExtension: (
 
       if (scale !== undefined) {
         dataAttrs["data-scale"] = String(scale);
-        if (scale !== 100) {
-          styles.push(`transform: scaleX(${getHorizontalScaleFactor(scale)})`);
+        const displayScale = resolveTextScalePercent(scale);
+        if (displayScale !== 100) {
+          styles.push(
+            `transform: scaleX(${getHorizontalScaleFactor(displayScale)})`,
+          );
           styles.push("display: inline-block");
         }
       }
