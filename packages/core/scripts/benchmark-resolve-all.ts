@@ -5,6 +5,7 @@ import { type Command, EditorState } from "prosemirror-state";
 
 import { schema } from "@stll/folio-core/prosemirror/schema";
 
+import { requireMarkType } from "../../../test/schemaTypes";
 import {
   acceptAllChanges,
   acceptChange,
@@ -43,13 +44,13 @@ for (const blocks of [250, 1000, 2200, 4400]) {
         { paraId: index.toString(16).padStart(8, "0") },
         [
           schema.text("old ", [
-            schema.marks["deletion"].create({
+            requireMarkType(schema, "deletion").create({
               revisionId: index * 2 + 1,
               author: "Reviewer",
             }),
           ]),
           schema.text("new ", [
-            schema.marks["insertion"].create({
+            requireMarkType(schema, "insertion").create({
               revisionId: index * 2 + 2,
               author: "Reviewer",
             }),

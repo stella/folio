@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   calculateSimpleTabWidth,
   calculateTabWidth,
@@ -41,15 +42,15 @@ describe("computeTabStops", () => {
   it("generates default stops at 720 twip intervals", () => {
     const stops = computeTabStops({});
     expect(stops.length).toBeGreaterThan(0);
-    expect(stops[0].pos).toBe(720);
-    expect(stops[1].pos).toBe(1440);
-    expect(stops[2].pos).toBe(2160);
+    expect(itemAt(stops, 0).pos).toBe(720);
+    expect(itemAt(stops, 1).pos).toBe(1440);
+    expect(itemAt(stops, 2).pos).toBe(2160);
   });
 
   it("respects custom default interval", () => {
     const stops = computeTabStops({ defaultTabInterval: 1440 });
-    expect(stops[0].pos).toBe(1440);
-    expect(stops[1].pos).toBe(2880);
+    expect(itemAt(stops, 0).pos).toBe(1440);
+    expect(itemAt(stops, 1).pos).toBe(2880);
   });
 
   it("falls back to the default interval when the configured interval is invalid", () => {
@@ -92,7 +93,7 @@ describe("computeTabStops", () => {
     });
 
     // First default stop should not be at 720
-    expect(stops[0].pos).not.toBe(720);
+    expect(itemAt(stops, 0).pos).not.toBe(720);
   });
 
   it("keeps explicit stops before a hanging indent", () => {
@@ -156,7 +157,7 @@ describe("computeTabStops", () => {
     });
 
     for (let i = 1; i < stops.length; i++) {
-      expect(stops[i].pos).toBeGreaterThan(stops[i - 1].pos);
+      expect(itemAt(stops, i).pos).toBeGreaterThan(itemAt(stops, i - 1).pos);
     }
   });
 });

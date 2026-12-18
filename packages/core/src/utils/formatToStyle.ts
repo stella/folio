@@ -43,7 +43,7 @@ import {
 import { resolveFontFamily, resolveThemeFont } from "./fontResolver";
 import {
   getHorizontalScaleFactor,
-  normalizeHorizontalScalePercent,
+  resolveTextScalePercent,
 } from "./horizontalScale";
 import { textFlowCss } from "./textDirectionFlow";
 import {
@@ -258,7 +258,7 @@ export function textToStyle(
   }
 
   // Horizontal scale (w:w) - stretch/compress text
-  const horizontalScale = normalizeHorizontalScalePercent(formatting.scale);
+  const horizontalScale = resolveTextScalePercent(formatting.scale);
   if (horizontalScale !== undefined && horizontalScale !== 100) {
     // CSS doesn't have direct text scale, use transform
     style.transform = `scaleX(${getHorizontalScaleFactor(horizontalScale)})`;

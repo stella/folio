@@ -1173,6 +1173,7 @@ export type TableRow = {
 export type TableRowMeasure = {
     cells: TableCellMeasure[];
     height: number;
+    heightSource?: "minimum";
 };
 
 // @public

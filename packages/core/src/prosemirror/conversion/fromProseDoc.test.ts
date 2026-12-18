@@ -5911,12 +5911,9 @@ describe("fromProseDoc", () => {
       (content) => content.type === "hyperlink",
     );
     expect(hyperlinks).toHaveLength(2);
-    expect(hyperlinks.at(0)?.type === "hyperlink" && hyperlinks.at(0).rId).toBe(
-      "rId1",
-    );
-    expect(hyperlinks.at(1)?.type === "hyperlink" && hyperlinks.at(1).rId).toBe(
-      "rId2",
-    );
+    expect(
+      hyperlinks.map((content) => content.type === "hyperlink" && content.rId),
+    ).toEqual(["rId1", "rId2"]);
   });
 
   test("keeps adjacent imported same-target hyperlinks separate", () => {

@@ -154,8 +154,8 @@ export type MeasureParagraphOptions = {
   fieldValues?: ReadonlyMap<number, string>;
   /** Header/footer tabs may be authored in the page margin, beyond body width. */
   allowEndTabOverflow?: boolean;
-  /** Preserve whole unbreakable segments when probing a table's minimum width. */
-  widthMode?: "minimum-content";
+  /** Preserve unbreakable segments during sizing or respect the resulting cell edge during wrapping. */
+  widthMode?: "minimum-content" | "intrinsic-cell";
 };
 
 /**
@@ -175,6 +175,8 @@ export function measureParagraph(
   const attrs = block.attrs;
   const spacing = attrs?.spacing;
   const minimumContent = options?.widthMode === "minimum-content";
+  const ordinaryTolerance =
+    options?.widthMode === "intrinsic-cell" ? 0 : WIDTH_TOLERANCE;
   const isJustifiedParagraph = attrs?.alignment === "justify";
   const justificationProfile: JustificationProfile = {
     hasTabRuns: isJustifiedParagraph && runs.some(isTabRun),
@@ -1299,7 +1301,7 @@ export function measureParagraph(
                 innerSpaceWidth: 0,
               },
             )
-          : WIDTH_TOLERANCE;
+          : ordinaryTolerance;
 
         const automaticHyphenation =
           effectiveLineBreakPolicy.automaticHyphenation;

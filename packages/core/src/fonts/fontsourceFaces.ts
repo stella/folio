@@ -81,33 +81,47 @@ const isBundledFamily = (name: string): name is BundledFamily =>
 const isGenericFamily = (name: string): name is keyof typeof GENERIC_FAMILIES =>
   Object.hasOwn(GENERIC_FAMILIES, name);
 
-/** Every name a bundled family answers to: its own, and the authored names mapped to it. */
+type ResolvedBundledFamily = {
+  readonly bundledFamily: BundledFamily;
+  readonly classification: "exact" | "mapped" | "fallback";
+};
+
+/** Every name a bundled family answers to: generics, mapped aliases, and bundled names. */
 const familyIndexEntries = (): readonly (readonly [
   string,
-  BundledFamily,
+  ResolvedBundledFamily,
 ])[] => {
-  const entries: (readonly [string, BundledFamily])[] = [];
-  for (const family of Object.keys(FONTSOURCE_PACKAGES)) {
-    if (isBundledFamily(family)) {
-      entries.push([family.toLowerCase(), family]);
-    }
+  const entries: (readonly [string, ResolvedBundledFamily])[] = [];
+  for (const [generic, bundledFamily] of Object.entries(GENERIC_FAMILIES)) {
+    entries.push([generic, { bundledFamily, classification: "fallback" }]);
   }
   for (const [authored, mapped] of Object.entries(FONT_MAPPING)) {
     if (isBundledFamily(mapped)) {
-      entries.push([authored.toLowerCase(), mapped]);
+      entries.push([
+        authored.toLowerCase(),
+        { bundledFamily: mapped, classification: "mapped" },
+      ]);
       continue;
     }
     if (isGenericFamily(mapped)) {
-      entries.push([authored.toLowerCase(), GENERIC_FAMILIES[mapped]]);
+      entries.push([
+        authored.toLowerCase(),
+        { bundledFamily: GENERIC_FAMILIES[mapped], classification: "fallback" },
+      ]);
     }
   }
-  for (const [generic, bundled] of Object.entries(GENERIC_FAMILIES)) {
-    entries.push([generic, bundled]);
+  for (const family of Object.keys(FONTSOURCE_PACKAGES)) {
+    if (isBundledFamily(family)) {
+      entries.push([
+        family.toLowerCase(),
+        { bundledFamily: family, classification: "exact" },
+      ]);
+    }
   }
   return entries;
 };
 
-const FAMILY_INDEX: ReadonlyMap<string, BundledFamily> = new Map(
+const FAMILY_INDEX: ReadonlyMap<string, ResolvedBundledFamily> = new Map(
   familyIndexEntries(),
 );
 
@@ -120,47 +134,12 @@ const bundledFamilyAliases = (): readonly string[] =>
     ),
   ].sort((a, b) => a.localeCompare(b, "en"));
 
-const lookupBundledFamily = (family: string): BundledFamily | undefined =>
-  FAMILY_INDEX.get(family.trim().toLowerCase());
-
-/**
- * The bundled family a requested name resolves to: directly, then through any
- * caller-supplied fallback stack (from the resolved font stack), or else
- * through the editor's font resolver.
- */
-const resolveBundledFamily = (
-  family: string,
-  fallbacks?: readonly string[],
-): BundledFamily | null => {
-  const direct = lookupBundledFamily(family);
-  if (direct !== undefined) {
-    return direct;
-  }
-  if (fallbacks !== undefined) {
-    for (const candidate of fallbacks) {
-      const resolved = lookupBundledFamily(candidate);
-      if (resolved !== undefined) {
-        return resolved;
-      }
-    }
-  }
-  for (const candidate of parseFontFamilyList(
-    resolveFontFamily(family).cssFallback,
-  )) {
-    const resolved = lookupBundledFamily(candidate);
-    if (resolved !== undefined) {
-      return resolved;
-    }
-  }
-  return null;
-};
-
 type FaceOptions = {
   family: string;
   weight: number;
   italic: boolean;
-  fallbacks?: readonly string[];
   script?: string;
+  fallbacks?: readonly string[];
 };
 
 /**
@@ -328,9 +307,23 @@ export type FontsourceFontFaceCssOptions = {
   readonly families?: readonly string[];
 };
 
+export type FontsourcePreflightResult =
+  | ResolvedBundledFamily
+  | {
+      readonly classification: "missing";
+      readonly bundledFamily: null;
+    };
+
 export type FontsourceFaces = {
   /** Binaries for the headless measurer and the PDF writer. */
   readonly source: HeadlessFontSource;
+  /**
+   * Resolve a requested face variant and report the actual bundled family and
+   * match classification, sharing the resolution and face cache with `source.load`.
+   */
+  readonly preflight: (
+    request: HeadlessFontRequest,
+  ) => FontsourcePreflightResult;
   /**
    * `@font-face` rules with the `.woff` bytes inlined as `data:` URLs, one
    * rule per served subset of each face and, for the requested families, one
@@ -432,30 +425,110 @@ export const createFontsourceFaces = (
     return ordered.map((bytes): FaceBinary => ({ kind: "fallback", bytes }));
   };
 
-  const faceBinaries = ({
+  /**
+   * The bundled family a requested name resolves to: directly, or through the
+   * same fallback chain the editor's font resolver walks.
+   */
+  const resolveFamily = (
+    family: string,
+    fallbacks?: readonly string[],
+  ): ResolvedBundledFamily | null => {
+    const key = family.trim().toLowerCase();
+    const direct = FAMILY_INDEX.get(key);
+    // These visual approximations follow authored alternates. Metric
+    // replacements such as Arial's Arimo still act as the primary face.
+    if (
+      (key === "verdana" || key === "segoe ui") &&
+      direct?.classification === "mapped" &&
+      fallbacks
+    ) {
+      const substitute = direct.bundledFamily.toLowerCase();
+      const position = fallbacks.findIndex(
+        (name) => name.trim().toLowerCase() === substitute,
+      );
+      for (const name of position > 0 ? fallbacks.slice(0, position) : []) {
+        const earlier = FAMILY_INDEX.get(name.trim().toLowerCase());
+        if (
+          earlier &&
+          earlier.classification !== "fallback" &&
+          earlier.bundledFamily !== direct.bundledFamily
+        ) {
+          return {
+            bundledFamily: earlier.bundledFamily,
+            classification: "fallback",
+          };
+        }
+      }
+    }
+    if (direct !== undefined) return direct;
+    for (const candidate of fallbacks ?? []) {
+      const match = FAMILY_INDEX.get(candidate.trim().toLowerCase());
+      if (match)
+        return {
+          bundledFamily: match.bundledFamily,
+          classification: "fallback",
+        };
+    }
+    for (const candidate of parseFontFamilyList(
+      resolveFontFamily(family).cssFallback,
+    )) {
+      const resolved = FAMILY_INDEX.get(candidate.trim().toLowerCase());
+      if (resolved !== undefined) {
+        return {
+          bundledFamily: resolved.bundledFamily,
+          classification: "fallback",
+        };
+      }
+    }
+    return null;
+  };
+
+  const resolveFace = ({
     family,
     weight,
     italic,
-    fallbacks,
     script,
-  }: FaceOptions): readonly FaceBinary[] => {
-    const bundled = resolveBundledFamily(family, fallbacks);
-    if (bundled === null) return [];
-    const packageName = FONTSOURCE_PACKAGES[bundled];
+    fallbacks,
+  }: FaceOptions): {
+    readonly resolved: ResolvedBundledFamily | null;
+    readonly binaries: readonly FaceBinary[];
+  } => {
+    const resolved = resolveFamily(family, fallbacks);
+    if (resolved === null) {
+      return { resolved: null, binaries: [] };
+    }
+    const { bundledFamily } = resolved;
+    const packageName = FONTSOURCE_PACKAGES[bundledFamily];
     const style = italic ? "italic" : "normal";
-    const key = `${packageName}|${String(weight)}|${style}|${script ?? ""}`;
+    const key = `${packageName}|${String(weight)}|${style}|${script === "Arab" ? "Arab" : ""}`;
     const cached = faceCache.get(key);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      return { resolved, binaries: cached };
+    }
     const own = subsetBinaries(packageName, weight, style);
     // A face with no file of its own is a substitution the caller reports,
     // not a face made of fallbacks.
     const binaries =
       own.length === 0
         ? []
-        : [...own, ...fallbackBinaries(bundled, weight, style, script)];
+        : [...own, ...fallbackBinaries(bundledFamily, weight, style, script)];
     faceCache.set(key, binaries);
-    return binaries;
+    return { resolved, binaries };
   };
+
+  const faceOptionsOf = ({
+    family,
+    bold,
+    italic,
+    script,
+    fallbacks,
+  }: HeadlessFontRequest): FaceOptions => ({
+    family,
+    weight: weightOf(bold),
+    italic,
+    ...(script === undefined ? {} : { script }),
+    ...(fallbacks === undefined ? {} : { fallbacks }),
+  });
 
   const declaredRanges = (packageName: string) => {
     const cached = rangeCache.get(packageName);
@@ -544,11 +617,10 @@ export const createFontsourceFaces = (
     italic,
     withFallbacks,
   }: FaceOptions & { withFallbacks: boolean }): readonly string[] => {
-    const bundled = resolveBundledFamily(family);
-    if (bundled === null) return [];
-    const packageName = FONTSOURCE_PACKAGES[bundled];
+    const { resolved, binaries } = resolveFace({ family, weight, italic });
+    if (resolved === null) return [];
+    const packageName = FONTSOURCE_PACKAGES[resolved.bundledFamily];
     const ranges = declaredRanges(packageName);
-    const binaries = faceBinaries({ family, weight, italic });
     const rules: string[] = [];
     const taken: CodePointRange[] = [];
     for (const binary of binaries) {
@@ -579,20 +651,18 @@ export const createFontsourceFaces = (
     // A face with no file returns an empty list rather than a stand-in: the
     // measurer records the substitution and the caller reports it.
     source: {
-      load: ({
-        family,
-        bold,
-        italic,
-        fallbacks,
-        script,
-      }: HeadlessFontRequest) =>
-        faceBinaries({
-          family,
-          weight: weightOf(bold),
-          italic,
-          ...(fallbacks === undefined ? {} : { fallbacks }),
-          ...(script === undefined ? {} : { script }),
-        }).map(({ bytes }) => bytes),
+      load: (request: HeadlessFontRequest) =>
+        resolveFace(faceOptionsOf(request)).binaries.map(({ bytes }) => bytes),
+    },
+    preflight: (request: HeadlessFontRequest): FontsourcePreflightResult => {
+      const { resolved, binaries } = resolveFace(faceOptionsOf(request));
+      if (resolved === null || binaries.length === 0) {
+        return { classification: "missing", bundledFamily: null };
+      }
+      return {
+        classification: resolved.classification,
+        bundledFamily: resolved.bundledFamily,
+      };
     },
     fontFaceCss: (options = {}) => {
       const declared = new Map<

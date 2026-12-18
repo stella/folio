@@ -42,7 +42,7 @@ import type { ColorValue, Theme } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
 import { resolveColor, resolveHighlightToCss } from "../../utils/colorResolver";
 import { resolveShadingFill } from "../../utils/formatToStyle";
-import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
+import { resolveTextScalePercent } from "../../utils/horizontalScale";
 import { halfPointsToPixels, halfPointsToPoints } from "../../utils/units";
 import { twipsToPixels } from "./flowConversionShared";
 import { applyRunFormattingOverrides } from "./runFormattingMerge";
@@ -311,7 +311,7 @@ export function extractRunFormatting(
         if (attrs.position !== undefined && attrs.position !== 0) {
           formatting.positionPx = halfPointsToPixels(attrs.position);
         }
-        const horizontalScale = normalizeHorizontalScalePercent(attrs.scale);
+        const horizontalScale = resolveTextScalePercent(attrs.scale);
         if (horizontalScale !== undefined) {
           formatting.horizontalScale = horizontalScale;
         }

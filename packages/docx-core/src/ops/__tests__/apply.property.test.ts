@@ -1601,7 +1601,7 @@ describe("document operations", () => {
           expect(pasted.propertyChanges?.at(0)?.info.id).not.toBe(12);
           expect(pasted.propertyChanges?.at(0)?.info.author).toBe("Source");
           expect(
-            pasted.propertyChanges?.at(0)?.previousFormatting.alignment,
+            pasted.propertyChanges?.at(0)?.previousFormatting?.alignment,
           ).toBe("end");
         } else {
           expect(pasted.propertyChanges).toBeUndefined();

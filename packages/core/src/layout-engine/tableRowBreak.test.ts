@@ -5,13 +5,16 @@
  * eigenpal/docx-editor#698 (their #570).
  */
 
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { pointsToPixels } from "../utils/units";
 import { layoutDocument } from "./index";
 import { clearAllCaches } from "./measure";
 import { measureBlocks } from "./measure/measureBlocks";
@@ -138,6 +141,10 @@ function markInternalTableParagraphBreak(
 }
 
 /** A single-cell, single-paragraph table whose one row is `n` lines tall. */
+const firstCellPaddingOf = (block: TableBlock) =>
+  itemAt(itemAt(block.rows, 0).cells, 0).padding ??
+  panic("The table fixture states its first cell's padding.");
+
 function tallTable(n: number): { block: TableBlock; measure: TableMeasure } {
   const height = n * LINE;
   const block: TableBlock = {
@@ -1151,7 +1158,7 @@ describe("left-aligned table placement", () => {
   test("applies an authored w:tblInd to the table edge", () => {
     const { block, measure } = tallTable(1);
     block.indent = 10;
-    block.rows[0]!.cells[0]!.padding.left = 7;
+    firstCellPaddingOf(block).left = 7;
 
     const fragment = tableFragments(block, measure).at(0);
 
@@ -1171,7 +1178,7 @@ describe("left-aligned table placement", () => {
   test("allows a negative authored indent to move the table into the margin", () => {
     const { block, measure } = tallTable(1);
     block.indent = -10;
-    block.rows[0]!.cells[0]!.padding.left = 7;
+    firstCellPaddingOf(block).left = 7;
 
     const fragment = tableFragments(block, measure).at(0);
 
@@ -1184,7 +1191,7 @@ describe("text-edge table placement", () => {
     const { block, measure } = tallTable(1);
     block.indent = 10;
     block.indentCompatibility = { type: "legacy" };
-    block.rows[0]!.cells[0]!.padding.left = 7;
+    firstCellPaddingOf(block).left = 7;
 
     const fragment = tableFragments(block, measure).at(0);
 
@@ -1196,7 +1203,7 @@ describe("text-edge table placement", () => {
     block.bidi = true;
     block.indent = 10;
     block.indentCompatibility = { type: "legacy" };
-    block.rows[0]!.cells[0]!.padding.right = 7;
+    firstCellPaddingOf(block).right = 7;
 
     const fragment = tableFragments(block, measure).at(0);
     const contentRight = OPTIONS.pageSize.w - OPTIONS.margins.right;
@@ -1225,7 +1232,7 @@ describe("RTL table placement", () => {
     const { block, measure } = tallTable(1);
     block.bidi = true;
     block.indent = 10;
-    block.rows[0]!.cells[0]!.padding.right = 7;
+    firstCellPaddingOf(block).right = 7;
 
     const fragment = tableFragments(block, measure).at(0);
     const contentRight = OPTIONS.pageSize.w - OPTIONS.margins.right;
@@ -1237,7 +1244,7 @@ describe("RTL table placement", () => {
     const { block, measure } = tallTable(1);
     block.bidi = true;
     block.indent = -10;
-    block.rows[0]!.cells[0]!.padding.right = 7;
+    firstCellPaddingOf(block).right = 7;
 
     const fragment = tableFragments(block, measure).at(0);
     const contentRight = OPTIONS.pageSize.w - OPTIONS.margins.right;
@@ -3070,5 +3077,271 @@ describe("perCellRowCut", () => {
         maxSlice: 100,
       }),
     ).toEqual({ cut: 200, nextTop: 150 });
+  });
+});
+
+describe("minimum-height table row pagination", () => {
+  const CONTENT_WIDTH = 220;
+  const MARGIN = 40;
+  const PAGE_CONTENT_PT = 120;
+  const LINE_HEIGHT_PT = 16;
+  const MIN_ROW_HEIGHT_PT = 42.5;
+  const SPACER_LEAVING_38PT = PAGE_CONTENT_PT - 38;
+
+  const PAGE_OPTIONS: LayoutOptions = {
+    pageSize: {
+      w: CONTENT_WIDTH + MARGIN * 2,
+      h: pointsToPixels(PAGE_CONTENT_PT) + MARGIN * 2,
+    },
+    margins: { top: MARGIN, right: MARGIN, bottom: MARGIN, left: MARGIN },
+    pageGap: 20,
+  };
+
+  const multiLineParagraph = (
+    id: string,
+    lineCount: number,
+    lineHeightPt = LINE_HEIGHT_PT,
+  ): ParagraphBlock => {
+    const runs: ParagraphBlock["runs"] = [];
+    for (let i = 0; i < lineCount; i++) {
+      if (i > 0) {
+        runs.push({ kind: "lineBreak" });
+      }
+      runs.push({ kind: "text", text: `Line ${i + 1}` });
+    }
+    return {
+      kind: "paragraph",
+      id,
+      runs,
+      attrs: {
+        spacing: {
+          line: pointsToPixels(lineHeightPt),
+          lineUnit: "px",
+          lineRule: "exact",
+        },
+      },
+    };
+  };
+
+  const singleRowTable = ({
+    lineCount,
+    heightPt,
+    heightRule = "atLeast",
+    breakBefore,
+  }: {
+    lineCount: number;
+    heightPt: number;
+    heightRule?: "auto" | "atLeast" | "exact";
+    breakBefore?: "page";
+  }): TableBlock => ({
+    kind: "table",
+    id: "min-height-table",
+    columnWidths: [CONTENT_WIDTH],
+    rows: [
+      {
+        id: "r0",
+        height: pointsToPixels(heightPt),
+        heightRule,
+        ...(breakBefore !== undefined ? { breakBefore } : {}),
+        cells: [
+          {
+            id: "c0",
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            blocks: [multiLineParagraph("cell-p0", lineCount)],
+          },
+        ],
+      },
+    ],
+  });
+
+  const pageTables = (
+    layout: ReturnType<typeof layoutDocument>,
+    pageIndex: number,
+  ): TableFragment[] =>
+    layout.pages[pageIndex]?.fragments.filter(
+      (fragment): fragment is TableFragment => fragment.kind === "table",
+    ) ?? [];
+
+  const measureAndLayout = (blocks: FlowBlock[]) => {
+    const measures = measureBlocks(blocks, CONTENT_WIDTH);
+    const tableMeasure = measures.find(
+      (measure): measure is TableMeasure => measure.kind === "table",
+    );
+    if (!tableMeasure) {
+      throw new Error("expected a measured table");
+    }
+    return {
+      tableMeasure,
+      layout: layoutDocument(blocks, measures, PAGE_OPTIONS),
+    };
+  };
+
+  test("moves a single row whole when its minimum height floor governs content", () => {
+    const blocks: FlowBlock[] = [
+      multiLineParagraph("spacer", 1, SPACER_LEAVING_38PT),
+      singleRowTable({ lineCount: 2, heightPt: MIN_ROW_HEIGHT_PT }),
+    ];
+
+    const { tableMeasure, layout } = measureAndLayout(blocks);
+
+    expect(tableMeasure.rows.at(0)?.heightSource).toBe("minimum");
+    expect(layout.pages).toHaveLength(2);
+    expect(pageTables(layout, 0)).toHaveLength(0);
+    expect(pageTables(layout, 1)).toHaveLength(1);
+    const placed = pageTables(layout, 1).at(0);
+    expect(placed?.y).toBe(MARGIN);
+    expect(placed?.height).toBeCloseTo(pointsToPixels(MIN_ROW_HEIGHT_PT), 5);
+    expect(placed?.topClip).toBeUndefined();
+    expect(placed?.bottomClip).toBeUndefined();
+  });
+
+  test("splits a single row when content exceeds its minimum height floor", () => {
+    const blocks: FlowBlock[] = [
+      multiLineParagraph("spacer", 1, SPACER_LEAVING_38PT),
+      singleRowTable({ lineCount: 6, heightPt: MIN_ROW_HEIGHT_PT }),
+    ];
+
+    const { tableMeasure, layout } = measureAndLayout(blocks);
+
+    expect(tableMeasure.rows.at(0)?.heightSource).toBeUndefined();
+    expect(layout.pages).toHaveLength(2);
+    expect(pageTables(layout, 0)).toHaveLength(1);
+    expect(pageTables(layout, 1)).toHaveLength(1);
+    expect(pageTables(layout, 0).at(0)?.bottomClip).toBeCloseTo(
+      pointsToPixels(32),
+      5,
+    );
+    expect(pageTables(layout, 1).at(0)?.topClip).toBeCloseTo(
+      pointsToPixels(32),
+      5,
+    );
+    expect(pageTables(layout, 1).at(0)?.bottomClip).toBeUndefined();
+  });
+
+  test("consumes empty minimum height across multiple regions without overflow", () => {
+    const { layout } = measureAndLayout([
+      singleRowTable({ lineCount: 2, heightPt: 280 }),
+    ]);
+    expect(layout.pages).toHaveLength(3);
+    for (const [pageIndex, heightPt] of [120, 120, 40].entries()) {
+      expect(pageTables(layout, pageIndex).at(0)?.height).toBeCloseTo(
+        pointsToPixels(heightPt),
+        5,
+      );
+    }
+  });
+
+  test("keeps a heading with a row whose minimum fits a fresh page", () => {
+    const heading = multiLineParagraph("heading", 1, 16);
+    heading.attrs = { ...heading.attrs, keepNext: true };
+    const { layout } = measureAndLayout([
+      multiLineParagraph("spacer", 1, 66),
+      heading,
+      singleRowTable({
+        lineCount: 2,
+        heightPt: MIN_ROW_HEIGHT_PT,
+        heightRule: "auto",
+      }),
+    ]);
+    expect(
+      layout.pages.at(0)?.fragments.map((fragment) => fragment.blockId),
+    ).toEqual(["spacer"]);
+    expect(pageTables(layout, 1)).toHaveLength(1);
+  });
+
+  test("does not mark exact-height rows as minimum-governed and preserves exact pagination", () => {
+    const blocks: FlowBlock[] = [
+      multiLineParagraph("spacer", 1, SPACER_LEAVING_38PT),
+      singleRowTable({
+        lineCount: 2,
+        heightPt: MIN_ROW_HEIGHT_PT,
+        heightRule: "exact",
+      }),
+    ];
+
+    const { tableMeasure, layout } = measureAndLayout(blocks);
+
+    expect(tableMeasure.rows.at(0)?.heightSource).toBeUndefined();
+    expect(layout.pages).toHaveLength(2);
+    expect(pageTables(layout, 0)).toHaveLength(0);
+    expect(pageTables(layout, 1)).toHaveLength(1);
+    expect(pageTables(layout, 1).at(0)?.topClip).toBeUndefined();
+    expect(pageTables(layout, 1).at(0)?.bottomClip).toBeUndefined();
+  });
+
+  test("preserves splitting for vertically merged bands even when a member row is minimum-governed", () => {
+    const mergedTable: TableBlock = {
+      kind: "table",
+      id: "merged-min-height-table",
+      columnWidths: [CONTENT_WIDTH / 2, CONTENT_WIDTH / 2],
+      rows: [
+        {
+          id: "r0",
+          height: pointsToPixels(MIN_ROW_HEIGHT_PT),
+          heightRule: "atLeast",
+          cells: [
+            {
+              id: "c0-merged",
+              rowSpan: 2,
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              blocks: [multiLineParagraph("merged-p", 6)],
+            },
+            {
+              id: "c0-side",
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              blocks: [multiLineParagraph("side-p0", 2)],
+            },
+          ],
+        },
+        {
+          id: "r1",
+          cells: [
+            {
+              id: "c1-side",
+              padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              blocks: [multiLineParagraph("side-p1", 2)],
+            },
+          ],
+        },
+      ],
+    };
+    const blocks: FlowBlock[] = [
+      multiLineParagraph("spacer", 1, SPACER_LEAVING_38PT),
+      mergedTable,
+    ];
+
+    const { tableMeasure, layout } = measureAndLayout(blocks);
+
+    expect(tableMeasure.rows.at(0)?.heightSource).toBe("minimum");
+    expect(layout.pages).toHaveLength(2);
+    expect(pageTables(layout, 0)).toHaveLength(1);
+    expect(pageTables(layout, 1)).toHaveLength(1);
+    expect(pageTables(layout, 0).at(0)?.bottomClip).toBeCloseTo(
+      pointsToPixels(32),
+      5,
+    );
+    expect(pageTables(layout, 1).at(0)?.topClip).toBeCloseTo(
+      pointsToPixels(32),
+      5,
+    );
+  });
+
+  test("honors a manual page break before a minimum-height row", () => {
+    const blocks: FlowBlock[] = [
+      multiLineParagraph("spacer", 1, 20),
+      singleRowTable({
+        lineCount: 2,
+        heightPt: MIN_ROW_HEIGHT_PT,
+        breakBefore: "page",
+      }),
+    ];
+
+    const { tableMeasure, layout } = measureAndLayout(blocks);
+
+    expect(tableMeasure.rows.at(0)?.heightSource).toBe("minimum");
+    expect(layout.pages).toHaveLength(2);
+    expect(pageTables(layout, 0)).toHaveLength(0);
+    expect(pageTables(layout, 1)).toHaveLength(1);
+    expect(pageTables(layout, 1).at(0)?.y).toBe(MARGIN);
   });
 });

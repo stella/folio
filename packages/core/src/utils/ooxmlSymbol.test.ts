@@ -8,19 +8,49 @@ import {
   displayOoxmlSymbolText,
 } from "./ooxmlSymbol";
 
-test("keeps the empty box specific to the authored symbol face", () => {
-  for (const code of ["00A8", "f0a8"]) {
-    expect(displayOoxmlSymbolCharacter(" Wingdings ", code)).toBe("◻");
-    for (const font of ["Wingdings 2", "Symbol", "Webdings"]) {
-      expect(displayOoxmlSymbolCharacter(font, code)).toBe(
-        decodeOoxmlSymbolCharacter(code),
+test.each([
+  {
+    font: "Wingdings",
+    codes: [
+      { hex: "006F", codePoint: 0x00_6f },
+      { hex: "F06F", codePoint: 0xf0_6f },
+      { hex: "00A8", codePoint: 0x00_a8 },
+      { hex: "f0a8", codePoint: 0xf0_a8 },
+      { hex: "F0A8", codePoint: 0xf0_a8 },
+    ],
+    otherFonts: ["Wingdings 2", "Wingdings 3", "Symbol", "Webdings"],
+  },
+  {
+    font: "Wingdings 2",
+    codes: [
+      { hex: "00A3", codePoint: 0x00_a3 },
+      { hex: "f0a3", codePoint: 0xf0_a3 },
+      { hex: "F0A3", codePoint: 0xf0_a3 },
+    ],
+    otherFonts: ["Wingdings", "Wingdings 3", "Symbol", "Webdings"],
+  },
+])(
+  "keeps the empty square specific to $font",
+  ({ font, codes, otherFonts }) => {
+    for (const { hex, codePoint } of codes) {
+      expect(displayOoxmlSymbolCharacter(` ${font} `, hex)).toBe("\u25fb");
+      expect(decodeOoxmlSymbolCharacter(hex)).toBe(
+        String.fromCodePoint(codePoint),
       );
+      const raw = String.fromCodePoint(codePoint);
+      const mixed = "o " + raw + "\uf088";
+      expect(displayOoxmlSymbolText(font, mixed)).toBe(
+        "o\u2001" + (codePoint >= 0xf0_00 ? "\u25fb" : raw) + "\uf088",
+      );
+      for (const otherFont of otherFonts) {
+        expect(displayOoxmlSymbolText(otherFont, raw)).toBe(raw);
+        expect(displayOoxmlSymbolCharacter(otherFont, hex)).toBe(
+          decodeOoxmlSymbolCharacter(hex),
+        );
+      }
     }
-  }
-  expect(decodeOoxmlSymbolCharacter("F0A8")).toBe(
-    String.fromCodePoint(0xf0_a8),
-  );
-});
+  },
+);
 
 describe("ooxmlSymbol space mapping", () => {
   test("maps Wingdings family spaces (0x20 / 0xF020) to EM QUAD U+2001", () => {

@@ -4,6 +4,7 @@ import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { Step, Transform } from "prosemirror-transform";
 
+import { requireMarkType, requireNodeType } from "../../../../test/schemaTypes";
 import {
   acceptAIEditRevision,
   rejectAIEditRevision,
@@ -35,9 +36,9 @@ test.each(["accept", "reject"] as const)(
           ? [schema.text("Unchanged.")]
           : [
               schema.text("Unchanged.", [
-                schema.marks["comment"].create({ commentId }),
+                requireMarkType(schema, "comment").create({ commentId }),
               ]),
-              schema.nodes["commentReference"].create({ commentId }),
+              requireNodeType(schema, "commentReference").create({ commentId }),
             ];
       const doc = schema.node("doc", null, [
         schema.node("paragraph", null, content),

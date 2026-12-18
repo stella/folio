@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { parseFontFamilyList, resolveFontFamily } from "../utils/fontResolver";
 import {
   createFontsourceFaces,
   cssString,
@@ -104,6 +105,17 @@ describe("createFontsourceFaces", () => {
       read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
     });
 
+    expect(
+      faces.preflight({
+        family: "Caladea",
+        bold: false,
+        italic: false,
+        script: "Arab",
+      }),
+    ).toEqual({
+      classification: "exact",
+      bundledFamily: "Caladea",
+    });
     const arabicOrder = faces.source
       .load({
         family: "Caladea",
@@ -163,6 +175,22 @@ describe("createFontsourceFaces", () => {
     const decode = (binaries: readonly Uint8Array[]) =>
       binaries.map((bytes) => new TextDecoder().decode(bytes));
 
+    for (const [fallback, bundledFamily] of [
+      ["Calibri", "Carlito"],
+      ["Times New Roman", "Tinos"],
+    ] as const) {
+      expect(
+        faces.preflight({
+          family: "UnavailableSans",
+          bold: false,
+          italic: false,
+          fallbacks: [fallback],
+        }),
+      ).toEqual({
+        classification: "fallback",
+        bundledFamily,
+      });
+    }
     const withCalibriFallback = faces.source.load({
       family: "UnavailableSans",
       bold: false,
@@ -218,5 +246,77 @@ describe("createFontsourceFaces", () => {
         }),
       ),
     ).toEqual(["carlito", "arimo"]);
+  });
+
+  for (const [family, bundledFamily, packageName, payload] of [
+    ["Segoe UI", "Source Sans 3", "source-sans-3", "source"],
+    ["Verdana", "Montserrat", "montserrat", "montserrat"],
+  ] as const) {
+    test(`preflight maps ${family} to ${bundledFamily} before generic fallbacks`, () => {
+      const faces = createFontsourceFaces({
+        read: (pkg, file) => {
+          if (pkg === "arimo" && file === "files/arimo-latin-400-normal.woff")
+            return encode("generic");
+          return pkg === packageName &&
+            file === `files/${packageName}-latin-400-normal.woff`
+            ? encode(payload)
+            : null;
+        },
+      });
+      const request = { family, bold: false, italic: false };
+      expect(faces.preflight(request)).toEqual({
+        classification: "mapped",
+        bundledFamily,
+      });
+      expect(faces.source.load(request)).toEqual([
+        encode(payload),
+        encode("generic"),
+      ]);
+      const alternate = resolveFontFamily(family, {
+        alternateFontName: "Arial",
+      });
+      const withAlternate = {
+        ...request,
+        fallbacks: parseFontFamilyList(alternate.cssFallback).slice(1),
+      };
+      expect(faces.preflight(withAlternate)).toEqual({
+        classification: "fallback",
+        bundledFamily: "Arimo",
+      });
+      expect(faces.source.load(withAlternate)).toEqual([encode("generic")]);
+    });
+  }
+
+  test("preflight distinguishes authored names sharing the same binaries", () => {
+    const reads: string[] = [];
+    const faces = createFontsourceFaces(arimoFiles(reads));
+    for (const [family, classification] of [
+      ["  aRiMo ", "exact"],
+      ["Arial", "mapped"],
+      ["Tahoma", "fallback"],
+      ["sans-serif", "fallback"],
+      ["Unregistered Sans Face", "fallback"],
+    ] as const) {
+      const request = { family, bold: false, italic: false };
+      expect(faces.preflight(request)).toEqual({
+        classification,
+        bundledFamily: "Arimo",
+      });
+      const readCount = reads.length;
+      expect(faces.source.load(request)).toHaveLength(2);
+      expect(reads.length).toBe(readCount);
+      for (const variant of [
+        { ...request, bold: true },
+        { ...request, italic: true },
+      ]) {
+        expect(faces.source.load(variant)).toEqual([]);
+        const afterLoad = reads.length;
+        expect(faces.preflight(variant)).toEqual({
+          classification: "missing",
+          bundledFamily: null,
+        });
+        expect(reads.length).toBe(afterLoad);
+      }
+    }
   });
 });

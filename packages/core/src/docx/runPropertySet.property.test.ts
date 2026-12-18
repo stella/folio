@@ -210,7 +210,7 @@ describe("a run property set survives a rebuild", () => {
       RUN_PROPERTY_OWNERS.standalone,
     );
 
-    expect(formatting.language).toEqual({ val: "en-US" });
+    expect(formatting?.language).toEqual({ val: "en-US" });
   });
 
   test("every declared child comes back on a run, and the save after it is a fixed point", () => {

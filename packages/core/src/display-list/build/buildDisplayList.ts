@@ -73,9 +73,6 @@ import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { UnsupportedCollector } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
 
-/** Document-wide gaps are attributed to the first page, the only one certain to exist. */
-const FIRST_PAGE_INDEX = 0;
-
 /**
  * Every feature a source document can have that a `Layout` does not record and
  * that nothing on a page betrays, with the reason it paints nothing when the
@@ -120,6 +117,10 @@ export type DocumentFeatures = {
 };
 
 export type BuildDisplayListOptions = PageFurnitureInputs & {
+  /** Rotate printable cell text only where the consumer needs no caret regions. */
+  readonly cellTextMode?: BuildContext["cellTextMode"];
+  /** Editors need the full text for hit testing. PDF search sees even clipped glyphs. */
+  readonly splitRowText?: "complete" | "visible";
   readonly layout: Layout;
   readonly blockLookup: BlockLookup;
   readonly metadata?: DisplayMetadata;
@@ -357,6 +358,8 @@ const paintFragment = ({
 };
 
 type BuildPageOptions = {
+  readonly cellTextMode: NonNullable<BuildContext["cellTextMode"]>;
+  readonly splitRowText: NonNullable<BuildDisplayListOptions["splitRowText"]>;
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
@@ -372,6 +375,8 @@ type BuildPageOptions = {
 };
 
 const buildPage = ({
+  cellTextMode,
+  splitRowText,
   page,
   pageIndex,
   totalPages,
@@ -388,6 +393,8 @@ const buildPage = ({
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
   const context: BuildContext = {
+    cellTextMode,
+    splitRowText,
     fonts,
     images,
     unsupported,
@@ -628,6 +635,8 @@ export type DisplayListBuilder = {
 };
 
 export const createDisplayListBuilder = ({
+  cellTextMode = "interactive",
+  splitRowText = "complete",
   layout,
   blockLookup,
   metadata,
@@ -675,11 +684,7 @@ export const createDisplayListBuilder = ({
       if (documentFeatures !== undefined && !documentFeatures[feature]) {
         continue;
       }
-      unsupported.report(
-        UNSUPPORTED_CONSTRUCT[feature],
-        FIRST_PAGE_INDEX,
-        detail,
-      );
+      unsupported.report(UNSUPPORTED_CONSTRUCT[feature], "document", detail);
     }
   }
 
@@ -695,6 +700,8 @@ export const createDisplayListBuilder = ({
       return undefined;
     }
     const display = buildPage({
+      cellTextMode,
+      splitRowText,
       page,
       pageIndex,
       totalPages: layout.pages.length,
