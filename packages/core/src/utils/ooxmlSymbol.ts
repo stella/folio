@@ -46,6 +46,14 @@ const SYMBOL_DISPLAY_TWIN_CODES: ReadonlyMap<
   ["wingdings", new Set([0xf0_6e, 0xf0_6f, 0xf0_a7, 0xf0_fc])],
 ]);
 
+const SYMBOL_EMPTY_SQUARE_CODES: ReadonlyMap<
+  string,
+  ReadonlySet<number>
+> = new Map([
+  ["wingdings", new Set([0x00_a8, 0xf0_a8])],
+  ["wingdings 2", new Set([0x00_a3, 0xf0_a3])],
+]);
+
 const SYMBOL_SPACE_QUAD_BY_FONT: ReadonlyMap<string, string> = new Map([
   ["wingdings", "\u2001"],
   ["wingdings 2", "\u2001"],
@@ -98,12 +106,10 @@ export const displayOoxmlSymbolCharacter = (
       return spaceQuad;
     }
   }
-  // The box in this face is empty. The same byte in another symbol
-  // encoding can mean a checked box, so keep it out of the bullet map.
-  if (
-    normalizedFont === "wingdings" &&
-    (codePoint === 0xf0_a8 || codePoint === 0x00_a8)
-  ) {
+  // These boxes are empty in their authored faces. The same bytes in other
+  // symbol encodings can mean different glyphs, so keep them out of the
+  // bullet map.
+  if (SYMBOL_EMPTY_SQUARE_CODES.get(normalizedFont)?.has(codePoint)) {
     return "\u25fb";
   }
   const displayTwinCodes = SYMBOL_DISPLAY_TWIN_CODES.get(normalizedFont);

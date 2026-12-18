@@ -67,6 +67,8 @@ describe("SymbolExtension display", () => {
     ["Wingdings", "F06F", "\u25CB"],
     ["Wingdings", "F0A7", "\u25A0"],
     ["Wingdings", "F0FC", "\u2713"],
+    ["Wingdings", "F0A8", "\u25FB"],
+    ["Wingdings 2", "F0A3", "\u25FB"],
   ])("uses the verified Unicode twin for %s %s", (font, char, display) => {
     const symbol = requireNodeType(schema, "symbol").create({ font, char });
     const rendered = symbol.type.spec.toDOM?.(symbol);
