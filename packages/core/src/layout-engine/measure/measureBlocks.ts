@@ -88,7 +88,6 @@ import {
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
   expandAutoFitColumns,
-  isAutoWidthNoWrapCell,
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
@@ -439,10 +438,6 @@ export function measureTableBlock(
           resolveTableCellPadding(cell);
         const cellContentWidth = Math.max(1, cellWidth - padLeft - padRight);
         const keepSingleLine = tableCellKeepsNoWrap(tableBlock, cell);
-        const expandedAutoWidth = keepSingleLine && isAutoWidthNoWrapCell(cell);
-        const measureWidth = keepSingleLine
-          ? NO_WRAP_MEASURE_WIDTH
-          : cellContentWidth;
         const spacingBlocks = spacingRows[rowIdx]?.cells[cellIdx]?.blocks;
         const cellMeasure: TableCellMeasure = {
           // A nested table measures as its place in the cell resolves it: its
@@ -459,16 +454,16 @@ export function measureTableBlock(
               !keepSingleLine &&
               block.kind === "paragraph"
             ) {
-              return measureParagraph(block, measureWidth, {
+              return measureParagraph(block, cellContentWidth, {
                 widthMode: "intrinsic-cell",
                 ...(fieldValues === undefined ? {} : { fieldValues }),
               });
             }
             return measureBlock(
               block,
-              expandedAutoWidth && block.kind !== "paragraph"
-                ? cellContentWidth
-                : measureWidth,
+              keepSingleLine && block.kind === "paragraph"
+                ? NO_WRAP_MEASURE_WIDTH
+                : cellContentWidth,
               undefined,
               undefined,
               fieldValues,
