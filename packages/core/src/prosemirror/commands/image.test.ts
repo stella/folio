@@ -38,6 +38,15 @@ describe("resolveImageWrap", () => {
     });
   });
 
+  test("a layout target names the side the image floats to", () => {
+    expect(resolveImageWrap("squareLeft")).toEqual(
+      resolveImageWrap("wrapRight"),
+    );
+    expect(resolveImageWrap("squareRight")).toEqual(
+      resolveImageWrap("wrapLeft"),
+    );
+  });
+
   test("behind/inFront float with no css float", () => {
     expect(resolveImageWrap("behind")).toEqual({
       wrapType: "behind",

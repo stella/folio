@@ -121,6 +121,8 @@ export type BuildDisplayListOptions = PageFurnitureInputs & {
   readonly cellTextMode?: BuildContext["cellTextMode"];
   /** Editors need the full text for hit testing. PDF search sees even clipped glyphs. */
   readonly splitRowText?: "complete" | "visible";
+  /** Editors need the full footnote for hit testing. PDF search sees even clipped glyphs. */
+  readonly splitFootnoteText?: "complete" | "visible";
   readonly layout: Layout;
   readonly blockLookup: BlockLookup;
   readonly metadata?: DisplayMetadata;
@@ -360,6 +362,9 @@ const paintFragment = ({
 type BuildPageOptions = {
   readonly cellTextMode: NonNullable<BuildContext["cellTextMode"]>;
   readonly splitRowText: NonNullable<BuildDisplayListOptions["splitRowText"]>;
+  readonly splitFootnoteText: NonNullable<
+    BuildDisplayListOptions["splitFootnoteText"]
+  >;
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
@@ -377,6 +382,7 @@ type BuildPageOptions = {
 const buildPage = ({
   cellTextMode,
   splitRowText,
+  splitFootnoteText,
   page,
   pageIndex,
   totalPages,
@@ -395,6 +401,7 @@ const buildPage = ({
   const context: BuildContext = {
     cellTextMode,
     splitRowText,
+    splitFootnoteText,
     fonts,
     images,
     unsupported,
@@ -637,6 +644,7 @@ export type DisplayListBuilder = {
 export const createDisplayListBuilder = ({
   cellTextMode = "interactive",
   splitRowText = "complete",
+  splitFootnoteText = "complete",
   layout,
   blockLookup,
   metadata,
@@ -702,6 +710,7 @@ export const createDisplayListBuilder = ({
     const display = buildPage({
       cellTextMode,
       splitRowText,
+      splitFootnoteText,
       page,
       pageIndex,
       totalPages: layout.pages.length,

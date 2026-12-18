@@ -13,6 +13,7 @@
  * painted.
  */
 
+import type { VisibleBand } from "../../layout-engine/measure/tableVisibleBand";
 import {
   footnoteSeparatorBandOf,
   NOTE_SEPARATOR_RULE_THICKNESS,
@@ -226,7 +227,10 @@ export const paintFootnoteArea = ({
         model: { story },
       },
       () => {
-        const paintBlocks = (target: PageComposer) => {
+        const paintBlocks = (
+          target: PageComposer,
+          visibleBand?: VisibleBand,
+        ) => {
           paintFootnoteBlocks({
             composer: target,
             blocks: content.blocks,
@@ -237,6 +241,7 @@ export const paintFootnoteArea = ({
             context: {
               ...context,
               story,
+              footnoteTextBand: visibleBand,
               inlinePictureViewport: {
                 left: page.margins.left,
                 right: page.size.w - page.margins.right,
@@ -250,17 +255,26 @@ export const paintFootnoteArea = ({
           return;
         }
         // The whole note is laid out; this page shows the band between two lines.
+        const clipRect = {
+          xPx: page.margins.left,
+          yPx: areaTopPx + offsetPx,
+          widthPx: contentWidthPx,
+          heightPx: noteWindow.to - noteWindow.from,
+        };
         const clipped = createPageComposer();
-        paintBlocks(clipped);
+        paintBlocks(
+          clipped,
+          context.splitFootnoteText === "visible"
+            ? {
+                top: clipRect.yPx,
+                bottom: clipRect.yPx + clipRect.heightPx,
+              }
+            : undefined,
+        );
         composer.push([
           {
             kind: "clipGroup",
-            rect: {
-              xPx: page.margins.left,
-              yPx: areaTopPx + offsetPx,
-              widthPx: contentWidthPx,
-              heightPx: noteWindow.to - noteWindow.from,
-            },
+            rect: clipRect,
             children: [...clipped.primitives()],
             regions: [...clipped.regions()],
           },

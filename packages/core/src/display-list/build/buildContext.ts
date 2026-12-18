@@ -11,6 +11,7 @@
  */
 
 import type { RunningStyleContext } from "../../fields/runningStyleReferences";
+import type { VisibleBand } from "../../layout-engine/measure/tableVisibleBand";
 import { AUTHOR_COLORS } from "../../utils/authorColors";
 import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
 import type {
@@ -61,6 +62,9 @@ export type CellTextMode = "interactive" | "print";
 export type BuildContext = {
   readonly cellTextMode?: CellTextMode;
   readonly splitRowText?: "complete" | "visible";
+  readonly splitFootnoteText?: "complete" | "visible";
+  /** Page coordinates shared by the note and nested stories until a transform changes axes. */
+  readonly footnoteTextBand?: VisibleBand | undefined;
   readonly fonts: FontTable;
   readonly images: ImageTable;
   readonly unsupported: UnsupportedCollector;

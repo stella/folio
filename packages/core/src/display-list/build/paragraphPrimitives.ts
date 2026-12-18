@@ -1967,7 +1967,10 @@ const outsideTextBand = (band: VisibleBand, top: number, bottom: number) =>
 export const paintParagraphFragment = (
   options: ParagraphPaintOptions,
 ): void => {
-  const { fragment, block, measure, context, composer, visibleBand } = options;
+  const { fragment, block, measure, context, composer } = options;
+  // Filter glyphs at their final page position. Skipping entire note blocks
+  // would also hide floating pictures that extend into the visible window.
+  const visibleBand = options.visibleBand ?? context.footnoteTextBand;
   const paragraphFrame = getParagraphFrame(block);
   const inlinePictureViewport =
     paragraphFrame === undefined
