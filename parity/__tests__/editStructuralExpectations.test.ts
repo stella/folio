@@ -30,8 +30,10 @@ describe("saved edit structural expectations", () => {
     expect(expectationFiles).toEqual(
       pinnedScripts.map(({ id }) => `${id}.expectation.json`).toSorted(),
     );
-    for (const id of Object.keys(KNOWN_DIFFERENCES))
-      expect(pinnedScripts.map((script) => script.id)).toContain(id);
+    const unpinned = Object.keys(KNOWN_DIFFERENCES).filter(
+      (id) => !pinnedScripts.some((script) => script.id === id),
+    );
+    expect(unpinned).toEqual([]);
   });
 
   // Outside the known-difference tests, so a stale seed never passes as one.
