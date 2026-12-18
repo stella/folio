@@ -173,11 +173,58 @@ export type SilentDrop = {
   readonly item: string;
 };
 
-const BLOCK_CONSTRUCTS = [
-  UNSUPPORTED_CONSTRUCT.missingBlock,
-  UNSUPPORTED_CONSTRUCT.measureMismatch,
-  UNSUPPORTED_CONSTRUCT.fragmentKind,
-] as const;
+/**
+ * What a report of each construct means for the items it names: that the
+ * builder could not paint a whole block (a layout or builder integrity
+ * failure), that one item is a known gap the export reports by design, or
+ * nothing the audit excuses an item by. Total over the constructs, so a new
+ * one cannot land unclassified.
+ */
+const REPORT_CLASSES = {
+  integrity: "integrity",
+  knownGap: "known-gap",
+  unmatched: "unmatched",
+} as const;
+
+type ReportClass = (typeof REPORT_CLASSES)[keyof typeof REPORT_CLASSES];
+
+const CONSTRUCT_CLASSES = {
+  [UNSUPPORTED_CONSTRUCT.textEffect]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.horizontalScale]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.emphasisMark]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.textShadowEffect]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.hiddenRun]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.mathRun]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.imageFormat]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.pictureOmission]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.imageSource]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.unresolvedColor]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.bidiReordering]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.verticalCellText]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.pageBorders]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.watermark]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.footnoteContent]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.headerFooterContent]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.textBoxGradientFill]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.fragmentKind]: REPORT_CLASSES.integrity,
+  [UNSUPPORTED_CONSTRUCT.missingBlock]: REPORT_CLASSES.integrity,
+  [UNSUPPORTED_CONSTRUCT.measureMismatch]: REPORT_CLASSES.integrity,
+} as const satisfies Record<UnsupportedConstruct, ReportClass>;
+
+/** The constructs of one class. */
+type ConstructOf<Class extends ReportClass> = {
+  [
+    Construct in keyof typeof CONSTRUCT_CLASSES
+  ]: (typeof CONSTRUCT_CLASSES)[Construct] extends Class ? Construct : never;
+}[keyof typeof CONSTRUCT_CLASSES];
+
+const CLASS_OF_CONSTRUCT = new Map(Object.entries(CONSTRUCT_CLASSES));
+
+/** A report's class: every construct a report can carry is classified. */
+const reportClassOf = (construct: string): ReportClass =>
+  CLASS_OF_CONSTRUCT.get(construct) ??
+  panic(`unclassified unsupported construct: ${construct}`);
 
 /**
  * The shapes the audit expects. A text box's fill and outline are separate
@@ -192,7 +239,10 @@ const SHAPE_ITEMS = {
 
 type ShapeItem = (typeof SHAPE_ITEMS)[keyof typeof SHAPE_ITEMS];
 
-/** The constructs whose report about an item can account for it missing. */
+/**
+ * The constructs whose report about an item can account for it missing: only
+ * known gaps, by type.
+ */
 const ITEM_CONSTRUCTS = {
   [PDF_ITEM_KINDS.picture]: [
     UNSUPPORTED_CONSTRUCT.imageFormat,
@@ -207,7 +257,7 @@ const ITEM_CONSTRUCTS = {
   [SHAPE_ITEMS.textBoxOutline]: [UNSUPPORTED_CONSTRUCT.unresolvedColor],
 } as const satisfies Record<
   Exclude<PdfItemKind, typeof PDF_ITEM_KINDS.shape> | ShapeItem,
-  readonly UnsupportedConstruct[]
+  readonly ConstructOf<typeof REPORT_CLASSES.knownGap>[]
 >;
 
 /**
@@ -272,13 +322,18 @@ type PlacedItem = ItemPlace &
     | { readonly kind: typeof PDF_ITEM_KINDS.shape; readonly shape: ShapeItem }
   );
 
-/** Each page's authored number, by page index, as a `PAGE` field reads it. */
-type PageNumbers = ReadonlyMap<number, number>;
+type FieldTextContext = Parameters<typeof resolveFieldText>[1];
+
+/**
+ * What a field reads of each page, by page index, as the builder gives it:
+ * the page's authored number, the page count and the running headings.
+ */
+type FieldPages = ReadonlyMap<number, Omit<FieldTextContext, "story">>;
 
 type BlockVisit = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
-  readonly pageNumbers: PageNumbers;
+  readonly fieldPages: FieldPages;
   /** The namespace its paint is owned under: see {@link ownerOf}. */
   readonly owner: string;
   /** Names the story in an item's description; empty in the body flow. */
@@ -343,29 +398,34 @@ const sharedCodePoints = (
   });
 };
 
-type FieldPlace = Pick<BlockVisit, "pages" | "story" | "pageNumbers">;
+type FieldStory = Pick<BlockVisit, "story" | "fieldPages">;
+
+/** What a field draws on one page, through the builder's own field text. */
+const fieldCodePointsOn = (
+  run: FieldRun,
+  { story, fieldPages }: FieldStory,
+  pageIndex: number,
+): string[] =>
+  comparableCodePoints(
+    resolveFieldText(run, {
+      ...(fieldPages.get(pageIndex) ??
+        panic(`page ${String(pageIndex)} is not in the layout`)),
+      story,
+    }),
+  );
 
 /**
- * What a field draws, through the builder's own field text. A field whose
- * text depends on the page (`PAGE`) in a block on several pages expects only
- * what it would draw on every one of them.
+ * What a field draws on every page it is on. A field whose text depends on
+ * the page (`PAGE`) in a block on several pages expects only what it would
+ * draw on every one of them.
  */
 const fieldCodePoints = (
   run: FieldRun,
-  { pages, story, pageNumbers }: FieldPlace,
+  { pages, ...place }: FieldStory & Pick<BlockVisit, "pages">,
 ): string[] => {
   let shared: string[] | undefined;
   for (const pageIndex of pages) {
-    const pageNumber =
-      pageNumbers.get(pageIndex) ??
-      panic(`page ${String(pageIndex)} is not in the layout`);
-    const drawn = comparableCodePoints(
-      resolveFieldText(run, {
-        story,
-        pageNumber,
-        totalPages: pageNumbers.size,
-      }),
-    );
+    const drawn = fieldCodePointsOn(run, place, pageIndex);
     shared = shared === undefined ? drawn : sharedCodePoints(shared, drawn);
   }
   return shared ?? [];
@@ -428,7 +488,7 @@ const rowShownOn = (
 
 const visitBlock = (
   block: FlowBlock,
-  { pages, story, pageNumbers, owner, label, enclosing, into }: BlockVisit,
+  { pages, story, fieldPages, owner, label, enclosing, into }: BlockVisit,
   shown: Shown = WHOLE,
 ): void => {
   const blockId = String(block.id);
@@ -470,7 +530,7 @@ const visitBlock = (
           const codePoints = fieldCodePoints(run, {
             pages,
             story,
-            pageNumbers,
+            fieldPages,
           });
           if (codePoints.length > 0) {
             into.push({
@@ -541,7 +601,7 @@ const visitBlock = (
             visitBlock(child, {
               pages: shownOn,
               story,
-              pageNumbers,
+              fieldPages,
               owner,
               label,
               enclosing: scopes,
@@ -580,7 +640,7 @@ const visitBlock = (
         visitBlock(child, {
           pages,
           story,
-          pageNumbers,
+          fieldPages,
           owner,
           label,
           enclosing: scopes,
@@ -600,21 +660,27 @@ const visitBlock = (
   }
 };
 
+/** The story and page whose content is asked about. */
+type ContentPage = FieldStory & { readonly pageIndex: number };
+
 /**
- * Whether a block holds anything that paints. Mirrors {@link visitBlock}, but
- * also counts what it may have no item for (a field that draws nothing the
- * audit can expect on every page it is on), so a page of only those is a gap
- * rather than a page with nothing to check.
+ * Whether a run paints anything on a page. Mirrors {@link visitBlock}, but
+ * also counts what it may have no item for (a field that draws on this page
+ * but nothing the audit can expect on every page it is on), so a page of only
+ * those is a gap rather than a page with nothing to check. A field is judged
+ * by the text the audit expects of it there, so one that draws nothing holds
+ * nothing.
  */
-const runHoldsContent = (run: Run): boolean => {
+const runHoldsContent = (run: Run, on: ContentPage): boolean => {
   switch (run.kind) {
     case "text":
       return run.hidden !== true && comparableCodePoints(run.text).length > 0;
     case "math":
       return comparableCodePoints(run.plainText).length > 0;
     case "image":
-    case "field":
       return true;
+    case "field":
+      return fieldCodePointsOn(run, on, on.pageIndex).length > 0;
     case "tab":
     case "lineBreak":
     case "renderedPageBreak":
@@ -628,11 +694,12 @@ const runHoldsContent = (run: Run): boolean => {
 
 const holdsContent = (
   block: FlowBlock,
+  on: ContentPage,
   rows?: ReadonlySet<number>,
 ): boolean => {
   switch (block.kind) {
     case "paragraph":
-      return block.runs.some(runHoldsContent);
+      return block.runs.some((run) => runHoldsContent(run, on));
     case "image":
       return true;
     case "table":
@@ -641,7 +708,7 @@ const holdsContent = (
           row.hidden !== true &&
           (rows === undefined || rows.has(rowIndex)) &&
           row.cells.some((cell) =>
-            cell.blocks.some((child) => holdsContent(child)),
+            cell.blocks.some((child) => holdsContent(child, on)),
           ),
       );
     case "textBox":
@@ -657,14 +724,17 @@ const holdsContent = (
   }
 };
 
-const shownHoldsContent = ({ block, shown }: ShownBlock): boolean => {
+const shownHoldsContent = (
+  { block, shown }: ShownBlock,
+  on: ContentPage,
+): boolean => {
   switch (shown.kind) {
     case SHOWN.whole:
-      return holdsContent(block);
+      return holdsContent(block, on);
     case SHOWN.rows:
-      return holdsContent(block, new Set(shown.rowPages.keys()));
+      return holdsContent(block, on, new Set(shown.rowPages.keys()));
     case SHOWN.runs:
-      return shown.runs.some(([, run]) => runHoldsContent(run));
+      return shown.runs.some(([, run]) => runHoldsContent(run, on));
     default:
       shown satisfies never;
       return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
@@ -885,6 +955,19 @@ export const layoutInventory = (
   if (laidOut.layout.pages.length === 0) {
     gaps.push({ kind: AUDIT_GAPS.noPages });
   }
+  const references = laidOut.furniture.runningStyleReferences;
+  const fieldPages = new Map(
+    laidOut.layout.pages.map((page, pageIndex) => [
+      pageIndex,
+      {
+        pageNumber: page.logicalNumber,
+        totalPages: laidOut.layout.pages.length,
+        ...(references === undefined
+          ? {}
+          : { runningStyle: { page: page.number, references } }),
+      },
+    ]),
+  );
   const blocks = new Map<string, PlacedBlock>();
   /** Each page's flow stories that hold content, by page and story. */
   const flowContent = new Map<
@@ -910,7 +993,13 @@ export const layoutInventory = (
         pages: new Set<number>(),
         rowPages: new Map<number, Set<number>>(),
       };
-      if (holdsContent(entry.block, rows)) {
+      if (
+        holdsContent(
+          entry.block,
+          { story: placed.story, fieldPages, pageIndex },
+          rows,
+        )
+      ) {
         flowContent.set(pageStoryKey(pageIndex, placed.story), {
           pageIndex,
           story: placed.story,
@@ -925,12 +1014,6 @@ export const layoutInventory = (
       blocks.set(blockId, placed);
     }
   }
-  const pageNumbers = new Map(
-    laidOut.layout.pages.map((page, pageIndex) => [
-      pageIndex,
-      page.logicalNumber,
-    ]),
-  );
   const items: PlacedItem[] = [];
   for (const { block, story, pages, rowPages } of blocks.values()) {
     visitBlock(
@@ -938,7 +1021,7 @@ export const layoutInventory = (
       {
         pages,
         story,
-        pageNumbers,
+        fieldPages,
         owner: FLOW_OWNER,
         label: "",
         enclosing: [],
@@ -966,7 +1049,7 @@ export const layoutInventory = (
       const visit: BlockVisit = {
         pages: new Set([pageIndex]),
         story,
-        pageNumbers,
+        fieldPages,
         owner: ownerOf(story, pageIndex),
         label: `${storyKey(story)}: `,
         enclosing: [],
@@ -976,7 +1059,12 @@ export const layoutInventory = (
       for (const { block, shown } of parts) {
         visitBlock(block, visit, shown);
       }
-      if (items.length === before && parts.some(shownHoldsContent)) {
+      if (
+        items.length === before &&
+        parts.some((part) =>
+          shownHoldsContent(part, { story, fieldPages, pageIndex }),
+        )
+      ) {
         gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex, story });
       }
     }
@@ -1201,7 +1289,7 @@ const sameStory = (left: DisplayStoryRef, right: DisplayStoryRef): boolean => {
 };
 
 const isBlockConstruct = (construct: string): boolean =>
-  BLOCK_CONSTRUCTS.some((candidate) => candidate === construct);
+  reportClassOf(construct) === REPORT_CLASSES.integrity;
 
 const isItemConstruct = (placed: PlacedItem, construct: string): boolean => {
   const constructs =
@@ -1237,7 +1325,8 @@ const namesItem = (
     : sameRun(item.run, placed.run);
 };
 
-type ClaimReport = (placed: PlacedItem) => boolean;
+/** The class of the report that names the item, if one does. */
+type ClaimReport = (placed: PlacedItem) => ReportClass | undefined;
 
 /**
  * Accounts for a missing item with a report that names it. A report about one
@@ -1253,12 +1342,12 @@ const reportClaims = (
     );
     const report = unsupported[index];
     if (report === undefined) {
-      return false;
+      return undefined;
     }
     if (!isBlockConstruct(report.construct)) {
       spent.add(index);
     }
-    return true;
+    return reportClassOf(report.construct);
   };
 };
 
@@ -1328,14 +1417,14 @@ const CLAIMS = {
   dropped: "dropped",
 } as const;
 
-type ClaimedItem = {
-  readonly placed: PlacedItem;
-  readonly claim: (typeof CLAIMS)[keyof typeof CLAIMS];
-};
+type ClaimedItem = { readonly placed: PlacedItem } & (
+  | { readonly claim: typeof CLAIMS.drawn | typeof CLAIMS.dropped }
+  | { readonly claim: typeof CLAIMS.reported; readonly by: ReportClass }
+);
 
 /**
  * How the display list accounts for each placed item, in the order given:
- * drawn, or reported by a construct that can drop it, naming it, or neither.
+ * reported by a construct that can drop it, naming it, or drawn, or neither.
  */
 const claimItems = (
   items: readonly PlacedItem[],
@@ -1352,26 +1441,35 @@ const claimItems = (
     const source = ref === undefined ? undefined : images.snapshot()[ref];
     return source === undefined ? undefined : bytesKey(source.bytes);
   };
-  const claimOf = (placed: PlacedItem): ClaimedItem["claim"] => {
-    if (claimDrawn(placed, drawn, keyOfSource)) {
-      return CLAIMS.drawn;
+  // A reported item is set aside before any is matched against paint, so it
+  // cannot take the paint of an identical item drawn beside it.
+  const claims = new Map<number, ClaimedItem>();
+  for (const [index, placed] of items.entries()) {
+    const by = reported(placed);
+    if (by !== undefined) {
+      claims.set(index, { placed, claim: CLAIMS.reported, by });
     }
-    return reported(placed) ? CLAIMS.reported : CLAIMS.dropped;
-  };
+  }
   // An item on one page claims before one that may be on several, so the
   // paint it was matched against cannot be taken by an item of a split block.
-  const claims = new Map<number, ClaimedItem["claim"]>();
-  for (const { placed, index } of items
-    .map((item, at) => ({ placed: item, index: at }))
+  const unreported = items
+    .map((placed, index) => ({ placed, index }))
+    .filter((entry) => !claims.has(entry.index))
     .toSorted(
       (left, right) => left.placed.pages.size - right.placed.pages.size,
-    )) {
-    claims.set(index, claimOf(placed));
+    );
+  for (const { placed, index } of unreported) {
+    claims.set(index, {
+      placed,
+      claim: claimDrawn(placed, drawn, keyOfSource)
+        ? CLAIMS.drawn
+        : CLAIMS.dropped,
+    });
   }
-  return items.map((placed, index) => ({
-    placed,
-    claim: claims.get(index) ?? panic(`item ${String(index)} was not claimed`),
-  }));
+  return items.map(
+    (_, index) =>
+      claims.get(index) ?? panic(`item ${String(index)} was not claimed`),
+  );
 };
 
 const dropsOf = (claimed: readonly ClaimedItem[]): SilentDrop[] =>
@@ -1389,31 +1487,43 @@ const dropsOf = (claimed: readonly ClaimedItem[]): SilentDrop[] =>
   );
 
 /**
- * Stories with items of which a report excuses every one, so nothing in them
- * was checked: a header, footer or footnote on one page, or a flow story
- * (the body, an endnote) over the whole document.
+ * Stories with items of which a report excuses every one, at least one of
+ * them a layout or builder integrity failure, so nothing in them was checked:
+ * a header, footer or footnote on one page, or a flow story (the body, an
+ * endnote) over the whole document. A story of only known gaps, such as a
+ * header of one picture in a format no backend draws, is the export's own
+ * report working as designed.
  */
-const excusedStories = (claimed: readonly ClaimedItem[]): AuditGap[] => {
+const excusedStories = (claimedItems: readonly ClaimedItem[]): AuditGap[] => {
   const stories = new Map<
     string,
     {
       readonly pageIndex: number;
       readonly story: DisplayStoryRef;
       readonly excused: boolean;
+      readonly integrity: boolean;
     }
   >();
-  for (const { placed, claim } of claimed) {
+  for (const claimed of claimedItems) {
+    const { placed } = claimed;
     const key = placed.owner + storyKey(placed.story);
     const pageIndex = firstPage(placed.pages);
     const seen = stories.get(key);
     stories.set(key, {
       pageIndex: Math.min(seen?.pageIndex ?? pageIndex, pageIndex),
       story: placed.story,
-      excused: (seen?.excused ?? true) && claim === CLAIMS.reported,
+      excused: (seen?.excused ?? true) && claimed.claim === CLAIMS.reported,
+      integrity:
+        (seen?.integrity ?? false) ||
+        (claimed.claim === CLAIMS.reported &&
+          claimed.by === REPORT_CLASSES.integrity),
     });
   }
-  return [...stories.values()].flatMap(({ pageIndex, story, excused }) =>
-    excused ? [{ kind: AUDIT_GAPS.excusedStory, pageIndex, story }] : [],
+  return [...stories.values()].flatMap(
+    ({ pageIndex, story, excused, integrity }) =>
+      excused && integrity
+        ? [{ kind: AUDIT_GAPS.excusedStory, pageIndex, story }]
+        : [],
   );
 };
 

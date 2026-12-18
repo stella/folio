@@ -568,10 +568,8 @@ describe("a seeded drop in the display list", () => {
   });
 
   test("a picture whose media is missing is reported by item and is no drop", async () => {
-    // Beside text the audit checks: a story of only excused items is a gap.
     const audit = await exported(
-      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>` +
-        PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing"),
+      PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing"),
     );
     expect(
       audit.list.unsupported.filter(({ item }) => item !== undefined),
@@ -874,50 +872,68 @@ describe("a layout the audit cannot enumerate fails", () => {
     });
   });
 
-  test("a table row of only a field that draws nothing, on a page of its own", async () => {
+  test("a row split over pages whose only content is a field drawing something else on each", async () => {
+    const audit = await exported(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>` +
+        `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>` +
+        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>` +
+        "<w:p/>".repeat(70) +
+        `</w:tc></w:tr></w:tbl>`,
+    );
+    const pages = tableRowsByPage(audit);
+    expect(pages.length).toBeGreaterThan(1);
+    expect(pages.every((rows) => rows.length === 1)).toBe(true);
+    expect(itemsOf(audit)).toEqual([]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual(
+      pages.map((_, pageIndex) => ({
+        kind: AUDIT_GAPS.unenumeratedContent,
+        pageIndex,
+        story: BODY_STORY,
+      })),
+    );
+  });
+
+  test("a table row of only a field that draws nothing, on a page of its own, holds nothing", async () => {
     const audit = await exported(
       twoPageTable(`<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`),
     );
     expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
-    expect(layoutInventory(audit.laidOut).gaps).toEqual([
-      {
-        kind: AUDIT_GAPS.unenumeratedContent,
-        pageIndex: 1,
-        story: BODY_STORY,
-      },
-    ]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
   });
 
-  test("a page whose only content is a field that draws nothing", async () => {
+  test("a page whose only content is a field that draws nothing holds nothing", async () => {
     const audit = await exported(
       `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`,
     );
-    expect(layoutInventory(audit.laidOut).gaps).toEqual([
-      {
-        kind: AUDIT_GAPS.unenumeratedContent,
-        pageIndex: 0,
-        story: BODY_STORY,
-      },
-    ]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
   });
 });
 
 describe("a story the audit checks nothing in fails", () => {
   const EMPTY_FIELD = `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`;
   const HEADER_STORY = { kind: "header", rId: "rIdHeader" } as const;
+  const ONE_PAGE = `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`;
 
-  test("a header whose only content is a field that draws nothing", async () => {
-    const audit = await exported(
-      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`,
-      {
-        header: EMPTY_FIELD,
-      },
+  test("a header of only a field that draws nothing holds no content", async () => {
+    const audit = await exported(ONE_PAGE, { header: EMPTY_FIELD });
+    expect(
+      itemsOf(audit).filter(({ story }) => story.kind === "header"),
+    ).toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a header field that draws text the builder skipped is a drop", async () => {
+    const audit = await exported(ONE_PAGE, { header: MERGE_FIELD });
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT), 0),
     );
-    expect(layoutInventory(audit.laidOut).gaps).toEqual([
+    expect(drops).toEqual([
       {
-        kind: AUDIT_GAPS.unenumeratedContent,
         pageIndex: 0,
-        story: HEADER_STORY,
+        kind: PDF_ITEM_KINDS.text,
+        layer: PDF_AUDIT_LAYERS.displayList,
+        item: expect.stringContaining("header:rIdHeader: field"),
       },
     ]);
   });
@@ -926,6 +942,7 @@ describe("a story the audit checks nothing in fails", () => {
   const withPictureReported = (
     audit: AuditableExport,
     story: DisplayUnsupportedItem["story"],
+    construct: DisplayUnsupported["construct"],
   ): AuditableExport => {
     const picture = itemsOf(audit).find(
       ({ kind }) => kind === PDF_ITEM_KINDS.picture,
@@ -938,7 +955,7 @@ describe("a story the audit checks nothing in fails", () => {
       ...audit,
       list: withReports(withFirstEmptied(audit.list, isImage, 0), [
         {
-          construct: UNSUPPORTED_CONSTRUCT.imageSource,
+          construct,
           pageIndex: 0,
           detail: "image: seeded",
           item: {
@@ -951,29 +968,51 @@ describe("a story the audit checks nothing in fails", () => {
     };
   };
 
-  test("a document whose every item a report excuses", async () => {
-    const audit = withPictureReported(await exported(PICTURE), BODY_STORY);
-    expect(auditFindings(audit).unwrap()).toEqual({
-      drops: [],
-      gaps: [
-        { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: BODY_STORY },
-      ],
-    });
-  });
+  test.each([
+    ["a document", PICTURE, {}, BODY_STORY],
+    ["a header", ONE_PAGE, { header: PICTURE }, HEADER_STORY],
+  ] as const)(
+    "%s whose every item a layout integrity report excuses",
+    async (_, body, stories, story) => {
+      const audit = withPictureReported(
+        await exported(body, stories),
+        story,
+        UNSUPPORTED_CONSTRUCT.missingBlock,
+      );
+      expect(auditFindings(audit).unwrap()).toEqual({
+        drops: [],
+        gaps: [{ kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story }],
+      });
+    },
+  );
 
-  test("a header whose every item a report excuses", async () => {
-    const audit = withPictureReported(
-      await exported(`<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`, {
-        header: PICTURE,
-      }),
-      HEADER_STORY,
+  test.each([
+    ["a document", PICTURE, {}, BODY_STORY],
+    ["a header", ONE_PAGE, { header: PICTURE }, HEADER_STORY],
+  ] as const)(
+    "%s whose every item an item-level report excuses is a known gap, not an audit gap",
+    async (_, body, stories, story) => {
+      const audit = withPictureReported(
+        await exported(body, stories),
+        story,
+        UNSUPPORTED_CONSTRUCT.imageFormat,
+      );
+      expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    },
+  );
+
+  test("a reported picture does not take the paint of an identical one drawn beside it", async () => {
+    const audit = await exported(ONE_PAGE, { header: `${PICTURE}${PICTURE}` });
+    const pictures = itemsOf(audit).filter(
+      ({ kind }) => kind === PDF_ITEM_KINDS.picture,
     );
-    expect(auditFindings(audit).unwrap()).toEqual({
-      drops: [],
-      gaps: [
-        { kind: AUDIT_GAPS.excusedStory, pageIndex: 0, story: HEADER_STORY },
-      ],
-    });
+    expect(pictures).toHaveLength(2);
+    const reported = withPictureReported(
+      audit,
+      HEADER_STORY,
+      UNSUPPORTED_CONSTRUCT.imageFormat,
+    );
+    expect(displayListDrops(itemsOf(audit), reported.list)).toEqual([]);
   });
 });
 
