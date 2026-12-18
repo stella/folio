@@ -287,6 +287,32 @@ export const effectiveCellBottomBorder = (
 ): CellBorderSpec | undefined =>
   cell?.rowBorders?.at(-1)?.bottom ?? cell?.borders?.bottom;
 
+type TableCellTopEdgeOptions = {
+  /** `w:tblCellSpacing` separates the cells, so no edge is shared. */
+  readonly bordersSeparated: boolean;
+  /** The cell's row is the first its fragment paints. */
+  readonly opensFragment: boolean;
+  readonly aboveCell: TableCell | undefined;
+};
+
+/**
+ * Whether a cell paints its own top edge: a shared edge belongs to the cell
+ * above, which paints it when it has a visible bottom border.
+ */
+export const tableCellPaintsTopEdge = ({
+  bordersSeparated,
+  opensFragment,
+  aboveCell,
+}: TableCellTopEdgeOptions): boolean => {
+  const aboveBottom = effectiveCellBottomBorder(aboveCell);
+  return (
+    bordersSeparated ||
+    opensFragment ||
+    aboveBottom === undefined ||
+    !paintsCssBorder(aboveBottom.style)
+  );
+};
+
 /**
  * Effective left or right border of a cell alongside `rowIndex`. For a
  * vertically merged cell (`w:vMerge`), each spanned row contributes its own
@@ -417,23 +443,18 @@ export const getTableCellBorderInsets = ({
   rowIndex,
   bordersSeparated,
 }: TableCellBorderInsetsOptions): TableCellBorderInsets => {
-  const topBorder = effectiveCellTopBorder(cell);
-  const bottom = tableCellBorderWidth(effectiveCellBottomBorder(cell));
-  if (bordersSeparated) {
-    // Spaced cells share no edge: each paints both of its own.
-    return { top: tableCellBorderWidth(topBorder), bottom };
-  }
   const sourceColumn = cell ? getSourceCellColumn(grid, cell) : undefined;
-  const aboveCell =
-    sourceColumn === undefined
-      ? undefined
-      : getSourceCellAt(grid, rowIndex - 1, sourceColumn);
-  const aboveBottom = effectiveCellBottomBorder(aboveCell);
-  const aboveOwnsEdge =
-    aboveBottom !== undefined && paintsCssBorder(aboveBottom.style);
+  const paintsTop = tableCellPaintsTopEdge({
+    bordersSeparated,
+    opensFragment: rowIndex === 0,
+    aboveCell:
+      sourceColumn === undefined
+        ? undefined
+        : getSourceCellAt(grid, rowIndex - 1, sourceColumn),
+  });
   return {
-    top: rowIndex === 0 || !aboveOwnsEdge ? tableCellBorderWidth(topBorder) : 0,
-    bottom,
+    top: paintsTop ? tableCellBorderWidth(effectiveCellTopBorder(cell)) : 0,
+    bottom: tableCellBorderWidth(effectiveCellBottomBorder(cell)),
   };
 };
 

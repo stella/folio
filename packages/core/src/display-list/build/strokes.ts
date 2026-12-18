@@ -21,7 +21,7 @@
 import type { PresetLineDashVal, UnderlineStyle } from "@stll/docx-core/model";
 
 import { resolveCssBorderStroke } from "../../layout-painter/borderStroke";
-import type { CssBorderStyle } from "../../utils/borderCss";
+import { type CssBorderStyle, paintedStrokeWidth } from "../../utils/borderCss";
 import type { DisplayStroke, DisplayStrokePattern } from "../types";
 import { parseDisplayColor } from "./colors";
 import {
@@ -288,8 +288,7 @@ const strokeWith = (
   // 1px stroke whose colour carries the fractional coverage. Undo exactly that
   // substitution: keep the authored width, keep the plain colour.
   const isSubPixelEncoded = css.color.startsWith("color-mix");
-  const authoredWidth = border.width ?? css.width;
-  const thicknessPx = isSubPixelEncoded ? authoredWidth : css.width;
+  const thicknessPx = paintedStrokeWidth(border.width);
   if (thicknessPx <= 0) {
     return {};
   }

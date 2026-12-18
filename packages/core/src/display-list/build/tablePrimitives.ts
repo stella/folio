@@ -27,6 +27,7 @@ import {
   tableCellBorderBands,
   tableCellBorderDash,
   tableCellBorderHatch,
+  tableCellEdgeInset,
 } from "../../layout-engine/measure/tableBorderBands";
 import { tableCellContentBox } from "../../layout-engine/measure/tableCellContentBox";
 import {
@@ -51,6 +52,7 @@ import {
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
+  tableCellPaintsTopEdge,
   type TableCellSideSegment,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
@@ -205,12 +207,11 @@ function paintBorderEdge(
     centerSideOnGrid = false,
   }: PaintBorderEdgeOptions,
 ): number {
+  const width = tableCellEdgeInset(border);
   const strokeBand = tableCellBorderBands(border);
   const hatch = tableCellBorderHatch(border);
   const bands = [];
-  let width: number;
   if (strokeBand) {
-    width = strokeBand.widthPx;
     for (const { offsetPx, widthPx, color } of strokeBand.bands) {
       bands.push({
         offsetPx,
@@ -235,7 +236,6 @@ function paintBorderEdge(
         dashArrayPx: dash.dashArrayPx,
       };
     }
-    width = stroke.thicknessPx;
     bands.push({ offsetPx: 0, stroke });
   }
   const across = side === "top" || side === "bottom";
@@ -1166,11 +1166,11 @@ const paintTableBody = ({
               // The shared edge belongs to the upper / leading cell; the other
               // side suppresses its own only when that owner actually draws one.
               // Spaced cells share no edge, so each one paints all four.
-              top:
-                bordersSeparated ||
-                rowIndex === fromRow ||
-                opensContinuation ||
-                !hasVisibleBorder(effectiveCellBottomBorder(aboveCell)),
+              top: tableCellPaintsTopEdge({
+                bordersSeparated,
+                opensFragment: rowIndex === fromRow || opensContinuation,
+                aboveCell,
+              }),
               bottom: true,
               left: drawLeft,
               right: true,

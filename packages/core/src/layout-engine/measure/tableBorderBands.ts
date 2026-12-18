@@ -2,6 +2,7 @@ import type {
   DiagonalHatchPattern,
   StrokeDashCycle,
 } from "../../display-list/types";
+import { paintedStrokeWidth, paintsCssBorder } from "../../utils/borderCss";
 import { parseColorString } from "../../utils/colorResolver";
 import { pointsToPixels } from "../../utils/units";
 import type { CellBorderSpec } from "../types";
@@ -168,6 +169,21 @@ export function tableCellBorderDash(
 export function tableCellBorderHatch(border: CellBorderSpec | undefined) {
   if (border?.authoredStyle !== "dashDotStroked") return undefined;
   return { widthPx: HATCH_BAND_PX, hatch: TABLE_BORDER_HATCH };
+}
+
+/**
+ * The band a painted cell edge occupies, and by which it insets the cell's
+ * content; `0` for an edge that paints nothing. Both painters draw the edge
+ * in exactly this band.
+ */
+export function tableCellEdgeInset(border: CellBorderSpec | undefined): number {
+  if (border === undefined || !paintsCssBorder(border.style)) return 0;
+  return (
+    tableCellBorderBands(border)?.widthPx ??
+    tableCellBorderHatch(border)?.widthPx ??
+    tableCellBorderDash(border)?.widthPx ??
+    paintedStrokeWidth(border.width)
+  );
 }
 
 export function tableCellBorderWidth(

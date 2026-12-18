@@ -49,6 +49,7 @@ import {
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
   type TableCellGrid,
+  tableCellPaintsTopEdge,
   type TableCellPlacements,
   type TableCellSideSegment,
 } from "../layout-engine/measure/tableCellGrid";
@@ -1408,10 +1409,11 @@ function renderTableRow({
     const leftNeighborColumn = bidi ? columnIndex + colSpan : columnIndex - 1;
     const leftCell = getSourceCellAt(cellGrid, rowIndex, leftNeighborColumn);
     // Spaced cells share no edge, so each one paints all four of its own.
-    const drawTop =
-      bordersSeparated ||
-      isFirstRow ||
-      !hasVisibleBorder(effectiveCellBottomBorder(aboveCell));
+    const drawTop = tableCellPaintsTopEdge({
+      bordersSeparated,
+      opensFragment: isFirstRow,
+      aboveCell,
+    });
     const drawLeft =
       bordersSeparated ||
       isFirstCol ||
