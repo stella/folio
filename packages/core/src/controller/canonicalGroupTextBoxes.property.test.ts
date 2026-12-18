@@ -992,6 +992,10 @@ test("a drag dropped onto itself changes nothing", async () => {
             drag: { type: "move", selection },
           });
           expect(prepared.isErr() && prepared.error.reason).toBe("noChange");
+          // Nothing is read from the paste, so nothing warns either.
+          expect(prepared.isErr() && (prepared.error.warnings ?? [])).toEqual(
+            [],
+          );
         }
         assertExactModel(session.document, before);
       },

@@ -1283,6 +1283,21 @@ export const prepareCanonicalPaste = ({
     dragged === undefined
       ? undefined
       : rangeAcrossGroupDrawings(state.doc, dragged);
+  // A drop inside what it drags moves nothing. Decided before the paste is
+  // read, so no resource it would import, warning or refusal comes of it.
+  if (
+    moveTarget !== undefined &&
+    moveSource !== undefined &&
+    moveTarget >= moveSource.from &&
+    moveTarget <= moveSource.to
+  )
+    return Result.err(
+      new CanonicalSessionError({
+        ground: INVALID_CLIPBOARD,
+        message: "The drop lands inside the dragged content.",
+        reason: "noChange",
+      }),
+    );
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
