@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { TableBlock } from "../types";
 import {
+  resolveTableInlineAvailableWidth,
   resolveTableInlineOffset,
   resolveTableInlinePlacement,
 } from "./tableInlinePlacement";
@@ -171,5 +172,58 @@ describe("resolveTableInlinePlacement with a text-edge indent", () => {
         indentCompatibility: { type: "legacy" },
       }),
     ).toEqual({ alignment: "left", offset: 5 });
+  });
+});
+
+describe("resolveTableInlineAvailableWidth", () => {
+  test.each([false, true])(
+    "subtracts a positive leading indent from the frame width when bidi=%s",
+    (bidi) => {
+      const table = tableWithLeadingPadding(bidi, 12);
+      table.indent = 48;
+
+      expect(resolveTableInlineAvailableWidth(table, 624)).toBe(576);
+    },
+  );
+
+  test("uses the border offset when legacy indent compatibility shifts the border back", () => {
+    const table = tableWithLeadingPadding(false, 12);
+    table.indent = 48;
+    table.indentCompatibility = { type: "legacy" };
+
+    expect(resolveTableInlineAvailableWidth(table, 624)).toBe(588);
+  });
+
+  test("keeps the full frame width for negative, centered, trailing, or floating tables", () => {
+    const negative = tableWithLeadingPadding(false, 0);
+    negative.indent = -12;
+    expect(resolveTableInlineAvailableWidth(negative, 624)).toBe(624);
+
+    const legacyUnindented = tableWithLeadingPadding(false, 7);
+    delete legacyUnindented.indent;
+    legacyUnindented.indentCompatibility = { type: "legacy" };
+    expect(resolveTableInlineAvailableWidth(legacyUnindented, 624)).toBe(624);
+
+    const centered = tableWithLeadingPadding(false, 0);
+    centered.indent = 48;
+    centered.justification = "center";
+    expect(resolveTableInlineAvailableWidth(centered, 624)).toBe(624);
+
+    const trailing = tableWithLeadingPadding(false, 0);
+    trailing.indent = 48;
+    trailing.justification = "right";
+    expect(resolveTableInlineAvailableWidth(trailing, 624)).toBe(624);
+
+    const floating = tableWithLeadingPadding(false, 0);
+    floating.indent = 48;
+    floating.floating = { horzAnchor: "margin", tblpX: 48 };
+    expect(resolveTableInlineAvailableWidth(floating, 624)).toBe(624);
+  });
+
+  test("clamps available width at zero when indent exceeds the frame", () => {
+    const table = tableWithLeadingPadding(false, 0);
+    table.indent = 700;
+
+    expect(resolveTableInlineAvailableWidth(table, 624)).toBe(0);
   });
 });

@@ -85,6 +85,7 @@ import {
   getTableCellVerticalBorderHeight,
   getTableGridColumnCount,
 } from "./tableCellGrid";
+import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
   expandAutoFitColumns,
@@ -377,7 +378,7 @@ export function measureTableBlock(
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
   const fit = expandAutoFitColumns({
-    availableWidth: contentWidth,
+    availableWidth: resolveTableInlineAvailableWidth(tableBlock, contentWidth),
     table: tableBlock,
     grid: cellGrid,
     columnWidths,
