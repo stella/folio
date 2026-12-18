@@ -16,6 +16,7 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { parseDocx } from "../docx/parser";
+import { readModel } from "../types/documentModel";
 import {
   type BatchMeta,
   documentText,
@@ -154,7 +155,9 @@ const simulate = async (
   const hops: (() => void)[] = [];
   // The room starts from the document a session reads from the saved file.
   const room = createCanonicalMemoryRoom({
-    document: createCanonicalSession(await parse()).unwrap().document,
+    document: readModel(
+      createCanonicalSession(await parse()).unwrap().document,
+    ),
     snapshot,
     sequencer: {
       idLeases: { blockSizes: BLOCK_SIZES, grants: [], minted: [] },
@@ -194,7 +197,9 @@ const simulate = async (
             idLease,
             newOpId: () => `${actor}-${ops++}`,
           }).map((session) => {
-            const home = paragraphs(session.document).at(index)?.paraId;
+            const home = paragraphs(readModel(session.document)).at(
+              index,
+            )?.paraId;
             if (home === undefined)
               return panic("The seed has a paragraph per peer.");
             self.state = homeState(session, home);
@@ -223,7 +228,7 @@ const simulate = async (
     );
     const collaboration = joined.unwrap();
     const { session } = collaboration;
-    const home = paragraphs(session.document).at(index)?.paraId;
+    const home = paragraphs(readModel(session.document)).at(index)?.paraId;
     if (home === undefined || self.state === undefined)
       return panic("The peer opened its session.");
     const peer: Peer = {
@@ -346,9 +351,9 @@ const simulate = async (
     expect(peer.events.filter(({ type }) => type === "stopped")).toEqual([]);
     expect(peer.collaboration.pending).toHaveLength(0);
     expect(peer.collaboration.headRev).toBe(room.headRev);
-    expect(documentText(peer.session.document)).toBe(finalText);
+    expect(documentText(readModel(peer.session.document))).toBe(finalText);
     expect(
-      paragraphs(peer.session.document).map(({ paraId }) => paraId),
+      paragraphs(readModel(peer.session.document)).map(({ paraId }) => paraId),
     ).toEqual(finalIds);
   }
   coverage.renewals +=

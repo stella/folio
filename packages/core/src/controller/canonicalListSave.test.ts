@@ -44,6 +44,7 @@ import { expectParagraphAttrs } from "../prosemirror/attrs";
 import { listItemAttrs } from "../prosemirror/listNumbering";
 import { schema } from "../prosemirror/schema";
 import type { Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 import { createEmptyDocument } from "../utils/createDocument";
 import { prepareCanonicalPaste } from "./canonicalClipboard";
@@ -147,7 +148,9 @@ test(
               throw new TypeError("Missing child paragraph");
             return paragraph.listRendering?.marker;
           };
-          expect(marker(session.document)).toBe(`${fieldCount + 1}.`);
+          expect(marker(readModel(session.document))).toBe(
+            `${fieldCount + 1}.`,
+          );
           for (const mode of Object.values(FOLIO_DOCX_SERIALIZATION_MODE)) {
             const saved = await serializeCanonicalSave({
               snapshot: session.captureSaveSnapshot(),
@@ -173,7 +176,9 @@ test(
             commit: session.prepareRedo(state).unwrap(),
           }).unwrap().state;
           expect(structuredClone(session.document)).toEqual(after);
-          expect(marker(session.document)).toBe(`${fieldCount + 1}.`);
+          expect(marker(readModel(session.document))).toBe(
+            `${fieldCount + 1}.`,
+          );
         },
       ),
       {
@@ -273,8 +278,9 @@ test(
             expect(paragraph.formatting?.numPr).toEqual(authored.at(index));
           }
           expect(
-            normalizeCanonicalListRendering(session.document).document,
-          ).toBe(session.document);
+            normalizeCanonicalListRendering(readModel(session.document))
+              .document,
+          ).toBe(readModel(session.document));
           for (const mode of Object.values(FOLIO_DOCX_SERIALIZATION_MODE)) {
             const saved = await serializeCanonicalSave({
               snapshot: session.captureSaveSnapshot(),
@@ -700,7 +706,7 @@ test(
               state,
               commit,
             }).unwrap().state;
-            const after = session.document;
+            const after = readModel(session.document);
             for (const paragraph of after.package.document.content) {
               if (paragraph.type !== "paragraph") continue;
               const stated = paragraph.formatting?.numPr;
@@ -781,7 +787,7 @@ test(
               state: reviewState,
               commit: reviewing
                 .prepareResolve(reviewState, {
-                  revisionIds: storyRevisionIds(reviewing.document),
+                  revisionIds: storyRevisionIds(readModel(reviewing.document)),
                   resolution: "reject",
                 })
                 .unwrap(),

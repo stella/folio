@@ -25,6 +25,7 @@ import { insertPageBreak } from "../prosemirror/commands/pageBreak";
 import { schema, singletonManager } from "../prosemirror/schema";
 import { CANONICAL_RULE } from "../types/canonicalCapabilities";
 import type { Document, ParagraphContent } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
@@ -246,7 +247,7 @@ test("every range intent handles AllSelection and restores exact undo redo", () 
               state,
               commit: prepared,
             }).unwrap().state;
-            const after = session.document;
+            const after = readModel(session.document);
             const afterSelection = state.selection.toJSON();
             if (name === "insertHyperlink") {
               expect(state.doc.textContent).toBe("New😀");
@@ -345,7 +346,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
                 ),
               ),
             );
-            const before = session.document;
+            const before = readModel(session.document);
             const version = session.version;
             const beforeSelection = state.selection.toJSON();
             const marks = state.storedMarks;
@@ -391,7 +392,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
               expect(state.selection.toJSON()).toEqual(beforeSelection);
             history.push({
               before,
-              after: session.document,
+              after: readModel(session.document),
               beforeSelection,
               afterSelection: state.selection.toJSON(),
             });
@@ -399,8 +400,10 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
           expect(history.length).toBeGreaterThan(0);
           expect([...exercised].sort()).toEqual(Object.keys(factories).sort());
           expect(
-            authored(await parseDocx(await createDocx(session.document))),
-          ).toEqual(authored(session.document));
+            authored(
+              await parseDocx(await createDocx(readModel(session.document))),
+            ),
+          ).toEqual(authored(readModel(session.document)));
           for (const entry of history.toReversed()) {
             state = publishCanonicalProjection({
               session,
@@ -591,7 +594,9 @@ test("generated collapsed removal covers every formatting segment of exactly one
               },
             },
           } satisfies Document;
-          expect(authored(session.document)).toEqual(authored(expected));
+          expect(authored(readModel(session.document))).toEqual(
+            authored(expected),
+          );
           const after = session.document;
           state = publishCanonicalProjection({
             session,

@@ -13,6 +13,7 @@ import {
 } from "../canonical/canonicalSession";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalAutoformat } from "./canonicalStructure";
 
 // Marker fixtures started in one paragraph and never retired the addressed mark.
@@ -85,7 +86,7 @@ test(
                 }).unwrap().state;
             }
             const { ids } = getTrackedChangeStatsFromDoc(
-              toProseDoc(session.document),
+              toProseDoc(readModel(session.document)),
             );
             if (ids.length > 0) {
               const commit = session
@@ -104,7 +105,9 @@ test(
             const paragraph = session.document.package.document.content.at(0);
             if (paragraph?.type !== "paragraph")
               throw new Error("Expected paragraph");
-            expect(toProseDoc(session.document).textContent).toBe("");
+            expect(toProseDoc(readModel(session.document)).textContent).toBe(
+              "",
+            );
             outcomes.push({
               numPr: paragraph.formatting?.numPr,
               styleId: paragraph.formatting?.styleId,

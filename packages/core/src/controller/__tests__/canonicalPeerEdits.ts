@@ -51,6 +51,7 @@ import { serializeCanonicalSave } from "../../docx/canonicalSave";
 import { prepareCanonicalDocxInput } from "../../docx/canonicalSessionInput";
 import { createDocx } from "../../docx/rezip";
 import type { Document } from "../../types/document";
+import { readModel } from "../../types/documentModel";
 
 const HOME_TEXT = "AAAABBBB";
 const CARET = 4;
@@ -263,7 +264,7 @@ export const localEdit = <P extends EditingPeer>({
   commit: CommitLocal<P>;
   onUndoAfterRemote: () => void;
 }): void => {
-  const document = peer.session.document;
+  const document = readModel(peer.session.document);
   const others = peers.filter(({ index }) => index !== peer.index);
   const other = others.at(choice % Math.max(1, others.length)) ?? peer;
   const caret = caretOf(peer);
@@ -430,7 +431,9 @@ export const localEdit = <P extends EditingPeer>({
       peer.history.pop();
       if (top.rebased) onUndoAfterRemote();
       // Undo takes back this peer's own step, never another actor's edit.
-      expect(foreignCounts(peer.session.document, peer.index)).toEqual(foreign);
+      expect(
+        foreignCounts(readModel(peer.session.document), peer.index),
+      ).toEqual(foreign);
       return;
     }
     default: {

@@ -11,6 +11,7 @@ import {
 } from "../prosemirror/commands/formatPainter";
 import { schema } from "../prosemirror/schema";
 import type { Document, TableCell } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const cell = (paraId: string, text: string): TableCell => ({
   type: "tableCell",
@@ -95,7 +96,7 @@ for (const mode of ["editing", "suggesting"] as const)
       .unwrap();
     expect(commit.publish().isOk()).toBe(true);
     if (mode === "editing") {
-      expect(texts(session.document)).toEqual(["Z", ""]);
+      expect(texts(readModel(session.document))).toEqual(["Z", ""]);
       return;
     }
     // A suggestion records the cleared text as deleted and the typed text as
@@ -127,7 +128,7 @@ test("a tab over selected cells clears them and puts the tab in the first", () =
     }))
     .unwrap();
   expect(commit.publish().isOk()).toBe(true);
-  expect(texts(session.document)).toEqual(["", ""]);
+  expect(texts(readModel(session.document))).toEqual(["", ""]);
   const table = JSON.stringify(session.document.package.document.content[0]);
   expect(table.match(/"type":"tab"/gu)).toHaveLength(1);
 });
@@ -164,7 +165,7 @@ test("a paragraph break over selected cells clears them and splits the first", (
   expect(table.rows[0]?.cells.map((each) => each.content.length)).toEqual([
     2, 1,
   ]);
-  expect(texts(session.document)).toEqual(["", ""]);
+  expect(texts(readModel(session.document))).toEqual(["", ""]);
 });
 
 test("format painter targets each selected cell in document order in either direction", () => {

@@ -23,6 +23,7 @@ import {
 } from "../../canonical/canonicalSession";
 import { parseDocx } from "../../docx/parser";
 import type { Document } from "../../types/document";
+import { readModel } from "../../types/documentModel";
 import {
   type CanonicalCollaboration,
   type CanonicalCollaborationEvent,
@@ -165,7 +166,9 @@ export const createRoomPeers = async (coverage: RoomCoverage) => {
           idLease,
           newOpId: () => `${actor}.${incarnation}-${ops++}`,
         }).map((session) => {
-          const home = paragraphs(session.document).at(index)?.paraId;
+          const home = paragraphs(readModel(session.document)).at(
+            index,
+          )?.paraId;
           if (home === undefined)
             return panic("The seed has a paragraph per peer.");
           self.state = homeState(session, home);
@@ -300,9 +303,11 @@ export const createRoomPeers = async (coverage: RoomCoverage) => {
       if (peer.local.size > 0)
         expect(pending.some((count) => count > 0)).toBe(true);
       expect(peer.collaboration.headRev).toBe(journal.length);
-      expect(documentText(peer.session.document)).toBe(finalText);
+      expect(documentText(readModel(peer.session.document))).toBe(finalText);
       expect(
-        paragraphs(peer.session.document).map(({ paraId }) => paraId),
+        paragraphs(readModel(peer.session.document)).map(
+          ({ paraId }) => paraId,
+        ),
       ).toEqual(finalIds);
     }
     await expectIdenticalSaves(peers.map(({ session }) => session));

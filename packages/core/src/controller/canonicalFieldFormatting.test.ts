@@ -18,6 +18,7 @@ import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
 import { schema, singletonManager } from "../prosemirror/schema";
 import type { Document, ParagraphContent, Run } from "../types/document";
+import { readModel, writableCopy } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 const run = (text: string, formatting?: Run["formatting"]): Run => ({
@@ -155,11 +156,13 @@ describe("formatting a selection that holds a field on the session", () => {
         { formatting: { bold: true, boldCs: true }, previous: undefined },
       ],
     ];
-    expect(fieldResults(session.document)).toEqual(expected);
-    expect(fieldResults(await reopened(session.document))).toEqual(
+    expect(fieldResults(readModel(session.document))).toEqual(expected);
+    expect(fieldResults(await reopened(readModel(session.document)))).toEqual(
       fieldResults(await reopened(legacyDocument)),
     );
-    expect(fieldResults(await reopened(session.document))).toEqual(expected);
+    expect(fieldResults(await reopened(readModel(session.document)))).toEqual(
+      expected,
+    );
   });
 
   test("every selection over the paragraph formats the fields as the legacy editor does, after save and reopen", async () => {
@@ -176,7 +179,7 @@ describe("formatting a selection that holds a field on the session", () => {
         expect({
           from,
           to,
-          fields: fieldResults(await reopened(session.document)),
+          fields: fieldResults(await reopened(readModel(session.document))),
         }).toEqual({
           from,
           to,
@@ -207,7 +210,7 @@ describe("formatting a selection that holds a field on the session", () => {
           package: { document: { content: proseDocToBlocks(legacy.doc) } },
         };
         // The session's result with every field put back as it was.
-        const unformattedFields = structuredClone(session.document);
+        const unformattedFields = writableCopy<Document>(session.document);
         const paragraph = unformattedFields.package.document.content.at(0);
         if (paragraph?.type !== "paragraph") return panic("Missing paragraph.");
         let field = 0;
@@ -229,7 +232,9 @@ describe("formatting a selection that holds a field on the session", () => {
 
   test("a selection ending at a field's end reaches it; one ending at its start does not", () => {
     expect(
-      fieldResults(formatOnSession("editing", 1, 3).session.document),
+      fieldResults(
+        readModel(formatOnSession("editing", 1, 3).session.document),
+      ),
     ).toEqual([
       [
         {
@@ -243,7 +248,9 @@ describe("formatting a selection that holds a field on the session", () => {
       ],
     ]);
     expect(
-      fieldResults(formatOnSession("editing", 0, 2).session.document),
+      fieldResults(
+        readModel(formatOnSession("editing", 0, 2).session.document),
+      ),
     ).toEqual(fieldResults(seed()));
   });
 
@@ -264,9 +271,11 @@ describe("formatting a selection that holds a field on the session", () => {
         { formatting: { bold: true, boldCs: true }, previous: [undefined] },
       ],
     ];
-    expect(fieldResults(session.document)).toEqual(expected);
-    expect(fieldResults(await reopened(session.document))).toEqual(expected);
-    const suggested = session.document;
+    expect(fieldResults(readModel(session.document))).toEqual(expected);
+    expect(fieldResults(await reopened(readModel(session.document)))).toEqual(
+      expected,
+    );
+    const suggested = readModel(session.document);
     const undone = publishCanonicalProjection({
       session,
       state: after,
@@ -306,7 +315,9 @@ describe("formatting a selection that holds a field on the session", () => {
       expect(fieldResults(resolved)).toEqual(
         decision === "reject"
           ? fieldResults(seed())
-          : fieldResults(formatOnSession("editing", 0, 8).session.document),
+          : fieldResults(
+              readModel(formatOnSession("editing", 0, 8).session.document),
+            ),
       );
     }
   });

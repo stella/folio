@@ -42,6 +42,7 @@ import type { FlowBlock } from "../layout-engine/types";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const setup = (source: string | Document = "alpha beta") => {
   const document =
@@ -1163,7 +1164,7 @@ test("save observes one immutable committed batch version", async () => {
     { id: "first", type: "replaceBlock", blockId: "12345678", text: "saved" },
   ]);
   const capturedVersion = editor.session.version;
-  const save = createDocx(editor.session.document);
+  const save = createDocx(readModel(editor.session.document));
   editor.apply([
     { id: "second", type: "replaceBlock", blockId: "12345678", text: "later" },
   ]);
@@ -1415,14 +1416,16 @@ describe("suggested operations in the canonical session", () => {
 
       for (const resolution of ["reject", "accept"] as const) {
         const editor = setup();
-        const original = editor.session.document;
+        const original = readModel(editor.session.document);
         const result = editor.apply([operation()], { mode: "suggested" });
         expect(result.applied.map(({ suggestionId }) => suggestionId)).toEqual([
           "s",
         ]);
         // The file a save writes holds none of it.
         expect(
-          withoutPendingSuggestions(editor.session.document).unwrap(),
+          withoutPendingSuggestions(
+            readModel(editor.session.document),
+          ).unwrap(),
         ).toEqual(original);
         const commit = editor.session
           .prepareSuggestion(editor.state(), {
@@ -1712,11 +1715,11 @@ describe("a text box paragraph", () => {
         expect(
           editor.snapshot().blocks.some(({ id }) => id === "34567890"),
         ).toBe(true);
-        const original = editor.session.document;
+        const original = readModel(editor.session.document);
         const result = editor.apply([operation], { mode });
         expect(result.skipped).toEqual([]);
         expect(result.applied).toHaveLength(1);
-        const changed = editor.session.document;
+        const changed = readModel(editor.session.document);
         // The body keeps its other paragraphs as they were.
         expect(changed.package.document.content[1]).toBe(
           original.package.document.content[1],
@@ -1757,11 +1760,11 @@ describe("a text box paragraph", () => {
       const sequential = setup(document);
       sequential.apply([comment], { mode });
       sequential.apply([edit], { mode });
-      expect(boxWords(batched.session.document)).toEqual(
-        boxWords(sequential.session.document),
+      expect(boxWords(readModel(batched.session.document))).toEqual(
+        boxWords(readModel(sequential.session.document)),
       );
       if (mode === "direct")
-        expect(boxWords(batched.session.document)).toEqual([
+        expect(boxWords(readModel(batched.session.document))).toEqual([
           "Boxed line.",
           "Second note.",
         ]);
@@ -1884,7 +1887,7 @@ describe("the first comment in a document without any", () => {
         ]);
 
         const reopened = await parseDocx(
-          await createDocx(editor.session.document),
+          await createDocx(readModel(editor.session.document)),
           { preloadFonts: false },
         );
         expect(reopened.package.document.comments?.map(({ id }) => id)).toEqual(

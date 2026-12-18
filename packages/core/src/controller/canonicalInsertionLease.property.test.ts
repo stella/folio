@@ -22,6 +22,7 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import type { FolioDocumentOperation } from "../document-operations";
+import { readModel } from "../types/documentModel";
 
 const paragraph = (paraId: string) => ({
   type: "paragraph" as const,
@@ -189,7 +190,7 @@ test(
                     }
                     const introduced = introducedIds(
                       leasedIdCensus(original),
-                      leasedIdCensus(session.document),
+                      leasedIdCensus(readModel(session.document)),
                     );
                     for (const { kind, id } of introduced)
                       expect(idLeaseHolds(lease, kind, id)).toBe(true);

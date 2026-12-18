@@ -33,6 +33,7 @@ import {
 } from "../canonical/propertySourcePreservation";
 import { paragraphPropertySourceState } from "../docx/paragraphPropertySource";
 import type { BlockContent, Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   applyEdit,
   editArbitrary,
@@ -128,9 +129,9 @@ describe("carrying paragraph source captures over an edit", () => {
             doc: session.projection.doc,
           });
           for (const edit of edits) {
-            const previous = session.document;
+            const previous = readModel(session.document);
             state = applyEdit(session, state, edit);
-            const next = session.document;
+            const next = readModel(session.document);
             if (next === previous) continue;
             const stories = changedStoriesOf(previous, next);
             const target = targetOf(previous, next);

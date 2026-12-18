@@ -46,6 +46,7 @@ import {
 } from "../docx/xmlParser";
 import { schema } from "../prosemirror/schema";
 import type { Document, DrawingContent, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 import { canonicalJson } from "../utils/canonicalJson";
 import { AUTHORED_IMAGE_FACTS } from "./__fixtures__/authoredImageFacts";
@@ -257,7 +258,7 @@ const copyImage = async ({
   bodyState = bodyState.apply(paste.transaction);
   paste.publish().unwrap();
   const allocated =
-    drawings(session.document, OP_STORIES.MAIN).at(0) ??
+    drawings(readModel(session.document), OP_STORIES.MAIN).at(0) ??
     panic("Clipboard allocated no picture");
   expect(allocated.image.rId).toBeDefined();
   expect(allocated.image.rId).not.toBe(
