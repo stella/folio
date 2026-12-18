@@ -799,6 +799,15 @@ const DELETION_KEYS = [
   "wordBackward",
   "wordForward",
 ] as const;
+const DELETION_MODES = ["editing", "suggesting"] as const;
+
+/** The commit `prepared` makes, none for a request that changes nothing. */
+const changing = (
+  prepared: ReturnType<CanonicalSession["prepareReplace"]>,
+): CanonicalCommit | undefined =>
+  prepared.isErr() && prepared.error.reason === "noChange"
+    ? undefined
+    : prepared.unwrap();
 
 test("a key deletes a group drawing only from right behind it", async () => {
   await assertProperty(
@@ -806,73 +815,118 @@ test("a key deletes a group drawing only from right behind it", async () => {
       group,
       fc.boolean(),
       fc.constantFrom(...DELETION_KEYS),
-      fc.nat({ max: 8 }),
-      fc.nat({ max: 8 }),
-      async (generated, ends, key, place, reach) => {
+      fc.constantFrom(...DELETION_MODES),
+      fc.record({
+        place: fc.nat({ max: 8 }),
+        span: fc.nat({ max: 8 }),
+        reach: fc.nat({ max: 8 }),
+      }),
+      async (generated, ends, key, mode, { place, span, reach }) => {
         const session = createCanonicalSession(
           await packageWith({ group: generated, after: ends ? "" : "two" }),
         ).unwrap();
+        session.setMode(
+          mode === "editing"
+            ? { type: "editing" }
+            : { type: "suggesting", author: "Reviewer" },
+        );
+        const before = session.document;
         const { doc } = session.projection;
         const image = positionOf(doc, isImage);
         const anchorsEnd = afterAnchors(doc, image);
-        // At the picture, right after it, between its anchors or after them.
-        const caret = image + (place % (anchorsEnd - image + 1));
-        const state = EditorState.create({
+        const paragraphEnd = doc.resolve(image).end();
+        // Before the picture, at it, right after it, between its anchors or
+        // after them; collapsed or reaching on.
+        const from = image - 1 + (place % (anchorsEnd - image + 2));
+        const to = Math.min(paragraphEnd, from + span);
+        let state = EditorState.create({
           doc,
-          selection: TextSelection.create(doc, caret),
+          selection: TextSelection.create(doc, from, to),
         });
         const direction =
           key === "Backspace" || key === "wordBackward"
             ? "backward"
             : "forward";
+        const semantic =
+          direction === "backward" ? "deleteBackward" : "deleteForward";
+        // As the editor routes the key: a plain key joins at a paragraph
+        // edge, else deletes a character or the selection; a word deletion
+        // takes the range the browser measured, the selection or a word
+        // from the caret.
+        const measured = {
+          from:
+            from === to && direction === "backward"
+              ? Math.max(image - 3, from - 1 - reach)
+              : from,
+          to:
+            from === to && direction === "forward"
+              ? Math.min(paragraphEnd, from + 1 + reach)
+              : to,
+        };
         let commit: CanonicalCommit | undefined;
-        // As the editor routes the key: a join at a paragraph edge, a
-        // character, or the word the browser measured from the caret.
-        if (isCanonicalJoinBoundary(state, direction))
-          commit = session.prepareJoin(state, direction).unwrap();
-        else if (key === "Backspace" || key === "Delete")
-          commit = session
-            .prepareReplace(state, {
-              ...deletionRange(state, direction).unwrap(),
-              text: "",
-              semantic:
-                direction === "backward" ? "deleteBackward" : "deleteForward",
-            })
-            .unwrap();
-        else {
-          const paragraphEnd = doc.resolve(caret).end();
-          const measured =
-            direction === "backward"
-              ? { from: Math.max(image - 3, caret - 1 - reach), to: caret }
-              : {
-                  from: caret,
-                  to: Math.min(paragraphEnd, caret + 1 + reach),
-                };
-          const range = measuredDeletionRange(
+        if (key === "wordBackward" || key === "wordForward") {
+          const range = measuredDeletionRange({
             state,
             measured,
             direction,
-          ).unwrap();
+          }).unwrap();
           if (range !== null)
-            commit = session
-              .prepareReplace(state, {
-                ...range,
-                text: "",
-                semantic:
-                  direction === "backward" ? "deleteBackward" : "deleteForward",
-              })
-              .unwrap();
+            commit = changing(
+              session.prepareReplace(state, { ...range, text: "", semantic }),
+            );
+        } else if (from === to && isCanonicalJoinBoundary(state, direction))
+          commit = session.prepareJoin(state, direction).unwrap();
+        else
+          commit = changing(
+            session.prepareReplace(state, {
+              ...deletionRange(state, direction).unwrap(),
+              text: "",
+              semantic,
+            }),
+          );
+        if (commit !== undefined) state = publish(session, state, commit);
+        // A deletion takes the picture, and its anchors with it, only from
+        // right behind it, or over a range holding it.
+        const gone =
+          from === to && direction === "backward"
+            ? from > image
+            : measured.from <= image &&
+              (key === "Delete" && from === to
+                ? from === image
+                : measured.to > image);
+        const texts = generated.texts.join("|");
+        if (mode === "editing")
+          expect(drawingTextBoxes(await savedXml(session))).toEqual(
+            gone ? [] : [texts],
+          );
+        else {
+          expect(drawingTextBoxes(await savedXml(session))).toEqual([texts]);
+          const resolved = createCanonicalSession(
+            readModel(session.document),
+          ).unwrap();
+          const pending = EditorState.create({ doc: resolved.projection.doc });
+          const revisionIds = getTrackedChangesFromDoc(pending.doc).map(
+            ({ id }) => id,
+          );
+          if (revisionIds.length > 0)
+            publishCanonicalProjection({
+              session: resolved,
+              state: pending,
+              commit: resolved
+                .prepareResolve(pending, { revisionIds, resolution: "accept" })
+                .unwrap(),
+            }).unwrap();
+          expect(drawingTextBoxes(await savedXml(resolved))).toEqual(
+            gone ? [] : [texts],
+          );
         }
-        if (commit !== undefined) publish(session, state, commit);
-        // Only the picture and its anchors are behind a caret past it.
-        const gone = direction === "backward" ? caret > image : caret === image;
-        expect(drawingTextBoxes(await savedXml(session))).toEqual(
-          gone ? [] : [generated.texts.join("|")],
-        );
+        if (commit !== undefined)
+          publish(session, state, session.prepareUndo(state).unwrap());
+        assertExactModel(session.document, before);
       },
     ),
     {
-      numRuns: 100,
+      numRuns: 200,
       id: "a key deletes a group drawing only from right behind it",
     },
   );

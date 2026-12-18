@@ -179,7 +179,11 @@ test.each([
       doc,
       selection: TextSelection.create(doc, measured.to),
     });
-    const range = measuredDeletionRange(state, measured, "backward").unwrap();
+    const range = measuredDeletionRange({
+      state,
+      measured,
+      direction: "backward",
+    }).unwrap();
     if (range === null) panic("The measured word covers no character");
     expect(doc.textBetween(range.from, range.to)).toBe("text");
     expect(range.from).toBeGreaterThan(measured.from);

@@ -5075,12 +5075,12 @@ const visibleDeletionContext = (state: EditorState) => {
       const value = cell.type === "text" ? cell.text : "\uFFFC";
       const from = containerStart + paragraphOffset + 1 + cell.from;
       const to = containerStart + paragraphOffset + 1 + cell.to;
+      if (cell.type !== "text" && outsideGroupDrawing(state.doc, from) !== from)
+        continue;
       // A group drawing's picture shows the text box anchors after it: they
       // are one character, which ends past the last of them.
       const end =
         cell.type === "text" ? to : outsideGroupDrawing(state.doc, to);
-      if (cell.type !== "text" && outsideGroupDrawing(state.doc, from) !== from)
-        continue;
       if (
         cell.type !== "text" &&
         selection.from > from &&
@@ -5190,6 +5190,12 @@ export const deletionRange = (
   return Result.ok({ from, to });
 };
 
+type MeasuredDeletionRangeOptions = {
+  state: EditorState;
+  measured: { from: number; to: number };
+  direction: "backward" | "forward";
+};
+
 /**
  * The deletion a browser measured (by word or by line) as the visible
  * characters its range covers whole, in the caret's paragraph: from the first
@@ -5197,19 +5203,27 @@ export const deletionRange = (
  * range's edges stay, as they do beside a plain character deletion; an inline
  * atom only partly covered stays; `null` when the range covers no visible
  * character. A group drawing's text box anchors, which the browser does not
- * show, belong to its picture: a deletion back into them takes the picture,
- * and one forward from them starts past them.
+ * show, belong to its picture: a deletion reaching back into them from the
+ * caret takes the picture, and one forward from them, or over a selection
+ * starting among them, starts past them.
  */
-export const measuredDeletionRange = (
-  state: EditorState,
-  measured: { from: number; to: number },
-  direction: "backward" | "forward",
-): Result<{ from: number; to: number } | null, CanonicalSessionError> => {
+export const measuredDeletionRange = ({
+  state,
+  measured,
+  direction,
+}: MeasuredDeletionRangeOptions): Result<
+  { from: number; to: number } | null,
+  CanonicalSessionError
+> => {
   const context = visibleDeletionContext(state);
   if (context.isErr()) return context;
   const { physicalStarts, physicalEnds } = context.value;
+  const { selection } = state;
+  // Only a deletion reaching back from a caret takes the picture before the
+  // anchors it starts among; one over a selection takes what it covers.
   const covered =
-    direction === "backward"
+    direction === "backward" &&
+    (selection.empty || measured.from < selection.from)
       ? backwardRangeAcrossGroupDrawings(state.doc, measured)
       : rangeAcrossGroupDrawings(state.doc, measured);
   let from: number | undefined;

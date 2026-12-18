@@ -830,11 +830,13 @@ export const createCanonicalInputBoundary = (
               "The browser named no range for this deletion.",
               INVALID_REQUEST,
             );
-          const range = measuredDeletionRange(
-            view.state,
+          const range = measuredDeletionRange({
+            state: view.state,
             measured,
-            event.inputType.endsWith("Backward") ? "backward" : "forward",
-          );
+            direction: event.inputType.endsWith("Backward")
+              ? "backward"
+              : "forward",
+          });
           if (range.isErr())
             return refuseEvent(event, range.error.message, range.error.ground);
           closeGroup();
