@@ -307,7 +307,7 @@ describe("CI plan", () => {
         runner: "Playwright: playwright.config.ts",
       },
       {
-        glob: "test/packaged-consumer/**",
+        glob: "test/packaged-consumer/smoke.spec.ts",
         runner: "Playwright: playwright.smoke.config.ts",
       },
       {
@@ -316,11 +316,11 @@ describe("CI plan", () => {
       },
       {
         glob: "plugins/vscode/{src/**,test/portable-fuzzy.test.ts}",
-        runner: "publish-vscode.yml: bun run test",
+        runner: "vscode-extension.yml: bun run test",
       },
       {
         glob: "plugins/vscode/test/package.test.ts",
-        runner: "publish-vscode.yml: after packaging",
+        runner: "vscode-extension.yml: after packaging",
       },
     ];
     const bunPattern =
@@ -486,7 +486,7 @@ describe("CI plan", () => {
       const otherRunnerFiles = [
         "tests/visual/new.spec.ts",
         "test/consumer-scenarios/scenarios/new.test.ts",
-        "test/packaged-consumer/new.spec.ts",
+        "test/packaged-consumer/smoke.spec.ts",
       ];
       for (const file of [
         ...files,
