@@ -1412,6 +1412,130 @@ describe("buildDisplayList: paint order", () => {
       );
     }, fakeMeasure);
   });
+
+  const buildAlignedTextBox = (
+    verticalAlign: TextBoxBlock["verticalAlign"],
+    options: {
+      readonly height: number;
+      readonly content: TextBoxBlock["content"];
+    },
+  ) => {
+    const textBox: TextBoxBlock = {
+      kind: "textBox",
+      id: `vertical-align-box-${verticalAlign ?? "default"}`,
+      width: 140,
+      height: options.height,
+      outlineWidth: 2,
+      outlineColor: "#000000",
+      margins: { top: 6, right: 7, bottom: 10, left: 7 },
+      ...(verticalAlign === undefined ? {} : { verticalAlign }),
+      content: options.content,
+    };
+    const list = buildDisplayList({
+      ...buildLayout([textBox]),
+      documentFeatures: { pageBorders: false, watermark: false },
+    });
+    const page = list.pages.at(0);
+    if (page === undefined) {
+      throw new Error("Expected a built page");
+    }
+    const run = glyphRuns(page.primitives).at(0);
+    const paragraphRegion = flattenRegions(page.regions).find(
+      (region) => region.kind === "paragraph",
+    );
+    if (run === undefined || paragraphRegion === undefined) {
+      throw new Error("Expected a painted paragraph inside the text box");
+    }
+    return { list, run, paragraphRegion };
+  };
+
+  test("aligns measured text-box content to top, middle, and bottom inside outline and margin insets", () => {
+    withFakeTextMeasure(() => {
+      const content = [
+        para("aligned-box-p", "Aligned", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+      ];
+      // Box height 120 minus 2px top+bottom outline (4px) and 6px+10px margins
+      // leaves 100px inner height; a 20px line leaves 80px vertical slack.
+      const top = buildAlignedTextBox("top", { height: 120, content });
+      const middle = buildAlignedTextBox("middle", { height: 120, content });
+      const bottom = buildAlignedTextBox("bottom", { height: 120, content });
+
+      const innerTopPx = MARGINS.top + 2 + 6;
+      expect(top.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(top.paragraphRegion.rect.heightPx).toBeCloseTo(20, 6);
+      expect(top.list.unsupported).toEqual([]);
+
+      expect(middle.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx + 40, 6);
+      expect(middle.run.baselineYPx).toBeCloseTo(top.run.baselineYPx + 40, 6);
+      expect(middle.list.unsupported).toEqual([]);
+
+      expect(bottom.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx + 80, 6);
+      expect(
+        bottom.paragraphRegion.rect.yPx + bottom.paragraphRegion.rect.heightPx,
+      ).toBeCloseTo(MARGINS.top + 120 - 2 - 10, 6);
+      expect(bottom.run.baselineYPx).toBeCloseTo(top.run.baselineYPx + 80, 6);
+      expect(bottom.list.unsupported).toEqual([]);
+    }, fakeMeasure);
+  });
+
+  test("clamps overflowing middle and bottom text boxes to the top inset without negative offset", () => {
+    withFakeTextMeasure(() => {
+      const content = [
+        para("overflow-box-p1", "First", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+        para("overflow-box-p2", "Second", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+      ];
+      // Inner height is 36 - 4 - 6 - 10 = 16px, smaller than 40px content.
+      const top = buildAlignedTextBox("top", { height: 36, content });
+      const middle = buildAlignedTextBox("middle", { height: 36, content });
+      const bottom = buildAlignedTextBox("bottom", { height: 36, content });
+
+      const innerTopPx = MARGINS.top + 2 + 6;
+      expect(top.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(middle.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(bottom.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(middle.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+      expect(bottom.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+      expect(middle.list.unsupported).toEqual([]);
+      expect(bottom.list.unsupported).toEqual([]);
+    }, fakeMeasure);
+  });
+
+  test.each(["distributed", "justified"] as const)(
+    "reports unsupported text-box vertical anchor %s and paints from the top",
+    (verticalAlign) => {
+      withFakeTextMeasure(() => {
+        const content = [
+          para("unsupported-anchor-p", "Anchored", {
+            spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+          }),
+        ];
+        const top = buildAlignedTextBox("top", { height: 120, content });
+        const unsupported = buildAlignedTextBox(verticalAlign, {
+          height: 120,
+          content,
+        });
+
+        expect(unsupported.paragraphRegion.rect.yPx).toBeCloseTo(
+          top.paragraphRegion.rect.yPx,
+          6,
+        );
+        expect(unsupported.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+        expect(unsupported.list.unsupported).toEqual([
+          {
+            construct: UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
+            pageIndex: 0,
+            detail: `text box anchor ${verticalAlign} paints from the top`,
+          },
+        ]);
+      }, fakeMeasure);
+    },
+  );
 });
 
 describe("buildDisplayList: contract obligations", () => {
