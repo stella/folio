@@ -38,7 +38,10 @@ import {
   tableCellAlignmentOffset,
   tableRowsHeight,
 } from "./measure/tableFragmentRows";
-import type { VisibleBand } from "./measure/tableVisibleBand";
+import {
+  isTextOutsideBand,
+  type VisibleBand,
+} from "./measure/tableVisibleBand";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   type FieldRun,
@@ -524,17 +527,9 @@ function cellBreakGeometry(
   };
 }
 
-/** Where a run is laid out in its cell's flow. */
-type FlowExtent = {
-  /** Top of its line, or of the box holding it. */
-  readonly top: number;
-  /** The text the painter tests against a slice's band. */
-  readonly text: VisibleBand;
-};
-
-const shiftExtent = ({ top, text }: FlowExtent, by: number): FlowExtent => ({
+const shiftBand = ({ top, bottom }: VisibleBand, by: number): VisibleBand => ({
   top: top + by,
-  text: { top: text.top + by, bottom: text.bottom + by },
+  bottom: bottom + by,
 });
 
 /** Where a field run of a table row is painted. */
@@ -546,7 +541,7 @@ export type TableRowFieldLine =
       /** Its text, from the row top, in the coordinates of the row's clips. */
       readonly text: VisibleBand;
     }
-  /** Its line starts below a fixed-height row (§17.4.81), which clips it away. */
+  /** Its text lies below a fixed-height row (§17.4.81), which clips it away. */
   | { readonly kind: "clippedAway" };
 
 /**
@@ -562,15 +557,20 @@ export function tableRowFieldLines(
   const lines = new Map<FieldRun, TableRowFieldLine>();
   const fixedHeight = block.rows[rowIndex]?.heightRule === "exact";
   forEachRowCell(block, measure, rowIndex, (row) => {
-    collectCellFieldLines(row.cell, row.measure, (run, extent) => {
+    collectCellFieldLines(row.cell, row.measure, (run, cellText) => {
       // A run's first line holds it, as a top-level paragraph places one.
       if (lines.has(run)) {
         return;
       }
-      const { top, text } = shiftExtent(extent, row.offset);
+      const text = shiftBand(cellText, row.offset);
       lines.set(
         run,
-        fixedHeight && top >= row.slotHeight - BREAK_OFFSET_EPSILON
+        fixedHeight &&
+          isTextOutsideBand(
+            { top: 0, bottom: row.slotHeight },
+            text.top,
+            text.bottom,
+          )
           ? { kind: "clippedAway" }
           : { kind: "line", cellIndex: row.cellIndex, text },
       );
@@ -582,7 +582,8 @@ export function tableRowFieldLines(
 function collectCellFieldLines(
   cell: TableCell | undefined,
   measure: TableCellMeasure,
-  into: (run: FieldRun, extent: FlowExtent) => void,
+  /** Receives each run's text, which the painter tests against a slice's band. */
+  into: (run: FieldRun, text: VisibleBand) => void,
 ): void {
   forEachPlacedCellBlock(cell, measure, (placed) => {
     switch (placed.kind) {
@@ -592,19 +593,15 @@ function collectCellFieldLines(
         for (const line of placed.measure.lines) {
           const top = y + (line.floatSkipBefore ?? 0);
           y = top + line.lineHeight;
-          // The display list tests a line's glyph box against a slice's band.
           const baseline = measuredLineBaseline(line, top);
-          const extent = {
-            top,
-            text: {
-              top: baseline - line.ascent,
-              bottom: baseline + line.descent,
-            },
+          const text = {
+            top: baseline - line.ascent,
+            bottom: baseline + line.descent,
           };
           for (let r = line.fromRun; r <= line.toRun; r++) {
             const run = runs[r];
             if (run?.kind === "field") {
-              into(run, extent);
+              into(run, text);
             }
           }
         }
@@ -615,15 +612,12 @@ function collectCellFieldLines(
         if (block.kind !== "table" || nested.kind !== "table") {
           const runs: FieldRun[] = [];
           collectFieldRuns(block, runs);
-          const extent = {
+          const text = {
             top: contentTop,
-            text: {
-              top: contentTop,
-              bottom: contentTop + placed.contentHeight,
-            },
+            bottom: contentTop + placed.contentHeight,
           };
           for (const run of runs) {
-            into(run, extent);
+            into(run, text);
           }
           return;
         }
@@ -631,8 +625,8 @@ function collectCellFieldLines(
         for (const [r, nestedRow] of nested.rows.entries()) {
           const top = rowTop;
           forEachRowCell(block, nested, r, (row) => {
-            collectCellFieldLines(row.cell, row.measure, (run, extent) =>
-              into(run, shiftExtent(extent, top + row.offset)),
+            collectCellFieldLines(row.cell, row.measure, (run, text) =>
+              into(run, shiftBand(text, top + row.offset)),
             );
           });
           rowTop += nestedRow.height;

@@ -3356,7 +3356,43 @@ describe("minimum-height table row pagination", () => {
 });
 
 describe("tableRowFieldLines", () => {
-  test("a fixed-height row clips away only the lines that start below it", () => {
+  test.each([
+    {
+      leading: 10,
+      exactHeight: 45,
+      expected: [
+        "1: 5 to 15",
+        "2: 25 to 35",
+        "3: clippedAway",
+        "4: clippedAway",
+      ],
+    },
+    {
+      leading: -10,
+      exactHeight: 60,
+      expected: ["1: -5 to 25", "2: 15 to 45", "3: 35 to 65", "4: 55 to 85"],
+    },
+  ])(
+    "a fixed-height row clips away a line by its text, with $leading px leading",
+    ({ leading, exactHeight, expected }) => {
+      const { block, measure } = fieldTable("t", [
+        {
+          cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4], leading })],
+          exactHeight,
+        },
+      ]);
+      const lines = tableRowFieldLines(block, measure, 0);
+      expect(
+        [...lines].map(([{ pmStart }, line]) =>
+          line.kind === "line"
+            ? `${String(pmStart)}: ${String(line.text.top)} to ${String(line.text.bottom)}`
+            : `${String(pmStart)}: ${line.kind}`,
+        ),
+      ).toEqual([...expected]);
+    },
+  );
+
+  test("a fixed-height row clips away only the lines whose text lies below it", () => {
     const { block, measure } = fieldTable("t", [
       {
         cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })],

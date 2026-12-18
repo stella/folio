@@ -35,11 +35,20 @@ type Measured<Block, BlockMeasure> = {
 type FieldCell = Measured<TableCell, TableCellMeasure>;
 export type FieldTable = Measured<TableBlock, TableMeasure>;
 
+type FieldLineMetrics = {
+  readonly lineHeight: number;
+  /**
+   * The line height less its glyph box (ascent + descent), split evenly above
+   * and below the glyphs; negative when the glyphs overhang the line.
+   */
+  readonly leading: number;
+};
+
 /** A paragraph with one `PAGE` field per line, keyed by the fields' `pmStart`. */
 const fieldParagraph = (
   id: string,
   pmStarts: readonly number[],
-  lineHeight: number,
+  { lineHeight, leading }: FieldLineMetrics,
 ): Measured<ParagraphBlock, ParagraphMeasure> => ({
   block: { kind: "paragraph", id, runs: pmStarts.map(pageField) },
   measure: {
@@ -51,8 +60,8 @@ const fieldParagraph = (
       toRun: index,
       toChar: 1,
       width: 10,
-      ascent: lineHeight * 0.8,
-      descent: lineHeight * 0.2,
+      ascent: (lineHeight - leading) * 0.8,
+      descent: (lineHeight - leading) * 0.2,
       lineHeight,
     })),
   },
@@ -63,7 +72,10 @@ export const fieldTextBox = (
   id: string,
   pmStarts: readonly number[],
 ): Measured<TextBoxBlock, TextBoxMeasure> => {
-  const paragraph = fieldParagraph(`${id}-p`, pmStarts, FIELD_LINE_HEIGHT_PX);
+  const paragraph = fieldParagraph(`${id}-p`, pmStarts, {
+    lineHeight: FIELD_LINE_HEIGHT_PX,
+    leading: 0,
+  });
   const height = paragraph.measure.totalHeight;
   return {
     block: {
@@ -98,6 +110,7 @@ type FieldCellOptions = {
   readonly id: string;
   readonly pmStarts: readonly number[];
   readonly lineHeight?: number;
+  readonly leading?: number;
   /** A table or text box below the paragraph. */
   readonly after?: Measured<FlowBlock, Measure>;
 };
@@ -106,9 +119,13 @@ export const fieldCell = ({
   id,
   pmStarts,
   lineHeight = FIELD_LINE_HEIGHT_PX,
+  leading = 0,
   after,
 }: FieldCellOptions): FieldCell => {
-  const paragraph = fieldParagraph(`${id}-p`, pmStarts, lineHeight);
+  const paragraph = fieldParagraph(`${id}-p`, pmStarts, {
+    lineHeight,
+    leading,
+  });
   const blocks = after ? [paragraph, after] : [paragraph];
   return {
     block: {

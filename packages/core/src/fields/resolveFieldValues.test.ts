@@ -729,6 +729,48 @@ describe("a field in a table row split over pages", () => {
     ]);
   });
 
+  test("a fixed-height row clips away a line whose glyphs lie below it, though its line box starts inside", () => {
+    // 10px leading puts each line's glyphs 5px below its top: the third line
+    // starts at 40px, but its glyphs start at the 45px clip.
+    const table = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4], leading: 10 })],
+        exactHeight: 45,
+      },
+    ]);
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 20 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 45 },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "2"],
+      [3, "1"],
+      [4, "1"],
+    ]);
+  });
+
+  test("a fixed-height row paints glyphs that overhang its bottom on its last slice", () => {
+    // -10px leading lifts each line's glyphs 5px above its top: the fourth
+    // line starts at the 60px clip, but its glyphs reach 5px above it.
+    const table = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4], leading: -10 })],
+        exactHeight: 60,
+      },
+    ]);
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 20 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 60 },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "1"],
+      [3, "2"],
+      [4, "2"],
+    ]);
+  });
+
   test("lines below every part of a row that is not fixed-height are reported", () => {
     const table = fieldTable("t", [
       { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })] },
