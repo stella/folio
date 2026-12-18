@@ -46,6 +46,7 @@ import {
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
+  tableCellAlignmentOffset,
   type TableFragmentRowClip,
   tableFragmentRowClips,
 } from "../../layout-engine/measure/tableFragmentRows";
@@ -433,9 +434,14 @@ const paintCell = ({
   const contentXPx = isRotated
     ? originXPx - contentWidthPx / 2
     : box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
+  // `w:vAlign` moves the content down the box by the spare height,
+  // as the editor's caret and the page painter place it.
   const contentYPx = isRotated
     ? originYPx - measureCellContentHeight(cell.blocks, blockMeasures) / 2
-    : box.yPx + widths.top + padding.top;
+    : box.yPx +
+      widths.top +
+      padding.top +
+      tableCellAlignmentOffset(cell, cellMeasure.height, box.heightPx);
   const cellPictureViewport = isRotated
     ? { left: contentXPx, right: contentXPx + contentWidthPx }
     : intersectHorizontalClipViewports(context.inlinePictureViewport, {
