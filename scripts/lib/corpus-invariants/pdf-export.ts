@@ -13,8 +13,9 @@
  * - layout to display list: each placed text run's characters are painted as
  *   glyphs inside its block's hit region (or an enclosing block's, for content
  *   a rotation or clip flattened), each picture's bytes are painted by an image
- *   primitive, each chart or diagram preview paints its backdrop, and each
- *   filled or outlined text box paints a primitive in its region;
+ *   primitive, each chart or diagram preview paints its backdrop, and a text
+ *   box's fill and its outline each paint a primitive of their own in its
+ *   region;
  * - display list to PDF: each page's content stream shows at least as many
  *   images, text runs and filled or stroked paths as the page's primitives
  *   ask for.
@@ -70,6 +71,7 @@ import {
   type FlowBlock,
   isFloatingImageRun,
 } from "@stll/folio-core/layout-engine/types";
+import { presetDashForOutlineAttr } from "@stll/folio-core/types/documentEnumValues";
 
 import { describeError, failureFromAssertion } from "../corpus-signature";
 import {
@@ -151,18 +153,36 @@ const BLOCK_CONSTRUCTS = [
   UNSUPPORTED_CONSTRUCT.fragmentKind,
 ] as const;
 
+/**
+ * The shapes the audit expects. A text box's fill and outline are separate
+ * paints, so each is its own item: a fill that survives cannot stand in for an
+ * outline that did not.
+ */
+const SHAPE_ITEMS = {
+  preview: "preview",
+  textBoxFill: "textBoxFill",
+  textBoxOutline: "textBoxOutline",
+} as const;
+
+type ShapeItem = (typeof SHAPE_ITEMS)[keyof typeof SHAPE_ITEMS];
+
 /** The constructs whose report about an item can account for it missing. */
 const ITEM_CONSTRUCTS = {
   [PDF_ITEM_KINDS.picture]: [
     UNSUPPORTED_CONSTRUCT.imageFormat,
     UNSUPPORTED_CONSTRUCT.imageSource,
   ],
-  [PDF_ITEM_KINDS.shape]: [
+  [PDF_ITEM_KINDS.text]: [],
+  [SHAPE_ITEMS.preview]: [],
+  [SHAPE_ITEMS.textBoxFill]: [
     UNSUPPORTED_CONSTRUCT.textBoxGradientFill,
     UNSUPPORTED_CONSTRUCT.unresolvedColor,
   ],
-  [PDF_ITEM_KINDS.text]: [],
-} as const satisfies Record<PdfItemKind, readonly UnsupportedConstruct[]>;
+  [SHAPE_ITEMS.textBoxOutline]: [UNSUPPORTED_CONSTRUCT.unresolvedColor],
+} as const satisfies Record<
+  Exclude<PdfItemKind, typeof PDF_ITEM_KINDS.shape> | ShapeItem,
+  readonly UnsupportedConstruct[]
+>;
 
 /**
  * Characters a comparison can expect on the page: no whitespace, no
@@ -222,10 +242,7 @@ type PlacedItem = ItemPlace &
         readonly codePoints: readonly string[];
       }
     | { readonly kind: typeof PDF_ITEM_KINDS.picture; readonly src: string }
-    | {
-        readonly kind: typeof PDF_ITEM_KINDS.shape;
-        readonly shape: "preview" | "textBox";
-      }
+    | { readonly kind: typeof PDF_ITEM_KINDS.shape; readonly shape: ShapeItem }
   );
 
 type BlockVisit = {
@@ -302,7 +319,7 @@ const visitBlock = (
                 ...place,
                 kind: PDF_ITEM_KINDS.shape,
                 run: runOf(run),
-                shape: "preview",
+                shape: SHAPE_ITEMS.preview,
                 item: `${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
               },
         );
@@ -323,7 +340,7 @@ const visitBlock = (
               ...place,
               kind: PDF_ITEM_KINDS.shape,
               run: undefined,
-              shape: "preview",
+              shape: SHAPE_ITEMS.preview,
               item: `${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
             },
       );
@@ -347,21 +364,27 @@ const visitBlock = (
       return;
     }
     case "textBox": {
-      const outlined =
+      if (block.fillColor !== undefined || block.fillGradient !== undefined) {
+        into.push({
+          ...place,
+          kind: PDF_ITEM_KINDS.shape,
+          run: undefined,
+          shape: SHAPE_ITEMS.textBoxFill,
+          item: `text box ${blockId} fill${pmRangeOf(block)}`,
+        });
+      }
+      // As the builder reads the outline: an unnamed dash is solid.
+      if (
         block.outlineWidth !== undefined &&
         block.outlineWidth > 0 &&
-        block.outlineStyle !== "none";
-      if (
-        block.fillColor !== undefined ||
-        block.fillGradient !== undefined ||
-        outlined
+        presetDashForOutlineAttr(block.outlineStyle) !== "none"
       ) {
         into.push({
           ...place,
           kind: PDF_ITEM_KINDS.shape,
           run: undefined,
-          shape: "textBox",
-          item: `text box ${blockId} fill or outline${pmRangeOf(block)}`,
+          shape: SHAPE_ITEMS.textBoxOutline,
+          item: `text box ${blockId} outline${pmRangeOf(block)}`,
         });
       }
       for (const child of block.content) {
@@ -555,8 +578,27 @@ type DrawnContent = {
   readonly pictures: Bag;
   /** How many chart or diagram backdrops were painted. */
   previews: number;
-  /** Filled or stroked primitives, by the block whose region holds them. */
-  readonly shapes: Map<string, number>;
+  /** Filled primitives, by the block whose region holds them. */
+  readonly fills: Map<string, number>;
+  /** Stroked primitives, by the block whose region holds them. */
+  readonly strokes: Map<string, number>;
+};
+
+const addTo = (counts: Map<string, number>, owner: string): void => {
+  counts.set(owner, (counts.get(owner) ?? 0) + 1);
+};
+
+/** Takes one from the first scope that has any left. */
+const takeFrom = (
+  counts: Map<string, number>,
+  scopes: readonly string[],
+): boolean => {
+  const scope = scopes.find((candidate) => (counts.get(candidate) ?? 0) > 0);
+  if (scope === undefined) {
+    return false;
+  }
+  counts.set(scope, (counts.get(scope) ?? 0) - 1);
+  return true;
 };
 
 const sameColor = (left: DisplayColor, right: DisplayColor): boolean =>
@@ -600,7 +642,8 @@ const drawnContent = (list: DisplayList): DrawnContent => {
     glyphs: new Map(),
     pictures: new Bag(),
     previews: 0,
-    shapes: new Map(),
+    fills: new Map(),
+    strokes: new Map(),
   };
   const collect = (primitive: DisplayPrimitive, owner: string): void => {
     switch (primitive.kind) {
@@ -620,18 +663,22 @@ const drawnContent = (list: DisplayList): DrawnContent => {
         return;
       }
       case "rect":
-        if (
-          primitive.fill !== undefined &&
-          sameColor(primitive.fill, PREVIEW_BACKGROUND)
-        ) {
-          drawn.previews += 1;
+        if (primitive.fill !== undefined) {
+          if (sameColor(primitive.fill, PREVIEW_BACKGROUND)) {
+            drawn.previews += 1;
+          }
+          addTo(drawn.fills, owner);
         }
-        drawn.shapes.set(owner, (drawn.shapes.get(owner) ?? 0) + 1);
+        if (primitive.stroke !== undefined) {
+          addTo(drawn.strokes, owner);
+        }
+        return;
+      case "polygon":
+        addTo(drawn.fills, owner);
         return;
       case "line":
-      case "polygon":
       case "polyline":
-        drawn.shapes.set(owner, (drawn.shapes.get(owner) ?? 0) + 1);
+        addTo(drawn.strokes, owner);
         return;
       case "clipGroup":
       case "rotateGroup":
@@ -675,8 +722,13 @@ const sameStory = (left: DisplayStoryRef, right: DisplayStoryRef): boolean => {
 const isBlockConstruct = (construct: string): boolean =>
   BLOCK_CONSTRUCTS.some((candidate) => candidate === construct);
 
-const isItemConstruct = (kind: PdfItemKind, construct: string): boolean =>
-  ITEM_CONSTRUCTS[kind].some((candidate) => candidate === construct);
+const isItemConstruct = (placed: PlacedItem, construct: string): boolean => {
+  const constructs =
+    placed.kind === PDF_ITEM_KINDS.shape
+      ? ITEM_CONSTRUCTS[placed.shape]
+      : ITEM_CONSTRUCTS[placed.kind];
+  return constructs.some((candidate) => candidate === construct);
+};
 
 /** Whether a report names this item, by story, block and run. */
 const namesItem = (
@@ -693,7 +745,7 @@ const namesItem = (
   if (isBlockConstruct(construct)) {
     return placed.scopes.includes(item.blockId);
   }
-  if (!isItemConstruct(placed.kind, construct)) {
+  if (!isItemConstruct(placed, construct)) {
     return false;
   }
   if (item.blockId !== placed.scopes.at(0)) {
@@ -753,23 +805,23 @@ const claimDrawn = (
       const key = keyOfSource(placed.src);
       return key !== undefined && drawn.pictures.take(key);
     }
-    case PDF_ITEM_KINDS.shape: {
-      if (placed.shape === "preview") {
-        if (drawn.previews === 0) {
-          return false;
+    case PDF_ITEM_KINDS.shape:
+      switch (placed.shape) {
+        case SHAPE_ITEMS.preview:
+          if (drawn.previews === 0) {
+            return false;
+          }
+          drawn.previews -= 1;
+          return true;
+        case SHAPE_ITEMS.textBoxFill:
+          return takeFrom(drawn.fills, placed.scopes);
+        case SHAPE_ITEMS.textBoxOutline:
+          return takeFrom(drawn.strokes, placed.scopes);
+        default: {
+          const unreachable: never = placed.shape;
+          return panic(`unhandled shape item: ${String(unreachable)}`);
         }
-        drawn.previews -= 1;
-        return true;
       }
-      const scope = placed.scopes.find(
-        (candidate) => (drawn.shapes.get(candidate) ?? 0) > 0,
-      );
-      if (scope === undefined) {
-        return false;
-      }
-      drawn.shapes.set(scope, (drawn.shapes.get(scope) ?? 0) - 1);
-      return true;
-    }
     default: {
       const unreachable: never = placed;
       return panic(`unhandled placed item: ${JSON.stringify(unreachable)}`);

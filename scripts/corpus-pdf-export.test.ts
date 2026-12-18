@@ -429,6 +429,19 @@ describe("a seeded drop in the display list", () => {
     ]);
   });
 
+  test("a text box outline the builder skipped is reported apart from its fill", async () => {
+    const audit = await exported(DASHED_TEXT_BOX);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isDashedOutline),
+    );
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+    expect(drops.at(0)?.item).toContain("outline");
+  });
+
   test("a paragraph of math is audited as its plain text", async () => {
     const audit = await exported(
       `<w:p><m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">` +
