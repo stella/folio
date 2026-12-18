@@ -839,3 +839,42 @@ describe("nested table top edges on both painters", () => {
     ).toEqual({ displayList: BORDER_PX, pagePainter: BORDER_PX });
   });
 });
+
+describe("non-painting table edges on both painters", () => {
+  test("a compound edge styled none paints nothing", () => {
+    const painted = paintBlock({
+      kind: "table",
+      id: "unstyled",
+      columnWidths: [120],
+      rows: [
+        {
+          id: "row",
+          cells: [
+            {
+              id: "cell",
+              borders: {
+                top: {
+                  style: "none",
+                  authoredStyle: "double",
+                  width: 3,
+                  color: "#000000",
+                },
+              },
+              blocks: [
+                {
+                  kind: "paragraph",
+                  id: "line",
+                  runs: [{ kind: "text", text: "Plain" }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(
+      insetsAt(painted, { pageIndex: 0, key: cellKey(0, 0), side: "top" }),
+    ).toEqual(NO_EDGE);
+  });
+});

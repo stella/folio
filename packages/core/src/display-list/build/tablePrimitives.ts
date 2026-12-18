@@ -211,6 +211,7 @@ function paintBorderEdge(
   }: PaintBorderEdgeOptions,
 ): number {
   const width = tableCellEdgeInset(border);
+  if (width <= 0) return 0;
   const strokeBand = tableCellBorderBands(border);
   const hatch = tableCellBorderHatch(border);
   const bands = [];
