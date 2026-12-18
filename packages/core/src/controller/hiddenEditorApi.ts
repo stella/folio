@@ -275,6 +275,11 @@ export type HiddenEditorApi = {
    * insertion when suggesting. False when nothing was inserted.
    */
   insertField: (field: FolioFieldInsertion) => boolean;
+  /**
+   * Recompute dynamic fields across the document and write updated results as
+   * one undo step, tracked when suggesting. False when blocked or nothing changed.
+   */
+  updateFields: () => boolean;
   getAnonymizationHighlights: () => AnonymizationHighlightsView;
   /** The inline autocomplete suggestion. */
   autocomplete: HiddenEditorAutocomplete;
@@ -295,6 +300,7 @@ export type HiddenEditorApiDeps = {
   ) => number | null | undefined;
   getAnonymizationHighlights?: () => AnonymizationHighlightsView;
   insertField?: (field: FolioFieldInsertion) => boolean;
+  updateFields?: () => boolean;
   autocomplete?: HiddenEditorAutocomplete;
   captureCanonicalSave?: HiddenEditorApi["captureCanonicalSave"];
   isCanonicalSaveCurrent?: HiddenEditorApi["isCanonicalSaveCurrent"];
@@ -414,6 +420,7 @@ export const createHiddenEditorApi = (
       deps.getAnonymizationHighlights?.() ?? NO_ANONYMIZATION_HIGHLIGHTS,
 
     insertField: (field) => deps.insertField?.(field) ?? false,
+    updateFields: () => deps.updateFields?.() ?? false,
 
     autocomplete: deps.autocomplete ?? NO_AUTOCOMPLETE,
 

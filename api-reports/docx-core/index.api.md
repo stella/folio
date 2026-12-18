@@ -144,9 +144,14 @@ export type DocxPackage = WritableRecord & {
         keywords?: string;
         description?: string;
         lastModifiedBy?: string;
+        category?: string;
+        company?: string;
+        manager?: string;
+        template?: string;
         revision?: number;
         created?: Date;
         modified?: Date;
+        custom?: WritableRecord & Record<string, string>;
     };
 };
 

@@ -740,6 +740,11 @@ export type DocxEditorRef = {
    * header, footer or note is being edited.
    */
   insertField: (field: FolioFieldInsertion) => boolean;
+  /**
+   * Recompute dynamic fields across the document and write updated results as
+   * one undo step, tracked when suggesting. False when blocked or nothing changed.
+   */
+  updateFields: () => boolean;
   /** Painted geometry for one block, relative to this editor's scroll root. */
   getBlockRect: (blockId: string) => BlockRect | null;
   /** Painted geometry for many blocks in one layout read; missing ids are omitted. */

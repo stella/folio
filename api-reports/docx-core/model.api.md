@@ -304,6 +304,11 @@ export type DocumentBody = WritableRecord & {
 // @public
 export type DocumentSettings = WritableRecord & {
     enforcedReview?: "trackedChanges";
+    documentProtection?: WritableRecord & {
+        edit?: "none" | "readOnly" | "comments" | "trackedChanges" | "forms";
+        enforcement?: boolean;
+    };
+    docVars?: WritableRecord & Record<string, string>;
     compatibilityMode?: number;
     noColumnBalance?: boolean;
     defaultTabStop: number;
@@ -375,9 +380,14 @@ export type DocxPackage = WritableRecord & {
         keywords?: string;
         description?: string;
         lastModifiedBy?: string;
+        category?: string;
+        company?: string;
+        manager?: string;
+        template?: string;
         revision?: number;
         created?: Date;
         modified?: Date;
+        custom?: WritableRecord & Record<string, string>;
     };
 };
 

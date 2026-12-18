@@ -86,7 +86,11 @@ import {
 } from "./commentReferenceNormalization";
 import { detectDocxConformanceClass } from "./conformance";
 import { headerFooterRelationshipsKey } from "./copiedPackageParts";
-import { parseCoreProperties } from "./corePropertiesParser";
+import {
+  parseCoreProperties,
+  parseCustomProperties,
+  parseExtendedProperties,
+} from "./corePropertiesParser";
 import { countDanglingRelationshipReferences } from "./danglingRelationshipReferences";
 import {
   extractAllTemplateVariables,
@@ -1036,9 +1040,18 @@ export async function parseDocxWithPreviewBudget(
     // ========================================================================
     onProgress("Assembling document...", 95);
 
-    const properties = timeStage("coreProperties", () =>
-      parseCoreProperties(raw.corePropsXml),
-    );
+    const properties = timeStage("coreProperties", () => {
+      const core = parseCoreProperties(raw.corePropsXml);
+      const extended = parseExtendedProperties(raw.appPropsXml);
+      const custom = parseCustomProperties(raw.customPropsXml);
+      if (core === undefined && extended === undefined && custom === undefined)
+        return undefined;
+      return {
+        ...core,
+        ...extended,
+        ...(custom !== undefined ? { custom } : {}),
+      };
+    });
 
     // The note and comment parts' own relationships, which kept markup in a
     // note or a comment names its parts by.

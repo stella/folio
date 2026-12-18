@@ -161,6 +161,7 @@ type CanonicalInputOptions = {
   cut?: (view: EditorView, event: ClipboardEvent) => boolean;
   undo: () => boolean;
   redo: () => boolean;
+  updateFields?: () => boolean;
   refuse: (reason: string, ground: CanonicalRefusalGround) => void;
 };
 
@@ -413,6 +414,18 @@ export const createCanonicalInputBoundary = (
       if (modifier && event.key.toLowerCase() === "y") {
         event.preventDefault();
         options.redo();
+        return true;
+      }
+      if (
+        !modifier &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key === "F9" &&
+        options.updateFields !== undefined
+      ) {
+        event.preventDefault();
+        closeGroup();
+        options.updateFields();
         return true;
       }
       if (modifier && event.key.toLowerCase() === "a") {

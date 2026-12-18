@@ -3557,6 +3557,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       () => layoutSessionRef.current.embeddedFontFamilyMap,
       [],
     );
+    const readCurrentLayout = useCallback(() => layoutRef.current, []);
 
     /**
      * Handle a transaction on a persistent hidden HF EditorView.
@@ -6721,6 +6722,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           onTransaction={handleTransaction}
           onCanonicalCompositionLayout={layoutCanonicalComposition}
           getEmbeddedFontFamilyMap={readEmbeddedFontFamilyMap}
+          getLayout={readCurrentLayout}
           onSelectionChange={handleSelectionChange}
           onRemoteSelectionsChange={setRemoteSelections}
           onEditorViewReady={handleEditorViewReady}
