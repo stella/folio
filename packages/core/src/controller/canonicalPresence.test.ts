@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import { paragraphLogicalText } from "@stll/docx-core/ops";
 
+import { readModel } from "../types/documentModel";
 import { paragraphs } from "./__tests__/canonicalPeerEdits";
 import {
   createRoomPeers,
@@ -101,7 +102,7 @@ test("a peer's selection moves only once the edit that moves it is shown", async
   )
     return panic("Three peers with presence joined.");
   const ownerParagraph = () =>
-    paragraphs(viewer.session.document).find(
+    paragraphs(readModel(viewer.session.document)).find(
       ({ paraId }) => paraId === owner.home,
     );
 

@@ -28,6 +28,7 @@ import { survivingComments } from "@stll/docx-core/ops";
 
 import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
+import { readVectorPicture } from "./display-list/build/vectorPicture";
 import { selectDisplayPages } from "./display-list/selectDisplayPages";
 import type {
   DisplayFontFace,
@@ -255,6 +256,7 @@ const buildWithHeadlessProvider = async (
     // that omits them prints the body of a page rather than the page.
     ...laidOut.value.furniture,
     embeddedFonts: laidOut.value.embeddedFonts,
+    readVectorPicture,
     ...(laidOut.value.document.package.document.comments === undefined
       ? {}
       : {

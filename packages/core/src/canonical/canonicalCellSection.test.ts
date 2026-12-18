@@ -19,6 +19,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph, Table } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 import {
   createCanonicalSession,
@@ -138,7 +139,7 @@ test("the editor refuses to undo the edit that removed it, and stays as it is", 
       })
       .unwrap(),
   }).unwrap().state;
-  const after = session.document;
+  const after = readModel(session.document);
   expect(inCell(after, 0).sectionProperties).toBeUndefined();
   const undo = session.prepareUndo(joined);
   expect(undo.isErr() ? undo.error.message : "undone").toContain(

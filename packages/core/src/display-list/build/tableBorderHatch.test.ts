@@ -112,6 +112,7 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
         page: { ...page, primitives: lines },
         fonts: new Map(),
         images: new Set(),
+        pictures: new Map(),
       })
         .flatMap((part) => (part.kind === "literal" ? [part.text] : []))
         .join("");

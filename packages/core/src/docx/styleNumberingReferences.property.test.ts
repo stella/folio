@@ -24,6 +24,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -77,7 +78,9 @@ const numberingArbitrary = (
       kind === "reference"
         ? fc
             .constantFrom(...numIds)
-            .map<StyleNumbering>((numId) => ({ kind: "reference", numId }))
+            .map<StyleNumbering>((numId) =>
+              paragraphNumberingReference({ numId }),
+            )
         : fc.constant<StyleNumbering>({ kind }),
     ),
   );
@@ -148,7 +151,7 @@ const pPrFor = (numbering: StyleNumbering, index: number): Style["pPr"] => {
   const numId = numIdFor(numbering, index);
   return numbering.kind === "sentinel"
     ? { numPr: NO_PARAGRAPH_NUMBERING }
-    : { numPr: { kind: "reference" as const, numId, ilvl: 0 } };
+    : { numPr: paragraphNumberingReference({ numId, ilvl: 0 }) };
 };
 
 const documentFor = ({ numIds, styles }: StylePackage): Document => ({

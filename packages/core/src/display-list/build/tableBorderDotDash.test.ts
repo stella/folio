@@ -125,6 +125,7 @@ test.each([
         page: { ...displayPage, primitives: lines },
         fonts: new Map(),
         images: new Set(),
+        pictures: new Map(),
       });
       expect(
         pdfContent

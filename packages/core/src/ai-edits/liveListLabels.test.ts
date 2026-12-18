@@ -5,7 +5,10 @@
  * restarts list items, and a save and reopen reads the same numbers.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import type { FolioDocumentOperation } from "../document-operations";
@@ -143,13 +146,18 @@ describe("list labels after an operation", () => {
       reviewer.getContent().find(({ text }) => text === "Balance on delivery"),
     ).listReference?.numId;
     expect(numId).toBeDefined();
+    if (numId === undefined)
+      return panic("The list paragraph has no list reference.");
     apply(reviewer, "direct", [
       {
         id: "1",
         type: "setBlockParagraphProperties",
         blockId: blockId(reviewer, "Balance on delivery"),
         properties: {
-          numbering: { kind: "reference", numId: numId ?? 0, ilvl: 1 },
+          numbering: paragraphNumberingReference({
+            numId,
+            ilvl: 1,
+          }),
         },
       },
     ]);
@@ -242,13 +250,18 @@ describe("a paragraph numbered at a level its list does not define", () => {
       reviewer.getContent().find(({ text }) => text === "Deposit on signature"),
     ).listReference?.numId;
     expect(numId).toBeDefined();
+    if (numId === undefined)
+      return panic("The list paragraph has no list reference.");
     apply(reviewer, "direct", [
       {
         id: "1",
         type: "insertAfterBlock",
         blockId: blockId(reviewer, "Deposit on signature"),
         text: "Level eight.",
-        numbering: { kind: "reference", numId: numId ?? 0, ilvl: 8 },
+        numbering: paragraphNumberingReference({
+          numId,
+          ilvl: 8,
+        }),
       },
     ]);
 
@@ -268,7 +281,7 @@ describe("a paragraph numbered at a level its list does not define", () => {
         current.getContent().find(({ text }) => text === "Level eight."),
       ).toMatchObject({
         kind: "paragraph",
-        statedNumbering: { kind: "reference", numId, ilvl: 8 },
+        statedNumbering: paragraphNumberingReference({ numId, ilvl: 8 }),
       });
       expect(
         current.getContent().find(({ text }) => text === "Level eight."),

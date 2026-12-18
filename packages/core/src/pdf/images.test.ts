@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { deflateSync } from "node:zlib";
 
-import type { DisplayImageSource } from "../display-list/types";
+import type { DisplayRasterSource } from "../display-list/types";
 import { decodeImage, MAX_PDF_PNG_PIXELS } from "./images";
 
 const CRC_POLYNOMIAL = 0xedb88320;
@@ -180,7 +180,7 @@ const asSource = (
   bytes: Uint8Array,
   width: number,
   height: number,
-): DisplayImageSource => ({
+): DisplayRasterSource => ({
   format: "png",
   bytes,
   pixelWidth: width,
@@ -667,7 +667,7 @@ describe("JPEG frame modes /DCTDecode cannot represent", () => {
 });
 
 describe("PNG pixel ceiling", () => {
-  const declaredOnly = (width: number, height: number): DisplayImageSource =>
+  const declaredOnly = (width: number, height: number): DisplayRasterSource =>
     asSource(
       buildPngFromScanlines({
         width,

@@ -8,6 +8,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { getCachedNumberingMap } from "../docx/numberingParser";
 import type { NumberingDefinitions } from "../types/document";
 import {
@@ -39,7 +41,10 @@ const numbering = getCachedNumberingMap(definitions);
 describe("resolveListState", () => {
   test("reads a bullet list off its level's w:numFmt, whatever its id is", () => {
     expect(
-      resolveListState(numbering, { kind: "reference", numId: 4, ilvl: 0 }),
+      resolveListState(
+        numbering,
+        paragraphNumberingReference({ numId: 4, ilvl: 0 }),
+      ),
     ).toEqual({
       type: "bullet",
       level: 0,
@@ -49,7 +54,10 @@ describe("resolveListState", () => {
 
   test("reads a numbered list the same way", () => {
     expect(
-      resolveListState(numbering, { kind: "reference", numId: 9, ilvl: 0 }),
+      resolveListState(
+        numbering,
+        paragraphNumberingReference({ numId: 9, ilvl: 0 }),
+      ),
     ).toEqual({
       type: "numbered",
       level: 0,
@@ -59,7 +67,10 @@ describe("resolveListState", () => {
 
   test("resolves per level, not per instance", () => {
     expect(
-      resolveListState(numbering, { kind: "reference", numId: 9, ilvl: 1 }),
+      resolveListState(
+        numbering,
+        paragraphNumberingReference({ numId: 9, ilvl: 1 }),
+      ),
     ).toEqual({
       type: "bullet",
       level: 1,
@@ -69,7 +80,7 @@ describe("resolveListState", () => {
 
   test("an absent w:ilvl renders at level zero", () => {
     expect(
-      resolveListState(numbering, { kind: "reference", numId: 4 }),
+      resolveListState(numbering, paragraphNumberingReference({ numId: 4 })),
     ).toEqual({
       type: "bullet",
       level: 0,
@@ -92,14 +103,20 @@ describe("resolveListState", () => {
 
   test("an id no definition covers falls back to numbered", () => {
     expect(
-      resolveListState(numbering, { kind: "reference", numId: 77, ilvl: 0 }),
+      resolveListState(
+        numbering,
+        paragraphNumberingReference({ numId: 77, ilvl: 0 }),
+      ),
     ).toEqual({
       type: "numbered",
       level: 0,
       numId: 77,
     });
     expect(
-      resolveListState(null, { kind: "reference", numId: 4, ilvl: 0 }),
+      resolveListState(
+        null,
+        paragraphNumberingReference({ numId: 4, ilvl: 0 }),
+      ),
     ).toEqual({
       type: "numbered",
       level: 0,

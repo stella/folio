@@ -19,12 +19,14 @@ import type {
   DisplayOutlineEntry,
   DisplayPage,
   DisplayUnsupported,
+  DisplayVectorPicture,
 } from "../display-list/types";
 import { UNSUPPORTED_CONSTRUCT } from "../display-list/unsupportedConstructs";
 import { getShaper } from "../shaping/shaper";
 import { encodeUtf8 } from "../utils/textEncoding";
 import {
   collectResources,
+  type ContentPart,
   type ContentResources,
   renderContentStream,
 } from "./contentStream";
@@ -55,7 +57,7 @@ import {
   type PdfValue,
 } from "./objects";
 import { displayPointToPdf, pxToPt } from "./pageSpace";
-import { collectUsage, paintPage } from "./paint";
+import { collectUsage, paintPage, paintPicture } from "./paint";
 
 export type { PdfFontSource, PdfSubstitution } from "./fonts";
 
@@ -257,6 +259,40 @@ const buildResources = ({
       stateEntries.length === 0 ? undefined : pdfDict(stateEntries),
     ],
   ]);
+};
+
+type BuildPictureObjectOptions = {
+  readonly document: PdfDocument;
+  readonly picture: DisplayVectorPicture;
+  readonly parts: readonly ContentPart[];
+  readonly fontRefs: ReadonlyMap<number, PdfRef>;
+  readonly imageRefs: ReadonlyMap<number, PdfRef>;
+};
+
+/**
+ * A vector picture as one object every page that shows it draws from. It is a
+ * group, so a washed-out picture fades as a whole and not mark by mark.
+ */
+const buildPictureObject = ({
+  document,
+  picture,
+  parts,
+  fontRefs,
+  imageRefs,
+}: BuildPictureObjectOptions): PdfRef => {
+  const resources = collectResources(parts);
+  return document.add(
+    pdfFlateStream(
+      [
+        ["Type", pdfName("XObject")],
+        ["Subtype", pdfName("Form")],
+        ["BBox", pdfNumberArray([0, 0, picture.widthPx, picture.heightPx])],
+        ["Group", pdfDict([["S", pdfName("Transparency")]])],
+        ["Resources", buildResources({ resources, fontRefs, imageRefs })],
+      ],
+      encodeUtf8(renderContentStream(parts, resources)),
+    ),
+  );
 };
 
 type DestinationOptions = {
@@ -532,7 +568,7 @@ export const writePdf = async (
   if (stamp.isErr()) {
     return Result.err(stamp.error);
   }
-  const usage = collectUsage(list.pages, list.fonts.length, list.images.length);
+  const usage = collectUsage(list.pages, list.fonts.length, list.images);
   if (usage.isErr()) {
     return Result.err(
       new WritePdfError({ message: usage.error.message, cause: usage.error }),
@@ -569,6 +605,7 @@ export const writePdf = async (
 
   const imageRefs = new Map<number, PdfRef>();
   const unsupported: DisplayUnsupported[] = [];
+  const pictures = new Map<number, DisplayVectorPicture>();
   const pngPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   for (const [imageIndex, pageIndices] of [...usage.value.imagePages].sort(
     ([left], [right]) => left - right,
@@ -581,18 +618,47 @@ export const writePdf = async (
         }),
       );
     }
-    const decoded = decodeImage(source, pngPixelBudget);
-    if (decoded.isErr()) {
+    const report = (reason: string): void => {
       for (const pageIndex of pageIndices) {
         unsupported.push({
           construct: UNSUPPORTED_CONSTRUCT.imageFormat,
           pageIndex,
-          detail: `image ${String(imageIndex)}: ${decoded.error.message}`,
+          detail: `image ${String(imageIndex)}: ${reason}`,
         });
+      }
+    };
+    if (source.format === "svg") {
+      if (source.vector?.status !== "drawn") {
+        report(source.vector?.reason ?? "the SVG was not read for PDF");
+        continue;
+      }
+      pictures.set(imageIndex, source.vector.picture);
+      for (const omission of source.vector.picture.omissions) {
+        report(omission);
       }
       continue;
     }
+    const decoded = decodeImage(source, pngPixelBudget);
+    if (decoded.isErr()) {
+      report(decoded.error.message);
+      continue;
+    }
     imageRefs.set(imageIndex, buildImageObject(document, decoded.value));
+  }
+
+  // After every raster, because a picture's own images are among them.
+  const rasters = new Set(imageRefs.keys());
+  for (const [imageIndex, picture] of pictures) {
+    imageRefs.set(
+      imageIndex,
+      buildPictureObject({
+        document,
+        picture,
+        parts: paintPicture({ picture, fonts: byFontIndex, images: rasters }),
+        fontRefs: fontRefByResourceIndex,
+        imageRefs,
+      }),
+    );
   }
 
   const paintedImages = new Set(imageRefs.keys());
@@ -626,6 +692,7 @@ export const writePdf = async (
       page,
       fonts: byFontIndex,
       images: paintedImages,
+      pictures,
     });
     const resources = collectResources(parts);
     const contentRef = document.add(

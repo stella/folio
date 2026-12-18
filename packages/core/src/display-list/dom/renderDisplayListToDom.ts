@@ -95,6 +95,7 @@ const DEGREES_PER_RADIAN = 180 / Math.PI;
 const IMAGE_MIME_TYPES = {
   png: "image/png",
   jpeg: "image/jpeg",
+  bmp: "image/bmp",
   svg: "image/svg+xml",
 } as const satisfies Record<DisplayImageSource["format"], string>;
 
@@ -744,7 +745,9 @@ const paintImage = (
   const src = binarySrc(
     source.bytes,
     IMAGE_MIME_TYPES[source.format],
-    context.binaryUrls,
+    // An SVG may hold a script, which would run as this page's own if its
+    // object URL were opened as a document. A data: URL has no origin.
+    source.format === "svg" ? "dataUrl" : context.binaryUrls,
   );
   element.src = src;
   if (src.startsWith("blob:")) retainObjectUrl(element, src);

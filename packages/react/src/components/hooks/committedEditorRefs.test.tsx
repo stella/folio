@@ -10,7 +10,7 @@ import { afterAll, expect, spyOn, test } from "bun:test";
 
 import { createFolioEditorEmitter } from "@stll/folio-core/controller/folioEditorEvents";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
-import type { Document } from "@stll/folio-core/types/document";
+import type { ReadonlyDocument } from "@stll/folio-core/types/documentModel";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 import {
   createEmptyHeaderFooter,
@@ -31,7 +31,7 @@ afterAll(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
   GlobalRegistrator.unregister();
 });
-const HeaderHarness = ({ document }: { document: Document | null }) => {
+const HeaderHarness = ({ document }: { document: ReadonlyDocument | null }) => {
   const history = useHistory(document, { enableKeyboardShortcuts: false });
   const editor = useHeaderFooterEditor({
     history: { ...history, state: document },

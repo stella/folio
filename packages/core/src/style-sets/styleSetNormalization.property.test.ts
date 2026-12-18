@@ -19,6 +19,7 @@ import fc from "fast-check";
 
 import {
   NO_PARAGRAPH_NUMBERING,
+  paragraphNumberingReference,
   PARSE_WARNING_CODES,
 } from "@stll/docx-core/model";
 
@@ -89,11 +90,11 @@ const numPrFor = (numbering: NumberingKind) => {
       return { numPr: { kind: "none" as const } };
     case "defined":
       return {
-        numPr: { kind: "reference" as const, numId: DEFINED_NUM_ID, ilvl: 0 },
+        numPr: paragraphNumberingReference({ numId: DEFINED_NUM_ID, ilvl: 0 }),
       };
     case "dangling":
       return {
-        numPr: { kind: "reference" as const, numId: DANGLING_NUM_ID, ilvl: 0 },
+        numPr: paragraphNumberingReference({ numId: DANGLING_NUM_ID, ilvl: 0 }),
       };
     default: {
       return numbering satisfies never;
