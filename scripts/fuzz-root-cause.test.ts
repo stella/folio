@@ -3,13 +3,14 @@ import { describe, expect, test } from "bun:test";
 import { failureMarker } from "../test/consumer-scenarios/support/failure-fingerprints";
 import {
   exactReproHash,
+  failingStep,
   invariantOf,
   isRootCauseSignature,
   moduleOfTest,
   operationKinds,
-  opsSequence,
   rootCauseOf,
   rootCauseSignature,
+  stepOps,
   topEngineFrame,
   typedDelta,
   withSignature,
@@ -128,7 +129,7 @@ describe("subsystem", () => {
 });
 
 describe("operation kinds", () => {
-  test("only arrays under operation keys count, in order, repeats folded", () => {
+  test("only arrays under operation keys count; a step's kinds are distinct and sorted", () => {
     const counterexample = [
       { blocks: [{ type: "paragraph" }, { type: "table" }] },
       {
@@ -147,8 +148,19 @@ describe("operation kinds", () => {
       "accept",
       "save",
     ]);
-    expect(opsSequence(operationKinds(counterexample))).toBe(
-      "insertText > deleteBlock > accept > save",
+    expect(stepOps(operationKinds(counterexample))).toBe(
+      "accept+deleteBlock+insertText+save",
+    );
+  });
+
+  test("a minimized flow's failing step is its last", () => {
+    expect(
+      failingStep(
+        "deleteBlock > accept one > commentOnRange > insertAfterBlock",
+      ),
+    ).toBe("insertAfterBlock");
+    expect(failingStep("insertAfterBlock+insertBeforeBlock")).toBe(
+      "insertAfterBlock+insertBeforeBlock",
     );
   });
 });
@@ -174,6 +186,32 @@ describe("root-cause signature", () => {
       counterexample: { ...counterexample, fixture: { blocks: [] } },
     });
     expect(rootCauseSignature(one)).toBe(rootCauseSignature(two));
+  });
+
+  test("a named invariant's steps before the failing one and its delta are not part of it", () => {
+    const failure = (delta: string) =>
+      new Error(
+        `step 3: [batchSequential] the batch differs:\n  batch → one at a time ${delta}`,
+      );
+    const one = rootCauseOf({
+      test: "consumer flow plain / tracked-changes",
+      failure: failure('.blocks[4].kind: "paragraph" → "listItem"'),
+      flow: "deleteBlock > accept one > commentOnRange > insertAfterBlock",
+    });
+    const two = rootCauseOf({
+      test: "consumer flow lists / direct",
+      failure: failure('.blocks[2].text: "a" → "b"'),
+      flow: "mergeBlockWithNext > insertAfterBlock",
+    });
+    expect(one.invariant).toBe("consumer.batchSequential");
+    expect(one.delta).not.toBe(two.delta);
+    expect(rootCauseSignature(one)).toBe(rootCauseSignature(two));
+    const other = rootCauseOf({
+      test: "consumer flow lists / direct",
+      failure: failure('.blocks[2].text: "a" → "b"'),
+      flow: "insertAfterBlock > deleteBlock+insertBeforeBlock",
+    });
+    expect(rootCauseSignature(other)).not.toBe(rootCauseSignature(two));
   });
 
   test("two defects behind one bare matcher split by delta", () => {
@@ -216,7 +254,7 @@ describe("root-cause signature", () => {
     });
     expect(marker.cause).toMatchObject({
       invariant: "unnamed:toEqual",
-      ops: "insertText > accept",
+      ops: "accept+insertText",
       subsystem: "core/ai-edits",
     });
     const [parsed] = extractFailureMarkers(

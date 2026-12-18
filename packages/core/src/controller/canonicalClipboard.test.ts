@@ -18,6 +18,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireMarkType } from "../../../../test/schemaTypes";
 import {
   createCanonicalSession,
   publishCanonicalProjection,
@@ -247,7 +248,7 @@ describe("canonical clipboard", () => {
               kind === "comment"
                 ? schema.node("commentReference", { commentId: 7 })
                 : schema.text("7", [
-                    schema.marks["footnoteRef"].create({
+                    requireMarkType(schema, "footnoteRef").create({
                       occurrenceId: "03f2b59c-bca8-4830-b10e-c5ce004a3d9d",
                       id: "7",
                       noteType: kind,
@@ -348,7 +349,7 @@ describe("canonical clipboard", () => {
           "paragraph",
           null,
           schema.text("7", [
-            schema.marks["footnoteRef"].create({
+            requireMarkType(schema, "footnoteRef").create({
               occurrenceId: "03f2b59c-bca8-4830-b10e-c5ce004a3d9d",
               id: "7",
               noteType: "footnote",
@@ -434,7 +435,7 @@ describe("canonical clipboard", () => {
           "paragraph",
           null,
           schema.text("7", [
-            schema.marks["footnoteRef"].create({
+            requireMarkType(schema, "footnoteRef").create({
               occurrenceId: "03f2b59c-bca8-4830-b10e-c5ce004a3d9d",
               id: "7",
               noteType: "footnote",
@@ -1268,7 +1269,7 @@ describe("canonical clipboard", () => {
             const node =
               kind === "text"
                 ? schema.text("foreign link", [
-                    schema.marks["hyperlink"].create({
+                    requireMarkType(schema, "hyperlink").create({
                       href:
                         sourceKind === "modeled"
                           ? "https://foreign.example.test"
@@ -1484,7 +1485,9 @@ describe("canonical clipboard", () => {
         schema.node(
           "paragraph",
           { styleId: "Foreign", alignment: "right" },
-          schema.text("unowned style", [schema.marks["bold"].create()]),
+          schema.text("unowned style", [
+            requireMarkType(schema, "bold").create(),
+          ]),
         ),
       ),
       0,
@@ -1685,7 +1688,9 @@ describe("canonical clipboard", () => {
         schema.node(
           "paragraph",
           { styleId: "Shared" },
-          schema.text("foreign styled", [schema.marks["bold"].create()]),
+          schema.text("foreign styled", [
+            requireMarkType(schema, "bold").create(),
+          ]),
         ),
       ),
       0,
@@ -1867,7 +1872,7 @@ describe("canonical clipboard", () => {
                           "paragraph",
                           { paraId: index === 0 ? "12345678" : "87654321" },
                           schema.text(`paste${token}`, [
-                            schema.marks[step.mark].create(),
+                            requireMarkType(schema, step.mark).create(),
                           ]),
                         ),
                       ),
@@ -2048,7 +2053,7 @@ describe("canonical clipboard", () => {
                       ),
                     ),
                   );
-                  const marks = [schema.marks["bold"].create()];
+                  const marks = [requireMarkType(schema, "bold").create()];
                   const importedIds = tokens.map(
                     (_, index) => `4AFE000${index + 1}`,
                   );
@@ -2229,7 +2234,7 @@ describe("canonical clipboard", () => {
               null,
               linked
                 ? [
-                    schema.marks["hyperlink"].create({
+                    requireMarkType(schema, "hyperlink").create({
                       href: "https://example.test/image",
                     }),
                   ]

@@ -14,6 +14,13 @@
  */
 
 import {
+  TEXT_DIRECTION_FLOW_BY_TOKEN,
+  type TextDirection,
+  type TextDirectionFlow,
+} from "@stll/docx-core/model";
+
+import { measureParagraph } from "../../layout-engine/measure/measureParagraph";
+import {
   type TableBorderSide,
   tableCellBorderBands,
   tableCellBorderDash,
@@ -21,6 +28,7 @@ import {
 } from "../../layout-engine/measure/tableBorderBands";
 import {
   createTableCellFlowState,
+  finishTableCellFlow,
   placeTableCellBlock,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
@@ -80,6 +88,52 @@ import { unsupportedItem } from "./unsupported";
 /** A cell edge is "visible" for collapse purposes on style alone, as the painter decides it. */
 const hasVisibleBorder = (border: CellBorderSpec | undefined): boolean =>
   border !== undefined && paintsCssBorder(border.style);
+
+/**
+ * How each `ST_TextDirection` flow paints in the display list.
+ *
+ * `lr` (`btLr`) and `rl` (`tbRl`) rotate cell content by a quarter turn inside
+ * a `rotateGroup`, matching `renderTable.ts`. The upright vertical flows
+ * (`rlV`/`tbRlV`, `lrV`/`tbLrV`) still paint horizontally and remain reported
+ * as unsupported until vertical glyph layout exists.
+ */
+const CELL_TEXT_DIRECTION_MODE = {
+  tb: "horizontal",
+  tbV: "horizontal",
+  lr: "rotated",
+  rl: "rotated",
+  rlV: "unsupported",
+  lrV: "unsupported",
+} as const satisfies Record<
+  TextDirectionFlow,
+  "horizontal" | "rotated" | "unsupported"
+>;
+
+type CellTextDirectionMode =
+  (typeof CELL_TEXT_DIRECTION_MODE)[TextDirectionFlow];
+
+const cellTextDirectionMode = (
+  direction: TextDirection | undefined,
+): CellTextDirectionMode =>
+  direction === undefined
+    ? "horizontal"
+    : CELL_TEXT_DIRECTION_MODE[TEXT_DIRECTION_FLOW_BY_TOKEN[direction]];
+
+const measureCellContentHeight = (
+  blocks: readonly FlowBlock[],
+  measures: readonly (Measure | undefined)[],
+): number => {
+  const flowState = createTableCellFlowState();
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    const measure = measures[index];
+    if (!block || !measure) {
+      continue;
+    }
+    placeTableCellBlock(flowState, block, measure);
+  }
+  return finishTableCellFlow(flowState);
+};
 
 type CellBox = {
   readonly xPx: number;
@@ -210,7 +264,7 @@ type PaintCellOptions = {
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
   /** The band of this cell's content a line-by-line row cut shows, on the page. */
-  readonly contentBandPx?: { readonly top: number; readonly bottom: number };
+  readonly contentBandPx?: VisibleBand;
   readonly sides: {
     readonly top: boolean;
     readonly bottom: boolean;
@@ -220,6 +274,14 @@ type PaintCellOptions = {
   readonly sideSegments?: readonly TableCellSideSegment[];
   readonly collapsedLeftInsetPx?: number;
   readonly centerSideOnGrid?: boolean;
+};
+
+const intersectVisibleBands = (
+  band: VisibleBand,
+  clip: VisibleBand,
+): VisibleBand => {
+  const top = Math.max(band.top, clip.top);
+  return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
 };
 
 const paintCell = ({
@@ -328,64 +390,118 @@ const paintCell = ({
   };
 
   const padding = resolveTableCellPadding(cell);
-  const contentXPx =
-    box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
-  const contentYPx = box.yPx + widths.top + padding.top;
-  // Measurement used `cellWidth - padLeft - padRight`, so paint must too:
-  // subtracting the border widths as well would wrap text the engine did not.
-  const contentWidthPx = Math.max(
-    0,
-    cellMeasure.width - padding.left - padding.right,
-  );
-  const cellPictureViewport = intersectHorizontalClipViewports(
-    context.inlinePictureViewport,
-    cell.textDirection === "btLr"
-      ? { left: contentXPx, right: contentXPx + contentWidthPx }
-      : { left: box.xPx, right: box.xPx + box.widthPx },
-  );
-
-  // Every direction the painter turns, not the two that were spelled here: a
-  // vertical flow this builder paints horizontally is the same report whichever
-  // of `ST_TextDirection`'s spellings the cell used.
-  if (cellTextRotationDegrees(cell.textDirection) !== 0) {
+  const directionMode = cellTextDirectionMode(cell.textDirection);
+  // A rotateGroup carries paint only. Interactive regions, links, comments
+  // and nested block layouts still need their original coordinate space.
+  const isRotated =
+    directionMode === "rotated" &&
+    context.cellTextMode === "print" &&
+    cell.blocks.every(
+      (block) =>
+        block.kind === "paragraph" &&
+        block.runs.every(
+          (run) =>
+            run.kind === "text" && !run.hyperlink && !run.commentIds?.length,
+        ),
+    );
+  if (!isRotated && directionMode !== "horizontal") {
     context.unsupported.report({
       construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
       pageIndex: context.pageIndex,
       detail: `w:textDirection ${cell.textDirection} paints horizontally`,
     });
   }
+  const rotationDegrees = cellTextRotationDegrees(cell.textDirection);
+
+  // Measurement used `cellWidth - padLeft - padRight`, so horizontal paint must
+  // too: subtracting the border widths as well would wrap text the engine did
+  // not. Rotated cells swap axes (`renderTable.ts`): text wraps along the
+  // cell's vertical span and the content box centres on the cell before turning.
+  const contentWidthPx = isRotated
+    ? Math.max(1, box.heightPx - padding.top - padding.bottom)
+    : Math.max(0, cellMeasure.width - padding.left - padding.right);
+  const blockMeasures: readonly (Measure | undefined)[] = isRotated
+    ? cell.blocks.map((block, index) => {
+        const measure = cellMeasure.blocks[index];
+        if (block.kind === "paragraph" && measure?.kind === "paragraph") {
+          return measureParagraph(block, contentWidthPx);
+        }
+        return measure;
+      })
+    : cellMeasure.blocks;
+  const originXPx = box.xPx + (box.widthPx + widths.left - widths.right) / 2;
+  const originYPx = box.yPx + (box.heightPx + widths.top - widths.bottom) / 2;
+  const contentXPx = isRotated
+    ? originXPx - contentWidthPx / 2
+    : box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
+  const contentYPx = isRotated
+    ? originYPx - measureCellContentHeight(cell.blocks, blockMeasures) / 2
+    : box.yPx + widths.top + padding.top;
+  const cellPictureViewport = isRotated
+    ? { left: contentXPx, right: contentXPx + contentWidthPx }
+    : intersectHorizontalClipViewports(context.inlinePictureViewport, {
+        left: box.xPx,
+        right: box.xPx + box.widthPx,
+      });
 
   // The cell's own chrome first, then its content through the composer so the
   // blocks inside it open their regions here, then anything drawn over them.
   composer.push(primitives);
   primitives.length = 0;
-  const contentComposer = contentBandPx ? createPageComposer() : composer;
+  const contentComposer =
+    contentBandPx || isRotated ? createPageComposer() : composer;
+  let contentVisibleBand = visibleBand ?? contentBandPx;
+  if (contentVisibleBand && contentBandPx) {
+    contentVisibleBand = intersectVisibleBands(
+      contentVisibleBand,
+      contentBandPx,
+    );
+  }
+  const horizontalBand =
+    context.splitRowText === "visible" ? contentVisibleBand : visibleBand;
   paintCellBlocks({
     composer: contentComposer,
     blocks: cell.blocks,
-    measures: cellMeasure.blocks,
+    measures: blockMeasures,
     xPx: contentXPx,
     yPx: contentYPx,
     widthPx: contentWidthPx,
     inlinePictureViewport: cellPictureViewport,
     context,
     paintTextBox,
-    visibleBand,
+    visibleBand: isRotated ? undefined : horizontalBand,
   });
-  if (contentBandPx) {
-    composer.push([
-      {
-        kind: "clipGroup",
-        rect: {
-          xPx: box.xPx,
-          yPx: contentBandPx.top,
-          widthPx: box.widthPx,
-          heightPx: Math.max(0, contentBandPx.bottom - contentBandPx.top),
+  if (isRotated || contentBandPx) {
+    const children = [...contentComposer.primitives()];
+    const painted: DisplayPrimitive[] =
+      isRotated && children.length
+        ? [
+            {
+              kind: "rotateGroup",
+              degrees: rotationDegrees,
+              originXPx,
+              originYPx,
+              children,
+            },
+          ]
+        : children;
+    if (contentBandPx) {
+      composer.push([
+        {
+          kind: "clipGroup",
+          rect: {
+            xPx: box.xPx,
+            yPx: contentBandPx.top,
+            widthPx: box.widthPx,
+            heightPx: Math.max(0, contentBandPx.bottom - contentBandPx.top),
+          },
+          children: painted,
+          regions: isRotated ? [] : [...contentComposer.regions()],
         },
-        children: [...contentComposer.primitives()],
-        regions: [...contentComposer.regions()],
-      },
-    ]);
+      ]);
+    } else {
+      composer.push(painted);
+    }
   }
 
   const diagonals = [
@@ -413,7 +529,7 @@ const paintCell = ({
 type PaintCellBlocksOptions = {
   readonly composer: PageComposer;
   readonly blocks: readonly FlowBlock[];
-  readonly measures: readonly Measure[];
+  readonly measures: readonly (Measure | undefined)[];
   readonly xPx: number;
   readonly yPx: number;
   readonly widthPx: number;
@@ -501,6 +617,9 @@ const paintCellBlocks = ({
             measure,
             context,
             inlinePictureViewport,
+            ...(context.splitRowText === "visible" && visibleBand
+              ? { visibleBand }
+              : {}),
             ...(previous?.kind === "paragraph"
               ? {
                   prevParagraph: {

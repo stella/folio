@@ -25,6 +25,7 @@ import {
   auditPdfExport,
   describeAuditGap,
   type PdfAuditLayer,
+  type PdfExportAudit,
   type PdfItemKind,
 } from "./lib/corpus-invariants/pdf-export";
 import { CORPUS_TIERS } from "./lib/corpus-manifest";
@@ -127,6 +128,66 @@ type DropRow = DocumentRef & {
   item: string;
 };
 
+type CorpusEntryOutcome =
+  | { readonly kind: "unreadable"; readonly reason: string }
+  | { readonly kind: "not-a-docx"; readonly reason: string }
+  | { readonly kind: "export-threw"; readonly reason: string }
+  | { readonly kind: "audited"; readonly audit: PdfExportAudit };
+
+/**
+ * One corpus file, read, checked against its lock and audited. A file that
+ * cannot be read is unreadable, not an export failure: the export never ran.
+ */
+export const auditCorpusEntry = async ({
+  absolutePath,
+  sha256,
+}: {
+  readonly absolutePath: string;
+  readonly sha256: string;
+}): Promise<CorpusEntryOutcome> => {
+  const read = await Result.tryPromise({
+    try: () => Bun.file(absolutePath).arrayBuffer(),
+    catch: (cause: unknown) => cause,
+  });
+  if (read.isErr()) {
+    return {
+      kind: "unreadable",
+      reason: `read failed: ${describeError(read.error)}`,
+    };
+  }
+  const buffer = read.value;
+  const bytes = new Uint8Array(buffer);
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== sha256) {
+    return {
+      kind: "unreadable",
+      reason: `SHA-256 mismatch: locked ${sha256}, read ${actual}`,
+    };
+  }
+  const audited = await Result.tryPromise({
+    try: async () => {
+      const classification = await classifyCorpusFile(bytes);
+      if (classification.kind === "not-a-docx") {
+        return {
+          kind: "not-a-docx",
+          reason: classification.reason,
+        } as const;
+      }
+      return {
+        kind: "audited",
+        audit: await auditPdfExport(buffer),
+      } as const;
+    },
+    catch: (cause: unknown) => cause,
+  });
+  return audited.isErr()
+    ? {
+        kind: "export-threw",
+        reason: `export threw: ${describeError(audited.error)}`,
+      }
+    : audited.value;
+};
+
 const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
   const started = Bun.nanoseconds();
   const tiers = [CORPUS_TIERS.permissive];
@@ -163,45 +224,16 @@ const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
     const ref = { document: corpusFileId(entry), sha256: entry.sha256 };
     // oxlint-disable-next-line no-await-in-loop -- one export at a time: the
     // measure provider is process-wide, and the audit installs its own.
-    const outcome = await Result.tryPromise({
-      try: async () => {
-        const buffer = await Bun.file(entry.absolutePath).arrayBuffer();
-        const bytes = new Uint8Array(buffer);
-        const actual = createHash("sha256").update(bytes).digest("hex");
-        if (actual !== entry.sha256) {
-          return {
-            kind: "unreadable",
-            reason: `SHA-256 mismatch: locked ${entry.sha256}, read ${actual}`,
-          } as const;
-        }
-        const classification = await classifyCorpusFile(bytes);
-        if (classification.kind === "not-a-docx") {
-          return {
-            kind: "not-a-docx",
-            reason: classification.reason,
-          } as const;
-        }
-        return {
-          kind: "audited",
-          audit: await auditPdfExport(buffer),
-        } as const;
-      },
-      catch: (cause: unknown) => cause,
-    });
-    if (outcome.isErr()) {
-      exportFailures.push({
-        ...ref,
-        reason: `export threw: ${describeError(outcome.error)}`,
-      });
-      continue;
-    }
-    const { value } = outcome;
+    const value = await auditCorpusEntry(entry);
     switch (value.kind) {
       case "unreadable":
         unreadable.push({ ...ref, reason: value.reason });
         continue;
       case "not-a-docx":
         notADocx.push({ ...ref, reason: value.reason });
+        continue;
+      case "export-threw":
+        exportFailures.push({ ...ref, reason: value.reason });
         continue;
       case "audited":
         break;

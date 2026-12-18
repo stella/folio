@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { normalizeForOps } from "../contract";
@@ -97,9 +98,7 @@ const producerChain = (length: number) => {
     };
     visit(block.content);
     expect(targets.size).toBe(1);
-    targetId =
-      [...targets].at(0) ??
-      panic("A produced handoff has its target revision.");
+    targetId = itemAt([...targets], 0);
   }
   return { document, deletionIds, targetId };
 };

@@ -81,6 +81,7 @@ test.each(["editing", "suggesting"] as const)(
     if (prepared.isErr()) expect(prepared.error.reason).toBe("refused");
   },
 );
+import { itemAt } from "../../../../test/itemAt";
 import {
   CANONICAL_PROJECTION_META,
   type CanonicalCommit,
@@ -1345,9 +1346,7 @@ describe("canonical session", () => {
           ] as const;
           const exercised = new Set<(typeof kinds)[number]>();
           for (const [index, input] of inputs.entries()) {
-            const kind =
-              kinds.at(index % kinds.length) ??
-              panic("Missing generated input kind");
+            const kind = itemAt(kinds, index % kinds.length);
             exercised.add(kind);
             const paragraph =
               session.projection.paragraph(FIRST_ID) ??
@@ -1362,12 +1361,8 @@ describe("canonical session", () => {
             let headIndex = (input.offset + input.text.length) % gaps.length;
             if (headIndex === anchorIndex && gaps.length > 1)
               headIndex = (headIndex + 1) % gaps.length;
-            const anchor =
-              gaps.at(anchorIndex) ?? panic("Generated anchor disappeared");
-            const head =
-              kind === "insert"
-                ? anchor
-                : (gaps.at(headIndex) ?? panic("Generated head disappeared"));
+            const anchor = itemAt(gaps, anchorIndex);
+            const head = kind === "insert" ? anchor : itemAt(gaps, headIndex);
             const from = Math.min(anchor, head);
             const to = Math.max(anchor, head);
             state = state.apply(
@@ -1754,7 +1749,7 @@ describe("canonical session", () => {
     let state = stateFor(session);
     const original = session.document;
     const italic =
-      schema.marks.italic?.create() ?? panic("Italic mark is unavailable.");
+      schema.marks["italic"]?.create() ?? panic("Italic mark is unavailable.");
     state = state.apply(state.tr.setStoredMarks([italic]));
     state = accept(
       state,
@@ -1804,10 +1799,11 @@ describe("canonical session", () => {
         let state = stateFor(session);
         const original = session.document;
         const italic =
-          schema.marks.italic?.create() ?? panic("Italic mark is unavailable.");
-        const bold = schema.marks.bold ?? panic("Bold mark is unavailable.");
+          schema.marks["italic"]?.create() ??
+          panic("Italic mark is unavailable.");
+        const bold = schema.marks["bold"] ?? panic("Bold mark is unavailable.");
         const characterStyle =
-          schema.marks.characterStyle ??
+          schema.marks["characterStyle"] ??
           panic("Character style mark is unavailable.");
         const transaction = state.tr
           .addStoredMark(italic)
@@ -1923,11 +1919,11 @@ describe("canonical session", () => {
                 ),
               );
               const italic =
-                schema.marks.italic ?? panic("Italic mark is unavailable.");
+                schema.marks["italic"] ?? panic("Italic mark is unavailable.");
               const bold =
-                schema.marks.bold ?? panic("Bold mark is unavailable.");
+                schema.marks["bold"] ?? panic("Bold mark is unavailable.");
               const characterStyle =
-                schema.marks.characterStyle ??
+                schema.marks["characterStyle"] ??
                 panic("Character style mark is unavailable.");
               const transaction = state.tr
                 .addStoredMark(italic.create())
@@ -2341,9 +2337,7 @@ describe("canonical tracked input", () => {
             if (node.isText && node.text === originalText)
               positions.push(position);
           });
-          const from =
-            positions.at(0) ??
-            panic("The reversal fixture lost its original run.");
+          const from = itemAt(positions, 0);
           const to = from + deletedLength;
           state = accept(
             state,
@@ -2481,10 +2475,11 @@ describe("canonical tracked input", () => {
               gaps.push(offset);
             }
             const startIndex = input.index % gaps.length;
-            const from = gaps.at(startIndex) ?? panic("Trace lost its gap");
-            const to =
-              gaps.at(Math.min(startIndex + input.count, gaps.length - 1)) ??
-              panic("Trace lost its endpoint");
+            const from = itemAt(gaps, startIndex);
+            const to = itemAt(
+              gaps,
+              Math.min(startIndex + input.count, gaps.length - 1),
+            );
             if (from === to && input.text === "") continue;
             directState = accept(
               directState,

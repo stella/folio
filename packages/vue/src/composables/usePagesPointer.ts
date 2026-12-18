@@ -47,7 +47,10 @@ import {
 } from "@stll/folio-core/utils/headerFooter";
 import { readPaintedStart } from "@stll/folio-core/utils/paintedPositions";
 
-import type { ImageSelectionInfo } from "../components/imageSelectionTypes";
+import {
+  type ImageSelectionInfo,
+  imageSelectionInfo,
+} from "../components/imageSelectionTypes";
 import type { HyperlinkPopupData } from "../components/ui/hyperlinkPopupTypes";
 import {
   resolvePos as resolvePosImpl,
@@ -655,12 +658,10 @@ export function usePagesPointer(
         } catch {
           // Position may not be a valid node anchor.
         }
-        opts.selectedImage.value = {
+        opts.selectedImage.value = imageSelectionInfo(view, {
           element: imageEl,
           pmPos: pmStart,
-          width: imageEl.offsetWidth,
-          height: imageEl.offsetHeight,
-        };
+        });
         opts.clearOverlay();
       }
       view.focus();

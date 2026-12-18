@@ -178,7 +178,7 @@ describe("Issue #719 — RTL base direction detection", () => {
     ]) as unknown as FakeElement;
 
     const hasRomanFallback = findAllByTag(paragraph, "span").some((span) => {
-      const families = parseFontFamilyList(span.style.fontFamily ?? "");
+      const families = parseFontFamilyList(span.style["fontFamily"] ?? "");
       const timesNewRomanIndex = families.indexOf("Times New Roman");
       const timesIndex = families.indexOf("Times");
       const serifIndex = families.indexOf("serif");

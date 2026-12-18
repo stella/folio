@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../../test/itemAt";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertProperty,
@@ -1061,10 +1062,7 @@ describe("all-story operation laws", () => {
     });
     expect(applied.document.package.footnotes).toEqual([]);
     expect(applied.touched.removed).toContain("00000002");
-    expectExact(
-      applied.document,
-      applied.inverse.at(0) ?? panic("Missing lifecycle inverse."),
-    );
+    expectExact(applied.document, itemAt(applied.inverse, 0));
   });
 
   test("a final-reference removal reports every replaced paragraph record as touched", () => {

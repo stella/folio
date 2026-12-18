@@ -21,6 +21,7 @@ import type { Document } from "@stll/folio-core/types/document";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 import { assertExactModel } from "../../../../test/exactModel";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -388,10 +389,7 @@ for (const shape of SHAPES) {
                   assertExactModel(committed, expected.document);
                   await act(async () => notificationTimer.fire());
                   expect(notifications).toHaveLength(1);
-                  assertExactModel(
-                    notifications.at(0) ?? panic("Expected final notification"),
-                    expected.document,
-                  );
+                  assertExactModel(itemAt(notifications, 0), expected.document);
                   await act(async () => notificationTimer.fire());
                   expect(notifications).toHaveLength(1);
                   expect(editor.current?.getEditor()?.getView()).toBe(view);

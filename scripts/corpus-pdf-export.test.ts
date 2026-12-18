@@ -8,6 +8,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -22,6 +25,7 @@ import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
 import { writeDisplayListPdf } from "@stll/folio-core/export-pdf";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
   AUDIT_GAPS,
@@ -39,6 +43,7 @@ import {
 const DOCUMENT_PART = "word/document.xml";
 const DOCUMENT_RELS_PART = "word/_rels/document.xml.rels";
 const CONTENT_TYPES_PART = "[Content_Types].xml";
+const ENDNOTES_PART = "word/endnotes.xml";
 
 /** A 1x1 PNG, so the picture has media its relationship can reach. */
 const PNG_1X1_BASE64 =
@@ -96,6 +101,13 @@ const TEXT_BOX =
 const BODY =
   `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>` + PICTURE + TABLE + TEXT_BOX;
 
+/** The text box, filled and outlined with a dashed line. */
+const DASHED_TEXT_BOX = TEXT_BOX.replace(
+  "</a:solidFill></wps:spPr>",
+  `</a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>` +
+    `<a:prstDash val="dash"/></a:ln></wps:spPr>`,
+);
+
 const NAMESPACES =
   `xmlns:w="${WORDPROCESSING}" xmlns:r="${OFFICE_RELATIONSHIP}" ` +
   `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
@@ -104,11 +116,12 @@ const NAMESPACES =
 const WORDPROCESSING_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml";
 
-/** Header, footer and footnote 1, each the given paragraph markup. */
+/** Header, footer, footnote 1 and endnote 1, each the given paragraph markup. */
 type Stories = {
   readonly header?: string;
   readonly footer?: string;
   readonly footnote?: string;
+  readonly endnote?: string;
 };
 
 const STORY_PARTS = {
@@ -130,6 +143,7 @@ const NOTE_SEPARATORS =
   `<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>` +
   `<w:footnote w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:footnote>`;
 
+/** A package with `body` and the given header, footer and notes. */
 const packageWithBody = async (
   body: string,
   stories: Stories = {},
@@ -176,6 +190,19 @@ const packageWithBody = async (
       "word/footnotes.xml",
       `<w:footnotes ${NAMESPACES}>${NOTE_SEPARATORS}` +
         `<w:footnote w:id="1">${stories.footnote}</w:footnote></w:footnotes>`,
+    );
+  }
+  if (stories.endnote !== undefined) {
+    relationships.push(
+      `<Relationship Id="rIdEndnotes" Type="${OFFICE_RELATIONSHIP}/endnotes" Target="endnotes.xml"/>`,
+    );
+    overrides.push(
+      `<Override PartName="/${ENDNOTES_PART}" ContentType="${WORDPROCESSING_TYPE}.endnotes+xml"/>`,
+    );
+    zip.set(
+      ENDNOTES_PART,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:endnotes ${NAMESPACES}><w:endnote w:id="1">${stories.endnote}</w:endnote></w:endnotes>`,
     );
   }
   zip.set(
@@ -267,6 +294,9 @@ const isBoxFill = (primitive: DisplayPrimitive): boolean =>
   primitive.fill.g === BOX_FILL.g &&
   primitive.fill.b === BOX_FILL.b;
 
+const isDashedOutline = (primitive: DisplayPrimitive): boolean =>
+  primitive.kind === "rect" && primitive.stroke?.pattern === "dashed";
+
 const kindsAndLayers = (
   drops: readonly { kind: string; layer: string }[],
 ): string[] => drops.map(({ kind, layer }) => `${kind}/${layer}`);
@@ -292,12 +322,97 @@ const pictureItem = (audit: AuditableExport): DisplayUnsupportedItem => {
   };
 };
 
+/** A table of two rows, each a page tall: its cell text, then `second`. */
+const twoPageTable = (second: string): string => {
+  const row = (content: string): string =>
+    `<w:tr><w:trPr><w:trHeight w:val="12000" w:hRule="exact"/></w:trPr>` +
+    `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr>`;
+  return (
+    `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
+    row(`<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p>`) +
+    row(second) +
+    `</w:tbl>`
+  );
+};
+
+/** Each page's table fragments, as the rows they show. */
+const tableRowsByPage = (audit: AuditableExport): number[][][] =>
+  audit.laidOut.layout.pages.map((page) =>
+    page.fragments.flatMap((fragment) =>
+      fragment.kind === "table" ? [[fragment.fromRow, fragment.toRow]] : [],
+    ),
+  );
+
+const FIELD_RESULT = "«GreetingLine»";
+
+const MERGE_FIELD =
+  `<w:p><w:fldSimple w:instr=" MERGEFIELD GreetingLine ">` +
+  `<w:r><w:t>${FIELD_RESULT}</w:t></w:r></w:fldSimple></w:p>`;
+
+/** The code points the audit expects of each field it placed. */
+const fieldCodePointsOf = (audit: AuditableExport): string[][] =>
+  itemsOf(audit).flatMap((placed) =>
+    placed.kind === PDF_ITEM_KINDS.text && placed.item.startsWith("field ")
+      ? [[...placed.codePoints]]
+      : [],
+  );
+
 const withReports = (
   list: DisplayList,
   reports: readonly DisplayUnsupported[],
 ): DisplayList => ({ ...list, unsupported: [...list.unsupported, ...reports] });
 
 describe("a clean export", () => {
+  test("a no-break hyphen drawn with the hyphen glyph is no drop", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:t>ITU</w:t></w:r><w:r><w:noBreakHyphen/></w:r>` +
+        `<w:r><w:t>T</w:t></w:r></w:p>`,
+    );
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a field's result is expected as drawn", async () => {
+    const audit = await exported(MERGE_FIELD);
+    expect(fieldCodePointsOf(audit)).toEqual([[...FIELD_RESULT.toUpperCase()]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a page field is expected with the number of the page it is on", async () => {
+    const audit = await exported(
+      twoPageTable(
+        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+      ),
+    );
+    expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
+    expect(fieldCodePointsOf(audit)).toEqual([["2"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a page field on several pages expects only what each would draw", async () => {
+    const { laidOut } = await exported(
+      `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+    );
+    const page = laidOut.layout.pages.at(0);
+    if (page === undefined) {
+      throw new Error("the export has no page");
+    }
+    // The field's block shown on pages numbered 11 and 12: "11" and "12"
+    // share one "1".
+    const pages = [
+      { ...page, logicalNumber: 11 },
+      { ...page, logicalNumber: 12 },
+    ];
+    const items = layoutInventory({
+      ...laidOut,
+      layout: { ...laidOut.layout, pages },
+    }).items;
+    expect(
+      items.flatMap((placed) =>
+        placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
+      ),
+    ).toEqual([["1"]]);
+  });
+
   test("places every kind of item and drops none of them", async () => {
     const audit = await exported();
     const kinds = new Set(itemsOf(audit).map(({ kind }) => kind));
@@ -330,6 +445,18 @@ describe("a seeded drop in the display list", () => {
       `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
     expect(drops.at(0)?.pageIndex).toBe(0);
+  });
+
+  test("a field result the builder skipped is reported as dropped", async () => {
+    const audit = await exported(`${MERGE_FIELD}${BODY}`);
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT)),
+    );
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+    expect(drops.at(0)?.item).toContain("MERGEFIELD GreetingLine");
   });
 
   test("a skipped picture the builder reported by item is not a silent drop", async () => {
@@ -411,6 +538,35 @@ describe("a seeded drop in the display list", () => {
     expect(displayListDrops(itemsOf(audit), reported)).toEqual([]);
   });
 
+  test("a report that a table was not painted on one page excuses no row on another", async () => {
+    const audit = await exported(
+      twoPageTable(`<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`),
+    );
+    expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
+    const table = itemsOf(audit)
+      .find(({ item }) => item.includes(JSON.stringify(BODY_TEXT)))
+      ?.scopes.at(1);
+    if (table === undefined) {
+      throw new Error("the second row's text has no enclosing table");
+    }
+    const reported = withReports(
+      withFirstEmptied(audit.list, isGlyphRunOf(BODY_TEXT)),
+      [
+        {
+          construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+          pageIndex: 0,
+          detail: "seeded",
+          item: { story: BODY_STORY, blockId: table },
+        },
+      ],
+    );
+    const drops = displayListDrops(itemsOf(audit), reported);
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+    expect(drops.at(0)?.pageIndex).toBe(1);
+  });
+
   test("a picture whose media is missing is reported by item and is no drop", async () => {
     const audit = await exported(
       PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing"),
@@ -418,6 +574,44 @@ describe("a seeded drop in the display list", () => {
     expect(
       audit.list.unsupported.filter(({ item }) => item !== undefined),
     ).not.toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a floating picture in an endnote flowed with the body is reported by its note", async () => {
+    const floating = PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing")
+      .replace(
+        "<wp:inline>",
+        `<wp:anchor behindDoc="0">` +
+          `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+          `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>`,
+      )
+      .replace("<wp:docPr", '<wp:wrapSquare wrapText="bothSides"/><wp:docPr')
+      .replace("</wp:inline>", "</wp:anchor>");
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r>` +
+        `<w:r><w:endnoteReference w:id="1"/></w:r></w:p>`,
+      { endnote: floating },
+    );
+    const stories = audit.list.unsupported.flatMap(({ item }) =>
+      item === undefined ? [] : [item.story],
+    );
+    expect(stories).toEqual([{ kind: "endnote", id: 1 }]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("two alike pictures in one endnote paragraph are reported apart", async () => {
+    const pictureRun = PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing")
+      .replace("<w:p>", "")
+      .replace("</w:p>", "");
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r>` +
+        `<w:r><w:endnoteReference w:id="1"/></w:r></w:p>`,
+      { endnote: `<w:p>${pictureRun}${pictureRun}</w:p>` },
+    );
+    const reportedRuns = audit.list.unsupported.flatMap(({ item }) =>
+      item?.run === undefined ? [] : [item.run],
+    );
+    expect(reportedRuns).toHaveLength(2);
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
@@ -442,6 +636,19 @@ describe("a seeded drop in the display list", () => {
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
+  });
+
+  test("a text box outline the builder skipped is reported apart from its fill", async () => {
+    const audit = await exported(DASHED_TEXT_BOX);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isDashedOutline),
+    );
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+    expect(drops.at(0)?.item).toContain("outline");
   });
 
   test("a paragraph of math is audited as its plain text", async () => {
@@ -575,9 +782,19 @@ describe("a layout the audit cannot enumerate fails", () => {
     });
   });
 
-  test("a page whose only content has no item kind", async () => {
+  test("a table row of only a field that draws nothing, on a page of its own", async () => {
     const audit = await exported(
-      `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+      twoPageTable(`<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`),
+    );
+    expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
+    expect(layoutInventory(audit.laidOut).gaps).toEqual([
+      { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 1 },
+    ]);
+  });
+
+  test("a page whose only content is a field that draws nothing", async () => {
+    const audit = await exported(
+      `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`,
     );
     expect(layoutInventory(audit.laidOut).gaps).toEqual([
       { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 0 },
@@ -630,6 +847,26 @@ describe("content streams", () => {
   ])("fails a stream with $name, without throwing", ({ filter, data }) => {
     expect(pageContentStreams(pdfWith(filter, data)).isErr()).toBe(true);
   });
+
+  test("a text object that shows no text is not a painted text run", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`,
+    );
+    const [stream = ""] = pageContentStreams(audit.written.bytes).unwrap();
+    const written = (content: string) => ({
+      bytes: pdfWith("", Buffer.from(content, "latin1")),
+      unsupported: [],
+    });
+    expect(pdfDrops(audit.list, written(stream)).unwrap()).toEqual([]);
+    const withoutText = stream
+      .split("\n")
+      .filter((line) => !/ T[Jj]$/u.test(line))
+      .join("\n");
+    expect(withoutText).toContain("BT");
+    expect(
+      kindsAndLayers(pdfDrops(audit.list, written(withoutText)).unwrap()),
+    ).toEqual([`${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.pdf}`]);
+  });
 });
 
 describe("a seeded drop in the PDF writer", () => {
@@ -667,6 +904,62 @@ describe("a seeded drop in the PDF writer", () => {
     ]);
   });
 
+  test("a dashed outline the painter skipped is reported as dropped", async () => {
+    const audit = await exported(DASHED_TEXT_BOX);
+    expect(pdfDrops(audit.list, audit.written).unwrap()).toEqual([]);
+    const drops = pdfDrops(
+      audit.list,
+      await writtenWithout(audit.list, isDashedOutline),
+    ).unwrap();
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.pdf}`,
+    ]);
+  });
+
+  test("a drawn picture's reported omission does not excuse the painter skipping it", async () => {
+    const audit = await exported(PICTURE);
+    const [source] = audit.list.images;
+    if (source === undefined) {
+      throw new Error("the export holds no image");
+    }
+    // The export's picture, as a vector picture that leaves one part out.
+    const list: DisplayList = {
+      ...audit.list,
+      images: [
+        {
+          bytes: source.bytes,
+          pixelWidth: source.pixelWidth,
+          pixelHeight: source.pixelHeight,
+          format: "svg",
+          vector: {
+            status: "drawn",
+            picture: {
+              widthPx: 10,
+              heightPx: 10,
+              marks: [],
+              omissions: ["seeded omission"],
+            },
+          },
+        },
+      ],
+    };
+    const written = (
+      await writeDisplayListPdf(list, {
+        fonts: NO_FONTS,
+        timestamp: FIXED_TIMESTAMP,
+      })
+    ).unwrap();
+    expect(written.unsupported).not.toEqual([]);
+    expect(pdfDrops(list, written).unwrap()).toEqual([]);
+    const drops = pdfDrops(list, {
+      bytes: (await writtenWithout(list, isImage)).bytes,
+      unsupported: written.unsupported,
+    }).unwrap();
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.pdf}`,
+    ]);
+  });
+
   test("a fill the painter skipped is reported as dropped", async () => {
     const audit = await exported();
     const drops = pdfDrops(
@@ -676,5 +969,16 @@ describe("a seeded drop in the PDF writer", () => {
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.pdf}`,
     ]);
+  });
+});
+
+describe("a corpus file", () => {
+  test("that cannot be read is unreadable rather than an export failure", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "pdf-export-audit-"));
+    const outcome = await auditCorpusEntry({
+      absolutePath: join(directory, "absent.docx"),
+      sha256: "0".repeat(64),
+    });
+    expect(outcome.kind).toBe("unreadable");
   });
 });

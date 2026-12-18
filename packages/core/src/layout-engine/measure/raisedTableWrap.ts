@@ -3,6 +3,7 @@ import type { FlowBlock, Layout, Measure, ParagraphMeasure } from "../types";
 import {
   type FacingTableOffsets,
   isFacingTable,
+  resolveFloatingTableWrapMargins,
 } from "./floatingTablePosition";
 import {
   isUndecoratedParagraphMark,
@@ -84,9 +85,11 @@ const collectInputs = (
         ) {
           continue;
         }
-        const wrapsOnLeft = left >= paragraph.x + paragraph.width / 2;
-        const leftMargin = wrapsOnLeft ? 0 : right - paragraph.x;
-        const rightMargin = wrapsOnLeft ? paragraphRight - left : 0;
+        const { leftMargin, rightMargin } = resolveFloatingTableWrapMargins({
+          exclusionLeft: left - paragraph.x,
+          exclusionRight: right - paragraph.x,
+          frameWidth: paragraph.width,
+        });
         if (
           paragraph.width - leftMargin - rightMargin <
           MIN_WRAP_SEGMENT_WIDTH

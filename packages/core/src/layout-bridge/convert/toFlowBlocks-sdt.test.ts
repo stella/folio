@@ -8,6 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { requireNodeType } from "../../../../../test/schemaTypes";
 import { schema } from "../../prosemirror/schema";
 import { toFlowBlocks } from "./toFlowBlocks";
 
@@ -111,7 +112,7 @@ describe("toFlowBlocks — blockSdt grouping", () => {
   test.each(["", "  ", "https://example.invalid/image.png"])(
     "keeps a picture control's authored line box for rejected source %j",
     (src) => {
-      const image = schema.nodes.image.create({
+      const image = requireNodeType(schema, "image").create({
         src,
         rId: "rId4",
         width: 200,

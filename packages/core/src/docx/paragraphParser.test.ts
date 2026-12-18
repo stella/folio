@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import { getParagraphText, parseParagraph } from "./paragraphParser";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import type { XmlElement } from "./xmlParser";
@@ -77,18 +78,19 @@ describe("parseParagraph tracked-change hardening", () => {
     expect(deletion.info.author).toBe("Reviewer");
     expect(deletion.info.date).toBe("2026-02-22T10:00:00Z");
     expect(deletion.content).toHaveLength(1);
-    const run = deletion.content[0];
+    const run = itemAt(deletion.content, 0);
     expect(run.type).toBe("run");
     if (run.type !== "run") {
       return;
     }
 
     expect(run.content).toHaveLength(1);
-    expect(run.content[0].type).toBe("text");
-    if (run.content[0].type !== "text") {
+    const runContent = itemAt(run.content, 0);
+    expect(runContent.type).toBe("text");
+    if (runContent.type !== "text") {
       return;
     }
-    expect(run.content[0].text).toBe(" removed ");
+    expect(runContent.text).toBe(" removed ");
   });
 
   test("keeps a deleted instruction with no field as its markup, saved as w:delInstrText", () => {
@@ -108,7 +110,7 @@ describe("parseParagraph tracked-change hardening", () => {
       return;
     }
 
-    const run = deletion.content[0];
+    const run = itemAt(deletion.content, 0);
     expect(run.type).toBe("run");
     if (run.type !== "run") {
       return;
@@ -389,7 +391,7 @@ describe("parseParagraph tab leader normalization", () => {
       </w:p>
     `);
 
-    expect(parsed.formatting.tabs).toEqual([
+    expect(parsed.formatting?.tabs).toEqual([
       { position: 720, alignment: "left" },
       { position: 1440, alignment: "right", leader: "dot" },
     ]);
@@ -721,13 +723,13 @@ describe("parseParagraph SDT content preservation", () => {
     `);
 
     expect(paragraph.content).toHaveLength(1);
-    const sdt = paragraph.content[0];
+    const sdt = itemAt(paragraph.content, 0);
     expect(sdt.type).toBe("inlineSdt");
     if (sdt.type !== "inlineSdt") {
       return;
     }
     expect(sdt.content).toHaveLength(1);
-    expect(sdt.content[0].type).toBe("simpleField");
+    expect(itemAt(sdt.content, 0).type).toBe("simpleField");
   });
 
   test("keeps a complex field that lives inside an inline SDT", () => {
@@ -747,13 +749,13 @@ describe("parseParagraph SDT content preservation", () => {
     `);
 
     expect(paragraph.content).toHaveLength(1);
-    const sdt = paragraph.content[0];
+    const sdt = itemAt(paragraph.content, 0);
     expect(sdt.type).toBe("inlineSdt");
     if (sdt.type !== "inlineSdt") {
       return;
     }
     expect(sdt.content).toHaveLength(1);
-    expect(sdt.content[0].type).toBe("complexField");
+    expect(itemAt(sdt.content, 0).type).toBe("complexField");
   });
 
   test("keeps a nested inline SDT inside an inline SDT", () => {
@@ -773,13 +775,13 @@ describe("parseParagraph SDT content preservation", () => {
       </w:p>
     `);
 
-    const outer = paragraph.content[0];
+    const outer = itemAt(paragraph.content, 0);
     expect(outer.type).toBe("inlineSdt");
     if (outer.type !== "inlineSdt") {
       return;
     }
     expect(outer.content).toHaveLength(1);
-    expect(outer.content[0].type).toBe("inlineSdt");
+    expect(itemAt(outer.content, 0).type).toBe("inlineSdt");
   });
 });
 

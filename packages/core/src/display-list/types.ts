@@ -656,6 +656,8 @@ export type DisplayMetadata = {
  * cannot tell an empty region from an unimplemented one.
  */
 export type DisplayUnsupported = {
+  /** A document-wide issue follows any nonempty selection to its first page. */
+  readonly scope?: "document";
   readonly construct: string;
   readonly pageIndex: number;
   readonly detail: string;
@@ -671,8 +673,17 @@ export type DisplayUnsupported = {
 export type DisplayUnsupportedItem = {
   readonly story: DisplayStoryRef;
   readonly blockId: string;
-  readonly run?: { readonly pmStart: number; readonly pmEnd: number };
+  readonly run?: DisplayUnsupportedRun;
 };
+
+/**
+ * One run of the item's block: by its model range, or, in a story laid out
+ * without model positions (an endnote flowed with the body), by its index
+ * among the block's runs.
+ */
+export type DisplayUnsupportedRun =
+  | { readonly type: "range"; readonly pmStart: number; readonly pmEnd: number }
+  | { readonly type: "index"; readonly index: number };
 
 export type DisplayList = {
   readonly pages: readonly DisplayPage[];

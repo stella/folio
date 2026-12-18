@@ -42,6 +42,7 @@ import {
   placeRun,
 } from "../shaping/placeRun";
 import { resolvedShaper, type Shaper } from "../shaping/shaper";
+import { parseFontFamilyList } from "../utils/fontResolver";
 import { detectRunScript } from "../utils/scriptSegments";
 import { parseSfnt } from "./sfnt/parse";
 import type { SfntFont } from "./sfnt/parse";
@@ -53,6 +54,12 @@ export type HeadlessFontRequest = {
   readonly family: string;
   readonly bold: boolean;
   readonly italic: boolean;
+  /**
+   * Ordered fallback families to try when `family` is unavailable, matching
+   * the resolved font stack (including any authored `w:altName` and
+   * document font-table class fallbacks).
+   */
+  readonly fallbacks?: readonly string[];
   /** Optional ISO-15924 script tag to order script-specific glyph fallbacks. */
   readonly script?: string;
 };
@@ -140,16 +147,31 @@ const faceKey = ({
   family,
   bold,
   italic,
+  fallbacks,
   script,
 }: HeadlessFontRequest): string =>
-  `${family}\u0000${bold ? "b" : ""}${italic ? "i" : ""}\u0000${script ?? ""}`;
+  `${family}\u0000${bold ? "b" : ""}${italic ? "i" : ""}\u0000${script ?? ""}\u0000${fallbacks?.join("\u0000") ?? ""}`;
+
+const fallbacksFor = (
+  family: string,
+  style: FontStyle,
+): readonly string[] | undefined => {
+  const stack = parseFontFamilyList(getResolvedData(family, style).cssFallback);
+  const normalized = family.trim().toLowerCase();
+  const fallbacks =
+    stack.at(0)?.trim().toLowerCase() === normalized ? stack.slice(1) : stack;
+  return fallbacks.length === 0 ? undefined : fallbacks;
+};
 
 const requestFor = (style: FontStyle, text?: string): HeadlessFontRequest => {
+  const family = style.fontFamily ?? DEFAULT_FONT_FAMILY;
+  const fallbacks = fallbacksFor(family, style);
   const script = text === undefined ? undefined : detectRunScript(text);
   return {
-    family: style.fontFamily ?? DEFAULT_FONT_FAMILY,
+    family,
     bold: style.bold ?? false,
     italic: style.italic ?? false,
+    ...(fallbacks === undefined ? {} : { fallbacks }),
     ...(script === undefined ? {} : { script }),
   };
 };

@@ -65,7 +65,7 @@ export default library({
   rules: {
     "folio-editor-commands/command-owner-boundary": "error",
     "folio-editor-commands/run-formatting-lock-boundary": "error",
-    "folio-editor-commands/table-resize-owner": "error",
+    "folio-editor-commands/node-markup-owner": "error",
     "folio-canonical-load/evaluation-owner": "error",
     "folio-deletion-marks/preserve-pending-deletions": "error",
     "folio-held-block-ids/reread-after-resolution": "error",
@@ -120,6 +120,7 @@ export default library({
     "./.oxlint-plugins/folio-base64.ts",
     "./.oxlint-plugins/folio-math-extremes.ts",
     "./.oxlint-plugins/folio-at-wraparound.ts",
+    "./.oxlint-plugins/folio-item-at.ts",
     "./.oxlint-plugins/folio-read-model.ts",
     "./.oxlint-plugins/folio-editor-commands.ts",
     "./.oxlint-plugins/folio-deletion-marks.ts",
@@ -591,6 +592,32 @@ export default library({
       files: ["packages/*/src/**/*.test.*", "packages/*/src/**/__tests__/**"],
       rules: {
         "folio-at-wraparound/no-computed-negative-index": "off",
+      },
+    },
+    {
+      // A test reads an item it expects with `itemAt(list, index)` from
+      // `test/itemAt.ts`, not `list.at(index) ?? panic(...)`. See
+      // `.oxlint-plugins/folio-item-at.ts`, its codemod
+      // `scripts/codemod-item-at.ts`, and `scripts/item-at-lint.test.ts`,
+      // which lints the `test/__fixtures__` files covered here.
+      files: [
+        "packages/*/src/**/*.test.*",
+        "packages/*/src/**/__tests__/**",
+        "packages/*/test/**",
+        "scripts/**/*.test.*",
+        "test/**",
+        "tests/**",
+      ],
+      rules: {
+        "folio-item-at/no-inline-item-at": "error",
+      },
+    },
+    {
+      // The consumer scenarios are copied out as their own package, so they
+      // cannot import `test/itemAt.ts`; they read items with `node:assert`.
+      files: ["test/consumer-scenarios/**"],
+      rules: {
+        "folio-item-at/no-inline-item-at": "off",
       },
     },
     {

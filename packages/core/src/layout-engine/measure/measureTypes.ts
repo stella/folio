@@ -73,11 +73,10 @@ export type FontMetrics = {
   descent: number;
   /**
    * Extent of the font's own box (hhea/OS-2), which is wider than the ink and
-   * is what a browser builds an inline content area from. A painter that
-   * positions a text box from the ink extents instead puts every baseline out
-   * by half the difference between the two, per face, with nothing to
-   * attribute it to. Carried beside the ink extents rather than replacing them
-   * because line boxes are sized from the ink.
+   * is what a browser builds an inline content area from. Line typography
+   * (`calculateTypographyMetrics`) and painters position baselines against
+   * this box rather than ink extents; carried beside `ascent`/`descent` so
+   * callers needing glyph ink bounds still have them.
    */
   fontBoxAscent: number;
   fontBoxDescent: number;

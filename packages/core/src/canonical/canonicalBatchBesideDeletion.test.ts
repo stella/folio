@@ -13,6 +13,7 @@ import { EditorState } from "prosemirror-state";
 
 import type { IdLease } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import {
   createFolioAIEditSnapshot,
@@ -60,7 +61,7 @@ test.each(["unleased", "leased"] as const)(
       await bytesOf(`P0 clause.\n\nP1 clause.\n\n${TABLE}\n\nP2 clause.`),
       { author: "Earlier" },
     );
-    const last = paragraphIdsOf(earlier).at(-1) ?? panic("No last paragraph");
+    const last = itemAt(paragraphIdsOf(earlier), -1);
     expect(
       earlier.applyOperations(
         [{ id: "final", type: "deleteBlock", blockId: last }],

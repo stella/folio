@@ -237,7 +237,7 @@ test("clipped table-row continuations keep editing regions", () => {
       const clips = findAll(
         tableElement,
         (element) =>
-          element !== tableElement && element.style.overflow === "hidden",
+          element !== tableElement && element.style["overflow"] === "hidden",
       );
       expect(clips).toHaveLength(1);
       const clip = clips[0];
@@ -245,10 +245,10 @@ test("clipped table-row continuations keep editing regions", () => {
       if (clip === undefined) {
         return;
       }
-      expect(clip.style.left).toBe(
+      expect(clip.style["left"]).toBe(
         `${clipPrimitive.rect.xPx - tableRegion.rect.xPx}px`,
       );
-      expect(clip.style.top).toBe(
+      expect(clip.style["top"]).toBe(
         `${clipPrimitive.rect.yPx - tableRegion.rect.yPx}px`,
       );
 
@@ -258,10 +258,10 @@ test("clipped table-row continuations keep editing regions", () => {
         return;
       }
       expect(row.dataset).toMatchObject({ rowIndex: "1" });
-      expect(row.style.left).toBe(
+      expect(row.style["left"]).toBe(
         `${rowRegion.rect.xPx - clipPrimitive.rect.xPx}px`,
       );
-      expect(row.style.top).toBe(
+      expect(row.style["top"]).toBe(
         `${rowRegion.rect.yPx - clipPrimitive.rect.yPx}px`,
       );
       expect(findByClass(clip, "layout-table-cell")?.dataset).toMatchObject({
@@ -282,10 +282,10 @@ test("clipped table-row continuations keep editing regions", () => {
         pmEnd: String(lineRegion.model.pmRange.end),
         story: "body",
       });
-      expect(line.style.left).toBe(
+      expect(line.style["left"]).toBe(
         `${lineRegion.rect.xPx - paragraphRegion.rect.xPx}px`,
       );
-      expect(line.style.top).toBe(
+      expect(line.style["top"]).toBe(
         `${lineRegion.rect.yPx - paragraphRegion.rect.yPx}px`,
       );
 

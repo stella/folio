@@ -10,6 +10,7 @@
  * the still-in-parent pointer wiring.
  */
 
+import type { Node as PMNode } from "prosemirror-model";
 import { type Command, NodeSelection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import {
@@ -23,7 +24,6 @@ import {
 
 import type { WrapType } from "@stll/folio-core/docx/wrapTypes";
 import {
-  captureInlinePositionEmu,
   findImageElement,
   type ImageLayoutTarget,
 } from "@stll/folio-core/layout-painter/imageLayout";
@@ -32,6 +32,7 @@ import {
   listNumberingMenuState,
   NO_LIST_NUMBERING_MENU,
 } from "@stll/folio-core/prosemirror";
+import { applyImageWrapType } from "@stll/folio-core/prosemirror/commands/image";
 import {
   buildPlainTextSlice,
   pastePlainTextSlice,
@@ -45,7 +46,10 @@ import type {
   ImageContextMenuState,
   ImageContextMenuTextAction,
 } from "../components/imageContextMenuTypes";
-import type { ImageSelectionInfo } from "../components/imageSelectionTypes";
+import {
+  type ImageSelectionInfo,
+  imageSelectionInfo,
+} from "../components/imageSelectionTypes";
 import { useTranslation } from "../i18n";
 import {
   copyImageToClipboard,
@@ -108,12 +112,13 @@ export type CustomContextMenuItem = {
 export type UseContextMenusOptions = {
   editorView: Ref<EditorView | null>;
   selectedImage: ShallowRef<ImageSelectionInfo | null>;
-  zoom: Ref<number>;
   showImageProperties: Ref<boolean>;
   /** Opens the Set Numbering Value dialog. */
   showNumberingValue: Ref<boolean>;
   getCommands: () => Record<string, CommandFactory>;
   clearOverlay: () => void;
+  /** Receives a failure the user's action could not complete, such as an unreadable image file. */
+  reportError: (error: Error) => void;
   setPmSelection: (anchor: number, head?: number) => void;
   resolvePos: (clientX: number, clientY: number) => number | null;
   /** Host-injected menu entries, appended after the built-ins (lead the menu). */
@@ -214,23 +219,16 @@ export function useContextMenus(
   }
 
   function buildImageMenuState(
-    imageEl: HTMLElement,
+    node: PMNode,
     pmPos: number,
     position: { x: number; y: number },
-    wrapType: WrapType,
-    cssFloat: CssFloat,
   ): ImageContextMenuState {
-    const inlinePositionEmu =
-      wrapType === "inline"
-        ? captureInlinePositionEmu(imageEl, opts.zoom.value)
-        : undefined;
     return {
       open: true,
       position,
       pmPos,
-      currentWrapType: wrapType,
-      currentCssFloat: cssFloat,
-      ...(inlinePositionEmu !== undefined && { inlinePositionEmu }),
+      currentWrapType: readWrapType(node.attrs["wrapType"]),
+      currentCssFloat: readCssFloat(node.attrs["cssFloat"]),
     };
   }
 
@@ -249,25 +247,20 @@ export function useContextMenus(
         } catch {
           /* ignore */
         }
-        opts.selectedImage.value = {
+        opts.selectedImage.value = imageSelectionInfo(view, {
           element: imageEl,
           pmPos: pmStart,
-          width: imageEl.offsetWidth,
-          height: imageEl.offsetHeight,
-        };
+        });
         opts.clearOverlay();
 
         // Image right-click takes priority over the text context menu —
         // surface the layout-options menu instead and bail out.
         const node = view.state.doc.nodeAt(pmStart);
         if (node && node.type.name === "image") {
-          imageContextMenu.value = buildImageMenuState(
-            imageEl,
-            pmStart,
-            { x: event.clientX, y: event.clientY },
-            readWrapType(node.attrs["wrapType"]),
-            readCssFloat(node.attrs["cssFloat"]),
-          );
+          imageContextMenu.value = buildImageMenuState(node, pmStart, {
+            x: event.clientX,
+            y: event.clientY,
+          });
           contextMenu.value.isOpen = false;
           return;
         }
@@ -322,13 +315,10 @@ export function useContextMenus(
     if (!view || !sel) return;
     const node = view.state.doc.nodeAt(sel.pmPos);
     if (!node || node.type.name !== "image") return;
-    imageContextMenu.value = buildImageMenuState(
-      sel.element,
-      sel.pmPos,
-      { x: event.clientX, y: event.clientY },
-      readWrapType(node.attrs["wrapType"]),
-      readCssFloat(node.attrs["cssFloat"]),
-    );
+    imageContextMenu.value = buildImageMenuState(node, sel.pmPos, {
+      x: event.clientX,
+      y: event.clientY,
+    });
     contextMenu.value.isOpen = false;
   }
 
@@ -336,14 +326,7 @@ export function useContextMenus(
     const view = opts.editorView.value;
     const state = imageContextMenu.value;
     if (!view || !state) return;
-    const optsArg =
-      state.inlinePositionEmu && target !== "inline"
-        ? { initialPositionEmu: state.inlinePositionEmu }
-        : undefined;
-    const factory = opts.getCommands()["setImageWrapType"];
-    if (!factory) return;
-    runCommand(view, factory(state.pmPos, target, optsArg));
-    view.focus();
+    if (applyImageWrapType(view, state.pmPos, target)) view.focus();
   }
 
   function handleContextMenuAction(action: string) {
@@ -450,7 +433,11 @@ export function useContextMenus(
         break;
       case "replaceImage":
         if (opts.selectedImage.value) {
-          triggerReplaceImage(view, opts.selectedImage.value.pmPos);
+          triggerReplaceImage(
+            view,
+            opts.selectedImage.value.pmPos,
+            opts.reportError,
+          );
         }
         break;
       case "deleteImage": {

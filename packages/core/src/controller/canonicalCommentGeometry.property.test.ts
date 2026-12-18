@@ -185,7 +185,7 @@ const checkGeometry = (ranges: readonly Interval[], units: readonly Unit[]) => {
     expect(
       node.marks
         .filter((mark) => mark.type.name === "comment")
-        .map((mark) => mark.attrs.commentId)
+        .map((mark) => mark.attrs["commentId"])
         .toSorted((left, right) => left - right),
     ).toEqual(
       ranges.flatMap((range, index) =>

@@ -5,6 +5,7 @@ import { EditorState, type Transaction } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   acceptAIEditRevision,
   acceptAllChanges,
@@ -630,9 +631,7 @@ describe("accepted suggested container-final paragraphs", () => {
             ]);
           }
           expect(
-            expectParagraphAttrs(
-              paragraphs.at(-1) ?? panic("expected a final paragraph"),
-            ).pPrMark ?? null,
+            expectParagraphAttrs(itemAt(paragraphs, -1)).pPrMark ?? null,
           ).toBeNull();
           expect(revisedFinalParagraphMarks(documentModel(view.state))).toEqual(
             [],

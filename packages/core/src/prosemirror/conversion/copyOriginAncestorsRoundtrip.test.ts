@@ -6,6 +6,7 @@ import type { EditorView } from "prosemirror-view";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { propertyTestTimeout } from "../../../../../test/property-testing";
+import { requireNodeType } from "../../../../../test/schemaTypes";
 import {
   acceptAIEditRevision,
   acceptAllChanges,
@@ -471,12 +472,12 @@ test("paragraph-mark removal normalizes copied empty move boundaries", async () 
 });
 
 test("native suggestion paste cleanup keeps the standing bookmark end on rejection", () => {
-  const start = schema.nodes["bookmarkBoundary"].create({
+  const start = requireNodeType(schema, "bookmarkBoundary").create({
     type: "start",
     id: 88,
     name: "standing",
   });
-  const end = schema.nodes["bookmarkBoundary"].create({
+  const end = requireNodeType(schema, "bookmarkBoundary").create({
     type: "end",
     id: 88,
   });
@@ -504,7 +505,7 @@ test("native suggestion paste cleanup keeps the standing bookmark end on rejecti
     ),
   );
 
-  const pastedEnd = schema.nodes["bookmarkBoundary"].create({
+  const pastedEnd = requireNodeType(schema, "bookmarkBoundary").create({
     type: "end",
     id: 88,
   });
