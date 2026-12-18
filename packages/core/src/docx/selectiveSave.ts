@@ -50,7 +50,6 @@ import {
   updateCoreProperties,
   withCommentPartContentType,
   withCommentPartRelationship,
-  withoutAttachedTemplate,
 } from "./rezip";
 import type { SaveDiagnostic, SaveDiagnosticOptions } from "./saveDiagnostics";
 import { DEFAULT_SELECTIVE_SAVE_MAX_BYTES } from "./selectiveSaveFlags";
@@ -436,34 +435,6 @@ export type SelectiveSaveOptions = SaveDiagnosticOptions &
  * Returns the saved ArrayBuffer, or null if selective save is not possible
  * (caller should fall back to full repack).
  */
-/**
- * Queue the filtered `word/settings.xml` and `word/_rels/settings.xml.rels`
- * when the source package carries an attached-template reference. Shares
- * `withoutAttachedTemplate` with the full-repack path so both saves emit the
- * same package for the same source.
- */
-const queueSettingsUpdates = async (
-  zip: ZipArchive,
-  updates: Map<string, string>,
-): Promise<void> => {
-  const settingsFile = zip.entry("word/settings.xml");
-  if (!settingsFile) {
-    return;
-  }
-  const relsFile = zip.entry("word/_rels/settings.xml.rels");
-  const filtered = withoutAttachedTemplate(
-    await settingsFile.text(),
-    await relsFile?.text(),
-  );
-
-  if (filtered.settingsXml !== undefined) {
-    updates.set("word/settings.xml", filtered.settingsXml);
-  }
-  if (filtered.relsXml !== undefined) {
-    updates.set("word/_rels/settings.xml.rels", filtered.relsXml);
-  }
-};
-
 export async function attemptSelectiveSave(
   doc: Document,
   originalBuffer: ArrayBuffer,
@@ -937,7 +908,6 @@ async function writeChangedParts({
 
     // Same settings filtering the full-repack path applies, so both saves emit
     // the same package for a source carrying an attached-template reference.
-    await queueSettingsUpdates(zip, updates);
 
     // Update modification date in docProps/core.xml when readable and valid XML;
     // leave malformed or DTD-bearing core properties untouched as opaque bytes.
