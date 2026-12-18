@@ -672,6 +672,8 @@ export type ConvertHeaderFooterOptions = {
   doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
   justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
   tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
+  tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
+  forceAnchorLayoutInCell?: ToFlowBlocksOptions["forceAnchorLayoutInCell"];
   automaticHyphenation?: ToFlowBlocksOptions["automaticHyphenation"];
   /**
    * Relationship id of the source HF part. Stamped onto the returned
@@ -800,6 +802,12 @@ export function convertHeaderFooterPmDocToContent(
   }
   if (options.tableIndentCompatibility) {
     flowOptions.tableIndentCompatibility = options.tableIndentCompatibility;
+  }
+  if (options.tableSideBorderAlignment) {
+    flowOptions.tableSideBorderAlignment = options.tableSideBorderAlignment;
+  }
+  if (options.forceAnchorLayoutInCell !== undefined) {
+    flowOptions.forceAnchorLayoutInCell = options.forceAnchorLayoutInCell;
   }
   if (options.automaticHyphenation) {
     flowOptions.automaticHyphenation = options.automaticHyphenation;
