@@ -10,12 +10,6 @@ import type {
   RefObject,
 } from "react";
 
-import type { Checkbox as CheckboxPrimitive } from "@base-ui/react/checkbox";
-import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import type { Menu as MenuPrimitive } from "@base-ui/react/menu";
-import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import type { Select as SelectPrimitive } from "@base-ui/react/select";
-
 import { DefaultButton } from "./defaults/button";
 import { DefaultDatePickerPopover } from "./defaults/date-picker-popover";
 import { DefaultOutlineRail } from "./defaults/outline-rail";
@@ -36,9 +30,9 @@ import { lazyPart } from "./lazy-defaults";
  * part-objects: a typed record of their sub-parts (`Root`, `Popup`, …). Chrome
  * destructures the parts it needs from {@link useFolioUI}; the part shape keeps
  * one key per primitive in the contract and lets the app inject a flat
- * design-system module as a small adapter object. Each part's props are the
- * subset of the underlying `@base-ui/react` part's props folio relies on, so an
- * external component (which accepts a superset) stays assignable as an override.
+ * design-system module as a small adapter object. The contract describes the
+ * props the editor supplies. Primitive-specific event details and render
+ * callbacks stay inside the adapter.
  *
  * Standalone folio uses {@link DEFAULT_COMPONENTS} (built on `@base-ui/react`,
  * the neutral primitive the app design system also wraps); consumers inject
@@ -91,10 +85,9 @@ export type FolioButtonProps = Pick<
 // Dialog
 // ============================================================================
 
-export type FolioDialogRootProps = Pick<
-  DialogPrimitive.Root.Props,
-  "open" | "onOpenChange"
-> & {
+export type FolioDialogRootProps = {
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children?: ReactNode;
 };
 export type FolioDialogPortalProps = { children?: ReactNode };
@@ -125,22 +118,24 @@ export type FolioDialog = {
 // Select
 // ============================================================================
 
-export type FolioSelectRootProps = Pick<
-  SelectPrimitive.Root.Props<string>,
-  "value" | "onValueChange" | "disabled" | "items"
-> & { children?: ReactNode };
+export type FolioSelectRootProps = {
+  value?: string | null;
+  onValueChange?: (value: string | null) => void;
+  disabled?: boolean;
+  items?:
+    readonly { value: string; label: ReactNode }[] | Record<string, ReactNode>;
+  children?: ReactNode;
+};
 export type FolioSelectTriggerProps = Pick<
-  SelectPrimitive.Trigger.Props,
+  ComponentProps<"button">,
   "style" | "aria-label"
 > & {
   className?: string;
   children?: ReactNode;
   size?: "sm" | "default" | "lg";
 };
-export type FolioSelectValueProps = Pick<
-  SelectPrimitive.Value.Props,
-  "placeholder"
-> & {
+export type FolioSelectValueProps = {
+  placeholder?: ReactNode;
   className?: string;
   children?: ReactNode;
 };
@@ -148,7 +143,8 @@ export type FolioSelectPopupProps = {
   className?: string;
   children?: ReactNode;
 };
-export type FolioSelectItemProps = Pick<SelectPrimitive.Item.Props, "value"> & {
+export type FolioSelectItemProps = {
+  value: string;
   className?: string;
   children?: ReactNode;
 };
@@ -166,31 +162,31 @@ export type FolioSelect = {
 // ============================================================================
 
 export type FolioMenuRootProps = { children?: ReactNode };
+type PopupPlacement = {
+  align?: "start" | "center" | "end";
+  side?: "top" | "right" | "bottom" | "left" | "inline-start" | "inline-end";
+  sideOffset?: number;
+  alignOffset?: number;
+};
+
 export type FolioMenuTriggerProps = Pick<
-  MenuPrimitive.Trigger.Props,
-  "render" | "disabled" | "type" | "aria-label" | "onMouseDown"
+  ComponentProps<"button">,
+  "disabled" | "type" | "aria-label" | "onMouseDown"
 > & {
+  render?: ReactElement;
   className?: string;
   children?: ReactNode;
   nativeButton?: boolean;
 };
-export type FolioMenuPopupProps = {
-  className?: string;
-  children?: ReactNode;
-  align?: MenuPrimitive.Positioner.Props["align"];
-  side?: MenuPrimitive.Positioner.Props["side"];
-  sideOffset?: MenuPrimitive.Positioner.Props["sideOffset"];
-  alignOffset?: MenuPrimitive.Positioner.Props["alignOffset"];
-};
-export type FolioMenuItemProps = Pick<MenuPrimitive.Item.Props, "onClick"> & {
+export type FolioMenuPopupProps = PopupPlacement & {
   className?: string;
   children?: ReactNode;
 };
-export type FolioMenuCheckboxItemProps = Pick<
-  MenuPrimitive.CheckboxItem.Props,
-  "checked" | "onCheckedChange"
-> & {
+export type FolioMenuItemProps = Pick<ComponentProps<"div">, "onClick"> & {
   className?: string;
+  children?: ReactNode;
+};
+export type FolioMenuCheckboxItemProps = FolioCheckboxProps & {
   children?: ReactNode;
 };
 export type FolioMenuGroupProps = { children?: ReactNode };
@@ -217,28 +213,21 @@ export type FolioMenu = {
 
 export type FolioPopoverRootProps = { children?: ReactNode };
 export type FolioPopoverTriggerProps = Pick<
-  PopoverPrimitive.Trigger.Props,
-  "disabled" | "render" | "aria-label"
+  ComponentProps<"button">,
+  "disabled" | "aria-label"
 > & {
+  render?: ReactElement;
   className?: string;
   children?: ReactNode;
   "data-testid"?: string;
 };
-export type FolioPopoverPopupProps = Pick<
-  PopoverPrimitive.Popup.Props,
-  "onMouseDown"
-> & {
-  className?: string;
-  children?: ReactNode;
-  side?: PopoverPrimitive.Positioner.Props["side"];
-  align?: PopoverPrimitive.Positioner.Props["align"];
-  sideOffset?: PopoverPrimitive.Positioner.Props["sideOffset"];
-  alignOffset?: PopoverPrimitive.Positioner.Props["alignOffset"];
-};
-export type FolioPopoverCloseProps = Pick<
-  PopoverPrimitive.Close.Props,
-  "render"
-> & {
+export type FolioPopoverPopupProps = PopupPlacement &
+  Pick<ComponentProps<"div">, "onMouseDown"> & {
+    className?: string;
+    children?: ReactNode;
+  };
+export type FolioPopoverCloseProps = {
+  render?: ReactElement;
   className?: string;
   children?: ReactNode;
 };
@@ -264,10 +253,11 @@ export type FolioInputProps = Omit<
     nativeInput?: boolean;
   };
 
-export type FolioCheckboxProps = Pick<
-  CheckboxPrimitive.Root.Props,
-  "checked" | "onCheckedChange"
-> & { className?: string };
+export type FolioCheckboxProps = {
+  checked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+  className?: string;
+};
 
 // ============================================================================
 // ColorPicker
