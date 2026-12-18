@@ -8,6 +8,9 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -22,6 +25,7 @@ import { createEmptyDocx } from "@stll/folio-core/docx/rezip";
 import { writeDisplayListPdf } from "@stll/folio-core/export-pdf";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { auditCorpusEntry } from "./corpus-pdf-export";
 import { FIXED_TIMESTAMP, NO_FONTS } from "./lib/corpus-invariants/contract";
 import {
   AUDIT_GAPS,
@@ -572,5 +576,16 @@ describe("a seeded drop in the PDF writer", () => {
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.pdf}`,
     ]);
+  });
+});
+
+describe("a corpus file", () => {
+  test("that cannot be read is unreadable rather than an export failure", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "pdf-export-audit-"));
+    const outcome = await auditCorpusEntry({
+      absolutePath: join(directory, "absent.docx"),
+      sha256: "0".repeat(64),
+    });
+    expect(outcome.kind).toBe("unreadable");
   });
 });
