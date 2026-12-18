@@ -5,6 +5,7 @@ import type {
   ColumnBreakBlock,
   FlowBlock,
   Measure,
+  ParagraphAttrs,
   ParagraphBlock,
   ParagraphMeasure,
   SectionBreakBlock,
@@ -13,7 +14,10 @@ import type {
 function paragraph(
   id: string,
   height: number,
-): { block: ParagraphBlock; measure: ParagraphMeasure } {
+): {
+  block: ParagraphBlock & { attrs: ParagraphAttrs };
+  measure: ParagraphMeasure;
+} {
   return {
     block: {
       kind: "paragraph",

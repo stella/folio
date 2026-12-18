@@ -2142,13 +2142,14 @@ describe("toProseDoc", () => {
     const paragraph = rebuilt.package.document.content.at(0);
     const rebuiltField =
       paragraph?.type === "paragraph" ? paragraph.content.at(0) : null;
-    if (
-      rebuiltField?.type !== "simpleField" ||
-      rebuiltField.content.at(0)?.type !== "run"
-    ) {
+    const resultRun =
+      rebuiltField?.type === "simpleField"
+        ? rebuiltField.content.at(0)
+        : undefined;
+    if (resultRun?.type !== "run") {
       throw new Error("Expected a simple field result run");
     }
-    expect(rebuiltField.content.at(0).formatting).toEqual({
+    expect(resultRun.formatting).toEqual({
       boldCs: true,
       italicCs: true,
       fontSizeCs: 27,

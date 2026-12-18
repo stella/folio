@@ -656,6 +656,8 @@ export type DisplayMetadata = {
  * cannot tell an empty region from an unimplemented one.
  */
 export type DisplayUnsupported = {
+  /** A document-wide issue follows any nonempty selection to its first page. */
+  readonly scope?: "document";
   readonly construct: string;
   readonly pageIndex: number;
   readonly detail: string;

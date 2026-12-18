@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type {
@@ -54,7 +55,8 @@ describe("incremental paragraph measurement", () => {
             fieldType: "OTHER",
             instruction: "PAGEREF _target",
             fallback: "1",
-            pmStart: nextBlock.pmEnd - 1,
+            pmStart:
+              (nextBlock.pmEnd ?? panic("The fixture block has an end.")) - 1,
             pmEnd: nextBlock.pmEnd,
           },
         ],

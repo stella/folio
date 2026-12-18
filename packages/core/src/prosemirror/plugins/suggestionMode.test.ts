@@ -9,6 +9,8 @@ import { AllSelection, EditorState, TextSelection } from "prosemirror-state";
 import type { Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { itemAt } from "../../../../../test/itemAt";
+import { requireMarkType } from "../../../../../test/schemaTypes";
 import {
   createSuggestionModePlugin,
   handleSuggestionEnter,
@@ -146,7 +148,7 @@ describe("SuggestionMode Plugin", () => {
 
       // Now simulate what handleSuggestionDelete does for a selection delete
       const insertionType = state.schema.marks["insertion"];
-      const deletionType = state.schema.marks["deletion"];
+      const deletionType = requireMarkType(state.schema, "deletion");
       const tr = state.tr;
       tr.setMeta("suggestionModeApplied", true);
 
@@ -171,11 +173,11 @@ describe("SuggestionMode Plugin", () => {
       });
 
       expect(ranges.length).toBeGreaterThan(0);
-      expect(ranges[0].isOwnInsert).toBe(false);
+      expect(itemAt(ranges, 0).isOwnInsert).toBe(false);
 
       // Apply deletion marks (not actual deletion)
       for (let i = ranges.length - 1; i >= 0; i--) {
-        const range = ranges[i];
+        const range = itemAt(ranges, i);
         if (range.isOwnInsert) {
           tr.delete(range.from, range.to);
         } else {

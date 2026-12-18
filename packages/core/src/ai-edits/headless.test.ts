@@ -16,6 +16,7 @@ import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import { createReferenceEditorRuntime } from "../__tests__/createReferenceEditorKit";
 import { projectReferenceDocument } from "../__tests__/reference-editor/projectReferenceDocument";
@@ -379,7 +380,7 @@ const buildTextBoxVerticalMergeDocument = async (): Promise<ArrayBuffer> => {
   if (table?.type !== "table") {
     throw new Error("expected a text-box table");
   }
-  const firstRow = table.rows.at(0);
+  const firstRow = itemAt(table.rows, 0);
   const origin = firstRow?.cells.at(0);
   if (!origin) {
     throw new Error("expected a text-box table cell");
