@@ -75,7 +75,57 @@ const importLine = (relative: string): string => {
   return `import { itemAt } from "${from.startsWith(".") ? from : `./${from}`}";\n`;
 };
 
-const rewriteFile = (relative: string, text: string) => {
+// What a rewritten read calls: the file's own value import of the helper (an
+// alias included), or `itemAt` once the rewrite adds that import.
+type HelperBinding = { readonly local: string; readonly imported: boolean };
+
+const isHelperSource = (directory: string, source: string): boolean => {
+  if (!source.startsWith(".")) return false;
+  const resolved = path.resolve(directory, source);
+  return resolved === HELPER_MODULE || resolved === `${HELPER_MODULE}.ts`;
+};
+
+const helperBindingOf = (relative: string, text: string): HelperBinding => {
+  const { program } = parseSourceModule(relative, text);
+  const directory = path.dirname(path.join(REPO_ROOT, relative));
+  const imports = program.body.flatMap((statement) =>
+    statement.type === "ImportDeclaration" ? [statement] : [],
+  );
+  for (const statement of imports) {
+    if (
+      statement.importKind === "type" ||
+      !isHelperSource(directory, statement.source.value)
+    ) {
+      continue;
+    }
+    for (const specifier of statement.specifiers) {
+      if (
+        specifier.type === "ImportSpecifier" &&
+        specifier.importKind !== "type" &&
+        (specifier.imported.type === "Identifier"
+          ? specifier.imported.name
+          : specifier.imported.value) === "itemAt"
+      ) {
+        return { local: specifier.local.name, imported: true };
+      }
+    }
+  }
+  // Adding the import must not shadow another `itemAt`.
+  const taken = imports.some((statement) =>
+    statement.specifiers.some(({ local }) => local.name === "itemAt"),
+  );
+  return taken
+    ? panic(`${relative} binds itemAt to something other than the helper.`)
+    : { local: "itemAt", imported: false };
+};
+
+// `bindingOf` is read only once a read is found, so a file with nothing to
+// rewrite is never inspected.
+const rewriteFile = (
+  relative: string,
+  text: string,
+  bindingOf: () => HelperBinding,
+) => {
   const { program } = parseSourceModule(relative, text);
   const rewrites: Rewrite[] = [];
   const manual: string[] = [];
@@ -92,7 +142,7 @@ const rewriteFile = (relative: string, text: string) => {
     rewrites.push({
       start,
       end,
-      text: `itemAt(${nodeText(text, spanOf(found.list))}, ${nodeText(text, spanOf(found.index))})`,
+      text: `${bindingOf().local}(${nodeText(text, spanOf(found.list))}, ${nodeText(text, spanOf(found.index))})`,
     });
     return false;
   });
@@ -114,6 +164,7 @@ const withoutUnusedPanic = (relative: string, text: string): string => {
     if (node.type === "Identifier" && node.name === "panic") {
       references.push(node);
     }
+    return true;
   });
   if (references.length > 0) return text;
   for (const statement of program.body) {
@@ -147,7 +198,6 @@ const withoutUnusedPanic = (relative: string, text: string): string => {
 
 // After the line the last import ends on.
 const withImport = (relative: string, text: string): string => {
-  if (/\bimport \{[^}]*\bitemAt\b[^}]*\} from /u.test(text)) return text;
   const { program } = parseSourceModule(relative, text);
   const last = program.body.findLast(
     (statement) => statement.type === "ImportDeclaration",
@@ -176,9 +226,11 @@ for (const pattern of PATTERNS) {
     const file = path.join(REPO_ROOT, relative);
     const original = readFileSync(file, "utf8");
     if (!original.includes("panic(")) continue;
+    let binding: HelperBinding | undefined;
+    const bindingOf = () => (binding ??= helperBindingOf(relative, original));
     let text = original;
     for (;;) {
-      const pass = rewriteFile(relative, text);
+      const pass = rewriteFile(relative, text, bindingOf);
       total += pass.count;
       if (pass.count === 0) {
         manual.push(...pass.manual);
@@ -191,9 +243,10 @@ for (const pattern of PATTERNS) {
       console.log(`would rewrite ${relative}`);
       continue;
     }
+    const rewritten = withoutUnusedPanic(relative, text);
     writeFileSync(
       file,
-      withImport(relative, withoutUnusedPanic(relative, text)),
+      bindingOf().imported ? rewritten : withImport(relative, rewritten),
     );
   }
 }

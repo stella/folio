@@ -35,7 +35,7 @@ const lintFixture = (fixture: string) => {
 
 describe("item at", () => {
   test("rejects every inline read that panics on a missing item", () => {
-    expect(lintFixture("item-at.invalid.ts")).toBe(5);
+    expect(lintFixture("item-at.invalid.ts")).toBe(6);
   });
 
   test("accepts the helper, plain reads and default values", () => {

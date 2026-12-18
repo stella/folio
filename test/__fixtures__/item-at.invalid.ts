@@ -19,3 +19,6 @@ export const optionalLink = (rows: readonly Row[]) =>
 
 export const computedMethod = (list: readonly string[]) =>
   list["at"](0) ?? panic("The list has a first item.");
+
+export const parenthesizedMethod = (list: readonly string[]) =>
+  (list.at)(0) ?? panic("The list has a first item.");

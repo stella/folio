@@ -77,7 +77,7 @@ export const inlineItemAtOf = (node: unknown): InlineItemAt | undefined => {
   if (!isAstNode(read) || read.type !== "CallExpression") {
     return undefined;
   }
-  const callee = read["callee"];
+  const callee = unwrap(read["callee"]);
   const args = read["arguments"];
   if (
     !isAstNode(callee) ||
