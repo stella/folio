@@ -18,6 +18,7 @@ import type {
   RecordField,
   TableLook,
 } from "../types/document";
+import type { DeepReadonly } from "../types/documentModel";
 
 /**
  * Every flag, in the order `CT_TblLook` declares them.
@@ -85,7 +86,7 @@ const tableLookMask = (val: string | undefined): number => {
  * producer that writes only `w:val` still gets its banding and its header row.
  */
 export const resolveTableLook = (
-  look: TableLook | undefined,
+  look: DeepReadonly<TableLook> | undefined,
 ): ResolvedTableLook => {
   const mask = tableLookMask(look?.val);
   const resolve = (flag: TableLookFlag): boolean =>
