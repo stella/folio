@@ -989,9 +989,9 @@ const ansiVariableStandIn = (
   const style = documentFontInfoOf(fontName, documentFontFacts)?.latinStyle;
   switch (style) {
     case "normal-sans":
-      return FONT_MAPPINGS.calibri;
+      return FONT_MAPPINGS["calibri"];
     case "obtuse-square-cove":
-      return FONT_MAPPINGS.cambria;
+      return FONT_MAPPINGS["cambria"];
     case undefined:
       return undefined;
     default:
