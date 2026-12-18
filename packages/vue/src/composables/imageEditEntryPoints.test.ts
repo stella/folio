@@ -9,14 +9,11 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 
-import {
-  DRAWING_RAW_XML_MODES,
-  type DrawingRawXmlMode,
-} from "@stll/docx-core/model";
 import { expectImageAttrs } from "@stll/folio-core/prosemirror/attrs";
 import { readAuthoredTransform } from "@stll/folio-core/prosemirror/authoredTransformAttrs";
 import { schema } from "@stll/folio-core/prosemirror/schema";
 import type { ImageAttrs } from "@stll/folio-core/prosemirror/schema/nodes";
+import type { DrawingRawXmlMode } from "@stll/folio-core/types/document";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
@@ -210,8 +207,15 @@ const ENTRY_POINTS = {
   },
 } satisfies Record<string, EntryPoint>;
 
+// Vue reaches the model through folio-core, which exports the mode type but
+// not its values; the mapped type keeps this list to exactly every mode.
+const CLASSIFIED_MODE_BY_NAME = {
+  preserveOnly: "preserveOnly",
+  previewOnly: "previewOnly",
+} as const satisfies { [Mode in DrawingRawXmlMode]: Mode };
+
 const CLASSIFIED_MODES: readonly DrawingRawXmlMode[] = Object.values(
-  DRAWING_RAW_XML_MODES,
+  CLASSIFIED_MODE_BY_NAME,
 );
 
 /** An inline picture turned a quarter, read with the XML it came from. */
