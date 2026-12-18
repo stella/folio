@@ -337,6 +337,7 @@
                    find-in-document, agent tool). Renders nothing until a range
                    is pushed in via the ref API. -->
                 <PassageHighlightOverlay
+                  v-if="passageHighlightRange"
                   :range="passageHighlightRange"
                   :get-pages-container="() => pagesRef"
                   :zoom="zoom"
@@ -655,7 +656,6 @@ import type { DocxEditorProps, EditorMode } from "./DocxEditor/types";
 import HeaderFooterSelectionOverlay from "./HeaderFooterSelectionOverlay.vue";
 import InlineHeaderFooterEditor from "./InlineHeaderFooterEditor.vue";
 import PageIndicator from "./PageIndicator.vue";
-import PassageHighlightOverlay from "./PassageHighlightOverlay.vue";
 import type { TrackedChangeEntry } from "./sidebar/sidebarUtils";
 import HyperlinkPopup from "./ui/HyperlinkPopup.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
@@ -673,6 +673,9 @@ const HorizontalRuler = defineAsyncComponent({
 });
 const VerticalRuler = defineAsyncComponent(
   () => import("./ui/VerticalRuler.vue"),
+);
+const PassageHighlightOverlay = defineAsyncComponent(
+  () => import("./PassageHighlightOverlay.vue"),
 );
 const ImageSelectionOverlay = defineAsyncComponent(
   () => import("./ImageSelectionOverlay.vue"),
