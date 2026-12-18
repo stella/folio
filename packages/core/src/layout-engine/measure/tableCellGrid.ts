@@ -1,7 +1,10 @@
+import { panic } from "better-result";
+
 import { paintsCssBorder } from "../../utils/borderCss";
 import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
 import { tableCellBorderWidth } from "./tableBorderBands";
+import type { VisibleBand } from "./tableVisibleBand";
 
 export type TableCellGrid = {
   occupiedColumnsByRow: ReadonlyMap<number, ReadonlySet<number>>;
@@ -311,6 +314,73 @@ export const tableCellPaintsTopEdge = ({
     aboveBottom === undefined ||
     !paintsCssBorder(aboveBottom.style)
   );
+};
+
+/**
+ * What a fragment paints directly above a row on its page: nothing, when the
+ * row opens the fragment, or the row whose cells share its top edge.
+ */
+export type TableRowAbove =
+  | { readonly kind: "opensFragment" }
+  | { readonly kind: "row"; readonly rowIndex: number };
+
+type TableRowAboveOptions = {
+  readonly rowIndex: number;
+  /** The first body row of the fragment. */
+  readonly fromRow: number;
+  /** The last header row a continuation shows above its body. */
+  readonly repeatedHeaderRow: number | undefined;
+  /** No earlier body row of the fragment shows on the page. */
+  readonly firstShown: boolean;
+  /** The row's top, in the coordinates of `visibleBand`. */
+  readonly rowTop: number;
+  /** What of the fragment the page shows; `undefined` for all of it. */
+  readonly visibleBand: VisibleBand | undefined;
+};
+
+/**
+ * The row above `rowIndex` on its page. A fragment opens at its first body
+ * row, or at the first row it shows whole below rows its band cuts away; a
+ * continuation's repeated header rows sit directly above that row and own
+ * the shared edge.
+ */
+export const tableRowAbove = ({
+  rowIndex,
+  fromRow,
+  repeatedHeaderRow,
+  firstShown,
+  rowTop,
+  visibleBand,
+}: TableRowAboveOptions): TableRowAbove => {
+  const opens =
+    rowIndex === fromRow ||
+    (visibleBand !== undefined && firstShown && rowTop >= visibleBand.top);
+  if (!opens) {
+    return { kind: "row", rowIndex: rowIndex - 1 };
+  }
+  return repeatedHeaderRow === undefined
+    ? { kind: "opensFragment" }
+    : { kind: "row", rowIndex: repeatedHeaderRow };
+};
+
+/** The {@link tableCellPaintsTopEdge} neighbour of a cell in `column`. */
+export const tableCellNeighbourAbove = (
+  grid: TableCellGrid,
+  rowAbove: TableRowAbove,
+  column: number,
+): Pick<TableCellTopEdgeOptions, "opensFragment" | "aboveCell"> => {
+  switch (rowAbove.kind) {
+    case "opensFragment":
+      return { opensFragment: true, aboveCell: undefined };
+    case "row":
+      return {
+        opensFragment: false,
+        aboveCell: getSourceCellAt(grid, rowAbove.rowIndex, column),
+      };
+    default:
+      rowAbove satisfies never;
+      return panic(`unknown table row neighbour ${String(rowAbove)}`);
+  }
 };
 
 /**

@@ -1,0 +1,399 @@
+/**
+ * Both painters draw a table cell's edges the same way: the display list a
+ * PDF is written from, and the editor's page painter. Each case lays a
+ * document out once and reads the band each painter gives the same cell's
+ * edge.
+ */
+
+import { describe, expect, test } from "bun:test";
+
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
+import { layoutDocxHeadless } from "../headless-layout";
+import { clearAllCaches } from "../layout-engine/measure/cache";
+import {
+  getMeasureProvider,
+  setMeasureProvider,
+} from "../layout-engine/measure/measureProvider";
+import {
+  fakeDocument,
+  type FakeElement,
+} from "../layout-painter/__tests__/fakeDom";
+import { renderPage } from "../layout-painter/renderPage";
+import { TABLE_CLASS_NAMES } from "../layout-painter/renderTable";
+import { buildDisplayList } from "./build/buildDisplayList";
+import type {
+  DisplayHitRegion,
+  DisplayList,
+  DisplayPrimitive,
+  DisplayRect,
+} from "./types";
+
+const WORDPROCESSING =
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const RELATIONSHIPS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const PACKAGE_RELATIONSHIPS =
+  "http://schemas.openxmlformats.org/package/2006/relationships";
+
+const text = (value: string): string =>
+  `<w:r><w:t xml:space="preserve">${value}</w:t></w:r>`;
+const paragraph = (content: string): string => `<w:p>${content}</w:p>`;
+
+const BORDER_SIDES = [
+  "top",
+  "left",
+  "bottom",
+  "right",
+  "insideH",
+  "insideV",
+] as const;
+/** Single borders of `eighths` eighths of a point on every edge. */
+const tableBorders = (eighths: number): string =>
+  `<w:tblBorders>${BORDER_SIDES.map(
+    (side) =>
+      `<w:${side} w:val="single" w:sz="${String(eighths)}" w:space="0" w:color="000000"/>`,
+  ).join("")}</w:tblBorders>`;
+
+type TableOptions = {
+  /** `w:tblBorders`, or nothing for a table whose cells state their own. */
+  readonly borders: string;
+  readonly rows: string;
+};
+
+const table = ({ borders, rows }: TableOptions): string =>
+  `<w:tbl><w:tblPr><w:tblW w:w="3000" w:type="dxa"/>${borders}</w:tblPr>` +
+  `<w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>${rows}</w:tbl>`;
+
+const cell = (content: string, properties = ""): string =>
+  `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/>${properties}</w:tcPr>${content}</w:tc>`;
+const tableRow = (cells: string, properties = ""): string =>
+  `<w:tr><w:trPr>${properties}</w:trPr>${cells}</w:tr>`;
+
+const packageOf = async (body: string): Promise<ArrayBuffer> => {
+  const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+  );
+  zip.set(
+    "_rels/.rels",
+    `<Relationships xmlns="${PACKAGE_RELATIONSHIPS}"><Relationship Id="rId1" Type="${RELATIONSHIPS}/officeDocument" Target="word/document.xml"/></Relationships>`,
+  );
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="${WORDPROCESSING}" xmlns:r="${RELATIONSHIPS}"><w:body>${body}<w:sectPr/></w:body></w:document>`,
+  );
+  return (await zip.generate()).buffer;
+};
+
+type Painted = {
+  readonly list: DisplayList;
+  readonly pages: readonly FakeElement[];
+};
+
+const paintHeadless = async (body: string): Promise<Painted> => {
+  const laidOut = await layoutDocxHeadless(await packageOf(body), {
+    pageGap: 0,
+  });
+  if (laidOut.isErr()) {
+    throw laidOut.error;
+  }
+  const { layout, blockLookup, documentFeatures, furniture, embeddedFonts } =
+    laidOut.value;
+  const list = buildDisplayList({
+    layout,
+    blockLookup,
+    documentFeatures,
+    ...furniture,
+    embeddedFonts,
+  });
+  // SAFETY: the fake implements every DOM member the painter calls.
+  const document = fakeDocument as unknown as Document;
+  const pages = layout.pages.map(
+    (page) =>
+      // SAFETY: the painter built the element with the fake document.
+      renderPage(
+        page,
+        {
+          pageNumber: page.logicalNumber,
+          totalPages: layout.pages.length,
+          section: "body",
+        },
+        { blockLookup, document },
+      ) as unknown as FakeElement,
+  );
+  return { list, pages };
+};
+
+/**
+ * Lays out and paints with the headless measurer, then puts back whichever
+ * provider was installed, and empties the measure caches on both sides, so
+ * neither this file nor later ones read measurements another provider made.
+ */
+const paint = async (body: string): Promise<Painted> => {
+  const installed = getMeasureProvider();
+  clearAllCaches();
+  installHeadlessMeasureProvider({ load: () => [] });
+  try {
+    return await paintHeadless(body);
+  } finally {
+    setMeasureProvider(installed);
+    clearAllCaches();
+  }
+};
+
+const cellKey = (rowIndex: number, columnIndex: number): string =>
+  `${String(rowIndex)}:${String(columnIndex)}`;
+
+type DisplayCell = {
+  readonly rect: DisplayRect;
+  readonly primitives: readonly DisplayPrimitive[];
+};
+
+/** Every table cell a display list page paints, by row and column. */
+const displayCells = (
+  primitives: readonly DisplayPrimitive[],
+  regions: readonly DisplayHitRegion[],
+  cells = new Map<string, DisplayCell>(),
+): Map<string, DisplayCell> => {
+  for (const region of regions) {
+    const { rowIndex, columnIndex } = region.model ?? {};
+    if (
+      region.kind === "tableCell" &&
+      rowIndex !== undefined &&
+      columnIndex !== undefined
+    ) {
+      cells.set(cellKey(rowIndex, columnIndex), {
+        rect: region.rect,
+        primitives: primitives.slice(region.from, region.to),
+      });
+    }
+    displayCells(primitives, region.children, cells);
+  }
+  for (const primitive of primitives) {
+    if (primitive.kind === "clipGroup") {
+      displayCells(primitive.children, primitive.regions ?? [], cells);
+    }
+  }
+  return cells;
+};
+
+const EDGE_SIDES = {
+  top: { cssBorder: "borderTop", cssPadding: "paddingTop", shorthandIndex: 0 },
+  left: {
+    cssBorder: "borderLeft",
+    cssPadding: "paddingLeft",
+    shorthandIndex: 3,
+  },
+} as const satisfies Record<
+  string,
+  { cssBorder: string; cssPadding: string; shorthandIndex: number }
+>;
+type EdgeSide = keyof typeof EDGE_SIDES;
+
+/** The band the display list strokes along a cell's `side`, `0` for none. */
+const displayInset = (
+  { rect, primitives }: DisplayCell,
+  side: EdgeSide,
+): number => {
+  for (const primitive of primitives) {
+    if (primitive.kind !== "line") {
+      continue;
+    }
+    const half = primitive.stroke.thicknessPx / 2;
+    const alongSide =
+      side === "top"
+        ? primitive.y1Px === primitive.y2Px &&
+          Math.abs(primitive.y1Px - (rect.yPx + half)) < 1e-6
+        : primitive.x1Px === primitive.x2Px &&
+          Math.abs(primitive.x1Px - (rect.xPx + half)) < 1e-6;
+    if (alongSide) {
+      return primitive.stroke.thicknessPx;
+    }
+  }
+  return 0;
+};
+
+const pxOf = (value: string | undefined): number | undefined =>
+  value?.endsWith("px") === true ? Number.parseFloat(value) : undefined;
+
+/** Every table cell element a painted page holds, by row and column. */
+const painterCells = (
+  element: FakeElement,
+  rowIndex: number | undefined = undefined,
+  cells = new Map<string, FakeElement>(),
+): Map<string, FakeElement> => {
+  const ownRow =
+    element.className === TABLE_CLASS_NAMES.row
+      ? Number(element.dataset["rowIndex"])
+      : rowIndex;
+  const column = element.dataset["columnIndex"];
+  if (
+    element.className === TABLE_CLASS_NAMES.cell &&
+    ownRow !== undefined &&
+    column !== undefined
+  ) {
+    cells.set(cellKey(ownRow, Number(column)), element);
+  }
+  for (const child of element.children) {
+    painterCells(child, ownRow, cells);
+  }
+  return cells;
+};
+
+/**
+ * The band the page painter's CSS reserves along a cell's `side`: its CSS
+ * border, or the padding a background-painted edge adds to the cell's own.
+ */
+const painterInset = (cellEl: FakeElement, side: EdgeSide): number => {
+  const { cssBorder, cssPadding, shorthandIndex } = EDGE_SIDES[side];
+  const border = cellEl.style[cssBorder];
+  if (border !== undefined && border !== "" && border !== "none") {
+    return pxOf(border.split(" ").at(0)) ?? 0;
+  }
+  const padding = pxOf(cellEl.style[cssPadding]);
+  const shorthand =
+    pxOf(cellEl.style["padding"]?.split(" ").at(shorthandIndex)) ?? 0;
+  return padding === undefined ? 0 : padding - shorthand;
+};
+
+type Insets = {
+  readonly displayList: number;
+  readonly pagePainter: number;
+};
+
+type InsetsAtOptions = {
+  readonly pageIndex: number;
+  readonly key: string;
+  readonly side: EdgeSide;
+};
+
+const insetsAt = (
+  { list, pages }: Painted,
+  { pageIndex, key, side }: InsetsAtOptions,
+): Insets => {
+  const page = list.pages[pageIndex];
+  const pageEl = pages[pageIndex];
+  if (!page || !pageEl) {
+    throw new Error(`page ${String(pageIndex)} was not painted`);
+  }
+  const displayCell = displayCells(page.primitives, page.regions).get(key);
+  const cellEl = painterCells(pageEl).get(key);
+  if (!displayCell || !cellEl) {
+    throw new Error(`cell ${key} was not painted on both sides`);
+  }
+  return {
+    displayList: displayInset(displayCell, side),
+    pagePainter: painterInset(cellEl, side),
+  };
+};
+
+const BODY_ROWS = 80;
+type OneLineRowOptions = {
+  readonly rowProperties?: string;
+  readonly cellProperties?: string;
+};
+const oneLineRow = (
+  label: string,
+  { rowProperties = "", cellProperties = "" }: OneLineRowOptions = {},
+): string =>
+  tableRow(
+    cell(paragraph(text(label)), cellProperties),
+    `<w:cantSplit/>${rowProperties}`,
+  );
+
+/** The first body row of the table fragment a painted page holds. */
+const fragmentFromRow = (element: FakeElement): number | undefined => {
+  if (element.className === TABLE_CLASS_NAMES.table) {
+    return Number(element.dataset["fromRow"]);
+  }
+  for (const child of element.children) {
+    const fromRow = fragmentFromRow(child);
+    if (fromRow !== undefined) {
+      return fromRow;
+    }
+  }
+  return undefined;
+};
+
+/** Top insets of the first body row a continuation shows on page two. */
+const continuationTopInsets = async (
+  options: TableOptions,
+): Promise<Insets> => {
+  const painted = await paint(table(options));
+  const secondPage = painted.pages[1];
+  const fromRow = secondPage ? fragmentFromRow(secondPage) : undefined;
+  expect(fromRow).toBeGreaterThan(0);
+  return insetsAt(painted, {
+    pageIndex: 1,
+    key: cellKey(fromRow ?? 0, 0),
+    side: "top",
+  });
+};
+
+const NO_EDGE: Insets = { displayList: 0, pagePainter: 0 };
+/** `w:sz="12"`: a 1.5 pt border. */
+const BORDER_PX = 2;
+const BORDERED = tableBorders(12);
+const REPEATED_HEADER = oneLineRow("Header", {
+  rowProperties: "<w:tblHeader/>",
+});
+
+const oneLineRows = (cellProperties = ""): string =>
+  Array.from({ length: BODY_ROWS }, (_, index) =>
+    oneLineRow(`Row ${String(index)}`, { cellProperties }),
+  ).join("");
+
+describe("table top edges on both painters", () => {
+  test("a continuation's repeated header row owns the edge above its first body row", async () => {
+    expect(
+      await continuationTopInsets({
+        borders: BORDERED,
+        rows: REPEATED_HEADER + oneLineRows(),
+      }),
+    ).toEqual(NO_EDGE);
+  });
+
+  test("a repeated header row owns the edge above a body row that tops itself", async () => {
+    const header = oneLineRow("Header", {
+      rowProperties: "<w:tblHeader/>",
+      cellProperties:
+        '<w:tcBorders><w:bottom w:val="single" w:sz="12" w:color="000000"/></w:tcBorders>',
+    });
+    const bodyRows = oneLineRows(
+      '<w:tcBorders><w:top w:val="single" w:sz="12" w:color="000000"/></w:tcBorders>',
+    );
+
+    expect(
+      await continuationTopInsets({ borders: "", rows: header + bodyRows }),
+    ).toEqual(NO_EDGE);
+  });
+
+  test("a row cut below a repeated header keeps the edge it had above the cut", async () => {
+    const cutRow = tableRow(
+      cell(
+        Array.from({ length: BODY_ROWS }, (_, index) =>
+          paragraph(text(`Line ${String(index)}`)),
+        ).join(""),
+      ),
+    );
+
+    expect(
+      await continuationTopInsets({
+        borders: BORDERED,
+        rows: REPEATED_HEADER + cutRow,
+      }),
+    ).toEqual(NO_EDGE);
+  });
+
+  test("a continuation without a repeated header opens with its own edge", async () => {
+    expect(
+      await continuationTopInsets({
+        borders: BORDERED,
+        rows: oneLineRow("First") + oneLineRows(),
+      }),
+    ).toEqual({ displayList: BORDER_PX, pagePainter: BORDER_PX });
+  });
+});

@@ -49,9 +49,12 @@ import {
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
   type TableCellGrid,
+  tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   type TableCellPlacements,
   type TableCellSideSegment,
+  type TableRowAbove,
+  tableRowAbove,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
 import { tableFragmentRowClips } from "../layout-engine/measure/tableFragmentRows";
@@ -725,9 +728,14 @@ export function renderNestedTable(
       context,
       doc,
       rowYPositions,
-      // The first row a continuation shows whole has no painted row above it.
-      isFirstRowInFragment:
-        visibleBand !== undefined && !paintedRow && y >= visibleBand.top,
+      rowAbove: tableRowAbove({
+        rowIndex,
+        fromRow: 0,
+        repeatedHeaderRow: undefined,
+        firstShown: !paintedRow,
+        rowTop: y,
+        visibleBand,
+      }),
       bidi: block.bidi === true,
       keepCellUnwrapped,
       cellGrid,
@@ -1281,7 +1289,7 @@ type RenderTableRowOptions = {
   context: RenderContext;
   doc: Document;
   rowYPositions?: number[];
-  isFirstRowInFragment?: boolean;
+  rowAbove: TableRowAbove;
   bidi?: boolean;
   centerSideOnGrid?: boolean;
   keepCellUnwrapped: (cell: TableCell) => boolean;
@@ -1306,7 +1314,7 @@ function renderTableRow({
   context,
   doc,
   rowYPositions,
-  isFirstRowInFragment,
+  rowAbove,
   bidi = false,
   centerSideOnGrid = false,
   keepCellUnwrapped,
@@ -1397,7 +1405,6 @@ function renderTableRow({
       }
     }
 
-    const isFirstRow = rowIndex === 0 || isFirstRowInFragment === true;
     const isLastRow = rowIndex + rowSpan >= totalRows;
     // Outer-border sides are visual: in RTL the logical last column is the
     // visual first (leftmost), so swap which cell draws the left/right border.
@@ -1405,14 +1412,12 @@ function renderTableRow({
     const atLogicalEnd = columnIndex + colSpan >= columnWidths.length;
     const isFirstCol = bidi ? atLogicalEnd : atLogicalStart;
     const isLastCol = bidi ? atLogicalStart : atLogicalEnd;
-    const aboveCell = getSourceCellAt(cellGrid, rowIndex - 1, columnIndex);
     const leftNeighborColumn = bidi ? columnIndex + colSpan : columnIndex - 1;
     const leftCell = getSourceCellAt(cellGrid, rowIndex, leftNeighborColumn);
     // Spaced cells share no edge, so each one paints all four of its own.
     const drawTop = tableCellPaintsTopEdge({
       bordersSeparated,
-      opensFragment: isFirstRow,
-      aboveCell,
+      ...tableCellNeighbourAbove(cellGrid, rowAbove, columnIndex),
     });
     const drawLeft =
       bordersSeparated ||
@@ -1694,6 +1699,7 @@ export function renderTableFragment(
   // and offset only the content row stack by topClip.
   const headerRowCount = fragment.headerRowCount ?? 0;
   let y = 0;
+  let repeatedHeaderRow: number | undefined;
   if (headerRowCount > 0 && fragment.continuesFromPrev) {
     for (let hdrIdx = 0; hdrIdx < headerRowCount; hdrIdx++) {
       const hdrRow = block.rows[hdrIdx];
@@ -1716,7 +1722,14 @@ export function renderTableFragment(
         context,
         doc,
         rowYPositions,
-        isFirstRowInFragment: hdrIdx === 0,
+        rowAbove: tableRowAbove({
+          rowIndex: hdrIdx,
+          fromRow: 0,
+          repeatedHeaderRow: undefined,
+          firstShown: repeatedHeaderRow === undefined,
+          rowTop: y,
+          visibleBand: undefined,
+        }),
         bidi: block.bidi === true,
         centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
         keepCellUnwrapped,
@@ -1734,11 +1747,18 @@ export function renderTableFragment(
       });
       rowEl.dataset["repeatedHeader"] = "true";
       tableEl.append(rowEl);
+      repeatedHeaderRow = hdrIdx;
       y += hdrRowMeasure.height;
     }
   }
 
   const topClip = fragment.topClip ?? 0;
+  const bodyTop = y;
+  const clipsBody =
+    (fragment.topClip !== undefined || fragment.bottomClip !== undefined) &&
+    !hasFloatingCellContent;
+  // What of the body rows the page shows, in the coordinates `y` takes below.
+  let bodyBand: VisibleBand | undefined;
   let contentParent: HTMLElement = tableEl;
   if (headerRowCount > 0 && fragment.continuesFromPrev && topClip > 0) {
     const contentClipEl = doc.createElement("div");
@@ -1751,12 +1771,19 @@ export function renderTableFragment(
     tableEl.append(contentClipEl);
     contentParent = contentClipEl;
     y = -topClip;
+    bodyBand = clipsBody
+      ? { top: 0, bottom: fragment.height - bodyTop }
+      : undefined;
   } else {
     y -= topClip;
+    bodyBand = clipsBody
+      ? { top: bodyTop, bottom: fragment.height }
+      : undefined;
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
   const rowClips = tableFragmentRowClips(fragment, measure);
+  let shownBodyRow = false;
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
     const rowMeasure = measure.rows[rowIndex];
@@ -1769,11 +1796,21 @@ export function renderTableFragment(
       continue;
     }
 
-    // First content row in a continuation fragment with headers should draw top border
-    const isFirstRowInFragment =
-      headerRowCount > 0 && fragment.continuesFromPrev
-        ? false // header rows already drawn, content rows are not "first"
-        : fragment.continuesFromPrev === true && rowIndex === fragment.fromRow;
+    const rowAbove = tableRowAbove({
+      rowIndex,
+      fromRow: fragment.fromRow,
+      repeatedHeaderRow,
+      firstShown: !shownBodyRow,
+      rowTop: y,
+      visibleBand: bodyBand,
+    });
+    shownBodyRow ||= !isOutsideBand(
+      bodyBand,
+      y,
+      y +
+        tableRowPaintBottom(row, rowIndex, rowYPositions) -
+        (rowYPositions[rowIndex] ?? 0),
+    );
     const rowClip = rowClips?.[rowIndex - fragment.fromRow];
     const contentClip = rowClip
       ? { top: rowClip.top, bottom: rowClip.bottom }
@@ -1796,7 +1833,7 @@ export function renderTableFragment(
       context,
       doc,
       rowYPositions,
-      isFirstRowInFragment,
+      rowAbove,
       bidi: block.bidi === true,
       centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
       keepCellUnwrapped,

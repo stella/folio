@@ -52,8 +52,11 @@ import {
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
+  tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   type TableCellSideSegment,
+  type TableRowAbove,
+  tableRowAbove,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
@@ -904,6 +907,16 @@ type PaintTableBodyOptions = {
   readonly rowClips?: readonly TableFragmentRowClip[] | undefined;
   /** Dropped previous-row bottom-border band on a continued exact-height row. */
   readonly openingExactRowDrop?: number;
+  /** The last header row a continuation shows above these rows. */
+  readonly repeatedHeaderRow?: number | undefined;
+};
+
+type PaintRowCellsOptions = {
+  readonly row: TableRow;
+  readonly rowMeasure: TableMeasure["rows"][number];
+  readonly rowIndex: number;
+  readonly rowYPx: number;
+  readonly rowAbove: TableRowAbove;
 };
 
 const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
@@ -925,7 +938,8 @@ const paintTableBody = ({
   visibleBand,
   rowClips,
   openingExactRowDrop = 0,
-}: PaintTableBodyOptions): void => {
+  repeatedHeaderRow,
+}: PaintTableBodyOptions): number | undefined => {
   const grid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const placements = buildTableCellPlacements({
     grid,
@@ -948,8 +962,7 @@ const paintTableBody = ({
     rowTops.push((rowTops.at(-1) ?? 0) + effectiveRowHeight(rowIndex));
   }
 
-  // The first row a continuation shows whole has no painted row above it.
-  let firstShownRow: number | undefined;
+  let lastShownRow: number | undefined;
   const paintRow = (rowIndex: number, rowYPx: number): void => {
     const row = block.rows[rowIndex];
     const baseRowMeasure = measure.rows[rowIndex];
@@ -971,7 +984,15 @@ const paintTableBody = ({
     ) {
       return;
     }
-    firstShownRow ??= rowIndex;
+    const rowAbove = tableRowAbove({
+      rowIndex,
+      fromRow,
+      repeatedHeaderRow,
+      firstShown: lastShownRow === undefined,
+      rowTop: rowYPx,
+      visibleBand,
+    });
+    lastShownRow = rowIndex;
     composer.region(
       {
         kind: HIT_REGION_KINDS.tableRow,
@@ -988,7 +1009,7 @@ const paintTableBody = ({
       },
       () => {
         paintRowGaps(row, rowIndex, rowYPx);
-        paintRowCells(row, rowMeasure, rowIndex, rowYPx);
+        paintRowCells({ row, rowMeasure, rowIndex, rowYPx, rowAbove });
       },
     );
   };
@@ -1032,16 +1053,13 @@ const paintTableBody = ({
     );
   };
 
-  const paintRowCells = (
-    row: TableRow,
-    rowMeasure: TableMeasure["rows"][number],
-    rowIndex: number,
-    rowYPx: number,
-  ): void => {
-    const opensContinuation =
-      visibleBand !== undefined &&
-      rowIndex === firstShownRow &&
-      rowYPx >= visibleBand.top;
+  const paintRowCells = ({
+    row,
+    rowMeasure,
+    rowIndex,
+    rowYPx,
+    rowAbove,
+  }: PaintRowCellsOptions): void => {
     const cellBands =
       rowIndex >= fromRow ? rowClips?.[rowIndex - fromRow]?.cells : undefined;
     for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex += 1) {
@@ -1076,11 +1094,6 @@ const paintTableBody = ({
         placement.sourceColumn + placement.columnSpan >=
         measure.columnWidths.length;
       const isFirstColumn = block.bidi === true ? atLogicalEnd : atLogicalStart;
-      const aboveCell = getSourceCellAt(
-        grid,
-        rowIndex - 1,
-        placement.sourceColumn,
-      );
       const leftNeighborColumn =
         block.bidi === true
           ? placement.sourceColumn + placement.columnSpan
@@ -1168,8 +1181,11 @@ const paintTableBody = ({
               // Spaced cells share no edge, so each one paints all four.
               top: tableCellPaintsTopEdge({
                 bordersSeparated,
-                opensFragment: rowIndex === fromRow || opensContinuation,
-                aboveCell,
+                ...tableCellNeighbourAbove(
+                  grid,
+                  rowAbove,
+                  placement.sourceColumn,
+                ),
               }),
               bottom: true,
               left: drawLeft,
@@ -1199,6 +1215,7 @@ const paintTableBody = ({
     paintRow(rowIndex, cursorYPx);
     cursorYPx += effectiveRowHeight(rowIndex);
   }
+  return lastShownRow;
 };
 
 type PaintFragmentBottomBordersOptions = {
@@ -1302,6 +1319,14 @@ export type TablePaintOptions = {
   readonly paintTextBox: PaintTextBox;
 };
 
+type PaintFragmentBodyOptions = {
+  readonly into: PageComposer;
+  readonly floatingLayer: FloatingLayer;
+  /** The last header row the fragment repeats above its body. */
+  readonly repeatedHeaderRow: number | undefined;
+  readonly visibleBand?: VisibleBand | undefined;
+};
+
 /**
  * A table fragment's primitives. A fragment that cuts a row mid-content wraps
  * its rows in a `clipGroup` and starts them `topClip` px higher, which is what
@@ -1326,11 +1351,11 @@ export const paintTableFragment = ({
   const paintHeaders = (
     into: PageComposer,
     floatingLayer: FloatingLayer,
-  ): void => {
+  ): number | undefined => {
     if (headerRowCount === 0) {
-      return;
+      return undefined;
     }
-    paintTableBody({
+    return paintTableBody({
       composer: into,
       floatingLayer,
       pageGeometry,
@@ -1354,11 +1379,12 @@ export const paintTableFragment = ({
       ? continuedExactRowBorderDrop(block, fragment.fromRow)
       : 0;
   const topClipPx = fragment.topClip ?? 0;
-  const paintBody = (
-    into: PageComposer,
-    floatingLayer: FloatingLayer,
-    visibleBand?: VisibleBand,
-  ): void => {
+  const paintBody = ({
+    into,
+    floatingLayer,
+    repeatedHeaderRow,
+    visibleBand,
+  }: PaintFragmentBodyOptions): void => {
     paintTableBody({
       composer: into,
       floatingLayer,
@@ -1375,13 +1401,17 @@ export const paintTableFragment = ({
       visibleBand,
       rowClips: tableFragmentRowClips(fragment, measure),
       openingExactRowDrop,
+      repeatedHeaderRow,
     });
   };
 
   if (fragment.topClip === undefined && fragment.bottomClip === undefined) {
     const floatingLayer: FloatingLayer = [];
-    paintHeaders(composer, floatingLayer);
-    paintBody(composer, floatingLayer);
+    paintBody({
+      into: composer,
+      floatingLayer,
+      repeatedHeaderRow: paintHeaders(composer, floatingLayer),
+    });
     paintFloatingLayer(floatingLayer, composer);
     return;
   }
@@ -1393,7 +1423,7 @@ export const paintTableFragment = ({
   // The fragment clips its body rows and what floats out of them; repeated
   // header rows sit outside that clip, and so does what floats out of them.
   const headerLayer: FloatingLayer = [];
-  paintHeaders(composer, headerLayer);
+  const repeatedHeaderRow = paintHeaders(composer, headerLayer);
   const clip: DisplayRect = {
     xPx: fragment.x,
     yPx: fragment.y + headerHeightPx,
@@ -1402,13 +1432,14 @@ export const paintTableFragment = ({
   };
   const clipped = createPageComposer();
   const bodyLayer: FloatingLayer = [];
-  paintBody(
-    clipped,
-    bodyLayer,
-    tableHasFloatingCellContent(block)
+  paintBody({
+    into: clipped,
+    floatingLayer: bodyLayer,
+    repeatedHeaderRow,
+    visibleBand: tableHasFloatingCellContent(block)
       ? undefined
       : { top: clip.yPx, bottom: clip.yPx + clip.heightPx },
-  );
+  });
   paintFloatingLayer(bodyLayer, clipped);
   composer.push([
     {
