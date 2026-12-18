@@ -282,9 +282,9 @@ const FONT_MAPPINGS: Record<string, FontMapping> = {
     }), // 1.1362
   },
   verdana: {
-    googleFont: "Open Sans", // Similar sans-serif
+    googleFont: "Montserrat", // Bundled sans-serif stand-in
     category: "sans-serif",
-    fallbackStack: ["Verdana", "Open Sans", "Arial", "sans-serif"],
+    fallbackStack: ["Verdana", "Montserrat", "Arimo", "Arial", "sans-serif"],
     singleLineRatio: singleLineRatioOf({
       source: "hhea",
       hheaAscent: 2059,

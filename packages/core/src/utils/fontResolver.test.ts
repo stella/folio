@@ -105,6 +105,64 @@ describe("fontResolver — Aptos falls back to bundled Lato", () => {
   );
 });
 
+describe("fontResolver — Verdana falls back to bundled Montserrat", () => {
+  test("keeps installed Verdana first, uses Montserrat stand-in, and preserves metrics and fallback coverage", () => {
+    const resolved = resolveFontFamily("Verdana");
+
+    expect(resolved.googleFont).toBe("Montserrat");
+    expect(resolved.hasGoogleEquivalent).toBe(true);
+    expect(resolved.singleLineRatio).toBeCloseTo(1.2153, 4);
+    expect(parseFontFamilyList(resolved.cssFallback)).toEqual([
+      "Verdana",
+      "Montserrat",
+      "Arimo",
+      "Arial",
+      "Amiri",
+      "sans-serif",
+    ]);
+  });
+
+  test("respects an authored alternate ahead of Montserrat while keeping Verdana metrics", () => {
+    const resolved = resolveFontFamily("Verdana", {
+      alternateFontName: "Calibri",
+    });
+    const families = parseFontFamilyList(resolved.cssFallback);
+
+    expect(families.slice(0, 2)).toEqual(["Verdana", "Calibri"]);
+    expect(families.indexOf("Calibri")).toBeLessThan(
+      families.indexOf("Montserrat"),
+    );
+    expect(resolved.singleLineRatio).toBeCloseTo(1.2153, 4);
+  });
+
+  test("respects embedded Verdana ahead of alternates and Montserrat", () => {
+    const embeddedFontFamilyMap = new Map([
+      ["Verdana", "folio-embedded-doc1-verdana"],
+    ]);
+    const withoutAlternate = parseFontFamilyList(
+      resolveFontFamily("Verdana", { embeddedFontFamilyMap }).cssFallback,
+    );
+    expect(withoutAlternate.slice(0, 2)).toEqual([
+      "folio-embedded-doc1-verdana",
+      "Montserrat",
+    ]);
+    expect(withoutAlternate).not.toContain("Verdana");
+
+    const withAlternate = parseFontFamilyList(
+      resolveFontFamily("Verdana", {
+        alternateFontName: "Calibri",
+        embeddedFontFamilyMap,
+      }).cssFallback,
+    );
+    expect(withAlternate.slice(0, 2)).toEqual([
+      "folio-embedded-doc1-verdana",
+      "Calibri",
+    ]);
+    expect(withAlternate).toContain("Montserrat");
+    expect(withAlternate).not.toContain("Verdana");
+  });
+});
+
 describe("fontResolver — David uses a Hebrew serif fallback", () => {
   test("keeps the authored face first and loads Noto Serif Hebrew", () => {
     const resolved = resolveFontFamily("David");

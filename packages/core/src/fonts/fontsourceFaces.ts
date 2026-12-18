@@ -435,9 +435,32 @@ export const createFontsourceFaces = (
   ): ResolvedBundledFamily | null => {
     const key = family.trim().toLowerCase();
     const direct = FAMILY_INDEX.get(key);
-    if (direct !== undefined) {
-      return direct;
+    // These visual approximations follow authored alternates. Metric
+    // replacements such as Arial's Arimo still act as the primary face.
+    if (
+      (key === "verdana" || key === "segoe ui") &&
+      direct?.classification === "mapped" &&
+      fallbacks
+    ) {
+      const substitute = direct.bundledFamily.toLowerCase();
+      const position = fallbacks.findIndex(
+        (name) => name.trim().toLowerCase() === substitute,
+      );
+      for (const name of position > 0 ? fallbacks.slice(0, position) : []) {
+        const earlier = FAMILY_INDEX.get(name.trim().toLowerCase());
+        if (
+          earlier &&
+          earlier.classification !== "fallback" &&
+          earlier.bundledFamily !== direct.bundledFamily
+        ) {
+          return {
+            bundledFamily: earlier.bundledFamily,
+            classification: "fallback",
+          };
+        }
+      }
     }
+    if (direct !== undefined) return direct;
     for (const candidate of fallbacks ?? []) {
       const match = FAMILY_INDEX.get(candidate.trim().toLowerCase());
       if (match)
