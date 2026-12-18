@@ -20,7 +20,10 @@ import {
 } from "../../utils/rotationBoundingBox";
 import { HIT_REGION_KINDS } from "../primitives";
 import type { DisplayPrimitive } from "../types";
-import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  UNSUPPORTED_ITEM_PARTS,
+} from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
 import { paintParagraphFragment } from "./paragraphPrimitives";
@@ -113,6 +116,7 @@ export const paintTextBoxFragment = ({
       ...(flipH ? { scaleX: -1 } : {}),
       ...(flipV ? { scaleY: -1 } : {}),
       children: inner.primitives(),
+      regions: inner.regions(),
     },
   ]);
 };
@@ -141,7 +145,11 @@ const paintUnrotatedTextBoxFragment = ({
         construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
         pageIndex: context.pageIndex,
         detail: `text box fill ${block.fillColor}`,
-        item: unsupportedItem(context, block.id),
+        item: unsupportedItem(
+          context,
+          block.id,
+          UNSUPPORTED_ITEM_PARTS.textBoxFill,
+        ),
       });
     }
   } else if (block.fillGradient) {
@@ -149,7 +157,11 @@ const paintUnrotatedTextBoxFragment = ({
       construct: UNSUPPORTED_CONSTRUCT.textBoxGradientFill,
       pageIndex: context.pageIndex,
       detail: "text box gradient fill",
-      item: unsupportedItem(context, block.id),
+      item: unsupportedItem(
+        context,
+        block.id,
+        UNSUPPORTED_ITEM_PARTS.textBoxFill,
+      ),
     });
   }
 
@@ -173,7 +185,11 @@ const paintUnrotatedTextBoxFragment = ({
         construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
         pageIndex: context.pageIndex,
         detail: `text box outline ${unresolvedColor}`,
-        item: unsupportedItem(context, block.id),
+        item: unsupportedItem(
+          context,
+          block.id,
+          UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+        ),
       });
     }
     if (stroke) {

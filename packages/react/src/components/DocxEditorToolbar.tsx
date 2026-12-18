@@ -1,6 +1,12 @@
 import { useCallback, useMemo } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
+import { useTranslations } from "use-intl";
+
+import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
+
+import { type DEFAULT_COMPONENTS, useFolioUI } from "../ui/folio-ui";
+import type { EditorState } from "./DocxEditor.props";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -9,13 +15,7 @@ import {
   PenLineIcon,
   StickyNoteIcon,
   XIcon,
-} from "lucide-react";
-import { useTranslations } from "use-intl";
-
-import type { ToolbarReadOnly } from "@stll/folio-core/managers/EditorModeManager";
-
-import { type DEFAULT_COMPONENTS, useFolioUI } from "../ui/folio-ui";
-import type { EditorState } from "./DocxEditor.props";
+} from "./editorIcons";
 import { FormattingBar, type FormattingBarProps } from "./FormattingBar";
 import type { DisplayMode } from "./hooks/useEditorMode";
 import { type OutlineToggleState, PanelToggles } from "./PanelToggles";

@@ -17,7 +17,6 @@ packages/core/src/compare/types.ts:COMPARE_REVISION_FORMATS
 packages/core/src/controller/canonicalInput.ts:CANONICAL_COMPOSITION_INPUT_TYPES
 packages/core/src/controller/layoutRunOptions.ts:LAYOUT_MEASURE
 packages/core/src/display-list/editor/pageRenderer.ts:PAGE_RENDERER
-packages/core/src/display-list/unsupportedConstructs.ts:UNSUPPORTED_CONSTRUCT
 packages/core/src/docx/containerChildren.gen.ts:TRACKED_RUN_WORDPROCESSING_CHILDREN
 packages/core/src/docx/encryption/containerFormat.ts:DOCX_CONTAINER_TYPES
 packages/core/src/docx/encryption/errors.ts:DOCX_ENCRYPTION_ERROR_CODES
@@ -41,7 +40,6 @@ packages/core/src/i18n/messages/locales.ts:FOLIO_LOCALES
 packages/core/src/layout-engine/measure/textMeasurementPolicy.ts:FONT_KERNING_MODE
 packages/core/src/layout-engine/paginator.ts:SECTION_START_PLACEMENT
 packages/core/src/layout-engine/renderedBreakReconciliation.ts:PAGE_ADVANCE
-packages/core/src/layout-painter/imageLayout.ts:LAYOUT_IMAGE_CLASSES
 packages/core/src/managers/EditorModeManager.ts:DISPLAY_MODES
 packages/core/src/managers/TableSelectionManager.ts:TABLE_DATA_ATTRIBUTES
 packages/core/src/managers/reviewDisplayMode.ts:REVIEW_DISPLAY_MODES

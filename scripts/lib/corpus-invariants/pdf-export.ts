@@ -13,35 +13,44 @@
  * - layout to display list: each placed text run's characters are painted as
  *   glyphs inside its block's hit region (or an enclosing block's, for content
  *   a rotation or clip flattened), each picture's bytes are painted by an image
- *   primitive, each chart or diagram preview paints its backdrop, and a text
- *   box's fill and its outline each paint a primitive of their own in its
- *   region;
+ *   primitive and each chart or diagram preview paints its backdrop, in its
+ *   own block's region on one of its pages, and a text box's fill and its
+ *   outline each paint a primitive of their own in its region;
  * - display list to PDF: each page's content stream shows at least as many
  *   images, text runs and filled or stroked paths as the page's primitives
  *   ask for.
  *
  * An item missing from the display list counts as reported only when the
  * builder reported a construct that can drop that kind of item, on one of its
- * pages, naming that item: the same story and block, and the same run when the
- * report names one. A report about one picture or one text box excuses one
- * missing item; a report that a whole block was not painted (no measure, a
- * measure of another kind, a fragment kind with no builder) excuses what that
- * block holds. A report that names no item, such as one about page furniture,
+ * pages, naming that item: the same story and block, and the same run or the
+ * same part of a text box when the report names one. A report about one
+ * picture or one text box paint excuses one missing item; a report that a
+ * whole block was not painted (no measure, a measure of another kind, a
+ * fragment kind with no builder) excuses what that block holds. A report that names no item, such as one about page furniture,
  * excuses nothing in the body. An image missing from the PDF counts as
  * reported only when the writer reported that image.
  *
  * A layout the audit cannot enumerate fails rather than passing empty: no
- * pages, a fragment whose block the lookup lacks, or a page whose fragments
- * hold content the audit has no item kind for.
+ * pages, a fragment whose block the lookup lacks, a story on a page that holds
+ * content the audit has no item kind for, or a story of which a report excuses
+ * every item, so that nothing in it was checked.
  *
- * Header, footer and note stories are not checked here: they reach the
- * builder as furniture rather than as layout fragments.
+ * Headers, footers and footnotes reach the builder as furniture rather than as
+ * fragments. A header or footer is painted whole on every page that shows it;
+ * a footnote continued across pages shows each page the slice of it that the
+ * page's window holds. Their items are expected once per such page, inside
+ * that page's story: the header and footer the builder's own rule selects for
+ * the page, and each footnote's slice the page carries.
  */
 
 import { panic, Result, TaggedError } from "better-result";
 import { inflateSync } from "node:zlib";
 
-import { ImageTable } from "@stll/folio-core/display-list/build/imagePrimitives";
+import {
+  fieldContextForPage,
+  type PageFieldContext,
+  selectForPage,
+} from "@stll/folio-core/display-list/build/furniture";
 import { resolveFieldText } from "@stll/folio-core/display-list/build/paragraphPrimitives";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
 import type {
@@ -52,10 +61,12 @@ import type {
   DisplayStoryRef,
   DisplayStrokePattern,
   DisplayUnsupported,
+  DisplayUnsupportedItemPart,
   DisplayUnsupportedRun,
 } from "@stll/folio-core/display-list/types";
 import {
   UNSUPPORTED_CONSTRUCT,
+  UNSUPPORTED_ITEM_PARTS,
   type UnsupportedConstruct,
 } from "@stll/folio-core/display-list/unsupportedConstructs";
 import {
@@ -63,8 +74,15 @@ import {
   type WriteDisplayListPdfResult,
 } from "@stll/folio-core/export-pdf";
 import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessMeasure";
-import { layoutHeadlessDisplayList } from "@stll/folio-core/headless-display-list";
+import {
+  type HeadlessDisplayList,
+  layoutHeadlessDisplayList,
+} from "@stll/folio-core/headless-display-list";
 import type { HeadlessLayoutResult } from "@stll/folio-core/headless-layout";
+import {
+  footnoteBlockExtents,
+  footnoteWindowShows,
+} from "@stll/folio-core/layout-engine/footnoteContinuation";
 import {
   getMeasureProvider,
   setMeasureProvider,
@@ -73,8 +91,15 @@ import { toPaintedText } from "@stll/folio-core/layout-engine/measure/textMeasur
 import {
   type FieldRun,
   type FlowBlock,
+  type FootnoteContent,
+  type FootnoteWindow,
+  type HeaderFooterContent,
   isFloatingImageRun,
+  type MeasuredLine,
+  type ParagraphBlock,
+  type Run,
 } from "@stll/folio-core/layout-engine/types";
+import { sliceRunsForLine } from "@stll/folio-core/layout-painter/renderParagraph";
 import { presetDashForOutlineAttr } from "@stll/folio-core/types/documentEnumValues";
 
 import { describeError, failureFromAssertion } from "../corpus-signature";
@@ -112,6 +137,7 @@ export const AUDIT_GAPS = {
   noPages: "no-pages",
   missingBlock: "missing-block",
   unenumeratedContent: "unenumerated-content",
+  excusedStory: "excused-story",
 } as const;
 
 export type AuditGap =
@@ -122,8 +148,10 @@ export type AuditGap =
       readonly blockId: string;
     }
   | {
-      readonly kind: typeof AUDIT_GAPS.unenumeratedContent;
+      readonly kind:
+        typeof AUDIT_GAPS.unenumeratedContent | typeof AUDIT_GAPS.excusedStory;
       readonly pageIndex: number;
+      readonly story: DisplayStoryRef;
     };
 
 export const describeAuditGap = (gap: AuditGap): string => {
@@ -133,7 +161,9 @@ export const describeAuditGap = (gap: AuditGap): string => {
     case AUDIT_GAPS.missingBlock:
       return `page ${String(gap.pageIndex + 1)} places block ${gap.blockId}, which the block lookup lacks`;
     case AUDIT_GAPS.unenumeratedContent:
-      return `page ${String(gap.pageIndex + 1)} holds content the audit has no item for`;
+      return `page ${String(gap.pageIndex + 1)}: ${storyKey(gap.story)} holds content the audit has no item for`;
+    case AUDIT_GAPS.excusedStory:
+      return `page ${String(gap.pageIndex + 1)}: a report excuses every item of ${storyKey(gap.story)}, so none of it was checked`;
     default: {
       const unreachable: never = gap;
       return panic(`unhandled audit gap: ${JSON.stringify(unreachable)}`);
@@ -151,26 +181,68 @@ export type SilentDrop = {
   readonly item: string;
 };
 
-const BLOCK_CONSTRUCTS = [
-  UNSUPPORTED_CONSTRUCT.missingBlock,
-  UNSUPPORTED_CONSTRUCT.measureMismatch,
-  UNSUPPORTED_CONSTRUCT.fragmentKind,
-] as const;
+/**
+ * What a report of each construct means for the items it names: that the
+ * builder could not paint a whole block (a layout or builder integrity
+ * failure), that one item is a known gap the export reports by design, or
+ * nothing the audit excuses an item by. Total over the constructs, so a new
+ * one cannot land unclassified.
+ */
+const REPORT_CLASSES = {
+  integrity: "integrity",
+  knownGap: "known-gap",
+  unmatched: "unmatched",
+} as const;
+
+type ReportClass = (typeof REPORT_CLASSES)[keyof typeof REPORT_CLASSES];
+
+const CONSTRUCT_CLASSES = {
+  [UNSUPPORTED_CONSTRUCT.textEffect]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.horizontalScale]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.emphasisMark]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.textShadowEffect]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.hiddenRun]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.mathRun]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.imageFormat]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.pictureOmission]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.imageSource]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.unresolvedColor]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.bidiReordering]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.verticalCellText]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.pageBorders]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.watermark]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.footnoteContent]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.headerFooterContent]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign]: REPORT_CLASSES.unmatched,
+  [UNSUPPORTED_CONSTRUCT.textBoxGradientFill]: REPORT_CLASSES.knownGap,
+  [UNSUPPORTED_CONSTRUCT.fragmentKind]: REPORT_CLASSES.integrity,
+  [UNSUPPORTED_CONSTRUCT.missingBlock]: REPORT_CLASSES.integrity,
+  [UNSUPPORTED_CONSTRUCT.measureMismatch]: REPORT_CLASSES.integrity,
+} as const satisfies Record<UnsupportedConstruct, ReportClass>;
+
+/** The constructs of one class. */
+type ConstructOf<Class extends ReportClass> = {
+  [
+    Construct in keyof typeof CONSTRUCT_CLASSES
+  ]: (typeof CONSTRUCT_CLASSES)[Construct] extends Class ? Construct : never;
+}[keyof typeof CONSTRUCT_CLASSES];
 
 /**
  * The shapes the audit expects. A text box's fill and outline are separate
- * paints, so each is its own item: a fill that survives cannot stand in for an
- * outline that did not.
+ * paints, so each is its own item, named apart by the builder's reports: a
+ * fill that survives cannot stand in for an outline that did not.
  */
 const SHAPE_ITEMS = {
   preview: "preview",
-  textBoxFill: "textBoxFill",
-  textBoxOutline: "textBoxOutline",
+  ...UNSUPPORTED_ITEM_PARTS,
 } as const;
 
 type ShapeItem = (typeof SHAPE_ITEMS)[keyof typeof SHAPE_ITEMS];
 
-/** The constructs whose report about an item can account for it missing. */
+/**
+ * The constructs whose report about an item can account for it missing: only
+ * known gaps, by type.
+ */
 const ITEM_CONSTRUCTS = {
   [PDF_ITEM_KINDS.picture]: [
     UNSUPPORTED_CONSTRUCT.imageFormat,
@@ -185,7 +257,7 @@ const ITEM_CONSTRUCTS = {
   [SHAPE_ITEMS.textBoxOutline]: [UNSUPPORTED_CONSTRUCT.unresolvedColor],
 } as const satisfies Record<
   Exclude<PdfItemKind, typeof PDF_ITEM_KINDS.shape> | ShapeItem,
-  readonly UnsupportedConstruct[]
+  readonly ConstructOf<typeof REPORT_CLASSES.knownGap>[]
 >;
 
 /**
@@ -230,8 +302,10 @@ const pmRangeOf = ({
 type ItemPlace = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
+  /** The namespace its paint is owned under: see {@link ownerOf}. */
+  readonly owner: string;
   /** Its own block first, then every enclosing block, innermost first. */
-  readonly scopes: readonly string[];
+  readonly scopes: readonly [string, ...string[]];
   /** The run it is, for an item that is one run of a paragraph. */
   readonly run: DisplayUnsupportedRun | undefined;
   readonly item: string;
@@ -248,17 +322,25 @@ type PlacedItem = ItemPlace &
     | { readonly kind: typeof PDF_ITEM_KINDS.shape; readonly shape: ShapeItem }
   );
 
-/** Each page's authored number, by page index, as a `PAGE` field reads it. */
-type PageNumbers = ReadonlyMap<number, number>;
+/** What a field reads of each page, by page index, as the builder gives it. */
+type FieldPages = ReadonlyMap<number, PageFieldContext>;
 
 type BlockVisit = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
-  readonly pageNumbers: PageNumbers;
+  readonly fieldPages: FieldPages;
+  /** The namespace its paint is owned under: see {@link ownerOf}. */
+  readonly owner: string;
+  /** Names the story in an item's description; empty in the body flow. */
+  readonly label: string;
   /** Enclosing blocks, innermost first. */
   readonly enclosing: readonly string[];
   readonly into: PlacedItem[];
 };
+
+/** The block an item is, under the namespace its paint is owned in. */
+const ownKey = ({ owner, scopes: [blockId] }: ItemPlace): string =>
+  owner + blockId;
 
 const runOf = ({
   pmStart,
@@ -315,29 +397,34 @@ const sharedCodePoints = (
   });
 };
 
-type FieldPlace = Pick<BlockVisit, "pages" | "story" | "pageNumbers">;
+type FieldStory = Pick<BlockVisit, "story" | "fieldPages">;
+
+/** What a field draws on one page, through the builder's own field text. */
+const fieldCodePointsOn = (
+  run: FieldRun,
+  { story, fieldPages }: FieldStory,
+  pageIndex: number,
+): string[] =>
+  comparableCodePoints(
+    resolveFieldText(run, {
+      ...(fieldPages.get(pageIndex) ??
+        panic(`page ${String(pageIndex)} is not in the layout`)),
+      story,
+    }),
+  );
 
 /**
- * What a field draws, through the builder's own field text. A field whose
- * text depends on the page (`PAGE`) in a block on several pages expects only
- * what it would draw on every one of them.
+ * What a field draws on every page it is on. A field whose text depends on
+ * the page (`PAGE`) in a block on several pages expects only what it would
+ * draw on every one of them.
  */
 const fieldCodePoints = (
   run: FieldRun,
-  { pages, story, pageNumbers }: FieldPlace,
+  { pages, ...place }: FieldStory & Pick<BlockVisit, "pages">,
 ): string[] => {
   let shared: string[] | undefined;
   for (const pageIndex of pages) {
-    const pageNumber =
-      pageNumbers.get(pageIndex) ??
-      panic(`page ${String(pageIndex)} is not in the layout`);
-    const drawn = comparableCodePoints(
-      resolveFieldText(run, {
-        story,
-        pageNumber,
-        totalPages: pageNumbers.size,
-      }),
-    );
+    const drawn = fieldCodePointsOn(run, place, pageIndex);
     shared = shared === undefined ? drawn : sharedCodePoints(shared, drawn);
   }
   return shared ?? [];
@@ -346,17 +433,69 @@ const fieldCodePoints = (
 /** A split table's rows, each with the pages its fragments show it on. */
 type RowPages = ReadonlyMap<number, ReadonlySet<number>>;
 
+/** A paragraph's run, with its index among the paragraph's runs. */
+type IndexedRun = readonly [number, Run];
+
+const SHOWN = { whole: "whole", rows: "rows", runs: "runs" } as const;
+
+/**
+ * What of a block the visited pages show: all of it, the rows of a split
+ * table, or the runs of the lines a footnote's window shows.
+ */
+type Shown =
+  | { readonly kind: typeof SHOWN.whole }
+  | { readonly kind: typeof SHOWN.rows; readonly rowPages: RowPages }
+  | { readonly kind: typeof SHOWN.runs; readonly runs: readonly IndexedRun[] };
+
+const WHOLE: Shown = { kind: SHOWN.whole };
+
+const runsShown = (
+  block: ParagraphBlock,
+  shown: Shown,
+): readonly IndexedRun[] => {
+  switch (shown.kind) {
+    case SHOWN.whole:
+      return [...block.runs.entries()];
+    case SHOWN.runs:
+      return shown.runs;
+    case SHOWN.rows:
+      return panic(`paragraph ${String(block.id)} is shown by table rows`);
+    default:
+      shown satisfies never;
+      return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
+  }
+};
+
+/** The pages a table row is on: a nested table's rows are on its cell's. */
+const rowShownOn = (
+  shown: Shown,
+  rowIndex: number,
+  pages: ReadonlySet<number>,
+): ReadonlySet<number> | undefined => {
+  switch (shown.kind) {
+    case SHOWN.whole:
+      return pages;
+    case SHOWN.rows:
+      return shown.rowPages.get(rowIndex);
+    case SHOWN.runs:
+      return panic("a table is shown by paragraph runs");
+    default:
+      shown satisfies never;
+      return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
+  }
+};
+
 const visitBlock = (
   block: FlowBlock,
-  { pages, story, pageNumbers, enclosing, into }: BlockVisit,
-  rowPages?: RowPages,
+  { pages, story, fieldPages, owner, label, enclosing, into }: BlockVisit,
+  shown: Shown = WHOLE,
 ): void => {
   const blockId = String(block.id);
-  const scopes = [blockId, ...enclosing];
-  const place = { pages, story, scopes };
+  const scopes = [blockId, ...enclosing] as const;
+  const place = { pages, story, owner, scopes };
   switch (block.kind) {
     case "paragraph": {
-      for (const [runIndex, run] of block.runs.entries()) {
+      for (const [runIndex, run] of runsShown(block, shown)) {
         if (run.kind === "text") {
           const codePoints = comparableCodePoints(run.text);
           // `w:vanish` text does not print: the model says so, not a report.
@@ -366,7 +505,7 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.text,
               run: runOf(run),
               codePoints,
-              item: `text run ${JSON.stringify(snippetOf(run.text))} in block ${blockId}${pmRangeOf(run)}`,
+              item: `${label}text run ${JSON.stringify(snippetOf(run.text))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -381,7 +520,7 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.text,
               run: runOf(run),
               codePoints,
-              item: `math run ${JSON.stringify(snippetOf(run.plainText))} in block ${blockId}${pmRangeOf(run)}`,
+              item: `${label}math run ${JSON.stringify(snippetOf(run.plainText))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -390,7 +529,7 @@ const visitBlock = (
           const codePoints = fieldCodePoints(run, {
             pages,
             story,
-            pageNumbers,
+            fieldPages,
           });
           if (codePoints.length > 0) {
             into.push({
@@ -398,7 +537,7 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.text,
               run: runOf(run),
               codePoints,
-              item: `field ${JSON.stringify(snippetOf(run.instruction ?? run.fieldType))} in block ${blockId}${pmRangeOf(run)}`,
+              item: `${label}field ${JSON.stringify(snippetOf(run.instruction ?? run.fieldType))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -414,14 +553,14 @@ const visitBlock = (
                 kind: PDF_ITEM_KINDS.picture,
                 run: pictureRunOf(run, runIndex),
                 src: run.src,
-                item: `${placement} picture in block ${blockId}${pmRangeOf(run)}`,
+                item: `${label}${placement} picture in block ${blockId}${pmRangeOf(run)}`,
               }
             : {
                 ...place,
                 kind: PDF_ITEM_KINDS.shape,
                 run: pictureRunOf(run, runIndex),
                 shape: SHAPE_ITEMS.preview,
-                item: `${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
+                item: `${label}${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
               },
         );
       }
@@ -435,14 +574,14 @@ const visitBlock = (
               kind: PDF_ITEM_KINDS.picture,
               run: undefined,
               src: block.src,
-              item: `picture block ${blockId}${pmRangeOf(block)}`,
+              item: `${label}picture block ${blockId}${pmRangeOf(block)}`,
             }
           : {
               ...place,
               kind: PDF_ITEM_KINDS.shape,
               run: undefined,
               shape: SHAPE_ITEMS.preview,
-              item: `${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
+              item: `${label}${block.preview.kind} preview block ${blockId}${pmRangeOf(block)}`,
             },
       );
       return;
@@ -450,8 +589,8 @@ const visitBlock = (
     case "table": {
       for (const [rowIndex, row] of block.rows.entries()) {
         // A row's content is on the pages that show the row, not on every
-        // page the table reaches; a nested table's rows are on its cell's.
-        const shownOn = rowPages === undefined ? pages : rowPages.get(rowIndex);
+        // page the table reaches.
+        const shownOn = rowShownOn(shown, rowIndex, pages);
         // A hidden row is not laid out, as a hidden run is not.
         if (row.hidden === true || shownOn === undefined) {
           continue;
@@ -461,7 +600,9 @@ const visitBlock = (
             visitBlock(child, {
               pages: shownOn,
               story,
-              pageNumbers,
+              fieldPages,
+              owner,
+              label,
               enclosing: scopes,
               into,
             });
@@ -477,7 +618,7 @@ const visitBlock = (
           kind: PDF_ITEM_KINDS.shape,
           run: undefined,
           shape: SHAPE_ITEMS.textBoxFill,
-          item: `text box ${blockId} fill${pmRangeOf(block)}`,
+          item: `${label}text box ${blockId} fill${pmRangeOf(block)}`,
         });
       }
       // As the builder reads the outline: an unnamed dash is solid.
@@ -491,14 +632,16 @@ const visitBlock = (
           kind: PDF_ITEM_KINDS.shape,
           run: undefined,
           shape: SHAPE_ITEMS.textBoxOutline,
-          item: `text box ${blockId} outline${pmRangeOf(block)}`,
+          item: `${label}text box ${blockId} outline${pmRangeOf(block)}`,
         });
       }
       for (const child of block.content) {
         visitBlock(child, {
           pages,
           story,
-          pageNumbers,
+          fieldPages,
+          owner,
+          label,
           enclosing: scopes,
           into,
         });
@@ -516,39 +659,46 @@ const visitBlock = (
   }
 };
 
+/** The story and page whose content is asked about. */
+type ContentPage = FieldStory & { readonly pageIndex: number };
+
 /**
- * Whether a block holds anything that paints. Mirrors {@link visitBlock}, but
- * also counts what it may have no item for (a field that draws nothing the
- * audit can expect on every page it is on), so a page of only those is a gap
- * rather than a page with nothing to check.
+ * Whether a run paints anything on a page. Mirrors {@link visitBlock}, but
+ * also counts what it may have no item for (a field that draws on this page
+ * but nothing the audit can expect on every page it is on), so a page of only
+ * those is a gap rather than a page with nothing to check. A field is judged
+ * by the text the audit expects of it there, so one that draws nothing holds
+ * nothing.
  */
+const runHoldsContent = (run: Run, on: ContentPage): boolean => {
+  switch (run.kind) {
+    case "text":
+      return run.hidden !== true && comparableCodePoints(run.text).length > 0;
+    case "math":
+      return comparableCodePoints(run.plainText).length > 0;
+    case "image":
+      return true;
+    case "field":
+      return fieldCodePointsOn(run, on, on.pageIndex).length > 0;
+    case "tab":
+    case "lineBreak":
+    case "renderedPageBreak":
+      return false;
+    default: {
+      const unreachable: never = run;
+      return panic(`unhandled run: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
 const holdsContent = (
   block: FlowBlock,
+  on: ContentPage,
   rows?: ReadonlySet<number>,
 ): boolean => {
   switch (block.kind) {
     case "paragraph":
-      return block.runs.some((run) => {
-        switch (run.kind) {
-          case "text":
-            return (
-              run.hidden !== true && comparableCodePoints(run.text).length > 0
-            );
-          case "math":
-            return comparableCodePoints(run.plainText).length > 0;
-          case "image":
-          case "field":
-            return true;
-          case "tab":
-          case "lineBreak":
-          case "renderedPageBreak":
-            return false;
-          default: {
-            const unreachable: never = run;
-            return panic(`unhandled run: ${JSON.stringify(unreachable)}`);
-          }
-        }
-      });
+      return block.runs.some((run) => runHoldsContent(run, on));
     case "image":
       return true;
     case "table":
@@ -557,7 +707,7 @@ const holdsContent = (
           row.hidden !== true &&
           (rows === undefined || rows.has(rowIndex)) &&
           row.cells.some((cell) =>
-            cell.blocks.some((child) => holdsContent(child)),
+            cell.blocks.some((child) => holdsContent(child, on)),
           ),
       );
     case "textBox":
@@ -570,6 +720,23 @@ const holdsContent = (
       const unreachable: never = block;
       return panic(`unhandled flow block: ${JSON.stringify(unreachable)}`);
     }
+  }
+};
+
+const shownHoldsContent = (
+  { block, shown }: ShownBlock,
+  on: ContentPage,
+): boolean => {
+  switch (shown.kind) {
+    case SHOWN.whole:
+      return holdsContent(block, on);
+    case SHOWN.rows:
+      return holdsContent(block, on, new Set(shown.rowPages.keys()));
+    case SHOWN.runs:
+      return shown.runs.some(([, run]) => runHoldsContent(run, on));
+    default:
+      shown satisfies never;
+      return panic(`unhandled shown part: ${JSON.stringify(shown)}`);
   }
 };
 
@@ -600,24 +767,205 @@ const fragmentRows = ({
   return rows;
 };
 
+/** The body flow's owner namespace: body text and the endnotes it carries. */
+const FLOW_OWNER = "";
+
+const pageStoryKey = (pageIndex: number, story: DisplayStoryRef): string =>
+  `${String(pageIndex)}|${storyKey(story)}`;
+
+const storyKey = (story: DisplayStoryRef): string => {
+  switch (story.kind) {
+    case "body":
+      return story.kind;
+    case "header":
+    case "footer":
+      return `${story.kind}:${story.rId ?? ""}`;
+    case "footnote":
+    case "endnote":
+      return `${story.kind}:${String(story.id)}`;
+    default: {
+      const unreachable: never = story;
+      return panic(`unhandled story: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
 /**
- * Every item the body's fragments place, once each, and every part of the
- * layout the audit could not enumerate.
+ * The namespace a story's paint on a page is owned under. Block ids restart in
+ * every story, and a header, footer or footnote is painted whole on each page
+ * that shows it, so its paint is owned per page and per story; the body flow's
+ * blocks are unique across it and may split over pages, so they share one.
+ */
+const ownerOf = (story: DisplayStoryRef, pageIndex: number): string => {
+  switch (story.kind) {
+    case "body":
+    case "endnote":
+      return FLOW_OWNER;
+    case "header":
+    case "footer":
+    case "footnote":
+      return `${String(pageIndex)}|${storyKey(story)}|`;
+    default: {
+      const unreachable: never = story;
+      return panic(`unhandled story: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
+type ShownBlock = { readonly block: FlowBlock; readonly shown: Shown };
+
+type PageStory = {
+  readonly story: DisplayStoryRef;
+  readonly parts: readonly ShownBlock[];
+};
+
+const wholly = (blocks: readonly FlowBlock[]): ShownBlock[] =>
+  blocks.map((block) => ({ block, shown: WHOLE }));
+
+const headerFooterStory = (
+  kind: "header" | "footer",
+  content: HeaderFooterContent | undefined,
+): PageStory[] =>
+  content === undefined
+    ? []
+    : [
+        {
+          story: { kind, rId: content.rId ?? null },
+          parts: wholly(content.blocks),
+        },
+      ];
+
+/** A line's runs as the painter slices them, by their index in the paragraph. */
+const lineRuns = (block: ParagraphBlock, line: MeasuredLine): IndexedRun[] => {
+  const indexes: number[] = [];
+  for (let index = line.fromRun; index <= line.toRun; index += 1) {
+    if (block.runs[index] !== undefined) {
+      indexes.push(index);
+    }
+  }
+  return sliceRunsForLine(block, line).map((run, at) => [
+    indexes[at] ?? panic(`line run ${String(at)} has no paragraph run`),
+    run,
+  ]);
+};
+
+/**
+ * What of a note one page's window shows, by the heights the window is cut
+ * at: whole lines of a paragraph, whole rows of a table, whole other blocks.
+ */
+const windowParts = (
+  content: FootnoteContent,
+  window: FootnoteWindow,
+  pageIndex: number,
+): ShownBlock[] => {
+  const extents = footnoteBlockExtents(content);
+  return content.blocks.flatMap((block, index): ShownBlock[] => {
+    const extent = extents.at(index);
+    const measure = content.measures.at(index);
+    // The builder reports a block it has no measure for on each page.
+    if (extent === undefined || measure === undefined) {
+      return [{ block, shown: WHOLE }];
+    }
+    const shows = (part: number): boolean => {
+      const bottom = extent.partBottoms.at(part);
+      return bottom !== undefined && footnoteWindowShows(window, bottom);
+    };
+    if (block.kind === "paragraph" && measure.kind === "paragraph") {
+      const lines = measure.lines.filter((_, line) => shows(line));
+      if (lines.length === measure.lines.length) {
+        return [{ block, shown: WHOLE }];
+      }
+      return lines.length === 0
+        ? []
+        : [
+            {
+              block,
+              shown: {
+                kind: SHOWN.runs,
+                runs: lines.flatMap((line) => lineRuns(block, line)),
+              },
+            },
+          ];
+    }
+    if (block.kind === "table" && measure.kind === "table") {
+      const rowPages = new Map<number, ReadonlySet<number>>();
+      for (const row of measure.rows.keys()) {
+        if (shows(row)) {
+          rowPages.set(row, new Set([pageIndex]));
+        }
+      }
+      return rowPages.size === 0
+        ? []
+        : [{ block, shown: { kind: SHOWN.rows, rowPages } }];
+    }
+    return footnoteWindowShows(window, extent.bottom)
+      ? [{ block, shown: WHOLE }]
+      : [];
+  });
+};
+
+/** The furniture stories one page paints, by the builder's own selection. */
+const pageStories = (
+  page: HeadlessLayoutResult["layout"]["pages"][number],
+  pageIndex: number,
+  furniture: HeadlessLayoutResult["furniture"],
+): PageStory[] => {
+  const selected = selectForPage(page, furniture);
+  const footnotes = (page.footnoteIds ?? []).flatMap((noteId) => {
+    // A body that was not supplied is reported by the builder for the page.
+    const content = furniture.footnoteContentById?.get(noteId);
+    if (content === undefined) {
+      return [];
+    }
+    const story: DisplayStoryRef = { kind: "footnote", id: noteId };
+    // A note continued across pages shows each page the slice of it that the
+    // page's window holds; the builder paints no line outside that slice.
+    const window = page.footnoteWindows?.find(
+      (candidate) => candidate.noteId === noteId,
+    );
+    const parts =
+      window === undefined
+        ? wholly(content.blocks)
+        : windowParts(content, window, pageIndex);
+    return [{ story, parts }];
+  });
+  return [
+    ...headerFooterStory("header", selected.headerContent),
+    ...headerFooterStory("footer", selected.footerContent),
+    ...footnotes,
+  ];
+};
+
+/**
+ * Every item the layout places, and every part of the body the audit could
+ * not enumerate.
  *
- * A paragraph or table split across pages has a fragment on each, so items
- * are collected per block over the union of its fragments rather than per
- * fragment. A paragraph's items carry every page the paragraph appears on; a
- * table row's carry the pages that show that row.
+ * A paragraph or table split across pages has a fragment on each, so body
+ * items are collected per block over the union of its fragments rather than
+ * per fragment. A paragraph's items carry every page the paragraph appears on;
+ * a table row's carry the pages that show that row. A header or footer is
+ * painted whole on each of its pages, and a footnote as the slice of it each
+ * page shows, so their items are collected per page.
  */
 export const layoutInventory = (
-  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup">,
+  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
 ): LayoutInventory => {
   const gaps: AuditGap[] = [];
   if (laidOut.layout.pages.length === 0) {
     gaps.push({ kind: AUDIT_GAPS.noPages });
   }
+  const fieldPages = new Map(
+    laidOut.layout.pages.map((page, pageIndex) => [
+      pageIndex,
+      fieldContextForPage(page, laidOut.layout.pages.length, laidOut.furniture),
+    ]),
+  );
   const blocks = new Map<string, PlacedBlock>();
-  const pagesWithContent = new Set<number>();
+  /** Each page's flow stories that hold content, by page and story. */
+  const flowContent = new Map<
+    string,
+    { readonly pageIndex: number; readonly story: DisplayStoryRef }
+  >();
   for (const [pageIndex, page] of laidOut.layout.pages.entries()) {
     for (const fragment of page.fragments) {
       const blockId = String(fragment.blockId);
@@ -628,9 +976,6 @@ export const layoutInventory = (
       }
       const rows =
         fragment.kind === "table" ? fragmentRows(fragment) : undefined;
-      if (holdsContent(entry.block, rows)) {
-        pagesWithContent.add(pageIndex);
-      }
       const placed = blocks.get(blockId) ?? {
         block: entry.block,
         story:
@@ -640,6 +985,18 @@ export const layoutInventory = (
         pages: new Set<number>(),
         rowPages: new Map<number, Set<number>>(),
       };
+      if (
+        holdsContent(
+          entry.block,
+          { story: placed.story, fieldPages, pageIndex },
+          rows,
+        )
+      ) {
+        flowContent.set(pageStoryKey(pageIndex, placed.story), {
+          pageIndex,
+          story: placed.story,
+        });
+      }
       placed.pages.add(pageIndex);
       for (const row of rows ?? []) {
         const shownOn = placed.rowPages.get(row) ?? new Set<number>();
@@ -649,24 +1006,59 @@ export const layoutInventory = (
       blocks.set(blockId, placed);
     }
   }
-  const pageNumbers = new Map(
-    laidOut.layout.pages.map((page, pageIndex) => [
-      pageIndex,
-      page.logicalNumber,
-    ]),
-  );
   const items: PlacedItem[] = [];
   for (const { block, story, pages, rowPages } of blocks.values()) {
     visitBlock(
       block,
-      { pages, story, pageNumbers, enclosing: [], into: items },
-      block.kind === "table" ? rowPages : undefined,
+      {
+        pages,
+        story,
+        fieldPages,
+        owner: FLOW_OWNER,
+        label: "",
+        enclosing: [],
+        into: items,
+      },
+      block.kind === "table" ? { kind: SHOWN.rows, rowPages } : WHOLE,
     );
   }
-  const pagesWithItems = new Set(items.flatMap(({ pages }) => [...pages]));
-  for (const pageIndex of pagesWithContent) {
-    if (!pagesWithItems.has(pageIndex)) {
-      gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex });
+  const flowItems = new Set(
+    items.flatMap(({ pages, story }) =>
+      [...pages].map((pageIndex) => pageStoryKey(pageIndex, story)),
+    ),
+  );
+  for (const [key, { pageIndex, story }] of flowContent) {
+    if (!flowItems.has(key)) {
+      gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex, story });
+    }
+  }
+  for (const [pageIndex, page] of laidOut.layout.pages.entries()) {
+    for (const { story, parts } of pageStories(
+      page,
+      pageIndex,
+      laidOut.furniture,
+    )) {
+      const visit: BlockVisit = {
+        pages: new Set([pageIndex]),
+        story,
+        fieldPages,
+        owner: ownerOf(story, pageIndex),
+        label: `${storyKey(story)}: `,
+        enclosing: [],
+        into: items,
+      };
+      const before = items.length;
+      for (const { block, shown } of parts) {
+        visitBlock(block, visit, shown);
+      }
+      if (
+        items.length === before &&
+        parts.some((part) =>
+          shownHoldsContent(part, { story, fieldPages, pageIndex }),
+        )
+      ) {
+        gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex, story });
+      }
     }
   }
   return { items, gaps };
@@ -690,37 +1082,24 @@ class Bag {
   }
 }
 
-/** Primitives no block region claims: page furniture and floating pictures. */
+/** Primitives no block region claims: page furniture. */
 const UNOWNED = "";
 
+/**
+ * What the display list paints, by the owner namespace plus the block whose
+ * region holds it: the item it is painted for, as far as the builder names it.
+ */
 type DrawnContent = {
-  /** Painted code points, by the block whose region holds them. */
+  /** Painted code points. */
   readonly glyphs: Map<string, Bag>;
-  /** Image primitives, by the bytes they paint. */
+  /** Image primitives, by owner, page and bytes. */
   readonly pictures: Bag;
-  /** How many chart or diagram backdrops were painted. */
-  previews: number;
-  /** Filled primitives, by the block whose region holds them. */
-  readonly fills: Map<string, number>;
-  /** Stroked primitives, by the block whose region holds them. */
-  readonly strokes: Map<string, number>;
-};
-
-const addTo = (counts: Map<string, number>, owner: string): void => {
-  counts.set(owner, (counts.get(owner) ?? 0) + 1);
-};
-
-/** Takes one from the first scope that has any left. */
-const takeFrom = (
-  counts: Map<string, number>,
-  scopes: readonly string[],
-): boolean => {
-  const scope = scopes.find((candidate) => (counts.get(candidate) ?? 0) > 0);
-  if (scope === undefined) {
-    return false;
-  }
-  counts.set(scope, (counts.get(scope) ?? 0) - 1);
-  return true;
+  /** Chart or diagram backdrops, by owner and page. */
+  readonly previews: Bag;
+  /** Filled primitives: a text box's own are its fill. */
+  readonly fills: Bag;
+  /** Stroked primitives: a text box's own are its outline. */
+  readonly strokes: Bag;
 };
 
 const sameColor = (left: DisplayColor, right: DisplayColor): boolean =>
@@ -729,23 +1108,40 @@ const sameColor = (left: DisplayColor, right: DisplayColor): boolean =>
   left.b === right.b &&
   left.a === right.a;
 
-const bytesKey = (bytes: Uint8Array): string =>
-  `${String(bytes.length)}:${String(Bun.hash(bytes))}`;
+/** The story and block a primitive is painted for. */
+type Owner = { readonly namespace: string; readonly blockId: string };
+
+const ownerKey = ({ namespace, blockId }: Owner): string => namespace + blockId;
 
 /**
- * Which block owns each of a page's primitives: the innermost region with a
- * block id whose range covers it.
+ * Paint of one block on one page, so a picture is never matched by paint
+ * another page holds.
+ */
+const pageKey = (owner: string, pageIndex: number): string =>
+  `${owner}@${String(pageIndex)}|`;
+
+/**
+ * Which story and block own each of a list of primitives: the innermost
+ * region with a block id whose range covers it, in the story the innermost
+ * region naming one (a slot, a note, or a model range) places it in.
  */
 const primitiveOwners = (
   primitiveCount: number,
   regions: readonly DisplayHitRegion[],
-): string[] => {
-  const owners: string[] = Array.from(
-    { length: primitiveCount },
-    () => UNOWNED,
-  );
-  const claim = (region: DisplayHitRegion, inherited: string): void => {
-    const owner = region.model?.blockId ?? inherited;
+  pageIndex: number,
+  outer: Owner,
+): Owner[] => {
+  const owners: Owner[] = Array.from({ length: primitiveCount }, () => outer);
+  const claim = (region: DisplayHitRegion, inherited: Owner): void => {
+    const story = region.model?.story ?? region.model?.pmRange?.story;
+    const namespace =
+      story === undefined ? inherited.namespace : ownerOf(story, pageIndex);
+    const owner: Owner = {
+      namespace,
+      blockId:
+        region.model?.blockId ??
+        (namespace === inherited.namespace ? inherited.blockId : UNOWNED),
+    };
     for (let index = region.from; index < region.to; index += 1) {
       owners[index] = owner;
     }
@@ -754,7 +1150,7 @@ const primitiveOwners = (
     }
   };
   for (const region of regions) {
-    claim(region, UNOWNED);
+    claim(region, outer);
   }
   return owners;
 };
@@ -763,50 +1159,65 @@ const drawnContent = (list: DisplayList): DrawnContent => {
   const drawn: DrawnContent = {
     glyphs: new Map(),
     pictures: new Bag(),
-    previews: 0,
-    fills: new Map(),
-    strokes: new Map(),
+    previews: new Bag(),
+    fills: new Bag(),
+    strokes: new Bag(),
   };
-  const collect = (primitive: DisplayPrimitive, owner: string): void => {
+  const collect = (
+    primitive: DisplayPrimitive,
+    owner: Owner,
+    pageIndex: number,
+  ): void => {
+    const key = ownerKey(owner);
     switch (primitive.kind) {
       case "glyphRun": {
-        const bag = drawn.glyphs.get(owner) ?? new Bag();
+        const bag = drawn.glyphs.get(key) ?? new Bag();
         for (const codePoint of comparableCodePoints(primitive.text)) {
           bag.add(codePoint);
         }
-        drawn.glyphs.set(owner, bag);
+        drawn.glyphs.set(key, bag);
         return;
       }
-      case "image": {
-        const source = list.images[primitive.image];
-        if (source !== undefined) {
-          drawn.pictures.add(bytesKey(source.bytes));
-        }
+      case "image":
+        drawn.pictures.add(pageKey(key, pageIndex) + String(primitive.image));
         return;
-      }
       case "rect":
         if (primitive.fill !== undefined) {
           if (sameColor(primitive.fill, PREVIEW_BACKGROUND)) {
-            drawn.previews += 1;
+            drawn.previews.add(pageKey(key, pageIndex));
           }
-          addTo(drawn.fills, owner);
+          drawn.fills.add(key);
         }
         if (primitive.stroke !== undefined) {
-          addTo(drawn.strokes, owner);
+          drawn.strokes.add(key);
         }
         return;
       case "polygon":
-        addTo(drawn.fills, owner);
+        drawn.fills.add(key);
         return;
       case "line":
       case "polyline":
-        addTo(drawn.strokes, owner);
+        drawn.strokes.add(key);
         return;
       case "clipGroup":
-      case "rotateGroup":
+      case "rotateGroup": {
+        // A clip or a transform carries its own regions over its children: a
+        // footnote continued across pages is painted inside a clip, as its
+        // page's slice, and a rotated text box's paragraphs inside a transform.
+        const owners = primitiveOwners(
+          primitive.children.length,
+          primitive.regions,
+          pageIndex,
+          owner,
+        );
+        for (const [index, child] of primitive.children.entries()) {
+          collect(child, owners[index] ?? owner, pageIndex);
+        }
+        return;
+      }
       case "opacityGroup":
         for (const child of primitive.children) {
-          collect(child, owner);
+          collect(child, owner, pageIndex);
         }
         return;
       default: {
@@ -815,10 +1226,16 @@ const drawnContent = (list: DisplayList): DrawnContent => {
       }
     }
   };
-  for (const page of list.pages) {
-    const owners = primitiveOwners(page.primitives.length, page.regions);
+  const unowned: Owner = { namespace: FLOW_OWNER, blockId: UNOWNED };
+  for (const [pageIndex, page] of list.pages.entries()) {
+    const owners = primitiveOwners(
+      page.primitives.length,
+      page.regions,
+      pageIndex,
+      unowned,
+    );
     for (const [index, primitive] of page.primitives.entries()) {
-      collect(primitive, owners[index] ?? UNOWNED);
+      collect(primitive, owners[index] ?? unowned, pageIndex);
     }
   }
   return drawn;
@@ -841,10 +1258,13 @@ const sameStory = (left: DisplayStoryRef, right: DisplayStoryRef): boolean => {
   }
 };
 
-const isBlockConstruct = (construct: string): boolean =>
-  BLOCK_CONSTRUCTS.some((candidate) => candidate === construct);
+const isBlockConstruct = (construct: UnsupportedConstruct): boolean =>
+  CONSTRUCT_CLASSES[construct] === REPORT_CLASSES.integrity;
 
-const isItemConstruct = (placed: PlacedItem, construct: string): boolean => {
+const isItemConstruct = (
+  placed: PlacedItem,
+  construct: UnsupportedConstruct,
+): boolean => {
   const constructs =
     placed.kind === PDF_ITEM_KINDS.shape
       ? ITEM_CONSTRUCTS[placed.shape]
@@ -852,7 +1272,13 @@ const isItemConstruct = (placed: PlacedItem, construct: string): boolean => {
   return constructs.some((candidate) => candidate === construct);
 };
 
-/** Whether a report names this item, by story, block and run. */
+/** Which of its block's own paints an item is, where the block has several. */
+const partOf = (placed: PlacedItem): DisplayUnsupportedItemPart | undefined =>
+  placed.kind === PDF_ITEM_KINDS.shape && placed.shape !== SHAPE_ITEMS.preview
+    ? placed.shape
+    : undefined;
+
+/** Whether a report names this item, by story, block, and run or part. */
 const namesItem = (
   { construct, pageIndex, item }: DisplayUnsupported,
   placed: PlacedItem,
@@ -870,7 +1296,7 @@ const namesItem = (
   if (!isItemConstruct(placed, construct)) {
     return false;
   }
-  if (item.blockId !== placed.scopes.at(0)) {
+  if (item.blockId !== placed.scopes[0] || item.part !== partOf(placed)) {
     return false;
   }
   return item.run === undefined || placed.run === undefined
@@ -878,66 +1304,88 @@ const namesItem = (
     : sameRun(item.run, placed.run);
 };
 
-type ClaimReport = (placed: PlacedItem) => boolean;
+/** The class of the report that names the item, if one does. */
+type ClaimReport = (placed: PlacedItem) => ReportClass | undefined;
 
 /**
- * Accounts for a missing item with a report that names it. A report about one
- * item is spent on it; a report that a block was not painted covers all of it.
+ * Accounts for a missing item with a report that names it. A report that a
+ * block was not painted covers all of it, whatever else names the item; a
+ * report about one item is spent on it.
  */
 const reportClaims = (
   unsupported: readonly DisplayUnsupported[],
 ): ClaimReport => {
   const spent = new Set<number>();
   return (placed) => {
-    const index = unsupported.findIndex(
-      (report, candidate) => !spent.has(candidate) && namesItem(report, placed),
+    const naming = unsupported.flatMap((report, index) =>
+      namesItem(report, placed) ? [{ report, index }] : [],
     );
-    const report = unsupported[index];
-    if (report === undefined) {
-      return false;
+    if (naming.some(({ report }) => isBlockConstruct(report.construct))) {
+      return REPORT_CLASSES.integrity;
     }
-    if (!isBlockConstruct(report.construct)) {
-      spent.add(index);
+    const unspent = naming.find(({ index }) => !spent.has(index));
+    if (unspent === undefined) {
+      return undefined;
     }
-    return true;
+    spent.add(unspent.index);
+    return CONSTRUCT_CLASSES[unspent.report.construct];
   };
 };
 
 const firstPage = (pages: ReadonlySet<number>): number => Math.min(...pages);
 
+/** Code unit order: a total order that no locale can change. */
+const compareStrings = (left: string, right: string): number =>
+  Number(left > right) - Number(left < right);
+
+const pagesOf = ({ pages }: ItemPlace): number[] =>
+  [...pages].toSorted((left, right) => left - right);
+
+/**
+ * The keys a text item's glyphs are counted under, its own block first: the
+ * builder names the block a glyph run paints, not the run.
+ */
+const ownedScopes = ({ owner, scopes }: ItemPlace): string[] =>
+  scopes.map((scope) => owner + scope);
+
 /** Whether the item is drawn, consuming what it was matched against. */
 const claimDrawn = (
   placed: PlacedItem,
   drawn: DrawnContent,
-  keyOfSource: (src: string) => string | undefined,
+  imageOf: AuditableExport["imageOf"],
 ): boolean => {
   switch (placed.kind) {
     case PDF_ITEM_KINDS.text: {
       let complete = true;
       for (const codePoint of placed.codePoints) {
-        const found = placed.scopes.some(
-          (scope) => drawn.glyphs.get(scope)?.take(codePoint) === true,
+        const found = ownedScopes(placed).some(
+          (key) => drawn.glyphs.get(key)?.take(codePoint) === true,
         );
         complete &&= found;
       }
       return complete;
     }
     case PDF_ITEM_KINDS.picture: {
-      const key = keyOfSource(placed.src);
-      return key !== undefined && drawn.pictures.take(key);
+      const image = imageOf(placed.src);
+      return (
+        image !== undefined &&
+        pagesOf(placed).some((pageIndex) =>
+          drawn.pictures.take(
+            pageKey(ownKey(placed), pageIndex) + String(image),
+          ),
+        )
+      );
     }
     case PDF_ITEM_KINDS.shape:
       switch (placed.shape) {
         case SHAPE_ITEMS.preview:
-          if (drawn.previews === 0) {
-            return false;
-          }
-          drawn.previews -= 1;
-          return true;
+          return pagesOf(placed).some((pageIndex) =>
+            drawn.previews.take(pageKey(ownKey(placed), pageIndex)),
+          );
         case SHAPE_ITEMS.textBoxFill:
-          return takeFrom(drawn.fills, placed.scopes);
+          return drawn.fills.take(ownKey(placed));
         case SHAPE_ITEMS.textBoxOutline:
-          return takeFrom(drawn.strokes, placed.scopes);
+          return drawn.strokes.take(ownKey(placed));
         default: {
           const unreachable: never = placed.shape;
           return panic(`unhandled shape item: ${String(unreachable)}`);
@@ -950,39 +1398,147 @@ const claimDrawn = (
   }
 };
 
+const CLAIMS = {
+  drawn: "drawn",
+  reported: "reported",
+  dropped: "dropped",
+} as const;
+
+type ClaimedItem = { readonly placed: PlacedItem } & (
+  | { readonly claim: typeof CLAIMS.drawn | typeof CLAIMS.dropped }
+  | { readonly claim: typeof CLAIMS.reported; readonly by: ReportClass }
+);
+
 /**
- * The first hop: every placed item has primitives in the display list, or the
- * display list reports a construct that can drop it, naming it.
+ * The display list an audit reads, with the builder's own identity for each
+ * picture source: a picture is matched by the table entry the builder painted
+ * it from, converted or not, never by a second reading of its source.
  */
-export const displayListDrops = (
+type ListedExport = Pick<AuditableExport, "list" | "imageOf">;
+
+/**
+ * How the display list accounts for each placed item, in the order given:
+ * reported by a construct that can drop it, naming it, or drawn, or neither.
+ */
+const claimItems = (
   items: readonly PlacedItem[],
-  list: DisplayList,
-): SilentDrop[] => {
+  { list, imageOf }: ListedExport,
+): ClaimedItem[] => {
   const drawn = drawnContent(list);
   const reported = reportClaims(list.unsupported);
-  // Interned the way the builder interns them, so a picture is matched by the
-  // bytes the display list holds rather than by how its URL happens to spell
-  // them. A source that does not intern is one the builder reports.
-  const images = new ImageTable();
-  const keyOfSource = (src: string): string | undefined => {
-    const ref = images.intern(src);
-    const source = ref === undefined ? undefined : images.snapshot()[ref];
-    return source === undefined ? undefined : bytesKey(source.bytes);
-  };
-  const drops: SilentDrop[] = [];
-  for (const placed of items) {
-    if (claimDrawn(placed, drawn, keyOfSource) || reported(placed)) {
-      continue;
+  // Items claim in an order of their own content, never the order given:
+  // glyphs name their block but not their run, so items of one block contend
+  // for them, and identical items are interchangeable. An item on one page
+  // claims before one that may be on several, so the paint it was matched
+  // against cannot be taken by an item of a split block.
+  const ordered = items
+    .map((placed, index) => ({
+      placed,
+      index,
+      identity: JSON.stringify({ ...placed, pages: pagesOf(placed) }),
+    }))
+    .toSorted(
+      (left, right) =>
+        left.placed.pages.size - right.placed.pages.size ||
+        compareStrings(left.identity, right.identity),
+    );
+  // A reported item is set aside before any is matched against paint, so it
+  // cannot take the paint of an identical item drawn beside it.
+  const claims = new Map<number, ClaimedItem>();
+  for (const { placed, index } of ordered) {
+    const by = reported(placed);
+    if (by !== undefined) {
+      claims.set(index, { placed, claim: CLAIMS.reported, by });
     }
-    drops.push({
-      pageIndex: firstPage(placed.pages),
-      kind: placed.kind,
-      layer: PDF_AUDIT_LAYERS.displayList,
-      item: placed.item,
+  }
+  const unreported = ordered.filter(({ index }) => !claims.has(index));
+  for (const { placed, index } of unreported) {
+    claims.set(index, {
+      placed,
+      claim: claimDrawn(placed, drawn, imageOf) ? CLAIMS.drawn : CLAIMS.dropped,
     });
   }
-  return drops;
+  return items.map(
+    (_, index) =>
+      claims.get(index) ?? panic(`item ${String(index)} was not claimed`),
+  );
 };
+
+/** The dropped items in page order, in layout order within a page. */
+const dropsOf = (claimed: readonly ClaimedItem[]): SilentDrop[] =>
+  claimed
+    .flatMap(({ placed, claim }) =>
+      claim === CLAIMS.dropped
+        ? [
+            {
+              pageIndex: firstPage(placed.pages),
+              kind: placed.kind,
+              layer: PDF_AUDIT_LAYERS.displayList,
+              item: placed.item,
+            },
+          ]
+        : [],
+    )
+    .toSorted((left, right) => left.pageIndex - right.pageIndex);
+
+/**
+ * Stories with items of which a report excuses every one, at least one of
+ * them a layout or builder integrity failure, so nothing in them was checked:
+ * a header, footer or footnote on one page, or a flow story (the body, an
+ * endnote) over the whole document. A story of only known gaps, such as a
+ * header of one picture in a format no backend draws, is the export's own
+ * report working as designed.
+ */
+const excusedStories = (claimedItems: readonly ClaimedItem[]): AuditGap[] => {
+  const stories = new Map<
+    string,
+    {
+      readonly pageIndex: number;
+      readonly story: DisplayStoryRef;
+      readonly excused: boolean;
+      readonly integrity: boolean;
+    }
+  >();
+  for (const claimed of claimedItems) {
+    const { placed } = claimed;
+    const key = placed.owner + storyKey(placed.story);
+    const pageIndex = firstPage(placed.pages);
+    const seen = stories.get(key);
+    stories.set(key, {
+      pageIndex: Math.min(seen?.pageIndex ?? pageIndex, pageIndex),
+      story: placed.story,
+      excused: (seen?.excused ?? true) && claimed.claim === CLAIMS.reported,
+      integrity:
+        (seen?.integrity ?? false) ||
+        (claimed.claim === CLAIMS.reported &&
+          claimed.by === REPORT_CLASSES.integrity),
+    });
+  }
+  return [...stories.values()].flatMap(
+    ({ pageIndex, story, excused, integrity }) =>
+      excused && integrity
+        ? [{ kind: AUDIT_GAPS.excusedStory, pageIndex, story }]
+        : [],
+  );
+};
+
+/**
+ * The first hop: every placed item has primitives in the display list, or the
+ * display list reports a construct that can drop it, naming it; and no story
+ * is excused whole by a layout or builder integrity report.
+ */
+export const displayListFindings = (
+  items: readonly PlacedItem[],
+  listed: ListedExport,
+): AuditFindings => {
+  const claimed = claimItems(items, listed);
+  return { drops: dropsOf(claimed), gaps: excusedStories(claimed) };
+};
+
+export const displayListDrops = (
+  items: readonly PlacedItem[],
+  listed: ListedExport,
+): readonly SilentDrop[] => displayListFindings(items, listed).drops;
 
 /**
  * What a page's content stream is counted by. Fills and strokes are kept
@@ -1311,6 +1867,8 @@ class PdfExportFailedError extends TaggedError("PdfExportFailedError")<{
 export type AuditableExport = {
   readonly laidOut: HeadlessLayoutResult;
   readonly list: DisplayList;
+  /** The builder's own image table entry for each picture source. */
+  readonly imageOf: HeadlessDisplayList["imageOf"];
   readonly written: WriteDisplayListPdfResult;
 };
 
@@ -1337,7 +1895,7 @@ export const exportForAudit = async (
         new PdfExportFailedError({ message: describeError(built.error) }),
       );
     }
-    const { laidOut, list } = built.value;
+    const { laidOut, list, imageOf } = built.value;
     const written = await timeStage(timings, "write", () =>
       writeDisplayListPdf(list, {
         fonts: NO_FONTS,
@@ -1349,7 +1907,7 @@ export const exportForAudit = async (
         new PdfExportFailedError({ message: describeError(written.error) }),
       );
     }
-    return Result.ok({ laidOut, list, written: written.value });
+    return Result.ok({ laidOut, list, imageOf, written: written.value });
   } finally {
     setMeasureProvider(callerProvider);
   }
@@ -1364,12 +1922,14 @@ export type AuditFindings = {
 export const auditFindings = ({
   laidOut,
   list,
+  imageOf,
   written,
 }: AuditableExport): Result<AuditFindings, PdfStructureError> => {
   const { items, gaps } = layoutInventory(laidOut);
+  const listed = displayListFindings(items, { list, imageOf });
   return pdfDrops(list, written).map((painted) => ({
-    drops: displayListDrops(items, list).concat(painted),
-    gaps,
+    drops: [...listed.drops, ...painted],
+    gaps: [...gaps, ...listed.gaps],
   }));
 };
 

@@ -17,13 +17,6 @@ import React, {
 import type { ErrorInfo, ReactNode } from "react";
 
 import { panic } from "better-result";
-import {
-  AlertCircleIcon,
-  AlertTriangleIcon,
-  FileWarningIcon,
-  InfoIcon,
-  XIcon,
-} from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { ErrorManager } from "@stll/folio-core/managers/ErrorManager";
@@ -31,6 +24,13 @@ import type { ErrorNotification } from "@stll/folio-core/managers/types";
 
 import { cn } from "../lib/utils";
 import { FolioButton } from "../ui/folio-ui-context";
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  FileWarningIcon,
+  InfoIcon,
+  XIcon,
+} from "./editorIcons";
 
 /**
  * Error context value

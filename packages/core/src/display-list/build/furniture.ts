@@ -119,12 +119,41 @@ const suppliesWatermark = (furniture: PageFurnitureInputs): boolean =>
   furniture.watermark !== undefined ||
   furniture.watermarkByHeaderRId !== undefined;
 
+/** What a field reads of the page it is painted on. */
+export type PageFieldContext = Pick<
+  BuildContext,
+  "pageNumber" | "totalPages" | "runningStyle"
+>;
+
+/**
+ * A page's authored number, the page count and the running headings, as every
+ * field on the page reads them. Exported for the PDF audit, which expects of
+ * each field what it resolves to here.
+ */
+export const fieldContextForPage = (
+  page: Page,
+  totalPages: number,
+  furniture: Pick<PageFurnitureInputs, "runningStyleReferences">,
+): PageFieldContext => ({
+  pageNumber: page.logicalNumber,
+  totalPages,
+  ...(furniture.runningStyleReferences === undefined
+    ? {}
+    : {
+        runningStyle: {
+          page: page.number,
+          references: furniture.runningStyleReferences,
+        },
+      }),
+});
+
 /**
  * The header, footer and watermark this page paints, chosen by the painter's
  * own rule (`w:titlePg` first-page swap, `w:evenAndOddHeaders`, section-scoped
- * parts) rather than by a second implementation of it.
+ * parts) rather than by a second implementation of it. Exported for the PDF
+ * audit, which expects on each page what this selects.
  */
-const selectForPage = (
+export const selectForPage = (
   page: Page,
   furniture: PageFurnitureInputs,
 ): RenderPageOptions => {
