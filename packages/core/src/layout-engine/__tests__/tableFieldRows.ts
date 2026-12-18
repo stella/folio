@@ -130,23 +130,29 @@ export const fieldCell = ({
 type FieldRow = {
   readonly cells: readonly FieldCell[];
   readonly isHeader?: true;
+  /** An exact height (§17.4.81) in px, which clips the cells' content. */
+  readonly exactHeight?: number;
 };
 
 export const fieldTable = (
   id: string,
   rows: readonly FieldRow[],
 ): FieldTable => {
-  const heights = rows.map(({ cells }) =>
-    Math.max(...cells.map(({ measure }) => measure.height)),
+  const heights = rows.map(
+    ({ cells, exactHeight }) =>
+      exactHeight ?? Math.max(...cells.map(({ measure }) => measure.height)),
   );
   return {
     block: {
       kind: "table",
       id,
-      rows: rows.map(({ cells, isHeader }, index) => ({
+      rows: rows.map(({ cells, isHeader, exactHeight }, index) => ({
         id: `${id}-r${String(index)}`,
         cells: cells.map(({ block }) => block),
         ...(isHeader && { isHeader }),
+        ...(exactHeight === undefined
+          ? {}
+          : { height: exactHeight, heightRule: "exact" as const }),
       })),
     },
     measure: {

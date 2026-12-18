@@ -707,24 +707,39 @@ describe("a field in a table row split over pages", () => {
     expect(pages.get(11)).toBe("2");
   });
 
-  test("a line a fixed-height row clips away takes the row's first page", () => {
+  test("a fixed-height row paints a line across its bottom on its last slice", () => {
     const table = fieldTable("t", [
-      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })] },
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })],
+        exactHeight: 50,
+      },
     ]);
-    // The row is laid out 40px tall; its last two lines lie below it.
-    const row = table.measure.rows[0];
-    if (row === undefined) throw new Error("Expected the row's measure");
-    row.height = 40;
+    // The row clips at 50px: the third line runs across that edge and paints
+    // clipped on the second slice; the fourth starts below it and paints
+    // nowhere, so it takes the row's first page.
     const pages = pagesOf(table, [
       { fromRow: 0, toRow: 1, bottomClip: 20 },
-      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 40 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 50 },
     ]);
     expect([...pages]).toEqual([
       [1, "1"],
       [2, "2"],
-      [3, "1"],
+      [3, "2"],
       [4, "1"],
     ]);
+  });
+
+  test("lines below every part of a row that is not fixed-height are reported", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })] },
+    ]);
+    // The row is 80px tall, but its parts end at 40px.
+    const { values, unplaced } = resolveShown(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 20 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 40 },
+    ]);
+    expect(unplaced.map(({ pmStart }) => pmStart)).toEqual([3, 4]);
+    expect(values.get(2)).toEqual(fixed("2"));
   });
 
   test("a line no part of its row holds is reported, on the row's first page", () => {

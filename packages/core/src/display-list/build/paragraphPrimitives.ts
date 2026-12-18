@@ -50,7 +50,7 @@ import {
   type TabWidthResult,
 } from "../../layout-engine/measure/tabCalculator";
 import {
-  isOutsideBand,
+  isTextOutsideBand,
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
 import {
@@ -174,8 +174,6 @@ const SUBSCRIPT_DROP_RATIO = 0.2;
 
 /** Matches `RIGHT_EDGE_EPSILON_PX` in the painter and `WIDTH_TOLERANCE` in the measurer. */
 const WIDTH_EPSILON_PX = 0.5;
-/** Absorbs floating-point drift from accumulating non-integer line heights. */
-const VISIBLE_BAND_EPSILON_PX = 1e-4;
 
 /** `w:pBdr` bar borders hang this far left of the text (`renderParagraph.ts:3072`). */
 const BAR_BORDER_OFFSET_PX = 8;
@@ -706,7 +704,7 @@ const emitGlyphRun = ({
   if (sink.visibleBand) {
     const metrics = getFontMetrics(style);
     if (
-      outsideTextBand(
+      isTextOutsideBand(
         sink.visibleBand,
         runBaselineYPx - metrics.fontBoxAscent,
         runBaselineYPx + metrics.fontBoxDescent,
@@ -1939,14 +1937,6 @@ const measureDecimalPrefixWidth = (
   return width;
 };
 
-const outsideTextBand = (band: VisibleBand, top: number, bottom: number) =>
-  band.bottom <= band.top + VISIBLE_BAND_EPSILON_PX ||
-  isOutsideBand(
-    band,
-    top + VISIBLE_BAND_EPSILON_PX,
-    bottom - VISIBLE_BAND_EPSILON_PX,
-  );
-
 /** Every primitive a paragraph fragment paints, back to front. */
 export const paintParagraphFragment = (
   options: ParagraphPaintOptions,
@@ -1995,7 +1985,7 @@ export const paintParagraphFragment = (
     // lines there, but let pictures and raised text paint their overhangs.
     if (
       visibleBand &&
-      outsideTextBand(
+      isTextOutsideBand(
         visibleBand,
         geometry.baselineYPx - line.ascent,
         geometry.baselineYPx + line.descent,

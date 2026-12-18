@@ -13,8 +13,8 @@ import {
   type TableFragmentRowClip,
   tableFragmentRowClips,
 } from "../layout-engine/measure/tableFragmentRows";
+import { isTextOutsideBand } from "../layout-engine/measure/tableVisibleBand";
 import {
-  BREAK_OFFSET_EPSILON,
   type TableRowFieldLine,
   tableRowFieldLines,
 } from "../layout-engine/tableRowBreak";
@@ -702,31 +702,16 @@ function buildTableRowShowings(
   return map;
 }
 
-/** The part of a split row a line is cut by: its cell's band when the cut runs per cell. */
-const bandFor = (
-  clip: TableFragmentRowClip,
-  { cellIndex }: TableRowFieldLine,
-) => clip.cells?.[cellIndex] ?? clip;
-
-/** Whether a page shows the line: a split row shows the lines ending in its part. */
+/**
+ * Whether a page paints the line: the display list's text test against the
+ * page's part of the row, its cell's own part when the cut runs per cell.
+ */
 const showsLine = (
   { clip }: TableRowPart,
-  line: TableRowFieldLine,
-): boolean => {
-  if (clip === undefined) {
-    return true;
-  }
-  const band = bandFor(clip, line);
-  return (
-    line.bottom > band.top + BREAK_OFFSET_EPSILON &&
-    line.bottom <= band.bottom + BREAK_OFFSET_EPSILON
-  );
-};
-
-/** Whether the line ends below the part: in overflow a fixed-height row clips. */
-const endsBelow = ({ clip }: TableRowPart, line: TableRowFieldLine): boolean =>
-  clip !== undefined &&
-  line.bottom > bandFor(clip, line).bottom + BREAK_OFFSET_EPSILON;
+  { cellIndex, text }: Extract<TableRowFieldLine, { kind: "line" }>,
+): boolean =>
+  clip === undefined ||
+  !isTextOutsideBand(clip.cells?.[cellIndex] ?? clip, text.top, text.bottom);
 
 function tableRowKey(blockId: BlockId, rowIndex: number): string {
   return `${blockId}:${rowIndex}`;
@@ -834,19 +819,25 @@ function tableRowPlacement(
       detail: `row ${String(field.rowIndex)} of table ${String(field.blockId)} lays out no line for the field`,
     };
   }
-  const shown = showings.parts.find((part) => showsLine(part, line));
-  if (shown !== undefined) {
-    return { kind: "page", place: shown.place };
+  switch (line.kind) {
+    case "clippedAway":
+      // Painted on no page: it takes the row's first, as a field in a block
+      // no page places reads page 1.
+      return { kind: "page", place: first.place };
+    case "line": {
+      const shown = showings.parts.find((part) => showsLine(part, line));
+      return shown === undefined
+        ? {
+            kind: "unplaced",
+            place: first.place,
+            detail: `no part of row ${String(field.rowIndex)} of table ${String(field.blockId)} paints the field's line, ${String(line.text.top)} to ${String(line.text.bottom)}px into the row`,
+          }
+        : { kind: "page", place: shown.place };
+    }
+    default:
+      line satisfies never;
+      return panic("unhandled table row field line");
   }
-  // A line a fixed-height row clips away paints on no page.
-  if (showings.parts.every((part) => endsBelow(part, line))) {
-    return { kind: "page", place: first.place };
-  }
-  return {
-    kind: "unplaced",
-    place: first.place,
-    detail: `no part of row ${String(field.rowIndex)} of table ${String(field.blockId)} holds the field's line, ending ${String(line.bottom)}px into the row`,
-  };
 }
 
 function collectFieldAnchors(block: FlowBlock, out: FieldAnchor[]): void {

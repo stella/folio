@@ -3356,7 +3356,29 @@ describe("minimum-height table row pagination", () => {
 });
 
 describe("tableRowFieldLines", () => {
-  test("places each field at the bottom of its line, in its own cell", () => {
+  test("a fixed-height row clips away only the lines that start below it", () => {
+    const { block, measure } = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })],
+        exactHeight: 50,
+      },
+    ]);
+    const lines = tableRowFieldLines(block, measure, 0);
+    expect(
+      [...lines].map(([run, line]) =>
+        line.kind === "line"
+          ? [run.pmStart, line.text.top, line.text.bottom]
+          : [run.pmStart, line.kind],
+      ),
+    ).toEqual([
+      [1, 0, 20],
+      [2, 20, 40],
+      [3, 40, 60],
+      [4, "clippedAway"],
+    ]);
+  });
+
+  test("places each field at its line's text, in its own cell", () => {
     const { block, measure } = fieldTable("t", [
       {
         cells: [
@@ -3367,11 +3389,11 @@ describe("tableRowFieldLines", () => {
     ]);
     const lines = tableRowFieldLines(block, measure, 0);
     expect(
-      [...lines].map(([run, line]) => [
-        run.pmStart,
-        line.cellIndex,
-        line.bottom,
-      ]),
+      [...lines].map(([run, line]) =>
+        line.kind === "line"
+          ? [run.pmStart, line.cellIndex, line.text.bottom]
+          : [run.pmStart, line.kind],
+      ),
     ).toEqual([
       [1, 0, 20],
       [2, 0, 40],
@@ -3389,11 +3411,11 @@ describe("tableRowFieldLines", () => {
     ]);
     const lines = tableRowFieldLines(block, measure, 0);
     expect(
-      [...lines].map(([run, line]) => [
-        run.pmStart,
-        line.cellIndex,
-        line.bottom,
-      ]),
+      [...lines].map(([run, line]) =>
+        line.kind === "line"
+          ? [run.pmStart, line.cellIndex, line.text.bottom]
+          : [run.pmStart, line.kind],
+      ),
     ).toEqual([
       [1, 0, 20],
       [2, 0, 40],

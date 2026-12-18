@@ -33,6 +33,27 @@ export const isOutsideBand = (
   bottom: number,
 ): boolean => band !== undefined && (bottom <= band.top || top >= band.bottom);
 
+/** Absorbs floating-point drift from accumulating non-integer line heights. */
+const VISIBLE_BAND_EPSILON_PX = 1e-4;
+
+/**
+ * Whether text spanning `[top, bottom)` paints nothing in `band`: the band is
+ * empty, or the text lies wholly above or below it. The display list skips
+ * text by this test, and field placement finds the page a line paints on by
+ * it, so the two agree on every slice of a split row.
+ */
+export const isTextOutsideBand = (
+  band: VisibleBand,
+  top: number,
+  bottom: number,
+): boolean =>
+  band.bottom <= band.top + VISIBLE_BAND_EPSILON_PX ||
+  isOutsideBand(
+    band,
+    top + VISIBLE_BAND_EPSILON_PX,
+    bottom - VISIBLE_BAND_EPSILON_PX,
+  );
+
 /**
  * Where a row's paint ends: a merged cell belongs to the row that opens it and
  * reaches through every row it spans. `rowTops` has `rows.length + 1` entries.
