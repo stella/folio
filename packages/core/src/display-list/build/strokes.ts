@@ -284,14 +284,10 @@ const strokeWith = (
   }
 
   const css = resolveCssBorderStroke(border);
-  // A sub-pixel authored width comes back from the painter's helper as a
-  // 1px stroke whose colour carries the fractional coverage. Undo exactly that
-  // substitution: keep the authored width, keep the plain colour.
+  // The CSS helper mixes a sub-pixel width's coverage into the colour; the
+  // stroke keeps the plain colour at `paintedStrokeWidth`.
   const isSubPixelEncoded = css.color.startsWith("color-mix");
   const thicknessPx = paintedStrokeWidth(border.width);
-  if (thicknessPx <= 0) {
-    return {};
-  }
 
   const colorSource = isSubPixelEncoded
     ? (border.color ?? "#000000")
