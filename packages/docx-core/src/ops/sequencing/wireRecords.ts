@@ -23,6 +23,7 @@ import type {
   Endnote,
   Footnote,
   HeaderFooter,
+  LiftedGroupTextBox,
   NumberingDefinitions,
   NumberingInstance,
   Paragraph,
@@ -329,10 +330,13 @@ type DrawingBranch<Mode extends DrawingRawXmlMode | undefined> =
     ? Extract<DrawingContent, { rawXmlMode: Mode }>
     : Extract<DrawingContent, { rawXmlMode?: undefined }>;
 
+const liftedTextBox = object({
+  path: array(natural),
+  text: string,
+} satisfies RecordFields<LiftedGroupTextBox>);
+
 const liftedTextBoxes: Validator = (value) =>
-  Array.isArray(value) &&
-  value.length > 0 &&
-  value.every(object({ path: array(natural), text: string }));
+  Array.isArray(value) && value.length > 0 && value.every(liftedTextBox);
 
 /**
  * A drawing's fields by its raw XML mode, each exhaustive over the model's
