@@ -24,6 +24,7 @@ import type {
   ImagePosition,
   ImageWrap,
   ImageWrapPolygon,
+  LiftedGroupTextBox,
   LineSpacingRule,
   ListMarkerFormatting,
   NonVisualDrawingNames,
@@ -696,6 +697,11 @@ export type ImageAttrs = {
    * compare against this rather than re-baseline on its own edited projection.
    */
   _docxRawImageFingerprint?: string;
+  /**
+   * The text boxes the parser lifted out of the group a preview-only drawing
+   * draws: they stand after it, and only they go back into its XML.
+   */
+  _docxLiftedTextBoxes?: LiftedGroupTextBox[];
   /** Embedded-object previews use their authored box as the exact line height. */
   _docxObjectPreview?: boolean;
   /**

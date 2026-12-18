@@ -333,6 +333,7 @@ export type {
   ShapeOutline,
   ShapeTextBody,
   DrawingGroupChild,
+  LiftedGroupTextBox,
   Shape,
   TextBox,
   TableCell,

@@ -323,6 +323,7 @@ const runContentKinds = {
     rawXml: optional(string),
     rawImageFingerprint: optional(string),
     rawXmlMode: boundedJson,
+    liftedTextBoxes: boundedJson,
   },
   shape: { type: string, shape: present, alternateContent: boundedJson },
 } satisfies Kinds<RunContent>;

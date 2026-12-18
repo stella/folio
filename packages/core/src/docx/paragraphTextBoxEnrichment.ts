@@ -1,8 +1,11 @@
+import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
+
 import type {
   Hyperlink,
   Image,
   ImagePosition,
   InlineSdt,
+  LiftedGroupTextBox,
   MediaFile,
   Paragraph,
   ParagraphContent,
@@ -386,7 +389,12 @@ const liftGroupTextBoxesInRun = (
   const lifted: Run["content"] = [];
   for (const item of run.content) {
     lifted.push(item);
-    if (item.type !== "drawing" || item.rawXml === undefined) {
+    // Only a group the preview draws lifts text boxes out: one kept as it
+    // was read draws them itself.
+    if (
+      item.type !== "drawing" ||
+      item.rawXmlMode !== DRAWING_RAW_XML_MODES.PREVIEW_ONLY
+    ) {
       continue;
     }
     const frames = groupPreviewTextBoxes(item.image);
@@ -394,12 +402,18 @@ const liftGroupTextBoxesInRun = (
       continue;
     }
     liftedGroupPreviews.add(item.image);
+    const liftedTextBoxes: LiftedGroupTextBox[] = [];
     for (const frame of frames) {
       const shape = groupTextBoxShape(item.image, frame, parsers);
-      if (shape) {
+      if (shape?.groupChild) {
         lifted.push({ type: "shape", shape });
+        liftedTextBoxes.push({
+          path: shape.groupChild.path,
+          text: shape.groupChild.text,
+        });
       }
     }
+    if (liftedTextBoxes.length > 0) item.liftedTextBoxes = liftedTextBoxes;
   }
   run.content = lifted;
 };

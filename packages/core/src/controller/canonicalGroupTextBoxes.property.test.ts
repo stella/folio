@@ -37,6 +37,11 @@ import {
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { parseDocx } from "../docx/parser";
+import {
+  groupDrawingAnchorIdsIn,
+  outsideGroupDrawing,
+  textBoxAnchorIdOf,
+} from "../prosemirror/anchoredTextBoxes";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
@@ -70,6 +75,7 @@ const ROOT_NAMESPACES = [
   `xmlns:wpg="${GROUP}"`,
   'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"',
   'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"',
+  'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"',
 ].join(" ");
 const PNG = Uint8Array.from(
   atob(
@@ -104,11 +110,33 @@ const groupXml = ({ id, texts, nested, picture }: GroupCase): string => {
   return `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="7" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>500000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>250000</wp:posOffset></wp:positionV><wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Group"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="${GROUP}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></wpg:grpSpPr>${boxes.join("")}</wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
 };
 
+/**
+ * A drawing that lifts no text boxes though its markup holds a group: a group
+ * with a child no preview draws, kept as it was read; or a text box, with a
+ * picture for a fallback, holding a group's drawing in its text.
+ */
+const UNLIFTED_HOSTS = ["declined", "textBox"] as const;
+type UnliftedHost = (typeof UNLIFTED_HOSTS)[number];
+
+const unliftedHostXml = (host: UnliftedHost, group: GroupCase): string => {
+  const held = groupXml({ ...group, id: group.id + 20 });
+  switch (host) {
+    case "declined":
+      return held.replace("</wpg:wgp>", "<wpg:graphicFrame/></wpg:wgp>");
+    case "textBox":
+      return `<mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="8" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${group.id + 40}" name="Text box"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr txBox="1"/><wps:spPr>${frame(0)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r>${held}</w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice><mc:Fallback><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="2000000" cy="1000000"/><wp:docPr id="${group.id + 60}" name="Fallback"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${group.id + 60}" name="dot.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImage"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr>${frame(0)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Fallback></mc:AlternateContent>`;
+    default:
+      return host satisfies never;
+  }
+};
+
 type PackageOptions = {
   group: GroupCase;
   other?: GroupCase | null;
   /** The text right after the group; none ends its paragraph there. */
   after?: string;
+  /** A drawing right before the group. */
+  before?: UnliftedHost;
 };
 
 /**
@@ -119,6 +147,7 @@ const packageWith = async ({
   group,
   other = null,
   after = "two",
+  before,
 }: PackageOptions): Promise<Document> => {
   const zip = new ZipArchive();
   zip.set(
@@ -140,7 +169,7 @@ const packageWith = async ({
       : `<w:r>${groupXml({ ...other, id: other.id + 10 })}</w:r><w:r><w:t>three</w:t></w:r>`;
   zip.set(
     "word/document.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r><w:r>${groupXml(group)}</w:r>${after === "" ? "" : `<w:r><w:t>${after}</w:t></w:r>`}${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r>${before === undefined ? "" : `<w:r>${unliftedHostXml(before, group)}</w:r>`}<w:r>${groupXml(group)}</w:r>${after === "" ? "" : `<w:r><w:t>${after}</w:t></w:r>`}${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
   );
   return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
 };
@@ -755,6 +784,7 @@ test("a picture pasted without its group's markup takes none of the group's text
                 _docxRawXml: null,
                 _docxRawXmlMode: null,
                 _docxRawImageFingerprint: null,
+                _docxLiftedTextBoxes: null,
               }),
             );
           else
@@ -1003,6 +1033,50 @@ test("a drag dropped onto itself changes nothing", async () => {
     {
       numRuns: 40,
       id: "a drag dropped onto itself changes nothing",
+    },
+  );
+});
+
+test("a drawing that lifted no text boxes holds none of those standing after it", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      group,
+      fc.constantFrom(...UNLIFTED_HOSTS),
+      async (generated, host) => {
+        const session = createCanonicalSession(
+          await packageWith({ group: generated, before: host }),
+        ).unwrap();
+        const { doc } = session.projection;
+        // The group's picture gone and its text boxes left behind, as a
+        // model can hold them: they now stand right after the drawing
+        // before it.
+        const image = positionsOf(doc, isImage).find(
+          (position) =>
+            doc.resolve(position + 1).nodeAfter?.type.name === "textBoxAnchor",
+        );
+        if (image === undefined) panic("The group drew no picture.");
+        const left = EditorState.create({ doc }).tr.delete(
+          image,
+          image + 1,
+        ).doc;
+        const anchorsEnd = afterAnchors(left, image - 1);
+        const orphans = new Set<string>();
+        left.nodesBetween(image, anchorsEnd, (node) => {
+          const anchorId = textBoxAnchorIdOf(node);
+          if (anchorId !== undefined) orphans.add(anchorId);
+        });
+        expect(orphans.size).toBe(generated.texts.length);
+        for (let position = image; position <= anchorsEnd; position += 1)
+          expect(outsideGroupDrawing(left, position)).toBe(position);
+        const held = groupDrawingAnchorIdsIn(left.content);
+        expect([...orphans].filter((anchorId) => held.has(anchorId))).toEqual(
+          [],
+        );
+      },
+    ),
+    {
+      numRuns: 40,
+      id: "a drawing that lifted no text boxes holds none of those standing after it",
     },
   );
 });

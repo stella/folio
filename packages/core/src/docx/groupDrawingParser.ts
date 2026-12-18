@@ -20,9 +20,7 @@ import {
   getChildElements,
   getLocalName,
   getTextContent,
-  OOXML_NAMESPACE_SCOPE,
   parseNumericAttribute,
-  parseXml,
 } from "./xmlParser";
 import type { XmlElement } from "./xmlParser";
 
@@ -534,31 +532,6 @@ const hostedTextBoxes = (
     !root.flipV
     ? collectGroupTextBoxes(group, width, height)
     : [];
-};
-
-/**
- * The text boxes the paragraph parser lifts out of the group a captured
- * `w:drawing` carries, read from the capture alone: a group drawing refuses
- * edits to its image, so the capture still says what was read.
- */
-export const liftedGroupTextBoxes = (
-  rawXml: string,
-): readonly GroupTextBoxFrame[] => {
-  // An alternate-content capture holds the group in the branch it was read
-  // from; a Fallback holds none.
-  for (const drawing of findAllDeep(
-    parseXml(rawXml, OOXML_NAMESPACE_SCOPE),
-    "w",
-    "drawing",
-  )) {
-    const group = findDrawingGroup(drawing);
-    if (!group) continue;
-    const image = parseImage(drawing, undefined, undefined);
-    return image && image.size.width > 0 && image.size.height > 0
-      ? hostedTextBoxes(group, image)
-      : [];
-  }
-  return [];
 };
 
 /** The text boxes each group preview leaves to the layout, keyed by the preview. */

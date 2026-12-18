@@ -250,8 +250,6 @@ const fingerprint = (text: string): string => {
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
 };
 
-const DRAWING_GROUP = /<(?:[\w.-]+:)?(?:wgp|wpc)[\s/>]/u;
-
 /**
  * Identity of the text a group's `w:txbxContent` holds, read from its markup
  * alone: its text, tabs and breaks, and where each paragraph ends.
@@ -328,10 +326,6 @@ const textBoxContentAt = (
     undefined
   );
 };
-
-/** Whether a drawing's captured XML carries a DrawingML group. */
-export const carriesDrawingGroup = (rawXml: string): boolean =>
-  DRAWING_GROUP.test(rawXml);
 
 /**
  * The captured group XML with each edited text box's content replaced, or

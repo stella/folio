@@ -236,6 +236,12 @@ export type DrawingContent = WritableRecord &
         /** Required: a stale fingerprint is what marks the preview unsaveable rather than regenerable. */
         rawImageFingerprint: string;
         rawXmlMode: typeof DRAWING_RAW_XML_MODES.PREVIEW_ONLY;
+        /**
+         * The text boxes read out of the group or canvas this previews, which
+         * stand after it as text boxes of their own; absent when it lifted
+         * none. Only these go back into its XML.
+         */
+        liftedTextBoxes?: LiftedGroupTextBox[];
       }
   );
 
@@ -1296,6 +1302,10 @@ export type DrawingGroupChild = WritableRecord & {
   /** Fingerprint of the text content as read; a match means it is unedited. */
   content: string;
 };
+
+/** A text box read out of a group drawing, as the group's XML holds it. */
+export type LiftedGroupTextBox = WritableRecord &
+  Pick<DrawingGroupChild, "path" | "text">;
 
 /**
  * Shape/drawing object (wps:wsp)

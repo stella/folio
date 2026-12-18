@@ -27,7 +27,6 @@ import {
 import type { Transaction } from "prosemirror-state";
 import type { Transform } from "prosemirror-transform";
 
-import { carriesDrawingGroup } from "../docx/drawingGroupChildren";
 import { expectImageAttrs, expectTextBoxAttrs } from "./attrs";
 import { TEXT_BOX_ANCHOR_NODE_NAME } from "./extensions/nodes/TextBoxAnchorExtension";
 import { isBlockBoundaryNode } from "./keptRangeBoundaries";
@@ -96,6 +95,14 @@ const groupTextBoxAnchorIds = ($in: ResolvedPos): Set<string> => {
 };
 
 /**
+ * Whether `node` is the picture of a group drawing the parser lifted text
+ * boxes out of: the picture they stand behind.
+ */
+const liftsTextBoxes = (node: PMNode): boolean =>
+  node.type.name === "image" &&
+  expectImageAttrs(node)._docxLiftedTextBoxes !== undefined;
+
+/**
  * The picture of a group drawing and the anchors of the text boxes lifted out
  * of it, when `position` falls between the two or among the anchors: from
  * the picture's start to the last anchor's end. They are one drawing, which
@@ -124,16 +131,7 @@ const groupDrawingAround = (
     first -= 1;
   }
   const picture = parent.maybeChild(first - 1);
-  const markup =
-    picture?.type.name === "image"
-      ? expectImageAttrs(picture)._docxRawXml
-      : undefined;
-  if (
-    picture === null ||
-    !lifted.has(anchorId) ||
-    markup === undefined ||
-    !carriesDrawingGroup(markup)
-  )
+  if (picture === null || !lifted.has(anchorId) || !liftsTextBoxes(picture))
     return undefined;
   let to = position;
   for (let index = $at.index(); ; index += 1) {
@@ -179,9 +177,9 @@ export const backwardRangeAcrossGroupDrawings = (
 });
 
 /**
- * The anchor ids in `content` that follow the picture of a group drawing
- * carrying its markup, past nothing but other anchors. A group's text boxes
- * are in its markup: a picture without it holds none.
+ * The anchor ids in `content` that follow the picture of a group drawing the
+ * parser lifted text boxes out of, past nothing but other anchors. A picture
+ * pasted without its group's markup lifts none.
  */
 export const groupDrawingAnchorIdsIn = (content: Fragment): Set<string> => {
   const ids = new Set<string>();
@@ -198,11 +196,7 @@ export const groupDrawingAnchorIdsIn = (content: Fragment): Set<string> => {
         if (inGroup) ids.add(anchorId);
         return;
       }
-      const markup =
-        node.type.name === "image"
-          ? expectImageAttrs(node)._docxRawXml
-          : undefined;
-      inGroup = markup !== undefined && carriesDrawingGroup(markup);
+      inGroup = liftsTextBoxes(node);
     });
   };
   collect(content);

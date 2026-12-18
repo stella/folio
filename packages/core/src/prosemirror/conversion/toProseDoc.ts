@@ -91,6 +91,7 @@ import type {
   InlineSdt,
   InlineWrapper,
   Insertion,
+  LiftedGroupTextBox,
   MathEquation,
   MoveFrom,
   MoveTo,
@@ -5316,6 +5317,10 @@ function convertRunContent({
               content.rawXmlMode === DRAWING_RAW_XML_MODES.PRESERVE_ONLY
                 ? undefined
                 : content.rawImageFingerprint,
+            liftedTextBoxes:
+              content.rawXmlMode === DRAWING_RAW_XML_MODES.PREVIEW_ONLY
+                ? content.liftedTextBoxes
+                : undefined,
             runFormatting: carriedRunFormatting(authoredFormatting),
           }),
           marks,
@@ -5469,6 +5474,7 @@ type ConvertImageOptions = {
   rawXml: DrawingContent["rawXml"];
   rawXmlMode: DrawingContent["rawXmlMode"];
   rawImageFingerprint: string | undefined;
+  liftedTextBoxes: LiftedGroupTextBox[] | undefined;
   /** The `w:rPr` of the run the drawing came from; see `carriedRunFormatting`. */
   runFormatting: TextFormatting | undefined;
 };
@@ -5564,6 +5570,7 @@ function convertImage({
   rawXml,
   rawXmlMode,
   rawImageFingerprint,
+  liftedTextBoxes,
   runFormatting,
 }: ConvertImageOptions): PMNode {
   // Convert EMU to pixels for proper sizing
@@ -5781,6 +5788,11 @@ function convertImage({
     _docxRawXml: rawXml,
     _docxRawXmlMode: rawXmlMode,
     _docxRawImageFingerprint: rawImageFingerprint,
+    // Copy: ProseMirror keeps object-valued attrs by reference.
+    _docxLiftedTextBoxes: liftedTextBoxes?.map(({ path, text }) => ({
+      path: [...path],
+      text,
+    })),
     _docxObjectPreview:
       rawXml !== undefined &&
       /<(?:[A-Za-z_][\w.-]*:)?object(?:\s|>)/u.test(rawXml),

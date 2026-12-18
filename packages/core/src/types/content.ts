@@ -46,6 +46,7 @@ export type {
   InlineSdt,
   Insertion,
   InstrTextContent,
+  LiftedGroupTextBox,
   LineNumberRestart,
   MathEquation,
   MoveFrom,

@@ -19,11 +19,14 @@
  * not hold it, nor into a group it does not stand behind.
  */
 
+import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
+
 import type {
   DrawingContent,
   DrawingGroupChild,
   Hyperlink,
   InlineSdt,
+  LiftedGroupTextBox,
   Paragraph,
   ParagraphContent,
   Run,
@@ -33,26 +36,19 @@ import type {
   TrackedRunChange,
 } from "../../types/document";
 import {
-  carriesDrawingGroup,
-  groupTextBoxText,
   groupTextContentFingerprint,
   replaceGroupTextBoxContent,
 } from "../drawingGroupChildren";
 import type { GroupTextBoxEdit } from "../drawingGroupChildren";
-import { liftedGroupTextBoxes } from "../groupDrawingParser";
 
 type SerializeTextBody = (blocks: ShapeTextBody["content"]) => string;
 
 type GroupDrawing = {
   drawing: DrawingContent;
-  rawXml: string;
   /** The tracked changes the drawing is in, outermost first. */
   revision: string;
-  /**
-   * The paths of the text boxes the group lifts, in the order they were
-   * lifted, with the text each holds. Read once a text box might go back.
-   */
-  lifted?: readonly { path: string; text: string }[];
+  /** The text boxes the parser lifted out of the group, in that order. */
+  lifted: readonly LiftedGroupTextBox[];
   /** The first of `lifted` a later text box can still go back into. */
   next: number;
 };
@@ -111,12 +107,10 @@ const takesBack = (
   group: GroupDrawing,
   { path, text }: DrawingGroupChild,
 ): boolean => {
-  group.lifted ??= liftedGroupTextBoxes(group.rawXml).map((frame) => ({
-    path: frame.path.join("/"),
-    text: groupTextBoxText(frame.wsp),
-  }));
   const pathKey = path.join("/");
-  const place = group.lifted.findIndex((lifted) => lifted.path === pathKey);
+  const place = group.lifted.findIndex(
+    (lifted) => lifted.path.join("/") === pathKey,
+  );
   if (place < group.next || group.lifted[place]?.text !== text) return false;
   group.next = place + 1;
   return true;
@@ -165,13 +159,13 @@ export const writeGroupTextBoxesBack = (
       for (const content of run.content) {
         if (
           content.type === "drawing" &&
-          content.rawXml !== undefined &&
-          carriesDrawingGroup(content.rawXml)
+          content.rawXmlMode === DRAWING_RAW_XML_MODES.PREVIEW_ONLY &&
+          content.liftedTextBoxes !== undefined
         )
           behind = {
             drawing: content,
-            rawXml: content.rawXml,
             revision,
+            lifted: content.liftedTextBoxes,
             next: 0,
           };
         else if (content.type !== "shape" || !content.shape.groupChild)

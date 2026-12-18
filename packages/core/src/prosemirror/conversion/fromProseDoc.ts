@@ -6161,6 +6161,13 @@ const drawingFromImageAttrs = (
             ? EDITED_PREVIEW_FINGERPRINT
             : imageRawXmlFingerprint(image),
         rawXmlMode: DRAWING_RAW_XML_MODES.PREVIEW_ONLY,
+        ...(attrs._docxLiftedTextBoxes === undefined
+          ? {}
+          : {
+              liftedTextBoxes: attrs._docxLiftedTextBoxes.map(
+                ({ path, text }) => ({ path: [...path], text }),
+              ),
+            }),
       };
     default:
       return mode satisfies never;
