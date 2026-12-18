@@ -1,5 +1,6 @@
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 
+import { contentHash128 } from "../layout-engine/measure/contentHash";
 import type { Image, MediaFile, RelationshipMap } from "../types/document";
 import { paintedImageSrc } from "../utils/sanitizeImageSrc";
 import { sliceText } from "../utils/sliceText";
@@ -319,8 +320,13 @@ const renderPicture = (
   const imageWidth = width / visibleWidth;
   const imageHeight = height / visibleHeight;
   // A browser paints this SVG as one picture, so a picture inside it in a
-  // format no browser draws shows its placeholder here.
-  const image = `<image x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" href="${escapeXmlAttribute(paintedImageSrc(src))}" preserveAspectRatio="none"/>`;
+  // format no browser draws shows its placeholder here. The SVG is what
+  // compare, clipboard and save know the group's picture by, so it names the
+  // picture it stands in for: groups that differ only there stay apart.
+  const painted = paintedImageSrc(src);
+  const standsFor =
+    painted === src ? "" : ` data-folio-source="${contentHash128(src)}"`;
+  const image = `<image x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" href="${escapeXmlAttribute(painted)}"${standsFor} preserveAspectRatio="none"/>`;
   if (left === 0 && top === 0 && right === 0 && bottom === 0) {
     return image;
   }
