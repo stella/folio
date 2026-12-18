@@ -266,7 +266,7 @@ function canSplitCenteredBothSidesWrap(
   return rectLeft > 0 && rectRight < contentWidth;
 }
 
-function largestSideMargins(
+export function largestSideMargins(
   rectLeft: number,
   rectRight: number,
   contentWidth: number,
