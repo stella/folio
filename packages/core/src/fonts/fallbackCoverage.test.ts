@@ -63,22 +63,28 @@ const hex = (character: string): string =>
   `U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
 
 describe("bundled face fallbacks", () => {
-  test.each(VARIANTS)(
-    "loads the packaged Montserrat face before generic fallbacks in %o",
-    ({ bold, italic }) => {
-      const binaries = faces.source.load({
-        family: "montserrat",
-        bold,
-        italic,
-      });
-      const font = binaries
-        .map(parse)
-        .find((face) => face.glyphIdFor(0x41) !== 0);
-      expect(font?.postScriptName).toMatch(/^Montserrat/);
-      expect(font?.postScriptName.includes("Bold")).toBe(bold);
-      expect(font?.postScriptName.includes("Italic")).toBe(italic);
-    },
-  );
+  for (const [family, classification] of [
+    ["montserrat", "exact"],
+    ["Verdana", "mapped"],
+  ] as const) {
+    test.each(VARIANTS)(
+      `loads the packaged Montserrat face for ${family} before generic fallbacks in %o`,
+      ({ bold, italic }) => {
+        const request = { family, bold, italic };
+        expect(faces.preflight(request)).toEqual({
+          classification,
+          bundledFamily: "Montserrat",
+        });
+        const font = faces.source
+          .load(request)
+          .map(parse)
+          .find((face) => face.glyphIdFor(0x41) !== 0);
+        expect(font?.postScriptName).toMatch(/^Montserrat/);
+        expect(font?.postScriptName.includes("Bold")).toBe(bold);
+        expect(font?.postScriptName.includes("Italic")).toBe(italic);
+      },
+    );
+  }
 
   test.each(VARIANTS)(
     "uses the generic text face for missing letters and marks in %o",
