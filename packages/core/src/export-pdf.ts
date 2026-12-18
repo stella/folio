@@ -34,8 +34,12 @@ import type {
   DisplayFontFace,
   DisplayList,
   DisplayMetadata,
-  DisplayUnsupported,
 } from "./display-list/types";
+import {
+  buildPdfExportFidelityReport,
+  type PdfExportDiagnostics,
+  type PdfExportFidelityReport,
+} from "./export-pdf-fidelity";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import type {
   HeadlessFontRequest,
@@ -51,7 +55,6 @@ import {
 import { MAX_PDF_DOCUMENT_PNG_PIXELS, MAX_PDF_PNG_PIXELS } from "./pdf/images";
 import { convertTiffToPng } from "./pdf/tiff";
 import { writePdf } from "./pdf/writePdf";
-import type { PdfSubstitution, PdfUnencodable } from "./pdf/writePdf";
 import type { DocxInput } from "./utils/docxInput";
 
 const ExportPdfErrorBase: TaggedErrorClass<"ExportPdfError"> =
@@ -81,19 +84,13 @@ export type ExportDocxToPdfOptions = {
   readonly pages?: readonly number[];
 };
 
-export type ExportDocxToPdfResult = {
+export type ExportDocxToPdfResult = PdfExportDiagnostics & {
   readonly bytes: Uint8Array;
   readonly pageCount: number;
-  /** Constructs the display list or the PDF could not represent. */
-  readonly unsupported: readonly DisplayUnsupported[];
-  /** Stories the headless pipeline does not paginate. */
-  readonly layoutGaps: readonly HeadlessLayoutGap[];
-  /** Faces measured with a stand-in. */
-  readonly measurementSubstitutions: readonly HeadlessFontSubstitution[];
-  /** Faces embedded as a stand-in. */
-  readonly embeddingSubstitutions: readonly PdfSubstitution[];
-  /** Code points painted as `.notdef` because no supplied face covers them. */
-  readonly unencodable: readonly PdfUnencodable[];
+  /** Layout and measurement diagnostics cover the document. Painting and
+   * embedding diagnostics cover the selected pages. No reported loss does
+   * not establish visual equivalence. */
+  readonly fidelity: PdfExportFidelityReport;
 };
 
 const toFontRequest = ({
@@ -186,11 +183,19 @@ export const exportDocxToPdf = async (
   const written = await writeDisplayListPdf(list, options);
   if (written.isErr()) return Result.err(written.error);
 
-  return Result.ok({
-    ...written.value,
+  const diagnostics = {
     unsupported: [...list.unsupported, ...written.value.unsupported],
     layoutGaps: built.value.layoutGaps,
     measurementSubstitutions: built.value.measurementSubstitutions,
+    embeddingSubstitutions: written.value.embeddingSubstitutions,
+    unencodable: written.value.unencodable,
+  } satisfies PdfExportDiagnostics;
+
+  return Result.ok({
+    bytes: written.value.bytes,
+    pageCount: written.value.pageCount,
+    ...diagnostics,
+    fidelity: buildPdfExportFidelityReport(diagnostics),
   });
 };
 
