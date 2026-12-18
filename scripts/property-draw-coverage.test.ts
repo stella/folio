@@ -139,5 +139,22 @@ describe("assertions over a property's draw", () => {
         ].join("\n"),
       ),
     ).toEqual([]);
+    // A direct write to an imported tally, or to a value that shares a name
+    // with a type-only import, is still a write.
+    expect(
+      drawCoverageAssertions(
+        "probe.ts",
+        [
+          'import fc from "fast-check";',
+          'import { seen } from "tallies";',
+          'import type { Hits } from "tallies";',
+          "const Hits = new Set<number>();",
+          "const run = (p: unknown) => p;",
+          "run(fc.property(fc.nat(), (n) => { seen.add(n); Hits.add(n); }));",
+          "expect(seen.size).toBe(1);",
+          "expect(Hits.size).toBe(1);",
+        ].join("\n"),
+      ).map(({ site, tallies }) => `${site} ${tallies.join(",")}`),
+    ).toEqual(["probe.ts:7 seen", "probe.ts:8 Hits"]);
   });
 });
