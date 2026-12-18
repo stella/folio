@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock, TableBlock, TableCell, TableRow } from "../types";
+import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
 import { measureParagraph } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
 import {
@@ -63,14 +64,16 @@ const widthsFor = (options: Parameters<typeof expandAutoFitColumns>[0]) =>
 
 describe("intrinsic autofit column distribution", () => {
   test("a fractional reduction below the unwrapped width breaks at a space", () => {
-    const block = paragraph("label", "ID 001");
-    const line = measureParagraph(block, 400).lines.at(0);
-    if (!line) throw new TypeError("Expected a text line");
-    const limit = line.width - 0.125;
-    expect(measureParagraph(block, limit).lines).toHaveLength(1);
-    expect(
-      measureParagraph(block, limit, { widthMode: "intrinsic-cell" }).lines,
-    ).toHaveLength(2);
+    withFakeTextMeasure(() => {
+      const block = paragraph("label", "ID 001");
+      const line = measureParagraph(block, 400).lines.at(0);
+      if (!line) throw new TypeError("Expected a text line");
+      const limit = line.width - 0.125;
+      expect(measureParagraph(block, limit).lines).toHaveLength(1);
+      expect(
+        measureParagraph(block, limit, { widthMode: "intrinsic-cell" }).lines,
+      ).toHaveLength(2);
+    });
   });
   test("distributes room between interval minima and max preferred widths across rows", () => {
     const r0c0 = autoCell("r0c0", {
