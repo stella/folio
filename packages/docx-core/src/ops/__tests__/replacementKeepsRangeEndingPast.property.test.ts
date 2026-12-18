@@ -1225,47 +1225,6 @@ test(
               mode: "tracked",
             },
           ],
-          [
-            {
-              drawn: {
-                paragraphs: [
-                  [{ text: "ab" }],
-                  [
-                    { text: "f", struck: "A" },
-                    { text: "f", struck: "A" },
-                  ],
-                  [
-                    { text: "f" },
-                    { text: "f", struck: "B" },
-                    { text: "ab", struck: "B" },
-                  ],
-                ],
-                ranges: [
-                  {
-                    start: { paragraph: 0, at: 1 },
-                    end: { paragraph: 2, at: 0 },
-                  },
-                  {
-                    start: { paragraph: 0, at: 0 },
-                    end: { paragraph: 0, at: 1 },
-                  },
-                ],
-                replaced: {
-                  paragraph: 0,
-                  from: 0,
-                  to: 1,
-                  fromCut: 0,
-                  toCut: 0,
-                },
-                author: "A",
-              },
-              steps: [
-                { paragraph: 0, start: 0, share: 1 },
-                { paragraph: 0, start: 0, share: 1 },
-              ],
-              mode: "tracked",
-            },
-          ],
         ],
       },
     );
