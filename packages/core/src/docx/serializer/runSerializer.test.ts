@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Run } from "../../types/document";
 import { EMPHASIS_MARK_VALUES } from "../../types/documentEnumValues";
 import { serializeRun } from "./runSerializer";
@@ -17,7 +18,7 @@ const FLOAT_INLINE_IMAGE: Run = {
       type: "drawing",
       image: {
         type: "image",
-        rId: "rId7",
+        rId: fixtureRelationshipId("rId7"),
         size: { width: 5_610_225, height: 495_299.99999999994 },
         wrap: { type: "inline" },
         padding: { top: 0.4, bottom: 0.6, left: 0, right: 0 },
@@ -33,7 +34,7 @@ const FLOAT_FLOATING_IMAGE: Run = {
       type: "drawing",
       image: {
         type: "image",
-        rId: "rId8",
+        rId: fixtureRelationshipId("rId8"),
         size: { width: 1_905_000.0000000002, height: 933_449.9999999999 },
         wrap: {
           type: "square",
@@ -64,7 +65,7 @@ const FLOAT_BEHIND_IMAGE: Run = {
       type: "drawing",
       image: {
         type: "image",
-        rId: "rId9",
+        rId: fixtureRelationshipId("rId9"),
         size: { width: 495_299.99999999994, height: 495_299.99999999994 },
         wrap: { type: "behind" },
         position: {
@@ -150,7 +151,9 @@ describe("runSerializer relationship ids", () => {
           type: "drawing",
           image: {
             type: "image",
-            rId: 'rId1"/><w:t>injected</w:t><a:blip r:embed="rId2',
+            rId: fixtureRelationshipId(
+              'rId1"/><w:t>injected</w:t><a:blip r:embed="rId2',
+            ),
             size: { width: 1, height: 1 },
             wrap: { type: "inline" },
           },

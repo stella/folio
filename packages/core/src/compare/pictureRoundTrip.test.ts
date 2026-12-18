@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { relationshipIdOf } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { createDocx } from "../docx/rezip";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
@@ -30,7 +31,7 @@ const picture: ParagraphContent = {
       type: "drawing",
       image: {
         type: "image",
-        rId: relationshipIdOf("rId_img_picture"),
+        rId: fixtureRelationshipId("rId_img_picture"),
         src: PICTURE,
         filename: "picture.png",
         size: { width: 914_400, height: 914_400 },
