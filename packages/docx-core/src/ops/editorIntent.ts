@@ -4395,8 +4395,8 @@ const directTextInsertion = (
 });
 
 // A plain caret cannot cut a wrapper, select a marker or replace a range.
-// Keep this dispatch outside the general planner so the first keystroke
-// need not initialize the paths for structural edits.
+// Skip those walks but share the operation, application and inverse with
+// range replacements. An explicit block allocator still needs validation.
 const compileInStory = (
   document: Document,
   input: CompileEditorIntentOptions,

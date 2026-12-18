@@ -3,13 +3,16 @@ import fc from "fast-check";
 
 import { assertProperty } from "../../../../../test/property-testing";
 import type { Document } from "../../model/document";
-import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
+import {
+  allocateEditorIntentIds,
+  compileEditorIntent,
+  TYPED_TEXT_FORMATTING,
+} from "../editorIntent";
 import { OP_STORIES } from "../types";
 import { textFormattingArbitrary } from "./documentArbitraries";
 
-const tokens = fc.array(fc.constantFrom("a", " ", "é", "ř", "文", "😀"), {
-  maxLength: 8,
-});
+const token = fc.constantFrom("a", " ", "é", "ř", "文", "😀");
+const tokens = fc.array(token, { maxLength: 8 });
 
 test("plain typing and general replacement agree on the operation, application, inverse and caret", () => {
   assertProperty(
@@ -17,14 +20,33 @@ test("plain typing and general replacement agree on the operation, application, 
       fc.record({
         left: tokens,
         right: tokens,
-        typed: tokens,
+        typed: fc.array(fc.oneof(token, fc.constantFrom("\n", "\r", "\t")), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        typedFormatting: fc.constantFrom(
+          TYPED_TEXT_FORMATTING.CARET,
+          TYPED_TEXT_FORMATTING.BODY_TEXT,
+        ),
+        explicitEnd: fc.boolean(),
+        offset: fc.option(fc.integer({ min: -1, max: 18 }), { nil: undefined }),
         formatting: fc.option(textFormattingArbitrary, { nil: undefined }),
         explicitGap: fc.boolean(),
         supplyIds: fc.boolean(),
       }),
-      ({ left, right, typed, formatting, explicitGap, supplyIds }) => {
+      ({
+        left,
+        right,
+        typed,
+        formatting,
+        explicitGap,
+        supplyIds,
+        typedFormatting,
+        explicitEnd,
+        offset,
+      }) => {
         const prefix = left.join("");
-        const text = prefix + right.join("");
+        const text = prefix + (right.join("") || (prefix ? "" : "a"));
         const blockId = "00000002";
         const document: Document = {
           package: {
@@ -34,16 +56,13 @@ test("plain typing and general replacement agree on the operation, application, 
                 {
                   type: "paragraph",
                   paraId: blockId,
-                  content:
-                    text.length === 0
-                      ? []
-                      : [
-                          {
-                            type: "run",
-                            ...(formatting === undefined ? {} : { formatting }),
-                            content: [{ type: "text", text }],
-                          },
-                        ],
+                  content: [
+                    {
+                      type: "run",
+                      ...(formatting === undefined ? {} : { formatting }),
+                      content: [{ type: "text", text }],
+                    },
+                  ],
                 },
               ],
             },
@@ -52,13 +71,12 @@ test("plain typing and general replacement agree on the operation, application, 
         const at = {
           story: OP_STORIES.MAIN,
           blockId,
-          offset: prefix.length,
-          ...(explicitGap ? { zeroWidthBefore: 0 } : {}),
+          offset: offset ?? prefix.length,
         } as const;
         const intent = {
           type: "replaceText",
-          from: at,
-          to: at,
+          from: explicitGap ? { ...at, zeroWidthBefore: 0 } : at,
+          to: explicitEnd ? { ...at, zeroWidthBefore: 0 } : at,
           text: typed.join(""),
         } as const;
         const mode = {
@@ -67,17 +85,20 @@ test("plain typing and general replacement agree on the operation, application, 
             ? { newIds: allocateEditorIntentIds(document, intent).newIds }
             : {}),
         } as const;
-        const direct = compileEditorIntent(document, { intent, mode });
+        const direct = compileEditorIntent(document, {
+          intent,
+          mode,
+          typedFormatting,
+        });
         // An explicit allocator uses the general planner. Typing consumes no block IDs.
         const general = compileEditorIntent(document, {
           intent,
           mode,
+          typedFormatting,
           firstBlockId: 1,
         });
         if (general.isErr()) {
-          expect(direct.isErr() && direct.error.reason).toBe(
-            general.error.reason,
-          );
+          expect(direct.isErr() && direct.error).toEqual(general.error);
           return;
         }
         expect(direct.unwrap()).toEqual(general.value);
