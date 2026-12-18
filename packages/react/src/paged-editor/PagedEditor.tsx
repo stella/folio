@@ -1806,7 +1806,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * The initial font waits in flight, one token each: the pre-view wait and
      * the body view's wait can overlap, and ending one must not end the other.
      */
-    const pendingInitialFontWaitsRef = useRef(new Set<object>());
+    const pendingInitialFontWaitsRef = useRef(
+      new Set<{ doc: EditorState["doc"] }>(),
+    );
+    const viewLayoutIdentityRef = useRef<string | null>(null);
     /** A layout-input change arrived during the initial font wait. */
     const layoutInputDeferredByFontWaitRef = useRef(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -5882,19 +5885,29 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return undefined;
       }
 
-      // A view that already holds the document lays the pages out from its own
-      // state: the hidden editor creates it before this effect runs, as a
-      // seeded canonical session does. Only without one (a view not requested
-      // yet, or a refused seed) is the document converted for the pages here.
-      const initialState =
-        hiddenPMRef.current?.getView()?.state ?? readPrecomputedInitialState();
+      // A seeded view can receive its load identity after its first layout.
+      // During typing the view can also be ahead of the last laid-out state
+      // when the host echoes an edit. Neither transition is a new document.
+      const view = hiddenPMRef.current?.getView();
+      if (
+        view &&
+        (viewLayoutIdentityRef.current === documentIdentity ||
+          layoutSessionRef.current.lastPmDoc === view.state.doc ||
+          [...pendingInitialFontWaitsRef.current].some((wait) =>
+            wait.doc.eq(view.state.doc),
+          ))
+      ) {
+        viewLayoutIdentityRef.current = documentIdentity;
+        return undefined;
+      }
+      const initialState = view?.state ?? readPrecomputedInitialState();
       if (!initialState) return undefined;
       precomputedInitialDocumentRef.current = document;
       directivesRef.current =
         templateDirectivesKey.getState(initialState)?.ranges ?? [];
 
       let cancelled = false;
-      const fontWait = {};
+      const fontWait = { doc: initialState.doc };
       pendingInitialFontWaitsRef.current.add(fontWait);
       const fontWaitStartedAt = performance.now();
       const runAfterFontWait = () => {
@@ -5903,6 +5916,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         pendingInitialFontWaitsRef.current.delete(fontWait);
+        if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
         recordLayoutPhase(
           "initial",
@@ -5932,6 +5946,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
     }, [
       document,
+      documentIdentity,
       readPrecomputedInitialState,
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
@@ -6019,14 +6034,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         const runInitialLayout = (currentView: EditorView) => {
-          runLayoutPipeline(currentView.state, { reason: "initial" });
+          // Read the latest committed inputs after the font wait. This pass
+          // includes any change the layout-input effect deferred meanwhile.
+          layoutInputDeferredByFontWaitRef.current = false;
+          runLayoutPipelineRef.current(currentView.state, {
+            reason: "initial",
+          });
           updateSelectionOverlay(currentView.state);
           updateAnonymizationOverlay();
           updateDirectivesOverlay();
           updateAISuggestionsOverlay();
         };
 
-        const fontWait = {};
+        const fontWait = { doc: view.state.doc };
         pendingInitialFontWaitsRef.current.add(fontWait);
         const fontWaitStartedAt = performance.now();
         const runAfterFontWait = () => {
@@ -6074,6 +6094,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
+      viewLayoutIdentityRef.current = null;
       onEditorViewReadyRef.current?.(null);
     }, []);
 
