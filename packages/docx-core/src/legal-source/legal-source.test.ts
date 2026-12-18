@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import type { Paragraph } from "../model/content";
 import { ZipArchive } from "../zip/archive";
 import {
   compileLegalSourceToDocument,
@@ -384,18 +385,10 @@ const bodyParagraphs = (
       )
     : [];
 
-const runsOf = (paragraph: { content: { type: string }[] }) =>
+const runsOf = (paragraph: Paragraph) =>
   paragraph.content.flatMap((node) => {
-    if (node.type === "run" && "formatting" in node && "content" in node) {
-      return [node];
-    }
-    if (
-      node.type === "hyperlink" &&
-      "children" in node &&
-      Array.isArray(node.children)
-    ) {
-      return node.children;
-    }
+    if (node.type === "run" && "formatting" in node) return [node];
+    if (node.type === "hyperlink") return node.children;
     return [];
   });
 
