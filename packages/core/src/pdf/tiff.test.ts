@@ -215,27 +215,27 @@ describe("uncompressed classic TIFF RGB/RGBA decoding", () => {
       name: "little-endian single-strip LONG",
       littleEndian: true,
       rowsPerStrip: 3,
-      offsetType: TYPE_LONG as const,
+      offsetType: TYPE_LONG,
     },
     {
       name: "big-endian single-strip SHORT",
       littleEndian: false,
       rowsPerStrip: 3,
-      offsetType: TYPE_SHORT as const,
+      offsetType: TYPE_SHORT,
     },
     {
       name: "little-endian multi-strip SHORT",
       littleEndian: true,
       rowsPerStrip: 1,
-      offsetType: TYPE_SHORT as const,
+      offsetType: TYPE_SHORT,
     },
     {
       name: "big-endian multi-strip LONG",
       littleEndian: false,
       rowsPerStrip: 2,
-      offsetType: TYPE_LONG as const,
+      offsetType: TYPE_LONG,
     },
-  ])(
+  ] as const)(
     "decodes RGB ($name) and round-trips through PDF PNG decoding",
     ({ littleEndian, rowsPerStrip, offsetType }) => {
       const width = 4;
