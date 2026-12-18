@@ -20,7 +20,12 @@ import type { DisplayColor, DisplayPrimitive, DisplayRect } from "../types";
 import { parseDisplayColor } from "./colors";
 
 /** The flat backdrop a preview is drawn on, behind every shape. */
-const PREVIEW_BACKGROUND: DisplayColor = { r: 0xee, g: 0xf2, b: 0xf7, a: 1 };
+export const PREVIEW_BACKGROUND: DisplayColor = {
+  r: 0xee,
+  g: 0xf2,
+  b: 0xf7,
+  a: 1,
+};
 
 /** A shape whose `a:srgbClr` was missing or is not a colour. */
 const PREVIEW_SHAPE_FILL: DisplayColor = { r: 0xe8, g: 0xee, b: 0xf7, a: 1 };

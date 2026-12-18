@@ -24,11 +24,6 @@
 
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import { survivingComments } from "@stll/docx-core/ops";
-
-import { buildDisplayList } from "./display-list/build/buildDisplayList";
-import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
-import { readVectorPicture } from "./display-list/build/vectorPicture";
 import { selectDisplayPages } from "./display-list/selectDisplayPages";
 import type {
   DisplayFontFace,
@@ -41,7 +36,7 @@ import type {
   HeadlessFontSource,
   HeadlessFontSubstitution,
 } from "./fonts/headlessMeasure";
-import { layoutDocxHeadless } from "./headless-layout";
+import { layoutHeadlessDisplayList } from "./headless-display-list";
 import type { HeadlessLayoutGap } from "./headless-layout";
 import {
   getMeasureProvider,
@@ -235,41 +230,20 @@ const buildWithHeadlessProvider = async (
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> => {
   const headless = installHeadlessMeasureProvider(options.fonts);
 
-  const laidOut = await layoutDocxHeadless(input, { pageGap: 0 });
-  if (laidOut.isErr()) {
+  const built = await layoutHeadlessDisplayList(input, options.metadata);
+  if (built.isErr()) {
     return Result.err(
       new ExportPdfError({
-        message: laidOut.error.message,
-        cause: laidOut.error,
+        message: built.error.message,
+        cause: built.error,
       }),
     );
   }
-
-  const list = buildDisplayList({
-    layout: laidOut.value.layout,
-    blockLookup: laidOut.value.blockLookup,
-    // Without these the producer must assume every render-option construct
-    // might be present, and reports a gap for a document that has none.
-    documentFeatures: laidOut.value.documentFeatures,
-    // The page furniture the layout does not carry: page borders, the
-    // watermark, the header and footer stories, the footnote bodies. An export
-    // that omits them prints the body of a page rather than the page.
-    ...laidOut.value.furniture,
-    embeddedFonts: laidOut.value.embeddedFonts,
-    readVectorPicture,
-    ...(laidOut.value.document.package.document.comments === undefined
-      ? {}
-      : {
-          comments: displayCommentsFrom(
-            survivingComments(laidOut.value.document),
-          ),
-        }),
-    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
-  });
+  const { laidOut, list } = built.value;
 
   return Result.ok({
     list,
-    layoutGaps: laidOut.value.unsupported,
+    layoutGaps: laidOut.unsupported,
     measurementSubstitutions: headless.substitutions(),
   });
 };
