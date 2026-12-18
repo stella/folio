@@ -148,6 +148,7 @@ import {
   underlineCenterYPx,
   underlineThicknessPx,
 } from "./textDecorations";
+import { unsupportedItem } from "./unsupported";
 import {
   directionOfLevel,
   type LevelPiece,
@@ -366,11 +367,11 @@ const paintParagraphChrome = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `paragraph shading ${shading}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `paragraph shading ${shading}`,
+      });
     }
   }
 
@@ -428,11 +429,11 @@ const paintParagraphChrome = ({
     }
     const { stroke, unresolvedColor } = resolveBorderStroke(border);
     if (unresolvedColor !== undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `paragraph border colour ${unresolvedColor}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `paragraph border colour ${unresolvedColor}`,
+      });
     }
     if (stroke) {
       primitives.push(line(stroke));
@@ -623,11 +624,12 @@ const unresolvedDirection = (
     : undefined) ?? (paragraphIsRtl ? "rtl" : "ltr");
 
 const reportUnresolvedOrder = (context: BuildContext): void => {
-  context.unsupported.report(
-    UNSUPPORTED_CONSTRUCT.bidiReordering,
-    context.pageIndex,
-    "a right-to-left line is placed in logical order; the text shaper is not loaded",
-  );
+  context.unsupported.report({
+    construct: UNSUPPORTED_CONSTRUCT.bidiReordering,
+    pageIndex: context.pageIndex,
+    detail:
+      "a right-to-left line is placed in logical order; the text shaper is not loaded",
+  });
 };
 
 /**
@@ -776,11 +778,11 @@ const emitGlyphRun = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `run background ${background}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `run background ${background}`,
+      });
     }
   }
 
@@ -1073,32 +1075,32 @@ const emitDecorations = ({
 const reportRunEffects = (run: TextRun, context: BuildContext): void => {
   const { unsupported, pageIndex } = context;
   if (getHorizontalScaleFactor(run.horizontalScale) !== 1) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.horizontalScale,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.horizontalScale,
       pageIndex,
-      `w:w ${String(run.horizontalScale)}% is carried on the run and painted by the DOM backend; the PDF backend paints unnarrowed glyphs at the measured advances`,
-    );
+      detail: `w:w ${String(run.horizontalScale)}% is carried on the run and painted by the DOM backend; the PDF backend paints unnarrowed glyphs at the measured advances`,
+    });
   }
   if (run.textEffect) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textEffect,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textEffect,
       pageIndex,
-      `w:effect ${run.textEffect}`,
-    );
+      detail: `w:effect ${run.textEffect}`,
+    });
   }
   if (run.emphasisMark) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.emphasisMark,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.emphasisMark,
       pageIndex,
-      `w:em ${run.emphasisMark}`,
-    );
+      detail: `w:em ${run.emphasisMark}`,
+    });
   }
   if (run.emboss || run.imprint || run.textShadow) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textShadowEffect,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textShadowEffect,
       pageIndex,
-      "w:emboss / w:imprint / w:shadow paint as plain glyphs",
-    );
+      detail: "w:emboss / w:imprint / w:shadow paint as plain glyphs",
+    });
   }
 };
 
@@ -1301,11 +1303,12 @@ const paintLine = ({
     switch (run.kind) {
       case "text": {
         if (run.hidden) {
-          context.unsupported.report(
-            UNSUPPORTED_CONSTRUCT.hiddenRun,
-            context.pageIndex,
-            "w:vanish text is suppressed, as Word's print view suppresses it",
-          );
+          context.unsupported.report({
+            construct: UNSUPPORTED_CONSTRUCT.hiddenRun,
+            pageIndex: context.pageIndex,
+            detail:
+              "w:vanish text is suppressed, as Word's print view suppresses it",
+          });
           break;
         }
         const pieces = directionPiecesOf(index, 0, run.text.length);
@@ -1438,11 +1441,12 @@ const paintLine = ({
             direction: "ltr",
           });
         });
-        context.unsupported.report(
-          UNSUPPORTED_CONSTRUCT.mathRun,
-          context.pageIndex,
-          "OMML painted as renderMathFallback's plain text, not as typeset math",
-        );
+        context.unsupported.report({
+          construct: UNSUPPORTED_CONSTRUCT.mathRun,
+          pageIndex: context.pageIndex,
+          detail:
+            "OMML painted as renderMathFallback's plain text, not as typeset math",
+        });
         break;
       }
       case "tab": {
@@ -1514,6 +1518,7 @@ const paintLine = ({
             rect: imageRect,
             context,
             label: "inline image",
+            item: unsupportedItem(context, block.id, run),
           });
           if (
             inlinePictureViewport === undefined ||

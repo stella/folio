@@ -659,6 +659,19 @@ export type DisplayUnsupported = {
   readonly construct: string;
   readonly pageIndex: number;
   readonly detail: string;
+  /** The placed item left unpainted, where the producer knows which one. */
+  readonly item?: DisplayUnsupportedItem;
+};
+
+/**
+ * A block of one story, and the run within it when the report is about one
+ * run. The story keeps a header block apart from a body block that happens to
+ * share its id.
+ */
+export type DisplayUnsupportedItem = {
+  readonly story: DisplayStoryRef;
+  readonly blockId: string;
+  readonly run?: { readonly pmStart: number; readonly pmEnd: number };
 };
 
 export type DisplayList = {

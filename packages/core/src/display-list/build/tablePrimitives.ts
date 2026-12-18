@@ -75,6 +75,7 @@ import { paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveBorderStroke } from "./strokes";
+import { unsupportedItem } from "./unsupported";
 
 /** A cell edge is "visible" for collapse purposes on style alone, as the painter decides it. */
 const hasVisibleBorder = (border: CellBorderSpec | undefined): boolean =>
@@ -104,11 +105,11 @@ const strokeFor = (
   }
   const { stroke, unresolvedColor } = resolveBorderStroke(border);
   if (unresolvedColor !== undefined) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.unresolvedColor,
-      context.pageIndex,
-      `${label} colour ${unresolvedColor}`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+      pageIndex: context.pageIndex,
+      detail: `${label} colour ${unresolvedColor}`,
+    });
   }
   return stroke;
 };
@@ -251,11 +252,11 @@ const paintCell = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `table cell background ${cell.background}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `table cell background ${cell.background}`,
+      });
     }
   }
 
@@ -347,11 +348,11 @@ const paintCell = ({
   // vertical flow this builder paints horizontally is the same report whichever
   // of `ST_TextDirection`'s spellings the cell used.
   if (cellTextRotationDegrees(cell.textDirection) !== 0) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.verticalCellText,
-      context.pageIndex,
-      `w:textDirection ${cell.textDirection} paints horizontally`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
+      pageIndex: context.pageIndex,
+      detail: `w:textDirection ${cell.textDirection} paints horizontally`,
+    });
   }
 
   // The cell's own chrome first, then its content through the composer so the
@@ -452,13 +453,17 @@ const paintCellBlocks = ({
     const block = blocks[index];
     const measure = measures[index];
     if (!block || !measure) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.missingBlock,
-        context.pageIndex,
-        block === undefined
-          ? `table cell content at index ${String(index)} has no block`
-          : `table cell block ${String(block.id)} has no measure`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+        pageIndex: context.pageIndex,
+        detail:
+          block === undefined
+            ? `table cell content at index ${String(index)} has no block`
+            : `table cell block ${String(block.id)} has no measure`,
+        ...(block === undefined
+          ? {}
+          : { item: unsupportedItem(context, block.id) }),
+      });
       continue;
     }
     const placement = placeTableCellBlock(flowState, block, measure);
@@ -578,11 +583,12 @@ const paintCellBlocks = ({
       continue;
     }
 
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.fragmentKind,
-      context.pageIndex,
-      `table cell content of kind ${block.kind} is not painted`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+      pageIndex: context.pageIndex,
+      detail: `table cell content of kind ${block.kind} is not painted`,
+      item: unsupportedItem(context, block.id),
+    });
   }
 };
 
@@ -698,11 +704,11 @@ const paintTableBody = ({
     }
     const fill = parseDisplayColor(row.gapFill);
     if (!fill) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `table cell spacing fill ${row.gapFill}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `table cell spacing fill ${row.gapFill}`,
+      });
       return;
     }
     const rects = tableRowGapRects({

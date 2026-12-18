@@ -27,11 +27,13 @@ import type {
   DisplayRasterSource,
   DisplayRect,
   DisplaySvgSource,
+  DisplayUnsupportedItem,
 } from "../types";
 import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { paintPreview } from "./previewPrimitives";
 import { resolveBorderStroke } from "./strokes";
+import { unsupportedItem } from "./unsupported";
 
 const DATA_URL_PATTERN = /^data:([^;,]*)(?:;charset=[^;,]*)?(;base64)?,(.*)$/su;
 
@@ -378,6 +380,8 @@ export type PaintImageOptions = {
   readonly context: BuildContext;
   /** Names the construct in an `unsupported` entry, e.g. `"anchored image"`. */
   readonly label: string;
+  /** The placed picture a report about it names. */
+  readonly item: DisplayUnsupportedItem;
 };
 
 const opacityOf = (source: ImageVisualSource): number =>
@@ -397,6 +401,7 @@ const paintBitmap = ({
   rect,
   context,
   label,
+  item,
 }: PaintImageOptions): readonly DisplayPrimitive[] => {
   const ref = context.images.intern(source.src);
   if (ref === undefined) {
@@ -405,11 +410,12 @@ const paintBitmap = ({
     const construct = reason.includes("not PNG or JPEG")
       ? UNSUPPORTED_CONSTRUCT.imageFormat
       : UNSUPPORTED_CONSTRUCT.imageSource;
-    context.unsupported.report(
+    context.unsupported.report({
       construct,
-      context.pageIndex,
-      `${label}: ${reason}`,
-    );
+      pageIndex: context.pageIndex,
+      detail: `${label}: ${reason}`,
+      item,
+    });
     return [];
   }
   const crop = cropOf(source);
@@ -435,6 +441,7 @@ export const paintImage = ({
   rect,
   context,
   label,
+  item,
 }: PaintImageOptions): readonly DisplayPrimitive[] => {
   const primitives: DisplayPrimitive[] = [];
   // A drawing with a descriptor has no bytes and needs none: its shapes are
@@ -442,7 +449,7 @@ export const paintImage = ({
   // primitive but has to wrap the drawn shapes, because a rect carries none.
   const drawn =
     source.preview === undefined
-      ? paintBitmap({ source, rect, context, label })
+      ? paintBitmap({ source, rect, context, label, item })
       : withOpacity(paintPreview(source.preview, rect), opacityOf(source));
 
   if (drawn.length > 0) {
@@ -469,11 +476,12 @@ export const paintImage = ({
       color: source.borderColor ?? "#000000",
     });
     if (unresolvedColor !== undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `${label} border colour ${unresolvedColor}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `${label} border colour ${unresolvedColor}`,
+        item,
+      });
     }
     if (stroke) {
       // `applyImageBorder` sets `box-sizing: border-box`, so the border paints
@@ -512,4 +520,5 @@ export const paintImageFragment = (
     },
     context,
     label: `image block ${String(fragment.blockId)}`,
+    item: unsupportedItem(context, fragment.blockId),
   });

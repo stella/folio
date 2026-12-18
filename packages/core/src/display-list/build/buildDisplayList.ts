@@ -66,7 +66,7 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import { UnsupportedCollector } from "./unsupported";
+import { UnsupportedCollector, unsupportedItem } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
 
 /** Document-wide gaps are attributed to the first page, the only one certain to exist. */
@@ -269,11 +269,12 @@ const paintFragment = ({
 }: PaintFragmentOptions): void => {
   const { block, measure } = entry;
   const mismatch = (): void => {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.measureMismatch,
-      context.pageIndex,
-      `${fragment.kind} fragment ${String(fragment.blockId)} has a ${block.kind} block and a ${measure.kind} measure`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+      pageIndex: context.pageIndex,
+      detail: `${fragment.kind} fragment ${String(fragment.blockId)} has a ${block.kind} block and a ${measure.kind} measure`,
+      item: unsupportedItem(context, fragment.blockId),
+    });
   };
 
   switch (fragment.kind) {
@@ -338,11 +339,11 @@ const paintFragment = ({
       return;
     default: {
       const unreachable: never = fragment;
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.fragmentKind,
-        context.pageIndex,
-        `fragment kind ${JSON.stringify(unreachable)} has no builder`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+        pageIndex: context.pageIndex,
+        detail: `fragment kind ${JSON.stringify(unreachable)} has no builder`,
+      });
     }
   }
 };
@@ -479,11 +480,12 @@ const buildPage = ({
       for (const [index, fragment] of page.fragments.entries()) {
         const entry = entries[index];
         if (!entry) {
-          unsupported.report(
-            UNSUPPORTED_CONSTRUCT.missingBlock,
+          unsupported.report({
+            construct: UNSUPPORTED_CONSTRUCT.missingBlock,
             pageIndex,
-            `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
-          );
+            detail: `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
+            item: unsupportedItem(context, fragment.blockId),
+          });
           continue;
         }
         const paint = (fragmentContext: BuildContext): void => {
@@ -664,11 +666,11 @@ export const createDisplayListBuilder = ({
       if (documentFeatures !== undefined && !documentFeatures[feature]) {
         continue;
       }
-      unsupported.report(
-        UNSUPPORTED_CONSTRUCT[feature],
-        FIRST_PAGE_INDEX,
+      unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT[feature],
+        pageIndex: FIRST_PAGE_INDEX,
         detail,
-      );
+      });
     }
   }
 
