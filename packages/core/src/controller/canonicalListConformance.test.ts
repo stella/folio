@@ -157,9 +157,9 @@ test.each(CACHE_CASES)(
     const authored = structuredClone(source);
     const projected = toProseDoc(source);
     const attrs = projected.firstChild?.attrs;
-    expect(attrs?.indentLeft).toBe(1440);
-    expect(attrs?.indentFirstLine).toBe(-480);
-    expect(attrs?.hangingIndent).toBe(true);
+    expect(attrs?.["indentLeft"]).toBe(1440);
+    expect(attrs?.["indentFirstLine"]).toBe(-480);
+    expect(attrs?.["hangingIndent"]).toBe(true);
     const bytes = await createDocx(source);
     const reopened = await parseDocx(bytes, { preloadFonts: false });
     expect(modelMarkdown(source)).toBe(modelMarkdown(reopened));
@@ -410,7 +410,8 @@ test.each(["editing", "suggesting"] as const)(
     try {
       const positions: number[] = [];
       driver.state.doc.forEach((node, offset) => {
-        if (node.attrs.numPr?.kind === "reference") positions.push(offset + 1);
+        if (node.attrs["numPr"]?.kind === "reference")
+          positions.push(offset + 1);
       });
       for (const position of positions) {
         driver.history.setSelection(position, position);
@@ -491,7 +492,7 @@ test.each(PROVENANCE_CASES)(
     try {
       let position: number | undefined;
       driver.state.doc.forEach((node, offset) => {
-        if (node.attrs.numPr?.kind === "reference") position = offset + 1;
+        if (node.attrs["numPr"]?.kind === "reference") position = offset + 1;
       });
       if (position === undefined)
         throw new TypeError("Provenance fixture lacks a numbered item.");

@@ -302,7 +302,7 @@ describe("the attribute remainder follows the record through the editor", () => 
         throw new Error("the projection produced no paragraph");
       }
       const leaf = paragraph.content.content.at(0);
-      if (!leaf?.isText || leaf.text === null) {
+      if (!leaf?.isText || leaf.text === undefined) {
         throw new Error("the projection produced no text leaf");
       }
 

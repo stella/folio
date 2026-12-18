@@ -15,6 +15,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Deletion, Insertion, Paragraph } from "../../types/document";
 import { serializeParagraph } from "./paragraphSerializer";
 
@@ -36,7 +37,7 @@ function deletedDrawingParagraph(): Paragraph {
             type: "drawing",
             image: {
               type: "image",
-              rId: "rIdImg1",
+              rId: fixtureRelationshipId("rIdImg1"),
               src: PNG_DATA_URL,
               size: { width: 914_400, height: 457_200 },
               wrap: { type: "inline" },
@@ -84,7 +85,7 @@ function deletedMixedTextAndDrawingParagraph(): Paragraph {
             type: "drawing",
             image: {
               type: "image",
-              rId: "rIdImg3",
+              rId: fixtureRelationshipId("rIdImg3"),
               src: PNG_DATA_URL,
               size: { width: 914_400, height: 457_200 },
               wrap: { type: "inline" },
@@ -113,7 +114,7 @@ function insertedDrawingParagraph(): Paragraph {
             type: "drawing",
             image: {
               type: "image",
-              rId: "rIdImg2",
+              rId: fixtureRelationshipId("rIdImg2"),
               src: PNG_DATA_URL,
               size: { width: 914_400, height: 457_200 },
               wrap: { type: "inline" },

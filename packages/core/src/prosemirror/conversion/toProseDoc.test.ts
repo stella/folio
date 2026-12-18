@@ -85,8 +85,8 @@ describe("toProseDoc", () => {
     };
 
     const attrs = toProseDoc(document).firstChild?.attrs;
-    expect(attrs?.numPr).toEqual({ kind: "levelOnly", ilvl: 1 });
-    expect(attrs?.numPrFromStyle).toEqual(
+    expect(attrs?.["numPr"]).toEqual({ kind: "levelOnly", ilvl: 1 });
+    expect(attrs?.["numPrFromStyle"]).toEqual(
       paragraphNumberingReference({ numId: 23, ilvl: 0 }),
     );
   });
@@ -123,8 +123,8 @@ describe("toProseDoc", () => {
     };
 
     const attrs = toProseDoc(document).firstChild?.attrs;
-    expect(attrs?.numPr).toEqual(paragraphNumberingReference({ numId: 7 }));
-    expect(attrs?.numPrFromStyle).toBeNull();
+    expect(attrs?.["numPr"]).toEqual(paragraphNumberingReference({ numId: 7 }));
+    expect(attrs?.["numPrFromStyle"]).toBeNull();
   });
 
   test("keeps the final section start on the internal document node", () => {
@@ -317,11 +317,11 @@ describe("toProseDoc", () => {
 
     const doc = toProseDoc(document, { styles: document.package.styles });
 
-    expect(doc.firstChild?.attrs.spaceAfter).toBe(160);
-    expect(doc.firstChild?.attrs.spacingFromDocDefaults).toEqual({
+    expect(doc.firstChild?.attrs["spaceAfter"]).toBe(160);
+    expect(doc.firstChild?.attrs["spacingFromDocDefaults"]).toEqual({
       after: true,
     });
-    expect(doc.firstChild?.attrs.spacingExplicit).toBeNull();
+    expect(doc.firstChild?.attrs["spacingExplicit"]).toBeNull();
   });
 
   test("tracks implicit default-style spacing so empty paragraphs retain it during layout", () => {
@@ -345,13 +345,13 @@ describe("toProseDoc", () => {
 
     const doc = toProseDoc(document, { styles: document.package.styles });
 
-    expect(doc.firstChild?.attrs.spaceBefore).toBe(120);
-    expect(doc.firstChild?.attrs.spaceAfter).toBe(160);
-    expect(doc.firstChild?.attrs.spacingFromImplicitDefaultStyle).toEqual({
+    expect(doc.firstChild?.attrs["spaceBefore"]).toBe(120);
+    expect(doc.firstChild?.attrs["spaceAfter"]).toBe(160);
+    expect(doc.firstChild?.attrs["spacingFromImplicitDefaultStyle"]).toEqual({
       before: true,
       after: true,
     });
-    expect(doc.firstChild?.attrs.spacingExplicit).toBeNull();
+    expect(doc.firstChild?.attrs["spacingExplicit"]).toBeNull();
   });
 
   test("direct first-line indent clears a hanging indent inherited from the paragraph style", () => {
@@ -384,9 +384,9 @@ describe("toProseDoc", () => {
 
     const doc = toProseDoc(document, { styles: document.package.styles });
 
-    expect(doc.firstChild?.attrs.indentLeft).toBe(360);
-    expect(doc.firstChild?.attrs.indentFirstLine).toBe(720);
-    expect(doc.firstChild?.attrs.hangingIndent).toBe(false);
+    expect(doc.firstChild?.attrs["indentLeft"]).toBe(360);
+    expect(doc.firstChild?.attrs["indentFirstLine"]).toBe(720);
+    expect(doc.firstChild?.attrs["hangingIndent"]).toBe(false);
   });
 
   test("direct tab clear retains inherited stops at other positions", () => {
@@ -424,7 +424,7 @@ describe("toProseDoc", () => {
 
     const doc = toProseDoc(document, { styles: document.package.styles });
 
-    expect(doc.firstChild?.attrs.tabs).toEqual([
+    expect(doc.firstChild?.attrs["tabs"]).toEqual([
       { position: 1701, alignment: "left" },
       { position: 4536, alignment: "clear" },
       { position: 9072, alignment: "right" },
@@ -507,7 +507,7 @@ describe("toProseDoc", () => {
     expect(text?.marks.some((mark) => mark.type.name === "bold")).toBe(true);
     expect(text?.marks.some((mark) => mark.type.name === "italic")).toBe(false);
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs["size"],
     ).toBe(20);
   });
 
@@ -546,7 +546,7 @@ describe("toProseDoc", () => {
     const text = doc.firstChild?.firstChild;
 
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs["size"],
     ).toBeUndefined();
   });
 
@@ -592,12 +592,14 @@ describe("toProseDoc", () => {
     const paragraph = doc.firstChild;
     const text = paragraph?.firstChild;
 
-    expect(paragraph?.attrs.defaultTextFormatting.fontSize).toBe(24);
+    expect(paragraph?.attrs["defaultTextFormatting"].fontSize).toBe(24);
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs["size"],
     ).toBe(24);
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs.ascii,
+      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Arial");
   });
 
@@ -645,9 +647,9 @@ describe("toProseDoc", () => {
     const paragraph = doc.firstChild;
     const text = paragraph?.firstChild;
 
-    expect(paragraph?.attrs.defaultTextFormatting.fontSize).toBe(24);
+    expect(paragraph?.attrs["defaultTextFormatting"].fontSize).toBe(24);
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      text?.marks.find((mark) => mark.type.name === "fontSize")?.attrs["size"],
     ).toBe(24);
   });
 
@@ -685,7 +687,9 @@ describe("toProseDoc", () => {
     const text = doc.firstChild?.firstChild;
 
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs.ascii,
+      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Arial");
   });
 
@@ -723,7 +727,9 @@ describe("toProseDoc", () => {
     const text = doc.firstChild?.firstChild;
 
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs.ascii,
+      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Arial");
   });
 
@@ -795,19 +801,24 @@ describe("toProseDoc", () => {
     const reference = doc.firstChild?.maybeChild(1);
 
     expect(
-      spaces?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      spaces?.marks.find((mark) => mark.type.name === "fontSize")?.attrs[
+        "size"
+      ],
     ).toBe(12);
     expect(
-      spaces?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs
-        .ascii,
+      spaces?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Times New Roman");
     expect(
-      reference?.marks.find((mark) => mark.type.name === "fontSize")?.attrs
-        .size,
+      reference?.marks.find((mark) => mark.type.name === "fontSize")?.attrs[
+        "size"
+      ],
     ).toBe(11);
     expect(
-      reference?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs
-        .ascii,
+      reference?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Calibri");
   });
 
@@ -856,8 +867,8 @@ describe("toProseDoc", () => {
     expect(text?.marks.some((mark) => mark.type.name === "textColor")).toBe(
       false,
     );
-    expect(paragraph?.attrs.defaultTextFormatting?.bold).toBeUndefined();
-    expect(paragraph?.attrs.defaultTextFormatting?.color).toBeUndefined();
+    expect(paragraph?.attrs["defaultTextFormatting"]?.bold).toBeUndefined();
+    expect(paragraph?.attrs["defaultTextFormatting"]?.color).toBeUndefined();
   });
 
   test("does not inherit paragraph mark all-caps onto visible text", () => {
@@ -925,7 +936,9 @@ describe("toProseDoc", () => {
     const paragraph = doc.firstChild;
     const text = paragraph?.firstChild;
 
-    expect(paragraph?.attrs.defaultTextFormatting?.vertAlign).toBeUndefined();
+    expect(
+      paragraph?.attrs["defaultTextFormatting"]?.vertAlign,
+    ).toBeUndefined();
     expect(text?.marks.some((mark) => mark.type.name === "superscript")).toBe(
       false,
     );
@@ -988,7 +1001,7 @@ describe("toProseDoc", () => {
 
     expect(tab?.type.name).toBe("tab");
     expect(
-      tab?.marks.find((mark) => mark.type.name === "underline")?.attrs.style,
+      tab?.marks.find((mark) => mark.type.name === "underline")?.attrs["style"],
     ).toBe("single");
   });
 
@@ -1034,10 +1047,10 @@ describe("toProseDoc", () => {
     );
     expect(
       label?.marks.find((mark) => mark.type.name === "runFormattingOverride")
-        ?.attrs.underline,
+        ?.attrs["underline"],
     ).toBeNull();
     expect(
-      tab?.marks.find((mark) => mark.type.name === "underline")?.attrs.style,
+      tab?.marks.find((mark) => mark.type.name === "underline")?.attrs["style"],
     ).toBe("single");
   });
 
@@ -1075,7 +1088,7 @@ describe("toProseDoc", () => {
     expect(text?.marks.some((mark) => mark.type.name === "bold")).toBe(false);
     expect(
       text?.marks.find((mark) => mark.type.name === "runFormattingOverride")
-        ?.attrs.bold,
+        ?.attrs["bold"],
     ).toBeNull();
   });
 
@@ -1125,10 +1138,12 @@ describe("toProseDoc", () => {
       (mark) => mark.type.name === "runFormattingOverride",
     );
 
-    expect(paragraph?.attrs._originalFormatting.runProperties).toMatchObject({
-      bold: true,
-      italic: true,
-    });
+    expect(paragraph?.attrs["_originalFormatting"].runProperties).toMatchObject(
+      {
+        bold: true,
+        italic: true,
+      },
+    );
     for (const markName of emphasisMarks) {
       expect(text?.marks.some((mark) => mark.type.name === markName)).toBe(
         false,
@@ -1136,8 +1151,9 @@ describe("toProseDoc", () => {
       expect(formattingOverride?.attrs[markName] ?? null).toBeNull();
     }
     expect(
-      text?.marks.find((mark) => mark.type.name === "characterStyle")?.attrs
-        .styleId,
+      text?.marks.find((mark) => mark.type.name === "characterStyle")?.attrs[
+        "styleId"
+      ],
     ).toBe("BodyCharacter");
 
     const rebuilt = fromProseDoc(doc, document, {
@@ -1185,7 +1201,7 @@ describe("toProseDoc", () => {
     const paragraph = doc.firstChild;
     const text = paragraph?.firstChild;
 
-    expect(paragraph?.attrs.defaultTextFormatting).toBeNull();
+    expect(paragraph?.attrs["defaultTextFormatting"]).toBeNull();
     expect(
       text?.marks.some((mark) => mark.type.name === "characterSpacing"),
     ).toBe(false);
@@ -1244,7 +1260,9 @@ describe("toProseDoc", () => {
 
     expect(text?.marks.some((mark) => mark.type.name === "bold")).toBe(true);
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs.ascii,
+      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Open Sans Light");
   });
 
@@ -1322,11 +1340,13 @@ describe("toProseDoc", () => {
     const text = doc.firstChild?.firstChild?.firstChild?.firstChild?.firstChild;
 
     expect(
-      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs.ascii,
+      text?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Aptos");
     expect(text?.marks.some((mark) => mark.type.name === "bold")).toBe(true);
     expect(
-      text?.marks.find((mark) => mark.type.name === "textColor")?.attrs.rgb,
+      text?.marks.find((mark) => mark.type.name === "textColor")?.attrs["rgb"],
     ).toBe("365F91");
   });
 
@@ -1397,7 +1417,7 @@ describe("toProseDoc", () => {
     table?.forEach((row) => {
       const run = row.firstChild?.firstChild?.firstChild;
       rowColors.push(
-        run?.marks.find((mark) => mark.type.name === "textColor")?.attrs.rgb,
+        run?.marks.find((mark) => mark.type.name === "textColor")?.attrs["rgb"],
       );
     });
     expect(rowColors).toEqual(["224488", "224488", "446622", "882244"]);
@@ -1476,9 +1496,9 @@ describe("toProseDoc", () => {
       (mark) => mark.type.name === "fontFamily",
     )?.attrs;
 
-    expect(fontFamily?.ascii).toBe("Arial");
-    expect(fontFamily?.hAnsi).toBe("Arial");
-    expect(fontFamily?.cs).toBe("Times New Roman");
+    expect(fontFamily?.["ascii"]).toBe("Arial");
+    expect(fontFamily?.["hAnsi"]).toBe("Arial");
+    expect(fontFamily?.["cs"]).toBe("Times New Roman");
   });
 
   test("resolves themed table-cell fills while preserving their OOXML metadata", () => {
@@ -1934,9 +1954,9 @@ describe("toProseDoc", () => {
     const doc = toProseDoc(document);
     const paragraph = doc.firstChild;
 
-    expect(paragraph?.attrs.spaceAfter).toBe(160);
-    expect(paragraph?.attrs.lineSpacing).toBe(259);
-    expect(paragraph?.attrs.lineSpacingRule).toBe("auto");
+    expect(paragraph?.attrs["spaceAfter"]).toBe(160);
+    expect(paragraph?.attrs["lineSpacing"]).toBe(259);
+    expect(paragraph?.attrs["lineSpacingRule"]).toBe("auto");
   });
 
   test("keeps paragraph style run defaults above default character style", () => {
@@ -1980,7 +2000,8 @@ describe("toProseDoc", () => {
     };
 
     const doc = toProseDoc(document, { styles: document.package.styles });
-    const defaultTextFormatting = doc.firstChild?.attrs.defaultTextFormatting;
+    const defaultTextFormatting =
+      doc.firstChild?.attrs["defaultTextFormatting"];
 
     expect(defaultTextFormatting?.fontFamily?.ascii).toBe("Arial");
     expect(defaultTextFormatting?.fontFamily?.hAnsi).toBe("Arial");
@@ -2024,7 +2045,8 @@ describe("toProseDoc", () => {
     };
 
     const doc = toProseDoc(document, { styles: document.package.styles });
-    const defaultTextFormatting = doc.firstChild?.attrs.defaultTextFormatting;
+    const defaultTextFormatting =
+      doc.firstChild?.attrs["defaultTextFormatting"];
 
     expect(defaultTextFormatting?.fontFamily?.ascii).toBe("Cambria");
     expect(defaultTextFormatting?.fontFamily?.hAnsi).toBe("Cambria");
@@ -2060,12 +2082,12 @@ describe("toProseDoc", () => {
     const field = doc.firstChild?.firstChild;
 
     expect(field?.type.name).toBe("field");
-    expect(field?.attrs.fieldType).toBe("MERGEFIELD");
-    expect(field?.attrs.instruction).toBe(
+    expect(field?.attrs["fieldType"]).toBe("MERGEFIELD");
+    expect(field?.attrs["instruction"]).toBe(
       ' MERGEFIELD "Client Name" \\* MERGEFORMAT ',
     );
-    expect(field?.attrs.displayText).toBe("Acme s.r.o.");
-    expect(field?.attrs.fieldKind).toBe("simple");
+    expect(field?.attrs["displayText"]).toBe("Acme s.r.o.");
+    expect(field?.attrs["fieldKind"]).toBe("simple");
   });
 
   test("preserves full authored formatting on a simple-field result", () => {
@@ -2112,7 +2134,7 @@ describe("toProseDoc", () => {
     const override = field?.marks.find(
       ({ type }) => type.name === "runFormattingOverride",
     );
-    expect(override?.attrs.noProof).toBe(true);
+    expect(override?.attrs["noProof"]).toBe(true);
 
     const rebuilt = fromProseDoc(prose, document, {
       stylesheetSource: { type: "package" },
@@ -2120,13 +2142,14 @@ describe("toProseDoc", () => {
     const paragraph = rebuilt.package.document.content.at(0);
     const rebuiltField =
       paragraph?.type === "paragraph" ? paragraph.content.at(0) : null;
-    if (
-      rebuiltField?.type !== "simpleField" ||
-      rebuiltField.content.at(0)?.type !== "run"
-    ) {
+    const resultRun =
+      rebuiltField?.type === "simpleField"
+        ? rebuiltField.content.at(0)
+        : undefined;
+    if (resultRun?.type !== "run") {
       throw new Error("Expected a simple field result run");
     }
-    expect(rebuiltField.content.at(0).formatting).toEqual({
+    expect(resultRun.formatting).toEqual({
       boldCs: true,
       italicCs: true,
       fontSizeCs: 27,
@@ -2203,10 +2226,10 @@ describe("toProseDoc", () => {
     const fieldFont = field?.marks.find(
       (mark) => mark.type.name === "fontFamily",
     );
-    const defaultTextFormatting = paragraph?.attrs.defaultTextFormatting;
+    const defaultTextFormatting = paragraph?.attrs["defaultTextFormatting"];
 
     expect(field?.type.name).toBe("structuredField");
-    expect(fieldFont?.attrs.ascii).toBe("CG Times");
+    expect(fieldFont?.attrs["ascii"]).toBe("CG Times");
     expect(defaultTextFormatting?.fontFamily?.ascii).toBe("CG Times");
   });
 
@@ -2291,7 +2314,7 @@ describe("toProseDoc", () => {
       Array.from({ length: sdt?.childCount ?? 0 }, (_, index) =>
         sdt?.child(index).marks.map((mark) => ({
           type: mark.type.name,
-          moveKind: mark.attrs.moveKind,
+          moveKind: mark.attrs["moveKind"],
         })),
       ),
     ).toEqual([
@@ -2364,7 +2387,9 @@ describe("toProseDoc", () => {
 
     const inserted = toProseDoc(document).firstChild?.firstChild;
     expect(
-      inserted?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      inserted?.marks.find((mark) => mark.type.name === "fontSize")?.attrs[
+        "size"
+      ],
     ).toBeUndefined();
   });
 
@@ -2398,7 +2423,9 @@ describe("toProseDoc", () => {
     const deleted = toProseDoc(document, { styles: document.package.styles })
       .firstChild?.firstChild;
     expect(
-      deleted?.marks.find((mark) => mark.type.name === "fontSize")?.attrs.size,
+      deleted?.marks.find((mark) => mark.type.name === "fontSize")?.attrs[
+        "size"
+      ],
     ).toBe(22);
   });
 
@@ -2431,8 +2458,9 @@ describe("toProseDoc", () => {
 
     const deleted = toProseDoc(document).firstChild?.firstChild;
     expect(
-      deleted?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs
-        .ascii,
+      deleted?.marks.find((mark) => mark.type.name === "fontFamily")?.attrs[
+        "ascii"
+      ],
     ).toBe("Times New Roman");
     expect(deleted?.marks.some((mark) => mark.type.name === "fontSize")).toBe(
       false,
@@ -2524,7 +2552,7 @@ describe("toProseDoc", () => {
       (mark) => mark.type.name === "comment",
     );
 
-    expect(commentMark?.attrs.commentId).toBe(42);
+    expect(commentMark?.attrs["commentId"]).toBe(42);
   });
 
   test("applies active comment ranges to every inline carrier", () => {
@@ -2596,7 +2624,8 @@ describe("toProseDoc", () => {
       }
       if (
         node.marks.some(
-          (mark) => mark.type.name === "comment" && mark.attrs.commentId === 99,
+          (mark) =>
+            mark.type.name === "comment" && mark.attrs["commentId"] === 99,
         )
       ) {
         commentMarkedNodeTypes.push(node.type.name);
@@ -2674,7 +2703,7 @@ describe("toProseDoc", () => {
         node.text,
         node.marks
           .filter((mark) => mark.type.name === "comment")
-          .map((mark) => mark.attrs.commentId),
+          .map((mark) => mark.attrs["commentId"]),
       );
       return true;
     });

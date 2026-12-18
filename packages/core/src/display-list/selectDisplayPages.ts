@@ -43,6 +43,9 @@ export const selectDisplayPages = (
       return pageIndex === undefined ? [] : [{ ...entry, pageIndex }];
     }),
     unsupported: list.unsupported.flatMap((entry) => {
+      if (entry.scope === "document") {
+        return pages.length === 0 ? [] : [{ ...entry, pageIndex: 0 }];
+      }
       const pageIndex = remap.get(entry.pageIndex);
       return pageIndex === undefined ? [] : [{ ...entry, pageIndex }];
     }),

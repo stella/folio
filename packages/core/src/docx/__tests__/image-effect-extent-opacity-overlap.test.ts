@@ -9,6 +9,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import { fromProseDoc } from "../../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document, Image, Run } from "../../types/document";
@@ -112,7 +113,7 @@ describe("wp:effectExtent stays separate from wp:inline/wp:anchor dist*", () => 
   test("inline image padding round-trips through <wp:effectExtent>, not dist*", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 1_000_000, height: 500_000 },
       wrap: { type: "inline" },
       // image.padding is OOXML's wp:effectExtent reservation (EMUs).
@@ -135,7 +136,7 @@ describe("wp:effectExtent stays separate from wp:inline/wp:anchor dist*", () => 
   test("inline image wrap.dist* serializes to wp:inline dist* attrs", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline", distT: 1, distB: 2, distL: 3, distR: 4 },
     });
@@ -147,7 +148,7 @@ describe("wp:effectExtent stays separate from wp:inline/wp:anchor dist*", () => 
   test("floating image keeps padding and wrap.dist* on independent elements", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "square", distT: 10, distB: 20, distL: 30, distR: 40 },
       padding: { top: 1, bottom: 2, left: 3, right: 4 },
@@ -163,7 +164,7 @@ describe("wp:effectExtent stays separate from wp:inline/wp:anchor dist*", () => 
   test("floating image preserves absent wrap distances", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "behind" },
       position: {
@@ -180,7 +181,7 @@ describe("wp:effectExtent stays separate from wp:inline/wp:anchor dist*", () => 
   test("explicit zero wrap distances remain explicit", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline", distT: 0, distB: 0, distL: 0, distR: 0 },
     });
@@ -201,7 +202,7 @@ describe("wp:effectExtent stays separate from wp:inline/wp:anchor dist*", () => 
   test("padding survives a full XML round-trip", () => {
     const original: Image = {
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 1_000_000, height: 500_000 },
       wrap: { type: "inline" },
       padding: { top: 100, bottom: 200, left: 300, right: 400 },
@@ -269,7 +270,7 @@ describe("a:alphaModFix opacity round-trip", () => {
   test("serialize opacity < 1 emits a:alphaModFix; opacity 1 omits it", () => {
     const opaque = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline" },
     });
@@ -277,7 +278,7 @@ describe("a:alphaModFix opacity round-trip", () => {
 
     const transparent = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline" },
       opacity: 0.5,
@@ -288,7 +289,7 @@ describe("a:alphaModFix opacity round-trip", () => {
   test("opacity round-trips through XML", () => {
     const original: Image = {
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline" },
       opacity: 0.25,
@@ -323,7 +324,7 @@ describe("a:lum brightness and contrast round-trip", () => {
   test("survives the editable model and regenerated DrawingML", () => {
     const image: Image = {
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline" },
       effects: { brightness: 70.001, contrast: -70 },
@@ -361,7 +362,7 @@ describe("a:lum brightness and contrast round-trip", () => {
   test("preserves explicit zeroes when regenerating", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "inline" },
       effects: { brightness: 0, contrast: 0 },
@@ -463,7 +464,7 @@ describe("wp:anchor layoutInCell / allowOverlap tri-state round-trip", () => {
   test('serializer emits explicit "0" only when the model says false', () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "square" },
       position: {
@@ -479,7 +480,7 @@ describe("wp:anchor layoutInCell / allowOverlap tri-state round-trip", () => {
   test('absent or explicit-true folds back to the spec default "1"', () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 100, height: 100 },
       wrap: { type: "square" },
       position: {

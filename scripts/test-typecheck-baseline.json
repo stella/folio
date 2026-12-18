@@ -56,16 +56,11 @@
     "TS2769": 2,
     "TS5097": 2
   },
-  "packages/core/scripts/benchmark-resolve-all.ts": {
-    "TS18048": 2,
-    "TS4111": 2
-  },
   "packages/core/scripts/differential/projection.ts": {
     "TS2322": 1
   },
   "packages/core/scripts/gen-fixture-header-vml-emf.mjs": {
-    "TS2532": 1,
-    "TS7006": 6,
+    "TS7006": 5,
     "TS7031": 3
   },
   "packages/core/scripts/paint-equivalence.ts": {
@@ -101,11 +96,8 @@
     "TS2379": 2
   },
   "packages/core/src/__tests__/layout-pipeline.integration.test.ts": {
-    "TS18048": 17,
-    "TS2339": 4,
     "TS2345": 6,
-    "TS2375": 2,
-    "TS2532": 95
+    "TS2375": 2
   },
   "packages/core/src/__tests__/noteReferenceReview.test.ts": {
     "TS2375": 1
@@ -133,12 +125,9 @@
     "TS2322": 2
   },
   "packages/core/src/ai-edits/aiEdits.test.ts": {
-    "TS18048": 13,
     "TS2322": 1,
     "TS2345": 1,
-    "TS2532": 3,
-    "TS2769": 4,
-    "TS4111": 1
+    "TS2769": 4
   },
   "packages/core/src/ai-edits/batchOverlap.test.ts": {
     "TS5097": 1
@@ -209,7 +198,6 @@
     "TS2345": 1
   },
   "packages/core/src/ai-edits/headless.test.ts": {
-    "TS18048": 1,
     "TS2740": 5,
     "TS2769": 2,
     "TS4104": 69
@@ -400,7 +388,6 @@
     "TS2769": 1
   },
   "packages/core/src/ai-edits/runPropertyFormatting.test.ts": {
-    "TS18048": 1,
     "TS2322": 2,
     "TS2339": 2,
     "TS2379": 2,
@@ -528,7 +515,6 @@
   },
   "packages/core/src/compare/content.test.ts": {
     "TS2339": 13,
-    "TS2532": 5,
     "TS2769": 6
   },
   "packages/core/src/compare/formatting.test.ts": {
@@ -536,11 +522,7 @@
   },
   "packages/core/src/compare/inline-atom-resources.test.ts": {
     "TS2339": 1,
-    "TS2769": 2,
-    "TS4111": 7
-  },
-  "packages/core/src/compare/inline-atoms-model.property.test.ts": {
-    "TS2375": 1
+    "TS2769": 2
   },
   "packages/core/src/compare/inline-atoms.test.ts": {
     "TS2322": 1,
@@ -571,9 +553,6 @@
   },
   "packages/core/src/compare/paragraphSplitMergeFormatting.test.ts": {
     "TS2769": 2
-  },
-  "packages/core/src/compare/pictureRoundTrip.test.ts": {
-    "TS2375": 1
   },
   "packages/core/src/compare/plan.test.ts": {
     "TS2322": 3,
@@ -635,20 +614,13 @@
   "packages/core/src/controller/canonicalClipboard.test.ts": {
     "TS2322": 2,
     "TS2345": 1,
-    "TS2379": 1,
-    "TS2532": 9
-  },
-  "packages/core/src/controller/canonicalClipboardResources.test.ts": {
-    "TS2532": 1
+    "TS2379": 1
   },
   "packages/core/src/controller/canonicalCollaboration.property.test.ts": {
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalCollapsedReplies.property.test.ts": {
     "TS2769": 3
-  },
-  "packages/core/src/controller/canonicalCommentGeometry.property.test.ts": {
-    "TS4111": 1
   },
   "packages/core/src/controller/canonicalCommentLifecycle.property.test.ts": {
     "TS2769": 1
@@ -657,9 +629,6 @@
     "TS2339": 1,
     "TS2345": 5,
     "TS2769": 2
-  },
-  "packages/core/src/controller/canonicalComposition.property.test.ts": {
-    "TS4111": 5
   },
   "packages/core/src/controller/canonicalContentControlValue.test.ts": {
     "TS2304": 3,
@@ -693,9 +662,6 @@
   "packages/core/src/controller/canonicalInsertBesidePendingJoin.test.ts": {
     "TS2740": 2,
     "TS2741": 1
-  },
-  "packages/core/src/controller/canonicalListConformance.test.ts": {
-    "TS4111": 5
   },
   "packages/core/src/controller/canonicalListSave.test.ts": {
     "TS2345": 3,
@@ -749,8 +715,7 @@
   },
   "packages/core/src/controller/canonicalSession.test.ts": {
     "TS2322": 1,
-    "TS2769": 4,
-    "TS4111": 7
+    "TS2769": 4
   },
   "packages/core/src/controller/canonicalSourceLeaves.property.test.ts": {
     "TS2345": 1
@@ -804,7 +769,6 @@
   "packages/core/src/controller/hiddenEditorManager.test.ts": {
     "TS2353": 1,
     "TS2367": 1,
-    "TS2532": 35,
     "TS2769": 1
   },
   "packages/core/src/controller/layoutPipeline.test.ts": {
@@ -817,13 +781,8 @@
   },
   "packages/core/src/controller/listReaderParity.property.test.ts": {
     "TS2322": 2,
-    "TS2339": 1,
     "TS2379": 1,
     "TS2769": 1
-  },
-  "packages/core/src/controller/markupViewLayout.property.test.ts": {
-    "TS18048": 2,
-    "TS4111": 2
   },
   "packages/core/src/controller/nestedDeletionBoundarySave.test.ts": {
     "TS2769": 1
@@ -857,7 +816,6 @@
     "TS2375": 2
   },
   "packages/core/src/display-list/build/buildDisplayList.test.ts": {
-    "TS18048": 1,
     "TS2339": 2,
     "TS7031": 1
   },
@@ -874,15 +832,8 @@
     "TS2339": 2,
     "TS2769": 1
   },
-  "packages/core/src/display-list/clippedTableRegions.test.ts": {
-    "TS4111": 7
-  },
   "packages/core/src/display-list/dom/renderDisplayListToDom.test.ts": {
-    "TS2769": 1,
-    "TS4111": 80
-  },
-  "packages/core/src/display-list/nestedTableRows.property.test.ts": {
-    "TS18048": 1
+    "TS2769": 1
   },
   "packages/core/src/display-list/pageContentParity.test.ts": {
     "TS1360": 1
@@ -894,30 +845,12 @@
     "TS2322": 1
   },
   "packages/core/src/docx/__tests__/corpusEditRoundtrip.test.ts": {
-    "TS18048": 1,
     "TS2322": 2,
     "TS2345": 2,
-    "TS2379": 1,
-    "TS2532": 4,
-    "TS4111": 1
+    "TS2379": 1
   },
   "packages/core/src/docx/__tests__/corpusRoundtrip.test.ts": {
     "TS2367": 1
-  },
-  "packages/core/src/docx/__tests__/differential.test.ts": {
-    "TS4111": 1
-  },
-  "packages/core/src/docx/__tests__/fontHintRoundtrip.test.ts": {
-    "TS18048": 1
-  },
-  "packages/core/src/docx/__tests__/horizontalScaleRoundtrip.test.ts": {
-    "TS18048": 1
-  },
-  "packages/core/src/docx/__tests__/image-crop-roundtrip.test.ts": {
-    "TS2322": 3
-  },
-  "packages/core/src/docx/__tests__/image-effect-extent-opacity-overlap.test.ts": {
-    "TS2322": 13
   },
   "packages/core/src/docx/__tests__/nil-borders-roundtrip.test.ts": {
     "TS2322": 1
@@ -925,18 +858,8 @@
   "packages/core/src/docx/__tests__/parserXmlMutations.ts": {
     "TS2769": 1
   },
-  "packages/core/src/docx/__tests__/partNamespaceDeclarations.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/docx/__tests__/repack-image-count.test.ts": {
     "TS2339": 1
-  },
-  "packages/core/src/docx/__tests__/roundtrip.property.test.ts": {
-    "TS18048": 28,
-    "TS4111": 46
-  },
-  "packages/core/src/docx/__tests__/runFormatting-cs.test.ts": {
-    "TS18048": 1
   },
   "packages/core/src/docx/__tests__/runFormatting-rtl-effect.test.ts": {
     "TS2322": 1
@@ -947,9 +870,6 @@
   },
   "packages/core/src/docx/anchorBehindDoc.property.test.ts": {
     "TS2554": 1
-  },
-  "packages/core/src/docx/attributeRemainderSurvival.test.ts": {
-    "TS18048": 3
   },
   "packages/core/src/docx/borderStyle.property.test.ts": {
     "TS2769": 2
@@ -971,9 +891,6 @@
   "packages/core/src/docx/commentIds.property.test.ts": {
     "TS2345": 3
   },
-  "packages/core/src/docx/commentParser.test.ts": {
-    "TS2532": 32
-  },
   "packages/core/src/docx/commentRangeAtTableLevel.test.ts": {
     "TS2341": 1
   },
@@ -992,34 +909,28 @@
     "TS2769": 1
   },
   "packages/core/src/docx/compatibility.test.ts": {
-    "TS2322": 3,
-    "TS2345": 1,
-    "TS2375": 1
+    "TS2322": 2,
+    "TS2345": 1
   },
   "packages/core/src/docx/containerChildren.property.test.ts": {
     "TS2322": 3
   },
   "packages/core/src/docx/createDocxStyleSet.test.ts": {
     "TS2339": 1,
-    "TS2412": 1,
-    "TS4111": 1
+    "TS2412": 1
   },
   "packages/core/src/docx/documentBlockReplay.property.test.ts": {
     "TS2412": 1
   },
   "packages/core/src/docx/drawingIdNormalization.test.ts": {
-    "TS2322": 2
+    "TS2322": 1
   },
   "packages/core/src/docx/drawingNumericIds.property.test.ts": {
     "TS1360": 2,
     "TS2375": 2
   },
   "packages/core/src/docx/drawingObjectNames.property.test.ts": {
-    "TS2322": 1,
     "TS2379": 1
-  },
-  "packages/core/src/docx/drawingPrefixIndependence.test.ts": {
-    "TS2769": 1
   },
   "packages/core/src/docx/drawingWrapPath.property.test.ts": {
     "TS2345": 4,
@@ -1056,14 +967,10 @@
   "packages/core/src/docx/foldedListNumberFields.property.test.ts": {
     "TS2769": 1
   },
-  "packages/core/src/docx/headerFooterMaterialize.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/docx/headerFooterVerbatim.test.ts": {
     "TS2769": 2
   },
   "packages/core/src/docx/hyperlinkCommentRangeBoundaries.test.ts": {
-    "TS18048": 12,
     "TS2769": 2
   },
   "packages/core/src/docx/hyperlinkMoveRangeOwnership.test.ts": {
@@ -1072,18 +979,11 @@
   "packages/core/src/docx/hyperlinkTargetFrame.property.test.ts": {
     "TS2353": 1
   },
-  "packages/core/src/docx/imageTrackedChangeSave.test.ts": {
-    "TS2412": 1
-  },
   "packages/core/src/docx/imageTransformAuthoredValue.property.test.ts": {
     "TS2322": 1
   },
   "packages/core/src/docx/importedIdCollisions.test.ts": {
     "TS2769": 1
-  },
-  "packages/core/src/docx/inlineSdtCommentRangeBoundaries.test.ts": {
-    "TS18048": 1,
-    "TS4111": 1
   },
   "packages/core/src/docx/linkedComplexField.test.ts": {
     "TS2379": 2
@@ -1118,9 +1018,6 @@
   "packages/core/src/docx/notePartCommentRangeBalance.property.test.ts": {
     "TS2322": 1
   },
-  "packages/core/src/docx/notePictureMedia.test.ts": {
-    "TS2769": 1
-  },
   "packages/core/src/docx/numberFormatEnumeration.test.ts": {
     "TS2769": 2
   },
@@ -1149,8 +1046,7 @@
   },
   "packages/core/src/docx/paragraphFactSeal.property.test.ts": {
     "TS1360": 1,
-    "TS2314": 1,
-    "TS2532": 1
+    "TS2314": 1
   },
   "packages/core/src/docx/paragraphFormattingEmissionRoundTrip.test.ts": {
     "TS2339": 1
@@ -1158,11 +1054,6 @@
   "packages/core/src/docx/paragraphMarkToggleSave.property.test.ts": {
     "TS2314": 1,
     "TS2769": 1
-  },
-  "packages/core/src/docx/paragraphParser.test.ts": {
-    "TS18048": 22,
-    "TS2339": 11,
-    "TS7031": 1
   },
   "packages/core/src/docx/paragraphPropertyRoundTrip.test.ts": {
     "TS2345": 20,
@@ -1176,17 +1067,11 @@
   "packages/core/src/docx/paraIdAttribute.test.ts": {
     "TS2345": 1
   },
-  "packages/core/src/docx/pictureWatermarkRebind.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/docx/propertyElementAttributeSurvival.property.test.ts": {
     "TS2769": 1
   },
   "packages/core/src/docx/rasterMime.test.ts": {
     "TS7022": 1
-  },
-  "packages/core/src/docx/relationshipReferences.property.test.ts": {
-    "TS18048": 1
   },
   "packages/core/src/docx/renderedPageBreakNormalization.test.ts": {
     "TS2769": 2
@@ -1202,7 +1087,6 @@
     "TS4104": 1
   },
   "packages/core/src/docx/runPropertySet.property.test.ts": {
-    "TS18048": 1,
     "TS2379": 1
   },
   "packages/core/src/docx/savedTextFidelity.property.test.ts": {
@@ -1235,27 +1119,14 @@
   "packages/core/src/docx/serializer/fontTableSerializer.test.ts": {
     "TS2375": 1
   },
-  "packages/core/src/docx/serializer/imageTrackedChangeSerializer.test.ts": {
-    "TS2322": 3
-  },
   "packages/core/src/docx/serializer/paragraphSerializer-indentRoundtrip.test.ts": {
     "TS2339": 2
   },
-  "packages/core/src/docx/serializer/partNamespaces.test.ts": {
-    "TS4111": 2
-  },
   "packages/core/src/docx/serializer/runSerializer.test.ts": {
-    "TS2322": 5
-  },
-  "packages/core/src/docx/serializer/sdt-content-roundtrip.test.ts": {
-    "TS2532": 6
+    "TS2322": 1
   },
   "packages/core/src/docx/server/bilingualBodyBlocks.property.test.ts": {
     "TS2322": 2
-  },
-  "packages/core/src/docx/server/build.test.ts": {
-    "TS18048": 3,
-    "TS4111": 1
   },
   "packages/core/src/docx/server/createBilingualDocument.test.ts": {
     "TS2345": 2,
@@ -1325,14 +1196,10 @@
     "TS2345": 1
   },
   "packages/core/src/docx/vmlImageParser.test.ts": {
-    "TS2345": 4,
-    "TS2769": 18
+    "TS2345": 4
   },
   "packages/core/src/docx/wmfSvg.test.ts": {
     "TS2769": 4
-  },
-  "packages/core/src/docx/xmlParser.test.ts": {
-    "TS4111": 1
   },
   "packages/core/src/docx/xmlSerialize.property.test.ts": {
     "TS2769": 1
@@ -1362,9 +1229,7 @@
     "TS7027": 1
   },
   "packages/core/src/internal/revisionResolutionStep.integration.test.ts": {
-    "TS18048": 6,
     "TS2339": 12,
-    "TS4111": 8,
     "TS7006": 5
   },
   "packages/core/src/internal/revisionResolutionStep.test.ts": {
@@ -1376,16 +1241,9 @@
   "packages/core/src/internal/wholeStoryRevisionResolution.sharing.test.ts": {
     "TS2741": 2
   },
-  "packages/core/src/internal/wholeStoryRevisionResolution.table-map.test.ts": {
-    "TS18048": 2,
-    "TS4111": 2
-  },
-  "packages/core/src/layout-bridge/convert/complex-script-formatting-pipeline.test.ts": {
-    "TS18048": 1
-  },
   "packages/core/src/layout-bridge/convert/footnoteLayout-table.test.ts": {
     "TS2322": 1,
-    "TS2339": 4
+    "TS2339": 3
   },
   "packages/core/src/layout-bridge/convert/paragraphBlockCache.property.test.ts": {
     "TS2314": 1,
@@ -1397,16 +1255,8 @@
     "TS2322": 1,
     "TS2379": 1
   },
-  "packages/core/src/layout-bridge/convert/toFlowBlocks-image-borders.test.ts": {
-    "TS18048": 1,
-    "TS4111": 1
-  },
   "packages/core/src/layout-bridge/convert/toFlowBlocks-run-marks.test.ts": {
     "TS2345": 1
-  },
-  "packages/core/src/layout-bridge/convert/toFlowBlocks-sdt.test.ts": {
-    "TS18048": 1,
-    "TS4111": 1
   },
   "packages/core/src/layout-bridge/convert/toFlowBlocks-style-cascade.test.ts": {
     "TS2322": 1,
@@ -1416,12 +1266,10 @@
     "TS2322": 1
   },
   "packages/core/src/layout-bridge/convert/toFlowBlocks.test.ts": {
-    "TS18048": 11,
-    "TS2339": 94,
+    "TS2339": 4,
     "TS2345": 3,
     "TS2379": 1,
-    "TS2769": 4,
-    "TS4111": 13
+    "TS2769": 4
   },
   "packages/core/src/layout-bridge/dom/clickToPositionDom-caret-height.test.ts": {
     "TS2322": 1,
@@ -1444,7 +1292,6 @@
     "TS2741": 9
   },
   "packages/core/src/layout-engine/continuousSectionGeometry.test.ts": {
-    "TS18048": 2,
     "TS2345": 3
   },
   "packages/core/src/layout-engine/footnoteColumnReflow.test.ts": {
@@ -1496,25 +1343,17 @@
   "packages/core/src/layout-engine/paragraphInlineLayout.test.ts": {
     "TS2379": 1
   },
-  "packages/core/src/layout-engine/paragraphSpacing.test.ts": {
-    "TS2339": 3
-  },
   "packages/core/src/layout-engine/performance.test.ts": {
-    "TS18048": 3,
-    "TS2322": 5,
-    "TS2339": 1,
-    "TS2532": 1
+    "TS2322": 4
   },
   "packages/core/src/layout-engine/renderedBreakReconciliation.test.ts": {
     "TS2741": 1
   },
   "packages/core/src/layout-engine/tableRowBreak.test.ts": {
-    "TS2339": 1,
-    "TS2532": 6
+    "TS2339": 1
   },
   "packages/core/src/layout-painter/__tests__/fakeDom.ts": {
-    "TS2345": 1,
-    "TS4111": 4
+    "TS2345": 1
   },
   "packages/core/src/layout-painter/floatingImageClassification.test.ts": {
     "TS2322": 1
@@ -1522,16 +1361,12 @@
   "packages/core/src/layout-painter/registry/registry.test.ts": {
     "TS2741": 1
   },
-  "packages/core/src/layout-painter/renderMath.test.ts": {
-    "TS4111": 9
-  },
   "packages/core/src/layout-painter/renderPage-pageBorders.test.ts": {
     "TS2375": 1
   },
   "packages/core/src/layout-painter/renderPage.test.ts": {
     "TS2345": 4,
-    "TS2769": 2,
-    "TS4111": 40
+    "TS2769": 2
   },
   "packages/core/src/layout-painter/renderParagraph-horizontal-scale.test.ts": {
     "TS2739": 1
@@ -1541,8 +1376,7 @@
   },
   "packages/core/src/layout-painter/renderParagraph-inline-image.test.ts": {
     "TS2339": 2,
-    "TS2741": 1,
-    "TS4111": 23
+    "TS2741": 1
   },
   "packages/core/src/layout-painter/renderParagraph-list-hanging-indent.test.ts": {
     "TS2339": 1,
@@ -1552,8 +1386,7 @@
     "TS2739": 1
   },
   "packages/core/src/layout-painter/renderParagraph-rtl-base-direction.test.ts": {
-    "TS2375": 1,
-    "TS4111": 1
+    "TS2375": 1
   },
   "packages/core/src/layout-painter/renderParagraph-small-caps.test.ts": {
     "TS2739": 1
@@ -1598,7 +1431,6 @@
     "TS2322": 2
   },
   "packages/core/src/paged-layout/incrementalMeasure.test.ts": {
-    "TS18048": 1,
     "TS2375": 2
   },
   "packages/core/src/paged-layout/pageText.test.ts": {
@@ -1623,23 +1455,14 @@
     "TS7034": 2
   },
   "packages/core/src/prosemirror/attrs/index.test.ts": {
-    "TS18048": 65,
-    "TS2769": 2,
-    "TS4111": 65
+    "TS2769": 2
   },
   "packages/core/src/prosemirror/canonicalSelectionRange.test.ts": {
     "TS2769": 1
   },
   "packages/core/src/prosemirror/commands/comments.bulk.test.ts": {
-    "TS18048": 12,
     "TS2339": 3,
-    "TS2345": 1,
-    "TS2532": 1,
-    "TS4111": 12
-  },
-  "packages/core/src/prosemirror/commands/comments.resolve-all.test.ts": {
-    "TS18048": 6,
-    "TS4111": 6
+    "TS2345": 1
   },
   "packages/core/src/prosemirror/commands/paragraphBookmarkJoin.test.ts": {
     "TS2339": 2
@@ -1655,7 +1478,6 @@
     "TS2769": 1
   },
   "packages/core/src/prosemirror/commands/resolveAllTableChanges.test.ts": {
-    "TS2532": 4,
     "TS2769": 1
   },
   "packages/core/src/prosemirror/commands/sectionBreak.test.ts": {
@@ -1666,8 +1488,7 @@
     "TS2769": 2
   },
   "packages/core/src/prosemirror/commands/trackedStyleNumbering.property.test.ts": {
-    "TS2740": 1,
-    "TS4111": 5
+    "TS2740": 1
   },
   "packages/core/src/prosemirror/conversion/characterStyleRoundtrip.test.ts": {
     "TS2322": 1,
@@ -1679,12 +1500,10 @@
     "TS2379": 2
   },
   "packages/core/src/prosemirror/conversion/copyOriginAncestorsRoundtrip.test.ts": {
-    "TS2532": 3,
     "TS7006": 1
   },
   "packages/core/src/prosemirror/conversion/drawingTransform.property.test.ts": {
-    "TS2322": 1,
-    "TS2375": 1
+    "TS2375": 2
   },
   "packages/core/src/prosemirror/conversion/emptyParagraphCaretFormatting.property.test.ts": {
     "TS2379": 1
@@ -1694,13 +1513,10 @@
     "TS2769": 1
   },
   "packages/core/src/prosemirror/conversion/fieldCodeMetadata.test.ts": {
-    "TS18048": 2,
-    "TS2322": 1,
-    "TS4111": 2
+    "TS2322": 1
   },
   "packages/core/src/prosemirror/conversion/fieldResultRunMetadataRoundtrip.test.ts": {
-    "TS2769": 6,
-    "TS4111": 6
+    "TS2769": 6
   },
   "packages/core/src/prosemirror/conversion/fontFamilyMerge.test.ts": {
     "TS2375": 1
@@ -1715,19 +1531,11 @@
     "TS2375": 1
   },
   "packages/core/src/prosemirror/conversion/fromProseDoc.test.ts": {
-    "TS2322": 14,
+    "TS2322": 12,
     "TS2339": 1,
     "TS2345": 5,
     "TS2379": 8,
-    "TS2532": 2,
-    "TS2769": 6,
-    "TS4111": 7
-  },
-  "packages/core/src/prosemirror/conversion/image-wrap-distance-zero.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/prosemirror/conversion/imageTrackedChanges.test.ts": {
-    "TS2322": 1
+    "TS2769": 6
   },
   "packages/core/src/prosemirror/conversion/inlineSdtRevisionHoist.test.ts": {
     "TS2345": 5
@@ -1747,14 +1555,12 @@
     "TS2379": 1
   },
   "packages/core/src/prosemirror/conversion/noteReferenceOccurrences.property.test.ts": {
-    "TS2554": 1,
-    "TS4111": 10
+    "TS2554": 1
   },
   "packages/core/src/prosemirror/conversion/pageBreakProjectionTotality.property.test.ts": {
     "TS2339": 1
   },
   "packages/core/src/prosemirror/conversion/pageBreakRunOwnership.test.ts": {
-    "TS2322": 2,
     "TS2339": 1,
     "TS2769": 3
   },
@@ -1779,23 +1585,17 @@
     "TS2353": 1
   },
   "packages/core/src/prosemirror/conversion/shapeGeometry.property.test.ts": {
-    "TS2322": 1,
-    "TS2353": 1,
+    "TS2353": 2,
     "TS2379": 4
   },
-  "packages/core/src/prosemirror/conversion/splitRunDefaults.property.test.ts": {
-    "TS4111": 3
-  },
   "packages/core/src/prosemirror/conversion/styleResolvedFormatting.property.test.ts": {
-    "TS2322": 1,
     "TS2375": 1,
     "TS2379": 3,
     "TS2739": 1
   },
   "packages/core/src/prosemirror/conversion/table-bidi-style-cascade.test.ts": {
     "TS2322": 1,
-    "TS2379": 2,
-    "TS4111": 4
+    "TS2379": 2
   },
   "packages/core/src/prosemirror/conversion/tableBordersRoundtrip.test.ts": {
     "TS2322": 11,
@@ -1819,19 +1619,14 @@
   },
   "packages/core/src/prosemirror/conversion/toProseDoc.test.ts": {
     "TS2322": 13,
-    "TS2339": 2,
-    "TS2379": 18,
-    "TS2532": 1,
-    "TS4111": 64
+    "TS2339": 1,
+    "TS2379": 18
   },
   "packages/core/src/prosemirror/conversion/trackedRunInlineAtoms.test.ts": {
-    "TS2339": 1,
-    "TS2532": 2
+    "TS2339": 1
   },
   "packages/core/src/prosemirror/extensions/core/ParagraphExtension.test.ts": {
-    "TS18048": 2,
-    "TS2339": 3,
-    "TS4111": 2
+    "TS2339": 1
   },
   "packages/core/src/prosemirror/extensions/features/documentStructureCounts.property.test.ts": {
     "TS2314": 1,
@@ -1852,16 +1647,11 @@
   "packages/core/src/prosemirror/extensions/features/ListExtension-enter.test.ts": {
     "TS2353": 1,
     "TS2379": 2,
-    "TS2769": 1,
-    "TS4111": 2
-  },
-  "packages/core/src/prosemirror/extensions/features/ListExtension-suggestion.test.ts": {
-    "TS4111": 21
+    "TS2769": 1
   },
   "packages/core/src/prosemirror/extensions/features/ParagraphChangeTrackerExtension.test.ts": {
     "TS2322": 1,
-    "TS2375": 1,
-    "TS4111": 13
+    "TS2375": 1
   },
   "packages/core/src/prosemirror/extensions/features/pastedHtmlLists.test.ts": {
     "TS2379": 1
@@ -1874,9 +1664,6 @@
     "TS2345": 1,
     "TS2352": 1
   },
-  "packages/core/src/prosemirror/extensions/marks/emptyParagraphFormatting.property.test.ts": {
-    "TS4111": 3
-  },
   "packages/core/src/prosemirror/extensions/marks/FootnoteRefExtension.test.ts": {
     "TS2345": 3
   },
@@ -1888,14 +1675,10 @@
     "TS2352": 2
   },
   "packages/core/src/prosemirror/extensions/marks/markUtils.test.ts": {
-    "TS18048": 1,
-    "TS2554": 1,
-    "TS4111": 13
+    "TS2554": 1
   },
   "packages/core/src/prosemirror/extensions/marks/RunIdentityExtension.test.ts": {
-    "TS18048": 7,
-    "TS2345": 1,
-    "TS4111": 7
+    "TS2345": 1
   },
   "packages/core/src/prosemirror/extensions/marks/underlineMarkDom.property.test.ts": {
     "TS2339": 1,
@@ -1905,35 +1688,20 @@
     "TS2339": 3
   },
   "packages/core/src/prosemirror/extensions/nodes/BookmarkBoundaryExtension.test.ts": {
-    "TS1294": 1,
-    "TS18048": 1,
-    "TS4111": 1
+    "TS1294": 1
   },
   "packages/core/src/prosemirror/extensions/nodes/CommentReferenceExtension.test.ts": {
-    "TS2345": 2,
-    "TS4111": 2
+    "TS2345": 2
   },
   "packages/core/src/prosemirror/extensions/nodes/FieldExtension.test.ts": {
-    "TS18048": 5,
     "TS2345": 2,
-    "TS4111": 6,
     "TS7006": 1
   },
-  "packages/core/src/prosemirror/extensions/nodes/ImageExtension.test.ts": {
-    "TS18048": 3,
-    "TS4111": 3
-  },
   "packages/core/src/prosemirror/extensions/nodes/RangeAnchorExtension.test.ts": {
-    "TS1294": 1,
-    "TS18048": 1,
-    "TS4111": 1
+    "TS1294": 1
   },
   "packages/core/src/prosemirror/extensions/nodes/ShapeExtension-line.test.ts": {
     "TS2339": 9
-  },
-  "packages/core/src/prosemirror/extensions/nodes/SymbolExtension.test.ts": {
-    "TS18048": 4,
-    "TS4111": 4
   },
   "packages/core/src/prosemirror/extensions/nodes/TableExtension.test.ts": {
     "TS2345": 1
@@ -1962,22 +1730,17 @@
     "TS2345": 1
   },
   "packages/core/src/prosemirror/plugins/imeComposition.test.ts": {
-    "TS2722": 28,
-    "TS4111": 28
+    "TS2722": 28
   },
   "packages/core/src/prosemirror/plugins/selectionTracker.test.ts": {
-    "TS2769": 1,
-    "TS4111": 3
+    "TS2769": 1
   },
   "packages/core/src/prosemirror/plugins/suggestedCompositionOverEverything.test.ts": {
     "TS2740": 2
   },
   "packages/core/src/prosemirror/plugins/suggestionMode.test.ts": {
-    "TS18048": 6,
     "TS2339": 1,
-    "TS2345": 1,
-    "TS2532": 1,
-    "TS4111": 3
+    "TS2345": 1
   },
   "packages/core/src/prosemirror/plugins/suggestionReplacementResolution.test.ts": {
     "TS2740": 4
@@ -1992,36 +1755,23 @@
     "TS7005": 2,
     "TS7034": 2
   },
-  "packages/core/src/prosemirror/replacedAnnotations.test.ts": {
-    "TS18048": 2,
-    "TS4111": 2
-  },
   "packages/core/src/prosemirror/runIdentity.property.test.ts": {
     "TS2345": 2
   },
   "packages/core/src/prosemirror/runStyleFormatting.test.ts": {
     "TS2741": 1
   },
-  "packages/core/src/prosemirror/selectionState.test.ts": {
-    "TS4111": 1
-  },
   "packages/core/src/prosemirror/styles/resolvedStyleAttrs-list.test.ts": {
     "TS2379": 15
   },
   "packages/core/src/prosemirror/styles/styleResolver.test.ts": {
-    "TS2532": 4,
     "TS2554": 2
   },
   "packages/core/src/prosemirror/textInput.test.ts": {
     "TS2379": 1
   },
-  "packages/core/src/prosemirror/utils/tabCalculator.test.ts": {
-    "TS2532": 8
-  },
   "packages/core/src/prosemirror/validation.test.ts": {
-    "TS18048": 1,
-    "TS2345": 4,
-    "TS4111": 1
+    "TS2345": 4
   },
   "packages/core/src/redline.test.ts": {
     "TS2322": 1,
@@ -2044,10 +1794,6 @@
   },
   "packages/core/src/utils/__tests__/clipboard.test.ts": {
     "TS2339": 1
-  },
-  "packages/core/src/utils/__tests__/colorResolver.test.ts": {
-    "TS18048": 6,
-    "TS2532": 49
   },
   "packages/core/src/utils/borderCss.property.test.ts": {
     "TS2769": 1
@@ -2103,7 +1849,6 @@
     "TS2322": 14,
     "TS2345": 4,
     "TS2375": 1,
-    "TS2532": 1,
     "TS2769": 3,
     "TS4104": 1,
     "TS7053": 2
@@ -2518,8 +2263,7 @@
   },
   "packages/docx-core/src/ops/sequencing/envelope.test.ts": {
     "TS2353": 1,
-    "TS2769": 3,
-    "TS4111": 1
+    "TS2769": 3
   },
   "packages/docx-core/src/ops/sequencing/scope.test.ts": {
     "TS2339": 1
@@ -2546,7 +2290,6 @@
     "TS2322": 1
   },
   "packages/react/src/components/dialogs/findReplaceUtils.test.ts": {
-    "TS18048": 2,
     "TS2322": 3,
     "TS2345": 2
   },
@@ -2601,18 +2344,7 @@
     "TS2375": 1,
     "TS2769": 1
   },
-  "packages/vue/src/composables/useDocxEditorRefApi.test.ts": {
-    "TS18048": 1,
-    "TS4111": 1
-  },
   "packages/vue/src/composables/useFontLifecycle.test.ts": {
     "TS2769": 3
-  },
-  "packages/vue/src/composables/useTableResize.test.ts": {
-    "TS18048": 5,
-    "TS4111": 5
-  },
-  "packages/vue/src/styles/bundledFonts.test.ts": {
-    "TS4111": 1
   }
 }

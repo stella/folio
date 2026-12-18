@@ -19,6 +19,7 @@ import path from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import { fromProseDoc } from "../../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document } from "../../types/document";
@@ -186,7 +187,7 @@ describe("saved package namespace declarations", () => {
                       type: "drawing",
                       image: {
                         type: "image",
-                        rId: "rId1",
+                        rId: fixtureRelationshipId("rId1"),
                         size: { width: 9525, height: 9525 },
                         wrap: { type: "inline" },
                       },

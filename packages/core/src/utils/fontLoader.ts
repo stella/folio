@@ -7,7 +7,11 @@
  * when fonts become available.
  */
 
-import { FONTSOURCE_PACKAGES } from "../fonts/bundledFonts";
+import {
+  type BundledFamily,
+  type BundledGeneric,
+  FONTSOURCE_PACKAGES,
+} from "../fonts/bundledFonts";
 
 // Track loaded fonts to avoid duplicate work
 const loadedFonts = new Set<string>();
@@ -22,7 +26,7 @@ const loadCallbacks = new Set<(fonts: string[]) => void>();
 let isLoadingAny = false;
 
 /**
- * Mapping from common Office/system fonts to bundled Croscore equivalents.
+ * Mapping from authored faces to local substitutes and generic families.
  * The resolver supplies the visual fallback stack; this map is used for
  * font availability checks and preloading.
  */
@@ -34,16 +38,15 @@ export const FONT_MAPPING: Record<string, string> = {
   Arial: "Arimo",
   "Times New Roman": "Tinos",
   "Courier New": "Cousine",
-  // Additional common document fonts → system fallbacks
   Garamond: "serif",
   Georgia: "serif",
-  Verdana: "sans-serif",
+  Verdana: "Montserrat",
   Tahoma: "sans-serif",
   "Trebuchet MS": "sans-serif",
-  "Segoe UI": "sans-serif",
+  "Segoe UI": "Source Sans 3",
   Consolas: "monospace",
   "Lucida Console": "monospace",
-};
+} satisfies Record<string, BundledFamily | BundledGeneric>;
 
 /** Bundled font families (available without network requests). */
 const BUNDLED_FONTS: ReadonlySet<string> = new Set(

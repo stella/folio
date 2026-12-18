@@ -45,6 +45,61 @@ export const tableStyleHeaderRows = ({
   return headerRows;
 };
 
+export type TableRowStyleRegion =
+  "wholeTable" | "band1Horz" | "band2Horz" | "firstRow" | "lastRow";
+
+export type TableRowPlacement = {
+  look: ResolvedTableLook;
+  rowIndex: number;
+  totalRows: number;
+  /** Number of leading rows in the first-row style region. */
+  headerRows: number;
+  rowConditionalFormat?: ConditionalFormatStyle | undefined;
+};
+
+/**
+ * The row-level regions of a table style (`w:tblStylePr`) that apply to one
+ * row, lowest precedence first: whole table, horizontal banding, first row,
+ * then last row (ECMA-376 §17.7.6).
+ */
+export const tableRowStyleRegions = ({
+  look,
+  rowIndex,
+  totalRows,
+  headerRows,
+  rowConditionalFormat: rowCnf,
+}: TableRowPlacement): TableRowStyleRegion[] => {
+  const lastRow = rowIndex === totalRows - 1;
+  const isFirstRow = rowCnf?.firstRow ?? rowIndex < headerRows;
+  const isLastRow = rowCnf?.lastRow ?? lastRow;
+
+  let horizontalBand: TableRowStyleRegion | undefined;
+  if (!look.noHBand && rowIndex >= headerRows && !(look.lastRow && lastRow)) {
+    horizontalBand =
+      (rowIndex - headerRows) % 2 === 0 ? "band1Horz" : "band2Horz";
+  }
+  if (rowCnf?.oddHBand) {
+    horizontalBand = "band1Horz";
+  } else if (rowCnf?.evenHBand) {
+    horizontalBand = "band2Horz";
+  }
+
+  const firstRowOn = look.firstRow || rowCnf?.firstRow === true;
+  const lastRowOn = look.lastRow || rowCnf?.lastRow === true;
+
+  const regions: TableRowStyleRegion[] = ["wholeTable"];
+  if (horizontalBand) {
+    regions.push(horizontalBand);
+  }
+  if (isFirstRow && firstRowOn) {
+    regions.push("firstRow");
+  }
+  if (isLastRow && lastRowOn) {
+    regions.push("lastRow");
+  }
+  return regions;
+};
+
 export type TableCellPlacement = {
   look: ResolvedTableLook;
   rowIndex: number;
