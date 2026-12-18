@@ -19,7 +19,8 @@ import path from "node:path";
 
 import coreManifest from "../packages/core/package.json";
 import reactManifest from "../packages/react/package.json";
-import { assertHostPeersExternal } from "./host-peer-policy";
+import type { Lock } from "./ci-scoped-install";
+import { assertHostPeersExternal, ROOM_PEERS } from "./host-peer-policy";
 
 export const repoRoot = path.resolve(import.meta.dir, "..");
 export const prepareScript = path.join(
@@ -93,10 +94,26 @@ export const reactPeerInstallArgs = () => [
 ];
 
 // The host installs the runtime peers itself; no singleton override or alias.
-export const hostPeerInstallArgs = () =>
-  Object.entries(coreManifest.peerDependencies).map(
-    ([name, range]) => `${name}@${range}`,
+export const hostPeerInstallArgs = (
+  mode: "standalone" | "collaboration" = "collaboration",
+) =>
+  Object.entries(coreManifest.peerDependencies)
+    .filter(
+      ([name]) =>
+        mode === "collaboration" || !ROOM_PEERS.some((peer) => peer === name),
+    )
+    .map(([name, range]) => `${name}@${range}`);
+
+export const assertStandaloneInstall = async (consumerDir: string) => {
+  const lock: Lock = Bun.JSONC.parse(
+    await Bun.file(path.join(consumerDir, "bun.lock")).text(),
   );
+  for (const [resolution] of Object.values(lock.packages)) {
+    if (ROOM_PEERS.some((peer) => resolution.startsWith(`${peer}@`))) {
+      throw new TypeError(`Standalone consumer installed ${resolution}`);
+    }
+  }
+};
 
 // Build a package, transform its package.json to the published dist shape
 // (reversibly), pack a tarball into destDir, and return the tarball path.
