@@ -149,8 +149,7 @@ const sourceDocument = (anchors: readonly Anchor[]): Document => {
 /**
  * The policy, on the token view: the words in `[from, to)` go, every marker
  * they held moves to the start of the new words, in its order, and a ranged
- * comment whose every word went goes with them. A paragraph replaced whole
- * follows split ownership (`rangeEndAfterDeletion` in @stll/docx-core).
+ * comment whose every word went goes with them.
  */
 const expectedView = (
   anchors: readonly Anchor[],
@@ -192,64 +191,6 @@ const expectedView = (
           paragraph === from.paragraph ? joined : whole(paragraph),
         )
       : [joined];
-  const replacesFirstWhole =
-    from.paragraph === 0 &&
-    to.paragraph === 0 &&
-    from.offset === 0 &&
-    to.offset === TEXTS[0].length;
-  const tokens = Array.from(
-    moved.matchAll(/\[[SER]\d+\]/gu),
-    ([marker]) => marker,
-  );
-  const indexOf = (marker: string) => tokens.indexOf(marker);
-  const opensPast = (anchor: Anchor) =>
-    replacesFirstWhole &&
-    anchor.kind === "range" &&
-    anchor.start.paragraph === 0 &&
-    anchor.end.paragraph === 1;
-  const keepers = anchors.flatMap((anchor, id) =>
-    opensPast(anchor) && anchor.kind === "range" && anchor.end.offset === 0
-      ? [indexOf(`[S${id}]`)]
-      : [],
-  );
-  // Where the new words go to leave a held range: before its opening, and
-  // before the opening of any range around it whose words all went.
-  const openingFor = (id: number) => {
-    let opening = indexOf(`[S${id}]`);
-    for (let moving = true; moving;) {
-      moving = false;
-      for (const [other] of anchors.entries()) {
-        const start = indexOf(`[S${other}]`);
-        const end = indexOf(`[E${other}]`);
-        if (start !== -1 && start < opening && end >= opening) {
-          opening = start;
-          moving = true;
-        }
-      }
-    }
-    return opening;
-  };
-  // A held range is left only where the new words stay past every keeper's
-  // opening.
-  const openings = anchors.flatMap((anchor, id) => {
-    if (
-      !opensPast(anchor) ||
-      anchor.kind !== "range" ||
-      anchor.end.offset === 0
-    )
-      return [];
-    const opening = openingFor(id);
-    return keepers.every((keeper) => keeper < opening) ? [opening] : [];
-  });
-  if (openings.length > 0) {
-    const opening = Math.min(...openings);
-    paragraphs = [
-      tokens.slice(0, opening).join("") +
-        REPLACEMENT +
-        tokens.slice(opening).join(""),
-      whole(1),
-    ];
-  }
   // A ranged comment that covered words and covers none now goes with them.
   const covers = (texts: readonly string[], id: number) => {
     const all = texts.join("\n");
@@ -342,8 +283,8 @@ const caseArbitrary = fc
 
 /**
  * The first paragraph replaced whole, which the drawn stretches above rarely
- * reach: ranges it opens that end in the next paragraph, at its start or past
- * it, meet split ownership.
+ * reach, over ranges it opens that end in the next paragraph, at its start or
+ * past it.
  */
 const wholeFirstArbitrary = fc
   .record({ anchors: anchorsArbitrary, mode: modeArbitrary })
@@ -455,14 +396,14 @@ test(
 );
 
 test(
-  "replacing a whole paragraph over comment markers follows split ownership, directly, accepted, rejected, undone and saved",
+  "replacing a whole paragraph over comment markers moves them to the start of the new words, directly, accepted, rejected, undone and saved",
   async () => {
     setSystemTime(new Date("2026-01-02T03:04:05Z"));
     await assertProperty(policyHolds(wholeFirstArbitrary), {
       id: "whole paragraph anchor transitions",
       numRuns: 60,
-      // A held range inside one closed in the paragraph, with a range
-      // ending at the next paragraph's start opening between them.
+      // Ranges opening among the words: one closing in the paragraph, one
+      // inside it ending at the next paragraph's start, one past that.
       examples: (["editing", "suggesting"] as const).map((mode) => [
         {
           from: { paragraph: 0, offset: 0 },

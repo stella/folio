@@ -1,11 +1,10 @@
 /**
- * A replacement never retires a comment whose range ends past the replaced
- * words: the new words go into that range, or beside the words struck
- * earlier that still hold it open. That holds directly and once a tracked
- * replacement is accepted, over ranges across paragraphs, words struck in
- * any paragraph by either author, and whole-paragraph replacements. A
- * paragraph replaced whole follows split ownership (`rangeEndAfterDeletion`),
- * so a range it opens that only struck words hold elsewhere goes.
+ * A replacement keeps a comment whose range holds other content than the
+ * replaced words, or opens among them and ends past them, and retires one
+ * opening before them that holds nothing else: the rule `rangeEndAfterDeletion`
+ * states. That holds directly and once a tracked replacement is accepted,
+ * over ranges across paragraphs, words struck in any paragraph by either
+ * author, and whole-paragraph replacements.
  *
  * A tracked edit is compared with the same edit made directly on the document
  * its author sees: the one their own earlier deletions leave once accepted.
@@ -50,6 +49,8 @@ type Case = {
     to: number;
     fromCut: number;
     toCut: number;
+    /** The stretch starts past the markers at `from`, not before them. */
+    fromSide?: "pastMarkers";
   };
   author: (typeof AUTHORS)[number] | "C";
 };
@@ -248,7 +249,7 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
       .chain((paragraph) => {
         const length = paragraphs[paragraph]?.length ?? 0;
         return fc.oneof(
-          // The whole paragraph, the case a split range turns on.
+          // The whole paragraph.
           fc.constant({ paragraph, from: 0, to: length }),
           fc
             .tuple(fc.nat({ max: length }), fc.nat({ max: length }))
@@ -282,21 +283,31 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
         { minLength: 1, maxLength: 2 },
       ),
       replaced: fc
-        .tuple(replaced, cut, cut)
-        .map(([{ paragraph, from, to }, fromCut, toCut]) => {
+        .tuple(
+          replaced,
+          cut,
+          cut,
+          fc.oneof(
+            { weight: 2, arbitrary: fc.constant(undefined) },
+            { weight: 1, arbitrary: fc.constant("pastMarkers" as const) },
+          ),
+        )
+        .map(([{ paragraph, from, to }, fromCut, toCut, fromSide]) => {
           // Characters into the segment after a boundary; none past the last.
           const into = (at: number, count: number) =>
             Math.min(
               count,
               (paragraphs[paragraph]?.[at]?.text.length ?? 1) - 1,
             );
-          return {
+          const cuts = {
             paragraph,
             from,
             to,
             fromCut: into(from, fromCut),
             toCut: into(to, toCut),
           };
+          if (fromSide === undefined || cuts.fromCut > 0) return cuts;
+          return Object.assign(cuts, { fromSide });
         }),
       author: fc.constantFrom(...AUTHORS, "C" as const),
     });
@@ -307,12 +318,8 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
       ranges.every(({ start, end }) => compare(start, end) < 0),
   );
 
-/**
- * Every word the replacement takes was already struck: in its author's view
- * it takes no standing words, so the direct edit there differs in kind from
- * the tracked one, which strikes nothing new.
- */
-const replacesOnlyStruck = ([drawn]: [Case]): boolean => {
+/** The segments of the replaced paragraph the replacement takes words of. */
+const touchedSegments = (drawn: Case) => {
   const { paragraph, from, to, fromCut, toCut } = drawn.replaced;
   const segments = drawn.paragraphs[paragraph] ?? [];
   const startOf = (index: number) =>
@@ -322,13 +329,61 @@ const replacesOnlyStruck = ([drawn]: [Case]): boolean => {
       .join("").length;
   const first = startOf(from) + fromCut;
   const last = startOf(to) + toCut;
-  const touched = segments.filter(
-    ({ text }, index) =>
-      startOf(index) < last && startOf(index) + text.length > first,
+  return segments.flatMap((piece, at) =>
+    startOf(at) < last && startOf(at) + piece.text.length > first
+      ? [
+          {
+            segment: piece,
+            at,
+            whole:
+              startOf(at) >= first && startOf(at) + piece.text.length <= last,
+          },
+        ]
+      : [],
   );
+};
+
+/**
+ * Every word the replacement takes was already struck: in its author's view
+ * it takes no standing words, so the direct edit there differs in kind from
+ * the tracked one, which strikes nothing new.
+ */
+const replacesOnlyStruck = ([drawn]: [Case]): boolean => {
+  const touched = touchedSegments(drawn);
   return (
-    touched.length > 0 && touched.every(({ struck }) => struck !== undefined)
+    touched.length > 0 &&
+    touched.every(({ segment: { struck } }) => struck !== undefined)
   );
+};
+
+/**
+ * The replacement takes whole a deletion of another author's in a range
+ * whose every other segment, its author's struck words aside, it also takes
+ * whole: the direct edit removes that deletion and so empties the range,
+ * while the tracked one leaves it to its author, still holding the range.
+ */
+const takesOthersDeletionInRange = ([drawn]: [Case]): boolean => {
+  const { paragraph } = drawn.replaced;
+  const taken = touchedSegments(drawn).filter(({ whole }) => whole);
+  const takes = (index: number, at: number) =>
+    index === paragraph && taken.some((piece) => piece.at === at);
+  return drawn.ranges.some(({ start, end }) => {
+    const held = drawn.paragraphs.flatMap((pieces, index) =>
+      pieces.flatMap((piece, at) =>
+        compare(start, { paragraph: index, at }) <= 0 &&
+        compare({ paragraph: index, at: at + 1 }, end) <= 0 &&
+        piece.struck !== drawn.author
+          ? [{ segment: piece, index, at }]
+          : [],
+      ),
+    );
+    return (
+      held.some(
+        ({ segment: { struck } }) =>
+          struck !== undefined && struck !== drawn.author,
+      ) && held.every(({ index, at }) => takes(index, at))
+    );
+  });
 };
 
 /**
@@ -379,6 +434,12 @@ const RANGE_ONLY_AUTHOR_HOLDS = {
   matches: meetsRangeOnlyAuthorHolds,
 } as const satisfies KnownPropertyFailure<[Case]>;
 
+const OTHERS_DELETION_IN_RANGE_REPLACED = {
+  family: "replacement taking another author's deletion in a range",
+  fingerprint: "bcb334e39cded98d",
+  matches: takesOthersDeletionInRange,
+} as const satisfies KnownPropertyFailure<[Case]>;
+
 const ONLY_STRUCK_REPLACED = {
   family: "replacement of struck words only",
   fingerprint: "bcb334e39cded98d",
@@ -386,8 +447,10 @@ const ONLY_STRUCK_REPLACED = {
 } as const satisfies KnownPropertyFailure<[Case]>;
 
 test(
-  "a replacement keeps every comment whose range ends past the replaced words, directly and accepted",
+  "a replacement keeps a comment whose range opens among the replaced words and ends past them, and retires one opening before them that keeps nothing else, directly and accepted",
   async () => {
+    // Both branches of the rule, so neither goes unreached.
+    const reached = { among: 0, before: 0 };
     await assertKnownProperty(
       fc.property(caseArbitrary, (drawn) => {
         const { document, before, segmentStarts } = build(drawn);
@@ -400,73 +463,154 @@ test(
           cut === 0
             ? contentWidth(prefixes[at] ?? [])
             : contentWidth(starts[at] ?? []) + cut;
+        // Past the markers at `from`: past its references, then its
+        // zero-width markers.
+        const markersAtFrom = (starts[from] ?? []).slice(
+          (prefixes[from] ?? []).length,
+        );
+        const pastMarkers = {
+          offset: contentWidth(starts[from] ?? []),
+          zeroWidthBefore:
+            markersAtFrom.length -
+            1 -
+            markersAtFrom.findLastIndex(
+              ({ type }) => type === "commentReference",
+            ),
+        };
+        const fromSide = drawn.replaced.fromSide;
+        const segments = drawn.paragraphs[paragraph] ?? [];
         const options = {
           document,
           blockId: paraId(paragraph),
-          from: atOffset(offset(from, fromCut)),
+          from:
+            fromSide === "pastMarkers"
+              ? pastMarkers
+              : atOffset(offset(from, fromCut)),
           to: atOffset(offset(to, toCut)),
         };
-        const segments = drawn.paragraphs[paragraph] ?? [];
-        // A paragraph replaced whole, its author's struck words aside, holds
-        // no range it opens open through words struck elsewhere.
-        const whole = segments.every(
-          ({ struck }, index) =>
-            (index >= from && index < to && (index > from || fromCut === 0)) ||
-            struck === drawn.author,
-        );
-        // The segments a range opened in the replaced paragraph holds in later
-        // ones, the author's struck words aside; the whole-paragraph rule
-        // leaves it only when there are some, all struck.
-        const heldOnlyByStruck = ({ start, end }: Case["ranges"][number]) => {
-          const held = drawn.paragraphs.flatMap((others, index) =>
-            others.filter(
+        // The characters of a segment in the replaced paragraph that the
+        // stretch takes.
+        const taken = (at: number) => {
+          const length = segments[at]?.text.length ?? 0;
+          let first = 0;
+          if (at < from) first = length;
+          else if (at === from) first = fromCut;
+          let last = length;
+          if (at > to) last = 0;
+          else if (at === to) last = toCut;
+          return { first, last, length };
+        };
+        const outside = (index: number, at: number) => {
+          if (index !== paragraph) return true;
+          const { first, last, length } = taken(at);
+          return first >= last || first > 0 || last < length;
+        };
+        // What a range holds besides the replaced words, its author's
+        // struck words aside.
+        const holdsElse = ({ start, end }: Case["ranges"][number]) =>
+          drawn.paragraphs.some((pieces, index) =>
+            pieces.some(
               ({ struck }, at) =>
-                index > paragraph &&
-                index <= end.paragraph &&
-                (index < end.paragraph || at < end.at) &&
-                struck !== drawn.author,
+                compare(start, { paragraph: index, at }) <= 0 &&
+                compare({ paragraph: index, at: at + 1 }, end) <= 0 &&
+                struck !== drawn.author &&
+                outside(index, at),
             ),
           );
+        // Whether a range opens before the replaced words in their
+        // paragraph, in the author's view.
+        const opensBefore = ({ start }: Case["ranges"][number]) =>
+          start.paragraph === paragraph &&
+          (start.at < from ||
+            (start.at === from && (fromCut > 0 || fromSide === "pastMarkers")));
+        // Whether a range holds some of the replaced words standing, and
+        // no word another author struck.
+        const holdsReplaced = ({ start, end }: Case["ranges"][number]) => {
+          const held = segments.filter(
+            ({ struck }, at) =>
+              compare(start, { paragraph, at }) <= 0 &&
+              compare({ paragraph, at: at + 1 }, end) <= 0 &&
+              struck !== drawn.author &&
+              taken(at).first < taken(at).last,
+          );
           return (
-            start.paragraph === paragraph &&
-            held.length > 0 &&
-            held.every(({ struck }) => struck !== undefined)
+            held.length > 0 && held.every(({ struck }) => struck === undefined)
           );
         };
-        // A range ends past the words when it holds some after them that
-        // the author's own deletions leave standing, or a paragraph mark.
-        const endsPast = drawn.ranges.flatMap((range, id) =>
-          (range.end.paragraph > paragraph ||
-            (range.end.paragraph === paragraph &&
-              segments
-                .slice(to, range.end.at)
-                .some(({ struck }) => struck !== drawn.author))) &&
-          !(whole && heldOnlyByStruck(range))
-            ? [id]
-            : [],
-        );
+        const endsPast = ({ end }: Case["ranges"][number]) =>
+          end.paragraph > paragraph;
         // The author's earlier deletions read as gone to the tracked edit, so
         // it compares with the direct edit on the document they leave.
         const view = accept(document, revisionsBy(document, drawn.author));
         const retired = new Set(commentIds(document));
         for (const id of commentIds(view)) retired.delete(id);
+        // A range opening among the replaced words and ending past them:
+        // its marker stays before the new words.
+        const opensAmong = (range: Case["ranges"][number], id: number) =>
+          !retired.has(id) &&
+          range.start.paragraph === paragraph &&
+          !opensBefore(range) &&
+          (range.start.at < to || (range.start.at === to && toCut > 0)) &&
+          compare(range.end, { paragraph, at: to }) > 0;
+        // A range opening among the words and kept past them takes the new
+        // words, and so does any range opening before it that ends past them.
+        const keptAmong = drawn.ranges.some(opensAmong);
+        const keeps = drawn.ranges.flatMap((range, id) =>
+          holdsElse(range) ||
+          (endsPast(range) && !opensBefore(range)) ||
+          (keptAmong &&
+            opensBefore(range) &&
+            compare(range.end, { paragraph, at: to }) > 0)
+            ? [id]
+            : [],
+        );
+        const retires = drawn.ranges.flatMap((range, id) =>
+          opensBefore(range) &&
+          holdsReplaced(range) &&
+          !holdsElse(range) &&
+          !keptAmong
+            ? [id]
+            : [],
+        );
+        if (
+          drawn.ranges.some(
+            (range, id) =>
+              opensAmong(range, id) &&
+              endsPast(range) &&
+              holdsReplaced(range) &&
+              !holdsElse(range),
+          )
+        )
+          reached.among += 1;
+        if (
+          drawn.ranges.some(
+            (range, id) => retires.includes(id) && endsPast(range),
+          )
+        )
+          reached.before += 1;
         // A comment its author's earlier deletions retire is gone before the
         // replacement.
-        const kept = endsPast.filter((id) => !retired.has(id));
+        const kept = keeps.filter((id) => !retired.has(id));
         const source = document.package.document.content[paragraph];
         if (source?.type !== "paragraph")
           throw new TypeError("Missing paragraph");
         // The same gap in the view: the characters and the markers that
         // stand before it there, so a stretch keeps the markers it held.
-        const inView = (raw: number): At => {
+        const inView = (raw: At): At => {
           const at = atOffset(0);
+          let markersAtRaw = 0;
           for (const {
             node,
             before: start,
             after: end,
             ancestors,
           } of leafSpans(source.content)) {
-            if (start.offset >= raw) break;
+            if (start.offset > raw.offset) break;
+            if (start.offset === raw.offset) {
+              if (end.offset > start.offset) break;
+              markersAtRaw += 1;
+              if (markersAtRaw > raw.zeroWidthBefore) break;
+            }
             const gone =
               ancestors.some(
                 (record) =>
@@ -478,7 +622,7 @@ test(
                 node.type === "commentRangeEnd") &&
                 retired.has(node.id));
             if (gone) continue;
-            const width = Math.min(raw, end.offset) - start.offset;
+            const width = Math.min(raw.offset, end.offset) - start.offset;
             if (width > 0) {
               at.offset += width;
               at.zeroWidthBefore = 0;
@@ -489,22 +633,101 @@ test(
         const direct = replace({
           ...options,
           document: view,
-          from: inView(options.from.offset),
-          to: inView(options.to.offset),
+          from: inView(options.from),
+          to: inView(options.to),
         });
         expect(commentIds(direct)).toEqual(expect.arrayContaining(kept));
+        for (const id of retires) expect(commentIds(direct)).not.toContain(id);
         const pending = replace({ ...options, author: drawn.author });
         const accepted = accept(pending, revisionsBy(pending, drawn.author));
         expect(commentIds(accepted)).toEqual(commentIds(direct));
         expect(commentIds(accepted)).toEqual(expect.arrayContaining(kept));
+        for (const id of retires)
+          expect(commentIds(accepted)).not.toContain(id);
       }),
       {
         id: "replacement keeps a range ending past it",
         numRuns: 300,
-        expectedFailures: [ONLY_STRUCK_REPLACED, RANGE_ONLY_AUTHOR_HOLDS],
+        expectedFailures: [
+          ONLY_STRUCK_REPLACED,
+          RANGE_ONLY_AUTHOR_HOLDS,
+          OTHERS_DELETION_IN_RANGE_REPLACED,
+        ],
         examples: [
-          // A range opening after a held one, ending at the next paragraph's
-          // start, keeps the new words.
+          // The replacement takes another author's deletion in a range.
+          [
+            {
+              paragraphs: [
+                [
+                  { text: "ab", struck: "A" },
+                  { text: "ab", struck: "B" },
+                  { text: "ab" },
+                ],
+                [{ text: "f" }],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 0, at: 1 },
+                },
+              ],
+              replaced: {
+                paragraph: 0,
+                from: 0,
+                to: 3,
+                fromCut: 0,
+                toCut: 0,
+                fromSide: "pastMarkers",
+              },
+              author: "B",
+            },
+          ],
+          // A range opening among the replaced words past one opening before
+          // them, both up to the next paragraph's start: both keep them.
+          [
+            {
+              paragraphs: [
+                [{ text: "ab", struck: "A" }, { text: "f" }],
+                [{ text: "cde" }],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 1, at: 0 },
+                },
+                {
+                  start: { paragraph: 0, at: 1 },
+                  end: { paragraph: 1, at: 0 },
+                },
+              ],
+              replaced: { paragraph: 0, from: 1, to: 2, fromCut: 0, toCut: 0 },
+              author: "A",
+            },
+          ],
+          // A range opening before the replaced words, up to the next
+          // paragraph's start, retires; one opening among them keeps them.
+          ...(["pastMarkers", undefined] as const).map((fromSide): [Case] => [
+            {
+              paragraphs: [[{ text: "f" }], [{ text: "cde" }]],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 1, at: 0 },
+                },
+              ],
+              replaced: {
+                paragraph: 0,
+                from: 0,
+                to: 1,
+                fromCut: 0,
+                toCut: 0,
+                ...(fromSide === undefined ? {} : { fromSide }),
+              },
+              author: "A",
+            },
+          ]),
+          // Ranges opening among the replaced words, one ending at the next
+          // paragraph's start.
           [
             {
               paragraphs: [
@@ -649,6 +872,8 @@ test(
         ],
       },
     );
+    expect(reached.among).toBeGreaterThan(0);
+    expect(reached.before).toBeGreaterThan(0);
   },
   propertyTestTimeout(60_000),
 );

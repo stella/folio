@@ -565,21 +565,13 @@ const boundaryNeighbours = (
 /** Every leaf of a story with its comment range markers between blocks, in order. */
 const storyCoverageNodes = (
   body: Pick<Document["package"]["document"], "content">,
-  /** A paragraph whose markers alone count, not its content. */
-  markersOnly?: Paragraph,
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
   const walk = (blocks: readonly BlockContent[]): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          out.push(
-            ...(block === markersOnly
-              ? leafSpans(block.content).filter(
-                  ({ node }) => !coversContent(node),
-                )
-              : leafSpans(block.content)),
-          );
+          out.push(...leafSpans(block.content));
           break;
         case "table":
           walkTableCommentContent(block, walk);
@@ -647,33 +639,6 @@ export const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
   }
   for (const id of ends) starts.delete(id);
   return starts;
-};
-
-/**
- * The ranged comments `paragraph` opens that cover content in another
- * paragraph, other than in deletions `isGone` counts: only those does
- * replacing it whole leave split.
- */
-export const commentsHeldPast = (
-  document: Document,
-  paragraph: Paragraph,
-  isGone: (info: TrackedChangeInfo) => boolean = () => false,
-): Set<number> => {
-  const opened = openSplitCommentIds(paragraph);
-  const held = new Set<number>();
-  if (opened.size === 0) return held;
-  for (const story of documentStories(document))
-    for (const body of storyBodiesIncludingTextBoxes(
-      storyBody(document, story),
-      keptParagraphAnchorFacts,
-    ))
-      for (const id of coveredRangeIdsIn(
-        storyCoverageNodes(body, paragraph),
-        "unstruck",
-        (node) => isRemovedRevisionNode(node) && isGone(node.info),
-      ))
-        if (opened.has(id)) held.add(id);
-  return held;
 };
 
 /**
@@ -833,7 +798,6 @@ export const commentsRetiredOnceAccepted = (
  */
 export const gapOutsideExhaustedComments = ({
   document,
-  leaves = () => false,
   empties,
   story,
   paragraph,
@@ -841,8 +805,6 @@ export const gapOutsideExhaustedComments = ({
   from = gap,
 }: {
   document: Document;
-  /** Comments whose range the text leaves, whatever it still holds elsewhere. */
-  leaves?: (commentId: number) => boolean;
   /**
    * Comments whose range the text leaves once no unstruck word stands in it;
    * by default those whose range covers any content.
@@ -895,9 +857,7 @@ export const gapOutsideExhaustedComments = ({
     emptied = (id) => covered.has(id);
   }
   const exhaustedAround = (at: Gap) =>
-    [...emptiedAround(at)].filter(
-      ([id]) => leaves(id) || (emptied(id) && !survives.has(id)),
-    );
+    [...emptiedAround(at)].filter(([id]) => emptied(id) && !survives.has(id));
   // The opening of one such range can stand inside another that ends before
   // the gap, which the text then leaves too.
   let opening = gap;

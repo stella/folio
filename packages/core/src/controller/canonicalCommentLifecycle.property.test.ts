@@ -323,7 +323,6 @@ test("insertion at a comment's opening collapsed by deletion stays outside it", 
   );
 });
 
-// Split ownership (`rangeEndAfterDeletion` in @stll/docx-core).
 test("a whole-block replacement retires a range anchored on the replaced split half", async () => {
   const splitCases = fc
     .array(fc.constantFrom(...VOCABULARY), { minLength: 2, maxLength: 4 })
@@ -517,7 +516,6 @@ test("a comment goes with its words whatever the batch and mode", async () => {
   );
 });
 
-// Split ownership (`rangeEndAfterDeletion` in @stll/docx-core).
 test("replacing both halves of a split range keeps only the original words whose replacement is rejected", async () => {
   const reviewer = await open(await sourceBuffer("The buyer pays."));
   const operate = (

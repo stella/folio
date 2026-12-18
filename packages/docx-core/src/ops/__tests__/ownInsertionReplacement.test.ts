@@ -567,4 +567,38 @@ describe("markers at the edges of words typed over in one's own insertion", () =
         const tracked = replace({ ...range, author: "Other" });
         expect(accepted(inPlace)).toEqual(accepted(tracked));
       });
+
+  // A range opening before the words that keeps nothing else retires with
+  // them (`rangeEndAfterDeletion`); a reference between is no content.
+  test("a comment opening before the words, past another comment's reference, ends as the tracked replacement does once accepted", () => {
+    const document: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: PARA_ID,
+              content: [
+                run("See "),
+                { type: "commentRangeStart", id: 1 },
+                { type: "commentReference", id: 2 },
+                insertion({ id: 5, author: AUTHOR }, [run("alpha")]),
+                { type: "commentRangeEnd", id: 1 },
+                { type: "commentReference", id: 1 },
+                run("."),
+              ],
+            },
+          ],
+          comments: [
+            { id: 1, author: "Owner", content: [] },
+            { id: 2, author: "Owner", content: [] },
+          ],
+        },
+      },
+    };
+    const range = { document, from: 5, to: 10, text: "beta" };
+    const own = replace(range);
+    const tracked = replace({ ...range, author: "Other" });
+    expect(accepted(own)).toEqual(accepted(tracked));
+  });
 });

@@ -47,7 +47,6 @@ import {
 } from "./blocks";
 import {
   commentExhaustionCheck,
-  commentsHeldPast,
   freshCommentId,
   linksEmptiedByRetirement,
   openSplitCommentIds,
@@ -5910,13 +5909,24 @@ const compileInStory = (
           stamp: mode.revision,
           content,
         });
-        // A range the paragraph opens may hold content elsewhere, which the
-        // general placement leaves (split ownership, `rangeEndAfterDeletion`).
-        if (
-          inPlace !== undefined &&
-          inPlaceFits &&
-          commentsHeldPast(document, paragraph, ownView.isGone).size === 0
-        ) {
+        // A range opening before the words with no standing text before
+        // them may take none of them (`rangeEndAfterDeletion`): the general
+        // placement decides.
+        const edge = {
+          offset: from.offset,
+          zeroWidthBefore: from.zeroWidthBefore ?? 0,
+        };
+        const openedAtEdge = new Set<number>();
+        for (const { node, before: at, ancestors } of leafSpans(
+          paragraph.content,
+        )) {
+          if (compareGaps(at, edge) >= 0) break;
+          if (node.type === "commentRangeStart") openedAtEdge.add(node.id);
+          if (node.type === "commentRangeEnd") openedAtEdge.delete(node.id);
+          if (node.type === "text" && !ancestors.some(isRemovedRevisionNode))
+            openedAtEdge.clear();
+        }
+        if (inPlace !== undefined && inPlaceFits && openedAtEdge.size === 0) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it
           // holding the words, after the words, which then go outright, so
