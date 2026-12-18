@@ -13,7 +13,8 @@ name = "docx-roundtrip"
 path = "src/roundtrip.rs"
 
 [dependencies]
-docx-rs = "0.4"
+# Use the upstream ZIP 9 migration until it ships on crates.io.
+docx-rs = { git = "https://github.com/bokuweb/docx-rs", rev = "3b959fa73e6ea78a3c96ab50416407b2c3b8fa7a" }
 
 [profile.release]
 opt-level = 3
