@@ -29,6 +29,7 @@ import {
 import { API, type Checker } from "tsrs/async";
 
 import { parseSourceModule } from "../scripts/lib/oxc-ast";
+import { itemAt } from "./itemAt";
 
 const DRIVERS = [
   "assertProperty",
@@ -507,8 +508,7 @@ export const propertyDriverAnalysis = async (
   text: string,
   file: string,
 ): Promise<PropertyDriverAnalysis> =>
-  (await propertyDriverAnalyses([{ text, file }])).at(0) ??
-  panic("No property driver analysis.");
+  itemAt(await propertyDriverAnalyses([{ text, file }]), 0);
 
 /** Close the compiler process the analyses share; call once after the last one. */
 export const closePropertyDriverAnalysis = async (): Promise<void> => {
