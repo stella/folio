@@ -554,9 +554,6 @@
     "TS2375": 1,
     "TS2769": 1
   },
-  "packages/core/src/compare/resolveAllGeneratedCorpus.test.ts": {
-    "TS2339": 4
-  },
   "packages/core/src/compare/scenario.test.ts": {
     "TS2322": 2
   },
@@ -1186,10 +1183,6 @@
   "packages/core/src/internal/rejectedRangeBoundaries.test.ts": {
     "TS7027": 1
   },
-  "packages/core/src/internal/revisionResolutionStep.integration.test.ts": {
-    "TS2339": 12,
-    "TS7006": 5
-  },
   "packages/core/src/internal/revisionResolutionStep.test.ts": {
     "TS2345": 1
   },
@@ -1412,11 +1405,7 @@
     "TS2769": 1
   },
   "packages/core/src/prosemirror/commands/comments.bulk.test.ts": {
-    "TS2339": 3,
     "TS2345": 1
-  },
-  "packages/core/src/prosemirror/commands/paragraphBookmarkJoin.test.ts": {
-    "TS2339": 2
   },
   "packages/core/src/prosemirror/commands/paragraphPropertySnapshot.property.test.ts": {
     "TS2379": 1
@@ -1443,9 +1432,8 @@
   },
   "packages/core/src/prosemirror/conversion/characterStyleRoundtrip.test.ts": {
     "TS2322": 1,
-    "TS2339": 10,
-    "TS2379": 1,
-    "TS7006": 1
+    "TS2339": 7,
+    "TS2379": 1
   },
   "packages/core/src/prosemirror/conversion/complexScriptProvenance.test.ts": {
     "TS2379": 2
@@ -2227,9 +2215,7 @@
     "TS7019": 1
   },
   "packages/react/src/components/DocxEditor.canonicalSave.test.tsx": {
-    "TS18047": 1,
-    "TS2339": 15,
-    "TS2375": 2,
+    "TS2375": 1,
     "TS2769": 1
   },
   "packages/react/src/components/DocxEditor.reviewDisplayMode.test.tsx": {
