@@ -8,6 +8,7 @@ import {
 } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../test/itemAt";
 import { expectParagraphBlock } from "../../../test/paragraphBlock";
 import {
   assertProperty,
@@ -130,9 +131,11 @@ const undefinedReferenceFixture = ({
       zip.entry("word/numbering.xml") ??
       panic("Fixture lost its numbering part");
     const xml = await part.text();
-    const start =
-      xml.match(/<w:numbering\b[^>]*>/u)?.at(0) ??
-      panic("Fixture lost its numbering root");
+    const start = itemAt(
+      xml.match(/<w:numbering\b[^>]*>/u) ??
+        panic("Fixture lost its numbering root"),
+      0,
+    );
     zip.set("word/numbering.xml", `${start}</w:numbering>`);
     return zip.generate({ compression: "store" }).then((bytes) => bytes.buffer);
   });

@@ -62,8 +62,17 @@ describe("selectDisplayPages", () => {
     const page = list.pages.at(0);
     if (!page) throw new TypeError("expected a page");
     const collector = new UnsupportedCollector();
-    collector.report("watermark", "document", "missing");
-    collector.report("watermark", 0, "missing");
+    collector.report({
+      construct: "watermark",
+      pageIndex: 0,
+      scope: "document",
+      detail: "missing",
+    });
+    collector.report({
+      construct: "watermark",
+      pageIndex: 0,
+      detail: "missing",
+    });
     const input = {
       ...list,
       pages: [page, page],

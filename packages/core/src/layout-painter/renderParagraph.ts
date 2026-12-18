@@ -44,6 +44,7 @@ import {
   measureFieldWidth,
   runToFontStyle,
 } from "../layout-engine/measure/paragraphMeasureShared";
+import { defaultTabStopPastLineEnd } from "../layout-engine/measure/paragraphTabs";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -2239,7 +2240,11 @@ export const startsAfterSoftWrap = (
   }
 
   const previousRun = itemBefore(block.runs, line.fromRun);
-  return previousRun !== undefined && !isLineBreakRun(previousRun);
+  return (
+    previousRun !== undefined &&
+    !isLineBreakRun(previousRun) &&
+    !isTabRun(previousRun)
+  );
 };
 
 /**
@@ -2939,7 +2944,13 @@ export function renderLine(
   }
   if (onlyRun && isImageRun(onlyRun)) {
     lineEl.style.display = "flex";
-    lineEl.style.alignItems = "center";
+    // When the image defines the ascent, the descent belongs below it.
+    const footprint =
+      inlineImageBoundingBox(onlyRun).height +
+      (onlyRun.distTop ?? 0) +
+      (onlyRun.distBottom ?? 0);
+    lineEl.style.alignItems =
+      line.descent > 0 && line.ascent === footprint ? "flex-start" : "center";
     // Flex defaults to flex-start regardless of the parent's text-align, so
     // an image-only line in a centred / right-aligned paragraph would
     // left-align after the flex switch. An ANCHORED image is positioned by its
@@ -3453,6 +3464,20 @@ export function renderLine(
           followingContentEndsOnLine &&
           authoredEndpoint <= activeContentRightEdge + RIGHT_EDGE_EPSILON_PX);
       if (
+        !preservesAuthoredStop &&
+        !landsOnLeftIndent &&
+        i > 0 &&
+        i === runsForLine.length - 1 &&
+        options?.isLastLine !== true &&
+        lineRightEdgeX !== undefined &&
+        defaultTabStopPastLineEnd(
+          tabResult,
+          currentX + tabWidth,
+          lineRightEdgeX,
+        )
+      ) {
+        tabWidth = 0;
+      } else if (
         !preservesAuthoredStop &&
         !landsOnLeftIndent &&
         lineRightEdgeX !== undefined &&

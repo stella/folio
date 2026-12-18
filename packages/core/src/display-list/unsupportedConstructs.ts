@@ -18,6 +18,8 @@ export const UNSUPPORTED_CONSTRUCT = {
   mathRun: "mathRun",
   /** An image whose bytes are in no format a backend draws (WMF/EMF/TIFF/GIF). */
   imageFormat: "imageFormat",
+  /** Part of a picture a backend draws: the rest of the picture is painted. */
+  pictureOmission: "pictureOmission",
   /** An image whose bytes the builder could not reach (remote or opaque `src`). */
   imageSource: "imageSource",
   /** A colour literal the producer could not resolve to concrete channels. */

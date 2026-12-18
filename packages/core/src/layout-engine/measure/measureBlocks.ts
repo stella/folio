@@ -49,6 +49,7 @@ import {
   type FacingTableOffsets,
   isTextAnchoredTable,
   resolveFloatingTablePageX,
+  resolveFloatingTableWrapMargins,
   resolveFloatingTableY,
 } from "./floatingTablePosition";
 import { getFloatingAvailableWidth } from "./floatingZones";
@@ -85,10 +86,10 @@ import {
   getTableCellVerticalBorderHeight,
   getTableGridColumnCount,
 } from "./tableCellGrid";
+import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
   expandAutoFitColumns,
-  isAutoWidthNoWrapCell,
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
@@ -347,9 +348,13 @@ export function measureTableBlock(
     contentWidth,
   );
 
+  const availableWidth =
+    tableBlock.layout === "fixed"
+      ? contentWidth
+      : resolveTableInlineAvailableWidth(tableBlock, contentWidth);
   if (columnWidths.length === 0 && tableBlock.rows.length > 0) {
     const colCount = getTableGridColumnCount(tableBlock);
-    const totalWidth = explicitWidthPx ?? contentWidth;
+    const totalWidth = explicitWidthPx ?? availableWidth;
     const equalWidth = totalWidth / Math.max(1, colCount);
     columnWidths = Array.from({ length: colCount }, () => equalWidth);
   } else if (columnWidths.length > 0 && explicitWidthPx) {
@@ -377,7 +382,7 @@ export function measureTableBlock(
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
   const fit = expandAutoFitColumns({
-    availableWidth: contentWidth,
+    availableWidth,
     table: tableBlock,
     grid: cellGrid,
     columnWidths,
@@ -439,10 +444,6 @@ export function measureTableBlock(
           resolveTableCellPadding(cell);
         const cellContentWidth = Math.max(1, cellWidth - padLeft - padRight);
         const keepSingleLine = tableCellKeepsNoWrap(tableBlock, cell);
-        const expandedAutoWidth = keepSingleLine && isAutoWidthNoWrapCell(cell);
-        const measureWidth = keepSingleLine
-          ? NO_WRAP_MEASURE_WIDTH
-          : cellContentWidth;
         const spacingBlocks = spacingRows[rowIdx]?.cells[cellIdx]?.blocks;
         const cellMeasure: TableCellMeasure = {
           // A nested table measures as its place in the cell resolves it: its
@@ -459,16 +460,16 @@ export function measureTableBlock(
               !keepSingleLine &&
               block.kind === "paragraph"
             ) {
-              return measureParagraph(block, measureWidth, {
+              return measureParagraph(block, cellContentWidth, {
                 widthMode: "intrinsic-cell",
                 ...(fieldValues === undefined ? {} : { fieldValues }),
               });
             }
             return measureBlock(
               block,
-              expandedAutoWidth && block.kind !== "paragraph"
-                ? cellContentWidth
-                : measureWidth,
+              keepSingleLine && block.kind === "paragraph"
+                ? NO_WRAP_MEASURE_WIDTH
+                : cellContentWidth,
               undefined,
               undefined,
               fieldValues,
@@ -1363,36 +1364,17 @@ function projectFloatingTablePageRect({
   contentTop,
   contentWidth,
 }: ProjectFloatingTablePageRectOptions): FloatingImageZone {
-  const rectLeft = rect.pageLeft - contentLeft;
-  const rectRight = rect.pageRight - contentLeft;
-  const topY = rect.pageTop - contentTop;
-  const bottomY = rect.pageBottom - contentTop;
-  if (rectRight <= 0 || rectLeft >= contentWidth) {
-    return {
-      source: "floatingTable",
-      leftMargin: 0,
-      rightMargin: 0,
-      topY,
-      bottomY,
-    };
-  }
-
-  if (rectLeft < contentWidth / 2) {
-    return {
-      source: "floatingTable",
-      leftMargin: Math.max(0, Math.min(rectRight, contentWidth)),
-      rightMargin: 0,
-      topY,
-      bottomY,
-    };
-  }
-
+  const { leftMargin, rightMargin } = resolveFloatingTableWrapMargins({
+    exclusionLeft: rect.pageLeft - contentLeft,
+    exclusionRight: rect.pageRight - contentLeft,
+    frameWidth: contentWidth,
+  });
   return {
     source: "floatingTable",
-    leftMargin: 0,
-    rightMargin: Math.max(0, Math.min(contentWidth - rectLeft, contentWidth)),
-    topY,
-    bottomY,
+    leftMargin,
+    rightMargin,
+    topY: rect.pageTop - contentTop,
+    bottomY: rect.pageBottom - contentTop,
   };
 }
 
@@ -1946,9 +1928,22 @@ export function measureBlocks(
         activeZones.length > 0 || projectedTableZones.length > 0
           ? [...activeZones, ...projectedTableZones]
           : undefined;
-      const blockZones = isUndecoratedParagraphMark(block)
-        ? zones?.filter((zone) => zone.source !== "floatingTable")
-        : zones;
+      const blockZones =
+        zones && isUndecoratedParagraphMark(block)
+          ? zones.flatMap((zone) => {
+              if (zone.source !== "floatingTable") {
+                return [zone];
+              }
+              if (
+                zone.topY < cumulativeY &&
+                getFloatingAvailableWidth(zone, blockWidth) <
+                  MIN_WRAP_SEGMENT_WIDTH
+              ) {
+                return [{ ...zone, fullWidthBlock: true }];
+              }
+              return [];
+            })
+          : zones;
       ({ measure, outcome } = measureBlockWithOutcome(
         block,
         blockWidth,

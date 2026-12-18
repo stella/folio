@@ -1342,11 +1342,14 @@ function parseRunContents(
           }
         }
 
-        const fallbackDrawing = fallbackEl
-          ? getChildElements(fallbackEl).find(
-              (el) => getLocalName(el.name) === "drawing",
-            )
-          : undefined;
+        // A text box in the Choice is rebuilt as an editable shape that
+        // writes the whole block back, its Fallback included.
+        const fallbackDrawing =
+          fallbackEl && !choiceTextBoxDrawing
+            ? getChildElements(fallbackEl).find(
+                (el) => getLocalName(el.name) === "drawing",
+              )
+            : undefined;
         const fallbackImage = fallbackDrawing
           ? parseImage(fallbackDrawing, rels ?? undefined, media ?? undefined)
           : null;

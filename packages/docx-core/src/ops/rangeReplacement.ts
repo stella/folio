@@ -21,6 +21,7 @@ import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
 import {
   asParagraphContent,
+  caretGapOf,
   childNodes,
   compareGaps,
   defaultInsertionGap,
@@ -146,21 +147,18 @@ export const rangeEndAfterDeletion = ({
   if (source === undefined)
     panic("A successful range deletion must select a paragraph.");
   const sourceLength = paragraphLength(source);
-  // An empty range is a caret: it stands where an insertion defaults to.
-  const caret =
-    idKey(from.blockId) === idKey(to.blockId) &&
-    from.offset === to.offset &&
-    from.zeroWidthBefore === to.zeroWidthBefore;
+  // A range that selects nothing is a caret, at the gap its ends name.
+  const caretAt =
+    idKey(from.blockId) === idKey(to.blockId)
+      ? caretGapOf(source.content, from, to)
+      : undefined;
+  const caret = caretAt !== undefined;
   const end =
     idKey(source.paraId ?? "") === idKey(to.blockId)
-      ? {
+      ? (caretAt ?? {
           offset: to.offset,
-          zeroWidthBefore:
-            to.zeroWidthBefore ??
-            (caret
-              ? defaultInsertionGap(source.content, to.offset).zeroWidthBefore
-              : 0),
-        }
+          zeroWidthBefore: to.zeroWidthBefore ?? 0,
+        })
       : {
           offset: sourceLength,
           zeroWidthBefore: zeroWidthLeavesAt(source.content, sourceLength)

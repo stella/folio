@@ -17,6 +17,7 @@ import type { DrawingRawXmlMode } from "@stll/folio-core/types/document";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
+import { imageSelectionInfo } from "../components/imageSelectionTypes";
 
 const releaseDom = acquireHarnessDom();
 afterAll(releaseDom);
@@ -85,7 +86,12 @@ const viewOf = (attrs: ImageAttrs): EditorView => {
 const selection = (view: EditorView) => {
   const element = document.createElement("img");
   view.dom.append(element);
-  return { element, pmPos: IMAGE_POS, width: 40, height: 40 };
+  // This DOM lays nothing out, so give the selection the image's size.
+  return {
+    ...imageSelectionInfo(view, { element, pmPos: IMAGE_POS }),
+    width: 40,
+    height: 40,
+  };
 };
 
 /** Run a composable inside a component, so it has the app context it injects from. */
@@ -188,7 +194,9 @@ const ENTRY_POINTS = {
       const root = await mountApp({
         render: () =>
           h(ImageSelectionOverlay, {
-            imageInfo: selection(view),
+            // Offer the handle even on a drawing that refuses edits, so the
+            // commit's own refusal is what keeps it unchanged.
+            imageInfo: { ...selection(view), allowsDirectEdit: true },
             zoom: 1,
             view,
           }),

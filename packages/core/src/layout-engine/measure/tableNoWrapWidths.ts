@@ -12,7 +12,7 @@ import {
   type TableCellGrid,
 } from "./tableCellGrid";
 
-export const isAutoWidthNoWrapCell = (cell: TableCell): boolean =>
+const isAutoWidthNoWrapCell = (cell: TableCell): boolean =>
   cell.noWrap === true &&
   readTableWidthKind(cell.preferredWidth?.type) === "automatic";
 

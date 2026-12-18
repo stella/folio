@@ -39,6 +39,7 @@ import {
 } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
 import { measureFieldWidth } from "../../layout-engine/measure/paragraphMeasureShared";
+import { defaultTabStopPastLineEnd } from "../../layout-engine/measure/paragraphTabs";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -151,6 +152,7 @@ import {
   underlineCenterYPx,
   underlineThicknessPx,
 } from "./textDecorations";
+import { unsupportedRunItem } from "./unsupported";
 import {
   directionOfLevel,
   type LevelPiece,
@@ -249,11 +251,19 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
       }
     : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
+type FieldTextContext = Pick<
+  BuildContext,
+  "pageNumber" | "totalPages" | "runningStyle" | "story"
+>;
+
 /**
  * Resolve fields whose inputs are available in the layout. Clock-dependent
  * fields and other unresolved instructions keep their cached results.
  */
-const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
+export const resolveFieldText = (
+  run: FieldRun,
+  context: FieldTextContext,
+): string => {
   if (run.formula !== undefined) {
     return (
       evaluateFieldFormula(run.formula, {
@@ -374,11 +384,11 @@ const paintParagraphChrome = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `paragraph shading ${shading}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `paragraph shading ${shading}`,
+      });
     }
   }
 
@@ -436,11 +446,11 @@ const paintParagraphChrome = ({
     }
     const { stroke, unresolvedColor } = resolveBorderStroke(border);
     if (unresolvedColor !== undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `paragraph border colour ${unresolvedColor}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `paragraph border colour ${unresolvedColor}`,
+      });
     }
     if (stroke) {
       primitives.push(line(stroke));
@@ -631,11 +641,12 @@ const unresolvedDirection = (
     : undefined) ?? (paragraphIsRtl ? "rtl" : "ltr");
 
 const reportUnresolvedOrder = (context: BuildContext): void => {
-  context.unsupported.report(
-    UNSUPPORTED_CONSTRUCT.bidiReordering,
-    context.pageIndex,
-    "a right-to-left line is placed in logical order; the text shaper is not loaded",
-  );
+  context.unsupported.report({
+    construct: UNSUPPORTED_CONSTRUCT.bidiReordering,
+    pageIndex: context.pageIndex,
+    detail:
+      "a right-to-left line is placed in logical order; the text shaper is not loaded",
+  });
 };
 
 /**
@@ -798,11 +809,11 @@ const emitGlyphRun = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `run background ${background}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `run background ${background}`,
+      });
     }
   }
 
@@ -1095,25 +1106,25 @@ const emitDecorations = ({
 const reportRunEffects = (run: TextRun, context: BuildContext): void => {
   const { unsupported, pageIndex } = context;
   if (run.textEffect) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textEffect,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textEffect,
       pageIndex,
-      `w:effect ${run.textEffect}`,
-    );
+      detail: `w:effect ${run.textEffect}`,
+    });
   }
   if (run.emphasisMark) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.emphasisMark,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.emphasisMark,
       pageIndex,
-      `w:em ${run.emphasisMark}`,
-    );
+      detail: `w:em ${run.emphasisMark}`,
+    });
   }
   if (run.emboss || run.imprint || run.textShadow) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textShadowEffect,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textShadowEffect,
       pageIndex,
-      "w:emboss / w:imprint / w:shadow paint as plain glyphs",
-    );
+      detail: "w:emboss / w:imprint / w:shadow paint as plain glyphs",
+    });
   }
 };
 
@@ -1325,11 +1336,12 @@ const paintLine = ({
     switch (run.kind) {
       case "text": {
         if (run.hidden) {
-          context.unsupported.report(
-            UNSUPPORTED_CONSTRUCT.hiddenRun,
-            context.pageIndex,
-            "w:vanish text is suppressed, as Word's print view suppresses it",
-          );
+          context.unsupported.report({
+            construct: UNSUPPORTED_CONSTRUCT.hiddenRun,
+            pageIndex: context.pageIndex,
+            detail:
+              "w:vanish text is suppressed, as Word's print view suppresses it",
+          });
           break;
         }
         const pieces = directionPiecesOf(index, 0, run.text.length);
@@ -1462,11 +1474,12 @@ const paintLine = ({
             direction: "ltr",
           });
         });
-        context.unsupported.report(
-          UNSUPPORTED_CONSTRUCT.mathRun,
-          context.pageIndex,
-          "OMML painted as renderMathFallback's plain text, not as typeset math",
-        );
+        context.unsupported.report({
+          construct: UNSUPPORTED_CONSTRUCT.mathRun,
+          pageIndex: context.pageIndex,
+          detail:
+            "OMML painted as renderMathFallback's plain text, not as typeset math",
+        });
         break;
       }
       case "tab": {
@@ -1477,6 +1490,7 @@ const paintLine = ({
           tabContext,
           layoutXPx,
           layoutRightEdgeXPx: geometry.layoutRightEdgeXPx,
+          isLastLine,
         });
         place(levelOf(index), tab.widthPx, (paintXPx) => {
           paintTabLeader({
@@ -1538,6 +1552,7 @@ const paintLine = ({
             rect: imageRect,
             context,
             label: "inline image",
+            item: unsupportedRunItem(context, block, run),
           });
           if (
             inlinePictureViewport === undefined ||
@@ -1774,6 +1789,7 @@ type ResolveTabOptions = {
   readonly tabContext: TabContext;
   readonly layoutXPx: number;
   readonly layoutRightEdgeXPx: number;
+  readonly isLastLine: boolean;
 };
 
 type ResolvedTab = {
@@ -1797,6 +1813,7 @@ const resolveTab = ({
   tabContext,
   layoutXPx,
   layoutRightEdgeXPx,
+  isLastLine,
 }: ResolveTabOptions): ResolvedTab => {
   let followingWidthPx = 0;
   let followingText = "";
@@ -1844,6 +1861,13 @@ const resolveTab = ({
 
   let widthPx = result.width;
   if (
+    !isLastLine &&
+    index > 0 &&
+    index === runs.length - 1 &&
+    defaultTabStopPastLineEnd(result, layoutXPx + widthPx, layoutRightEdgeXPx)
+  ) {
+    widthPx = 0;
+  } else if (
     result.alignment === "end" &&
     layoutXPx + widthPx + followingWidthPx >
       layoutRightEdgeXPx + WIDTH_EPSILON_PX

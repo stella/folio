@@ -22,6 +22,7 @@ import {
   type TextPosition,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   type CanonicalHistoryDrop,
   type CanonicalSelection,
@@ -213,7 +214,7 @@ describe("overlapping tracked deletions", () => {
         // Neither is refused: the later one wraps only what is not deleted.
         expect(answer).toMatchObject({ type: "ack" });
         if (answer.type === "ack") client.receiveAck(answer);
-        broadcasts.push(room.broadcasts.at(-1) ?? panic("Sequenced."));
+        broadcasts.push(itemAt(room.broadcasts, -1));
       }
       for (const client of clients)
         for (const sequenced of broadcasts)
@@ -363,11 +364,11 @@ describe("a replaced change in a session", () => {
     ];
     const answer = room.submit(batch("remote", "remote-0", 0, remoteOps));
     expect(answer).toMatchObject({ type: "ack" });
-    const sequenced = room.broadcasts.at(-1) ?? panic("Sequenced.");
+    const sequenced = itemAt(room.broadcasts, -1);
 
     const changes = localClient.receiveBroadcast(sequenced).unwrap();
     expect(changes.map(({ type }) => type)).toEqual(["replaced"]);
-    const change: ClientDocumentChange = changes.at(0) ?? panic("One change.");
+    const change: ClientDocumentChange = itemAt(changes, 0);
     // Only the cuts differ: positions follow the rebased change.
     expect(change.type === "replaced" && change.moves !== undefined).toBe(true);
 
@@ -393,9 +394,7 @@ describe("a replaced change in a session", () => {
     const localAnswer = room.submit(submitted);
     expect(localAnswer).toMatchObject({ type: "ack" });
     if (localAnswer.type === "ack") localClient.receiveAck(localAnswer);
-    localClient
-      .receiveBroadcast(room.broadcasts.at(-1) ?? panic("Sequenced."))
-      .unwrap();
+    localClient.receiveBroadcast(itemAt(room.broadcasts, -1)).unwrap();
     expect(localClient.pending).toHaveLength(0);
     expect(localClient.document).toEqual(room.document);
   });

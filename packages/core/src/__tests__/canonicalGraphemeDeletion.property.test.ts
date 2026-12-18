@@ -17,6 +17,7 @@ import {
   resolveCanonicalHarnessDocument,
   saveCanonicalHarnessDocument,
 } from "../../../../test/canonicalEditorHarness";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -164,8 +165,7 @@ const caretsOf = (doc: PMNode): { visible: string; carets: Caret[] } => {
     if (node.type.name === "paragraph") paragraphs.push({ node, position });
     return paragraphs.length === 0;
   });
-  const paragraph =
-    paragraphs.at(0) ?? panic("The projection lost its paragraph.");
+  const paragraph = itemAt(paragraphs, 0);
   let visible = "";
   const candidates = new Map<number, number>();
   const start = paragraph.position + 1;
