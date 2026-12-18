@@ -11,6 +11,7 @@
  * input, and refocusing the editor after each operation.
  */
 
+import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 import type { EditorView } from "prosemirror-view";
 
 import { FOLIO_INSERTED_PICTURE_FRAME_LOCKS } from "../../docx/graphicFrameLocks";
@@ -29,6 +30,7 @@ import {
   authoredTransformAttrs,
   readAuthoredTransform,
 } from "../authoredTransformAttrs";
+import { editableImageAt } from "../imageCommit";
 import type { ImageAttrs, ImagePositionAttrs } from "../schema/nodes";
 
 // ============================================================================
@@ -92,8 +94,10 @@ export const resolveImageWrap = (
     case "inFront":
       return { wrapType, displayMode: "float", cssFloat: "none" };
     case "wrapLeft":
+    case "squareRight":
       return { wrapType: "square", displayMode: "float", cssFloat: "right" };
     case "wrapRight":
+    case "squareLeft":
       return { wrapType: "square", displayMode: "float", cssFloat: "left" };
     default:
       return null;
@@ -212,21 +216,13 @@ export const constrainImageSize = (
 // VIEW OPERATIONS
 // ============================================================================
 
-const imageNodeAt = (view: EditorView, pos: number) => {
-  const node = view.state.doc.nodeAt(pos);
-  if (!node || node.type.name !== "image") {
-    return null;
-  }
-  return expectImageAttrs(node)._docxRawXmlMode ? null : node;
-};
-
 /** Change the wrap mode of the image at `pos`. Returns whether it applied. */
 export const applyImageWrapType = (
   view: EditorView,
   pos: number,
   wrapType: string,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -266,7 +262,7 @@ export const applyImageTransform = (
   pos: number,
   action: ImageTransformAction,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -291,7 +287,7 @@ export const applyImagePosition = (
   pos: number,
   data: ImagePositionInput,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -326,7 +322,7 @@ export const applyImageProperties = (
   pos: number,
   data: ImagePropertiesInput,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -345,26 +341,30 @@ export const applyImageProperties = (
   return true;
 };
 
+/** Whether a picked image file applied, or why it could not be read. */
+export type ImageFileOutcome = Result<boolean, ImageFileError>;
+
 /**
  * Read an image file, then insert a constrained inline image node at the
- * current selection. `onInserted` runs after the image is dispatched. No-ops
- * when the file fails validation or the schema has no image node.
+ * current selection. `onInserted` runs after the image is dispatched. Applies
+ * nothing when the schema has no image node; a file that fails validation or
+ * cannot be read is the error.
  */
 export const insertImageFromFile = async (
   view: EditorView,
   file: File,
   onInserted: () => void,
-): Promise<void> => {
-  if (!(await isSafeImageFile(file))) {
-    return;
+): Promise<ImageFileOutcome> => {
+  const read = await readImageFile(file);
+  if (read.isErr()) {
+    return read;
   }
 
-  const dataUrl = await readFileAsDataUrl(file);
-  const { width, height } = await loadImageDimensions(dataUrl);
+  const { src: dataUrl, width, height } = read.value;
   const constrained = constrainImageSize(width, height);
   const imageType = view.state.schema.nodes["image"];
   if (!imageType) {
-    return;
+    return Result.ok(false);
   }
 
   // The insert names the object it creates. The serializer names nothing:
@@ -385,6 +385,92 @@ export const insertImageFromFile = async (
   const tr = view.state.tr.insert(from, imageNode);
   view.dispatch(tr.scrollIntoView());
   onInserted();
+  return Result.ok(true);
+};
+
+/**
+ * Read an image file, then make it the picture of the image at `pos`, scaled
+ * to fit the box the image had. Applies nothing when the position holds no
+ * image that takes direct edits, before or after the file is read; a file
+ * that fails validation or cannot be read is the error.
+ */
+export const replaceImageFromFile = async (
+  view: EditorView,
+  pos: number,
+  file: File,
+): Promise<ImageFileOutcome> => {
+  if (!editableImageAt(view, pos)) {
+    return Result.ok(false);
+  }
+
+  const read = await readImageFile(file);
+  if (read.isErr()) {
+    return read;
+  }
+  const { src, ...loaded } = read.value;
+  const node = editableImageAt(view, pos);
+  if (!node) {
+    return Result.ok(false);
+  }
+
+  const { width = loaded.width, height = loaded.height } =
+    expectImageAttrs(node);
+  const scale = Math.min(width / loaded.width, height / loaded.height);
+  const tr = view.state.tr.setNodeMarkup(
+    pos,
+    undefined,
+    mergeImageAttrs(node, {
+      src,
+      width: Math.round(loaded.width * scale),
+      height: Math.round(loaded.height * scale),
+      rId: `rId_img_${Date.now()}`,
+    }),
+  );
+  view.dispatch(tr.scrollIntoView());
+  return Result.ok(true);
+};
+
+const ImageFileErrorBase: TaggedErrorClass<"ImageFileError"> =
+  TaggedError("ImageFileError");
+
+/** A picked image file that could not be read or decoded. */
+export class ImageFileError extends ImageFileErrorBase<{
+  message: string;
+  cause?: unknown;
+}> {}
+
+const UNSHOWN_IMAGE_MESSAGE =
+  "The image file is not a picture the editor can show; choose another image file.";
+
+type LoadedImage = { src: string; width: number; height: number };
+
+const unreadableImageFile =
+  (file: File) =>
+  (cause: unknown): ImageFileError =>
+    cause instanceof ImageFileError
+      ? cause
+      : new ImageFileError({
+          message: `The image file "${file.name}" could not be read; pick it again or choose another file.`,
+          cause,
+        });
+
+const readImageFile = async (
+  file: File,
+): Promise<Result<LoadedImage, ImageFileError>> => {
+  const safe = await Result.tryPromise({
+    try: () => isSafeImageFile(file),
+    catch: unreadableImageFile(file),
+  });
+  if (safe.isErr()) return safe;
+  if (!safe.value)
+    return Result.err(new ImageFileError({ message: UNSHOWN_IMAGE_MESSAGE }));
+  return Result.tryPromise({
+    try: async () => {
+      const src = await readFileAsDataUrl(file);
+      return { src, ...(await loadImageDimensions(src)) };
+    },
+    catch: unreadableImageFile(file),
+  });
 };
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -394,7 +480,12 @@ function readFileAsDataUrl(file: File): Promise<string> {
       resolve(typeof reader.result === "string" ? reader.result : "");
     });
     reader.addEventListener("error", () => {
-      reject(reader.error ?? new Error("Failed to read image file"));
+      reject(
+        new ImageFileError({
+          message: `The image file "${file.name}" could not be read; pick it again or choose another file.`,
+          cause: reader.error,
+        }),
+      );
     });
     reader.readAsDataURL(file);
   });
@@ -406,7 +497,7 @@ function loadImageDimensions(
   return new Promise((resolve, reject) => {
     const safeSrc = sanitizeImageSrc(src);
     if (!safeSrc) {
-      reject(new Error("Rejected unsafe image source"));
+      reject(new ImageFileError({ message: UNSHOWN_IMAGE_MESSAGE }));
       return;
     }
     const img = new Image();
@@ -417,7 +508,12 @@ function loadImageDimensions(
       });
     });
     img.addEventListener("error", () => {
-      reject(new Error("Failed to load image"));
+      reject(
+        new ImageFileError({
+          message:
+            "The image file could not be decoded; it may be damaged. Choose another file.",
+        }),
+      );
     });
     img.src = safeSrc;
   });

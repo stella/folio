@@ -882,7 +882,9 @@ const DocumentPlayground = () => {
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (file) {
-        insertImageFromFile(view, file, () => view.focus()).catch(handleError);
+        void insertImageFromFile(view, file, () => view.focus()).then(
+          (inserted) => inserted.tapError(handleError),
+        );
       }
     });
     input.click();
