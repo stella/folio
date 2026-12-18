@@ -53,15 +53,22 @@ const makeFakeClock = () => {
 
 type SchedulerRigOptions = {
   leadingFrame?: boolean;
+  onReadState?: (state: TestState | null) => void;
 };
 
 /** A scheduler over a mutable "view" state, recording every run. */
-const makeRig = ({ leadingFrame = false }: SchedulerRigOptions = {}) => {
+const makeRig = ({
+  leadingFrame = false,
+  onReadState,
+}: SchedulerRigOptions = {}) => {
   const fake = makeFakeClock();
   const view: { state: TestState | null } = { state: { id: 0 } };
   const runs: { state: TestState; options: LayoutRunOptions }[] = [];
   const scheduler = createLayoutScheduler({
-    readState: () => view.state,
+    readState: () => {
+      onReadState?.(view.state);
+      return view.state;
+    },
     runLayout: (state, options) => {
       runs.push({ state, options });
     },
@@ -70,9 +77,9 @@ const makeRig = ({ leadingFrame = false }: SchedulerRigOptions = {}) => {
     maxDelayMs: 96,
     clock: fake.clock,
   });
-  const edit = (id: number): void => {
+  const edit = (id: number, paint?: () => (() => void) | undefined): void => {
     view.state = { id };
-    scheduler.schedule();
+    scheduler.schedule(paint);
   };
   return {
     fake,
@@ -198,5 +205,62 @@ describe("layoutScheduler", () => {
 
     expect(rig.runs).toHaveLength(0);
     expect(rig.fake.pendingFrames()).toBe(0);
+  });
+
+  test("clears the leading paint before reading the latest state", () => {
+    const events: string[] = [];
+    const rig = makeRig({
+      leadingFrame: true,
+      onReadState: () => {
+        events.push("read");
+      },
+    });
+    rig.edit(1, () => () => {
+      events.push("clear");
+    });
+    rig.fake.fireFrames();
+    expect(events).toEqual([]);
+    rig.view.state = { id: 2 };
+    rig.fake.fireFrames();
+    expect(events).toEqual(["clear", "read"]);
+    expect(rig.ids()).toEqual([2]);
+  });
+
+  test.each([0, 1])(
+    "a new edit or disposal clears the paint once after %i frames",
+    (frames) => {
+      for (const action of ["edit", "dispose"]) {
+        const rig = makeRig({ leadingFrame: true });
+        let cleared = 0;
+        rig.edit(1, () => () => {
+          cleared += 1;
+        });
+        if (frames) rig.fake.fireFrames();
+        if (action === "edit") rig.edit(2);
+        else rig.scheduler.dispose();
+        expect(cleared).toBe(action === "dispose" ? 1 : 0);
+        rig.fake.fireFrames();
+        expect(rig.ids()).toEqual(action === "edit" ? [2] : []);
+        expect(cleared).toBe(1);
+        expect(rig.fake.pendingFrames()).toBe(0);
+      }
+    },
+  );
+
+  test("a declined paint keeps the first frame and a burst skips previews", () => {
+    const rig = makeRig({ leadingFrame: true });
+    let attempts = 0;
+    const decline = () => {
+      attempts += 1;
+      return undefined;
+    };
+    rig.edit(1, decline);
+    rig.fake.fireFrames();
+    expect(rig.ids()).toEqual([1]);
+    rig.edit(2, decline);
+    rig.fake.fireTimers();
+    rig.fake.fireFrames();
+    expect(rig.ids()).toEqual([1, 2]);
+    expect(attempts).toBe(1);
   });
 });
