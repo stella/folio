@@ -49,7 +49,8 @@ test("all diagnostic combinations preserve counts, omit details and prioritize l
       measurementSubstitutions: issues(8).length,
       embeddingSubstitutions: issues(16).length,
     };
-    let status = "no-reported-loss";
+    let status: ReturnType<typeof buildPdfExportFidelityReport>["status"] =
+      "no-reported-loss";
     if (mask & 7) status = "degraded";
     else if (mask) status = "approximate";
     expect(buildPdfExportFidelityReport(diagnostics)).toEqual({
