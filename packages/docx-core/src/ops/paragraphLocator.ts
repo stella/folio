@@ -10,7 +10,7 @@ import {
   storyParagraphs,
 } from "./blocks";
 import { idKey } from "./ids";
-import { changedListBounds } from "./listSplice";
+import { changedListBounds, listKey, sourceSplice } from "./listSplice";
 import { recentValues } from "./recentValues";
 
 /**
@@ -308,12 +308,61 @@ type FindStoryParagraphOptions = {
   order: "first" | "last";
 };
 
+// A single caret asks for one id repeatedly. Keep its top-level slot, not
+// the block or list, so an edit can reuse the proof about the prefix without
+// retaining the document. Look up the location within the current block anew.
+const firstSlots = new WeakMap<object, { key: string; index: number }>();
+
+const singleLocation = (
+  blocks: readonly BlockContent[],
+  key: string,
+): ParagraphLocation | undefined => {
+  const identity = listKey(blocks);
+  const known = firstSlots.get(identity);
+  const splice = sourceSplice(blocks);
+  let slot = known;
+  if (!slot && splice) {
+    slot = firstSlots.get(splice.previous);
+    // An earlier splice could introduce a matching paragraph before this one.
+    if (slot && splice.start < slot.index) return undefined;
+  }
+  if (!slot) {
+    // Shared endpoints hint that an existing index may be cheaper to derive.
+    // Only the ordinary index path validates which blocks actually changed.
+    const base = recent.values().at(0);
+    if (
+      base &&
+      blocks.length > 0 &&
+      (base.at(0) === blocks.at(0) || base.at(-1) === blocks.at(-1))
+    ) {
+      return undefined;
+    }
+    const index = blocks.findIndex((block) => {
+      if (block.type !== "paragraph") return locationsIn(block).has(key);
+      const id = block.paraId;
+      return id !== undefined && idKey(id) === key;
+    });
+    if (index < 0) return undefined;
+    slot = { key, index };
+  }
+  if (slot.key !== key) return undefined;
+  const block = blocks[slot.index];
+  const first = block && locationsIn(block).get(key)?.at(0);
+  if (!first) return undefined;
+  if (!known) firstSlots.set(identity, slot);
+  return placed(first, slot.index);
+};
+
 const findInStoryOrder = ({
   body,
   blockId,
   order,
 }: FindStoryParagraphOptions): ParagraphLocation | undefined => {
   const key = idKey(blockId);
+  if (order === "first" && !nodes.has(body.content)) {
+    const location = singleLocation(body.content, key);
+    if (location) return location;
+  }
   const held = holdersIn(indexOf(body.content), key);
   if (held.length === 0) return undefined;
   const [block] = held;

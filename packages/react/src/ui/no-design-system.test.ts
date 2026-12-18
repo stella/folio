@@ -19,7 +19,9 @@ import path from "node:path";
 // `src/` root: this file lives in `src/ui/`.
 const SRC_DIR = path.resolve(import.meta.dir, "..");
 
-const FORBIDDEN = "@stll/ui";
+const DESIGN_SYSTEM = "@stll/ui";
+const DEFAULT_PRIMITIVES = "@base-ui/react";
+const DEFAULTS_DIR = path.join(SRC_DIR, "ui", "defaults") + path.sep;
 
 const IMPORT_REGEX =
   /\bfrom\s*["'](?<fromSpec>[^"']+)["']|\bimport\s*["'](?<importSpec>[^"']+)["']|\bimport\s*\(\s*["'](?<dynImportSpec>[^"']+)["']\s*\)/gu;
@@ -31,8 +33,8 @@ const stripComments = (source: string): string =>
     .replaceAll(/\/\*[\s\S]*?\*\//gu, "")
     .replaceAll(/(?<lead>^|[^:])\/\/[^\n]*/gmu, "$<lead>");
 
-const isForbidden = (specifier: string): boolean =>
-  specifier === FORBIDDEN || specifier.startsWith(`${FORBIDDEN}/`);
+const importsPackage = (specifier: string, name: string) =>
+  specifier === name || specifier.startsWith(`${name}/`);
 
 type Violation = { importer: string; specifier: string };
 
@@ -44,7 +46,12 @@ const violationsForFile = (filePath: string): Violation[] => {
       match.groups?.["fromSpec"] ??
       match.groups?.["importSpec"] ??
       match.groups?.["dynImportSpec"];
-    if (specifier !== undefined && isForbidden(specifier)) {
+    if (
+      specifier !== undefined &&
+      (importsPackage(specifier, DESIGN_SYSTEM) ||
+        (!filePath.startsWith(DEFAULTS_DIR) &&
+          importsPackage(specifier, DEFAULT_PRIMITIVES)))
+    ) {
       found.push({ importer: filePath, specifier });
     }
   }
@@ -69,14 +76,14 @@ const collectSourceFiles = (): string[] => {
 };
 
 describe("folio does not depend on the app design system", () => {
-  test("no folio source file imports @stll/ui", () => {
+  test("only standalone defaults import UI primitives and no source imports @stll/ui", () => {
     const violations = collectSourceFiles().flatMap(violationsForFile);
     if (violations.length > 0) {
       const formatted = violations
         .map((v) => `  ${v.importer} -> ${v.specifier}`)
         .join("\n");
       throw new Error(
-        `folio must not import @stll/ui; use the injectable FolioUIComponents contract instead:\n${formatted}`,
+        `Use FolioUIComponents outside the default primitives:\n${formatted}`,
       );
     }
     expect(violations).toHaveLength(0);

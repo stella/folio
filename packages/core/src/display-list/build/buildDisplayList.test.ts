@@ -5,6 +5,7 @@ import {
   type TextDirection,
 } from "@stll/docx-core/model";
 
+import { selectionToRects } from "../../layout-bridge/engine/selectionRects";
 import { layoutDocument } from "../../layout-engine/index";
 import {
   fixedCharWidth,
@@ -1150,6 +1151,69 @@ describe("buildDisplayList: paint order", () => {
       ).toBe(true);
     }, fakeMeasure);
   });
+
+  test.each(["center", "bottom"] as const)(
+    "paints a %s-aligned cell's line where the editor selects it",
+    (verticalAlign) => {
+      withFakeTextMeasure(() => {
+        const cellTable = (align: "top" | "center" | "bottom"): TableBlock => ({
+          kind: "table",
+          id: `aligned-${align}`,
+          columnWidths: [200],
+          rows: [
+            {
+              id: "r0",
+              height: 120,
+              heightRule: "exact",
+              cells: [
+                {
+                  id: "c0",
+                  verticalAlign: align,
+                  blocks: [
+                    {
+                      kind: "paragraph",
+                      id: "cp",
+                      pmStart: 2,
+                      pmEnd: 8,
+                      runs: [
+                        { kind: "text", text: "Middle", pmStart: 3, pmEnd: 9 },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        // How far the painted baseline sits below the top of the line's
+        // selection: the same wherever the cell's alignment puts the line.
+        const baselineBelowSelection = (table: TableBlock): number => {
+          const blocks: FlowBlock[] = [table];
+          const measures = measureBlocks(blocks, CONTENT_WIDTH);
+          const layout = layoutDocument(blocks, measures, LAYOUT_OPTIONS);
+          const blockLookup: BlockLookup = new Map();
+          const measure = measures[0];
+          if (measure)
+            blockLookup.set(String(table.id), { block: table, measure });
+          const selected = selectionToRects(layout, blocks, measures, 3, 9).at(
+            0,
+          );
+          const run = glyphRuns(
+            buildDisplayList({ layout, blockLookup }).pages.at(0)?.primitives ??
+              [],
+          ).find(({ text }) => text === "Middle");
+          if (selected === undefined || run === undefined) {
+            throw new Error("Expected a selected and a painted line");
+          }
+          return run.baselineYPx - selected.y;
+        };
+        expect(baselineBelowSelection(cellTable(verticalAlign))).toBeCloseTo(
+          baselineBelowSelection(cellTable("top")),
+          6,
+        );
+      }, fakeMeasure);
+    },
+  );
 
   const rotatedCellTable = (
     textDirection: TextDirection,
