@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
@@ -105,7 +106,7 @@ const resolution = fc.record({
   pick: fc.nat(),
 });
 
-type Resolution = typeof resolution extends fc.Arbitrary<infer T> ? T : never;
+type Resolution = ArbitraryValue<typeof resolution>;
 
 type ResolveOptions = {
   reviewer: FolioDocxReviewer;

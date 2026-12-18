@@ -11,6 +11,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { TextSelection } from "prosemirror-state";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -46,7 +47,7 @@ const editArbitrary = fc.record({
   at: fc.double({ min: 0, max: 1, noNaN: true }),
   text: fc.constantFrom("x", "new words"),
 });
-type Edit = fc.RecordValue<typeof editArbitrary>;
+type Edit = ArbitraryValue<typeof editArbitrary>;
 
 /** Positions inside a table cell's text, where a cell edit types. */
 const cellPositions = (view: HeadlessEditorView): number[] => {
@@ -83,8 +84,6 @@ const applyEdit = (view: HeadlessEditorView, edit: Edit): void => {
       return;
     case "enter":
       view.pressKey("Enter");
-      return;
-    case "width":
       return;
     default: {
       const unhandled: never = edit.kind;

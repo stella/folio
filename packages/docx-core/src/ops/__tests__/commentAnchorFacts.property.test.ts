@@ -12,6 +12,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -237,7 +238,7 @@ const editArbitrary = fc.record({
   at: fc.nat(),
   block: blockArbitrary,
 });
-type Edit = fc.RecordValue<typeof editArbitrary>;
+type Edit = ArbitraryValue<typeof editArbitrary>;
 
 /** The blocks after one edit, sharing every block it left alone. */
 const edited = (

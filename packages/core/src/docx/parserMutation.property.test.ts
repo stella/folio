@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   commentDocument,
   listDocument,
@@ -314,8 +315,7 @@ const composition = fc.oneof(
     .map((mutations) => ({ type: "zip" as const, mutations })),
 );
 
-type Composition =
-  typeof composition extends fc.Arbitrary<infer Drawn> ? Drawn : never;
+type Composition = ArbitraryValue<typeof composition>;
 
 /**
  * Locally a fixed sequence. Under CI, or with PROPERTY_TEST_SEED, the shared

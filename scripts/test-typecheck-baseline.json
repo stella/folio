@@ -277,9 +277,6 @@
   "packages/core/src/ai-edits/lastParagraphFormatAndDelete.test.ts": {
     "TS2339": 1
   },
-  "packages/core/src/ai-edits/listSnapshotPaths.property.test.ts": {
-    "TS2314": 1
-  },
   "packages/core/src/ai-edits/liveBlockFields.test.ts": {
     "TS2341": 2,
     "TS2740": 1
@@ -333,9 +330,6 @@
   },
   "packages/core/src/ai-edits/paragraph-mark.test.ts": {
     "TS2353": 1
-  },
-  "packages/core/src/ai-edits/partialTableReview.property.test.ts": {
-    "TS2694": 1
   },
   "packages/core/src/ai-edits/pending-suggestions.property.test.ts": {
     "TS18047": 3,
@@ -587,11 +581,6 @@
     "TS2559": 1,
     "TS2769": 1
   },
-  "packages/core/src/controller/__tests__/canonicalEditRuns.ts": {
-    "TS2314": 2,
-    "TS2322": 2,
-    "TS7006": 1
-  },
   "packages/core/src/controller/__tests__/canonicalPeerEdits.ts": {
     "TS2769": 1
   },
@@ -674,7 +663,6 @@
     "TS2741": 1
   },
   "packages/core/src/controller/canonicalPointCommentLifecycle.property.test.ts": {
-    "TS2314": 1,
     "TS2322": 1
   },
   "packages/core/src/controller/canonicalPublicOperations.test.ts": {
@@ -775,8 +763,6 @@
     "TS2322": 3
   },
   "packages/core/src/controller/listNormalizationCache.property.test.ts": {
-    "TS1360": 1,
-    "TS2314": 3,
     "TS2322": 1
   },
   "packages/core/src/controller/listReaderParity.property.test.ts": {
@@ -788,7 +774,6 @@
     "TS2769": 1
   },
   "packages/core/src/controller/paragraphMarkRunProperties.property.test.ts": {
-    "TS2314": 1,
     "TS2379": 3
   },
   "packages/core/src/controller/projectionBlockCache.property.test.ts": {
@@ -799,10 +784,6 @@
   },
   "packages/core/src/controller/serializationPath.test.ts": {
     "TS2769": 1
-  },
-  "packages/core/src/controller/storyConversionKeeping.property.test.ts": {
-    "TS2314": 1,
-    "TS2322": 1
   },
   "packages/core/src/controller/storyEditorManagers.lifecycle.property.test.ts": {
     "TS2322": 1,
@@ -1044,15 +1025,10 @@
   "packages/core/src/docx/outlineDash.property.test.ts": {
     "TS2769": 6
   },
-  "packages/core/src/docx/paragraphFactSeal.property.test.ts": {
-    "TS1360": 1,
-    "TS2314": 1
-  },
   "packages/core/src/docx/paragraphFormattingEmissionRoundTrip.test.ts": {
     "TS2339": 1
   },
   "packages/core/src/docx/paragraphMarkToggleSave.property.test.ts": {
-    "TS2314": 1,
     "TS2769": 1
   },
   "packages/core/src/docx/paragraphPropertyRoundTrip.test.ts": {
@@ -1164,7 +1140,6 @@
     "TS2769": 2
   },
   "packages/core/src/docx/styledParagraphMarkSave.property.test.ts": {
-    "TS2314": 1,
     "TS2379": 1
   },
   "packages/core/src/docx/styleReferenceResolution.property.test.ts": {
@@ -1246,13 +1221,9 @@
     "TS2339": 3
   },
   "packages/core/src/layout-bridge/convert/paragraphBlockCache.property.test.ts": {
-    "TS2314": 1,
-    "TS2322": 1,
     "TS2375": 1
   },
   "packages/core/src/layout-bridge/convert/tableMeasureReuse.property.test.ts": {
-    "TS2314": 1,
-    "TS2322": 1,
     "TS2379": 1
   },
   "packages/core/src/layout-bridge/convert/toFlowBlocks-run-marks.test.ts": {
@@ -1406,9 +1377,6 @@
   },
   "packages/core/src/markdown/blockBoundaries.test.ts": {
     "TS2322": 1
-  },
-  "packages/core/src/markdown/emptyListItems.property.test.ts": {
-    "TS2694": 1
   },
   "packages/core/src/markdown/fromMarkdown.docx.test.ts": {
     "TS2339": 2
@@ -1627,10 +1595,6 @@
   },
   "packages/core/src/prosemirror/extensions/core/ParagraphExtension.test.ts": {
     "TS2339": 1
-  },
-  "packages/core/src/prosemirror/extensions/features/documentStructureCounts.property.test.ts": {
-    "TS2314": 1,
-    "TS2322": 1
   },
   "packages/core/src/prosemirror/extensions/features/EmptyParagraphFormatExtension.test.ts": {
     "TS2322": 1
@@ -1905,8 +1869,7 @@
     "TS2353": 1
   },
   "packages/docx-core/src/ops/__tests__/commentAnchorFacts.property.test.ts": {
-    "TS2314": 1,
-    "TS2322": 3,
+    "TS2322": 2,
     "TS2769": 1
   },
   "packages/docx-core/src/ops/__tests__/commentBoundaries.property.test.ts": {
@@ -1914,9 +1877,6 @@
   },
   "packages/docx-core/src/ops/__tests__/commentBoundaryConvergence.test.ts": {
     "TS2322": 1
-  },
-  "packages/docx-core/src/ops/__tests__/commentDocumentIssue.property.test.ts": {
-    "TS2314": 1
   },
   "packages/docx-core/src/ops/__tests__/commentReferenceParagraphRetention.test.ts": {
     "TS2322": 3,
@@ -2041,9 +2001,6 @@
   "packages/docx-core/src/ops/__tests__/paragraphPropertySnapshot.test.ts": {
     "TS2554": 5
   },
-  "packages/docx-core/src/ops/__tests__/paragraphRenderings.property.test.ts": {
-    "TS2314": 1
-  },
   "packages/docx-core/src/ops/__tests__/paragraphSnapshotTransfers.property.test.ts": {
     "TS2769": 2
   },
@@ -2105,7 +2062,6 @@
   },
   "packages/docx-core/src/ops/__tests__/resolutionProvenance.property.test.ts": {
     "TS2322": 2,
-    "TS2694": 1,
     "TS2741": 1,
     "TS4104": 25
   },
@@ -2205,9 +2161,7 @@
     "TS2769": 3
   },
   "packages/docx-core/src/ops/__tests__/trackedTables.property.test.ts": {
-    "TS2322": 1,
     "TS2345": 1,
-    "TS2694": 1,
     "TS2769": 1
   },
   "packages/docx-core/src/ops/__tests__/trackedTables.test.ts": {
@@ -2248,9 +2202,6 @@
     "TS2339": 2,
     "TS2740": 1,
     "TS2769": 5
-  },
-  "packages/docx-core/src/ops/sequencing/__tests__/fragmentReviewTargets.property.test.ts": {
-    "TS2694": 1
   },
   "packages/docx-core/src/ops/sequencing/__tests__/runtime.property.test.ts": {
     "TS2379": 2,

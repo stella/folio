@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -188,8 +189,7 @@ const scenario = fc
       );
   });
 
-type Scenario =
-  typeof scenario extends fc.Arbitrary<infer Value> ? Value : never;
+type Scenario = ArbitraryValue<typeof scenario>;
 
 const EXAMPLES: [Scenario][] = [
   // Separate text on both sides of a formatted tab stays separate.
