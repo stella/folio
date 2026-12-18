@@ -530,6 +530,26 @@ describe("content streams", () => {
   ])("fails a stream with $name, without throwing", ({ filter, data }) => {
     expect(pageContentStreams(pdfWith(filter, data)).isErr()).toBe(true);
   });
+
+  test("a text object that shows no text is not a painted text run", async () => {
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>`,
+    );
+    const [stream = ""] = pageContentStreams(audit.written.bytes).unwrap();
+    const written = (content: string) => ({
+      bytes: pdfWith("", Buffer.from(content, "latin1")),
+      unsupported: [],
+    });
+    expect(pdfDrops(audit.list, written(stream)).unwrap()).toEqual([]);
+    const withoutText = stream
+      .split("\n")
+      .filter((line) => !/ T[Jj]$/u.test(line))
+      .join("\n");
+    expect(withoutText).toContain("BT");
+    expect(
+      kindsAndLayers(pdfDrops(audit.list, written(withoutText)).unwrap()),
+    ).toEqual([`${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.pdf}`]);
+  });
 });
 
 describe("a seeded drop in the PDF writer", () => {

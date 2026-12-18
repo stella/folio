@@ -894,12 +894,24 @@ const pageExpectation = (
 
 const IMAGE_DRAW = /\/Im\d+ Do$/gmu;
 /** The painter opens one text object per glyph run. */
-const TEXT_OBJECT = /^BT$/gmu;
+const TEXT_OBJECT = /^BT$(.*?)^ET$/gmsu;
+/** A `Tj` string or a `TJ` array with something in it. */
+const SHOWS_TEXT = /^(?:\(.+\) Tj|\[.+\] TJ)$/mu;
 const FILL_PAINT = /^f\*?$/gmu;
 const STROKE_PAINT = /^S$/gmu;
 
 const countOf = (pattern: RegExp, text: string): number =>
   text.match(pattern)?.length ?? 0;
+
+/**
+ * Text objects that show text, each counted once however many operators the
+ * painter split its run into: an object left with no `Tj` or `TJ` paints
+ * nothing.
+ */
+const textObjectsShowingText = (stream: string): number =>
+  [...stream.matchAll(TEXT_OBJECT)].filter(([, body = ""]) =>
+    SHOWS_TEXT.test(body),
+  ).length;
 
 const OBJECT_HEADER = /(\d+) 0 obj\n/uy;
 const STREAM_LENGTH = /\/Length (\d+)>>$/u;
@@ -1083,7 +1095,7 @@ export const pdfDrops = (
     );
     const shown: PageExpectation = {
       picture: countOf(IMAGE_DRAW, stream),
-      text: countOf(TEXT_OBJECT, stream),
+      text: textObjectsShowingText(stream),
       fill: countOf(FILL_PAINT, stream),
       stroke: countOf(STROKE_PAINT, stream),
     };
