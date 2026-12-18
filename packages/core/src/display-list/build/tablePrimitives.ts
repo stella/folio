@@ -97,7 +97,7 @@ import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveBorderStroke } from "./strokes";
-import { unsupportedItem } from "./unsupported";
+import { unsupportedItem, unsupportedRunItem } from "./unsupported";
 
 /** A cell edge is "visible" for collapse purposes on style alone, as the painter decides it. */
 const hasVisibleBorder = (border: CellBorderSpec | undefined): boolean =>
@@ -554,6 +554,11 @@ const paintCell = ({
           },
           context,
           label: "table cell floating image",
+          item: unsupportedRunItem(
+            context,
+            image.anchor.block,
+            image.anchor.run,
+          ),
         }),
       );
     });

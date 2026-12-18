@@ -1716,6 +1716,47 @@ describe("buildDisplayList: contract obligations", () => {
   });
 });
 
+describe("buildDisplayList: table cell floating pictures", () => {
+  test("names the paragraph and run of a cell's floating picture it cannot draw", () => {
+    withFakeTextMeasure(() => {
+      const anchor: ParagraphBlock = {
+        kind: "paragraph",
+        id: "cell-anchor",
+        pmStart: 3,
+        pmEnd: 6,
+        runs: [
+          {
+            kind: "image",
+            src: "missing-picture.png",
+            width: 40,
+            height: 20,
+            displayMode: "float",
+            wrapType: "inFront",
+            pmStart: 4,
+            pmEnd: 5,
+          },
+        ],
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "floats",
+        columnWidths: [200],
+        rows: [{ id: "r0", cells: [{ id: "c0", blocks: [anchor] }] }],
+      };
+      const list = buildDisplayList(buildLayout([table]));
+      expect(
+        list.unsupported.find(({ detail }) =>
+          detail.startsWith("table cell floating image"),
+        )?.item,
+      ).toEqual({
+        story: { kind: "body" },
+        blockId: "cell-anchor",
+        run: { type: "range", pmStart: 4, pmEnd: 5 },
+      });
+    }, fakeMeasure);
+  });
+});
+
 describe("buildDisplayList: layout-invisible features", () => {
   const constructsOf = (list: DisplayList): string[] =>
     list.unsupported.map((entry) => entry.construct);
