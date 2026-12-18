@@ -4907,9 +4907,9 @@ class CanonicalSession {
         };
         if (typing !== undefined) {
           recordCanonicalTyping(committed, typing);
-          // Only the first edit pays for cold indexes. Later edits can
-          // update the line and caret together in the usual layout frame.
-          if (baseVersion === 0) recordCanonicalTyping(transaction, typing);
+          // The scheduler decides when typing resumes after idle, including
+          // after an undo or an earlier non-typing transaction.
+          recordCanonicalTyping(transaction, typing);
         }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);
