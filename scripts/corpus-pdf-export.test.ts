@@ -101,6 +101,13 @@ const TEXT_BOX =
 const BODY =
   `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>` + PICTURE + TABLE + TEXT_BOX;
 
+/** The text box, filled and outlined with a dashed line. */
+const DASHED_TEXT_BOX = TEXT_BOX.replace(
+  "</a:solidFill></wps:spPr>",
+  `</a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="000000"/></a:solidFill>` +
+    `<a:prstDash val="dash"/></a:ln></wps:spPr>`,
+);
+
 const NAMESPACES =
   `xmlns:w="${WORDPROCESSING}" xmlns:r="${OFFICE_RELATIONSHIP}" ` +
   `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
@@ -219,6 +226,9 @@ const isBoxFill = (primitive: DisplayPrimitive): boolean =>
   primitive.fill?.r === BOX_FILL.r &&
   primitive.fill.g === BOX_FILL.g &&
   primitive.fill.b === BOX_FILL.b;
+
+const isDashedOutline = (primitive: DisplayPrimitive): boolean =>
+  primitive.kind === "rect" && primitive.stroke?.pattern === "dashed";
 
 const kindsAndLayers = (
   drops: readonly { kind: string; layer: string }[],
@@ -584,6 +594,18 @@ describe("a seeded drop in the PDF writer", () => {
     ).unwrap();
     expect(kindsAndLayers(drops)).toEqual([
       `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.pdf}`,
+    ]);
+  });
+
+  test("a dashed outline the painter skipped is reported as dropped", async () => {
+    const audit = await exported(DASHED_TEXT_BOX);
+    expect(pdfDrops(audit.list, audit.written).unwrap()).toEqual([]);
+    const drops = pdfDrops(
+      audit.list,
+      await writtenWithout(audit.list, isDashedOutline),
+    ).unwrap();
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.shape}/${PDF_AUDIT_LAYERS.pdf}`,
     ]);
   });
 

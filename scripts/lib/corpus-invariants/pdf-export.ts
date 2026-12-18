@@ -48,6 +48,7 @@ import type {
   DisplayList,
   DisplayPrimitive,
   DisplayStoryRef,
+  DisplayStrokePattern,
   DisplayUnsupported,
 } from "@stll/folio-core/display-list/types";
 import {
@@ -829,6 +830,20 @@ const PAINT_COUNTS = [
 
 type PageExpectation = Record<(typeof PAINT_COUNTS)[number]["count"], number>;
 
+/**
+ * The strokes a rectangle's outline paints, by pattern. A solid outline is
+ * one path; a dashed or dotted one is four edges, each stroked whatever its
+ * length; a double or wavy edge is skipped when degenerate, so those promise
+ * nothing countable.
+ */
+const RECT_OUTLINE_STROKES = {
+  solid: 1,
+  dashed: 4,
+  dotted: 4,
+  double: 0,
+  wavy: 0,
+} as const satisfies Record<DisplayStrokePattern, number>;
+
 /** What one page's primitives oblige its content stream to show, at least. */
 const pageExpectation = (
   primitives: readonly DisplayPrimitive[],
@@ -853,10 +868,10 @@ const pageExpectation = (
         return;
       }
       case "rect":
-        // A solid stroke is one path; other strokes are drawn edge by edge
-        // and may skip a degenerate edge, so they promise nothing countable.
         if (primitive.fill !== undefined) expected.fill += 1;
-        if (primitive.stroke?.pattern === "solid") expected.stroke += 1;
+        if (primitive.stroke !== undefined) {
+          expected.stroke += RECT_OUTLINE_STROKES[primitive.stroke.pattern];
+        }
         return;
       case "line":
         if (
