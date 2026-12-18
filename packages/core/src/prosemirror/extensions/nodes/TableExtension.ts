@@ -599,6 +599,7 @@ const tableRowSpec: NodeSpec = {
     height: { default: null },
     heightRule: { default: null },
     isHeader: { default: false },
+    _resolvedHeader: { default: null },
     // Tri-state, as `heightRule` is: absent, an explicit on, an explicit off.
     // A `false` default would read `<w:hidden w:val="0"/>` as an absent
     // element and delete it on the next save.
