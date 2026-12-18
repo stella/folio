@@ -51,6 +51,7 @@ import type {
   DisplayStoryRef,
   DisplayStrokePattern,
   DisplayUnsupported,
+  DisplayUnsupportedRun,
 } from "@stll/folio-core/display-list/types";
 import {
   UNSUPPORTED_CONSTRUCT,
@@ -221,8 +222,6 @@ const pmRangeOf = ({
     ? ""
     : `, model ${String(pmStart)}-${String(pmEnd)}`;
 
-type ItemRun = { readonly pmStart: number; readonly pmEnd: number };
-
 /** Where an item sits, in the terms a report names an item by. */
 type ItemPlace = {
   readonly pages: ReadonlySet<number>;
@@ -230,7 +229,7 @@ type ItemPlace = {
   /** Its own block first, then every enclosing block, innermost first. */
   readonly scopes: readonly string[];
   /** The run it is, for an item that is one run of a paragraph. */
-  readonly run: ItemRun | undefined;
+  readonly run: DisplayUnsupportedRun | undefined;
   readonly item: string;
 };
 
@@ -259,8 +258,38 @@ const runOf = ({
 }: {
   pmStart?: number;
   pmEnd?: number;
-}): ItemRun | undefined =>
-  pmStart === undefined || pmEnd === undefined ? undefined : { pmStart, pmEnd };
+}): DisplayUnsupportedRun | undefined =>
+  pmStart === undefined || pmEnd === undefined
+    ? undefined
+    : { type: "range", pmStart, pmEnd };
+
+/**
+ * A picture run as the builder names it in a report: by its model range, or
+ * by its index among the block's runs where the story has no model positions.
+ */
+const pictureRunOf = (
+  run: { pmStart?: number; pmEnd?: number },
+  index: number,
+): DisplayUnsupportedRun => runOf(run) ?? { type: "index", index };
+
+const sameRun = (
+  left: DisplayUnsupportedRun,
+  right: DisplayUnsupportedRun,
+): boolean => {
+  switch (left.type) {
+    case "range":
+      return (
+        right.type === "range" &&
+        left.pmStart === right.pmStart &&
+        left.pmEnd === right.pmEnd
+      );
+    case "index":
+      return right.type === "index" && left.index === right.index;
+    default:
+      left satisfies never;
+      return panic(`unhandled run identity: ${JSON.stringify(left)}`);
+  }
+};
 
 /** A split table's rows, each with the pages its fragments show it on. */
 type RowPages = ReadonlyMap<number, ReadonlySet<number>>;
@@ -275,7 +304,7 @@ const visitBlock = (
   const place = { pages, story, scopes };
   switch (block.kind) {
     case "paragraph": {
-      for (const run of block.runs) {
+      for (const [runIndex, run] of block.runs.entries()) {
         if (run.kind === "text") {
           const codePoints = comparableCodePoints(run.text);
           // `w:vanish` text does not print: the model says so, not a report.
@@ -314,14 +343,14 @@ const visitBlock = (
             ? {
                 ...place,
                 kind: PDF_ITEM_KINDS.picture,
-                run: runOf(run),
+                run: pictureRunOf(run, runIndex),
                 src: run.src,
                 item: `${placement} picture in block ${blockId}${pmRangeOf(run)}`,
               }
             : {
                 ...place,
                 kind: PDF_ITEM_KINDS.shape,
-                run: runOf(run),
+                run: pictureRunOf(run, runIndex),
                 shape: SHAPE_ITEMS.preview,
                 item: `${placement} ${run.preview.kind} preview in block ${blockId}${pmRangeOf(run)}`,
               },
@@ -764,8 +793,7 @@ const namesItem = (
   }
   return item.run === undefined || placed.run === undefined
     ? item.run === placed.run
-    : item.run.pmStart === placed.run.pmStart &&
-        item.run.pmEnd === placed.run.pmEnd;
+    : sameRun(item.run, placed.run);
 };
 
 type ClaimReport = (placed: PlacedItem) => boolean;

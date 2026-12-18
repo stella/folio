@@ -46,7 +46,7 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import { unsupportedItem } from "./unsupported";
+import { unsupportedItem, unsupportedRunItem } from "./unsupported";
 
 const isAnchoredImage = (block: ImageBlock): boolean =>
   block.anchor?.isAnchored === true;
@@ -275,7 +275,7 @@ const paintHeaderFooterFloatingImage = ({
           },
           context,
           label: `${label} floating image`,
-          item: unsupportedItem(context, block.id, run),
+          item: unsupportedRunItem(context, block, run),
         }),
       );
     },

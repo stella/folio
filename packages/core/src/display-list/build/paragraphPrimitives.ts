@@ -152,7 +152,7 @@ import {
   underlineCenterYPx,
   underlineThicknessPx,
 } from "./textDecorations";
-import { unsupportedItem } from "./unsupported";
+import { unsupportedRunItem } from "./unsupported";
 import {
   directionOfLevel,
   type LevelPiece,
@@ -1544,7 +1544,7 @@ const paintLine = ({
             rect: imageRect,
             context,
             label: "inline image",
-            item: unsupportedItem(context, block.id, run),
+            item: unsupportedRunItem(context, block, run),
           });
           if (
             inlinePictureViewport === undefined ||

@@ -456,6 +456,22 @@ describe("a seeded drop in the display list", () => {
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
+  test("two alike pictures in one endnote paragraph are reported apart", async () => {
+    const pictureRun = PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing")
+      .replace("<w:p>", "")
+      .replace("</w:p>", "");
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r>` +
+        `<w:r><w:endnoteReference w:id="1"/></w:r></w:p>`,
+      `<w:p>${pictureRun}${pictureRun}</w:p>`,
+    );
+    const reportedRuns = audit.list.unsupported.flatMap(({ item }) =>
+      item?.run === undefined ? [] : [item.run],
+    );
+    expect(reportedRuns).toHaveLength(2);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
   test("a table cell's text run the builder skipped names the run", async () => {
     const audit = await exported();
     const drops = displayListDrops(
