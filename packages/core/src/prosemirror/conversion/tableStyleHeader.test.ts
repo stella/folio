@@ -1,0 +1,274 @@
+import { describe, expect, test } from "bun:test";
+
+import { parseStyleDefinitions } from "../../docx/styleParser";
+import { parseTable } from "../../docx/tableParser";
+import { parseXmlDocument } from "../../docx/xmlParser";
+import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
+import { layoutDocument } from "../../layout-engine";
+import type {
+  TableBlock,
+  TableFragment,
+  TableMeasure,
+} from "../../layout-engine/types";
+import type { Document } from "../../types/document";
+import { fromProseDoc } from "./fromProseDoc";
+import { toProseDoc } from "./toProseDoc";
+
+const W_NS =
+  'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+function buildDocumentFromXml(stylesXml: string, tableXml: string): Document {
+  const styles = parseStyleDefinitions(stylesXml, null);
+  const tableEl = parseXmlDocument(tableXml);
+  if (!tableEl) {
+    throw new Error("Expected valid table XML");
+  }
+  const table = parseTable(tableEl, null, null, null, null, null);
+  if (!table) {
+    throw new Error("Expected parsed table");
+  }
+  return {
+    package: {
+      styles,
+      document: {
+        content: [table],
+      },
+    },
+  };
+}
+
+function buildRowsXml(rowCount: number, firstRowTrPrXml = ""): string {
+  const rows: string[] = [];
+  for (let index = 0; index < rowCount; index++) {
+    const trPr = index === 0 ? firstRowTrPrXml : "";
+    const label = index === 0 ? "Header" : `Row ${index}`;
+    rows.push(
+      `<w:tr>${trPr}<w:tc><w:p><w:r><w:t>${label}</w:t></w:r></w:p></w:tc></w:tr>`,
+    );
+  }
+  return rows.join("");
+}
+
+function buildUniformTableMeasure(
+  block: TableBlock,
+  rowHeight: number,
+  colWidth = 200,
+): TableMeasure {
+  const colCount = Math.max(1, block.rows[0]?.cells.length ?? 1);
+  const columnWidths = Array.from({ length: colCount }, () => colWidth);
+  const totalWidth = colCount * colWidth;
+  const rows = block.rows.map((row) => ({
+    height: rowHeight,
+    cells: row.cells.map(() => ({
+      blocks: [],
+      width: colWidth,
+      height: rowHeight,
+    })),
+  }));
+  return {
+    kind: "table",
+    rows,
+    columnWidths,
+    totalWidth,
+    totalHeight: rows.length * rowHeight,
+  };
+}
+
+function layoutTableFragments(doc: Document): {
+  tableBlock: TableBlock;
+  fragments: TableFragment[];
+} {
+  const pmDoc = toProseDoc(doc, {
+    ...(doc.package.styles ? { styles: doc.package.styles } : {}),
+  });
+  const blocks = toFlowBlocks(pmDoc, {
+    ...(doc.package.styles ? { styles: doc.package.styles } : {}),
+  });
+  const tableBlock = blocks.find(
+    (block): block is TableBlock => block.kind === "table",
+  );
+  if (!tableBlock) {
+    throw new Error("Expected a TableBlock");
+  }
+  const measure = buildUniformTableMeasure(tableBlock, 50);
+  const layout = layoutDocument([tableBlock], [measure], {
+    pageSize: { w: 600, h: 200 },
+    margins: { top: 20, right: 20, bottom: 20, left: 20 },
+  });
+  const fragments = layout.pages.flatMap((page) =>
+    page.fragments.filter(
+      (fragment): fragment is TableFragment => fragment.kind === "table",
+    ),
+  );
+  return { tableBlock, fragments };
+}
+
+describe("repeating table headers inherited from table styles", () => {
+  const repeatingFirstRowStyleXml = `
+    <w:styles ${W_NS}>
+      <w:style w:type="table" w:styleId="GridWithRepeatingHeader">
+        <w:name w:val="Grid With Repeating Header"/>
+        <w:tblStylePr w:type="firstRow">
+          <w:trPr><w:tblHeader/></w:trPr>
+        </w:tblStylePr>
+      </w:style>
+    </w:styles>
+  `;
+
+  test("repeats first row across pages when w:tblLook val=0420 enables style firstRow tblHeader", () => {
+    const doc = buildDocumentFromXml(
+      repeatingFirstRowStyleXml,
+      `<w:tbl ${W_NS}>
+        <w:tblPr>
+          <w:tblStyle w:val="GridWithRepeatingHeader"/>
+          <w:tblLook w:val="0420"/>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+        ${buildRowsXml(6)}
+      </w:tbl>`,
+    );
+
+    const pmDoc = toProseDoc(doc, {
+      ...(doc.package.styles ? { styles: doc.package.styles } : {}),
+    });
+    const tableNode = pmDoc.firstChild;
+    expect(tableNode?.child(0).attrs["isHeader"]).toBe(true);
+    expect(tableNode?.child(0).attrs["_resolvedHeader"]).toBe(true);
+    expect(tableNode?.child(1).attrs["isHeader"]).toBe(false);
+    expect(tableNode?.child(1).attrs["_resolvedHeader"]).toBeNull();
+
+    // Saving back must not materialize inherited tblHeader as direct row formatting.
+    const roundTripped = fromProseDoc(pmDoc, doc);
+    const savedTable = roundTripped.package.document.content.at(0);
+    expect(savedTable?.type).toBe("table");
+    if (savedTable?.type !== "table") {
+      return;
+    }
+    expect(savedTable.rows[0]?.formatting?.header).toBeUndefined();
+
+    // Layout repeats row 0 on every continuation page.
+    const { tableBlock, fragments } = layoutTableFragments(doc);
+    expect(tableBlock.rows[0]?.isHeader).toBe(true);
+    expect(tableBlock.rows[1]?.isHeader).toBeUndefined();
+    expect(fragments).toHaveLength(3);
+    expect(fragments[0]?.headerRowCount).toBeUndefined();
+    expect(fragments[1]?.headerRowCount).toBe(1);
+    expect(fragments[2]?.headerRowCount).toBe(1);
+  });
+
+  test("respects explicit direct w:tblHeader w:val=0 override on the first row", () => {
+    const doc = buildDocumentFromXml(
+      repeatingFirstRowStyleXml,
+      `<w:tbl ${W_NS}>
+        <w:tblPr>
+          <w:tblStyle w:val="GridWithRepeatingHeader"/>
+          <w:tblLook w:val="0420"/>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+        ${buildRowsXml(6, '<w:trPr><w:tblHeader w:val="0"/></w:trPr>')}
+      </w:tbl>`,
+    );
+
+    const pmDoc = toProseDoc(doc, {
+      ...(doc.package.styles ? { styles: doc.package.styles } : {}),
+    });
+    const tableNode = pmDoc.firstChild;
+    expect(tableNode?.child(0).attrs["isHeader"]).toBe(false);
+    expect(tableNode?.child(0).attrs["_resolvedHeader"]).toBe(true);
+
+    const roundTripped = fromProseDoc(pmDoc, doc);
+    const savedTable = roundTripped.package.document.content.at(0);
+    expect(savedTable?.type).toBe("table");
+    if (savedTable?.type !== "table") {
+      return;
+    }
+    expect(savedTable.rows[0]?.formatting?.header).toBe(false);
+
+    const { tableBlock, fragments } = layoutTableFragments(doc);
+    expect(tableBlock.rows[0]?.isHeader).toBeUndefined();
+    expect(fragments).toHaveLength(2);
+    expect(fragments[1]?.headerRowCount).toBeUndefined();
+  });
+
+  test("does not repeat when w:tblLook disables firstRow", () => {
+    const doc = buildDocumentFromXml(
+      repeatingFirstRowStyleXml,
+      `<w:tbl ${W_NS}>
+        <w:tblPr>
+          <w:tblStyle w:val="GridWithRepeatingHeader"/>
+          <w:tblLook w:val="0420" w:firstRow="0"/>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+        ${buildRowsXml(6)}
+      </w:tbl>`,
+    );
+
+    const { tableBlock, fragments } = layoutTableFragments(doc);
+    expect(tableBlock.rows[0]?.isHeader).toBeUndefined();
+    expect(fragments).toHaveLength(2);
+    expect(fragments[1]?.headerRowCount).toBeUndefined();
+  });
+
+  test("does not repeat when style firstRow defines visual formatting without w:tblHeader", () => {
+    const visualOnlyStyleXml = `
+      <w:styles ${W_NS}>
+        <w:style w:type="table" w:styleId="VisualOnlyHeader">
+          <w:name w:val="Visual Only Header"/>
+          <w:tblStylePr w:type="firstRow">
+            <w:tcPr><w:shd w:val="clear" w:fill="DDDDDD"/></w:tcPr>
+          </w:tblStylePr>
+        </w:style>
+      </w:styles>
+    `;
+    const doc = buildDocumentFromXml(
+      visualOnlyStyleXml,
+      `<w:tbl ${W_NS}>
+        <w:tblPr>
+          <w:tblStyle w:val="VisualOnlyHeader"/>
+          <w:tblLook w:val="0420"/>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+        ${buildRowsXml(6)}
+      </w:tbl>`,
+    );
+
+    const { tableBlock, fragments } = layoutTableFragments(doc);
+    expect(tableBlock.rows[0]?.isHeader).toBeUndefined();
+    expect(fragments).toHaveLength(2);
+    expect(fragments[1]?.headerRowCount).toBeUndefined();
+  });
+
+  test("inherits firstRow tblHeader through basedOn table style chains and style tblLook", () => {
+    const inheritedStylesXml = `
+      <w:styles ${W_NS}>
+        <w:style w:type="table" w:styleId="BaseRepeatingTable">
+          <w:name w:val="Base Repeating Table"/>
+          <w:tblPr><w:tblLook w:val="0420"/></w:tblPr>
+          <w:tblStylePr w:type="firstRow">
+            <w:trPr><w:tblHeader/></w:trPr>
+          </w:tblStylePr>
+        </w:style>
+        <w:style w:type="table" w:styleId="DerivedRepeatingTable">
+          <w:name w:val="Derived Repeating Table"/>
+          <w:basedOn w:val="BaseRepeatingTable"/>
+        </w:style>
+      </w:styles>
+    `;
+    const doc = buildDocumentFromXml(
+      inheritedStylesXml,
+      `<w:tbl ${W_NS}>
+        <w:tblPr>
+          <w:tblStyle w:val="DerivedRepeatingTable"/>
+        </w:tblPr>
+        <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+        ${buildRowsXml(6)}
+      </w:tbl>`,
+    );
+
+    const { tableBlock, fragments } = layoutTableFragments(doc);
+    expect(tableBlock.rows[0]?.isHeader).toBe(true);
+    expect(fragments).toHaveLength(3);
+    expect(fragments[1]?.headerRowCount).toBe(1);
+    expect(fragments[2]?.headerRowCount).toBe(1);
+  });
+});
