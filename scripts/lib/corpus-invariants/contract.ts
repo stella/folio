@@ -15,6 +15,7 @@
  * performance cliff, which is a finding of its own.
  */
 
+import type { HeadlessFontSource } from "@stll/folio-core/fonts/headlessMeasure";
 import type { Document } from "@stll/folio-core/types/document";
 
 import type { CorpusFailure, CorpusInvariant } from "../corpus-signature";
@@ -29,6 +30,7 @@ export const EXTENDED_CORPUS_INVARIANTS = {
   saveIdempotence: "save-idempotence",
   schemaValidity: "schema-validity",
   pipelineTotality: "pipeline-totality",
+  pdfExport: "pdf-export",
   kernelDifferential: "kernel-differential",
   trackedStructure: "tracked-structure",
   performance: "performance",
@@ -56,6 +58,7 @@ export const CORPUS_INVARIANT_FAMILIES = {
   saveIdempotence: "save-idempotence",
   schemaValidity: "schema-validity",
   pipelineTotality: "pipeline-totality",
+  pdfExport: "pdf-export",
   kernelDifferential: "kernel-differential",
   trackedStructure: "tracked-structure",
   performance: "performance",
@@ -77,6 +80,8 @@ export type CorpusInvariantFamily =
  *
  * The operation families require zero findings. Their threshold is code-owned,
  * never a writable baseline; observed failures survive report-only file entries.
+ * So does `pdf-export`: content the export drops without reporting it is never
+ * an accepted state, so there is no count of it to ratchet.
  *
  * A report-only family is measured, written to the census and printed in the
  * report with its outliers. It owns no baseline file and is never compared.
@@ -101,6 +106,7 @@ export const CORPUS_FAMILY_GATING = {
   [CORPUS_INVARIANT_FAMILIES.saveIdempotence]: "gating",
   [CORPUS_INVARIANT_FAMILIES.schemaValidity]: "gating",
   [CORPUS_INVARIANT_FAMILIES.pipelineTotality]: "gating",
+  [CORPUS_INVARIANT_FAMILIES.pdfExport]: "zero",
   [CORPUS_INVARIANT_FAMILIES.kernelDifferential]: "gating",
   // Report-only until its first nightly-measured baseline, as editor-projection.
   [CORPUS_INVARIANT_FAMILIES.trackedStructure]: "report-only",
@@ -137,6 +143,7 @@ export const EXTENDED_INVARIANT_FAMILY = {
     CORPUS_INVARIANT_FAMILIES.schemaValidity,
   [EXTENDED_CORPUS_INVARIANTS.pipelineTotality]:
     CORPUS_INVARIANT_FAMILIES.pipelineTotality,
+  [EXTENDED_CORPUS_INVARIANTS.pdfExport]: CORPUS_INVARIANT_FAMILIES.pdfExport,
   [EXTENDED_CORPUS_INVARIANTS.kernelDifferential]:
     CORPUS_INVARIANT_FAMILIES.kernelDifferential,
   [EXTENDED_CORPUS_INVARIANTS.trackedStructure]:
@@ -180,6 +187,28 @@ export type CorpusInvariantInput = {
   documentPart: string;
   budgetMs: number;
 };
+
+/**
+ * No face binaries at all, for the invariants that lay out.
+ *
+ * The provider measures every face with its documented stand-in, which lays out
+ * pages nobody should trust and is exactly right here: these invariants ask
+ * whether the engines run and what they drop, not where the lines break.
+ * Shipping a font set would make a verdict depend on which fonts the machine
+ * had.
+ */
+export const NO_FONTS = {
+  load: () => [],
+} as const satisfies HeadlessFontSource;
+
+/**
+ * An instant, rather than the clock, everywhere a stage stamps one.
+ *
+ * A PDF's creation date and a tracked change's timestamp both reach the output
+ * bytes. Reading them from the clock would make a stage's result differ between
+ * two runs over one package, which is the opposite of what a gate wants.
+ */
+export const FIXED_TIMESTAMP = "2026-01-01T00:00:00.000Z";
 
 /** Wall time per named stage, in milliseconds, for the performance census. */
 export type StageTimings = Record<string, number>;

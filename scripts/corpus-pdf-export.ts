@@ -1,0 +1,285 @@
+/**
+ * Run only the PDF export audit over one shard of the tier-1 corpus.
+ *
+ * Usage:
+ *   bun scripts/corpus-pdf-export.ts --shard k/n --out FILE [--only ID[,ID...]]
+ *
+ * The full census runs `pdf-export` with every other invariant; the nightly
+ * job wants only this one, so it skips the parse the other invariants share
+ * and exports each package directly. The artifact lists every silent drop by
+ * document, page, kind and item, which the census cannot: its signatures erase
+ * per-file values so that files group. The run fails when any document drops
+ * something silently, fails to export, or cannot be read.
+ */
+
+import { panic, Result, TaggedError } from "better-result";
+import { createHash } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+
+import { buildFileList } from "./corpus-gate";
+import { classifyCorpusFile } from "./lib/corpus-classify";
+import {
+  auditPdfExport,
+  type PdfAuditLayer,
+  type PdfItemKind,
+} from "./lib/corpus-invariants/pdf-export";
+import { CORPUS_TIERS } from "./lib/corpus-manifest";
+import {
+  corpusFileId,
+  parseOnlySelection,
+  selectOnly,
+} from "./lib/corpus-selection";
+import { describeError } from "./lib/corpus-signature";
+
+const PROGRESS_INTERVAL = 100;
+const REPORTED_DROPS = 50;
+
+class PdfExportCensusError extends TaggedError("PdfExportCensusError")<{
+  message: string;
+}> {}
+
+type Shard = { index: number; total: number };
+
+type RunOptions = {
+  shard: Shard;
+  outPath: string;
+  only: readonly string[] | undefined;
+};
+
+const USAGE =
+  "Usage: bun scripts/corpus-pdf-export.ts --shard k/n --out FILE [--only ID[,ID...]]";
+
+const parseShard = (value: string): Shard => {
+  const match = /^(\d+)\/(\d+)$/u.exec(value);
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (
+    !Number.isInteger(index) ||
+    !Number.isInteger(total) ||
+    total < 1 ||
+    index < 1 ||
+    index > total
+  ) {
+    throw new PdfExportCensusError({
+      message: `--shard expects k/n with 1 <= k <= n, got ${value}`,
+    });
+  }
+  return { index, total };
+};
+
+const parseOptions = (args: readonly string[]): RunOptions => {
+  let shard: string | undefined;
+  let outPath: string | undefined;
+  const only: string[] = [];
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args.at(index);
+    const value = args.at(index + 1);
+    if (value === undefined || value.length === 0 || value.startsWith("--")) {
+      throw new PdfExportCensusError({
+        message: `${flag ?? "<missing>"} needs a value. ${USAGE}`,
+      });
+    }
+    switch (flag) {
+      case "--shard":
+        if (shard !== undefined) {
+          throw new PdfExportCensusError({
+            message: "--shard may appear once",
+          });
+        }
+        shard = value;
+        break;
+      case "--out":
+        if (outPath !== undefined) {
+          throw new PdfExportCensusError({ message: "--out may appear once" });
+        }
+        outPath = value;
+        break;
+      case "--only":
+        only.push(value);
+        break;
+      default:
+        throw new PdfExportCensusError({
+          message: `Unexpected argument: ${flag ?? "<missing>"}. ${USAGE}`,
+        });
+    }
+  }
+  if (outPath === undefined) {
+    throw new PdfExportCensusError({ message: USAGE });
+  }
+  return {
+    shard: parseShard(shard ?? "1/1"),
+    outPath,
+    only: parseOnlySelection(only),
+  };
+};
+
+type DocumentRef = { document: string; sha256: string };
+
+/** One silent drop, as the artifact lists it. Pages are 1-based. */
+type DropRow = DocumentRef & {
+  page: number;
+  kind: PdfItemKind;
+  layer: PdfAuditLayer;
+  item: string;
+};
+
+const run = async ({ shard, outPath, only }: RunOptions): Promise<void> => {
+  const started = Bun.nanoseconds();
+  const tiers = [CORPUS_TIERS.permissive];
+  const { entries, lockDigest } = await buildFileList(tiers);
+  const assigned =
+    only === undefined
+      ? entries.filter(
+          (_, position) => position % shard.total === shard.index - 1,
+        )
+      : selectOnly({ entries, patterns: only, idOf: corpusFileId });
+  if (assigned.length === 0) {
+    throw new PdfExportCensusError({
+      message:
+        "The selected corpus files are missing. Run `bun run corpus:fetch` first.",
+    });
+  }
+
+  const drops: DropRow[] = [];
+  const exportFailures: (DocumentRef & { reason: string })[] = [];
+  const unreadable: (DocumentRef & { reason: string })[] = [];
+  const notADocx: (DocumentRef & { reason: string })[] = [];
+  let duplicates = 0;
+  let audited = 0;
+  let pages = 0;
+
+  for (const entry of assigned) {
+    // A duplicate's bytes are audited under the path that owns them, which
+    // a whole-corpus shard always includes; a selection audits what it names.
+    if (only === undefined && entry.duplicateOf !== null) {
+      duplicates += 1;
+      continue;
+    }
+    const ref = { document: corpusFileId(entry), sha256: entry.sha256 };
+    // oxlint-disable-next-line no-await-in-loop -- one export at a time: the
+    // measure provider is process-wide, and the audit installs its own.
+    const outcome = await Result.tryPromise({
+      try: async () => {
+        const buffer = await Bun.file(entry.absolutePath).arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        const actual = createHash("sha256").update(bytes).digest("hex");
+        if (actual !== entry.sha256) {
+          return {
+            kind: "unreadable",
+            reason: `SHA-256 mismatch: locked ${entry.sha256}, read ${actual}`,
+          } as const;
+        }
+        const classification = await classifyCorpusFile(bytes);
+        if (classification.kind === "not-a-docx") {
+          return {
+            kind: "not-a-docx",
+            reason: classification.reason,
+          } as const;
+        }
+        return {
+          kind: "audited",
+          audit: await auditPdfExport(buffer),
+        } as const;
+      },
+      catch: (cause: unknown) => cause,
+    });
+    if (outcome.isErr()) {
+      exportFailures.push({
+        ...ref,
+        reason: `export threw: ${describeError(outcome.error)}`,
+      });
+      continue;
+    }
+    const { value } = outcome;
+    switch (value.kind) {
+      case "unreadable":
+        unreadable.push({ ...ref, reason: value.reason });
+        continue;
+      case "not-a-docx":
+        notADocx.push({ ...ref, reason: value.reason });
+        continue;
+      case "audited":
+        break;
+      default: {
+        const unreachable: never = value;
+        panic(`unhandled outcome ${JSON.stringify(unreachable)}`);
+      }
+    }
+    audited += 1;
+    if (audited % PROGRESS_INTERVAL === 0) {
+      process.stderr.write(`  ${String(audited)} documents audited\n`);
+    }
+    const { audit } = value;
+    if (audit.status === "export-failed") {
+      exportFailures.push({ ...ref, reason: audit.reason });
+      continue;
+    }
+    pages += audit.pageCount;
+    for (const { pageIndex, kind, layer, item } of audit.drops) {
+      drops.push({ ...ref, page: pageIndex + 1, kind, layer, item });
+    }
+  }
+
+  const failing = new Set([
+    ...drops.map(({ document }) => document),
+    ...exportFailures.map(({ document }) => document),
+    ...unreadable.map(({ document }) => document),
+  ]);
+  const artifact = {
+    schemaVersion: 1,
+    scope: "pdf-export",
+    lockDigest,
+    shard: only === undefined ? shard : null,
+    only: only ?? null,
+    assignedFiles: assigned.length,
+    auditedFiles: audited,
+    auditedPages: pages,
+    duplicates,
+    failingFiles: failing.size,
+    drops,
+    exportFailures,
+    unreadable,
+    notADocx,
+  };
+  await mkdir(path.dirname(path.resolve(outPath)), { recursive: true });
+  await Bun.write(outPath, `${JSON.stringify(artifact, null, 2)}\n`);
+
+  const seconds = ((Bun.nanoseconds() - started) / 1e9).toFixed(1);
+  const scope =
+    only === undefined
+      ? `shard ${String(shard.index)}/${String(shard.total)}`
+      : `--only, ${String(assigned.length)} file(s)`;
+  const lines = [
+    `PDF export audit, ${scope}, in ${seconds}s -> ${outPath}`,
+    `  ${String(audited)} documents, ${String(pages)} pages audited; ${String(duplicates)} duplicates, ${String(notADocx.length)} not a DOCX`,
+    `  ${String(drops.length)} silent drops in ${String(new Set(drops.map(({ document }) => document)).size)} documents; ${String(exportFailures.length)} export failures; ${String(unreadable.length)} unreadable`,
+    ...drops
+      .slice(0, REPORTED_DROPS)
+      .map(
+        ({ document, page, kind, layer, item }) =>
+          `  DROP ${document} page ${String(page)} ${kind} (${layer}): ${item}`,
+      ),
+    ...(drops.length > REPORTED_DROPS
+      ? [`  … ${String(drops.length - REPORTED_DROPS)} more in the artifact`]
+      : []),
+    ...[...exportFailures, ...unreadable].map(
+      ({ document, reason }) => `  FAILED ${document}: ${reason}`,
+    ),
+  ];
+  process.stdout.write(`${lines.join("\n")}\n`);
+  if (failing.size > 0) {
+    process.exitCode = 1;
+  }
+};
+
+if (import.meta.main) {
+  const outcome = await Result.tryPromise({
+    try: () => run(parseOptions(process.argv.slice(2))),
+    catch: (cause: unknown) => cause,
+  });
+  if (outcome.isErr()) {
+    process.stderr.write(`${describeError(outcome.error)}\n`);
+    process.exitCode = 1;
+  }
+}
