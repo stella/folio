@@ -81,6 +81,7 @@ import { scanDistUrlTargets } from "./dist-url-targets";
 import { createLiteralChecklist } from "./lib/literal-checklist";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 import {
+  assertStandaloneInstall,
   buildAndPack,
   hostPeerInstallArgs,
   REACT_PEER_FLOOR,
@@ -264,7 +265,7 @@ await writeFile(
 
 const installArgs: string[] = [tarball];
 if (!isLeafTarget) {
-  installArgs.push(...hostPeerInstallArgs());
+  installArgs.push(...hostPeerInstallArgs("standalone"));
 }
 if (fontsTarball && target !== "fonts") {
   installArgs.push(fontsTarball);
@@ -313,6 +314,7 @@ if (target === "nuxt") {
   installArgs.push(coreTarball, vueTarball, "vue@^3");
 }
 await installCleanRoomDependencies({ consumerDir, dependencies: installArgs });
+if (!isLeafTarget) await assertStandaloneInstall(consumerDir);
 
 const installedDir = path.join(
   consumerDir,

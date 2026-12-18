@@ -239,8 +239,24 @@ test("a repeated named endpoint keeps the first normalized occurrence", () => {
     from: { ...at(10), blockId: paragraphId(10).toLowerCase() },
     to: at(11),
   });
+  // First lookup of an unindexed story stops at the first matching slot;
+  // looking up the second endpoint populates the full index.
   expect(boundaryWork(document, op)).toMatchObject({
     reachedInsertion: true,
+    visited: 0,
+  });
+  // Once indexed, duplicate holders fall back to physical story order and
+  // still resolve to the first normalized occurrence.
+  expect(boundaryWork(document, op)).toMatchObject({
+    reachedInsertion: true,
+    visited: 17,
+  });
+  const backwards = comment({
+    from: at(12),
+    to: { ...at(10), blockId: paragraphId(10).toLowerCase() },
+  });
+  expect(boundaryWork(document, backwards)).toMatchObject({
+    reachedInsertion: false,
     visited: 17,
   });
 });

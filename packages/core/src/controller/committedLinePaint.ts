@@ -66,7 +66,9 @@ export const paintCommittedLine = (
     !box ||
     box.style.direction === "rtl" ||
     box.style.textIndent ||
-    box.style.padding ||
+    // A single longhand leaves the shorthand empty in CSSOM.
+    box.style.paddingLeft ||
+    box.style.paddingRight ||
     !box.classList.contains("layout-paragraph") ||
     box.childNodes.length !== 1 ||
     box.style.textAlign !== "left" ||
@@ -74,8 +76,12 @@ export const paintCommittedLine = (
     !line.classList.contains("layout-line") ||
     line.style.direction === "rtl" ||
     line.style.textIndent ||
-    line.style.padding ||
-    line.style.margin ||
+    line.style.paddingLeft ||
+    line.style.paddingRight ||
+    line.style.marginLeft ||
+    line.style.marginRight ||
+    line.style.marginTop ||
+    line.style.width ||
     line.childNodes.length !== 1 ||
     !(run instanceof HTMLElement) ||
     !run.classList.contains("layout-run-text") ||

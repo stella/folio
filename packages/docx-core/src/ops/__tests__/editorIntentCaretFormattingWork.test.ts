@@ -72,3 +72,34 @@ test.each(["del", "moveFrom", "ins"] as const)(
     }
   },
 );
+
+test("single-run typing skips the general planner's range and container walks", () => {
+  const target = paragraph(1, "LeftRight", true);
+  const document: Document = { package: { document: { content: [target] } } };
+  const at = {
+    story: OP_STORIES.MAIN,
+    blockId: formatParaId(1),
+    offset: 4,
+  } as const;
+  const input = {
+    intent: { type: "replaceText", from: at, to: at, text: "x" },
+    mode: { type: "editing" },
+  } as const;
+  validateOpsDocument(document).unwrap();
+  const spans = spyOn(leaves, "leafSpans");
+  const walks = () =>
+    spans.mock.calls.filter(([content]) => content === target.content).length;
+  try {
+    const direct = compileEditorIntent(document, input).unwrap();
+    const directWalks = walks();
+    spans.mockClear();
+    const general = compileEditorIntent(document, {
+      ...input,
+      firstBlockId: 1,
+    }).unwrap();
+    expect(directWalks).toBeLessThan(walks());
+    expect(direct).toEqual(general);
+  } finally {
+    spans.mockRestore();
+  }
+});

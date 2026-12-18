@@ -1,7 +1,11 @@
 import { expect, spyOn, test } from "bun:test";
 
-import type { Paragraph } from "../../model/document";
-import { findStoryParagraph } from "../paragraphLocator";
+import type { BlockContent, Paragraph } from "../../model/document";
+import { spliceItems } from "../listSplice";
+import {
+  findLastStoryParagraph,
+  findStoryParagraph,
+} from "../paragraphLocator";
 
 const paragraph = (paraId: string): Paragraph => ({
   type: "paragraph",
@@ -11,6 +15,110 @@ const paragraph = (paraId: string): Paragraph => ({
 
 const hex = (value: number) =>
   value.toString(16).toUpperCase().padStart(8, "0");
+
+test("typing reads only up to the first match and reuses the unchanged prefix", () => {
+  for (const at of [0, 1000, 1999]) {
+    const reads = new Set<number>();
+    const block = (index: number): Paragraph => ({
+      type: "paragraph",
+      get paraId() {
+        reads.add(index);
+        return hex(index);
+      },
+      content: [],
+    });
+    let content = Array.from({ length: 2000 }, (_, i) => block(i));
+    expect(findStoryParagraph({ content }, hex(at))?.index).toBe(at);
+    expect(reads.has(at)).toBe(true);
+    expect([...reads].every((index) => index <= at)).toBe(true);
+    for (let i = 0; i < 40; i++) {
+      const replacement = block(at);
+      content = spliceItems({
+        items: content,
+        start: at,
+        count: 1,
+        replacement: [replacement],
+      });
+      reads.clear();
+      expect(
+        findStoryParagraph({ content }, hex(at).toLowerCase())?.paragraph,
+      ).toBe(replacement);
+      expect([...reads]).toEqual([at]);
+    }
+  }
+});
+
+test("unqueried splices still stop at the first match", () => {
+  const first = paragraph("abc");
+  let reads = 0;
+  const tail: Paragraph = {
+    type: "paragraph",
+    get paraId() {
+      reads++;
+      return "other";
+    },
+    content: [],
+  };
+  let content = [first, tail];
+  for (let i = 0; i < 2; i++) {
+    content = spliceItems({
+      items: content,
+      start: 1,
+      count: 0,
+      replacement: [paragraph("new")],
+    });
+  }
+  expect(findStoryParagraph({ content }, "abc")?.paragraph).toBe(first);
+  expect(reads).toBe(0);
+});
+
+test("a splice cannot hide an earlier match or keep a removed one", () => {
+  const first = paragraph("abc");
+  const last = paragraph("ABC");
+  const content = [paragraph("before"), first, last];
+  expect(findStoryParagraph({ content }, "Abc")?.paragraph).toBe(first);
+  const earlier = paragraph("AbC");
+  const cases = [
+    { start: 0, count: 1, replacement: [earlier], expected: earlier },
+    { start: 1, count: 0, replacement: [earlier], expected: earlier },
+    { start: 1, count: 1, replacement: [], expected: last },
+    { start: 1, count: 1, replacement: [paragraph("other")], expected: last },
+    { start: 2, count: 1, replacement: [earlier], expected: first },
+  ];
+  for (const { start, count, replacement, expected } of cases) {
+    const next = spliceItems({ items: content, start, count, replacement });
+    expect(findStoryParagraph({ content: next }, "abc")?.paragraph).toBe(
+      expected,
+    );
+    expect(findStoryParagraph({ content }, "abc")?.paragraph).toBe(first);
+  }
+});
+
+test("the first match follows a new path within the same block", () => {
+  const first = paragraph("abc");
+  const next = paragraph("ABC");
+  const wrap = (content: BlockContent[]): BlockContent => ({
+    type: "blockCustomXml",
+    openingXml: "<w:customXml>",
+    closingXml: "</w:customXml>",
+    content,
+  });
+  const content = [paragraph("before"), wrap([first, next])];
+  expect(findStoryParagraph({ content }, "ABC")?.paragraph).toBe(first);
+  const changed = spliceItems({
+    items: content,
+    start: 1,
+    count: 1,
+    replacement: [wrap([paragraph("other"), wrap([next])])],
+  });
+  const found = findStoryParagraph({ content: changed }, "abc");
+  expect(found?.paragraph).toBe(next);
+  expect(found?.list).toEqual([
+    { kind: "blockCustomXml", block: 1 },
+    { kind: "blockCustomXml", block: 1 },
+  ]);
+  expect(findStoryParagraph({ content }, "ABC")?.paragraph).toBe(first);
+});
 
 test.each([
   ["dense", (index: number) => hex(index)],
@@ -28,6 +136,8 @@ test.each([
       content[0] = target;
       content[width - 1] = last;
       const source = { content };
+      // Seed only the original index. Copies must derive it on first lookup.
+      expect(findLastStoryParagraph(source, id(0))?.paragraph).toBe(target);
       expect(findStoryParagraph(source, id(0))?.paragraph).toBe(target);
       for (let index = 1; index < 32; index += 1) {
         const replacement = index % 2 === 0 ? target : nextTarget;
@@ -64,6 +174,7 @@ test("non-hex names keep case folding, first occurrence and removals across sett
   const hexName = paragraph("00000001");
   const suffixedName = paragraph("00000001\n");
   const source = { content: [first, second, unrelated, hexName, suffixedName] };
+  expect(findLastStoryParagraph(source, "Not-Hex")?.paragraph).toBe(second);
   expect(findStoryParagraph(source, "Not-Hex")?.paragraph).toBe(first);
   let content = source.content.toSpliced(0, 1);
   expect(findStoryParagraph({ content }, "Not-Hex")?.paragraph).toBe(second);
@@ -81,7 +192,7 @@ test("non-hex names keep case folding, first occurrence and removals across sett
   );
 });
 
-test("first lookup on dense plain paragraphs bounds Map.set work", () => {
+test("initial full index on dense plain paragraphs bounds Map.set work", () => {
   for (const width of [2048, 8192]) {
     const target = paragraph(hex(0));
     const last = paragraph(hex(width - 1));
@@ -95,7 +206,7 @@ test("first lookup on dense plain paragraphs bounds Map.set work", () => {
     let firstWrites = 0;
     let found;
     try {
-      found = findStoryParagraph(source, hex(0));
+      found = findLastStoryParagraph(source, hex(0));
       firstWrites = writes.mock.calls.length;
     } finally {
       writes.mockRestore();

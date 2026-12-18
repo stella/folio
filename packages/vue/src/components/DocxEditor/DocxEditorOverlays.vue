@@ -25,6 +25,7 @@
   />
 
   <ImageContextMenu
+    v-if="imageContextMenu?.open"
     :state="imageContextMenu"
     :text-actions="imageContextMenuTextActions"
     :can-open-properties="canOpenImageProperties"
@@ -36,16 +37,21 @@
 </template>
 
 <script setup lang="ts">
+import { defineAsyncComponent } from "vue";
+
 import type { ImageLayoutTarget } from "@stll/folio-core/layout-painter/imageLayout";
 import type { ListNumberingMenuState } from "@stll/folio-core/prosemirror";
 
-import ImageContextMenu from "../ImageContextMenu.vue";
 import type {
   ImageContextMenuState,
   ImageContextMenuTextAction,
 } from "../imageContextMenuTypes";
 import TextContextMenu from "../TextContextMenu.vue";
 import type { CustomTextMenuItem } from "../TextContextMenu.vue";
+
+const ImageContextMenu = defineAsyncComponent(
+  () => import("../ImageContextMenu.vue"),
+);
 
 /** Text/table context-menu state (mirrors useContextMenus `TextContextMenuState`). */
 type TextContextMenuState = {
