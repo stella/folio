@@ -1754,7 +1754,7 @@ describe("canonical session", () => {
     let state = stateFor(session);
     const original = session.document;
     const italic =
-      schema.marks.italic?.create() ?? panic("Italic mark is unavailable.");
+      schema.marks["italic"]?.create() ?? panic("Italic mark is unavailable.");
     state = state.apply(state.tr.setStoredMarks([italic]));
     state = accept(
       state,
@@ -1804,10 +1804,11 @@ describe("canonical session", () => {
         let state = stateFor(session);
         const original = session.document;
         const italic =
-          schema.marks.italic?.create() ?? panic("Italic mark is unavailable.");
-        const bold = schema.marks.bold ?? panic("Bold mark is unavailable.");
+          schema.marks["italic"]?.create() ??
+          panic("Italic mark is unavailable.");
+        const bold = schema.marks["bold"] ?? panic("Bold mark is unavailable.");
         const characterStyle =
-          schema.marks.characterStyle ??
+          schema.marks["characterStyle"] ??
           panic("Character style mark is unavailable.");
         const transaction = state.tr
           .addStoredMark(italic)
@@ -1923,11 +1924,11 @@ describe("canonical session", () => {
                 ),
               );
               const italic =
-                schema.marks.italic ?? panic("Italic mark is unavailable.");
+                schema.marks["italic"] ?? panic("Italic mark is unavailable.");
               const bold =
-                schema.marks.bold ?? panic("Bold mark is unavailable.");
+                schema.marks["bold"] ?? panic("Bold mark is unavailable.");
               const characterStyle =
-                schema.marks.characterStyle ??
+                schema.marks["characterStyle"] ??
                 panic("Character style mark is unavailable.");
               const transaction = state.tr
                 .addStoredMark(italic.create())

@@ -40,7 +40,7 @@ export const FONT_MAPPING: Record<string, string> = {
   Verdana: "sans-serif",
   Tahoma: "sans-serif",
   "Trebuchet MS": "sans-serif",
-  "Segoe UI": "sans-serif",
+  "Segoe UI": "Source Sans 3",
   Consolas: "monospace",
   "Lucida Console": "monospace",
 };

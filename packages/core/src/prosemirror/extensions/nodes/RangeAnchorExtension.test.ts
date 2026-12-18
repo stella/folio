@@ -16,6 +16,7 @@ import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, type Plugin } from "prosemirror-state";
 
+import { requireNodeType } from "../../../../../../test/schemaTypes";
 import { MAX_REVIEW_HISTORY_ATTRIBUTE_LENGTH } from "../../../reviewHistoryLimits";
 import { schema } from "../../schema";
 import { CommentReferenceExtension } from "./CommentReferenceExtension";
@@ -35,7 +36,9 @@ class FakeHTMLElement {
 }
 
 const parseRangeAnchor = (value: string | null) => {
-  const getAttrs = schema.nodes.rangeAnchor.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = requireNodeType(schema, "rangeAnchor").spec.parseDOM?.at(
+    0,
+  )?.getAttrs;
   if (!getAttrs) {
     throw new Error("RangeAnchorExtension must define parseDOM[0].getAttrs");
   }

@@ -9,7 +9,7 @@ const readStylesheet = (packageName: "react" | "vue", file: string) =>
 
 const importSpecs = (css: string) =>
   [...css.matchAll(/@import "(?<spec>[^"]+)";/gu)].map(
-    (match) => match.groups?.spec,
+    (match) => match.groups?.["spec"],
   );
 
 test("Vue ships the same bundled font faces as React", () => {

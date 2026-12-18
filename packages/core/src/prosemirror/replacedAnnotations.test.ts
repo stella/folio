@@ -12,6 +12,7 @@ import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
+import { requireMarkType } from "../../../../test/schemaTypes";
 import {
   acceptAIEditRevision,
   acceptChange,
@@ -254,11 +255,11 @@ test.each([
 );
 
 test("a removed row's unmarked descendants do not preserve comment coverage", () => {
-  const deletion = schema.marks.deletion.create({
+  const deletion = requireMarkType(schema, "deletion").create({
     revisionId: 11,
     author: "Reviewer",
   });
-  const comment = schema.marks.comment.create({ commentId: 3 });
+  const comment = requireMarkType(schema, "comment").create({ commentId: 3 });
   const membership = { revisionId: 12, author: "Reviewer" };
   const doc = schema.node("doc", null, [
     schema.node("paragraph", null, [schema.text("gone", [deletion, comment])]),

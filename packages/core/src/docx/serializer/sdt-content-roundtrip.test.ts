@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import { fromProseDoc } from "../../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document, InlineSdt, Paragraph } from "../../types/document";
@@ -48,7 +49,7 @@ describe("inline SDT serialization round-trip", () => {
     `;
 
     const sdt = getInlineSdt(xml);
-    expect(sdt.content[0].type).toBe("simpleField");
+    expect(itemAt(sdt.content, 0).type).toBe("simpleField");
 
     // Field lives inside the surviving SDT wrapper and keeps its authored
     // simple-field representation.
@@ -76,7 +77,7 @@ describe("inline SDT serialization round-trip", () => {
     `;
 
     const sdt = getInlineSdt(xml);
-    expect(sdt.content[0].type).toBe("complexField");
+    expect(itemAt(sdt.content, 0).type).toBe("complexField");
 
     const serialized = serializeParagraph(parseParagraphXml(xml));
     expect(serialized).toContain("<w:sdt>");
@@ -102,7 +103,7 @@ describe("inline SDT serialization round-trip", () => {
     `;
 
     const sdt = getInlineSdt(xml);
-    expect(sdt.content[0].type).toBe("inlineSdt");
+    expect(itemAt(sdt.content, 0).type).toBe("inlineSdt");
 
     const serialized = serializeParagraph(parseParagraphXml(xml));
     expect(serialized.match(/<w:sdt>/gu)?.length).toBe(2);
@@ -125,7 +126,7 @@ describe("inline SDT serialization round-trip", () => {
     `;
 
     const sdt = getInlineSdt(xml);
-    expect(sdt.content[0].type).toBe("mathEquation");
+    expect(itemAt(sdt.content, 0).type).toBe("mathEquation");
 
     const serialized = serializeParagraph(parseParagraphXml(xml));
     expect(serialized).toContain("<w:sdt>");
@@ -195,8 +196,8 @@ describe("inline SDT serialization round-trip", () => {
 
     const sdt = getInlineSdt(xml);
     expect(sdt.content).toHaveLength(2);
-    expect(sdt.content[0].type).toBe("run");
-    expect(sdt.content[1].type).toBe("simpleField");
+    expect(itemAt(sdt.content, 0).type).toBe("run");
+    expect(itemAt(sdt.content, 1).type).toBe("simpleField");
 
     const serialized = serializeParagraph(parseParagraphXml(xml));
     expect(serialized).toContain("Page ");

@@ -8,6 +8,7 @@ import {
 } from "@stll/folio-core/prosemirror/commentRecords";
 import { schema } from "@stll/folio-core/prosemirror/schema";
 
+import { requireMarkType } from "../../../../test/schemaTypes";
 import {
   applyWithStagedOperationComments,
   saveDocumentForHost,
@@ -90,7 +91,7 @@ describe("applyWithStagedOperationComments", () => {
           recordingView.state.tr.addMark(
             1,
             7,
-            schema.marks.comment.create({ commentId: accepted }),
+            requireMarkType(schema, "comment").create({ commentId: accepted }),
           ),
         );
         return { applied: [{ commentId: accepted }] };

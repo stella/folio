@@ -36,7 +36,7 @@ export type LayoutMeasureInputs = {
   documentFontFactsCacheIdentity: string | undefined;
   styles: DeepReadonly<StyleDefinitions> | null | undefined;
   theme: DeepReadonly<Theme> | null | undefined;
-  defaultTabStop: number | undefined;
+  readonly bodyFlowSettingsKey: string;
   pageContentHeight: number;
   /**
    * The font set (`readFontSetSignature`) the measures were taken in. A face

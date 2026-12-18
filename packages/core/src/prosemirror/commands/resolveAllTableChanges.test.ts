@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Schema } from "prosemirror-model";
 
+import { itemAt } from "../../../../../test/itemAt";
 import { resolveAllTableChanges } from "../../__tests__/reference-editor/resolveAllTableChanges";
 
 const schema = new Schema({
@@ -63,12 +64,12 @@ test("batch row removal promotes a crossing cell and reduces its rowspan", () =>
   expect(result.node?.firstChild?.firstChild?.attrs["rowspan"]).toBe(1);
   expect(result.node?.firstChild?.child(1).textContent).toBe("keep");
   expect(result.paragraphOffsets).toHaveLength(2);
-  expect(result.paragraphOffsets[1].source).toBeGreaterThan(
-    result.paragraphOffsets[1].final,
+  expect(itemAt(result.paragraphOffsets, 1).source).toBeGreaterThan(
+    itemAt(result.paragraphOffsets, 1).final,
   );
-  expect(result.positionMap.map(result.paragraphOffsets[1].source, 1)).toBe(
-    result.paragraphOffsets[1].final,
-  );
+  expect(
+    result.positionMap.map(itemAt(result.paragraphOffsets, 1).source, 1),
+  ).toBe(itemAt(result.paragraphOffsets, 1).final);
   expect(result.changedParagraphRanges).toEqual([
     {
       from: 2,

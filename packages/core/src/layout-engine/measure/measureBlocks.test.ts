@@ -1532,6 +1532,177 @@ describe("measureTableBlock row height", () => {
     }, fakeMeasure);
   });
 
+  test("resolves overlapping merged cell height constraints independently of column order", () => {
+    withFakeTextMeasure(() => {
+      const sizedCell = (id: string, height: number, rowSpan?: number) => ({
+        id,
+        ...(rowSpan !== undefined ? { rowSpan } : {}),
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        blocks: [
+          {
+            kind: "image" as const,
+            id: `${id}-img`,
+            src: "data:image/png;base64,",
+            width: 20,
+            height,
+          },
+        ],
+      });
+
+      const threeRowCases = [
+        {
+          name: "inner merge already satisfies outer merge height",
+          innerHeight: 100,
+          outerHeight: 90,
+          expectedRows: [20, 80, 20],
+        },
+        {
+          name: "outer merge still needs extra height beyond inner merge",
+          innerHeight: 100,
+          outerHeight: 150,
+          expectedRows: [20, 80, 50],
+        },
+        {
+          name: "exact middle row pushes inner deficit to row 0 without inflating row 2",
+          innerHeight: 100,
+          outerHeight: 90,
+          row1HeightRule: "exact" as const,
+          expectedRows: [80, 20, 20],
+        },
+        {
+          name: "hidden trailing row stays zero while outer deficit lands on row 1",
+          innerHeight: 60,
+          outerHeight: 100,
+          row2Hidden: true,
+          expectedRows: [20, 80, 0],
+        },
+        {
+          name: "cell spacing preserves order independence across overlapping spans",
+          innerHeight: 100,
+          outerHeight: 90,
+          cellSpacing: 2,
+          expectedRows: [26, 80, 26],
+        },
+      ];
+
+      for (const testCase of threeRowCases) {
+        const build = (outerFirst: boolean): TableBlock => {
+          const outer = sizedCell("outer", testCase.outerHeight, 3);
+          const inner = sizedCell("inner", testCase.innerHeight, 2);
+          return {
+            kind: "table",
+            id: `t-${testCase.name}`,
+            columnWidths: [100, 100],
+            ...(testCase.cellSpacing !== undefined
+              ? { cellSpacing: testCase.cellSpacing }
+              : {}),
+            rows: [
+              {
+                id: "r0",
+                height: 20,
+                cells: outerFirst ? [outer, inner] : [inner, outer],
+              },
+              {
+                id: "r1",
+                height: 20,
+                ...(testCase.row1HeightRule !== undefined
+                  ? { heightRule: testCase.row1HeightRule }
+                  : {}),
+                cells: [],
+              },
+              {
+                id: "r2",
+                height: 20,
+                ...(testCase.row2Hidden ? { hidden: true } : {}),
+                cells: [sizedCell("r2-cell", 20)],
+              },
+            ],
+          };
+        };
+
+        const outerFirst = measureTableBlock(build(true), 200);
+        const innerFirst = measureTableBlock(build(false), 200);
+        const expectedTotal = testCase.expectedRows.reduce(
+          (sum, height) => sum + height,
+          0,
+        );
+
+        expect(outerFirst.rows.map((row) => row.height)).toEqual(
+          testCase.expectedRows,
+        );
+        expect(innerFirst.rows.map((row) => row.height)).toEqual(
+          testCase.expectedRows,
+        );
+        expect(outerFirst.totalHeight).toBe(expectedTotal);
+        expect(innerFirst.totalHeight).toBe(expectedTotal);
+      }
+
+      // Four rows with a trailing exact row: three overlapping merges
+      // targeting rows 1 and 2 must produce identical heights across all 6
+      // column permutations of row 0.
+      const exactTail = measureTableBlock(
+        {
+          kind: "table",
+          id: "fixed-tail",
+          columnWidths: [100],
+          rows: [
+            { id: "free", height: 13, cells: [sizedCell("single", 13)] },
+            {
+              id: "middle",
+              height: 17,
+              heightRule: "exact",
+              cells: [sizedCell("tall", 100, 2)],
+            },
+            { id: "end", height: 23, heightRule: "exact", cells: [] },
+          ],
+        },
+        100,
+      );
+      expect(exactTail.rows.map((row) => row.height)).toEqual([13, 17, 23]);
+
+      const row0Permutations = [
+        ["outer", "inner", "single"],
+        ["outer", "single", "inner"],
+        ["inner", "outer", "single"],
+        ["inner", "single", "outer"],
+        ["single", "outer", "inner"],
+        ["single", "inner", "outer"],
+      ] as const;
+
+      for (const order of row0Permutations) {
+        const row0Cells = order.map((kind) => {
+          if (kind === "outer") {
+            return sizedCell("outer", 130, 4);
+          }
+          if (kind === "inner") {
+            return sizedCell("inner", 80, 2);
+          }
+          return sizedCell("r0-single", 20);
+        });
+        const table: TableBlock = {
+          kind: "table",
+          id: `t-4row-${order.join("-")}`,
+          columnWidths: [100, 100, 100],
+          rows: [
+            { id: "r0", height: 20, cells: row0Cells },
+            { id: "r1", height: 20, cells: [sizedCell("mid", 120, 3)] },
+            { id: "r2", height: 20, cells: [sizedCell("r2-single", 20)] },
+            {
+              id: "r3",
+              height: 20,
+              heightRule: "exact",
+              cells: [sizedCell("r3-single", 20)],
+            },
+          ],
+        };
+
+        const measure = measureTableBlock(table, 300);
+        expect(measure.rows.map((row) => row.height)).toEqual([20, 60, 40, 20]);
+        expect(measure.totalHeight).toBe(140);
+      }
+    }, fakeMeasure);
+  });
+
   test("counts a collapsed top border only on the first row", () => {
     withFakeTextMeasure(() => {
       const borderedCell = (id: string) => ({
