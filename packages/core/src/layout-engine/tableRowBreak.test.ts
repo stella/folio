@@ -22,6 +22,7 @@ import {
   installCanvasMeasureProvider,
   resetCanvasContext,
 } from "./measure/measureContainer";
+import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
   bandCellLineBands,
   buildTableRowBreakInfo,
@@ -1345,13 +1346,19 @@ describe("floating table placement", () => {
       runs: [{ kind: "text", text: "Anchor" }],
     };
     const blocks = [lead, table, anchor];
-    const measures = measureBlocks(blocks, 220, OPTIONS.margins.top, {
-      pageWidth: OPTIONS.pageSize.w,
-      pageHeight: OPTIONS.pageSize.h,
-      marginLeft: OPTIONS.margins.left,
-      marginRight: OPTIONS.margins.right,
-      marginBottom: OPTIONS.margins.bottom,
-    });
+    const measures = measureBlocks(
+      blocks,
+      220,
+      NO_FIELD_VALUES,
+      OPTIONS.margins.top,
+      {
+        pageWidth: OPTIONS.pageSize.w,
+        pageHeight: OPTIONS.pageSize.h,
+        marginLeft: OPTIONS.margins.left,
+        marginRight: OPTIONS.margins.right,
+        marginBottom: OPTIONS.margins.bottom,
+      },
+    );
     const measuredAnchor = measures.at(2);
     const layout = layoutDocument(blocks, measures, OPTIONS);
     const fragments = layout.pages.at(0)?.fragments;
@@ -3163,7 +3170,7 @@ describe("minimum-height table row pagination", () => {
     ) ?? [];
 
   const measureAndLayout = (blocks: FlowBlock[]) => {
-    const measures = measureBlocks(blocks, CONTENT_WIDTH);
+    const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
     const tableMeasure = measures.find(
       (measure): measure is TableMeasure => measure.kind === "table",
     );

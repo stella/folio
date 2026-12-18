@@ -4,6 +4,7 @@ import { convertCellBorderSpecToLayout } from "../../layout-bridge/convert/flowB
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import {
   tableCellBorderBands,
   tableCellBorderWidth,
@@ -92,7 +93,7 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
           },
         ],
       };
-      const measures = measureBlocks([table], contentWidth);
+      const measures = measureBlocks([table], contentWidth, NO_FIELD_VALUES);
       const measure = measures.at(0);
       if (measure?.kind !== "table")
         throw new Error("Expected a table measure");

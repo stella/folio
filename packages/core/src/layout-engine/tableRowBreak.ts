@@ -20,7 +20,7 @@
 
 import { minOf } from "../utils/extremes";
 import { measuredLineAdvance } from "./lineFlow";
-import { measureParagraph } from "./measure";
+import { measuredFieldValues, measureParagraph } from "./measure";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -371,6 +371,7 @@ function cellBreakGeometry(
         const previewState = { ...flowState };
         const preview = placeTableCellBlock(previewState, block, blockMeasure);
         blockMeasure = measureParagraph(block, contentWidth, {
+          fieldValues: measuredFieldValues(block, blockMeasure),
           floatingZones,
           paragraphYOffset: preview.contentTop,
         });

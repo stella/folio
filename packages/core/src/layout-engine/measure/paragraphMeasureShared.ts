@@ -216,17 +216,17 @@ export function isFieldRun(run: Run): run is FieldRun {
  */
 export function measuredFieldText(
   run: FieldRun,
-  fieldValues: FieldTextValues | undefined,
+  fieldValues: FieldTextValues,
 ): MeasuredFieldText {
   const resolved =
-    run.pmStart === undefined ? undefined : fieldValues?.get(run.pmStart);
+    run.pmStart === undefined ? undefined : fieldValues.get(run.pmStart);
   return resolved ?? { type: "fixed", text: run.fallback ?? "" };
 }
 
 /** Text a field run is measured at. */
 export function fieldMeasureText(
   run: FieldRun,
-  fieldValues: FieldTextValues | undefined,
+  fieldValues: FieldTextValues,
 ): string {
   const measured = measuredFieldText(run, fieldValues);
   return measured.type === "fixed" ? measured.text : measured.measureText;

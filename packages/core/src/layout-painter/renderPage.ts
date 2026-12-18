@@ -17,6 +17,7 @@ import {
 } from "../fonts/documentFontFacts";
 import { embeddedFontFingerprint } from "../fonts/embeddedFontFingerprint";
 import {
+  measuredFieldValues,
   measureParagraph,
   rectsToFloatingZones,
 } from "../layout-engine/measure";
@@ -1929,6 +1930,7 @@ export function renderPage(
           !hasSettledRaisedTableWrap(paragraphMeasure)
         ) {
           paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
+            fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
             floatingZones: fragmentFloatingZones,
             paragraphYOffset: fragmentContentY,
           });

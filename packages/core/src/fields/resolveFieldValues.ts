@@ -6,6 +6,7 @@ import {
   parseFieldInstruction,
 } from "../docx/fieldParser";
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { measuredFieldText } from "../layout-engine/measure/paragraphMeasureShared";
 import type {
   BlockId,
@@ -125,7 +126,9 @@ export function resolveFieldValues({
     });
     const measured = fixedFieldText(run, run.pmStart, place, shared);
     values.set(run.pmStart, measured);
-    if (!measuredFieldTextEqual(measured, measuredFieldText(run, undefined))) {
+    if (
+      !measuredFieldTextEqual(measured, measuredFieldText(run, NO_FIELD_VALUES))
+    ) {
       changed = true;
     }
   }

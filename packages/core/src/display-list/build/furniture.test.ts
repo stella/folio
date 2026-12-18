@@ -20,6 +20,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FieldTextValues,
@@ -78,15 +79,9 @@ type Built = { layout: Layout; blockLookup: BlockLookup };
 const buildLayout = (
   blocks: FlowBlock[],
   options: Partial<LayoutOptions> = {},
-  fieldValues?: FieldTextValues,
+  fieldValues: FieldTextValues = NO_FIELD_VALUES,
 ): Built => {
-  const measures = measureBlocks(
-    blocks,
-    CONTENT_WIDTH,
-    undefined,
-    undefined,
-    fieldValues,
-  );
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, fieldValues);
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -107,7 +102,7 @@ const buildLayout = (
 
 const storyContent = (id: string, text: string): HeaderFooterContent => {
   const blocks = [para(id, text)];
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const measure = measures.at(0);
   return {
     blocks,
@@ -117,7 +112,7 @@ const storyContent = (id: string, text: string): HeaderFooterContent => {
 };
 
 const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   let height = 0;
   for (const measure of measures) {
     switch (measure.kind) {
@@ -146,7 +141,7 @@ const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
 
 const footnoteContent = (id: number, text: string): FootnoteContent => {
   const blocks = [para(`fn-${String(id)}`, text)];
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const measure = measures.at(0);
   return {
     id,
@@ -416,7 +411,7 @@ describe("footnote bodies", () => {
       const blocks = ["First", "Second"].map((text) =>
         para(text, text, { shading, spacing: { before: SPACE } }),
       );
-      const measures = measureBlocks(blocks, CONTENT_WIDTH);
+      const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
       const height = measures.reduce(
         (total, measure) =>
           total + (measure.kind === "paragraph" ? measure.totalHeight : 0),
@@ -532,7 +527,11 @@ describe("footnote bodies", () => {
           ],
         },
       ];
-      const noteMeasures = measureBlocks(noteBlocks, shortContentWidth);
+      const noteMeasures = measureBlocks(
+        noteBlocks,
+        shortContentWidth,
+        NO_FIELD_VALUES,
+      );
       const noteHeight = noteMeasures.reduce(
         (sum, measure) =>
           sum + (measure.kind === "paragraph" ? measure.totalHeight : 0),
@@ -563,7 +562,11 @@ describe("footnote bodies", () => {
           ],
         },
       ];
-      const bodyMeasures = measureBlocks(bodyBlocks, shortContentWidth);
+      const bodyMeasures = measureBlocks(
+        bodyBlocks,
+        shortContentWidth,
+        NO_FIELD_VALUES,
+      );
       const blockLookup: BlockLookup = new Map();
       for (const [index, block] of bodyBlocks.entries()) {
         const measure = bodyMeasures[index];
@@ -677,7 +680,11 @@ describe("footnote bodies", () => {
           ],
         },
       ];
-      const noteMeasures = measureBlocks(noteBlocks, CONTENT_WIDTH);
+      const noteMeasures = measureBlocks(
+        noteBlocks,
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      );
       const noteMeasure = noteMeasures.at(0);
       const note: FootnoteContent = {
         id: FOOTNOTE_ID,
@@ -756,7 +763,11 @@ describe("footnote bodies", () => {
         ],
       };
       const noteBlocks: FlowBlock[] = [table];
-      const noteMeasures = measureBlocks(noteBlocks, CONTENT_WIDTH);
+      const noteMeasures = measureBlocks(
+        noteBlocks,
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      );
       const noteMeasure = noteMeasures.at(0);
       const note: FootnoteContent = {
         id: FOOTNOTE_ID,

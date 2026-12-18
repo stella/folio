@@ -7,7 +7,7 @@ import {
 } from "../../../../../test/property-testing";
 import type { ParagraphBlock } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const CHAR_PX = 5;
 const FOLLOWING = "bb";
@@ -49,7 +49,9 @@ test(
               ],
               attrs: { defaultTabStopTwips: intervalPx * 15 },
             };
-            const { lines } = measureParagraph(block, lineWidth);
+            const { lines } = measureParagraph(block, lineWidth, {
+              fieldValues: NO_FIELD_VALUES,
+            });
             const tabLine = lines.findLast(
               (line) => line.fromRun <= 1 && line.toRun >= 1,
             );
@@ -113,6 +115,7 @@ test(
                   attrs,
                 },
                 maxWidth,
+                { fieldValues: NO_FIELD_VALUES },
               );
               const numbered = measureParagraph(
                 {
@@ -122,6 +125,7 @@ test(
                   attrs: { ...attrs, listMarker: "1." },
                 },
                 maxWidth,
+                { fieldValues: NO_FIELD_VALUES },
               );
 
               const literalFirst = literal.lines[0];

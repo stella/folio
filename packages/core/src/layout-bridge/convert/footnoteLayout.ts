@@ -47,7 +47,7 @@ import type {
 } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
 import type { NoteStoryKey } from "../../types/editor-story";
-import { measureParagraph } from "../engine/measuring";
+import { measureParagraph, NO_FIELD_VALUES } from "../engine/measuring";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
 import { collectNoteRefs, toFlowBlocks } from "./toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./toFlowBlocks";
@@ -70,8 +70,6 @@ export type MeasureBlocksFn = (
   fieldValues: FieldTextValues,
 ) => Measure[];
 
-const NO_FIELDS: FieldTextValues = new Map();
-
 type MeasureNoteStoryOptions = ConvertFootnoteOptions & {
   measureBlocks: MeasureBlocksFn;
 };
@@ -89,7 +87,7 @@ export const measureNoteStory = (
   options.measureBlocks(
     blocks,
     contentWidth,
-    options.resolveFields?.(blocks, note) ?? NO_FIELDS,
+    options.resolveFields?.(blocks, note) ?? NO_FIELD_VALUES,
   );
 
 export type ConvertFootnoteOptions = Pick<
@@ -601,7 +599,9 @@ function measureFootnoteBlocks(
 function measureFootnoteBlock(block: FlowBlock, contentWidth: number): Measure {
   switch (block.kind) {
     case "paragraph":
-      return measureParagraph(block, contentWidth);
+      return measureParagraph(block, contentWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
     case "table":
       return measureFootnoteTable(block, contentWidth);
@@ -621,7 +621,9 @@ function measureFootnoteBlock(block: FlowBlock, contentWidth: number): Measure {
         if (contentBlock.kind === "table") {
           return measureFootnoteTable(contentBlock, innerWidth);
         }
-        return measureParagraph(contentBlock, innerWidth);
+        return measureParagraph(contentBlock, innerWidth, {
+          fieldValues: NO_FIELD_VALUES,
+        });
       });
       const contentHeight = layoutTextBoxContent(
         block.content,

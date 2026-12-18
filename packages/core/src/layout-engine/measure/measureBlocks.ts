@@ -178,7 +178,7 @@ function wrapTableCellParagraphsAroundFloats(
   cell: TableCell,
   cellMeasure: TableCellMeasure,
   contentWidth: number,
-  fieldValues: FieldTextValues | undefined,
+  fieldValues: FieldTextValues,
 ): void {
   const zones = buildTableCellFloatingZones(
     getTableCellFloatingImages(cell, cellMeasure, contentWidth),
@@ -203,9 +203,9 @@ function wrapTableCellParagraphsAroundFloats(
       blockMeasure = measureBlock(
         block,
         contentWidth,
+        fieldValues,
         zones,
         preview.contentTop,
-        fieldValues,
       );
       cellMeasure.blocks[blockIdx] = blockMeasure;
     }
@@ -214,7 +214,7 @@ function wrapTableCellParagraphsAroundFloats(
 }
 
 type MeasureTableCellContentWidthOptions = MeasureCellContentWidthOptions & {
-  fieldValues: FieldTextValues | undefined;
+  fieldValues: FieldTextValues;
 };
 
 const measureTableCellContentWidth = ({
@@ -236,17 +236,12 @@ const measureTableCellContentWidth = ({
     }
     const measure =
       mode === "minimum-content" && block.kind === "paragraph"
-        ? measureParagraph(block, 1, {
-            widthMode: mode,
-            ...(fieldValues === undefined ? {} : { fieldValues }),
-          })
+        ? measureParagraph(block, 1, { widthMode: mode, fieldValues })
         : measureBlock(
             block,
             block.kind === "paragraph"
               ? NO_WRAP_MEASURE_WIDTH
               : currentContentWidth,
-            undefined,
-            undefined,
             fieldValues,
           );
     if (block.kind === "paragraph" && measure.kind === "paragraph") {
@@ -339,7 +334,7 @@ const resolveFixedTableColumnWidths = ({
 export function measureTableBlock(
   tableBlock: TableBlock,
   contentWidth: number,
-  fieldValues?: FieldTextValues,
+  fieldValues: FieldTextValues,
 ): TableMeasure {
   // columnWidths are already in pixels (converted in toFlowBlocks)
   let columnWidths = tableBlock.columnWidths ?? [];
@@ -463,7 +458,7 @@ export function measureTableBlock(
             ) {
               return measureParagraph(block, cellContentWidth, {
                 widthMode: "intrinsic-cell",
-                ...(fieldValues === undefined ? {} : { fieldValues }),
+                fieldValues,
               });
             }
             return measureBlock(
@@ -471,8 +466,6 @@ export function measureTableBlock(
               keepSingleLine && block.kind === "paragraph"
                 ? NO_WRAP_MEASURE_WIDTH
                 : cellContentWidth,
-              undefined,
-              undefined,
               fieldValues,
             );
           }),
@@ -830,7 +823,7 @@ type ExtractFloatingZonesOptions = {
   contentWidth: number | number[];
   marginTop: number | number[];
   pageGeometry: BandPageGeometry | undefined;
-  fieldValues: FieldTextValues | undefined;
+  fieldValues: FieldTextValues;
 };
 
 function extractFloatingZones({
@@ -1186,7 +1179,7 @@ function extractFloatingZones({
       continue;
     }
 
-    const measure = measureTextBoxBlock(tb);
+    const measure = measureTextBoxBlock(tb, fieldValues);
     const blockMarginTop = perBlockNumberValue(
       marginTop,
       blockIndex,
@@ -1304,7 +1297,7 @@ function extractFloatingZones({
     }
     const v = tb.position?.vertical;
 
-    const height = measureTextBoxBlock(tb).height;
+    const height = measureTextBoxBlock(tb, fieldValues).height;
     const distTop = tb.distTop ?? 0;
     const distBottom = tb.distBottom ?? 0;
     const blockMarginTop = perBlockNumberValue(
@@ -1419,17 +1412,17 @@ function activateFloatingTablePageRect(
 export function measureBlock(
   block: FlowBlock,
   contentWidth: number,
+  fieldValues: FieldTextValues,
   floatingZones?: FloatingImageZone[],
   cumulativeY?: number,
-  fieldValues?: FieldTextValues,
   options?: MeasureBlocksOptions,
 ): Measure {
   return measureBlockWithOutcome(
     block,
     contentWidth,
+    fieldValues,
     floatingZones,
     cumulativeY,
-    fieldValues,
     options,
   ).measure;
 }
@@ -1448,9 +1441,9 @@ const constant = (measure: Measure): MeasuredBlock => ({
 function measureBlockWithOutcome(
   block: FlowBlock,
   contentWidth: number,
+  fieldValues: FieldTextValues,
   floatingZones?: FloatingImageZone[],
   cumulativeY?: number,
-  fieldValues?: FieldTextValues,
   options?: MeasureBlocksOptions,
 ): MeasuredBlock {
   switch (block.kind) {
@@ -1464,11 +1457,13 @@ function measureBlockWithOutcome(
       // layout context (cumulative Y, neighboring floating tables/images).
       // Resolved field values change measured field width and are not part of
       // the cache key. Only paragraphs with field runs need a fresh measure in
-      // the stabilization pass; field-free paragraphs stay cacheable.
+      // the stabilization pass; field-free paragraphs stay cacheable, and so
+      // does every paragraph measured without values, its fields at their
+      // cached results.
       const hasFieldRuns = pBlock.runs.some((run) => run.kind === "field");
       const cacheable =
         (!floatingZones || floatingZones.length === 0) &&
-        (!fieldValues || !hasFieldRuns) &&
+        (fieldValues.size === 0 || !hasFieldRuns) &&
         options?.allowEndTabOverflow !== true;
       if (cacheable) {
         const cached = getCachedParagraphMeasure(pBlock, contentWidth);
@@ -1479,12 +1474,10 @@ function measureBlockWithOutcome(
 
       const measureOpts: Parameters<typeof measureParagraph>[2] = {
         paragraphYOffset: cumulativeY ?? 0,
+        fieldValues,
       };
       if (floatingZones) {
         measureOpts.floatingZones = floatingZones;
-      }
-      if (fieldValues) {
-        measureOpts.fieldValues = fieldValues;
       }
       if (options?.allowEndTabOverflow === true) {
         measureOpts.allowEndTabOverflow = true;
@@ -1508,7 +1501,8 @@ function measureBlockWithOutcome(
       // table's measure depends only on the table and the width. A measure
       // that layout writes a band skip into is never taken or handed out here.
       const reusable =
-        (!floatingZones || floatingZones.length === 0) && !fieldValues;
+        (!floatingZones || floatingZones.length === 0) &&
+        fieldValues.size === 0;
       if (reusable) {
         const taken = takenTableMeasure(table, contentWidth);
         if (taken) return { measure: taken, outcome: "reused" };
@@ -1554,7 +1548,7 @@ function measureBlockWithOutcome(
 
 export function measureTextBoxBlock(
   tb: TextBoxBlock,
-  fieldValues?: FieldTextValues,
+  fieldValues: FieldTextValues,
 ): TextBoxMeasure {
   const margins = tb.margins ?? DEFAULT_TEXTBOX_MARGINS;
   const innerWidth = tb.width - margins.left - margins.right;
@@ -1564,11 +1558,7 @@ export function measureTextBoxBlock(
     }
     const measureWidth =
       tb.textWrap === "none" ? NO_WRAP_MEASURE_WIDTH : innerWidth;
-    return measureParagraph(
-      block,
-      measureWidth,
-      fieldValues ? { fieldValues } : undefined,
-    );
+    return measureParagraph(block, measureWidth, { fieldValues });
   });
   let naturalContentWidth = 0;
   for (let index = 0; index < innerMeasures.length; index++) {
@@ -1626,9 +1616,9 @@ export function measureTextBoxBlock(
 export function measureBlocks(
   blocks: FlowBlock[],
   contentWidth: number | number[],
+  fieldValues: FieldTextValues,
   marginTop: number | number[] = 0,
   pageGeometry?: BandPageGeometry,
-  fieldValues?: FieldTextValues,
   options?: MeasureBlocksOptions,
 ): Measure[] {
   blocks = resolveFloatingTableAnchorContextualSpacing(blocks);
@@ -1948,9 +1938,9 @@ export function measureBlocks(
       ({ measure, outcome } = measureBlockWithOutcome(
         block,
         blockWidth,
+        fieldValues,
         blockZones,
         cumulativeY,
-        fieldValues,
         options,
       ));
       if (measure.kind === "paragraph") {
@@ -2041,12 +2031,24 @@ export function measureBlocks(
   });
 }
 
-export function measureSingleBlockWithoutFloatingZones(
-  block: FlowBlock,
-  blockWidth: number,
-  blockIndex: number,
-): Measure {
-  const { measure, outcome } = measureBlockWithOutcome(block, blockWidth);
+type MeasureSingleBlockOptions = {
+  block: FlowBlock;
+  blockWidth: number;
+  blockIndex: number;
+  fieldValues: FieldTextValues;
+};
+
+export function measureSingleBlockWithoutFloatingZones({
+  block,
+  blockWidth,
+  blockIndex,
+  fieldValues,
+}: MeasureSingleBlockOptions): Measure {
+  const { measure, outcome } = measureBlockWithOutcome(
+    block,
+    blockWidth,
+    fieldValues,
+  );
   recordMeasureOutcome(blockIndex, block, outcome);
   return measure;
 }

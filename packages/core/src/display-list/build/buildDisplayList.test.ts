@@ -11,6 +11,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   ImageBlock,
@@ -46,7 +47,7 @@ const LAYOUT_OPTIONS: LayoutOptions = { pageSize: PAGE_SIZE, margins: MARGINS };
 type Built = { layout: Layout; blockLookup: BlockLookup };
 
 const buildLayout = (blocks: FlowBlock[]): Built => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -433,7 +434,11 @@ describe("buildDisplayList: paragraph geometry", () => {
       // in the line box, so half the leading sits above the ascent.
       const { layout } = buildLayout([para("p", "Hello")]);
       const fragment = layout.pages[0]?.fragments[0];
-      const line = measureBlocks([para("p", "Hello")], CONTENT_WIDTH)[0];
+      const line = measureBlocks(
+        [para("p", "Hello")],
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      )[0];
       expect(fragment?.kind).toBe("paragraph");
       if (fragment?.kind === "paragraph" && line?.kind === "paragraph") {
         const measured = line.lines[0];
@@ -943,7 +948,11 @@ describe("buildDisplayList: paint order", () => {
             { kind: "text", text: "Right", fontSize: 16, shading: "#00FF00" },
           ],
         };
-        const naturalMeasure = measureBlocks([block], CONTENT_WIDTH).at(0);
+        const naturalMeasure = measureBlocks(
+          [block],
+          CONTENT_WIDTH,
+          NO_FIELD_VALUES,
+        ).at(0);
         const naturalLine =
           naturalMeasure?.kind === "paragraph"
             ? naturalMeasure.lines.at(0)
@@ -1806,7 +1815,7 @@ describe("buildDisplayList: split table row visibility", () => {
     const shortPage = { w: 400, h: 240 };
     const margins: PageMargins = { top: 40, right: 40, bottom: 40, left: 40 };
     const contentWidth = shortPage.w - margins.left - margins.right;
-    const measures = measureBlocks(blocks, contentWidth);
+    const measures = measureBlocks(blocks, contentWidth, NO_FIELD_VALUES);
     const blockLookup: BlockLookup = new Map();
     for (const [index, block] of blocks.entries()) {
       const measure = measures[index];

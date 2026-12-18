@@ -13,6 +13,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   Layout,
@@ -48,11 +49,15 @@ const layOut = (doc: PMNode, columns?: LayoutOptions["columns"]): LaidOut => {
       const blocks = toFlowBlocks(doc);
       laidOut = {
         blocks,
-        layout: layoutDocument(blocks, measureBlocks(blocks, width), {
-          pageSize: PAGE_SIZE,
-          margins: MARGINS,
-          ...(columns ? { columns } : {}),
-        }),
+        layout: layoutDocument(
+          blocks,
+          measureBlocks(blocks, width, NO_FIELD_VALUES),
+          {
+            pageSize: PAGE_SIZE,
+            margins: MARGINS,
+            ...(columns ? { columns } : {}),
+          },
+        ),
       };
     },
     { charWidth: fixedCharWidth(5) },

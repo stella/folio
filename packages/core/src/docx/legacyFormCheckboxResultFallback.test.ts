@@ -24,7 +24,10 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
-import { measureParagraph } from "../layout-engine/measure/measureParagraph";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../layout-engine/measure/measureParagraph";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { parseDocx } from "./parser";
@@ -140,7 +143,9 @@ describe("a resultless FORMCHECKBOX keeps no result on save", () => {
 
       withFakeTextMeasure(
         () => {
-          const { lines } = measureParagraph(paragraph, 30);
+          const { lines } = measureParagraph(paragraph, 30, {
+            fieldValues: NO_FIELD_VALUES,
+          });
           expect(lines).toHaveLength(2);
           expect(lines.at(0)?.width).toBeGreaterThan(15);
         },

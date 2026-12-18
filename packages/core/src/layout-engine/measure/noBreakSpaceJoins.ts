@@ -69,11 +69,9 @@ export type NoBreakSpaceJoins = {
   closed: (runIndex: number, offset: number) => boolean;
 };
 
-type FieldValues = FieldTextValues | undefined;
-
 const inlineText = (
   run: ParagraphBlock["runs"][number],
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
 ): string => {
   if (isTextRun(run)) {
     return run.text ?? "";
@@ -99,7 +97,7 @@ const inlineText = (
  */
 export function paragraphNoBreakSpaceJoins(
   block: ParagraphBlock,
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
 ): NoBreakSpaceJoins | undefined {
   if (block.attrs?.lineBreakRules?.noBreakSpaceJoinsSpaces !== true) {
     return undefined;

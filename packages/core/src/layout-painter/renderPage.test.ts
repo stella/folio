@@ -217,6 +217,127 @@ describe("floating table wrap zones", () => {
       expect(col2Line).toBeDefined();
     });
   });
+
+  test("a paragraph re-measured around a float keeps its page's field text", () => {
+    withFakeTextMeasure(() => {
+      const tableBlock: TableBlock = {
+        kind: "table",
+        id: "field-float-table",
+        columnWidths: [100],
+        floating: {
+          vertAnchor: "text",
+          leftFromText: 12,
+          rightFromText: 12,
+          topFromText: 0,
+          bottomFromText: 0,
+        },
+        rows: [
+          {
+            id: "r1",
+            cells: [
+              {
+                id: "c1",
+                blocks: [],
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              },
+            ],
+          },
+        ],
+      };
+      const tableMeasure: TableMeasure = {
+        kind: "table",
+        rows: [{ cells: [{ blocks: [], width: 100, height: 40 }], height: 40 }],
+        columnWidths: [100],
+        totalWidth: 100,
+        totalHeight: 40,
+      };
+      const pageField: FieldRun = {
+        kind: "field",
+        fieldType: "PAGE",
+        fallback: "9",
+        pmStart: 6,
+        pmEnd: 7,
+      };
+      const paragraphBlock: ParagraphBlock = {
+        kind: "paragraph",
+        id: "field-float-p",
+        runs: [{ kind: "text", text: "Page " }, pageField],
+      };
+      // Layout evaluated the body field for page 2, where its line landed.
+      const paragraphMeasure: ParagraphMeasure = {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 1,
+            toChar: 1,
+            width: 30,
+            ascent: 8,
+            descent: 2,
+            lineHeight: 12,
+            fieldText: new Map([[1, { type: "fixed", text: "2" }]]),
+          },
+        ],
+        totalHeight: 12,
+      };
+      const secondPage: Page = {
+        number: 2,
+        logicalNumber: 2,
+        margins: { top: 72, right: 72, bottom: 72, left: 72 },
+        size: { w: 644, h: 1056 },
+        fragments: [
+          {
+            kind: "table",
+            blockId: tableBlock.id,
+            x: 472,
+            y: 72,
+            width: 100,
+            height: 40,
+            fromRow: 0,
+            toRow: 1,
+          },
+          {
+            kind: "paragraph",
+            blockId: paragraphBlock.id,
+            x: 72,
+            y: 72,
+            width: 500,
+            height: 12,
+            fromLine: 0,
+            toLine: 1,
+          },
+        ],
+      };
+      const blockLookup: BlockLookup = new Map();
+      blockLookup.set(String(tableBlock.id), {
+        block: tableBlock,
+        measure: tableMeasure,
+      });
+      blockLookup.set(String(paragraphBlock.id), {
+        block: paragraphBlock,
+        measure: paragraphMeasure,
+      });
+
+      const rendered = renderPage(
+        secondPage,
+        { pageNumber: 2, totalPages: 2, section: "body" },
+        { document: fakeDocument, blockLookup },
+      );
+      if (!(rendered instanceof FakeElement))
+        throw new Error("Missing test page");
+      const line = findByClass(
+        collectByClass(rendered, "layout-paragraph").find(
+          (el) => el.dataset["blockId"] === "field-float-p",
+        )!,
+        "layout-line",
+      );
+
+      // The float narrowed the line, so the painter re-measured it.
+      expect(line?.style["marginRight"]).toBe("112px");
+      expect(line?.textContent).toBe("Page 2");
+    });
+  });
 });
 
 describe("header/footer inline picture paper clipping", () => {

@@ -26,7 +26,7 @@ import {
 export function measureInlineWidthAfterTab(
   runs: Run[],
   tabIndex: number,
-  fieldValues?: FieldTextValues,
+  fieldValues: FieldTextValues,
 ): number {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {
@@ -150,7 +150,7 @@ export function canClampTabToRightEdge(
 export function measureDecimalPrefixWidthAfterTab(
   runs: Run[],
   tabIndex: number,
-  fieldValues?: FieldTextValues,
+  fieldValues: FieldTextValues,
 ): number | undefined {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {

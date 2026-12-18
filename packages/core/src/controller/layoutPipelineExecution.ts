@@ -91,6 +91,7 @@ import {
   installCanvasMeasureProvider,
   resetCanvasContext,
 } from "../layout-engine/measure/measureContainer";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import {
   type FloatingWrapInputs,
   settleBodyFloatingWrap,
@@ -644,7 +645,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         hfWidth,
         fieldValues,
       ) =>
-        measureBlocks(hfBlocks, hfWidth, undefined, undefined, fieldValues, {
+        measureBlocks(hfBlocks, hfWidth, fieldValues, undefined, undefined, {
           allowEndTabOverflow: true,
         });
       return {
@@ -749,9 +750,7 @@ function runLayoutPipelineMeasured<THfPMs>(
 
     phaseStartedAt = performance.now();
     const measureBody = (
-      inputs: FloatingWrapInputs & {
-        fieldValues?: FieldTextValues | undefined;
-      } = {},
+      inputs: FloatingWrapInputs & { fieldValues: FieldTextValues },
     ) => pageGeometry.measure(newBlocks, inputs.fieldValues, inputs);
     const previousArtifacts = session.artifacts;
     const dirtyRange =
@@ -772,10 +771,18 @@ function runLayoutPipelineMeasured<THfPMs>(
             nextBlocks: newBlocks,
             nextBlockWidths: blockWidths,
             dirtyRange,
-            measureBlock: measureSingleBlockWithoutFloatingZones,
+            measureBlock: (block, blockWidth, blockIndex) =>
+              measureSingleBlockWithoutFloatingZones({
+                block,
+                blockWidth,
+                blockIndex,
+                fieldValues: NO_FIELD_VALUES,
+              }),
           })
         : null;
-    let forwardMeasures = incrementalResult?.measures ?? measureBody();
+    let forwardMeasures =
+      incrementalResult?.measures ??
+      measureBody({ fieldValues: NO_FIELD_VALUES });
     let newMeasures = forwardMeasures;
     // Match the historical post-measure suppression timing while keeping the
     // authored flow tree immutable. Layout, painting, and cached artifacts all
@@ -807,7 +814,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       } = {
         ...resolvedDocumentSettings.storyFlowOptions,
         measureBlocks: (blocks, width, fieldValues) =>
-          measureBlocks(blocks, width, undefined, undefined, fieldValues),
+          measureBlocks(blocks, width, fieldValues),
         resolveFields: (blocks, note) => {
           const values = resolveNoteFieldValues(blocks, note, noteFields);
           noteStories.push({ blocks, note, values });
@@ -874,7 +881,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         noteAreas: endnoteAreas.noteAreas,
       });
     };
-    let stabilizedFieldValues: FieldTextValues | undefined;
+    let stabilizedFieldValues = NO_FIELD_VALUES;
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
@@ -1144,12 +1151,10 @@ function runLayoutPipelineMeasured<THfPMs>(
         shared: {
           totalPages: newLayout.pages.length,
           bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
-          bookmarkText: buildBookmarkText(
-            newBlocks,
-            stabilizedFieldValues === undefined
-              ? { seqValues }
-              : { fieldValues: stabilizedFieldValues, seqValues },
-          ),
+          bookmarkText: buildBookmarkText(newBlocks, {
+            fieldValues: stabilizedFieldValues,
+            seqValues,
+          }),
           seqValues,
           sectionPageCounts: buildSectionPageCounts(newLayout.pages),
           clock: fieldClock,
@@ -1202,10 +1207,10 @@ function runLayoutPipelineMeasured<THfPMs>(
       }));
     const rebuildHeaderFooterForLayout = (): void => {
       const seqValues = buildSeqValues(newBlocks);
-      const bookmarkTextInputs =
-        stabilizedFieldValues === undefined
-          ? { seqValues }
-          : { fieldValues: stabilizedFieldValues, seqValues };
+      const bookmarkTextInputs = {
+        fieldValues: stabilizedFieldValues,
+        seqValues,
+      };
       const finalHfFieldInputs: StoryFieldInputs = {
         bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
         bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),

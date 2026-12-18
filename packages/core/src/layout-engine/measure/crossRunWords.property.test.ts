@@ -11,6 +11,7 @@ import {
   computeFollowingTextLeads,
 } from "./crossRunWords";
 import { MAX_HYPHENATION_WORD_LENGTH } from "./lineBreakProvider";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 import { getMeasureProvider, setMeasureProvider } from "./measureProvider";
 
 const paragraph = (texts: string[]): ParagraphBlock => ({
@@ -28,7 +29,7 @@ test(
         expect(
           computeFollowingTextLeads(
             paragraph(["a", "", `${character}tail`]),
-            undefined,
+            NO_FIELD_VALUES,
           ),
         ).toEqual([character, character, undefined]);
       }),

@@ -7,7 +7,7 @@ import {
   calculateTypographyMetrics,
 } from "./lineTypography";
 import { ptToPx } from "./measureHelpers";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import {
   getMeasureProvider,
   type MeasureProvider,
@@ -125,7 +125,9 @@ describe("line typography font-box baseline placement", () => {
         id: "font-box-p",
         runs: [{ kind: "text", text: "Hello world", fontSize: 12 }],
       };
-      const measured = measureParagraph(block, 400);
+      const measured = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measured.lines.at(0);
       expect(line).toBeDefined();
       if (!line) {
@@ -168,6 +170,7 @@ describe("standalone inline picture spacing", () => {
         runs,
       },
       400,
+      { fieldValues: NO_FIELD_VALUES },
     ).lines.at(0);
     if (!line) throw new TypeError("Expected an image line");
     return line;

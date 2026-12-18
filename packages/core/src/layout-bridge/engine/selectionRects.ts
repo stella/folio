@@ -10,7 +10,10 @@
 
 import { getHeaderRowsHeight } from "../../layout-engine/index";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
-import { measureParagraph } from "../../layout-engine/measure";
+import {
+  measuredFieldValues,
+  measureParagraph,
+} from "../../layout-engine/measure";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import { measureMathRun } from "../../layout-engine/measure/mathRunMetrics";
 import {
@@ -650,6 +653,10 @@ export function selectionToRects(
                   paragraphBlock,
                   contentWidth,
                   {
+                    fieldValues: measuredFieldValues(
+                      paragraphBlock,
+                      paragraphMeasure,
+                    ),
                     floatingZones,
                     paragraphYOffset: blockY,
                   },

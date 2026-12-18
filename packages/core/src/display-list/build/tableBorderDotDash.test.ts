@@ -4,6 +4,7 @@ import { convertCellBorderSpecToLayout } from "../../layout-bridge/convert/flowB
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import {
@@ -68,6 +69,7 @@ test.each([
       const measures = measureBlocks(
         [table],
         pageSize.w - margins.left - margins.right,
+        NO_FIELD_VALUES,
       );
       const measure = measures.at(0);
       if (measure?.kind !== "table")

@@ -31,6 +31,7 @@ import {
   measureBlocks,
   measureTableBlock,
 } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type { FlowBlock, TableBlock } from "../../layout-engine/types";
 import { fromMarkdown } from "../../markdown/fromMarkdown";
 import { ParagraphBlockCache } from "./paragraphBlockCache";
@@ -150,8 +151,14 @@ test("a reused table measure equals measuring the table again", async () => {
               const check = () => {
                 for (const table of tablesIn(convert())) {
                   // A layout pass's path for a table, which may reuse.
-                  const handedOut = measureBlocks([table], width).at(0);
-                  expect(handedOut).toEqual(measureTableBlock(table, width));
+                  const handedOut = measureBlocks(
+                    [table],
+                    width,
+                    NO_FIELD_VALUES,
+                  ).at(0);
+                  expect(handedOut).toEqual(
+                    measureTableBlock(table, width, NO_FIELD_VALUES),
+                  );
                 }
               };
               check();

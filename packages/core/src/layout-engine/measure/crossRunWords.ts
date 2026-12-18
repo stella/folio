@@ -23,8 +23,6 @@ import {
   runToFontStyle,
 } from "./paragraphMeasureShared";
 
-type FieldValues = FieldTextValues | undefined;
-
 /**
  * Width of the unbreakable text glued to the end of each run.
  * A run boundary is not itself a wrap opportunity: adjacent note markers,
@@ -34,7 +32,7 @@ type FieldValues = FieldTextValues | undefined;
  */
 export function computeTrailingGlueWidths(
   block: ParagraphBlock,
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
   joins?: NoBreakSpaceJoins,
 ): number[] {
   const runs = block.runs;
@@ -91,7 +89,7 @@ export function computeTrailingGlueWidths(
 /** The text a run shows inline: a field shows its result. */
 const inlineTextOf = (
   run: Run | undefined,
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
 ): string | undefined => {
   if (run === undefined) return undefined;
   if (isTextRun(run)) return run.text;
@@ -106,7 +104,7 @@ const inlineTextOf = (
  */
 export function computeFollowingTextLeads(
   block: ParagraphBlock,
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
 ): (string | undefined)[] {
   const leads: (string | undefined)[] = Array.from(
     { length: block.runs.length },

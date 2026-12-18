@@ -4,6 +4,7 @@ import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import {
   renderTableFragment,
@@ -39,6 +40,7 @@ test.each([
       const measures = measureBlocks(
         [table],
         pageSize.w - margins.left - margins.right,
+        NO_FIELD_VALUES,
       );
       const measure = measures.at(0);
       if (measure?.kind !== "table")

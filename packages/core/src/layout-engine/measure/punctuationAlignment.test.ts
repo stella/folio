@@ -5,7 +5,7 @@ import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const ALIGNMENTS = [undefined, "left", "center", "right", "justify"] as const;
 const LINE_WIDTH = 20;
@@ -34,7 +34,9 @@ describe("punctuation overflow follows paragraph alignment", () => {
                 },
               } as const satisfies ParagraphBlock;
 
-              const measure = measureParagraph(block, LINE_WIDTH);
+              const measure = measureParagraph(block, LINE_WIDTH, {
+                fieldValues: NO_FIELD_VALUES,
+              });
               if (alignment === "justify" && overflowPunctuation !== false) {
                 expect(measure.lines).toHaveLength(1);
                 expect(measure.lines.at(0)?.width).toBe(30);
@@ -75,7 +77,9 @@ test("hanging requires an authored East Asian document-default face", () => {
             ],
             attrs: { alignment: "justify", defaultEastAsiaFontFamily },
           } as const satisfies ParagraphBlock;
-          const measure = measureParagraph(block, LINE_WIDTH);
+          const measure = measureParagraph(block, LINE_WIDTH, {
+            fieldValues: NO_FIELD_VALUES,
+          });
           expect(measure.lines).toHaveLength(
             defaultEastAsiaFontFamily === "MS Mincho" ? 1 : 2,
           );

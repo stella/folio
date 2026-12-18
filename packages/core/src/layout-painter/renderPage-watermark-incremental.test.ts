@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { measureTextBoxBlock } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import type {
   FieldRun,
   HeaderFooterContent,
@@ -618,10 +619,10 @@ function measureHeadingAcrossFontLoad(): {
     {};
   withFakeTextMeasure(
     () => {
-      measured.beforeLoad = measureTextBoxBlock(headingBox);
+      measured.beforeLoad = measureTextBoxBlock(headingBox, NO_FIELD_VALUES);
       faceLoaded = true;
       clearAllCaches();
-      measured.afterLoad = measureTextBoxBlock(headingBox);
+      measured.afterLoad = measureTextBoxBlock(headingBox, NO_FIELD_VALUES);
     },
     { charWidth: () => (faceLoaded ? 6 : 10) },
   );

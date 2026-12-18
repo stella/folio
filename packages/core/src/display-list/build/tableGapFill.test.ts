@@ -5,6 +5,7 @@ import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
@@ -81,6 +82,7 @@ const paint = (tableNode: PMNode) => {
     const measures = measureBlocks(
       [block],
       pageSize.w - margins.left - margins.right,
+      NO_FIELD_VALUES,
     );
     const measure = measures.at(0);
     if (measure?.kind !== "table") throw new Error("Expected a table measure");

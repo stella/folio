@@ -31,6 +31,7 @@ import {
   resolveHeaderFooterFloatTop,
   resolveHeaderFooterTextBoxPosition,
 } from "../../layout-engine/measure/headerFooterPlacement";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { measureSignature } from "../../layout-engine/measure/measureSignature";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
@@ -652,8 +653,6 @@ export function calculateHeaderFooterBodyTopClearance(
 // 4. HeaderFooter -> HeaderFooterContent (the public entry point)
 // =============================================================================
 
-const NO_FIELDS: FieldTextValues = new Map();
-
 export type ConvertHeaderFooterOptions = {
   /** Review projection applied before header/footer measurement. Defaults to All Markup. */
   markupView?: DisplayMode;
@@ -951,7 +950,8 @@ function finalizeHeaderFooterContent(
     blocks,
     metrics.section,
   );
-  const fieldValues = options.resolveFields?.(blocksForMeasure) ?? NO_FIELDS;
+  const fieldValues =
+    options.resolveFields?.(blocksForMeasure) ?? NO_FIELD_VALUES;
   const measuredBlocks = collapseStoryParagraphSpacing({
     blocks: blocksForMeasure,
     measures: options.measureBlocks(

@@ -98,6 +98,7 @@ import { layoutDocument } from "./layout-engine/index";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "./layout-engine/measure/measureParagraph";
 import { getMeasureProvider } from "./layout-engine/measure/measureProvider";
 import { settleBodyFloatingWrap } from "./layout-engine/measure/raisedTableWrap";
 import {
@@ -410,7 +411,7 @@ const convertStories = ({
           ...(inputs === undefined ? {} : { inputs }),
         }),
       measureBlocks: (blocks, width, fieldValues) =>
-        measureBlocks(blocks, width, undefined, undefined, fieldValues, {
+        measureBlocks(blocks, width, fieldValues, undefined, undefined, {
           allowEndTabOverflow: true,
         }),
       rId,
@@ -729,7 +730,7 @@ export const layoutDocxHeadless = async (
         blocks: FlowBlock[],
         width: number,
         fieldValues: FieldTextValues,
-      ) => measureBlocks(blocks, width, undefined, undefined, fieldValues),
+      ) => measureBlocks(blocks, width, fieldValues),
       resolveFields: (
         blocks: readonly FlowBlock[],
         note: NoteStoryKey | undefined,
@@ -787,7 +788,7 @@ export const layoutDocxHeadless = async (
       });
       const measures = pageGeometry.measure(
         pageGeometry.blocks,
-        estimate.bodyFields,
+        estimate.bodyFields ?? NO_FIELD_VALUES,
       );
       const blocks = resolveEffectiveParagraphSpacingTree(pageGeometry.blocks);
 
@@ -872,7 +873,11 @@ export const layoutDocxHeadless = async (
           return layoutDocument(flow.blocks, flow.measures, layoutOptions);
         },
         measure: (inputs) =>
-          pageGeometry.measure(blocks, estimate.bodyFields, inputs),
+          pageGeometry.measure(
+            blocks,
+            estimate.bodyFields ?? NO_FIELD_VALUES,
+            inputs,
+          ),
       });
       const flow = spliceEndnoteAreas(blocks, settled.measures, endnoteAreas);
       const paginated =

@@ -20,7 +20,12 @@ import type { HeaderFooterMetrics } from "../layout-bridge/convert/headerFooterL
 import { clearTextWidthCache } from "../layout-engine/measure/cache";
 import { measureBlocks as realMeasureBlocks } from "../layout-engine/measure/measureBlocks";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
-import type { FlowBlock, Measure, Page } from "../layout-engine/types";
+import type {
+  FieldTextValues,
+  FlowBlock,
+  Measure,
+  Page,
+} from "../layout-engine/types";
 import { renderPage } from "../layout-painter/renderPage";
 import {
   toggleBulletList,
@@ -131,8 +136,11 @@ const page = {
   fragments: [],
 } as unknown as Page;
 
-const hfMeasureBlocks = (blocks: FlowBlock[], width: number): Measure[] =>
-  realMeasureBlocks(blocks, width);
+const hfMeasureBlocks = (
+  blocks: FlowBlock[],
+  width: number,
+  fieldValues: FieldTextValues,
+): Measure[] => realMeasureBlocks(blocks, width, fieldValues);
 
 function collectMarkers(root: FakeElement): FakeElement[] {
   const out: FakeElement[] = [];
