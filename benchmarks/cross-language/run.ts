@@ -1,24 +1,10 @@
 /**
- * Cross-language parse benchmark.
- *
- * Unlike the in-process tinybench suite (folio-only, CodSpeed-gated),
- * this spawns each language's DOCX parser on the same fixtures, has each
- * self-time a parse loop, and tabulates the median per-parse time next to folio.
- * It answers "where does a JS DOCX parser sit beside native (Rust) and
- * interpreted (Python) implementations — and what bar should the Rust rewrite
- * clear?" It is an on-demand context table, NOT a CI regression gate.
- *
- * Run: `bun benchmarks/cross-language/run.ts`
- *
- * External parsers are skipped with a note if their toolchain is missing:
- *   - python-docx  (`pip install python-docx`)
- *   - docx-rs      (`cargo build --release` in ./rust)
- *
- * Outputs differ per library (folio builds a full editable model; python-docx
- * and docx-rs build their own), so this measures parse cost, not equivalence.
+ * Compare median parse times for folio and the optional python-docx parser.
+ * Both time the same fixtures in-process and build different document models.
+ * Run on demand with `bun benchmarks/cross-language/run.ts`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -57,19 +43,20 @@ async function benchFolio(absPath: string): Promise<number> {
   return median(samples);
 }
 
-/** Spawn a self-timing program that prints `[{ path, median_ms }]` JSON. */
-function benchExternal(
-  label: string,
-  cmd: string,
-  args: string[],
-): Map<string, number> {
+function benchPython(absPaths: string[]): Map<string, number> {
   const out = new Map<string, number>();
-  const result = spawnSync(cmd, args, { encoding: "utf-8" });
+  const result = spawnSync(
+    "python3",
+    [resolve(HERE, "parse.py"), ...absPaths],
+    {
+      encoding: "utf-8",
+    },
+  );
   if (result.status !== 0) {
     const why = (result.stderr || result.error?.message || "")
       .slice(0, 120)
       .trim();
-    console.warn(`  ${label}: skipped (${why})`);
+    console.warn(`  python-docx: skipped (${why})`);
     return out;
   }
   try {
@@ -81,28 +68,13 @@ function benchExternal(
       out.set(resolve(row.path), row.median_ms);
     }
   } catch {
-    console.warn(`  ${label}: skipped (unparseable output)`);
+    console.warn(`  python-docx: skipped (unparseable output)`);
   }
   return out;
 }
 
-function benchRust(absPaths: string[]): Map<string, number> {
-  const rustBin = resolve(HERE, "rust/target/release/docx-parse-bench");
-  if (!existsSync(rustBin)) {
-    console.warn(
-      "  docx-rs (Rust): skipped (run `cargo build --release` in benchmarks/cross-language/rust)",
-    );
-    return new Map<string, number>();
-  }
-  return benchExternal("docx-rs (Rust)", rustBin, absPaths);
-}
-
 const absPaths = FIXTURES.map((fixture) => resolve(REPO_ROOT, fixture.path));
-const python = benchExternal("python-docx", "python3", [
-  resolve(HERE, "parse.py"),
-  ...absPaths,
-]);
-const rust = benchRust(absPaths);
+const python = benchPython(absPaths);
 
 const fmt = (n: number | undefined): string =>
   n === undefined ? "—" : n.toFixed(2);
@@ -114,7 +86,6 @@ for (const fixture of FIXTURES) {
     fixture: fixture.size,
     "folio · JS (ms)": fmt(await benchFolio(abs)),
     "python-docx (ms)": fmt(python.get(abs)),
-    "docx-rs · Rust (ms)": fmt(rust.get(abs)),
   });
 }
 
