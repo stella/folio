@@ -12,6 +12,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertProperty,
@@ -38,7 +39,7 @@ const renderingArbitrary = fc.record({
   fromStyle: fc.boolean(),
   dropFormatting: fc.boolean(),
 });
-type Rendering = fc.RecordValue<typeof renderingArbitrary>;
+type Rendering = ArbitraryValue<typeof renderingArbitrary>;
 
 /** `paragraph` with its list rendering and the fields it derives normalized anew. */
 const renderedOf = (paragraph: Paragraph, rendering: Rendering): Paragraph => {

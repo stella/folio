@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -89,8 +90,7 @@ const scenario = fc.record({
   tracked: fc.boolean(),
 });
 
-type Scenario =
-  typeof scenario extends fc.Arbitrary<infer Value> ? Value : never;
+type Scenario = ArbitraryValue<typeof scenario>;
 
 /** The typing a scenario names, compiled as an editing session does. */
 const typing = (

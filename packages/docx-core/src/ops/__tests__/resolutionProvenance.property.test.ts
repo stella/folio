@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { assertExactModel } from "../../../../../test/exactModel";
 import { itemAt } from "../../../../../test/itemAt";
 import {
@@ -60,7 +61,7 @@ const shapeArbitrary = fc.record({
   priorReview: fc.boolean(),
 });
 
-type Shape = fc.ArbitraryValue<typeof shapeArbitrary>;
+type Shape = ArbitraryValue<typeof shapeArbitrary>;
 
 const fixture = ({
   token,
