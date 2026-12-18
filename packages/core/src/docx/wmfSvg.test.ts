@@ -9,10 +9,14 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { renderEmfSvg } from "./metafileSvg";
+import { drawable } from "./__tests__/drawableSvg";
+import { renderEmfSvg as produceEmfSvg } from "./metafileSvg";
 import { parseDocx } from "./parser";
 import { repackDocx } from "./rezip";
-import { renderWmfSvg } from "./wmfSvg";
+import { renderWmfSvg as produceWmfSvg } from "./wmfSvg";
+
+const renderEmfSvg = drawable(produceEmfSvg);
+const renderWmfSvg = drawable(produceWmfSvg);
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 

@@ -67,6 +67,7 @@ import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { UnsupportedCollector } from "./unsupported";
+import type { VectorPictureReader } from "./vectorPicture";
 
 /** Document-wide gaps are attributed to the first page, the only one certain to exist. */
 const FIRST_PAGE_INDEX = 0;
@@ -134,6 +135,11 @@ export type BuildDisplayListOptions = PageFurnitureInputs & {
    * that cannot find that name on the host paints the document in a substitute.
    */
   readonly embeddedFonts?: readonly EmbeddedFont[];
+  /**
+   * Reads SVG pictures into drawing instructions. Supplied for a backend that
+   * has no SVG renderer; a browser draws them from their bytes.
+   */
+  readonly readVectorPicture?: VectorPictureReader;
   /** Comment bodies keyed by the `commentIds` already carried on layout runs. */
   readonly comments?: readonly DisplayCommentInput[];
 };
@@ -619,11 +625,21 @@ export const createDisplayListBuilder = ({
   pageBackground,
   documentFeatures,
   embeddedFonts,
+  readVectorPicture,
   comments,
   ...furniture
 }: BuildDisplayListOptions): DisplayListBuilder => {
   const fonts = new FontTable(embeddedFonts ?? []);
-  const images = new ImageTable();
+  const images: ImageTable = new ImageTable(
+    readVectorPicture === undefined
+      ? undefined
+      : (svg) => {
+          const read = readVectorPicture({ svg, fonts, images });
+          return read.isOk()
+            ? { status: "drawn", picture: read.value }
+            : { status: "undrawable", reason: read.error.message };
+        },
+  );
   const unsupported = new UnsupportedCollector();
   const authorColors = new AuthorColorTable();
   const { bookmarkTargets, outline } = collectDocumentTargets(

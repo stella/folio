@@ -5,10 +5,14 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { drawable } from "./__tests__/drawableSvg";
 import { MAX_METAFILE_BITMAP_BYTES } from "./metafileBitmap";
-import { renderEmfSvg } from "./metafileSvg";
+import { renderEmfSvg as produceEmfSvg } from "./metafileSvg";
 import { metafileNumberText } from "./metafileSvgShared";
-import { renderWmfSvg } from "./wmfSvg";
+import { renderWmfSvg as produceWmfSvg } from "./wmfSvg";
+
+const renderEmfSvg = drawable(produceEmfSvg);
+const renderWmfSvg = drawable(produceWmfSvg);
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 

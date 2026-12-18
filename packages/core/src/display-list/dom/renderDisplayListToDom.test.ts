@@ -946,6 +946,29 @@ describe("renderDisplayListToDom", () => {
     expect(page.style.backgroundColor).toBe("rgb(255, 255, 255)");
   });
 
+  test("an SVG is never an object URL, which would run its scripts as the page's own", () => {
+    const page = asStub(
+      renderDisplayPageToDom(emptyPage([PRIMITIVE_SAMPLES.image]), {
+        doc: stubDocument(),
+        fonts: [],
+        images: [
+          {
+            format: "svg",
+            bytes: new TextEncoder().encode("<svg/>"),
+            pixelWidth: 10,
+            pixelHeight: 10,
+          },
+        ],
+        pageIndex: 0,
+        binaryUrls: "objectUrl",
+      }),
+    );
+
+    expect(page.children.at(0)?.children.at(0)?.src).toStartWith(
+      "data:image/svg+xml;",
+    );
+  });
+
   test("releases page image URLs and shared font URLs after their last page", () => {
     const created: string[] = [];
     const revoked: string[] = [];
