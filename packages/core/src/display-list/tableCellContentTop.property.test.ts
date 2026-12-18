@@ -14,6 +14,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import { selectionToRects } from "../layout-bridge/engine/selectionRects";
 import { layoutDocument } from "../layout-engine/index";
 import {
@@ -196,52 +197,75 @@ const pxOf = (value: string | undefined): number | undefined => {
   return match?.[1] === undefined ? undefined : Number(match[1]);
 };
 
-/** The CSS top border width: how far below its edge an element's padding box starts. */
-const cssTopBorderWidth = (element: FakeElement): number => {
-  const border = element.style["borderTop"];
+const PLACEMENT_AXES = {
+  top: "borderTop",
+  left: "borderLeft",
+} as const satisfies Record<string, string>;
+type PlacementAxis = keyof typeof PLACEMENT_AXES;
+
+/** The CSS border width on `axis`: how far inside that edge an element's padding box starts. */
+const cssBorderWidth = (element: FakeElement, axis: PlacementAxis): number => {
+  const border = element.style[PLACEMENT_AXES[axis]];
   if (border === undefined || border === "none") {
     return 0;
   }
   const width = /^([\d.]+)px\b/u.exec(border)?.[1];
   if (width === undefined) {
-    throw new Error(`Unreadable border-top: ${border}`);
+    throw new Error(`Unreadable ${PLACEMENT_AXES[axis]}: ${border}`);
   }
   return Number(width);
 };
 
 /**
- * Where the painter put `element`, from the top of `root`: each absolutely
- * positioned box sits `top` below its parent's padding box.
+ * Where the painter put `element` on `axis`, from `root`: each absolutely
+ * positioned box sits its stated offset inside its parent's padding box.
  */
-const paintedTop = (element: FakeElement, root: FakeElement): number => {
-  let top = 0;
+const paintedOffset = (
+  element: FakeElement,
+  root: FakeElement,
+  axis: PlacementAxis,
+): number => {
+  let offset = 0;
   let current: FakeElement | undefined = element;
   while (current && current !== root) {
-    const own = pxOf(current.style["top"]);
+    const own = pxOf(current.style[axis]);
     if (current.style["position"] !== "absolute" || own === undefined) {
       throw new Error(
-        `${current.className || current.tagName} is not placed at a stated top`,
+        `${current.className || current.tagName} is not placed at a stated ${axis}`,
       );
     }
-    top += own;
+    offset += own;
     const parent: FakeElement | undefined = current.parent;
     if (parent && parent !== root) {
-      top += cssTopBorderWidth(parent);
+      offset += cssBorderWidth(parent, axis);
     }
     current = parent;
   }
-  return top;
+  return offset;
 };
 
 type Painted = {
   readonly rowTop: number;
   readonly boxHeight: number;
   readonly measuredHeight: number;
-  readonly displayList: readonly LineBox[];
+  readonly displayList: readonly (LineBox & { readonly left: number })[];
   readonly selection: readonly LineBox[];
   readonly breakOffsets: readonly number[];
   readonly painterContentTop: number;
+  readonly painterContentLeft: number;
+  /** Click mapping's cell-content y for a point just below each line's top, where the row shows that line. */
+  readonly clicks: readonly ClickProbe[];
 };
+
+type ClickProbe = {
+  readonly line: number;
+  readonly pageY: number;
+  readonly rowIndex: number | undefined;
+  readonly cellLocalY: number | undefined;
+};
+
+/** How far below a line's top click mapping is probed. */
+const CLICK_DEPTH_PX = 0.5;
 
 const paint = (scenario: Scenario): Painted => {
   const rowIndex = subjectRowIndex(scenario);
@@ -291,6 +315,7 @@ const paint = (scenario: Scenario): Painted => {
       throw new Error(`The display list has no region for ${id}`);
     }
     return {
+      left: region.rect.xPx,
       top: region.rect.yPx,
       bottom: region.rect.yPx + region.rect.heightPx,
     };
@@ -310,6 +335,29 @@ const paint = (scenario: Scenario): Painted => {
   });
   const breakOffsets =
     buildTableRowBreakInfo(table, measure).breakOffsets[rowIndex] ?? [];
+  const boxHeight = measure.rows[rowIndex]?.height ?? NaN;
+  const firstPage = layout.pages[0];
+  if (!firstPage) {
+    throw new Error("Expected a first page");
+  }
+  const clicks = displayList.flatMap((line, index) => {
+    const pageY = line.top + CLICK_DEPTH_PX;
+    if (pageY >= rowTop + boxHeight) return [];
+    const hit = hitTestTableCell(
+      { pageIndex: 0, page: firstPage, pageY },
+      blocks,
+      measures,
+      { x: fragment.x + fragment.width / 2, y: pageY },
+    );
+    return [
+      {
+        line: index,
+        pageY,
+        rowIndex: hit?.rowIndex,
+        cellLocalY: hit?.cellLocalY,
+      },
+    ];
+  });
 
   const tableEl = renderTableFragment(
     fragment,
@@ -327,12 +375,14 @@ const paint = (scenario: Scenario): Painted => {
   }
   return {
     rowTop,
-    boxHeight: measure.rows[rowIndex]?.height ?? NaN,
+    boxHeight,
     measuredHeight,
     displayList,
     selection,
     breakOffsets,
-    painterContentTop: fragment.y + paintedTop(content, tableEl),
+    painterContentTop: fragment.y + paintedOffset(content, tableEl, "top"),
+    painterContentLeft: fragment.x + paintedOffset(content, tableEl, "left"),
+    clicks,
   };
 };
 
@@ -392,6 +442,23 @@ const checkScenario = (scenario: Scenario): void => {
         first.top,
         "page painter content top",
       );
+      expectClose(
+        painted.painterContentLeft,
+        first.left,
+        "page painter content left",
+      );
+      for (const click of painted.clicks) {
+        if (click.rowIndex !== subjectRowIndex(scenario)) {
+          throw new Error(
+            `click at line ${click.line} maps to row ${String(click.rowIndex)}`,
+          );
+        }
+        expectClose(
+          click.cellLocalY ?? NaN,
+          click.pageY - first.top,
+          `click mapping line ${click.line} y`,
+        );
+      }
 
       const fits =
         painted.measuredHeight + insetTop + scenario.bottom <=

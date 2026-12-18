@@ -718,23 +718,31 @@ function authoredEdgeBackground(border: CellBorderSpec, horizontal: boolean) {
 }
 
 /**
- * Paint one edge of `el`; returns the CSS border width it set, which is how far
- * the padding box (an absolutely positioned child's origin) sits from that edge.
+ * How a painted edge moves an absolutely positioned child's origin (the
+ * padding box): a CSS border moves the padding box itself, a background band
+ * widens the padding inside it.
  */
+type AppliedBorder = {
+  readonly cssBorderPx: number;
+  readonly bandPx: number;
+};
+
+const NO_APPLIED_BORDER: AppliedBorder = { cssBorderPx: 0, bandPx: 0 };
+
 function applyBorder(
   el: HTMLElement,
   { side, border, paddingPx = 0 }: CellBorderPaintOptions,
-): number {
+): AppliedBorder {
   const props = BORDER_BOX_SIDES[side];
   if (!border || !paintsCssBorder(border.style)) {
     el.style[props.border] = "none";
-    return 0;
+    return NO_APPLIED_BORDER;
   }
   const horizontal = side === "top" || side === "bottom";
   const background = authoredEdgeBackground(border, horizontal);
   if (!background) {
     el.style[props.border] = borderStrokeToCss(border);
-    return resolveCssBorderStroke(border).width;
+    return { cssBorderPx: resolveCssBorderStroke(border).width, bandPx: 0 };
   }
   const { widthPx, gradient } = background;
   // CSS rounds border widths, so reserve the precise stroke band in the
@@ -756,7 +764,7 @@ function applyBorder(
     el.style.backgroundSize,
     horizontal ? `100% ${widthPx}px` : `${widthPx}px 100%`,
   );
-  return 0;
+  return { cssBorderPx: 0, bandPx: widthPx };
 }
 
 type CellDiagonalDirection =
@@ -898,7 +906,8 @@ function renderTableCell({
   const bottomBorder = effectiveCellBottomBorder(cell);
   const paintSideSegments =
     sideSegments !== undefined && sideSegments.length > 0;
-  let cssTopBorderPx = 0;
+  let appliedTop = NO_APPLIED_BORDER;
+  let appliedLeft = NO_APPLIED_BORDER;
   if (cell.borders || cell.rowBorders) {
     // Collapse shared borders to avoid double-thick lines.
     // Strategy: "bottom wins" for rows, "right wins" for columns.
@@ -908,7 +917,7 @@ function renderTableCell({
     // own the shared edge. This also preserves partial boxes that begin inside
     // a table instead of limiting those sides to the table perimeter.
     if (borderFlags.drawTop) {
-      cssTopBorderPx = applyBorder(cellEl, {
+      appliedTop = applyBorder(cellEl, {
         side: "top",
         border: topBorder,
         paddingPx: padTop,
@@ -923,7 +932,7 @@ function renderTableCell({
     }
     if (!paintSideSegments) {
       if (borderFlags.drawLeft) {
-        applyBorder(cellEl, {
+        appliedLeft = applyBorder(cellEl, {
           side: "left",
           border: cell.borders?.left,
           paddingPx: effectivePadLeft,
@@ -975,9 +984,15 @@ function renderTableCell({
     boxHeight: rowHeight,
     insets: borderInsets,
   });
-  // Absolutely positioned children start at the padding box, below the CSS
-  // top border; content and floating layers sit at the box's content top.
-  const contentTopInPaddingBox = contentBox.contentTop - cssTopBorderPx;
+  // The content's origin from the cell's border-box corner. The content, its
+  // floating layers and page-anchored floats all place from it; absolutely
+  // positioned children measure from the padding box, inside the CSS borders.
+  const contentOrigin = {
+    x: appliedLeft.cssBorderPx + appliedLeft.bandPx + effectivePadLeft,
+    y: contentBox.contentTop,
+  };
+  const contentLeftInPaddingBox = contentOrigin.x - appliedLeft.cssBorderPx;
+  const contentTopInPaddingBox = contentOrigin.y - appliedTop.cssBorderPx;
   const contentHeight = Math.max(
     0,
     contentBox.innerBottom - contentBox.contentTop,
@@ -997,14 +1012,17 @@ function renderTableCell({
       ? {
           pageContentPosition: {
             geometry: pageContentPosition.geometry,
-            x: pageContentPosition.x + padLeft,
-            y: pageContentPosition.y + contentBox.contentTop,
+            x: pageContentPosition.x + contentOrigin.x,
+            y: pageContentPosition.y + contentOrigin.y,
           },
         }
       : {}),
   });
   renderedContent.content.style.position = "absolute";
   if (cellTextRotation === 0) {
+    // Stated, so the content does not take its static position from the
+    // inline direction of an ancestor.
+    renderedContent.content.style.left = `${contentLeftInPaddingBox}px`;
     renderedContent.content.style.top = `${contentTopInPaddingBox}px`;
   } else {
     renderedContent.content.style.left = "50%";
@@ -1071,7 +1089,7 @@ function renderTableCell({
     cellEl.append(topRightToBottomLeft);
   }
   for (const floatingLayer of renderedContent.floatingLayers) {
-    floatingLayer.style.left = `${padLeft}px`;
+    floatingLayer.style.left = `${contentLeftInPaddingBox}px`;
     floatingLayer.style.top = `${contentTopInPaddingBox}px`;
     cellEl.append(floatingLayer);
   }
