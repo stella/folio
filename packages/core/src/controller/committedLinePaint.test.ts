@@ -11,7 +11,7 @@ import { clearCommittedLine, paintCommittedLine } from "./committedLinePaint";
 
 const source = "Plain text";
 
-const stage = (text: string) => {
+const stage = (text: string, from = 3) => {
   const session = createCanonicalSession({
     package: {
       document: {
@@ -29,7 +29,7 @@ const stage = (text: string) => {
   }).unwrap();
   const state = EditorState.create({ doc: session.projection.doc });
   const commit = session
-    .prepareReplace(state, { from: 3, to: 3, text, semantic: "typing" })
+    .prepareReplace(state, { from, to: from, text, semantic: "typing" })
     .unwrap();
   return { state, session, commit };
 };
@@ -57,6 +57,36 @@ const page = () => {
   line.append(run);
   return { pages, box, run, line };
 };
+
+test("early paint agrees with the published caret at every run boundary", () => {
+  const release = acquireHarnessDom();
+  try {
+    for (let offset = 0; offset <= source.length; offset++) {
+      const { pages, run } = page();
+      const before = pages.innerHTML;
+      const node = run.firstChild;
+      const published = publishCanonicalProjection(
+        stage("W", 1 + offset),
+      ).unwrap();
+      const clear = paintCommittedLine(pages, {
+        transactions: published.transactions,
+        newState: published.state,
+        docChanged: true,
+      });
+      expect(clear).toBeDefined();
+      const expected = source.slice(0, offset) + "W" + source.slice(offset);
+      expect(run.firstChild).toBe(node);
+      expect(run.textContent).toBe(expected);
+      expect(published.state.doc.textContent).toBe(expected);
+      expect(published.state.selection.empty).toBe(true);
+      expect(published.state.selection.$head.parentOffset).toBe(offset + 1);
+      clear?.();
+      expect(pages.innerHTML).toBe(before);
+    }
+  } finally {
+    release();
+  }
+});
 
 test("a staged insertion paints only after publication and restores the measured run", () => {
   const release = acquireHarnessDom();
