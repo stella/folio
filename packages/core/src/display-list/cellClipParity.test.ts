@@ -57,10 +57,21 @@ const paragraph = (content: string): string => `<w:p>${content}</w:p>`;
 const MARKED_TEXT = text(`${OPEN_MARK} marked ${CLOSE_MARK}`);
 const table = (rows: string): string =>
   `<w:tbl><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>${rows}</w:tbl>`;
-const tableRow = (content: string, properties = ""): string =>
+const tableRow = (
+  content: string,
+  properties = "",
+  cellProperties = "",
+): string =>
   `<w:tr><w:trPr>${properties}</w:trPr><w:tc>` +
-  '<w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr>' +
+  `<w:tcPr><w:tcW w:w="9000" w:type="dxa"/>${cellProperties}</w:tcPr>` +
   `${content}</w:tc></w:tr>`;
+/** 12 pt top and bottom borders: the widest a cell border takes. */
+const THICK_BORDERS =
+  "<w:tcBorders>" +
+  '<w:top w:val="single" w:sz="96" w:color="000000"/>' +
+  '<w:bottom w:val="single" w:sz="96" w:color="000000"/>' +
+  "</w:tcBorders>";
+const TWIPS_PER_PX = 15;
 /** A fixed row height (`w:hRule="exact"`) of `twips`. */
 const exactRow = (twips: number): string =>
   `<w:trHeight w:val="${String(twips)}" w:hRule="exact"/>`;
@@ -155,6 +166,19 @@ const offsetOf = (element: FakeElement): number =>
     ? (pxOf(element.style["top"]) ?? 0)
     : 0;
 
+/** A CSS border's width, from its `width style color` shorthand. */
+const cssBorderOf = (value: string | undefined): number =>
+  pxOf(value?.split(" ").at(0)) ?? 0;
+
+/**
+ * Where a cell's content element starts, from the top of the cell: absolute
+ * content sits at its `top` in the padding box, inside the CSS top border.
+ */
+const contentTopIn = (cell: FakeElement, content: FakeElement): number =>
+  content.style["position"] === "absolute"
+    ? cssBorderOf(cell.style["borderTop"]) + offsetOf(content)
+    : (pxOf((cell.style["padding"] ?? "").split(" ").at(0)) ?? 0);
+
 const holdsCell = (element: FakeElement): boolean =>
   element.className === TABLE_CLASS_NAMES.cell ||
   element.children.some((child) => holdsCell(child));
@@ -184,9 +208,6 @@ const visibleInPainterCells = (
     return visible;
   }
   const height = pxOf(element.style["height"]) ?? Number.POSITIVE_INFINITY;
-  const [padTop = 0, , padBottom = 0] = (element.style["padding"] ?? "")
-    .split(" ")
-    .map((length) => pxOf(length) ?? 0);
   const cellBottom =
     element.style["overflow"] === "hidden"
       ? Math.min(clipBottom, top + height)
@@ -203,14 +224,12 @@ const visibleInPainterCells = (
       }
       continue;
     }
-    const contentTop = top + padTop;
+    const contentTop = top + contentTopIn(element, child);
     let contentBottom = cellBottom;
     if (child.style["overflow"] === "hidden") {
       contentBottom = Math.min(
         contentBottom,
-        child.style["height"] === "100%"
-          ? top + height - padBottom
-          : contentTop + (pxOf(child.style["height"]) ?? Infinity),
+        contentTop + (pxOf(child.style["height"]) ?? Infinity),
       );
     }
     let y = contentTop;
@@ -495,6 +514,78 @@ describe("both painters clip a table cell the same way", () => {
     expect(await visibleCopies(body)).toEqual({
       displayList: visible,
       pagePainter: visible,
+    });
+  });
+});
+
+/** The first cell under `element` that holds a marked block. */
+const markedCellOf = (element: FakeElement): FakeElement | undefined =>
+  element.className === TABLE_CLASS_NAMES.cell &&
+  marks(element.textContent ?? "") > 0
+    ? element
+    : element.children
+        .map((child) => markedCellOf(child))
+        .find((cell) => cell !== undefined);
+
+/**
+ * In the page painter, from the top of the marked cell: where the marked
+ * block starts, and how much of the cell lies below its content box.
+ */
+const markedBlockGeometry = (
+  page: FakeElement,
+): { readonly markTop: number; readonly belowContent: number } => {
+  const cell = markedCellOf(page);
+  const content = cell?.children.find(
+    (child) => child.className === TABLE_CLASS_NAMES.cellContent,
+  );
+  const cellHeight = pxOf(cell?.style["height"]);
+  const contentHeight = pxOf(content?.style["height"]);
+  if (!cell || !content || cellHeight === undefined || !contentHeight) {
+    throw new Error("Expected a marked cell with a sized content box");
+  }
+  const contentTop = contentTopIn(cell, content);
+  let y = contentTop;
+  for (const block of content.children) {
+    if (marks(block.textContent ?? "") > 0) {
+      return {
+        markTop: y + (pxOf(block.style["paddingTop"]) ?? 0),
+        belowContent: cellHeight - contentTop - contentHeight,
+      };
+    }
+    y += pxOf(block.style["height"]) ?? 0;
+  }
+  throw new Error("Expected the marked block in the cell's content");
+};
+
+describe("both painters clip a cell with thick borders the same way", () => {
+  // The cell floats a box, so both painters clip its flow content alone, at
+  // the box inside its 12 pt border bands and padding.
+  const body = (rowTwips: number): string =>
+    table(
+      tableRow(
+        paragraph(text("Fixed") + floatingTextBox(paragraph(text("Box")))) +
+          paragraph(MARKED_TEXT),
+        exactRow(rowTwips),
+        THICK_BORDERS,
+      ),
+    );
+
+  test("a line just below the content box, above the bottom border", async () => {
+    const roomy = await paint(body(3000));
+    const page = roomy.pages.at(0);
+    if (!page) throw new Error("Expected a painted page");
+    const { markTop, belowContent } = markedBlockGeometry(page);
+    // The row ends half a pixel short of the marked line's top plus what
+    // lies below the content box: the line starts below the content box, and
+    // its baseline still lies above the bottom border band's lower edge.
+    const rowTwips = Math.floor((markTop + belowContent - 0.5) * TWIPS_PER_PX);
+    expect(await visibleCopies(body(3000))).toEqual({
+      displayList: 1,
+      pagePainter: 1,
+    });
+    expect(await visibleCopies(body(rowTwips))).toEqual({
+      displayList: 0,
+      pagePainter: 0,
     });
   });
 });

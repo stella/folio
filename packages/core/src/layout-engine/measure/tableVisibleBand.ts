@@ -6,11 +6,9 @@
  */
 
 import type { TableBlock, TableCell, TableRow } from "../types";
-import {
-  isFloatingImageRun,
-  isFloatingTextBoxBlock,
-  resolveTableCellPadding,
-} from "../types";
+import { isFloatingImageRun, isFloatingTextBoxBlock } from "../types";
+import { tableCellInnerBox } from "./tableCellContentBox";
+import type { TableCellBorderInsets } from "./tableCellGrid";
 
 /** A vertical span in the coordinates of whatever is being painted. */
 export type VisibleBand = {
@@ -84,9 +82,10 @@ export const TABLE_CELL_CLIP: {
   /** All of it, at the cell's box. */
   cellBox: "cellBox",
   /**
-   * Its flow content, at the content box inside the padding: the cell floats
-   * content of its own, which paints unclipped above it. Content floating in
-   * a nested table stays inside the nested table's own clip and this one.
+   * Its flow content, at the box inside the border bands and padding: the
+   * cell floats content of its own, which paints unclipped above it. Content
+   * floating in a nested table stays inside the nested table's own clip and
+   * this one.
    */
   flowContent: "flowContent",
 } as const;
@@ -96,21 +95,32 @@ export type TableCellClipKind =
 /** The part of a cell's box, from its top, that shows its flow content. */
 export type TableCellClip = VisibleBand & { readonly kind: TableCellClipKind };
 
+type TableCellClipOptions = {
+  readonly cell: TableCell | undefined;
+  readonly boxHeight: number;
+  readonly insets: TableCellBorderInsets;
+};
+
 /**
  * How a cell's box clips its content, for both painters: the page painter's
  * `overflow: hidden` and the display list's clip group.
  */
-export function tableCellClip(
-  cell: TableCell | undefined,
-  boxHeight: number,
-): TableCellClip {
-  const cellBox = { kind: TABLE_CELL_CLIP.cellBox, top: 0, bottom: boxHeight };
-  if (cell === undefined || !cellFloatsOwnContent(cell)) return cellBox;
-  const padding = resolveTableCellPadding(cell);
-  const top = Math.min(padding.top, boxHeight);
+export function tableCellClip({
+  cell,
+  boxHeight,
+  insets,
+}: TableCellClipOptions): TableCellClip {
+  if (cell === undefined || !cellFloatsOwnContent(cell)) {
+    return { kind: TABLE_CELL_CLIP.cellBox, top: 0, bottom: boxHeight };
+  }
+  const { innerTop, innerBottom } = tableCellInnerBox({
+    cell,
+    boxHeight,
+    insets,
+  });
   return {
     kind: TABLE_CELL_CLIP.flowContent,
-    top,
-    bottom: Math.max(top, boxHeight - padding.bottom),
+    top: Math.min(innerTop, boxHeight),
+    bottom: Math.min(innerBottom, boxHeight),
   };
 }

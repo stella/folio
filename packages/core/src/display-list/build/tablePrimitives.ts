@@ -501,15 +501,15 @@ const paintCell = ({
     : cellMeasure.height;
   // The content box applies `w:vAlign`'s spare height, as the editor's caret
   // and the page painter place it.
+  const contentBox = tableCellContentBox({
+    cell,
+    measuredHeight: cellMeasure.height,
+    boxHeight: box.heightPx,
+    insets: borderInsets,
+  });
   const contentYPx = isRotated
     ? originYPx - contentHeightPx / 2
-    : box.yPx +
-      tableCellContentBox({
-        cell,
-        measuredHeight: cellMeasure.height,
-        boxHeight: box.heightPx,
-        insets: borderInsets,
-      }).contentTop;
+    : box.yPx + contentBox.contentTop;
   const cellPictureViewport = isRotated
     ? { left: contentXPx, right: contentXPx + contentWidthPx }
     : intersectHorizontalClipViewports(context.inlinePictureViewport, {
@@ -524,12 +524,16 @@ const paintCell = ({
   // The box clips content that overflows it, as the page painter's
   // `overflow: hidden` does: a fixed row (§17.4.81) cuts off what it cannot
   // hold.
+  const cellClip = tableCellClip({
+    cell,
+    boxHeight: box.heightPx,
+    insets: borderInsets,
+  });
+  const overflows = isRotated
+    ? contentHeightPx > box.widthPx + CELL_OVERFLOW_EPSILON_PX
+    : contentBox.overflowPx > CELL_OVERFLOW_EPSILON_PX;
   const overflowClip =
-    lineBandPx === undefined &&
-    contentHeightPx >
-      (isRotated ? box.widthPx : box.heightPx) + CELL_OVERFLOW_EPSILON_PX
-      ? tableCellClip(cell, box.heightPx)
-      : undefined;
+    lineBandPx === undefined && overflows ? cellClip : undefined;
   const contentBandPx =
     lineBandPx ?? (overflowClip && bandFrom(box, overflowClip));
   // Content floating in a nested table stays inside this cell's clip;
@@ -634,8 +638,7 @@ const paintCell = ({
   if (contentLayer.length > 0) {
     // The painter's cell box clips what floats in its nested tables whether
     // or not the cell's own flow fits it.
-    const nestedClip =
-      contentBandPx ?? bandFrom(box, tableCellClip(cell, box.heightPx));
+    const nestedClip = contentBandPx ?? bandFrom(box, cellClip);
     floatingLayer.push((target) => {
       const clipped = createPageComposer();
       paintFloatingLayer(contentLayer, clipped);

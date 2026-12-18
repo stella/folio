@@ -88,6 +88,11 @@ describe("tableCellContentBox", () => {
       insets: { top: 4, bottom: 4 },
     });
 
-    expect(box).toEqual({ contentTop: 5, innerTop: 5, innerBottom: 19 });
+    expect(box).toEqual({
+      contentTop: 5,
+      innerTop: 5,
+      innerBottom: 19,
+      overflowPx: 4,
+    });
   });
 });

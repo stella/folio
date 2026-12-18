@@ -13,22 +13,44 @@ import { resolveTableCellPadding, type TableCell } from "../types";
 import type { TableCellBorderInsets } from "./tableCellGrid";
 
 /** Offsets from the top of the cell box. */
-type TableCellContentBox = {
-  /** Top of the content's first block. */
-  readonly contentTop: number;
-  /** Top of the box content aligns in: below the top border band and padding. */
+type TableCellInnerBox = {
+  /** Top of the box content aligns and clips in: below the top border band and padding. */
   readonly innerTop: number;
   /** Bottom of that box: above the bottom padding and border band. */
   readonly innerBottom: number;
 };
 
-type TableCellContentBoxOptions = {
+type TableCellInnerBoxOptions = {
   readonly cell: TableCell | undefined;
-  /** The measured cell height: its content plus vertical padding. */
-  readonly measuredHeight: number;
   /** The cell box: the rows it spans less the cell spacing. */
   readonly boxHeight: number;
   readonly insets: TableCellBorderInsets;
+};
+
+/** The box inside a cell's border bands and padding. */
+export const tableCellInnerBox = ({
+  cell,
+  boxHeight,
+  insets,
+}: TableCellInnerBoxOptions): TableCellInnerBox => {
+  const padding = resolveTableCellPadding(cell);
+  const innerTop = insets.top + padding.top;
+  return {
+    innerTop,
+    innerBottom: Math.max(innerTop, boxHeight - insets.bottom - padding.bottom),
+  };
+};
+
+type TableCellContentBox = TableCellInnerBox & {
+  /** Top of the content's first block. */
+  readonly contentTop: number;
+  /** How far the measured content runs past the box inside the border bands. */
+  readonly overflowPx: number;
+};
+
+type TableCellContentBoxOptions = TableCellInnerBoxOptions & {
+  /** The measured cell height: its content plus vertical padding. */
+  readonly measuredHeight: number;
 };
 
 const alignmentOffset = (
@@ -55,19 +77,12 @@ export const tableCellContentBox = ({
   boxHeight,
   insets,
 }: TableCellContentBoxOptions): TableCellContentBox => {
-  const padding = resolveTableCellPadding(cell);
-  const innerTop = insets.top + padding.top;
-  const innerBottom = Math.max(
-    innerTop,
-    boxHeight - insets.bottom - padding.bottom,
-  );
-  const spare = Math.max(
-    0,
-    boxHeight - insets.top - insets.bottom - measuredHeight,
-  );
+  const inner = tableCellInnerBox({ cell, boxHeight, insets });
+  const room = boxHeight - insets.top - insets.bottom;
+  const spare = Math.max(0, room - measuredHeight);
   return {
-    contentTop: innerTop + alignmentOffset(cell?.verticalAlign, spare),
-    innerTop,
-    innerBottom,
+    ...inner,
+    contentTop: inner.innerTop + alignmentOffset(cell?.verticalAlign, spare),
+    overflowPx: Math.max(0, measuredHeight - room),
   };
 };

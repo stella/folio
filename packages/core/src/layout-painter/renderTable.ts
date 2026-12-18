@@ -1035,7 +1035,10 @@ function renderTableCell({
   // The same clip the display list reads: a cell that floats content of its
   // own clips its flow content alone, and its floating layers paint outside
   // the box.
-  if (tableCellClip(cell, rowHeight).kind === TABLE_CELL_CLIP.flowContent) {
+  if (
+    tableCellClip({ cell, boxHeight: rowHeight, insets: borderInsets }).kind ===
+    TABLE_CELL_CLIP.flowContent
+  ) {
     renderedContent.content.style.height = `${contentHeight}px`;
     renderedContent.content.style.overflow = "hidden";
     cellEl.style.overflow = "visible";
