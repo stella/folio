@@ -209,7 +209,7 @@ export function measureParagraph(block: ParagraphBlock, maxWidth: number, option
 export type MeasureParagraphOptions = {
     floatingZones?: FloatingImageZone[];
     paragraphYOffset?: number;
-    fieldValues?: ReadonlyMap<number, string>;
+    fieldValues?: FieldTextValues;
     allowEndTabOverflow?: boolean;
     widthMode?: "minimum-content";
 };

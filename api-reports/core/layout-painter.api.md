@@ -139,10 +139,8 @@ export type RenderContext = {
     pageNumberFormat?: import__stll_docx_core_model.NumberFormat;
     totalPages: number;
     section: "body" | "header" | "footer";
-    bookmarkPages?: ReadonlyMap<string, number>;
-    bookmarkText?: ReadonlyMap<string, string>;
-    seqValues?: ReadonlyMap<number, number>;
     runningStyle?: RunningStyleContext;
+    lineFields?: LineFieldText;
     sectionPages?: number;
     contentWidth?: number;
     insideTableCell?: boolean;
@@ -159,7 +157,7 @@ export function renderFragment(fragment: Fragment, context: RenderContext, optio
 export function renderImageFragment(fragment: ImageFragment, block: ImageBlock, _measure: ImageMeasure, _context: RenderContext, options?: RenderImageFragmentOptions): HTMLElement;
 
 // @public
-export function renderLine(block: ParagraphBlock, line: MeasuredLine, alignment: "left" | "center" | "right" | "justify" | undefined, doc: Document, options?: RenderLineOptions): HTMLElement;
+export function renderLine(block: ParagraphBlock, line: MeasuredLine, alignment: "left" | "center" | "right" | "justify" | undefined, doc: Document, lineOptions?: RenderLineOptions): HTMLElement;
 
 // @public
 export function renderPage(page: Page, context: RenderContext, options?: RenderPageOptions): HTMLElement;

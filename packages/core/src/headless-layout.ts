@@ -158,7 +158,10 @@ export type DocumentPaintFeatures = DocumentFeatures;
  * Every story is laid out now, so `story` admits none; a story that stops
  * being laid out widens it again, and {@link UNPAGINATED_STORIES} must name it.
  */
-export const HEADLESS_LAYOUT_GAPS = {
+export const HEADLESS_LAYOUT_GAPS: {
+  readonly unpaginatedStory: "unpaginatedStory";
+  readonly unsettledFields: "unsettledFields";
+} = {
   unpaginatedStory: "unpaginatedStory",
   unsettledFields: "unsettledFields",
 } as const;
