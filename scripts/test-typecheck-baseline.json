@@ -60,10 +60,6 @@
   "packages/core/scripts/differential/projection.ts": {
     "TS2322": 1
   },
-  "packages/core/scripts/gen-fixture-header-vml-emf.mjs": {
-    "TS7006": 5,
-    "TS7031": 3
-  },
   "packages/core/scripts/paint-equivalence.ts": {
     "TS18047": 1,
     "TS2322": 1
@@ -654,10 +650,6 @@
     "TS2345": 5,
     "TS2769": 2
   },
-  "packages/core/src/controller/canonicalContentControlValue.test.ts": {
-    "TS2304": 3,
-    "TS7006": 2
-  },
   "packages/core/src/controller/canonicalCopiedImageSave.test.ts": {
     "TS2339": 1,
     "TS2412": 1
@@ -939,10 +931,6 @@
   "packages/core/src/docx/commentRangeOverEmptyRuns.test.ts": {
     "TS2769": 1
   },
-  "packages/core/src/docx/commentReferenceNormalization.test.ts": {
-    "TS2339": 1,
-    "TS7006": 1
-  },
   "packages/core/src/docx/commentReplyThreads.test.ts": {
     "TS2339": 1
   },
@@ -993,11 +981,6 @@
   },
   "packages/core/src/docx/emptySourceStructuralReplay.test.ts": {
     "TS2571": 1
-  },
-  "packages/core/src/docx/encryption/encryptionInfo.test.ts": {
-    "TS2304": 5,
-    "TS2593": 4,
-    "TS7006": 2
   },
   "packages/core/src/docx/ensureParaIds.test.ts": {
     "TS2345": 3
@@ -1600,9 +1583,6 @@
   "packages/core/src/prosemirror/conversion/complexScriptProvenance.test.ts": {
     "TS2379": 2
   },
-  "packages/core/src/prosemirror/conversion/copyOriginAncestorsRoundtrip.test.ts": {
-    "TS7006": 1
-  },
   "packages/core/src/prosemirror/conversion/drawingTransform.property.test.ts": {
     "TS2322": 1,
     "TS2375": 1
@@ -1803,8 +1783,7 @@
     "TS2345": 2
   },
   "packages/core/src/prosemirror/extensions/nodes/FieldExtension.test.ts": {
-    "TS2345": 2,
-    "TS7006": 1
+    "TS2345": 2
   },
   "packages/core/src/prosemirror/extensions/nodes/RangeAnchorExtension.test.ts": {
     "TS1294": 1
@@ -1962,8 +1941,7 @@
     "TS5097": 2
   },
   "packages/docx-core/src/legal-source/legal-source.test.ts": {
-    "TS2769": 2,
-    "TS7006": 1
+    "TS2769": 2
   },
   "packages/docx-core/src/model/paragraphNumbering.property.test.ts": {
     "TS2322": 10
@@ -2463,16 +2441,6 @@
   },
   "packages/react/src/paged-editor/deferredEditorKeyDown.test.ts": {
     "TS2769": 1
-  },
-  "packages/react/tsdown.config.ts": {
-    "TS2307": 1,
-    "TS2769": 2,
-    "TS7006": 2
-  },
-  "packages/utf8-boundaries/test/fixtures/no-chunked-text-codec.ts": {
-    "TS2304": 3,
-    "TS2552": 3,
-    "TS7006": 1
   },
   "packages/vue/src/composables/useDocxEditor.canonicalSave.test.ts": {
     "TS2322": 1,
