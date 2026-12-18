@@ -119,7 +119,7 @@ export type FolioDialog = {
 // ============================================================================
 
 export type FolioSelectRootProps = {
-  value?: string | null;
+  value?: string | null | undefined;
   onValueChange?: (value: string | null) => void;
   disabled?: boolean;
   items?:
