@@ -636,20 +636,44 @@ export type Readback = {
 };
 
 /**
+ * The readbacks of the latest saves, by their bytes. A case saves the same
+ * bytes several times over (a rejected suggestion saves what was there
+ * before it, an accepted one what editing mode made), and reading them back
+ * is most of what a case costs. Every suite in the process shares it, so it
+ * keeps only the latest few.
+ */
+const READBACK_MEMO_SIZE = 32;
+const readBacks = new Map<bigint, { bytes: Uint8Array; readback: Readback }>();
+
+const sameBytes = (left: Uint8Array, right: Uint8Array): boolean =>
+  left.length === right.length &&
+  left.every((byte, index) => byte === right[index]);
+
+/**
  * Read saved bytes back the way a host would: reviewer blocks, Markdown, and
  * what an editor reopening them paints.
  */
 export const readBack = async (bytes: Uint8Array): Promise<Readback> => {
+  const key = BigInt(Bun.hash(bytes));
+  const memo = readBacks.get(key);
+  if (memo !== undefined && sameBytes(memo.bytes, bytes)) return memo.readback;
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes.slice().buffer);
   const reopened = createHarnessState(
     await parseShapeDocument(bytes),
     "editing",
   );
-  return {
+  const readback = {
     summary: summarizeReviewer(reviewer),
     effective: summarizeEffectiveParagraphs(reopened),
     markdown: await docxToMarkdown(bytes.slice().buffer),
   };
+  readBacks.delete(key);
+  readBacks.set(key, { bytes: bytes.slice(), readback });
+  for (const oldest of readBacks.keys()) {
+    if (readBacks.size <= READBACK_MEMO_SIZE) break;
+    readBacks.delete(oldest);
+  }
+  return readback;
 };
 
 export const modelMarkdown = (model: Document): string => toMarkdown(model);
