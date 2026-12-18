@@ -16,6 +16,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import type { BlockContent, Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const paragraph = (paraId: string, text: string): Paragraph => ({
   type: "paragraph",
@@ -152,7 +153,7 @@ describe("block content controls in the canonical session", () => {
       state,
       current.prepareReplace(state, { from: end, to: end, text: "s" }).unwrap(),
     );
-    expect(texts(control(current.document).content)).toEqual([
+    expect(texts(control(readModel(current.document)).content)).toEqual([
       "First clauses",
       "Second clause",
     ]);
@@ -173,7 +174,7 @@ describe("block content controls in the canonical session", () => {
     const before = current.document;
     state = select(state, at(state, "First clause", 5));
     state = accept(state, current.prepareSplit(state).unwrap());
-    expect(texts(control(current.document).content)).toEqual([
+    expect(texts(control(readModel(current.document)).content)).toEqual([
       "First",
       " clause",
       "Second clause",
@@ -214,14 +215,14 @@ describe("block content controls in the canonical session", () => {
         .prepareReplace(state, { from: start, to: end, text: "x" })
         .unwrap(),
     );
-    const blocks = current.document.package.document.content;
+    const blocks = readModel(current.document).package.document.content;
     expect(blocks.map(({ type }) => type)).toEqual([
       "paragraph",
       "blockSdt",
       "paragraph",
     ]);
     expect(texts([blocks[0] ?? panic("No first block.")])).toEqual(["Bex"]);
-    expect(texts(control(current.document).content)).toEqual([
+    expect(texts(control(readModel(current.document)).content)).toEqual([
       "st clause",
       "Second clause",
     ]);
@@ -239,7 +240,7 @@ describe("block content controls in the canonical session", () => {
       state,
       current.prepareReplace(state, { from: end, to: end, text: "!" }).unwrap(),
     );
-    const record = JSON.stringify(control(current.document).content);
+    const record = JSON.stringify(control(readModel(current.document)).content);
     expect(record).toContain('"insertion"');
   });
 
@@ -261,7 +262,7 @@ describe("block content controls in the canonical session", () => {
       state,
       current.prepareReplace(state, { from: end, to: end, text: "s" }).unwrap(),
     );
-    const edited = control(current.document).content[0];
+    const edited = control(readModel(current.document)).content[0];
     if (edited?.type !== "paragraph") return panic("No clause.");
     expect(texts([edited])).toEqual(["First clauses"]);
     expect(edited.formatting?.numPr).toEqual({
@@ -318,7 +319,7 @@ describe("block content controls in the canonical session", () => {
           .prepareReplace(state, { from: end, to: end, text: "s" })
           .unwrap(),
       );
-      expect(texts(control(current.document).content)).toEqual([
+      expect(texts(control(readModel(current.document)).content)).toEqual([
         "First clauses",
         "Second clause",
       ]);
@@ -392,13 +393,13 @@ describe("block content controls in the canonical session", () => {
       expect(result.skipped.map(({ id, reason }) => [id, reason])).toEqual([
         ["inside", "contentControlLock"],
       ]);
-      expect(texts(control(current.document).content)).toEqual([
+      expect(texts(control(readModel(current.document)).content)).toEqual([
         "First clause",
         "Second clause",
       ]);
-      expect(texts(current.document.package.document.content)).toContain(
-        "Later",
-      );
+      expect(
+        texts(readModel(current.document).package.document.content),
+      ).toContain("Later");
     });
   });
 });

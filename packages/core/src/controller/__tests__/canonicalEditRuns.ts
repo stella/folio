@@ -22,6 +22,7 @@ import { carryParagraphPropertySource } from "../../docx/paragraphPropertySource
 import { parseDocx } from "../../docx/parser";
 import { createDocx } from "../../docx/rezip";
 import type { BlockContent, Document, Paragraph } from "../../types/document";
+import { readModel } from "../../types/documentModel";
 import { createEmptyDocument } from "../../utils/createDocument";
 import { prepareCanonicalCommands } from "../canonicalStructure";
 
@@ -242,7 +243,7 @@ export const applyEdit = (
       case "accept":
       case "reject":
         return session.prepareResolve(selected, {
-          revisionIds: revisionIdsOf(session.document),
+          revisionIds: revisionIdsOf(readModel(session.document)),
           resolution: edit.kind,
         });
       case "undo":

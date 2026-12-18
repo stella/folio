@@ -22,6 +22,7 @@ import {
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
+import { readModel } from "../types/documentModel";
 import { canonicalJson } from "../utils/canonicalJson";
 import { createEmptyDocument } from "../utils/createDocument";
 
@@ -138,7 +139,7 @@ test(
             state.tr.setSelection(TextSelection.create(state.doc, from, to)),
           );
           const before = {
-            document: session.document,
+            document: readModel(session.document),
             projection: state.doc.toJSON(),
           };
           state = publishCanonicalProjection({
@@ -149,14 +150,16 @@ test(
               .unwrap(),
           }).unwrap().state;
           const after = {
-            document: session.document,
+            document: readModel(session.document),
             projection: state.doc.toJSON(),
           };
           const checkCaptures = (snapshot: typeof before) => {
             for (const original of snapshot.document.package.document.content) {
               if (original.type !== "paragraph")
                 throw new TypeError("Expected snapshot paragraph");
-              const current = session.document.package.document.content.find(
+              const current = readModel(
+                session.document,
+              ).package.document.content.find(
                 (block) =>
                   block.type === "paragraph" &&
                   block.paraId === original.paraId,
@@ -168,7 +171,9 @@ test(
               );
             }
           };
-          const survivor = session.document.package.document.content.at(0);
+          const survivor = readModel(
+            session.document,
+          ).package.document.content.at(0);
           if (survivor?.type !== "paragraph")
             throw new TypeError("Expected joined survivor");
           expect(getParagraphPropertySource(survivor) !== undefined).toBe(
@@ -192,10 +197,13 @@ test(
             expect(state.doc.toJSON()).toEqual(after.projection);
             checkCaptures(after);
           }
-          const reopened = await parseDocx(await createDocx(session.document), {
-            preloadFonts: false,
-            detectVariables: false,
-          });
+          const reopened = await parseDocx(
+            await createDocx(readModel(session.document)),
+            {
+              preloadFonts: false,
+              detectVariables: false,
+            },
+          );
           expect(canonicalJson(reopened.package.document.content)).toEqual(
             canonicalJson(session.document.package.document.content),
           );

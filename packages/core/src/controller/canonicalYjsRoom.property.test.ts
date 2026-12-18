@@ -20,6 +20,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { readModel } from "../types/documentModel";
 import {
   documentText,
   LOCAL_KINDS,
@@ -450,7 +451,9 @@ const run = async (
     Array.from({ length: forged }, () => "foreignJournalEntry"),
   );
   for (const peer of all)
-    expect(documentText(peer.session.document)).not.toContain(FORGED);
+    expect(documentText(readModel(peer.session.document))).not.toContain(
+      FORGED,
+    );
   // A server saving the room restores its document from the stored update
   // and reads the authority's journal back, forged entries left out.
   const stored = new Y.Doc();

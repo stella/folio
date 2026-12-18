@@ -54,6 +54,7 @@ import type {
   ListLevel,
   Paragraph,
 } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   applyEdit,
   editArbitrary,
@@ -718,14 +719,14 @@ describe("a list normalization reusing blocks earlier runs left", () => {
             structuredClone(document),
           ).unwrap();
           const cache = new ListNormalizationCache({ checkpointSpacing });
-          let last = normalizedBothWays(session.document, cache);
+          let last = normalizedBothWays(readModel(session.document), cache);
           let state = EditorState.create({
             schema: session.projection.doc.type.schema,
             doc: session.projection.doc,
           });
           for (const edit of edits) {
             state = applyEdit(session, state, edit);
-            last = normalizedBothWays(session.document, cache, last);
+            last = normalizedBothWays(readModel(session.document), cache, last);
           }
         },
       ),
