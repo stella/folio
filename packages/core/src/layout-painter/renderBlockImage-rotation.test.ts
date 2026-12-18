@@ -18,7 +18,7 @@ import type {
   MeasuredLine,
   ParagraphBlock,
 } from "../layout-engine/types";
-import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { renderLine } from "./renderParagraph";
 
 class FakeElement {

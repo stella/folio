@@ -10,8 +10,8 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import type { PageGeometry } from "./anchoredImagePosition";
-import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 import { renderTableFragment, TABLE_CLASS_NAMES } from "./renderTable";
 import type { RenderContext } from "./renderUtils";

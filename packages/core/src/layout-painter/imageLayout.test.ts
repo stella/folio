@@ -8,8 +8,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import {
+  IMAGE_CLASS_NAMES,
+  LAYOUT_IMAGE_CLASSES,
+} from "../render-dom/imageClassNames";
 import { writePaintedRange } from "../utils/paintedPositions";
-import { IMAGE_CLASS_NAMES, LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import { findImageElement } from "./imageLayout";
 import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 import { TABLE_CLASS_NAMES } from "./renderTable";

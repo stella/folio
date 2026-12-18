@@ -11,7 +11,7 @@ import type {
   ImageFragment,
   ImageMeasure,
 } from "../../../layout-engine/types";
-import { IMAGE_CLASS_NAMES } from "../../imageClassNames";
+import { IMAGE_CLASS_NAMES } from "../../../render-dom/imageClassNames";
 import type { RenderContext } from "../../renderUtils";
 import { imageModule } from "./image";
 

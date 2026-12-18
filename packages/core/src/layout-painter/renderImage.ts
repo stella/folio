@@ -12,11 +12,11 @@ import type {
   ImageFragment,
   ImageMeasure,
 } from "../layout-engine/types";
+import { IMAGE_CLASS_NAMES } from "../render-dom/imageClassNames";
 import { imageLuminanceFilter } from "../utils/imageLuminance";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
 import { anchorTargetAttrs, sanitizeExternalUrl } from "../utils/urlSecurity";
-import { IMAGE_CLASS_NAMES } from "./imageClassNames";
 import { paintedImageSource } from "./previewSvg";
 import type { RenderContext } from "./renderUtils";
 

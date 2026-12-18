@@ -17,9 +17,9 @@ import {
   fakeDocument,
   type FakeElement,
 } from "../layout-painter/__tests__/fakeDom";
-import { LAYOUT_IMAGE_CLASSES } from "../layout-painter/imageClassNames";
 import { renderPage } from "../layout-painter/renderPage";
 import { TABLE_CLASS_NAMES } from "../layout-painter/renderTable";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { buildDisplayList } from "./build/buildDisplayList";
 import type { DisplayGlyphRun, DisplayList, DisplayPrimitive } from "./types";
 

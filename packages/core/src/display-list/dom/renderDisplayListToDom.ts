@@ -34,8 +34,8 @@
 
 import { panic } from "better-result";
 
-import { LAYOUT_IMAGE_CLASSES } from "../../layout-painter/imageClassNames";
 import { writeCommentAnchorIds } from "../../render-dom/commentAnchorAttributes";
+import { LAYOUT_IMAGE_CLASSES } from "../../render-dom/imageClassNames";
 import { bytesToDataUrl } from "../../utils/base64";
 import { cssString } from "../../utils/cssString";
 import { diagonalHatchGradient } from "../../utils/diagonalHatch";

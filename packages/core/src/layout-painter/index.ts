@@ -16,8 +16,8 @@ import type {
   Page,
 } from "../layout-engine/types";
 import { scrollEditorElementIntoView } from "../paged-layout/editorScrollRoot";
+import { IMAGE_CLASS_NAMES } from "../render-dom/imageClassNames";
 import type { NoteStoryKey } from "../types/editor-story";
-import { IMAGE_CLASS_NAMES } from "./imageClassNames";
 import { createDefaultRegistry } from "./registry/modules";
 import type { FeatureRegistry } from "./registry/registry";
 import { FRAGMENT_CLASS_NAMES, renderFragment } from "./renderFragment";

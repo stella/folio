@@ -82,6 +82,7 @@ import type {
   TextBoxMeasure,
 } from "../layout-engine/types";
 import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import type {
   BorderSpec,
   PreviewDescriptor,
@@ -108,7 +109,6 @@ import {
   type PageGeometry,
   resolveAnchoredImagePosition as resolveAnchoredImagePositionShared,
 } from "./anchoredImagePosition";
-import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";

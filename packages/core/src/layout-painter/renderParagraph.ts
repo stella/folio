@@ -81,6 +81,7 @@ import type {
   TextRun,
 } from "../layout-engine/types";
 import { writeCommentAnchorIds } from "../render-dom/commentAnchorAttributes";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { AUTHOR_COLORS, getAuthorColorIdx } from "../utils/authorColors";
 import { resolveFontFamily } from "../utils/fontResolver";
 import { DOCX_BOLD_FONT_WEIGHT } from "../utils/fontWeights";
@@ -127,7 +128,6 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
-import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import {
   bordersFormGroup,
   type ParagraphGroupNeighbor,

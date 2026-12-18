@@ -204,7 +204,7 @@ export default library({
       rules: { "folio-image-classes/image-class-owner": "error" },
     },
     {
-      files: ["packages/core/src/layout-painter/imageClassNames.ts"],
+      files: ["packages/core/src/render-dom/imageClassNames.ts"],
       rules: { "folio-image-classes/image-class-owner": "off" },
     },
     {

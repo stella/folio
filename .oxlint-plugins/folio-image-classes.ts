@@ -11,7 +11,7 @@
 import {
   IMAGE_CLASS_NAMES,
   LAYOUT_IMAGE_CLASSES,
-} from "../packages/core/src/layout-painter/imageClassNames.ts";
+} from "../packages/core/src/render-dom/imageClassNames.ts";
 
 type AstNode = Record<string, unknown> & { type: string };
 type RuleContext = {
@@ -57,7 +57,7 @@ export default {
         type: "problem",
         messages: {
           imageClassLiteral:
-            "Read the image class `{{name}}` from LAYOUT_IMAGE_CLASSES or IMAGE_CLASS_NAMES (layout-painter/imageClassNames.ts) instead of spelling it.",
+            "Read the image class `{{name}}` from LAYOUT_IMAGE_CLASSES or IMAGE_CLASS_NAMES (render-dom/imageClassNames.ts) instead of spelling it.",
         },
       },
       create(context: RuleContext) {

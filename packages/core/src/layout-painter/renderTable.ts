@@ -85,6 +85,7 @@ import {
   isFloatingTextBoxBlock,
   resolveTableCellPadding,
 } from "../layout-engine/types";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { paintsCssBorder } from "../utils/borderCss";
 import { diagonalHatchGradient } from "../utils/diagonalHatch";
 import {
@@ -104,7 +105,6 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
-import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import { paintedImageSource } from "./previewSvg";
 import {
   applyImageVisualAttrs,

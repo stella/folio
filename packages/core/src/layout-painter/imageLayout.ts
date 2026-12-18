@@ -10,9 +10,12 @@
 
 import type { FlowBlock, Measure } from "../layout-engine/types";
 import type { ImageAttrs } from "../prosemirror/schema/nodes";
+import {
+  IMAGE_CLASS_NAMES,
+  LAYOUT_IMAGE_CLASSES,
+} from "../render-dom/imageClassNames";
 import type { WrapType } from "../types/wrap";
 import { hasPaintedStart } from "../utils/paintedPositions";
-import { IMAGE_CLASS_NAMES, LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import type { BlockLookup } from "./index";
 
 /**
