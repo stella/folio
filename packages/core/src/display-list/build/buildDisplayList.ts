@@ -22,6 +22,7 @@ import type {
   Page,
   ParagraphBlock,
 } from "../../layout-engine/types";
+import type { PageGeometry } from "../../layout-painter/anchoredImagePosition";
 import type { BlockLookup, BlockLookupEntry } from "../../layout-painter/index";
 import {
   PAGE_LAYERS_OVER_BODY,
@@ -270,6 +271,7 @@ const collectDocumentTargets = (
 type PaintFragmentOptions = {
   readonly composer: PageComposer;
   readonly fragment: Fragment;
+  readonly geometry: PageGeometry;
   readonly entry: BlockLookupEntry;
   readonly context: BuildContext;
   readonly prevFragment: Fragment | undefined;
@@ -281,6 +283,7 @@ type PaintFragmentOptions = {
 
 const paintFragment = ({
   fragment,
+  geometry,
   entry,
   context,
   composer,
@@ -340,6 +343,7 @@ const paintFragment = ({
           measure,
           context,
           composer,
+          pageGeometry: geometry,
           paintTextBox: paintTextBoxFragment,
         });
         return;
@@ -555,6 +559,7 @@ const buildPage = ({
             () => {
               paintFragment({
                 fragment,
+                geometry,
                 entry,
                 context: fragmentContext,
                 composer,

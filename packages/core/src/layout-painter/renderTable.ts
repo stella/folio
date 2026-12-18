@@ -61,6 +61,8 @@ import { tableCellKeepsNoWrap } from "../layout-engine/measure/tableNoWrapWidths
 import {
   bandFromOrigin,
   isOutsideBand,
+  TABLE_CELL_CLIP,
+  tableCellClip,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
@@ -83,6 +85,7 @@ import {
   isFloatingTextBoxBlock,
   resolveTableCellPadding,
 } from "../layout-engine/types";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { paintsCssBorder } from "../utils/borderCss";
 import { diagonalHatchGradient } from "../utils/diagonalHatch";
 import {
@@ -267,7 +270,7 @@ function renderCellContent({
 
     for (const img of cellFloatingImages) {
       const imgContainer = doc.createElement("div");
-      imgContainer.className = "layout-cell-floating-image";
+      imgContainer.className = LAYOUT_IMAGE_CLASSES.cellFloatingImage;
       imgContainer.style.position = "absolute";
       imgContainer.style.left = `${img.x}px`;
       imgContainer.style.top = `${img.y}px`;
@@ -1023,7 +1026,10 @@ function renderTableCell({
     renderedContent.content.style.top = "50%";
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
-  if (renderedContent.floatingLayers.length > 0) {
+  // The same clip the display list reads: a cell that floats content of its
+  // own clips its flow content alone, and its floating layers paint outside
+  // the box.
+  if (tableCellClip(cell, rowHeight).kind === TABLE_CELL_CLIP.flowContent) {
     renderedContent.content.style.height = "100%";
     renderedContent.content.style.overflow = "hidden";
     cellEl.style.overflow = "visible";

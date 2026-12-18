@@ -12,20 +12,13 @@ import type {
   ImageFragment,
   ImageMeasure,
 } from "../layout-engine/types";
+import { IMAGE_CLASS_NAMES } from "../render-dom/imageClassNames";
 import { imageLuminanceFilter } from "../utils/imageLuminance";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
 import { anchorTargetAttrs, sanitizeExternalUrl } from "../utils/urlSecurity";
 import { paintedImageSource } from "./previewSvg";
 import type { RenderContext } from "./renderUtils";
-
-/**
- * CSS class names for image elements
- */
-export const IMAGE_CLASS_NAMES = {
-  image: "layout-image",
-  imageAnchored: "layout-image-anchored",
-};
 
 // eigenpal #424: shared visual-attrs helper used by the inline
 // (`renderParagraph`), block, and floating (`renderPage`,

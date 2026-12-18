@@ -5,8 +5,12 @@
  * these rules.
  */
 
-import type { TableBlock, TableRow } from "../types";
-import { isFloatingImageRun, isFloatingTextBoxBlock } from "../types";
+import type { TableBlock, TableCell, TableRow } from "../types";
+import {
+  isFloatingImageRun,
+  isFloatingTextBoxBlock,
+  resolveTableCellPadding,
+} from "../types";
 
 /** A vertical span in the coordinates of whatever is being painted. */
 export type VisibleBand = {
@@ -46,30 +50,67 @@ export const tableRowPaintBottom = (
   return rowTops[Math.min(lastTop, rowIndex + widestSpan)] ?? 0;
 };
 
+/** The cell floats a text box or picture of its own out of its flow. */
+const cellFloatsOwnContent = (cell: TableCell): boolean =>
+  cell.blocks.some(
+    (cellBlock) =>
+      (cellBlock.kind === "textBox" && isFloatingTextBoxBlock(cellBlock)) ||
+      (cellBlock.kind === "paragraph" &&
+        cellBlock.runs.some(
+          (run) => run.kind === "image" && isFloatingImageRun(run),
+        )),
+  );
+
 /** Floating cell content can paint outside the row it is anchored in. */
 export function tableHasFloatingCellContent(block: TableBlock): boolean {
-  for (const row of block.rows) {
-    for (const cell of row.cells) {
-      for (const cellBlock of cell.blocks) {
-        if (cellBlock.kind === "textBox" && isFloatingTextBoxBlock(cellBlock)) {
-          return true;
-        }
-        if (
-          cellBlock.kind === "paragraph" &&
-          cellBlock.runs.some(
-            (run) => run.kind === "image" && isFloatingImageRun(run),
-          )
-        ) {
-          return true;
-        }
-        if (
-          cellBlock.kind === "table" &&
-          tableHasFloatingCellContent(cellBlock)
-        ) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+  return block.rows.some((row) =>
+    row.cells.some(
+      (cell) =>
+        cellFloatsOwnContent(cell) ||
+        cell.blocks.some(
+          (cellBlock) =>
+            cellBlock.kind === "table" &&
+            tableHasFloatingCellContent(cellBlock),
+        ),
+    ),
+  );
+}
+
+/** What a cell's box clips of content that overflows it. */
+export const TABLE_CELL_CLIP: {
+  readonly cellBox: "cellBox";
+  readonly flowContent: "flowContent";
+} = {
+  /** All of it, at the cell's box. */
+  cellBox: "cellBox",
+  /**
+   * Its flow content, at the content box inside the padding: the cell floats
+   * content of its own, which paints unclipped above it. Content floating in
+   * a nested table stays inside the nested table's own clip and this one.
+   */
+  flowContent: "flowContent",
+} as const;
+export type TableCellClipKind =
+  (typeof TABLE_CELL_CLIP)[keyof typeof TABLE_CELL_CLIP];
+
+/** The part of a cell's box, from its top, that shows its flow content. */
+export type TableCellClip = VisibleBand & { readonly kind: TableCellClipKind };
+
+/**
+ * How a cell's box clips its content, for both painters: the page painter's
+ * `overflow: hidden` and the display list's clip group.
+ */
+export function tableCellClip(
+  cell: TableCell | undefined,
+  boxHeight: number,
+): TableCellClip {
+  const cellBox = { kind: TABLE_CELL_CLIP.cellBox, top: 0, bottom: boxHeight };
+  if (cell === undefined || !cellFloatsOwnContent(cell)) return cellBox;
+  const padding = resolveTableCellPadding(cell);
+  const top = Math.min(padding.top, boxHeight);
+  return {
+    kind: TABLE_CELL_CLIP.flowContent,
+    top,
+    bottom: Math.max(top, boxHeight - padding.bottom),
+  };
 }

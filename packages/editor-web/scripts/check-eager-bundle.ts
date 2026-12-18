@@ -18,15 +18,18 @@ type Adapter = (typeof ADAPTERS)[number];
 type Metrics = { minified: number; gzip: number; docxOps: number };
 
 const BUDGETS = {
-  // Main measures about React 3,825/1,207/852 kB and Vue 3,717/1,178/852 kB
-  // (minified/gzip/ops, 2026-12-18). The ceilings keep about 25/8/20 kB of
-  // room, so an ordinary fix needs no edit here (queued pull requests that
-  // each raise these lines drop one another's merge groups) and a large eager
-  // addition still fails. A ratchet lowers them to measured plus that room,
-  // never to measured. When CI exceeds one, raise it with the reason and
-  // delta, or move the addition out of the eager graph.
-  react: { minified: 3_850_000, gzip: 1_215_000, docxOps: 872_000 },
-  vue: { minified: 3_742_000, gzip: 1_186_000, docxOps: 872_000 },
+  // Sized from React 3,846/1,215/853 kB and Vue 3,740/1,188/853 kB
+  // (minified/gzip/ops, 2026-12-18): main, plus the cell clip both painters
+  // share (+0.2 kB gzip Vue) and fields evaluated once at measure time and
+  // painted from their measured text (+1.7 kB gzip Vue, +1.4 kB React). The
+  // ceilings keep about 25/8/20 kB of room, so an ordinary fix needs no edit
+  // here (queued pull requests that each raise these lines drop one
+  // another's merge groups) and a large eager addition still fails. A
+  // ratchet lowers them to measured plus that room, never to measured. When
+  // CI exceeds one, raise it with the reason and delta, or move the addition
+  // out of the eager graph.
+  react: { minified: 3_872_000, gzip: 1_224_000, docxOps: 872_000 },
+  vue: { minified: 3_765_000, gzip: 1_196_000, docxOps: 872_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

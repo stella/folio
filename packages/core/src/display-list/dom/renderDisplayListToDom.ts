@@ -35,6 +35,7 @@
 import { panic } from "better-result";
 
 import { writeCommentAnchorIds } from "../../render-dom/commentAnchorAttributes";
+import { LAYOUT_IMAGE_CLASSES } from "../../render-dom/imageClassNames";
 import { bytesToDataUrl } from "../../utils/base64";
 import { cssString } from "../../utils/cssString";
 import { diagonalHatchGradient } from "../../utils/diagonalHatch";
@@ -992,7 +993,7 @@ const REGION_CLASS = {
   line: "layout-line",
   emptyRun: "layout-empty-run",
   tab: "layout-run-tab",
-  image: "layout-run-image",
+  image: LAYOUT_IMAGE_CLASSES.runImage,
   table: "layout-table",
   tableRow: "layout-table-row",
   tableCell: "layout-table-cell",
