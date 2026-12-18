@@ -1,11 +1,13 @@
 import { ptToPx } from "../measureHelpers";
 import { setMeasureProvider } from "../measureProvider";
+import { requireTestMeasureProvider } from "./testMeasureProvider";
 
 /** Every glyph is half an em wide; enough to paginate, cheap to reason about. */
 const FIXED_ADVANCE_RATIO = 0.5;
 
-/** The caller restores the provider it found: this one is process-wide. */
+/** Active until the test ends; the test preload then restores the canvas provider. */
 export const installFixedWidthProvider = (): void => {
+  requireTestMeasureProvider();
   const metricsOf = (fontSize: number | undefined) => {
     const px = ptToPx(fontSize ?? 11);
     return {

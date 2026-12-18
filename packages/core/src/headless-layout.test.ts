@@ -6,14 +6,7 @@
  * at all, which a canvas-backed provider would quietly hide.
  */
 
-import {
-  afterAll,
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
@@ -40,11 +33,7 @@ import {
   resetHyphenationDictionaries,
 } from "./layout-engine/measure/hyphenationDictionaries";
 import { ptToPx } from "./layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  resetMeasureProvider,
-  setMeasureProvider,
-} from "./layout-engine/measure/measureProvider";
+import { resetMeasureProvider } from "./layout-engine/measure/measureProvider";
 import type { FlowBlock, Measure, ParagraphBlock } from "./layout-engine/types";
 import { getPageTextFromLayout } from "./paged-layout/pageText";
 import type { Paragraph, TableRow } from "./types/document";
@@ -54,22 +43,6 @@ const FIXTURE = new URL(
   "../../../tests/visual/fixtures/sample.docx",
   import.meta.url,
 );
-
-/**
- * The provider is process-wide state installed once by the bun preload, so
- * every test here restores what it found. Leaving a provider behind would fail
- * whichever file bun happens to run next, in a way that reads as that file's
- * bug rather than this one's.
- */
-let installedProvider = getMeasureProvider();
-
-beforeEach(() => {
-  installedProvider = getMeasureProvider();
-});
-
-afterEach(() => {
-  setMeasureProvider(installedProvider);
-});
 
 const ARIMO_REGULAR = new URL(
   "../../fonts/fonts/arimo/files/arimo-latin-400-normal.woff",

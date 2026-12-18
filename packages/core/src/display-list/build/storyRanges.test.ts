@@ -11,14 +11,11 @@
  * in a header edits nothing.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
 import type { DisplayGlyphRun, DisplayList, DisplayPrimitive } from "../types";
 import { buildDisplayList } from "./buildDisplayList";
 
@@ -111,12 +108,6 @@ const runContaining = (
 ): DisplayGlyphRun | undefined => runs.find((run) => run.text.includes(text));
 
 describe("a run's model range names the story it belongs to", () => {
-  const installed = getMeasureProvider();
-
-  afterEach(() => {
-    setMeasureProvider(installed);
-  });
-
   test("a header run addresses the header part the page selected", async () => {
     installFixedWidthProvider();
     const runs = runsOn(await listFor("step3-header-footer-fields.docx"), 1);
