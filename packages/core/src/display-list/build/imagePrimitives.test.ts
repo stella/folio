@@ -5,6 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { PICTURE_PLACEHOLDER_SVG } from "../../utils/unpaintableImages";
 import { ImageTable } from "./imagePrimitives";
 
 const MALFORMED_BASE64_URL = "data:image/png;base64,!!!not-base64!!!";
@@ -38,6 +39,14 @@ describe("ImageTable.intern", () => {
       pixelWidth: 96,
       pixelHeight: 48,
     });
+  });
+
+  test("the placeholder of an undrawable picture is reported, not drawn", () => {
+    const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(PICTURE_PLACEHOLDER_SVG)}`;
+    const images = new ImageTable();
+
+    expect(images.intern(src)).toBeUndefined();
+    expect(images.failureFor(src)).toContain("cannot be drawn");
   });
 
   test("a well-formed PNG data: URL interns", () => {

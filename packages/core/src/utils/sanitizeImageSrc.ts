@@ -35,7 +35,8 @@ export function sanitizeImageSrc(
 
 const PLACEHOLDER_SRC = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(PICTURE_PLACEHOLDER_SVG)}`;
 
-const paintedSrc = (safeSrc: string): string => {
+/** What a browser paints for a source: the placeholder for a format it cannot draw. */
+export const paintedImageSrc = (safeSrc: string): string => {
   const mimeType = /^data:(image\/[^;,]+)/iu.exec(safeSrc)?.at(1) ?? "";
   return isTiffMimeType(mimeType) || isMetafileMimeType(mimeType)
     ? PLACEHOLDER_SRC
@@ -59,6 +60,6 @@ export function applySanitizedImageSrc(
   if (safeSrc === undefined) {
     return false;
   }
-  imgEl.src = paintedSrc(safeSrc);
+  imgEl.src = paintedImageSrc(safeSrc);
   return true;
 }

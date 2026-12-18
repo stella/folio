@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
+import { escapeXmlAttribute } from "@stll/docx-core";
 import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
 
 import { expectImageAttrs, mergeImageAttrs } from "../prosemirror/attrs";
@@ -12,6 +13,7 @@ import type {
   MediaFile,
   RelationshipMap,
 } from "../types/document";
+import { paintedImageSrc } from "../utils/sanitizeImageSrc";
 import { parseDocumentBody } from "./documentParser";
 import { parseGroupDrawing } from "./groupDrawingParser";
 import {
@@ -197,6 +199,65 @@ describe("parseGroupDrawing", () => {
     expect(svg).toContain('href="data:image/png;base64,c2Vjb25k"');
     expect(svg).toContain('<clipPath id="group-picture-1">');
   });
+
+  test.each(["image/tiff", "image/x-emf", "image/x-wmf"])(
+    "a %s picture in a group paints its placeholder there",
+    (mimeType) => {
+      const drawing = parseXmlDocument(`
+      <w:drawing xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"
+        xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+        <wp:inline><wp:extent cx="1000" cy="1000"/>
+          <a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+            <wpg:wgp>
+              <pic:pic>
+                <pic:blipFill><a:blip r:embed="rId1"/></pic:blipFill>
+                <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="1000"/></a:xfrm></pic:spPr>
+              </pic:pic>
+            </wpg:wgp>
+          </a:graphicData></a:graphic>
+        </wp:inline>
+      </w:drawing>
+    `);
+      if (!drawing) {
+        throw new Error("Expected drawing fixture");
+      }
+      const src = `data:${mimeType};base64,AQAAAA==`;
+      const image = parseGroupDrawing(
+        drawing,
+        standalonePreviewLedger(),
+        new Map([
+          [
+            "rId1",
+            {
+              id: "rId1",
+              type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+              target: "media/picture",
+            },
+          ],
+        ]),
+        new Map([
+          [
+            "word/media/picture",
+            {
+              path: "word/media/picture",
+              mimeType,
+              data: new ArrayBuffer(0),
+              dataUrl: src,
+            },
+          ],
+        ]),
+      );
+      const svg = decodeURIComponent(image?.src?.split(",").at(1) ?? "");
+
+      expect(svg).not.toContain(src);
+      expect(svg).toContain(escapeXmlAttribute(paintedImageSrc(src)));
+      expect(paintedImageSrc(src)).not.toBe(src);
+    },
+  );
 
   test("composes root and nested group transforms, rotations, and flips", () => {
     const drawing = parseXmlDocument(`

@@ -14,6 +14,7 @@ import type { ImageBlock, ImageFragment } from "../../layout-engine/types";
 import { parseRotationDegrees } from "../../utils/rotationBoundingBox";
 import { sanitizeImageSrc } from "../../utils/sanitizeImageSrc";
 import { base64ToBytes, encodeUtf8 } from "../../utils/textEncoding";
+import { PICTURE_PLACEHOLDER_MARK } from "../../utils/unpaintableImages";
 import type {
   DisplayImagePrimitive,
   DisplayImageRef,
@@ -198,6 +199,9 @@ export class ImageTable {
       const decoded = Result.try(() => decodeURIComponent(match[3]!));
       if (decoded.isErr()) {
         return fail("SVG data: URL payload is not valid percent-encoding");
+      }
+      if (decoded.value.includes(PICTURE_PLACEHOLDER_MARK)) {
+        return fail("the picture's format cannot be drawn");
       }
       if (!decoded.value.includes('data-folio-preview="wpGroup"')) {
         return fail("SVG is not a supported generated group preview");

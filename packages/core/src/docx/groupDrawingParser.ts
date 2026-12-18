@@ -1,6 +1,7 @@
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 
 import type { Image, MediaFile, RelationshipMap } from "../types/document";
+import { paintedImageSrc } from "../utils/sanitizeImageSrc";
 import { sliceText } from "../utils/sliceText";
 import { emuToPixels } from "../utils/units";
 import { collectGroupTextBoxes, readTransform } from "./drawingGroupChildren";
@@ -317,7 +318,9 @@ const renderPicture = (
   const imageY = y - (height * top) / visibleHeight;
   const imageWidth = width / visibleWidth;
   const imageHeight = height / visibleHeight;
-  const image = `<image x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" href="${escapeXmlAttribute(src)}" preserveAspectRatio="none"/>`;
+  // A browser paints this SVG as one picture, so a picture inside it in a
+  // format no browser draws shows its placeholder here.
+  const image = `<image x="${imageX}" y="${imageY}" width="${imageWidth}" height="${imageHeight}" href="${escapeXmlAttribute(paintedImageSrc(src))}" preserveAspectRatio="none"/>`;
   if (left === 0 && top === 0 && right === 0 && bottom === 0) {
     return image;
   }

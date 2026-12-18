@@ -27,9 +27,12 @@ const UNREADABLE = {
     return bytes;
   },
   wmf: (id: number) => Uint8Array.from([0xd7, 0xcd, 0xc6, 0x9a, id, 0, 0, 0]),
+  // A TIFF header whose first directory lies past the end of the file.
+  tiff: (id: number) =>
+    Uint8Array.from([0x49, 0x49, 0x2a, 0, 0xff, 0xff, 0, id]),
 } as const;
 
-test.each(["emf", "wmf"] as const)(
+test.each(["emf", "wmf", "tiff"] as const)(
   "two unreadable %s pictures keep their own sources where pictures are painted",
   async (extension) => {
     const zip = await ZipArchive.read(readFileSync(FIXTURE));

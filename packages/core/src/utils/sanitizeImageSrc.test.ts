@@ -62,7 +62,9 @@ describe("applySanitizedImageSrc", () => {
 
   test("leaves src untouched for rejected sources", () => {
     const img = { src: "" };
-    applySanitizedImageSrc(img, "https://evil.example/a.png");
+    expect(applySanitizedImageSrc(img, "https://evil.example/a.png")).toBe(
+      false,
+    );
     expect(img.src).toBe("");
     applySanitizedImageSrc(img, undefined);
     expect(img.src).toBe("");

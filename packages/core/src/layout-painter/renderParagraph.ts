@@ -163,7 +163,7 @@ export const PARAGRAPH_CLASS_NAMES = {
 const applyImageRunSource = (img: HTMLImageElement, src: string): void => {
   if (!applySanitizedImageSrc(img, src)) {
     // Keep an authored image's layout box without showing the browser's broken
-    // image icon when its package format cannot be painted.
+    // image icon when its source is one the painter refuses to load.
     img.style.visibility = "hidden";
   }
 };
