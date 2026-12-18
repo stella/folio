@@ -4,9 +4,9 @@
  * A backend cannot tell an empty region from an unimplemented one, so every
  * construct that reaches the builder and does not become primitives is named
  * here instead of being dropped. Entries are deduplicated by
- * construct+page+detail+item: a repeated construct on one page is one fact,
- * not one fact per occurrence, and a list that grows with document length is
- * a list nobody reads. An entry that names its item is a fact about that item,
+ * construct+page+scope+detail+item: a repeated construct on one page is one
+ * fact, not one fact per occurrence, and a list that grows with document length
+ * is a list nobody reads. An entry that names its item is a fact about that item,
  * so two items keep two entries.
  */
 
