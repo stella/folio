@@ -385,7 +385,8 @@ const paintCell = ({
     inlinePictureViewport: cellPictureViewport,
     context,
     paintTextBox,
-    visibleBand: contentVisibleBand,
+    visibleBand:
+      context.splitRowText === "visible" ? contentVisibleBand : visibleBand,
   });
   if (contentBandPx) {
     composer.push([
@@ -512,7 +513,9 @@ const paintCellBlocks = ({
             measure,
             context,
             inlinePictureViewport,
-            ...(visibleBand === undefined ? {} : { visibleBand }),
+            ...(context.splitRowText === "visible" && visibleBand
+              ? { visibleBand }
+              : {}),
             ...(previous?.kind === "paragraph"
               ? {
                   prevParagraph: {

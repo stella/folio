@@ -1542,7 +1542,10 @@ describe("buildDisplayList: split table row visibility", () => {
         ],
       };
 
-      const list = buildDisplayList(buildShortPageLayout([table]));
+      const list = buildDisplayList({
+        ...buildShortPageLayout([table]),
+        splitRowText: "visible",
+      });
       expect(list.pages.length).toBeGreaterThanOrEqual(2);
 
       const perPageTexts = list.pages.map((page) =>
@@ -1610,7 +1613,7 @@ describe("buildDisplayList: split table row visibility", () => {
       fragment.bottomClip = 35;
       fragment.height = 10;
 
-      const list = buildDisplayList(built);
+      const list = buildDisplayList({ ...built, splitRowText: "visible" });
       const texts = collectGlyphRuns(list.pages[0]?.primitives ?? []).map(
         (run) => run.text,
       );

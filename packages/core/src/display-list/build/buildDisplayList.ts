@@ -117,6 +117,8 @@ export type DocumentFeatures = {
 };
 
 export type BuildDisplayListOptions = PageFurnitureInputs & {
+  /** Editors need the full text for hit testing. PDF search sees even clipped glyphs. */
+  readonly splitRowText?: "complete" | "visible";
   readonly layout: Layout;
   readonly blockLookup: BlockLookup;
   readonly metadata?: DisplayMetadata;
@@ -354,6 +356,7 @@ const paintFragment = ({
 };
 
 type BuildPageOptions = {
+  readonly splitRowText: NonNullable<BuildDisplayListOptions["splitRowText"]>;
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
@@ -369,6 +372,7 @@ type BuildPageOptions = {
 };
 
 const buildPage = ({
+  splitRowText,
   page,
   pageIndex,
   totalPages,
@@ -385,6 +389,7 @@ const buildPage = ({
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
   const context: BuildContext = {
+    splitRowText,
     fonts,
     images,
     unsupported,
@@ -625,6 +630,7 @@ export type DisplayListBuilder = {
 };
 
 export const createDisplayListBuilder = ({
+  splitRowText = "complete",
   layout,
   blockLookup,
   metadata,
@@ -688,6 +694,7 @@ export const createDisplayListBuilder = ({
       return undefined;
     }
     const display = buildPage({
+      splitRowText,
       page,
       pageIndex,
       totalPages: layout.pages.length,

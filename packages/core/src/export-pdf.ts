@@ -262,6 +262,7 @@ const buildWithHeadlessProvider = async (
 
   const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   const list = buildDisplayList({
+    splitRowText: "visible",
     layout: laidOut.value.layout,
     blockLookup: laidOut.value.blockLookup,
     // Without these the producer must assume every render-option construct
