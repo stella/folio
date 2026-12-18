@@ -90,7 +90,7 @@ describe("applyWithStagedOperationComments", () => {
           recordingView.state.tr.addMark(
             1,
             7,
-            schema.marks.comment.create({ commentId: accepted }),
+            schema.marks["comment"].create({ commentId: accepted }),
           ),
         );
         return { applied: [{ commentId: accepted }] };
